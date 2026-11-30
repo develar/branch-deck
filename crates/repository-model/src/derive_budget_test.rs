@@ -3,7 +3,8 @@
 //! and the node of every subject, as a flush of the session derives them twice (the readiness it asks, then the patch),
 //! and the whole first patch of the view. Budgets of the derivation (docs/design/rendering-performance.md, B10 of
 //! docs/design/rust-domain-authority.md): the CPU work of the test decides each (`test_utils::cpu_time::thread_work`: the
-//! instructions the process retired on macOS, the CPU time of the thread on Linux, its cycles on Windows), in units of a
+//! instructions the process retired on macOS, the CPU time of the thread on Linux and on a macOS without instruction
+//! counters (a virtual machine, as the runners of CI), its cycles on Windows; `work_unit` says which), in units of a
 //! reference work on that thread (`reference_work`), the median of several rounds. The derive runs on that thread alone
 //! (no pool, no task). On macOS the count is of the work alone: the same build measures the same units on a quiet and on
 //! a loaded machine (1.06 and 1.94 for each of 30 copies at once beside 16 busy loops, load 89–128), so a budget fails
@@ -30,7 +31,7 @@ use domain_types::{BranchSyncStatus, CommitSyncStatus, GroupedBranchInfo, SyncEv
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 use std::time::Duration;
-use test_utils::cpu_time::thread_work;
+use test_utils::cpu_time::{WorkUnit, thread_work, work_unit};
 
 /// The budgets in units of the reference work (`reference_work`) on the same thread, the median of 21 rounds, debug
 /// builds of 2026-11-10 (macOS: of 2026-11-25, in instructions). The ratio of a derive to the reference differs by system
@@ -43,30 +44,26 @@ use test_utils::cpu_time::thread_work;
 /// | macOS arm64 (the developer Mac), instructions | 1.06–1.07 for 30 copies at once beside 16 busy loops | 1.94–1.95 | 2.12 | 3.88 |
 /// | Linux arm64 (ubuntu 26.04 in the Docker of `OrbStack`) | 1.25–1.45; 0.97–1.65 for 60 copies, 30 at once | 2.23–2.52; 2.11–2.87 | 2.79–2.80 | 4.26–4.50 |
 /// | Windows arm64 (the Parallels VM), in cycles | 1.04–1.16; 1.01–1.05 for 16 copies at once | 2.04–2.22; 1.94–2.05 | 2.12–2.13 | 4.17–4.18 |
+/// | macOS arm64 (the developer Mac) in time, as without instruction counters, 2026-11-30, load 65–77 | 2.07–2.16 | 3.86–4.02 | | |
 ///
-/// The x86 runners of CI (Linux and Windows) were not measured: their budgets are those of the same system on arm64
-const BUDGETS: (f64, f64) = if cfg!(target_os = "macos") {
-  (1.5, 2.7)
-} else if cfg!(windows) {
-  (1.55, 3.0)
-} else {
-  (2.1, 3.5)
-};
-/// The derivations of all rows of one flush take at most this many units
-const BUDGET: f64 = BUDGETS.0;
-/// The whole first patch of the view (every part derived and compared from nothing, and the view moved to it) takes at
-/// most this many units: B10, 2 ms in a release build on the Mac Studio
-const PATCH_BUDGET: f64 = BUDGETS.1;
+/// The x86 runners of CI (Linux and Windows) were not measured: their budgets are those of the same system on arm64. A
+/// macOS without instruction counters (a virtual machine, as the macOS runner of CI) counts the CPU time of the thread
+/// (`work_unit`), where a derive costs more against the reference than on Linux: its budgets lie a third above the loaded
+/// runs of the developer Mac, about twice the work of a quiet one (a quiet first patch measured 2.45–2.81 time units on
+/// 2026-11-25; a flush of 1.13 and a patch of 2.12 instructions read 2.1 and 3.9 in its time under load).
+///
+/// The first is of the derivations of all rows of one flush; the second of the whole first patch of the view (every part
+/// derived and compared from nothing, and the view moved to it): B10, 2 ms in a release build on the Mac Studio
+fn budgets() -> (f64, f64) {
+  match work_unit() {
+    WorkUnit::Instructions => (1.5, 2.7),
+    WorkUnit::Cycles => (1.55, 3.0),
+    WorkUnit::Nanoseconds if cfg!(target_os = "macos") => (2.8, 5.4),
+    WorkUnit::Nanoseconds => (2.1, 3.5),
+  }
+}
 /// The rounds of the samples of the derives; the median decides
 const RUNS: usize = 21;
-/// What `thread_work` counts
-const WORK: &str = if cfg!(target_os = "macos") {
-  "instructions"
-} else if cfg!(windows) {
-  "cycles"
-} else {
-  "ns"
-};
 
 pub(crate) fn at(seq: u32) -> Observation {
   Observation {
@@ -420,6 +417,8 @@ fn a_flush_derives_the_next_steps_of_the_141_rows_of_the_large_table_within_its_
     actions_of(&state, &facts, &sources)
   };
   assert!(actions(&steps).len() >= 141 + 3, "every row and every whole stack has its actions");
+  let (budget, patch_budget) = budgets();
+  let work = work_unit().name();
   let repeats = units_within(
     &mut || {
       let _ = wanted_readiness(&state, &facts, "user", &demand);
@@ -430,18 +429,19 @@ fn a_flush_derives_the_next_steps_of_the_141_rows_of_the_large_table_within_its_
       let mut view = View::new(1);
       let _ = view.diff(&state, &facts);
     },
-    |units| units.flush <= BUDGET && units.patch <= PATCH_BUDGET,
+    |units| units.flush <= budget && units.patch <= patch_budget,
   );
   let measured = &repeats[repeats.len() - 1];
   let (Units { flush, patch, .. }, [unit, flush_work, patch_work]) = (measured, measured.work);
   eprintln!(
-    "CPU work of the thread, the median of {RUNS} rounds: the next steps and the actions of 141 rows per flush {flush:.2} units (budget {BUDGET}); the first patch of the view {patch:.2} units (budget {PATCH_BUDGET}); a round of the patch in {WORK}: the reference work {unit}, the flush {flush_work}, the patch {patch_work}; each measurement, flush/patch: {}",
+    "CPU work of the thread, the median of {RUNS} rounds: the next steps and the actions of 141 rows per flush {flush:.2} units (budget {budget}); the first patch of the view {patch:.2} units (budget {patch_budget}); a round of the patch in {work}: the reference work {unit}, the flush {flush_work}, the patch {patch_work}; each measurement, flush/patch: {}",
     repeats_of(&repeats)
   );
-  assert!(*flush <= BUDGET, "the next steps of a flush took {flush:.2} units, over the budget of {BUDGET}");
+  assert!(unit > 0, "the reference work counted no {work}: thread_work counts nothing on this system");
+  assert!(*flush <= budget, "the next steps of a flush took {flush:.2} units, over the budget of {budget}");
   assert!(
-    *patch <= PATCH_BUDGET,
-    "the first patch of the view took {patch:.2} units, over the budget of {PATCH_BUDGET}"
+    *patch <= patch_budget,
+    "the first patch of the view took {patch:.2} units, over the budget of {patch_budget}"
   );
 }
 
@@ -451,8 +451,10 @@ fn a_flush_derives_the_next_steps_of_the_141_rows_of_the_large_table_within_its_
 /// the view built the rules' input of the table once instead of once per branch), 0.22–0.23 of a publish over the view
 /// it kept, twice the work 1.8; in instructions (2026-11-25) 0.49 of a rebuild, 0.13 of a publish, twice the work 0.98.
 /// Linux and Windows were not measured: the time budget of macOS, whose ratios are the highest of the derive's
-/// (`BUDGETS`)
-const REBUILD_BUDGET: f64 = if cfg!(target_os = "macos") { 0.75 } else { 1.5 };
+/// (`budgets`), also of a macOS that counts time (`work_unit`)
+fn rebuild_budget() -> f64 {
+  if work_unit() == WorkUnit::Instructions { 0.75 } else { 1.5 }
+}
 
 /// The view of the robots as they are over the 141 rows of `session` and 46 robots (10 running on branches, 3 on the
 /// whole stacks, 33 merged on the tips of others) is made within its budget, and a publish of the same inputs and
@@ -498,6 +500,8 @@ fn the_view_of_the_robots_as_they_are_is_made_again_within_its_budget() {
   let landed = view.branches.values().filter(|facts| facts.landed_by.is_some()).count();
   assert!(landed >= 33, "the merged robots landed their branches and what they are built on: {landed}");
   let _ = facts.publish_patronus(&state);
+  let rebuild_budget = rebuild_budget();
+  let work = work_unit().name();
   let repeats = units_within(
     &mut || {
       let _ = view_of(&of, &match_robots(of.table, of.remote, of.robots), &memo);
@@ -505,7 +509,7 @@ fn the_view_of_the_robots_as_they_are_is_made_again_within_its_budget() {
     &mut || {
       let _ = facts.publish_patronus(&state);
     },
-    |units| units.flush <= REBUILD_BUDGET && units.patch < units.flush,
+    |units| units.flush <= rebuild_budget && units.patch < units.flush,
   );
   let measured = &repeats[repeats.len() - 1];
   let (
@@ -515,12 +519,13 @@ fn the_view_of_the_robots_as_they_are_is_made_again_within_its_budget() {
     [unit, rebuild_work, publish_work],
   ) = (measured, measured.work);
   eprintln!(
-    "CPU work of the thread, the median of {RUNS} rounds: a rebuild of the view of 141 rows and 46 robots {rebuild:.2} units (budget {REBUILD_BUDGET}), a publish of the kept view {publish:.2} units; a round in {WORK}: the reference work {unit}, the rebuild {rebuild_work}, the publish {publish_work}; each measurement, rebuild/publish: {}",
+    "CPU work of the thread, the median of {RUNS} rounds: a rebuild of the view of 141 rows and 46 robots {rebuild:.2} units (budget {rebuild_budget}), a publish of the kept view {publish:.2} units; a round in {work}: the reference work {unit}, the rebuild {rebuild_work}, the publish {publish_work}; each measurement, rebuild/publish: {}",
     repeats_of(&repeats)
   );
+  assert!(unit > 0, "the reference work counted no {work}: thread_work counts nothing on this system");
   assert!(
-    *rebuild <= REBUILD_BUDGET,
-    "a rebuild of the view took {rebuild:.2} units, over the budget of {REBUILD_BUDGET}"
+    *rebuild <= rebuild_budget,
+    "a rebuild of the view took {rebuild:.2} units, over the budget of {rebuild_budget}"
   );
   assert!(*publish < *rebuild, "a publish of the same inputs reads the kept view: {publish:.2} units");
 }

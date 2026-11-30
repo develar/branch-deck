@@ -46,20 +46,60 @@ pub fn thread_cpu_time() -> Duration {
   Duration::from_nanos((hundreds(kernel) + hundreds(user)).saturating_mul(100))
 }
 
-/// A count of the CPU work of the calling thread, for the ratio of two pieces of work on it: the instructions the process
-/// retired on macOS (`proc_pid_rusage`, `ri_instructions`), which a loaded machine changes not (its preemptions and the
-/// caches it shares add time and cycles, never instructions; under nextest a test runs alone in its process, its other
-/// threads asleep), the nanoseconds of its CPU time on Linux (`thread_cpu_time`), its CPU cycles on Windows
-/// (`QueryThreadCycleTime`), where the CPU time counts whole ticks of 15.6 ms and a piece of work of a few milliseconds
-/// would read 0 or one tick
+/// What `thread_work` counts on this system, the same for every call in a process
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WorkUnit {
+  /// The instructions the process retired: macOS with its counters
+  Instructions,
+  /// The nanoseconds of the CPU time of the thread: Linux, and a macOS without instruction counters (a virtual machine,
+  /// as the runners of CI, reads 0 instructions)
+  Nanoseconds,
+  /// The CPU cycles of the thread: Windows
+  Cycles,
+}
+
+impl WorkUnit {
+  /// The name of the unit, for the line of a test
+  #[must_use]
+  pub const fn name(self) -> &'static str {
+    match self {
+      Self::Instructions => "instructions",
+      Self::Nanoseconds => "ns",
+      Self::Cycles => "cycles",
+    }
+  }
+}
+
+/// What `thread_work` counts: the instructions on a macOS that counts them, else the CPU time
+#[cfg(target_os = "macos")]
+#[must_use]
+pub fn work_unit() -> WorkUnit {
+  if counts_instructions() { WorkUnit::Instructions } else { WorkUnit::Nanoseconds }
+}
+
+/// What `thread_work` counts: the CPU time of the thread
+#[cfg(all(unix, not(target_os = "macos")))]
+#[must_use]
+pub const fn work_unit() -> WorkUnit {
+  WorkUnit::Nanoseconds
+}
+
+/// What `thread_work` counts: the cycles of the thread
+#[cfg(windows)]
+#[must_use]
+pub const fn work_unit() -> WorkUnit {
+  WorkUnit::Cycles
+}
+
+/// The instructions the process has retired (`proc_pid_rusage`, `ri_instructions`); 0 where macOS has no counters for
+/// them, as in a virtual machine
 ///
 /// # Panics
 ///
 /// When macOS cannot read the usage of this process
 #[cfg(target_os = "macos")]
-#[must_use]
 #[expect(unsafe_code, reason = "proc_pid_rusage(2) of this process, which std does not offer")]
-pub fn thread_work() -> u64 {
+fn retired_instructions() -> u64 {
   // SAFETY: an all-zero rusage_info_v4 is a valid value of its plain integer fields
   let mut usage: libc::rusage_info_v4 = unsafe { std::mem::zeroed() };
   // SAFETY: proc_pid_rusage writes one rusage_info_v4 (RUSAGE_INFO_V4) through a pointer to a local of that type
@@ -68,17 +108,49 @@ pub fn thread_work() -> u64 {
   usage.ri_instructions
 }
 
-/// A count of the CPU work of the calling thread, for the ratio of two pieces of work on it: the nanoseconds of its CPU
-/// time on Linux (`thread_cpu_time`); the instructions of the process on macOS, the cycles of the thread on Windows
-#[cfg(all(unix, not(target_os = "macos")))]
-#[must_use]
-pub fn thread_work() -> u64 {
+/// Whether this macOS counts instructions, decided once per process: by the first call the process has retired many,
+/// so 0 says it has no counters (a virtual machine, as the runners of CI)
+#[cfg(target_os = "macos")]
+fn counts_instructions() -> bool {
+  static COUNTS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+  *COUNTS.get_or_init(|| retired_instructions() != 0)
+}
+
+/// The nanoseconds of the CPU time of the calling thread (`thread_cpu_time`)
+#[cfg(unix)]
+fn thread_cpu_nanos() -> u64 {
   u64::try_from(thread_cpu_time().as_nanos()).unwrap_or(u64::MAX)
 }
 
-/// A count of the CPU work of the calling thread, for the ratio of two pieces of work on it: the nanoseconds of its CPU
-/// time on Unix (`thread_cpu_time`), its CPU cycles on Windows (`QueryThreadCycleTime`), where the CPU time counts whole
-/// ticks of 15.6 ms and a piece of work of a few milliseconds would read 0 or one tick
+/// A count of the CPU work of the calling thread, for the ratio of two pieces of work on it, in `work_unit`: the
+/// instructions the process retired on macOS (`proc_pid_rusage`, `ri_instructions`), which a loaded machine changes not
+/// (its preemptions and the caches it shares add time and cycles, never instructions; under nextest a test runs alone in
+/// its process, its other threads asleep); on a macOS without instruction counters (a virtual machine) the nanoseconds of
+/// the CPU time of the thread, as on Linux (`thread_cpu_time`); its CPU cycles on Windows (`QueryThreadCycleTime`), where
+/// the CPU time counts whole ticks of 15.6 ms and a piece of work of a few milliseconds would read 0 or one tick
+///
+/// # Panics
+///
+/// When macOS cannot read the usage of this process
+#[cfg(target_os = "macos")]
+#[must_use]
+pub fn thread_work() -> u64 {
+  if counts_instructions() { retired_instructions() } else { thread_cpu_nanos() }
+}
+
+/// A count of the CPU work of the calling thread, for the ratio of two pieces of work on it, in `work_unit`: the
+/// nanoseconds of its CPU time on Linux (`thread_cpu_time`); the instructions of the process on macOS, the cycles of the
+/// thread on Windows
+#[cfg(all(unix, not(target_os = "macos")))]
+#[must_use]
+pub fn thread_work() -> u64 {
+  thread_cpu_nanos()
+}
+
+/// A count of the CPU work of the calling thread, for the ratio of two pieces of work on it, in `work_unit`: its CPU
+/// cycles on Windows (`QueryThreadCycleTime`), where the CPU time counts whole ticks of 15.6 ms and a piece of work of a
+/// few milliseconds would read 0 or one tick; the instructions of the process on macOS, the nanoseconds of the CPU time
+/// of the thread on Linux
 ///
 /// # Panics
 ///
