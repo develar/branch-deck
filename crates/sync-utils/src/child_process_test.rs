@@ -1,6 +1,6 @@
 use crate::child_process::{
-  ChildPriority, ChildProcessError, ToolDir, ToolLookup, find_executable, find_tool_in, run_child, run_child_lines, run_child_until_superseded, windowless_command,
-  windowless_command_at,
+  ChildPriority, ChildProcessError, ToolDir, ToolLookup, find_executable, find_tool_in, run_child, run_child_lines, run_child_lines_on, run_child_until_superseded,
+  windowless_command, windowless_command_at,
 };
 #[cfg(unix)]
 use crate::process_scan::is_running;
@@ -10,6 +10,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use test_utils::fake_executable::{fake_executable, shell_path};
+use test_utils::git_test_utils::git_command;
 
 const TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -604,6 +605,40 @@ fn a_child_that_exited_does_not_wait_for_a_neighbour_that_holds_its_pipes() {
       std::panic::resume_unwind(panic);
     }
   });
+}
+
+/// An `on_line` that takes longer than the wait for the pipes after the child exits still gets every line: only the time
+/// of the wait counts. The child is git with the script as an alias, which, unlike the shim of a fake on Windows, leaves
+/// the processes of the script running after it exits: a shell started in the background holds the pipes then and
+/// writes a line every 10 ms until `on_line`, which takes a second of the clock for each, removes `hold`, once lines
+/// came for twice the wait. That time only makes the run before the fix lose them, the assertions do not depend on it
+#[test]
+fn an_on_line_slower_than_the_wait_after_the_child_exits_still_gets_every_line() {
+  let dir = tempfile::tempdir().unwrap();
+  let hold = dir.path().join("hold");
+  std::fs::write(&hold, "").unwrap();
+  let mut child = git_command();
+  child.current_dir(dir.path()).args([
+    "-c",
+    "alias.run=!echo report; (i=0; while [ -e hold ] && [ $i -lt 1000 ]; do echo late >&2; sleep 0.01; i=$((i+1)); done; echo last >&2) & exit 0",
+    "run",
+  ]);
+  let clock = std::cell::Cell::new(Instant::now());
+  let first_line = std::cell::Cell::new(None::<Instant>);
+  let lines = std::cell::RefCell::new(Vec::new());
+  let on_line = |line: &str| {
+    clock.set(clock.get() + Duration::from_secs(1));
+    lines.borrow_mut().push(line.to_string());
+    let since = first_line.get().unwrap_or_else(Instant::now);
+    first_line.set(Some(since));
+    if since.elapsed() >= Duration::from_secs(1) && hold.exists() {
+      std::fs::remove_file(&hold).unwrap();
+    }
+  };
+  let output = run_child_lines_on(&mut child, Duration::from_hours(1), &on_line, &|| false, &|| clock.get()).unwrap();
+  assert_eq!(String::from_utf8_lossy(&output.stdout), "report\n");
+  assert!(output.stderr.ends_with("last"), "{} lines", lines.borrow().len());
+  assert_eq!(lines.borrow().last().map(String::as_str), Some("last"));
 }
 
 /// The niceness on Unix, the priority class on Windows

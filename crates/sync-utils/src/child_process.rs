@@ -259,16 +259,28 @@ fn run_until(command: &mut WindowlessCommand, stdin: Option<Vec<u8>>, deadline: 
 /// How long a process group has after SIGTERM before SIGKILL
 #[cfg(unix)]
 const TERMINATE_GRACE: Duration = Duration::from_secs(3);
-/// How long the pipes of a child that exited are still read
+/// How long a run waits for the pipes of a child that exited, the time of `on_line` left out
 const DRAIN_AFTER_EXIT: Duration = Duration::from_millis(500);
 
 /// Runs `command` without input, handing each line of stdout and stderr to `on_line` as it comes, on the calling thread.
 /// On Unix the child leads a process group of its own, which a timeout or `is_canceled` ends with SIGTERM and, after 3 s,
 /// SIGKILL: the processes it started (the Ruby of `brew`) end with it instead of holding its locks. The output is also
-/// returned whole, as by `run_child`. Once the child exited its pipes are read for `DRAIN_AFTER_EXIT` more, not to
-/// their end: a child spawned meanwhile by another thread may have inherited them (a process group makes std fork on
-/// macOS, and a pipe there is made before it is close-on-exec), and would hold them open as long as it runs.
+/// returned whole, as by `run_child`. Once the child exited its pipes are read for `DRAIN_AFTER_EXIT` more of waiting,
+/// not to their end: a child spawned meanwhile by another thread may have inherited them (a process group makes std
+/// fork on macOS, and a pipe there is made before it is close-on-exec), and would hold them open as long as it runs.
+/// The time of `on_line` does not count: the lines that came meanwhile wait in the queue.
 pub fn run_child_lines(command: &mut Command, timeout: Duration, on_line: &dyn Fn(&str), is_canceled: &dyn Fn() -> bool) -> Result<ChildOutput, ChildProcessError> {
+  run_child_lines_on(command, timeout, on_line, is_canceled, &Instant::now)
+}
+
+/// `run_child_lines` with the timeout and the wait after the exit measured on `now`: a test moves it in `on_line`
+pub(crate) fn run_child_lines_on(
+  command: &mut Command,
+  timeout: Duration,
+  on_line: &dyn Fn(&str),
+  is_canceled: &dyn Fn() -> bool,
+  now: &dyn Fn() -> Instant,
+) -> Result<ChildOutput, ChildProcessError> {
   command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
   #[cfg(unix)]
   std::os::unix::process::CommandExt::process_group(command, 0);
@@ -295,7 +307,7 @@ pub fn run_child_lines(command: &mut Command, timeout: Duration, on_line: &dyn F
     false
   };
   let mut open_pipes = 2;
-  let deadline = Instant::now() + timeout;
+  let deadline = now() + timeout;
   let status = loop {
     while let Ok(message) = lines.try_recv() {
       open_pipes -= usize::from(take_line(message));
@@ -303,7 +315,7 @@ pub fn run_child_lines(command: &mut Command, timeout: Duration, on_line: &dyn F
     let stop = match child.try_wait() {
       Ok(Some(status)) => break status,
       Ok(None) if is_canceled() => ChildProcessError::Superseded,
-      Ok(None) if Instant::now() >= deadline => ChildProcessError::TimedOut,
+      Ok(None) if now() >= deadline => ChildProcessError::TimedOut,
       Ok(None) => {
         if let Ok(message) = lines.recv_timeout(POLL_INTERVAL) {
           open_pipes -= usize::from(take_line(message));
@@ -315,12 +327,17 @@ pub fn run_child_lines(command: &mut Command, timeout: Duration, on_line: &dyn F
     terminate_group(&mut child);
     return Err(stop);
   };
-  // what the child wrote before it exited, until both pipes end or the drain is over; the readers stay behind then
-  let drained = Instant::now() + DRAIN_AFTER_EXIT;
+  // what the child wrote before it exited, until both pipes end or the drain is over; the readers stay behind then.
+  // Only the wait counts, not `on_line`: a slow one leaves what came meanwhile in the queue, and it is still read
+  let mut waited = Duration::ZERO;
   while open_pipes > 0
-    && let Some(left) = drained.checked_duration_since(Instant::now())
-    && let Ok(message) = lines.recv_timeout(left)
+    && let Some(left) = DRAIN_AFTER_EXIT.checked_sub(waited)
   {
+    let waiting = now();
+    let Ok(message) = lines.recv_timeout(left) else {
+      break;
+    };
+    waited += now().saturating_duration_since(waiting);
     open_pipes -= usize::from(take_line(message));
   }
   drop(take_line);
