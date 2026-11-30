@@ -10,8 +10,9 @@ use crate::trim::trim_order;
 use std::collections::HashSet;
 use std::path::Path;
 use std::time::Duration;
+use sync_utils::process_scan::process_started;
 #[cfg(unix)]
-use sync_utils::process_scan::{ProcessInfo, is_running, process_started};
+use sync_utils::process_scan::{ProcessInfo, is_running};
 
 #[test]
 fn a_glob_matches_by_stars_question_marks_and_classes() {

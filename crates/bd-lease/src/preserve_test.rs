@@ -99,14 +99,14 @@ fn varied_lease(fixture: &Fixture) -> (Value, usize) {
   std::fs::write(slot.join("new").join("ünï code.txt"), "untracked\n").unwrap();
   std::fs::write(slot.join("blob.bin"), (0..=255u8).collect::<Vec<u8>>()).unwrap();
   std::fs::remove_file(slot.join("c.txt")).unwrap();
-  let mut changed = 5;
   #[cfg(unix)]
   {
     use std::os::unix::fs::PermissionsExt;
     std::os::unix::fs::symlink("a.txt", slot.join("link")).unwrap();
     std::fs::set_permissions(slot.join("run.sh"), std::fs::Permissions::from_mode(0o755)).unwrap();
-    changed += 2;
   }
+  // the symlink and the executable bit only where the file system has them
+  let changed = if cfg!(unix) { 7 } else { 5 };
   (old, changed)
 }
 
@@ -620,9 +620,11 @@ fn a_process_in_the_slot_at_the_commit_point_keeps_the_lease_and_the_next_get_wa
   make_idle(&fixture, &path);
   let wrapper = tempfile::tempdir().unwrap();
   let pid_file = wrapper.path().join("pid");
-  // a group of its own (`set -m`): the scan takes a process of the group of brd for one of its own
+  // a group of its own (`set -m`): the scan takes a process of the group of brd for one of its own. bash, not the sh of
+  // the wrapper: without a terminal dash (the sh of Debian and Ubuntu) turns job control off, and the job stays in the
+  // group of brd
   let start = format!(
-    "set -m; (cd '{}' && exec sleep 30) > /dev/null 2>&1 & echo $! > '{}'; set +m",
+    "bash -c \"set -m; (cd '{}' && exec sleep 30) > /dev/null 2>&1 & echo \\$! > '{}'\"",
     shell_path(Path::new(&path)),
     shell_path(&pid_file)
   );

@@ -570,6 +570,7 @@ fn queue_of(fixture: &Fixture) -> Vec<QueueTicket> {
 
 /// The number directory of the slot at `path` (`<pool>/<n>/<repository>`): the pool numbers its new slots in the order
 /// it adds them
+#[cfg(unix)]
 fn slot_number(path: &str) -> u32 {
   Path::new(path).parent().unwrap().file_name().unwrap().to_string_lossy().parse().unwrap()
 }
@@ -587,6 +588,7 @@ fn wait_for_kind<T>(steps: &Mutex<Vec<GetStep>>, get: &ScopedJoinHandle<'_, T>, 
 
 /// Whether the steps `kinds` of a get reserve a new slot under the clones lock and no free slot before it, whose
 /// `status` would come first
+#[cfg(unix)]
 fn reserved_no_free_slot(kinds: &[&str]) -> bool {
   kinds
     .iter()

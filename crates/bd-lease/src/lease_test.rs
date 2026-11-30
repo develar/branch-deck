@@ -2759,6 +2759,7 @@ fn brd_workspace_and_a_write_in_the_slot_rebind_the_holder_and_a_read_does_not()
 }
 
 /// The `idle` of a lease in `status`, by the path of its slot
+#[cfg(unix)]
 fn idle_of(status: &Value, path: &str) -> Value {
   let path = slot_path(path);
   let slot = status["slots"].as_array().unwrap().iter().find(|slot| slot["path"] == json!(path));
