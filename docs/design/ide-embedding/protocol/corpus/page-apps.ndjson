@@ -43,3 +43,6 @@
 {"comment":"Each change of the live data reaches the bound page."}
 {"step":"hostData","data":{"sessions":{"counts":{"needsYou":0,"working":1,"done":0,"sessions":1,"projects":1},"needsYou":[],"working":[{"id":"s1","title":"Fix the build","project":"project","state":"working","waiting":""}],"done":[],"projects":[],"updatedAt":"2026-11-30T12:01:00.000Z"}}}
 {"link":"page","from":"air-ide","message":{"jsonrpc":"2.0","method":"x-air-ide/hostData","params":{"data":{"sessions":{"counts":{"needsYou":0,"working":1,"done":0,"sessions":1,"projects":1},"needsYou":[],"working":[{"id":"s1","title":"Fix the build","project":"project","state":"working","waiting":""}],"done":[],"projects":[],"updatedAt":"2026-11-30T12:01:00.000Z"}},"channel":"x-air-ide:/appLink/1"}}}
+{"comment":"The app holds data: [sessions] and no archive, so air_archive_session gets an error result that names the right, and the IDE gets no call."}
+{"link":"page","from":"page","message":{"jsonrpc":"2.0","id":4,"method":"x-air-app/toolsCall","params":{"channel":"ahp-root://","name":"air_archive_session","arguments":{"id":"s1"}}}}
+{"link":"page","from":"air-ide","message":{"jsonrpc":"2.0","id":4,"result":{"content":[{"type":"text","text":"The app holds no right data: archive, so air_archive_session archives no session."}],"isError":true}}}

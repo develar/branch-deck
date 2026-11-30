@@ -2822,24 +2822,16 @@
       }
     },
     "Rights": {
-      "description": "The rights of an app of the user by their kind: data and ide, each a list of rights. The one right of both is sessions.",
+      "description": "The rights of an app of the user by their kind: data and ide, each a list of rights. The rights of both are sessions and archive, and a list with archive holds sessions too.",
       "type": "object",
       "properties": {
         "data": {
-          "type": "array",
-          "minItems": 1,
-          "uniqueItems": true,
-          "items": {
-            "enum": ["sessions"]
-          }
+          "description": "The rights of the kind data. A list with archive holds sessions too.",
+          "enum": [["sessions"], ["sessions", "archive"], ["archive", "sessions"]]
         },
         "ide": {
-          "type": "array",
-          "minItems": 1,
-          "uniqueItems": true,
-          "items": {
-            "enum": ["sessions"]
-          }
+          "description": "The rights of the kind ide. A list with archive holds sessions too.",
+          "enum": [["sessions"], ["sessions", "archive"], ["archive", "sessions"]]
         }
       },
       "additionalProperties": false
@@ -2938,7 +2930,7 @@
               }
             },
             "rights": {
-              "description": "The rights of an app of the user, the keys data and ide of its app file, which the banner shows and the fingerprint pins. data: [sessions] gives each page of the app the live data /air and the host tool air_open_session. ide: [sessions] gives the process of the app the air-ide access. A list is present only when it is not empty, and the object only when the app holds a right. A project entry holds none.",
+              "description": "The rights of an app of the user, the keys data and ide of its app file, which the banner shows and the fingerprint pins. data: [sessions] gives each page of the app the live data /air and the host tool air_open_session. ide: [sessions] gives the process of the app the air-ide access. archive in a list adds the archive of a done session: the host tool air_archive_session of a page, and air-ide session archive of the process. A list is present only when it is not empty, and the object only when the app holds a right. A project entry holds none.",
               "$ref": "#/$defs/Rights"
             },
             "commandText": {
@@ -4367,7 +4359,7 @@
                     "$ref": "#/$defs/Instance"
                   },
                   "name": {
-                    "enum": ["air_copy", "air_open_file", "air_show_diff", "air_show_commit", "air_navigate", "air_open_url", "air_open_session"],
+                    "enum": ["air_copy", "air_open_file", "air_show_diff", "air_show_commit", "air_navigate", "air_open_url", "air_open_session", "air_archive_session"],
                     "description": "A tool of the IDE. The badge, the progress and a notification are requests of the app, x-air-app/setBadge, setProgress and notify, and no host tool."
                   },
                   "arguments": {
@@ -4400,7 +4392,7 @@
                         "pattern": "^[Hh][Tt][Tt][Pp][Ss]?:"
                       },
                       "id": {
-                        "description": "The id of a session of /air/sessions of the live data now, of air_open_session. Only an app of data: [sessions] calls it.",
+                        "description": "The id of a session of /air/sessions of the live data now, of air_open_session and air_archive_session. Only an app of data: [sessions] calls air_open_session. Only an app of data: [sessions, archive] calls air_archive_session, and only for a session of a done list.",
                         "type": "string",
                         "minLength": 1,
                         "maxLength": 256
@@ -4528,7 +4520,7 @@
                     "if": {
                       "properties": {
                         "name": {
-                          "const": "air_open_session"
+                          "enum": ["air_open_session", "air_archive_session"]
                         }
                       }
                     },

@@ -141,7 +141,7 @@ sequenceDiagram
    **Rationale**: Air serves other apps with the same protocol; `docs/design/ide-embedding/protocol/` holds the
    schemas and the golden corpus of idea-1 byte for byte (the formatter of the page leaves the directory alone) plus
    `branch-deck-app.ndjson`, the app link as `branch-deck ide` writes it, which the tests of `ide-host` run. The copy
-   is idea-1 0267674462a60, with `examples/branch-deck.yaml`, which starts `branch-deck ide`; the copy's `README.md`
+   is idea-1 37f34b2aa0e46, with `examples/branch-deck.yaml`, which starts `branch-deck ide`; the copy's `README.md`
    is idea-1's too, so it names no revision.
 
 ### Implementation notes

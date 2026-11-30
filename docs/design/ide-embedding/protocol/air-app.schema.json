@@ -45,17 +45,13 @@
     },
     "agent": { "$ref": "#/$defs/Agent" },
     "data": {
-      "description": "The live data of the IDE that the pages of the app read. sessions: each page gets /air of the IDE, the sessions of every project with their state, their question and their error, and it may call the host tool air_open_session. The consent banner names the right, and the fingerprint of the consent covers it. A project entry of genui-apps.json with this key gets the problem rightRefused.",
-      "type": "array",
-      "uniqueItems": true,
-      "items": { "enum": ["sessions"] },
+      "description": "The live data of the IDE that the pages of the app read. sessions: each page gets /air of the IDE, the sessions of every project with their state, their question and their error, and it may call the host tool air_open_session. archive: each page may also call the host tool air_archive_session for a session of a done list, and the list must hold sessions too. The consent banner names each right, and the fingerprint of the consent covers them. A project entry of genui-apps.json with this key gets the problem rightRefused.",
+      "enum": [[], ["sessions"], ["sessions", "archive"], ["archive", "sessions"]],
       "default": []
     },
     "ide": {
-      "description": "The access of the process of the app to air-ide. sessions: the process gets AIR_CLI_* and runs the air-ide commands that read the sessions and open a session, as the principal UserApp. The consent banner names the right, and the fingerprint of the consent covers it. A page app has no process, so the key gives it nothing. A project entry of genui-apps.json with this key gets the problem rightRefused.",
-      "type": "array",
-      "uniqueItems": true,
-      "items": { "enum": ["sessions"] },
+      "description": "The access of the process of the app to air-ide. sessions: the process gets AIR_CLI_* and runs the air-ide commands that read the sessions and open a session, as the principal UserApp. archive: the process may also run air-ide session archive for a done session, and the list must hold sessions too. The consent banner names each right, and the fingerprint of the consent covers them. A page app has no process, so the key gives it nothing. A project entry of genui-apps.json with this key gets the problem rightRefused.",
+      "enum": [[], ["sessions"], ["sessions", "archive"], ["archive", "sessions"]],
       "default": []
     },
     "styles": {
