@@ -20,8 +20,8 @@ use git_ops::update_branch::{
 };
 use git_ops::update_branch::{GuardRefusal, UndoBlocked};
 use git_ops::word_resolve::ResolveMode;
-#[cfg(unix)]
 use history_rewrite::commit_grouper::GroupingInputs;
+#[cfg(unix)]
 use history_rewrite::regroup::{RegroupOptions, rename_branch_core};
 use history_rewrite::repository_lock::{LockWait, RepositoryLocked, lock_repository_as_another_process};
 use object_cache::cache::ObjectCache;

@@ -704,6 +704,7 @@ fn a_reclaimed_slot_with_the_number_of_an_earlier_free_period_is_measured_again(
       at: 1_500,
       by_lease_id: None,
       by_holder: None,
+      preserved: None,
     }),
     ..free_slot(path, returned)
   };

@@ -1,7 +1,11 @@
-use crate::idle_changes::{DEFAULT_IDLE_CHANGES_AFTER, DEFAULT_PRESERVE_MAX, PreserveConfig, latest_change};
+#[cfg(unix)]
+use crate::idle_changes::latest_change;
+use crate::idle_changes::{DEFAULT_IDLE_CHANGES_AFTER, DEFAULT_PRESERVE_MAX, PreserveConfig};
 use git_ops::lease_slot::LeaseConfig;
 use pretty_assertions::assert_eq;
+#[cfg(unix)]
 use std::path::Path;
+#[cfg(unix)]
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 fn config(after: Option<&str>, max: Option<&str>) -> PreserveConfig {
