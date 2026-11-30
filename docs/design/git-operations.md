@@ -527,9 +527,11 @@ All git runs through `GitCommandExecutor` (`crates/git-executor/src/git_command_
 stdout and stderr are read by threads that send their events to the calling thread (a bounded queue, so a slow
 `stream` handler holds git back instead of filling the memory); a timeout or a `ProgressStop` (an idle timeout, a
 cancel) makes the run poll and kill git, the error a `StoppedCommand`, and after git exits the rest of its pipes is
-awaited for 500 ms only, because a helper of git (ssh, a credential helper) may hold them open. A kill ends git and
-every process it started (`crates/sync-utils/src/process_tree.rs`, as `sync_utils::child_process::run_child` does for
-its child): an ssh of a remote that does not answer reads no end of its pipes and would run on after git. On Windows
+awaited for 500 ms only, because a helper of git (ssh, a credential helper) may hold them open. The 500 ms count only
+while the run waits, not while a handler of the lines runs: what git wrote waits in the queue meanwhile, and a handler
+that took long on the last lines of a push (two `update-ref` of a test on Windows) cost its `--porcelain` report,
+which comes after them, so that a push the remote took read as refused. A kill ends git and every process it started
+(`crates/sync-utils/src/process_tree.rs`, as `sync_utils::child_process::run_child` does for its child): an ssh of a remote that does not answer reads no end of its pipes and would run on after git. On Windows
 the kill ends the job object of git (`ProcessTree::start`: git is created suspended, with `CREATE_SUSPENDED` beside the
 creation flags its `windowless_command` set, which `WindowlessCommand` keeps since std tells none back, put into the
 job and only then resumed, so a process git starts at once is in the job too; where Windows makes no job or puts git

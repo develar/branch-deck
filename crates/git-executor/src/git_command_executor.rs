@@ -438,9 +438,11 @@ impl<'a> GitCommand<'a> {
 
   /// Runs git to its end: stdin written, stdout and stderr read by threads that send their events to this one. stdout
   /// goes to `on_chunk` (`stream`) or is collected, stderr goes line by line to `on_line` (`progress`) or is collected.
-  /// A timeout or `stop` makes it poll: git is killed when one says so, and the rest of the pipes is awaited for
-  /// `EXIT_GRACE` after git exits, because a helper of git (ssh, a credential helper) may hold them open. The reading
-  /// threads are not joined then, so they may outlive the run
+  /// A timeout or `stop` makes it poll: git is killed when one says so, and after git exits the rest of the pipes is
+  /// awaited for `EXIT_GRACE` of waiting, because a helper of git (ssh, a credential helper) may hold them open. The
+  /// time of the handlers does not count: what git wrote waits in the queue while a handler of its lines runs (the sync
+  /// of a session on a line of a push), and the report of a push comes after its last line. The reading threads are
+  /// not joined then, so they may outlive the run
   #[instrument(
     name = "git",
     skip_all,
@@ -487,12 +489,19 @@ impl<'a> GitCommand<'a> {
     let mut stdout = Vec::new();
     let mut stdout_done = false;
     let mut stderr: Option<Vec<u8>> = None;
-    let mut exited: Option<(ExitStatus, Instant)> = None;
+    let mut exited: Option<ExitStatus> = None;
+    // how long the run waited for the pipes since it saw git exit, the time of the handlers left out
+    let mut waited_since_exit = Duration::ZERO;
     let mut broken = false;
     let status = loop {
       if !stdout_done || stderr.is_none() {
         let event = if polls {
-          events.recv_timeout(POLL_INTERVAL).map_err(|e| e == RecvTimeoutError::Disconnected)
+          let waiting = now();
+          let event = events.recv_timeout(POLL_INTERVAL).map_err(|e| e == RecvTimeoutError::Disconnected);
+          if exited.is_some() {
+            waited_since_exit += now().saturating_duration_since(waiting);
+          }
+          event
         } else {
           events.recv().map_err(|_disconnected| true)
         };
@@ -535,15 +544,11 @@ impl<'a> GitCommand<'a> {
         continue;
       }
       if exited.is_none() {
-        exited = running
-          .child
-          .try_wait()
-          .map_err(|e| anyhow!("Failed to wait for git command: {e}"))?
-          .map(|status| (status, Instant::now()));
+        exited = running.child.try_wait().map_err(|e| anyhow!("Failed to wait for git command: {e}"))?;
       }
       match exited {
         // the rest of the pipes, unless a helper of git keeps them open
-        Some((status, at)) if pipes_done || at.elapsed() >= EXIT_GRACE => break status,
+        Some(status) if pipes_done || waited_since_exit >= EXIT_GRACE => break status,
         Some(_) => {}
         None => {
           let stopped = if (stop.is_cancelled)() {
@@ -797,7 +802,7 @@ impl std::error::Error for StoppedCommand {}
 /// How often a run with a timeout or a `ProgressStop` checks whether git exited or must be stopped
 const POLL_INTERVAL: Duration = Duration::from_millis(20);
 
-/// How long the rest of stdout and stderr may take after git exited
+/// How long a run waits for the rest of stdout and stderr after git exited, the time of its handlers left out
 const EXIT_GRACE: Duration = Duration::from_millis(500);
 
 /// Read git's stderr and pass each line to `on_line` as it arrives, trimmed (the sideband pads `remote:` lines with

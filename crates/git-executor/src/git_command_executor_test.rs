@@ -345,6 +345,36 @@ fn progress_resets_the_idle_timeout() {
   assert_eq!(lines, ["1", "2", "3", "4", "5"]);
 }
 
+/// A handler of the lines that takes longer than the wait for the pipes after git exits (the sync of a session on a line
+/// of a push, the update of its refs on Windows) still gets every line, and the run its stdout: only the time the run
+/// waits counts. A shell started in the background holds the pipes after git exits and writes a line every 10 ms until
+/// the handler, which takes a second of the clock for each, removes `hold`, once lines came for twice the wait. That
+/// time only makes the run before the fix lose them, the assertions do not depend on it
+#[test]
+fn a_handler_slower_than_the_wait_after_git_exits_still_gets_every_line_and_the_report() {
+  let dir = holding_dir();
+  let hold = dir.path().join("hold");
+  let clock = TestClock::new();
+  let mut lines = Vec::new();
+  let mut first_line: Option<Instant> = None;
+  let result = run_until(
+    "echo report; (i=0; while [ -e hold ] && [ $i -lt 1000 ]; do printf 'late\\n' >&2; sleep 0.01; i=$((i+1)); done; printf 'last\\n' >&2) & exit 0",
+    dir.path(),
+    &mut |line| {
+      clock.advance(Duration::from_secs(1));
+      lines.push(line.to_string());
+      let since = *first_line.get_or_insert_with(Instant::now);
+      if since.elapsed() >= Duration::from_secs(1) && hold.exists() {
+        std::fs::remove_file(&hold).unwrap();
+      }
+    },
+    &ProgressStop::NEVER,
+    &|| clock.now(),
+  );
+  assert_eq!(result.unwrap(), "report");
+  assert_eq!(lines.last().map(String::as_str), Some("last"), "{} lines", lines.len());
+}
+
 /// Runs `script` as a git alias in `dir`, canceled once git reported something, so it surely runs
 fn run_until_reported(script: &str, dir: &Path) -> anyhow::Result<String> {
   let reported = Cell::new(false);
