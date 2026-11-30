@@ -552,7 +552,21 @@ fn moved_whole() -> State {
 
 #[test]
 fn a_move_killed_between_its_files_and_its_index_is_finished_by_the_next_one() {
+  killed_between_its_files_and_its_index_is_finished(&[]);
+}
+
+/// The paths a killed move wrote already merge no more: where git compares names by case (`core.ignoreCase=false`, as
+/// on Linux), the merge of a deleted path under the file that took the place of its directory took that file for an
+/// untracked one in its way, though the index held it
+#[test]
+fn a_move_killed_between_its_files_and_its_index_is_finished_where_git_compares_names_by_case() {
+  killed_between_its_files_and_its_index_is_finished(&[("core.ignorecase", "false")]);
+}
+
+/// The next move finishes a move of `repo_at_old` killed between its files and its index, `config` appended
+fn killed_between_its_files_and_its_index_is_finished(config: &[(&str, &str)]) {
   let (repo, old, new) = repo_at_old();
+  append_config(repo.path(), config);
   let mark = killed_before_the_index(&repo, &old, &new);
   assert!(repo.git(&["status", "--porcelain=v1"]).contains("a/b/mod.txt"), "the index is behind the files");
 

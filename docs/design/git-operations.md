@@ -650,10 +650,13 @@ of the move. A killed move leaves the mark, the lock (which no process owns: the
 2 s apart) and maybe a copy of the index (the next put back removes it). `finish_pending_update` finishes it:
 `files_follow` first builds the small index of an interrupted move (`WorktreeUpdate::prepare_interrupted`), in which
 a changed path whose file has the new content already (an index of the new entries, refreshed, calls it unmodified),
-and whose entry in the user's index is the old one, goes in with its new entry, so the merge writes the files the
-kill left and the put back brings the index after them. Only where that does not apply or git refuses it, with
-nothing written, the exact dry run on the whole index decides as before, and a local change moves the branch back
-(`FilesBlocked`).
+or a deleted file that is gone or whose place a directory of the new tree took, and whose entry in the user's index is
+the old one, goes in with its new entry and out of the two trees, so the merge writes only the files the kill left and
+the put back brings the index after them. A written path does not merge again: where a file took the place of a
+directory, git with `core.ignoreCase=false` (Linux) takes that file for an untracked one in the way of the deleted
+paths under it ("would be removed by merge"), though the small index holds it. Only where that does not apply or git
+refuses it, with nothing written, the exact dry run on the whole index decides as before, and a local change moves the
+branch back (`FilesBlocked`).
 
 **Numbers** (2026-11-23, a lease of the IntelliJ monorepo: 1 423 898 index entries, fsmonitor on, load average 20–30,
 `the_files_of_a_move_of_a_rig` of `worktree_update_test.rs`, release build), the files and the index of one move:

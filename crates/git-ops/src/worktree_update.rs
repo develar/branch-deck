@@ -496,7 +496,12 @@ impl SmallIndex {
     }
     let null_id = "0".repeat(first.old_id.len());
     let dir = tempfile::Builder::new().prefix("branchdeck-small-index-").tempdir()?;
-    let (old_tree, new_tree) = Self::write_trees(git_executor, repo_path, dir.path(), &changed)?;
+    // the trees of every changed path, before the lock; those of an interrupted move under it, where it reads what it wrote
+    let all_trees = if purpose == Purpose::Interrupted {
+      None
+    } else {
+      Some(Self::write_trees(git_executor, repo_path, dir.path(), changed.iter())?)
+    };
 
     let held = if purpose == Purpose::DryRun { None } else { Some(lock.hold(INDEX_LOCK_WAIT)?) };
     let wanted = Wanted::of(&changed);
@@ -506,6 +511,18 @@ impl SmallIndex {
       debug!(reason, "the small index does not model the index: the whole index merges");
       return Ok(None);
     }
+    // a path an interrupted move wrote already merges no more: the small index has its new entry, and neither tree has
+    // it. A merge of it would ask git the impossible where a file took the place of a directory: its deleted entries
+    // under the file leave nothing, so with `core.ignoreCase=false` git takes the file for an untracked one in their way
+    // ("would be removed by merge"), though the index holds it
+    let (followed, (old_tree, new_tree)) = if let Some(trees) = all_trees {
+      (HashSet::new(), trees)
+    } else {
+      let followed = Self::followed(git_executor, repo_path, dir.path(), &changed)?;
+      let unwritten = changed.iter().filter(|c| !followed.contains(c.path.as_slice()));
+      let trees = Self::write_trees(git_executor, repo_path, dir.path(), unwritten)?;
+      (followed, trees)
+    };
     let small = Self {
       dir,
       held,
@@ -513,11 +530,6 @@ impl SmallIndex {
       old_tree,
       new_tree,
       null_id,
-    };
-    let followed = if purpose == Purpose::Interrupted {
-      small.followed(git_executor, repo_path, &changed)?
-    } else {
-      HashSet::new()
     };
     small.write_index(git_executor, repo_path, &changed, &followed)?;
     Ok(Some(small))
@@ -530,7 +542,7 @@ impl SmallIndex {
   /// The trees of the changed paths alone, the old side and the new side: one temporary index with the old entries
   /// under `o/` and the new ones under `n/`, one `write-tree` into the temporary object directory, and the two
   /// subtrees of its tree by name; the empty tree for a side without a path (a move that only adds, or only deletes)
-  fn write_trees(git_executor: &GitCommandExecutor, repo_path: &str, dir: &Path, changed: &[ChangedPath]) -> Result<(String, String)> {
+  fn write_trees<'c>(git_executor: &GitCommandExecutor, repo_path: &str, dir: &Path, changed: impl Iterator<Item = &'c ChangedPath>) -> Result<(String, String)> {
     let objects = dir.join("objects");
     std::fs::create_dir_all(&objects)?;
     let (index, objects) = (path_text(&dir.join("trees"))?, path_text(&objects)?);
@@ -555,9 +567,10 @@ impl SmallIndex {
   }
 
   /// The changed paths whose file has the content of the new tree already, or is gone where the new tree has none: an
-  /// index of the new entries, refreshed, and the paths it calls modified; a deleted path by a look at the file
-  fn followed<'c>(&self, git_executor: &GitCommandExecutor, repo_path: &str, changed: &'c [ChangedPath]) -> Result<HashSet<&'c [u8]>> {
-    let index = self.path_of("followed")?;
+  /// index of the new entries, refreshed, and the paths it calls modified; a deleted path by a look at the file, which is
+  /// gone, or is the directory of paths the new tree adds there (a file that became a directory)
+  fn followed<'c>(git_executor: &GitCommandExecutor, repo_path: &str, dir: &Path, changed: &'c [ChangedPath]) -> Result<HashSet<&'c [u8]>> {
+    let index = path_text(&dir.join("followed"))?;
     let env = [("GIT_INDEX_FILE", index.as_str())];
     let mut input = Vec::new();
     for c in changed.iter().filter(|c| c.status != 'D') {
@@ -571,6 +584,17 @@ impl SmallIndex {
       git_executor.cmd(&["ls-files", "-m", "-z"], repo_path).env(&env).bytes()?
     };
     let modified: HashSet<&[u8]> = modified.split(|&b| b == 0).filter(|path| !path.is_empty()).collect();
+    // the directories of the paths the new tree has
+    let mut new_dirs: HashSet<&[u8]> = HashSet::new();
+    for c in changed.iter().filter(|c| c.status != 'D') {
+      let mut rest = c.path.as_slice();
+      while let Some(slash) = rest.rfind_byte(b'/') {
+        rest = &rest[..slash];
+        if !new_dirs.insert(rest) {
+          break;
+        }
+      }
+    }
     let root = Path::new(repo_path);
     Ok(
       changed
@@ -578,7 +602,12 @@ impl SmallIndex {
         .filter(|c| {
           if c.status == 'D' {
             // a path the file system can't name counts as not followed: the merge decides
-            c.path.to_path().is_ok_and(|file| root.join(file).symlink_metadata().is_err())
+            c.path.to_path().is_ok_and(|file| {
+              root
+                .join(file)
+                .symlink_metadata()
+                .map_or(true, |metadata| metadata.is_dir() && new_dirs.contains(c.path.as_slice()))
+            })
           } else {
             !modified.contains(c.path.as_slice())
           }
