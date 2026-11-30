@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.32.0](https://github.com/develar/branch-deck/compare/v1.31.1...v1.32.0) (2026-11-30)
+
+
+### Features
+
+* **patronus:** Patronus lands a repository on GitHub and finds it by its URL ([fb5bc57](https://github.com/develar/branch-deck/commit/fb5bc57656d646e04a9d79a9c0bb0f33bd018cfe))
+
 ## [1.31.1](https://github.com/develar/branch-deck/compare/v1.31.0...v1.31.1) (2026-11-30)
 
 
