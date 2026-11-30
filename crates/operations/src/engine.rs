@@ -389,7 +389,7 @@ impl Holding {
 ///
 /// # Errors
 /// What refused the start before its first effect (`land_execute::run_planned`), a robot of Patronus without its service
-/// (`not_on_space`), a lock another process holds, a session that closed or has no sync yet
+/// (`not_patronus`), a lock another process holds, a session that closed or has no sync yet
 pub async fn execute_land(registry: &Registry, key: &SessionKey, land: Land, accepted: Accepted, hosts: Hosts<'_>, events: Arc<dyn EventSink>) -> Answer {
   let services = hosts.services;
   let sessions = registry.sessions();

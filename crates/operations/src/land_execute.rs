@@ -352,10 +352,10 @@ pub struct StartServices {
   /// `$GIT_COMMON_DIR` of the repository: the refs a fetch of this process writes are claimed there (`ref_claims`)
   pub git_common_dir: std::path::PathBuf,
   pub prefix: String,
-  /// The service of the robots; `None` off Space or without a token: a plan that starts, restarts or cancels no robot
+  /// The service of the robots; `None` off Patronus or without a token: a plan that starts, restarts or cancels no robot
   /// (a pull request, a review request) runs without it
   pub patronus: Option<Arc<PatronusService>>,
-  /// The Space repository the robots run in; empty off Space
+  /// The Space repository the robots run in; empty off Patronus
   pub space: String,
   /// The GitHub service and the repository the branches are mirrored to; `None` without one
   pub github: Option<(Arc<GitHubService>, GitHubRepository)>,
@@ -375,7 +375,7 @@ impl StartServices {
     self
       .patronus
       .as_deref()
-      .ok_or_else(|| ApiError::new(ErrorCode::NotOnSpace, "The repository is not on Space, or Patronus has no token: no robot can be asked"))
+      .ok_or_else(|| ApiError::new(ErrorCode::NotPatronus, "Patronus does not land the repository, or it has no token: no robot can be asked"))
   }
 }
 
@@ -826,8 +826,8 @@ pub fn refusal_code(reason: &Reason) -> ErrorCode {
     Reason::Blocked { .. } | Reason::LastCommit { .. } | Reason::Descendant { .. } | Reason::Ancestor { .. } | Reason::Held { .. } | Reason::StackHeld { .. } => {
       ErrorCode::RobotRunning
     }
-    // no robot lands off Space, nor where a push into the target lands it; no pull request of GitHub merges it
-    Reason::NotOnSpace | Reason::DryRunNeedsPatronus => ErrorCode::NotOnSpace,
+    // no robot lands off Patronus, nor where a push into the target lands it; no pull request of GitHub merges it
+    Reason::NotPatronus | Reason::DryRunNeedsPatronus => ErrorCode::NotPatronus,
     Reason::GitHubMirror { .. } | Reason::NotOnGitHub | Reason::NoPullRequestToMerge { .. } | Reason::MergedIntoBranch { .. } => ErrorCode::NoPullRequest,
     // GitHub can't merge it: a conflict, a head behind its base, a branch to push first
     Reason::MergeConflict { .. } | Reason::MergeBehind { .. } | Reason::MergeHeadBehind { .. } | Reason::LayerNotLinked { .. } => ErrorCode::NotMergeable,

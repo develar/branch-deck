@@ -54,7 +54,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use sync_core::github_repository::GitHubRepository;
-use sync_core::patronus::SpaceRepository;
+use sync_core::patronus::PatronusRepository;
 use sync_core::sync::{SyncOptions, sync_branches};
 use test_utils::git_test_utils::{TestRepo, append_config};
 use test_utils::history::HistoryCommit;
@@ -190,7 +190,7 @@ struct Given {
   sync: Option<GivenSync>,
   /// The first commit of this branch changes a file that only an unassigned commit creates
   conflicts: Option<String>,
-  not_on_space: Option<bool>,
+  not_patronus: Option<bool>,
   /// The open pull request #12 of the stack branch of the root
   stack_pull_request: Option<bool>,
   pull_request: Option<GivenPullRequest>,
@@ -226,7 +226,7 @@ struct Given {
 #[serde(rename_all = "camelCase")]
 enum GivenRoute {
   Push,
-  /// A merge of the pull request on GitHub, `origin` pushing to github.com/acme/monorepo off Space, which allows every
+  /// A merge of the pull request on GitHub, `origin` pushing to github.com/acme/monorepo off Patronus, which allows every
   /// merge method and auto-merge; the pull request shows the tip of the copy the sync builds
   PullRequest,
 }
@@ -251,7 +251,7 @@ impl Default for Given {
       robot: None,
       sync: None,
       conflicts: None,
-      not_on_space: None,
+      not_patronus: None,
       stack_pull_request: None,
       pull_request: None,
       readiness: Readiness::NotRequired,
@@ -1050,7 +1050,7 @@ impl Situation {
         list_pull_requests(github, &merged);
       }
     }
-    if given.not_on_space.is_some() {
+    if given.not_patronus.is_some() {
       git(&space.repo, &["remote", "set-url", "origin", space.remote.path().to_str().unwrap()]);
     }
     Self {
@@ -1189,12 +1189,12 @@ impl<'c> AppSession<'c> {
     let context = self.context;
     let runtime = context.runtime().unwrap();
     let service = patronus_service(self.environment).unwrap();
-    let space = context.space_repository().unwrap();
+    let space = context.patronus_repository().unwrap();
     // the host names the GitHub repository the branches are mirrored to, as it resolves it
     let robots = match &space {
       Some(space) => PatronusRobotsResult {
         github_repository: self.github.as_ref().map(GitHubRepository::full_name),
-        ..runtime.block_on(service.robots(&space.name, &context.prefix, &domain_types::patronus::RobotsAsk::mine(), false, context.patronus_new_api))
+        ..runtime.block_on(service.robots(&space.url, &context.prefix, &domain_types::patronus::RobotsAsk::mine(), false, context.patronus_new_api))
       },
       None => PatronusRobotsResult::from(PatronusAvailability::NotPatronus),
     };
@@ -1239,7 +1239,7 @@ impl<'c> AppSession<'c> {
     }
     if let Some(space) = &space {
       let result = runtime
-        .block_on(service.start_options(&space.project_key, &space.name, baseline_on_remote(&baseline), None, None))
+        .block_on(service.start_options(&space.url, baseline_on_remote(&baseline), None, None))
         .map_err(ApiError::internal);
       self.apply(FactResult::Profiles { baseline, result });
     }
@@ -1275,7 +1275,7 @@ impl AppSession<'_> {
 
   /// The review readiness the session asks for the rows a window shows with a step that waits for it and for the
   /// subject `key` the click of its start needs now (`ReadinessFact::update`), of Patronus as its host asks it
-  fn read_readiness(&mut self, key: &str, space: &SpaceRepository, github: Option<&GitHubRepository>) {
+  fn read_readiness(&mut self, key: &str, space: &PatronusRepository, github: Option<&GitHubRepository>) {
     let context = self.context;
     let demand = Demand {
       visible_branches: self.state.order().to_vec(),

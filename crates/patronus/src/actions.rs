@@ -457,13 +457,12 @@ impl PatronusService {
   #[instrument(skip(self))]
   pub async fn start_options(
     &self,
-    project_key: &str,
     repository: &str,
     target_branch: &str,
     last_robot_id: Option<&str>,
     last_robot_profile: Option<PatronusRobotProfile>,
   ) -> Result<PatronusStartOptions, ActionError> {
-    let supported = self.cached_start_supported(project_key, repository, target_branch).await?;
+    let supported = self.cached_start_supported(repository, target_branch).await?;
     let last_profile = match (last_robot_profile, last_robot_id) {
       (Some(profile), _) if profile.id.is_some() => Some(profile),
       // the last robot is usually in the cache: its popover was open
@@ -498,8 +497,8 @@ impl PatronusService {
     })
   }
 
-  async fn cached_start_supported(&self, project_key: &str, repository: &str, target_branch: &str) -> Result<StartSupportedDto, ActionError> {
-    let key = format!("{project_key}/{repository}/{target_branch}");
+  async fn cached_start_supported(&self, repository: &str, target_branch: &str) -> Result<StartSupportedDto, ActionError> {
+    let key = format!("{repository}/{target_branch}");
     if let Some((fetched_at, answer)) = self.caches.start_supported.get(&key) {
       let ttl = if answer.is_ok() { START_SUPPORTED_TTL } else { START_SUPPORTED_ERROR_TTL };
       if fetched_at.elapsed() < ttl {
@@ -507,7 +506,7 @@ impl PatronusService {
       }
     }
     let token = self.action_token()?;
-    let response = self.client().get_start_supported(&token.value, project_key, repository, target_branch).await;
+    let response = self.client().get_start_supported(&token.value, repository, target_branch).await;
     let answer = self.settle(response, &token.stamp).map_err(availability_message);
     self.caches.start_supported.insert(key, (Instant::now(), answer.clone()));
     answer

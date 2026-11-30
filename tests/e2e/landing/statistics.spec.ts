@@ -372,7 +372,7 @@ test.describe("Landing view", () => {
 
     await repo.setPatronus(unavailableRobots({ status: "notPatronus" }))
     await landingView(page).getByTestId("landing-refresh").click()
-    await expect(landingView(page).getByTestId("landing-state")).toHaveText("This repository is not on Space: Patronus has no robots of it")
+    await expect(landingView(page).getByTestId("landing-state")).toHaveText("Patronus does not land this repository: it has no robots of it")
   })
 
   test("should say when robots merge fastest: the fastest hours against the slowest", async ({ page, setupRepo, syncAndWaitForBranches }) => {

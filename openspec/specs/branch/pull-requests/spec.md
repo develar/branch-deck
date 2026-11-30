@@ -2116,19 +2116,19 @@ reason, before its next step.
 - **THEN** each row shows its chip after its reason, before its next step
   [@test] tests/e2e/pull-requests/pull-requests.spec.ts (`should show the pull request chips of the rows, and a pull request that waits for its author as a fix`)
 
-### Requirement: Landing overview: Off Space a branch lands through its pull request
+### Requirement: Landing overview: Off Patronus a branch lands through its pull request
 
-Off Space, a branch MUST land through its pull request: an open one with changes requested or failing checks is a fix,
+Off Patronus, a branch MUST land through its pull request: an open one with changes requested or failing checks is a fix,
 a move of the user, and the row says why (`landing-node.ts`). A pushed branch MUST stay on the way to master until it
 lands.
 
 #### Scenario: Changes requested or failing checks
-- **GIVEN** a repository not on Space
+- **GIVEN** a repository off Patronus
 - **WHEN** the open pull request of a branch has changes requested or failing checks
 - **THEN** the branch is a fix, a move of the user
 - **AND** the row says "bob requested changes on #761", "Changes requested on #800", or "Checks fail on #761"
   [@test] crates/domain-policy/src/landing_node_test.rs (`off_space_a_branch_lands_through_its_pull_request`)
-  [@test] src/presenters/landing-node.test.ts (`lands by its pull request in a repository that is not on Space`)
+  [@test] src/presenters/landing-node.test.ts (`lands by its pull request in a repository that is off Patronus`)
   [@test] tests/e2e/pull-requests/pull-requests.spec.ts (`should show the pull request chips of the rows, and a pull request that waits for its author as a fix`)
 
 #### Scenario: A pushed branch whose pull request waits for its author

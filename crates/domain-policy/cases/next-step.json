@@ -874,10 +874,10 @@
   {
     "id": "not-on-space-hidden",
     "group": "next-step-rows",
-    "title": "origin is not on Space: the app offers no start, bd refuses",
+    "title": "origin is off Patronus: the app offers no start, bd refuses",
     "spec": ["openspec/specs/branch/next-step/spec.md#the-table", "openspec/specs/cli/agent-cli/spec.md#brd-safe-push"],
     "given": {
-      "notOnSpace": true
+      "notPatronus": true
     },
     "expect": {
       "step": {
@@ -895,7 +895,7 @@
       "why": "a repository Patronus can't push fails the command: openspec/specs/cli/agent-cli/spec.md#brd-safe-push"
     },
     "bd": {
-      "error": "not_on_space"
+      "error": "not_patronus"
     }
   },
   {
@@ -904,7 +904,7 @@
     "title": "origin is a path, the branches mirrored to acme/monorepo, GitHub's listing fails: git tells the mirror, so no merge waits for GitHub and the app offers no start",
     "spec": ["openspec/specs/branch/next-step/spec.md#the-table", "openspec/specs/branch/landing-routes/spec.md#merge"],
     "given": {
-      "notOnSpace": true,
+      "notPatronus": true,
       "readiness": "unlisted"
     },
     "expect": {
@@ -924,7 +924,7 @@
       "why": "a repository Patronus can't push fails the command: openspec/specs/cli/agent-cli/spec.md#brd-safe-push"
     },
     "bd": {
-      "error": "not_on_space"
+      "error": "not_patronus"
     }
   },
   {
@@ -933,7 +933,7 @@
     "title": "origin is a path and nothing names a GitHub repository: git tells both, so the app offers no start and no pull request",
     "spec": ["openspec/specs/branch/next-step/spec.md#the-table", "openspec/specs/branch/landing-routes/spec.md#merge"],
     "given": {
-      "notOnSpace": true,
+      "notPatronus": true,
       "readiness": "space"
     },
     "expect": {
@@ -952,7 +952,7 @@
       "why": "a repository Patronus can't push fails the command: openspec/specs/cli/agent-cli/spec.md#brd-safe-push"
     },
     "bd": {
-      "error": "not_on_space"
+      "error": "not_patronus"
     }
   },
   {

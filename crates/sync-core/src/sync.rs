@@ -97,7 +97,7 @@ pub struct SyncOptions {
   /// A test seam, set only by the E2E server (`test-server`): whether its fake Patronus knows the repository
   /// (`LandingRemote::patronus`), whose `origin` is a local path there. git rewrites a URL of `insteadOf` in what
   /// `remote -v` lists, so a Space URL rewritten to the path would not reach the sync. `None` everywhere else: Patronus
-  /// knows the repositories on Space (`LandingRemote::on_space`)
+  /// knows the repositories it lands (`LandingSetting::patronus_lands`)
   pub test_patronus: Option<bool>,
   /// The guard of the writes of the sync into the files of the lease of the worktree (`lease_state`): the mark it names
   /// its prefix in once it succeeded (`synced_mark`) and the landed state it records (`landed::record_sync`). Any time

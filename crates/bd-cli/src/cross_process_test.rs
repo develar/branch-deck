@@ -33,7 +33,6 @@ use serde_json::{Value, json};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use sync_core::patronus::SpaceRepository;
 use sync_core::sync::SyncOptions;
 use sync_utils::clock::SystemClock;
 use sync_utils::timestamp::unix_now;
@@ -173,10 +172,7 @@ fn services(space: &Space, context: &RepoContext) -> BdServices {
   let environment = space.environment();
   let mut services = BdServices::new(context, Arc::new(github_service(context, &environment)));
   services.patronus = Some(Arc::new(patronus_service(&environment).unwrap()));
-  services.space = Some(SpaceRepository {
-    project_key: "ij".to_string(),
-    name: "ultimate".to_string(),
-  });
+  services.space = Some(sync_core::patronus::parse_patronus_repository("ssh://git@git.jetbrains.team/ij/ultimate.git").expect("a Space repository"));
   services.target = Some("master".to_string());
   services
 }

@@ -17,7 +17,7 @@ use domain_policy::parked::parked_state;
 use domain_types::branch_names::{BranchKind, baseline_on_remote, strip_branch_namespace, to_final_branch_name};
 use domain_types::error::ErrorCode;
 use domain_types::landing::{LandingFix, LandingRefusal, NeedState, Subject};
-use domain_types::landing_route::{LandingRemote, LandingRoute};
+use domain_types::landing_route::{LandingRemote, LandingRoute, LandingSetting};
 use domain_types::next_step::StepKind;
 use domain_types::repository_view::LandingNeeds;
 use domain_types::session::{Fact, FactState, LandedSection, PullRequestsView, RobotsHead, RobotsView, stack_readiness_key, stack_root_of_readiness_key};
@@ -452,13 +452,13 @@ pub struct BranchStatus {
   /// A merged Safe Push landed it, until the update archives it: its own, one of a branch built on it, or of the whole
   /// stack, decided by content (the commits the robot tested against the branch's). With an empty `after` all of it is
   /// in the target: `brd push` leaves it out (`skipped`) and `brd safe-push` refuses it (`landed`); else `after` is the
-  /// only work left. Asked of Patronus on Space with a Space token; omitted otherwise
+  /// only work left. Asked of Patronus where it lands the repository, with a Space token; omitted otherwise
   #[serde(skip_serializing_if = "Option::is_none")]
   pub landed_by: Option<LandedBySummary>,
   /// What its Safe Push needs before it starts: the branches the user declared land before it or a branch it is built
   /// on (`brd need`, `unlanded_need`, on every route), then what its build needs of a commit outside what it lands (the
   /// refusals `brd safe-push` would give its start, from one trial check of every branch, on Space only). Empty: its
-  /// build has what it uses and nothing declared waits. Omitted with --brief, and off Space or when the check can't run
+  /// build has what it uses and nothing declared waits. Omitted with --brief, and off Patronus or when the check can't run
   /// unless a declared need refuses it
   #[serde(skip_serializing_if = "Option::is_none")]
   pub landing_needs: Option<Vec<LandingNeed>>,
@@ -469,7 +469,7 @@ pub struct BranchStatus {
   /// What the app's row offers next (`domain_policy::next_step`, openspec/specs/branch/next-step/spec.md): the row of the table, the
   /// step, the fact it waits for, its pull request, why a Safe Push or a Dry Run can't start. `brd status` reads no pull
   /// request, readiness or why a robot failed: a step that needs them waits for them (row 0); `brd safe-push --dry-run`
-  /// reads them. Omitted off Space (the row has no slot) and with --unassigned
+  /// reads them. Omitted off Patronus (the row has no slot) and with --unassigned
   #[serde(skip_serializing_if = "Option::is_none")]
   pub next_step: Option<NextStepSummary>,
   /// With --stats
@@ -818,7 +818,7 @@ fn companion_needs_of(context: &RepoContext, grouping: &BranchGrouping) -> BTree
 /// The landing needs of every branch of `facts` (and their footprints) into its view, on Space: one trial session of
 /// every branch (`landing_needs_of`); whether they are known, a check that failed leaving them unknown
 pub(crate) fn check_landing_needs(context: &RepoContext, facts: &mut OneShot) -> Result<bool, CliError> {
-  if context.space_repository()?.is_none() {
+  if context.patronus_repository()?.is_none() {
     return Ok(false);
   }
   let needs = landing_needs_of(&context.git, &context.cache(), &context.repository, &context.prefix, &landed_commits(facts.view()))
@@ -879,6 +879,7 @@ pub(crate) fn route_of_status(context: &RepoContext, grouping: &BranchGrouping) 
     .map_err(|error| CliError::new(ErrorCode::InvalidArguments, format!("{error:#}")))?;
   let remote = LandingRemote {
     setting,
+    patronus: LandingSetting::patronus_lands(setting, grouping.landing.patronus_host, grouping.landing.patronus_default),
     ..grouping.landing.clone()
   };
   Ok(route(&RouteFacts {
@@ -905,7 +906,7 @@ fn next_steps_of_status(
 ) -> HashMap<String, NextStepSummary> {
   with_status_sources(grouping, table, facts, head, needs_known, declared, route, next_steps)
     .into_iter()
-    // off Space a row has no slot: nothing to say
+    // off Patronus a row has no slot: nothing to say
     .filter(|(_, view)| view.step.kind != StepKind::Hidden)
     .map(|(key, view)| {
       let what = stack_root_of_readiness_key(&key).map_or_else(|| key.clone(), |root| Subject::whole_stack(root).words());

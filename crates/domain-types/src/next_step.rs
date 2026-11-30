@@ -74,7 +74,7 @@ pub enum StepHelp {
 }
 
 /// The row of the table that decided the step (openspec/specs/branch/next-step/spec.md, "The table"); `NoSlot` a repository that
-/// is not on Space, which has no slot
+/// is off Patronus, which has no slot
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 pub enum StepRow {
@@ -181,7 +181,7 @@ pub struct StackPullRequest {
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum StepKind {
-  /// The repository is not on Space: no slot, the reasons of the subject stay
+  /// The repository is off Patronus: no slot, the reasons of the subject stay
   Hidden,
   /// Row 1: nothing to start now, the Status cell says why (a sync, a failure, a block, a hold, parked, landed, a
   /// robot that runs or merged)
@@ -483,35 +483,35 @@ pub enum NodeLabel {
   Step {
     step: Box<NextStep>,
   },
-  /// Off Space: not on the remote yet, push it
+  /// Off Patronus: not on the remote yet, push it
   PushIt,
-  /// Off Space: pushed, it lands through its pull request (GitHub doesn't list them)
+  /// Off Patronus: pushed, it lands through its pull request (GitHub doesn't list them)
   Pushed,
-  /// Off Space: no open pull request
+  /// Off Patronus: no open pull request
   NoPullRequest,
-  /// Off Space: the pull request `number` is a draft
+  /// Off Patronus: the pull request `number` is a draft
   Draft {
     number: u32,
   },
-  /// Off Space: `by` requested changes on `number`
+  /// Off Patronus: `by` requested changes on `number`
   ChangesRequestedBy {
     number: u32,
     by: Vec<String>,
   },
-  /// Off Space: GitHub's decision on `number` requests changes
+  /// Off Patronus: GitHub's decision on `number` requests changes
   ChangesRequested {
     number: u32,
   },
-  /// Off Space: the checks of `number` fail
+  /// Off Patronus: the checks of `number` fail
   ChecksFail {
     number: u32,
   },
-  /// Off Space: `number` waits for `reviewers`
+  /// Off Patronus: `number` waits for `reviewers`
   WaitsFor {
     number: u32,
     reviewers: Vec<String>,
   },
-  /// Off Space: it lands through `number`
+  /// Off Patronus: it lands through `number`
   LandsThrough {
     number: u32,
   },

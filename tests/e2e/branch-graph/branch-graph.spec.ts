@@ -16,7 +16,7 @@ test.describe("Branch graph", () => {
     expect(count).toBeGreaterThan(0)
     await expect(page.getByTestId("branch-row").getByTestId("lane-node")).toHaveCount(count)
     await expect(page.getByTestId("branch-status-dot")).toHaveCount(count)
-    // not on Space, no pull requests GitHub lists: the push is the step the node shows, its hover says it
+    // off Patronus, no pull requests GitHub lists: the push is the step the node shows, its hover says it
     const row = findBranchRow(page, "test-branch")
     await expect(row.getByTestId("lane-node")).toHaveAttribute("data-kind", "yourStep")
     await row.getByTestId("lane-node-target").hover()

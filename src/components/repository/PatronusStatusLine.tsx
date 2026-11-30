@@ -8,7 +8,7 @@ import { useSelectedProjectPath } from "@/stores/repository"
 /**
  * Footer line of the landing overview: when Patronus was last asked, or a quiet hint why it can't be (the Safe Push
  * CLI is not logged in, with Copy Command; Patronus fails), and a refresh button (the last 7 days). Nothing for a
- * repository that is not on Space.
+ * repository that is off Patronus.
  */
 export function PatronusStatusLine() {
   const { availability, fetchedAt, isRefreshing } = useRepositoryPatronus()

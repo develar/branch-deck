@@ -14,7 +14,7 @@ import type { TestRepositoryBuilder } from "../helpers/test-repository"
 import { landPastTheTimeOfAToast } from "../helpers/toast-helpers"
 import { expectClosed, routeAnswerAfter, waitForStepFacts, openTooltip } from "../helpers/wait-helpers"
 
-// the `issue_links` template: 7 branches off Space, none pushed; JIRA-456 has 3 commits. The repository lands by a merge
+// the `issue_links` template: 7 branches off Patronus, none pushed; JIRA-456 has 3 commits. The repository lands by a merge
 // of the pull request on GitHub (`branchdeck.landing=pull-request`, `origin` pushing to acme/monorepo), which allows
 // every merge method and auto-merge; JIRA-456 has the open pull request #7 into master on its copy
 

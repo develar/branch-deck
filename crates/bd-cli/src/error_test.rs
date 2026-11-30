@@ -86,7 +86,7 @@ const CODES: &[(ErrorCode, i32, bool)] = &[
   (ErrorCode::MissingDeclaration, 4, false),
   (ErrorCode::GeneratedMergedByWords, 4, false),
   (ErrorCode::UnlandedNeed, 4, false),
-  (ErrorCode::NotOnSpace, 4, false),
+  (ErrorCode::NotPatronus, 4, false),
   (ErrorCode::NotLoggedIn, 4, false),
   (ErrorCode::PatronusRefused, 4, false),
   (ErrorCode::NoPullRequest, 4, false),

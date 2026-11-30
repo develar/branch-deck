@@ -151,7 +151,7 @@ function stackItem(root: string, id: ActionId, item: ActionItem, step?: string |
 /**
  * "Safe Push Whole Stack" and "Dry Run Whole Stack": the start of the whole stack (`requestSafePush` of its key,
  * `stackReadinessKey`), from its stack branch while the stack forks, of the last branch of a straight chain otherwise;
- * at the header of its island, else at the root's row. Offered as Rust decides them of the whole stack (none off Space),
+ * at the header of its island, else at the root's row. Offered as Rust decides them of the whole stack (none off Patronus),
  * disabled with the reasons of the next step of the whole stack (`next`, `getStackNextStep`: its stack branch not built,
  * a robot of a branch of it, its approvals). The menus of the whole stack and the Safe Push popover of a branch of it
  * render them (a component passes the step it subscribed to, `useStackNextStep`).

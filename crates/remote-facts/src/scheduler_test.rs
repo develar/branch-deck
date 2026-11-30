@@ -616,7 +616,7 @@ async fn lists_the_full_window_on_the_refresh_button_asked_by_the_user() {
 }
 
 #[tokio::test]
-async fn does_not_ask_again_for_a_repository_that_is_not_on_space_until_the_refresh_button() {
+async fn does_not_ask_again_for_a_repository_that_is_not_patronus_until_the_refresh_button() {
   let session = Harness::new();
   session.answer(PatronusRobotsResult::from(PatronusAvailability::NotPatronus));
   session.send(SessionEventKind::Watched(true)).await;

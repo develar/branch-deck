@@ -1012,15 +1012,15 @@ async fn checked_of(services: &dyn ServiceHost, sessions: &Sessions, key: &Sessi
 /// The robots the run of `push` checks, asked as it starts (`PatronusService::robots_for_checks`, which a robot started
 /// meanwhile in the IDE or by `bd` is in): the user's, and whoever started them those of the pushed branches that may
 /// hold it, of the table of the last sync of the session (a reviewer's Safe Merge from the merge request); none for an
-/// unapplied branch, which nothing holds (C3), and off Space or without a token, where no robot runs
+/// unapplied branch, which nothing holds (C3), and off Patronus or without a token, where no robot runs
 async fn robots_to_check(services: &dyn ServiceHost, sessions: &Sessions, key: &SessionKey, push: &Push) -> Option<Vec<PatronusRobot>> {
   if push.scope == PushScope::Unapplied {
     return None;
   }
-  let space = services.space_repository(key).await.ok().flatten()?;
+  let space = services.patronus_repository(key).await.ok().flatten()?;
   let patronus = services.patronus(key).ok()?;
   let robot_sources = sessions.table(key).await.map_or_default(|facts| facts.table.robot_sources_of(&push.subject, &facts.remote));
-  Some(patronus.robots_for_checks(&space.name, &key.prefix, robot_sources).await)
+  Some(patronus.robots_for_checks(&space.url, &key.prefix, robot_sources).await)
 }
 
 /// The holds the run of a push checks: `robots` (`robots_to_check`) and the Patronus view of the table of the last sync

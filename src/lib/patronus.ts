@@ -160,7 +160,7 @@ export function describeRobot(robot: PatronusRobot, profileName: string | null =
 }
 
 /**
- * A quiet hint why robots are not shown, null when they are (or the repository is not on Space, which needs no hint).
+ * A quiet hint why robots are not shown, null when they are (or the repository is off Patronus, which needs no hint).
  * Never a toast: Patronus status is an extra.
  */
 export function formatPatronusAvailabilityHint(availability: PatronusAvailability | null): string | null {

@@ -135,13 +135,13 @@ pub fn branch_actions(facts: &BranchFacts<'_>) -> Vec<ActionState> {
   let mut offer = |id: ActionId, reason: Option<ActionBlocker>| actions.push(state(id, reason));
   // the slots stand from the first view, on what git tells (`PatronusStanding::of_remote`, `Listing::of_remote`, the
   // merge gate): an answer only enables one or says why it is disabled. Until Patronus answers the starts of a
-  // repository it knows are offered, disabled with what they wait for; never off Space, nor where the push into the
+  // repository it knows are offered, disabled with what they wait for; never off Patronus, nor where the push into the
   // target or the merge on GitHub lands it
   if facts.push_route {
     offer(ActionId::PushToBaseline, step.safe_push.as_ref().map(of_step));
   } else if facts.merge_route {
     offer_merge(&mut offer, step);
-  } else if !matches!(facts.patronus, PatronusAnswer::NotOnSpace) {
+  } else if !matches!(facts.patronus, PatronusAnswer::NotPatronus) {
     offer(ActionId::SafePush, step.safe_push.as_ref().map(of_step));
     let profile = step
       .safe_push
@@ -156,7 +156,7 @@ pub fn branch_actions(facts: &BranchFacts<'_>) -> Vec<ActionState> {
     offer(ActionId::SafePushWithoutReview, without_review.blocker.as_ref().map(of_step));
   }
   // a review after landing opens with a Safe Push of Patronus, as a pull request of GitHub
-  let shows = !facts.push_route && !facts.merge_route && !matches!(facts.patronus, PatronusAnswer::NotOnSpace) && facts.repository;
+  let shows = !facts.push_route && !facts.merge_route && !matches!(facts.patronus, PatronusAnswer::NotPatronus) && facts.repository;
   if shows {
     offer(ActionId::SafePushRequestReview, show_blocker(facts));
   }
@@ -261,7 +261,7 @@ pub fn branch_actions(facts: &BranchFacts<'_>) -> Vec<ActionState> {
 #[expect(clippy::struct_excessive_bools, reason = "independent facts of the branch and the repository, each a blocker of its own")]
 pub struct LandedBranchFacts<'a> {
   pub name: &'a str,
-  /// A robot of Patronus lands the repository (not off Space, nor a push into the target or a merge on GitHub)
+  /// A robot of Patronus lands the repository (not off Patronus, nor a push into the target or a merge on GitHub)
   pub patronus: bool,
   /// The GitHub repository of the branches is known
   pub repository: bool,
@@ -622,7 +622,7 @@ fn offer_merge(offer: &mut impl FnMut(ActionId, Option<ActionBlocker>), step: &N
 pub fn stack_actions(facts: &StackFacts<'_>) -> Vec<ActionState> {
   let mut actions = Vec::new();
   let mut offer = |id: ActionId, reason: Option<ActionBlocker>| actions.push(state(id, reason));
-  let offered = !matches!(facts.patronus, PatronusAnswer::NotOnSpace) && !facts.push_route && !facts.merge_route;
+  let offered = !matches!(facts.patronus, PatronusAnswer::NotPatronus) && !facts.push_route && !facts.merge_route;
   // the push of a whole stack is of its stack branch: a stack that forks
   if let Some(step) = facts.step.filter(|_| facts.push_route && matches!(facts.shape, StackShape::Forking { .. })) {
     offer(ActionId::PushToBaseline, step.safe_push.as_ref().map(of_step));

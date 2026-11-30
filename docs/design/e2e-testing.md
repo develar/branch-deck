@@ -780,7 +780,7 @@ log of the fake). No test answers a remote write in the page: the registry test 
   review readiness held as the tests hold them), and the commands of the remote family of app-api
   (`app_api::remote`: `get_robot_failure`, `get_robot_stats`, `get_robot_commit_map`) run the app's bodies over the
   same `TestServices` and the host of the test repository (`TestHost` of `crates/test-server/src/host.rs`, the
-  `AppHost` of its context): the list answers `notPatronus` while the repository is not on Space and names the GitHub
+  `AppHost` of its context): the list answers `notPatronus` while the repository is off Patronus and names the GitHub
   repository by the real `resolve_github_repository`; the start options need Space and the target branch of the
   baseline (`required_target_branch`); the full failure of a robot has no `teamcity` CLI. A start, a restart and a cancel of a robot and a retarget
   are `execute` of the engine over the services of the test repository (`operations::engine::execute`, the start's
@@ -802,7 +802,7 @@ log of the fake). No test answers a remote write in the page: the registry test 
   the wire form of the fake; `remote_fixtures_test.rs` reads each form back through the real parser (`to_robot`,
   `progress_of`) as the fixture. `POST /repositories/{id}/patronus` (a `PatronusRobotsResult`, `setPatronus`) sets the
   robots of the list, of a poll (the listed robots whose status differs from the last known one) and of the details;
-  `notPatronus` takes the repository off Space, `notLoggedIn` answers 401, `error` 500, and a `githubRepository` is
+  `notPatronus` takes the repository off Patronus, `notLoggedIn` answers 401, `error` 500, and a `githubRepository` is
   written as `branchdeck.githubRepository`. A robot's source branch is the full ref of its virtual branch or of the
   stack branch of its whole stack under the repository's `branchdeck.branchPrefix`, its profile in the options; an
   empty `sourceRevision` is resolved when Patronus answers (`robots_hook`) to the tip of that ref, `~N` to its Nth first

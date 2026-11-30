@@ -1148,12 +1148,12 @@ it there.
 ### Requirement: Scope: A row only a repository has says its default
 
 A row only a repository has (the route, the GitHub repository) MUST say its default instead ("Detected from origin",
-"Pull Request by default: the repository is not on Space"), and a global value of it "Set in your global Git config,
+"Pull Request by default: the repository is off Patronus"), and a global value of it "Set in your global Git config,
 which applies to every repository".
 
 #### Scenario: The default and a global value of a row only a repository has
 - **WHEN** the tab of the repository shows the route or the GitHub repository
-- **THEN** the row says its default ("Detected from origin", "Pull Request by default: the repository is not on Space")
+- **THEN** the row says its default ("Detected from origin", "Pull Request by default: the repository is off Patronus")
 - **AND** a global value of it "Set in your global Git config, which applies to every repository"
   [@test] src/lib/repository-config.test.ts (`names the default of a row only a repository has, and a global value of it as one of every repository`)
 
@@ -1524,21 +1524,21 @@ stack go: into master on Safe Push, a stack of GitHub off it
 ### Requirement: Landing: Unset, the route of the host of origin is pressed and says why
 
 Unset, the default of the host of `origin` MUST be pressed and the line MUST say why (`RepositoryConfig.landingDefault`,
-Rust's one default: "Safe Push by default: the repository is on Space", "Pull Request by default: the repository is not
-on Space"); a click on it names it in `.git/config`, and Reset removes it ("Removes it from .git/config: back to Pull
-Request, the default off Space").
+Rust's one default: "Safe Push by default: the repository is on Space or its GitHub mirror", "Pull Request by default: the
+repository is neither on Space nor its GitHub mirror"); a click on it names it in `.git/config`, and Reset removes it ("Removes it from .git/config: back to Pull
+Request, the default off Patronus").
 
 #### Scenario: No route is set
 - **GIVEN** the repository sets no `branchdeck.landing`
 - **WHEN** the user opens Landing on the tab of the repository
-- **THEN** the default of the host of `origin` is pressed, its line "Safe Push by default: the repository is on Space" or "Pull Request by default: the repository is not on Space"
+- **THEN** the default of the host of `origin` is pressed, its line "Safe Push by default: the repository is on Space or its GitHub mirror" or "Pull Request by default: the repository is neither on Space nor its GitHub mirror"
   [@test] tests/e2e/settings/landing-settings.spec.ts (`should land the repository by a push into master once chosen, the main window taking the step, and back to the default`)
   [@test] crates/sync-core/src/repository_config_test.rs (`the_default_route_follows_the_host_of_origin_in_the_one_read_of_its_push_url`)
 
 #### Scenario: The default clicked, and Reset
 - **WHEN** the user clicks the route pressed by default
 - **THEN** it is named in `.git/config`
-- **AND** Reset removes it ("Removes it from .git/config: back to Pull Request, the default off Space")
+- **AND** Reset removes it ("Removes it from .git/config: back to Pull Request, the default off Patronus")
   [@test] tests/e2e/settings/landing-settings.spec.ts (`should land the repository by a push into master once chosen, the main window taking the step, and back to the default`)
 
 ### Requirement: Landing: After a write of the route the main window syncs
@@ -1573,7 +1573,7 @@ A route is the repository's own: the tab of every repository MUST show no route,
 #### Scenario: Landing on All repositories
 - **WHEN** the user opens Landing on All repositories
 - **THEN** it shows "The route into master, the GitHub repository and the companions are set for each repository" with Open <repository>
-  [@test] tests/e2e/settings/landing-settings.spec.ts (`should refuse a route for every repository, which would break the repositories off Space`)
+  [@test] tests/e2e/settings/landing-settings.spec.ts (`should refuse a route for every repository, which would break the repositories off Patronus`)
 
 #### Scenario: Landing without a repository
 - **GIVEN** no repository is selected
@@ -1583,13 +1583,13 @@ A route is the repository's own: the tab of every repository MUST show no route,
 ### Requirement: Landing: The backend refuses a route of the global config
 
 The backend MUST refuse a write of `branchdeck.landing` to the global config whatever its value: a global `patronus`
-would refuse every repository off Space (`notOnSpace`), a global `pull-request` would take Safe Push from the monorepo;
+would refuse every repository off Patronus (`notPatronus`), a global `pull-request` would take Safe Push from the monorepo;
 a global `push` MUST read as unset with its reason ([Landing Routes](../../branch/landing-routes/spec.md)).
 
 #### Scenario: A write of the route to the global config
 - **WHEN** a route is written to the global config, whatever its value
 - **THEN** the backend refuses it: a route is written only to the local config
-  [@test] tests/e2e/settings/landing-settings.spec.ts (`should refuse a route for every repository, which would break the repositories off Space`)
+  [@test] tests/e2e/settings/landing-settings.spec.ts (`should refuse a route for every repository, which would break the repositories off Patronus`)
   [@test] crates/sync-core/src/repository_config_test.rs (`a_route_is_written_only_to_the_local_config`)
 
 #### Scenario: A global route read

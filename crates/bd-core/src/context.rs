@@ -25,9 +25,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 use sync_core::config_snapshot::ConfigSnapshot;
-use sync_core::github_repository::GitHubRepository;
+use sync_core::github_repository::{GitHubRepository, parse_github_repository, read_space_mirror};
 use sync_core::lease_state::LeaseGuard;
-use sync_core::patronus::{SpaceRepository, parse_space_repository};
+use sync_core::patronus::{PatronusOrigin, PatronusRepository, patronus_origin_of, patronus_repository_of};
 use sync_core::repo_facts::{Baseline, CommandFacts, Remotes, read_baseline_of, read_remotes};
 use sync_utils::operation_id::OperationId;
 use tokio::runtime::Runtime;
@@ -409,9 +409,27 @@ impl RepoContext {
     Ok(self.github_repository.get_or_init(|| repository).clone())
   }
 
-  /// The Space repository `origin` pushes to; `None` when it is not on Space
-  pub fn space_repository(&self) -> Result<Option<SpaceRepository>, CliError> {
-    Ok(self.origin_url()?.as_deref().and_then(parse_space_repository))
+  /// Where `origin` pushes to, as the route and Patronus see it (`sync_core::patronus::patronus_origin_of`): one
+  /// `cat-file` of the committed Space settings for a github.com `origin` only
+  pub fn patronus_origin(&self) -> Result<PatronusOrigin, CliError> {
+    let Some(url) = self.origin_url()? else {
+      return Ok(PatronusOrigin::Other);
+    };
+    Ok(patronus_origin_of(&url, || read_space_mirror(&self.git, &self.repository))?)
+  }
+
+  /// The repository Patronus lands that `origin` pushes to (`sync_core::patronus::patronus_repository_of`): on Space,
+  /// or on github.com as the mirror of the committed Space settings or where `branchdeck.landing` names Patronus;
+  /// `None` off Patronus. The config and the Space settings are read only for a github.com `origin`
+  pub fn patronus_repository(&self) -> Result<Option<PatronusRepository>, CliError> {
+    let Some(url) = self.origin_url()? else {
+      return Ok(None);
+    };
+    if parse_github_repository(&url).is_none() {
+      return Ok(patronus_repository_of(&url, None, || Ok(None))?);
+    }
+    let setting = self.config()?.landing().map_err(|error| CliError::new(ErrorCode::InvalidArguments, format!("{error:#}")))?;
+    Ok(patronus_repository_of(&url, setting, || read_space_mirror(&self.git, &self.repository))?)
   }
 
   /// The diffs of the scans of this command (`FileDiffs::for_scans`): the changes of the commits and their patches read

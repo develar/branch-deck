@@ -114,7 +114,7 @@ pub fn landing_node(facts: &NodeFacts<'_>) -> LandingNode {
 /// `step` (`NextStepView::hosted`): while the stack lands as one unit (`landing_plan::lands_as_whole_stack`, not while
 /// it holds a parked branch), the root has work of its own left (a root all of which is in master keeps its row, which
 /// offers no start as of every landed branch, the rest landing from the rows of the branches built on it), and the step
-/// has a slot to show (none off Space)
+/// has a slot to show (none off Patronus)
 #[must_use]
 pub fn hosts_whole_stack(root: &NodeFacts<'_>, whole_stack: &LandingNode, step: &NextStep) -> bool {
   lands_as_whole_stack(Some(whole_stack.kind)) && step.kind != StepKind::Hidden && own_facts(root).landed.is_none()
@@ -191,7 +191,7 @@ fn step_state(facts: &NodeFacts<'_>, own: &OwnFacts) -> LandingNode {
   let step = StepFacts { syncing: false, ..facts.step };
   let slot = own.slot;
   // a push into the target or a merge on GitHub lands it: its own table decides
-  let merges = merges_on_github(step.route, !matches!(step.patronus, PatronusAnswer::NotOnSpace));
+  let merges = merges_on_github(step.route, !matches!(step.patronus, PatronusAnswer::NotPatronus));
   if matches!(step.route, LandingRoute::Push { .. }) || merges {
     if step.held {
       return node(LandingNodeKind::Waiting, NodeLabel::Held);
@@ -201,7 +201,7 @@ fn step_state(facts: &NodeFacts<'_>, own: &OwnFacts) -> LandingNode {
   let failure = match step.patronus {
     // what the robots hold and land waits for the first answers of Patronus, as the step does
     PatronusAnswer::Pending => return waits(NodeLabel::Waits { fact: StepFact::Patronus }),
-    PatronusAnswer::NotOnSpace => None,
+    PatronusAnswer::NotPatronus => None,
     PatronusAnswer::Answers { failure } => failure,
   };
   // Patronus answers with a failure: a login is the user's step, an error a wait
@@ -216,7 +216,7 @@ fn step_state(facts: &NodeFacts<'_>, own: &OwnFacts) -> LandingNode {
   if step.held {
     return node(LandingNodeKind::Waiting, NodeLabel::Held);
   }
-  if matches!(step.patronus, PatronusAnswer::NotOnSpace) {
+  if matches!(step.patronus, PatronusAnswer::NotPatronus) {
     return without_patronus(facts);
   }
   let finished = matches!(slot, Slot::Finished(_)) && !step.landing_part;
@@ -353,7 +353,7 @@ fn push_ready(facts: &NodeFacts<'_>, step: NextStep) -> LandingNode {
   node(LandingNodeKind::Ready, NodeLabel::Step { step: Box::new(step) })
 }
 
-/// A repository not on Space lands a branch by its pull request; without one GitHub lists, the push is the step it
+/// A repository off Patronus lands a branch by its pull request; without one GitHub lists, the push is the step it
 /// shows
 fn without_patronus(facts: &NodeFacts<'_>) -> LandingNode {
   let step = &facts.step;

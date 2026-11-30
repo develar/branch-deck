@@ -193,7 +193,7 @@ pub(crate) fn host_of(state: &AppState, id: &str) -> Result<(Arc<RemoteHost>, St
 
 /// Sets what Patronus answers from now on: the robots of the list, of a poll (those whose status changed) and of the
 /// details; a `githubRepository` is written as the repository's `branchdeck.githubRepository` and is the repository of
-/// the fake GitHub (`set_pull_requests` sets it too); not on Space for `notPatronus`, the token rejected for `notLoggedIn`, a failure of Patronus for `error`. The
+/// the fake GitHub (`set_pull_requests` sets it too); off Patronus for `notPatronus`, the token rejected for `notLoggedIn`, a failure of Patronus for `error`. The
 /// source branch of a robot is the full ref under the repository's `branchdeck.branchPrefix`; an empty `sourceRevision`
 /// is the tip of that branch when Patronus answers, `~N` its Nth first parent
 pub async fn set_patronus(Path(id): Path<String>, State(state): State<Arc<AppState>>, Json(result): Json<PatronusRobotsResult>) -> FixtureResult {
@@ -222,13 +222,13 @@ pub async fn set_patronus(Path(id): Path<String>, State(state): State<Arc<AppSta
   .await
   .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
   .map_err(|e| (StatusCode::UNPROCESSABLE_ENTITY, format!("{e:#}")))?;
-  let (on_space, status) = match result.availability {
+  let (patronus_host, status) = match result.availability {
     PatronusAvailability::NotPatronus => (false, 200),
     PatronusAvailability::NotLoggedIn => (true, 401),
     PatronusAvailability::Error { .. } => (true, 500),
     PatronusAvailability::Available => (true, 200),
   };
-  host.set_patronus(on_space, status, robots);
+  host.set_patronus(patronus_host, status, robots);
   Ok(StatusCode::OK)
 }
 

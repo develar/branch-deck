@@ -53,8 +53,8 @@ pub struct RobotStatsOutput {
 pub fn robot_stats(context: &RepoContext, args: &RobotStatsArgs, environment: &Environment) -> Result<RobotStatsOutput, CliError> {
   let service = patronus_service(environment)?;
   let space = context
-    .space_repository()?
-    .ok_or_else(|| CliError::new(ErrorCode::NotOnSpace, "The repository is not on Space: Patronus has no robots of it"))?;
+    .patronus_repository()?
+    .ok_or_else(|| CliError::new(ErrorCode::NotPatronus, "Patronus does not land the repository: it has no robots of it"))?;
   // the baseline and its upstream from the remotes the Space repository was read with: one `symbolic-ref` and one
   // `for-each-ref` more; the GitHub repository of the branches only for a baseline of another remote than origin
   let baseline = context.baseline()?;
@@ -70,7 +70,7 @@ pub fn robot_stats(context: &RepoContext, args: &RobotStatsArgs, environment: &E
   let source = RobotStatsSource {
     service: &service,
     cache: &cache,
-    repository: &space.name,
+    repository: &space.url,
     target: &target,
     branch_prefix: &context.prefix,
     reads: None,
@@ -83,7 +83,7 @@ pub fn robot_stats(context: &RepoContext, args: &RobotStatsArgs, environment: &E
     PatronusAvailability::Available => None,
     PatronusAvailability::Error { message } => Some(message.clone()),
     PatronusAvailability::NotLoggedIn => Some("Patronus rejected the Space token: run ./safePush.cmd once to log in again".to_string()),
-    PatronusAvailability::NotPatronus => Some("The repository is not on Space".to_string()),
+    PatronusAvailability::NotPatronus => Some("Patronus does not land the repository".to_string()),
   };
   let Some(stats) = result.stats else {
     return Err(match result.availability {

@@ -527,7 +527,7 @@ export function getBranchReviewItems(branch: Branch): BranchActionItem[] {
   // the push keeps its place where the branch has one, as Rust decides it (`PushSlot`)
   const slot = getPushSlot(branch.name)
   if (slot !== null && slot.none !== true) {
-    // offered until Patronus says the repository is not on Space: disabled with what it waits for before its answer
+    // offered until Patronus says the repository is off Patronus: disabled with what it waits for before its answer
     items.push(...present(getSafePushMenuItem(branch, undefined, hostsWholeStackNow(branch.name))))
     // the push of the button alone: its second way is in "⋯"; a first push that Safe Push and Create Pull Request make
     // is disabled with why, so the title bar keeps its buttons where they are when the answers that decide it come

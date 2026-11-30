@@ -168,6 +168,6 @@ const EMPTY_CONFIG: RepositoryConfig = {
   primary: null,
   primaryProblem: null,
   detectedGithubRepository: null,
-  landingDefault: { route: "pullRequest", onSpace: false },
+  landingDefault: { route: "pullRequest", patronusDefault: false },
   seq: 0,
 }

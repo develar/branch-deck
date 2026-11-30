@@ -107,7 +107,7 @@ fn a_safe_push_of_a_review_runs_only_where_the_session_offers_it_and_each_blocke
     ),
     (
       disabled(ActionBlocker::NoTarget),
-      ErrorCode::NotOnSpace,
+      ErrorCode::NotPatronus,
       "Patronus pushes into a branch of origin: the baseline is none",
     ),
     (
@@ -124,7 +124,7 @@ fn a_safe_push_of_a_review_runs_only_where_the_session_offers_it_and_each_blocke
       ErrorCode::ReviewRefused,
       "GitHub takes no review of its author: #103 is the user's own",
     ),
-    (SafePushOffer::NoSafePush, ErrorCode::NotOnSpace, "Patronus merges no pull request of this repository"),
+    (SafePushOffer::NoSafePush, ErrorCode::NotPatronus, "Patronus merges no pull request of this repository"),
     (
       SafePushOffer::NoPullRequest,
       ErrorCode::NoPullRequest,

@@ -26,8 +26,11 @@ pub const REVIEW_CHECK_UNAVAILABLE: &str = "The review check of Patronus is unav
 
 /// What the pre-check of a branch is about: its commits on the target
 pub struct ReviewSubject<'a> {
-  pub project_key: &'a str,
+  /// The repository alias or its URL, which Patronus finds it by (`PreMergeCheckRequest::repository`)
   pub repository: &'a str,
+  /// The name of the Space repository, when `origin` is on Space: only there a branch has a merge request of Space,
+  /// looked up by it
+  pub space_name: Option<&'a str>,
   pub target_branch: &'a str,
   /// The pushed name, e.g. `user/virtual/IJPL-1`
   pub source_branch: &'a str,
@@ -108,9 +111,12 @@ impl PatronusService {
   }
 
   /// The open merge request of the branch: a found one is kept for the session, none is asked again after 5 minutes
-  /// (or on a recheck)
+  /// (or on a recheck); none off Space (`ReviewSubject::space_name`)
   async fn merge_request(&self, subject: &ReviewSubject<'_>, recheck: bool) -> Result<Option<MergeRequestDto>, ActionError> {
-    let key = merge_request_key(subject.repository, subject.source_branch, subject.target_branch);
+    let Some(space_name) = subject.space_name else {
+      return Ok(None);
+    };
+    let key = merge_request_key(space_name, subject.source_branch, subject.target_branch);
     if let Some((fetched_at, found)) = self.caches.merge_requests.get(&key)
       && (found.is_some() || (!recheck && fetched_at.elapsed() < NO_MERGE_REQUEST_TTL))
     {
@@ -119,7 +125,7 @@ impl PatronusService {
     let token = self.action_token()?;
     let response = self
       .client()
-      .find_merge_requests(&token.value, subject.repository, subject.source_branch, subject.target_branch)
+      .find_merge_requests(&token.value, space_name, subject.source_branch, subject.target_branch)
       .await;
     let found = self.settle(response, &token.stamp).map_err(availability_message)?.into_iter().next();
     self.caches.merge_requests.insert(key, (Instant::now(), found.clone()));
@@ -129,8 +135,7 @@ impl PatronusService {
 
 const fn check_request<'a>(subject: &ReviewSubject<'a>, review_key: Option<&'a str>, pull_request: Option<GitHubPullRequestDto<'a>>) -> PreMergeCheckRequest<'a> {
   PreMergeCheckRequest {
-    space_project_key: subject.project_key,
-    space_repository_name: subject.repository,
+    repository: subject.repository,
     target_branch: subject.target_branch,
     commits: subject.commits,
     space_review_key: review_key,

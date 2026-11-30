@@ -30,7 +30,7 @@ use patronus::review_readiness::{evaluates_pull_request, review_readiness};
 use patronus::service::PatronusService;
 use sha2::{Digest, Sha256};
 use sync_core::github_repository::GitHubRepository;
-use sync_core::patronus::SpaceRepository;
+use sync_core::patronus::PatronusRepository;
 use sync_utils::span::in_current_span;
 use sync_utils::timestamp::unix_now;
 use tracing::{debug, instrument};
@@ -44,7 +44,7 @@ const NOT_REQUIRED_TTL_SECONDS: u32 = 600;
 
 /// Where the branches of a repository go for Patronus
 pub struct ReadinessRepository<'a> {
-  pub space: &'a SpaceRepository,
+  pub space: &'a PatronusRepository,
   /// The GitHub repository the branches are reviewed in; None for a repository only on Space
   pub github: Option<&'a GitHubRepository>,
   /// The branch a robot pushes into, e.g. `master`
@@ -57,7 +57,7 @@ pub struct ReadinessRepository<'a> {
 /// What `branch_review_readiness` is asked with, owned: as the reads of every host compose it (`readiness_inputs`)
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReadinessInputs {
-  pub space: SpaceRepository,
+  pub space: PatronusRepository,
   pub github: Option<GitHubRepository>,
   /// The branch of origin the baseline tracks, e.g. `master`
   pub target: String,
@@ -82,7 +82,7 @@ impl ReadinessInputs {
 /// the caller resolved (`ServiceFactSources::readiness_inputs`): every tip is a commit id (the session asks what its
 /// view holds); the branches are named under `branch_prefix`, which the host resolved
 pub fn readiness_inputs(
-  space: SpaceRepository,
+  space: PatronusRepository,
   github: Option<GitHubRepository>,
   branch_prefix: &str,
   baseline: &str,
@@ -249,8 +249,8 @@ async fn ask(
 ) -> Result<PatronusReviewRequirement, PatronusAvailability> {
   let source_branch = source_branch(repository.branch_prefix, branch).map_err(|message| PatronusAvailability::Error { message })?;
   let subject = ReviewSubject {
-    project_key: &repository.space.project_key,
-    repository: &repository.space.name,
+    repository: &repository.space.url,
+    space_name: repository.space.space.as_ref().map(|space| space.name.as_str()),
     target_branch: repository.target,
     source_branch: &source_branch,
     commits: &input.commits,
@@ -337,8 +337,7 @@ pub fn review_answer_key(identity: &str, repository: &ReadinessRepository<'_>, p
   };
   field("review_answer.v1");
   field(identity);
-  field(&repository.space.project_key);
-  field(&repository.space.name);
+  field(&repository.space.url);
   field(repository.target);
   field(&paths.len().to_string());
   for path in paths {

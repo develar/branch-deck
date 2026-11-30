@@ -457,7 +457,7 @@ describe("the order of the branch menu", () => {
     expect(findMenuItem(groupsOf("auth"), "patronus")).toBeUndefined()
   })
 
-  it("starts with the push off Space, where Rust offers no start of Patronus", () => {
+  it("starts with the push off Patronus, where Rust offers no start of Patronus", () => {
     setBranches(synced("auth", null, unpushed))
     offerOnly("auth", ...LANDING_BRANCH.filter(id => !["safe-push", "safe-push-with-profile", "dry-run", "check-approvals"].includes(id)))
     expect(idsOf("auth")[0]).toEqual(["push"])

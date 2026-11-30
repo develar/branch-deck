@@ -17,7 +17,7 @@ pub struct NextStepSummary {
   /// The row of the table of the next step (openspec/specs/branch/next-step/spec.md): `0` waits for a fact, `1` has nothing to
   /// start, `1′` needs a branch outside what the Safe Push lands, `2`/`3` a restart, `5`/`5′` a pull request into
   /// another base, `6` a draft, `7` to `10` the approvals that count are missing, `8′`/`10′` the wait GitHub tells while
-  /// Patronus can't judge them, `11` a Safe Push; `no slot` off Space
+  /// Patronus can't judge them, `11` a Safe Push; `no slot` off Patronus
   pub row: String,
   /// `pending`, `unavailable`, `settled`, `needs_branch`, `after_landing` (every need of its start is landing in a running
   /// Safe Push: it starts after it, `lands_after`), `with_stack` (a branch of a stack that forks whose every need is one of

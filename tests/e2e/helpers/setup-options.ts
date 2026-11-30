@@ -123,7 +123,7 @@ export const SetupRepoOptionsSchema = z.object({
   /**
    * What the fake Patronus answers the session's lists and polls (`PatronusRobotsFixture` of `patronus-helpers.ts`),
    * set before the first sync
-   * Default: undefined - the repository is not on Space
+   * Default: undefined - the repository is off Patronus
    */
   patronus: z.any().optional(),
 
@@ -165,7 +165,7 @@ export const SetupRepoOptionsSchema = z.object({
   /**
    * The route of the repository into master and the GitHub repository `origin` pushes to (`{ setting, gitHub? }`, see
    * `TestRepositoryBuilder.setLanding`), set before the first sync
-   * Default: undefined - unset: off Space the pull request, `origin` pushes to its own path
+   * Default: undefined - unset: off Patronus the pull request, `origin` pushes to its own path
    */
   landing: z.object({ setting: z.enum(["patronus", "push", "pull-request"]).nullable(), gitHub: z.string().optional() }).optional(),
 

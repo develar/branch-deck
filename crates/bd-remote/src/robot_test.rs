@@ -262,7 +262,7 @@ fn robot_without_a_token_or_space_asks_nothing() {
 
   git(&space.repo, &["remote", "set-url", "origin", space.repo.path().to_str().unwrap()]);
   let (exit_code, output) = space.robot(&["auth"]);
-  assert_error(&output, exit_code, (4, "not_on_space"));
+  assert_error(&output, exit_code, (4, "not_patronus"));
   assert_eq!(space.fake.list_calls.load(std::sync::atomic::Ordering::SeqCst), 0);
 }
 

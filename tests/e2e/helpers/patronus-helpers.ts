@@ -172,7 +172,7 @@ export function buildsNeverStarted(robotId: string) {
 export function startRequest(branchName: string, patch: Partial<PatronusStartRequest> = {}): PatronusStartRequest {
   return {
     type: "ROBOT_WEB_UI",
-    repository: "repository",
+    repository: "https://git.jetbrains.team/e2e/repository.git",
     sourceBranch: `refs/heads/user-name/virtual/${branchName}`,
     targetBranch: "master",
     mode: "REBASE_AUTOSQUASH",

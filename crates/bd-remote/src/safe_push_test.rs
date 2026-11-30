@@ -525,7 +525,7 @@ fn without_a_token_or_space_nothing_runs() {
 
   git(&space.repo, &["remote", "set-url", "origin", space.remote.path().to_str().unwrap()]);
   let (exit_code, output) = space.run(&["auth"]);
-  assert_error(&output, exit_code, (4, "not_on_space"));
+  assert_error(&output, exit_code, (4, "not_patronus"));
   assert_eq!(space.fake.list_calls.load(Ordering::SeqCst), 0);
 }
 

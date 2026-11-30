@@ -108,7 +108,7 @@ pub(crate) struct Caches {
   full_lists: Cache<(String, ListKey), (Instant, Listed)>,
   /// By robot id; a finished robot does not change any more
   pub(crate) details: Cache<String, (Instant, crate::actions::CachedDetails)>,
-  /// By `project/repository/target`: the answer of `robot-start-supported`
+  /// By `repository/target`: the answer of `robot-start-supported`
   pub(crate) start_supported: Cache<String, (Instant, Result<crate::client::StartSupportedDto, String>)>,
   /// By `repository/target/tip/base`, of a repository only on Space: the review requirement and how long it holds
   pub(crate) reviews: Cache<String, (Instant, Duration, domain_types::patronus::PatronusReviewRequirement)>,

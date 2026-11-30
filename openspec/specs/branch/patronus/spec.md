@@ -221,25 +221,41 @@ the session asks Patronus about the pull request a review window shows, as the r
 
 ## Requirements
 
-### Requirement: Reading robots: The repository is the Space repository origin pushes to
+### Requirement: Reading robots: The repository is the one origin pushes to, on Space or on GitHub
 
-The repository MUST be the Space repository `origin` pushes to (`git remote get-url --push origin`): SSH, scp-like and
-HTTPS URLs of `git.jetbrains.team/<project>/<repository>`.
+The repository MUST be the one `origin` pushes to (`git remote get-url --push origin`): SSH, scp-like and HTTPS URLs
+of `git.jetbrains.team/<project>/<repository>` and of `github.com/<owner>/<repository>`. Every request of Patronus
+MUST name it by its URL, `https://<host>/<owner>/<repository>.git` without the user, the credentials and the port
+(`repository`), never by the coordinates of Space: the start, the profiles, the robots and the pre-check.
 
 #### Scenario: SSH, scp-like and HTTPS URLs of Space
 - **WHEN** the push URL of `origin` is an SSH, scp-like or HTTPS URL of `git.jetbrains.team/<project>/<repository>`
 - **THEN** it names the Space repository of the robots
   [@test] crates/sync-core/src/patronus_test.rs (`parses_space_remote_urls`)
 
-### Requirement: Reading robots: Another host is not on Space, without a request
+#### Scenario: One URL of the repository on Space or on GitHub
+- **WHEN** the push URL of `origin` is any form of a URL of Space or of github.com
+- **THEN** the requests name the repository by one URL of it
+  [@test] crates/sync-core/src/patronus_test.rs (`names_a_repository_of_space_or_github_by_its_url`)
+  [@test] crates/patronus/src/actions_test.rs (`the_profiles_are_asked_by_the_url_of_the_repository`)
+  [@test] crates/patronus/src/review_test.rs (`no_merge_request_is_looked_up_when_no_approval_is_needed`)
 
-Another host, a local path or no `origin` MUST be "not on Space" without a request; the answer MUST be cached for 10
-minutes, so a poll starts no git process.
+### Requirement: Reading robots: Another host is off Patronus, without a request
 
-#### Scenario: A remote outside Space
+Another host, a local path, no `origin`, or a github.com repository that neither the committed Space settings name as
+their mirror nor `branchdeck.landing` names Patronus for MUST be "off Patronus" without a request; the answer MUST be
+cached for 10 minutes, so a poll starts no git process.
+
+#### Scenario: A remote off Patronus
 - **WHEN** `origin` is on another host or a local path, or there is no `origin`
-- **THEN** the repository is "not on Space" and no request is sent
+- **THEN** the repository is "off Patronus" and no request is sent
   [@test] crates/sync-core/src/patronus_test.rs (`rejects_remote_urls_outside_space`)
+
+#### Scenario: A repository of GitHub that Patronus lands
+- **WHEN** `origin` is on github.com
+- **THEN** Patronus lands it as the mirror of the committed Space settings, or where `branchdeck.landing` names Patronus
+- **AND** another repository of GitHub is "off Patronus"
+  [@test] crates/sync-core/src/patronus_test.rs (`finds_the_repository_patronus_lands_of_origin`)
 
 #### Scenario: A poll within the cached answer
 - **GIVEN** the answer was read less than 10 minutes ago
@@ -572,15 +588,15 @@ The refresh button and the list after a `/patronus` comment MUST always ask, and
 - **AND** a sync or a focus during a list joins it
   [@test] crates/remote-facts/src/scheduler_test.rs (`the_refresh_button_and_a_start_during_a_list_ask_once_more_after_it`)
 
-### Requirement: Load on Patronus: A repository not on Space is asked again only by the refresh button
+### Requirement: Load on Patronus: A repository off Patronus is asked again only by the refresh button
 
-A repository that answered "not on Space" MUST be asked again only by the refresh button.
+A repository that answered "off Patronus" MUST be asked again only by the refresh button.
 
-#### Scenario: A repository that is not on Space
-- **GIVEN** a repository answered "not on Space"
+#### Scenario: A repository that is off Patronus
+- **GIVEN** a repository answered "off Patronus"
 - **WHEN** a sync or a focus comes
 - **THEN** it is not asked again until the refresh button
-  [@test] crates/remote-facts/src/scheduler_test.rs (`does_not_ask_again_for_a_repository_that_is_not_on_space_until_the_refresh_button`)
+  [@test] crates/remote-facts/src/scheduler_test.rs (`does_not_ask_again_for_a_repository_that_is_not_patronus_until_the_refresh_button`)
 
 ### Requirement: Load on Patronus: The running robots are polled only while one of them runs
 
@@ -1111,13 +1127,13 @@ Nothing MUST hover in: the state MUST stay in the Status cell where the eye read
 - **THEN** the state stays in the Status cell and the step in the slot
   [@test] tests/e2e/patronus/patronus.spec.ts (`should restart a failed robot from its row, the state staying in the Status cell`)
 
-### Requirement: Robot of a row: No slot outside Space, an empty one for a branch that can't be pushed
+### Requirement: Robot of a row: No slot off Patronus, an empty one for a branch that can't be pushed
 
-A repository that is not on Space MUST have no slot; a branch that can't be pushed (an error, no commits) MUST have an
+A repository that is off Patronus MUST have no slot; a branch that can't be pushed (an error, no commits) MUST have an
 empty one.
 
-#### Scenario: A repository that is not on Space
-- **WHEN** the repository is not on Space
+#### Scenario: A repository that is off Patronus
+- **WHEN** the repository is off Patronus
 - **THEN** its rows have no Safe Push slot
 
 #### Scenario: A branch that can't be pushed
@@ -4538,6 +4554,16 @@ without one, for the code owners of the changes.
 - **THEN** it asks the pre-check without a pull request, for the code owners of the changes
   [@test] tests/e2e/patronus/patronus-actions.spec.ts (`should offer to create the pull request the approvals count in, and no start Patronus would fail`, `should ask the code owner Patronus names, and the row then awaits the review in the pull request`)
 
+### Requirement: Code-owner review: Off Space no Space merge request is looked up
+
+Only an `origin` on Space MUST look up a merge request of Space: a branch of a repository on GitHub has none.
+
+#### Scenario: A repository on GitHub whose branch needs approvals
+- **GIVEN** `origin` is on github.com and the pre-check needs approvals
+- **WHEN** the review of a branch is asked
+- **THEN** no merge request of Space is looked up
+  [@test] crates/patronus/src/review_test.rs (`no_merge_request_is_looked_up_off_space`)
+
 ### Requirement: Code-owner review: Missing approvals are the steps of the next step
 
 The readiness MUST be the next step's ([Next Step](../next-step/spec.md)): missing approvals are its steps (Create Pull
@@ -4761,7 +4787,7 @@ approval can count (its `approvalState` is not `notEligible`). A member without 
 
 ### Requirement: The readiness of a request: No reviewer groups without an answer that needs approvals
 
-The view MUST have no groups while Patronus doesn't answer (`unavailable`, a repository not on Space), when the changes
+The view MUST have no groups while Patronus doesn't answer (`unavailable`, a repository off Patronus), when the changes
 need no approval, and for a pull request into another branch: the owners of the `OWNERSHIP` files stay.
 
 #### Scenario: No answer, or no approval needed
@@ -5339,8 +5365,8 @@ start runs over the host of the route its plan decided.
   [@test] crates/operations/src/cover_test.rs (`a_push_that_waited_for_what_it_needs_more_is_decided_on_the_robots_as_patronus_has_them_then`)
 
 #### Scenario: A start over the host of its route
-- **WHEN** a start of a branch the last sync had not lands by a robot of Patronus once admitted, off Space
-- **THEN** it is refused `not_on_space` before anything is pushed
+- **WHEN** a start of a branch the last sync had not lands by a robot of Patronus once admitted, off Patronus
+- **THEN** it is refused `not_patronus` before anything is pushed
   [@test] crates/operations/src/cover_test.rs (`a_start_whose_plan_once_admitted_lands_by_a_robot_runs_over_the_host_of_patronus`)
 
 #### Scenario: A plan that needs more a second time
@@ -5939,7 +5965,7 @@ of both hosts, `operations::push::execute_push`).
 ### Requirement: Pushing into a branch whose Safe Push runs: The push reads the user's robots first as it starts
 
 The push MUST read the user's robots first: one full list asked as it starts, while it waits for the rewrites before it
-and the running sync, asked anew as a background request, never answered by a list kept for the page; none off Space,
+and the running sync, asked anew as a background request, never answered by a list kept for the page; none off Patronus,
 without a token, while Patronus fails or its requests back off, as `brd push` reads its holds. No network request MUST run under the
 repository lock.
 
@@ -5955,7 +5981,7 @@ repository lock.
   [@test] crates/operations/src/rewrite_test.rs (`a_push_asks_the_robots_while_it_waits_for_the_first_sync`)
 
 #### Scenario: No request while Patronus can't be asked
-- **WHEN** the repository is off Space, there is no token, or Patronus fails or its requests back off
+- **WHEN** the repository is off Patronus, there is no token, or Patronus fails or its requests back off
 - **THEN** the push sends no request
   [@test] crates/patronus/src/service_test.rs (`the_checks_send_nothing_while_the_requests_back_off`)
 
@@ -6715,7 +6741,7 @@ Patronus".
 
 ### Requirement: Landing overview: When Patronus can't answer the footer line is a quiet hint
 
-When Patronus can't answer, the line MUST be a quiet hint instead, never a toast. A repository that is not on Space MUST
+When Patronus can't answer, the line MUST be a quiet hint instead, never a toast. A repository that is off Patronus MUST
 have no line.
 
 #### Scenario: The Safe Push CLI is not logged in
@@ -6734,10 +6760,10 @@ have no line.
 - **WHEN** Patronus can't answer for another reason
 - **THEN** the line is "Patronus: <the error>"
 
-#### Scenario: A repository not on Space
-- **WHEN** the repository is not on Space
+#### Scenario: A repository off Patronus
+- **WHEN** the repository is off Patronus
 - **THEN** the footer has no line of Patronus
-  [@test] tests/e2e/patronus/patronus.spec.ts (`should say nothing for a repository that is not on Space`)
+  [@test] tests/e2e/patronus/patronus.spec.ts (`should say nothing for a repository that is off Patronus`)
 
 ## User Experience
 

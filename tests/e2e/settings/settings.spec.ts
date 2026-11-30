@@ -65,7 +65,7 @@ const TALLEST_REPOSITORY_CONFIG: RepositoryConfig = {
   primary: null,
   primaryProblem: null,
   detectedGithubRepository: { fullName: "acme/app", source: "spaceMirror" },
-  landingDefault: { route: "pullRequest", onSpace: false },
+  landingDefault: { route: "pullRequest", patronusDefault: false },
   seq: 0,
 }
 

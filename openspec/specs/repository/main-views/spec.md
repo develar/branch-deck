@@ -429,12 +429,12 @@ Refresh MUST ask again whatever the age of the lists, and tell its failure (`not
 
 ### Requirement: Landing: A read nobody asked for tells its failure as the state of the view
 
-A read nobody asked for MUST tell its failure as the state of the view: not on Space, the Safe Push CLI not logged in
+A read nobody asked for MUST tell its failure as the state of the view: off Patronus, the Safe Push CLI not logged in
 (Copy Command; no Period then), Patronus failing, no Safe Push in the period; kept numbers of a failing Patronus say
 they are of an earlier read.
 
-#### Scenario: Not logged in and not on Space
-- **WHEN** the Safe Push CLI is not logged in, or the repository is not on Space
+#### Scenario: Not logged in and off Patronus
+- **WHEN** the Safe Push CLI is not logged in, or the repository is off Patronus
 - **THEN** the view says so as its state, with Copy Command and no Period for the CLI not logged in
   [@test] tests/e2e/landing/statistics.spec.ts (`should say why there are no statistics`)
 

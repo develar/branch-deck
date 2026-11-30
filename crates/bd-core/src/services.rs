@@ -20,7 +20,7 @@ use repository_model::moved_remote::MovedRemoteAsk;
 use repository_model::session::SessionKey;
 use std::sync::Arc;
 use sync_core::github_repository::GitHubRepository;
-use sync_core::patronus::{SpaceRepository, no_target_message};
+use sync_core::patronus::{PatronusRepository, no_target_message};
 use sync_utils::timestamp::unix_now;
 
 /// How `bd` names itself to Patronus, GitHub and YouTrack
@@ -76,7 +76,7 @@ pub struct BdServices {
   /// `None` without a Space token: Patronus answers `not_logged_in`
   pub patronus: Option<Arc<PatronusService>>,
   pub github: Arc<GitHubService>,
-  pub space: Option<SpaceRepository>,
+  pub space: Option<PatronusRepository>,
   pub github_repository: Option<GitHubRepository>,
   /// The branch the robots push into and a pull request goes into, as the sync found it (`SyncReport::target_branch`);
   /// `None` for a baseline without one
@@ -127,7 +127,7 @@ impl ServiceHost for BdServices {
     Ok(Arc::clone(&self.github))
   }
 
-  fn space_repository<'a>(&'a self, _key: &'a SessionKey) -> Read<'a, Result<Option<SpaceRepository>, ApiError>> {
+  fn patronus_repository<'a>(&'a self, _key: &'a SessionKey) -> Read<'a, Result<Option<PatronusRepository>, ApiError>> {
     Box::pin(std::future::ready(Ok(self.space.clone())))
   }
 
@@ -140,7 +140,7 @@ impl ServiceHost for BdServices {
     let target = self
       .target
       .clone()
-      .ok_or_else(|| ApiError::new(ErrorCode::NotOnSpace, no_target_message(baseline, self.github_repository.as_ref())));
+      .ok_or_else(|| ApiError::new(ErrorCode::NotPatronus, no_target_message(baseline, self.github_repository.as_ref())));
     Box::pin(std::future::ready(target))
   }
 

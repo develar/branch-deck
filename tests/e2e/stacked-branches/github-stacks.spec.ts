@@ -10,7 +10,7 @@ import { runAndWaitForAnswer } from "../helpers/sync-helpers"
 import { waitForStepFacts } from "../helpers/wait-helpers"
 
 // the `stacked_chain` template: oauth on login on auth and docs alone, none pushed. The repository lands by a merge of the pull
-// request on GitHub (`branchdeck.landing=pull-request`), off Space: the straight chain is a stack of GitHub
+// request on GitHub (`branchdeck.landing=pull-request`), off Patronus: the straight chain is a stack of GitHub
 // (docs/design/github-stacks.md), each layer's pull request into the branch of the one below it
 const LANDING = { setting: "pull-request", gitHub: "acme/monorepo" } as const
 

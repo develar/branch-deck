@@ -48,7 +48,7 @@ export function describeRequestReview(pullRequest: PullRequestView): string {
 /**
  * What the popover says of the code owners while Patronus can't name them: asked and not answered yet (`null`, where
  * Patronus answers for the repository), a check that failed (`unavailable`), one that doesn't tell yet (`unknown`);
- * null once it named them, where none is needed, and off Space
+ * null once it named them, where none is needed, and off Patronus
  */
 export function describeCodeOwnersFact(readiness: ReviewReadiness | null, patronus: boolean): string | null {
   if (readiness === null) {

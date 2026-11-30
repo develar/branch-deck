@@ -13,7 +13,7 @@ import type { TestRepositoryBuilder } from "../helpers/test-repository"
 import { closeToast, landPastTheTimeOfAToast } from "../helpers/toast-helpers"
 import { waitForStepFacts, expectClosed, openTooltip } from "../helpers/wait-helpers"
 
-// the `issue_links` template: 7 branches off Space, none pushed; JIRA-456 has 3 commits. The repository lands by a push
+// the `issue_links` template: 7 branches off Patronus, none pushed; JIRA-456 has 3 commits. The repository lands by a push
 // of the copy into master (`branchdeck.landing=push`), its GitHub the fake one of acme/monorepo with no pull request
 
 const BRANCH = "JIRA-456"

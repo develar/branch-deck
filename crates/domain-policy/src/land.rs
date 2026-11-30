@@ -44,7 +44,7 @@
 //! default only one that skips the review) are read here too.
 //!
 //! `decide` is the dispatcher of the route of the repository (`LandFacts::route`, `landing_route::route`): the robot of
-//! Patronus decides here (a Patronus named off Space refused first; on the pull-request route while Patronus lands the
+//! Patronus decides here (a Patronus named for an `origin` neither on Space nor on github.com refused first; on the pull-request route while Patronus lands the
 //! repository, or no merge on GitHub lands into its target: `merges_on_github`), a push of the copy into the target and
 //! a merge of the pull request on GitHub in `land_direct`. Both read the
 //! subject part of here: what lands (`branch_lands`, `stack_lands`), what the table alone refuses (`table_blocker`), the
@@ -465,7 +465,7 @@ pub fn decide(facts: &LandFacts<'_>, land: &Land) -> LandDecision {
 }
 
 /// The start of the robot of Patronus (module docs); `gate` the gate of a route that names Patronus, whose refusal comes
-/// first (Patronus named off Space)
+/// first (Patronus named for an `origin` neither on Space nor on github.com)
 fn decide_robot(facts: &LandFacts<'_>, land: &Land, gate: Option<&RouteGate>) -> LandDecision {
   let mut decision = LandDecision::default();
   let safe_push = land.mode != PatronusPushMode::DryRun;

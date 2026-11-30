@@ -7,7 +7,7 @@ import { finishedSyncCount, waitForSyncComplete } from "../helpers/sync-helpers"
 import { TEST_SERVER_URL } from "../helpers/test-server-url"
 import { openTooltip } from "../helpers/wait-helpers"
 
-// the `issue_links` template, off Space: unset, its route is the pull request; JIRA-456 has 3 commits
+// the `issue_links` template, off Patronus: unset, its route is the pull request; JIRA-456 has 3 commits
 
 test.describe("Settings → Landing", () => {
   test("should land the repository by a push into master once chosen, the main window taking the step, and back to the default", async ({
@@ -31,7 +31,7 @@ test.describe("Settings → Landing", () => {
     await expect(group.getByRole("button")).toHaveText(["Safe Push", "Push", "Pull Request"])
     // unset: the default of the host of origin, which the line says
     await expect(group.getByRole("button", { name: "Pull Request" })).toHaveAttribute("aria-pressed", "true")
-    await expect(route.getByTestId("setting-landing-source")).toHaveText("Pull Request by default: the repository is not on Space")
+    await expect(route.getByTestId("setting-landing-source")).toHaveText("Pull Request by default: the repository is neither on Space nor its GitHub mirror")
     // off Patronus the pull requests of a straight stack are a stack of GitHub (docs/design/github-stacks.md)
     await expect(route).toContainText("Its pull request lands each piece, merged on GitHub; a straight stack is a stack of GitHub")
     // the push size limit of every push stays; the robots are a setting of the app, on All repositories
@@ -57,7 +57,7 @@ test.describe("Settings → Landing", () => {
     // Reset: the value goes from .git/config, the default again, and the row has no push into master
     const reset = route.getByRole("button", { name: "Reset" })
     await reset.hover()
-    await expect(openTooltip(window)).toHaveText("Removes it from .git/config: back to Pull Request, the default off Space")
+    await expect(openTooltip(window)).toHaveText("Removes it from .git/config: back to Pull Request, the default off Patronus")
     syncs = await finishedSyncCount(page)
     await reset.click()
     await expect(group.getByRole("button", { name: "Pull Request" })).toHaveAttribute("aria-pressed", "true")
@@ -68,7 +68,7 @@ test.describe("Settings → Landing", () => {
     await expect(findBranchRow(page, "JIRA-456").getByTestId("safe-push-button")).toHaveCount(0)
   })
 
-  test("should refuse a route for every repository, which would break the repositories off Space", async ({ page, setupRepo }) => {
+  test("should refuse a route for every repository, which would break the repositories off Patronus", async ({ page, setupRepo }) => {
     const repo = await setupRepo("issue_links")
     const window = await openSettingsWindow(page, { page: "landing" })
     // the tab of every repository has no control of the route at all

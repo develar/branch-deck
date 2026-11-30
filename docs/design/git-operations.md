@@ -5421,7 +5421,7 @@ on Space when `branchdeck.githubRepository` names none, the sync's one `cat-file
    baseline first (D3a; a refusal of GitHub is a warning, and a push the remote then refuses leaves the retarget done),
    leases each ref on the remote head the sync saw (`ExpectRemote::OfSession`; `--expect-remote` names the lease of its
    one branch) and holds what the rules of the app hold: a branch that stays local, a Safe Push that runs on it or on a
-   branch or whole stack that lands its commits ("Robot span"; best effort: off Space, without a token or an answer,
+   branch or whole stack that lands its commits ("Robot span"; best effort: off Patronus, without a token or an answer,
    nothing is held), a merged Safe Push that landed it whole, a build the sync did not make.
 2. What each intent covers does what the rule says (`push_refusals.rs`: `domain_policy::push::push_plan` over
    `derive::with_push_states`, `derive::alone_push_of`, `stack_branch_along` for the stack branch of a root), and where

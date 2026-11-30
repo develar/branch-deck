@@ -337,7 +337,7 @@ pub fn push(context: &RepoContext, args: &PushArgs, environment: &Environment) -
   let github = Arc::new(github_service(context, environment));
   let repository = github_repository(&synced.report);
   // no Safe Push runs on an unapplied branch, and its pull request stays as it was: nothing is asked of the remote
-  let space = if args.unapplied { None } else { context.space_repository().ok().flatten() };
+  let space = if args.unapplied { None } else { context.patronus_repository().ok().flatten() };
   let patronus = space.as_ref().and_then(|_| patronus_service(environment).ok()).map(Arc::new);
   let sources = BdServices {
     patronus: patronus.clone(),
@@ -384,7 +384,7 @@ pub fn push(context: &RepoContext, args: &PushArgs, environment: &Environment) -
   let target = base_on_remote(&synced.baseline, STACK_REMOTE).to_string();
   let services = {
     let github = repository.map(|repository| (Arc::clone(&github), repository));
-    let mut services = start_services(context, patronus, space.map_or_default(|space| space.name), github, target, &synced.baseline)?;
+    let mut services = start_services(context, patronus, space.map_or_default(|space| space.url), github, target, &synced.baseline)?;
     services.push.remote.clone_from(&run.remote);
     services
   };

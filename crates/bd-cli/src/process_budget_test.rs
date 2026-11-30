@@ -368,7 +368,7 @@ fn a_sync_with_the_prefix_of_the_config() {
 /// `brd status` of the synced branches: HEAD, the grouping, whose one listing has the virtual tips too, the stack
 /// setting and the descriptions from the one `git config` of the command, and the remotes of the command (`remote -v`),
 /// which the listing and the push URL of `origin` share: whether Patronus is asked what merged Safe Pushes landed
-/// (`landed_by`); not on Space here
+/// (`landed_by`); off Patronus here
 #[test]
 fn a_status() {
   let repo = repo_with_branches();
@@ -401,7 +401,7 @@ fn a_status_of_a_forking_stack() {
 /// stack, the tips, the remote tips, the remotes and the descriptions from the sync's report, the push URL of `origin`
 /// (for the Space and the GitHub repository) from the remotes of the command, which the sync took (`remote -v`, one
 /// `remote` for both), and the GitHub repository from the sync's report (`SyncReport::github`: no Space settings of a
-/// remote off Space); besides the push only the size check of the files the push adds (`log` and `cat-file`; the limit
+/// remote off Patronus); besides the push only the size check of the files the push adds (`log` and `cat-file`; the limit
 /// is the sync's `config`). A dry run moves nothing, so it reads no witness of its plan: the tips and the leases are the
 /// ones the plan was decided on
 #[test]
@@ -2257,7 +2257,7 @@ fn a_safe_push_start() {
   assert_safe_push_processes(&context, &with_more(&safe_push_check(), &[("cat-file", 1), ("for-each-ref", 4), ("log", 1), ("push", 1)]));
 }
 
-/// `brd land auth` with the flags `flags` sets, in a repository whose `origin` (off GitHub and off Space) has its master
+/// `brd land auth` with the flags `flags` sets, in a repository whose `origin` (off GitHub and off Patronus) has its master
 /// and that lands by a push into it: the context the command ran in, and what it answered
 fn land_by_push(flags: impl FnOnce(&mut LandArgs)) -> (RepoContext, LandOutput) {
   let (repo, remote) = repo_with_remote(&["(auth) Add login"]);
@@ -2273,7 +2273,7 @@ fn land_by_push(flags: impl FnOnce(&mut LandArgs)) -> (RepoContext, LandOutput) 
   (context, output)
 }
 
-/// `brd land auth --dry-run` of a repository that lands by a push into a remote off GitHub and off Space: the sync, then
+/// `brd land auth --dry-run` of a repository that lands by a push into a remote off GitHub and off Patronus: the sync, then
 /// what the push is decided on, nothing pushed
 #[test]
 fn a_land_check_by_a_push() {
@@ -2307,7 +2307,7 @@ fn a_land_by_a_push() {
 
 /// What `brd land auth --dry-run` runs by a push (`a_land_check_by_a_push`): the sync, with the remotes of the command and
 /// their push URLs (`remote -v`), from which the push URL of `origin` for Space comes too, and the trial of the landing
-/// gate in the session of the sync's report (`log`, `cat-file`, and one `log` of the lost bindings); no Space settings of a remote off Space, no fetch, no
+/// gate in the session of the sync's report (`log`, `cat-file`, and one `log` of the lost bindings); no Space settings of a remote off Patronus, no fetch, no
 /// check against the newest target: a push is its own
 const LAND_CHECK: &[(&str, u32)] = &[
   ("cat-file", 2),

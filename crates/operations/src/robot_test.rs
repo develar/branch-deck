@@ -587,7 +587,7 @@ async fn held_restart() -> HeldRestart {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_restart_admitted_while_the_session_refuses_it_holds_what_it_lands_so_a_safe_push_of_its_branch_waits_for_it() {
   use crate::events::NoEvents;
-  use crate::push::push_test::on_space;
+  use crate::push::push_test::patronus_host;
   use crate::registry::registry_test::operations_until;
   use domain_types::error::{ApiError, ErrorCode};
   use domain_types::operation::Plan;
@@ -595,7 +595,7 @@ async fn a_restart_admitted_while_the_session_refuses_it_holds_what_it_lands_so_
   use repository_model::facts::FactResult;
   use std::sync::atomic::{AtomicBool, Ordering};
   let mut held = held_restart().await;
-  let (fake, services) = on_space().await;
+  let (fake, services) = patronus_host().await;
   let services = Arc::new(services);
   let (registry, key) = (held.fixture.registry.clone(), held.fixture.key.clone());
   let sessions = Arc::clone(registry.sessions());

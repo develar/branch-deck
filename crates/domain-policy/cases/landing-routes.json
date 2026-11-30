@@ -161,7 +161,7 @@
     "spec": ["openspec/specs/branch/landing-routes/spec.md#merge", "openspec/specs/branch/next-step/spec.md#the-table:merge", "openspec/specs/cli/agent-cli/spec.md#brd-land"],
     "given": {
       "route": "pullRequest",
-      "notOnSpace": true,
+      "notPatronus": true,
       "readiness": "notAsked",
       "pullRequest": {
         "mergeState": "CLEAN"
@@ -186,7 +186,7 @@
     "spec": ["openspec/specs/branch/landing-routes/spec.md#merge", "openspec/specs/cli/agent-cli/spec.md#brd-land", "openspec/specs/branch/next-step/spec.md#the-table:merge"],
     "given": {
       "route": "pullRequest",
-      "notOnSpace": true,
+      "notPatronus": true,
       "readiness": "notAsked",
       "pullRequest": {
         "mergeState": "BLOCKED",
@@ -212,7 +212,7 @@
     "spec": ["openspec/specs/branch/landing-routes/spec.md#merge", "openspec/specs/cli/agent-cli/spec.md#brd-land", "openspec/specs/branch/next-step/spec.md#the-table:merge′"],
     "given": {
       "route": "pullRequest",
-      "notOnSpace": true,
+      "notPatronus": true,
       "readiness": "notAsked",
       "pullRequest": {
         "mergeState": "BLOCKED",
@@ -239,7 +239,7 @@
     "spec": ["openspec/specs/branch/landing-routes/spec.md#merge", "openspec/specs/cli/agent-cli/spec.md#brd-land", "openspec/specs/branch/next-step/spec.md#the-table:merge″"],
     "given": {
       "route": "pullRequest",
-      "notOnSpace": true,
+      "notPatronus": true,
       "readiness": "notAsked",
       "pullRequest": {
         "mergeState": "BLOCKED",
@@ -266,7 +266,7 @@
     "spec": ["openspec/specs/branch/landing-routes/spec.md#merge", "openspec/specs/cli/agent-cli/spec.md#brd-land", "openspec/specs/branch/next-step/spec.md#the-table:pr"],
     "given": {
       "route": "pullRequest",
-      "notOnSpace": true,
+      "notPatronus": true,
       "readiness": "notAsked"
     },
     "expect": {
@@ -289,7 +289,7 @@
     "spec": ["openspec/specs/branch/landing-routes/spec.md#merge", "openspec/specs/cli/agent-cli/spec.md#brd-land", "openspec/specs/branch/next-step/spec.md#the-table:pr"],
     "given": {
       "route": "pullRequest",
-      "notOnSpace": true,
+      "notPatronus": true,
       "readiness": "notAsked",
       "pullRequest": {
         "state": "merged",

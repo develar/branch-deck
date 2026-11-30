@@ -163,7 +163,7 @@ pub fn safe_push_refusal(number: u32, offer: SafePushOffer) -> Option<ApiError> 
   let refusal = |code: ErrorCode, words: String| Some(ApiError::new(code, format!("{words}: nothing was approved or started")));
   let reason = match offer {
     SafePushOffer::NoPullRequest => return refusal(ErrorCode::NoPullRequest, format!("The repository lists no pull request #{number} to review")),
-    SafePushOffer::NoSafePush => return refusal(ErrorCode::NotOnSpace, "Patronus merges no pull request of this repository".to_owned()),
+    SafePushOffer::NoSafePush => return refusal(ErrorCode::NotPatronus, "Patronus merges no pull request of this repository".to_owned()),
     SafePushOffer::Offered(Availability::Disabled { reason }) => reason,
     SafePushOffer::Offered(Availability::Enabled | Availability::Running { .. } | Availability::Queued { .. } | Availability::Waits { .. }) => return None,
   };
@@ -171,7 +171,7 @@ pub fn safe_push_refusal(number: u32, offer: SafePushOffer) -> Option<ApiError> 
     ActionBlocker::Pending { fact: StepFact::Patronus } => refusal(ErrorCode::PlanChanged, "Waits for the answer of Patronus".to_owned()),
     ActionBlocker::TargetUnread => refusal(ErrorCode::PlanChanged, "Reading the branch Patronus pushes into".to_owned()),
     ActionBlocker::Cached => refusal(ErrorCode::PlanChanged, "Waits for the first sync: the rows are the frame of an earlier run".to_owned()),
-    ActionBlocker::NoTarget => refusal(ErrorCode::NotOnSpace, "Patronus pushes into a branch of origin: the baseline is none".to_owned()),
+    ActionBlocker::NoTarget => refusal(ErrorCode::NotPatronus, "Patronus pushes into a branch of origin: the baseline is none".to_owned()),
     ActionBlocker::OtherBase { number, base, target } => refusal(
       ErrorCode::PullRequestOtherBase,
       format!("Patronus starts a Safe Push only from a pull request into {target}: #{number} goes into {base}"),
@@ -501,10 +501,10 @@ impl Review<'_> {
   async fn patronus(&self) -> Result<(Arc<patronus::service::PatronusService>, String), ApiError> {
     let space = self
       .services
-      .space_repository(self.key)
+      .patronus_repository(self.key)
       .await?
-      .ok_or_else(|| ApiError::new(ErrorCode::NotOnSpace, "The repository is not on Space: Patronus can't merge the pull request"))?;
-    Ok((self.services.patronus(self.key)?, space.name))
+      .ok_or_else(|| ApiError::new(ErrorCode::NotPatronus, "Patronus does not land the repository: it can't merge the pull request"))?;
+    Ok((self.services.patronus(self.key)?, space.url))
   }
 }
 

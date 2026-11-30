@@ -66,6 +66,8 @@ pub struct FakePatronus {
   /// The robots whose problems were asked, in order
   pub problem_calls: Mutex<Vec<String>>,
   pub start_supported_calls: AtomicU32,
+  /// The queries of the `robot-start-supported` requests, in order
+  pub start_supported_queries: Mutex<Vec<HashMap<String, String>>>,
   /// The bodies of the start requests, in order
   pub starts: Mutex<Vec<serde_json::Value>>,
   /// Patronus refuses every start (400) with this description, after logging its body in `starts`; the other requests
@@ -117,6 +119,8 @@ pub struct FakePatronus {
   pub checked_review_keys: Mutex<Vec<Option<String>>>,
   /// The `githubPullRequest` of the pre-checks, in order (null without one)
   pub checked_pull_requests: Mutex<Vec<serde_json::Value>>,
+  /// The `repository` of the pre-checks, in order
+  pub checked_repositories: Mutex<Vec<serde_json::Value>>,
   /// The newest commit of each pre-check, in order: the tip of the branch it is about
   pub checked_tips: Mutex<Vec<String>>,
   /// Answers a pre-check before everything else: the test server answers it for the branch whose tip the request
@@ -792,8 +796,9 @@ pub fn router(fake: Arc<FakePatronus>) -> axum::Router {
     )
     .route(
       "/app/rest/v1/robot-start-supported",
-      get(|State(fake): State<Arc<FakePatronus>>| async move {
+      get(|State(fake): State<Arc<FakePatronus>>, Query(query): Query<HashMap<String, String>>| async move {
         fake.start_supported_calls.fetch_add(1, Ordering::SeqCst);
+        fake.start_supported_queries.lock().unwrap().push(query);
         if let Some(hook) = fake.on_start_options.lock().unwrap().as_ref() {
           hook();
         }
@@ -816,6 +821,7 @@ pub fn router(fake: Arc<FakePatronus>) -> axum::Router {
         let required = fake.review_required.load(Ordering::SeqCst) && !(review_key.is_some() && fake.review_approved.load(Ordering::SeqCst));
         fake.checked_review_keys.lock().unwrap().push(review_key);
         fake.checked_pull_requests.lock().unwrap().push(body["githubPullRequest"].clone());
+        fake.checked_repositories.lock().unwrap().push(body["repository"].clone());
         // the commits are newest first
         let tip = body["commits"][0]["hash"].as_str().unwrap_or_default().to_string();
         fake.checked_tips.lock().unwrap().push(tip);

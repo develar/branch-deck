@@ -1145,7 +1145,7 @@ test.describe("Review window", () => {
     await expectClosed(page.getByRole("menu"))
     // another client asks for it anyway: refused before the approval
     expect(await repo.invoke("prepare", { repositoryPath: repo.path, intent: approveAndLand(OLD.number, OLD.headRefOid) })).toEqual(
-      refusedReview("not_on_space", "Patronus merges no pull request of this repository"),
+      refusedReview("not_patronus", "Patronus merges no pull request of this repository"),
     )
     expect(await gitHubRequests(repo, "POST", "pulls", "*", "reviews")).toEqual([])
   })

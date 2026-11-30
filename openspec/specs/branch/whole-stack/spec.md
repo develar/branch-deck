@@ -1401,7 +1401,7 @@ overview said.
   [@test] tests/e2e/stack-island/stack-island.spec.ts (`should start the whole stack from the island's ⋯ and with S on its header and on its root's row, the popover at the header`)
 
 #### Scenario: A stack that lands in pieces, a straight chain
-- **WHEN** the whole stack holds a parked branch, all of the root is in master, the repository is off Space (no step in the slot), or the stack is a straight chain
+- **WHEN** the whole stack holds a parked branch, all of the root is in master, the repository is off Patronus (no step in the slot), or the stack is a straight chain
 - **THEN** the row of the root keeps its own step: a parked branch lands the stack in pieces, a landed root offers no start as every landed branch, and the last branch of a chain shows its Safe Push, which is the whole stack
   [@test] crates/repository-model/src/derive_test.rs (`the_root_of_a_stack_that_forks_hosts_its_whole_stack_its_node_the_whole_stacks`)
   [@test] src/hooks/useBranchContextActions.test.ts (`leads with Safe Push Whole Stack (S), as its slot, once, and offers the root's own start as Safe Push Root Only and Dry Run Root Only, without a key`)

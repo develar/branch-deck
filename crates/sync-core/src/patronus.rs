@@ -1,10 +1,12 @@
-//! The git side of Patronus: which Space repository (`git.jetbrains.team`) the virtual branches are pushed to. The HTTP side is
-//! the `patronus` crate.
+//! The git side of Patronus: which repository the virtual branches are pushed to and Patronus lands, on Space
+//! (`git.jetbrains.team`) or on GitHub, where Space mirrors it. The HTTP side is the `patronus` crate.
 
 use crate::baseline::{BaselineUpstream, resolve_baseline_upstream_with};
-use crate::github_repository::{GitHubRepository, parse_github_repository};
+use crate::config_snapshot::ConfigSnapshot;
+use crate::github_repository::{GitHubRepository, parse_github_repository, read_space_mirror};
 use crate::push::PUSH_REMOTE;
 use crate::remote_url::{origin_push_url, parse_remote_url, split_owner_and_name};
+use domain_types::landing_route::LandingSetting;
 use domain_types::patronus::{PatronusReviewRequirement, ReviewPathsSource};
 use git_executor::git_command_executor::GitCommandExecutor;
 use git_ops::commit_files::read_commit_files_cached;
@@ -21,8 +23,61 @@ pub const SPACE_GIT_HOST: &str = "git.jetbrains.team";
 pub struct SpaceRepository {
   /// e.g. `ij`
   pub project_key: String,
-  /// e.g. `ultimate`; Patronus names the repository by it
+  /// e.g. `ultimate`; the merge requests of Space are found by it
   pub name: String,
+}
+
+/// A repository Patronus lands, as its requests name it
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PatronusRepository {
+  /// The push URL of `origin` as `https://<host>/<path>.git`, without the user, the credentials and the port: Patronus
+  /// finds the repository by it, on Space and on GitHub (`repository` of its requests)
+  pub url: String,
+  /// The Space repository, when `origin` is on Space: only there a branch has a merge request of Space
+  pub space: Option<SpaceRepository>,
+}
+
+/// Where `origin` pushes to, as the route and Patronus see it (`patronus_origin_of`)
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PatronusOrigin {
+  /// Neither Space nor github.com: Patronus lands nothing there
+  Other,
+  /// A repository on github.com that no committed Space settings name as their mirror: Patronus lands it only when
+  /// `branchdeck.landing` names it
+  GitHub,
+  /// A repository on Space, or the github.com repository the committed Space settings name as their mirror: Patronus
+  /// lands it unless `branchdeck.landing` names another route
+  Patronus,
+}
+
+impl PatronusOrigin {
+  /// Patronus can land a repository of this host (`LandingRemote::patronus_host`): Space or github.com
+  pub const fn is_patronus_host(self) -> bool {
+    !matches!(self, Self::Other)
+  }
+
+  /// Patronus lands the repository unless the setting names another route (`LandingRemote::patronus_default`)
+  pub const fn is_patronus_default(self) -> bool {
+    matches!(self, Self::Patronus)
+  }
+
+  /// Patronus lands the repository under `setting` (`None`: unset; `LandingSetting::patronus_lands`)
+  pub fn lands(self, setting: Option<LandingSetting>) -> bool {
+    LandingSetting::patronus_lands(setting, self.is_patronus_host(), self.is_patronus_default())
+  }
+}
+
+/// Where the push URL `url` of `origin` is, with `mirror`, the GitHub repository the committed Space settings name
+/// (`read_space_mirror`; only asked for a github.com `origin`): no process
+pub fn patronus_origin_of(url: &str, mirror: impl FnOnce() -> anyhow::Result<Option<GitHubRepository>>) -> anyhow::Result<PatronusOrigin> {
+  if parse_space_repository(url).is_some() {
+    return Ok(PatronusOrigin::Patronus);
+  }
+  let Some(repository) = parse_github_repository(url) else {
+    return Ok(PatronusOrigin::Other);
+  };
+  let mirrored = mirror()?.is_some_and(|mirror| mirror.full_name().eq_ignore_ascii_case(&repository.full_name()));
+  Ok(if mirrored { PatronusOrigin::Patronus } else { PatronusOrigin::GitHub })
 }
 
 /// The Space repository of a remote URL: `ssh://git@git.jetbrains.team/ij/ultimate.git`,
@@ -39,10 +94,52 @@ pub fn parse_space_repository(url: &str) -> Option<SpaceRepository> {
   })
 }
 
-/// The Space repository `origin` pushes to (the virtual branches are pushed to origin); None when it is not on Space. One
-/// `remote get-url`; a caller that read the URL (`origin_push_url`) parses it (`parse_space_repository`)
-pub fn find_space_repository(git_executor: &GitCommandExecutor, repository_path: &str) -> anyhow::Result<Option<SpaceRepository>> {
-  Ok(origin_push_url(git_executor, repository_path)?.as_deref().and_then(parse_space_repository))
+/// The repository Patronus would know by the remote URL `url`: one on Space or on github.com, named as
+/// `https://<host>/<owner>/<name>.git` (`PatronusRepository::url`); None for another host or a local path. Whether
+/// Patronus lands it is `PatronusOrigin::lands`
+pub fn parse_patronus_repository(url: &str) -> Option<PatronusRepository> {
+  let space = parse_space_repository(url);
+  let (host, owner, name) = match (&space, parse_github_repository(url)) {
+    (Some(space), _) => (SPACE_GIT_HOST, space.project_key.clone(), space.name.clone()),
+    (None, Some(github)) => ("github.com", github.owner, github.name),
+    (None, None) => return None,
+  };
+  Some(PatronusRepository {
+    url: format!("https://{host}/{owner}/{name}.git"),
+    space,
+  })
+}
+
+/// The repository Patronus lands of `origin` (the virtual branches are pushed to origin): one on Space, or one on
+/// github.com that the committed Space settings name as their mirror or `setting` names Patronus for; None for another.
+/// No process: `url` is the push URL of `origin`, `mirror` reads the Space settings for a github.com `origin` only
+pub fn patronus_repository_of(
+  url: &str,
+  setting: Option<LandingSetting>,
+  mirror: impl FnOnce() -> anyhow::Result<Option<GitHubRepository>>,
+) -> anyhow::Result<Option<PatronusRepository>> {
+  let lands = match setting {
+    // the setting names Patronus: the mirror tells nothing more
+    Some(LandingSetting::Patronus) => patronus_origin_of(url, || Ok(None))?.lands(setting),
+    setting => patronus_origin_of(url, mirror)?.lands(setting),
+  };
+  Ok(if lands { parse_patronus_repository(url) } else { None })
+}
+
+/// The repository Patronus lands of `origin` (`patronus_repository_of`): one `remote get-url --push`, and for a
+/// github.com `origin` one `git config` and, without `branchdeck.landing`, one `cat-file` of the Space settings
+pub fn find_patronus_repository(git_executor: &GitCommandExecutor, repository_path: &str) -> anyhow::Result<Option<PatronusRepository>> {
+  let Some(url) = origin_push_url(git_executor, repository_path)? else {
+    return Ok(None);
+  };
+  if parse_space_repository(&url).is_some() {
+    return Ok(parse_patronus_repository(&url));
+  }
+  if parse_github_repository(&url).is_none() {
+    return Ok(None);
+  }
+  let setting = ConfigSnapshot::read(git_executor, repository_path)?.landing()?;
+  patronus_repository_of(&url, setting, || read_space_mirror(git_executor, repository_path))
 }
 
 /// The branch the robots push into and a pull request goes into, for an action: `target_branch_of` the upstream of

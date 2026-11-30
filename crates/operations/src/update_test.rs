@@ -662,7 +662,7 @@ async fn a_rewrite_during_the_check_of_an_update_waits_behind_it_and_runs_on_wha
   assert_eq!(fixture.clone.git(&["rev-parse", "HEAD~2"]), fixture.upstream.head());
 }
 
-/// Push to master lands the copy of a piece into the target of a repository that lands by a push, off Space and off
+/// Push to master lands the copy of a piece into the target of a repository that lands by a push, off Patronus and off
 /// GitHub; Update Project follows under the start's guard, not as a second operation: its local baseline tracking ref
 /// already names the pushed copy, so there is no second fetch; its replay drops the original commit whose copy landed
 /// (an empty change on the new baseline), leaving only what is built on the branch

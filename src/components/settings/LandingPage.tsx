@@ -79,7 +79,7 @@ export function LandingPage() {
 
 /** The route an unset `branchdeck.landing` means, with why, as a line names it */
 function defaultRouteText(landingDefault: LandingDefault): string {
-  return `${landingRouteLabel(landingDefault.route)}, the default ${landingDefault.onSpace ? "on Space" : "off Space"}`
+  return `${landingRouteLabel(landingDefault.route)}, the default ${landingDefault.patronusDefault ? "on Space or its GitHub mirror" : "off Patronus"}`
 }
 
 /**

@@ -94,7 +94,7 @@ fn the_first_push_of_a_branch_its_landing_pushes_is_left_to_the_landing() {
   let first = facts(Some(PushAction::Create));
   assert_eq!(push_slot(&first), slot(NONE, None, Some(FirstPush::Landing { patronus: true })));
   let github_only = push_slot(&PushSlotFacts {
-    patronus: PatronusAnswer::NotOnSpace,
+    patronus: PatronusAnswer::NotPatronus,
     ..first
   });
   assert_eq!((github_only.row, github_only.first), (NONE, Some(FirstPush::Landing { patronus: false })));
@@ -125,7 +125,7 @@ fn the_first_push_of_a_branch_its_landing_pushes_is_left_to_the_landing() {
     "a closed one is no live pull request"
   );
   let alone = push_slot(&PushSlotFacts {
-    patronus: PatronusAnswer::NotOnSpace,
+    patronus: PatronusAnswer::NotPatronus,
     listing: Listing::Unlisted { why: None },
     ..first
   });
@@ -155,7 +155,7 @@ fn a_first_push_waits_for_the_answers_and_names_the_one_to_come() {
   let waits = row(RowPushKind::None, PushShape::Own, Some(StepFact::Patronus));
   assert_eq!(pending, slot(waits, None, Some(FirstPush::Waits { fact: StepFact::Patronus })));
   let listing = push_slot(&PushSlotFacts {
-    patronus: PatronusAnswer::NotOnSpace,
+    patronus: PatronusAnswer::NotPatronus,
     listing: Listing::Loading,
     ..first
   });

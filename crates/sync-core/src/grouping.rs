@@ -2,7 +2,7 @@
 //! (`BranchGrouping`): what `brd status`, `brd robot` and the other reads of `bd` start from.
 
 use crate::baseline::BaselineUpstream;
-use crate::repo_facts::{BaselineListing, Remotes, landing_remote_of, read_baseline_listing};
+use crate::repo_facts::{BaselineListing, Remotes, landing_remote_of, origin_of, read_baseline_listing};
 use crate::sync::prepare_branches_for_ui;
 use anyhow::Result;
 use branch_integration::common::ListedBranch;
@@ -55,8 +55,9 @@ pub struct BranchGrouping {
   pub forest: StackForest,
   /// Where each branch with commits goes, as a sync places it; `None` without branches
   pub placements: Option<IndexMap<String, BranchStack>>,
-  /// What the route into master is decided on of git, from the push URLs of the listing (`landing_remote_of`), without
-  /// the setting, which is the config of the caller's command
+  /// What the route into master is decided on of git, from the push URLs of the listing and the committed Space settings
+  /// of a github.com `origin` (`landing_remote_of`, `origin_of`), without the setting, which is the config of the
+  /// caller's command
   pub landing: LandingRemote,
 }
 
@@ -116,7 +117,8 @@ pub fn group_commits_ahead_of_baseline_with(
       &empty_parent_states_listed(git_executor, repository_path, branch_prefix, &listed, &forest, read_only_detection(&baseline_branch))?,
     ))
   };
-  let landing = landing_remote_of(&remotes.push_urls, upstream.as_ref(), None);
+  let origin = origin_of(git_executor, repository_path, &remotes.push_urls)?;
+  let landing = landing_remote_of(&remotes.push_urls, upstream.as_ref(), None, origin);
   Ok(BranchGrouping {
     landing,
     head,

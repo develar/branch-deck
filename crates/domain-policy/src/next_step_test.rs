@@ -225,7 +225,7 @@ impl Fixture {
     })
   }
 
-  /// auth in a repository off Space that lands by a merge of the pull request on GitHub (its gate `merge`), its open
+  /// auth in a repository off Patronus that lands by a merge of the pull request on GitHub (its gate `merge`), its open
   /// pull request #7 into master on its tip `t1` with GitHub's `mergeStateStatus` `state`, every method and auto-merge
   /// allowed
   pub(crate) fn merging(merge: RouteGate, state: Option<MergeStateStatus>) -> Self {
@@ -1149,9 +1149,9 @@ fn a_stale_readiness_keeps_its_step_and_its_action_waits_for_the_new_answer() {
   assert_eq!((failed.step().row, failed.step().stale_readiness), (StepRow::Eleven, false));
 }
 
-/// A repository not on Space has no slot, and keeps the reasons of the subject for every surface
+/// A repository off Patronus has no slot, and keeps the reasons of the subject for every surface
 #[test]
-fn a_repository_not_on_space_has_no_slot_and_keeps_the_reasons_of_the_subject() {
+fn a_repository_not_patronus_has_no_slot_and_keeps_the_reasons_of_the_subject() {
   let off_space = Fixture::branch().with(|it| {
     it.robots_head = fresh(RobotsHead {
       availability: PatronusAvailability::NotPatronus,
@@ -1535,7 +1535,7 @@ fn a_push_to_master_stays_the_next_step_while_another_landing_is_in_flight() {
   assert_eq!(step.kind, StepKind::PushToBaseline { target: "master".to_owned() });
 }
 
-/// A repository off Space that lands by a merge of the pull request on GitHub takes the table of its route: no pull
+/// A repository off Patronus that lands by a merge of the pull request on GitHub takes the table of its route: no pull
 /// request is Create Pull Request… (`pr`), also one GitHub merged into another branch than the target (a parent's, which
 /// master lacks), with why, a mergeable one "Merge #7" (`merge`), required checks still running
 /// "Auto-Merge #7", an enabled auto-merge its wait (`merge′`, Cancel Auto-Merge), what holds the merge back its reason
@@ -1686,5 +1686,5 @@ fn a_subject_the_view_does_not_know_waits_for_the_view_or_shows_its_failure() {
   assert_eq!(answers.of_unknown(&FactState::Fresh), PatronusStanding::Pending);
   let logged_out = PatronusStanding::Answers(Some(StepFailure::NotLoggedIn));
   assert_eq!(logged_out.of_unknown(&FactState::Fresh), logged_out);
-  assert_eq!(PatronusStanding::NotOnSpace.of_unknown(&FactState::Fresh), PatronusStanding::NotOnSpace);
+  assert_eq!(PatronusStanding::NotPatronus.of_unknown(&FactState::Fresh), PatronusStanding::NotPatronus);
 }

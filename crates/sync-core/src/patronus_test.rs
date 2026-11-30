@@ -1,7 +1,12 @@
 use crate::baseline::BaselineUpstream;
 use crate::github_repository::GitHubRepository;
-use crate::patronus::{SpaceRepository, attribute_paths_by_ownership, needs_ownership_paths, no_target_message, parse_space_repository, required_target_branch, target_branch_of};
+use crate::patronus::{
+  PatronusOrigin, SpaceRepository, attribute_paths_by_ownership, find_patronus_repository, needs_ownership_paths, no_target_message, parse_patronus_repository,
+  parse_space_repository, patronus_origin_of, patronus_repository_of, required_target_branch, target_branch_of,
+};
+use domain_types::landing_route::LandingSetting;
 use domain_types::patronus::{PatronusReviewRequirement, PatronusReviewerGroup, ReviewPathsSource};
+use git_executor::git_command_executor::GitCommandExecutor;
 use git_ops::ownership::OwnershipRules;
 use test_utils::git_test_utils::TestRepo;
 
@@ -33,6 +38,99 @@ fn rejects_remote_urls_outside_space() {
   ] {
     assert_eq!(parse_space_repository(url), None, "{url}");
   }
+}
+
+/// Patronus finds a repository by its URL on Space and on GitHub: one form of it, whatever the remote writes, and none
+/// for another host or a local path
+#[test]
+fn names_a_repository_of_space_or_github_by_its_url() {
+  for url in [
+    "ssh://git@git.jetbrains.team/ij/ultimate.git",
+    "git@git.jetbrains.team:ij/ultimate",
+    "https://user:token@Git.JetBrains.Team/ij/ultimate.git",
+  ] {
+    let repository = parse_patronus_repository(url).expect(url);
+    assert_eq!(repository.url, "https://git.jetbrains.team/ij/ultimate.git", "{url}");
+    assert_eq!(repository.space.map(|space| space.name).as_deref(), Some("ultimate"), "{url}");
+  }
+  for url in [
+    "git@github.com:JetBrains/ultimate.git",
+    "https://x-access-token:secret@github.com/JetBrains/ultimate",
+    "ssh://git@ssh.github.com:443/JetBrains/ultimate.git",
+  ] {
+    let repository = parse_patronus_repository(url).expect(url);
+    assert_eq!(repository.url, "https://github.com/JetBrains/ultimate.git", "{url}");
+    assert_eq!(repository.space, None, "{url}");
+  }
+  for url in ["https://gitlab.example.com/acme/app.git", "/Users/me/ultimate", ""] {
+    assert_eq!(parse_patronus_repository(url), None, "{url}");
+  }
+}
+
+/// Patronus lands a repository on Space, and the github.com repository the committed Space settings name as their
+/// mirror, unless the setting names no route of it; another one of github.com only where the setting names Patronus;
+/// none elsewhere. The Space settings are read only for a github.com `origin` without the setting of Patronus
+#[test]
+fn patronus_lands_space_and_its_github_mirror_and_github_only_by_the_setting() {
+  let mirror = || Ok(Some(GitHubRepository::new("jetbrains", "Ultimate")));
+  let unread = || -> anyhow::Result<Option<GitHubRepository>> { panic!("the Space settings are not read") };
+  let url = |repository: Option<crate::patronus::PatronusRepository>| repository.map(|repository| repository.url);
+  let github = "git@github.com:JetBrains/ultimate.git";
+  let space = "ssh://git@git.jetbrains.team/ij/ultimate.git";
+  assert_eq!(patronus_origin_of(space, unread).unwrap(), PatronusOrigin::Patronus);
+  assert_eq!(patronus_origin_of(github, mirror).unwrap(), PatronusOrigin::Patronus);
+  assert_eq!(patronus_origin_of(github, || Ok(None)).unwrap(), PatronusOrigin::GitHub);
+  assert_eq!(
+    patronus_origin_of(github, || Ok(Some(GitHubRepository::new("JetBrains", "intellij-community")))).unwrap(),
+    PatronusOrigin::GitHub
+  );
+  assert_eq!(patronus_origin_of("https://gitlab.example.com/acme/app.git", unread).unwrap(), PatronusOrigin::Other);
+
+  let on_github = Some("https://github.com/JetBrains/ultimate.git".to_string());
+  assert_eq!(
+    url(patronus_repository_of(space, None, unread).unwrap()),
+    Some("https://git.jetbrains.team/ij/ultimate.git".to_string())
+  );
+  assert_eq!(url(patronus_repository_of(github, None, mirror).unwrap()), on_github);
+  assert_eq!(url(patronus_repository_of(github, Some(LandingSetting::PullRequest), mirror).unwrap()), on_github);
+  assert_eq!(url(patronus_repository_of(github, None, || Ok(None)).unwrap()), None);
+  assert_eq!(url(patronus_repository_of(github, Some(LandingSetting::Patronus), unread).unwrap()), on_github);
+  assert_eq!(
+    url(patronus_repository_of("https://gitlab.example.com/acme/app.git", Some(LandingSetting::Patronus), unread).unwrap()),
+    None
+  );
+}
+
+/// The repository Patronus lands of `origin`: one push URL for Space, then for github.com the config and the Space
+/// settings, which only the setting of Patronus spares
+#[test]
+fn finds_the_repository_patronus_lands_of_origin() {
+  let repo = TestRepo::new();
+  repo.create_commit("Initial commit", "README.md", "# Test");
+  let find = || {
+    let git = GitCommandExecutor::new().with_process_stats("test");
+    let found = find_patronus_repository(&git, repo.path_str()).unwrap().map(|repository| repository.url);
+    (found, git.process_stats().unwrap().total())
+  };
+  assert_eq!(find(), (None, 1));
+  repo.git(&["remote", "add", "origin", "ssh://git@git.jetbrains.team/ij/ultimate.git"]);
+  assert_eq!(find(), (Some("https://git.jetbrains.team/ij/ultimate.git".to_string()), 1));
+  repo.git(&["remote", "set-url", "origin", "git@github.com:JetBrains/ultimate.git"]);
+  assert_eq!(find(), (None, 3));
+  repo.create_commit(
+    "Settings",
+    ".space/repository-settings.json",
+    r#"{"mirror":{"url":"git@github.com:JetBrains/ultimate.git"}}"#,
+  );
+  assert_eq!(find(), (Some("https://github.com/JetBrains/ultimate.git".to_string()), 3));
+  repo.git(&["config", "branchdeck.landing", "pull-request"]);
+  assert_eq!(find(), (Some("https://github.com/JetBrains/ultimate.git".to_string()), 3));
+  repo.git(&["config", "branchdeck.landing", "patronus"]);
+  repo.git(&["rm", "-q", ".space/repository-settings.json"]);
+  repo.git(&["commit", "-q", "-m", "No Space"]);
+  assert_eq!(find(), (Some("https://github.com/JetBrains/ultimate.git".to_string()), 2));
+  repo.git(&["remote", "set-url", "origin", "https://gitlab.example.com/acme/app.git"]);
+  assert_eq!(find(), (None, 1));
 }
 
 fn upstream(remote: &str, branch: &str) -> BaselineUpstream {

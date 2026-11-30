@@ -15,8 +15,8 @@ pub const LANDING_CONFIG_KEY: &str = "branchdeck.landing";
 /// `LandingSetting::agent_pull_request_off`)
 pub const AGENT_PULL_REQUEST_OFF_UNDER_PUSH: &str = "The route into master is Push (branchdeck.landing): the work lands without a pull request";
 
-/// The route a repository names (`branchdeck.landing`); unset, the route is Patronus on Space and the pull request
-/// elsewhere (`domain_policy::landing_route::route`)
+/// The route a repository names (`branchdeck.landing`); unset, the route is Patronus for a repository on Space or its
+/// GitHub mirror, and the pull request elsewhere (`domain_policy::landing_route::route`)
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
@@ -42,11 +42,20 @@ impl LandingSetting {
     }
   }
 
-  /// The route of a repository that names none: Patronus where `origin` pushes to Space (the monorepo must not lose
-  /// Safe Push to a missing key), the pull request elsewhere; never a push, which only the user names
+  /// The route of a repository that names none: Patronus where `origin` pushes to Space or to the GitHub mirror of the
+  /// committed Space settings (`LandingRemote::patronus_default`; the monorepo must not lose Safe Push to a missing
+  /// key), the pull request elsewhere; never a push, which only the user names
   #[must_use]
-  pub const fn default_for(on_space: bool) -> Self {
-    if on_space { Self::Patronus } else { Self::PullRequest }
+  pub const fn default_for(patronus_default: bool) -> Self {
+    if patronus_default { Self::Patronus } else { Self::PullRequest }
+  }
+
+  /// Patronus lands the repository under `setting` (`None`: unset; `LandingRemote::patronus` in production): one on
+  /// Space or the GitHub mirror of the committed Space settings (`patronus_default`) always, as Patronus knows it
+  /// whatever the route; another one of github.com (`patronus_host`) only where the setting names Patronus
+  #[must_use]
+  pub fn patronus_lands(setting: Option<Self>, patronus_host: bool, patronus_default: bool) -> bool {
+    patronus_default || (patronus_host && setting == Some(Self::Patronus))
   }
 
   /// Why a coding agent pushes no branch and opens no pull request of its commits after the pick under this route, even
@@ -80,12 +89,18 @@ impl LandingSetting {
 pub struct LandingRemote {
   /// `branchdeck.landing`; `None` unset
   pub setting: Option<LandingSetting>,
-  /// The push URL of `origin` is a repository on Space (`git.jetbrains.team`), where Patronus lands
-  pub on_space: bool,
+  /// The push URL of `origin` is on a host whose repositories Patronus lands: Space, or github.com, where Space mirrors
+  /// them. `branchdeck.landing=patronus` is refused elsewhere
+  pub patronus_host: bool,
+  /// The push URL of `origin` is a repository on Space, or the github.com repository the committed Space settings name
+  /// as their mirror: unset, the route is Patronus (`LandingSetting::default_for`)
+  #[serde(default)]
+  pub patronus_default: bool,
   /// Patronus knows the repository, so its starts are offered from the first view of a session, waiting for its answer,
-  /// and none ever where it doesn't know it: that answer needs no request. In production it is `on_space`; it is a field
-  /// of its own only for the test seam of the E2E server (`SyncOptions::test_patronus`), whose fake Patronus knows
-  /// repositories whose `origin` is a local path, which `on_space`, the route, keeps saying are off Space
+  /// and none ever where it doesn't know it: that answer needs no request. In production Patronus lands it: on Space,
+  /// as the mirror of the Space settings, or on github.com where the setting names Patronus; it is a field of its own
+  /// only for the test seam of the E2E server (`SyncOptions::test_patronus`), whose fake Patronus knows repositories
+  /// whose `origin` is a local path, which `patronus_host`, the route, keeps saying Patronus lands nothing of
   #[serde(default)]
   pub patronus: bool,
   /// The GitHub repository the branches end up in, as git names it without a request (`LocalGitHub`): what the slots of
@@ -138,7 +153,7 @@ impl LocalGitHub {
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum LandingRoute {
-  /// A Safe Push of Patronus; refused off Space
+  /// A Safe Push of Patronus; refused where `origin` is neither on Space nor on github.com
   Patronus { gate: RouteGate },
   /// A push of the copy into the target on `remote` (the remote of the baseline; `None` for a local baseline, which the
   /// gate refuses), by the write access and the rules of the target as GitHub tells them

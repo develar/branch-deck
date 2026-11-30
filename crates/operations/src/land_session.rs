@@ -56,7 +56,7 @@ pub struct SessionStart {
   pub key: SessionKey,
   pub git: GitCommandExecutor,
   /// The service and the Space repository the robot of a comment is listed from; `new_api` as the settings say. `None`
-  /// for a run that starts no robot (a pull request, a review request) off Space or without a token
+  /// for a run that starts no robot (a pull request, a review request) off Patronus or without a token
   pub patronus: Option<Arc<PatronusService>>,
   pub space: String,
   pub new_api: bool,
@@ -407,7 +407,7 @@ impl StartHost for SessionStart {
   fn robots_since(&self, since: u32) -> Read<'_, Result<Vec<PatronusRobot>, ApiError>> {
     Box::pin(async move {
       let Some(patronus) = &self.patronus else {
-        return Err(ApiError::new(ErrorCode::NotOnSpace, "The repository is not on Space"));
+        return Err(ApiError::new(ErrorCode::NotPatronus, "Patronus does not land the repository"));
       };
       robots_since(patronus, &self.space, &self.key.prefix, self.new_api, since).await
     })
@@ -511,14 +511,14 @@ impl StartHost for SessionStart {
 /// robot of a `/patronus` comment is looked for
 ///
 /// # Errors
-/// What Patronus answered instead: an error, a token it rejected, a repository not on Space
+/// What Patronus answered instead: an error, a token it rejected, a repository off Patronus
 pub(crate) async fn robots_since(patronus: &PatronusService, space: &str, prefix: &str, new_api: bool, since: u32) -> Result<Vec<PatronusRobot>, ApiError> {
   let result = patronus.robots(space, prefix, &RobotsAsk::mine_since(since), false, new_api).await;
   match result.availability {
     PatronusAvailability::Available => Ok(result.robots),
     PatronusAvailability::Error { message } => Err(ApiError::new(ErrorCode::PatronusError, message)),
     PatronusAvailability::NotLoggedIn => Err(ApiError::new(ErrorCode::NotLoggedIn, "Patronus rejected the Space token")),
-    PatronusAvailability::NotPatronus => Err(ApiError::new(ErrorCode::NotOnSpace, "The repository is not on Space")),
+    PatronusAvailability::NotPatronus => Err(ApiError::new(ErrorCode::NotPatronus, "Patronus does not land the repository")),
   }
 }
 
@@ -529,23 +529,23 @@ pub(crate) async fn robots_since(patronus: &PatronusService, space: &str, prefix
 /// session, its robot looked for until it is listed
 ///
 /// # Errors
-/// A session that is not open or has no table yet, a repository not on Space, a baseline without a target (no branch
+/// A session that is not open or has no table yet, a repository off Patronus, a baseline without a target (no branch
 /// of `origin` or of the GitHub repository of the branches, `BranchTable::target_branch`), git failing
 pub async fn session_start(services: &dyn ServiceHost, sessions: &Arc<Sessions>, key: &SessionKey) -> Result<(SessionStart, StartServices), ApiError> {
   let space = services
-    .space_repository(key)
+    .patronus_repository(key)
     .await?
-    .ok_or_else(|| ApiError::new(ErrorCode::NotOnSpace, "The repository is not on Space: Patronus can't push it"))?;
+    .ok_or_else(|| ApiError::new(ErrorCode::NotPatronus, "Patronus does not land the repository: no robot can push it"))?;
   let patronus = services.patronus(key)?;
   let github = match services.github_repository(key).await? {
     Some(repository) => Some((services.github(key)?, repository)),
     None => None,
   };
-  start_of(services, sessions, key, Some((patronus, space.name)), github, Target::Required).await
+  start_of(services, sessions, key, Some((patronus, space.url)), github, Target::Required).await
 }
 
 /// What the creation of a pull request and a review request of the app run on (`session_start` without Patronus: they
-/// start no robot, off Space too); the Patronus service while there is one. Without the GitHub repository of the
+/// start no robot, off Patronus too); the Patronus service while there is one. Without the GitHub repository of the
 /// branches an effect that writes to GitHub fails, the push before it goes ("Continue on GitHub" of a pushed branch
 /// writes nothing)
 ///
@@ -577,8 +577,8 @@ async fn optional_services(
     Some(repository) => Some((services.github(key)?, repository)),
     None => None,
   };
-  let patronus = match services.space_repository(key).await {
-    Ok(Some(space)) => services.patronus(key).ok().map(|patronus| (patronus, space.name)),
+  let patronus = match services.patronus_repository(key).await {
+    Ok(Some(space)) => services.patronus(key).ok().map(|patronus| (patronus, space.url)),
     _ => None,
   };
   Ok((patronus, github))
@@ -611,7 +611,7 @@ async fn start_of(
   let (patronus, space) = patronus.map_or((None, String::new()), |(patronus, space)| (Some(patronus), space));
   // the target the sync of the table found, as every view of the session shows it: no git
   let target = match target {
-    Target::Required => target_branch.ok_or_else(|| ApiError::new(ErrorCode::NotOnSpace, no_target_message(&baseline, github.as_ref().map(|(_, repository)| repository))))?,
+    Target::Required => target_branch.ok_or_else(|| ApiError::new(ErrorCode::NotPatronus, no_target_message(&baseline, github.as_ref().map(|(_, repository)| repository))))?,
     Target::None => String::new(),
   };
   let (git, config_git, path) = (services.git(), services.config_git(key), key.worktree.clone());

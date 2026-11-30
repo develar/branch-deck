@@ -229,22 +229,24 @@ fn the_remotes_come_with_their_push_urls() {
 
 /// The landing remote of a sync of `repo` with the config it has now and the test seam of the E2E server
 /// (`test_patronus`), and how many git processes it cost beside the facts. Without the seam, as in production, Patronus
-/// knows exactly the repositories on Space
+/// knows exactly the repositories it lands (`LandingSetting::patronus_lands`)
 fn landing_of(repo: &TestRepo, test_patronus: Option<bool>) -> (LandingRemote, u32) {
   let facts = read_repo_facts(repo.git_executor(), repo.path_str(), "master", "test", None).unwrap();
   let config = ConfigSnapshot::read(repo.git_executor(), repo.path_str()).unwrap();
   let git = GitCommandExecutor::new().with_process_stats("test");
   let landing = facts.landing_remote(&git, repo.path_str(), &config, test_patronus).unwrap();
   if test_patronus.is_none() {
-    assert_eq!(landing.patronus, landing.on_space, "in production Patronus knows the repositories on Space: {landing:?}");
+    let lands = LandingSetting::patronus_lands(landing.setting, landing.patronus_host, landing.patronus_default);
+    assert_eq!(landing.patronus, lands, "in production Patronus knows the repositories it lands: {landing:?}");
   }
   (landing, git.process_stats().unwrap().total())
 }
 
-/// The route and the slots of the landing are decided on what the listing and the config read: the setting, `origin`
-/// on Space, the github.com repository the remote of the baseline pushes to and its branch, and the GitHub repository
-/// the branches end up in, from the first view: a local remote, a repository on GitHub, a mirror named in the config,
-/// Space with and without the mirror its committed settings name (one `cat-file`, only there), the word of the host
+/// The route and the slots of the landing are decided on what the listing and the config read: the setting, where
+/// `origin` pushes to, the github.com repository the remote of the baseline pushes to and its branch, and the GitHub
+/// repository the branches end up in, from the first view: a local remote, a repository on GitHub, the GitHub mirror of
+/// the committed Space settings, a mirror named in the config, Space with and without the mirror its committed settings
+/// name (one `cat-file`, only for Space and github.com), the word of the host
 #[test]
 fn the_landing_remote_is_read_with_the_facts_of_a_sync() {
   let repo = TestRepo::new();
@@ -254,7 +256,7 @@ fn the_landing_remote_is_read_with_the_facts_of_a_sync() {
   repo.git(&["config", "branch.master.remote", "origin"]);
   repo.git(&["config", "branch.master.merge", "refs/heads/master"]);
 
-  // a local remote: off Space, off GitHub, no process
+  // a local remote: off Patronus, off GitHub, no process
   let (local, processes) = landing_of(&repo, None);
   assert_eq!((local.patronus, local.github, local.push_repository, processes), (false, LocalGitHub::None, None, 0));
 
@@ -268,7 +270,8 @@ fn the_landing_remote_is_read_with_the_facts_of_a_sync() {
     facts.unwrap().landing_remote(repo.git_executor(), repo.path_str(), &config, None).unwrap(),
     LandingRemote {
       setting: Some(LandingSetting::Push),
-      on_space: false,
+      patronus_host: true,
+      patronus_default: false,
       patronus: false,
       github: LocalGitHub::Repository { name: "acme/app".to_string() },
       push_repository: Some("acme/app".to_string()),
@@ -276,6 +279,14 @@ fn the_landing_remote_is_read_with_the_facts_of_a_sync() {
       remote: Some("origin".to_string()),
     }
   );
+  repo.git(&["config", "--unset", "branchdeck.landing"]);
+  // github.com without Space settings: one `cat-file` that found none, the pull request by default; Patronus lands it
+  // only where the setting names it
+  let (github, processes) = landing_of(&repo, None);
+  assert_eq!((github.patronus_host, github.patronus_default, github.patronus, processes), (true, false, false, 1));
+  repo.git(&["config", "branchdeck.landing", "patronus"]);
+  let (named, _) = landing_of(&repo, None);
+  assert_eq!((named.patronus_default, named.patronus), (false, true));
   repo.git(&["config", "--unset", "branchdeck.landing"]);
 
   // a host that is no github.com, nothing configured: off GitHub, no process (GitHub is github.com, `crates/github`)
@@ -296,16 +307,27 @@ fn the_landing_remote_is_read_with_the_facts_of_a_sync() {
   repo.git(&["config", "remote.origin.pushurl", "https://git.jetbrains.team/ij/app.git"]);
   let (space, processes) = landing_of(&repo, None);
   assert_eq!(
-    (space.on_space, space.patronus, space.github, space.push_repository, processes),
+    (space.patronus_host, space.patronus, space.github, space.push_repository, processes),
     (true, true, LocalGitHub::None, None, 1)
   );
   // with the mirror its settings name
   repo.create_commit("Settings", ".space/repository-settings.json", r#"{"mirror":{"url":"https://github.com/acme/app.git"}}"#);
   let (space, processes) = landing_of(&repo, None);
   assert_eq!((space.github, processes), (LocalGitHub::Repository { name: "acme/app".to_string() }, 1));
+  // the GitHub mirror those settings name: Patronus lands it by default, as the Space repository; another repository of
+  // GitHub is no mirror of them
+  repo.git(&["config", "remote.origin.pushurl", "https://github.com/Acme/App.git"]);
+  let (mirror, processes) = landing_of(&repo, None);
+  assert_eq!(
+    (mirror.patronus_host, mirror.patronus_default, mirror.patronus, mirror.github, processes),
+    (true, true, true, LocalGitHub::Repository { name: "Acme/App".to_string() }, 1)
+  );
+  repo.git(&["config", "remote.origin.pushurl", "https://github.com/acme/other.git"]);
+  let (other, _) = landing_of(&repo, None);
+  assert_eq!((other.patronus_default, other.patronus), (false, false));
 
   // the test seam of the E2E server (its fake Patronus): its word on Patronus, the route of `origin` unchanged
   repo.git(&["config", "remote.origin.pushurl", "."]);
   let (faked, _) = landing_of(&repo, Some(true));
-  assert_eq!((faked.on_space, faked.patronus), (false, true));
+  assert_eq!((faked.patronus_host, faked.patronus), (false, true));
 }

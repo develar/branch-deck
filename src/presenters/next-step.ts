@@ -49,7 +49,7 @@ import { formatLandedWhole, formatReason } from "@/presenters/reasons"
 /**
  * The step as the slot shows it (`data-step`), a row of [the table](../../openspec/specs/branch/next-step/spec.md#the-table) by
  * the page's name: `none` row 1 (the Status cell says why), `pending` row 0 (a fact without an answer, or a read that
- * failed), `hidden` no slot (not on Space)
+ * failed), `hidden` no slot (off Patronus)
  */
 export type NextStepKind =
   | "hidden"

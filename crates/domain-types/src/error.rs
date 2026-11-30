@@ -252,8 +252,8 @@ pub enum ErrorCode {
   /// not in master yet; a start now lands them out of that order. Land the branch it needs first, remove the need
   /// (`brd need <branch> --remove <needed>`), or start anyway with `--allow-unlanded`
   UnlandedNeed,
-  /// `brd safe-push`: the repository is not on Space, or the baseline is not a branch of `origin`
-  NotOnSpace,
+  /// `brd safe-push`: the repository is off Patronus, or the baseline is not a branch of `origin`
+  NotPatronus,
   /// `brd safe-push`: no Space token for Patronus, it expired, or Patronus rejected it; the user runs `./safePush.cmd`
   /// once
   NotLoggedIn,
@@ -467,7 +467,7 @@ impl ErrorCode {
       | Self::MissingDeclaration
       | Self::GeneratedMergedByWords
       | Self::UnlandedNeed
-      | Self::NotOnSpace
+      | Self::NotPatronus
       | Self::NotLoggedIn
       | Self::PatronusRefused
       | Self::NoWriteAccess

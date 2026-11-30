@@ -174,7 +174,7 @@ impl ConfigSnapshot {
     }
   }
 
-  /// `branchdeck.landing`, `None` when unset (the route is then Patronus on Space, the pull request elsewhere); a `push`
+  /// `branchdeck.landing`, `None` when unset (the route is then Patronus on Space or its GitHub mirror, the pull request elsewhere); a `push`
   /// of the global or the system config is unset (`GLOBAL_PUSH_ROUTE_REASON`); an error for another value than the
   /// three, which refuses the sync as a wrong `branchdeck.resolveByWords` does
   pub fn landing(&self) -> Result<Option<LandingSetting>> {

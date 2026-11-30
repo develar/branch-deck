@@ -93,7 +93,7 @@ Date: 2026-10-28
 
 The work of a branch is done when it is in master ([Landing Work into Master](../../../../docs/design/landing.md)). In the
 IntelliJ monorepo it gets there by a Safe Push of Patronus. Elsewhere Branch Deck had no way into master: a branch
-outside Space had no next step, and an approved green pull request only waited.
+off Patronus had no next step, and an approved green pull request only waited.
 
 A repository now has a route into master, one of three: a robot of Patronus, a push of the copy of the branch into the
 branch of the baseline on its remote (a fast-forward of `master`), or a merge of its pull request on GitHub. The unit
@@ -176,7 +176,7 @@ every repository of the user that names no route would be a trap.
 
 A write of the route MUST go to the repository's own config: a global write is refused for every value, since it
 would apply to every repository without a route of its own (a `push` pushes into master, a `patronus` refuses every
-repository off Space, a `pull-request` takes Safe Push from the ones on Space). A hand-written global value SHALL still
+repository off Patronus, a `pull-request` takes Safe Push from the ones on Space). A hand-written global value SHALL still
 be removable.
 
 #### Scenario: A global write is refused, a global value removed
@@ -205,38 +205,49 @@ MUST follow the route: under Push it is off with its reason, in `brd workspace`,
 
 ### Requirement: Setting: Unset, the route follows the host of `origin`
 
-Unset, the route MUST be Patronus when the push URL of `origin` is on Space (`git.jetbrains.team`), and the pull
-request elsewhere; never a push. This is an exception to "a rule changes only by an explicit value"
-([Agent Workspace](../../cli/workspace/spec.md)): the host of `origin` does not change by itself, and the monorepo MUST
-NOT lose Safe Push to a missing key.
+Unset, the route MUST be Patronus when the push URL of `origin` is on Space (`git.jetbrains.team`) or is the
+github.com repository that the committed Space settings (`.space/repository-settings.json`) name as their mirror, and
+the pull request elsewhere; never a push. The host of `origin` does not change by itself, and the monorepo MUST NOT
+lose Safe Push to a missing key ([Agent Workspace](../../cli/workspace/spec.md), the exception).
 
 #### Scenario: Unset on Space and elsewhere
 - **GIVEN** `branchdeck.landing` is unset
-- **WHEN** the push URL of `origin` is on Space (`git.jetbrains.team`)
+- **WHEN** the push URL of `origin` is on Space (`git.jetbrains.team`), or is the GitHub mirror of the committed Space settings
 - **THEN** the route is Patronus
 - **AND** elsewhere it is the pull request, never a push
   [@test] crates/domain-policy/src/landing_route_test.rs (`the_setting_names_the_route_and_unset_it_follows_the_host`)
+  [@test] crates/sync-core/src/repo_facts_test.rs (`the_landing_remote_is_read_with_the_facts_of_a_sync`)
 
-### Requirement: Setting: Patronus named off Space is refused
+#### Scenario: Patronus lands the mirror always and another repository of GitHub only by the setting
+- **WHEN** Patronus is asked whether it lands the repository
+- **THEN** it lands one on Space or the GitHub mirror of the Space settings under every route
+- **AND** another repository of github.com only where `branchdeck.landing` names Patronus, and none elsewhere
+  [@test] crates/domain-policy/src/landing_route_test.rs (`patronus_lands_the_mirror_always_and_github_only_by_the_setting`)
+  [@test] crates/sync-core/src/patronus_test.rs (`patronus_lands_space_and_its_github_mirror_and_github_only_by_the_setting`)
 
-Patronus named off Space MUST be refused (`notOnSpace`).
+### Requirement: Setting: Patronus named for another host is refused
 
-#### Scenario: Patronus off Space
+Patronus named for an `origin` neither on Space nor on github.com MUST be refused (`notPatronus`). On github.com it
+MUST be the route: the Space settings may be gone, and Patronus finds the repository by its URL.
+
+#### Scenario: Patronus for another host
 - **GIVEN** `branchdeck.landing` is `patronus`
-- **WHEN** the push URL of `origin` is not on Space
-- **THEN** the route is refused (`notOnSpace`)
+- **WHEN** the push URL of `origin` is neither on Space nor on github.com
+- **THEN** the route is refused (`notPatronus`)
+- **AND** for a github.com `origin` the route is Patronus
   [@test] crates/domain-policy/src/landing_route_test.rs (`the_setting_names_the_route_and_unset_it_follows_the_host`)
 
 ### Requirement: Setting: One function names the default route
 
 One function MUST name the default (`LandingSetting::default_for`), for the rule and for Settings, whose read of the
 repository's settings tells it with its reason (`RepositoryConfig.landingDefault`: the route and whether `origin`
-pushes to Space) from the push URL of `origin` it reads for the detected GitHub repository, no process of its own.
+pushes to Space or to its GitHub mirror) from the push URL of `origin` it reads for the detected GitHub repository,
+and for a github.com `origin` one `cat-file` of the committed Space settings.
 
 #### Scenario: Settings tells the default and its reason
 - **WHEN** Settings reads the repository's settings with the route unset
-- **THEN** `RepositoryConfig.landingDefault` names the route of `LandingSetting::default_for` and whether `origin` pushes to Space
-- **AND** it comes from the push URL of `origin` read for the detected GitHub repository, no process of its own
+- **THEN** `RepositoryConfig.landingDefault` names the route of `LandingSetting::default_for` and whether `origin` pushes to Space or to its GitHub mirror
+- **AND** it comes from the push URL of `origin` read for the detected GitHub repository, and for a github.com `origin` from the Space settings
   [@test] crates/sync-core/src/repository_config_test.rs (`the_default_route_follows_the_host_of_origin_in_the_one_read_of_its_push_url`)
 
 ### Requirement: What a sync reads for it: The facts of git of the route need no process of their own
@@ -881,7 +892,7 @@ refused (`dryRunNeedsPatronus`).
 
 The start MUST merge on GitHub only while no robot of Patronus lands the repository and a merge there lands into its
 target (`land::merges_on_github`: Patronus answers that the repository is not its, or, before it answers, `origin` is
-not on Space (`land::patronus_lands`); the gate refuses neither a mirror nor a repository off GitHub); otherwise the
+off Patronus (`land::patronus_lands`); the gate refuses neither a mirror nor a repository off GitHub); otherwise the
 start stays the robot's, as before the routes.
 
 #### Scenario: The step by what GitHub and Patronus tell
@@ -891,7 +902,7 @@ start stays the robot's, as before the routes.
   [@test] crates/domain-policy/src/next_step_test.rs (`a_merge_of_the_pull_request_is_the_step_of_its_route_by_what_github_tells`)
 
 #### Scenario: Before Patronus answers
-- **WHEN** Patronus hasn't answered and `origin` is not on Space
+- **WHEN** Patronus hasn't answered and `origin` is off Patronus
 - **THEN** the merge is the start already, waiting for GitHub, as it stays after the answer
   [@test] crates/domain-policy/src/actions_test.rs (`the_slots_of_a_branch_are_decided_on_its_remote_before_any_answer_and_never_leave`)
 

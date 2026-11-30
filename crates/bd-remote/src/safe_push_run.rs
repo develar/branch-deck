@@ -66,7 +66,7 @@ impl StartHost for BdStart<'_> {
           "Patronus rejected the Space token: run ./safePush.cmd once to log in again",
         )),
         PatronusAvailability::Error { message } => Err(ApiError::new(ErrorCode::PatronusError, message)),
-        PatronusAvailability::NotPatronus => Err(ApiError::new(ErrorCode::NotOnSpace, "The repository is not on Space: Patronus can't push it")),
+        PatronusAvailability::NotPatronus => Err(ApiError::new(ErrorCode::NotPatronus, "Patronus does not land the repository: no robot can push it")),
       }
     })
   }
@@ -102,7 +102,7 @@ impl StartHost for BdStart<'_> {
 }
 
 /// What a run of the engine of `bd` runs on: the repository of `context`, the Patronus service and the Space repository
-/// of its robots (`patronus`: none for a review request off Space), the GitHub service and repository of the branches,
+/// of its robots (`patronus`: none for a review request off Patronus), the GitHub service and repository of the branches,
 /// the branch of origin they go into, the push to `origin` compared with `baseline`; the lock waited for a bounded time,
 /// the reply of a comment read once
 pub(crate) fn start_services(

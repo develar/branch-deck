@@ -31,7 +31,7 @@ use repository_model::moved_remote::MovedRemoteAsk;
 use repository_model::session::SessionKey;
 use std::sync::Arc;
 use sync_core::github_repository::{GitHubRepository, parse_known_github_repository};
-use sync_core::patronus::{SpaceRepository, required_target_branch};
+use sync_core::patronus::{PatronusRepository, required_target_branch};
 use sync_utils::span::in_current_span;
 use tracing::warn;
 use youtrack::service::YouTrackService;
@@ -79,8 +79,9 @@ pub trait ServiceHost: Send + Sync + 'static {
     Err(ApiError::new(ErrorCode::InvalidArguments, "No YouTrack here: the app sets the state of an issue"))
   }
 
-  /// The Space repository `origin` of the worktree pushes to; `None` off Space
-  fn space_repository<'a>(&'a self, key: &'a SessionKey) -> Read<'a, Result<Option<SpaceRepository>, ApiError>>;
+  /// The repository Patronus lands that `origin` of the worktree pushes to (`sync_core::patronus::find_patronus_repository`);
+  /// `None` off Patronus
+  fn patronus_repository<'a>(&'a self, key: &'a SessionKey) -> Read<'a, Result<Option<PatronusRepository>, ApiError>>;
 
   /// The GitHub repository the branches of the worktree are mirrored to; `None` when nothing names one
   fn github_repository<'a>(&'a self, key: &'a SessionKey) -> Read<'a, Result<Option<GitHubRepository>, ApiError>>;
@@ -160,12 +161,12 @@ impl<H: ServiceHost> ServiceFactSources<H> {
     &self.host
   }
 
-  async fn required_space(&self, key: &SessionKey) -> Result<SpaceRepository, ApiError> {
+  async fn required_space(&self, key: &SessionKey) -> Result<PatronusRepository, ApiError> {
     self
       .host
-      .space_repository(key)
+      .patronus_repository(key)
       .await?
-      .ok_or_else(|| ApiError::new(ErrorCode::NotOnSpace, "The repository is not on Space: Patronus can't push it"))
+      .ok_or_else(|| ApiError::new(ErrorCode::NotPatronus, "Patronus does not land the repository: no robot can push it"))
   }
 
   /// The GitHub repository a read names (`owner/name`, as the last listing named it), else the host's
@@ -200,7 +201,7 @@ impl<H: ServiceHost> ServiceFactSources<H> {
   /// every host: the Space and GitHub repositories, the target of the baseline; a tip that is no commit id is refused
   ///
   /// # Errors
-  /// Off Space, a baseline without a target (`target`), a tip that is no commit id
+  /// Off Patronus, a baseline without a target (`target`), a tip that is no commit id
   pub async fn readiness_inputs(&self, key: &SessionKey, baseline: &str, asks: &[ReviewReadinessBranch]) -> Result<ReadinessInputs, ApiError> {
     let space = self.required_space(key).await?;
     let github = self.host.github_repository(key).await?;
@@ -227,12 +228,12 @@ fn github_unavailable(error: ApiError) -> PullRequestAvailability {
 }
 
 impl<H: ServiceHost> FactSources for ServiceFactSources<H> {
-  /// The robots of the Space repository `origin` pushes to, with the GitHub repository they are mirrored to; off Space,
+  /// The robots of the Space repository `origin` pushes to, with the GitHub repository they are mirrored to; off Patronus,
   /// when git can't tell the remote or without a service (no Space token), the availability says so. With the new API the list names the merge profile of
   /// each robot (`mergeProfile`, behind the `robot.list.merge.profile.enabled` flag of Patronus)
   fn robots<'a>(&'a self, key: &'a SessionKey, ask: RobotsAsk, background: bool) -> Read<'a, PatronusRobotsResult> {
     Box::pin(async move {
-      let space = match self.host.space_repository(key).await {
+      let space = match self.host.patronus_repository(key).await {
         Ok(Some(space)) => space,
         Ok(None) => return PatronusRobotsResult::from(PatronusAvailability::NotPatronus),
         Err(error) => return PatronusRobotsResult::from(PatronusAvailability::Error { message: error.message }),
@@ -241,7 +242,7 @@ impl<H: ServiceHost> FactSources for ServiceFactSources<H> {
         Ok(service) => service,
         Err(error) => return unavailable(error),
       };
-      let mut result = service.robots(&space.name, &key.prefix, &ask, background, self.host.new_api(key)).await;
+      let mut result = service.robots(&space.url, &key.prefix, &ask, background, self.host.new_api(key)).await;
       match self.host.github_repository(key).await {
         Ok(github) => result.github_repository = github.map(|github| github.full_name()),
         Err(error) => warn!(error = ?error, "the robots name no GitHub repository: it can't be read"),
@@ -328,7 +329,7 @@ impl<H: ServiceHost> FactSources for ServiceFactSources<H> {
       let service = self.host.patronus(key)?;
       let space = self.required_space(key).await?;
       let target = self.host.target(key, &baseline).await?;
-      service.start_options(&space.project_key, &space.name, &target, None, None).await.map_err(patronus_error)
+      service.start_options(&space.url, &target, None, None).await.map_err(patronus_error)
     })
   }
 
@@ -345,7 +346,7 @@ impl<H: ServiceHost> FactSources for ServiceFactSources<H> {
     })
   }
 
-  /// None for each ask off Space, or when its inputs can't be read (the pre-check says why)
+  /// None for each ask off Patronus, or when its inputs can't be read (the pre-check says why)
   fn cached_readiness<'a>(&'a self, key: &'a SessionKey, baseline: String, asks: Vec<ReviewReadinessBranch>) -> Read<'a, Vec<Option<BranchReviewReadiness>>> {
     Box::pin(async move {
       let (Ok(service), Ok(inputs)) = (self.host.patronus(key), self.readiness_inputs(key, &baseline, &asks).await) else {

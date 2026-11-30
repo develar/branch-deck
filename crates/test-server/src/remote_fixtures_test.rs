@@ -455,7 +455,7 @@ async fn a_start_restart_and_cancel_run_the_real_service_against_the_fake() {
   assert_eq!(
     (log["starts"].clone(), log["restarts"].clone(), log["cancels"].clone(), log["statusReads"].clone()),
     (
-      json!([{"type": "ROBOT_WEB_UI", "repository": "repository", "sourceBranch": "refs/heads/user-name/virtual/test-branch", "targetBranch": "master",
+      json!([{"type": "ROBOT_WEB_UI", "repository": "https://git.jetbrains.team/e2e/repository.git", "sourceBranch": "refs/heads/user-name/virtual/test-branch", "targetBranch": "master",
         "mode": "DRY_RUN", "sourceBranchDeletePolicy": "NEVER", "mergeProfileId": "lsc"}]),
       json!(["started-1"]),
       json!(["started-1"]),

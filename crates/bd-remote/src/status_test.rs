@@ -29,7 +29,7 @@ fn stacked_repo() -> (TestRepo, Vec<String>) {
   (repo, ids)
 }
 
-/// The next step `brd status` names of a branch off Space whose pull requests are on GitHub: GitHub merges them, and
+/// The next step `brd status` names of a branch off Patronus whose pull requests are on GitHub: GitHub merges them, and
 /// `brd status` doesn't ask GitHub what the token may do there
 fn pending_permission() -> Value {
   json!({
@@ -629,7 +629,7 @@ fn the_stack_branch_of_a_forking_stack_in_sync_and_status() {
   );
 }
 
-/// Off Space no trial check runs, yet the order the user declared (`brd need`) is known as soon as the grouping is read:
+/// Off Patronus no trial check runs, yet the order the user declared (`brd need`) is known as soon as the grouping is read:
 /// `landing_needs` names it with the state of the needed branch, and the next step of the row is `needs_branch`; a
 /// branch that declared nothing has no `landing_needs`
 #[test]

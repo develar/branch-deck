@@ -260,5 +260,5 @@ async fn a_start_takes_the_target_the_sync_found_on_the_remote_of_the_github_rep
   let Err(refused) = crate::land_session::pull_request_start(&OFFLINE, sessions, &key).await else {
     panic!("a start on the branch of a fork");
   };
-  assert_eq!((refused.code, refused.message), (ErrorCode::NotOnSpace, no_target_message("fork/master", None)));
+  assert_eq!((refused.code, refused.message), (ErrorCode::NotPatronus, no_target_message("fork/master", None)));
 }

@@ -13,9 +13,9 @@
 //!   start merging the open pull request of the subject on GitHub, or enabling its auto-merge after the push of its
 //!   branch, or while its checks run (`land_direct::decide_merge`); what refuses it is `not_mergeable` (a conflict, a
 //!   head behind its base) or `merge_blocked` (approvals, checks, changes requested, a draft), a pull request to create
-//!   first `no_pull_request`. It never updates: after a merge the output names `brd update`. On Space the pull-request
-//!   route is the Safe Push, as the app has it while Patronus lands the repository; a merge on a mirror `origin` doesn't
-//!   push to lands nothing (`landing_route_unsupported`).
+//!   first `no_pull_request`. It never updates: after a merge the output names `brd update`. Where Patronus lands the
+//!   repository (on Space or its GitHub mirror) the pull-request route is the Safe Push, as the app has it; a merge on a
+//!   mirror `origin` doesn't push to lands nothing (`landing_route_unsupported`).
 
 use crate::landed::landed_branches;
 use crate::push_command::{github_repository, unknown_or_unapplied};
@@ -187,11 +187,12 @@ pub fn land(context: &RepoContext, args: &LandArgs, environment: &Environment) -
     .landing()
     .map_err(|error| CliError::new(ErrorCode::InvalidArguments, format!("{error:#}")))?;
   // the route by the rule of the app; its gate reads the facts of GitHub, which the push reads itself
-  let on_space = context.space_repository()?.is_some();
+  let origin = context.patronus_origin()?;
   let remote = LandingRemote {
     setting,
-    on_space,
-    patronus: on_space,
+    patronus_host: origin.is_patronus_host(),
+    patronus_default: origin.is_patronus_default(),
+    patronus: origin.lands(setting),
     ..LandingRemote::default()
   };
   let routed = route(&RouteFacts {
@@ -205,16 +206,16 @@ pub fn land(context: &RepoContext, args: &LandArgs, environment: &Environment) -
   });
   match routed {
     LandingRoute::Push { .. } => land_directly(context, args, environment, Direct::Push),
-    // Patronus named off Space
+    // Patronus named for an `origin` neither on Space nor on github.com
     LandingRoute::Patronus {
       gate: RouteGate::Refused { reason },
     } => Err(CliError::new(
       refusal_code(&reason),
       format!("Nothing was pushed or started: {}", start_refusal_text(&reason, &args.branch, &[])),
     )),
-    // Patronus lands a repository on Space, as the app has it
+    // Patronus lands the repository, as the app has it
     LandingRoute::Patronus { .. } => land_by_robot(context, args, environment),
-    LandingRoute::PullRequest { .. } if remote.on_space => land_by_robot(context, args, environment),
+    LandingRoute::PullRequest { .. } if remote.patronus => land_by_robot(context, args, environment),
     LandingRoute::PullRequest { .. } => land_directly(context, args, environment, Direct::Merge),
   }
 }
@@ -310,7 +311,7 @@ fn land_directly(context: &RepoContext, args: &LandArgs, environment: &Environme
   let target = synced.report.target_branch.clone().unwrap_or_else(|| synced.baseline.clone());
   let github = github_repository(&synced.report);
   // on Space the robots refuse it as they refuse a Safe Push (one on its commit, one that lands it)
-  let space = context.space_repository()?;
+  let space = context.patronus_repository()?;
   let patronus = space.as_ref().and_then(|_| patronus_service(environment).ok()).map(Arc::new);
   let services = BdServices {
     patronus: patronus.clone(),
@@ -321,7 +322,7 @@ fn land_directly(context: &RepoContext, args: &LandArgs, environment: &Environme
   };
   let mut facts = SessionFacts::new(context, synced.table.clone(), table.clone(), services.sources());
   // the pull requests with the permission of the token: whether CI passed on the tip, the gate of the route; of a merge
-  // the robots too, which answer off Space that Patronus lands nothing (`land::merges_on_github`)
+  // the robots too, which answer off Patronus that Patronus lands nothing (`land::merges_on_github`)
   let robots = (patronus.is_some() || direct == Direct::Merge).then(|| FactNeed::Robots(RobotsOf::Subject(subject.clone())));
   let first: Vec<FactNeed> = robots.into_iter().chain([FactNeed::PullRequests]).collect();
   facts.read(context, &first)?;
@@ -469,8 +470,8 @@ fn land_directly(context: &RepoContext, args: &LandArgs, environment: &Environme
       text: None,
     };
     let github = github.map(|repository| (Arc::clone(&github_service), repository));
-    let space_name = space.map_or_default(|space| space.name);
-    let services = start_services(context, patronus, space_name, github, target.clone(), &synced.baseline)?;
+    let space_url = space.map_or_default(|space| space.url);
+    let services = start_services(context, patronus, space_url, github, target.clone(), &synced.baseline)?;
     // busy while another process runs what the push needs (a landing into the same target); the record leaves once the
     // run ended
     let entry = admit_planned(context, &services, &planned).map_err(CliError::from)?;

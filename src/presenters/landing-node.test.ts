@@ -106,7 +106,7 @@ describe("the words of the node of a row", () => {
     expect(present(nodeView("waiting", { kind: "held" }))).toMatchObject({ label: "A running Safe Push holds the branch" })
   })
 
-  it("lands by its pull request in a repository that is not on Space", () => {
+  it("lands by its pull request in a repository that is off Patronus", () => {
     expect(present(nodeView("yourStep", { kind: "pushIt" }))).toMatchObject({ label: "Not on the remote yet: push it" })
     expect(present(nodeView("waiting", { kind: "pushed" }))).toMatchObject({ label: "Pushed: it lands through its pull request" })
     expect(present(nodeView("yourStep", { kind: "noPullRequest" }))).toMatchObject({ label: "Not in a pull request" })
@@ -118,7 +118,7 @@ describe("the words of the node of a row", () => {
     expect(present(nodeView("waiting", { kind: "landsThrough", number: 7 }))).toMatchObject({ label: "Lands through #7" })
   })
 
-  it("is the pushed branch from the click of its push where it asks for the push, in a repository that is not on Space", () => {
+  it("is the pushed branch from the click of its push where it asks for the push, in a repository that is off Patronus", () => {
     const pushing = { step: testContext(), statusText: "", move: null, pushing: true }
     expect(presentLandingNode(nodeView("yourStep", { kind: "pushIt" }), pushing)).toEqual({ kind: "waiting", label: "Pushed: it lands through its pull request" })
     // where the push is no move of it, the node stays

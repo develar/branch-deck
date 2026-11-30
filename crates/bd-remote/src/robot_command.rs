@@ -41,7 +41,7 @@ use serde::Serialize;
 use std::collections::HashMap;
 use std::sync::Arc;
 use sync_core::github_repository::GitHubRepository;
-use sync_core::patronus::SpaceRepository;
+use sync_core::patronus::PatronusRepository;
 use sync_core::robot_commits::robot_failure_report;
 use sync_core::stack_branch::read_stack_branches;
 use tokio::runtime::Runtime;
@@ -331,8 +331,8 @@ pub fn robot(context: &RepoContext, args: &RobotArgs, environment: &Environment)
   to_final_branch_name(&context.prefix, name).map_err(|e| CliError::new(ErrorCode::InvalidArguments, format!("{e:#}")))?;
   let service = Arc::new(patronus_service(environment)?);
   let space = context
-    .space_repository()?
-    .ok_or_else(|| CliError::new(ErrorCode::NotOnSpace, "The repository is not on Space: Patronus has no robots of it"))?;
+    .patronus_repository()?
+    .ok_or_else(|| CliError::new(ErrorCode::NotPatronus, "Patronus does not land the repository: it has no robots of it"))?;
   let runtime = context.runtime()?;
   let grouping = read_grouping(context, None)?;
   let has_row = grouping.branches.iter().any(|branch| branch.name == name);
@@ -465,7 +465,7 @@ pub fn robot(context: &RepoContext, args: &RobotArgs, environment: &Environment)
 }
 
 /// The services of `brd robot` with the Space repository and, for the pull requests, the GitHub repository it resolved
-fn bd_services(context: &RepoContext, environment: &Environment, service: &Arc<PatronusService>, space: &SpaceRepository, github: Option<GitHubRepository>) -> BdServices {
+fn bd_services(context: &RepoContext, environment: &Environment, service: &Arc<PatronusService>, space: &PatronusRepository, github: Option<GitHubRepository>) -> BdServices {
   BdServices {
     patronus: Some(Arc::clone(service)),
     space: Some(space.clone()),
@@ -490,7 +490,7 @@ struct RobotListing {
 fn listing_of(
   context: &RepoContext,
   environment: &Environment,
-  (service, space): (&Arc<PatronusService>, &SpaceRepository),
+  (service, space): (&Arc<PatronusService>, &PatronusRepository),
   table: BranchTable,
   listed: Option<Vec<PatronusRobot>>,
   robot: &PatronusRobot,

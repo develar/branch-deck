@@ -1,8 +1,9 @@
 //! The route of a repository into master, for the app and `bd` alike (openspec/specs/branch/landing-routes/spec.md): a robot of
 //! Patronus, a push of the copy into the target, or a merge of the pull request on GitHub, each with its gate.
 //!
-//! - `route`: the setting names the route (`branchdeck.landing`); unset, it is Patronus on Space and the pull request
-//!   elsewhere, never a push. Patronus named off Space is refused. A push is refused below write access, by the rules
+//! - `route`: the setting names the route (`branchdeck.landing`); unset, it is Patronus for a repository on Space or its
+//!   GitHub mirror (`LandingRemote::patronus_default`) and the pull request elsewhere, never a push. Patronus named for
+//!   an `origin` neither on Space nor on github.com is refused. A push is refused below write access, by the rules
 //!   of the target that no push of an unsigned copy passes (`required_signatures`), and for a writer by the rules only
 //!   a maintainer or an admin may bypass (a pull request, the merge queue, restricted updates), which those confirm;
 //!   the required status checks a push lands without are a confirmation. A merge needs write access too; without it the
@@ -97,7 +98,7 @@ impl<'a> TargetRules<'a> {
 /// Everything the route is decided on
 #[derive(Clone, Copy, Debug)]
 pub struct RouteFacts<'a> {
-  /// What the sync read of git: the setting, `origin` on Space, where the remote of the baseline pushes
+  /// What the sync read of git: the setting, where `origin` and the remote of the baseline push
   pub remote: &'a LandingRemote,
   /// The baseline as the sync named it (`origin/master`, a local `master`)
   pub baseline: &'a str,
@@ -119,9 +120,9 @@ pub struct RouteFacts<'a> {
 #[must_use]
 pub fn route(facts: &RouteFacts<'_>) -> LandingRoute {
   let remote = facts.remote;
-  match remote.setting.unwrap_or_else(|| LandingSetting::default_for(remote.on_space)) {
+  match remote.setting.unwrap_or_else(|| LandingSetting::default_for(remote.patronus_default)) {
     LandingSetting::Patronus => LandingRoute::Patronus {
-      gate: if remote.on_space { RouteGate::Open } else { refused(Reason::NotOnSpace) },
+      gate: if remote.patronus_host { RouteGate::Open } else { refused(Reason::NotPatronus) },
     },
     LandingSetting::Push => LandingRoute::Push {
       gate: with_refusal(behind(push_gate(facts), facts), facts),

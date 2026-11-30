@@ -708,17 +708,17 @@ requests are deprecated and the robot decides.
 - **WHEN** the repository is only on Space
 - **THEN** nothing asks GitHub and its Safe Push stays possible, the robot deciding
 
-### Requirement: The table: A repository not on Space has no slot
+### Requirement: The table: A repository off Patronus has no slot
 
-A repository not on Space MUST have no slot; Request Review… of an open pull request, which asks GitHub, still opens
+A repository off Patronus MUST have no slot; Request Review… of an open pull request, which asks GitHub, still opens
 from the menus, at an anchor of the row that takes no room ([Pull Requests](../pull-requests/spec.md#request-review)).
 
-#### Scenario: Off Space
-- **WHEN** the repository is not on Space
+#### Scenario: Off Patronus
+- **WHEN** the repository is off Patronus
 - **THEN** its rows have no slot and keep the reasons of the subject, with no notice
 - **AND** Request Review… of an open pull request opens from the menus, at an anchor of the row that takes no room
-  [@test] crates/domain-policy/src/next_step_test.rs (`a_repository_not_on_space_has_no_slot_and_keeps_the_reasons_of_the_subject`)
-  [@test] src/presenters/next-step.test.ts (`has no slot off Space and keeps the reasons of the subject, with no notice`)
+  [@test] crates/domain-policy/src/next_step_test.rs (`a_repository_not_patronus_has_no_slot_and_keeps_the_reasons_of_the_subject`)
+  [@test] src/presenters/next-step.test.ts (`has no slot off Patronus and keeps the reasons of the subject, with no notice`)
 
 ### Requirement: The table: The step and the node are one rule in Rust, derived by the session
 
@@ -731,7 +731,7 @@ forks with each patch of its view (`RepositoryView.nextSteps`, `repository_model
 - **WHEN** the session sends a patch of its view
 - **THEN** it carries the next step and the node of each subject, and a patch only those that changed
 - **AND** a sync of a branch is row 1 meanwhile
-  [@test] crates/domain-policy/src/next_step_test.rs (`row_1_offers_nothing_while_the_status_cell_says_why_and_disables_both_starts`, `row_0_waits_for_a_fact_no_answer_told_yet_and_a_reason_of_the_subject_outranks_it`, `row_0_a_read_that_failed_decides_no_start_and_offers_what_helps`, `row_1_prime_needs_a_branch_outside_what_the_safe_push_lands_and_keeps_the_start`, `rows_2_and_3_restart_a_failed_robot_or_keep_the_pull_request_while_nobody_can_tell`, `row_5_retargets_a_pull_request_into_a_virtual_branch_and_5_prime_opens_one_into_another_base`, `row_6_a_draft_is_a_step_that_opens_it_the_safe_push_waits_a_dry_run_runs`, `rows_7_to_10_the_missing_approvals_and_where_they_can_come_from`, `rows_8_prime_and_10_prime_tell_the_wait_github_tells_while_patronus_cannot_judge`, `row_11_safe_push_and_the_start_without_review_while_github_is_signed_out`, `a_stale_readiness_keeps_its_step_and_its_action_waits_for_the_new_answer`, `a_repository_not_on_space_has_no_slot_and_keeps_the_reasons_of_the_subject`, `the_whole_stack_takes_the_rows_of_its_stack_branch`)
+  [@test] crates/domain-policy/src/next_step_test.rs (`row_1_offers_nothing_while_the_status_cell_says_why_and_disables_both_starts`, `row_0_waits_for_a_fact_no_answer_told_yet_and_a_reason_of_the_subject_outranks_it`, `row_0_a_read_that_failed_decides_no_start_and_offers_what_helps`, `row_1_prime_needs_a_branch_outside_what_the_safe_push_lands_and_keeps_the_start`, `rows_2_and_3_restart_a_failed_robot_or_keep_the_pull_request_while_nobody_can_tell`, `row_5_retargets_a_pull_request_into_a_virtual_branch_and_5_prime_opens_one_into_another_base`, `row_6_a_draft_is_a_step_that_opens_it_the_safe_push_waits_a_dry_run_runs`, `rows_7_to_10_the_missing_approvals_and_where_they_can_come_from`, `rows_8_prime_and_10_prime_tell_the_wait_github_tells_while_patronus_cannot_judge`, `row_11_safe_push_and_the_start_without_review_while_github_is_signed_out`, `a_stale_readiness_keeps_its_step_and_its_action_waits_for_the_new_answer`, `a_repository_not_patronus_has_no_slot_and_keeps_the_reasons_of_the_subject`, `the_whole_stack_takes_the_rows_of_its_stack_branch`)
   [@test] crates/domain-policy/src/landing_node_test.rs (`is_ready_to_land_once_patronus_judged_the_approvals_else_the_start_is_the_users_step`, `waits_for_others_the_reviewers_a_base_that_may_be_meant_and_is_the_users_step_otherwise`, `off_space_a_branch_lands_through_its_pull_request`)
   [@test] crates/repository-model/src/derive_test.rs (`the_view_carries_the_next_step_and_the_node_of_each_subject_and_a_patch_only_those_that_changed`)
 
@@ -1421,7 +1421,7 @@ follow it outside an island; the step of the root itself stays what the table de
   [@test] crates/bd-remote/src/scenario_test.rs (`the_stack_and_whole_stack_cases_answer_alike_in_the_app_and_bd`)
 
 #### Scenario: A whole stack that lands in pieces
-- **WHEN** the whole stack holds a parked branch, all of the root is in master, the repository is off Space, or the stack is a straight chain
+- **WHEN** the whole stack holds a parked branch, all of the root is in master, the repository is off Patronus, or the stack is a straight chain
 - **THEN** no row hosts it: the row of the root shows its own step, and the step of the whole stack of a chain is the step of its last branch, in that branch's row
   [@test] crates/repository-model/src/derive_test.rs (`the_root_of_a_stack_that_forks_hosts_its_whole_stack_its_node_the_whole_stacks`)
   [@test] crates/bd-remote/src/scenario_test.rs (`the_landing_cases_answer_alike_in_the_app_and_bd`)
@@ -1631,7 +1631,7 @@ into master ([Branch Row](../branch-row/spec.md#tree), `getLandingNode` over the
 user's step first, a fix, landing now, a wait, in master.
 
 #### Scenario: What the slot can't say
-- **WHEN** the slot is empty (row 1: a robot runs, the branch is held, landed, blocked), or the repository is not on Space, which has no slot
+- **WHEN** the slot is empty (row 1: a robot runs, the branch is held, landed, blocked), or the repository is off Patronus, which has no slot
 - **THEN** the node says why, or the pull request it lands through
 - **AND** the header of a stack island has the node of the whole stack
   [@test] crates/domain-policy/src/landing_node_test.rs (`is_ready_to_land_once_patronus_judged_the_approvals_else_the_start_is_the_users_step`, `waits_for_others_the_reviewers_a_base_that_may_be_meant_and_is_the_users_step_otherwise`)

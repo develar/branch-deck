@@ -187,12 +187,12 @@ pub fn request_review(context: &RepoContext, args: &RequestReviewArgs, environme
   let repository = resolve_github_repository_with(&context.git, &context.repository, configured, context.origin_url()?.as_deref())?
     .ok_or_else(|| CliError::new(ErrorCode::InvalidArguments, UNKNOWN_GITHUB_REPOSITORY))?;
   // Patronus names the code owners (without --reviewer) and the robots that hold the push (--push)
-  let space = context.space_repository()?;
+  let space = context.patronus_repository()?;
   let patronus = match (&space, reviewers.is_empty()) {
     (None, true) => {
       return Err(CliError::new(
-        ErrorCode::NotOnSpace,
-        format!("The repository is not on Space: Patronus can't name the code owners; pass --reviewer <login> to ask someone for {name}"),
+        ErrorCode::NotPatronus,
+        format!("Patronus does not land the repository: it can't name the code owners; pass --reviewer <login> to ask someone for {name}"),
       ));
     }
     (Some(_), true) => Some(Arc::new(patronus_service(environment)?)),
@@ -350,7 +350,7 @@ pub fn request_review(context: &RepoContext, args: &RequestReviewArgs, environme
     key: session_key(context),
     text: None,
   };
-  let space = space.map_or_default(|space| space.name);
+  let space = space.map_or_default(|space| space.url);
   let run = start_services(context, patronus, space, Some((Arc::clone(&github), repository)), target.clone(), &synced.baseline)?;
   // busy while another process runs what the request needs; the record leaves once the run ended
   let entry = admit_planned(context, &run, &planned)?;

@@ -1,7 +1,7 @@
 use crate::engine::execute;
 use crate::events::NoEvents;
 use crate::land_execute::Accepted;
-use crate::push::push_test::{Fixture, OFFLINE, alone, assert_done, fixture, on_space, registry_on, test_host, waits_for_the_agent};
+use crate::push::push_test::{Fixture, OFFLINE, alone, assert_done, fixture, patronus_host, registry_on, test_host, waits_for_the_agent};
 use crate::rewrite::{execute_rewrite, park_refusal_of, through_links};
 use domain_types::commit::CommitInfo;
 use domain_types::error::{ApiError, ErrorCode};
@@ -39,7 +39,7 @@ impl Fixture {
     self.registry.sessions().read(&self.key, |state, _| state.header().witness()).await.unwrap()
   }
 
-  /// `rewrite` run by the engine, off Space
+  /// `rewrite` run by the engine, off Patronus
   async fn rewrite(&self, rewrite: &RewriteIntent) -> Result<Outcome, ApiError> {
     execute_rewrite(&self.registry, &self.key, rewrite.clone(), OFFLINE.hosts(), Arc::new(NoEvents)).await
   }
@@ -1020,7 +1020,7 @@ impl Fixture {
     operations[0].clone()
   }
 
-  /// Why the engine refuses `intent`, run off Space on a plan nobody read (a caller that read no action: a key, a toast)
+  /// Why the engine refuses `intent`, run off Patronus on a plan nobody read (a caller that read no action: a key, a toast)
   async fn refused(&self, intent: Intent) -> ApiError {
     let accepted = Accepted {
       fingerprint: Fingerprint(String::new()),
@@ -1124,7 +1124,7 @@ async fn a_push_that_waited_for_a_first_sync_that_failed_is_refused_and_sends_no
 #[tokio::test(flavor = "multi_thread")]
 async fn a_push_asks_the_robots_while_it_waits_for_the_first_sync() {
   let (fixture, syncs, ()) = seeded(|_| ()).await;
-  let (fake, on_space) = on_space().await;
+  let (fake, patronus_host) = patronus_host().await;
   let robots = fake.hold("GET", "/app/rest/v1/robots");
   let push = alone("beta", None);
   let asked_while_waiting = async {
@@ -1134,7 +1134,7 @@ async fn a_push_asks_the_robots_while_it_waits_for_the_first_sync() {
     syncs.release();
   };
   let (pushed, ()) = within_a_minute(Box::pin(async {
-    tokio::join!(fixture.execute_on(&push, Vec::new(), &on_space, Arc::new(NoEvents)), asked_while_waiting)
+    tokio::join!(fixture.execute_on(&push, Vec::new(), &patronus_host, Arc::new(NoEvents)), asked_while_waiting)
   }))
   .await;
   assert_done(&pushed);

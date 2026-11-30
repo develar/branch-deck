@@ -13,7 +13,7 @@ use serde_json::json;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use sync_core::github_repository::GitHubRepository;
-use sync_core::patronus::SpaceRepository;
+use sync_core::patronus::PatronusRepository;
 use test_log::test;
 use test_utils::git_test_utils::TestRepo;
 
@@ -61,11 +61,8 @@ async fn setup() -> Setup {
   }
 }
 
-pub(crate) fn space() -> SpaceRepository {
-  SpaceRepository {
-    project_key: "ij".to_string(),
-    name: "ultimate".to_string(),
-  }
+pub(crate) fn space() -> PatronusRepository {
+  sync_core::patronus::parse_patronus_repository("ssh://git@git.jetbrains.team/ij/ultimate.git").expect("a Space repository")
 }
 
 pub(crate) fn github() -> GitHubRepository {

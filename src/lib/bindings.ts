@@ -3059,8 +3059,8 @@ export type ErrorCode =
  *  (`brd need <branch> --remove <needed>`), or start anyway with `--allow-unlanded`
  */
 "unlanded_need" | 
-/**  `brd safe-push`: the repository is not on Space, or the baseline is not a branch of `origin` */
-"not_on_space" | 
+/**  `brd safe-push`: the repository is off Patronus, or the baseline is not a branch of `origin` */
+"not_patronus" | 
 /**
  *  `brd safe-push`: no Space token for Patronus, it expired, or Patronus rejected it; the user runs `./safePush.cmd`
  *  once
@@ -4824,12 +4824,18 @@ export type LandingAllowances = {
 	allowGeneratedMergedByWords?: boolean,
 };
 
-/**  The route of a repository that names none, and why: `origin` pushes to Space or not */
+/**
+ *  The route of a repository that names none, and why: `origin` pushes to a repository on Space or its GitHub mirror,
+ *  or not
+ */
 export type LandingDefault = {
-	/**  Patronus on Space, the pull request elsewhere; never a push */
+	/**  Patronus for a repository on Space or its GitHub mirror, the pull request elsewhere; never a push */
 	route: LandingSetting,
-	/**  The push URL of `origin` is a repository on Space */
-	onSpace: boolean,
+	/**
+	 *  The push URL of `origin` is a repository on Space, or the github.com repository the committed Space settings name
+	 *  as their mirror (`LandingRemote::patronus_default`)
+	 */
+	patronusDefault: boolean,
 };
 
 /**
@@ -5026,13 +5032,22 @@ landingIn?: RobotOf | null };
 export type LandingRemote = {
 	/**  `branchdeck.landing`; `None` unset */
 	setting: LandingSetting | null,
-	/**  The push URL of `origin` is a repository on Space (`git.jetbrains.team`), where Patronus lands */
-	onSpace: boolean,
+	/**
+	 *  The push URL of `origin` is on a host whose repositories Patronus lands: Space, or github.com, where Space mirrors
+	 *  them. `branchdeck.landing=patronus` is refused elsewhere
+	 */
+	patronusHost: boolean,
+	/**
+	 *  The push URL of `origin` is a repository on Space, or the github.com repository the committed Space settings name
+	 *  as their mirror: unset, the route is Patronus (`LandingSetting::default_for`)
+	 */
+	patronusDefault?: boolean,
 	/**
 	 *  Patronus knows the repository, so its starts are offered from the first view of a session, waiting for its answer,
-	 *  and none ever where it doesn't know it: that answer needs no request. In production it is `on_space`; it is a field
-	 *  of its own only for the test seam of the E2E server (`SyncOptions::test_patronus`), whose fake Patronus knows
-	 *  repositories whose `origin` is a local path, which `on_space`, the route, keeps saying are off Space
+	 *  and none ever where it doesn't know it: that answer needs no request. In production Patronus lands it: on Space,
+	 *  as the mirror of the Space settings, or on github.com where the setting names Patronus; it is a field of its own
+	 *  only for the test seam of the E2E server (`SyncOptions::test_patronus`), whose fake Patronus knows repositories
+	 *  whose `origin` is a local path, which `patronus_host`, the route, keeps saying Patronus lands nothing of
 	 */
 	patronus?: boolean,
 	/**
@@ -5059,7 +5074,7 @@ export type LandingRemote = {
 
 /**  The route of a repository into master, each with its gate (`domain_policy::landing_route::route`) */
 export type LandingRoute = 
-/**  A Safe Push of Patronus; refused off Space */
+/**  A Safe Push of Patronus; refused where `origin` is neither on Space nor on github.com */
 { kind: "patronus"; gate: RouteGate } | 
 /**
  *  A push of the copy into the target on `remote` (the remote of the baseline; `None` for a local baseline, which the
@@ -5070,8 +5085,8 @@ export type LandingRoute =
 { kind: "pullRequest"; merge: RouteGate };
 
 /**
- *  The route a repository names (`branchdeck.landing`); unset, the route is Patronus on Space and the pull request
- *  elsewhere (`domain_policy::landing_route::route`)
+ *  The route a repository names (`branchdeck.landing`); unset, the route is Patronus for a repository on Space or its
+ *  GitHub mirror, and the pull request elsewhere (`domain_policy::landing_route::route`)
  */
 export type LandingSetting = 
 /**  A Safe Push of Patronus lands it: the robot rebases it onto the target, runs the checks and pushes */
@@ -5992,23 +6007,23 @@ export type NodeLabel =
  *  retarget, a draft, a wait
  */
 { kind: "step"; step: NextStep } | 
-/**  Off Space: not on the remote yet, push it */
+/**  Off Patronus: not on the remote yet, push it */
 { kind: "pushIt" } | 
-/**  Off Space: pushed, it lands through its pull request (GitHub doesn't list them) */
+/**  Off Patronus: pushed, it lands through its pull request (GitHub doesn't list them) */
 { kind: "pushed" } | 
-/**  Off Space: no open pull request */
+/**  Off Patronus: no open pull request */
 { kind: "noPullRequest" } | 
-/**  Off Space: the pull request `number` is a draft */
+/**  Off Patronus: the pull request `number` is a draft */
 { kind: "draft"; number: number } | 
-/**  Off Space: `by` requested changes on `number` */
+/**  Off Patronus: `by` requested changes on `number` */
 { kind: "changesRequestedBy"; number: number; by: string[] } | 
-/**  Off Space: GitHub's decision on `number` requests changes */
+/**  Off Patronus: GitHub's decision on `number` requests changes */
 { kind: "changesRequested"; number: number } | 
-/**  Off Space: the checks of `number` fail */
+/**  Off Patronus: the checks of `number` fail */
 { kind: "checksFail"; number: number } | 
-/**  Off Space: `number` waits for `reviewers` */
+/**  Off Patronus: `number` waits for `reviewers` */
 { kind: "waitsFor"; number: number; reviewers: string[] } | 
-/**  Off Space: it lands through `number` */
+/**  Off Patronus: it lands through `number` */
 { kind: "landsThrough"; number: number };
 
 /**  Why Push with Children of a branch pushes nothing beyond the branch itself */
@@ -7571,8 +7586,8 @@ export type Reason =
  *  it in `files`: the robot would fail at once
  */
 { code: "targetConflict"; commit: string; files: string[] } | 
-/**  The repository lands by Patronus (`branchdeck.landing`), and `origin` is not on Space: no robot lands it */
-{ code: "notOnSpace" } | 
+/**  The repository lands by Patronus (`branchdeck.landing`), and `origin` is neither on Space nor on github.com: no robot lands it */
+{ code: "notPatronus" } | 
 /**
  *  The token may not push into `repository` (`viewerPermission` below write): neither a push into `target` nor a merge
  *  of a pull request lands from it
@@ -8083,7 +8098,8 @@ export type RepositoryConfig = {
 	/**  `branchdeck.resolveByWords`, on by default */
 	resolveByWords: ConfigSetting<boolean>,
 	/**
-	 *  `branchdeck.landing`: unset by default, which is Patronus on Space and the pull request elsewhere; a `push` of the
+	 *  `branchdeck.landing`: unset by default, which is Patronus for a repository on Space or its GitHub mirror and the
+	 *  pull request elsewhere; a `push` of the
 	 *  global or the system config is unset, with the reason (`GLOBAL_PUSH_ROUTE_REASON`)
 	 */
 	landing: ConfigSetting<LandingSetting | null>,
@@ -9497,7 +9513,7 @@ export type RobotsChange = {
 
 /**  What the last answer of Patronus said of the repository */
 export type RobotsHead = {
-	/**  Whether the repository is on Space, the Safe Push CLI logged in, Patronus answering */
+	/**  Whether Patronus lands the repository, the Safe Push CLI logged in, Patronus answering */
 	availability: PatronusAvailability,
 	/**
 	 *  `owner/name` of the GitHub repository the branches are mirrored to, as the last list named it
@@ -10499,7 +10515,7 @@ export type StepHelp =
 
 /**  What the step is, with the facts its words need (the table's rows) */
 export type StepKind = 
-/**  The repository is not on Space: no slot, the reasons of the subject stay */
+/**  The repository is off Patronus: no slot, the reasons of the subject stay */
 { kind: "hidden" } | 
 /**
  *  Row 1: nothing to start now, the Status cell says why (a sync, a failure, a block, a hold, parked, landed, a
@@ -10618,7 +10634,7 @@ export type StepRetarget = {
 
 /**
  *  The row of the table that decided the step (openspec/specs/branch/next-step/spec.md, "The table"); `NoSlot` a repository that
- *  is not on Space, which has no slot
+ *  is off Patronus, which has no slot
  */
 export type StepRow = "noSlot" | "0" | "1" | "1′" | "1″" | "2" | "3" | "5" | "5′" | "6" | "7" | "8" | "9" | "10" | "8′" | "10′" | "11" | 
 /**

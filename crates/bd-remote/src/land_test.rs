@@ -106,7 +106,7 @@ fn a_land_by_a_push_locks_only_the_witness() {
 }
 
 /// A repository that lands through its pull request whose `origin` is not on GitHub has no pull request a merge lands
-/// into its target: `brd land` merges nothing; Patronus off Space starts nothing
+/// into its target: `brd land` merges nothing; Patronus off Patronus starts nothing
 #[test_log::test]
 fn a_pull_request_route_off_github_merges_nothing_and_patronus_off_space_starts_nothing() {
   let (repo, _remote) = repo_with_remote(&["(auth) Add login"]);
@@ -114,7 +114,7 @@ fn a_pull_request_route_off_github_merges_nothing_and_patronus_off_space_starts_
   assert_error(&output, exit_code, (4, "landing_route_unsupported"));
   git(&repo, &["config", "branchdeck.landing", "patronus"]);
   let (exit_code, output) = run_in(&repo, &["land", "auth", "--dry-run"]);
-  assert_eq!((exit_code, &output["error"]["code"]), (4, &json!("not_on_space")), "{output}");
+  assert_eq!((exit_code, &output["error"]["code"]), (4, &json!("not_patronus")), "{output}");
 }
 
 /// `brd status` decides the steps by the route of the repository, as `brd land --dry-run` does: a branch of a repository

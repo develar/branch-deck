@@ -140,7 +140,7 @@ operations over the actions the surfaces offer.
    on what the operations it waited for left (`decided_again` after that wait; a push asks the robots again, as those
    operations start and restart robots); a second time it is refused `plan_changed`. A start is planned over the host
    that needs no Patronus and runs over the host of the route its plan decided (`session_start` for a robot, which
-   refuses `not_on_space` before any effect off Space). `RunningGuard::hold` writes the record of the operation in the
+   refuses `not_patronus` before any effect off Patronus). `RunningGuard::hold` writes the record of the operation in the
    registry of its repository first (`RecordHandle::extend`: `busy` while another process holds one of them, so `brd`
    is busy against the wider record), then admits the operation again over the ones of this process but those that
    wait in the queue for it, directly or behind one that does; those follow it at the end of the line in their order
@@ -300,7 +300,7 @@ is not stacked") once it got the lock.
   the same one joins); `getReviewBusy` reads them from `RepositoryView.operations`, for the review list and the review
   window, each from its own session. Its Safe Push runs where the session offers it as the menus decide it
   (`review_actions_of`): its plan and its run, once admitted, refuse it before the review with the code of its blocker
-  (`safe_push_refusal`: `plan_changed` while Patronus has not answered, `pull_request_other_base`, `not_on_space`), so a
+  (`safe_push_refusal`: `plan_changed` while Patronus has not answered, `pull_request_other_base`, `not_patronus`), so a
   window of a state before or another client approves nothing. Approve N Pull Requests of a stack (`ApproveStack`) holds the review of every
   layer, so an Approve of one layer waits for it: its plan is an approval of each layer on the head the window showed
   but those the session knows approved on it (`domain_policy::stack_approval`, decided again once admitted), and GitHub's

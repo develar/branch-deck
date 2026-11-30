@@ -45,7 +45,7 @@ type SlotBranch = Pick<Branch, "name" | "remoteStatus">
  * - on the root of a small stack, while the start of its whole stack runs, the steps of that start;
  * - on the root of a stack that forks, whose row hosts its whole stack (`useHostsWholeStack`), the step of that whole
  *   stack ("Safe Push · 4", `HostedStackSlot`), the step of its island's header there instead.
- * Nothing in a repository that is not on Space, but the anchors of Request Review…, which asks GitHub
+ * Nothing in a repository that is off Patronus, but the anchors of Request Review…, which asks GitHub
  * (`RequestReviewAnchors`).
  */
 export interface NextStepSlotProps {

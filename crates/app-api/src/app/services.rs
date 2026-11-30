@@ -67,7 +67,7 @@ use std::time::Duration;
 use sync_core::branch_name_suggestion::suggest_branch_names;
 use sync_core::config_snapshot::ConfigSnapshot;
 use sync_core::github_repository::GitHubRepository;
-use sync_core::patronus::{SpaceRepository, find_space_repository};
+use sync_core::patronus::{PatronusRepository, find_patronus_repository};
 use sync_core::sync::{IssueConfigSource, SyncOptions};
 use sync_utils::clock::SystemClock;
 use sync_utils::single_flight::SingleFlight;
@@ -356,8 +356,8 @@ impl<S: ContextSource> ServiceHost for AppServices<S> {
     Ok(self.sign_ins.clone())
   }
 
-  fn space_repository<'a>(&'a self, key: &'a SessionKey) -> Read<'a, Result<Option<SpaceRepository>, ApiError>> {
-    Box::pin(async move { self.remote.patronus.space_repository(&self.context().git, &key.worktree).await })
+  fn patronus_repository<'a>(&'a self, key: &'a SessionKey) -> Read<'a, Result<Option<PatronusRepository>, ApiError>> {
+    Box::pin(async move { self.remote.patronus.patronus_repository(&self.context().git, &key.worktree).await })
   }
 
   /// The GitHub repository the process keeps while the config of the repository stays as it is
@@ -549,8 +549,8 @@ pub struct PatronusState {
   /// The `CodeOwners` service, asked with the Space token of Patronus (`find_user_token`) for the default reviewers of a
   /// review after landing: `BRANCHDECK_CODEOWNERS_URL` (as for `brd`), else the production one
   codeowners: Arc<CodeOwnersClient>,
-  /// The Space repository (None = not on Space) by repository path. Re-read now and then: the remote can change.
-  repositories: Cache<String, Option<SpaceRepository>>,
+  /// The Space repository (None = off Patronus) by repository path. Re-read now and then: the remote can change.
+  repositories: Cache<String, Option<PatronusRepository>>,
   /// The `teamcity` CLI with an authenticated server, once found, and the generation a search keeps its find in (one
   /// more with every `reset_teamcity`); looked for again on each full failure until then (the user may log in
   /// meanwhile). Held only to read or write it
@@ -610,16 +610,16 @@ impl PatronusState {
     self.teamcity_search.forget();
   }
 
-  /// The Space repository `origin` pushes to: one `remote get-url --push` (`find_space_repository`) on a miss, for the
+  /// The repository Patronus lands that `origin` pushes to: one `remote get-url --push` (`find_patronus_repository`) on a miss, for the
   /// actions and the reads of the facts (`AppServices`). The GitHub repository of its branches (a mirror of the Space
   /// one) is the process's, kept while the config stays as it is (`RepositoryStateCache::github_repository`)
-  pub async fn space_repository(&self, git_executor: &GitCommandExecutor, repository_path: &str) -> Result<Option<SpaceRepository>, ApiError> {
+  pub async fn patronus_repository(&self, git_executor: &GitCommandExecutor, repository_path: &str) -> Result<Option<PatronusRepository>, ApiError> {
     if let Some(space) = self.repositories.get(repository_path) {
       return Ok(space);
     }
     let git = git_executor.clone();
     let path = repository_path.to_string();
-    let space = run_blocking(move || find_space_repository(&git, &path)).await?;
+    let space = run_blocking(move || find_patronus_repository(&git, &path)).await?;
     self.repositories.insert(repository_path.to_string(), space.clone());
     Ok(space)
   }

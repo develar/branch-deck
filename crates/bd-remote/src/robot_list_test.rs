@@ -10,7 +10,7 @@ use pretty_assertions::assert_eq;
 use serde_json::{Value, json};
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
-use sync_core::patronus::SpaceRepository;
+use sync_core::patronus::PatronusRepository;
 use sync_utils::timestamp::{format_utc_timestamp, unix_now};
 
 /// A Patronus that answers for `ultimate`, the token of the user, which the test replaces, and an object cache of its
@@ -20,7 +20,7 @@ struct Fixture {
   client: PatronusClient,
   token: Arc<Mutex<TokenLookup>>,
   cache: ObjectCache,
-  space: SpaceRepository,
+  space: PatronusRepository,
   runtime: tokio::runtime::Runtime,
   _dir: tempfile::TempDir,
 }
@@ -35,10 +35,7 @@ impl Fixture {
       client,
       token: Arc::new(Mutex::new(token("t"))),
       cache: test_utils::process_budget::cache_in(dir.path()),
-      space: SpaceRepository {
-        project_key: "ij".to_string(),
-        name: "ultimate".to_string(),
-      },
+      space: sync_core::patronus::parse_patronus_repository("ssh://git@git.jetbrains.team/ij/ultimate.git").expect("a Space repository"),
       runtime,
       _dir: dir,
     }

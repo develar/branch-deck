@@ -212,7 +212,7 @@ branch whose commit conflicts; `stack_not_built` `brd sync`. `NextStep` is in `c
 | 1 | conflict | never an error object: the command's output with `state: "conflict"` (update, pick), a branch not built (sync, `--sync`), or `ok: false` (check, suggest) |
 | 2 | invalid input | `invalid_arguments`, `block_not_found`, `not_a_repository`, `no_branch_prefix`, `unknown_branch`, `invalid_plan`, `not_ahead_of_baseline`, `no_session`, `unresolved_markers`, `resolution_outside_conflict`, `missing_resolution`, `empty_resolution`, `no_lease`, `lease_mismatch`, `not_a_slot`, `slot_in_pool`, `not_parked`, `no_identity` (git cannot form the identity of the user: set `user.name` and `user.email`) |
 | 3 | stale, read again and retry | `head_moved`, `groups_moved`, `stacks_moved`, `parked_moved`, `prefix_changed` (the app's sync only), `round_moved`, `plan_changed` (the facts a remote action was planned on changed before its first effect; nothing was done), `lease_read_again` (the app's intents only: the session of the window could not tell the lease of its slot as it opened and reads it again; nothing was done), `locked`, `busy` (an operation of another process, the app or another `brd`, runs what the command needs: `error.holder`; nothing was done) |
-| 4 | refused | `no_baseline`, `operation_in_progress`, `detached_head`, `unrelated_history`, `uncommitted_overlap`, `undo_stale`, `lease_rejected`, `hunk_conflict`, `stack_conflict`, `stack_not_built`, `target_conflict`, `range_unknown`, `source_on_newer_baseline`, `home_branch_switched`, `no_home_branch`, `unchecked_tree`, `message_format`, `baseline_parent`, `lease_follows_home`, `resolve_in_progress`, `session_stale`, `unsupported_conflict`, `finish_pending`, `push_refused`, `push_too_large`, `no_remote`, `install_refused`, `approvals_missing`, `push_dismisses_approvals`, `rules_unknown`, `review_unknown`, `pull_request_other_base`, `robot_running`, `landed`, `parked`, `dangling_reference`, `missing_declaration`, `generated_merged_by_words`, `not_on_space`, `not_logged_in`, `patronus_refused`, `no_pull_request`, `no_reviewer`, `needs_push`, `review_refused`, `approvals_required`, `pull_request_open`, `show_needs_patronus`, `show_lands_stack`, `review_not_approved`, `no_shown_review`, `slot_busy`, `cli_tool_busy`, `host_slot`, `unlanded_commits`, `dirty_worktree`, `branch_exists`, `other_volume`, `low_disk_space`, `lease_reclaimed`, `canceled` |
+| 4 | refused | `no_baseline`, `operation_in_progress`, `detached_head`, `unrelated_history`, `uncommitted_overlap`, `undo_stale`, `lease_rejected`, `hunk_conflict`, `stack_conflict`, `stack_not_built`, `target_conflict`, `range_unknown`, `source_on_newer_baseline`, `home_branch_switched`, `no_home_branch`, `unchecked_tree`, `message_format`, `baseline_parent`, `lease_follows_home`, `resolve_in_progress`, `session_stale`, `unsupported_conflict`, `finish_pending`, `push_refused`, `push_too_large`, `no_remote`, `install_refused`, `approvals_missing`, `push_dismisses_approvals`, `rules_unknown`, `review_unknown`, `pull_request_other_base`, `robot_running`, `landed`, `parked`, `dangling_reference`, `missing_declaration`, `generated_merged_by_words`, `not_patronus`, `not_logged_in`, `patronus_refused`, `no_pull_request`, `no_reviewer`, `needs_push`, `review_refused`, `approvals_required`, `pull_request_open`, `show_needs_patronus`, `show_lands_stack`, `review_not_approved`, `no_shown_review`, `slot_busy`, `cli_tool_busy`, `host_slot`, `unlanded_commits`, `dirty_worktree`, `branch_exists`, `other_volume`, `low_disk_space`, `lease_reclaimed`, `canceled` |
 | 5 | git or network error | `git_not_found`, `git_error`, `network_error`, `patronus_error`, `internal` |
 
 `no_baseline` is also a repository without commits (`git init`): every command that reads HEAD or the baseline says
@@ -278,7 +278,7 @@ the commits the same way a sync does (`sync_core::grouping`, the first phase of 
 integration detection (except for a stacked parent whose commits left HEAD, below), no update check and no network
 command of git. It runs about eight short git processes, with one `log` for all the commits: HEAD, then the baseline
 and the branches under the prefix in one listing, as a sync reads them, and the push URL of `origin`, which tells
-whether the repository is on Space; on Space it reads the user's robots (`landed_by`, below) from the object cache
+whether Patronus lands the repository (on Space or its GitHub mirror); there it reads the user's robots (`landed_by`, below) from the object cache
 while they hold (a minute while one of them runs, five minutes while none does), else asks Patronus for the robots
 started since and polls the running ones, as the app does; `brd push`, `brd safe-push` and `brd robot` ask fresh and keep
 what they listed.
@@ -346,7 +346,7 @@ what they listed.
   decided by content (`sync_core::robot_landing`: the commits the robot tested, the same commit, a patch-equivalent
   copy or a copy with the same changes on a newer base, against the branch's), so a new commit or a reword of a branch
   it is built on keeps it; an amend of a landed commit leaves the branch without it. A branch with no `after` is all
-  in the target: `brd push` leaves it out (`skipped`) and `brd safe-push` refuses it (`landed`). Off Space, without the
+  in the target: `brd push` leaves it out (`skipped`) and `brd safe-push` refuses it (`landed`). Off Patronus, without the
   Safe Push CLI's token or an answer of Patronus there is none. A robot at the tip the sync left needs no git; one
   whose branches got new copies costs two `rev-list` and at most a `diff-tree` and a `patch-id`.
 
@@ -361,7 +361,7 @@ what they listed.
   adds; `dangling_reference`: a commit removes or changes a declaration a use still has, which only that commit
   changes), the `identifier`, `at` (`file:line`), the commit it `needs` and its `needs_branch`, the `fix` and
   `landing_in`, the robot of the running Safe Push that lands `needs_branch` (its robot tests that branch without this
-  one). A branch built on one that needs a branch needs it too. `[]`: nothing; absent off Space, with `--brief` and
+  one). A branch built on one that needs a branch needs it too. `[]`: nothing; absent off Patronus, with `--brief` and
   when the check can't run, which is unknown, not nothing. Show the user the need and the fix; restack only after they
   approve. While every need of a branch is landing in a running Safe Push, its `next_step.step` is `after_landing`
   with `lands_after` (`branch`, `robot_id`, `restart`): it lands after that robot, as a start beside it fails.
@@ -441,7 +441,7 @@ reads (the grouping without a sync, the robots, on Space the landing needs and t
   count), `owners_added` (the code owners the wider diff asks), off Patronus `github_stack`. Show the user a proposal
   and its price; run its `command` only after they approve.
 - `stale`: the landing needs were computed for other tips, nothing is offered; `checks_unknown`: why the checks are
-  unknown (no `.patronus/config.yaml`, off Space).
+  unknown (no `.patronus/config.yaml`, off Patronus).
 
   ```json
   {"schema":2,…,"stale":false,"units":[{"name":"flow","branches":["flow","ui"],"commit_count":2,"node":"ui",
@@ -1841,7 +1841,7 @@ requests of the branches it pushes whose base is a virtual branch to the baselin
   stack is running: it lands 1 commit of login with it (1a2b3c4d)"), and `--with-children` of the root leaves the stack
   branch it runs on out (a `stack_warnings` line). Tell the user; only after the user approves, `brd push auth --restart-running` cancels the Safe Push of
   `auth`, pushes and restarts it on the pushed commit (`"restarted":[{"branch":"auth","url":…}]`). One robots request
-  after the sync; off Space or without the Safe Push CLI's token nothing is held. A dry run or a canceling robot holds
+  after the sync; off Patronus or without the Safe Push CLI's token nothing is held. A dry run or a canceling robot holds
   nothing.
 - A parked branch (`parked` in `brd status`) stays local, and so does a branch built on it, which carries its commits:
   named, the push is refused with `parked` (exit 4), nothing pushed; with `--all` or `--with-children` it is left out
@@ -1930,7 +1930,7 @@ Starts a Patronus robot on the virtual branch, as the Safe Push of the app ([Pat
 a Safe Push (Patronus rebases the branch onto the target, runs the checks and pushes it into the target when they
 pass) or, with `--patronus-dry-run`, a Patronus Dry Run (the checks only; it pushes and starts a robot as a Safe Push
 does, so it needs the user's approval too; `--dry-run` is the preview that starts nothing). The repository must be on Space (`origin` on
-`git.jetbrains.team`, else `not_on_space`), and the Space token of the Safe Push CLI must be there: run
+`git.jetbrains.team`, else `not_patronus`), and the Space token of the Safe Push CLI must be there: run
 `./safePush.cmd` once, or set `SPACE_TOKEN` (else `not_logged_in`). `SAFEPUSH_PATRONUS_URL` picks another Patronus
 instance, as for the Safe Push CLI. The app's setting Settings → Landing → "New Patronus API"
 (`appSettings.patronusNewApi` of its settings file) holds for brd too: `brd robot` reads the progress of a running
@@ -2248,7 +2248,7 @@ the user's robots of the last 7 days, started on the branch or on a temporary re
 `--robot`, that robot ([Safe Push Failure Prompt](../../openspec/specs/branch/safe-push-failure-prompt/spec.md)). It is how an
 agent watches a robot the user started or restarted (`running`: run it again later), and, after a failed Safe Push,
 learns why and which local commits it tested. Read only: no repository lock, no sync, no ref written. The Space
-token and the repository on Space are needed as for `brd safe-push` (`not_logged_in`, `not_on_space`).
+token and the repository on Space are needed as for `brd safe-push` (`not_logged_in`, `not_patronus`).
 
 ```json
 {"schema":2,…,"branch":"auth",

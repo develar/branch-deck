@@ -503,7 +503,7 @@ baseTest.describe("Patronus unavailable", () => {
     await expect(page.locator("[data-slot=toast]")).toHaveCount(0)
   })
 
-  baseTest("should say nothing for a repository that is not on Space", async ({ page, setupRepo, syncAndWaitForBranches }) => {
+  baseTest("should say nothing for a repository that is off Patronus", async ({ page, setupRepo, syncAndWaitForBranches }) => {
     await setupRepo("issue_links")
     await syncAndWaitForBranches()
     const popover = await openLandingOverview(page)

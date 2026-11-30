@@ -51,7 +51,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 use sync_core::github_repository::{GitHubRepository, resolve_github_repository};
-use sync_core::patronus::SpaceRepository;
+use sync_core::patronus::PatronusRepository;
 use sync_core::sync::{IssueConfigSource, SyncOptions};
 use sync_utils::timestamp::unix_now;
 use trial_check::landing_gate::landing_needs_of;
@@ -273,8 +273,8 @@ fn remote_of(state: &AppState, path: &str) -> Result<Arc<RemoteHost>, ApiError> 
 }
 
 /// The Space repository of the repository at `path`, None while no Patronus fixture put it on Space
-fn space_of(state: &AppState, path: &str) -> Result<Option<SpaceRepository>, ApiError> {
-  Ok(state.repository(path)?.existing_remote().and_then(|host| host.space_repository()))
+fn space_of(state: &AppState, path: &str) -> Result<Option<PatronusRepository>, ApiError> {
+  Ok(state.repository(path)?.existing_remote().and_then(|host| host.patronus_repository()))
 }
 
 /// Keeps the robots of an answer by id, for the tests that pin a revision the fake resolved
@@ -610,7 +610,7 @@ impl ServiceHost for TestServices {
     Ok(remote_of(&*self.state()?, &key.worktree)?.sign_ins().clone())
   }
 
-  fn space_repository<'a>(&'a self, key: &'a SessionKey) -> Read<'a, Result<Option<SpaceRepository>, ApiError>> {
+  fn patronus_repository<'a>(&'a self, key: &'a SessionKey) -> Read<'a, Result<Option<PatronusRepository>, ApiError>> {
     Box::pin(async move { space_of(&*self.state()?, &key.worktree) })
   }
 

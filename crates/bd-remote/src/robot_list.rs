@@ -14,7 +14,7 @@
 //!   their session, `session_facts`), of the branches that may hold them, and keep it (`keep_listed`) beside the robots
 //!   of someone else on the other branches.
 //!
-//! Off Space, without a Space token or with `--no-cache` nothing is kept.
+//! Off Patronus, without a Space token or with `--no-cache` nothing is kept.
 
 use bd_core::context::{Environment, RepoContext};
 use bd_core::error::CliError;
@@ -28,7 +28,7 @@ use patronus::service::{FULL_LIST_DAYS, PatronusService};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
-use sync_core::patronus::SpaceRepository;
+use sync_core::patronus::PatronusRepository;
 use sync_utils::timestamp::unix_now;
 use tokio::runtime::Runtime;
 
@@ -128,9 +128,9 @@ pub fn next_request(kept: Option<&KeptRobots>, sources: &[String], now: u32) -> 
 
 /// The key of the robots of a repository: who asks (the server and the token, `PatronusService::identity`), the Space
 /// repository and the branch prefix, which names the branches of the robots
-pub fn robots_key(identity: &str, space: &SpaceRepository, prefix: &str) -> [u8; 32] {
+pub fn robots_key(identity: &str, space: &PatronusRepository, prefix: &str) -> [u8; 32] {
   let mut hasher = Sha256::new();
-  for part in ["patronus_robots", identity, &space.project_key, &space.name, prefix] {
+  for part in ["patronus_robots", identity, &space.url, prefix] {
     hasher.update(part.as_bytes());
     hasher.update([0]);
   }
@@ -141,7 +141,7 @@ pub fn robots_key(identity: &str, space: &SpaceRepository, prefix: &str) -> [u8;
 pub struct RobotSource<'a> {
   pub runtime: &'a Runtime,
   pub service: &'a PatronusService,
-  pub space: &'a SpaceRepository,
+  pub space: &'a PatronusRepository,
   pub prefix: &'a str,
   pub cache: &'a ObjectCache,
   /// `RepoContext::patronus_new_api`: the list names the merge profiles
@@ -207,9 +207,7 @@ pub fn read_robots_at(source: &RobotSource<'_>, now: u32) -> ReadRobots {
     }
     NextRequest::Ask { ask, poll } => (ask, poll),
   };
-  let answer = source
-    .runtime
-    .block_on(source.service.robots(&source.space.name, source.prefix, &ask, true, source.new_api));
+  let answer = source.runtime.block_on(source.service.robots(&source.space.url, source.prefix, &ask, true, source.new_api));
   let base = kept.as_ref().and_then(|kept| kept.listed.as_ref());
   let listed_before = base.is_some();
   let availability = answer.availability.clone();
@@ -274,7 +272,7 @@ fn merge_robots(robots: &mut Vec<PatronusRobot>, answered: Vec<PatronusRobot>) {
 /// (`read_robots_at`): none without Space, a Space token or an answer of Patronus, the head saying which
 pub fn read_robots(context: &RepoContext, environment: &Environment, sources: &[String]) -> ReadRobots {
   let read = || -> Result<ReadRobots, CliError> {
-    let Some(space) = context.space_repository()? else {
+    let Some(space) = context.patronus_repository()? else {
       return Ok(ReadRobots::answered(Vec::new(), PatronusAvailability::NotPatronus, false, unix_now()));
     };
     let service = patronus_service(environment)?;
@@ -299,7 +297,7 @@ pub fn read_robots(context: &RepoContext, environment: &Environment, sources: &[
 /// The robots a command listed to decide on (the full list of the last 7 days, asked now through its session,
 /// `session_facts`): the user's and those of the pushed branches `sources` it asked, kept for `brd status` with the kept
 /// robots of someone else on the other branches, which the narrower list did not ask
-pub fn keep_listed(context: &RepoContext, service: &PatronusService, space: &SpaceRepository, listed: &[PatronusRobot], sources: &[String]) {
+pub fn keep_listed(context: &RepoContext, service: &PatronusService, space: &PatronusRepository, listed: &[PatronusRobot], sources: &[String]) {
   let Some(identity) = service.identity() else {
     return;
   };

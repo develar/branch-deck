@@ -10,12 +10,14 @@ use pretty_assertions::assert_eq;
 
 const REPOSITORY: &str = "develar/branch-deck";
 
-/// A repository on github.com whose remote of `origin/master` pushes to `REPOSITORY`
+/// A repository on github.com whose remote of `origin/master` pushes to `REPOSITORY`, which no committed Space settings
+/// name as their mirror
 fn on_github(setting: Option<LandingSetting>) -> LandingRemote {
   LandingRemote {
     setting,
-    on_space: false,
-    patronus: false,
+    patronus_host: true,
+    patronus_default: false,
+    patronus: LandingSetting::patronus_lands(setting, true, false),
     // what the listing answers decides (a remote of `brd`'s grouping): the tests of the remote kinds read it
     github: LocalGitHub::Unread,
     push_repository: Some(REPOSITORY.to_owned()),
@@ -24,11 +26,12 @@ fn on_github(setting: Option<LandingSetting>) -> LandingRemote {
   }
 }
 
-/// The monorepo: `origin` on Space, mirrored to GitHub
-fn on_space(setting: Option<LandingSetting>) -> LandingRemote {
+/// The monorepo: `origin` on Space, mirrored to GitHub, or that mirror
+fn monorepo(setting: Option<LandingSetting>) -> LandingRemote {
   LandingRemote {
     setting,
-    on_space: true,
+    patronus_host: true,
+    patronus_default: true,
     patronus: true,
     github: LocalGitHub::Unread,
     push_repository: None,
@@ -75,34 +78,61 @@ fn target() -> String {
   "master".to_owned()
 }
 
-/// Unset, the route is Patronus on Space and the pull request elsewhere, never a push; Patronus named off Space is
-/// refused, and a route named on Space is the one named
+/// Unset, the route is Patronus on Space or its GitHub mirror and the pull request elsewhere, never a push; Patronus
+/// named for an `origin` neither on Space nor on github.com is refused, and a route named is the one named
 #[test]
 fn the_setting_names_the_route_and_unset_it_follows_the_host() {
   let write = listed(Write);
   let rules = TargetRules::Known(&BranchRules::default());
+  let gitlab = |setting| LandingRemote {
+    patronus_host: false,
+    patronus: false,
+    push_repository: None,
+    ..on_github(setting)
+  };
   let cases = [
-    ("unset on Space", on_space(None), LandingRoute::Patronus { gate: RouteGate::Open }),
+    ("unset on Space or its GitHub mirror", monorepo(None), LandingRoute::Patronus { gate: RouteGate::Open }),
     ("unset on GitHub", on_github(None), merge(RouteGate::Open)),
     (
-      "Patronus on Space",
-      on_space(Some(LandingSetting::Patronus)),
+      "Patronus on Space or its GitHub mirror",
+      monorepo(Some(LandingSetting::Patronus)),
+      LandingRoute::Patronus { gate: RouteGate::Open },
+    ),
+    // the Space settings may be gone: the setting names Patronus for a repository of GitHub
+    (
+      "Patronus on GitHub",
+      on_github(Some(LandingSetting::Patronus)),
       LandingRoute::Patronus { gate: RouteGate::Open },
     ),
     (
-      "Patronus off Space",
-      on_github(Some(LandingSetting::Patronus)),
+      "Patronus elsewhere",
+      gitlab(Some(LandingSetting::Patronus)),
       LandingRoute::Patronus {
-        gate: refused(Reason::NotOnSpace),
+        gate: refused(Reason::NotPatronus),
       },
     ),
     ("a pull request on GitHub", on_github(Some(LandingSetting::PullRequest)), merge(RouteGate::Open)),
     ("a push on GitHub", on_github(Some(LandingSetting::Push)), push(RouteGate::Open)),
     // the push URL is Space: no fact of GitHub describes it, the server answers
-    ("a push on Space", on_space(Some(LandingSetting::Push)), push(RouteGate::Open)),
+    ("a push on Space", monorepo(Some(LandingSetting::Push)), push(RouteGate::Open)),
   ];
   for (case, remote, expected) in cases {
     assert_eq!(decide(&remote, write, rules), expected, "{case}");
+  }
+}
+
+/// Patronus lands a repository on Space or its GitHub mirror whatever the route, another one of github.com only where
+/// the setting names Patronus, and none elsewhere
+#[test]
+fn patronus_lands_the_mirror_always_and_github_only_by_the_setting() {
+  for setting in [None, Some(LandingSetting::Patronus), Some(LandingSetting::PullRequest), Some(LandingSetting::Push)] {
+    assert!(LandingSetting::patronus_lands(setting, true, true), "{setting:?}");
+    assert_eq!(
+      LandingSetting::patronus_lands(setting, true, false),
+      setting == Some(LandingSetting::Patronus),
+      "{setting:?}"
+    );
+    assert!(!LandingSetting::patronus_lands(setting, false, false), "{setting:?}");
   }
 }
 
@@ -268,7 +298,7 @@ fn a_merge_needs_write_access_to_the_repository_origin_pushes_to() {
   assert_eq!(decide(&remote, GitHubFacts::NotGitHub, rules), merge(refused(Reason::NotOnGitHub)));
   // the monorepo names the pull request route: its pull requests are of the GitHub mirror
   assert_eq!(
-    decide(&on_space(Some(LandingSetting::PullRequest)), listed(Write), rules),
+    decide(&monorepo(Some(LandingSetting::PullRequest)), listed(Write), rules),
     merge(refused(Reason::GitHubMirror {
       repository: REPOSITORY.to_owned()
     }))
@@ -321,7 +351,7 @@ fn the_rules_of_the_target_are_read_only_for_a_push_on_github() {
   assert_eq!(rules_target(&on_github(Some(LandingSetting::Push))), Some("master"));
   assert_eq!(rules_target(&on_github(None)), None);
   assert_eq!(rules_target(&on_github(Some(LandingSetting::PullRequest))), None);
-  assert_eq!(rules_target(&on_space(Some(LandingSetting::Push))), None);
+  assert_eq!(rules_target(&monorepo(Some(LandingSetting::Push))), None);
 }
 
 /// The facts as the session holds them: a listing that stands names its repository and the permission, also through a

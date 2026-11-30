@@ -448,7 +448,7 @@ pub struct BranchRobotStartRequest {
   /// `ROBOT_WEB_UI`
   #[serde(rename = "type")]
   pub kind: &'static str,
-  /// The repository alias, e.g. `ultimate`
+  /// The repository alias or its URL (`https://github.com/JetBrains/ultimate.git`), which Patronus finds it by
   pub repository: String,
   /// `refs/heads/{prefix}/virtual/{name}`
   pub source_branch: String,
@@ -491,8 +491,8 @@ pub struct PreMergeCommitDto {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PreMergeCheckRequest<'a> {
-  pub space_project_key: &'a str,
-  pub space_repository_name: &'a str,
+  /// The repository alias or its URL, as for the start (`BranchRobotStartRequest::repository`)
+  pub repository: &'a str,
   pub target_branch: &'a str,
   pub commits: &'a [PreMergeCommitDto],
   #[serde(skip_serializing_if = "Option::is_none")]
@@ -506,7 +506,7 @@ pub struct PreMergeCheckRequest<'a> {
 
 #[derive(Debug, Clone, Copy, Serialize)]
 pub struct GitHubPullRequestDto<'a> {
-  /// `owner/name`: the GitHub repository linked to the Space repository
+  /// `owner/name`: the GitHub repository the branches are reviewed in
   pub repository: &'a str,
   pub number: u32,
 }
@@ -806,8 +806,8 @@ impl PatronusClient {
 
   /// Whether Patronus protects the branch, and the merge profiles the user may use for it
   #[instrument(skip(self, token))]
-  pub async fn get_start_supported(&self, token: &str, project_key: &str, repository: &str, target_branch: &str) -> Result<StartSupportedDto, PatronusError> {
-    let query = [("spaceProjectKey", project_key), ("spaceRepositoryName", repository), ("branchName", target_branch)];
+  pub async fn get_start_supported(&self, token: &str, repository: &str, target_branch: &str) -> Result<StartSupportedDto, PatronusError> {
+    let query = [("repository", repository), ("branchName", target_branch)];
     let url = reqwest::Url::parse_with_params(&format!("{}/app/rest/v1/robot-start-supported", self.base_url), query).map_err(|e| PatronusError::InvalidResponse(e.to_string()))?;
     self.get_json(|| self.http.get(url.clone()).bearer_auth(token), LIST_TIMEOUT).await
   }

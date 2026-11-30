@@ -40,7 +40,7 @@ const fn code_index(reason: &Reason) -> usize {
     Reason::NeedsPush { .. } => 23,
     Reason::NoReviewer { .. } => 24,
     Reason::RewrittenSincePush { .. } => 25,
-    Reason::NotOnSpace => 26,
+    Reason::NotPatronus => 26,
     Reason::NoWriteAccess { .. } => 27,
     Reason::BaselineRequiresPullRequest { .. } => 28,
     Reason::BaselineRequiresMergeQueue { .. } => 29,
@@ -266,7 +266,7 @@ fn examples() -> Vec<Reason> {
     },
     Reason::LandedIn { upstream: s("origin/master") },
     Reason::PullRequestMerged { number: 7 },
-    Reason::NotOnSpace,
+    Reason::NotPatronus,
     Reason::NoWriteAccess {
       repository: s("develar/branch-deck"),
       target: s("master"),

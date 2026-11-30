@@ -945,7 +945,7 @@ pub enum NewsEvent {
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct RobotsHead {
-  /// Whether the repository is on Space, the Safe Push CLI logged in, Patronus answering
+  /// Whether Patronus lands the repository, the Safe Push CLI logged in, Patronus answering
   pub availability: PatronusAvailability,
   /// `owner/name` of the GitHub repository the branches are mirrored to, as the last list named it
   /// (`PatronusRobotsResult::github_repository`)

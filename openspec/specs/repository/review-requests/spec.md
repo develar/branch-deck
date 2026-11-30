@@ -1911,7 +1911,7 @@ group that comes later MUST take its place among the chips.
 ### Requirement: Owner chips: Without groups the chips are the owners alone
 
 There MUST be no groups while they are not known (a new head before its fetch), where Patronus doesn't answer or the
-repository is not on Space, where no approval is needed, and for a pull request into another branch: the chips are the
+repository is off Patronus, where no approval is needed, and for a pull request into another branch: the chips are the
 owners by the `OWNERSHIP` files alone.
 
 #### Scenario: Patronus doesn't answer
@@ -2305,7 +2305,7 @@ the code of its blocker.
 
 #### Scenario: A Safe Push the session offers not, asked anyway
 - **WHEN** a window of a state before or another client asks for Approve and Safe Push the session offers not: while Patronus has not answered, into another base, of a pull request the session lists not, where Patronus merges nothing
-- **THEN** the backend refuses its plan before the approval, with the code of its blocker (`plan_changed` "Waits for the answer of Patronus", `pull_request_other_base`, `no_pull_request`, `not_on_space`) and "nothing was approved or started"; GitHub gets no review and no comment
+- **THEN** the backend refuses its plan before the approval, with the code of its blocker (`plan_changed` "Waits for the answer of Patronus", `pull_request_other_base`, `no_pull_request`, `not_patronus`) and "nothing was approved or started"; GitHub gets no review and no comment
   [@test] crates/operations/src/review_test.rs (`a_safe_push_of_a_review_runs_only_where_the_session_offers_it_and_each_blocker_refuses_it_by_its_code`)
   [@test] tests/e2e/review-requests/review-requests.spec.ts (`should refuse in the backend an Approve and Safe Push the session offers not, before the approval: while Patronus has not answered, into another base, of a pull request it lists not, and one whose base changed after its plan`, `should refuse in the backend an Approve and Safe Push where Patronus merges nothing`)
 

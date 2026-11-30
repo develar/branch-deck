@@ -92,7 +92,9 @@ export function landingRouteLabel(setting: LandingSetting): string {
 /** The route of the repository while no config names it, and why: the host of `origin` (`LandingDefault`, Rust's) */
 export function describeDefaultLanding(landingDefault: LandingDefault): string {
   const route = landingRouteLabel(landingDefault.route)
-  return landingDefault.onSpace ? `${route} by default: the repository is on Space` : `${route} by default: the repository is not on Space`
+  return landingDefault.patronusDefault
+    ? `${route} by default: the repository is on Space or its GitHub mirror`
+    : `${route} by default: the repository is neither on Space nor its GitHub mirror`
 }
 
 /** The config a value comes from, as a sentence names it */
@@ -162,7 +164,7 @@ export type ScopedLine =
 
 /** How a row names a value and its default (`valueText`); `defaultText` is what an unset row only a repository has means */
 export interface ScopedRowWords<T> {
-  /** The value as the line names it: "On", "50M", "Pull Request, the default off Space" for an unset route */
+  /** The value as the line names it: "On", "50M", "Pull Request, the default off Patronus" for an unset route */
   valueText: (value: T) => string
   /** A row only a repository has (the route, the GitHub repository): its line while no config sets it */
   repositoryOnly?: { defaultText: string | null }

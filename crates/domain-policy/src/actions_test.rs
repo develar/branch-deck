@@ -116,7 +116,7 @@ fn facts<'a>(step: &'a NextStep, remote: &'a RemoteStatusUpdate) -> BranchFacts<
 const REWRITES: [ActionId; 8] = [Rename, MoveTo, StackOn, Ungroup, AmendChanges, AddIssueReference, SquashFixups, Unapply];
 
 /// A branch ready to land offers every start, its push, the review, the mark of its review after landing, Create Pull
-/// Request…, the rewrites, Add Need… and the park, all enabled, and Request Review… disabled without an open pull request; off Space no start of Patronus,
+/// Request…, the rewrites, Add Need… and the park, all enabled, and Request Review… disabled without an open pull request; off Patronus no start of Patronus,
 /// before its answer each start waits for what its step waits for
 #[test]
 fn a_ready_branch_offers_every_action_enabled_and_off_space_no_start_of_patronus() {
@@ -148,7 +148,7 @@ fn a_ready_branch_offers_every_action_enabled_and_off_space_no_start_of_patronus
   ready.insert(7, (RequestReview, Some(ActionBlocker::NoOpenPullRequest { unlisted: None })));
   assert_eq!(table(&branch_actions(&facts(&step, &status))), ready);
   let off_space = BranchFacts {
-    patronus: PatronusAnswer::NotOnSpace,
+    patronus: PatronusAnswer::NotPatronus,
     ..facts(&step, &status)
   };
   assert_eq!(
@@ -909,7 +909,7 @@ fn the_whole_stack_starts_as_its_step_says_and_lands_in_pieces_while_its_stack_b
   let with_pull_request = StackFacts {
     pull_request: Some(&merged),
     open_pull_request: Some(&open),
-    patronus: PatronusAnswer::NotOnSpace,
+    patronus: PatronusAnswer::NotPatronus,
     ..stack_facts(built, Some(&step))
   };
   // a merged one that did not land the stack (its step says nothing landed it) lets a new one repeat it beside it
@@ -1644,7 +1644,7 @@ fn a_push_into_the_target_offers_its_push_with_the_reason_of_its_step_and_no_sta
     push_route: true,
     ..facts(&step, &status)
   };
-  for patronus in [PatronusAnswer::NotOnSpace, PatronusAnswer::Answers { failure: None }] {
+  for patronus in [PatronusAnswer::NotPatronus, PatronusAnswer::Answers { failure: None }] {
     let actions = branch_actions(&push_route(patronus));
     assert_eq!(ids(&actions)[..3], [PushToBaseline, Push, ReviewChanges]);
     assert_eq!(reason_of(&actions, PushToBaseline), None);
@@ -1710,7 +1710,7 @@ fn a_merge_of_the_pull_request_offers_its_merge_and_cancel_auto_merge_while_gith
   let status = remote(PushAction::Push);
   let merge_route = |step: &NextStep| {
     let facts = BranchFacts {
-      patronus: PatronusAnswer::NotOnSpace,
+      patronus: PatronusAnswer::NotPatronus,
       merge_route: true,
       ..facts(step, &status)
     };
@@ -1754,7 +1754,7 @@ fn a_merge_of_the_pull_request_offers_its_merge_and_cancel_auto_merge_while_gith
     main_line: None,
   };
   let stack = StackFacts {
-    patronus: PatronusAnswer::NotOnSpace,
+    patronus: PatronusAnswer::NotPatronus,
     merge_route: true,
     ..stack_facts(built, Some(&step))
   };
@@ -1819,12 +1819,12 @@ fn a_whole_stack_off_the_robot_offers_the_push_or_the_merge_of_its_stack_branch_
     push_route: true,
     ..stack_facts(shape, Some(step))
   };
-  for patronus in [PatronusAnswer::NotOnSpace, PatronusAnswer::Answers { failure: None }] {
+  for patronus in [PatronusAnswer::NotPatronus, PatronusAnswer::Answers { failure: None }] {
     assert_eq!(starts(&stack_actions(&push_route(built, &push, patronus))), [(PushToBaseline, None)]);
   }
   let push_refused = refused(&push);
   assert_eq!(
-    starts(&stack_actions(&push_route(built, &push_refused, PatronusAnswer::NotOnSpace))),
+    starts(&stack_actions(&push_route(built, &push_refused, PatronusAnswer::NotPatronus))),
     [(
       PushToBaseline,
       Some(ActionBlocker::Step {
@@ -1832,8 +1832,8 @@ fn a_whole_stack_off_the_robot_offers_the_push_or_the_merge_of_its_stack_branch_
       })
     )]
   );
-  assert_eq!(starts(&stack_actions(&push_route(blocked, &push, PatronusAnswer::NotOnSpace))), [(PushToBaseline, None)]);
-  assert_eq!(starts(&stack_actions(&push_route(chain, &push, PatronusAnswer::NotOnSpace))), []);
+  assert_eq!(starts(&stack_actions(&push_route(blocked, &push, PatronusAnswer::NotPatronus))), [(PushToBaseline, None)]);
+  assert_eq!(starts(&stack_actions(&push_route(chain, &push, PatronusAnswer::NotPatronus))), []);
 
   let merge = NextStep {
     row: StepRow::Merge,
@@ -1849,7 +1849,7 @@ fn a_whole_stack_off_the_robot_offers_the_push_or_the_merge_of_its_stack_branch_
     merge_route: true,
     ..stack_facts(shape, Some(step))
   };
-  for patronus in [PatronusAnswer::NotOnSpace, PatronusAnswer::Answers { failure: None }] {
+  for patronus in [PatronusAnswer::NotPatronus, PatronusAnswer::Answers { failure: None }] {
     assert_eq!(starts(&stack_actions(&merge_route(built, &merge, patronus))), [(MergePullRequest, None)]);
   }
   let approvals = NextStep {
@@ -1861,7 +1861,7 @@ fn a_whole_stack_off_the_robot_offers_the_push_or_the_merge_of_its_stack_branch_
     ..merge.clone()
   };
   assert_eq!(
-    starts(&stack_actions(&merge_route(built, &approvals, PatronusAnswer::NotOnSpace))),
+    starts(&stack_actions(&merge_route(built, &approvals, PatronusAnswer::NotPatronus))),
     [(
       MergePullRequest,
       Some(ActionBlocker::Step {
@@ -1881,14 +1881,14 @@ fn a_whole_stack_off_the_robot_offers_the_push_or_the_merge_of_its_stack_branch_
     ..merge.clone()
   };
   assert_eq!(
-    starts(&stack_actions(&merge_route(built, &auto_merging, PatronusAnswer::NotOnSpace))),
+    starts(&stack_actions(&merge_route(built, &auto_merging, PatronusAnswer::NotPatronus))),
     [(CancelAutoMerge, None)]
   );
   assert_eq!(
-    starts(&stack_actions(&merge_route(blocked, &merge, PatronusAnswer::NotOnSpace))),
+    starts(&stack_actions(&merge_route(blocked, &merge, PatronusAnswer::NotPatronus))),
     [(MergePullRequest, None)]
   );
-  assert_eq!(starts(&stack_actions(&merge_route(chain, &merge, PatronusAnswer::NotOnSpace))), []);
+  assert_eq!(starts(&stack_actions(&merge_route(chain, &merge, PatronusAnswer::NotPatronus))), []);
 }
 
 /// On a frame nobody checked yet (the cached frame of an earlier run, or a fact of it the actions read) every remote
@@ -1989,7 +1989,7 @@ fn on_a_frame_nobody_checked_every_remote_action_waits_for_the_first_sync_and_th
   };
   for (step, write) in [(&merge, MergePullRequest), (&auto_merging, CancelAutoMerge)] {
     let on_route = BranchFacts {
-      patronus: PatronusAnswer::NotOnSpace,
+      patronus: PatronusAnswer::NotPatronus,
       merge_route: true,
       ..facts(step, &status)
     };
@@ -1999,7 +1999,7 @@ fn on_a_frame_nobody_checked_every_remote_action_waits_for_the_first_sync_and_th
     assert_eq!(reason_of(&frame, write), cached, "{write:?} waits for the first sync");
     assert_waits("a branch on the merge route", fresh, frame);
     let stack_on_route = StackFacts {
-      patronus: PatronusAnswer::NotOnSpace,
+      patronus: PatronusAnswer::NotPatronus,
       merge_route: true,
       ..stack_facts(
         StackShape::Forking {
@@ -2069,11 +2069,12 @@ fn a_layer_whose_stack_is_out_of_line_offers_link_github_stack() {
 }
 
 /// The remote of a branch as the sync reads it of git (`LandingRemote`), for the repository `acme/monorepo`
-fn remote_of(on_space: bool, github: LocalGitHub, push_repository: Option<&str>) -> LandingRemote {
+fn remote_of(patronus_host: bool, github: LocalGitHub, push_repository: Option<&str>) -> LandingRemote {
   LandingRemote {
     setting: None,
-    on_space,
-    patronus: on_space,
+    patronus_host,
+    patronus_default: patronus_host,
+    patronus: patronus_host,
     github,
     push_repository: push_repository.map(str::to_owned),
     target: Some("master".to_owned()),
@@ -2120,13 +2121,17 @@ fn slots(remote: &LandingRemote, robots: &RobotsView, pull_requests: &PullReques
 }
 
 /// What Patronus answers of the repository: its robots for a repository on Space, else that the repository is not its
-fn robots_answer(on_space: bool) -> RobotsView {
-  let availability = if on_space { PatronusAvailability::Available } else { PatronusAvailability::NotPatronus };
+fn robots_answer(patronus_host: bool) -> RobotsView {
+  let availability = if patronus_host {
+    PatronusAvailability::Available
+  } else {
+    PatronusAvailability::NotPatronus
+  };
   RobotsView {
     head: Fact {
       value: Some(RobotsHead {
         availability,
-        github_repository: on_space.then(|| "acme/monorepo".to_owned()),
+        github_repository: patronus_host.then(|| "acme/monorepo".to_owned()),
       }),
       state: FactState::Fresh,
       ..Fact::default()
@@ -2231,7 +2236,7 @@ fn the_slots_of_a_branch_are_decided_on_its_remote_before_any_answer_and_never_l
       "{case}: before any answer"
     );
     assert_eq!(
-      slots(&remote, &robots_answer(remote.on_space), &listing_answer(on_github), &ready),
+      slots(&remote, &robots_answer(remote.patronus_host), &listing_answer(on_github), &ready),
       after,
       "{case}: after the answers"
     );
@@ -2392,7 +2397,7 @@ fn a_review_after_landing_is_offered_as_its_start_refuses_it_and_its_open_review
   );
   // the mark waits for no robot: it starts nothing
   assert_eq!(reason_of(facts(&syncing, &status), MarkShownReview), Some(None));
-  // where it never applies: no GitHub repository, off Space, a push into the target
+  // where it never applies: no GitHub repository, off Patronus, a push into the target
   for (of, facts) in [
     (
       "no GitHub repository",
@@ -2402,9 +2407,9 @@ fn a_review_after_landing_is_offered_as_its_start_refuses_it_and_its_open_review
       },
     ),
     (
-      "off Space",
+      "off Patronus",
       BranchFacts {
-        patronus: PatronusAnswer::NotOnSpace,
+        patronus: PatronusAnswer::NotPatronus,
         ..facts(&ready, &status)
       },
     ),

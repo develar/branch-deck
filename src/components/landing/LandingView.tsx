@@ -181,7 +181,7 @@ function LandingState({ stats, result, loading, error, period }: Pick<ReturnType
   }
   switch (result.availability.status) {
     case "notPatronus":
-      return <StateCard>This repository is not on Space: Patronus has no robots of it</StateCard>
+      return <StateCard>Patronus does not land this repository: it has no robots of it</StateCard>
     case "notLoggedIn":
       return (
         <StateCard

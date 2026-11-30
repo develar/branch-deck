@@ -56,7 +56,7 @@ const EMPTY_HEADER: TableHeader = {
   head: "",
   branch: "",
   storeTips: { issueGroups: null, stackParents: null, parked: null },
-  landing: { setting: null, onSpace: false, pushRepository: null, target: null },
+  landing: { setting: null, patronusHost: false, patronusDefault: false, pushRepository: null, target: null },
   reviewExperimental: false,
 }
 

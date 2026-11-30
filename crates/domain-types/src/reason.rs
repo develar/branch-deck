@@ -100,8 +100,8 @@ pub enum Reason {
   /// Patronus rebases what lands onto the newest target first, and `commit` (a copy of the virtual branch) conflicts with
   /// it in `files`: the robot would fail at once
   TargetConflict { commit: String, files: Vec<String> },
-  /// The repository lands by Patronus (`branchdeck.landing`), and `origin` is not on Space: no robot lands it
-  NotOnSpace,
+  /// The repository lands by Patronus (`branchdeck.landing`), and `origin` is neither on Space nor on github.com: no robot lands it
+  NotPatronus,
   /// The token may not push into `repository` (`viewerPermission` below write): neither a push into `target` nor a merge
   /// of a pull request lands from it
   NoWriteAccess { repository: String, target: String },
@@ -226,7 +226,7 @@ impl Reason {
       | Self::DismissesApprovals { .. }
       | Self::LandingRefused { .. }
       | Self::TargetConflict { .. }
-      | Self::NotOnSpace
+      | Self::NotPatronus
       | Self::NoWriteAccess { .. }
       | Self::BaselineRequiresPullRequest { .. }
       | Self::BaselineRequiresMergeQueue { .. }

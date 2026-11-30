@@ -84,8 +84,8 @@ The specs are the contract of each part:
 - **The route is a fact of the repository.** `branchdeck.landing` of its git config names it (`patronus`, `push`,
   `pull-request`), read by the sync with its config and sent in `BranchesGrouped` with where its remotes push, so the
   session, `brd` and the rule (`domain_policy::landing_route`) read one value. Unset, the host of `origin` decides:
-  Patronus on Space, the pull request elsewhere; never a push, which skips the robot and the CI of a pull request and
-  is named only by the repository's own config.
+  Patronus on Space or on the GitHub mirror the committed Space settings name, the pull request elsewhere; never a
+  push, which skips the robot and the CI of a pull request and is named only by the repository's own config.
   - *Rationale:* a route is named, not detected, except where the host decides it for good: `origin` does not move off
     Space by itself, and the monorepo must not lose Safe Push to a missing key.
 - **Each route has a gate.** Before anything is pushed, the rule reads what GitHub tells of the user and the target:

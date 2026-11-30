@@ -79,7 +79,7 @@ fn the_last_scope_wins_and_keys_are_case_insensitive() {
     ],
     OriginFacts {
       detected_github_repository: Some(detected.clone()),
-      on_space: false,
+      patronus_default: false,
     },
   );
   assert_eq!(
@@ -372,7 +372,7 @@ fn the_detected_github_repository_ignores_the_configured_one() {
 }
 
 /// The route of an unset key follows the host of `origin`, read with the detected GitHub repository from one read of
-/// its push URL: Patronus on Space, the pull request elsewhere and without `origin`, never a push
+/// its push URL: Patronus on Space or its GitHub mirror, the pull request elsewhere and without `origin`, never a push
 #[test]
 fn the_default_route_follows_the_host_of_origin_in_the_one_read_of_its_push_url() {
   let test_repo = TestRepo::new();
@@ -385,19 +385,22 @@ fn the_default_route_follows_the_host_of_origin_in_the_one_read_of_its_push_url(
     config.landing_default,
     LandingDefault {
       route: LandingSetting::PullRequest,
-      on_space: false,
+      patronus_default: false,
     }
   );
-  // the config and the push URL of origin, which names the GitHub repository too
-  assert_eq!(processes(&git), [("config".to_string(), 1), ("remote".to_string(), 1)]);
+  // the config, the push URL of origin, which names the GitHub repository too, and the Space settings that may name it
+  // as their mirror
+  assert_eq!(processes(&git), [("cat-file".to_string(), 1), ("config".to_string(), 1), ("remote".to_string(), 1)]);
   test_repo.git(&["remote", "set-url", "origin", "ssh://git@git.jetbrains.team/ij/app.git"]);
-  assert_eq!(
-    read().landing_default,
-    LandingDefault {
-      route: LandingSetting::Patronus,
-      on_space: true,
-    }
-  );
+  let patronus = LandingDefault {
+    route: LandingSetting::Patronus,
+    patronus_default: true,
+  };
+  assert_eq!(read().landing_default, patronus);
+  // the GitHub mirror of the committed Space settings
+  test_repo.create_commit("Settings", ".space/repository-settings.json", r#"{"mirror":{"url":"git@github.com:acme/app.git"}}"#);
+  test_repo.git(&["remote", "set-url", "origin", "git@github.com:acme/app.git"]);
+  assert_eq!(read().landing_default, patronus);
 }
 
 #[test]
@@ -611,7 +614,7 @@ fn the_push_route_of_the_repository_turns_the_agent_pull_request_off() {
 }
 
 /// A route of the global config would apply to every repository without its own: a `push` pushes into master, a
-/// `patronus` refuses every repository off Space, a `pull-request` takes Safe Push from the ones on Space. Every value
+/// `patronus` refuses every repository off Patronus, a `pull-request` takes Safe Push from the ones on Space. Every value
 /// is refused there; a hand-written one may still be removed
 #[test]
 fn a_route_is_written_only_to_the_local_config() {

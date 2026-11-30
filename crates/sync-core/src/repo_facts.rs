@@ -7,9 +7,9 @@
 use crate::baseline::{BaselineUpstream, KnownBaseline, TrackedUpstream, baseline_upstream_of, modified_time};
 use crate::config_snapshot::ConfigSnapshot;
 use crate::conflict_chain::CONFLICT_REFS;
-use crate::github_repository::{GitHubRepository, parse_github_repository, resolve_github_repository_with};
+use crate::github_repository::{GitHubRepository, parse_github_repository, read_space_mirror, resolve_github_repository_with};
 use crate::lease_state::{LEASE_DIR, LeasePaths};
-use crate::patronus::{parse_space_repository, target_branch_of};
+use crate::patronus::{PatronusOrigin, patronus_origin_of, target_branch_of};
 use anyhow::{Result, anyhow, bail};
 use branch_integration::common::{LISTED_BRANCH_ATOMS, ListedBranch};
 use domain_types::landing_route::{LandingRemote, LandingSetting, LocalGitHub};
@@ -83,13 +83,17 @@ impl RepoFacts {
   }
 
   /// What the route into master and the slots of the landing are decided on of git, from these facts and the config the
-  /// sync read (the setting, `branchdeck.githubRepository`): one `cat-file` only for a Space `origin` without the GitHub
-  /// repository configured, whose committed settings may name its mirror (`resolve_github_repository_with`).
+  /// sync read (the setting, `branchdeck.githubRepository`): one `cat-file` of the committed Space settings for a Space
+  /// `origin` without the GitHub repository configured, whose settings may name its mirror
+  /// (`resolve_github_repository_with`), and for a github.com `origin`, which may be that mirror (`origin_of`).
   /// `test_patronus` is the test seam of the E2E server (`SyncOptions::test_patronus`); `None` in production, where
-  /// Patronus knows the repositories on Space
+  /// Patronus knows the repositories it lands (`PatronusOrigin::lands`)
   pub(crate) fn landing_remote(&self, git_executor: &GitCommandExecutor, repository_path: &str, config: &ConfigSnapshot, test_patronus: Option<bool>) -> Result<LandingRemote> {
-    let mut remote = landing_remote_of(&self.push_urls, self.upstream.as_ref(), config.landing()?);
-    remote.patronus = test_patronus.unwrap_or(remote.on_space);
+    let origin = origin_of(git_executor, repository_path, &self.push_urls)?;
+    let mut remote = landing_remote_of(&self.push_urls, self.upstream.as_ref(), config.landing()?, origin);
+    if let Some(patronus) = test_patronus {
+      remote.patronus = patronus;
+    }
     let origin = self.push_urls.get("origin").map(String::as_str);
     remote.github = match resolve_github_repository_with(git_executor, repository_path, config.github_repository(), origin)? {
       Some(repository) => LocalGitHub::Repository { name: repository.full_name() },
@@ -99,16 +103,29 @@ impl RepoFacts {
   }
 }
 
+/// Where the push URL of `origin` among `push_urls` is, for the route (`patronus_origin_of`): one `cat-file` of the
+/// committed Space settings for a github.com `origin` only, which they may name as their mirror
+pub(crate) fn origin_of(git_executor: &GitCommandExecutor, repository_path: &str, push_urls: &HashMap<String, String>) -> Result<PatronusOrigin> {
+  push_urls.get("origin").map_or(Ok(PatronusOrigin::Other), |url| {
+    patronus_origin_of(url, || read_space_mirror(git_executor, repository_path))
+  })
+}
+
 /// What the route into master is decided on of git, from the push URLs of a listing of the remotes, the remote branch
-/// behind the baseline and `setting` (`ConfigSnapshot::landing`): no process. `origin` pushes to Space
-/// (`find_space_repository`), the remote of the baseline to a github.com repository
-pub(crate) fn landing_remote_of(push_urls: &HashMap<String, String>, upstream: Option<&BaselineUpstream>, setting: Option<LandingSetting>) -> LandingRemote {
+/// behind the baseline, `setting` (`ConfigSnapshot::landing`) and where `origin` pushes to (`origin_of`): no process.
+/// The remote of the baseline may push to a github.com repository
+pub(crate) fn landing_remote_of(
+  push_urls: &HashMap<String, String>,
+  upstream: Option<&BaselineUpstream>,
+  setting: Option<LandingSetting>,
+  origin: PatronusOrigin,
+) -> LandingRemote {
   let push_url = |remote: &str| push_urls.get(remote).map(String::as_str);
-  let on_space = push_url("origin").and_then(parse_space_repository).is_some();
   LandingRemote {
     setting,
-    on_space,
-    patronus: on_space,
+    patronus_host: origin.is_patronus_host(),
+    patronus_default: origin.is_patronus_default(),
+    patronus: origin.lands(setting),
     github: LocalGitHub::Unread,
     push_repository: upstream
       .and_then(|upstream| push_url(&upstream.remote))

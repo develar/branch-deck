@@ -5,7 +5,7 @@
 use crate::engine::{Cover, Holding, land_request, remote_holds, run};
 use crate::events::NoEvents;
 use crate::land_execute::{Accepted, Planned};
-use crate::push::push_test::{Fixture, OFFLINE, Services, fixture, on_space, test_host};
+use crate::push::push_test::{Fixture, OFFLINE, Services, fixture, patronus_host, test_host};
 use crate::registry::registry_test::{operations_until, sessions};
 use crate::registry::{Answer, OperationRequest, Registry, RegistryFiles, RunningGuard};
 use crate::witness::Witness;
@@ -373,7 +373,7 @@ async fn a_push_whose_plan_needs_more_a_second_time_is_refused_before_its_first_
 async fn a_push_that_waited_for_what_it_needs_more_is_decided_on_the_robots_as_patronus_has_them_then() {
   use patronus::fake_patronus::robot_json;
   use sync_utils::timestamp::{format_utc_timestamp, unix_now};
-  let (fake, services) = on_space().await;
+  let (fake, services) = patronus_host().await;
   *fake.robots.lock().unwrap() = Some(Vec::new());
   let fixture = pushed_fixture(&[("(beta/gamma) Gamma", "gamma.txt")], &["alpha", "beta"]).await;
   let Behind { intent, rewrite, answer: pushing } = fixture.push_behind_a_rewrite(with_ancestors("gamma"), &["gamma"], Arc::new(services)).await;
@@ -397,7 +397,7 @@ async fn a_push_that_waited_for_what_it_needs_more_is_decided_on_the_robots_as_p
 
 /// A start of gamma has no plan as it is asked (the last sync has no gamma); gamma is committed and synced while it waits
 /// behind a rewrite, and decided once admitted it lands by a robot of Patronus. It runs over the host of that route:
-/// off Space that host refuses it (`not_on_space`) before anything is pushed, where the host that needs no Patronus,
+/// off Patronus that host refuses it (`not_patronus`) before anything is pushed, where the host that needs no Patronus,
 /// which planned it, would push gamma and fail at the start of its robot
 #[tokio::test(flavor = "multi_thread")]
 async fn a_start_whose_plan_once_admitted_lands_by_a_robot_runs_over_the_host_of_patronus() {
@@ -419,7 +419,7 @@ async fn a_start_whose_plan_once_admitted_lands_by_a_robot_runs_over_the_host_of
   assert!(!crate::engine::pushes_into_target(&planned), "a robot of Patronus lands it");
   rewrite.end().await;
   let refused = soon("the start", answer).await.unwrap().unwrap_err();
-  assert_eq!(refused.code, ErrorCode::NotOnSpace, "{refused:?}");
+  assert_eq!(refused.code, ErrorCode::NotPatronus, "{refused:?}");
   assert_eq!(fixture.remote_branches(), "", "nothing pushed");
 }
 

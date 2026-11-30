@@ -97,7 +97,7 @@ command without it, which must land, `landed: true`, when nothing refuses it and
 - `asymmetry` (optional): `{ "kind": "byDesign", "why": "…" }`, where `brd` answers otherwise by design (the spec or the
   doc it names), always with `brd`: its own `step` or `land` instead of `expect`'s, or `error`, the code of the error of
   the command that refuses before it decides anything (what the table alone refuses, a target Patronus doesn't protect,
-  a repository not on Space, an argument), and its own `status` (`brd status` reads the grouping without a sync: no
+  a repository off Patronus, an argument), and its own `status` (`brd status` reads the grouping without a sync: no
   failure of one). `brd` stands only beside an `asymmetry`, and an `asymmetry` only with it.
 
 ## The registry: `discrepancies.json`
@@ -138,7 +138,7 @@ fakes; both sides read that.
 | `robot` | `{ state: running·failure·canceled·success, on: tip·older·remote·ancestor:<b>·child:<b>·branch:<b>·stack·olderStack, reason: approvals, fromPullRequest }`, or a list | the robot list, on the tips the sync built (`older`: `0000`, and a branch the sync never built, blocked by its parent; `olderStack`: a robot of the whole stack on `0000`, another commit than its stack branch); the i-th robot is `robot-<i>`, the one on an older commit `older`; the first started last (the newest), each next a minute earlier, the finishes in the order of the list; the problems of a robot say it failed for the approvals only with `reason: approvals` |
 | `sync` | `running` | after the reads, a commit of the branch and the app's next sync past its grouping: its rows sync (`brd` syncs itself first) |
 | `conflicts` | a branch | its first commit changes `config.txt`, which only an unassigned commit creates |
-| `notOnSpace` | `true` | `origin` set to the bare repository |
+| `notPatronus` | `true` | `origin` set to the bare repository |
 | `pullRequest` | `{ of [the branch], base [master], draft [false], approvers [[]], reviewers [[]], changesRequested [[]], state [open] }` | the GitHub search answer (`latestReviews`, `reviewRequests`); a `merged` one at the tip the sync builds (merged with the commits of the branch); GitHub retargets it when asked |
 | `stackPullRequest` | `true` | the open #12 of `{prefix}/stack/<root>` in the search |
 | `readiness` | `notRequired` · `approved` · `missing` · `unknown` · `unavailable` · `unlisted` · `space` · `notAsked` [`notRequired`] | the pre-check answer, see below |

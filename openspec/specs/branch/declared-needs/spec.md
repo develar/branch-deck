@@ -477,7 +477,7 @@ When the app's start is refused by a declared need, its popover MUST say why, an
 The refusals MUST be known as soon as the sync read the store, on every route into master (Patronus, a push, a merge
 of the pull request) and before Patronus or GitHub answer.
 
-#### Scenario: A declared need off Space
+#### Scenario: A declared need off Patronus
 - **GIVEN** a route without Patronus, and no answer of Patronus or GitHub
 - **WHEN** the sync read the store
 - **THEN** the refusals of the declared needs are known, with the state of each branch they name
@@ -529,12 +529,12 @@ waits for the answers as before.
 - **WHEN** `brd status` runs
 - **THEN** `landing_needs` lists the declared ones first
 
-### Requirement: Every route: Off Space only a refused branch has `landing_needs`
+### Requirement: Every route: Off Patronus only a refused branch has `landing_needs`
 
-Off Space only a branch a declared need refuses MUST have `landing_needs`, and `--brief` none.
+Off Patronus only a branch a declared need refuses MUST have `landing_needs`, and `--brief` none.
 
-#### Scenario: Off Space and brief
-- **WHEN** `brd status` runs off Space
+#### Scenario: Off Patronus and brief
+- **WHEN** `brd status` runs off Patronus
 - **THEN** only a branch a declared need refuses has `landing_needs`
 - **AND** `brd status --brief` lists none
   [@test] crates/bd-remote/src/status_test.rs (`a_declared_need_is_in_the_status_off_space_with_the_state_of_the_branch_it_names`)

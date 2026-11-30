@@ -88,7 +88,7 @@ fn a_focus_lists_what_is_older_than_two_minutes_at_most_a_minute_after_the_last_
 }
 
 #[test]
-fn a_repository_not_on_space_is_listed_again_only_by_the_refresh_button() {
+fn a_repository_not_patronus_is_listed_again_only_by_the_refresh_button() {
   for reason in [Sync, Focus, Push, Poll, Demand] {
     assert!(!robots_list_due(reason, NOW, FactTiming::default(), OFF_SERVICE), "{reason:?}");
   }

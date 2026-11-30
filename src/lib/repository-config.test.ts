@@ -97,14 +97,17 @@ describe("describeScopedSource", () => {
 
   it("names the default of a row only a repository has, and a global value of it as one of every repository", () => {
     const route = {
-      valueText: (value: boolean) => (value ? "Push" : "Pull Request, the default off Space"),
-      repositoryOnly: { defaultText: "Pull Request by default: the repository is not on Space" },
+      valueText: (value: boolean) => (value ? "Push" : "Pull Request, the default off Patronus"),
+      repositoryOnly: { defaultText: "Pull Request by default: the repository is neither on Space nor its GitHub mirror" },
     }
-    expect(describeScopedSource(setting({}), "repository", "app", route)).toEqual({ kind: "inherited", text: "Pull Request by default: the repository is not on Space" })
+    expect(describeScopedSource(setting({}), "repository", "app", route)).toEqual({
+      kind: "inherited",
+      text: "Pull Request by default: the repository is neither on Space nor its GitHub mirror",
+    })
     expect(describeScopedSource(setting({ value: true, scope: "local", localSet: true }), "repository", "app", route)).toEqual({
       kind: "own",
       text: "Only in app",
-      reset: "Removes it from .git/config: back to Pull Request, the default off Space",
+      reset: "Removes it from .git/config: back to Pull Request, the default off Patronus",
     })
     expect(describeScopedSource(setting({ scope: "local", localSet: true }), "repository", "app", route)).toMatchObject({ text: "Same as the default" })
     expect(describeScopedSource(setting({ value: true, scope: "global" }), "repository", "app", route)).toEqual({
@@ -197,7 +200,7 @@ describe("newer", () => {
     primary: null,
     primaryProblem: null,
     detectedGithubRepository: null,
-    landingDefault: { route: "pullRequest", onSpace: false },
+    landingDefault: { route: "pullRequest", patronusDefault: false },
     seq,
   })
   /** What the page shows once the answers arrived in this order */

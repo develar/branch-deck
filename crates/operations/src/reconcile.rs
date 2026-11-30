@@ -127,9 +127,9 @@ pub struct ReconcileSources {
 impl ReconcileSources {
   /// The services `host` has for the session of `key` (the app's, the E2E server's): what it can't resolve is not asked
   pub async fn of(host: &dyn ServiceHost, key: &SessionKey, now: u32) -> Self {
-    let space = host.space_repository(key).await.ok().flatten();
+    let space = host.patronus_repository(key).await.ok().flatten();
     let patronus = match (space, host.patronus(key)) {
-      (Some(space), Ok(patronus)) => Some((patronus, space.name, host.new_api(key))),
+      (Some(space), Ok(patronus)) => Some((patronus, space.url, host.new_api(key))),
       _ => None,
     };
     let github = match (host.github(key), host.github_repository(key).await) {

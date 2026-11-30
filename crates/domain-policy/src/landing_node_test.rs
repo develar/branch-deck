@@ -206,7 +206,7 @@ fn waits_for_the_first_answers_as_the_step_does_and_says_a_read_that_failed() {
   assert!(readiness.pending && matches!(&readiness.label, NodeLabel::Step { step } if step.kind == StepKind::Pending { fact: StepFact::Readiness }));
 }
 
-/// Off Space a branch lands through its pull request: the node says what it waits for, or the push it needs first
+/// Off Patronus a branch lands through its pull request: the node says what it waits for, or the push it needs first
 #[test]
 fn off_space_a_branch_lands_through_its_pull_request() {
   let off_space = |change: fn(&mut Fixture)| {
@@ -366,7 +366,7 @@ fn the_root_that_hosts_its_whole_stack_keeps_its_own_node_only_while_its_own_fac
 
 /// The row of the root of a stack that forks hosts its whole stack while the stack lands as one unit and the root has
 /// work of its own left: not while the whole stack holds a parked branch (it lands in pieces), nor once all of the root
-/// is in master, whose row offers no start as of every landed branch, nor off Space, where the slot shows no step
+/// is in master, whose row offers no start as of every landed branch, nor off Patronus, where the slot shows no step
 #[test]
 fn the_root_hosts_its_whole_stack_while_it_lands_as_one_unit_and_has_work_left() {
   let whole = |kind: LandingNodeKind| LandingNode { kind, ..node(&Fixture::branch()) };
@@ -391,5 +391,5 @@ fn the_root_hosts_its_whole_stack_while_it_lands_as_one_unit_and_has_work_left()
   let off_space = with_node_facts(&Fixture::branch(), BranchStatus::Unchanged, None, |facts| {
     hosts_whole_stack(facts, &whole(LandingNodeKind::Ready), &hidden)
   });
-  assert!(!off_space, "off Space the slot shows no step to host");
+  assert!(!off_space, "off Patronus the slot shows no step to host");
 }

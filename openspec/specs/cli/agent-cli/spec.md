@@ -1209,7 +1209,7 @@ content (`robot_landings`: the commits the robot tested against the branch's); `
 ### Requirement: `brd status`: The landings are read from the cache, else once from Patronus
 
 The push URL of `origin` (`remote get-url`) and the user's robots MUST be kept in the object cache while they hold,
-else one list and one poll ([Patronus](../../branch/patronus/spec.md#load-on-patronus)); off Space, without a token or
+else one list and one poll ([Patronus](../../branch/patronus/spec.md#load-on-patronus)); off Patronus, without a token or
 an answer of Patronus nothing is landed.
 
 #### Scenario: Robots kept in the cache
@@ -1218,8 +1218,8 @@ an answer of Patronus nothing is landed.
   [@test] crates/bd-remote/src/robot_list_test.rs (`status_asks_patronus_once_while_the_kept_robots_hold`)
   [@test] crates/bd-cli/src/process_budget_test.rs (`a_status`)
 
-#### Scenario: Off Space or without an answer
-- **WHEN** the repository is off Space, or there is no token or no answer of Patronus
+#### Scenario: Off Patronus or without an answer
+- **WHEN** the repository is off Patronus, or there is no token or no answer of Patronus
 - **THEN** nothing is landed
 
 ### Requirement: `brd status`: Each branch on Space shows its `landing_needs`
@@ -1243,14 +1243,14 @@ an agent sees them without `brd check`.
 ### Requirement: `brd status`: An empty `landing_needs` needs nothing, an omitted one is unknown
 
 An empty `landing_needs` MUST mean that nothing is needed, and a branch built on one that needs a branch needs it
-too. It MUST be omitted off Space, with `--brief` or `--unassigned`, and when the check can't run: unknown, not empty.
+too. It MUST be omitted off Patronus, with `--brief` or `--unassigned`, and when the check can't run: unknown, not empty.
 
 #### Scenario: A branch built on one that needs a branch
 - **WHEN** a branch is built on one that needs a branch
 - **THEN** its `landing_needs` names that need too
 
 #### Scenario: The check can't run
-- **WHEN** the repository is off Space, `--brief` or `--unassigned` is given, or the check can't run
+- **WHEN** the repository is off Patronus, `--brief` or `--unassigned` is given, or the check can't run
 - **THEN** `landing_needs` is omitted, unknown rather than empty
 
 ### Requirement: `brd status`: `landing_needs` lists the declared needs first on every route
@@ -1258,10 +1258,10 @@ too. It MUST be omitted off Space, with `--brief` or `--unassigned`, and when th
 On every route `landing_needs` MUST also list, first, the order the user declared (`brd need`, [Declared
 Needs](../../branch/declared-needs/spec.md)): `code: unlanded_need`, `needs_branch`, its `state` (`active`,
 `unapplied`, `missing`, `companion_unreadable`), `inherited_from` and `fix` (`brd unstack <branch>`) of a need a
-branch inherits from the branch it is built on; off Space only a branch such a need refuses has `landing_needs`.
+branch inherits from the branch it is built on; off Patronus only a branch such a need refuses has `landing_needs`.
 
-#### Scenario: A declared need off Space
-- **GIVEN** off Space
+#### Scenario: A declared need off Patronus
+- **GIVEN** off Patronus
 - **WHEN** a branch has a declared need
 - **THEN** only that branch has `landing_needs`, with `code: unlanded_need`, `needs_branch` and the `state` of the
   branch it names
@@ -1316,9 +1316,9 @@ MUST list no pull request and ask no readiness and no problem of a failed robot:
 - **THEN** it waits for them (row 0, `pull_requests`, `readiness`, `robot_problems`)
 - **AND** `brd safe-push --dry-run` reads them, and `brd sync` says a failure of the sync
 
-### Requirement: `brd status`: The next step is omitted off Space and costs no git process
+### Requirement: `brd status`: The next step is omitted off Patronus and costs no git process
 
-`next_step` MUST be omitted off Space (the row has no slot), with `--brief` and `--unassigned`, and MUST cost no git
+`next_step` MUST be omitted off Patronus (the row has no slot), with `--brief` and `--unassigned`, and MUST cost no git
 process more.
 
 #### Scenario: The cost of the next step
@@ -1326,8 +1326,8 @@ process more.
 - **THEN** it runs no git process more than a status
   [@test] crates/bd-cli/src/process_budget_test.rs (`a_status`)
 
-#### Scenario: Off Space or a brief status
-- **WHEN** the repository is off Space, or `--brief` or `--unassigned` is given
+#### Scenario: Off Patronus or a brief status
+- **WHEN** the repository is off Patronus, or `--brief` or `--unassigned` is given
 - **THEN** `next_step` is omitted
 
 ### Requirement: `brd status`: Each branch shows its origin and the issue groups are listed
@@ -4608,13 +4608,13 @@ pushes first; its children still go with `--with-children`.
 - **THEN** it cancels the Safe Push, pushes the branch alone and restarts it on the pushed commit, `restarted`
   [@test] crates/bd-remote/src/safe_push_test.rs (`push_refuses_a_branch_whose_safe_push_runs_and_restarts_it_when_told`)
 
-### Requirement: `brd push`: One robots request after the sync, nothing held off Space
+### Requirement: `brd push`: One robots request after the sync, nothing held off Patronus
 
-There MUST be one robots request after the sync; off Space, without a token or an answer of Patronus nothing MUST be
+There MUST be one robots request after the sync; off Patronus, without a token or an answer of Patronus nothing MUST be
 held. `brd safe-push` pushes without the check: it cancels the robot it replaces itself.
 
-#### Scenario: Off Space
-- **WHEN** the repository is off Space, or there is no token or no answer of Patronus
+#### Scenario: Off Patronus
+- **WHEN** the repository is off Patronus, or there is no token or no answer of Patronus
 - **THEN** nothing is held
 
 #### Scenario: `brd safe-push`
@@ -5826,14 +5826,14 @@ step, as the app refuses by row 5′ ([Next Step](../../branch/next-step/spec.md
 - **THEN** it counts no approvals and starts through the API
   [@test] crates/bd-remote/src/safe_push_test.rs (`a_pull_request_into_another_base_refuses_only_a_safe_push_whose_approvals_count`)
 
-### Requirement: `brd safe-push`: Without the Space token or outside Space nothing runs
+### Requirement: `brd safe-push`: Without the Space token or off Patronus nothing runs
 
-Without the Space token of the Safe Push CLI it MUST be `not_logged_in`, and outside Space `not_on_space`, before a
+Without the Space token of the Safe Push CLI it MUST be `not_logged_in`, and off Patronus `not_patronus`, before a
 request to Patronus.
 
 #### Scenario: No token, or no Space
-- **WHEN** `brd safe-push` runs without the Space token of the Safe Push CLI, or outside Space
-- **THEN** it is `not_logged_in`, or `not_on_space`, before a request to Patronus
+- **WHEN** `brd safe-push` runs without the Space token of the Safe Push CLI, or off Patronus
+- **THEN** it is `not_logged_in`, or `not_patronus`, before a request to Patronus
   [@test] crates/bd-remote/src/safe_push_test.rs (`without_a_token_or_space_nothing_runs`)
 
 ### Requirement: `brd land`: It lands the branch by the route of the repository
@@ -5860,16 +5860,16 @@ pull request merges the open pull request of the subject on GitHub, or enables i
 
 The merge of the pull request MUST be the route only where no robot of Patronus lands the repository (on Space the
 route is the Safe Push) and the pull request lands into the target: a repository off GitHub or a mirror `origin` doesn't
-push to is `landing_route_unsupported`; Patronus named off Space MUST be `not_on_space`.
+push to is `landing_route_unsupported`; Patronus named for an `origin` neither on Space nor on github.com MUST be `not_patronus`.
 
 #### Scenario: The pull request route off GitHub
 - **WHEN** the route is the merge of the pull request in a repository off GitHub, or a mirror `origin` doesn't push to
 - **THEN** it is `landing_route_unsupported`, nothing merged
   [@test] crates/bd-remote/src/land_test.rs (`a_pull_request_route_off_github_merges_nothing_and_patronus_off_space_starts_nothing`)
 
-#### Scenario: Patronus off Space
-- **WHEN** the route names Patronus off Space
-- **THEN** it is `not_on_space`, nothing started
+#### Scenario: Patronus off Patronus
+- **WHEN** the route names Patronus off Patronus
+- **THEN** it is `not_patronus`, nothing started
   [@test] crates/bd-remote/src/land_test.rs (`a_pull_request_route_off_github_merges_nothing_and_patronus_off_space_starts_nothing`)
 
 ### Requirement: `brd land`: `--whole-stack` lands the whole stack, `--dry-run` nothing
@@ -5960,7 +5960,7 @@ master with commits the branch is not built on, refused before anything is sent 
 ### Requirement: `brd land`: A merge runs the plan of the app's start
 
 A merge MUST run the plan of the app's start the same way: the pull requests with the merge state, the auto-merge and
-the merge methods, the robots (off Space Patronus lands nothing), the landing gate. It MUST print `pull_request`;
+the merge methods, the robots (off Patronus Patronus lands nothing), the landing gate. It MUST print `pull_request`;
 `landed: true` after GitHub merged it, `auto_merge: true` once GitHub merges it when its checks pass.
 
 #### Scenario: GitHub merges the pull request
@@ -6285,13 +6285,13 @@ by identity: the stack branch has no mapping notes.
 - **THEN** its commit map lists the commits of every branch of the stack, each with its branch, matched by identity
   [@test] crates/bd-remote/src/robot_test.rs (`the_robot_of_the_whole_stack_is_found_from_any_branch_of_it`)
 
-### Requirement: `brd robot`: Without the Space token or outside Space nothing is asked
+### Requirement: `brd robot`: Without the Space token or off Patronus nothing is asked
 
-Without the Space token it MUST be `not_logged_in`, and outside Space `not_on_space`, before a request to Patronus.
+Without the Space token it MUST be `not_logged_in`, and off Patronus `not_patronus`, before a request to Patronus.
 
 #### Scenario: No token, or no Space
-- **WHEN** `brd robot <branch>` runs without the Space token, or outside Space
-- **THEN** it is `not_logged_in`, or `not_on_space`, before a request to Patronus
+- **WHEN** `brd robot <branch>` runs without the Space token, or off Patronus
+- **THEN** it is `not_logged_in`, or `not_patronus`, before a request to Patronus
   [@test] crates/bd-remote/src/robot_test.rs (`robot_without_a_token_or_space_asks_nothing`)
 
 ### Requirement: `brd robot`: A merged Safe Push lists the pull requests its landing closes
@@ -6489,14 +6489,14 @@ and refusals of a command.
 ### Requirement: `brd install`: The skill lands by the route of the repository
 
 The skill MUST say that `brd lease pick` and `brd pick` land on the local branch only and `brd land <branch> --dry-run`
-names the route of the repository, a Safe Push only on its `patronus` route (`not_on_space` never retried), and
+names the route of the repository, a Safe Push only on its `patronus` route (`not_patronus` never retried), and
 `brd safe-push <branch> --dry-run` before a Safe Push, which lands a stacked branch with its parents, and
 `--whole-stack`, which lands the whole stack.
 
 #### Scenario: Landing in the skill
 - **WHEN** an agent reads the skill
 - **THEN** a pick is local, `brd land <branch> --dry-run` names the route, and a Safe Push is only for the `patronus`
-  route, `not_on_space` never retried
+  route, `not_patronus` never retried
 - **AND** `brd safe-push <branch> --dry-run` comes before a Safe Push, with `--whole-stack` for the whole stack
   [@test] crates/bd-cli/src/agent_help_test.rs (`the_skill_lands_by_the_route_of_the_repository_and_a_pick_is_local`)
 

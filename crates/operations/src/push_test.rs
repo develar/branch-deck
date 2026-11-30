@@ -37,7 +37,7 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, mpsc};
 use std::time::Duration;
 use sync_core::github_repository::GitHubRepository;
-use sync_core::patronus::SpaceRepository;
+use sync_core::patronus::PatronusRepository;
 use sync_core::sync::SyncOptions;
 use sync_utils::clock::TestClock;
 use test_utils::git_test_utils::{TestRepo, push_to_bare_origin, stack_ahead_of_bare_origin};
@@ -278,7 +278,7 @@ pub(crate) struct Services {
   pub(crate) github: Option<(Arc<GitHubService>, GitHubRepository)>,
 }
 
-/// Off Space and off GitHub
+/// Off Patronus and off GitHub
 pub(crate) const OFFLINE: Services = Services { patronus: None, github: None };
 
 // jscpd:ignore-start: the test host of the engine, as the one of `remote-facts` (`service_sources_test.rs`): a test
@@ -289,18 +289,18 @@ impl ServiceHost for Services {
   }
 
   fn patronus(&self, _key: &SessionKey) -> Result<Arc<PatronusService>, ApiError> {
-    self.patronus.clone().ok_or_else(|| ApiError::new(ErrorCode::NotOnSpace, "Off Space"))
+    self.patronus.clone().ok_or_else(|| ApiError::new(ErrorCode::NotPatronus, "Off Patronus"))
   }
 
   fn github(&self, _key: &SessionKey) -> Result<Arc<GitHubService>, ApiError> {
     self.github.as_ref().map(|(github, _)| Arc::clone(github)).ok_or_else(|| ApiError::internal("No GitHub"))
   }
 
-  fn space_repository<'a>(&'a self, _key: &'a SessionKey) -> Read<'a, Result<Option<SpaceRepository>, ApiError>> {
-    let space = self.patronus.as_ref().map(|_| SpaceRepository {
-      project_key: "ij".to_string(),
-      name: "ultimate".to_string(),
-    });
+  fn patronus_repository<'a>(&'a self, _key: &'a SessionKey) -> Read<'a, Result<Option<PatronusRepository>, ApiError>> {
+    let space = self
+      .patronus
+      .as_ref()
+      .map(|_| sync_core::patronus::parse_patronus_repository("ssh://git@git.jetbrains.team/ij/ultimate.git").expect("a Space repository"));
     Box::pin(async { Ok(space) })
   }
 
@@ -370,7 +370,7 @@ impl Fixture {
     prepare_push(self.registry.sessions(), &self.key, push).await.unwrap().plan
   }
 
-  /// `push` run on its plan now, `accepted` among its confirmations, off Space
+  /// `push` run on its plan now, `accepted` among its confirmations, off Patronus
   pub(crate) async fn execute(&self, push: &Push, accepted: Vec<Confirmation>) -> Result<Outcome, ApiError> {
     self.execute_on(push, accepted, &OFFLINE, Arc::new(NoEvents)).await
   }
@@ -1136,7 +1136,7 @@ pub(crate) fn assert_done(outcome: &Result<Outcome, ApiError>) {
 /// The push of a stack runs the git processes of a run of the engine and of the core push, and nothing more: the
 /// common dir of the lock (`rev-parse`) and the size limit (`config`) of the start, the cheap witness and the freeze
 /// under the lock (`for-each-ref` of the tips and the leases), the size check (`log`, `cat-file`), one `push` and the
-/// check of its remote-tracking refs (`for-each-ref`), the remote statuses after it (`for-each-ref`, `reflog`); no robot is asked off Space. Before the first sync it has no
+/// check of its remote-tracking refs (`for-each-ref`), the remote statuses after it (`for-each-ref`, `reflog`); no robot is asked off Patronus. Before the first sync it has no
 /// plan
 #[tokio::test(flavor = "multi_thread")]
 async fn a_push_of_a_stack_runs_the_processes_of_the_core_push() {
@@ -1196,8 +1196,8 @@ impl ServiceHost for Counted {
     OFFLINE.github(key)
   }
 
-  fn space_repository<'a>(&'a self, key: &'a SessionKey) -> Read<'a, Result<Option<SpaceRepository>, ApiError>> {
-    OFFLINE.space_repository(key)
+  fn patronus_repository<'a>(&'a self, key: &'a SessionKey) -> Read<'a, Result<Option<PatronusRepository>, ApiError>> {
+    OFFLINE.patronus_repository(key)
   }
 
   fn github_repository<'a>(&'a self, key: &'a SessionKey) -> Read<'a, Result<Option<GitHubRepository>, ApiError>> {
@@ -1433,7 +1433,7 @@ async fn a_push_locks_only_the_witness_and_the_freeze() {
 }
 
 /// A host on Space with a fake Patronus, signed in
-pub(crate) async fn on_space() -> (Arc<patronus::fake_patronus::FakePatronus>, Services) {
+pub(crate) async fn patronus_host() -> (Arc<patronus::fake_patronus::FakePatronus>, Services) {
   let (fake, client) = start_fake().await;
   let service = PatronusService::new(client, |_| {
     TokenLookup::Found(Token {
@@ -1453,14 +1453,14 @@ pub(crate) async fn on_space() -> (Arc<patronus::fake_patronus::FakePatronus>, S
 #[tokio::test(flavor = "multi_thread")]
 async fn the_push_of_an_unapplied_branch_reads_no_robots() {
   let fixture = with_unapplied_old().await;
-  let (fake, on_space) = on_space().await;
+  let (fake, patronus_host) = patronus_host().await;
   let unapplied = Push {
     scope: PushScope::Unapplied,
     ..alone("old", None)
   };
-  assert_done(&fixture.execute_on(&unapplied, Vec::new(), &on_space, Arc::new(NoEvents)).await);
+  assert_done(&fixture.execute_on(&unapplied, Vec::new(), &patronus_host, Arc::new(NoEvents)).await);
   assert_eq!(fake.list_calls.load(Ordering::SeqCst), 0);
-  assert_done(&fixture.execute_on(&alone("alpha", None), Vec::new(), &on_space, Arc::new(NoEvents)).await);
+  assert_done(&fixture.execute_on(&alone("alpha", None), Vec::new(), &patronus_host, Arc::new(NoEvents)).await);
   assert_eq!(fake.list_calls.load(Ordering::SeqCst), 1);
 }
 

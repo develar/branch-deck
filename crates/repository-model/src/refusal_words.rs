@@ -77,7 +77,7 @@ pub fn start_refusal_text(refusal: &Reason, subject: &str, robots: &[PatronusRob
     ),
     Reason::LandingRefused { refusal } => format!("{subject} would not build: {}", refusal.reason()),
     Reason::TargetConflict { files, .. } => format!("{subject} conflicts with the newest target in {}: Patronus would fail it at once", join_names(files)),
-    Reason::NotOnSpace => "origin is not on Space: no Patronus robot lands it (branchdeck.landing names the route)".to_string(),
+    Reason::NotPatronus => "origin is neither on Space nor on GitHub: no Patronus robot lands it (branchdeck.landing names the route)".to_string(),
     Reason::NoWriteAccess { repository, target } => format!("you have no write access to {repository}: someone who has lands it into {target}"),
     Reason::BaselineRequiresPullRequest { target } => format!("{target} takes changes only through a pull request"),
     Reason::BaselineRequiresMergeQueue { target } => format!("{target} takes changes only through the merge queue"),

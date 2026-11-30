@@ -61,8 +61,8 @@ use std::collections::BTreeMap;
 pub enum PatronusAnswer<'a> {
   /// No answer yet, or the view of the robots it listed first isn't in: nobody knows what they hold and land
   Pending,
-  /// The repository is not on Space: no slot
-  NotOnSpace,
+  /// The repository is off Patronus: no slot
+  NotPatronus,
   /// It answers for the repository; `failure` a read of it that failed (the Safe Push CLI not logged in, an error
   /// before it ever listed the robots, a view the session couldn't derive)
   Answers { failure: Option<&'a StepFailure> },
@@ -72,7 +72,7 @@ pub enum PatronusAnswer<'a> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PatronusStanding {
   Pending,
-  NotOnSpace,
+  NotPatronus,
   Answers(Option<StepFailure>),
 }
 
@@ -87,7 +87,7 @@ impl PatronusStanding {
       return Self::Pending;
     };
     let failure = match &answered.availability {
-      PatronusAvailability::NotPatronus => return Self::NotOnSpace,
+      PatronusAvailability::NotPatronus => return Self::NotPatronus,
       PatronusAvailability::NotLoggedIn => Some(StepFailure::NotLoggedIn),
       PatronusAvailability::Error { message } if !matches!(head.state, FactState::Stale { .. }) => Some(StepFailure::PatronusError { message: message.clone() }),
       PatronusAvailability::Available if matches!(view, FactState::Loading | FactState::Unknown) => return Self::Pending,
@@ -119,7 +119,7 @@ impl PatronusStanding {
   #[must_use]
   pub fn of_remote(head: &Fact<RobotsHead>, view: &FactState, remote: &LandingRemote) -> Self {
     if head.value.is_none() && !remote.patronus {
-      return Self::NotOnSpace;
+      return Self::NotPatronus;
     }
     Self::of(head, view)
   }
@@ -128,7 +128,7 @@ impl PatronusStanding {
   pub const fn answer(&self) -> PatronusAnswer<'_> {
     match self {
       Self::Pending => PatronusAnswer::Pending,
-      Self::NotOnSpace => PatronusAnswer::NotOnSpace,
+      Self::NotPatronus => PatronusAnswer::NotPatronus,
       Self::Answers(failure) => PatronusAnswer::Answers { failure: failure.as_ref() },
     }
   }
@@ -382,7 +382,7 @@ pub fn next_step(facts: &StepFacts<'_>) -> NextStep {
   let landed = landed_whole(facts, slot);
   let general = start_reason(facts, facts.start, landed.as_ref());
   let dry_run = start_reason(facts, facts.dry_run_start, landed.as_ref());
-  let patronus = !matches!(facts.patronus, PatronusAnswer::NotOnSpace);
+  let patronus = !matches!(facts.patronus, PatronusAnswer::NotPatronus);
   let mut step = match facts.route {
     LandingRoute::Push { gate, .. } => push_step(facts, slot, gate, general, landed.as_ref()),
     LandingRoute::PullRequest { merge } if merges_on_github(facts.route, patronus) => merge_step(facts, slot, merge, general, landed.as_ref()),
@@ -570,8 +570,8 @@ fn decide(facts: &StepFacts<'_>, slot: Slot, general: Option<StepBlocker>, dry_r
       };
     }
     // the surfaces offer a start only where Patronus answers: the blockers stay those of the subject
-    PatronusAnswer::NotOnSpace if slot == Slot::None => return step(StepRow::NoSlot, StepKind::Hidden, general, dry_run),
-    PatronusAnswer::NotOnSpace => None,
+    PatronusAnswer::NotPatronus if slot == Slot::None => return step(StepRow::NoSlot, StepKind::Hidden, general, dry_run),
+    PatronusAnswer::NotPatronus => None,
     PatronusAnswer::Answers { failure } => failure,
   };
   if is_settled(facts, slot, landed) {

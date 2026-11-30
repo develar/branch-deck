@@ -76,7 +76,7 @@ pub(crate) fn read_shown_of(context: &RepoContext, environment: &Environment, br
   let configured = context.config()?.github_repository();
   let repository = resolve_github_repository_with(&context.git, &context.repository, configured, context.origin_url()?.as_deref())?
     .ok_or_else(|| CliError::new(ErrorCode::InvalidArguments, UNKNOWN_GITHUB_REPOSITORY))?;
-  let space = context.space_repository()?;
+  let space = context.patronus_repository()?;
   // an open and an extend go by the robots; a close reads them when it can (a fix that lands holds it back)
   let patronus = match (&space, intent) {
     (None, _) => None,

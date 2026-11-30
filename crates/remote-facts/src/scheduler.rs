@@ -13,7 +13,7 @@
 //! - a list by `robots_list_due`: the first after the first committed table of a watched session, then a sync every five
 //!   minutes at most, a focus when the robots are older than two minutes, the refresh button always (the full window),
 //!   a start that needs its robot (`AfterWrite`); one list in flight, the refresh button and a start ask once more
-//!   after it; a repository not on Space only by the refresh button;
+//!   after it; a repository off Patronus only by the refresh button;
 //! - a poll of the running robots of the table and the watched ones (`robots_poll_at`): every minute while a window is
 //!   focused, every five minutes while none is and a robot that pushes runs; a focus polls at once unless the last poll
 //!   is less than 50 s old;
@@ -335,8 +335,8 @@ enum RobotRead {
 enum ListAnswer {
   /// Robots: the next list asks only for the robots started since shortly before this one
   Listed,
-  /// The repository is not on Space: only the refresh button asks again
-  NotOnSpace,
+  /// The repository is off Patronus: only the refresh button asks again
+  NotPatronus,
   /// Not logged in, or Patronus failed: the robots stay as they were
   Failed,
 }
@@ -345,7 +345,7 @@ impl ListAnswer {
   const fn of(availability: &PatronusAvailability) -> Self {
     match availability {
       PatronusAvailability::Available => Self::Listed,
-      PatronusAvailability::NotPatronus => Self::NotOnSpace,
+      PatronusAvailability::NotPatronus => Self::NotPatronus,
       PatronusAvailability::NotLoggedIn | PatronusAvailability::Error { .. } => Self::Failed,
     }
   }
@@ -365,7 +365,7 @@ struct RobotsSchedule {
   /// The refreshes the list in flight answers, and those its follow-up answers
   waiters: Vec<Reply>,
   follow_up_waiters: Vec<Reply>,
-  /// The last list said the repository is not on Space
+  /// The last list said the repository is off Patronus
   off_service: bool,
   /// The pushed branches of the committed table (`TableCommitted`), whose robots are listed whoever started them
   sources: Vec<String>,
@@ -711,7 +711,7 @@ impl SessionFacts {
         // a full list asked each of them for the whole window, an incremental one those not asked before
         robots.listed_sources.extend(sources);
       }
-      Some(ListAnswer::NotOnSpace) => robots.off_service = true,
+      Some(ListAnswer::NotPatronus) => robots.off_service = true,
       Some(ListAnswer::Failed) | None => {}
     }
     for waiter in robots.waiters.drain(..) {

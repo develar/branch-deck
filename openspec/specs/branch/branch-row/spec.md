@@ -515,7 +515,7 @@ every window. Without Patronus a running push is the push made.
 #### Scenario: A push without Patronus
 - **WHEN** a repository without Patronus runs a push of the branch
 - **THEN** the running push is the push made
-  [@test] src/presenters/landing-node.test.ts (`is the pushed branch from the click of its push where it asks for the push, in a repository that is not on Space`)
+  [@test] src/presenters/landing-node.test.ts (`is the pushed branch from the click of its push where it asks for the push, in a repository that is off Patronus`)
 
 ### Requirement: Tree: Hovering the node says its state in the words of the row
 
@@ -2112,7 +2112,7 @@ blocker in words); an action is disabled with its reason, never hidden for it.
 
 #### Scenario: A ready branch
 - **WHEN** a branch is ready to land
-- **THEN** it offers every action enabled, and off Space no start of Patronus
+- **THEN** it offers every action enabled, and off Patronus no start of Patronus
   [@test] crates/domain-policy/src/actions_test.rs (`a_ready_branch_offers_every_action_enabled_and_off_space_no_start_of_patronus`)
 
 #### Scenario: An action that can't run now
@@ -2240,16 +2240,16 @@ group is known by its item that opens a submenu, else by its first item, so an o
 - **THEN** the menu takes no item in, the item under the pointer stays, and "Open Pull Request #5" follows "Create Pull Request…" at the next open
   [@test] tests/e2e/next-step/facts-without-answer.spec.ts (`should show the open of a closed pull request GitHub lists while the menu shows at its next open, the items under the pointer where they were`)
 
-### Requirement: Branch menu: Off Space the landing starts with the push
+### Requirement: Branch menu: Off Patronus the landing starts with the push
 
-Off Space the landing MUST start with the push; for an `origin` on Space its starts are there from the first view,
+Off Patronus the landing MUST start with the push; for an `origin` on Space its starts are there from the first view,
 disabled with "Waits for the answer of Patronus" until Patronus answers, and for an `origin` elsewhere none ever is
 ([Next Step](../next-step/spec.md#facts-without-an-answer)).
 
-#### Scenario: A repository off Space
-- **WHEN** Patronus answered that the repository is not on Space
+#### Scenario: A repository off Patronus
+- **WHEN** Patronus answered that the repository is off Patronus
 - **THEN** the landing group starts with the push, and Rust offers no start of Patronus
-  [@test] src/hooks/useBranchContextActions.test.ts (`starts with the push off Space, where Rust offers no start of Patronus`)
+  [@test] src/hooks/useBranchContextActions.test.ts (`starts with the push off Patronus, where Rust offers no start of Patronus`)
   [@test] crates/domain-policy/src/actions_test.rs (`a_ready_branch_offers_every_action_enabled_and_off_space_no_start_of_patronus`)
 
 #### Scenario: Before Patronus answers

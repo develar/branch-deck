@@ -723,7 +723,7 @@ async fn the_facts_git_tells_of_the_remote_come_with_the_rows_of_a_sync() {
     [(vec!["auth".to_string()], Some(PatronusAvailability::NotPatronus), Some(PullRequestAvailability::NotGitHub))]
   );
   let on_services = LandingRemote {
-    on_space: true,
+    patronus_host: true,
     patronus: true,
     github: LocalGitHub::Repository {
       name: "acme/monorepo".to_string(),
@@ -2595,7 +2595,8 @@ async fn a_push_route_reads_the_rules_of_the_target() {
   let mut events = auth_built();
   let landing = LandingRemote {
     setting: Some(LandingSetting::Push),
-    on_space: false,
+    patronus_host: false,
+    patronus_default: false,
     patronus: false,
     github: LocalGitHub::Repository { name: "acme/monorepo".to_owned() },
     push_repository: Some("acme/monorepo".to_owned()),

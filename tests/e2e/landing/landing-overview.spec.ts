@@ -268,7 +268,7 @@ test.describe("Landing overview", () => {
     const repo = await setupRepo("simple")
     await syncAndWaitForBranches()
     const indicator = page.getByTestId("landing-indicator")
-    // not on Space, no pull requests GitHub lists: the push is the step
+    // off Patronus, no pull requests GitHub lists: the push is the step
     await expect(indicator).toHaveAccessibleName("On the way to master: 1 move is yours")
     await runAndWaitForAnswer(page, "execute", () => getPushButton(findBranchRow(page, "test-branch")).click())
     await expect(pushedToast(page, "test-branch")).toBeVisible()

@@ -114,7 +114,7 @@ pub struct FactTiming {
 /// What the last answer of a remote service said of asking it again
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ServiceState {
-  /// The repository is not on it ("not on Space", "not on GitHub"): only the refresh button asks again
+  /// The repository is not on it ("off Patronus", "not on GitHub"): only the refresh button asks again
   pub off_service: bool,
   /// It refused for its rate limit: only the refresh button asks before this time of the session clock
   pub retry_at: Option<Duration>,

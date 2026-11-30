@@ -10,8 +10,8 @@ use crate::branch_prefix::BRANCH_PREFIX_CONFIG_KEY;
 use crate::companion_write::{main_worktree, write_companion};
 use crate::companions::{half_link_problem, primary_link_problem};
 use crate::config_snapshot::{SYMBOLS_CONFIG_KEY, SymbolMode, companion_name};
-use crate::github_repository::{GITHUB_REPOSITORY_CONFIG, GitHubRepositorySource, detect_github_repository_of};
-use crate::patronus::parse_space_repository;
+use crate::github_repository::{GITHUB_REPOSITORY_CONFIG, GitHubRepositorySource, detect_github_repository_of, read_space_mirror};
+use crate::patronus::patronus_origin_of;
 use crate::push_size::{PUSH_SIZE_LIMIT_CONFIG_KEY, parse_push_size_limit};
 use crate::remote_url::origin_push_url;
 use crate::remote_url::split_owner_and_name;
@@ -38,7 +38,7 @@ pub const PRIMARY_CONFIG_KEY: &str = "branchdeck.primary";
 pub const GLOBAL_PUSH_ROUTE_REASON: &str = "a push is taken only from .git/config of the repository, never from the global config";
 
 /// Why a write of the route into the global config is refused for every value: a global `push` would push into master
-/// of every repository without a route of its own, a global `patronus` would refuse every repository off Space, a global
+/// of every repository without a route of its own, a global `patronus` would refuse every repository off Patronus, a global
 /// `pull-request` would take Safe Push from the repositories on Space
 pub const GLOBAL_ROUTE_WRITE_REASON: &str = "the route is written only to .git/config of the repository, never to the global config";
 
@@ -158,7 +158,8 @@ pub struct RepositoryConfig {
   pub push_size_limit: ConfigSetting<Option<String>>,
   /// `branchdeck.resolveByWords`, on by default
   pub resolve_by_words: ConfigSetting<bool>,
-  /// `branchdeck.landing`: unset by default, which is Patronus on Space and the pull request elsewhere; a `push` of the
+  /// `branchdeck.landing`: unset by default, which is Patronus for a repository on Space or its GitHub mirror and the
+  /// pull request elsewhere; a `push` of the
   /// global or the system config is unset, with the reason (`GLOBAL_PUSH_ROUTE_REASON`)
   pub landing: ConfigSetting<Option<LandingSetting>>,
   /// `branchdeck.agentLease`, on by default
@@ -206,33 +207,35 @@ pub struct CompanionSetting {
   pub link_problem: Option<String>,
 }
 
-/// The route of a repository that names none, and why: `origin` pushes to Space or not
+/// The route of a repository that names none, and why: `origin` pushes to a repository on Space or its GitHub mirror,
+/// or not
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct LandingDefault {
-  /// Patronus on Space, the pull request elsewhere; never a push
+  /// Patronus for a repository on Space or its GitHub mirror, the pull request elsewhere; never a push
   pub route: LandingSetting,
-  /// The push URL of `origin` is a repository on Space
-  pub on_space: bool,
+  /// The push URL of `origin` is a repository on Space, or the github.com repository the committed Space settings name
+  /// as their mirror (`LandingRemote::patronus_default`)
+  pub patronus_default: bool,
 }
 
 impl LandingDefault {
   #[must_use]
-  pub const fn of(on_space: bool) -> Self {
+  pub const fn of(patronus_default: bool) -> Self {
     Self {
-      route: LandingSetting::default_for(on_space),
-      on_space,
+      route: LandingSetting::default_for(patronus_default),
+      patronus_default,
     }
   }
 }
 
 /// What Settings reads of `origin`, from its push URL (one process, and the Space settings for the mirror of a Space
-/// repository): the GitHub repository it names, and whether it pushes to Space
+/// repository or of a github.com one): the GitHub repository it names, and whether Patronus lands it by default
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct OriginFacts {
   pub detected_github_repository: Option<DetectedGitHubRepository>,
-  pub on_space: bool,
+  pub patronus_default: bool,
 }
 
 /// A key of `RepositoryConfig`, as the change event names it
@@ -475,7 +478,7 @@ pub fn repository_config_from_entries(entries: &[ConfigEntry], origin: OriginFac
       .filter(|path| !path.trim().is_empty()),
     primary_problem: None,
     detected_github_repository: origin.detected_github_repository,
-    landing_default: LandingDefault::of(origin.on_space),
+    landing_default: LandingDefault::of(origin.patronus_default),
     seq: 0,
   }
 }
@@ -577,7 +580,8 @@ pub fn read_repository_config(git: &GitCommandExecutor, repository_path: &str) -
 }
 
 /// What Settings shows of `origin` (`OriginFacts`): one read of its push URL for the detected GitHub repository
-/// (`detect_github_repository_source`) and for the host of the default route
+/// (`detect_github_repository_source`) and for the default route, which for a github.com `origin` also reads the
+/// committed Space settings (`patronus_origin_of`)
 pub fn read_origin_facts(git: &GitCommandExecutor, repository_path: &str) -> Result<OriginFacts> {
   let Some(url) = origin_push_url(git, repository_path)? else {
     return Ok(OriginFacts::default());
@@ -588,7 +592,7 @@ pub fn read_origin_facts(git: &GitCommandExecutor, repository_path: &str) -> Res
   });
   Ok(OriginFacts {
     detected_github_repository: detected,
-    on_space: parse_space_repository(&url).is_some(),
+    patronus_default: patronus_origin_of(&url, || read_space_mirror(git, repository_path))?.is_patronus_default(),
   })
 }
 

@@ -822,7 +822,7 @@ export function patronusRequest(): VcsRequest {
   return { repositoryPath }
 }
 
-/** Patronus answers for the selected repository (it is on Space): the start actions are offered */
+/** Patronus answers for the selected repository (it lands it): the start actions are offered */
 export function usePatronusAvailable(): boolean {
   const key = useRepositoryKey()
   return useStore(patronusStore, state => {

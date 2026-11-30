@@ -118,6 +118,6 @@ fn available(availability: Option<&PatronusAvailability>) -> Result<(), CliError
       "Patronus rejected the Space token: run ./safePush.cmd once to log in again",
     )),
     Some(PatronusAvailability::Error { message }) => Err(CliError::new(ErrorCode::PatronusError, message.clone())),
-    Some(PatronusAvailability::NotPatronus) | None => Err(CliError::new(ErrorCode::NotOnSpace, "The repository is not on Space: Patronus can't push it")),
+    Some(PatronusAvailability::NotPatronus) | None => Err(CliError::new(ErrorCode::NotPatronus, "Patronus does not land the repository: no robot can push it")),
   }
 }

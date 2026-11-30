@@ -465,12 +465,12 @@ pub const STATUS_HELP: &str = "\
 `brd status` prints the branches and the unassigned commits ahead of the baseline; `brd status --brief` is small
 enough to read whole, `brd status --stats` adds the size of each branch. `landing_needs` per branch: what its Safe
 Push needs before it starts, the refusals `brd safe-push` would give: on every route a branch the user declared lands
-first (`unlanded_need`, `brd need --help`), on Space also a name only another branch adds or a dangling use, each with
+first (`unlanded_need`, `brd need --help`), where Patronus lands also a name only another branch adds or a dangling use, each with
 its `fix` and `landing_in` (a running Safe Push lands that branch: a start beside it fails too); while every need is
 landing so, `next_step.step` is `after_landing` with `lands_after`: wait for that robot, then start. Tell the user
 before a Safe Push and run the fix (`brd restack …`, `brd unstack …`, `brd safe-push … --whole-stack` of a cycle) only
 after they approve; `[]` is nothing, absent is
-unknown (off Space, a branch without a declared need). `landed_by`: a merged Safe Push landed the branch, only its `after`
+unknown (off Patronus, a branch without a declared need). `landed_by`: a merged Safe Push landed the branch, only its `after`
 commits are left (`brd safe-push --help`); `parked`: it stays local until the user unparks it; `unapplied`: the
 branches `brd unapply` took out; `stacks`: the stack branch of each stack that forks (`brd push --help`);
 `prefix_source`: where the branch prefix came from. `next_step.status`: what the app's Status cell says of the branch,
@@ -491,7 +491,7 @@ pair and kind (`build` a name or a use, `declared`, `companion`), `state` (`wait
 so one robot lands both, with its `price` (`robots` 2 → `together` 1, `checks` `same`/`added`/`unknown`,
 `failure_holds_both`, `approvals_in`, `owners_added`, off Patronus `github_stack`) and its `command`
 (`brd restack <from> <onto>`). Show the user the proposal and its price, and run a `command` only after they approve;
-`stale`: the needs were not checked, nothing is offered. Off Space only the order the user declared is known.
+`stale`: the needs were not checked, nothing is offered. Off Patronus only the order the user declared is known.
 ";
 
 /// `brd suggest --help`: the fields of the plan
@@ -645,7 +645,7 @@ remote or its pull request is open, when this sync built it (`stack_warnings` na
 
 /// `brd safe-push --help`: the fields of --dry-run, its refusals and the branches it landed
 pub const SAFE_PUSH_HELP: &str = "\
-`brd safe-push` starts a Patronus Safe Push (the repository on Space, the Safe Push CLI logged in once, else `not_logged_in`). First, always,
+`brd safe-push` starts a Patronus Safe Push (the repository on Space or its GitHub mirror, the Safe Push CLI logged in once, else `not_logged_in`). First, always,
 `brd safe-push <branch> --dry-run`: it syncs and starts nothing, and prints
 - `profile` (default: the one of the last robot of the branch) and the `profiles` to choose from (--profile
   <id|name|none>);
@@ -1015,7 +1015,7 @@ brd is `{command}`; run it as written, it is quoted for the shell. Below, `brd` 
 
 Branch Deck groups the commits ahead of the baseline (e.g. origin/master) into virtual branches by the `(name)` prefix
 of their subjects. brd regroups the commits by rewriting the prefixes, rebuilds the virtual branches, pushes them and
-lands them by the route of the repository: a Patronus Safe Push on Space, else a push or a pull request. Only
+lands them by the route of the repository: a Patronus Safe Push on Space or its GitHub mirror, else a push or a pull request. Only
 `brd update` (the branch onto its baseline), `brd pick`, `brd unapply`, `brd reapply`, `brd drop` and their undo write
 the working tree, through the guarded update.
 
@@ -1095,7 +1095,7 @@ command prints and what each of its refusals asks.
 - `brd lease pick` and `brd pick` land on the local branch only: nothing reaches the remote and no CI runs until the
   route of the repository lands it. `brd land <branch> --dry-run` names that route (`route`: `patronus`, `push` or
   `pull-request`) and pushes nothing; take the route it names.
-- A Safe Push only on the `patronus` route: off Space it is `not_on_space`, never retried. Before it, run
+- A Safe Push only on the `patronus` route: off Patronus it is `not_patronus`, never retried. Before it, run
   `brd safe-push <branch> --dry-run` and show the user what it lands: the Safe Push of a stacked branch lands the
   branches it is built on with it, in one robot, and `--whole-stack` lands the whole stack, its side branches included,
   in one robot.

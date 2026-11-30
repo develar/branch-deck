@@ -569,7 +569,7 @@ test.describe("Request Review without Patronus", () => {
 
 test.describe("Pull requests in the landing overview", () => {
   test("should show the pull request chips of the rows, and a pull request that waits for its author as a fix", async ({ page }) => {
-    // not on Space: a branch lands through its pull request, whose changes requested and failing checks are the author's
+    // off Patronus: a branch lands through its pull request, whose changes requested and failing checks are the author's
     await expect(page.getByTestId("landing-indicator")).toHaveAttribute("data-urgent", "needsFix")
     const popover = await openLandingOverview(page)
     const row = landingRow(popover, "ABC-123")

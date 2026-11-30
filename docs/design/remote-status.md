@@ -140,7 +140,7 @@ flowchart TD
    decides, as for an amend and as Update Project finds landed commits (`landed.rs`): only when commits are left
    dropped, one `rev-list --fixed-strings --author=<email>… <baseline> ^<remote tip>` of their authors finds the
    baseline commits above the remote branch, and a remote commit with the key of one is landed. The record of the
-   robot (`landed_by`) is not needed: the baseline is the truth, also off Space.
+   robot (`landed_by`) is not needed: the baseline is the truth, also off Patronus.
    **Risk**: as for amended, a different version of the commit made elsewhere with the same author, author time and
    subject is replaced; its newer version is in the baseline.
 

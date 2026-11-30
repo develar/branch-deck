@@ -89,7 +89,7 @@ use std::collections::{HashMap, HashSet};
 use std::fmt::Write;
 use std::sync::Arc;
 use sync_core::github_repository::GitHubRepository;
-use sync_core::patronus::{SpaceRepository, no_target_message};
+use sync_core::patronus::{PatronusRepository, no_target_message};
 use sync_core::patronus_start::{join_names, push_mode_name};
 use sync_core::push::LeasedPush;
 use sync_core::target_conflict::{TargetCheck, TargetConflict, TargetFetch, TargetOutcome, check_target, fetch_target};
@@ -489,7 +489,7 @@ struct Prepared {
   /// The branch the robot runs on (for a straight chain with `--whole-stack`, its last branch), or the root of the
   /// whole stack
   name: String,
-  space: SpaceRepository,
+  space: PatronusRepository,
   target: String,
   github: Option<GitHubRepository>,
   /// The reads of the facts the plan read with: the robot a `/patronus` comment started is listed through them
@@ -730,7 +730,7 @@ pub fn safe_push(context: &RepoContext, args: &SafePushArgs, environment: &Envir
       text,
     };
     let github = plan.github.clone().map(|repository| (Arc::clone(&github), repository));
-    let services = start_services(context, Some(Arc::clone(&service)), plan.space.name.clone(), github, plan.target.clone(), &synced.baseline)?;
+    let services = start_services(context, Some(Arc::clone(&service)), plan.space.url.clone(), github, plan.target.clone(), &synced.baseline)?;
     // busy while another process runs what the start needs; the record leaves once the run ended
     let entry = admit_planned(context, &services, &plan.planned).map_err(|error| start_error(context, args, &plan, error))?;
     let accepted = Accepted {
@@ -1358,13 +1358,13 @@ fn plan(
   let landing = landing_of(context, synced, &table, start)?;
   // the Space repository, the target and the GitHub repository from the push URL of origin and what the sync read
   let space = context
-    .space_repository()?
-    .ok_or_else(|| CliError::new(ErrorCode::NotOnSpace, "The repository is not on Space: Patronus can't push it"))?;
+    .patronus_repository()?
+    .ok_or_else(|| CliError::new(ErrorCode::NotPatronus, "Patronus does not land the repository: no robot can push it"))?;
   let target = synced
     .report
     .target_branch
     .clone()
-    .ok_or_else(|| CliError::new(ErrorCode::NotOnSpace, no_target_message(&synced.baseline, synced.report.github.as_ref())))?;
+    .ok_or_else(|| CliError::new(ErrorCode::NotPatronus, no_target_message(&synced.baseline, synced.report.github.as_ref())))?;
   let github = github_repository(&synced.report);
   let mut land = Land {
     subject: subject.clone(),
@@ -1866,7 +1866,7 @@ impl Told<'_> {
       | Reason::Parked { .. }
       | Reason::StackParked { .. }
       | Reason::NoStackBranch { .. }
-      | Reason::NotOnSpace
+      | Reason::NotPatronus
       | Reason::NotOnGitHub
       | Reason::GitHubMirror { .. }
       | Reason::LocalBaseline { .. }

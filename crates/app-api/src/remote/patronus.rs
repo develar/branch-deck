@@ -17,9 +17,9 @@ use sync_core::robot_commits::{RobotSubject, robot_failure_report, robot_subject
 use tracing::instrument;
 
 /// Everyone's robots into the target of the period (`robot_stats_core`), kept in the object cache of the repository, at
-/// the time and in the calendar of the app (`AppHost`); off Space `notPatronus`
+/// the time and in the calendar of the app (`AppHost`); off Patronus `notPatronus`
 pub async fn get_robot_stats(ctx: &AppContext, _call: &Call, key: SessionKey, params: GetRobotStatsParams, events: Sink<RobotStatsEvent>) -> Result<RobotStatsResult, ApiError> {
-  let Some(repository) = ctx.services.space_repository(&key).await? else {
+  let Some(repository) = ctx.services.patronus_repository(&key).await? else {
     return Ok(RobotStatsResult {
       availability: PatronusAvailability::NotPatronus,
       stale: false,
@@ -33,7 +33,7 @@ pub async fn get_robot_stats(ctx: &AppContext, _call: &Call, key: SessionKey, pa
   let source = RobotStatsSource {
     service: &service,
     cache: &cache,
-    repository: &repository.name,
+    repository: &repository.url,
     target: &target,
     branch_prefix: &key.prefix,
     reads: Some(&ctx.remote.robot_stats),

@@ -79,7 +79,7 @@ describe("the words of the next step", () => {
     expect(landed).toMatchObject({ safePushBlocker: "Landed in origin/master", landed: "Landed in origin/master" })
   })
 
-  it("has no slot off Space and keeps the reasons of the subject, with no notice", () => {
+  it("has no slot off Patronus and keeps the reasons of the subject, with no notice", () => {
     const hidden = presentNextStep(testStep({ kind: "hidden" }, { safePush: { code: "noCommits" } }), testContext())
     expect(hidden).toMatchObject({ kind: "hidden", item: null, safePushBlocker: "No commits to push", notice: null })
   })

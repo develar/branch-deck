@@ -50,7 +50,7 @@ describe("formatReason", () => {
       "01234567 conflicts in a.kt with the newest target: Patronus would fail the robot at once",
       "Landed in origin/master",
       "Pull request #7 is merged",
-      "origin is not on Space: no Patronus robot lands it",
+      "origin is neither on Space nor on GitHub: no Patronus robot lands it",
       "You have no write access to develar/branch-deck: someone who has lands it into master",
       "master takes changes only through a pull request",
       "master takes changes only through the merge queue",

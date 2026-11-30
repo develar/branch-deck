@@ -28,7 +28,7 @@ use sync_core::stack_branch::read_stack_branches;
 pub struct PlanOutput {
   pub schema: SchemaVersion,
   pub repository: String,
-  /// The landing needs were not checked (off Space) or could not be: the edges of the build are missing and nothing is
+  /// The landing needs were not checked (off Patronus) or could not be: the edges of the build are missing and nothing is
   /// offered; the order the user declared is known on every route
   pub stale: bool,
   /// Why the checks of Patronus are unknown (no `.patronus/config.yaml`, one that does not parse); absent when known
@@ -212,7 +212,7 @@ pub fn plan(context: &RepoContext, environment: &Environment) -> Result<PlanOutp
 }
 
 /// Why the checks are unknown where the landing needs were not checked
-const NOT_CHECKED: &str = "the landing needs were not checked (off Space, or the check failed)";
+const NOT_CHECKED: &str = "the landing needs were not checked (off Patronus, or the check failed)";
 
 fn output_of(context: &RepoContext, short: &bd_core::output::ShortIds, plan: LandingPlan, checks_unknown: Option<String>) -> PlanOutput {
   let known = checks_unknown.is_none();

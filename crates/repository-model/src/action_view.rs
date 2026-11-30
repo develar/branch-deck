@@ -377,7 +377,7 @@ fn actions_over(state: &TableState, facts: &FactStore, sources: &ActionSources<'
   }
   // the branches that landed and left the table, a row of the Landed island each (`landed:<name>`): their review after
   // landing opens now, on what landed
-  let robot_lands = !push_route && !merge_route && !matches!(patronus, PatronusAnswer::NotOnSpace);
+  let robot_lands = !push_route && !merge_route && !matches!(patronus, PatronusAnswer::NotPatronus);
   let target = baseline_on_remote(&parts.header.baseline_branch);
   let content = landed_by_content(&parts.sections.landed);
   let landed = parts

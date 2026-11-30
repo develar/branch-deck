@@ -117,11 +117,17 @@ pub(crate) fn detect_github_repository_of(
   if parse_space_repository(origin_url).is_none() {
     return Ok(None);
   }
+  Ok(read_space_mirror(git_executor, repository_path)?.map(|repository| (repository, GitHubRepositorySource::SpaceMirror)))
+}
+
+/// The GitHub mirror the committed Space settings of HEAD name (`SPACE_SETTINGS_FILE`, one `cat-file`); None without
+/// the file or a mirror on github.com
+pub fn read_space_mirror(git_executor: &GitCommandExecutor, repository_path: &str) -> Result<Option<GitHubRepository>> {
   let (settings, exit_code) = git_executor.execute_command_with_status(&["cat-file", "blob", &format!("HEAD:{SPACE_SETTINGS_FILE}")], repository_path)?;
   if exit_code != 0 {
     return Ok(None);
   }
-  Ok(parse_space_mirror(&settings).map(|repository| (repository, GitHubRepositorySource::SpaceMirror)))
+  Ok(parse_space_mirror(&settings))
 }
 
 /// The GitHub repository of `mirror.url` in Space repository settings; None without a mirror on github.com

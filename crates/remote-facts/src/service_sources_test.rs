@@ -14,7 +14,7 @@ use repository_model::moved_remote::MovedRemoteAsk;
 use repository_model::session::SessionKey;
 use std::sync::Arc;
 use sync_core::github_repository::GitHubRepository;
-use sync_core::patronus::SpaceRepository;
+use sync_core::patronus::PatronusRepository;
 use test_log::test;
 use test_utils::git_test_utils::TestRepo;
 
@@ -36,7 +36,7 @@ impl ServiceHost for Host {
     Err(ApiError::internal("No GitHub service"))
   }
 
-  fn space_repository<'a>(&'a self, _key: &'a SessionKey) -> Read<'a, Result<Option<SpaceRepository>, ApiError>> {
+  fn patronus_repository<'a>(&'a self, _key: &'a SessionKey) -> Read<'a, Result<Option<PatronusRepository>, ApiError>> {
     Box::pin(async { Ok(Some(space())) })
   }
 

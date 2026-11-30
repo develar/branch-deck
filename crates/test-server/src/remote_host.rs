@@ -37,7 +37,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, RwLock, Weak};
-use sync_core::patronus::SpaceRepository;
+use sync_core::patronus::{PatronusRepository, SPACE_GIT_HOST, parse_patronus_repository};
 use test_utils::fake_server::{FakeGate, FakeServer};
 use youtrack::client::YouTrackClient;
 use youtrack::fake_youtrack::FakeYouTrack;
@@ -94,7 +94,7 @@ pub struct RemoteHost {
   patronus_server: FakeServer,
   /// Replaced on each Patronus fixture: no answer cached, no backoff and no rejected token of the answers before holds
   patronus_service: RwLock<Arc<PatronusService>>,
-  on_space: std::sync::atomic::AtomicBool,
+  patronus_host: std::sync::atomic::AtomicBool,
   github: Arc<FakeGitHub>,
   github_server: FakeServer,
   /// Replaced on each GitHub fixture: no token the chain accepted, denied or rejected before holds; shared with the
@@ -237,7 +237,7 @@ const fn github_route(answer: HeldAnswer) -> Option<(&'static str, &'static str)
 }
 
 impl RemoteHost {
-  /// The fakes of the repository at `repository_path`, not on Space until a fixture says so, with the app's token files
+  /// The fakes of the repository at `repository_path`, off Patronus until a fixture says so, with the app's token files
   /// in `app_data`, the fake CLIs of `cli_tools`, and the sessions and the pages a sign-in tells; call inside a Tokio
   /// runtime
   pub fn start(git: &GitCommandExecutor, repository_path: &str, app_data: PathBuf, cli_tools: Arc<CliToolsHost>, sessions: Weak<Sessions>, events: Arc<dyn AppEvents>) -> Self {
@@ -316,7 +316,7 @@ impl RemoteHost {
       patronus,
       patronus_server,
       patronus_service,
-      on_space: std::sync::atomic::AtomicBool::new(false),
+      patronus_host: std::sync::atomic::AtomicBool::new(false),
       github,
       github_server,
       github_service,
@@ -379,17 +379,18 @@ impl RemoteHost {
     Arc::clone(&self.patronus_service.read().expect("patronus service lock"))
   }
 
-  /// The Space repository Patronus knows the test repository by; None while not on Space
-  pub fn space_repository(&self) -> Option<SpaceRepository> {
-    self.on_space.load(Ordering::SeqCst).then(|| SpaceRepository {
-      project_key: SPACE_PROJECT.to_string(),
-      name: SPACE_REPOSITORY.to_string(),
-    })
+  /// The repository Patronus knows the test repository by, a Space one; None while off Patronus
+  pub fn patronus_repository(&self) -> Option<PatronusRepository> {
+    self
+      .patronus_host
+      .load(Ordering::SeqCst)
+      .then(|| parse_patronus_repository(&format!("https://{SPACE_GIT_HOST}/{SPACE_PROJECT}/{SPACE_REPOSITORY}.git")))
+      .flatten()
   }
 
   /// What Patronus answers from now on: `status` to every request, these robots (wire form); a new service
-  pub fn set_patronus(&self, on_space: bool, status: u16, robots: Vec<serde_json::Value>) {
-    self.on_space.store(on_space, Ordering::SeqCst);
+  pub fn set_patronus(&self, patronus_host: bool, status: u16, robots: Vec<serde_json::Value>) {
+    self.patronus_host.store(patronus_host, Ordering::SeqCst);
     self.patronus.set_status(status);
     *self.patronus.robots.lock().expect("patronus robots lock") = Some(robots);
     self.renew_patronus_service();
