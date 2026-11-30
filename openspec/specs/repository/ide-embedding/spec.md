@@ -84,9 +84,9 @@ it speaks `x-air-app` of Air with the page and with the bridge ([IDE Embedding](
   executable of the command of an app only after the user answered the consent of that command.
 - An instance is one open view of the IDE, such as `review:3`. It is the window of the desktop app: the window of a
   command, of an event to one window and of `forget_window`.
-- The host page of a view comes from `air-ide` on `http://127.0.0.1:<port>`, a port that changes with each run of the
-  IDE. The frame of Branch Deck stays on `https://branch-deck.air-genui-app.local`, so its `localStorage` survives a
-  restart of the IDE.
+- The host page of a view is a native page of `air-ide` in a web view of the IDE, with no port. The frame of Branch Deck
+  stays on `air-app://branch-deck`, or `https://branch-deck.air-app.invalid` in the remote engine, so its
+  `localStorage` survives a restart of the IDE.
 - The page of Branch Deck speaks only the frame link, MCP Apps with `x-air-app`, and the bridge only the app link. The
   page link between the host page and `air-ide` is Air's. A mirror is one channel of it, `x-air-ide:/appView/<n>`,
   which every view of the mirror subscribes to, so one change is one action with one `serverSeq` for all of them; a

@@ -21,7 +21,7 @@ import { z } from "zod"
 export interface AirHostConfig {
   /** The WebSocket of the app link on the test server */
   readonly appUrl: string
-  /** The origin of the frames of the app (`https://branch-deck.air-genui-app.local`) */
+  /** The origin of the frames of the app (`https://branch-deck.air-app.invalid`) */
   readonly appOrigin: string
   readonly repositoryPath: string
   /** The Git roots of the project (`roots/list`), the repository first; the repository alone when none */

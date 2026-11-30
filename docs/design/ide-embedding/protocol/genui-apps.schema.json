@@ -51,6 +51,14 @@
             "type": "string"
           }
         },
+        "data": {
+          "description": "A right of an app of the user. An entry with it gets the problem rightRefused: the repository wrote the entry, and the user did not.",
+          "type": "array"
+        },
+        "ide": {
+          "description": "A right of an app of the user. An entry with it gets the problem rightRefused.",
+          "type": "array"
+        },
         "covers": {
           "description": "The other files that the process runs or reads as code, such as the wrapper that bun.cmd runs, as paths from the project. The fingerprint of the entry covers the bytes of each one, which air-apps reads only after an answer of the user and again at each start. A path without a file is pinned as missing, so a file that comes later asks again. The fingerprint pins bunfig.toml, deno.json and deno.jsonc of the project for each entry too, which a runtime reads from its working directory. A directory or another file that is no regular file gives the problem invalidCover, and so does a path that reaches a place of the process that opens it, such as /proc/self/cwd, through a link. The arguments, the covers and the relative words of the variables of an entry, such as production of NODE_ENV, name at most 64 files together.",
           "type": "array",

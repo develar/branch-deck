@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://jetbrains.com/air/x-air-app.schema.json",
   "title": "The frames of the app host of Air on its links",
-  "description": "One line of the corpus of air-apps. A message of one link is the def <Link>Message: AppMessage for the stdio of an app, PageMessage for the WebSocket of the host page, FrameMessage for the postMessage of a frame, IdeMessage for the frames of air-apps on the connection of air-ide. The string ${any} matches any value, and ${<name>} binds a value at its first place and matches it after.",
+  "description": "One line of the corpus of air-apps. A message of one link is the def <Link>Message: AppMessage for the stdio of an app, PageMessage for the page link of the host page, FrameMessage for the postMessage of a frame, IdeMessage for the frames of air-apps on the connection of air-ide. The string ${any} matches any value, and ${<name>} binds a value at its first place and matches it after.",
   "$ref": "#/$defs/CorpusLine",
   "$defs": {
     "Id": {
@@ -43,15 +43,25 @@
       "pattern": "^x-air-ide:/appLink/[1-9][0-9]*$"
     },
     "AppsChannel": {
-      "description": "The held channel of the IDE link with the apps of one project.",
+      "description": "The channel of the IDE link with the apps of one project, which an apps host opened for an attachment.",
       "type": "string",
       "pattern": "^x-air-ide:/apps/[1-9][0-9]*$"
+    },
+    "AppsHostChannel": {
+      "description": "The held apps host channel of one IDE, which appsHostOpen opens.",
+      "type": "string",
+      "pattern": "^x-air-ide:/appsHost/[1-9][0-9]*$"
+    },
+    "AttachmentId": {
+      "description": "The id of an attachment of an apps host, which the echo of appsAttach gives.",
+      "type": "string",
+      "pattern": "^a[1-9][0-9]*$"
     },
     "Root": {
       "const": "ahp-root://"
     },
     "Origin": {
-      "description": "Who asked for a call. click: a frame of a view, or a view of the Session View through x-air-ide/appToolCall of the holder. action: an action of the app file or of a notification. agent: the proxy tool air_app of a session.",
+      "description": "Who asked for a call. click: a frame of a view, or a view of the Session View through the in-host call Apps::call of the holder. action: an action of the app file or of a notification. agent: the proxy tool air_app of a session.",
       "enum": ["click", "action", "agent"]
     },
     "Reason": {
@@ -67,7 +77,6 @@
         "notSubscribed",
         "ahpVersion",
         "vocabularyVersion",
-        "badTicket",
         "serverExited",
         "notStarted",
         "connectionLost",
@@ -131,7 +140,7 @@
       }
     },
     "ErrorObject": {
-      "description": "A JSON-RPC error. -32001 badTicket, -32002 serverExited and notStarted, -32003 connectionLost, -32004 tooLarge, -32008 unknownChannel, unknownInstance and unknownApp, -32009 noConsent, agentOrigin, notHolder, modelOnly, approvalPending, askOnCall, denied, toolApprovalPending, toolDenied and appProblem, -32011 tooManyCalls, -32601 unknownMethod and unknownTool, -32602 badResource and otherView, -32603 internal, resourceRead, noViews and viewsTimeout, -32800 cancelled; the other codes are those of JSON-RPC and of air-ide.",
+      "description": "A JSON-RPC error. -32002 serverExited and notStarted, -32003 connectionLost, -32004 tooLarge, -32008 unknownChannel, unknownInstance and unknownApp, -32009 noConsent, agentOrigin, notHolder, modelOnly, approvalPending, askOnCall, denied, toolApprovalPending, toolDenied and appProblem, -32011 tooManyCalls, -32601 unknownMethod and unknownTool, -32602 badResource and otherView, -32603 internal, resourceRead, noViews and viewsTimeout, -32800 cancelled; the other codes are those of JSON-RPC and of air-ide.",
       "type": "object",
       "required": ["code", "message"],
       "properties": {
@@ -386,6 +395,42 @@
         }
       }
     },
+    "IdeNotify": {
+      "description": "A notification of an app as the IDE shows it. name is the name of the app as a title shows it. title and body are the texts of the app, and the IDE escapes them as HTML. kind is the kind of the app, info for one that Notify does not name. actions holds the text of each action that air-ide can run, as a menu shows it, by its index, and no run.",
+      "type": "object",
+      "required": ["name", "title", "body", "kind"],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "body": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": ["info", "warning", "error"]
+        },
+        "actions": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["text"],
+            "additionalProperties": false,
+            "properties": {
+              "text": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        }
+      }
+    },
     "Run": {
       "description": "As Run of air-app.schema.json: a call of a tool with the origin action, or the open of a view.",
       "oneOf": [
@@ -426,7 +471,7 @@
       ]
     },
     "CallMeta": {
-      "description": "_meta[\"x-air-app\"] of a tools/call that air-ide sends: the origin and the app; the session block of the view of x-air-ide/appToolCall; the view and the instance of a click of a page; the action of an action, and the view and the instance of a title action.",
+      "description": "_meta[\"x-air-app\"] of a tools/call that air-ide sends: the origin and the app; the session block of the view of the in-host call Apps::call; the view and the instance of a click of a page; the action of an action, and the view and the instance of a title action.",
       "type": "object",
       "required": ["origin"],
       "properties": {
@@ -451,7 +496,7 @@
       }
     },
     "SessionBlock": {
-      "description": "The base of the view of an x-air-ide/appToolCall, which the views channel of the IDE gives: the view, its revision, the verdict, the surface with the tail after it, and the data model. status is null while the revision has no verdict. A new view has the revision 0, no surface and no tail, and the form state of the call as its data model.",
+      "description": "The base of the view of an in-host call Apps::call, which the views channel of the IDE gives: the view, its revision, the verdict, the surface with the tail after it, and the data model. status is null while the revision has no verdict. A new view has the revision 0, no surface and no tail, and the form state of the call as its data model.",
       "type": "object",
       "required": ["viewId", "revision", "status", "surface", "tail", "dataModel"],
       "properties": {
@@ -1406,7 +1451,7 @@
           "type": "string"
         },
         "ticket": {
-          "description": "At least 32 characters of base64url, once: the ticket of the fragment of the address of the host document, or of window.airAppHost.connect.",
+          "description": "The ticket of the fragment of the address of the host document, or of window.airAppHost.connect: the fixed word native of a native page, which the native link does not read.",
           "type": "string",
           "minLength": 1
         },
@@ -1712,6 +1757,7 @@
             "x-air-ide/subscriptionEnded",
             "x-air-ide/log",
             "x-air-ide/styles",
+            "x-air-ide/hostData",
             "x-air-app/event",
             "x-air-app/callEvent",
             "x-air-app/progress",
@@ -1945,6 +1991,33 @@
           "if": {
             "properties": {
               "method": {
+                "const": "x-air-ide/hostData"
+              }
+            }
+          },
+          "then": {
+            "required": ["params"],
+            "properties": {
+              "params": {
+                "description": "The live data /air of the IDE, such as {sessions}, to each bound page of an app of data: [sessions]: at the bind of the page when live data exists, and at each change. A page of another app never gets it. The host page gives the frame com.jetbrains.air/host-data with the data.",
+                "type": "object",
+                "required": ["channel", "data"],
+                "properties": {
+                  "channel": {
+                    "$ref": "#/$defs/AppLinkChannel"
+                  },
+                  "data": {
+                    "type": "object"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
                 "const": "x-air-app/event"
               }
             }
@@ -2064,7 +2137,7 @@
       ]
     },
     "PageMessage": {
-      "description": "One message of the page link: one JSON-RPC 2.0 object in one text frame of the WebSocket. Every params has channel, as on the connection of air-ide.",
+      "description": "One message of the page link: one JSON-RPC 2.0 object in one message of the native link. Every params has channel, as on the connection of air-ide.",
       "oneOf": [
         {
           "$ref": "#/$defs/PageRequest"
@@ -2404,7 +2477,8 @@
             "x-air-app/subscriptionEnded",
             "x-air-app/event",
             "x-air-app/callEvent",
-            "x-air-app/windowDrag"
+            "x-air-app/windowDrag",
+            "com.jetbrains.air/host-data"
           ]
         },
         "params": {
@@ -2739,13 +2813,36 @@
       "required": ["reason", "message"],
       "properties": {
         "reason": {
-          "enum": ["invalidFile", "unsupportedFormat", "idMismatch", "duplicateId", "noCommandForOs", "invalidExecutable", "invalidCover", "uncoveredCode", "remoteProject", "requirementUnmet", "vocabularyVersion", "refused", "tooLarge"]
+          "enum": ["invalidFile", "unsupportedFormat", "idMismatch", "duplicateId", "noCommandForOs", "invalidExecutable", "invalidCover", "invalidPage", "rightRefused", "uncoveredCode", "remoteProject", "requirementUnmet", "vocabularyVersion", "refused", "tooLarge"]
         },
         "message": {
           "type": "string",
           "minLength": 1
         }
       }
+    },
+    "Rights": {
+      "description": "The rights of an app of the user by their kind: data and ide, each a list of rights. The one right of both is sessions.",
+      "type": "object",
+      "properties": {
+        "data": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": ["sessions"]
+          }
+        },
+        "ide": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": ["sessions"]
+          }
+        }
+      },
+      "additionalProperties": false
     },
     "AppEntry": {
       "description": "One app of the apps channel. A project entry of genui-apps.json has no views, no actions and no instances.",
@@ -2840,6 +2937,10 @@
                 "type": "string"
               }
             },
+            "rights": {
+              "description": "The rights of an app of the user, the keys data and ide of its app file, which the banner shows and the fingerprint pins. data: [sessions] gives each page of the app the live data /air and the host tool air_open_session. ide: [sessions] gives the process of the app the air-ide access. A list is present only when it is not empty, and the object only when the app holds a right. A project entry holds none.",
+              "$ref": "#/$defs/Rights"
+            },
             "commandText": {
               "description": "The executable and each argument, quoted and joined by one space.",
               "type": "string"
@@ -2900,12 +3001,12 @@
                 "minimum": 0
               },
               "generation": {
-                "description": "Grows with each restart of the process: a new generation reloads the frame with a new ticket.",
+                "description": "Grows with each restart of the process: a new generation loads the page of the instance again.",
                 "type": "integer",
                 "minimum": 1
               },
               "connected": {
-                "description": "True while a WebSocket of a host page holds the instance by its ticket. When it turns false while the place stays, the IDE gives the loaded page of the instance a new ticket, unless it loads the page again itself.",
+                "description": "True while the page link of a host page holds the instance. When it turns false while the place stays, the loaded page of the instance opens a new link, unless the IDE loads the page again itself.",
                 "type": "boolean"
               }
             }
@@ -3062,7 +3163,7 @@
       ]
     },
     "AppPage": {
-      "description": "The page of an instance at its place, only while no banner stands. A new generation loads the frame again with a new ticket.",
+      "description": "The page of an instance at its place, only while no banner stands. A new generation loads the page again.",
       "type": "object",
       "required": ["instance", "view", "resource", "generation"],
       "additionalProperties": false,
@@ -3084,9 +3185,9 @@
       }
     },
     "ToolWindowPlace": {
-      "description": "The tool window of a view of the place toolWindow, with a tab for each view of the place toolWindowTab that names it. title is toolWindow.title, else the name of the app. tabTitle is toolWindow.tabTitle, else title. instance is the instance of the view, also under a banner.",
+      "description": "The tool window of a view of the place toolWindow, with a tab for each view of the place toolWindowTab that names it. title is toolWindow.title, else the name of the app. tabTitle is toolWindow.tabTitle, else title. contentName is the name of the content of the view: tabTitle beside tabs, else empty, with the text and the whole percent of the progress of the view after it. hidesTitle tells that the tool window hides its title, because the content of the view has tabs and tabTitle is title. instance is the instance of the view, also under a banner.",
       "type": "object",
-      "required": ["view", "title", "tabTitle", "anchor", "focus"],
+      "required": ["view", "title", "tabTitle", "contentName", "anchor", "focus"],
       "additionalProperties": false,
       "properties": {
         "view": {
@@ -3097,6 +3198,12 @@
         },
         "tabTitle": {
           "type": "string"
+        },
+        "contentName": {
+          "type": "string"
+        },
+        "hidesTitle": {
+          "const": true
         },
         "anchor": {
           "enum": ["left", "right", "bottom"]
@@ -3115,19 +3222,6 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 2147483647
-        },
-        "progress": {
-          "type": "object",
-          "required": ["fraction"],
-          "additionalProperties": false,
-          "properties": {
-            "fraction": {
-              "type": ["number", "null"]
-            },
-            "text": {
-              "type": "string"
-            }
-          }
         },
         "tabs": {
           "type": "array",
@@ -3165,17 +3259,16 @@
             "$ref": "#/$defs/ActionPlace"
           }
         },
-        "hides": {
-          "description": "The count of the hides of the tool window that air-ide asked, one for each close of the instance of the view by the app, absent for none. The IDE hides the tool window when the count grows.",
-          "type": "integer",
-          "minimum": 1
+        "hide": {
+          "description": "The instance of the view that the app closed while a content of the tool window showed. The IDE hides the tool window once for each such instance. air-ide removes it when no content of the tool window shows.",
+          "$ref": "#/$defs/Instance"
         }
       }
     },
     "InstancePlace": {
-      "description": "One instance of a view of the place editor, window or dialog, in the order of the numbers of the instances. title is the title of the instance, else the name of the app. size is the size of the app file when it names both. titleBar is the title bar of an instance of the place window, window.titleBar of the app file, else native, and no other place has it. editorKey is the key of the editor tab: the key of an instance of a view of many instances, or its id without a key, and the id of the view for a view of one instance. The IDE reads the params of the instance from the entry.",
+      "description": "One instance of a view of the place editor, window or dialog, in the order of the numbers of the instances. title is the title of the instance, else the name of the app. size is the size of the app file when it names both. titleBar is the title bar of an instance of the place window, window.titleBar of the app file, else native, and no other place has it. editorKey is the key of the editor tab: the key of an instance of a view of many instances, or its id without a key, and the id of the view for a view of one instance. params are the params of the instance, so the IDE reads no other part of the entry for the place.",
       "type": "object",
-      "required": ["view", "instance", "title", "focus", "editorKey"],
+      "required": ["view", "instance", "params", "title", "focus", "editorKey"],
       "additionalProperties": false,
       "properties": {
         "view": {
@@ -3186,6 +3279,9 @@
         },
         "key": {
           "type": "string"
+        },
+        "params": {
+          "type": "object"
         },
         "title": {
           "type": "string"
@@ -3222,9 +3318,9 @@
       }
     },
     "ActionPlace": {
-      "description": "One action of the app file. text is its text, description its description, as a menu shows them. icon is an absolute path of an SVG or an icon of the IDE, AllIcons.<path>.",
+      "description": "One action of the app file. text is its text, description its description, as a menu shows them. shortcut is the KeyStroke of the IDE for the OS of air-ide: shortcut.mac of the app file on macOS, else shortcut.other. icon is an absolute path of an SVG or an icon of the IDE, AllIcons.<path>. The place has no run: the IDE runs the action by its id with x-air-ide/appRun, and air-ide runs the run of the app file.",
       "type": "object",
-      "required": ["id", "text", "run"],
+      "required": ["id", "text"],
       "additionalProperties": false,
       "properties": {
         "id": {
@@ -3245,19 +3341,7 @@
           }
         },
         "shortcut": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "mac": {
-              "type": "string"
-            },
-            "other": {
-              "type": "string"
-            }
-          }
-        },
-        "run": {
-          "$ref": "#/$defs/Run"
+          "type": "string"
         },
         "icon": {
           "type": "string"
@@ -3265,7 +3349,7 @@
       }
     },
     "CallId": {
-      "description": "The id of an x-air-ide/appToolCall, which x-air-ide/appToolCancel names: a UUID of the IDE, at most 64 ASCII letters, digits and dashes. A call whose callId is in flight gets badParams.",
+      "description": "The id of an in-host call Apps::call, which Apps::cancel_call names: a UUID of the IDE, at most 64 ASCII letters, digits and dashes. A call whose callId is in flight gets badParams.",
       "type": "string",
       "pattern": "^[0-9A-Za-z-]{1,64}$"
     },
@@ -3331,6 +3415,172 @@
         }
       }
     },
+    "AppsWakeResult": {
+      "description": "The result of appsWake: true when the apps of the project can wake. false when appsWakeEnd or a second appsWake of the wakeId ended the call, or when a remote project with userApps false can have no app.",
+      "type": "object",
+      "required": ["wake"],
+      "properties": {
+        "wake": {
+          "type": "boolean"
+        }
+      }
+    },
+    "Attachment": {
+      "description": "One attached project of an apps host. channel is the apps channel that the host opened for it, absent while the host opens none. The host opens one only for a trusted, local attachment, and only when it knows an app for it: a valid app file of ~/.air/apps for a frame owner of a host of userApps true, the project registry .air/genui-apps.json, or an in-host call that asks for the project. The channel of a frame guest holds the project entries only. shows tells whether that channel holds an entry with a place of the IDE: a tool window, an editor, a frame, a dialog or an action.",
+      "type": "object",
+      "required": ["project", "shows"],
+      "properties": {
+        "project": {
+          "$ref": "#/$defs/AttachedProject"
+        },
+        "channel": {
+          "$ref": "#/$defs/AppsChannel"
+        },
+        "shows": {
+          "type": "boolean"
+        }
+      }
+    },
+    "AttachedProject": {
+      "type": "object",
+      "required": ["path", "local"],
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "local": {
+          "type": "boolean"
+        }
+      }
+    },
+    "AppsHostState": {
+      "type": "object",
+      "required": ["attachments"],
+      "properties": {
+        "attachments": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/AttachmentId"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/Attachment"
+          }
+        }
+      }
+    },
+    "AppsHostAction": {
+      "description": "A state action of the apps host channel by the table rule: one attachment set or removed by its id.",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["type", "key", "value"],
+          "properties": {
+            "type": {
+              "const": "x-air-ide/appsAttachmentSet"
+            },
+            "key": {
+              "$ref": "#/$defs/AttachmentId"
+            },
+            "value": {
+              "$ref": "#/$defs/Attachment"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["type", "key"],
+          "properties": {
+            "type": {
+              "const": "x-air-ide/appsAttachmentRemoved"
+            },
+            "key": {
+              "$ref": "#/$defs/AttachmentId"
+            }
+          }
+        }
+      ]
+    },
+    "AppsHostIntent": {
+      "oneOf": [
+        {
+          "type": "object",
+          "description": "Attaches a project with the facts of the IDE. The echo gives {attachment}, the id of the new attachment. A path that is not absolute gets badParams.",
+          "required": ["type", "project", "trusted", "frameOwner"],
+          "properties": {
+            "type": {
+              "const": "x-air-ide/appsAttach"
+            },
+            "project": {
+              "type": "object",
+              "required": ["path"],
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "local": {
+                  "type": "boolean",
+                  "default": true
+                }
+              }
+            },
+            "trusted": {
+              "description": "Whether the user trusts the project.",
+              "type": "boolean"
+            },
+            "frameOwner": {
+              "description": "Whether the project owns its frame. The apps channel of a frame guest holds no app of the user.",
+              "type": "boolean"
+            },
+            "roots": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Root_"
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "description": "Detaches a project. Its apps channel closes, and its processes end. An unknown attachment gets unknownAttachment.",
+          "required": ["type", "attachment"],
+          "properties": {
+            "type": {
+              "const": "x-air-ide/appsDetach"
+            },
+            "attachment": {
+              "$ref": "#/$defs/AttachmentId"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "description": "Changes the trust, the frame owner or the roots of an attachment, each when the intent names it. The end of the trust closes the apps channel, and its processes end. A change of the frame owner closes the apps channel, and a channel with or without the apps of the user opens while the host knows an app. The roots go to the apps channel as appRoots. An unknown attachment gets unknownAttachment.",
+          "required": ["type", "attachment"],
+          "properties": {
+            "type": {
+              "const": "x-air-ide/appsAttachmentUpdate"
+            },
+            "attachment": {
+              "$ref": "#/$defs/AttachmentId"
+            },
+            "trusted": {
+              "type": "boolean"
+            },
+            "frameOwner": {
+              "type": "boolean"
+            },
+            "roots": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Root_"
+              }
+            }
+          }
+        }
+      ]
+    },
     "AppsIntent": {
       "oneOf": [
         {
@@ -3367,6 +3617,10 @@
               "items": {
                 "type": "string"
               }
+            },
+            "rights": {
+              "description": "The rights that the banner showed, consent.rights of the entry, or {} for none. An answer without it names none. Other rights refuse the answer with stale.",
+              "$ref": "#/$defs/Rights"
             },
             "agent": {
               "description": "Whether the answer of a project entry also allows the agents to call it: for the process of Allow Once, or in the record of Always Allow. An app of the user gets badParams.",
@@ -3613,52 +3867,6 @@
         }
       ]
     },
-    "AppViewTicketResult": {
-      "description": "The answer of x-air-ide/appViewTicket. The IDE loads <pageUrl>#ticket=<ticket> in a new browser of the instance, or gives the ticket to the loaded page of the instance by window.airAppHost.connect(ticket) in its main frame. The page opens its WebSocket on the origin of pageUrl.",
-      "type": "object",
-      "required": ["ticket", "pageUrl", "expiresInMs"],
-      "properties": {
-        "ticket": {
-          "description": "At least 32 characters of base64url, once.",
-          "type": "string",
-          "minLength": 1
-        },
-        "pageUrl": {
-          "description": "The host document of the page entry of air-ide, http://127.0.0.1:<port>/, the same for each ticket of one run.",
-          "type": "string",
-          "pattern": "^http://127\\.0\\.0\\.1:"
-        },
-        "expiresInMs": {
-          "type": "integer",
-          "minimum": 1
-        }
-      }
-    },
-    "AppResourceReadResult": {
-      "description": "The answer of x-air-ide/appResourceRead: the first content of the asked uri in the ReadResourceResult of the app. No other content and no other field of the app pass. text is the text of the content, else blob is its blob in base64 as the app wrote it, which the IDE decodes. A text wins over a blob. mimeType is the MIME type of the content, else text/plain for a text and application/octet-stream for a blob.",
-      "type": "object",
-      "required": ["mimeType"],
-      "additionalProperties": false,
-      "properties": {
-        "mimeType": {
-          "type": "string"
-        },
-        "text": {
-          "type": "string"
-        },
-        "blob": {
-          "type": "string"
-        }
-      },
-      "oneOf": [
-        {
-          "required": ["text"]
-        },
-        {
-          "required": ["blob"]
-        }
-      ]
-    },
     "Session": {
       "description": "The session of a holder call, by the keys of the session of a view of the views channel of air-ide.",
       "type": "object",
@@ -3678,8 +3886,69 @@
         }
       }
     },
+    "AppCallParams": {
+      "description": "The params of an in-host call of air-ide, Apps::call: a call of an agent through the proxy tool air_app, or a click of a view of the Session View. Only the holder of the apps channel calls it, else -32009 notHolder. A call whose callId is in flight gets badParams. Before the call reaches the app, a worker compares each mark of the run with its path now. The run has the mark of each path that its start read. The run of a project entry also has the mark of each path of an argument. Each project registry file has a mark too. A change waits for one scan. A channel holds at most 64 such calls, and one more gets -32011 tooManyCalls. A failed scan gives -32603 internal, and so does a wait of 30 s for a check or a scan. A call of a stopped project entry with the consent starts it. The call waits for one run: the run that it starts, the run whose start goes on, or the next run of the backoff. The call reaches a run only after a check of the marks that starts while the run is ready. A run that ends first, a failed app and a wait of 30 s give -32002 notStarted with the stderr tail of now. At 30 s the start goes on. Before the start, an entry with a problem of the registry or of the scan gets -32009 appProblem with the problem. A Deny gives -32009 denied. A command that the consent does not cover, or an agent call of a project entry whose answer does not name the agent, gives -32009 approvalPending with the consent request of the session and the entry. At the ready link, a tool that tools/list lacks gets -32601 unknownTool. A click of a tool that the app does not see gets -32009 modelOnly, and an agent call of a tool that the model does not see -32009 agentOrigin. An agent call of a destructive tool needs the tool consent: a Deny gives -32009 toolDenied, and no answer -32009 toolApprovalPending with the consent request of the tool. A tool is destructive unless readOnlyHint is true or destructiveHint is false. A click never asks. A UI resource of the tool that is not ui://air/a2ui and whose host is not the app gets -32602 badResource. Last, the reader of the views gives the session block of the view: else its error, such as -32602 otherView, or -32603 noViews, or -32603 viewsTimeout after 10 s. The answer is AppToolCallResult.",
+      "type": "object",
+      "required": ["app", "name", "origin", "session", "view", "callId"],
+      "properties": {
+        "app": {
+          "$ref": "#/$defs/AppId"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "arguments": {
+          "type": "object"
+        },
+        "origin": {
+          "enum": ["agent", "click"]
+        },
+        "session": {
+          "description": "The session of the call, which owns each consent request that the call sets.",
+          "$ref": "#/$defs/Session"
+        },
+        "view": {
+          "description": "The view of the call in the views channel of the IDE: the view of the app, or a new id.",
+          "type": "object",
+          "required": ["channel", "viewId"],
+          "properties": {
+            "channel": {
+              "type": "string",
+              "pattern": "^x-air-ide:/genuiViews/[1-9][0-9]*$"
+            },
+            "viewId": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "formState": {
+          "description": "The form state of the call, the data model of a new view.",
+          "type": "object"
+        },
+        "callId": {
+          "$ref": "#/$defs/CallId"
+        }
+      }
+    },
+    "AppsListParams": {
+      "description": "The params of an in-host list of air-ide, Apps::list: the apps of the channel for the proxy tool air_app, or the one app of app. Only the holder of the apps channel calls it, else -32009 notHolder. The list checks the marks of each run, and it starts each stopped project entry with the consent, as an agent call does. Its answer is AppsListResult. A list of all apps sets no consent request. An app without an answer of the user then gets askOnCall, or approvalPending with the request that the session has already. A list of app sets the request of app. An app that is no entry and no refused entry of the channel gets -32008 unknownApp.",
+      "type": "object",
+      "required": ["session"],
+      "properties": {
+        "session": {
+          "$ref": "#/$defs/Session"
+        },
+        "app": {
+          "description": "The one app of the list: an id, or the name of a refused entry.",
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
     "AppsListResult": {
-      "description": "The answer of x-air-ide/appsList, one message of the IDE. The apps come in the order of their ids. Their tools and instructions hold at most 12 MiB, by the encoded bytes. An app over the rest gets the problem tooLarge and no tools. The descriptions, the problems, the refused entries and the file errors hold at most 1 MiB. Over that budget, a problem keeps its reasons with the message: the message is over the budget of the answer. It then has no tail, a description drops, and a refused entry counts into refusedMore.",
+      "description": "The answer of the in-host list Apps::list, one message of the IDE. The apps come in the order of their ids. Their tools and instructions hold at most 12 MiB, by the encoded bytes. An app over the rest gets the problem tooLarge and no tools. The descriptions, the problems, the refused entries and the file errors hold at most 1 MiB. Over that budget, a problem keeps its reasons with the message: the message is over the budget of the answer. It then has no tail, a description drops, and a refused entry counts into refusedMore.",
       "type": "object",
       "required": ["apps", "refused", "errors"],
       "properties": {
@@ -3779,8 +4048,32 @@
         }
       }
     },
+    "HostToolOutcome": {
+      "description": "The answer of the IDE to x-air-ide/appHostTool: the outcome of the effect of the tool. done: the IDE started the effect. notFound: the file, or the commit of air_show_commit, does not exist. failed: the IDE cannot start the effect, for reason: noProject, no project frame shows the app; noBaseRevision, the file has no base revision; notSupported, this IDE has no such effect, such as no VCS log. air-ide builds the CallToolResult of the page from it.",
+      "type": "object",
+      "required": ["outcome"],
+      "properties": {
+        "outcome": {
+          "enum": ["done", "notFound", "failed"]
+        },
+        "reason": {
+          "enum": ["noProject", "noBaseRevision", "notSupported"]
+        }
+      },
+      "additionalProperties": false,
+      "if": {
+        "properties": {
+          "outcome": {
+            "const": "failed"
+          }
+        }
+      },
+      "then": {
+        "required": ["reason"]
+      }
+    },
     "AppToolCallResult": {
-      "description": "The answer of x-air-ide/appToolCall: the CallToolResult of the app, and the UI kind of the tool. ui is null for an error result and for a tool without a UI resource, a2ui for ui://air/a2ui, and resource for a resource of the app with its text, which air-apps reads once for each run. A result and a text over one message of the IDE give -32004 tooLarge. A failed read or one with no text gives -32603 resourceRead.",
+      "description": "The answer of the in-host call Apps::call: the CallToolResult of the app, and the UI kind of the tool. ui is null for an error result and for a tool without a UI resource, a2ui for ui://air/a2ui, and resource for a resource of the app with its text, which air-apps reads once for each run. A UI kind has the description of the entry as its title when the entry has one, and a new view of the result takes it. A result and a text over one message of the IDE give -32004 tooLarge. A failed read or one with no text gives -32603 resourceRead.",
       "type": "object",
       "required": ["result", "ui"],
       "properties": {
@@ -3801,6 +4094,9 @@
                 },
                 "uri": {
                   "const": "ui://air/a2ui"
+                },
+                "title": {
+                  "type": "string"
                 }
               }
             },
@@ -3816,6 +4112,9 @@
                   "pattern": "^ui://"
                 },
                 "text": {
+                  "type": "string"
+                },
+                "title": {
                   "type": "string"
                 }
               }
@@ -3837,13 +4136,12 @@
         "method": {
           "enum": [
             "initialize",
-            "x-air-ide/appsOpen",
-            "x-air-ide/appViewTicket",
-            "x-air-ide/appResourceRead",
+            "x-air-ide/appsHostOpen",
+            "x-air-ide/appsAttachmentOpen",
+            "x-air-ide/appsWake",
+            "unsubscribe",
             "x-air-ide/appNotify",
-            "x-air-ide/appHostTool",
-            "x-air-ide/appToolCall",
-            "x-air-ide/appsList"
+            "x-air-ide/appHostTool"
           ]
         },
         "params": {
@@ -3901,7 +4199,7 @@
           "if": {
             "properties": {
               "method": {
-                "const": "x-air-ide/appsOpen"
+                "const": "x-air-ide/appsHostOpen"
               }
             }
           },
@@ -3909,38 +4207,18 @@
             "properties": {
               "params": {
                 "type": "object",
-                "required": ["channel", "project"],
+                "required": ["channel"],
                 "properties": {
                   "channel": {
                     "$ref": "#/$defs/Root"
                   },
-                  "project": {
-                    "type": "object",
-                    "required": ["path"],
-                    "properties": {
-                      "path": {
-                        "type": "string",
-                        "minLength": 1
-                      },
-                      "local": {
-                        "type": "boolean",
-                        "default": true
-                      }
-                    }
-                  },
-                  "roots": {
-                    "type": "array",
-                    "items": {
-                      "$ref": "#/$defs/Root_"
-                    }
-                  },
                   "userApps": {
-                    "description": "Whether the channel holds the apps of the user of ~/.air/apps. The IDE opens the apps channel of its sessions with false. That channel reads and watches no file of ~/.air/apps, so it holds the project entries only.",
+                    "description": "Whether each apps channel of the host holds the apps of the user of ~/.air/apps, and a valid app file is a reason to open one.",
                     "type": "boolean",
                     "default": true
                   },
                   "environment": {
-                    "description": "The base environment of each process of the channel, in place of the environment of the IDE process. The IDE gives the shell environment of the user. Each process gets the variables of its entry, one PATH and PYTHONPYCACHEPREFIX over it. The launch drops each PATH of the base, in any case. It also drops each variable by which a program loads or finds code, when its value has a place mark. A place mark is a part . or .. of a path, a ~ at the start of a word, or a place of the process. A mark after a leading short switch or in quotes counts too, as in -I./lib or \"./x.js\". The PATH of the process is that of the entry, else of the base, else of the IDE. It loses each empty or relative directory, each place of the process and each directory in the project. The check reads the text and the real path of each directory. On Unix it also compares the device and the inode of each ancestor with the project. A PATH with no directory left starts no process, since an empty PATH finds a program in the project. A NUL, an empty name or a name with = gets badParams.",
+                    "description": "The base environment of each process of each apps channel of the host, in place of the environment of the IDE process. The IDE gives the shell environment of the user. Each process gets the variables of its entry, one PATH and PYTHONPYCACHEPREFIX over it. The launch drops each PATH of the base, in any case. It also drops each variable by which a program loads or finds code, when its value has a place mark. A place mark is a part . or .. of a path, a ~ at the start of a word, or a place of the process. A mark after a leading short switch or in quotes counts too, as in -I./lib or \"./x.js\". The PATH of the process is that of the entry, else of the base, else of the IDE. It loses each empty or relative directory, each place of the process and each directory in the project. The check reads the text and the real path of each directory. On Unix it also compares the device and the inode of each ancestor with the project. A PATH with no directory left starts no process, since an empty PATH finds a program in the project. A NUL, an empty name or a name with = gets badParams.",
                     "type": "object",
                     "propertyNames": {
                       "pattern": "^[^=\\u0000]+$"
@@ -3959,7 +4237,7 @@
           "if": {
             "properties": {
               "method": {
-                "const": "x-air-ide/appViewTicket"
+                "const": "x-air-ide/appsWake"
               }
             }
           },
@@ -3967,16 +4245,35 @@
             "properties": {
               "params": {
                 "type": "object",
-                "required": ["channel", "apps", "instance"],
+                "description": "A long poll for one open project. The result AppsWakeResult comes when the host knows an app that can apply to the path: a valid app file of ~/.air/apps with userApps true, or the file .air/genui-apps.json of a local project. It comes at once, or when such a file appears. A project that is not local and has userApps false gets wake false at once. appsWakeEnd of the wakeId, or a second appsWake of the connection with the wakeId, answers the waiting call wake false. The end of the connection drops the wait. An empty wakeId or a path that is not absolute gets badParams.",
+                "required": ["channel", "wakeId", "project"],
                 "properties": {
                   "channel": {
                     "$ref": "#/$defs/Root"
                   },
-                  "apps": {
-                    "$ref": "#/$defs/AppsChannel"
+                  "wakeId": {
+                    "description": "The id of the call, which the IDE gives and appsWakeEnd names. Each open project has its own.",
+                    "type": "string",
+                    "minLength": 1
                   },
-                  "instance": {
-                    "$ref": "#/$defs/Instance"
+                  "project": {
+                    "type": "object",
+                    "required": ["path"],
+                    "properties": {
+                      "path": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "local": {
+                        "type": "boolean",
+                        "default": true
+                      }
+                    }
+                  },
+                  "userApps": {
+                    "description": "Whether a valid app file of ~/.air/apps is an app of the project, as the userApps of the apps host.",
+                    "type": "boolean",
+                    "default": true
                   }
                 }
               }
@@ -3987,26 +4284,25 @@
           "if": {
             "properties": {
               "method": {
-                "const": "x-air-ide/appResourceRead"
+                "const": "x-air-ide/appsAttachmentOpen"
               }
             }
           },
           "then": {
             "properties": {
               "params": {
-                "description": "A command of the apps channel: the request handler of the IDE reads one file of a frame of an app, ui://<app>/<path>. The answer is AppResourceReadResult. An answer of the app without a content of the uri, and a content with neither a text nor a blob, give -32603 resourceRead. The channel answers when the app answers, so a read holds no worker of the host while the app reads. While the link of the app is not ready, a read waits at most 30 s. It waits for the run whose start goes on, or for the next run of the backoff. It starts no app. A run that ends before its link is ready gives -32002 notStarted with the stderr tail of now. So do a stopped app and the end of the wait. A read that would wait past the cap of the parked calls of the channel gets -32011 tooManyCalls.",
                 "type": "object",
-                "required": ["channel", "app", "uri"],
+                "description": "Subscribes the holder of the apps host to the apps channel of the attachment. The result is {channel, snapshot} of that channel. An attachment without an apps channel now gets noChannel.",
+                "required": ["channel", "host", "attachment"],
                 "properties": {
                   "channel": {
-                    "$ref": "#/$defs/AppsChannel"
+                    "$ref": "#/$defs/Root"
                   },
-                  "app": {
-                    "$ref": "#/$defs/AppId"
+                  "host": {
+                    "$ref": "#/$defs/AppsHostChannel"
                   },
-                  "uri": {
-                    "type": "string",
-                    "pattern": "^ui://"
+                  "attachment": {
+                    "$ref": "#/$defs/AttachmentId"
                   }
                 }
               }
@@ -4039,8 +4335,7 @@
                     "description": "The number of a notification with an action, by which the IDE runs an action of it, x-air-ide/appNotificationRun. air-ide sends only the actions that it can run, and a notification without one has no number."
                   },
                   "notification": {
-                    "description": "The notification of the app with only the actions that air-ide can run, each text as a menu shows it.",
-                    "$ref": "#/$defs/Notify"
+                    "$ref": "#/$defs/IdeNotify"
                   }
                 }
               }
@@ -4058,6 +4353,7 @@
           "then": {
             "properties": {
               "params": {
+                "description": "A tool of the IDE for a page, after the checks of air-ide. The IDE runs the effect and answers HostToolOutcome. air-ide gives the page the CallToolResult of the outcome.",
                 "type": "object",
                 "required": ["channel", "app", "instance", "name"],
                 "properties": {
@@ -4071,12 +4367,12 @@
                     "$ref": "#/$defs/Instance"
                   },
                   "name": {
-                    "enum": ["air_copy", "air_open_file", "air_show_diff", "air_show_commit", "air_navigate", "air_open_url"],
+                    "enum": ["air_copy", "air_open_file", "air_show_diff", "air_show_commit", "air_navigate", "air_open_url", "air_open_session"],
                     "description": "A tool of the IDE. The badge, the progress and a notification are requests of the app, x-air-app/setBadge, setProgress and notify, and no host tool."
                   },
                   "arguments": {
                     "type": "object",
-                    "description": "The arguments that air-ide checked, with no other field. Each path and each root is absolute and normalized: air-ide resolves a relative one from the project directory of the channel. A root of air_show_commit is in that directory. A url of air_open_url is a URL of http or https that the URL parser of WHATWG takes, after the first step of the parser, and its host is not under .invalid. A call with bad arguments gets an error result from air-ide, and the IDE gets no call.",
+                    "description": "The arguments that air-ide checked, with no other field. Each path and each root is absolute and normalized: air-ide resolves a relative one from the context root, the first root of the channel, else from the project directory. A root of air_show_commit is in a root of the channel or in the project directory. The path of air_open_file, air_show_diff and air_navigate names a regular file inside the git root of such a directory, else inside the directory, after each link. A url of air_open_url is a URL of http or https that the URL parser of WHATWG takes, after the first step of the parser, and its host is not under .invalid. A call with bad arguments gets an error result from air-ide, and the IDE gets no call.",
                     "properties": {
                       "path": {
                         "type": "string",
@@ -4102,6 +4398,12 @@
                       "url": {
                         "type": "string",
                         "pattern": "^[Hh][Tt][Tt][Pp][Ss]?:"
+                      },
+                      "id": {
+                        "description": "The id of a session of /air/sessions of the live data now, of air_open_session. Only an app of data: [sessions] calls it.",
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 256
                       }
                     },
                     "additionalProperties": false
@@ -4221,101 +4523,27 @@
                         }
                       }
                     }
-                  }
-                ]
-              }
-            }
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "method": {
-                "const": "x-air-ide/appToolCall"
-              }
-            }
-          },
-          "then": {
-            "properties": {
-              "params": {
-                "description": "A command of the apps channel: a call of an agent through the proxy tool air_app, or a click of a view of the Session View, which only the holder sends. A call whose callId is in flight gets badParams. Before the call reaches the app, a worker compares each mark of the run with its path now. The run has the mark of each path that its start read. The run of a project entry also has the mark of each path of an argument. Each project registry file has a mark too. A change waits for one scan. A channel holds at most 64 such calls, and one more gets -32011 tooManyCalls. A failed scan gives -32603 internal, and so does a wait of 30 s for a check or a scan. A call of a stopped project entry with the consent starts it. The call waits for one run: the run that it starts, the run whose start goes on, or the next run of the backoff. The call reaches a run only after a check of the marks that starts while the run is ready. A run that ends first, a failed app and a wait of 30 s give -32002 notStarted with the stderr tail of now. At 30 s the start goes on. Before the start, an entry with a problem of the registry or of the scan gets -32009 appProblem with the problem. A Deny gives -32009 denied. A command that the consent does not cover, or an agent call of a project entry whose answer does not name the agent, gives -32009 approvalPending with the consent request of the session and the entry. At the ready link, a tool that tools/list lacks gets -32601 unknownTool. A click of a tool that the app does not see gets -32009 modelOnly, and an agent call of a tool that the model does not see -32009 agentOrigin. An agent call of a destructive tool needs the tool consent: a Deny gives -32009 toolDenied, and no answer -32009 toolApprovalPending with the consent request of the tool. A tool is destructive unless readOnlyHint is true or destructiveHint is false. A click never asks. A UI resource of the tool that is not ui://air/a2ui and whose host is not the app gets -32602 badResource. Last, the reader of the views gives the session block of the view: else its error, such as -32602 otherView, or -32603 noViews, or -32603 viewsTimeout after 10 s. The answer is AppToolCallResult.",
-                "type": "object",
-                "required": ["channel", "app", "name", "origin", "session", "view", "callId"],
-                "properties": {
-                  "channel": {
-                    "$ref": "#/$defs/AppsChannel"
                   },
-                  "app": {
-                    "$ref": "#/$defs/AppId"
-                  },
-                  "name": {
-                    "type": "string",
-                    "minLength": 1
-                  },
-                  "arguments": {
-                    "type": "object"
-                  },
-                  "origin": {
-                    "enum": ["agent", "click"]
-                  },
-                  "session": {
-                    "description": "The session of the call, which owns each consent request that the call sets.",
-                    "$ref": "#/$defs/Session"
-                  },
-                  "view": {
-                    "description": "The view of the call in the views channel of the IDE: the view of the app, or a new id.",
-                    "type": "object",
-                    "required": ["channel", "viewId"],
-                    "properties": {
-                      "channel": {
-                        "type": "string",
-                        "pattern": "^x-air-ide:/genuiViews/[1-9][0-9]*$"
-                      },
-                      "viewId": {
-                        "type": "string",
-                        "minLength": 1
+                  {
+                    "if": {
+                      "properties": {
+                        "name": {
+                          "const": "air_open_session"
+                        }
+                      }
+                    },
+                    "then": {
+                      "properties": {
+                        "arguments": {
+                          "required": ["id"],
+                          "propertyNames": {
+                            "enum": ["id"]
+                          }
+                        }
                       }
                     }
-                  },
-                  "formState": {
-                    "description": "The form state of the call, the data model of a new view.",
-                    "type": "object"
-                  },
-                  "callId": {
-                    "$ref": "#/$defs/CallId"
                   }
-                }
-              }
-            }
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "method": {
-                "const": "x-air-ide/appsList"
-              }
-            }
-          },
-          "then": {
-            "properties": {
-              "params": {
-                "description": "A command of the apps channel: the apps of the channel for the proxy tool air_app, or the one app of app. The list checks the marks of each run, and it starts each stopped project entry with the consent, as an agent call does. Its answer is AppsListResult. A list of all apps sets no consent request. An app without an answer of the user then gets askOnCall, or approvalPending with the request that the session has already. A list of app sets the request of app. An app that is no entry and no refused entry of the channel gets -32008 unknownApp.",
-                "type": "object",
-                "required": ["channel", "session"],
-                "properties": {
-                  "channel": {
-                    "$ref": "#/$defs/AppsChannel"
-                  },
-                  "session": {
-                    "$ref": "#/$defs/Session"
-                  },
-                  "app": {
-                    "description": "The one app of the list: an id, or the name of a refused entry.",
-                    "type": "string",
-                    "minLength": 1
-                  }
-                }
+                ]
               }
             }
           }
@@ -4333,43 +4561,13 @@
           "const": "2.0"
         },
         "method": {
-          "enum": ["x-air-ide/appToolCancel", "x-air-ide/log", "dispatchAction", "action"]
+          "enum": ["x-air-ide/log", "dispatchAction", "action", "x-air-ide/subscriptionEnded", "x-air-ide/appsWakeEnd"]
         },
         "params": {
           "type": "object"
         }
       },
       "allOf": [
-        {
-          "if": {
-            "properties": {
-              "method": {
-                "const": "x-air-ide/appToolCancel"
-              }
-            }
-          },
-          "then": {
-            "required": ["params"],
-            "properties": {
-              "params": {
-                "description": "A root notification of the holder: it cancels its x-air-ide/appToolCall callId in the apps channel apps. The call gets -32800 cancelled at once, and a call that reached the app gets notifications/cancelled there once. A parked call never reaches the app. A cancel of another connection, of an unknown call or of an answered call changes nothing.",
-                "type": "object",
-                "required": ["channel", "apps", "callId"],
-                "properties": {
-                  "channel": {
-                    "$ref": "#/$defs/Root"
-                  },
-                  "apps": {
-                    "$ref": "#/$defs/AppsChannel"
-                  },
-                  "callId": {
-                    "$ref": "#/$defs/CallId"
-                  }
-                }
-              }
-            }
-          }
-        },
         {
           "if": {
             "properties": {
@@ -4422,16 +4620,55 @@
                 "required": ["channel", "clientSeq", "action"],
                 "properties": {
                   "channel": {
-                    "$ref": "#/$defs/AppsChannel"
+                    "oneOf": [
+                      {
+                        "$ref": "#/$defs/AppsChannel"
+                      },
+                      {
+                        "$ref": "#/$defs/AppsHostChannel"
+                      }
+                    ]
                   },
                   "clientSeq": {
                     "type": "integer",
                     "minimum": 0
                   },
-                  "action": {
-                    "$ref": "#/$defs/AppsIntent"
+                  "action": true
+                },
+                "allOf": [
+                  {
+                    "if": {
+                      "properties": {
+                        "channel": {
+                          "$ref": "#/$defs/AppsHostChannel"
+                        }
+                      }
+                    },
+                    "then": {
+                      "properties": {
+                        "action": {
+                          "$ref": "#/$defs/AppsHostIntent"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "if": {
+                      "properties": {
+                        "channel": {
+                          "$ref": "#/$defs/AppsChannel"
+                        }
+                      }
+                    },
+                    "then": {
+                      "properties": {
+                        "action": {
+                          "$ref": "#/$defs/AppsIntent"
+                        }
+                      }
+                    }
                   }
-                }
+                ]
               }
             }
           }
@@ -4452,13 +4689,75 @@
                 "required": ["channel", "serverSeq", "action"],
                 "properties": {
                   "channel": {
-                    "$ref": "#/$defs/AppsChannel"
+                    "oneOf": [
+                      {
+                        "$ref": "#/$defs/AppsChannel"
+                      },
+                      {
+                        "$ref": "#/$defs/AppsHostChannel"
+                      }
+                    ]
                   },
                   "serverSeq": {
                     "type": "integer",
                     "minimum": 1
                   },
                   "action": true
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "x-air-ide/appsWakeEnd"
+              }
+            }
+          },
+          "then": {
+            "required": ["params"],
+            "properties": {
+              "params": {
+                "type": "object",
+                "description": "The IDE ends its waiting appsWake of wakeId, at the close of its project. The call answers wake false, and its watch ends. An unknown wakeId changes nothing.",
+                "required": ["channel", "wakeId"],
+                "properties": {
+                  "channel": {
+                    "$ref": "#/$defs/Root"
+                  },
+                  "wakeId": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "x-air-ide/subscriptionEnded"
+              }
+            }
+          },
+          "then": {
+            "required": ["params"],
+            "properties": {
+              "params": {
+                "type": "object",
+                "description": "The end of a subscription: the host closed the channel, such as the apps channel of an attachment whose trust ended.",
+                "required": ["channel", "reason"],
+                "properties": {
+                  "channel": {
+                    "$ref": "#/$defs/AppsChannel"
+                  },
+                  "reason": {
+                    "type": "string"
+                  }
                 }
               }
             }
@@ -4499,18 +4798,13 @@
           "type": "object"
         },
         "conn": {
-          "description": "The connection of the line when its link has more than one at a time: a WebSocket of the link page by the order of its handshake, and a connection of the link ide by the order of its initialize, from 1. Without it, the line is on the last one of its link that opened.",
+          "description": "The connection of the line when its link has more than one at a time: a page link of the link page by the order of its open, and a connection of the link ide by the order of its initialize, from 1. Without it, the line is on the last one of its link that opened.",
           "type": "integer",
           "minimum": 1
         },
         "raw": {
-          "description": "A line or a text frame that is no JSON message, as sent.",
+          "description": "A line or a message of the page link that is no JSON message, as sent.",
           "type": "string"
-        },
-        "binary": {
-          "description": "A binary frame of a WebSocket, its bytes in base64.",
-          "type": "string",
-          "contentEncoding": "base64"
         }
       },
       "oneOf": [
@@ -4519,9 +4813,6 @@
         },
         {
           "required": ["raw"]
-        },
-        {
-          "required": ["binary"]
         }
       ],
       "allOf": [
@@ -4604,12 +4895,16 @@
       ]
     },
     "Step": {
-      "description": "An event of the world that a runner makes happen or expects. A runner skips a step that its end cannot see. httpRequest sends one HTTP request without an upgrade and expects its status, the headers by their lowercase names and the exact body. pageLoad is the load of the host document by the IDE and the address of the page after it. pageShow, pageTheme, pageTitleBar and pageTicket are the calls window.airAppHost.show({frame, theme, titleBar}), setTheme(theme), setTitleBar(titleBar) and connect(ticket) of the IDE in the main frame of a loaded page. windowDrag is the ask of the host page to its web view to move the window, with the clickCount of the frame. A runner of air-ide skips the five page steps and windowDrag.",
+      "description": "An event of the world that a runner makes happen or expects. A runner skips a step that its end cannot see. pageOpen is the open of the native page of an instance by the IDE connection ide, the last one by default, and the open of its page link by the web view. With refused, air-ide refuses the open with that reason, and no link opens. pageClose is the end of the page link: air-ide ends it with the closeCode 1008 or 1009, or the page closes it with 1000. pageLoad is the load of the host document by the IDE and the address of the page after it. pageShow, pageTheme, pageTitleBar and pageTicket are the calls window.airAppHost.show({frame, theme, titleBar}), setTheme(theme), setTitleBar(titleBar) and connect(ticket) of the IDE in the main frame of a loaded page. windowDrag is the ask of the host page to its web view to move the window, with the clickCount of the frame. A runner of air-ide skips the five page steps and windowDrag. appCall, appsList and appCancel are the in-host calls Apps::call, Apps::list and Apps::cancel_call of the caller in air-ide, as the IDE connection ide, the last one by default. appCall and appsList name their call by id, and appAnswer is the answer of the call id: its result or its error.",
       "type": "object",
       "required": ["step"],
       "properties": {
         "step": {
-          "enum": ["appExit", "appStart", "httpRequest", "wsHandshake", "wsClose", "jcefReload", "pageLoad", "pageShow", "pageTheme", "pageTitleBar", "pageTicket", "windowDrag", "clock", "file", "fileRemoved"]
+          "enum": ["appExit", "appStart", "pageOpen", "pageClose", "pageLoad", "pageShow", "pageTheme", "pageTitleBar", "pageTicket", "windowDrag", "clock", "file", "fileRemoved", "appCall", "appsList", "appCancel", "appAnswer", "hostData"]
+        },
+        "data": {
+          "description": "The live data /air of the IDE of hostData, which the feed of the live data gives each apps channel that reads the sessions.",
+          "type": "object"
         },
         "code": {
           "type": ["integer", "null"]
@@ -4620,25 +4915,21 @@
             "type": "string"
           }
         },
-        "method": {
-          "enum": ["GET", "POST", "PUT", "DELETE", "OPTIONS"]
-        },
-        "origin": {
-          "type": ["string", "null"]
-        },
-        "host": {
+        "apps": {
+          "description": "The apps channel of the instance that pageOpen opens, and the apps channel of appCall, appsList and appCancel.",
           "type": "string"
         },
-        "expect": {
-          "type": "integer"
+        "instance": {
+          "description": "The instance whose native page pageOpen opens.",
+          "type": "string"
         },
-        "headers": {
-          "type": "object",
-          "additionalProperties": {
-            "type": "string"
-          }
+        "ide": {
+          "description": "The IDE connection that opens the page of pageOpen, or that calls appCall, appsList and appCancel, by the order of its initialize from 1.",
+          "type": "integer",
+          "minimum": 1
         },
-        "body": {
+        "refused": {
+          "description": "The reason of the error with which air-ide refuses the open of pageOpen.",
           "type": "string"
         },
         "closeCode": {
@@ -4664,9 +4955,9 @@
           "type": "string"
         },
         "frame": {
-          "description": "The frame of the view that pageShow mounts: the resource of the view on the origin of its app.",
+          "description": "The frame of the view that pageShow mounts: the resource of the view on the origin of its app, in the form of the host document.",
           "type": "string",
-          "pattern": "^https://[a-z0-9-]+\\.air-genui-app\\.local/"
+          "pattern": "^(air-app://[a-z0-9-]+|https://[a-z0-9-]+\\.air-app\\.invalid)/"
         },
         "theme": {
           "description": "The theme of the IDE that pageShow and pageTheme give the page, as the IDE captures it: dark, and the values of its colors.",
@@ -4698,9 +4989,108 @@
           "items": {
             "type": "string"
           }
+        },
+        "id": {
+          "description": "The id of the in-host call of appCall or appsList, which its appAnswer names.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "params": {
+          "description": "The params of the in-host call of appCall or appsList.",
+          "type": "object"
+        },
+        "callId": {
+          "description": "The call that appCancel cancels.",
+          "$ref": "#/$defs/CallId"
+        },
+        "result": {
+          "description": "The result of the call of appAnswer: AppToolCallResult for appCall, and AppsListResult for appsList."
+        },
+        "error": {
+          "description": "The error of the call of appAnswer.",
+          "$ref": "#/$defs/ErrorObject"
         }
       },
-      "additionalProperties": false
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "step": {
+                "const": "appCall"
+              }
+            }
+          },
+          "then": {
+            "required": ["id", "apps", "params"],
+            "properties": {
+              "apps": {
+                "$ref": "#/$defs/AppsChannel"
+              },
+              "params": {
+                "$ref": "#/$defs/AppCallParams"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "step": {
+                "const": "appsList"
+              }
+            }
+          },
+          "then": {
+            "required": ["id", "apps", "params"],
+            "properties": {
+              "apps": {
+                "$ref": "#/$defs/AppsChannel"
+              },
+              "params": {
+                "$ref": "#/$defs/AppsListParams"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "step": {
+                "const": "appCancel"
+              }
+            }
+          },
+          "then": {
+            "required": ["apps", "callId"],
+            "properties": {
+              "apps": {
+                "$ref": "#/$defs/AppsChannel"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "step": {
+                "const": "appAnswer"
+              }
+            }
+          },
+          "then": {
+            "required": ["id"],
+            "oneOf": [
+              {
+                "required": ["result"]
+              },
+              {
+                "required": ["error"]
+              }
+            ]
+          }
+        }
+      ]
     },
     "StateCheck": {
       "description": "The mirror of a channel or a subscription after the lines before it, by the table rule.",

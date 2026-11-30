@@ -8,8 +8,8 @@ import type { AirHostConfig, HostCall, HostContextTheme, HostTitleBar, HostView,
 import darkTheme from "./theme-dark.json" with { type: "json" }
 import lightTheme from "./theme-light.json" with { type: "json" }
 
-/** The origin of the frames of Branch Deck, as the IDE gives each app its own (`<id>.air-genui-app.local`) */
-export const APP_ORIGIN = "https://branch-deck.air-genui-app.local"
+/** The origin of the frames of Branch Deck, as the remote engine of the IDE gives each app its own (`<id>.air-app.invalid`) */
+export const APP_ORIGIN = "https://branch-deck.air-app.invalid"
 
 /**
  * The themes of the IDE as its host context names them, for the field `styles: all` of the app file: `styles.variables`

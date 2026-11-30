@@ -675,7 +675,7 @@ for about a second): its build of `dist/` would empty it under the pages of the 
 
 - **The fake IDE** (`openFakeIde` of `fake-host.ts`): one page of the test server's origin (its `/health`, then the
   content of the host page), so its WebSocket to the server is a loopback one. Each view is a frame at the origin of the
-  app (`https://branch-deck.air-genui-app.local`), whose files a route of the test serves from `dist-air/` (a path with
+  app (`https://branch-deck.air-app.invalid`), whose files a route of the test serves from `dist-air/` (a path with
   no file is `index.html`), as the bridge serves them by `resources/read`. `openFakeIde` and `ide.openView` answer once
   the page of the frame drew its shell (`ide.started(instance)`: its `sub_window_drawn` through `bd_invoke`, the stage
   the desktop app counts the content budget of a window from), as the setup of a desktop page waits for its header: the

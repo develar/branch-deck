@@ -22,10 +22,9 @@ The IDE reads `~/.air/apps/branch-deck.yaml` (written by the installer of Branch
 answered. The IDE side is behind the registry key `air.apps.enabled` of Air, off by default: without it a project opens
 no apps channel, and the IDE shows no app. The page runs in a sandboxed frame of the IDE with its own
 origin. Three links carry one protocol, `x-air-app`: the frame talks MCP Apps to a host page by postMessage; the host
-page talks to `air-ide` (the Rust library of Air) over a loopback WebSocket; `air-ide` talks MCP to the bridge over
-stdio. Kotlin places the views and holds the browsers, but it is not in the path of the data. `air-ide` serves the host
-page itself, on a port of `127.0.0.1`: Chromium lets a page open a loopback socket without a prompt only when the page
-came over loopback HTTP.
+page talks to `air-ide` (the Rust library of Air) over the native link of its web view; `air-ide` talks MCP to the
+bridge over stdio. Kotlin places the views and holds the browsers, but it is not in the path of the data. `air-ide`
+serves the host page itself, as a native page that binds no port.
 
 The bridge is a client of the one backend of the user ([Backend Protocol](backend-protocol.md)): the process of the
 desktop app, whose socket it joins, and which it starts without a window (`--background`) when it does not run. So the
@@ -42,9 +41,9 @@ the breakaway of the app), the bridge serves the IDE with a backend of its own p
 flowchart LR
     subgraph IDE["IntelliJ IDEA"]
         K["Kotlin: places, actions, consent banner"]
-        subgraph JCEF["JCEF browser of a view"]
-            H["host page<br/>http://127.0.0.1:port (from air-ide)"]
-            F["frame of Branch Deck<br/>https://branch-deck.air-genui-app.local"]
+        subgraph WV["web view of a view"]
+            H["host page<br/>air-app-host://host/ (from air-ide)"]
+            F["frame of Branch Deck<br/>air-app://branch-deck"]
         end
         A["air-ide (Rust)<br/>air-apps: registry, consent,<br/>process, mirrors, events"]
     end
@@ -52,22 +51,23 @@ flowchart LR
     D["the desktop app<br/>backend-host + app-api + sessions"]
     Y["~/.air/apps/branch-deck.yaml"]
     F <-- "postMessage: MCP Apps + x-air-app" --> H
-    H <-- "GET / and the WebSocket on 127.0.0.1:port, ticket" --> A
+    H <-- "the native link of the web view" --> A
     A <-- "stdio: MCP + x-air-app" --> B
     B <-- "socket: the backend protocol<br/>(or a backend of its own process)" --> D
-    K <-- "apps channel, tickets, frame files (FFM)" --> A
-    K -. "load #ticket=..., executeJavaScript" .-> H
+    K <-- "apps channel, native pages (FFM)" --> A
+    K -. "load #ticket=native, executeJavaScript" .-> H
     Y --> A
 ```
 
 The registry of `air-apps` turns the YAML into the apps channel of a project; Kotlin builds a tool window, a tab, an
-editor tab, a frame or a dialog for each instance in it. A view gets a one-use ticket that binds its WebSocket to its
-instance, so a page never says which window it is. The IDE loads `http://127.0.0.1:<port>/#ticket=…`: the fragment goes
-in no request, and the host page removes it from its address; after a drop or a reload the IDE gives the page a new
-ticket by `executeJavaScript`, when the instance in the apps channel turns not `connected`. The files of the frame of
-Branch Deck (`https://branch-deck.air-genui-app.local`, a stable origin, so its `localStorage` survives a restart of
-the IDE) come from the request handler of the IDE, which reads them by `x-air-ide/appResourceRead` of the apps
-channel, and `air-ide` from `branch-deck ide` by `resources/read`.
+editor tab, a frame or a dialog for each instance in it. Only the holder of the apps channel gets the native page of
+an instance, which binds no port and takes no ticket, so a page never says which window it is. The web view loads
+`air-app-host://host/#ticket=native` (`https://host.air-app-host.invalid/` in the remote engine), and the messages of
+the page go over the native link of the web view. After the end of the link, `air-ide` gives the page a new link by
+`window.airAppHost.connect`. The files of the frame of Branch Deck (`air-app://branch-deck/<path>`, or
+`https://branch-deck.air-app.invalid/<path>` in the remote engine, a stable origin, so its `localStorage` survives a
+restart of the IDE) come from the web view, which reads them through `air-ide` from `branch-deck ide` by
+`resources/read`.
 
 Branch Deck speaks two of the links: the page the frame link, `branch-deck ide` the app link. The page link between the host
 page and `air-ide` is Air's, and a change of it changes neither. On it a mirror is one table channel,
@@ -141,8 +141,8 @@ sequenceDiagram
    **Rationale**: Air serves other apps with the same protocol; `docs/design/ide-embedding/protocol/` holds the
    schemas and the golden corpus of idea-1 byte for byte (the formatter of the page leaves the directory alone) plus
    `branch-deck-app.ndjson`, the app link as `branch-deck ide` writes it, which the tests of `ide-host` run. The copy
-   is idea-1 b8428b3a9f321, but `examples/branch-deck.yaml`, which is cbbc99a271ce7 (it starts `branch-deck ide`);
-   the copy's `README.md` is idea-1's too, so it names no revision.
+   is idea-1 0267674462a60, with `examples/branch-deck.yaml`, which starts `branch-deck ide`; the copy's `README.md`
+   is idea-1's too, so it names no revision.
 
 ### Implementation notes
 
@@ -299,8 +299,10 @@ sequenceDiagram
   Air; `mcp_corpus_test.rs` runs `branch-deck-app.ndjson` on it.
 - **The check of the copy** (`src/platform/air/contract.test.ts`): each line of the corpus against
   `x-air-app.schema.json`, each result and action that the line schema takes as any value against the def of its
-  method, and each app file (the example and those the corpus writes) against `air-app.schema.json`, by Ajv, which
-  validates the draft 2020-12 of both schemas, and `yaml`; both are dev dependencies of the page, so the check runs with
+  method (an apps host channel has its own defs), the answer of each in-host call against the def of its step, and each
+  app file (the example and those the corpus writes) against `air-app.schema.json`, by Ajv, which
+  validates the draft 2020-12 of both schemas, and `yaml`. A token `${name}` of a line is valid in each place of a
+  value (`acceptingTokens`), as in the check of idea-1; both are dev dependencies of the page, so the check runs with
   `pnpm test:unit` and needs no crate.
 - Settings in two processes: a write under an inter-process lock merges only the changed keys, and a watch tells the
   other process ([Distributed Settings](distributed-settings.md)).

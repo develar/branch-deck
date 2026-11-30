@@ -4,14 +4,14 @@
   "title": "The file of an app of the IDE, ~/.air/apps/<id>.yaml",
   "description": "The static part of one app: what the IDE registers before the process of the app starts. The registry of air-apps reads the YAML file as JSON and checks it with this schema. A reader ignores a key that it does not know, so the schema allows additional properties. A file that parses and whose format has another major is refused with the reason unsupportedFormat.",
   "type": "object",
-  "required": ["format", "id", "name", "server", "views"],
+  "required": ["format", "id", "name", "views"],
   "properties": {
     "format": {
       "description": "The major of the file format. This schema is format 1.",
       "const": 1
     },
     "id": {
-      "description": "The id of the app. It equals the name of the file without .yaml. The ids of the tool windows and the actions, and the origin <id>.air-genui-app.local of the frames, come from it.",
+      "description": "The id of the app. It equals the name of the file without .yaml. The ids of the tool windows and the actions, and the host of the origin of the frames, come from it.",
       "$ref": "#/$defs/Id"
     },
     "name": {
@@ -26,7 +26,10 @@
       "type": "string",
       "pattern": "\\.svg$"
     },
-    "server": { "$ref": "#/$defs/Server" },
+    "server": {
+      "description": "The process of the app. An app without it is a page app: each of its views names a page, and air-ide serves the pages itself. An app with it names a resource in each view.",
+      "$ref": "#/$defs/Server"
+    },
     "projects": { "$ref": "#/$defs/Projects" },
     "views": {
       "description": "The views of the app by their id. An app opens instances only of the declared views.",
@@ -41,6 +44,20 @@
       "items": { "$ref": "#/$defs/Action" }
     },
     "agent": { "$ref": "#/$defs/Agent" },
+    "data": {
+      "description": "The live data of the IDE that the pages of the app read. sessions: each page gets /air of the IDE, the sessions of every project with their state, their question and their error, and it may call the host tool air_open_session. The consent banner names the right, and the fingerprint of the consent covers it. A project entry of genui-apps.json with this key gets the problem rightRefused.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "enum": ["sessions"] },
+      "default": []
+    },
+    "ide": {
+      "description": "The access of the process of the app to air-ide. sessions: the process gets AIR_CLI_* and runs the air-ide commands that read the sessions and open a session, as the principal UserApp. The consent banner names the right, and the fingerprint of the consent covers it. A page app has no process, so the key gives it nothing. A project entry of genui-apps.json with this key gets the problem rightRefused.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "enum": ["sessions"] },
+      "default": []
+    },
     "styles": {
       "description": "The style variables of the IDE that the views of the app get in hostContext.styles. all: every variable. neutral: every variable but the background, the text, the border and the ring of the tones info, danger, success and warning. none: no styles, only the theme. A reader takes another value as all, with one warn log entry. A change of the file gives each open view host-context-changed with the new variables.",
       "enum": ["all", "neutral", "none"],
@@ -122,12 +139,18 @@
     },
     "View": {
       "type": "object",
-      "required": ["resource", "place"],
+      "required": ["place"],
+      "oneOf": [{ "required": ["resource"] }, { "required": ["page"] }],
       "properties": {
         "resource": {
-          "description": "The ui:// resource of the page of the view. Its host part is the id of the app.",
+          "description": "The ui:// resource of the page of the view, which the process of the app serves. Its host part is the id of the app.",
           "type": "string",
           "pattern": "^ui://[a-z0-9](?:-?[a-z0-9])*/[A-Za-z0-9._~/-]+$"
+        },
+        "page": {
+          "description": "The HTML file of the page of the view of a page app: a path from the directory of the app file, such as session-graph/graph.html, with no part . or .. and not under .air. air-ide serves it as the resource ui://<id>/<page>, with the runtime of an HTML view of an agent: window.air, the theme variables and the kit. The fingerprint of the consent covers the bytes of each page, so a changed page asks again at the next start.",
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._~/-]+\\.html$"
         },
         "place": { "enum": ["toolWindow", "toolWindowTab", "editor", "window", "dialog"] },
         "instances": {

@@ -1,0 +1,21 @@
+{"comment":"The wake of the apps of a project: a long poll of the IDE for each open project, before the IDE loads any class of the apps. Each call has its own wakeId. ${home} has no app file, ${dir} is a directory of its own, and ${project} a project directory with no project registry. The step file {path, text} writes a file, which the watches of the host see within their debounce."}
+{"link":"ide","from":"ide","message":{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"channel":"ahp-root://","protocolVersions":["1.0.0"],"clientId":"corpus","_meta":{"x-air-ide":{"version":"1.0.0"}}}}}
+{"link":"ide","from":"air-ide","message":{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"1.0.0","serverSeq":0,"snapshots":[],"serverInfo":{"name":"air-ide"},"_meta":{"x-air-ide":{"version":"1.0.0"}}}}}
+{"comment":"Two projects of the path ${project} and the project ${dir} wake. The host knows no app for either path, so no call answers yet. The wake of ${dir} counts no app file of the user."}
+{"link":"ide","from":"ide","message":{"jsonrpc":"2.0","id":2,"method":"x-air-ide/appsWake","params":{"channel":"ahp-root://","wakeId":"w1","project":{"path":"${project}","local":true}}}}
+{"link":"ide","from":"ide","message":{"jsonrpc":"2.0","id":3,"method":"x-air-ide/appsWake","params":{"channel":"ahp-root://","wakeId":"w2","project":{"path":"${project}","local":true}}}}
+{"link":"ide","from":"ide","message":{"jsonrpc":"2.0","id":4,"method":"x-air-ide/appsWake","params":{"channel":"ahp-root://","wakeId":"w3","project":{"path":"${dir}","local":true},"userApps":false}}}
+{"comment":"The project registry of ${project} appears, so both of its calls answer true. The app file of the user that comes next wakes nothing more: the calls of ${project} answered, and the call of ${dir} counts no app file."}
+{"step":"file","path":"${project}/.air/genui-apps.json","text":"{\"mcpServers\":{}}"}
+{"link":"ide","from":"air-ide","message":{"jsonrpc":"2.0","id":2,"result":{"wake":true}}}
+{"link":"ide","from":"air-ide","message":{"jsonrpc":"2.0","id":3,"result":{"wake":true}}}
+{"step":"file","path":"${home}/.air/apps/fixture.yaml","text":"format: 1\nid: fixture\nname: Fixture\nserver:\n  command: ${dir}/fixture-app\nviews:\n  main: { resource: ui://fixture/main, place: toolWindow }\n"}
+{"comment":"A wake of a path whose app the host knows answers true at once. A project that is not on this machine and counts no app of the user can have no app, so its call answers false at once."}
+{"link":"ide","from":"ide","message":{"jsonrpc":"2.0","id":5,"method":"x-air-ide/appsWake","params":{"channel":"ahp-root://","wakeId":"w4","project":{"path":"${project}","local":true}}}}
+{"link":"ide","from":"air-ide","message":{"jsonrpc":"2.0","id":5,"result":{"wake":true}}}
+{"link":"ide","from":"ide","message":{"jsonrpc":"2.0","id":6,"method":"x-air-ide/appsWake","params":{"channel":"ahp-root://","wakeId":"w5","project":{"path":"${dir}/remote","local":false},"userApps":false}}}
+{"link":"ide","from":"air-ide","message":{"jsonrpc":"2.0","id":6,"result":{"wake":false}}}
+{"comment":"The project ${dir} closes: appsWakeEnd ends its waiting call, which answers false, and its watch ends. A project registry of ${dir} that appears later answers nothing."}
+{"link":"ide","from":"ide","message":{"jsonrpc":"2.0","method":"x-air-ide/appsWakeEnd","params":{"channel":"ahp-root://","wakeId":"w3"}}}
+{"link":"ide","from":"air-ide","message":{"jsonrpc":"2.0","id":4,"result":{"wake":false}}}
+{"step":"file","path":"${dir}/.air/genui-apps.json","text":"{\"mcpServers\":{}}"}
