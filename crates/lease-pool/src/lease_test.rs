@@ -2,8 +2,8 @@ use crate::epoch::slot_epochs;
 #[cfg(unix)]
 use crate::lease::stop_servers;
 use crate::lease::{
-  DirtyCheck, GetStep, IdleCheck, Lease, LeaseState, LeaseStore, PATH_LIMIT, POOL_FILE, Pool, RECLAIM_ROOM, Reclaimed, Slot, SlotMark, commit_takeover, cut_paths, glob_matches,
-  is_unfinished, live_holder_of, repository_name, seed_candidates, stamp_reclaimed, stamp_returned,
+  DirtyCheck, GetStep, IdleCheck, Lease, LeaseState, LeaseStore, PATH_LIMIT, POOL_FILE, Pool, RECLAIM_ROOM, Reclaimed, Slot, SlotMark, canonical_path, commit_takeover, cut_paths,
+  glob_matches, is_unfinished, live_holder_of, repository_name, seed_candidates, stamp_reclaimed, stamp_returned,
 };
 use crate::shrink::{next_free, shrink_order};
 use crate::trim::trim_order;
@@ -710,11 +710,12 @@ fn the_prune_of_a_leased_slot_whose_lease_changed_prunes_nothing() {
 fn the_live_holder_of_a_slot_is_the_session_of_its_lease_while_it_lives() {
   let dir = tempfile::tempdir().unwrap();
   let root = std::fs::canonicalize(dir.path()).unwrap();
-  let common = root.join("main/.git");
-  let admin = common.join("worktrees/slot-1");
+  // by components: under the `\\?\` of a canonical path Windows takes no `/` for a separator
+  let common = root.join("main").join(".git");
+  let admin = common.join("worktrees").join("slot-1");
   std::fs::create_dir_all(&admin).unwrap();
   std::fs::write(admin.join("commondir"), "../..\n").unwrap();
-  let worktree = root.join("pool/1/main");
+  let worktree = root.join("pool").join("1").join("main");
   std::fs::create_dir_all(&worktree).unwrap();
   std::fs::write(worktree.join(".git"), format!("gitdir: {}\n", admin.display())).unwrap();
   let pid = std::process::id();
@@ -730,7 +731,8 @@ fn the_live_holder_of_a_slot_is_the_session_of_its_lease_while_it_lives() {
         *store = LeaseStore {
           slots: vec![Slot {
             name: "slot-1".to_string(),
-            path: worktree.to_string_lossy().into_owned(),
+            // as the state names a slot: no `\\?\` on Windows
+            path: canonical_path(&worktree),
             dirty: false,
             dirty_check: None,
             returned: None,

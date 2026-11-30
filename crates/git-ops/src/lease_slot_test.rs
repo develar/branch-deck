@@ -216,7 +216,7 @@ fn the_clean_of_a_clone_and_a_discard_leave_the_untracked_cache_warm() {
   let hour_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
   for (dir, _) in &files {
     for dir in Path::new(dir).ancestors().skip(1).filter(|dir| !dir.as_os_str().is_empty()) {
-      std::fs::File::open(repo.path().join(dir)).unwrap().set_modified(hour_ago).unwrap();
+      test_utils::git_test_utils::set_modified(&repo.path().join(dir), hour_ago);
     }
   }
   let empty_cache = || {

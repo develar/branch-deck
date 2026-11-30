@@ -68,6 +68,26 @@ pub fn disable_background_maintenance(repo_path: &Path) {
   append_config(repo_path, &NO_BACKGROUND_MAINTENANCE);
 }
 
+/// Sets the modification time of the file or directory at `path`, as git reads it for the untracked cache: Windows
+/// opens a directory only with `FILE_FLAG_BACKUP_SEMANTICS`, and sets its times with `FILE_WRITE_ATTRIBUTES` alone
+///
+/// # Panics
+///
+/// When the entry can't be opened or its time set
+pub fn set_modified(path: &Path, time: std::time::SystemTime) {
+  let mut options = fs::OpenOptions::new();
+  #[cfg(windows)]
+  {
+    use std::os::windows::fs::OpenOptionsExt;
+    // FILE_WRITE_ATTRIBUTES, FILE_FLAG_BACKUP_SEMANTICS
+    options.access_mode(0x0100).custom_flags(0x0200_0000);
+  }
+  #[cfg(not(windows))]
+  options.read(true);
+  let file = options.open(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+  file.set_modified(time).unwrap_or_else(|e| panic!("the time of {}: {e}", path.display()));
+}
+
 /// Append `entries` (`section.key` or `section.subsection.key`, value) to the config file of the repository (bare or
 /// not) at `repo_path`, as `git config <key> <value>` of each would, without a git process per key: a fixture repository
 /// is set up by the thousand, and a process costs 5–10 ms on macOS and far more on Windows. Only for a repository no git
