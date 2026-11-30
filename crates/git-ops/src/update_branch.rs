@@ -2739,7 +2739,7 @@ fn blocking_paths_against(
     return Ok(paths.iter().map(|path| display_path(path)).collect());
   }
   let root = Path::new(repo_path);
-  let deleted = deleted_paths(changed);
+  let deleted = DeletedPaths::of(changed);
   Ok(
     changed
       .iter()
@@ -2777,7 +2777,7 @@ fn preview_blocking_paths(git_executor: &GitCommandExecutor, repo_path: &str, ch
   let root = Path::new(repo_path);
   probe.retain(changed);
   let mut blocked = vec![false; changed.len()];
-  let deleted = deleted_paths(changed);
+  let deleted = DeletedPaths::of(changed);
   for (i, c) in changed.iter().enumerate() {
     if c.status == 'A' {
       blocked[i] = is_in_the_way(root, &c.path, &deleted);
@@ -3009,14 +3009,18 @@ fn symlink_matches(link: &Path, id: &str) -> bool {
 
 /// Whether something local is in the way of a file the update adds at `path`: anything on disk there, or a file in
 /// place of one of its directories. The update itself removes the paths it deletes, so a file it deletes in place of a
-/// directory, or a directory that holds only files it deletes (`holds_only_deleted`), is not in the way.
-fn is_in_the_way(root: &Path, path: &[u8], deleted: &HashSet<&[u8]>) -> bool {
+/// directory, a directory that holds only files it deletes (`holds_only_deleted`), or the very file it deletes under a
+/// name that differs only in case, which a file system that ignores the case (APFS, NTFS) finds at the new name of a
+/// rename (`dir/Foo.kt` to `dir/foo.kt`, or `Dir/Foo.kt` to `dir/Foo.kt`; `is_same_entry`), is not in the way. A file in
+/// place of a directory, or the reverse, whose names differ in case stays in the way: their names are compared exactly
+fn is_in_the_way(root: &Path, path: &[u8], deleted: &DeletedPaths) -> bool {
   // a path the file system can't name (not UTF-8 on Windows): leans to blocked
   let Ok(file) = path.to_path() else { return true };
   if let Ok(metadata) = root.join(file).symlink_metadata() {
     let replaced_directory =
-      metadata.is_dir() && deleted.iter().any(|d| d.strip_prefix(path).is_some_and(|rest| rest.starts_with(b"/"))) && holds_only_deleted(&root.join(file), path, deleted);
-    return !replaced_directory;
+      metadata.is_dir() && deleted.exact.iter().any(|d| d.strip_prefix(path).is_some_and(|rest| rest.starts_with(b"/"))) && holds_only_deleted(&root.join(file), path, deleted);
+    let renamed_in_case = || deleted.case_variants(path).iter().any(|d| is_same_entry(root, d, &metadata));
+    return !replaced_directory && !renamed_in_case();
   }
   let mut rest = path;
   while let Some(slash) = rest.rfind_byte(b'/') {
@@ -3029,10 +3033,31 @@ fn is_in_the_way(root: &Path, path: &[u8], deleted: &HashSet<&[u8]>) -> bool {
   false
 }
 
+/// Whether the path `deleted` names the very entry that a lookup of another name found (`found`): the device and the
+/// inode of both, not followed through a symlink, of an entry with one link (a hard link under the new name is a file of
+/// its own to git, which refuses to overwrite it)
+#[cfg(unix)]
+fn is_same_entry(root: &Path, deleted: &[u8], found: &std::fs::Metadata) -> bool {
+  use std::os::unix::fs::MetadataExt;
+  let Ok(file) = deleted.to_path() else { return false };
+  root
+    .join(file)
+    .symlink_metadata()
+    .is_ok_and(|metadata| metadata.dev() == found.dev() && metadata.ino() == found.ino() && found.nlink() == 1)
+}
+
+/// Whether the path `deleted` names the very entry that a lookup of another name found: it is on disk too. Windows tells
+/// no file id in std; a directory whose names it compares by case finds no other name, and where both names are on disk
+/// the exact dry run of git refuses the move, which changes nothing
+#[cfg(not(unix))]
+fn is_same_entry(root: &Path, deleted: &[u8], _found: &std::fs::Metadata) -> bool {
+  deleted.to_path().is_ok_and(|file| root.join(file).symlink_metadata().is_ok())
+}
+
 /// Whether every file under the directory `dir` (the path `path` of the worktree), in its subdirectories too, is a path
 /// the update deletes: git refuses to replace a directory with a file while an untracked or an ignored file is in it.
 /// An entry that can't be read or named leans to no
-fn holds_only_deleted(dir: &Path, path: &[u8], deleted: &HashSet<&[u8]>) -> bool {
+fn holds_only_deleted(dir: &Path, path: &[u8], deleted: &DeletedPaths) -> bool {
   let Ok(entries) = std::fs::read_dir(dir) else { return false };
   for entry in entries {
     let Ok(entry) = entry else { return false };
@@ -3052,9 +3077,38 @@ fn holds_only_deleted(dir: &Path, path: &[u8], deleted: &HashSet<&[u8]>) -> bool
   true
 }
 
-/// The paths the update deletes
-fn deleted_paths(changed: &[ChangedPath]) -> HashSet<&[u8]> {
-  changed.iter().filter(|c| c.status == 'D').map(|c| c.path.as_slice()).collect()
+/// The paths the update deletes, and by their names in ASCII lower case, read only once an added path is found on disk
+struct DeletedPaths<'a> {
+  exact: HashSet<&'a [u8]>,
+  folded: std::cell::OnceCell<HashMap<Vec<u8>, Vec<&'a [u8]>>>,
+}
+
+impl<'a> DeletedPaths<'a> {
+  fn of(changed: &'a [ChangedPath]) -> Self {
+    Self {
+      exact: changed.iter().filter(|c| c.status == 'D').map(|c| c.path.as_slice()).collect(),
+      folded: std::cell::OnceCell::new(),
+    }
+  }
+
+  fn contains(&self, path: &[u8]) -> bool {
+    self.exact.contains(path)
+  }
+
+  /// The deleted paths whose names differ from `path` only in the case of ASCII letters, as git compares the names
+  /// under `core.ignoreCase`; `path` itself is not one
+  fn case_variants(&self, path: &[u8]) -> Vec<&'a [u8]> {
+    let folded = self.folded.get_or_init(|| {
+      let mut folded: HashMap<Vec<u8>, Vec<&'a [u8]>> = HashMap::new();
+      for &deleted in &self.exact {
+        folded.entry(deleted.to_ascii_lowercase()).or_default().push(deleted);
+      }
+      folded
+    });
+    folded
+      .get(&path.to_ascii_lowercase())
+      .map_or_else(Vec::new, |paths| paths.iter().copied().filter(|&d| d != path).collect())
+  }
 }
 
 /// The uncommitted, staged and untracked paths (`git status`) on, inside or in place of the changed paths, as bytes

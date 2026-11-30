@@ -1680,7 +1680,11 @@ Details:
   its own ("The files of a move").
 - **Ignored files.** `read-tree -u` overwrites an ignored file where the update adds one, silently, as `checkout`
   does. Step 8 refuses that instead: an added path that exists on disk (or has a file in place of one of its
-  directories) blocks the update.
+  directories) blocks the update. But not the very file the update deletes under a name that differs only in the ASCII
+  case, which a file system that ignores the case (APFS, NTFS) finds at the new name of a rename in case only
+  (`dir/Foo.kt` to `dir/foo.kt`, `Dir/` to `dir/`): the same device and inode on Unix, of one link (`is_same_entry`),
+  with no git process and no read of `core.ignoreCase`. git's own check (`icase_exists`) takes that file by its stat
+  data in the index it merges, the small index too.
 - **Paths as bytes.** The paths of `diff-tree -z`, `diff-index -z`, `status -z` and `merge-tree -z` stay bytes as git
   stores them, untrimmed: they name the index entries (`:<path>` of `cat-file -Z`), the files on disk and the input of
   `hash-object --stdin-paths`, so a path that is not UTF-8 (Latin-1 on Linux) still names its entry. Only the

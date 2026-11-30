@@ -38,6 +38,10 @@ machine.
   `reset_to_root` of the stream, a ref at a later commit (a baseline moved between two commits) a `reset_at`. A test of
   100 commits went 203 → 5 processes. A commit between two steps of a test (a peer's commit during a resolve session,
   the commit after a sync) stays a commit.
+- **A rename in case only is a tree in full**: under `core.ignoreCase` (macOS, Windows) `fast-import` takes a path of
+  another case for the one of the parent, so `D dir/Foo.kt` and `M dir/foo.kt` keep the old name; such a commit starts
+  with `deleteall` and lists every path (`repo_with_case_renames` of `crates/git-ops/src/worktree_update_test.rs`), or
+  renames in the index (`git rm --cached`, `update-index --add --cacheinfo`).
 - **The repository of a `brd` test is one history** (`crates/bd-cli/src/fixture_test.rs`): `repo_with_baseline`,
   `repo_on_baseline`, `repo_with_commits` and `repo_with_subjects` write the initial commit, `origin/master` at it and
   the commits a test makes before its first command in one stream, `origin` appended to the config: three processes

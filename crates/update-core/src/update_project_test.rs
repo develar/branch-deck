@@ -1188,16 +1188,82 @@ fn preview_blocks_untracked_and_ignored_files_that_upstream_adds() {
   assert_eq!(preview(&clone), blocked(&["build.out", "dir/config.txt"]));
 }
 
+/// The clone fetches the upstream, whose commits are a fast-forward that nothing local is in the way of, and applies it
+fn fetch_and_fast_forward(clone: &TestRepo) {
+  git(clone, &["fetch", "origin"]);
+  assert_eq!(preview(clone), UpdateState::Clean { kind: UpdateKind::FastForward });
+  update(clone).unwrap().applied.unwrap();
+}
+
 #[test]
 fn file_replaced_by_a_directory_upstream_is_not_in_the_way() {
   let Setup { upstream, clone } = setup();
   git(&upstream, &["rm", "-q", "other.txt"]);
   upstream.create_commit("Turn other.txt into a directory", "other.txt/inner.txt", "inner\n");
-  git(&clone, &["fetch", "origin"]);
-  assert_eq!(preview(&clone), UpdateState::Clean { kind: UpdateKind::FastForward });
-
-  update(&clone).unwrap().applied.unwrap();
+  fetch_and_fast_forward(&clone);
   assert_eq!(read(&clone, "other.txt/inner.txt"), "inner\n");
+}
+
+/// Whether the file system of `dir` ignores the case of a name, as APFS and NTFS do by default
+fn ignores_case(dir: &std::path::Path) -> bool {
+  let probe = dir.join("case-probe");
+  fs::write(&probe, "").unwrap();
+  let ignores = dir.join("CASE-PROBE").exists();
+  fs::remove_file(probe).unwrap();
+  ignores
+}
+
+/// One commit of `upstream` that renames `from` to `to`, the blob as it is, through its index alone: its working tree
+/// keeps the old name
+fn rename_upstream(upstream: &TestRepo, from: &str, to: &str) {
+  let blob = git(upstream, &["rev-parse", &format!("HEAD:{from}")]);
+  git(upstream, &["rm", "-q", "--cached", from]);
+  git(upstream, &["update-index", "--add", "--cacheinfo", &format!("100644,{blob},{to}")]);
+  git(upstream, &["commit", "-q", "-m", &format!("Rename {from} to {to}")]);
+}
+
+/// The names in the directory `dir` of `repo`, sorted, as the file system keeps them
+fn names_in(repo: &TestRepo, dir: &str) -> Vec<String> {
+  let mut names: Vec<String> = fs::read_dir(repo.path().join(dir))
+    .unwrap()
+    .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+    .collect();
+  names.sort();
+  names
+}
+
+/// A rename upstream that changes only the case of a name, of a file or of its directory, is not in the way: a file
+/// system that ignores the case finds the tracked file at the new name, and the update itself deletes it. The update
+/// writes the new names
+#[test]
+fn a_rename_that_changes_only_the_case_of_a_name_is_not_in_the_way() {
+  let (upstream, clone) = TestRepo::upstream_and_clone(&[("dir/Foo.kt", "foo\n"), ("Module/Bar.kt", "bar\n")]);
+  rename_upstream(&upstream, "dir/Foo.kt", "dir/foo.kt");
+  rename_upstream(&upstream, "Module/Bar.kt", "module/Bar.kt");
+  fetch_and_fast_forward(&clone);
+  assert_eq!(names_in(&clone, "dir"), ["foo.kt"]);
+  let modules: Vec<String> = names_in(&clone, ".").into_iter().filter(|name| name.eq_ignore_ascii_case("module")).collect();
+  assert_eq!(modules, ["module"]);
+  assert_eq!(read(&clone, "module/Bar.kt"), "bar\n");
+  assert_eq!(status(&clone), "");
+}
+
+/// A local file at the new name of a rename that changes only the case blocks it: on a file system that ignores the
+/// case it is a change of the tracked file, elsewhere an untracked file of its own
+#[test]
+fn a_local_file_of_the_new_name_is_in_the_way_of_a_case_rename() {
+  let (upstream, clone) = TestRepo::upstream_and_clone(&[("dir/Foo.kt", "foo\n")]);
+  rename_upstream(&upstream, "dir/Foo.kt", "dir/foo.kt");
+  git(&clone, &["fetch", "origin"]);
+  write(&clone, "dir/foo.kt", "mine\n");
+  let head = clone.head();
+  let in_the_way = if ignores_case(clone.path()) { "dir/Foo.kt" } else { "dir/foo.kt" };
+  assert_eq!(preview(&clone), blocked(&[in_the_way]));
+
+  let result = update(&clone).unwrap();
+  assert_eq!(result.check.state, blocked(&[in_the_way]));
+  assert_eq!(clone.head(), head);
+  assert_eq!(read(&clone, "dir/foo.kt"), "mine\n");
 }
 
 #[test]

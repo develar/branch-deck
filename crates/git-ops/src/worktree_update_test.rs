@@ -18,6 +18,8 @@ enum Change {
   /// The mode, the path and the content of a file; the target of a symlink
   Put(&'static str, &'static str, &'static str),
   Delete(&'static str),
+  /// Every path of the parent: a commit that lists its tree in full
+  DeleteAll,
 }
 
 const FILE: &str = "100644";
@@ -38,6 +40,7 @@ fn commit(stream: &mut String, branch: &str, from: Option<&str>, changes: &[Chan
       Change::Delete(path) => {
         let _ = writeln!(stream, "D {path}");
       }
+      Change::DeleteAll => stream.push_str("deleteall\n"),
     }
   }
 }
@@ -95,6 +98,41 @@ fn repo_at_old() -> (TestRepo, String, String) {
       Change::Put(FILE, "new.shout", "pointer new\n"),
     ],
   );
+  at_old(repo, &stream)
+}
+
+/// A repository at `old` of a move to `new` that renames a file and a directory in the case of their names alone, the
+/// blobs as they are. The new tree is listed in full: under `core.ignoreCase` `fast-import` takes a path of another case
+/// for the one of its parent, so a `D` and an `M` of the two names would leave the old one
+fn repo_with_case_renames() -> (TestRepo, String, String) {
+  let repo = TestRepo::new();
+  let mut stream = String::new();
+  commit(
+    &mut stream,
+    "master",
+    None,
+    &[
+      Change::Put(FILE, "dir/Foo.txt", "foo\n"),
+      Change::Put(FILE, "Module/Bar.txt", "bar\n"),
+      Change::Put(FILE, "keep.txt", "keep\n"),
+    ],
+  );
+  commit(
+    &mut stream,
+    "next",
+    Some("master"),
+    &[
+      Change::DeleteAll,
+      Change::Put(FILE, "dir/foo.txt", "foo\n"),
+      Change::Put(FILE, "module/Bar.txt", "bar\n"),
+      Change::Put(FILE, "keep.txt", "keep\n"),
+    ],
+  );
+  at_old(repo, &stream)
+}
+
+/// `repo` with the commits of `stream` (`master`, then `next`) and its files at `master`: the ids of both
+fn at_old(repo: TestRepo, stream: &str) -> (TestRepo, String, String) {
   repo
     .git_executor()
     .cmd(&["fast-import", "--quiet"], repo.path_str())
@@ -209,11 +247,16 @@ fn dry_run(repo: &TestRepo, old: &str, new: &str, small_index_from: u64) -> Resu
 /// The move with the local state of `local` on the whole index and by the small one: the same answer and the same
 /// state. Returns the answer and the state, and whether the small index ran
 fn both(local: impl Fn(&TestRepo)) -> (Result<(), String>, State, bool) {
-  let (whole_repo, old, new) = repo_at_old();
+  both_of(repo_at_old, local)
+}
+
+/// `both` of the move of the repository `fixture` makes
+fn both_of(fixture: fn() -> (TestRepo, String, String), local: impl Fn(&TestRepo)) -> (Result<(), String>, State, bool) {
+  let (whole_repo, old, new) = fixture();
   local(&whole_repo);
   let whole_dry_run = dry_run(&whole_repo, &old, &new, u64::MAX);
   let (whole, _) = follow(&whole_repo, &old, &new, true);
-  let (small_repo, old, new) = repo_at_old();
+  let (small_repo, old, new) = fixture();
   local(&small_repo);
   let small_dry_run = dry_run(&small_repo, &old, &new, 0);
   let (small, was_small) = follow(&small_repo, &old, &new, false);
@@ -264,6 +307,19 @@ fn a_clean_move_by_the_small_index_is_the_move_of_the_whole_index() {
   // a symlink, or its target in a file where the file system has none
   assert!(state.files["link"].contains("a/added.txt"), "{state:#?}");
   assert!(state.files["becomes-link"].contains("keep/same.txt"), "{state:#?}");
+}
+
+/// A move that renames a file, or its directory, in the case of its name alone follows in both indexes: a file system
+/// that ignores the case finds the tracked file at the new name, which git takes for the file it deletes by its stat data
+/// in the index it runs on, the small one too, and the files take the new names
+#[test]
+fn a_rename_in_the_case_of_a_name_alone_follows_in_both_indexes() {
+  let (answer, state, small) = both_of(repo_with_case_renames, |_| {});
+  assert_eq!(answer, Ok(()));
+  assert!(small, "the small index runs");
+  assert_eq!(state.status, "", "{state:#?}");
+  let files: Vec<&str> = state.files.keys().map(String::as_str).collect();
+  assert_eq!(files, ["dir", "dir/foo.txt", "keep.txt", "module", "module/Bar.txt"]);
 }
 
 #[test]
