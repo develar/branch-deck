@@ -1,5 +1,24 @@
 # Changelog
 
+## [1.31.0](https://github.com/develar/branch-deck/compare/v1.30.0...v1.31.0) (2026-11-30)
+
+
+### Features
+
+* **review:** a Rust declaration moved into a module the crate root re-exports keeps its path in the API ([9a7681c](https://github.com/develar/branch-deck/commit/9a7681c14ad999345dc6aecf7707e4c6e3f77161)), closes [#281](https://github.com/develar/branch-deck/issues/281)
+
+
+### Bug Fixes
+
+* **move:** the finish of a killed move merges only the paths it did not write, and finishes on Linux where a file took the place of a directory ([3c64712](https://github.com/develar/branch-deck/commit/3c64712c2f3dbfc917546c02a2c45014a6678354))
+* **review:** a file split into modules reads as moves, its old places the move alone ([1d591c1](https://github.com/develar/branch-deck/commit/1d591c13b30990afd99636d595698bb430e10e11))
+* **test-utils:** a macOS without instruction counters (a VM) counts the work of a thread in its CPU time ([06b8a34](https://github.com/develar/branch-deck/commit/06b8a34d3a6c572abdf637fa57a18176745859e6))
+* **test:** a test sets the time of a directory on Windows, and names a slot as the state does ([79fc07b](https://github.com/develar/branch-deck/commit/79fc07bd4ee7390d30d4d3a12f1e6d1729542bab))
+* **test:** the tests build on Linux and Windows again ([25e2a48](https://github.com/develar/branch-deck/commit/25e2a483436fa4b60ac3af5121a823a5e376db1e))
+* **test:** the tests keep the bytes of the blobs under the system config of Git for Windows and read its link targets ([5f2d9a3](https://github.com/develar/branch-deck/commit/5f2d9a36d14754a414a378db8e793bed8712d29b))
+* **test:** the tests of the lease build on Windows, and the process of another session in a slot has a group of its own on Linux ([53d63e2](https://github.com/develar/branch-deck/commit/53d63e21c78d6f3068c7702d02749872f3b76faf))
+* **update:** a rename upstream that changes only the case of a name is not in the way on a case-insensitive file system ([e7e5c8f](https://github.com/develar/branch-deck/commit/e7e5c8f1d423cf06413c008b333e71822f5af70d)), closes [#288](https://github.com/develar/branch-deck/issues/288)
+
 ## [1.30.0](https://github.com/develar/branch-deck/compare/v1.29.0...v1.30.0) (2026-11-27)
 
 
