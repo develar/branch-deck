@@ -65,9 +65,9 @@ an instance, which binds no port and takes no ticket, so a page never says which
 `air-app-host://host/#ticket=native` (`https://host.air-app-host.invalid/` in the remote engine), and the messages of
 the page go over the native link of the web view. After the end of the link, `air-ide` gives the page a new link by
 `window.airAppHost.connect`. The files of the frame of Branch Deck (`air-app://branch-deck/<path>`, or
-`https://branch-deck.air-app.invalid/<path>` in the remote engine, a stable origin, so its `localStorage` survives a
-restart of the IDE) come from the web view, which reads them through `air-ide` from `branch-deck ide` by
-`resources/read`.
+`https://branch-deck.air-app.invalid/<path>` in the remote engine, a stable origin) come from the web view, which reads
+them through `air-ide` from `branch-deck ide` by `resources/read`. A JCEF browser of the remote engine keeps the
+storage of its page in memory, so the `localStorage` of the frame ends with the browser.
 
 Branch Deck speaks two of the links: the page the frame link, `branch-deck ide` the app link. The page link between the host
 page and `air-ide` is Air's, and a change of it changes neither. On it a mirror is one table channel,
@@ -122,8 +122,8 @@ sequenceDiagram
 5. **Decision**: The channel of a command is bound to its call (`callId` is the id of the `tools/call`).
    **Rationale**: every command has at most one channel, so no argument has to name it, and the order "events before
    the answer" is the order of one stdio stream.
-6. **Decision**: The life of a window comes from the place, never from the WebSocket.
-   **Rationale**: a WebSocket drops on a JCEF reload or a sleep while the tab stays; `forget_page` and
+6. **Decision**: The life of a window comes from the place, never from the page link.
+   **Rationale**: a page link ends on a reload of the web view, a sleep or an end by `air-ide` while the tab stays; `forget_page` and
    `forget_window` must follow the tab, so `viewClosed` is the only close.
 7. **Decision**: Sub-windows are views: the review an editor tab per target (`instances: many`, restored after a
    restart of the IDE), Settings a frame of 880 × 640, the conflicting files and the missing commits non-modal
@@ -410,20 +410,12 @@ sequenceDiagram
 
 ## Alternatives Considered
 
-The transport is Air's decision, with its measurements in JCEF: the decision record of idea-1 names them.
+The transport is Air's decision. The native page of `air-ide` binds no port and takes no ticket, and its link is a
+link of the web view, so no page reaches `air-ide` over the network: the change `ijai-6884-native-app-page` of idea-1
+states why.
 
-- **Through Kotlin (`JBCefJSQuery`)**: every patch and every diff stream would cross the JVM, 3 to 8 times slower than
-  a socket, and the function of the query is visible to the sandboxed frame of an app.
-  - Why not: speed, and a frame of Branch Deck could reach the handler of the host.
-- **The built-in server of the IDE (port 63342)**: it admits any loopback page and a request without `Origin`, shares
-  its origin with the files of the projects and every plugin, and is off in the dev runs of remote development.
-  - Why not: the checks of the origin would be the server's, not Air's.
-- **A grant of the loopback permission (a content setting, DevTools, a Chromium flag) or a `file:` page**: a global
-  setting with one owner, a grant that the close of any browser resets, a switch for every page of JCEF, or the
-  `Origin` `null`.
-  - Why not: none keeps a narrow, stable check; the content setting stays Air's fallback.
-- **Branch Deck serves its own WebSocket or HTTP**: the consent, the ticket and the origin checks would be Branch
-  Deck's, different for every app.
+- **Branch Deck serves its own WebSocket or HTTP**: the consent, the link of a page and the origin checks would be
+  Branch Deck's, different for every app.
   - Why not: the trust rules belong to the host.
 - **A JVM plugin of Branch Deck**: a build per IDE version and a forked page.
   - Why not: the page and the rules would fork.
@@ -432,8 +424,8 @@ The transport is Air's decision, with its measurements in JCEF: the decision rec
 
 ## Non-goals
 
-- Remote development: in a split IDE the frame runs in the client and `air-ide` on the backend, so the loopback port is
-  on the other machine; Air serves no app there in its first version.
+- Remote development: in a split IDE the web view runs in the client and `air-ide` on the backend, so the page and
+  `air-ide` run on two machines; Air serves no app there.
 - A project that is not on this machine.
 
 ## Performance Considerations
@@ -441,8 +433,8 @@ The transport is Air's decision, with its measurements in JCEF: the decision rec
 - **Constraint**: a big diff opens without a message over 16 MiB, and a common diff never goes stale or resyncs.
 - **Solution**: the diff streams as call events (one file per event), the page loads its chunks and its worker as
   separate resources, and a page that falls behind 8 MiB of state gets one snapshot instead of a backlog.
-- **Measurement**: the walking skeleton of stage 0 measures the chain JCEF → WebSocket → `air-ide` → stdio; its numbers
-  become benchmarks of `tests/perf/`.
+- **Measurement**: no benchmark measures the chain web view → native link → `air-ide` → stdio yet; the spec names it
+  as an open risk.
 
 ## References
 

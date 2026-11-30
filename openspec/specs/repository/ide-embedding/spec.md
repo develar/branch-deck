@@ -85,8 +85,8 @@ it speaks `x-air-app` of Air with the page and with the bridge ([IDE Embedding](
 - An instance is one open view of the IDE, such as `review:3`. It is the window of the desktop app: the window of a
   command, of an event to one window and of `forget_window`.
 - The host page of a view is a native page of `air-ide` in a web view of the IDE, with no port. The frame of Branch Deck
-  stays on `air-app://branch-deck`, or `https://branch-deck.air-app.invalid` in the remote engine, so its
-  `localStorage` survives a restart of the IDE.
+  stays on `air-app://branch-deck`, or `https://branch-deck.air-app.invalid` in the remote engine. A JCEF browser of
+  the remote engine keeps the storage of its page in memory, so the `localStorage` of the frame ends with the browser.
 - The page of Branch Deck speaks only the frame link, MCP Apps with `x-air-app`, and the bridge only the app link. The
   page link between the host page and `air-ide` is Air's. A mirror is one channel of it, `x-air-ide:/appView/<n>`,
   which every view of the mirror subscribes to, so one change is one action with one `serverSeq` for all of them; a
@@ -540,7 +540,7 @@ the settings a frame, and the conflicting files and the missing commits a dialog
 ### Requirement: Windows: The life of a place reaches the window registry
 
 `x-air-app/viewClosed` MUST forget the page and the window of the instance. `x-air-app/viewShown` is the show of the
-window, and the end of a WebSocket forgets nothing.
+window, and the end of a page link forgets nothing.
 
 #### Scenario: A closed review tab
 - **WHEN** air-ide sends `viewClosed` of a review tab
@@ -1116,9 +1116,9 @@ app about 30 s after it went windowless when Allow in the Background is off. A S
 
 ## Open Questions / Risks
 
-- The chain JCEF → WebSocket → `air-ide` → stdio on a big diff: stage 0 of the plan measures it.
-- The page entry of Air is measured on macOS only: a loopback document that cannot open its socket on Windows, on
-  Linux or behind a proxy of the IDE would change the transport.
+- No benchmark measures the chain web view → native link → `air-ide` → stdio on a big diff.
+- The native web view of `air-ide` is a web view of macOS. Elsewhere, and with the native web view off, the page shows
+  in a JCEF browser of the remote engine, which links through the query function `airAppLinkQuery`.
 - The desktop app and `brd mcp` both poll GitHub and Patronus in P1.
 - Air lets one view wait for at most 24 calls and the views of one process for 36 (`-32011 tooManyCalls` over that).
   The views of the E2E suite of the Air build wait for at most 9 at once, and its fake IDE refuses a call over either
