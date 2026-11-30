@@ -166,7 +166,17 @@ fn the_patch_applied_to_a_fresh_checkout_of_its_base_gives_every_file_of_the_slo
   let git = GitCommandExecutor::new();
   git
     .execute_command(
-      &["clone", "--quiet", "--no-checkout", fixture.repo.path().to_str().unwrap(), checkout_text],
+      // the checkout and the apply write the bytes of the blobs: the system config of Git for Windows converts the line
+      // ends (`core.autocrlf=true`)
+      &[
+        "clone",
+        "--quiet",
+        "--no-checkout",
+        "--config",
+        "core.autocrlf=false",
+        fixture.repo.path().to_str().unwrap(),
+        checkout_text,
+      ],
       clone.path().to_str().unwrap(),
     )
     .unwrap();

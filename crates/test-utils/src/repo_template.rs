@@ -109,7 +109,9 @@ impl RepoTemplate {
     git_command().args(["init", "--initial-branch=master", "--template="]).current_dir(output_path).output()?;
     // the config in one write, not a process per key
     let mut config = NO_BACKGROUND_MAINTENANCE.to_vec();
-    config.extend([("user.name", "Test User"), ("user.email", "test@example.com")]);
+    // the files as the blobs have them, as a `TestRepo`: the system config of Git for Windows sets `core.autocrlf=true`,
+    // and a git without the system config (`GIT_CONFIG_NOSYSTEM`) would take every checked-out file for a local change
+    config.extend([("user.name", "Test User"), ("user.email", "test@example.com"), ("core.autocrlf", "false")]);
     if let Some(prefix) = &self.branch_prefix {
       config.push(("branchdeck.branchPrefix", prefix));
     }

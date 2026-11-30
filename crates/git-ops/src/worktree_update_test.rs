@@ -189,7 +189,8 @@ fn read_files(root: &Path, dir: &Path, files: &mut BTreeMap<String, String>) {
     let name = path.strip_prefix(root).unwrap().to_string_lossy().replace('\\', "/");
     let metadata = std::fs::symlink_metadata(&path).unwrap();
     let what = if metadata.is_symlink() {
-      format!("link to {}", std::fs::read_link(&path).unwrap().display())
+      // Git for Windows writes the target of a link with its own separator
+      format!("link to {}", std::fs::read_link(&path).unwrap().to_string_lossy().replace('\\', "/"))
     } else if metadata.is_dir() {
       read_files(root, &path, files);
       "directory".to_string()
