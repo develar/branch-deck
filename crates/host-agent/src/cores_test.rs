@@ -219,6 +219,9 @@ fn the_rest_of_the_host_beside_a_run_is_its_busy_cores_less_the_run_by_the_time_
   assert_eq!(sampler.outside(), None, "no sample of the run before it");
   let _first = sampler.sample(0);
   sampler.note_host(None);
+  // a second of the sample, not what passed since the first: two samples in a row may come within a millisecond, and a
+  // sample of no whole millisecond weighs nothing in the mean
+  sampler.last = sampler.last.checked_sub(Duration::from_secs(1)).unwrap();
   let _second = sampler.sample(0);
   sampler.note_host(Some(Cores(100)));
   sampler.note_host(Some(Cores(200)));
