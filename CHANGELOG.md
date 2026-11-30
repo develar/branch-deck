@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.31.1](https://github.com/develar/branch-deck/compare/v1.31.0...v1.31.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* **cli-tools:** a slow line of an action no longer costs the lines that came after its child exited ([f4a09af](https://github.com/develar/branch-deck/commit/f4a09af45eb2cb1e98f9a5337b3c7bf20bca76d7))
+* **git:** a slow handler of the progress lines no longer costs the report of a push after git exits ([bedead7](https://github.com/develar/branch-deck/commit/bedead75b79b4aec591da63ce9714e4dbb5254b7))
+* **test:** the test of the rest of a host beside a run gives its second sample a second, not what passed since the first ([065fbc1](https://github.com/develar/branch-deck/commit/065fbc1fecd44cf484819a392c5449a54d3e1f35))
+
 ## [1.31.0](https://github.com/develar/branch-deck/compare/v1.30.0...v1.31.0) (2026-11-30)
 
 
