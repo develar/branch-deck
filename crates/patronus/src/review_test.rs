@@ -54,7 +54,7 @@ async fn no_merge_request_is_looked_up_when_no_approval_is_needed() {
   // the same commits: cached
   service.review_requirement(&subject(&commits), false).await.unwrap();
   assert_eq!(fake.check_calls.load(Ordering::SeqCst), 1);
-  // Patronus finds the repository by its URL
+  // Patronus finds the repository by its alias
   assert_eq!(*fake.checked_repositories.lock().unwrap(), [serde_json::json!("ultimate")]);
 }
 
@@ -63,7 +63,7 @@ async fn no_merge_request_is_looked_up_when_no_approval_is_needed() {
 async fn no_merge_request_is_looked_up_off_space() {
   let (fake, service, commits) = approvals_required().await;
   let subject = ReviewSubject {
-    repository: "https://github.com/JetBrains/ultimate.git",
+    repository: "ultimate",
     space_name: None,
     ..subject(&commits)
   };
@@ -71,7 +71,7 @@ async fn no_merge_request_is_looked_up_off_space() {
   assert!(requirement.required);
   assert_eq!(requirement.merge_request, None);
   assert_eq!((fake.check_calls.load(Ordering::SeqCst), fake.merge_request_calls.load(Ordering::SeqCst)), (1, 0));
-  assert_eq!(*fake.checked_repositories.lock().unwrap(), [serde_json::json!("https://github.com/JetBrains/ultimate.git")]);
+  assert_eq!(*fake.checked_repositories.lock().unwrap(), [serde_json::json!("ultimate")]);
 }
 
 #[tokio::test]

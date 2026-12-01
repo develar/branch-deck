@@ -430,18 +430,18 @@ async fn start_options_keep_the_emergency_profiles_apart_and_default_to_the_prof
   assert_eq!(fake.start_supported_calls.load(Ordering::SeqCst), 1, "the profiles are cached");
 }
 
-/// Patronus finds the repository by its URL, on Space and on GitHub alike: the profiles are asked with it, never with
+/// Patronus finds the repository by its alias, on Space and on GitHub alike: the profiles are asked with it, never with
 /// the coordinates of Space
 #[tokio::test]
-async fn the_profiles_are_asked_by_the_url_of_the_repository() {
+async fn the_profiles_are_asked_by_the_alias_of_the_repository() {
   let (fake, client) = start_fake().await;
   let (service, _) = service(client, token("t"));
-  service.start_options("https://github.com/JetBrains/ultimate.git", "master", None, None).await.unwrap();
+  service.start_options("ultimate", "master", None, None).await.unwrap();
   let queries = fake.start_supported_queries.lock().unwrap().clone();
   assert_eq!(
     queries,
     [HashMap::from([
-      ("repository".to_string(), "https://github.com/JetBrains/ultimate.git".to_string()),
+      ("repository".to_string(), "ultimate".to_string()),
       ("branchName".to_string(), "master".to_string()),
     ])]
   );

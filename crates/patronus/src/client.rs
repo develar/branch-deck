@@ -448,7 +448,7 @@ pub struct BranchRobotStartRequest {
   /// `ROBOT_WEB_UI`
   #[serde(rename = "type")]
   pub kind: &'static str,
-  /// The repository alias or its URL (`https://github.com/JetBrains/ultimate.git`), which Patronus finds it by
+  /// The repository alias (`ultimate`): the start of `ROBOT_WEB_UI` finds no repository by its URL
   pub repository: String,
   /// `refs/heads/{prefix}/virtual/{name}`
   pub source_branch: String,

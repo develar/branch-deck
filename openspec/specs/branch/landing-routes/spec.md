@@ -228,7 +228,7 @@ lose Safe Push to a missing key ([Agent Workspace](../../cli/workspace/spec.md),
 ### Requirement: Setting: Patronus named for another host is refused
 
 Patronus named for an `origin` neither on Space nor on github.com MUST be refused (`notPatronus`). On github.com it
-MUST be the route: the Space settings may be gone, and Patronus finds the repository by its URL.
+MUST be the route: the Space settings may be gone, and Patronus finds the repository by its alias.
 
 #### Scenario: Patronus for another host
 - **GIVEN** `branchdeck.landing` is `patronus`

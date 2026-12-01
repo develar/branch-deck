@@ -40,10 +40,10 @@ fn rejects_remote_urls_outside_space() {
   }
 }
 
-/// Patronus finds a repository of Space by its alias and one of GitHub by its URL: one form of it, whatever the remote
-/// writes, and none for another host or a local path. The start of a robot finds a URL of Space `not found`
+/// Patronus finds a repository of Space and one of GitHub by its alias, the name of the repository, whatever the remote
+/// writes, and none for another host or a local path. The start of a robot finds a URL `not found`
 #[test]
-fn names_a_repository_of_space_by_its_alias_and_one_of_github_by_its_url() {
+fn names_a_repository_of_space_or_github_by_its_alias() {
   for url in [
     "ssh://git@git.jetbrains.team/ij/ultimate.git",
     "git@git.jetbrains.team:ij/ultimate",
@@ -59,7 +59,7 @@ fn names_a_repository_of_space_by_its_alias_and_one_of_github_by_its_url() {
     "ssh://git@ssh.github.com:443/JetBrains/ultimate.git",
   ] {
     let repository = parse_patronus_repository(url).expect(url);
-    assert_eq!(repository.name, "https://github.com/JetBrains/ultimate.git", "{url}");
+    assert_eq!(repository.name, "ultimate", "{url}");
     assert_eq!(repository.space, None, "{url}");
   }
   for url in ["https://gitlab.example.com/acme/app.git", "/Users/me/ultimate", ""] {
@@ -86,7 +86,7 @@ fn patronus_lands_space_and_its_github_mirror_and_github_only_by_the_setting() {
   );
   assert_eq!(patronus_origin_of("https://gitlab.example.com/acme/app.git", unread).unwrap(), PatronusOrigin::Other);
 
-  let on_github = Some("https://github.com/JetBrains/ultimate.git".to_string());
+  let on_github = Some("ultimate".to_string());
   assert_eq!(url(patronus_repository_of(space, None, unread).unwrap()), Some("ultimate".to_string()));
   assert_eq!(url(patronus_repository_of(github, None, mirror).unwrap()), on_github);
   assert_eq!(url(patronus_repository_of(github, Some(LandingSetting::PullRequest), mirror).unwrap()), on_github);
@@ -119,13 +119,13 @@ fn finds_the_repository_patronus_lands_of_origin() {
     ".space/repository-settings.json",
     r#"{"mirror":{"url":"git@github.com:JetBrains/ultimate.git"}}"#,
   );
-  assert_eq!(find(), (Some("https://github.com/JetBrains/ultimate.git".to_string()), 3));
+  assert_eq!(find(), (Some("ultimate".to_string()), 3));
   repo.git(&["config", "branchdeck.landing", "pull-request"]);
-  assert_eq!(find(), (Some("https://github.com/JetBrains/ultimate.git".to_string()), 3));
+  assert_eq!(find(), (Some("ultimate".to_string()), 3));
   repo.git(&["config", "branchdeck.landing", "patronus"]);
   repo.git(&["rm", "-q", ".space/repository-settings.json"]);
   repo.git(&["commit", "-q", "-m", "No Space"]);
-  assert_eq!(find(), (Some("https://github.com/JetBrains/ultimate.git".to_string()), 2));
+  assert_eq!(find(), (Some("ultimate".to_string()), 2));
   repo.git(&["remote", "set-url", "origin", "https://gitlab.example.com/acme/app.git"]);
   assert_eq!(find(), (None, 1));
 }

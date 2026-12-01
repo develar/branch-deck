@@ -30,8 +30,8 @@ pub struct SpaceRepository {
 /// A repository Patronus lands, as its requests name it
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PatronusRepository {
-  /// The name Patronus finds the repository by (`repository` of its requests): the alias of the Space repository
-  /// (`ultimate`) when `origin` is on Space, else the push URL of `origin` as `https://github.com/<owner>/<name>.git`
+  /// The alias Patronus finds the repository by (`repository` of its requests): the name of the repository on Space or
+  /// on github.com (`ultimate`)
   pub name: String,
   /// The Space repository, when `origin` is on Space: only there a branch has a merge request of Space
   pub space: Option<SpaceRepository>,
@@ -94,15 +94,15 @@ pub fn parse_space_repository(url: &str) -> Option<SpaceRepository> {
   })
 }
 
-/// The repository Patronus would know by the remote URL `url`: one on Space, named by its alias, or one on github.com,
-/// named as `https://github.com/<owner>/<name>.git` (`PatronusRepository::name`); None for another host or a local
-/// path. Whether Patronus lands it is `PatronusOrigin::lands`. The start of a robot (`ROBOT_WEB_UI`) finds a Space
-/// repository only by its alias: its URL is `not found`
+/// The repository Patronus would know by the remote URL `url`: one on Space or on github.com, named by the name of the
+/// repository as its alias (`PatronusRepository::name`); None for another host or a local path. Whether Patronus lands
+/// it is `PatronusOrigin::lands`. The start of a robot (`ROBOT_WEB_UI`) finds a repository only by its alias: a URL is
+/// `not found`
 pub fn parse_patronus_repository(url: &str) -> Option<PatronusRepository> {
   let space = parse_space_repository(url);
   let name = match (&space, parse_github_repository(url)) {
     (Some(space), _) => space.name.clone(),
-    (None, Some(github)) => format!("https://github.com/{}/{}.git", github.owner, github.name),
+    (None, Some(github)) => github.name,
     (None, None) => return None,
   };
   Some(PatronusRepository { name, space })
