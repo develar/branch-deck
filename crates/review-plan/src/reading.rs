@@ -19,7 +19,7 @@ use crate::modules::reading_role;
 use crate::renamed_uses::{DeclaredRenames, mark_renamed_uses};
 use crate::units::ReviewUnit;
 use anyhow::Result;
-use code_tokens::grammar_of;
+use diff_marks::marks::pair_grammar;
 use domain_types::range_reading::{FileRole, QuietProof, RangeReading, RoleReading, Unproven, UnprovenFile};
 use file_diffs::model::{DiffContent, DiffSource, GetFileDiffsParams};
 use file_diffs::reading::DiffReading;
@@ -104,11 +104,11 @@ pub fn range_reading(read: &Collected) -> RangeReading {
   }
 }
 
-/// Why a text cannot be proven, if it cannot: no grammar for a file of code or resources with a change to read (no run
-/// can be proven in it; prose is read as it is), else a rename that is not local the index did not prove, waiting for
+/// Why a text cannot be proven, if it cannot: no grammar with tokens for a file of code or resources with a change to
+/// read (`pair_grammar`: no run can be proven in it, a Python file's highlighting proves nothing; prose is read as it is), else a rename that is not local the index did not prove, waiting for
 /// it first
 fn text_unproven(path: &str, role: FileRole, diff: &TextDiff, reading: &DiffReading) -> Option<Unproven> {
-  if reading.stops(true) > 0 && role != FileRole::Prose && grammar_of(path).is_none() {
+  if reading.stops(true) > 0 && role != FileRole::Prose && pair_grammar(path, path).is_none() {
     return Some(Unproven::NoGrammar);
   }
   let subject = diff.marks.subject.as_deref()?;

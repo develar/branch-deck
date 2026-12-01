@@ -62,11 +62,10 @@ use code_symbols::highlight::lines::LineRuns;
 use code_symbols::language::{Language, language_of, summary_key};
 use code_symbols::navigate::RULES_VERSION;
 use code_symbols::summary::{FileSummary, LineSpan};
-use code_tokens::grammar_of;
 use code_tokens::{Tokens, indentation_matters, tokens_version};
 use diff_marks::index::{Cut, MovesAnswer, RenameAnswer, RenamePair};
 use diff_marks::leftovers::Leftovers;
-use diff_marks::marks::pair_indented;
+use diff_marks::marks::{pair_grammar, pair_indented};
 use diff_marks::marks_subject::{IndexAnswer, PairFacts, Subject, facts_of};
 use git_executor::git_command_executor::GitCommandExecutor;
 use git_ops::cat_file_batch::{BatchEntry, for_each_object};
@@ -1637,11 +1636,12 @@ pub(crate) const fn policy_id(policy: WhitespacePolicy) -> u8 {
 /// holds beside the blobs, in memory and in the store. The one function of every reader of a diff (the views, and the
 /// scans of `blocks_of`, which find the entry a view made only under the same key). The grammar of each side, not its
 /// language: the scopes and the marks of the same bytes differ as a `.ts` and a `.tsx`, a `.kt` and a `.kts`, a
-/// `BUILD` and a `.bzl` file. And of a side without a grammar whether its indentation has a meaning
+/// `BUILD` and a `.bzl` file; a grammar with tokens (`pair_grammar` of the side alone), so a Python side, whose grammar
+/// is highlighted only, keys as a file of none. And of a side without a grammar whether its indentation has a meaning
 /// (`code_tokens::indentation_matters`, which a grammar decides for its files): the moves of the same lines
 /// differ as a `.py` and a `.txt` file
 pub(crate) fn diff_options(policy: WhitespacePolicy, old_path: Option<&str>, path: &str) -> DiffOptions {
-  let grammar = |path: &str| grammar_of(path).map_or_else(|| if indentation_matters(path) { INDENTED } else { 0 }, |grammar| grammar.id() + 1);
+  let grammar = |path: &str| pair_grammar(path, path).map_or_else(|| if indentation_matters(path) { INDENTED } else { 0 }, |grammar| grammar.id() + 1);
   DiffOptions {
     policy: policy_id(policy),
     grammars: [grammar(old_path.unwrap_or(path)), grammar(path)],

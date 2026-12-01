@@ -1212,6 +1212,9 @@
   font-style: var(--syntax-global-function-style);
   color: var(--syntax-global-function);
 }
+.t31 {
+  color: var(--syntax-predefined-symbol);
+}
 /* the values a plugin gives a role in its language only: the underline of a mutable Kotlin `var` and Rust `mut`, the
    type parameters of Rust (Darcula's) and of TypeScript */
 .dv-section:is([data-language="kotlin"], [data-language="kts"]) {

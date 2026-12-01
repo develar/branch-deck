@@ -1,7 +1,7 @@
 //! Whether a change is of whitespace alone (openspec/specs/branch/review-plan/spec.md, "Mechanical changes"), the one answer of
 //! the files, the blocks and the declarations of a plan.
 //!
-//! - **A file of a grammar** (`code_tokens::grammar_of`) is compared by its tokens
+//! - **A file of a grammar with tokens** (`diff_marks::marks::pair_grammar`) is compared by its tokens
 //!   (`code_tokens::equal_by_tokens`, openspec/specs/commit/equal-by-tokens/spec.md): the same code and the
 //!   same comments, so a space inside a string, a line break that ends a statement and an indent of Starlark are no
 //!   whitespace, and a wrapped call, a line of Starlark continued inside its brackets, a byte order mark removed are.
@@ -35,7 +35,8 @@
 
 use crate::files::without_whitespace;
 use code_tokens::{Equality, Token, TokenClass, Tokens, content, equal_by_tokens, same_without_blanks, tokens};
-use code_tokens::{Grammar, grammar_of};
+use code_tokens::Grammar;
+use diff_marks::marks::pair_grammar;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ops::Range;
@@ -90,9 +91,10 @@ impl<'t> TextTokens<'t> {
       .clone()
   }
 
-  /// The sides of a change from `old_blob` at `old_path` to `new_blob` at `new_path`
+  /// The sides of a change from `old_blob` at `old_path` to `new_blob` at `new_path`, each read by its grammar with tokens
+  /// (`pair_grammar` of the side alone: a Python file is compared by its characters)
   pub(crate) fn sides<'a>(&'a self, old_path: &str, old_blob: Option<&'a str>, new_path: &str, new_blob: Option<&'a str>) -> Sides<'a, 't> {
-    match (grammar_of(old_path), grammar_of(new_path)) {
+    match (pair_grammar(old_path, old_path), pair_grammar(new_path, new_path)) {
       (None, None) => Sides::Characters,
       (Some(old), Some(new)) => Sides::Grammar {
         tokens: self,

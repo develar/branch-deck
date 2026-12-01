@@ -1589,9 +1589,9 @@ looked at (IntelliJ's combined diff, VS Code's multi-diff, Zed, GitHub, Phabrica
 
 ### Syntax highlighting
 
-**Two engines.** Kotlin, Java, C#, Starlark, Rust, TypeScript and JavaScript are coloured by the backend from a syntax
-tree (Kotlin's and Java's PSI, Roslyn's tree for C#, the Bazel plugin's tree for Starlark, rust-analyzer's for Rust,
-oxc's for TypeScript and JavaScript), as IntelliJ colours them without resolving names ("Backend
+**Two engines.** Kotlin, Java, C#, Starlark, Rust, TypeScript, JavaScript and Python are coloured by the backend from a
+syntax tree (Kotlin's and Java's PSI, Roslyn's tree for C#, the Bazel plugin's tree for Starlark, rust-analyzer's for
+Rust, oxc's for TypeScript and JavaScript, ruff's for Python), as IntelliJ colours them without resolving names ("Backend
 highlighting" below); the other languages by Shiki in a worker. The two sides of a file always share
 an engine: a file the backend cannot colour goes to the worker whole.
 
@@ -1662,7 +1662,7 @@ with 1 s: the first lines compile the regexes of the rules.
 **Backend highlighting** (`psi-syntax:crates/code-symbols/src/highlight/`, psi-syntax's since 2026-11-14, so a change of
 a rule is a commit of accio, then a revision here: [Rust Rules](../contributing/rust-rules.md#the-crates-of-psi-syntax);
 the highlighting is kept in memory only, so no store is made again for it). Kotlin, Java, C#, Starlark, Rust,
-TypeScript, TSX and JavaScript are coloured as the IntelliJ editor (and Rider) colours them without resolving a name, from a syntax tree of
+TypeScript, TSX, JavaScript and Python are coloured as the IntelliJ editor (and Rider) colours them without resolving a name, from a syntax tree of
 `code-symbols`: Kotlin and Java from their PSI, the trees of the Kotlin compiler's and IntelliJ's own parsers
 (psi-syntax's `kotlin-syntax` and `java-syntax`, read by `kotlin/highlight.rs` and `java/highlight.rs`), C# from
 Roslyn's tree (psi-syntax's `csharp-syntax`, read by `csharp/highlight.rs`: a documentation comment's XML, the
@@ -1673,7 +1673,11 @@ declare), Rust from rust-analyzer's tree (psi-syntax's `rust-syntax`, read by `r
 tokens, the keywords by their kind, decision 26 of [Symbol Dependencies](symbol-dependencies.md)), TypeScript, TSX
 and JavaScript from oxc's tokens and tree (psi-syntax's `js-syntax` in the dialect of the grammar: `.ts`, `.mts`,
 `.cts` TypeScript, `.tsx` TSX, `.js`, `.mjs`, `.cjs`, `.jsx` JavaScript with JSX, read by `js/highlight.rs`, decision
-27):
+27), Python and its stubs (`.py`, `.pyi`) from ruff's tokens and tree (psi-syntax's `python-syntax`, read by
+`python/highlight.rs`: a walk marks the names, a pass over the tokens paints them; a built-in or a name of the data
+model is `predefinedSymbol`, in the colour of PyCharm's `PY.BUILTIN_NAME`). Python's grammar has no tokens
+(`Grammar::has_tokens`), so a reader of tokens takes a grammar through `diff_marks::marks::pair_grammar` and a Python
+file has no marks and no proofs, as a file of no grammar:
 - Kotlin, Java, C# and Rust: one pass over the tree in preorder with an explicit stack of the open nodes, each leaf of
   the tree (its tokens tile the text) painted by `paint::paint_leaf`, so a keyword is the parser's token as the parser
   left it, a soft or contextual one only where the parser made it one; TypeScript and JavaScript: a walk of oxc's tree

@@ -535,6 +535,9 @@ fn language_of(text: Option<&MeasuredText>) -> &'static str {
     Some(Grammar::CSharp) => "csharp",
     Some(Grammar::Starlark) => "starlark",
     Some(Grammar::StarlarkBuild) => "starlarkBuild",
+    // no file has marks of Python, whose grammar has no tokens (`pair_grammar`)
+    Some(Grammar::Python) => "python",
+    Some(Grammar::PythonStub) => "pythonStub",
   }
 }
 

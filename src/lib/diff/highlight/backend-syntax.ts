@@ -5,14 +5,17 @@ import type { TokenCache } from "@/lib/diff/highlight/token-cache"
 
 /*
  * The highlighting of the backend (docs/design/diff-view.md, "Syntax highlighting"): Kotlin, Java, C#, Starlark,
- * Rust, TypeScript and JavaScript are coloured by `get_blob_syntax` as IntelliJ (and Rider) colour them, the other
+ * Rust, TypeScript, JavaScript and Python are coloured by `get_blob_syntax` as IntelliJ (Rider, PyCharm) colour them, the other
  * languages by the Shiki worker. A call answers the runs of a range of pages, which go into the token cache as exact
  * pages; a file the backend cannot highlight (`Fallback`) goes to the worker as a whole, both sides, so its colours never
  * mix engines.
  */
 
-/** The Shiki ids of the languages `grammar_of` of `code_symbols::highlight` reads */
-export const BACKEND_LANGUAGES: ReadonlySet<string> = new Set(["kotlin", "kts", "java", "csharp", "rust", "typescript", "tsx", "javascript", "jsx"])
+/**
+ * The Shiki ids of the languages `grammar_of` of `code_symbols::highlight` reads; a file of one the backend has no
+ * grammar for (Shiki's `python` of a `BUCK` or a `.pyw` file) comes back to the worker
+ */
+export const BACKEND_LANGUAGES: ReadonlySet<string> = new Set(["kotlin", "kts", "java", "csharp", "rust", "typescript", "tsx", "javascript", "jsx", "python"])
 
 /** The parameters of `get_blob_syntax` (`GetBlobSyntaxParams` of `crates/file-diffs/src/model.rs`) */
 export interface BlobSyntaxParams {
