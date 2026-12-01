@@ -31,9 +31,11 @@ fn a_slow_handshake_is_cut_at_the_deadline_and_a_socket_over_the_cap_closes_at_o
     since.elapsed()
   };
 
-  // 8 handshakes that send nothing fill the cap of one peer, and its next socket is closed at once. The agent accepts
-  // in the order of the connects, so the 8 hold the cap when the next one comes, and its log names the closed socket
-  let idle: Vec<TcpStream> = (0..8).map(|_| TcpStream::connect(agent.address).expect("connected")).collect();
+  // the start of the agent answered a handshake that passed, so the loopback is a trusted peer: 64 handshakes that send
+  // nothing fill its cap (8 of an address whose client never passed one), and its next socket is closed at once. The
+  // agent accepts in the order of the connects, so the 64 hold the cap when the next one comes, and its log names the
+  // closed socket
+  let idle: Vec<TcpStream> = (0..64).map(|_| TcpStream::connect(agent.address).expect("connected")).collect();
   let mut over = TcpStream::connect(agent.address).expect("connected");
   read_end(&mut over, Instant::now());
   assert!(

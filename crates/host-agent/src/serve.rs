@@ -3,7 +3,8 @@
 //! `Request::Hello`, then one request. The work that blocks, git and the walks of the disk, runs on the blocking pool of
 //! the runtime, and the task sends the heartbeats meanwhile. At most
 //! [`MAX_HANDSHAKES`] handshakes go on at a time, and at most [`MAX_HANDSHAKES_PER_PEER`] of one address, so one host of
-//! the network cannot hold all of them. A socket over a cap is closed at once. The sockets over a cap and the failed
+//! the network cannot hold all of them; an address whose client passed a handshake in the last hour, a machine of the
+//! user whose agents all share it, gets [`MAX_HANDSHAKES_PER_TRUSTED_PEER`]. A socket over a cap is closed at once. The sockets over a cap and the failed
 //! handshakes write one log line per minute with their count (`tally`). A request that waits for git sends a heartbeat
 //! while it waits: `Have` and the end of `Pack`.
 //!
@@ -54,6 +55,14 @@ pub(crate) const MAX_HANDSHAKES: usize = 128;
 
 /// The most handshakes of one peer address that go on at a time. A run opens a few connections at once
 pub(crate) const MAX_HANDSHAKES_PER_PEER: usize = 8;
+
+/// The most handshakes that go on at a time of an address whose client passed a handshake within [`TRUSTED_FOR`]: one
+/// machine of the user runs some 20 agents, each with its runs, waits and follows, from one address. On 2026-12-01 the
+/// cap of 8 closed 13 of their connections in one minute
+pub(crate) const MAX_HANDSHAKES_PER_TRUSTED_PEER: usize = 64;
+
+/// How long an address keeps the cap of a trusted peer after its last handshake that passed
+pub(crate) const TRUSTED_FOR: Duration = Duration::from_hours(1);
 
 /// The deadline of each chunk of a pack. The client builds the pack into a file before it sends it, and sends an empty
 /// chunk every `HEARTBEAT_SECONDS` while it builds
@@ -295,14 +304,28 @@ pub(crate) struct Handshakes {
 struct HandshakeCounts {
   total: usize,
   per_peer: HashMap<IpAddr, usize>,
+  /// The addresses whose client passed a handshake, with the time of the last one
+  trusted: HashMap<IpAddr, Instant>,
 }
 
 impl Handshakes {
-  /// Counts a handshake of `peer` when both caps have room. The answer drops the count when it drops
+  /// Counts a handshake of `peer` when both caps have room: [`MAX_HANDSHAKES_PER_TRUSTED_PEER`] for an address whose
+  /// client passed a handshake within [`TRUSTED_FOR`] ([`Admitted::passed`]), else [`MAX_HANDSHAKES_PER_PEER`]. The
+  /// answer drops the count when it drops
   pub(crate) fn admit(handshakes: &Arc<Self>, peer: IpAddr) -> Option<Admitted> {
+    Self::admit_at(handshakes, peer, Instant::now())
+  }
+
+  fn admit_at(handshakes: &Arc<Self>, peer: IpAddr, now: Instant) -> Option<Admitted> {
     let mut counts = handshakes.counts.lock().unwrap_or_else(PoisonError::into_inner);
+    counts.trusted.retain(|_, passed| now.saturating_duration_since(*passed) < TRUSTED_FOR);
     let of_peer = counts.per_peer.get(&peer).copied().unwrap_or(0);
-    if counts.total >= MAX_HANDSHAKES || of_peer >= MAX_HANDSHAKES_PER_PEER {
+    let cap = if counts.trusted.contains_key(&peer) {
+      MAX_HANDSHAKES_PER_TRUSTED_PEER
+    } else {
+      MAX_HANDSHAKES_PER_PEER
+    };
+    if counts.total >= MAX_HANDSHAKES || of_peer >= cap {
       return None;
     }
     counts.total += 1;
@@ -319,6 +342,19 @@ impl Handshakes {
 pub(crate) struct Admitted {
   handshakes: Arc<Handshakes>,
   peer: IpAddr,
+}
+
+impl Admitted {
+  /// The handshake passed: a client of the allow list, so its address gets the cap of a trusted peer for
+  /// [`TRUSTED_FOR`]
+  pub(crate) fn passed(&self) {
+    self.passed_at(Instant::now());
+  }
+
+  fn passed_at(&self, now: Instant) {
+    let mut counts = self.handshakes.counts.lock().unwrap_or_else(PoisonError::into_inner);
+    counts.trusted.insert(self.peer, now);
+  }
 }
 
 impl Drop for Admitted {
@@ -381,6 +417,9 @@ impl Agent {
   /// Serves one connection from `address`. `admitted` counts this one until its handshake ends
   async fn connection(self: Arc<Self>, socket: TcpStream, address: SocketAddr, admitted: Admitted) {
     let accepted = handshake(socket, &self.tls).await;
+    if accepted.is_ok() {
+      admitted.passed();
+    }
     drop(admitted);
     let mut channel = match accepted {
       Ok(channel) => channel,

@@ -55,6 +55,32 @@ fn a_peer_gets_its_own_cap_of_handshakes_within_the_total_cap() {
   assert!(Handshakes::admit(&handshakes, peer(peers + 1)).is_some(), "the other peers freed the total cap");
 }
 
+/// An address whose client passed a handshake gets the cap of a trusted peer for an hour, within the total cap; another
+/// address keeps the cap of 8, and the trust ends an hour after the last handshake that passed
+#[test]
+fn an_address_whose_client_passed_a_handshake_gets_the_cap_of_a_trusted_peer_for_an_hour() {
+  let handshakes = Arc::new(Handshakes::default());
+  let (mac, stranger) = (IpAddr::from([192, 168, 1, 24]), IpAddr::from([192, 168, 1, 99]));
+  let start = Instant::now();
+  Handshakes::admit_at(&handshakes, mac, start).expect("room").passed_at(start);
+  let busy: Vec<Admitted> = (0..MAX_HANDSHAKES_PER_TRUSTED_PEER)
+    .map(|_| Handshakes::admit_at(&handshakes, mac, start).expect("room for a trusted peer"))
+    .collect();
+  assert!(Handshakes::admit_at(&handshakes, mac, start).is_none(), "the cap of a trusted peer is full");
+  let strangers: Vec<Admitted> = (0..MAX_HANDSHAKES_PER_PEER)
+    .map(|_| Handshakes::admit_at(&handshakes, stranger, start).expect("room for a stranger"))
+    .collect();
+  assert!(Handshakes::admit_at(&handshakes, stranger, start).is_none(), "a stranger keeps the cap of 8");
+  drop((busy, strangers));
+  let later = start + TRUSTED_FOR;
+  let after: Vec<Admitted> = (0..MAX_HANDSHAKES_PER_PEER).map(|_| Handshakes::admit_at(&handshakes, mac, later).expect("room")).collect();
+  assert!(
+    Handshakes::admit_at(&handshakes, mac, later).is_none(),
+    "an hour after its last pass the address is a stranger again"
+  );
+  drop(after);
+}
+
 #[test]
 fn an_affinity_names_a_base() {
   check_affinity("checkout-0123456789ab").expect("an affinity");
