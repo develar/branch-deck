@@ -16,6 +16,9 @@
 //!   ends it with `superseded` ([`superseded_message`]). A short run, by the walls of the last passed runs of its
 //!   command (`lease_pool::host_cores::passed_wall`, read once before its first ask), joins ahead of the runs it may
 //!   pass (`lease_pool::host_turn::place`) and names them.
+//! - `brd-host withdraw` takes a run of the queue out of it for its checkout ([`withdraw`],
+//!   `lease_pool::host_turn::withdraw`), so a gate whose head turned stale stops waiting before the new head is gated;
+//!   its supervisor ends it with `withdrawn` at its next look ([`withdrawn_message`]). A run that took the turn stays.
 //! - Each sample of the command of a run, heavy or not, notes its live cores in the table ([`note_use`]), and the end
 //!   of its command adds its measure to the measures of the command, and its wall to the walls of the passed runs when
 //!   its exit was 0 ([`record`]).
@@ -36,7 +39,7 @@ use lease_pool::host_cores::{Measure, MeasureKeys, MeasureOf};
 use lease_pool::host_runs::{NEVER_MEASURED, holds_text, passed_text, passes_text, run_of_repo, span, span_since, turn_line};
 use lease_pool::host_turn::{
   Bar, Expectation, GroupMark, HeadDrain, Joined, LOAD_BOUND, LightEntry, Need, PASS_BUDGET, Prioritized, Priority, RECHECK, RunMark, TurnAnswer, TurnEntry, TurnParams, TurnQueue,
-  TurnRequest, UseNote, join, read_live, take_waiting, watch,
+  TurnRequest, UseNote, WithdrawAsk, Withdrawal, Withdrew, join, read_live, take_waiting, watch,
 };
 use serde::Deserialize;
 use std::cell::{Cell, RefCell};
@@ -372,7 +375,7 @@ pub(crate) fn joined_lines(joined: &Joined, now_ms: u64) -> Vec<String> {
   });
   let beside = joined.beside.iter().map(|entry| {
     format!(
-      "run {} of this checkout also waits for the heavy turn, {}: {}. Both run, one after the other; if this run replaces it, cancel it: `brd-host cancel <host> {}`",
+      "run {} of this checkout also waits for the heavy turn, {}: {}. Both run, one after the other; if this run replaces it, withdraw it: `brd-host withdraw <host> {} --reason <why>`",
       entry.ticket.run,
       span_since(entry.since_ms, now_ms),
       entry.command,
@@ -439,6 +442,101 @@ pub(crate) fn prioritize(home: &Home, run: &str, priority: host_link::proto::Pri
     }
   };
   Ok(Reply::Done { message })
+}
+
+/// A withdraw of a run of the heavy queue as a client asks it (`Request::Withdraw`)
+pub(crate) struct WithdrawOf<'a> {
+  pub run: &'a str,
+  /// The checkout of the client (`RunSpec::affinity`)
+  pub affinity: &'a str,
+  /// The client, as the agent names its certificate
+  pub client: &'a str,
+  pub reason: Option<&'a str>,
+  /// Whether the agent keeps the run, and whether it ended: what a run that the turn does not name is
+  pub kept: Option<bool>,
+}
+
+/// The reason of a withdraw as one line of at most `WITHDRAW_REASON_CHARS` characters; none or a blank one says so
+pub(crate) fn withdraw_reason(reason: Option<&str>) -> String {
+  let words: Vec<&str> = reason.unwrap_or_default().split_whitespace().collect();
+  if words.is_empty() {
+    return "no reason given".to_owned();
+  }
+  let line = words.join(" ");
+  match line.char_indices().nth(host_link::proto::WITHDRAW_REASON_CHARS) {
+    Some((cut, _)) => format!("{}…", &line[..cut]),
+    None => line,
+  }
+}
+
+/// Withdraws the run of `of` from the heavy queue of the host for the checkout of the client
+/// (`lease_pool::host_turn::withdraw`): `Reply::Done` says that it left the queue, or that it had left it already; a
+/// holder, a run of another checkout and a kept run that does not wait refuse with `not_withdrawable`, and a run that
+/// the agent does not keep with `unknown_run`
+pub(crate) fn withdraw(home: &Home, of: &WithdrawOf<'_>) -> Result<Reply, Refusal> {
+  let run = of.run;
+  let by = format!("the checkout {} of the client {}", of.affinity, of.client);
+  let reason = withdraw_reason(of.reason);
+  let ask = WithdrawAsk {
+    run,
+    affinity: of.affinity,
+    by: &by,
+    reason: &reason,
+  };
+  let withdrew = lease_pool::host_turn::withdraw(&params(&heavy_dir(home), 0), &ask)
+    .map_err(|error| Refusal::new(Code::AgentError, format!("cannot withdraw the run from the heavy turn of the host: {error:#}")))?;
+  let refused = |message: String| Err(Refusal::new(Code::NotWithdrawable, message));
+  let message = match withdrew {
+    Withdrew::Left { entry, from } => format!(
+      "withdrew run {run} from the heavy queue, where it waited {} at place {}: it ends with `withdrawn` at its next look and runs nothing, and the runs behind it move up",
+      span_since(entry.since_ms, now_ms()),
+      from + 1
+    ),
+    Withdrew::Gone { entry } if entry.is_withdrawn() => format!("run {run} was withdrawn already: it ends with `withdrawn` at its next look"),
+    Withdrew::Gone { entry } => format!(
+      "run {run} left the heavy queue already, superseded by run {}: it ends with `superseded` at its next look",
+      entry.by
+    ),
+    Withdrew::Holds => {
+      return refused(format!(
+        "run {run} holds the heavy turn: its command runs or is about to, and a run that took the turn is never withdrawn; it runs to its end"
+      ));
+    }
+    Withdrew::OtherCheckout { affinity: Some(affinity) } => {
+      return refused(format!(
+        "run {run} waits in the heavy queue for the checkout {affinity}, not {}: only the checkout that started a run withdraws it; nothing changed",
+        of.affinity
+      ));
+    }
+    Withdrew::OtherCheckout { affinity: None } => {
+      return refused(format!(
+        "run {run} waits in the heavy queue from a client before the withdraw, which names no checkout: it cannot be withdrawn; nothing changed"
+      ));
+    }
+    Withdrew::Unknown => {
+      return match of.kept {
+        Some(true) => refused(format!("run {run} has ended: nothing to withdraw")),
+        Some(false) => refused(format!(
+          "run {run} does not wait in the heavy queue: its command started, it is not heavy, or it has yet to ask for the turn; nothing changed"
+        )),
+        None => Err(Refusal::new(
+          Code::UnknownRun,
+          format!("the agent keeps no run {run}: `brd-host runs <host>` lists the runs and the heavy queue"),
+        )),
+      };
+    }
+  };
+  Ok(Reply::Done { message })
+}
+
+/// The message of the refusal `withdrawn` of the run `run`, which its checkout withdrew from the heavy queue: who and
+/// why, or that an older build dropped them, and that nothing ran
+pub(crate) fn withdrawn_message(run: &str, withdrawal: Option<&Withdrawal>) -> String {
+  let who = withdrawal.map_or_else(
+    || " (who and why are lost: a supervisor of an older build rewrote the heavy turn)".to_owned(),
+    |withdrawal| format!(" by {}: {}", withdrawal.by, withdrawal.reason),
+  );
+  format!("run {run} was withdrawn from the heavy queue before it started{who}; nothing ran; do not run it again, here or on the client")
 }
 
 /// The message of the refusal `superseded` of the run `run`, which the later run `by` superseded: what happened, that

@@ -1360,6 +1360,37 @@ change nothing, and a run that the turn does not name MUST refuse with `unknown_
   [@test] crates/host-agent/src/turn_test.rs (`the_lines_name_a_priority_and_prioritize_says_where_the_run_moved`)
   [@test] crates/host-client/src/run_test.rs (`a_run_of_a_priority_names_it_in_the_start_and_an_agent_before_priorities_refuses_it`)
 
+### Requirement: follow, cancel, fetch, forget, runs: withdraw takes a waiting run of its checkout out of the queue
+
+`brd-host withdraw <host> <run> [--reason <text>]` MUST take a heavy run that waits in the queue of the host out of it
+when the checkout of the request (`--affinity`, else this checkout) started it, under the lock of every admission, and
+say so. A holder, a run of another checkout or of an older client, and a kept run that does not wait MUST refuse with
+`not_withdrawable` and change nothing; a run the agent does not keep MUST refuse with `unknown_run`.
+
+#### Scenario: A waiting run of this checkout
+- **WHEN** `brd-host withdraw studio <run> --reason 'its head is stale'` names a run of this checkout that waits for the
+  heavy turn
+- **THEN** it leaves the queue, the runs behind it move up, and the command prints `withdrew run <run> from the heavy
+  queue, where it waited <time> at place <n>: it ends with `withdrawn` at its next look and runs nothing, and the runs
+  behind it move up`
+- **AND** a second withdraw prints `run <run> was withdrawn already: it ends with `withdrawn` at its next look`, and a
+  run that a later run superseded says so
+  [@test] crates/lease-pool/src/host_turn_test.rs (`a_withdraw_of_its_checkout_takes_a_waiting_run_out_and_its_next_look_ends_it`)
+  [@test] crates/host-agent/tests/serve/heavy.rs (`the_checkout_of_a_waiting_heavy_run_withdraws_it_and_a_holder_or_another_checkout_cannot`)
+  [@test] crates/host-link/src/proto_test.rs (`withdraw_is_a_request_of_the_run_the_checkout_and_an_optional_reason`)
+
+#### Scenario: A holder, another checkout, an ended run and an older agent
+- **WHEN** the run holds the turn, waits for another checkout, has ended, or the agent has no feature `withdraw`
+- **THEN** a holder refuses with `not_withdrawable`: `run <run> holds the heavy turn: its command runs or is about to,
+  and a run that took the turn is never withdrawn; it runs to its end`; a run of another checkout with `run <run> waits
+  in the heavy queue for the checkout <affinity>, not <affinity of the request>: only the checkout that started a run
+  withdraws it; nothing changed`; an ended run with `run <run> has ended: nothing to withdraw`
+- **AND** a run the agent does not keep refuses with `unknown_run`, and an older agent with `agent_failed` and the
+  upgrade before the request
+  [@test] crates/lease-pool/src/host_turn_test.rs (`a_holder_another_checkout_and_an_unknown_run_are_never_withdrawn`)
+  [@test] crates/host-agent/tests/serve/heavy.rs (`the_checkout_of_a_waiting_heavy_run_withdraws_it_and_a_holder_or_another_checkout_cannot`)
+  [@test] crates/host-client/src/run_test.rs (`withdraw_names_the_checkout_and_the_reason_and_an_agent_before_it_refuses`)
+
 ### Requirement: follow, cancel, fetch, forget, runs: cancel-unfinished cancels the runs of a checkout without an end
 
 `brd-host cancel-unfinished [--max <duration>] [--json]` MUST cancel each run of the checkout whose record has
@@ -3236,8 +3267,8 @@ The later run MUST say whom it replaced and which other runs of its checkout wai
   another checkout
 - **THEN** both wait, each in its place
 - **AND** a later run of the same checkout with another command says `run <id> of this checkout also waits for the heavy
-  turn, <time>: <command>. Both run, one after the other; if this run replaces it, cancel it: `brd-host cancel <host>
-  <id>``
+  turn, <time>: <command>. Both run, one after the other; if this run replaces it, withdraw it: `brd-host withdraw
+  <host> <id> --reason <why>``
   [@test] crates/lease-pool/src/host_turn_test.rs (`a_later_run_of_the_same_checkout_and_command_supersedes_the_waiting_one`, `another_command_another_checkout_and_the_holder_are_never_superseded`)
   [@test] crates/host-agent/src/turn_test.rs (`a_later_run_says_whom_it_replaces_and_who_else_of_its_checkout_waits`)
   [@test] crates/host-agent/tests/serve/heavy.rs (`a_later_heavy_run_of_the_same_checkout_and_command_supersedes_the_waiting_one`)
@@ -3247,6 +3278,28 @@ The later run MUST say whom it replaced and which other runs of its checkout wai
 - **THEN** the holder runs on, and the later run waits for it; an entry without an affinity and a key, of an older
   build, is never superseded
   [@test] crates/lease-pool/src/host_turn_test.rs (`another_command_another_checkout_and_the_holder_are_never_superseded`)
+
+### Requirement: serve: A withdrawn heavy run ends with withdrawn before its lend
+
+A heavy run that its checkout withdrew from the queue MUST end at its next look with `withdrawn` before its lend, in the
+phase `heavy` only, its message naming who withdrew it and why. A supervisor of an older build MUST still run nothing:
+it ends the run as superseded by itself.
+
+#### Scenario: A withdrawn run
+- **WHEN** the checkout of a waiting heavy run withdraws it with a reason
+- **THEN** the run ends with `withdrawn` (exit 75), in the phase `heavy` only, with the message `run <run> was withdrawn
+  from the heavy queue before it started by the checkout <affinity> of the client <12 hex>: <reason>; nothing ran; do
+  not run it again, here or on the client`, the reason as one line of at most 300 characters (`no reason given`
+  without one), and `brd-host runs` lists it as `finished, refused withdrawn` with that message
+  [@test] crates/host-agent/tests/serve/heavy.rs (`the_checkout_of_a_waiting_heavy_run_withdraws_it_and_a_holder_or_another_checkout_cannot`)
+  [@test] crates/host-agent/src/turn_test.rs (`a_withdrawn_run_names_who_withdrew_it_and_why_in_one_line`)
+
+#### Scenario: A table that an older build rewrote
+- **WHEN** a supervisor of an older build rewrites the heavy turn after a withdraw and drops who and why
+- **THEN** the withdrawn run, superseded by itself in the table, still ends with `withdrawn`, its message saying that
+  who and why are lost
+  [@test] crates/lease-pool/src/host_turn_test.rs (`a_holder_another_checkout_and_an_unknown_run_are_never_withdrawn`)
+  [@test] crates/host-agent/src/turn_test.rs (`a_withdrawn_run_names_who_withdrew_it_and_why_in_one_line`)
 
 ### Requirement: serve: The supervisor lends a slot and waits for one up to 1 h
 
@@ -3916,6 +3969,8 @@ Each code MUST be one variant of the refusal type of `host-link`, with its name 
 | `no_slots` | 75 | The host keeps no slot for the runs of the repository: `branchdeck.hostSlots` of its git config is 0, or the last `brd-host slots --local --shrink` kept 0, so a run would wait for a slot forever. The message names each and how to raise it. |
 | `heavy_timeout` | 75 | The heavy run got no heavy turn of the host within 2 hours: other heavy runs held it. Run it there again later, or through a set of hosts whose other members can take it; never as a plain command where the client runs. |
 | `superseded` | 75 | A later heavy run of the same checkout and command, or of another commit with the same measures, came while this one waited for the heavy turn: nothing ran. Never run it again, here or there: the message names the later run and its `brd-host follow`. |
+| `withdrawn` | 75 | The checkout of this heavy run withdrew it while it waited for the heavy turn (`brd-host withdraw`): nothing ran. Never run it again, here or there: the message names who withdrew it and why. |
+| `not_withdrawable` | 255 | A withdraw of a run that does not wait in the heavy queue: it holds the turn, its command ran or runs, it ended, it is not heavy, or another checkout started it. Nothing changed, and the run goes on; the message says which. |
 | `busy` | 75 | A member of a set that takes runs only at once (`idle_only`) had no room for the run now: nothing ran, and the client goes to the next member. |
 | `still_running` | 124 | The run goes on past `--max` of `wait` or `run --max`, or another brd-host of the checkout finishes it; nothing was cancelled. The next `brd-host wait <alias> <run>` waits again. |
 | `lease_failed` | 75 | The lend failed. The message has the error of the pool. |

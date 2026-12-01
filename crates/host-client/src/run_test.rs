@@ -112,6 +112,13 @@ async fn answer_besides_follow(request: &Request, channel: &mut Channel, packed:
       channel.send(&Reply::Fetched { files: 1, bytes: 5 }).await
     }
     Request::Forget { .. } | Request::Cancel { .. } => channel.send(&Reply::Done { message: "removed".to_owned() }).await,
+    Request::Withdraw { run, .. } => {
+      channel
+        .send(&Reply::Done {
+          message: format!("withdrew run {run}"),
+        })
+        .await
+    }
     _ => channel.send(&Reply::refused(Code::BadRequest, "not in this script")).await,
   };
 }
@@ -197,6 +204,7 @@ fn kind(request: &Request) -> &'static str {
     Request::Upgrade { .. } => "upgrade",
     Request::Estimate(_) => "estimate",
     Request::Prioritize { .. } => "prioritize",
+    Request::Withdraw { .. } => "withdraw",
   }
 }
 
@@ -1362,6 +1370,30 @@ async fn a_run_of_a_priority_names_it_in_the_start_and_an_agent_before_prioritie
   let refused = setup.client(&processes, &|_: &str| {}, &calm).prioritize(ALIAS, "1-2", Priority::Low).await.unwrap_err();
   assert_eq!(refused.code, Code::AgentFailed, "prioritize needs the feature: {}", refused.message);
   assert!(!kinds(&setup).contains(&"prioritize"), "{:?}", kinds(&setup));
+}
+
+/// `withdraw` sends the run, the checkout and the reason to an agent of the feature `withdraw` and says its answer; an
+/// agent before the withdraw refuses with `agent_failed` and the upgrade before the request
+#[tokio::test(start_paused = true)]
+async fn withdraw_names_the_checkout_and_the_reason_and_an_agent_before_it_refuses() {
+  let setup = agent_of(&["heavy", "priority", "withdraw"]);
+  let processes = FakeProcesses::default();
+  let client = setup.client(&processes, &|_: &str| {}, &calm);
+  assert_eq!(client.withdraw(ALIAS, "1-2", AFFINITY, Some("its head is stale")).await.unwrap(), "withdrew run 1-2");
+  let sent: Vec<Request> = setup.agent.requests().into_iter().filter(|request| matches!(request, Request::Withdraw { .. })).collect();
+  assert_eq!(
+    sent,
+    [Request::Withdraw {
+      run: "1-2".to_owned(),
+      affinity: AFFINITY.to_owned(),
+      reason: Some("its head is stale".to_owned()),
+    }]
+  );
+
+  let setup = agent_of(&["heavy", "priority"]);
+  let refused = setup.client(&processes, &|_: &str| {}, &calm).withdraw(ALIAS, "1-2", AFFINITY, None).await.unwrap_err();
+  assert_eq!(refused.code, Code::AgentFailed, "withdraw needs the feature: {}", refused.message);
+  assert!(!kinds(&setup).contains(&"withdraw"), "{:?}", kinds(&setup));
 }
 
 /// `--group` starts the run with its group; an agent without the feature `group` queues every heavy run first come

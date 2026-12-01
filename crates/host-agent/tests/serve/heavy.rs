@@ -312,6 +312,87 @@ fn a_later_heavy_run_of_the_same_checkout_and_command_supersedes_the_waiting_one
   assert_eq!(started(&marks), ["12-1", "same"]);
 }
 
+/// A withdraw of the run `run` by the checkout `affinity`, as `brd-host withdraw` asks it
+fn withdraw(run: &str, affinity: &str) -> Request {
+  Request::Withdraw {
+    run: run.to_owned(),
+    affinity: affinity.to_owned(),
+    reason: Some("its head is stale:\n a fix follows".to_owned()),
+  }
+}
+
+/// The code and the message of a refused reply
+fn refused(reply: Reply) -> (String, String) {
+  match reply {
+    Reply::Refused { code, message } => (code, message),
+    reply => panic!("not refused: {reply:?}"),
+  }
+}
+
+/// The checkout of a heavy run that waits for the turn withdraws it: it ends with `withdrawn`, who and why in its
+/// message, in the phase `heavy` only, and `Request::Runs` says how it ended; a holder, whose command runs, a run of
+/// another checkout, an ended run and a run the agent does not keep refuse, and nothing of them changes
+#[test]
+fn the_checkout_of_a_waiting_heavy_run_withdraws_it_and_a_holder_or_another_checkout_cannot() {
+  let world = World::new(2, &[]);
+  let agent = world.serve();
+  let (gate, marks) = gate_and_marks(&world);
+  agent.start(heavy(&world, "13-1", &marks, &gate));
+  eventually("the first heavy run holds the turn", || started(&marks) == ["13-1"]);
+  agent.start(heavy(&world, "13-2", &marks, &gate));
+  eventually("the second heavy run waits for the turn", || heavy_turn(&agent).1 == ["13-2"]);
+  let affinity = super::AFFINITY;
+
+  let (code, message) = refused(agent.reply(&withdraw("13-1", affinity)));
+  assert_eq!(
+    (code.as_str(), message.as_str()),
+    (
+      "not_withdrawable",
+      "run 13-1 holds the heavy turn: its command runs or is about to, and a run that took the turn is never withdrawn; it runs to its end"
+    )
+  );
+  let (code, message) = refused(agent.reply(&withdraw("13-2", "checkout-ba9876543210")));
+  assert_eq!(code, "not_withdrawable");
+  assert_eq!(
+    message,
+    format!("run 13-2 waits in the heavy queue for the checkout {affinity}, not checkout-ba9876543210: only the checkout that started a run withdraws it; nothing changed")
+  );
+  assert_eq!(heavy_turn(&agent).1, ["13-2"], "nothing changed");
+
+  let Reply::Done { message } = agent.reply(&withdraw("13-2", affinity)) else {
+    panic!("no withdraw");
+  };
+  assert!(message.starts_with("withdrew run 13-2 from the heavy queue, where it waited "), "{message}");
+  let withdrawn = agent.follow("13-2");
+  let Reply::Refused { code, message } = &withdrawn.end else {
+    panic!("{:?}\n{}", withdrawn.end, agent.dump("13-2"));
+  };
+  assert_eq!(code, "withdrawn");
+  assert!(
+    message.starts_with(&format!(
+      "run 13-2 was withdrawn from the heavy queue before it started by the checkout {affinity} of the client "
+    )) && message.ends_with(": its head is stale: a fix follows; nothing ran; do not run it again, here or on the client"),
+    "{message}"
+  );
+  assert_eq!(withdrawn.phase_names(), ["heavy"], "no lend, no command");
+  let Reply::Runs { runs, .. } = agent.reply(&Request::Runs { run: None }) else {
+    panic!("no runs");
+  };
+  let ended = runs
+    .iter()
+    .find(|run| run.run == "13-2")
+    .and_then(|run| run.refused.as_ref())
+    .map(|refused| refused.code.as_str());
+  assert_eq!(ended, Some("withdrawn"), "`brd-host runs` says how it ended");
+  let (code, message) = refused(agent.reply(&withdraw("13-2", affinity)));
+  assert_eq!((code.as_str(), message.as_str()), ("not_withdrawable", "run 13-2 has ended: nothing to withdraw"));
+  assert_eq!(refused(agent.reply(&withdraw("13-9", affinity))).0, "unknown_run");
+
+  fs::write(&gate, "").expect("the gate opens");
+  assert_eq!(agent.follow("13-1").end, Reply::Exit { code: 0 }, "{}", agent.dump("13-1"));
+  assert_eq!(started(&marks), ["13-1"], "the withdrawn run ran nothing");
+}
+
 /// The holders of the heavy turn as `Request::Runs` answers it
 fn turn_holders(agent: &super::Agent<'_>) -> Vec<String> {
   let Reply::Runs { heavy: Some(heavy), .. } = agent.reply(&Request::Runs { run: None }) else {

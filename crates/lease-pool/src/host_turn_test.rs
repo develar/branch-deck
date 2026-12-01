@@ -79,6 +79,7 @@ fn queued(answer: &TurnAnswer) -> (Option<&str>, Vec<&str>) {
     TurnAnswer::Taken => panic!("the run took the turn"),
     TurnAnswer::Passed { exclusive } => panic!("the run took the turn past {}", exclusive.ticket.run),
     TurnAnswer::Superseded { by } => panic!("{by} superseded the run"),
+    TurnAnswer::Withdrawn { withdrawal } => panic!("the run was withdrawn: {withdrawal:?}"),
   }
 }
 
@@ -311,6 +312,16 @@ fn a_later_run_of_the_same_checkout_and_command_supersedes_the_waiting_one() {
   assert_eq!((repeat.replaced, repeat.beside), (vec![], vec![]), "a repeat of a queued run supersedes nothing");
 }
 
+/// The run `holder` of `CHECKOUT` takes the turn, and the run `elsewhere` of another checkout waits for it
+fn holder_and_another_checkout(params: &TurnParams<'_>, command: &[String]) {
+  assert_eq!(take(params, &of_checkout("holder", command)).unwrap(), TurnAnswer::Taken);
+  let elsewhere = TurnRequest {
+    affinity: "checkout-ba9876543210",
+    ..of_checkout("elsewhere", command)
+  };
+  assert_eq!(queued(&take(params, &elsewhere).unwrap()), (Some("holder"), vec![]));
+}
+
 /// Another command of the checkout, the same command of another checkout or of an older build without a key, and the
 /// holder, whose command may run, are never superseded; a superseded run that leaves or whose process is gone is out
 #[test]
@@ -318,12 +329,7 @@ fn another_command_another_checkout_and_the_holder_are_never_superseded() {
   let dir = tempfile::tempdir().unwrap();
   let params = params(dir.path());
   let command = command();
-  assert_eq!(take(&params, &of_checkout("holder", &command)).unwrap(), TurnAnswer::Taken);
-  let elsewhere = TurnRequest {
-    affinity: "checkout-ba9876543210",
-    ..of_checkout("elsewhere", &command)
-  };
-  assert_eq!(queued(&take(&params, &elsewhere).unwrap()), (Some("holder"), vec![]));
+  holder_and_another_checkout(&params, &command);
   let unnamed = TurnRequest {
     affinity: "",
     ..of_checkout("unnamed", &command)
@@ -358,6 +364,84 @@ fn another_command_another_checkout_and_the_holder_are_never_superseded() {
   );
   assert!(!leave(&params, "left").unwrap());
   assert_eq!(superseded(&read_live(dir.path()).unwrap()), [], "the end of a superseded run takes it out");
+}
+
+/// A withdraw of the run `run` by the checkout `affinity`
+fn withdraw_of<'a>(run: &'a str, affinity: &'a str) -> WithdrawAsk<'a> {
+  WithdrawAsk {
+    run,
+    affinity,
+    by: "checkout-0123456789ab (client 1a2b3c)",
+    reason: "its head is stale",
+  }
+}
+
+/// A withdraw of its checkout takes a run out of the queue with who and why: the next look of the run answers them once
+/// and takes it out of the table, the runs behind it move up, and the turn goes to the next run as without it
+#[test]
+fn a_withdraw_of_its_checkout_takes_a_waiting_run_out_and_its_next_look_ends_it() {
+  let dir = tempfile::tempdir().unwrap();
+  let params = params(dir.path());
+  let command = command();
+  // each run of its own checkout, the run id
+  three_in_line(&params, &command);
+  match withdraw(&params, &withdraw_of("run-2", "run-2")).unwrap() {
+    Withdrew::Left { entry, from } => assert_eq!((entry.ticket.run.as_str(), from), ("run-2", 0)),
+    other => panic!("{other:?}"),
+  }
+  let table = read_live(dir.path()).unwrap();
+  assert_eq!(runs(&table), (Some("run-1"), vec!["run-3"]));
+  assert_eq!(superseded(&table), [("run-2", "run-2")], "a withdrawn run is superseded by itself, for an older build");
+  let withdrawal = Withdrawal {
+    by: "checkout-0123456789ab (client 1a2b3c)".to_owned(),
+    reason: "its head is stale".to_owned(),
+  };
+  assert_eq!(table.superseded[0].withdrawn.as_ref(), Some(&withdrawal));
+  assert!(matches!(withdraw(&params, &withdraw_of("run-2", "run-2")).unwrap(), Withdrew::Gone { .. }), "a repeat");
+
+  assert_eq!(take(&params, &request("run-2", &command)).unwrap(), TurnAnswer::Withdrawn { withdrawal: Some(withdrawal) });
+  assert_eq!(superseded(&read_live(dir.path()).unwrap()), [], "the answer takes it out");
+  assert!(leave(&params, "run-1").unwrap());
+  assert_eq!(take(&params, &request("run-3", &command)).unwrap(), TurnAnswer::Taken, "the turn goes on without it");
+}
+
+/// A holder, whose command runs or is about to, a run of another checkout, a run of an older build that names no
+/// checkout and a run that the turn does not name are never withdrawn; a withdrawn run whose withdrawal an older build
+/// dropped still ends withdrawn
+#[test]
+fn a_holder_another_checkout_and_an_unknown_run_are_never_withdrawn() {
+  let dir = tempfile::tempdir().unwrap();
+  let params = params(dir.path());
+  let command = command();
+  holder_and_another_checkout(&params, &command);
+
+  assert_eq!(withdraw(&params, &withdraw_of("holder", CHECKOUT)).unwrap(), Withdrew::Holds);
+  assert_eq!(
+    withdraw(&params, &withdraw_of("elsewhere", CHECKOUT)).unwrap(),
+    Withdrew::OtherCheckout {
+      affinity: Some("checkout-ba9876543210".to_owned())
+    }
+  );
+  assert!(matches!(withdraw(&params, &withdraw_of("elsewhere", "")).unwrap(), Withdrew::OtherCheckout { .. }));
+  assert_eq!(withdraw(&params, &withdraw_of("nobody", CHECKOUT)).unwrap(), Withdrew::Unknown);
+  assert_eq!(runs(&read_live(dir.path()).unwrap()), (Some("holder"), vec!["elsewhere"]), "nothing changed");
+
+  // an entry of an older build names no checkout
+  let mut table = read_live(dir.path()).unwrap();
+  table.queue[0].affinity = None;
+  write_table(dir.path(), &serde_json::to_value(&table).unwrap());
+  assert_eq!(
+    withdraw(&params, &withdraw_of("elsewhere", "checkout-ba9876543210")).unwrap(),
+    Withdrew::OtherCheckout { affinity: None }
+  );
+
+  // a supervisor of an older build rewrote the table without the withdrawal
+  let pid = std::process::id();
+  write_table(
+    dir.path(),
+    &serde_json::json!({ "schema": 2, "queue": [], "superseded": [{ "run": "rewritten", "pid": pid, "by": "rewritten" }] }),
+  );
+  assert_eq!(take(&params, &of_checkout("rewritten", &command)).unwrap(), TurnAnswer::Withdrawn { withdrawal: None });
 }
 
 /// A request as `request` whose command measured `tenths` tenths of cores

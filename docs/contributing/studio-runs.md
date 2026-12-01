@@ -123,13 +123,16 @@ yonder of the IntelliJ monorepo did these runs until 2026-10-28, when brd-host t
   turn, which ends with `superseded` (exit 75) before its lend: nothing of it ran, so never run it again; its message
   names `brd-host follow studio <later run>`. The later run says `brd-host: replaces run …, which waited …`, and
   `brd-host: run … of this checkout also waits for the heavy turn, …: <command>` when the checkout queued another
-  command: cancel the one you no longer need. A run that holds the turn is never superseded. On 2026-11-18 one session
+  command: withdraw the one you no longer need. A run that holds the turn is never superseded. On 2026-11-18 one session
   queued the same hour-long A/B batch on each new commit, and each would have run.
+- **Withdraw a waiting run whose head turned stale**: `brd-host withdraw studio <run> --reason <why>` from the checkout
+  that started it takes it out of the heavy queue before a fix has a new head to run; it ends with `withdrawn` (exit
+  75), nothing of it ran, so never run it again. A run that took the turn refuses with `not_withdrawable` and runs on.
 - **The disk of the Studio**: the Studio has no app and no `brd`; never put either there. Its agent frees space by
   itself below `branchdeck.leaseMinFree` there; `brd-host disk studio` shows the pools, `brd-host trim studio --plan`
   what a trim would delete, and `brd-host trim studio` deletes it, after the user agrees.
 - **Exit codes**: the command's own; 75 when the Studio did not run it (unreachable, a refusal before the command):
-  run the same command here then, but never after `heavy_timeout` or `superseded`; 130 after Ctrl+C, which cancels the
+  run the same command here then, but never after `heavy_timeout`, `superseded` or `withdrawn`; 130 after Ctrl+C, which cancels the
   run there. `studio runs another build of brd-host … only after the user agrees` is a hint: the run goes on.
   `brd-host schema` lists every refusal code with its exit code.
 - **Output**: stdout is only the stdout of the command, byte for byte, when the agent of the Studio is not older than

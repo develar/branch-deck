@@ -105,6 +105,8 @@ pub enum Code {
   NoSlots,
   HeavyTimeout,
   Superseded,
+  Withdrawn,
+  NotWithdrawable,
   Busy,
   StillRunning,
   LeaseFailed,
@@ -129,7 +131,7 @@ pub enum Code {
 
 impl Code {
   /// Every code, in the order of the table of the spec
-  pub const ALL: [Self; 44] = [
+  pub const ALL: [Self; 46] = [
     Self::Usage,
     Self::Interrupted,
     Self::Config,
@@ -154,6 +156,8 @@ impl Code {
     Self::NoSlots,
     Self::HeavyTimeout,
     Self::Superseded,
+    Self::Withdrawn,
+    Self::NotWithdrawable,
     Self::Busy,
     Self::StillRunning,
     Self::LeaseFailed,
@@ -266,6 +270,16 @@ impl Code {
         "superseded",
         ExitRule::Always(Exit::NotRun),
         "A later heavy run of the same checkout and command, or of another commit with the same measures, came while this one waited for the heavy turn: nothing ran. Never run it again, here or there: the message names the later run and its `brd-host follow`.",
+      ),
+      Self::Withdrawn => (
+        "withdrawn",
+        ExitRule::Always(Exit::NotRun),
+        "The checkout of this heavy run withdrew it while it waited for the heavy turn (`brd-host withdraw`): nothing ran. Never run it again, here or there: the message names who withdrew it and why.",
+      ),
+      Self::NotWithdrawable => (
+        "not_withdrawable",
+        ExitRule::Always(Exit::Refused),
+        "A withdraw of a run that does not wait in the heavy queue: it holds the turn, its command ran or runs, it ended, it is not heavy, or another checkout started it. Nothing changed, and the run goes on; the message says which.",
       ),
       Self::Busy => (
         "busy",

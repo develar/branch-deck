@@ -18,7 +18,7 @@ and `design.md` (why, the slot model, the processes and the upgrade).
 
 | Command | Who |
 |---|---|
-| `brd-host run`, `wait`, `follow`, `runs`, `slots`, `disk`, `trim --plan`, `hello`, `cancel`, `cancel-unfinished`, `fetch`, `forget`, `bt --host <host> …` | An agent, at any time. Cancel and forget only your own runs. |
+| `brd-host run`, `wait`, `follow`, `runs`, `slots`, `disk`, `trim --plan`, `hello`, `cancel`, `withdraw`, `cancel-unfinished`, `fetch`, `forget`, `bt --host <host> …` | An agent, at any time. Cancel, withdraw and forget only your own runs. |
 | `brd-host upgrade <host>`, `brd-host trim <host>` | An agent, only after the user agrees: the one deploys a new agent, the other deletes worktrees, on a machine that the user shares. |
 | `brd-host setup …`, `brd-host set`, `slots --shrink`, the install of Homebrew, and every `ssh` or `sudo` on the host | The user only. They use ssh or change the host. |
 
@@ -159,7 +159,13 @@ without `nice` or `time` before them): the later run says `brd-host: replaces ru
 its place, and the waiting run ends with `superseded` (exit 75), before its lend, so nothing of it ran. Never run a
 superseded run again, here or there: `brd-host wait <host> <later run>` waits for the one that replaced it. A run that
 holds the turn is never superseded. `brd-host: run <run> of this checkout also waits for the heavy turn, …: <command>`
-says that your checkout queued another command: cancel the one you no longer need.
+says that your checkout queued another command: withdraw the one you no longer need.
+
+The moment you learn that the head of your waiting heavy run is stale (a review asks for a fix, you amend or drop the
+commit), withdraw it, before the fix has a new head: `brd-host withdraw <host> <run> --reason '<why>'` in the checkout
+that started it. Do not wait for the next gate to supersede it: until then it may take the turn and run for an hour
+for nothing. It leaves the queue and ends with `withdrawn` (exit 75): nothing of it ran, never run it again. A run that
+took the turn refuses with `not_withdrawable` and runs to its end; leave it.
 
 A heavy run can wait long for its turn, so start it with `--max 9m` and wait for it with `brd-host wait <host> <run>`,
 rather than in a call that a tool kills at its timeout: SIGTERM and SIGHUP cancel the run on the host as Ctrl+C does;
@@ -233,6 +239,7 @@ have started, a dry run that starts nothing. Read it before you guess why heavy 
 | 75 | The host did not run the command: a refusal before the start, such as `unreachable`, `behind` or `slot_timeout`. | Run the command locally. |
 | 75 with `heavy_timeout` | Other heavy runs held the heavy turn for 2 hours. | Never locally: `brd-host runs <host>`, then run it again later. |
 | 75 with `superseded` | A later run of your checkout and command took its place before it started: nothing ran. | Never run it again: `brd-host wait <host> <later run>`, for the later run that the message names. |
+| 75 with `withdrawn` | Its checkout withdrew it from the heavy queue before it started: nothing ran. | Never run it again; gate the new head when it exists. |
 | 75 with `busy` | Every member of the set that it tried took runs only at once and had no room: nothing ran anywhere. A single `busy` line is no end: the set goes on to its next member by itself. | Run it to the set again later; never as a plain command here. |
 | 124 with `still_running` | `brd-host wait` or `run --max` passed its `--max`; the run goes on, and nothing was cancelled. | `brd-host wait <host> <run>` again. A command that itself exits 124 has no `still_running` line. |
 | 130 | Ctrl+C before the command, or a second Ctrl+C. | Before the command, nothing ran. After a second Ctrl+C, the run goes on: `brd-host follow <host> <run>` shows its end. |
@@ -271,6 +278,8 @@ command that follows the run.
   run goes on, so stopping a follow in the background is safe.
 - `brd-host cancel <host> <run>` asks the host to interrupt a run. `follow` shows its end.
 - `brd-host prioritize <host> <run> high|normal|low` moves a heavy run that waits among the runs of its group.
+- `brd-host withdraw <host> <run> [--reason <why>]` takes a heavy run of this checkout that waits out of the queue: it
+  ends with `withdrawn` and runs nothing. A run that took the turn refuses with `not_withdrawable`.
 - `brd-host cancel-unfinished [--max <duration>] [--json]` cancels each run of this checkout whose end it has not
   finished, on the host that its record names: the hosts in parallel, each for at most `--max` (5 s by default). The
   record of a cancelled run goes; a run of a host that did not answer stays. A return of a lease of Branch Deck runs it
@@ -356,6 +365,8 @@ A refusal says `brd-host: <code>: <message>` on stderr. Give the message to the 
 | `no_slots` | The host keeps no slot for the repository: nothing ran. Exit 75: run on another host or locally, and tell the user the command of the message that raises the limit. |
 | `heavy_timeout` | Other heavy runs held the heavy turn for 2 hours. Exit 75, but never run it locally: `brd-host runs <host>`, then run it again later. |
 | `superseded` | A later heavy run of the same checkout and command, or of another commit with the same measures (the gate of an amended head), replaced it while it waited: nothing ran. Exit 75, but never run it again: wait for the later run that the message names. |
+| `withdrawn` | Its checkout withdrew it while it waited (`brd-host withdraw`): nothing ran. Exit 75, but never run it again: the message names who withdrew it and why. |
+| `not_withdrawable` | The withdraw changed nothing: the run holds the turn, ran, ended, is not heavy, or another checkout started it. The run goes on. |
 | `busy` | A member of a set that takes runs only at once had no room: nothing ran there, and the run went to the next member. |
 | `local_changes` | `--head` with uncommitted or untracked changes. Commit first, or run without `--head`. |
 | `git_failed` | A local git call failed: the snapshot, the candidates or the pack. Exit 75: run locally. |

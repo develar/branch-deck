@@ -7,38 +7,14 @@ use pretty_assertions::assert_eq;
 
 #[test]
 fn an_agent_on_macos_has_the_upgrade_and_every_agent_the_disk_the_trim_and_the_heavy_turn() {
-  if cfg!(target_os = "macos") {
-    assert_eq!(
-      features(),
-      [
-        feature::UPGRADE,
-        feature::DISK,
-        feature::TRIM,
-        feature::HEAVY,
-        feature::EXCLUSIVE,
-        feature::STATS,
-        feature::ESTIMATE,
-        feature::MEASURE_AS,
-        feature::GROUP,
-        feature::PRIORITY
-      ]
-    );
+  // the names as the hello carries them, in their order
+  let everywhere = "disk,trim,heavy,exclusive,stats,estimate,measure_as,group,priority,withdraw";
+  let expected = if cfg!(target_os = "macos") {
+    format!("upgrade,{everywhere}")
   } else {
-    assert_eq!(
-      features(),
-      [
-        feature::DISK,
-        feature::TRIM,
-        feature::HEAVY,
-        feature::EXCLUSIVE,
-        feature::STATS,
-        feature::ESTIMATE,
-        feature::MEASURE_AS,
-        feature::GROUP,
-        feature::PRIORITY
-      ]
-    );
-  }
+    everywhere.to_owned()
+  };
+  assert_eq!(features().join(","), expected);
   assert_eq!((DEFAULT_PORT, SCHEMA_VERSION), (7742, 1));
 }
 
@@ -365,9 +341,9 @@ fn the_version_line_names_the_build_and_a_check_adds_the_launch_agent() {
   let line = VersionLine::of_this_build("0.37.0", Some("ab".repeat(32)));
   let json = serde_json::to_string(&line).expect("json");
   let features = if cfg!(target_os = "macos") {
-    r#"["upgrade","disk","trim","heavy","exclusive","stats","estimate","measure_as","group","priority"]"#
+    r#"["upgrade","disk","trim","heavy","exclusive","stats","estimate","measure_as","group","priority","withdraw"]"#
   } else {
-    r#"["disk","trim","heavy","exclusive","stats","estimate","measure_as","group","priority"]"#
+    r#"["disk","trim","heavy","exclusive","stats","estimate","measure_as","group","priority","withdraw"]"#
   };
   assert_eq!(json, format!(r#"{{"version":"0.37.0","schema":1,"features":{features},"sha256":"{}"}}"#, "ab".repeat(32)));
   let checked: VersionLine = serde_json::from_str(r#"{"version":"0.37.0","schema":1,"features":["upgrade"],"sha256":null,"plist":"same"}"#).expect("a check line");
@@ -614,4 +590,31 @@ fn the_priority_of_a_run_is_an_optional_field_of_a_start_and_an_estimate_and_pri
   let json = serde_json::to_string(&prioritize).expect("json");
   assert_eq!(json, r#"{"request":"prioritize","run":"1-2","priority":"normal"}"#);
   assert_eq!(serde_json::from_str::<Request>(&json).expect("parsed"), prioritize);
+}
+
+/// `withdraw` is a request of its own behind the feature `withdraw`: the run, the checkout that asks, and an optional
+/// reason, left out when there is none
+#[test]
+fn withdraw_is_a_request_of_the_run_the_checkout_and_an_optional_reason() {
+  assert!(features().contains(&feature::WITHDRAW));
+  let withdraw = Request::Withdraw {
+    run: "1-2".to_owned(),
+    affinity: "checkout-0123456789ab".to_owned(),
+    reason: Some("its head is stale".to_owned()),
+  };
+  let json = serde_json::to_string(&withdraw).expect("json");
+  assert_eq!(
+    json,
+    r#"{"request":"withdraw","run":"1-2","affinity":"checkout-0123456789ab","reason":"its head is stale"}"#
+  );
+  assert_eq!(serde_json::from_str::<Request>(&json).expect("parsed"), withdraw);
+  let bare = r#"{"request":"withdraw","run":"1-2","affinity":"checkout-0123456789ab"}"#;
+  assert_eq!(
+    serde_json::from_str::<Request>(bare).expect("parsed"),
+    Request::Withdraw {
+      run: "1-2".to_owned(),
+      affinity: "checkout-0123456789ab".to_owned(),
+      reason: None,
+    }
+  );
 }

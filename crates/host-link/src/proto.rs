@@ -88,10 +88,12 @@ pub mod feature {
   /// `RunSpec::priority`, `EstimateAsk::priority`, `Request::Prioritize` and the supersede of a waiting run of another
   /// commit with the same measures (`RunSpec::commit`): a priority orders the runs of one group of the heavy queue
   pub const PRIORITY: &str = "priority";
+  /// `Request::Withdraw`: the checkout of a heavy run that waits in the queue takes it out, and it ends with `withdrawn`
+  pub const WITHDRAW: &str = "withdraw";
 }
 
 /// The features of an agent of this build on this platform: `disk`, `trim`, `heavy`, `exclusive`, `stats`, `estimate`,
-/// `measure_as`, `group` and `priority` everywhere, `upgrade` on macOS
+/// `measure_as`, `group`, `priority` and `withdraw` everywhere, `upgrade` on macOS
 pub fn features() -> Vec<&'static str> {
   let mut features = vec![
     feature::DISK,
@@ -103,6 +105,7 @@ pub fn features() -> Vec<&'static str> {
     feature::MEASURE_AS,
     feature::GROUP,
     feature::PRIORITY,
+    feature::WITHDRAW,
   ];
   if cfg!(target_os = "macos") {
     features.insert(0, feature::UPGRADE);
@@ -193,7 +196,20 @@ pub enum Request {
   /// runs of its group again (`lease_pool::host_turn::prioritize`); a holder changes nothing. Reply: `Reply::Done`, or
   /// `Reply::Refused` with `unknown_run` for a run that the turn does not name. Feature `feature::PRIORITY`
   Prioritize { run: String, priority: Priority },
+  /// Takes a heavy run that waits in the queue of the host out of it, for the checkout `affinity` that started it
+  /// (`lease_pool::host_turn::withdraw`): its supervisor ends it with `withdrawn`, `reason` in its message, and nothing
+  /// of it runs. Reply: `Reply::Done`; `Reply::Refused` with `not_withdrawable` for a run that holds the turn or ran,
+  /// or of another checkout, and with `unknown_run` for a run that the agent does not keep. Feature `feature::WITHDRAW`
+  Withdraw {
+    run: String,
+    affinity: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    reason: Option<String>,
+  },
 }
+
+/// The longest reason of `Request::Withdraw`, in characters
+pub const WITHDRAW_REASON_CHARS: usize = 300;
 
 /// The priority of a heavy run inside its group (`brd-host run --priority`, `brd-host prioritize`): it orders only the
 /// runs of its group in the heavy queue, never a run of another group

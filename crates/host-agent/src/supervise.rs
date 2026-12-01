@@ -557,7 +557,8 @@ fn host_jobs(repo: &Repository) -> Option<u32> {
 /// Takes the heavy turn of the host for a heavy run, in the phase `heavy`: at once when no other heavy run holds it or
 /// waits before it, else after a wait of up to `tuning::heavy_wait` (2 h) whose line goes to the log at once and once
 /// a minute, with the time left. A wait that ends in the queue refuses with `heavy_timeout`, one that a later run of the
-/// same checkout and command superseded with `superseded`. A run of `RunSpec::admit_now` takes it in one look, without
+/// same checkout and command superseded with `superseded`, one that its checkout withdrew with `withdrawn`. A run of
+/// `RunSpec::admit_now` takes it in one look, without
 /// a wait and its lines, or refuses with `busy`, its ticket out of the queue at once. Answers `false` when a cancel
 /// ended the wait; the end of the run takes it out of the queue then
 fn take_turn(context: &Context<'_>, phases: &mut Phases<'_>, stop: &dyn Fn() -> bool) -> Result<bool, Refusal> {
@@ -614,6 +615,7 @@ fn take_turn(context: &Context<'_>, phases: &mut Phases<'_>, stop: &dyn Fn() -> 
       ),
     )),
     Ok(Some(TurnAnswer::Superseded { by })) => Err(Refusal::new(Code::Superseded, turn::superseded_message(&spec.run, &by))),
+    Ok(Some(TurnAnswer::Withdrawn { withdrawal })) => Err(Refusal::new(Code::Withdrawn, turn::withdrawn_message(&spec.run, withdrawal.as_ref()))),
     Err(refusal) => Err(refusal),
   }
 }

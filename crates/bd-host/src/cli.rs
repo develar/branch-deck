@@ -88,6 +88,20 @@ enum Command {
     #[arg(value_enum)]
     priority: PriorityArg,
   },
+  /// Takes a heavy run of this checkout that waits in the queue of the host out of it, before it takes the turn: it ends
+  /// with `withdrawn`, the reason in its message, and nothing of it runs. Withdraw a gate the moment its head turns
+  /// stale. A run that holds the turn or ran, or of another checkout, refuses with `not_withdrawable` and goes on
+  Withdraw {
+    alias: String,
+    run: String,
+    /// Why, one line that the end of the run names, such as `its head is stale: a fix follows`
+    #[arg(long, value_name = "TEXT")]
+    reason: Option<String>,
+    /// The affinity of the checkout that started the run, when it named one with `run --affinity` (default:
+    /// `checkout-<12 hex>` of this checkout)
+    #[arg(long)]
+    affinity: Option<String>,
+  },
   /// Cancels each run of this checkout whose end it has not finished, on the host that its record names: the end of a
   /// lease of Branch Deck runs it for the runs that the lease leaves. The hosts go in parallel, each for at most
   /// `--max`. The record of a cancelled run goes. Exits 0 when no such run stays, else 255
@@ -729,6 +743,19 @@ fn execute(command: Command, out: &Out) -> Result<u8, Refusal> {
       let client = client(&output, &say)?;
       let alias = client.host_of_run(&alias, &run, working_checkout().as_deref())?;
       out.line(&block_on(client.prioritize(&alias, &run, priority.priority()))??);
+      Ok(0)
+    }
+    Command::Withdraw {
+      alias,
+      run,
+      reason,
+      affinity: named,
+    } => {
+      let checkout = checkout_root(&std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")))?;
+      let client = client(&output, &say)?;
+      let alias = client.host_of_run(&alias, &run, Some(&checkout))?;
+      let affinity = named.unwrap_or_else(|| affinity(&checkout));
+      out.line(&block_on(client.withdraw(&alias, &run, &affinity, reason.as_deref()))??);
       Ok(0)
     }
     Command::CancelUnfinished { max, json } => {

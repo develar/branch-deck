@@ -1008,6 +1008,24 @@ impl Client<'_> {
       .await
   }
 
+  /// Takes the run `run`, which waits in the heavy queue of the host, out of it for the checkout `affinity` that started
+  /// it (`Request::Withdraw`), so it ends with `withdrawn` and runs nothing: the message of the agent says that it left
+  /// the queue. An agent without the feature `withdraw` refuses with `agent_failed` and the upgrade to run
+  /// (`featured_host`)
+  pub async fn withdraw(&self, alias: &str, run: &str, affinity: &str, reason: Option<&str>) -> Result<String, Refusal> {
+    let request = Request::Withdraw {
+      run: run.to_owned(),
+      affinity: affinity.to_owned(),
+      reason: reason.map(str::to_owned),
+    };
+    self
+      .ask(&mut self.featured_host(alias, feature::WITHDRAW).await?, &request, |reply| match reply {
+        Reply::Done { message } => Taken::Answer(message),
+        reply => Taken::Other(reply),
+      })
+      .await
+  }
+
   /// The runs that the agent keeps, and the heavy turn of its host
   pub async fn runs(&self, alias: &str) -> Result<HostRuns, Refusal> {
     self

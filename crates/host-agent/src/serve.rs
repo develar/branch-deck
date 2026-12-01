@@ -487,6 +487,35 @@ impl Agent {
         let result = with_heartbeats(channel, &mut || {}, blocking(move || crate::turn::prioritize(&home, &run, priority))).await?;
         answer(channel, result).await
       }
+      Request::Withdraw { run, affinity, reason } => {
+        if let Err(refusal) = check_affinity(&affinity) {
+          return answer(channel, Err(refusal)).await;
+        }
+        let client = channel.peer().short();
+        // who took a run out of the queue, for a run that finds itself withdrawn
+        log(&format!("{client} of the checkout {affinity} withdraws the run {run} from the heavy queue"));
+        // what a run that the turn does not name is: none kept, ended, or kept and going on
+        let kept = self.runs().get(&run).ok().map(|kept| kept.exit().ok().flatten().is_some());
+        let home = self.home.clone();
+        let result = with_heartbeats(
+          channel,
+          &mut || {},
+          blocking(move || {
+            crate::turn::withdraw(
+              &home,
+              &crate::turn::WithdrawOf {
+                run: &run,
+                affinity: &affinity,
+                client: &client,
+                reason: reason.as_deref(),
+                kept,
+              },
+            )
+          }),
+        )
+        .await?;
+        answer(channel, result).await
+      }
     }
   }
 

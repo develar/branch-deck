@@ -101,6 +101,16 @@
 //! them moves to `superseded` with the id of the later run, which its own next look answers (`TurnAnswer::Superseded`).
 //! A run of the queue has no slot and has started no command: the turn comes before the lend. A holder is never
 //! superseded. An entry without an affinity and a key supersedes nothing and nobody
+//!
+//! A run of the queue leaves it without a later run by a withdraw of its checkout ([`withdraw`], `brd-host withdraw`):
+//! an agent that learns that the head of a waiting gate is stale withdraws it before its fix has a new head to gate. The
+//! withdraw takes the run out of the queue under the lock of the table, the lock of every admission, so a run that was
+//! admitted, a holder, is never withdrawn, and a run that is withdrawn is never admitted. It goes to `superseded` with
+//! itself as the later run and [`Withdrawal`]: who withdrew it and why; its own next look answers
+//! `TurnAnswer::Withdrawn`. A supervisor of an older build knows `superseded` and not the withdrawal, so it ends the run
+//! as superseded by itself, still running nothing; a rewrite of the table by such a build drops the withdrawal, and an
+//! entry superseded by its own run still answers a withdraw, without its words. Only the checkout of the run withdraws it:
+//! a request of another affinity, and an entry of an older build without one, change nothing
 
 use crate::host_slots::{TableWake, Ticket, WAIT_RECHECK, now_ms};
 use crate::state_file::StateFile;
@@ -200,8 +210,28 @@ pub struct SupersededEntry {
   /// The superseded run and its process
   #[serde(flatten)]
   pub ticket: Ticket,
-  /// The later run that took its place
+  /// The later run that took its place; the run itself for a run that its checkout withdrew ([`withdraw`])
   pub by: String,
+  /// Who withdrew the run and why, for a withdrawn run; a supervisor of an older build that rewrites the table drops it,
+  /// and `by` still names the run itself
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub withdrawn: Option<Withdrawal>,
+}
+
+impl SupersededEntry {
+  /// Whether its checkout withdrew the run, rather than a later run superseding it
+  pub fn is_withdrawn(&self) -> bool {
+    self.withdrawn.is_some() || self.by == self.ticket.run
+  }
+}
+
+/// Who withdrew a run of the queue and why ([`withdraw`])
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Withdrawal {
+  /// The checkout of the request and its client, as the agent names them
+  pub by: String,
+  /// Why, as the request says it, one line
+  pub reason: String,
 }
 
 /// A run that is not heavy whose command runs, and the cores it used at its last sample
@@ -677,6 +707,9 @@ pub enum TurnAnswer {
   Queued(TurnQueue),
   /// A later run of the same checkout and command, named here, took its place in the queue: the run runs nothing
   Superseded { by: String },
+  /// Its checkout withdrew the run from the queue ([`withdraw`]), with who and why, or `None` when a rewrite of an
+  /// older build dropped them: the run runs nothing
+  Withdrawn { withdrawal: Option<Withdrawal> },
 }
 
 /// The answer to a run that asks for the turn, and what its first ask did to the queue
@@ -1271,8 +1304,11 @@ pub fn join(params: &TurnParams<'_>, request: &TurnRequest<'_>) -> Result<Joined
     table.cores = params.cores;
     let mut joined = Joined::taken();
     if let Some(at) = table.superseded.iter().position(|entry| entry.ticket.run == request.run) {
-      joined.answer = TurnAnswer::Superseded {
-        by: table.superseded.remove(at).by,
+      let entry = table.superseded.remove(at);
+      joined.answer = if entry.is_withdrawn() {
+        TurnAnswer::Withdrawn { withdrawal: entry.withdrawn }
+      } else {
+        TurnAnswer::Superseded { by: entry.by }
       };
       return Ok(joined);
     }
@@ -1443,6 +1479,7 @@ pub fn join_queue(table: &mut HeavyTurn, files: &mut QueueFiles, (cores, drain_b
   table.superseded.extend(replaced.iter().map(|entry| SupersededEntry {
     ticket: entry.ticket.clone(),
     by: request.run.to_owned(),
+    withdrawn: None,
   }));
   joined.beside = table.queue.iter().filter(|entry| later.is_of_checkout(entry)).cloned().collect();
   let group = group_key(request.group, request.affinity, request.run).to_owned();
@@ -1588,6 +1625,72 @@ pub fn prioritize(params: &TurnParams<'_>, run: &str, priority: Priority) -> Res
       write_groups(params.dir, &groups)?;
     }
     Ok(Prioritized::Queued { from, to, ahead_of })
+  })
+}
+
+/// A withdraw of a run of the queue by its checkout ([`withdraw`])
+pub struct WithdrawAsk<'a> {
+  /// The run to withdraw
+  pub run: &'a str,
+  /// The checkout of the request (`RunSpec::affinity` of its client): only the checkout of the run withdraws it
+  pub affinity: &'a str,
+  /// Who withdraws it and why, kept for the end of the run ([`Withdrawal`])
+  pub by: &'a str,
+  pub reason: &'a str,
+}
+
+/// What a withdraw did ([`withdraw`])
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Withdrew {
+  /// The run left the queue from the place `from`: its next look answers [`TurnAnswer::Withdrawn`], and it runs nothing
+  Left { entry: TurnEntry, from: usize },
+  /// The run holds cores of the turn: its command runs or is about to, and it stays
+  Holds,
+  /// The run waits, of another checkout than the request, or of an older build that names none (`affinity`): it stays
+  OtherCheckout { affinity: Option<String> },
+  /// The run left the queue already, superseded by a later run or withdrawn, and its next look ends it
+  Gone { entry: SupersededEntry },
+  /// No run of the turn has the id: it ended, its command started and gave the turn back, it is not heavy, or it has
+  /// yet to ask for the turn
+  Unknown,
+}
+
+/// Withdraws the run of `ask` from the queue, under the lock of the table, the lock of every admission: a run of the
+/// queue of the checkout of the request goes to `superseded` with itself as the later run and the [`Withdrawal`] of
+/// `ask`, so its next look answers [`TurnAnswer::Withdrawn`] and it runs nothing; an exclusive run that drained the host
+/// ends its drain. A holder, a run of another checkout, a run that left the queue already and a run that the turn does
+/// not name change nothing. The runs it went ahead of count no pass of it any more (`QueueGroups::passes_in`), as for a
+/// run that leaves without the turn
+pub fn withdraw(params: &TurnParams<'_>, ask: &WithdrawAsk<'_>) -> Result<Withdrew> {
+  params.table().update(params.lock_timeout, |table: &mut HeavyTurn| {
+    let table = table.of_this_schema(params.dir)?;
+    table.prune();
+    if table.holders.iter().any(|holder| holder.ticket.run == ask.run) {
+      return Ok(Withdrew::Holds);
+    }
+    if let Some(entry) = table.superseded.iter().find(|entry| entry.ticket.run == ask.run) {
+      return Ok(Withdrew::Gone { entry: entry.clone() });
+    }
+    let Some(from) = table.queue.iter().position(|entry| entry.ticket.run == ask.run) else {
+      return Ok(Withdrew::Unknown);
+    };
+    let affinity = table.queue[from].affinity.as_deref();
+    if ask.affinity.is_empty() || affinity != Some(ask.affinity) {
+      return Ok(Withdrew::OtherCheckout {
+        affinity: affinity.map(str::to_owned),
+      });
+    }
+    let entry = table.queue.remove(from);
+    table.superseded.push(SupersededEntry {
+      ticket: entry.ticket.clone(),
+      by: entry.ticket.run.clone(),
+      withdrawn: Some(Withdrawal {
+        by: ask.by.to_owned(),
+        reason: ask.reason.to_owned(),
+      }),
+    });
+    remove_named(&params.dir.join(DRAIN_FILE), ask.run)?;
+    Ok(Withdrew::Left { entry, from })
   })
 }
 

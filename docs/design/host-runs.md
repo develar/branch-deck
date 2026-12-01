@@ -417,6 +417,21 @@ while it ran, and `bt --lane fast` alone held a load of 77 to 122, as Bazel coun
   (`--measure-as`, else of its command) supersedes too, whatever its command (`host_turn::LaterRun::supersedes`, the
   commit and the key in `groups.json`); a run of the same commit keeps the rule of the command, so an A/B of two bases
   of one commit both run, and a waiting run of an older client, which names no commit, only by its command.
+- **The checkout of a waiting run withdraws it** (`brd-host withdraw <host> <run> --reason <why>`,
+  `host_turn::withdraw`). On 2026-11-30 every stale gate of the typing program had taken the turn before its
+  replacement came: the agent knew that its head was stale 10 to 70 minutes before the fix had a new head, and the
+  supersede needs that head. No rule of the queue can know a stale head before a later run exists, so the agent says
+  it: the withdraw takes the run out of the queue under the lock of the table, the lock of every admission, so a holder
+  is never withdrawn and a withdrawn run is never admitted, by construction; the run ends with `withdrawn` (exit 75) at
+  its next look, before its lend, nothing of it ran. Only the checkout of the run (its affinity, as the request names
+  it) withdraws it, as only it supersedes it; the certificate of the client is no submitter, every agent of a machine
+  shares it. The entry moves to `superseded` with itself as the later run and who and why (`Withdrawal`), so a
+  supervisor of an older build, which an upgrade keeps running, ends it as superseded and still runs nothing, and a
+  rewrite of the table by such a build that drops the withdrawal leaves an entry superseded by its own run, which still
+  ends `withdrawn`. A holder, a run of another checkout, of an older client without an affinity, or a kept run that does
+  not wait refuse with `not_withdrawable` (exit 255) and change nothing. An automatic deprioritise of the older run of
+  a lease was left out: it cannot fire before the new head either, and it would still run the stale gate on a free
+  host.
 - **A client that a signal stops** cancels its run: SIGTERM and SIGHUP count as Ctrl+C, so a tool that kills an
   agent's call at its timeout leaves no run waiting for the turn and running for nobody. A SIGKILL cannot be caught;
   the run goes on until `brd-host cancel`.

@@ -250,7 +250,7 @@ fn a_later_run_says_whom_it_replaces_and_who_else_of_its_checkout_waits() {
   assert!(
     is_shape(
       &said[1],
-      "run other of this checkout also waits for the heavy turn, <time>: pnpm lint. Both run, one after the other; if this run replaces it, cancel it: `brd-host cancel <host> other`"
+      "run other of this checkout also waits for the heavy turn, <time>: pnpm lint. Both run, one after the other; if this run replaces it, withdraw it: `brd-host withdraw <host> other --reason <why>`"
     ),
     "{said:?}"
   );
@@ -615,6 +615,29 @@ fn the_lines_name_a_priority_and_prioritize_says_where_the_run_moved() {
     }
   );
   assert_eq!(prioritize(&home, "nobody", host_link::proto::Priority::Low).unwrap_err().code, Code::UnknownRun);
+}
+
+/// The reason of a withdraw is one line of at most 300 characters, and none says so; the message of a withdrawn run
+/// names who withdrew it and why, or that a rewrite of an older build lost them
+#[test]
+fn a_withdrawn_run_names_who_withdrew_it_and_why_in_one_line() {
+  assert_eq!(withdraw_reason(Some("  its head\n is stale ")), "its head is stale");
+  assert_eq!(withdraw_reason(Some(" \n ")), "no reason given");
+  assert_eq!(withdraw_reason(None), "no reason given");
+  let long = withdraw_reason(Some(&"é".repeat(400)));
+  assert_eq!(long.chars().count(), 301, "300 characters and the ellipsis");
+  let withdrawal = Withdrawal {
+    by: "the checkout checkout-0123456789ab of the client 1a2b3c4d5e6f".to_owned(),
+    reason: "its head is stale".to_owned(),
+  };
+  assert_eq!(
+    withdrawn_message("1-1", Some(&withdrawal)),
+    "run 1-1 was withdrawn from the heavy queue before it started by the checkout checkout-0123456789ab of the client 1a2b3c4d5e6f: its head is stale; nothing ran; do not run it again, here or on the client"
+  );
+  assert_eq!(
+    withdrawn_message("1-1", None),
+    "run 1-1 was withdrawn from the heavy queue before it started (who and why are lost: a supervisor of an older build rewrote the heavy turn); nothing ran; do not run it again, here or on the client"
+  );
 }
 
 /// The expectation of a run is the measure of its command, else of its program, else the cores the host assumes of a
