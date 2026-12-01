@@ -87,6 +87,29 @@ pub struct TurnMinute {
   /// The runs that the dry backfill started in earlier minutes and that hold still, by their walls
   #[serde(default, skip_serializing_if = "is_zero")]
   pub dry_holders: u32,
+  /// The processes outside every run that used the most cores over the minute, at most [`OUTSIDERS`], in a minute whose
+  /// load outside the heavy runs reached [`OUTSIDE_NOTE`]: what took the cores that no run counts
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub outsiders: Vec<Outsider>,
+}
+
+/// The load outside the heavy runs from which a minute names its outsiders ([`TurnMinute::outsiders`])
+pub const OUTSIDE_NOTE: Cores = Cores(40);
+
+/// How many outsiders a minute names at most
+pub const OUTSIDERS: usize = 5;
+
+/// A process outside every run in a minute of the series ([`TurnMinute::outsiders`])
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Outsider {
+  pub pid: u32,
+  /// Its command as one line of at most 80 characters: its arguments, else its name
+  pub command: String,
+  /// The cores it used over the minute
+  pub cores: Cores,
+  /// Its working directory, when the system tells it
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub cwd: Option<String>,
 }
 
 /// A holder of a minute
@@ -366,6 +389,7 @@ pub fn minute(dir: &Path, cores: u32, now_ms: u64, drain_bar: Duration, busy: Op
     cause: judged.cause,
     backfills,
     dry_holders,
+    outsiders: Vec::new(),
   }))
 }
 
@@ -500,6 +524,21 @@ pub struct SeriesTotals {
   pub backfill_minutes: u32,
   #[serde(default)]
   pub backfill_runs: u32,
+  /// The processes outside the runs that the minutes named, by their command, the most core minutes first, at most
+  /// [`OUTSIDER_TOTALS`]
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub outsiders: Vec<OutsiderTotal>,
+}
+
+/// How many commands of outsiders the summary names at most
+pub const OUTSIDER_TOTALS: usize = 8;
+
+/// The minutes in which the series named a command outside the runs, and the mean cores it used in them
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OutsiderTotal {
+  pub command: String,
+  pub minutes: u32,
+  pub cores: Cores,
 }
 
 /// The waiting minutes of one cause
@@ -559,7 +598,39 @@ pub fn aggregate(minutes: &[TurnMinute]) -> SeriesTotals {
     causes: causes.into_iter().map(|(_, total)| total).collect(),
     backfill_minutes: count(minutes.iter().filter(|minute| !minute.backfills.is_empty()).count()),
     backfill_runs: count(runs.len()),
+    outsiders: outsider_totals(minutes),
   }
+}
+
+/// The outsiders of `minutes` by their command: the minutes that named each and its mean cores in them, the most core
+/// minutes first, at most [`OUTSIDER_TOTALS`]
+fn outsider_totals(minutes: &[TurnMinute]) -> Vec<OutsiderTotal> {
+  let mut by: BTreeMap<&str, (BTreeSet<u64>, Vec<Cores>)> = BTreeMap::new();
+  for minute in minutes {
+    for outsider in &minute.outsiders {
+      let (named, cores) = by.entry(outsider.command.as_str()).or_default();
+      named.insert(minute.at_ms);
+      cores.push(outsider.cores);
+    }
+  }
+  let mut totals: Vec<(u64, OutsiderTotal)> = by
+    .into_iter()
+    .map(|(command, (named, cores))| {
+      let core_minutes: u64 = cores.iter().map(|cores| u64::from(cores.0)).sum();
+      let minutes = count(named.len());
+      let mean = Cores(u32::try_from(core_minutes / u64::from(minutes.max(1))).unwrap_or(u32::MAX));
+      (
+        core_minutes,
+        OutsiderTotal {
+          command: command.to_owned(),
+          minutes,
+          cores: mean,
+        },
+      )
+    })
+    .collect();
+  totals.sort_by(|(a, x), (b, y)| b.cmp(a).then_with(|| x.command.cmp(&y.command)));
+  totals.into_iter().take(OUTSIDER_TOTALS).map(|(_, total)| total).collect()
 }
 
 impl SeriesTotals {
@@ -578,8 +649,18 @@ impl SeriesTotals {
       })
       .collect();
     let idle = self.idle.map_or_else(String::new, |idle| format!(", {idle} cores idle on average"));
+    let outsiders: Vec<String> = self
+      .outsiders
+      .iter()
+      .map(|total| format!("{} {} min at {}", total.command, total.minutes, total.cores))
+      .collect();
+    let outside = if outsiders.is_empty() {
+      String::new()
+    } else {
+      format!("; outside the runs, in the minutes of a load of {OUTSIDE_NOTE} or more: {}", outsiders.join(", "))
+    };
     format!(
-      "  heavy turn by the minute in the last {} day(s): {} min recorded, heavy runs waited in {}{idle}: {}; a backfill would have started {} run(s) in {} min (a dry run)",
+      "  heavy turn by the minute in the last {} day(s): {} min recorded, heavy runs waited in {}{idle}: {}; a backfill would have started {} run(s) in {} min (a dry run){outside}",
       days.min(KEEP_DAYS),
       self.minutes,
       self.waiting,
@@ -601,6 +682,24 @@ fn millis(duration: Duration) -> u64 {
 /// The file name of the repository at `path`
 fn repo_name(path: &str) -> String {
   Path::new(path).file_name().map_or_else(|| path.to_owned(), |name| name.to_string_lossy().into_owned())
+}
+
+impl Outsider {
+  /// The outsider `pid` that used `cores`, its command the words `argv` as one line, else its `name`, cut to 80
+  /// characters
+  pub fn of(pid: u32, (argv, name): (&[String], &str), cores: Cores, cwd: Option<String>) -> Self {
+    let line = if argv.is_empty() {
+      name.to_owned()
+    } else {
+      argv.join(" ").replace(['\n', '\r', '\t'], " ")
+    };
+    Self {
+      pid,
+      command: short(&line),
+      cores,
+      cwd,
+    }
+  }
 }
 
 /// A command of an entry of the turn, cut to 80 characters

@@ -42,6 +42,7 @@ pub mod home;
 mod keeper;
 mod log;
 pub mod login_env;
+mod outsiders;
 mod prepare;
 mod repo;
 mod run;

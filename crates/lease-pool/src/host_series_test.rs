@@ -346,10 +346,57 @@ fn the_summary_of_the_minutes_gives_the_idle_cores_by_cause() {
       ],
       backfill_minutes: 3,
       backfill_runs: 2,
+      outsiders: Vec::new(),
     }
   );
   assert_eq!(
     totals.line(90),
     "  heavy turn by the minute in the last 30 day(s): 6 min recorded, heavy runs waited in 5, 10.3 cores idle on average: an exclusive head drains 2 min at 15.0, the run that can start fitted 1 min at 10.0, the cores 2 min at 1.0; a backfill would have started 2 run(s) in 3 min (a dry run)"
+  );
+}
+
+/// The summary sums the outsiders of the minutes by their command: the minutes that named each and its mean cores in
+/// them, the most core minutes first, and its line names them
+#[test]
+fn the_summary_sums_the_outsiders_of_the_minutes_by_their_command() {
+  let outsider = |command: &str, cores: u32| Outsider {
+    pid: 1,
+    command: command.to_owned(),
+    cores: Cores(cores),
+    cwd: None,
+  };
+  let minute = |at_ms: u64, outsiders: Vec<Outsider>| TurnMinute {
+    at_ms,
+    cores: 20,
+    outsiders,
+    ..TurnMinute::default()
+  };
+  let minutes = [
+    minute(1, vec![outsider("fseventsd", 20), outsider("bazel(idea-1)", 80)]),
+    minute(2, vec![outsider("bazel(idea-1)", 100)]),
+    minute(3, Vec::new()),
+  ];
+  let totals = aggregate(&minutes);
+  assert_eq!(
+    totals.outsiders,
+    [
+      OutsiderTotal {
+        command: "bazel(idea-1)".to_owned(),
+        minutes: 2,
+        cores: Cores(90)
+      },
+      OutsiderTotal {
+        command: "fseventsd".to_owned(),
+        minutes: 1,
+        cores: Cores(20)
+      },
+    ]
+  );
+  assert!(
+    totals
+      .line(1)
+      .ends_with("; outside the runs, in the minutes of a load of 4.0 or more: bazel(idea-1) 2 min at 9.0, fseventsd 1 min at 2.0"),
+    "{}",
+    totals.line(1)
   );
 }

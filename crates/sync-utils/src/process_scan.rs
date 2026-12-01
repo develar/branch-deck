@@ -272,6 +272,14 @@ impl ProcessScan {
     matches!(self, Self::Done { .. })
   }
 
+  /// Every process the scan read, this session's too; none where the system tells no list
+  pub fn processes(&self) -> &[ProcessInfo] {
+    match self {
+      Self::Done { processes, .. } => processes,
+      Self::Unavailable => &[],
+    }
+  }
+
   /// The pids of git's background maintenance: a `git maintenance` or a `git gc --auto` (a commit starts `git
   /// maintenance run --auto --detach`), and every git below it in the parent chain (`git repack`, `git multi-pack-index
   /// write`). They work on the shared object store and write nothing in a working tree, by their argv

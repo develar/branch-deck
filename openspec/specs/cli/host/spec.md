@@ -2348,6 +2348,17 @@ MUST stop at 4 MiB; the cleanup MUST remove the days past 30.
 - **THEN** each day has its own file, a full day takes no more minutes, a read gives the minutes of its window, and a day more than 30 days old goes while the history of the runs stays
   [@test] crates/host-agent/src/series_test.rs (`the_series_keeps_a_file_a_day_bounded_by_its_bytes_and_its_age`)
 
+#### Scenario: A minute of a load outside the heavy runs
+- **WHEN** the load outside the heavy runs of a minute reaches 4.0 cores
+- **THEN** the minute names the processes outside every run that used the most since the minute before, at most 5,
+  each from 0.1 core up, with its pid, its command (80 characters at most), its cores and its working directory
+  (`outsiders`); the supervisors of the runs, the Bazel servers of the lent slots and every descendant of either are
+  no outsiders
+- **AND** the summary of `brd-host stats` names the commands of the outsiders of its minutes, the most core minutes
+  first: `outside the runs, in the minutes of a load of 4.0 or more: <command> <n> min at <cores>, …`
+  [@test] crates/host-agent/src/outsiders_test.rs (`a_busy_process_outside_every_run_is_named_and_one_of_a_run_is_not`, `the_descendants_of_a_process_of_a_run_are_the_runs`)
+  [@test] crates/lease-pool/src/host_series_test.rs (`the_summary_sums_the_outsiders_of_the_minutes_by_their_command`)
+
 ### Requirement: stats: stats asks the agent for the summary of its runs
 
 `brd-host stats <alias>` MUST ask the agent for the summary of the runs that ended in the last `--days` days

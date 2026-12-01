@@ -9,9 +9,10 @@
 use crate::files::{append_private, private_dir};
 use crate::home::Home;
 use crate::log::log;
+use crate::outsiders::Outsiders;
 use crate::run::Runs;
 use lease_pool::host_history::utc_date;
-use lease_pool::host_series::{DAY_BYTES, DryState, KEEP_DAYS, MinuteBusy, TurnMinute, Walls};
+use lease_pool::host_series::{DAY_BYTES, DryState, KEEP_DAYS, MinuteBusy, OUTSIDE_NOTE, TurnMinute, Walls};
 use lease_pool::host_turn::TurnEntry;
 use std::fs;
 use std::io::{self, Write as _};
@@ -56,10 +57,11 @@ pub(crate) fn start(home: &Home, cores: u32) -> SeriesFeed {
   let home = home.clone();
   let started = std::thread::Builder::new().name("brd-host-series".to_owned()).spawn(in_current_span(move || {
     let mut dry = DryState::default();
+    let mut outsiders = Outsiders::default();
     write_minutes(
       &samples,
       crate::tuning::series_every(),
-      &mut |busy| note(&home, cores, crate::run::epoch_ms(std::time::SystemTime::now()), busy, &mut dry),
+      &mut |busy| note(&home, cores, crate::run::epoch_ms(std::time::SystemTime::now()), busy, (&mut dry, &mut outsiders)),
       &mut |line| log(line),
     );
   }));
@@ -172,7 +174,7 @@ impl Sampled {
 /// Writes the minute of the heavy turn at `now_ms` with `busy` the samples of the host over it, `cores` the cores of
 /// the host when the table counts none, and `dry` the starts of the dry backfill. A turn without a heavy run writes
 /// nothing; a full day reads no turn
-fn note(home: &Home, cores: u32, now_ms: u64, busy: Option<MinuteBusy>, dry: &mut DryState) -> Result<(), Failure> {
+fn note(home: &Home, cores: u32, now_ms: u64, busy: Option<MinuteBusy>, (dry, outsiders): (&mut DryState, &mut Outsiders)) -> Result<(), Failure> {
   let history = home.history_dir();
   if is_full(&history, now_ms) {
     return Err(Failure::Full(day_of(now_ms)));
@@ -183,12 +185,45 @@ fn note(home: &Home, cores: u32, now_ms: u64, busy: Option<MinuteBusy>, dry: &mu
   let passed = |entry: &TurnEntry| crate::estimate::entry_passed_wall(&runs, &dir, entry);
   let walls = Walls { wall: &wall, passed: &passed };
   let minute = lease_pool::host_series::minute(&dir, cores, now_ms, crate::tuning::drain_bar(), busy, &walls, dry).map_err(|error| Failure::Read(format!("{error:#}")))?;
-  let Some(minute) = minute else { return Ok(()) };
+  let Some(mut minute) = minute else { return Ok(()) };
+  // a snapshot of the processes each minute; a minute of a load outside the heavy runs names who took it
+  let name = minute.outside.is_some_and(|outside| outside >= OUTSIDE_NOTE);
+  let processes = if name {
+    sync_utils::process_scan::ProcessScan::scan().processes().to_vec()
+  } else {
+    sync_utils::process_scan::process_list().unwrap_or_default()
+  };
+  let runs = if name { run_processes(home) } else { Vec::new() };
+  minute.outsiders = outsiders.look(&processes, &runs, name);
   match append(&history, &minute) {
     Ok(true) => Ok(()),
     Ok(false) => Err(Failure::Full(day_of(minute.at_ms))),
     Err(error) => Err(Failure::Write(error.to_string())),
   }
+}
+
+/// The processes of the runs of the host, each with its start, whose descendants are theirs: the supervisor of each
+/// holder and of each run that is not heavy of the heavy turn, and the Bazel servers of the slots lent to runs, as a run
+/// counts them (`cores`). A table that cannot be read gives none of it
+fn run_processes(home: &Home) -> Vec<(u32, Option<u64>)> {
+  let mut runs: Vec<(u32, Option<u64>)> = lease_pool::host_turn::read_live(&home.heavy_dir()).map_or_else(
+    |_| Vec::new(),
+    |turn| {
+      let holders = turn.holders.iter().map(|holder| (holder.ticket.pid, holder.ticket.process_started));
+      let light = turn.light.iter().map(|light| (light.ticket.pid, light.ticket.process_started));
+      holders.chain(light).collect()
+    },
+  );
+  for path in crate::cleanup::repos(home) {
+    let Ok(repo) = crate::repo::Repository::open(home, path) else { continue };
+    let Ok(table) = lease_pool::host_slots::read_host_slots(Path::new(&repo.dirs.git_common_dir)) else {
+      continue;
+    };
+    for slot in table.slots.iter().filter(|slot| matches!(slot.state, lease_pool::host_slots::HostState::Lent(_))) {
+      runs.extend(lease_pool::host_cores::slot_bazel_servers(Path::new(&slot.path)));
+    }
+  }
+  runs
 }
 
 /// The file of the day of `ms` in `dir`

@@ -608,6 +608,12 @@ minute into the log of each waiting run, which goes with the run. On 2026-11-25,
 day had no line left, so a check of the admission rested on the 27 % that a script could rebuild. So `serve` writes one
 `TurnMinute` (`lease_pool::host_series`) a minute while a heavy run holds cores or waits.
 
+- **Who is outside**: a minute whose load outside the heavy runs reaches 4.0 cores names the processes outside every
+  run that used the most since the minute before, at most 5, with their command, cores and working directory
+  (`outsiders`, `host-agent::outsiders`: a snapshot of the CPU time of every process each minute; the supervisors of
+  the runs, the Bazel servers of the lent slots and their descendants are left out, as a run counts them), and
+  `brd-host stats` sums them by command. On 2026-12-01 the head of the queue waited 61 of 189 minutes for load outside
+  the heavy runs, 12 cores at the median, and nothing told whose.
 - **Where**: `~/.cache/brd-host/history/turn-<YYYY-MM-DD>.jsonl`, a file of each UTC day, beside the history of the
   runs. A day stops at 4 MiB (`DAY_BYTES`, about three busy days), and the hourly cleanup removes the days more than
   30 days old (`KEEP_DAYS`). A minute of a busy host is about 1 KiB.
