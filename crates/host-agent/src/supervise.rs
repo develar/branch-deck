@@ -71,7 +71,7 @@ use host_link::proto::{Phase, RunSpec, Stream};
 use host_link::refusal::{Code, Refusal};
 use lease_pool::host_git::with_first;
 use lease_pool::host_history::SlotRecord;
-use lease_pool::host_slots::{Lend, LendAnswer, SlotCheckout};
+use lease_pool::host_slots::{Lend, LendAnswer, PinnedWait, Queued, SlotCheckout};
 use lease_pool::host_turn::TurnAnswer;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
@@ -637,6 +637,10 @@ fn take_slot(context: &Context<'_>, phases: &mut Phases<'_>, stop: &dyn Fn() -> 
     Some(LendAnswer::Lent(lent)) => return Ok(Some(said_lent(context, lent))),
     Some(LendAnswer::Queued(queued)) => queued,
   };
+  // a run of a pin waits for the slot of its lease alone, and says why at once
+  if queued.pinned.is_some() {
+    context.say(&slots::waiting_line(&queued, context.repo));
+  }
   let git_waited = queued.git_upgrading.is_some();
   if let Some(command) = queued.git_upgrading.clone() {
     context.say(&format!("waiting for the upgrade of git on the host: `{command}` runs once no host slot is lent"));
@@ -660,7 +664,16 @@ fn take_slot(context: &Context<'_>, phases: &mut Phases<'_>, stop: &dyn Fn() -> 
     }
   }
   let slot = Instant::now();
-  let waited = lend(context, Some(SLOT_WAIT), stop);
+  let mut waited = lend(context, Some(SLOT_WAIT), stop);
+  // the slot of the pin is lent to another run of the lease, such as its gate: the run waits for it as long as it runs,
+  // one series in one warm tree, rather than end with `slot_timeout` behind its own gate
+  while let Ok(Some(LendAnswer::Queued(Queued {
+    pinned: Some(PinnedWait { holder: Some(_), .. }),
+    ..
+  }))) = &waited
+  {
+    waited = lend(context, Some(SLOT_WAIT), stop);
+  }
   phases.record("slot", if git_waited { slot.elapsed() } else { started.elapsed() });
   match waited? {
     None => Ok(None),
@@ -680,7 +693,8 @@ fn said_lent(context: &Context<'_>, lent: Lend) -> Lend {
 
 /// One lend of the run, with a wait of `wait`. Answers `None` when a cancel ended it
 fn lend(context: &Context<'_>, wait: Option<Duration>, stop: &dyn Fn() -> bool) -> Result<Option<LendAnswer>, Refusal> {
-  match slots::lend(context.repo, &context.spec.run, &context.spec.affinity, wait, stop, &mut |line| context.say(line)) {
+  let spec = context.spec;
+  match slots::lend(context.repo, (&spec.run, &spec.affinity, spec.pin.as_deref()), wait, stop, &mut |line| context.say(line)) {
     Err(_) if stop() => Ok(None),
     other => other,
   }

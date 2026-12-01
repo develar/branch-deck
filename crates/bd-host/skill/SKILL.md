@@ -33,7 +33,7 @@ of this machine instead of the checkout of the session, and no pack travels.
 ```sh
 brd-host run <host> [--head] [--fetch <dir>]... [--apply] [--no-outputs] [--heavy] [--exclusive]
                [--measure-as <class>] [--group <group>] [--priority high|normal|low] [--nice <0-19>] [--repo <path>]
-               [--affinity <key>]
+               [--affinity <key>] [--no-pin]
                [--max <duration>] [--report-fd <n>] -- <command> <args>
 ```
 
@@ -312,7 +312,14 @@ once with `no_slots`, and a set does not choose it; the message names the comman
 user's to run. At the end of each run
 the slot comes back: the processes of the run stop, and its changes go. The ignored files stay as the warm cache, until
 the slot has been idle 6 hours (`branchdeck.hostSlotIdleClean`): then the keeper applies the clean rules. So
-nothing keeps or returns a slot by hand. The agent does the lend and the git of the host in process, so the host needs
+nothing keeps or returns a slot by hand.
+
+In a repository of `pin = true` in `[host]` (accio) each run of a lease pins one slot of the host to its checkout:
+every later run of the lease, the gate and each focused `cargo nextest -p X` alike, runs in that one warm tree, and no
+other checkout takes it. A run waits while another run of its lease, such as its gate, holds the slot, and says
+`waits for slot <n> of <repo>, pinned to this lease, which its run <run> holds for <time>`: that is the rule, one series
+in one tree, never a reason to cancel. `--no-pin` runs it in another slot, cold. The end of the lease unpins the slot,
+and a pin lapses 6 h after its last run. `brd-host slots <host>` names each pin. The agent does the lend and the git of the host in process, so the host needs
 no `brd` binary.
 
 ## Move commits, not trees

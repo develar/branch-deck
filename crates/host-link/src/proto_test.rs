@@ -8,7 +8,7 @@ use pretty_assertions::assert_eq;
 #[test]
 fn an_agent_on_macos_has_the_upgrade_and_every_agent_the_disk_the_trim_and_the_heavy_turn() {
   // the names as the hello carries them, in their order
-  let everywhere = "disk,trim,heavy,exclusive,stats,estimate,measure_as,group,priority,withdraw,watch";
+  let everywhere = "disk,trim,heavy,exclusive,stats,estimate,measure_as,group,priority,withdraw,watch,pin";
   let expected = if cfg!(target_os = "macos") {
     format!("upgrade,{everywhere}")
   } else {
@@ -341,9 +341,9 @@ fn the_version_line_names_the_build_and_a_check_adds_the_launch_agent() {
   let line = VersionLine::of_this_build("0.37.0", Some("ab".repeat(32)));
   let json = serde_json::to_string(&line).expect("json");
   let features = if cfg!(target_os = "macos") {
-    r#"["upgrade","disk","trim","heavy","exclusive","stats","estimate","measure_as","group","priority","withdraw","watch"]"#
+    r#"["upgrade","disk","trim","heavy","exclusive","stats","estimate","measure_as","group","priority","withdraw","watch","pin"]"#
   } else {
-    r#"["disk","trim","heavy","exclusive","stats","estimate","measure_as","group","priority","withdraw","watch"]"#
+    r#"["disk","trim","heavy","exclusive","stats","estimate","measure_as","group","priority","withdraw","watch","pin"]"#
   };
   assert_eq!(json, format!(r#"{{"version":"0.37.0","schema":1,"features":{features},"sha256":"{}"}}"#, "ab".repeat(32)));
   let checked: VersionLine = serde_json::from_str(r#"{"version":"0.37.0","schema":1,"features":["upgrade"],"sha256":null,"plist":"same"}"#).expect("a check line");

@@ -135,8 +135,8 @@ fn a_have_sends_heartbeats_while_it_waits_for_an_upgrade_of_git() {
 }
 
 /// Below `branchdeck.leaseMinFree` the keeper raises the free space itself, as a get would, and writes what it did: the
-/// steps of the pools once per volume, the idle host slots of each repository after them, so two repositories on one
-/// volume make one round with a line each. A volume still below the minimum after every step waits 15 min for the next
+/// steps of the pools once per volume, then the idle host slots of every repository on it in one relief, the slot used
+/// longest ago first whatever its repository, each a line. A volume still below the minimum after every step waits 15 min for the next
 /// round.
 ///
 /// The minimums come before `serve` starts: a round that read the minimum of one repository and not yet the one of the
@@ -163,13 +163,19 @@ fn the_keeper_keeps_the_minimum_free_space_once_per_volume_and_waits_after_a_rel
   let log = world.serve_log();
   assert_eq!(
     log.lines().filter(|logged| logged.contains("the volume of the pools of ")).count(),
-    2,
-    "one round, a line per repository; the next relief waits: {log}"
+    1,
+    "one round, the steps of the pools once per volume; the next relief waits: {log}"
   );
+  assert!(log.contains(", still less than the minimum; the next relief in 15 min"), "{log}");
+  // the host slots of both repositories in one relief, the one used longest ago first whatever its repository
+  let names = [&world.repo, &other].map(|repo| repo.path().file_name().expect("a name").to_string_lossy().into_owned());
+  let across = log
+    .lines()
+    .find(|logged| logged.contains("the idle host slots of every pool, used longest ago first, freed "))
+    .unwrap_or_else(|| panic!("no relief of the host slots: {log}"));
   assert!(
-    log.contains("less than `branchdeck.leaseMinFree` 1048576.0 GiB: the idle host slots, used longest ago first, freed 1 ")
-      && log.contains(", still less than the minimum; the next relief in 15 min"),
-    "{log}"
+    across.contains("less than `branchdeck.leaseMinFree` 1048576.0 GiB") && names.iter().all(|name| across.contains(&format!("{name} 1 "))),
+    "{across}"
   );
   assert_eq!(agent.slot_states(world.repo.path()), ["idle"], "a host slot is a lease: cleaned, never trimmed");
 }

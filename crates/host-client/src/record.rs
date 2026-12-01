@@ -189,6 +189,33 @@ impl RunFiles {
     write_private(&self.0.join(format!("{run}.host")), &format!("{alias}\n"))
   }
 
+  /// Notes that the checkout pinned a slot of the host `alias` to its affinity `affinity` (`RunSpec::pin`): the end of
+  /// its lease unpins it there (`Client::cancel_unfinished`). A pin of each host, whatever its runs
+  pub(crate) fn write_pin(&self, alias: &str, affinity: &str) -> Result<(), Refusal> {
+    write_private(&self.0.join(format!("{alias}.pin")), &format!("{affinity}\n"))
+  }
+
+  /// The hosts where this checkout pinned a slot, each with the affinity of its pin, in the order of the aliases
+  pub(crate) fn pins(&self) -> Vec<(String, String)> {
+    let Ok(entries) = std::fs::read_dir(&self.0) else { return Vec::new() };
+    let mut pins: Vec<(String, String)> = entries
+      .filter_map(Result::ok)
+      .filter_map(|entry| {
+        let name = entry.file_name().into_string().ok()?;
+        let alias = name.strip_suffix(".pin")?.to_owned();
+        let affinity = std::fs::read_to_string(entry.path()).ok()?.trim().to_owned();
+        (!affinity.is_empty()).then_some((alias, affinity))
+      })
+      .collect();
+    pins.sort();
+    pins
+  }
+
+  /// Removes the note of the pin on the host `alias`: the host has no pin of the checkout any more
+  pub(crate) fn forget_pin(&self, alias: &str) {
+    let _ = std::fs::remove_file(self.0.join(format!("{alias}.pin")));
+  }
+
   /// The alias of the host of `run`, or `None` when this checkout has none
   pub(crate) fn read_host(&self, run: &str) -> Result<Option<String>, Refusal> {
     let path = self.0.join(format!("{run}.host"));

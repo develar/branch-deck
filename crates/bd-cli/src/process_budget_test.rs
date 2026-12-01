@@ -1703,6 +1703,7 @@ fn the_host_slots_lend_give_back_and_shrink() {
     pid,
     process_started: sync_utils::process_scan::process_started(pid),
     affinity: None,
+    pin: None,
   };
 
   let git = host(&|git, params| assert!(fill(git, params, None).unwrap()[0].reused));

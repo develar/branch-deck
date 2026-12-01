@@ -120,6 +120,16 @@ slots per repository (`branchdeck.hostSlots`, 4 by default) as plain `ready` lea
   and discards the changes. The ignored files stay as the warm cache until the slot has waited idle
   `branchdeck.hostSlotIdleClean` (6 hours by default): then the keeper applies the repository's clean rules. A process
   older than the lend quarantines the slot.
+- **A pin of a lease** (`[host] pin = true`, opt-in per repository; `RunSpec::pin`): the first run of a lease pins an
+  idle slot to its checkout, each later run of the lease waits for that slot alone and says which of its runs holds it,
+  and a run of another checkout never takes it, so a series keeps one warm tree for its edit-loop tests and its gate.
+  On the Studio, 7 days to 2026-12-01, 236 of 534 accio runs found the slot of their checkout taken by another one, and
+  only 47.8 % ran warm. A pin lives while its slot is lent and 6 h after its last run, and the end of its lease unpins
+  it (`cancel-unfinished`, `Request::Unpin`). The slot of a live pin is hot: the idle clean leaves it, and a relief
+  takes it only below half of `branchdeck.leaseMinFree`. A fill keeps the live pins and one slot beside them, up to
+  `branchdeck.hostSlotsMax`, while the volume keeps `branchdeck.hostSlotReserve` (60 GiB) beside the minimum for each
+  new slot. `--no-pin` runs in another slot, cold. A run of a pin waits behind its own gate, as a focused test of a
+  newer commit in that tree would undo the warm state of the gate.
 - The keeper fills, cleans and shrinks the slots. Nothing on the client keeps or returns a slot.
 
 The lend table, the give-back, the clean and the shrink are in "Host slots" of

@@ -8,7 +8,9 @@
 //! tries again. A run that the agent took the cancel of, that ended already, or that the agent no longer knows
 //! (`unknown_run`) is cancelled: its record goes, so a later end does not cancel it again. A run that the agent does not
 //! know yet, whose record is younger than `START_GRACE`, stays: its start can still come. A record that another
-//! process of the checkout finishes (it holds `<run>.lock`) stays too
+//! process of the checkout finishes (it holds `<run>.lock`) stays too. Beside the runs, each host where the checkout
+//! pinned a slot (`<alias>.pin`, `RunSpec::pin`) gets the unpin of the checkout, so the slot of the lease is one of the
+//! pool again; a host that does not answer keeps its pin until the next end, or until the pin lapses there
 
 use crate::Client;
 use crate::git::Checkout;
@@ -37,6 +39,18 @@ pub struct Unfinished {
   pub cancelled: Vec<CancelledRun>,
   /// The runs whose cancel did not come to the host, or that the host refused
   pub not_cancelled: Vec<UncancelledRun>,
+  /// The hosts where the checkout pinned a slot, each with the answer of its unpin or why it did not come
+  #[serde(skip_serializing_if = "Vec::is_empty")]
+  pub unpinned: Vec<UnpinnedHost>,
+}
+
+/// The unpin of the checkout on a host where it pinned a slot
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct UnpinnedHost {
+  pub host: String,
+  /// What the agent said, or why the unpin did not come: the pin stays until the next end or until it lapses there
+  pub answer: String,
+  pub done: bool,
 }
 
 /// A run that the host holds no wait for now
@@ -112,7 +126,50 @@ impl Client<'_> {
         run.answer.push_str("; another process of this checkout finishes the run, so its record stays");
       }
     }
+    let pins = files.pins();
+    let unpins = join_all(pins.iter().map(|(alias, affinity)| async move {
+      let unpinned = timeout_at(deadline, self.unpin(alias, affinity))
+        .await
+        .unwrap_or_else(|_| Err(Refusal::new(Code::TimedOut, format!("{alias} did not answer the unpin within the max"))));
+      (alias.clone(), unpinned)
+    }))
+    .await;
+    for (host, unpinned) in unpins {
+      answer.unpinned.push(match unpinned {
+        Ok(message) => {
+          files.forget_pin(&host);
+          UnpinnedHost {
+            host,
+            answer: message,
+            done: true,
+          }
+        }
+        Err(refusal) => UnpinnedHost {
+          host,
+          answer: format!("{refusal}: the pin stays until the next end of a lease of this checkout, or until it lapses there 6 h after its last run"),
+          done: false,
+        },
+      });
+    }
     Ok(answer)
+  }
+
+  /// Takes the pin of the checkout `affinity` from its slot on the host of `alias` (`Request::Unpin`); an agent
+  /// without the feature `pin` has none, and the answer says so
+  pub async fn unpin(&self, alias: &str, affinity: &str) -> Result<String, Refusal> {
+    let mut host = self.host(alias)?;
+    let (mut channel, agent) = host.connect().await?;
+    if !agent.features.iter().any(|known| known == host_link::proto::feature::PIN) {
+      channel.close().await;
+      return Ok(format!("the agent on {alias} keeps no pins"));
+    }
+    let request = host_link::proto::Request::Unpin { affinity: affinity.to_owned() };
+    channel.send(&request).await.map_err(|error| host.link_refusal(&error))?;
+    match host.recv(&mut channel, self.timing.read).await? {
+      host_link::proto::Reply::Done { message } => Ok(message),
+      host_link::proto::Reply::Refused { code, message } => Err(host.agent_refusal(&code, &message)),
+      reply => Err(host.unexpected(&reply)),
+    }
   }
 
   /// The cancel of each of `runs` on the host of `alias` up to `deadline`. After a lost link or the deadline the rest

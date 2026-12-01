@@ -20,6 +20,7 @@ fn the_queue_line_names_the_wait_the_runs_ahead_the_lent_slots_the_quarantine_an
       }],
     )],
     git_upgrading: Some("brew upgrade git".to_owned()),
+    pinned: None,
   };
   assert_eq!(
     queue_line("1792-81", &queued, Duration::from_secs(60)),
@@ -31,8 +32,21 @@ fn the_queue_line_names_the_wait_the_runs_ahead_the_lent_slots_the_quarantine_an
     lent: Vec::new(),
     quarantined: Vec::new(),
     git_upgrading: None,
+    pinned: None,
   };
   assert_eq!(queue_line("r", &empty, Duration::ZERO), "run r waits 0 s: 0 runs ahead, 0 slots, lent to none");
+  // a run of a pin waits for the slot of its pin alone, and says which run of its lease holds it and how long
+  let pinned = Queued {
+    pinned: Some(crate::host_slots::PinnedWait {
+      n: 3,
+      holder: Some(("gate-1".to_owned(), crate::host_slots::now_ms() - 12 * 60_000)),
+    }),
+    ..empty
+  };
+  assert_eq!(
+    queue_line("r", &pinned, Duration::from_secs(90)),
+    "run r waits 90 s: waits for slot 3 of its repository, pinned to this lease, which its run gate-1 holds for 12 min: one series, one warm tree; `--no-pin` runs it in another slot, cold"
+  );
 }
 
 /// The line of a wait names what the run waits for, what each holder holds and why, a holder without a measure past its

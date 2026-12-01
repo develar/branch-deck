@@ -4786,6 +4786,19 @@ pub fn ready_slot_at(git_common_dir: &Path, top_level: &str) -> Result<Option<Sl
 /// or no slot of a lease, and for a lease without a holder or whose holder is gone. From the `.git` file of the worktree
 /// and the state of the pool, no git: the default group of a run of `brd-host` (`RunSpec::group`)
 pub fn live_holder_of(worktree: &Path) -> Result<Option<(u32, u64)>> {
+  let Some(lease) = ready_lease_of(worktree)? else {
+    return Ok(None);
+  };
+  Ok(match (lease.holder_pid, lease.holder_started) {
+    (Some(pid), Some(started)) if lease.holder_alive() == Some(true) => Some((pid, started)),
+    _ => None,
+  })
+}
+
+/// The ready lease of the slot at `worktree`, whatever its holder: `None` for a checkout that is no linked worktree (a
+/// main checkout) or no slot of a lease. From the `.git` file of the worktree and the state of the pool, no git: the
+/// lease that a pin of a host slot names (`RunSpec::pin`), and the session of `live_holder_of`
+pub fn ready_lease_of(worktree: &Path) -> Result<Option<Lease>> {
   // a `.git` directory, of a main checkout, is no slot
   let Ok(dot_git) = std::fs::read_to_string(worktree.join(".git")) else {
     return Ok(None);
@@ -4798,13 +4811,7 @@ pub fn live_holder_of(worktree: &Path) -> Result<Option<(u32, u64)>> {
     return Ok(None);
   };
   let common = std::fs::canonicalize(admin.join(common.trim()))?;
-  let Some(lease) = ready_slot_at(&common, &worktree.to_string_lossy())?.and_then(|slot| slot.lease) else {
-    return Ok(None);
-  };
-  Ok(match (lease.holder_pid, lease.holder_started) {
-    (Some(pid), Some(started)) if lease.holder_alive() == Some(true) => Some((pid, started)),
-    _ => None,
-  })
+  Ok(ready_slot_at(&common, &worktree.to_string_lossy())?.and_then(|slot| slot.lease))
 }
 
 /// Why a command of `brd` in the worktree `top_level` must not run: the slot's lease was taken over from a dead holder

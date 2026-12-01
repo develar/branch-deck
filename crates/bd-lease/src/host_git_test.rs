@@ -76,6 +76,7 @@ fn lend_now(fixture: &Fixture, run: &str) -> anyhow::Result<LendAnswer> {
     pid,
     process_started: process_started(pid),
     affinity: None,
+    pin: None,
   };
   lend(&params(fixture, &context), &request)
 }

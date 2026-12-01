@@ -147,6 +147,7 @@ fn cancel_unfinished_says_a_line_per_run_and_takes_a_max() {
   use host_client::unfinished::{CancelledRun, UncancelledRun};
   assert_eq!(unfinished_lines(&Unfinished::default()), ["no run of this checkout waits for its end here"]);
   let answer = Unfinished {
+    unpinned: Vec::new(),
     cancelled: vec![CancelledRun {
       run: "1-1".to_owned(),
       host: "studio".to_owned(),

@@ -269,6 +269,11 @@ struct RunArgs {
   /// supersedes, else normal): it orders only the runs of its group, never ahead of a turn of another group
   #[arg(long, value_enum)]
   priority: Option<PriorityArg>,
+  /// Run in another slot of the host, cold, rather than wait for the slot that this lease pinned: in a repository of
+  /// `pin = true` in `[host]` every run of a lease takes the one slot of its series, and waits while another run of the
+  /// lease, such as its gate, has it
+  #[arg(long)]
+  no_pin: bool,
   /// The niceness of the prepare steps and the command on the host, 0 to 19, or the agent's when that is higher
   #[arg(long, default_value_t = DEFAULT_NICE, value_parser = clap::value_parser!(u8).range(0..=19))]
   nice: u8,
@@ -313,6 +318,22 @@ fn run_group(named: Option<&str>, checkout: &Path, say: &dyn Fn(&str)) -> Option
     Err(error) => {
       say(&format!(
         "brd-host: cannot read the lease of {} for the group of the run, so its group is the checkout: {error:#}",
+        checkout.display()
+      ));
+      None
+    }
+  }
+}
+
+/// The lease of `checkout` as a pin of a host slot names it (`RunSpec::pin`): `the lease <holder>` of its ready lease,
+/// `None` for a checkout that is no slot of a lease. The run pins a slot only in a repository of `pin = true` in
+/// `[host]`. A pool whose state cannot be read says so in one line, and the run pins nothing
+fn run_pin(checkout: &Path, say: &dyn Fn(&str)) -> Option<String> {
+  match lease_pool::lease::ready_lease_of(checkout) {
+    Ok(lease) => lease.map(|lease| format!("the lease {}", lease.holder)),
+    Err(error) => {
+      say(&format!(
+        "brd-host: cannot read the lease of {} for the pin of its slot, so the run pins none: {error:#}",
         checkout.display()
       ));
       None
@@ -595,6 +616,7 @@ fn run_command(args: &RunArgs, out: &Out) -> u8 {
   install_interrupt("Ctrl+C ends this process, and the run goes on on the host");
   let affinity = args.affinity.clone().unwrap_or_else(|| affinity(&checkout));
   let group = run_group(args.group(), &checkout, &say);
+  let pin = if args.no_pin { None } else { run_pin(&checkout, &say) };
   let request = RunRequest {
     checkout: &checkout,
     repo: args.repo.as_deref(),
@@ -604,6 +626,7 @@ fn run_command(args: &RunArgs, out: &Out) -> u8 {
     measure_as: args.measure_as.as_deref(),
     group: group.as_deref(),
     priority: args.priority.map(PriorityArg::priority),
+    pin: pin.as_deref(),
   };
   // a name of a set goes to the member that its estimates rank first, and the report names that member
   let ran = match client.config().set_of(&args.alias) {

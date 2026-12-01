@@ -26,7 +26,7 @@ use crate::repo::Repository;
 use crate::run::Runs;
 use crate::{cleanup, run_git, tuning};
 use lease_pool::host_runs::reclaim_all;
-use lease_pool::host_slots::{KeepFreeOptions, clean_idle_slots, fill, keep_free};
+use lease_pool::host_slots::{HostPool, KeepFreeOptions, ReliefAcross, clean_idle_slots, fill, keep_free, relieve_across};
 use lease_pool::lease::{ReclaimedLease, ReliefRound, Relieved};
 use lease_pool::lease_clean::describe_size;
 use lease_pool::lease_notes::expire_pool_notes;
@@ -255,7 +255,7 @@ fn relieve(repos: Vec<Repository>, relief: &Arc<Mutex<Relief>>, home: PathBuf) -
     let mut low = false;
     // the bytes that each prune ahead of the minimum of the round freed
     let mut ahead: Vec<u64> = Vec::new();
-    for repo in repos {
+    for repo in &repos {
       let now_ms = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |since| u64::try_from(since.as_millis()).unwrap_or(u64::MAX));
@@ -283,6 +283,8 @@ fn relieve(repos: Vec<Repository>, relief: &Arc<Mutex<Relief>>, home: PathBuf) -
         skip_ahead,
         cached_build: Some(&pool_disk::cached_build_bytes),
         space: None,
+        // the host slots of every pool go after the loop, the coldest first whatever its repository
+        skip_host_slots: true,
       };
       match keep_free(&repo.git, &repo.params(), &mut round, &options) {
         Ok(None) => {}
@@ -316,12 +318,51 @@ fn relieve(repos: Vec<Repository>, relief: &Arc<Mutex<Relief>>, home: PathBuf) -
         }
       }
     }
+    let params: Vec<_> = repos.iter().map(Repository::params).collect();
+    let pools: Vec<HostPool<'_>> = repos.iter().zip(params).map(|(repo, params)| HostPool { git: &repo.git, params }).collect();
+    match relieve_across(&pools, &lease_pool::free_space::available_bytes) {
+      Ok(across) if !across.slots.is_empty() => {
+        low |= across.after.is_some_and(|after| after < across.required);
+        log(&across_line(&repos, &across));
+      }
+      Ok(_) => {}
+      Err(error) => {
+        low = true;
+        log(&format!("cannot relieve the host slots of the pools: {error:#}"));
+      }
+    }
     let mut relief = relief.lock().unwrap_or_else(PoisonError::into_inner);
     relief.running = false;
     relief.not_before = low.then(|| Instant::now() + RELIEF_BACKOFF);
     relief.ahead_not_before = next_ahead(relief.ahead_not_before, &ahead, Instant::now());
   }));
   Turn::Starts
+}
+
+/// The line of a relief of the host slots of every pool (`relieve_across`): the free bytes before and the minimum, each
+/// slot of each repository with what it freed or why it could not, and the free bytes after
+fn across_line(repos: &[Repository], across: &ReliefAcross) -> String {
+  let slots: Vec<String> = across
+    .slots
+    .iter()
+    .map(|(index, slot)| {
+      let name = repos[*index]
+        .path
+        .file_name()
+        .map_or_else(|| repos[*index].path.display().to_string(), |name| name.to_string_lossy().into_owned());
+      match &slot.error {
+        Some(error) => format!("{name} {} not ({error})", slot.n),
+        None => format!("{name} {} {}", slot.n, describe_size(slot.freed_bytes())),
+      }
+    })
+    .collect();
+  format!(
+    "the volume of the host slots had {} free, less than `branchdeck.leaseMinFree` {}: the idle host slots of every pool, used longest ago first, freed {}; now {} free",
+    across.before.map_or_else(|| "unknown".to_owned(), describe_size),
+    describe_size(across.required),
+    slots.join(", "),
+    across.after.map_or_else(|| "unknown".to_owned(), describe_size)
+  )
 }
 
 /// The bytes that the prune ahead of the minimum of `relieved` freed: the left trash and the shrink

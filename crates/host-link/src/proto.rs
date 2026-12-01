@@ -93,10 +93,13 @@ pub mod feature {
   /// `Request::Watch`: one connection says the state of a run until its end, for `brd-host wait`, in place of a
   /// connection of `Request::Runs` every 5 s
   pub const WATCH: &str = "watch";
+  /// `RunSpec::pin` and `Request::Unpin`: a slot of the host pinned to the checkout of a lease, which its runs wait for
+  /// and no other checkout takes, and `pin` of `[host]`
+  pub const PIN: &str = "pin";
 }
 
 /// The features of an agent of this build on this platform: `disk`, `trim`, `heavy`, `exclusive`, `stats`, `estimate`,
-/// `measure_as`, `group`, `priority`, `withdraw` and `watch` everywhere, `upgrade` on macOS
+/// `measure_as`, `group`, `priority`, `withdraw`, `watch` and `pin` everywhere, `upgrade` on macOS
 pub fn features() -> Vec<&'static str> {
   let mut features = vec![
     feature::DISK,
@@ -110,6 +113,7 @@ pub fn features() -> Vec<&'static str> {
     feature::PRIORITY,
     feature::WITHDRAW,
     feature::WATCH,
+    feature::PIN,
   ];
   if cfg!(target_os = "macos") {
     features.insert(0, feature::UPGRADE);
@@ -215,6 +219,9 @@ pub enum Request {
   /// after which the agent closes the connection. `Reply::Refused` with `unknown_run` for a run that the agent does not
   /// keep. Each reply is a contact of a client with the run. Feature `feature::WATCH`
   Watch { run: String },
+  /// Takes the pin of the checkout `affinity` from its slot in every repository of the host, at the end of its lease
+  /// (`lease_pool::host_slots::unpin`). Reply: `Reply::Done`. Feature `feature::PIN`
+  Unpin { affinity: String },
 }
 
 /// The longest time between two replies of `Request::Watch`
@@ -380,6 +387,12 @@ pub struct RunSpec {
   /// supersedes, else normal (feature `feature::PRIORITY`; the client refuses a named priority on an older agent)
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub priority: Option<Priority>,
+  /// The pin of a slot to the checkout of the run, as the client names its lease (`the lease <holder>`): the run of a
+  /// lease of a repository of `pin = true` in `[host]`, without `--no-pin`. The run takes the slot that its checkout
+  /// pinned, waiting for it while another run of the checkout has it, and a run of another checkout never takes it
+  /// (`lease_pool::host_slots::lend`; feature `feature::PIN`, which the client asks of the agent)
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub pin: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

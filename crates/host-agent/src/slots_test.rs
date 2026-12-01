@@ -20,14 +20,14 @@ fn a_wait_for_a_slot_keeps_one_watch_of_the_table_for_all_its_looks() {
   assert_eq!(fill(&opened.git, &opened.params(), None).expect("the fill").len(), 1);
   let mut quiet = |_: &str| {};
   let never = || false;
-  let first = lend(&opened, "run-1", AFFINITY, None, &never, &mut quiet).expect("a lend");
+  let first = lend(&opened, ("run-1", AFFINITY, None), None, &never, &mut quiet).expect("a lend");
   assert!(matches!(first, Some(LendAnswer::Lent(_))), "{first:?}");
 
   let looks = AtomicU32::new(0);
   // the wait asks `stop` once before each look
   let stop = || looks.fetch_add(1, Ordering::SeqCst) >= 2;
   let before = watches_started();
-  let waited = lend(&opened, "run-2", AFFINITY, Some(Duration::from_hours(1)), &stop, &mut quiet).expect("a wait");
+  let waited = lend(&opened, ("run-2", AFFINITY, None), Some(Duration::from_hours(1)), &stop, &mut quiet).expect("a wait");
   assert_eq!(waited, None, "the stop ended the wait");
   assert_eq!(looks.load(Ordering::SeqCst), 3, "two looks, then the stop");
   assert_eq!(watches_started() - before, 1, "one watch for the whole wait");

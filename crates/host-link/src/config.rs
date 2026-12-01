@@ -42,6 +42,8 @@ pub struct RepoConfig {
   /// The variables in the order of their names.
   pub env: Vec<(String, EnvValue)>,
   pub prepare: Vec<Step>,
+  /// `pin = true`: each run of a lease pins a slot of the host to its checkout (`RunSpec::pin`); `None` without the key
+  pub pin: Option<bool>,
 }
 
 impl RepoConfig {
@@ -83,7 +85,9 @@ impl RepoConfig {
   /// The features of the agent that reads this table: an agent without one refuses every run of the commit with
   /// `bad_config`, as an unknown key, so the client refuses before the start. `heavy` needs `feature::HEAVY`, even empty
   pub fn needs_features(&self) -> Vec<&'static str> {
-    self.heavy.as_ref().map(|_| feature::HEAVY).into_iter().collect()
+    let heavy = self.heavy.as_ref().map(|_| feature::HEAVY);
+    let pin = self.pin.map(|_| feature::PIN);
+    heavy.into_iter().chain(pin).collect()
   }
 }
 
@@ -357,6 +361,8 @@ struct RawConfig {
   env: BTreeMap<String, toml::Value>,
   #[serde(default)]
   prepare: Vec<Step>,
+  #[serde(default)]
+  pin: Option<bool>,
 }
 
 /// Why the configuration of a commit is not there: the reader of the file of the commit failed, or the file does not
@@ -506,6 +512,7 @@ fn check(raw: RawConfig) -> Result<RepoConfig, String> {
     heavy: raw.heavy,
     env,
     prepare,
+    pin: raw.pin,
   })
 }
 

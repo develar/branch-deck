@@ -15,6 +15,13 @@ use sync_utils::cores::Cores;
 /// The queue line of the run `run` that waited `waited` for a host slot: "run 1792-81 waits 60 s: 2 runs ahead, 4 slots,
 /// lent to run-a (1), run-b (2), 1 in quarantine"
 pub fn queue_line(run: &str, queued: &Queued, waited: Duration) -> String {
+  if let Some(pinned) = &queued.pinned {
+    return format!(
+      "run {run} waits {} s: {}",
+      waited.as_secs(),
+      pinned_line("its repository", pinned, crate::host_slots::now_ms())
+    );
+  }
   let lent: Vec<String> = queued.lent.iter().map(|(n, run)| format!("{run} ({n})")).collect();
   let quarantined = match queued.quarantined.len() {
     0 => String::new(),
@@ -30,6 +37,19 @@ pub fn queue_line(run: &str, queued: &Queued, waited: Duration) -> String {
     queued.ahead,
     queued.slots,
     if lent.is_empty() { "none".to_string() } else { lent.join(", ") }
+  )
+}
+
+/// Why a run of a pin waits, at `now_ms`: `waits for slot 3 of accio, pinned to this lease, which its run 1792-81 holds
+/// for 12 min: one series, one warm tree; `--no-pin` runs it in another slot, cold`
+pub fn pinned_line(repo: &str, pinned: &crate::host_slots::PinnedWait, now_ms: u64) -> String {
+  let holder = pinned.holder.as_ref().map_or_else(
+    || "which is not ready yet (its give-back or a clean)".to_owned(),
+    |(run, since_ms)| format!("which its run {run} holds for {}", span(Duration::from_millis(now_ms.saturating_sub(*since_ms)))),
+  );
+  format!(
+    "waits for slot {} of {repo}, pinned to this lease, {holder}: one series, one warm tree; `--no-pin` runs it in another slot, cold",
+    pinned.n
   )
 }
 

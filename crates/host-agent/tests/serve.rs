@@ -712,6 +712,43 @@ fn two_runs_of_one_affinity_run_in_parallel_and_a_third_waits_for_a_slot() {
   }
 }
 
+/// The runs of a pin share one slot one after the other: while the gate of the lease holds its pinned slot, the next
+/// run of the lease waits for that slot and says so at once, with the run that holds it, though another slot is idle,
+/// which a run of another checkout takes; at the end of the gate the waiting run runs in the same slot, the pinned one
+#[test]
+fn the_runs_of_a_pin_wait_for_its_one_slot_and_another_checkout_takes_the_other() {
+  let world = World::new(2, &[]);
+  let agent = world.serve();
+  let (gate, marks) = gate_and_marks(&world);
+  let pinned = |run: &str, script: String| RunSpec {
+    pin: Some("the lease agent-a".to_owned()),
+    ..world.spec(run, &script)
+  };
+  agent.start(pinned("6-1", format!(": > '{}'; {}", marks.join("6-1").display(), wait_for(&gate))));
+  eventually("the gate of the lease runs", || marks.join("6-1").exists());
+  agent.start(pinned("6-2", format!(": > '{}'", marks.join("6-2").display())));
+  eventually("the next run of the lease says why it waits", || events(&world, "6-2").contains("pinned to this lease"));
+  let said = events(&world, "6-2");
+  assert!(said.contains(", pinned to this lease, which its run 6-1 holds for "), "{said}");
+  agent.start(RunSpec {
+    affinity: "checkout-ba9876543210".to_owned(),
+    ..world.spec("6-3", &format!(": > '{}'", marks.join("6-3").display()))
+  });
+  assert_eq!(agent.follow("6-3").end, Reply::Exit { code: 0 }, "another checkout takes the other slot");
+  assert!(!marks.join("6-2").exists(), "the run of the lease waits for its pinned slot");
+  fs::write(&gate, "").expect("the gate opens");
+  assert_eq!(agent.follow("6-1").end, Reply::Exit { code: 0 });
+  assert_eq!(agent.follow("6-2").end, Reply::Exit { code: 0 }, "{}", agent.dump("6-2"));
+  let slot_of = |run: &str| {
+    events(&world, run)
+      .lines()
+      .find(|line| line.contains("brd-host: slot "))
+      .and_then(|line| line.split(": ").nth(1).map(str::to_owned))
+  };
+  assert_eq!(slot_of("6-2"), slot_of("6-1"), "the runs of the pin ran in one slot");
+  assert_ne!(slot_of("6-3"), slot_of("6-1"));
+}
+
 #[test]
 fn a_cancel_in_the_queue_of_the_host_slots_ends_the_run_before_its_command() {
   let world = World::new(1, &[]);

@@ -176,11 +176,14 @@ pub fn lines(repo: &str, table: &HostSlots, abandoned: &[u32]) -> Vec<String> {
     let abandoned = if abandoned.contains(&slot.n) { " (abandoned)" } else { "" };
     let affinity = slot.affinity.as_deref().map_or_else(String::new, |affinity| format!(", affinity {affinity}"));
     let used = slot.used.map_or_else(String::new, |used| format!(", used {} ago", ago(now.saturating_sub(used))));
+    let pin = slot.live_pin(now).map_or_else(String::new, |pin| {
+      format!(", pinned to {} ({}) for {}", pin.affinity, pin.by, ago(now.saturating_sub(pin.since_ms)))
+    });
     let state = match &slot.state {
       HostState::Idle => "idle".to_owned(),
       state => describe_state(state),
     };
-    lines.push(format!("  slot {}: {state}{abandoned}{affinity}{used}  {}", slot.n, slot.path));
+    lines.push(format!("  slot {}: {state}{abandoned}{affinity}{used}{pin}  {}", slot.n, slot.path));
   }
   lines
 }

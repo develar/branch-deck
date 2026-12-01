@@ -502,6 +502,15 @@ impl Agent {
         answer(channel, result).await
       }
       Request::Watch { run } => self.watch(channel, &run).await,
+      Request::Unpin { affinity } => {
+        if let Err(refusal) = check_affinity(&affinity) {
+          return answer(channel, Err(refusal)).await;
+        }
+        // who ended a pin, for a run that finds its slot free for others
+        log(&format!("{} unpins the slots of the checkout {affinity}", channel.peer().short()));
+        let reply = self.off_worker(channel, move |agent| agent.unpin(&affinity)).await?;
+        answer(channel, Ok(reply)).await
+      }
       Request::Runs { run } => {
         let reply = self.off_worker(channel, move |agent| agent.list_runs(run.as_deref())).await?;
         answer(channel, Ok(reply)).await
@@ -575,6 +584,28 @@ impl Agent {
         answer(channel, result).await
       }
     }
+  }
+
+  /// Takes the pin of the checkout `affinity` from its slot in each repository of the repository list
+  /// (`lease_pool::host_slots::unpin`): `Reply::Done` names each slot that it freed, or that none was pinned. A
+  /// repository that is gone or whose table cannot be changed is left out, and the log says why
+  fn unpin(&self, affinity: &str) -> Reply {
+    let mut freed = Vec::new();
+    for path in cleanup::repos(&self.home) {
+      match Repository::open(&self.home, path.clone())
+        .and_then(|repo| lease_pool::host_slots::unpin(&repo.params(), affinity).map_err(|error| Refusal::new(Code::AgentError, format!("{error:#}"))))
+      {
+        Ok(Some(n)) => freed.push(format!("slot {n} of {}", path.display())),
+        Ok(None) => {}
+        Err(refusal) => log(&format!("cannot unpin the slots of {affinity} in {}: {refusal}", path.display())),
+      }
+    }
+    let message = if freed.is_empty() {
+      format!("no slot of the host was pinned to {affinity}")
+    } else {
+      format!("unpinned {} of the checkout {affinity}: any run takes it once it is idle", freed.join(", "))
+    };
+    Reply::Done { message }
   }
 
   /// The lend table of each repository of the repository list, as `host-slots.json` holds it, with the slots whose run

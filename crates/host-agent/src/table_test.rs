@@ -22,6 +22,22 @@ fn the_lines_of_a_table_name_the_limit_the_queue_and_each_slot() {
   assert!(lines[2].ends_with("/pool/2/repo"), "{}", lines[2]);
 }
 
+/// A slot of a live pin names its checkout, its lease and since when; a pin past its life names nothing
+#[test]
+fn the_lines_name_the_pin_of_a_slot_while_it_lives() {
+  let now = now_ms();
+  let table = parse(&json!({
+    "slots": [
+      { "n": 1, "lease_id": "l1", "path": "/pool/1/repo", "pin": { "affinity": "checkout-a", "by": "the lease agent-a", "since_ms": now - 3_600_000, "last_ms": now - 60_000 }, "state": { "kind": "idle" } },
+      { "n": 2, "lease_id": "l2", "path": "/pool/2/repo", "pin": { "affinity": "checkout-b", "by": "the lease agent-b", "since_ms": 0, "last_ms": 0 }, "state": { "kind": "idle" } }
+    ]
+  }))
+  .expect("a table");
+  let lines = lines("~/projects/repo", &table, &[]);
+  assert_eq!(lines[1], "  slot 1: idle, pinned to checkout-a (the lease agent-a) for 1 h  /pool/1/repo");
+  assert_eq!(lines[2], "  slot 2: idle  /pool/2/repo", "a lapsed pin");
+}
+
 /// A slot is abandoned by the processes of the machine of its table: the lines mark the slots that the agent named, and
 /// never judge a pid of the host by the processes of the client; the table of this machine names its own
 #[test]

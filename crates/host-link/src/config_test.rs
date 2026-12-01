@@ -33,6 +33,7 @@ run = ["./gradlew", "--version"]
 
 fn example() -> RepoConfig {
   RepoConfig {
+    pin: None,
     outputs: vec!["tests/results".to_owned(), "playwright-report".to_owned(), "target/nextest/ci/junit.xml".to_owned()],
     heavy: Some(vec!["cargo nextest run*--workspace*".to_owned(), "pnpm e2e*".to_owned()]),
     env: vec![
@@ -94,7 +95,7 @@ fn an_unknown_key_names_itself_the_keys_of_this_build_and_the_update_of_brd_host
   let message = parse_branchdeck("[host]\nheavy = [\"x\"]\nlater = true\n").expect_err("a later key").to_string();
   assert_eq!(
     message,
-    ".branchdeck.toml [host]: unknown key `later`: a typo, or a key of a later Branch Deck than this brd-host, which knows `outputs`, `heavy`, `env`, `prepare`; `brd install` updates brd-host on this Mac, and `brd-host upgrade <alias>` the agent of a host"
+    ".branchdeck.toml [host]: unknown key `later`: a typo, or a key of a later Branch Deck than this brd-host, which knows `outputs`, `heavy`, `env`, `prepare`, `pin`; `brd install` updates brd-host on this Mac, and `brd-host upgrade <alias>` the agent of a host"
   );
   let step = parse_branchdeck("[[host.prepare]]\nrun = [\"true\"]\nlater = 1\n")
     .expect_err("a later key of a step")
@@ -112,7 +113,7 @@ fn an_unknown_key_names_itself_the_keys_of_this_build_and_the_update_of_brd_host
 #[test]
 fn the_known_keys_are_the_fields_of_serde_and_heavy_needs_its_feature() {
   use super::{EnvTable, RawConfig, fields_of};
-  assert_eq!(fields_of::<RawConfig>(), ["outputs", "heavy", "env", "prepare"]);
+  assert_eq!(fields_of::<RawConfig>(), ["outputs", "heavy", "env", "prepare", "pin"]);
   assert_eq!(fields_of::<EnvTable>(), ["prepend", "append", "port", "unset"]);
   assert_eq!(fields_of::<Step>(), ["name", "run", "inputs", "creates"]);
   let needs = |text: &str| parse_branchdeck(text).expect(text).expect("a host table").needs_features();
@@ -443,4 +444,15 @@ fn no_option_of_pnpm_is_in_two_tables() {
   }
   assert_eq!(both, Vec::<String>::new());
   assert!(tables.iter().flat_map(|(_, options)| options.iter()).all(|option| option.starts_with('-')));
+}
+
+/// `pin = true` asks each run of a lease to pin a slot (`RunSpec::pin`), and needs the feature `pin` of the agent, as an
+/// agent without it refuses the key; a value that is no boolean refuses
+#[test]
+fn pin_of_host_pins_the_slots_of_the_leases_and_needs_the_feature() {
+  let config = parse_branchdeck("[host]\npin = true\n").unwrap().unwrap();
+  assert_eq!(config.pin, Some(true));
+  assert_eq!(config.needs_features(), [crate::proto::feature::PIN]);
+  assert_eq!(parse_branchdeck("[host]\n").unwrap().unwrap().pin, None);
+  parse_branchdeck("[host]\npin = \"yes\"\n").expect_err("a pin that is no boolean");
 }

@@ -16,9 +16,9 @@ use bd_cli::fixture_test::{assert_error, canonical, git, gone_process, make_leas
 use git_ops::lease_slot::STATE_DIR;
 use lease_pool::host_refs::have;
 use lease_pool::host_slots::{
-  Filled, HostSlotRefusal, HostSlots, HostSlotsParams, HostState, KeepFreeOptions, Lend, LendAnswer, LendRequest, Queued, ReclaimAction, ShrinkOutcome, SlotCheckout, SlotChoice,
-  SlotMiss, changes_run, checkout, clean_idle_slots, clean_slot, fill, give_back, give_back_run, keep_free, lend, lend_waiting, read_host_slots, reclaim, relieve_host_slots,
-  set_limit, shrink, snapshot_run,
+  Filled, HostPool, HostSlotRefusal, HostSlots, HostSlotsParams, HostState, KeepFreeOptions, Lend, LendAnswer, LendRequest, Queued, ReclaimAction, ShrinkOutcome, SlotCheckout,
+  SlotChoice, SlotMiss, changes_run, checkout, clean_idle_slots, clean_slot, fill, give_back, give_back_run, keep_free, lend, lend_waiting, read_host_slots, reclaim,
+  relieve_across, relieve_host_slots, set_limit, shrink, snapshot_run, unpin,
 };
 #[cfg(unix)]
 use lease_pool::lease::Ahead;
@@ -94,6 +94,7 @@ pub(crate) fn lend_to(params: &HostSlotsParams<'_>, run: &str, affinity: Option<
       pid,
       process_started: process_started(pid),
       affinity,
+      pin: None,
     },
   )
   .unwrap()
@@ -117,6 +118,7 @@ fn lend_to_gone(params: &HostSlotsParams<'_>, run: &str) -> Lend {
         pid,
         process_started,
         affinity: None,
+        pin: None,
       },
     )
     .unwrap(),
@@ -277,6 +279,212 @@ fn a_run_gets_the_slot_of_its_affinity_else_the_one_used_longest_ago_else_waits_
   };
   assert_eq!(late.n, 2);
   assert_eq!(table(fixture).queue, []);
+}
+
+/// The lend of `run` of the checkout `affinity` that asks for a pin of its lease
+fn pin_to(params: &HostSlotsParams<'_>, run: &str, affinity: &str) -> LendAnswer {
+  let pid = std::process::id();
+  lend(
+    params,
+    &LendRequest {
+      run,
+      pid,
+      process_started: process_started(pid),
+      affinity: Some(affinity),
+      pin: Some("the lease agent-a"),
+    },
+  )
+  .unwrap()
+}
+
+/// The first run of a pin takes an idle slot and pins it; each later run of the pin waits for that slot alone, while
+/// the runs of other checkouts take the other slots and never the pinned one, even when it is the only idle slot; the
+/// waiting run says which run of its lease holds the slot, and gets it at its give-back, ahead of runs that waited longer
+#[test_log::test]
+fn a_pin_keeps_one_slot_for_the_runs_of_its_lease_and_no_other_checkout_takes_it() {
+  let host = Host::filled(2);
+  let (fixture, context, params) = host.parts();
+
+  let gate = lent(pin_to(&params, "gate", "checkout-a"));
+  assert!(gate.pinned, "the first run of the pin pins its slot");
+  let pin = table(fixture).slots.iter().find(|slot| slot.n == gate.n).and_then(|slot| slot.pin.clone()).expect("a pin");
+  assert_eq!((pin.affinity.as_str(), pin.by.as_str()), ("checkout-a", "the lease agent-a"));
+  let LendAnswer::Queued(focused) = pin_to(&params, "focused", "checkout-a") else {
+    panic!("the run of the pin waits for its slot, never another one")
+  };
+  let wait = focused.pinned.expect("a wait for the slot of the pin");
+  assert_eq!((wait.n, wait.holder.map(|(run, _)| run)), (gate.n, Some("gate".to_owned())));
+  let other = lent(lend_to(&params, "other", Some("checkout-b")));
+  assert_ne!(other.n, gate.n, "another checkout takes the other slot");
+  assert!(!other.pinned);
+  give_back(&context.git, &params, other.n, "other").unwrap();
+
+  give_back(&context.git, &params, gate.n, "gate").unwrap();
+  assert!(matches!(lend_to(&params, "stranger", Some("checkout-c")), LendAnswer::Lent(lend) if lend.n == other.n));
+  let LendAnswer::Queued(behind) = lend_to(&params, "late", Some("checkout-d")) else {
+    panic!("the idle pinned slot is no slot for another checkout")
+  };
+  assert_eq!((behind.ahead, behind.pinned), (0, None), "the run of the pin waits for nobody's slot");
+  let again = lent(pin_to(&params, "focused", "checkout-a"));
+  assert_eq!((again.n, again.pinned, again.choice), (gate.n, true, Some(SlotChoice::Affinity)));
+  assert_eq!(table(fixture).pin_waits.len(), 0, "the run of the pin left its wait");
+}
+
+/// A pin lives 6 hours after its last run, then any run takes its slot; the end of its lease unpins it at once; a run
+/// without a pin of its lease, or one of a pin whose slot is gone, pins a slot anew
+#[test_log::test]
+fn a_pin_lapses_six_hours_after_its_last_run_and_the_end_of_its_lease_unpins_it() {
+  let host = Host::filled(1);
+  let (fixture, context, params) = host.parts();
+  let first = lent(pin_to(&params, "gate", "checkout-a"));
+  give_back(&context.git, &params, first.n, "gate").unwrap();
+  assert!(
+    matches!(lend_to(&params, "stranger", Some("checkout-b")), LendAnswer::Queued(_)),
+    "a live pin keeps its slot"
+  );
+  edit_table(fixture, |table| {
+    let last = table["slots"][0]["pin"]["last_ms"].as_u64().unwrap();
+    table["slots"][0]["pin"]["last_ms"] = Value::from(last - 6 * 3_600_000);
+  });
+  let taken = lent(lend_to(&params, "stranger", Some("checkout-b")));
+  assert!(!taken.pinned, "a lapsed pin is none");
+  assert_eq!(table(fixture).slots[0].pin, None, "the lend took the lapsed pin away");
+  give_back(&context.git, &params, taken.n, "stranger").unwrap();
+
+  let pinned = lent(pin_to(&params, "gate-2", "checkout-a"));
+  assert!(pinned.pinned);
+  give_back(&context.git, &params, pinned.n, "gate-2").unwrap();
+  assert_eq!(unpin(&params, "checkout-a").unwrap(), Some(pinned.n));
+  assert_eq!(unpin(&params, "checkout-a").unwrap(), None, "a second unpin finds none");
+  assert!(
+    matches!(lend_to(&params, "stranger-2", Some("checkout-b")), LendAnswer::Lent(_)),
+    "the slot is the pool's again"
+  );
+}
+
+/// The idle clean never touches the slot of a live pin, and cleans it once the pin lapsed
+#[test_log::test]
+fn the_idle_clean_keeps_the_slot_of_a_live_pin_hot() {
+  let host = Host::filled(1);
+  let (fixture, context, params) = host.parts();
+  git(&fixture.repo, &["config", "branchdeck.leaseMinFree", "0"]);
+  let slot = lent(pin_to(&params, "gate", "checkout-a"));
+  let cache = Path::new(&slot.path).join("out/cache");
+  std::fs::create_dir_all(cache.parent().unwrap()).unwrap();
+  std::fs::write(&cache, "x\n").unwrap();
+  give_back(&context.git, &params, slot.n, "gate").unwrap();
+  let returned = table(fixture).slots[0].returned.expect("a give-back records when");
+  let hour = 3_600_000;
+  assert!(
+    clean_idle_slots(&context.git, &params, returned + 5 * hour + 59 * 60_000).unwrap().is_empty(),
+    "the pin lives"
+  );
+  git(&fixture.repo, &["config", "branchdeck.hostSlotIdleClean", "1h"]);
+  assert!(
+    clean_idle_slots(&context.git, &params, returned + 2 * hour).unwrap().is_empty(),
+    "a live pin, whatever the idle clean"
+  );
+  assert!(cache.exists());
+  assert_eq!(clean_idle_slots(&context.git, &params, returned + 6 * hour).unwrap().len(), 1, "the pin lapsed");
+  assert!(!cache.exists());
+}
+
+/// A relief takes the slot of a live pin after every other idle slot, and only below half of the minimum free space: a
+/// volume a little below the minimum keeps the warm tree of the series and cleans the unpinned slot
+#[test_log::test]
+fn a_relief_takes_the_slot_of_a_live_pin_last_and_only_below_half_of_the_minimum() {
+  let host = Host::filled(2);
+  let (_, context, params) = host.parts();
+  let pinned = lent(pin_to(&params, "gate", "checkout-a"));
+  give_back(&context.git, &params, pinned.n, "gate").unwrap();
+  std::thread::sleep(Duration::from_millis(5));
+  let plain = lent(lend_to(&params, "other", Some("checkout-b")));
+  give_back(&context.git, &params, plain.n, "other").unwrap();
+  let relieved = |free: u64| {
+    relieve_host_slots(&context.git, &params, (None, &ReliefRound::default()), 1000, &|_| Some(free))
+      .unwrap()
+      .map_or_else(Vec::new, |relieved| relieved.host_slots.iter().map(|slot| slot.n).collect::<Vec<u32>>())
+  };
+  assert_eq!(relieved(700), [plain.n], "below the minimum, above its half: the pinned slot stays warm");
+  assert_eq!(relieved(400), [plain.n, pinned.n], "below half: the pinned slot goes too, after the unpinned one");
+}
+
+/// The relief of every pool of a volume (`relieve_across`) takes the idle host slot used longest ago first, whatever its
+/// repository: the pool that comes first in the list loses its slot only when it is the colder one
+#[test_log::test]
+fn a_relief_across_the_pools_takes_the_coldest_slot_first_whatever_its_repository() {
+  let (first, second) = (Host::filled(1), Host::filled(1));
+  let order = |older: &Host, newer: &Host| {
+    for host in [older, newer] {
+      let (_, context, params) = host.parts();
+      let slot = lent(lend_to(&params, "run", None));
+      give_back(&context.git, &params, slot.n, "run").unwrap();
+      std::thread::sleep(Duration::from_millis(5));
+    }
+    for host in [first.parts().0, second.parts().0] {
+      git(&host.repo, &["config", "branchdeck.leaseMinFree", "1000"]);
+    }
+    let pools = [first.parts(), second.parts()].map(|(_, context, params)| HostPool { git: &context.git, params });
+    relieve_across(&pools, &|_| Some(0)).unwrap().slots.iter().map(|(index, _)| *index).collect::<Vec<usize>>()
+  };
+  assert_eq!(order(&second, &first), [1, 0], "the slot of the second pool was used longer ago");
+  assert_eq!(order(&first, &second), [0, 1]);
+}
+
+/// A fill keeps a slot for each live pin and one unpinned slot beside them, past `branchdeck.hostSlots` up to
+/// `branchdeck.hostSlotsMax`, and only while the volume has room for each new one beside `branchdeck.leaseMinFree`
+/// (`branchdeck.hostSlotReserve` each)
+#[test_log::test]
+fn a_fill_keeps_a_slot_for_each_pin_and_one_beside_them_up_to_the_max_while_the_volume_has_room() {
+  let host = Host::filled(1);
+  let (fixture, context, params) = host.parts();
+  git(&fixture.repo, &["config", "branchdeck.leaseMinFree", "0"]);
+  git(&fixture.repo, &["config", "branchdeck.hostSlotReserve", "1"]);
+  let count = || table(fixture).slots.len();
+  assert!(fill(&context.git, &params, None).unwrap().is_empty(), "no pin, no slot past hostSlots");
+  let a = lent(pin_to(&params, "a", "checkout-a"));
+  assert!(fill(&context.git, &params, None).unwrap().is_empty(), "without hostSlotsMax, none past hostSlots");
+  git(&fixture.repo, &["config", "branchdeck.hostSlotsMax", "3"]);
+  assert_eq!(fill(&context.git, &params, None).unwrap().len(), 1, "a pin and one slot beside it");
+  assert_eq!(count(), 2);
+  let pid = std::process::id();
+  let b = lent(
+    lend(
+      &params,
+      &LendRequest {
+        run: "b",
+        pid,
+        process_started: process_started(pid),
+        affinity: Some("checkout-b"),
+        pin: Some("the lease agent-b"),
+      },
+    )
+    .unwrap(),
+  );
+  assert_ne!(a.n, b.n);
+  assert_eq!(fill(&context.git, &params, None).unwrap().len(), 1, "two pins and one beside them");
+  assert_eq!(count(), 3);
+  let c = lent(
+    lend(
+      &params,
+      &LendRequest {
+        run: "c",
+        pid,
+        process_started: process_started(pid),
+        affinity: Some("checkout-c"),
+        pin: Some("the lease agent-c"),
+      },
+    )
+    .unwrap(),
+  );
+  assert!(c.pinned);
+  assert!(fill(&context.git, &params, None).unwrap().is_empty(), "at hostSlotsMax");
+  for (n, run) in [(a.n, "a"), (b.n, "b"), (c.n, "c")] {
+    give_back(&context.git, &params, n, run).unwrap();
+  }
+  git(&fixture.repo, &["config", "branchdeck.hostSlotsMax", "5"]);
+  git(&fixture.repo, &["config", "branchdeck.hostSlotReserve", "1P"]);
+  assert!(fill(&context.git, &params, None).unwrap().is_empty(), "no room on the volume for a new slot");
 }
 
 /// Each lend says how it chose its slot, as it happened: the slot no run used is another idle slot, a run after a wait
@@ -908,6 +1116,7 @@ fn the_keeper_prunes_ahead_of_the_minimum_and_keeps_the_free_slot_of_the_next_ge
     skip_ahead,
     cached_build: None,
     space: Some(&space),
+    skip_host_slots: false,
   };
   let keep = || keep_free(&context.git, &params, &mut ReliefRound::default(), &options(false)).unwrap();
   let untouched = || stale.iter().all(|unit| unit.exists()) && free.iter().all(|slot| ShrinkFixture::unit(slot).exists());
@@ -1005,6 +1214,7 @@ fn a_prune_ahead_that_ends_below_the_minimum_leaves_the_host_slots_to_the_next_r
     skip_ahead: false,
     cached_build: None,
     space: Some(&space),
+    skip_host_slots: false,
   };
 
   let relieved = keep_free(&context.git, &params, &mut ReliefRound::default(), &options).unwrap().expect("a prune ahead");
@@ -1453,6 +1663,7 @@ fn a_lend_that_waits_gets_the_slot_once_it_is_given_back() {
     pid,
     process_started: process_started(pid),
     affinity: None,
+    pin: None,
   };
   let queue = || table(fixture).queue.into_iter().map(|ticket| ticket.run).collect::<Vec<_>>();
   let quiet = |_: &Queued, _: Duration| {};
@@ -1481,6 +1692,7 @@ fn a_lend_that_waits_gets_the_slot_once_it_is_given_back() {
     pid: child_pid,
     process_started: process_started(child_pid),
     affinity: None,
+    pin: None,
   };
   let refused = std::thread::scope(|scope| {
     let waiting = scope.spawn(|| lend_waiting(&context.git, params, &gone, Duration::from_secs(120), &quiet));
@@ -1507,6 +1719,7 @@ fn a_waiting_lend_gives_back_an_abandoned_slot_itself() {
     pid,
     process_started: process_started(pid),
     affinity: None,
+    pin: None,
   };
   let quiet = |_: &Queued, _: Duration| {};
   // a limit no run reaches: no file event tells that a process ended, so without its own give-back the wait would end

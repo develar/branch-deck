@@ -3515,7 +3515,8 @@ start. The give-back runs off the client's path:
    again, so a give-back alone never cleans it: on the Studio on 2026-11-12 four host slots of accio held 20 to 50 GB
    each of `.bench` with 350 GB free. The keeper applies the clean rules of a slot that waited idle
    `branchdeck.hostSlotIdleClean` since its last run, 6 hours without it, when no clean came after that run
-   (`host_slots::clean_idle_slots`, on the relief's thread before `keep_free`). The runs of one session in a row find
+   (`host_slots::clean_idle_slots`, on the relief's thread before `keep_free`), but the slot of a live pin, which stays
+   hot while its lease lives (`HostSlot::live_pin`). The runs of one session in a row find
    the caches warm (the base index of an A/B of one affinity), a night does not; `0` keeps them until a give-back
    finds the rules due. A table written before `returned` takes the start of the slot's last lend for it, when no clean
    came after that lend.
@@ -3524,9 +3525,11 @@ The give-back cleans one slot at a time, and only the slot of a run that just en
 steps a get takes below the minimum free space (the trim, the shrink, the eviction) never take one, and an idle slot
 that no run gets again keeps its build output and its Bazel output bases. On the Studio on 2026-11-07, four host slots
 of idea-1 held 412 GB of output bases, and the disk filled with `branchdeck.leaseMinFree` set. So the keeper relieves
-the host slots itself (`host_slots::relieve_host_slots`, after `relieve_core` in `keep_free`). Below the minimum after
-the steps of the pools, it takes the idle host slots of its repository one by one, the one used longest ago first, as
-`lend` gives them. In each it first applies the clean rules with keep 0 (`shrink::DEEP`, as the shrink of a free slot).
+the host slots itself (`host_slots::relieve_across`, after `relieve_core` in `keep_free` of every repository). Below the
+minimum after the steps of the pools, it takes the idle host slots of every pool of the volume one by one, the one
+used longest ago first whatever its repository, as `lend` gives them, and the slot of a live pin last and only below
+half of the minimum: until 2026-12-01 each repository relieved only its own slots, and the pool whose fill tripped the
+minimum lost its warm trees while the cold slots of the others stayed. In each it first applies the clean rules with keep 0 (`shrink::DEEP`, as the shrink of a free slot).
 Then, below the minimum still, it stops the slot's Bazel servers and deletes its output bases (`trim::trash_bases`, the
 step the trim takes when it removes a slot), and it stops once the volume has the minimum. The slot stays in the pool
 and only its warm build is gone, because a removed slot would cost the next run a fill. The slots used last go last:

@@ -74,8 +74,7 @@ pub(crate) fn wait_in_looks<T, Q>(
 /// at the end of the run takes its ticket out of the queue
 pub(crate) fn lend(
   repo: &Repository,
-  run: &str,
-  affinity: &str,
+  (run, affinity, pin): (&str, &str, Option<&str>),
   wait: Option<Duration>,
   stop: &dyn Fn() -> bool,
   say: &mut dyn FnMut(&str),
@@ -86,6 +85,7 @@ pub(crate) fn lend(
     pid,
     process_started: process_started(pid),
     affinity: Some(affinity),
+    pin,
   };
   let params = repo.params();
   let refused = |error: anyhow::Error| pool_refusal(Code::LeaseFailed, &error);
@@ -167,11 +167,15 @@ pub(crate) fn lent_line(lent: &Lend, repo: &Repository, now_ms: u64) -> String {
     || "new to this checkout".to_owned(),
     |ms| format!("last used by this checkout {} min ago", now_ms.saturating_sub(ms) / 60_000),
   );
-  format!("slot {} of {}: {} ({used})", lent.n, repo_name(repo), lent.path)
+  let pinned = if lent.pinned { ", pinned to this lease" } else { "" };
+  format!("slot {} of {}: {} ({used}{pinned})", lent.n, repo_name(repo), lent.path)
 }
 
 /// `waiting for a host slot of idea-1: 4 of 4 lent (1792-81, …), 1 run(s) ahead`, and the slots in quarantine
 pub(crate) fn waiting_line(queued: &Queued, repo: &Repository) -> String {
+  if let Some(pinned) = &queued.pinned {
+    return lease_pool::host_runs::pinned_line(&repo_name(repo), pinned, lease_pool::host_slots::now_ms());
+  }
   let runs: Vec<&str> = queued.lent.iter().map(|(_, run)| run.as_str()).collect();
   let mut line = format!(
     "waiting for a host slot of {}: {} of {} lent ({}), {} run(s) ahead",

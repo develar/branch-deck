@@ -915,6 +915,12 @@ pub struct LeaseConfig {
   /// `branchdeck.hostSlotIdleClean`, as written (`6h`, `0` for never): how long a host slot waits idle after its last run
   /// before the keeper applies its clean rules (`host_slots::clean_idle_slots`)
   pub host_slot_idle_clean: Option<String>,
+  /// `branchdeck.hostSlotsMax`, as written: how many host slots a fill may keep for the pins of leases, past
+  /// `branchdeck.hostSlots` (`host_slots::fill`); unset: none past it
+  pub host_slots_max: Option<String>,
+  /// `branchdeck.hostSlotReserve`, as written (`60G`): the free bytes beside `branchdeck.leaseMinFree` that a fill keeps
+  /// for each slot it adds past `branchdeck.hostSlots`
+  pub host_slot_reserve: Option<String>,
   /// `branchdeck.hostCores`, as written: the cores that the heavy runs of `brd-host` share on this host, in place of the
   /// cores the system counts (`host_turn`)
   pub host_cores: Option<String>,
@@ -970,7 +976,7 @@ pub fn lease_config(git_executor: &GitCommandExecutor, repository: &str) -> Resu
         "--show-scope",
         "--get-regexp",
         &format!(
-          r"^(branchdeck\.leasepool|branchdeck\.leaseminfree|branchdeck\.leasemaxslots|branchdeck\.leasemaintenance|branchdeck\.hostslots|branchdeck\.hostslotmaxsize|branchdeck\.hostslotidleclean|branchdeck\.hostcores|branchdeck\.hostunmeasuredcores|branchdeck\.hostjobs|branchdeck\.leasenoteskeep|branchdeck\.leaseidlechangesafter|branchdeck\.leasepreservemax|branchdeck\.agentpullrequest|branchdeck\.landing|checkout\.workers|status\.showuntrackedfiles|core\.filemode|core\.symlinks|{LFS_KEYS})$"
+          r"^(branchdeck\.leasepool|branchdeck\.leaseminfree|branchdeck\.leasemaxslots|branchdeck\.leasemaintenance|branchdeck\.hostslots|branchdeck\.hostslotmaxsize|branchdeck\.hostslotidleclean|branchdeck\.hostslotsmax|branchdeck\.hostslotreserve|branchdeck\.hostcores|branchdeck\.hostunmeasuredcores|branchdeck\.hostjobs|branchdeck\.leasenoteskeep|branchdeck\.leaseidlechangesafter|branchdeck\.leasepreservemax|branchdeck\.agentpullrequest|branchdeck\.landing|checkout\.workers|status\.showuntrackedfiles|core\.filemode|core\.symlinks|{LFS_KEYS})$"
         ),
       ],
       repository,
@@ -992,6 +998,8 @@ pub fn lease_config(git_executor: &GitCommandExecutor, repository: &str) -> Resu
       "branchdeck.hostslots" if !value.is_empty() => config.host_slots = Some(value.to_string()),
       "branchdeck.hostslotmaxsize" if !value.is_empty() => config.host_slot_max_size = Some(value.to_string()),
       "branchdeck.hostslotidleclean" if !value.is_empty() => config.host_slot_idle_clean = Some(value.to_string()),
+      "branchdeck.hostslotsmax" if !value.is_empty() => config.host_slots_max = Some(value.to_string()),
+      "branchdeck.hostslotreserve" if !value.is_empty() => config.host_slot_reserve = Some(value.to_string()),
       "branchdeck.leasenoteskeep" if !value.is_empty() => config.notes_keep = Some(value.to_string()),
       "branchdeck.leaseidlechangesafter" if !value.is_empty() => config.idle_changes_after = Some(value.to_string()),
       "branchdeck.leasepreservemax" if !value.is_empty() => config.preserve_max = Some(value.to_string()),

@@ -28,6 +28,13 @@ fn names(files: &RunFiles) -> Vec<String> {
   names
 }
 
+/// The host file of `GONE` in the config of `setup`: an address that no agent listens on
+fn write_gone_host(setup: &Setup) {
+  let mut gone = host_file_of(GONE, &setup.agent, vec![SocketAddr::from(([127, 0, 0, 1], 9))]);
+  gone.port = 9;
+  setup.config.write_host(&gone).unwrap();
+}
+
 /// Only the runs without an end are cancelled, each on the host that its record names, the hosts in parallel: the agent
 /// that took the cancel, a run that the agent no longer knows and a run that ended there are cancelled, and their records
 /// go, but the record of a run whose end another process holds the lock of. A run that the agent does not know whose
@@ -54,9 +61,7 @@ async fn only_the_runs_without_an_end_are_cancelled_and_a_silent_host_keeps_its_
       }
     })
   });
-  let mut gone = host_file_of(GONE, &setup.agent, vec![SocketAddr::from(([127, 0, 0, 1], 9))]);
-  gone.port = 9;
-  setup.config.write_host(&gone).unwrap();
+  write_gone_host(&setup);
   let files = RunFiles::new(&host_runs_dir(&setup.repo.path().join(".git"))).unwrap();
   record(&files, "1-1", ALIAS, true);
   record(&files, "2-2", ALIAS, false);
@@ -178,4 +183,39 @@ async fn a_checkout_without_run_records_connects_to_no_host() {
   assert_eq!(answer, Unfinished::default());
   assert_eq!(setup.agent.requests(), Vec::new());
   assert!(!host_runs_dir(&setup.repo.path().join(".git")).exists());
+}
+
+/// The end of a lease unpins the checkout on each host where it pinned a slot, beside its runs: the note of the pin goes
+/// once the host took the unpin, and an agent without pins has none to take; a host that does not answer keeps its note
+/// for the next end
+#[tokio::test(start_paused = true)]
+async fn the_end_of_a_lease_unpins_its_slot_on_each_host_of_its_pins() {
+  let unpinned: &'static std::sync::Mutex<Vec<String>> = crate::testkit::leak(std::sync::Mutex::default());
+  let hello = crate::testkit::Hello {
+    features: vec!["pin".to_owned()],
+    ..crate::testkit::Hello::default()
+  };
+  let setup = Setup::with_hello(hello, move |request, channel| {
+    Box::pin(async move {
+      if let Request::Unpin { affinity } = request {
+        unpinned.lock().unwrap().push(affinity.clone());
+        let _ = channel
+          .send(&Reply::Done {
+            message: format!("unpinned slot 1 of {affinity}"),
+          })
+          .await;
+      }
+    })
+  });
+  write_gone_host(&setup);
+  let files = RunFiles::new(&host_runs_dir(&setup.repo.path().join(".git"))).unwrap();
+  files.write_pin(ALIAS, "checkout-0123456789ab").unwrap();
+  files.write_pin(GONE, "checkout-0123456789ab").unwrap();
+  let processes = FakeProcesses::default();
+  let client = setup.client(&processes, &|_| {}, &calm);
+  let answer = client.cancel_unfinished(setup.repo.path(), Duration::from_secs(5)).await.unwrap();
+  assert_eq!(*unpinned.lock().unwrap(), ["checkout-0123456789ab"]);
+  let done: Vec<(&str, bool)> = answer.unpinned.iter().map(|host| (host.host.as_str(), host.done)).collect();
+  assert_eq!(done, [(GONE, false), (ALIAS, true)]);
+  assert_eq!(names(&files), [format!("{GONE}.pin")], "the note of the host that did not answer stays");
 }

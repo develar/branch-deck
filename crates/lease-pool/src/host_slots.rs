@@ -20,6 +20,14 @@
 //! A host slot is a lease, so the trim, the shrink and the eviction of a get below the minimum free space never take
 //! one: below `branchdeck.leaseMinFree` the keeper relieves the idle host slots itself (`relieve_host_slots`), their
 //! clean rules with keep 0, then their Bazel output bases, used longest ago first.
+//!
+//! A slot can be pinned to the checkout of a lease of a client (`Pin`, `LendRequest::pin`, `[host] pin = true` of the
+//! repository): the first run of the checkout that asks for a pin takes an idle unpinned slot and pins it, each later
+//! one waits for that slot alone, and a run of another checkout never takes it, so one series keeps one warm tree. A
+//! pin lives while its slot is lent and for [`PIN_TTL`] (6 hours) after its last run gave it back, or until its client
+//! unpins it at the end of its lease (`unpin`). A slot of a live pin is hot: the idle clean never touches it, and a
+//! relief takes it only below half of `branchdeck.leaseMinFree`. A fill keeps one unpinned slot beside the pins, up to
+//! `branchdeck.hostSlotsMax`, while the volume keeps room for it (`fill`).
 
 use crate::free_space::{SpaceOf, available_bytes};
 use crate::get_queue::QueueTiming;
@@ -63,6 +71,12 @@ const STATE_FILE: &str = "host-slots.json";
 const LOCK_FILE: &str = "host-slots.lock";
 /// The host slots of a repository without `branchdeck.hostSlots`
 pub const DEFAULT_HOST_SLOTS: u32 = 4;
+/// How long a pin lives after its last run gave its slot back (`Pin::is_live`): the idle clean of a slot comes after the
+/// same 6 hours, so a pin of a lease that its client never unpinned holds no slot past a night
+pub const PIN_TTL: Duration = Duration::from_hours(6);
+/// The bytes that a fill keeps free beside `branchdeck.leaseMinFree` for each slot it adds past `branchdeck.hostSlots`,
+/// without `branchdeck.hostSlotReserve`: about one slot of a large repository, so a new slot never eats the minimum
+const SLOT_RESERVE: u64 = 60 << 30;
 /// Without `branchdeck.hostSlotMaxSize`, an idle slot is cleaned after this many runs …
 const CLEAN_AFTER_RUNS: u32 = 50;
 /// … or this long after its last clean
@@ -102,6 +116,31 @@ pub struct HostSlots {
   /// live one, and a gone one does not count
   #[serde(default, skip_serializing_if = "Vec::is_empty")]
   pub users: Vec<Owner>,
+  /// The runs of the queue that wait for the slot of their pin, by the run: they wait for that slot alone, and the
+  /// runs behind them do not wait for them
+  #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+  pub pin_waits: std::collections::BTreeMap<String, u32>,
+}
+
+/// The pin of a slot to the checkout of a lease (`LendRequest::pin`)
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Pin {
+  /// The affinity of the checkout (`checkout-<12 hex>`)
+  pub affinity: String,
+  /// Who asked for it, as the client names its lease: `the lease <holder>`
+  pub by: String,
+  /// When the first run pinned it, in Unix milliseconds
+  pub since_ms: u64,
+  /// When a run of the pin last took or gave back the slot, in Unix milliseconds
+  pub last_ms: u64,
+}
+
+impl Pin {
+  /// Whether the pin holds its slot at `now_ms`: while the slot is lent to a run (`lent`), and for [`PIN_TTL`] after
+  /// the last run of the pin
+  pub fn is_live(&self, lent: bool, now_ms: u64) -> bool {
+    lent || now_ms.saturating_sub(self.last_ms) < u64::try_from(PIN_TTL.as_millis()).unwrap_or(u64::MAX)
+  }
 }
 
 /// What `ensure_host_git` left in the table
@@ -148,7 +187,18 @@ pub struct HostSlot {
   /// gets it first, with the outputs of its last run
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub affinity: Option<String>,
+  /// The pin of the slot to the checkout of a lease ([`Pin`]); a pin past its life counts as none, and the next lend
+  /// takes it away
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub pin: Option<Pin>,
   pub state: HostState,
+}
+
+impl HostSlot {
+  /// The pin of the slot that lives at `now_ms`
+  pub fn live_pin(&self, now_ms: u64) -> Option<&Pin> {
+    self.pin.as_ref().filter(|pin| pin.is_live(matches!(self.state, HostState::Lent(_)), now_ms))
+  }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -414,6 +464,9 @@ pub struct LendRequest<'a> {
   pub process_started: Option<u64>,
   /// `checkout-<12 hex>` of the client's checkout
   pub affinity: Option<&'a str>,
+  /// The pin that the run asks for, as its client names its lease (`the lease <holder>`): its checkout keeps one slot,
+  /// and the run waits for it rather than take another ([`lend`]); `None`, or a run without an affinity, pins nothing
+  pub pin: Option<&'a str>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -448,6 +501,8 @@ pub struct Lend {
   /// Why a lend of `SlotChoice::Idle` found no idle slot of the affinity, as the table shows it at the lend; `None` for
   /// a hit and a repeat
   pub missed: Option<SlotMiss>,
+  /// The slot is pinned to the checkout of the run: by this lend, or by an earlier run of its pin
+  pub pinned: bool,
 }
 
 /// Why a lend found no idle slot whose last lend had the affinity of the run. The table keeps only the last affinity of
@@ -523,6 +578,17 @@ pub struct Queued {
   pub quarantined: Vec<(u32, Vec<HostProcess>)>,
   /// Homebrew installs or upgrades git, by this command: no run gets a slot meanwhile
   pub git_upgrading: Option<String>,
+  /// The slot of the pin of the run that it waits for, and the run that has it; `None` for a run without a pin
+  pub pinned: Option<PinnedWait>,
+}
+
+/// The slot of its pin that a queued run waits for (`Queued::pinned`)
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PinnedWait {
+  pub n: u32,
+  /// The run that holds the slot and the start of its lend in Unix milliseconds; `None` when it is not lent (its
+  /// give-back, a clean, a quarantine)
+  pub holder: Option<(String, u64)>,
 }
 
 /// Lend a slot to the run of `request`, or put it in the queue. Under the lock of the table, without git: the tickets of
@@ -566,11 +632,21 @@ pub fn lend(params: &HostSlotsParams<'_>, request: &LendRequest<'_>) -> Result<L
         waited: false,
         cleaned: false,
         missed: None,
+        pinned: slot.pin.is_some(),
       }));
     }
+    let now = now_ms();
+    // a pin past its life is no pin, and the waits of gone tickets go with them
+    for slot in &mut table.slots {
+      if slot.pin.is_some() && slot.live_pin(now).is_none() {
+        slot.pin = None;
+      }
+    }
+    let live: HashSet<String> = table.queue.iter().map(|ticket| ticket.run.clone()).collect();
+    table.pin_waits.retain(|run, _| live.contains(run));
     let queued_before = table.queue.iter().position(|ticket| ticket.run == request.run);
     let waited = queued_before.is_some();
-    let position = queued_before.unwrap_or_else(|| {
+    let at = queued_before.unwrap_or_else(|| {
       table.queue.push(Ticket {
         run: request.run.to_string(),
         pid: request.pid,
@@ -578,19 +654,33 @@ pub fn lend(params: &HostSlotsParams<'_>, request: &LendRequest<'_>) -> Result<L
       });
       table.queue.len() - 1
     });
-    let idle: Vec<usize> = (0..table.slots.len())
-      .filter(|&index| table.slots[index].state == HostState::Idle && ready.contains(&table.slots[index].lease_id))
-      .collect();
-    if git_upgrading.is_none() && idle.len() > position {
-      let affine = |index: &&usize| request.affinity.is_some() && table.slots[**index].affinity.as_deref() == request.affinity;
-      let (index, choice, missed) = match idle.iter().find(affine) {
-        Some(&index) => (index, SlotChoice::Affinity, None),
-        None => (
-          idle.iter().min_by_key(|&&index| table.slots[index].used).copied().unwrap_or(idle[0]),
-          SlotChoice::Idle,
-          Some(miss_of(&table.slots, request.affinity)),
-        ),
-      };
+    // the runs ahead that wait for a slot of the pool: a run that waits for the slot of its pin waits for nobody's
+    let position = table.queue[..at].iter().filter(|ticket| !table.pin_waits.contains_key(&ticket.run)).count();
+    let pinning = request.pin.zip(request.affinity);
+    let own_pin = pinning.and_then(|(_, affinity)| table.slots.iter().position(|slot| slot.pin.as_ref().is_some_and(|pin| pin.affinity == affinity)));
+    let is_ready = |slot: &HostSlot| slot.state == HostState::Idle && ready.contains(&slot.lease_id);
+    let chosen = if let Some(index) = own_pin {
+      // the slot of the pin, whatever waits before it, and no other
+      table.pin_waits.insert(request.run.to_string(), table.slots[index].n);
+      (git_upgrading.is_none() && is_ready(&table.slots[index])).then_some((index, SlotChoice::Affinity, None))
+    } else {
+      // an idle slot that no live pin holds, in the order of the queue
+      let idle: Vec<usize> = (0..table.slots.len())
+        .filter(|&index| is_ready(&table.slots[index]) && table.slots[index].pin.is_none())
+        .collect();
+      (git_upgrading.is_none() && idle.len() > position).then(|| {
+        let affine = |index: &&usize| request.affinity.is_some() && table.slots[**index].affinity.as_deref() == request.affinity;
+        match idle.iter().find(affine) {
+          Some(&index) => (index, SlotChoice::Affinity, None),
+          None => (
+            idle.iter().min_by_key(|&&index| table.slots[index].used).copied().unwrap_or(idle[0]),
+            SlotChoice::Idle,
+            Some(miss_of(&table.slots, request.affinity)),
+          ),
+        }
+      })
+    };
+    if let Some((index, choice, missed)) = chosen {
       let slot = &mut table.slots[index];
       let last_used_by_affinity = slot.used.filter(|_| request.affinity.is_some() && slot.affinity.as_deref() == request.affinity);
       // a give-back sets `returned`, a clean takes it away; a give-back of a build before `returned` left none, and then
@@ -605,6 +695,16 @@ pub fn lend(params: &HostSlotsParams<'_>, request: &LendRequest<'_>) -> Result<L
       });
       slot.used = Some(since_ms);
       slot.affinity = request.affinity.map(str::to_string);
+      if let Some((by, affinity)) = pinning {
+        let pin = slot.pin.get_or_insert_with(|| Pin {
+          affinity: affinity.to_string(),
+          by: by.to_string(),
+          since_ms,
+          last_ms: since_ms,
+        });
+        pin.last_ms = since_ms;
+      }
+      let pinned = slot.pin.is_some();
       let lend = Lend {
         n: slot.n,
         path: slot.path.clone(),
@@ -616,10 +716,23 @@ pub fn lend(params: &HostSlotsParams<'_>, request: &LendRequest<'_>) -> Result<L
         waited,
         cleaned,
         missed,
+        pinned,
       };
-      table.queue.remove(position);
+      table.queue.remove(at);
+      table.pin_waits.remove(request.run);
       return Ok(LendAnswer::Lent(lend));
     }
+    let pinned = table
+      .pin_waits
+      .get(request.run)
+      .and_then(|&n| table.slots.iter().find(|slot| slot.n == n))
+      .map(|slot| PinnedWait {
+        n: slot.n,
+        holder: match &slot.state {
+          HostState::Lent(lent) => Some((lent.run.clone(), lent.since_ms)),
+          _ => None,
+        },
+      });
     Ok(LendAnswer::Queued(Queued {
       ahead: position,
       slots: table.slots.len(),
@@ -640,6 +753,19 @@ pub fn lend(params: &HostSlotsParams<'_>, request: &LendRequest<'_>) -> Result<L
         })
         .collect(),
       git_upgrading,
+      pinned,
+    }))
+  })
+}
+
+/// Takes the pin of the checkout `affinity` from its slot, at the end of its lease: the slot is one of the pool again,
+/// for any run, once its run gave it back. Answers the number of the slot it was pinned to
+pub fn unpin(params: &HostSlotsParams<'_>, affinity: &str) -> Result<Option<u32>> {
+  params.update(|table| {
+    let pinned = table.slots.iter_mut().find(|slot| slot.pin.as_ref().is_some_and(|pin| pin.affinity == affinity));
+    Ok(pinned.map(|slot| {
+      slot.pin = None;
+      slot.n
     }))
   })
 }
@@ -1392,6 +1518,9 @@ fn give_back_core(git_executor: &GitCommandExecutor, params: &HostSlotsParams<'_
     slot.state = HostState::Idle;
     slot.runs_since_clean = slot.runs_since_clean.saturating_add(1);
     slot.returned = Some(now_ms());
+    if let Some(pin) = &mut slot.pin {
+      pin.last_ms = now_ms();
+    }
   })?;
   debug!(slot = %path, "a give-back left the host slot idle");
   let cleaned = match due.as_ref().map(CleanDue::is_due) {
@@ -1700,6 +1829,44 @@ pub struct Filled {
   pub reused: bool,
 }
 
+/// The slots that a fill keeps of `table` at `now_ms`, `(base, max)` its `branchdeck.hostSlots` and
+/// `branchdeck.hostSlotsMax`: the live pins and one unpinned slot beside them, at least `base`, at most `max`; a slot
+/// past those the table has only while `room` says that the volume has room for that many new ones (`room_for`)
+fn sized_count(table: &HostSlots, (base, max): (u32, u32), now_ms: u64, room: impl Fn(u32) -> bool) -> u32 {
+  let pins = u32::try_from(table.slots.iter().filter(|slot| slot.live_pin(now_ms).is_some()).count()).unwrap_or(u32::MAX);
+  let wanted = pins.saturating_add(1).clamp(base, max);
+  // the slots past `base` that the table has already took their room
+  let have = u32::try_from(table.slots.len()).unwrap_or(u32::MAX).max(base);
+  let mut count = base;
+  while count < wanted && (count < have || room(count + 1 - have)) {
+    count += 1;
+  }
+  count
+}
+
+/// Whether a volume with `available` free bytes has room for `extra` new slots: each of `reserve` bytes beside the
+/// minimum `min_free` and one more reserve, so a new slot never brings the volume to its minimum; a volume whose space
+/// is unknown has none
+fn room_for(available: Option<u64>, min_free: u64, reserve: u64, extra: u32) -> bool {
+  available.is_some_and(|free| free >= min_free.saturating_add(reserve.saturating_mul(u64::from(extra) + 1)))
+}
+
+/// A count of the config, `None` when unset
+fn config_count(key: &str, value: Option<&String>) -> Result<Option<u32>> {
+  value
+    .map(|value| {
+      value.parse().map_err(|error: std::num::ParseIntError| {
+        HostSlotRefusal::InvalidConfig {
+          key: key.to_string(),
+          value: value.clone(),
+          reason: error.to_string(),
+        }
+        .into()
+      })
+    })
+    .transpose()
+}
+
 /// Lease the missing host slots, up to `branchdeck.hostSlots` (4 by default) and the limit of the last shrink: each
 /// number reserved as `filling` under the lock of the table, then, without it, the gets of the pool with the holders
 /// `brd-host/<n>` at the HEAD of the host checkout, detached, side by side: a free slot reused at once, the clones one
@@ -1708,11 +1875,25 @@ pub struct Filled {
 /// that get. While a live process upgrades git, it adds none and runs no git: `GitUpgrading`
 pub fn fill(git_executor: &GitCommandExecutor, params: &HostSlotsParams<'_>, progress: Option<&(dyn Fn(u32, GetStep) + Sync)>) -> Result<Vec<Filled>> {
   refuse_while_upgrading(&params.table().read()?)?;
-  let count = slot_count(&lease_config(git_executor, &params.repository.top_level)?)?;
+  let config = lease_config(git_executor, &params.repository.top_level)?;
+  let base = slot_count(&config)?;
+  let max = config_count("branchdeck.hostSlotsMax", config.host_slots_max.as_ref())?.unwrap_or(base).max(base);
+  let reserve = config_size("branchdeck.hostSlotReserve", config.host_slot_reserve.as_ref())?.unwrap_or(SLOT_RESERVE);
+  let min_free = config_size("branchdeck.leaseMinFree", config.min_free.as_ref())?.unwrap_or(0);
   let me = Owner::this();
   let missing: Vec<u32> = params.update(|table| {
     refuse_while_upgrading(table)?;
-    let count = table.limit.map_or(count, |limit| limit.min(count));
+    let room = table
+      .slots
+      .iter()
+      .find(|slot| !slot.path.is_empty())
+      .and_then(|slot| available_bytes(Path::new(&slot.path)))
+      .or_else(|| available_bytes(Path::new(&params.repository.git_common_dir)));
+    // a shrink keeps its limit; else the pins and one slot beside them, while the volume has room
+    let count = table.limit.map_or_else(
+      || sized_count(table, (base, max), now_ms(), |extra| room_for(room, min_free, reserve, extra)),
+      |limit| limit.min(base),
+    );
     let have: HashSet<u32> = table.slots.iter().map(|slot| slot.n).collect();
     let missing: Vec<u32> = (1..=count).filter(|n| !have.contains(n)).collect();
     for &n in &missing {
@@ -1726,6 +1907,7 @@ pub fn fill(git_executor: &GitCommandExecutor, params: &HostSlotsParams<'_>, pro
         returned: None,
         generation: 0,
         affinity: None,
+        pin: None,
         state: HostState::Filling(me.clone()),
       });
     }
@@ -1789,10 +1971,81 @@ pub fn keep_free(git_executor: &GitCommandExecutor, params: &HostSlotsParams<'_>
     round,
     !options.skip_ahead,
   )?;
+  if options.skip_host_slots {
+    return Ok(relieved);
+  }
   let config = lease_config(git_executor, &params.repository.top_level)?;
   let min_free = config_size("branchdeck.leaseMinFree", config.min_free.as_ref())?.unwrap_or(0);
   let available = |path: &Path| options.space.map_or_else(|| available_bytes(path), |space| space(path).map(|space| space.available));
   relieve_host_slots(git_executor, params, (relieved, round), min_free, &available)
+}
+
+/// The host slots of one repository for a relief of every pool of a volume (`relieve_across`)
+pub struct HostPool<'a> {
+  pub git: &'a GitCommandExecutor,
+  pub params: HostSlotsParams<'a>,
+}
+
+/// What `relieve_across` freed: the slots of each pool by its index in `pools`, and the free bytes of the volume before
+/// and after, with the minimum it kept
+#[derive(Debug, Default)]
+pub struct ReliefAcross {
+  pub slots: Vec<(usize, RelievedHostSlot)>,
+  pub required: u64,
+  pub before: Option<u64>,
+  pub after: Option<u64>,
+}
+
+/// The idle host slots of every pool of `pools` on one volume relieved while it has less than the largest
+/// `branchdeck.leaseMinFree` of them: one by one, the slot used longest ago first whatever its repository, so a burst of
+/// one pool empties the coldest slot of the host, never the warm slots of its own pool before the cold ones of another;
+/// the slots of live pins after every other, and only below half of that minimum, as a build that fills the volume
+/// fails every run of the host. Each relief is `relieve_host_slot`'s, as `relieve_host_slots` takes one pool. The keeper
+/// runs it after the steps of the pools (`keep_free` with `skip_host_slots`), with `available` the free bytes of a path
+pub fn relieve_across(pools: &[HostPool<'_>], available: &dyn Fn(&Path) -> Option<u64>) -> Result<ReliefAcross> {
+  let now = now_ms();
+  let mut idle: Vec<(bool, Option<u64>, usize, HostSlot)> = Vec::new();
+  let mut required = 0;
+  let mut volume = None;
+  for (index, pool) in pools.iter().enumerate() {
+    let config = lease_config(pool.git, &pool.params.repository.top_level)?;
+    required = required.max(config_size("branchdeck.leaseMinFree", config.min_free.as_ref())?.unwrap_or(0));
+    let table = pool.params.table().read::<HostSlots>()?;
+    if live_upgrade(&table).is_some() {
+      continue;
+    }
+    for slot in table.slots.into_iter().filter(|slot| slot.state == HostState::Idle && !slot.path.is_empty()) {
+      volume.get_or_insert_with(|| PathBuf::from(&slot.path));
+      idle.push((slot.live_pin(now).is_some(), slot.used, index, slot));
+    }
+  }
+  let Some(volume) = volume.filter(|_| required > 0) else {
+    return Ok(ReliefAcross::default());
+  };
+  let low = || available(&volume).is_some_and(|free| free < required);
+  let hard_low = || available(&volume).is_some_and(|free| free < required / 2);
+  let mut relief = ReliefAcross {
+    required,
+    before: available(&volume),
+    ..ReliefAcross::default()
+  };
+  if !low() {
+    return Ok(relief);
+  }
+  idle.sort_by_key(|(pinned, used, index, slot)| (*pinned, *used, *index, slot.n));
+  let scan = ProcessScan::scan();
+  let mut bases: std::collections::HashMap<usize, Vec<OutputBase>> = std::collections::HashMap::new();
+  for (pinned, _, index, slot) in &idle {
+    if !low() || (*pinned && !hard_low()) {
+      break;
+    }
+    let pool = &pools[*index];
+    // the output bases before any clean: a rule may delete the `bazel-out` links that lead to their root
+    let of_pool = bases.entry(*index).or_insert_with(|| Machine::read(pool.params.repository, pool.params.home).bases);
+    relief.slots.push((*index, relieve_host_slot(pool.git, &pool.params, slot, of_pool, &scan, &low)));
+  }
+  relief.after = available(&volume);
+  Ok(relief)
 }
 
 /// How the relief of the keeper runs (`keep_free`)
@@ -1806,6 +2059,9 @@ pub struct KeepFreeOptions<'a> {
   pub cached_build: Option<&'a CachedBuild<'a>>,
   /// The space of the volume of a path; `None`: `free_space::volume_space`. A test tells a volume of its own
   pub space: Option<&'a SpaceOf<'a>>,
+  /// No relief of the idle host slots of this repository: the keeper relieves the host slots of every pool of the
+  /// volume after the steps of the pools, the coldest first whatever its repository (`relieve_across`)
+  pub skip_host_slots: bool,
 }
 
 /// The clean rules of each idle host slot of `params` that waited `branchdeck.hostSlotIdleClean` (6 hours without it,
@@ -1824,10 +2080,11 @@ pub fn clean_idle_slots(git_executor: &GitCommandExecutor, params: &HostSlotsPar
   // (`cleaned_at` is in seconds, so a clean in the second of the lend counts as after)
   let since = |slot: &HostSlot| slot.returned.or_else(|| slot.used.filter(|&used| slot.cleaned_at < used / 1000));
   let idle_for = |slot: &HostSlot| since(slot).map(|returned| Duration::from_millis(now_ms.saturating_sub(returned)));
+  // a slot of a live pin is hot: its series comes back to it, and only the end of the pin lets it cool
   let candidates: Vec<&HostSlot> = table
     .slots
     .iter()
-    .filter(|slot| slot.state == HostState::Idle && !slot.path.is_empty() && since(slot).is_some())
+    .filter(|slot| slot.state == HostState::Idle && !slot.path.is_empty() && since(slot).is_some() && slot.live_pin(now_ms).is_none())
     .collect();
   if candidates.is_empty() {
     return Ok(Vec::new());
@@ -1910,14 +2167,18 @@ pub fn relieve_host_slots(
   if !low() {
     return Ok(relieved);
   }
+  // the idle slots used longest ago first; the slots of live pins after every other, and only below half of the
+  // minimum, as a build that fills the volume fails every run of the host
+  let now = now_ms();
   let mut idle: Vec<&HostSlot> = table.slots.iter().filter(|slot| slot.state == HostState::Idle && !slot.path.is_empty()).collect();
-  idle.sort_by_key(|slot| (slot.used, slot.n));
+  idle.sort_by_key(|slot| (slot.live_pin(now).is_some(), slot.used, slot.n));
+  let hard_low = || available(&volume).is_some_and(|free| free < min_free / 2);
   // the output bases before any clean: a rule may delete the `bazel-out` links that lead to their root
   let bases = Machine::read(params.repository, params.home).bases;
   let scan = ProcessScan::scan();
   let mut slots = Vec::new();
   for slot in idle {
-    if !low() {
+    if !low() || (slot.live_pin(now).is_some() && !hard_low()) {
       break;
     }
     slots.push(relieve_host_slot(git_executor, params, slot, &bases, &scan, &low));

@@ -106,6 +106,9 @@ pub struct RunRequest<'a> {
   /// The priority of the run inside its group (`--priority`, `RunSpec::priority`); `None`: the priority of the run it
   /// supersedes, else normal
   pub priority: Option<Priority>,
+  /// The lease of the checkout, as a pin names it (`the lease <holder>`), for a repository of `pin = true` in `[host]`
+  /// (`RunSpec::pin`); `None` outside a lease and with `--no-pin`
+  pub pin: Option<&'a str>,
 }
 
 impl RunRequest<'_> {
@@ -369,8 +372,13 @@ impl Client<'_> {
       measure_as: request.measure_as.map(str::to_owned),
       group: request.group.map(str::to_owned),
       priority: request.priority,
+      pin: request.pin.filter(|_| config.pin == Some(true)).map(str::to_owned),
     };
     files.write(&run, &record).map_err(|refusal| before(refusal, &facts))?;
+    if spec.pin.is_some() {
+      // the end of the lease unpins it on this host
+      files.write_pin(alias, request.affinity).map_err(|refusal| before(refusal, &facts))?;
+    }
     // the host of the run, by which a wait, a cancel or a fetch to the name of a set goes to it
     files.write_host(&run, alias).map_err(|refusal| before(refusal, &facts))?;
     facts.run = Some(run.clone());

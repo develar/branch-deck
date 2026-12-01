@@ -182,6 +182,7 @@ async fn run_by(client: &Client<'_>, setup: &Setup, fetch: &[String], options: R
     measure_as: None,
     group: None,
     priority: None,
+    pin: None,
   };
   client.run(ALIAS, &request, options).await
 }
@@ -206,6 +207,7 @@ fn kind(request: &Request) -> &'static str {
     Request::Prioritize { .. } => "prioritize",
     Request::Withdraw { .. } => "withdraw",
     Request::Watch { .. } => "watch",
+    Request::Unpin { .. } => "unpin",
   }
 }
 
@@ -1151,6 +1153,7 @@ async fn a_refusal_of_the_agent_exits_by_how_far_the_run_came() {
     measure_as: None,
     group: None,
     priority: None,
+    pin: None,
   };
   let no_host = Client::new(crate::config::Config::new(dir.path().join("config")), crate::testkit::build(), &processes, &|_| {}, &calm)
     .run(ALIAS, &request, RunOptions::default())
@@ -1298,8 +1301,16 @@ async fn an_exclusive_run_is_a_heavy_one_and_an_agent_before_it_refuses_before_t
 
 /// A fetching agent whose hello names `features`, for a checkout of one commit
 fn agent_of(features: &[&str]) -> Setup {
+  agent_of_config(None, features)
+}
+
+/// `agent_of` whose commit is `.branchdeck.toml` of the text `config`, else another file
+fn agent_of_config(config: Option<&str>, features: &[&str]) -> Setup {
   let repo = TestRepo::new();
-  repo.create_commit("Add a", "a.txt", "a\n");
+  match config {
+    Some(config) => repo.create_commit("Add the config", ".branchdeck.toml", config),
+    None => repo.create_commit("Add a", "a.txt", "a\n"),
+  };
   let hello = Hello {
     features: features.iter().map(|feature| (*feature).to_owned()).collect(),
     ..Hello::default()
@@ -1311,7 +1322,7 @@ fn agent_of(features: &[&str]) -> Setup {
 /// priority `priority`, and the lines it said
 async fn run_named(
   setup: &Setup,
-  (measure_as, group, priority): (Option<&str>, Option<&str>, Option<Priority>),
+  (measure_as, group, priority, pin): (Option<&str>, Option<&str>, Option<Priority>, Option<&str>),
   options: RunOptions,
 ) -> (Result<RunOutcome, RunFailure>, Vec<String>) {
   let said = Said::default();
@@ -1327,6 +1338,7 @@ async fn run_named(
     measure_as,
     group,
     priority,
+    pin,
   };
   let ran = setup.client(&processes, &say, &calm).run(ALIAS, &request, options).await;
   (ran, said.lines())
@@ -1334,12 +1346,12 @@ async fn run_named(
 
 /// A run of `--measure-as` with the command of the tests in the checkout of `setup`, and the lines it said
 async fn run_of_class(setup: &Setup, class: &str) -> (Result<RunOutcome, RunFailure>, Vec<String>) {
-  run_named(setup, (Some(class), None, None), RunOptions::default()).await
+  run_named(setup, (Some(class), None, None, None), RunOptions::default()).await
 }
 
 /// A run of `--group` with the command of the tests in the checkout of `setup`, heavy by `--heavy`, and the lines it said
 async fn run_of_group(setup: &Setup, group: &str) -> (Result<RunOutcome, RunFailure>, Vec<String>) {
-  run_named(setup, (None, Some(group), None), heavy()).await
+  run_named(setup, (None, Some(group), None, None), heavy()).await
 }
 
 /// The options of a run of `--heavy`
@@ -1356,11 +1368,11 @@ fn heavy() -> RunOptions {
 #[tokio::test(start_paused = true)]
 async fn a_run_of_a_priority_names_it_in_the_start_and_an_agent_before_priorities_refuses_it() {
   let setup = agent_of(&["heavy", "exclusive", "measure_as", "group", "priority"]);
-  run_named(&setup, (None, None, Some(Priority::High)), heavy()).await.0.unwrap();
+  run_named(&setup, (None, None, Some(Priority::High), None), heavy()).await.0.unwrap();
   assert_eq!(start_spec(&setup).priority, Some(Priority::High));
 
   let setup = agent_of(&["heavy", "exclusive", "measure_as", "group"]);
-  let failure = run_named(&setup, (None, None, Some(Priority::High)), heavy()).await.0.unwrap_err();
+  let failure = run_named(&setup, (None, None, Some(Priority::High), None), heavy()).await.0.unwrap_err();
   assert_eq!((failure.refusal.code, failure.exit), (Code::BadConfig, Exit::NotRun));
   assert_eq!(
     failure.refusal.message,
@@ -1987,4 +1999,29 @@ async fn run_max_finishes_a_run_that_ends_in_time_as_a_wait_does() {
   assert!(files.read_end(&run).unwrap().expect("the end").forgotten);
   assert_eq!(kinds(&setup).last(), Some(&"forget"));
   assert!(said.lines().iter().any(|line| line.ends_with(&format!("run {run} ended on studio"))), "{:#?}", said.lines());
+}
+
+/// A run of a lease (`RunRequest::pin`) in a repository of `pin = true` in `[host]` asks the agent for the pin of its
+/// lease and notes the host of the pin beside its records, for the end of the lease; a repository without the key
+/// pins nothing, whatever the lease; an agent without the feature `pin` refuses every run of a commit with the key, so
+/// the client refuses before the start
+#[tokio::test(start_paused = true)]
+async fn a_run_of_a_lease_pins_its_slot_in_a_repository_of_pin_and_an_agent_before_pins_refuses_it() {
+  let pinning = agent_of_config;
+  let run_pinned = async |setup: &Setup| run_named(setup, (None, None, None, Some("the lease agent-a")), RunOptions::default()).await.0;
+  let setup = pinning(Some("[host]\npin = true\n"), &["pin"]);
+  run_pinned(&setup).await.unwrap();
+  assert_eq!(start_spec(&setup).pin.as_deref(), Some("the lease agent-a"));
+  let runs = setup.repo.path().join(".git").join(STATE_DIR).join("host/runs");
+  assert_eq!(std::fs::read_to_string(runs.join(format!("{ALIAS}.pin"))).unwrap(), format!("{AFFINITY}\n"));
+
+  let setup = pinning(None, &["pin"]);
+  run_pinned(&setup).await.unwrap();
+  assert_eq!(start_spec(&setup).pin, None, "a repository without `pin` pins nothing");
+
+  let setup = pinning(Some("[host]\npin = true\n"), &["heavy"]);
+  let failure = run_pinned(&setup).await.unwrap_err();
+  assert_eq!((failure.refusal.code, failure.exit), (Code::BadConfig, Exit::NotRun));
+  assert!(failure.refusal.message.contains("predates `pin` of [host]"), "{}", failure.refusal.message);
+  assert!(!kinds(&setup).contains(&"start"), "{:?}", kinds(&setup));
 }

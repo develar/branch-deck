@@ -106,7 +106,13 @@ const RECORDS_UNREADABLE: &str = "records_unreadable";
 /// `records_unreadable`; it never fails the end of the lease
 pub(crate) fn cancel_unfinished_runs(path: &Path, cancel: &HostCancel) -> HostRuns {
   let Unfinished { runs, unreadable } = unfinished_runs(path);
-  let mut answer = if runs.is_empty() { HostRuns::default() } else { cancel_runs(path, cancel, &runs) };
+  // a pin of the checkout on a host goes at the end of its lease too (`<alias>.pin`), whatever its runs
+  let pinned = git_dir_of(path).is_some_and(|git_dir| has_pins(&host_runs_dir(&git_dir)));
+  let mut answer = if runs.is_empty() && !pinned {
+    HostRuns::default()
+  } else {
+    cancel_runs(path, cancel, &runs)
+  };
   answer.not_cancelled.extend(unreadable);
   answer.not_cancelled.sort_by(|a, b| a.run.cmp(&b.run));
   answer
@@ -164,6 +170,15 @@ pub(crate) struct Unfinished {
 /// `<run>.host` in its run records without `<run>.end.json`, as the files table of openspec/specs/cli/host/spec.md
 /// names them. A slot without the directory has none; a directory or a `<run>.host` that cannot be read is no slot
 /// without runs, but an entry of `unreadable`. No git: a read of one directory
+/// Whether the run records of `dir` note a pin of a slot of a host (`<alias>.pin`)
+fn has_pins(dir: &Path) -> bool {
+  std::fs::read_dir(dir).is_ok_and(|entries| {
+    entries
+      .filter_map(Result::ok)
+      .any(|entry| Path::new(&entry.file_name()).extension().is_some_and(|extension| extension == "pin"))
+  })
+}
+
 pub(crate) fn unfinished_runs(path: &Path) -> Unfinished {
   let Some(dir) = git_dir_of(path).map(|git_dir| host_runs_dir(&git_dir)) else {
     return Unfinished::default();
