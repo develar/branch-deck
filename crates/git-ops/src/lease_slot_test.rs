@@ -1,6 +1,6 @@
 use crate::lease_slot::{
   CHANGES_PATCH, CheckoutWorkers, LfsFiles, PreserveRefusal, STAGED_PATCH, SlotMove, UntrackedFiles, attach_new_branch, checkout_slot, clean_cloned_slot, discard_slot_changes,
-  linked_worktree, move_clean_slot, preserve_slot_changes, register_slot, slot_change_entries, unlock_slot,
+  linked_worktree, move_clean_slot, preserve_slot_changes, register_slot, slot_change_entries, unlock_slot, worktrees_under,
 };
 use std::path::{Path, PathBuf};
 use test_utils::git_test_utils::{TestRepo, append_config};
@@ -242,6 +242,60 @@ fn the_clean_of_a_clone_and_a_discard_leave_the_untracked_cache_warm() {
   assert!(warm <= 2, "a status after the discard opened {warm} directories");
 }
 
+/// A cloned slot holds copies of the nested repositories of its template, which `clean -fd` keeps: the clean of a clone
+/// removes them (`clean -ffd`). A discard keeps a nested repository, the work of the holder, and fails naming it
+#[test]
+fn the_clean_of_a_clone_removes_a_nested_repository_and_a_discard_names_it() {
+  let repo = TestRepo::new();
+  repo.create_commit("Initial commit", "README.md", "# Test");
+  let nest = |name: &str| {
+    let nested = repo.path().join(name);
+    std::fs::create_dir_all(&nested).unwrap();
+    repo.git(&["-C", nested.to_str().unwrap(), "init", "--quiet"]);
+    std::fs::write(nested.join("file.txt"), "nested\n").unwrap();
+  };
+
+  nest(".claude/worktrees/copy");
+  std::fs::write(repo.path().join("left.txt"), "left\n").unwrap();
+  let changes = clean_cloned_slot(repo.git_executor(), repo.path_str(), UntrackedFiles::Normal).unwrap();
+  assert_eq!(changes, Vec::<String>::new());
+  assert!(!repo.path().join(".claude/worktrees/copy").exists() && !repo.path().join("left.txt").exists());
+  assert_eq!(repo.git(&["status", "--porcelain", "--untracked-files=all"]), "");
+
+  nest("work");
+  let error = discard_slot_changes(repo.git_executor(), repo.path_str(), UntrackedFiles::Normal).unwrap_err();
+  assert!(format!("{error:#}").contains("e.g. work/"), "{error:#}");
+  assert!(repo.path().join("work/file.txt").exists(), "a discard keeps a nested repository");
+}
+
+/// The linked worktrees below a directory, as their admin directories name them without git: an absolute and a relative
+/// `gitdir` (`--relative-paths`) below it, never one outside it, the directory itself, or one whose directory is gone
+#[test]
+fn the_worktrees_under_a_directory_are_those_its_admin_directories_name_below_it() {
+  let fixture = Fixture::new();
+  let root = fixture.repo.path();
+  let common_dir = root.join(".git");
+  let add = |path: &Path, relative: bool| {
+    let path = path.to_str().unwrap();
+    if relative {
+      fixture.repo.git(&["worktree", "add", "--quiet", "--relative-paths", "--detach", path]);
+    } else {
+      fixture.repo.git(&["worktree", "add", "--quiet", "--detach", path]);
+    }
+  };
+  add(&root.join(".claude/worktrees/a"), false);
+  add(&root.join("build/b"), true);
+  add(&root.join("gone"), false);
+  std::fs::remove_dir_all(root.join("gone")).unwrap();
+  // outside the directory, and the directory itself as the registration of a slot
+  fixture.register(false);
+
+  assert_eq!(worktrees_under(&common_dir, root), [".claude/worktrees/a", "build/b"]);
+  assert_eq!(worktrees_under(&common_dir, &root.join(".claude")), ["worktrees/a"]);
+  assert_eq!(worktrees_under(&common_dir, &fixture.slot), Vec::<String>::new());
+  assert_eq!(worktrees_under(&common_dir, fixture.dir.path()), ["slot"]);
+}
+
 /// The names in the git dir of a worktree, but the private copies of a preserve that are gone again
 fn git_dir_names(git_dir: &Path) -> Vec<String> {
   let mut names: Vec<String> = std::fs::read_dir(git_dir)
@@ -262,7 +316,7 @@ fn the_patches_of_a_slot_carry_its_files_and_its_index_and_leave_its_split_index
   fixture.register(false);
   let slot = fixture.slot.to_str().unwrap();
   let git = fixture.repo.git_executor();
-  checkout_slot(git, slot, &fixture.head, None, CheckoutWorkers::default(), LfsFiles::Content).unwrap();
+  checkout_slot(git, slot, &fixture.head, CheckoutWorkers::default(), LfsFiles::Content).unwrap();
   std::fs::write(fixture.slot.join("README.md"), "# Staged\n").unwrap();
   git.execute_command(&["add", "README.md"], slot).unwrap();
   std::fs::write(fixture.slot.join("README.md"), "# In the file\n").unwrap();

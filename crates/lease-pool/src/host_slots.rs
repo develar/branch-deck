@@ -1239,7 +1239,7 @@ pub fn checkout(git_executor: &GitCommandExecutor, params: &HostSlotsParams<'_>,
         _ => bail!(HostSlotRefusal::NotLent { n, run: run.to_string() }),
       })?;
       debug!(slot = %path, %reason, "git refused the move by the diff: checking out every file");
-      checkout_slot(git_executor, &path, commit, None, config.workers, LfsFiles::Content)?;
+      checkout_slot(git_executor, &path, commit, config.workers, LfsFiles::Content)?;
       SlotCheckout::Forced(reason)
     }
   };
@@ -2264,14 +2264,7 @@ fn return_slot(git_executor: &GitCommandExecutor, params: &HostSlotsParams<'_>, 
   if !slot_changes(git_executor, path, config.untracked)?.is_empty() {
     discard_slot_changes(git_executor, path, config.untracked)?;
   }
-  move_reused_slot(
-    git_executor,
-    path,
-    &lease.source_head,
-    None,
-    config.workers,
-    &|step| debug!(slot = %path, %step, "a shrink"),
-  )?;
+  move_reused_slot(git_executor, path, &lease.source_head, config.workers, &|step| debug!(slot = %path, %step, "a shrink"))?;
   let workspace = RepositoryDirs {
     top_level: path.to_string(),
     git_dir: linked_worktree(Path::new(path)).map_or_default(|worktree| display_path(&worktree.git_dir)),

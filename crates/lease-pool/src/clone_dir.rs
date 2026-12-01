@@ -1,9 +1,10 @@
 //! A copy of a whole directory tree by APFS `clonefile(2)` (macOS): the clone shares the blocks of every file until one
 //! side writes, and keeps the mtime and the size of each file, with new inodes and ctimes. The lease pool (`lease`)
 //! adds a slot this way. Without skips it is one call for the whole tree; with them (the `delete` rules of
-//! `.branchdeck.toml`, `lease_clean::clone_skips`) the directories on the way to a skipped path are made anew and the
-//! rest of each is cloned entry by entry, so a clone of a main checkout leaves out its build output. Elsewhere the call
-//! is unsupported, and the caller checks out instead.
+//! `.branchdeck.toml`, `lease_clean::clone_skips`; the linked worktrees of the repository and the pool inside the
+//! template, `lease::add_cloned_slot`) the directories on the way to a skipped path are made anew and the rest of each
+//! is cloned entry by entry, so a clone of a main checkout leaves out its build output and never copies a worktree that
+//! shares its index with the original. Elsewhere the call is unsupported, and the caller checks out instead.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -18,12 +19,15 @@ pub struct CloneSkips {
 
 impl CloneSkips {
   /// The tree of `skips`: relative, normalized paths (`a/b`), each with the names of its entries that are cloned all
-  /// the same
+  /// the same. A path named twice is left out whole when either names no entry, in any order: a linked worktree at the
+  /// path of a rule is never cloned for the rule's entries
   pub fn new(skips: &[(String, Vec<String>)]) -> Self {
     let mut root = Self::default();
     for (path, except) in skips {
       let node = path.split('/').fold(&mut root, |node, name| node.children.entry(name.to_string()).or_default());
-      node.skipped = Some(except.clone());
+      if node.skipped.as_ref().is_none_or(|kept| !kept.is_empty()) {
+        node.skipped = Some(except.clone());
+      }
     }
     root
   }

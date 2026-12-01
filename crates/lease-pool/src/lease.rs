@@ -37,7 +37,7 @@ use git_executor::git_command_executor::GitCommandExecutor;
 use git_ops::lease_slot::{
   AgentLanding, CheckoutWorkers, LeaseConfig, LfsFiles, NOTES_LINK, SlotMove, UnlandedCommit, UntrackedFiles, attach_new_branch, checkout_slot, clean_cloned_slot,
   detach_slot_head, discard_slot_changes, ignored_paths, is_valid_branch_name, lease_config, linked_worktree, move_clean_slot, move_slot, refresh_cloned_index, register_slot,
-  slot_changes, start_deferred_maintenance, unlock_slot,
+  slot_changes, start_deferred_maintenance, unlock_slot, worktrees_under,
 };
 use git_ops::lfs::{checkout_lfs_files, pull_lfs_files, skips_download_errors};
 use git_ops::revs::{RepositoryDirs, read_head, ref_exists, resolve_commit, short_id};
@@ -1633,7 +1633,6 @@ fn get_lease(git_executor: &GitCommandExecutor, params: &LeaseGetParams<'_>, tak
     Vec::new()
   }));
   skipped_paths.push((NOTES_LINK.to_string(), Vec::new()));
-  let skips = CloneSkips::new(&skipped_paths);
   let mut scan = ProcessScan::scan();
   let holder = scan.session();
   let pid = std::process::id();
@@ -1925,11 +1924,12 @@ fn get_lease(git_executor: &GitCommandExecutor, params: &LeaseGetParams<'_>, tak
           source: params.source,
           template: &template_dir,
           commit: &source_head,
-          branch: params.branch.as_deref(),
           workers: config.workers,
           lfs: if config.lfs.smudge { LfsFiles::Pointers } else { LfsFiles::Content },
           untracked: config.untracked,
-          skips: &skips,
+          rules: &skipped_paths,
+          git_common_dir: &git_common_dir,
+          pool_dir: &pool_dir,
           progress: &report,
         };
         let added = path
@@ -1953,7 +1953,20 @@ fn get_lease(git_executor: &GitCommandExecutor, params: &LeaseGetParams<'_>, tak
             }
             return Err(give_back(&pool, params.lock_timeout, &text, &lease.id, true, error));
           }
-          Err(Added::Registered(error)) => return Err(give_back(&pool, params.lock_timeout, &text, &lease.id, false, error)),
+          Err(Added::Registered(error)) => {
+            let released = release_slot(&pool, params.lock_timeout, &text, &lease.id, false);
+            // under the clones lock, where no other add of the pool runs: the slot holds no work, and it goes now as the
+            // next get that adds a slot would remove it, its registration with it. A process in it (a fresh scan) keeps it
+            if matches!(released, Ok(true)) {
+              let (removed, _) = remove_unfinished_slots(git_executor, &trim_params(params, true), &ProcessScan::scan(), &|slots| {
+                report(GetStep::RemoveUnfinished { slots });
+              });
+              if removed.iter().any(|slot| slot.path == text) {
+                return Err(error.context(format!("The lease was rolled back: the add of {text} failed, and the slot was removed")));
+              }
+            }
+            return Err(rolled_back(&text, released, error));
+          }
         }
         (text, false)
       }
@@ -1988,6 +2001,19 @@ fn get_lease(git_executor: &GitCommandExecutor, params: &LeaseGetParams<'_>, tak
       });
     }
     let seeded = seed(Path::new(source), Path::new(&path), &seeds).map_err(|error| give_back(&pool, params.lock_timeout, &path, &lease.id, false, error))?;
+    // the branch last, so a get that failed before leaves none and its retry with the same name passes
+    if let Some(branch) = &params.branch {
+      attach_new_branch(git_executor, &path, branch, &source_head)
+        .map_err(|error| {
+          // created beside the get since its check
+          if ref_exists(git_executor, &path, &format!("refs/heads/{branch}")) {
+            anyhow!(LeaseRefusal::BranchExists(branch.clone()))
+          } else {
+            error
+          }
+        })
+        .map_err(|error| give_back(&pool, params.lock_timeout, &path, &lease.id, false, error))?;
+    }
     // the notes of an agent's lease, outside the worktree (`lease_notes`); a host slot has none. They never fail the get
     let notes = (!lease.holder.starts_with(HOST_HOLDER_PREFIX))
       .then(|| {
@@ -2083,8 +2109,7 @@ fn stop_reserved_servers(
   })
 }
 
-/// Move the reserved slot `path` to `commit` (`move_reused_slot`), onto the new branch of the get; a failure gives the
-/// slot back
+/// Move the reserved slot `path` to `commit` (`move_reused_slot`), detached; a failure gives the slot back
 fn move_leased_slot(git_executor: &GitCommandExecutor, pool: &Pool, params: &LeaseGetParams<'_>, path: &str, lease_id: &str, commit: &str, workers: CheckoutWorkers) -> Result<()> {
   let report = |step: GetStep| {
     if let Some(progress) = params.progress {
@@ -2095,7 +2120,7 @@ fn move_leased_slot(git_executor: &GitCommandExecutor, pool: &Pool, params: &Lea
     slot: path.to_string(),
     commit: commit.to_string(),
   });
-  move_reused_slot(git_executor, path, commit, params.branch.as_deref(), workers, &report).map_err(|error| give_back(pool, params.lock_timeout, path, lease_id, false, error))
+  move_reused_slot(git_executor, path, commit, workers, &report).map_err(|error| give_back(pool, params.lock_timeout, path, lease_id, false, error))
 }
 
 /// The free space the volume of the pool must have: `--min-free`, else `branchdeck.leaseMinFree` of `config`, else none
@@ -3361,14 +3386,19 @@ struct NewSlot<'a> {
   /// A free slot or the source checkout
   template: &'a str,
   commit: &'a str,
-  branch: Option<&'a str>,
   workers: CheckoutWorkers,
   /// The pointers when the smudge filter of Git LFS downloads (`LfsConfig::smudge`): the checkout runs under the
   /// clones lock, and the get pulls the content after its release where the repository keeps objects of LFS
   lfs: LfsFiles,
   untracked: UntrackedFiles,
-  /// What the clone leaves out: the `delete` rules of the source
-  skips: &'a CloneSkips,
+  /// What the clone leaves out by the `delete` rules of the source, each path with its kept entries; the clone adds
+  /// what it finds in the template (`clone_skips_of`)
+  rules: &'a [(String, Vec<String>)],
+  /// `$GIT_COMMON_DIR`, canonical: its admin directories name the linked worktrees inside the template
+  git_common_dir: &'a Path,
+  /// The directory of the slots, canonical: a pool inside the template (`branchdeck.leasePool` under the repository) is
+  /// left out of its clone
+  pool_dir: &'a Path,
   /// Hears each step as it starts
   progress: &'a dyn Fn(GetStep),
 }
@@ -3391,29 +3421,23 @@ enum Added {
   Registered(anyhow::Error),
 }
 
-/// Bring the clean reused `slot` to `commit` by the diff of the two commits (`move_clean_slot`), then onto the new
-/// `branch`; every file (`checkout_slot`) only when git refused the diff, which `report` tells with git's reason
-pub(crate) fn move_reused_slot(
-  git_executor: &GitCommandExecutor,
-  slot: &str,
-  commit: &str,
-  branch: Option<&str>,
-  workers: CheckoutWorkers,
-  report: &dyn Fn(GetStep),
-) -> Result<()> {
+/// Bring the clean reused `slot` to `commit`, detached, by the diff of the two commits (`move_clean_slot`); every file
+/// (`checkout_slot`) only when git refused the diff, which `report` tells with git's reason. The branch of a get comes
+/// at its end (`attach_new_branch`)
+pub(crate) fn move_reused_slot(git_executor: &GitCommandExecutor, slot: &str, commit: &str, workers: CheckoutWorkers, report: &dyn Fn(GetStep)) -> Result<()> {
   // a slot returned by a build that left what a lease keeps in its git directory (`lease_state`: the mark of a sync, the
   // landed state): the new lease is a worktree no sync built anything for
   if let Err(error) = forget_lease_state(Path::new(slot)) {
     warn!(slot, "cannot take what the lease before left out of the slot: {error}");
   }
   match move_clean_slot(git_executor, slot, commit, workers)? {
-    SlotMove::Kept | SlotMove::Switched => branch.map_or(Ok(()), |branch| attach_new_branch(git_executor, slot, branch, commit)),
+    SlotMove::Kept | SlotMove::Switched => Ok(()),
     SlotMove::Refused(reason) => {
       report(GetStep::CheckoutEveryFile {
         slot: slot.to_string(),
         reason: reason.lines().next().unwrap_or_default().to_string(),
       });
-      checkout_slot(git_executor, slot, commit, branch, workers, LfsFiles::Content)
+      checkout_slot(git_executor, slot, commit, workers, LfsFiles::Content)
     }
   }
 }
@@ -3439,7 +3463,7 @@ fn add_new_slot(git_executor: &GitCommandExecutor, request: &NewSlot<'_>, releas
     .pool
     .worktree_command(request.lock_timeout, || register_slot(git_executor, repository, request.path, request.commit, false))
     .map_err(Added::NotRegistered)?;
-  checkout_slot(git_executor, &slot, request.commit, request.branch, request.workers, request.lfs).map_err(Added::Registered)?;
+  checkout_slot(git_executor, &slot, request.commit, request.workers, request.lfs).map_err(Added::Registered)?;
   Ok(CreatedBy::Checkout)
 }
 
@@ -3451,15 +3475,16 @@ enum Cloned {
 }
 
 /// A new slot as an APFS clone of `request.template`, then the diff to `request.commit`:
-/// 1. `clonefile(2)` of the template to `<path>.cloning`, without what the `delete` rules of the source delete, then the
-///    template is released;
+/// 1. `clonefile(2)` of the template to `<path>.cloning`, without what the `delete` rules of the source delete, the
+///    linked worktrees of the repository and the pool inside it (`clone_skips_of`), then the template is released;
 /// 2. `worktree add --no-checkout`, its `.git` file moved over the cloned `.git` (a directory when the template is a
 ///    main checkout), `<path>.cloning` renamed to `<path>`;
 /// 3. the template's index copied in, with the stat data of the cloned files, and refreshed (`refresh_cloned_index`):
 ///    the checkout of step 4 then writes only the files that differ;
-/// 4. `checkout --force` to the commit, then its untracked files removed (`clean_cloned_slot`), whose last `status`
-///    must find no change: the changes and the untracked files of the template never reach the lease, and its ignored
-///    files stay as the warm cache. A tracked file under a skipped path comes back with the checkout
+/// 4. `checkout --force --detach` to the commit, then its untracked files and nested repositories removed
+///    (`clean_cloned_slot`), whose last `status` must find no change: the changes, the untracked files and the nested
+///    repositories of the template never reach the lease, and its ignored files stay as the warm cache. A tracked file
+///    under a skipped path comes back with the checkout. The branch of the get comes at its end (`attach_new_branch`)
 fn add_cloned_slot(git_executor: &GitCommandExecutor, request: &NewSlot<'_>, release_template: &dyn Fn()) -> Result<(), Cloned> {
   let path = request.path;
   let slot = display_path(path);
@@ -3469,7 +3494,7 @@ fn add_cloned_slot(git_executor: &GitCommandExecutor, request: &NewSlot<'_>, rel
     template: request.template.to_string(),
     slot: slot.clone(),
   });
-  let cloned = clone_directory(Path::new(request.template), &cloning, request.skips);
+  let cloned = clone_directory(Path::new(request.template), &cloning, &clone_skips_of(request));
   release_template();
   if let Err(error) = cloned {
     let _ = fs_retry::remove_dir_all(&cloning);
@@ -3517,7 +3542,7 @@ fn add_cloned_slot(git_executor: &GitCommandExecutor, request: &NewSlot<'_>, rel
     slot: slot.clone(),
     commit: request.commit.to_string(),
   });
-  checkout_slot(git_executor, &slot, request.commit, request.branch, request.workers, request.lfs).map_err(registered)?;
+  checkout_slot(git_executor, &slot, request.commit, request.workers, request.lfs).map_err(registered)?;
   // the `status` of the clean lists the untracked files and the changes that are left, so no second `status` walks
   // the tree
   (request.progress)(GetStep::Status { slot: slot.clone() });
@@ -3532,6 +3557,27 @@ fn add_cloned_slot(git_executor: &GitCommandExecutor, request: &NewSlot<'_>, rel
   }
   debug!(elapsed_ms = started.elapsed().as_millis(), "checked out the clone");
   Ok(())
+}
+
+/// What the clone of `request.template` leaves out: the `delete` rules of the source with their kept entries, and whole
+/// the linked worktrees of the repository inside the template (`worktrees_under`; a copy would write the index and HEAD
+/// of the original, also as an ignored file) and the pool when it lies inside the template (its slots, its notes, the
+/// clone itself). Read for each clone, with no git: a worktree comes and goes in the source between two gets
+fn clone_skips_of(request: &NewSlot<'_>) -> CloneSkips {
+  let template = Path::new(request.template);
+  let mut whole = worktrees_under(request.git_common_dir, template);
+  let canonical_template = PathBuf::from(canonical_path(template));
+  if let Ok(pool) = request.pool_dir.strip_prefix(&canonical_template)
+    && pool.components().next().is_some()
+  {
+    whole.push(pool.components().map(|part| part.as_os_str().to_string_lossy().into_owned()).collect::<Vec<_>>().join("/"));
+  }
+  if !whole.is_empty() {
+    debug!(template = %request.template, paths = ?whole, "the clone leaves out the worktrees and the pool inside its template");
+  }
+  let mut skips = request.rules.to_vec();
+  skips.extend(whole.into_iter().map(|path| (path, Vec::new())));
+  CloneSkips::new(&skips)
 }
 
 /// Give the clone at `cloning` the `.git` file that `worktree add --no-checkout` wrote at `path`, then move the clone to
@@ -3572,7 +3618,12 @@ fn leased_index(store: &LeaseStore, path: &str, lease_id: &str) -> Option<usize>
 /// Give the slot of a failed get back: free it, or drop it from the state when it was never added (`remove`). The
 /// error says so
 fn give_back(pool: &Pool, timeout: Duration, path: &str, lease_id: &str, remove: bool, error: anyhow::Error) -> anyhow::Error {
-  let released = pool.update(timeout, |store| {
+  rolled_back(path, release_slot(pool, timeout, path, lease_id, remove), error)
+}
+
+/// The release of `give_back`: whether the slot is one whose add never finished now (`is_unfinished`)
+fn release_slot(pool: &Pool, timeout: Duration, path: &str, lease_id: &str, remove: bool) -> Result<bool> {
+  pool.update(timeout, |store| {
     if remove {
       store
         .slots
@@ -3583,7 +3634,11 @@ fn give_back(pool: &Pool, timeout: Duration, path: &str, lease_id: &str, remove:
       return Ok(is_unfinished(slot));
     }
     Ok(false)
-  });
+  })
+}
+
+/// `error` with what its `release_slot` did
+fn rolled_back(path: &str, released: Result<bool>, error: anyhow::Error) -> anyhow::Error {
   match released {
     Ok(true) => error.context(format!(
       "The lease was rolled back: the add of {path} never finished, and the next get that adds a slot removes it"

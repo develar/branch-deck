@@ -95,3 +95,36 @@ fn a_rule_below_a_kept_entry_applies_too() {
     assert_eq!(cloned.unwrap_err().kind(), std::io::ErrorKind::Unsupported);
   }
 }
+
+/// A path named twice, once with kept entries (a rule) and once whole (a linked worktree there), is left out whole in
+/// either order
+#[test]
+fn a_path_left_out_whole_wins_over_its_kept_entries_in_either_order() {
+  let dir = tempfile::tempdir().unwrap();
+  let from = dir.path().join("template");
+  template(&from);
+  let rule = ("out/dev-run".to_string(), vec!["jar-cache".to_string()]);
+  let whole = ("out/dev-run".to_string(), Vec::new());
+  for (n, skips) in [[rule.clone(), whole.clone()], [whole, rule]].into_iter().enumerate() {
+    let to = dir.path().join(format!("clone{n}"));
+    let cloned = clone_directory(&from, &to, &CloneSkips::new(&skips));
+    if cfg!(target_os = "macos") {
+      cloned.unwrap();
+      assert_eq!(
+        listing(&to),
+        [
+          "out",
+          "out/bazel-bin",
+          "out/deploy",
+          "out/deploy/x",
+          "out/notes",
+          "out/notes/handoff.md",
+          "src",
+          "src/a.txt"
+        ]
+      );
+    } else {
+      assert_eq!(cloned.unwrap_err().kind(), std::io::ErrorKind::Unsupported);
+    }
+  }
+}

@@ -5,6 +5,8 @@
 #[cfg(unix)]
 use crate::lease_test::busy_in;
 use crate::lease_test::{Fixture, path_of, slot_git, states};
+#[cfg(unix)]
+use bd_cli::fixture_test::{assert_error, git};
 use lease_pool::lease::{Pool, canonical_path};
 use pretty_assertions::assert_eq;
 use serde_json::{Value, json};
@@ -113,4 +115,33 @@ fn an_unfinished_slot_with_a_process_in_it_stays_and_is_no_template() {
   assert_ne!(got.get("cloned_from"), Some(&json!(unfinished)), "{got}");
   assert_eq!(slot_git(&path, &["status", "--porcelain"]), "");
   assert_eq!(states(&fixture.status()), [(unfinished, "unfinished".to_string()), (path, "ready".to_string())]);
+}
+
+/// A get whose add fails after the registration of its slot, under the clones lock (here a `post-checkout` hook of the
+/// repository fails the checkout of the new slot), removes that slot itself, its registration with it, and leaves no
+/// branch: the branch of `-b` comes last, so its retry with the same name passes (issue 293)
+#[cfg(unix)]
+#[test_log::test]
+fn a_get_whose_add_fails_removes_its_slot_and_leaves_no_branch() {
+  use std::os::unix::fs::PermissionsExt;
+  let fixture = Fixture::new();
+  let hooks = tempfile::tempdir().unwrap();
+  let hook = hooks.path().join("post-checkout");
+  std::fs::write(&hook, "#!/bin/sh\nexit 1\n").unwrap();
+  std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+  git(&fixture.repo, &["config", "core.hooksPath", hooks.path().to_str().unwrap()]);
+
+  let (exit_code, output) = fixture.run(&["lease", "get", "-b", "feature"]);
+  assert_error(&output, exit_code, (5, "git_error"));
+  let message = output["error"]["message"].as_str().unwrap();
+  assert!(message.contains("failed, and the slot was removed"), "{output}");
+  assert_eq!(fixture.status()["slots"], json!([]));
+  assert_eq!(worktrees(&fixture), [canonical_path(fixture.repo.path())]);
+  assert_eq!(git(&fixture.repo, &["branch", "--list", "feature"]), "");
+
+  git(&fixture.repo, &["config", "--unset", "core.hooksPath"]);
+  let got = fixture.get(&["-b", "feature"]);
+  let path = path_of(&got);
+  assert_eq!(slot_git(&path, &["symbolic-ref", "HEAD"]), "refs/heads/feature");
+  assert_eq!(slot_git(&path, &["status", "--porcelain"]), "");
 }

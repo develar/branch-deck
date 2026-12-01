@@ -2044,6 +2044,37 @@ fn a_lease_get_of_a_new_slot_by_a_clone() {
   );
 }
 
+/// `brd lease get -b` of a new slot by a clone: the get of `a_lease_get_of_a_new_slot_by_a_clone`, the check of the
+/// name (`check-ref-format`) and that no such branch exists (`show-ref`), the checkout detached as for any slot, and the branch last, created and attached
+/// in one `update-ref`, so a get that fails before leaves none
+#[cfg(target_os = "macos")]
+#[test]
+fn a_lease_get_of_a_new_slot_by_a_clone_on_a_new_branch() {
+  let repo = repo_with_branches();
+  let (_home, environment) = lease_environment(&repo);
+  let context = LeaseContext::resolve(&environment, None).unwrap();
+  let args = LeaseGetArgs {
+    branch: Some("lane".to_string()),
+    ..LeaseGetArgs::default()
+  };
+  let got = lease_get(&context, &environment, &args).unwrap();
+  assert!(matches!(got.created_by, Some(bd_lease::lease_command::CreatedByOutput::Clone)), "{got:?}");
+  assert_git_processes(
+    &context.git,
+    &[
+      ("check-ref-format", 1),
+      ("checkout", 1),
+      ("config", 1),
+      ("rev-parse", 2),
+      ("show-ref", 1),
+      ("status", 1),
+      ("update-index", 1),
+      ("update-ref", 1),
+      ("worktree", 2),
+    ],
+  );
+}
+
 /// `brd lease get` of a new slot that waited for the clones lock, which the test held: the processes of a new slot (on
 /// macOS a clone, elsewhere the registration and the full checkout) and one `config` more, the minimum free space read
 /// again once its turn came

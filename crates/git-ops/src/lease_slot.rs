@@ -1,8 +1,9 @@
 //! The git of a lease slot (`brd lease`, openspec/specs/cli/lease/spec.md): a linked worktree of the repository that a pool owns.
 //! A slot is pool property, not the user's checkout, so its working tree is written here, and only here, by name:
 //! `reset --merge` moves a clean slot to the commit of a get or a run by the diff of the two commits, `checkout
-//! --force` writes every file of a new slot (or of a slot whose diff git refused), `clean -fd` clears the untracked
-//! files a cloned slot got from its template, `reset --hard` and `clean -fd` discard the changes of a return the agent
+//! --force --detach` writes every file of a new slot (or of a slot whose diff git refused), `clean -ffd` clears the
+//! untracked files and the nested repositories a cloned slot got from its template, `reset --hard` and `clean -fd`
+//! discard the changes of a return the agent
 //! confirmed, of a give-back, or of an idle lease whose changes are proven patches in its notes
 //! (`preserve_slot_changes`, which reads the slot only, on private copies of its index). The worktree safety scan exempts exactly these argument lists in this file
 //! (`worktree_safety_test.rs`, "Lease" in docs/design/git-operations.md). Every write of a slot's index waits for a
@@ -61,8 +62,7 @@ pub fn linked_worktree(dir: &Path) -> Option<LinkedWorktree> {
   if admin.parent()? != git_common_dir.join("worktrees") {
     return None;
   }
-  let back = std::fs::read_to_string(admin.join("gitdir")).ok()?;
-  let back = std::fs::canonicalize(admin.join(back.trim())).ok()?;
+  let back = std::fs::canonicalize(named_dot_git(&admin)?).ok()?;
   if back != std::fs::canonicalize(&dot_git).ok()? {
     return None;
   }
@@ -71,6 +71,36 @@ pub fn linked_worktree(dir: &Path) -> Option<LinkedWorktree> {
     git_common_dir,
     git_dir: admin,
   })
+}
+
+/// The `.git` of the worktree whose admin directory is `admin`, as its `gitdir` file names it: absolute, or relative to
+/// `admin` (`worktree.useRelativePaths`), not canonical
+fn named_dot_git(admin: &Path) -> Option<PathBuf> {
+  let named = std::fs::read_to_string(admin.join("gitdir")).ok()?;
+  Some(admin.join(named.trim()))
+}
+
+/// The linked worktrees of the repository of `git_common_dir` whose top level lies below `dir`, as paths relative to it
+/// (`/`-separated), without a git process: the `gitdir` file of each admin directory of `$GIT_COMMON_DIR/worktrees`
+/// names the `.git` of its worktree. The directory of the worktree is made canonical, not its `.git`, which a `worktree
+/// add` beside this writes last; a worktree whose directory is gone (prunable), an admin directory without `gitdir` (one
+/// that a `worktree add` is writing) and `dir` itself (the registration of a slot) are left out. A clone of a checkout
+/// leaves them out (`lease_pool::lease`): a copy of a linked worktree would share the index and HEAD of the original
+pub fn worktrees_under(git_common_dir: &Path, dir: &Path) -> Vec<String> {
+  let (Ok(entries), Ok(dir)) = (std::fs::read_dir(git_common_dir.join("worktrees")), std::fs::canonicalize(dir)) else {
+    return Vec::new();
+  };
+  let mut found: Vec<String> = entries
+    .filter_map(Result::ok)
+    .filter_map(|entry| {
+      let top_level = std::fs::canonicalize(named_dot_git(&entry.path())?.parent()?).ok()?;
+      let relative = top_level.strip_prefix(&dir).ok()?;
+      let parts: Vec<String> = relative.components().map(|part| part.as_os_str().to_string_lossy().into_owned()).collect();
+      (!parts.is_empty()).then(|| parts.join("/"))
+    })
+    .collect();
+  found.sort();
+  found
 }
 
 /// How a `status` of the pool lists untracked files: in the mode of the repository's `status.showUntrackedFiles` when it
@@ -255,18 +285,16 @@ impl LfsFiles {
   }
 }
 
-/// Write every file of `slot` at `commit`, detached, or on the new `branch` created there: the checkout of a new slot,
+/// Write every file of `slot` at `commit`, detached: the checkout of a new slot,
 /// which `register_slot` left without an index or a clone brought with the files and the changes of its template, and
 /// the fallback of a move that git refused (`move_clean_slot`). It writes only the paths that differ, but it stats every
 /// file that `core.fsmonitor` does not vouch for: all of them in a slot without the daemon, 11-25 s in the IntelliJ
 /// monorepo (1.4M files). `--force` discards the local changes, which is what a clone needs, and is safe after
 /// `slot_changes` found nothing: a case-insensitive file system hides a case-only rename from `status`, and a checkout
-/// without it then refuses. `lfs` says what a file of Git LFS gets. A `branch` that exists fails
-pub fn checkout_slot(git_executor: &GitCommandExecutor, slot: &str, commit: &str, branch: Option<&str>, workers: CheckoutWorkers, lfs: LfsFiles) -> Result<()> {
-  let args = match branch {
-    Some(branch) => [workers.config(), lfs.config(), &["checkout", "--quiet", "--force", "-b", branch, commit]].concat(),
-    None => [workers.config(), lfs.config(), &["checkout", "--quiet", "--force", "--detach", commit]].concat(),
-  };
+/// without it then refuses. `lfs` says what a file of Git LFS gets. The branch of a get comes last, once the slot is
+/// ready (`attach_new_branch`), so a get that fails before leaves none
+pub fn checkout_slot(git_executor: &GitCommandExecutor, slot: &str, commit: &str, workers: CheckoutWorkers, lfs: LfsFiles) -> Result<()> {
+  let args = [workers.config(), lfs.config(), &["checkout", "--quiet", "--force", "--detach", commit]].concat();
   IndexLock::of(git_executor, slot).retry(INDEX_LOCK_WAIT, || git_executor.execute_command(&args, slot).map(drop))
 }
 
@@ -332,7 +360,8 @@ pub fn move_clean_slot(git_executor: &GitCommandExecutor, slot: &str, commit: &s
 }
 
 /// Create the branch `branch` at `commit` and attach the detached HEAD of `slot` there, in one `RefTransaction`: a
-/// branch that exists fails it, and HEAD stays detached. Unlike `checkout -b`, it reads no index and no file
+/// branch that exists fails it, and HEAD stays detached. Unlike `checkout -b`, it reads no index and no file. The last
+/// git of a get on a new branch, a new slot or a reused one, so a get that fails before it leaves no branch
 pub fn attach_new_branch(git_executor: &GitCommandExecutor, slot: &str, branch: &str, commit: &str) -> Result<()> {
   let full_ref = format!("refs/heads/{branch}");
   RefTransaction::new()
@@ -394,11 +423,21 @@ pub fn refresh_cloned_index(git_executor: &GitCommandExecutor, slot: &str, git_d
   Ok(())
 }
 
-/// Remove the untracked files of `slot` that a clone brought from its template, not the ignored ones (the warm build
-/// outputs): `remove_untracked`. The local changes that are left, as `slot_changes` names them, come from its last
-/// `status`, so a clone needs no other
+/// Remove the untracked files of `slot` that a clone brought from its template, its nested repositories with them, not
+/// the ignored ones (the warm build outputs): `remove_untracked`. A clone holds only copies, so a nested repository of
+/// the template (a `git init`, a clone, a worktree of another repository) goes too, which `clean -fd` keeps. The local
+/// changes that are left, as `slot_changes` names them, come from its last `status`, so a clone needs no other
 pub fn clean_cloned_slot(git_executor: &GitCommandExecutor, slot: &str, untracked: UntrackedFiles) -> Result<Vec<String>> {
-  remove_untracked(git_executor, slot, untracked)
+  remove_untracked(git_executor, slot, untracked, NestedRepositories::Remove)
+}
+
+/// What `remove_untracked` does with an untracked nested repository, a directory with a `.git` of its own
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum NestedRepositories {
+  /// `clean -ffd`: the clean of a clone, whose nested repositories are copies of its template's
+  Remove,
+  /// `clean -fd`: a discard, where a nested repository is the work of the holder that no patch of the notes keeps
+  Keep,
 }
 
 /// How many passes `remove_untracked` makes at most: one more for each untracked ignore file that hid another
@@ -408,24 +447,30 @@ const UNTRACKED_PASSES: usize = 4;
 /// commit's tree and what the commit's own ignore rules ignore. A `status` in the `untracked` mode of the repository
 /// lists them (its untracked cache serves that mode alone: 2 s in a slot of idea-1, where `clean -fd` walks every
 /// directory, 49 s); with none untracked nothing more runs. Else the untracked `.gitignore` files it lists go first,
-/// then one `clean -fd`, and one more `status` checks that nothing is left: a `clean` judges what is ignored by the
+/// then one `clean` (`nested` tells which), and one more `status` checks that nothing is left: a `clean` judges what is ignored by the
 /// ignore files as it finds them when it starts, so it deleted an untracked `.gitignore` and kept the file that
 /// `.gitignore` hid, untracked from then on. A `.gitignore` inside an untracked directory (one entry in the `normal`
 /// mode) is found so, by the pass after. Each `status` may write the index (`slot_status`). The answer is the local
-/// changes of the last pass, without the notes of the lease (`slot_changes`): the tracked files that differ
-fn remove_untracked(git_executor: &GitCommandExecutor, slot: &str, untracked: UntrackedFiles) -> Result<Vec<String>> {
+/// changes of the last pass, without the notes of the lease (`slot_changes`): the tracked files that differ. An
+/// untracked file still there after the last pass (a nested repository that a discard keeps) fails it, named
+fn remove_untracked(git_executor: &GitCommandExecutor, slot: &str, untracked: UntrackedFiles, nested: NestedRepositories) -> Result<Vec<String>> {
+  let mut left = String::new();
   for _ in 0..UNTRACKED_PASSES {
     let entries = slot_status(git_executor, slot, &[untracked.arg()])?;
     let found: Vec<&str> = entries.iter().filter(|(code, _)| code == b"??").map(|(_, path)| path.as_str()).collect();
-    if found.is_empty() {
+    let Some(first) = found.first() else {
       return Ok(changed_paths(entries));
-    }
+    };
+    left = (*first).to_string();
     for path in found.iter().filter(|path| Path::new(path).file_name().is_some_and(|name| name == ".gitignore")) {
       fs_retry::remove_file(Path::new(slot).join(path))?;
     }
-    git_executor.execute_command(&["clean", "-fd", "--quiet"], slot)?;
+    match nested {
+      NestedRepositories::Remove => git_executor.execute_command(&["clean", "-ffd", "--quiet"], slot)?,
+      NestedRepositories::Keep => git_executor.execute_command(&["clean", "-fd", "--quiet"], slot)?,
+    };
   }
-  bail!("{slot} still has untracked files after {UNTRACKED_PASSES} passes of `clean -fd`")
+  bail!("{slot} still has untracked files after {UNTRACKED_PASSES} passes of `clean`, e.g. {left}")
 }
 
 /// Move the linked worktree `from` to `to` with `worktree move`, which renames the directory and fixes the links of its
@@ -528,10 +573,11 @@ fn head_commits_without(git_executor: &GitCommandExecutor, slot: &str, not: &[&s
 
 /// Discard the local changes of `slot` that its holder confirmed: `reset --hard HEAD`, which also restores a tracked
 /// ignore file, then `remove_untracked`, which removes the untracked files and keeps the ignored ones (build outputs
-/// keep the next lease warm)
+/// keep the next lease warm). A nested repository stays (`clean -fd`): the work of the holder in it is in no patch of the
+/// notes, so the discard fails and names it
 pub fn discard_slot_changes(git_executor: &GitCommandExecutor, slot: &str, untracked: UntrackedFiles) -> Result<()> {
   IndexLock::of(git_executor, slot).retry(INDEX_LOCK_WAIT, || git_executor.execute_command(&["reset", "--quiet", "--hard", "HEAD"], slot).map(drop))?;
-  remove_untracked(git_executor, slot, untracked).map(drop)
+  remove_untracked(git_executor, slot, untracked, NestedRepositories::Keep).map(drop)
 }
 
 /// A local change of a slot as `slot_change_entries` lists it: the two letters of `status --porcelain=v1` and the path

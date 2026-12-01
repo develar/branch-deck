@@ -1026,6 +1026,58 @@ fn a_clone_keeps_the_cloned_files_that_the_checkout_does_not_change() {
   fixture.give_back(&path);
 }
 
+/// A linked worktree of the repository inside the source, untracked (`.claude/worktrees/a`, where Claude Code makes
+/// them) or ignored (`build/wt`), is never part of a clone: its copy would share the index and HEAD of the original, and
+/// `clean -fd` kept the untracked one, so every get failed. The get on a new branch passes, and the source keeps both
+/// (issue 293)
+#[cfg(target_os = "macos")]
+#[test_log::test]
+fn a_clone_leaves_out_the_linked_worktrees_inside_its_source() {
+  let fixture = Fixture::new();
+  source_with_local_work(&fixture);
+  let root = fixture.repo.path();
+  let nested = [".claude/worktrees/a", "build/wt"];
+  for path in nested {
+    git(&fixture.repo, &["worktree", "add", "--quiet", "--detach", root.join(path).to_str().unwrap()]);
+  }
+  let got = fixture.get(&["-b", "nested"]);
+  let path = path_of(&got);
+  assert_eq!(got["created_by"], json!("clone"), "{got}");
+  let slot = Path::new(&path);
+  for nested in nested {
+    assert!(!slot.join(nested).exists(), "{nested} in the slot");
+  }
+  assert_eq!(std::fs::read_to_string(slot.join("build/out.txt")).unwrap(), "warm\n");
+  assert_eq!(slot_git(&path, &["status", "--porcelain", "--untracked-files=all"]), "");
+  assert_eq!(slot_git(&path, &["symbolic-ref", "HEAD"]), "refs/heads/nested");
+  // the source as it was: both worktrees registered, none prunable, each with its index
+  let listed = git(&fixture.repo, &["worktree", "list", "--porcelain"]);
+  assert!(!listed.contains("prunable"), "{listed}");
+  for nested in nested {
+    assert_eq!(slot_git(&root.join(nested).to_string_lossy(), &["status", "--porcelain"]), "", "{nested}");
+  }
+  fixture.give_back(&path);
+}
+
+/// A nested repository of the source (a `git init` inside it, not a worktree of the repository) is a copy in the clone,
+/// which `clean -fd` kept: the clean of a clone removes it (`clean -ffd`), and the source keeps its own (issue 293)
+#[cfg(target_os = "macos")]
+#[test_log::test]
+fn a_clone_removes_a_nested_repository_of_its_source() {
+  let fixture = Fixture::new();
+  let nested = fixture.repo.path().join("nested");
+  std::fs::create_dir_all(&nested).unwrap();
+  slot_git(&nested.to_string_lossy(), &["init", "--quiet"]);
+  std::fs::write(nested.join("n.txt"), "n\n").unwrap();
+  let got = fixture.get(&[]);
+  let path = path_of(&got);
+  assert_eq!(got["created_by"], json!("clone"), "{got}");
+  assert!(!Path::new(&path).join("nested").exists());
+  assert_eq!(slot_git(&path, &["status", "--porcelain", "--untracked-files=all"]), "");
+  assert!(nested.join(".git").is_dir() && nested.join("n.txt").exists());
+  fixture.give_back(&path);
+}
+
 /// With no free slot, a new slot is an APFS clone of the source checkout: its HEAD's files, its ignored build outputs
 /// (the warm cache), never its local changes, staged files or untracked files; the source keeps all of them
 #[cfg(target_os = "macos")]

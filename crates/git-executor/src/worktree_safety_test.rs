@@ -56,13 +56,14 @@ const MOVE_CALLERS: [(&str, usize); 5] = [
 ];
 
 /// The file of the lease pool that writes a slot, pool property (docs/design/git-operations.md, "Lease"), with the number of
-/// argument lists of each subcommand: the checkout of every file of a new slot (detached, or on a new branch), the move
-/// of a clean slot by the diff (`reset --merge`), the clean of a cloned slot, and the discard of a return that the agent
-/// confirmed or of a give-back (`reset --hard`, `clean`)
+/// argument lists of each subcommand: the checkout of every file of a new slot (detached; the branch of a get is a ref
+/// transaction after it), the move of a clean slot by the diff (`reset --merge`), the clean of a cloned slot (`clean
+/// -ffd`, its nested repositories too), and the discard of a return that the agent confirmed or of a give-back (`reset
+/// --hard`, `clean -fd`)
 const SLOT_WRITE_EXEMPTIONS: [(&str, &str, usize); 3] = [
-  ("crates/git-ops/src/lease_slot.rs", "checkout", 2),
+  ("crates/git-ops/src/lease_slot.rs", "checkout", 1),
   ("crates/git-ops/src/lease_slot.rs", "reset", 2),
-  ("crates/git-ops/src/lease_slot.rs", "clean", 1),
+  ("crates/git-ops/src/lease_slot.rs", "clean", 2),
 ];
 
 /// The file that applies the patch of the changes of a remote run to the user's working tree, on the user's request

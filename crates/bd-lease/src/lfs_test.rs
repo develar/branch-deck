@@ -7,6 +7,7 @@
 use crate::clones_lock_test::kinds;
 use crate::lease_command::{LeaseContext, LeaseGetArgs, LeaseGetOutput, lease_get_reporting};
 use crate::lease_test::{Fixture, path_of};
+use bd_cli::fixture_test::git;
 use bd_core::context::Environment;
 use bd_core::error::CliError;
 use git_ops::lease_slot::STATE_DIR;
@@ -79,10 +80,16 @@ impl LfsPool {
 
   /// `brd lease get --holder <holder>` with the wrapped git, and the kind of each of its steps
   fn get(&self, holder: &str) -> (Result<LeaseGetOutput, CliError>, Vec<&'static str>) {
+    self.get_on(holder, None)
+  }
+
+  /// `get`, with `-b <branch>` when there is one
+  fn get_on(&self, holder: &str, branch: Option<&str>) -> (Result<LeaseGetOutput, CliError>, Vec<&'static str>) {
     let environment = self.environment();
     let context = LeaseContext::resolve(&environment, None).unwrap();
     let args = LeaseGetArgs {
       holder: Some(holder.to_string()),
+      branch: branch.map(str::to_string),
       ..LeaseGetArgs::default()
     };
     let steps = Mutex::new(Vec::new());
@@ -150,9 +157,11 @@ fn a_new_slot_whose_lfs_pull_failed_is_never_reused() {
   let pool = LfsPool::new();
   let fail = pool.directory.path().join("fail");
   std::fs::write(&fail, "").unwrap();
-  let error = pool.get("failed").0.unwrap_err();
+  let error = pool.get_on("failed", Some("lane")).0.unwrap_err();
   assert!(format!("{error:?}").contains("Cannot pull the files of Git LFS"), "{error:?}");
   std::fs::remove_file(&fail).unwrap();
+  // the branch comes last: the failed get left none
+  assert_eq!(git(&pool.fixture.repo, &["branch", "--list", "lane"]), "");
 
   // the failed get gave the slot back unfinished: the next get removes it and adds another, never moves it by the diff
   let got: Value = serde_json::to_value(pool.get("next").0.unwrap()).unwrap();

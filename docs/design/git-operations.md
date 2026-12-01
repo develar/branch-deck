@@ -143,9 +143,10 @@ pick`, the unapply and the reapply, and the drop of commits (their own sections 
 
    **A slot of the lease pool is not the user's working tree** (see "Lease"). The pool owns it while it is free, and a
    get replaces its content: `reset --merge` of a slot that one `status` found clean, which writes the diff of the two
-   commits, `checkout --force` of a new slot or of one whose diff git refused, `clean -fd` of a clone, and on a return
-   that the agent confirmed or a give-back, `reset --hard HEAD` and `clean -fd`. These argument lists live in
-   `crates/git-ops/src/lease_slot.rs` only, and the safety scan asserts each count (`checkout` 2, `reset` 2, `clean` 2).
+   commits, `checkout --force --detach` of a new slot or of one whose diff git refused, `clean -ffd` of a clone (the
+   nested repositories it copied too), and on a return that the agent confirmed or a give-back, `reset --hard HEAD` and
+   `clean -fd`. These argument lists live in `crates/git-ops/src/lease_slot.rs` only, and the safety scan asserts each
+   count (`checkout` 1, `reset` 2, `clean` 2).
 
    **The changes of a remote run that the user asked to apply** (`brd-host run --apply`, see "Host slots"): `git apply
    --whitespace=nowarn` of the patch of the run to the files of the client, all or nothing, the index left alone. It
@@ -2720,14 +2721,13 @@ nothing but LFS puts the content back after a checkout of the blobs.
    for nothing once it passed. A clean one moves by the diff (`move_clean_slot`): a HEAD on
    a branch is detached first (the branch stays), a slot at the source HEAD writes nothing, else `reset --quiet --merge
    <source HEAD>`, a two-way merge from the index that reads and writes only the paths of the diff and stats no other
-   file. `-b <branch>` then creates the branch and attaches HEAD in one ref transaction (`create`, `symref-update HEAD
-   … oid <commit>`), which reads no file. A `checkout --force` stats every file that `core.fsmonitor` does not vouch
-   for: on the Studio, in a host slot of idea-1 without the daemon, 14.4 s for the same commit (11.3 s of it the
-   preload of the index), where `reset --merge` took 1.45 s for one file and 5.7 s for 737. Not `reset --keep`: it
+   file. The branch of `-b` comes at the end of the get (step 5). A `checkout --force` stats every file that
+   `core.fsmonitor` does not vouch for: on the Studio, in a host slot of idea-1 without the daemon, 14.4 s for the
+   same commit (11.3 s of it the preload of the index), where `reset --merge` took 1.45 s for one file and 5.7 s for 737. Not `reset --keep`: it
    resets the index once more and reads every tree of the commit (`prime_cache_tree`, 7.5 s of 9.1 s there). When git
    refuses the diff (exit 128: an untracked file or a local change in a path of it, which the clean `status` makes
    rare; a case-insensitive file system hides a case-only rename from `status`), the slot gets `checkout --force
-   --detach <source HEAD>` (or `-b <branch>`) and the get names git's reason among its steps. Neither move overrides
+   --detach <source HEAD>` and the get names git's reason among its steps. Neither move overrides
    the repository's `core.fsmonitor`: a git that writes the index without it drops the token (Host slots, below). Both
    go through `IndexLock::retry`, so the `index.lock` a git killed in the slot left is removed, and a live one is
    waited for.
@@ -2735,7 +2735,7 @@ nothing but LFS puts the content back after a checkout of the blobs.
    `<pool>/<n>/<repository name>`. The leaf keeps the name of the repository, which tools
    derive identity from. On macOS it is an APFS clone of a template (below); elsewhere, or when the clone fails,
    `worktree add --force --no-checkout --detach <path> <source HEAD>` registers it (above), then `checkout --force
-   --detach <source HEAD>` (or `-b <branch>`) without the lock writes every file, the only full checkout. The output
+   --detach <source HEAD>` without the lock writes every file, the only full checkout. The output
    says which: `created_by` `clone` or `checkout`. `--force` drops a registration of `<path>` whose directory is gone
    (a slot deleted by hand), so the path is free again; it overrides nothing else here, the commit being an id. A get
    runs no `worktree prune`: it ran one before its `worktree add`, and that prune deleted the admin directory the
@@ -2761,9 +2761,16 @@ an adopt (the process scan). git still leaves a directory changed in the second 
 4. Seed: the ignored paths that `.worktreeinclude` at the source root names are copied into the slot. A pattern is a
    literal path or a glob in its last component, read from that one directory, never a walk of the tree; one
    `check-ignore -z --stdin` in the source keeps only the ignored ones.
-5. Under the lock again the lease becomes `ready`, with the seeded paths and the name of the worktree. A failure after
-   step 1 gives the slot back (free, or dropped when it was never added; a new slot that git registered goes back
-   unfinished, for the next get that adds a slot to remove), and the error says so.
+5. `-b <branch>` creates the branch and attaches HEAD in one ref transaction (`attach_new_branch`: `create`,
+   `symref-update HEAD … oid <commit>`), which reads no file, the last git of the get: a get that fails before leaves
+   no branch, so its retry with the same name passes. With `checkout -b` in the checkout of a new slot, a clean that
+   failed after it left the branch, and every retry was `branch_exists` (issue 293). A branch made beside the get since
+   its check is `branch_exists` too. A `post-checkout` hook sees a detached HEAD, in a new slot as in a reused one.
+6. Under the lock again the lease becomes `ready`, with the seeded paths and the name of the worktree. A failure after
+   step 1 gives the slot back (free, or dropped when it was never added), and the error says so. A new slot that git
+   registered goes back unfinished; when its add failed under the clones lock (its checkout, its clean), the get removes
+   it itself as the next get that adds a slot would (`remove_unfinished_slots`: into the trash, `forget_slot`, its
+   entry), so no registration stays; after the lock (the pull of Git LFS, the seed, the branch) the next get does.
 
 A new slot by a clone (`add_cloned_slot`, `crates/lease-pool/src/clone_dir.rs`). Measured on idea-1 (1,387,212 index
 entries): one `clonefile(2)` of a whole slot took 40 s, the refresh of the copied index 14 s, and a checkout of the
@@ -2780,7 +2787,13 @@ same tree takes several minutes.
    (`lease_clean::clone_skips`): the directories on the way to such a path are made anew, the rest of each is cloned
    entry by entry with `CLONE_NOFOLLOW`, the `except` entries of a rule are cloned (with the rules below them: `out`
    but for `dev-run`, `out/dev-run` but for `jar-cache`), and the template's `.git` is left
-   out with them (step 3 replaces it). Without such rules it stays one call. A clone of the idea-1 main checkout carried
+   out with them (step 3 replaces it). Left out whole as well: the linked worktrees of the repository inside the
+   template (`worktrees_under`: the `gitdir` file of each admin directory, read without git for each clone; the
+   directory of the worktree made canonical, not its `.git`, which a `worktree add` beside writes last), and the pool
+   when `branchdeck.leasePool` puts it inside the template. A copy of a linked worktree names the admin directory of
+   the original in its `.git` file, so a git in the slot would write the index and HEAD of the source's worktree, and
+   `clean -fd` kept the untracked copy, so every get of a source with `.claude/worktrees/<name>` failed (issue 293).
+   Without such paths it stays one call. A clone of the idea-1 main checkout carried
    its whole `out/`: 188 GB and 760,000 files (heap dumps, installers, test runs of months), and its `bazel-*` links into
    the output base of the main checkout, which an agent in the slot read until its first build there. The blocks were
    shared, but five such clones kept them alive after the main checkout deleted its files. A tracked file under a
@@ -2804,9 +2817,10 @@ same tree takes several minutes.
    `update-index -q --refresh` with the default check and `core.fsmonitor=false` hashes only the entries the patch
    left. Every later git runs with the default check and finds the unchanged files unchanged by their stat data.
 5. `checkout --force --detach <source HEAD>` (parallel, as above) writes the diff from the template's index, the
-   untracked files of the template go (`remove_untracked`, below), and the last `status` of that clean must find no
-   change: one `status` per add when nothing untracked is left. The template's changes, staged
-   files and untracked files never reach the lease; its ignored files stay as the warm cache. The seed runs as for
+   untracked files of the template go (`remove_untracked`, below, with `clean -ffd`: a nested repository the clone
+   copied, a `git init` or a worktree of another repository, goes too), and the last `status` of that clean must find
+   no change: one `status` per add when nothing untracked is left. The template's changes, staged files, untracked
+   files and nested repositories never reach the lease; its ignored files stay as the warm cache. The seed runs as for
    any get, so the return removes the seeded files also when the source template carried them.
 
 Return: one process scan, then `log HEAD --not --branches --tags --remotes <leased commit>` (not `--all`, which holds
@@ -3261,8 +3275,9 @@ lists the untracked files with one `status` in the untracked mode of the reposit
 mode alone (2 s in a slot of idea-1; `clean -fd` walks every directory, 49 s, and `ls-files --others` 54 s), and with
 none runs nothing more. Each of its `status` may write the index of the slot (`GIT_OPTIONAL_LOCKS=1`), so the
 untracked cache and the fsmonitor token stay, and it answers the local changes of its last `status`. Else it removes
-the untracked `.gitignore` files it lists, runs one `clean -fd`, and one more `status` must find nothing, at most four
-passes: a `clean` judges what is ignored by the ignore files as it finds them
+the untracked `.gitignore` files it lists, runs one `clean` (`-ffd` for a clone, `-fd` for a discard, which keeps a
+nested repository: the work of the holder in it is in no patch of the notes, so the discard fails and names it), and
+one more `status` must find nothing, at most four passes: a `clean` judges what is ignored by the ignore files as it finds them
 when it starts, so it deleted an untracked `.gitignore` and kept the file that file hid, which then made the slot dirty
 (a clone of such a template was rolled back); a `.gitignore` inside an untracked directory, one entry in the `normal`
 mode, is found by the pass after
