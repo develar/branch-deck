@@ -849,18 +849,37 @@ pub(crate) async fn with_heartbeats<T>(channel: &mut Channel, beat: &mut (dyn Fn
   let mut work = std::pin::pin!(work);
   let started = Instant::now();
   let heartbeat = tuning::heartbeat();
+  let mut due = started + heartbeat;
   loop {
     tokio::select! {
       done = &mut work => return done,
-      () = tokio::time::sleep(heartbeat) => {
+      () = tokio::time::sleep_until(due.into()) => {
         beat();
         channel
           .send(&Reply::Heartbeat {
             elapsed_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
           })
           .await?;
+        note_heartbeat(due, &|| format!("the heartbeat of a request of {}", channel.peer().short()));
+        due = Instant::now() + heartbeat;
       }
     }
+  }
+}
+
+/// The heartbeats that went out more than [`tuning::late_heartbeat`] (30 s) after they were due, one line a minute
+static LATE_HEARTBEATS: Tally = Tally::new("late heartbeats");
+
+/// Notes a heartbeat due at `due` that has just gone out: one that went out more than [`tuning::late_heartbeat`] late,
+/// as `what` names it, counts in [`LATE_HEARTBEATS`], whose line goes to the log of the agent. A client cuts its link
+/// after 120 s without a reply, so such a line says that the agent, not the link or the client, held the heartbeats of a
+/// connection: its workers, a write that the client did not read, or the whole process
+pub(crate) fn note_heartbeat(due: Instant, what: &dyn Fn() -> String) {
+  let late = due.elapsed();
+  if late > tuning::late_heartbeat()
+    && let Some(line) = LATE_HEARTBEATS.note(Instant::now(), format!("{} went out {} ms late", what(), late.as_millis()))
+  {
+    log(&line);
   }
 }
 

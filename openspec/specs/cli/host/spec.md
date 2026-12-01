@@ -289,6 +289,13 @@ dead.
   all the while
   [@test] crates/host-agent/tests/serve/follow.rs (`a_follow_keeps_its_heartbeats_while_a_runs_waits_for_the_disk`)
 
+#### Scenario: A heartbeat that goes out late
+- **WHEN** a heartbeat of a request or of a follow goes out more than 30 s after it was due, as a `serve` that the
+  host holds sends it
+- **THEN** the log of the agent says `late heartbeats: <n> since the last line, the last the heartbeat of the follow of
+  the run <run> by <client> went out <ms> ms late`, at most once a minute
+  [@test] crates/host-agent/tests/serve/follow.rs (`a_heartbeat_that_goes_out_late_says_so_in_the_log_of_the_agent`)
+
 ### Requirement: The link: The handshakes of the agent have a deadline and a cap
 
 A TLS handshake MUST have 3 s in all. The agent MUST take at most 128 handshakes at a time and 8 of one peer

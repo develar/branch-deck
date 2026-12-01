@@ -89,7 +89,10 @@ it, byte for byte, so the schema stayed 1 and an agent of an older build took th
   a run, the open of the log of a follow, and the stage and each read of a fetch (`queue_chunk`). On 2026-12-01 the
   follows of the clients of a loaded Studio went 120 s without a heartbeat, beside the `Runs` that each `brd-host
   wait` asks every 5 s and that read every kept run on a worker; a read of the disk on a worker holds each task of that
-  worker, a heartbeat among them. The keeper, the cleanup and the other loops of `serve` stay threads.
+  worker, a heartbeat among them. A heartbeat that goes out more than 30 s after it was due counts in the line
+  `late heartbeats` of the log of the agent, once a minute, with the request or the follow and its client
+  (`serve::note_heartbeat`): a client cuts its link after 120 s without a reply, and the line tells an agent that held
+  its heartbeats from a link or a client that lost them. The keeper, the cleanup and the other loops of `serve` stay threads.
 - **The tests** of the channel and of the client run on paused time (`#[tokio::test(start_paused = true)]`) over pipes in
   memory (`tokio::io::duplex`; `MemoryNet` of the fake agent of `host-client`): a deadline passes exactly when
   nothing else can go on, and no test waits for the clock. The process tests of the agent run a real `serve` in real

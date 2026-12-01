@@ -11,7 +11,7 @@
 use crate::files::append_private;
 use crate::log::log;
 use crate::run::{ExitRecord, KEPT_FORGOTTEN, KeptLog, LogCut, RunDir, SUPERVISOR_LOG, epoch_ms, is_line_start, read_events_in};
-use crate::serve::{Agent, blocking, check_affinity, check_group, check_measure_class};
+use crate::serve::{Agent, blocking, check_affinity, check_group, check_measure_class, note_heartbeat};
 use crate::watch::Watch;
 use crate::{admit, cleanup, sys, tuning};
 use git_ops::revs::is_object_id;
@@ -132,7 +132,7 @@ impl Agent {
   /// another file over it. Offsets are those of the log before a cut, so a client that follows again goes on where it
   /// was: a follow of the cut log maps `offset` into it and each end out of it (`LogCut`)
   pub(crate) async fn follow(self: &Arc<Self>, channel: &mut Channel, run: &str, offset: u64) -> Result<(), LinkError> {
-    let run_id = run.to_owned();
+    let (run_id, followed) = (run.to_owned(), run.to_owned());
     let opened = self.off_worker(channel, move |agent| open_log(agent, &run_id, offset)).await?;
     let (run, log, cut, offset) = match opened {
       Ok(opened) => opened,
@@ -160,10 +160,12 @@ impl Agent {
           None => break,
         },
         () = tokio::time::sleep_until(sent + heartbeat) => {
-          let heartbeat = Reply::Heartbeat {
+          let reply = Reply::Heartbeat {
             elapsed_ms: epoch_ms(SystemTime::now()).saturating_sub(started_ms),
           };
-          channel.send(&heartbeat).await?;
+          channel.send(&reply).await?;
+          let due = sent + heartbeat;
+          note_heartbeat(due.into_std(), &|| format!("the heartbeat of the follow of the run {followed} by {}", channel.peer().short()));
           sent = Instant::now();
         }
       }

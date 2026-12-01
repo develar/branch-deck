@@ -27,6 +27,12 @@ pub(crate) fn heartbeat() -> Duration {
   from_env("BD_HOST_TEST_HEARTBEAT_MS", Duration::from_secs(HEARTBEAT_SECONDS))
 }
 
+/// How late a heartbeat may go out before the agent logs it (`serve::note_heartbeat`): `BD_HOST_TEST_LATE_HEARTBEAT_MS`,
+/// else 30 s
+pub(crate) fn late_heartbeat() -> Duration {
+  from_env("BD_HOST_TEST_LATE_HEARTBEAT_MS", Duration::from_secs(30))
+}
+
 /// How often a run that waits for a host slot or for the heavy turn says its line: `BD_HOST_TEST_WAIT_PROGRESS_MS`, else
 /// once a minute (`lease_pool::host_slots::WAIT_PROGRESS`)
 pub(crate) fn wait_progress() -> Duration {
