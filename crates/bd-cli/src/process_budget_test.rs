@@ -2482,7 +2482,7 @@ fn a_robot_stats() {
 }
 
 /// `brd request-review auth --push --dry-run`: the sync, which says the remote lacks auth, the plan of its push, and the
-/// review of Patronus (`log`, `diff-tree`, the `OWNERSHIP` files)
+/// review of Patronus (`log`, `diff-tree`)
 #[test]
 fn a_request_review_check() {
   let (_space, _github, environment) = needs_code_owner("NOT_ADDED");

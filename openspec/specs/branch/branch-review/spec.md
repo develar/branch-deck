@@ -1643,27 +1643,6 @@ check asked about (`ReadinessEntry.tip`), never of the head the window holds whe
 - **THEN** the groups of the open stay
   [@test] tests/e2e/branch-review/branch-review.spec.ts (`should mark the groups that need approval as the code-owner check answers while the window is open`)
 
-### Requirement: The files of each reviewer group (Safe Push popover): The files come from Patronus, else the owners
-
-The files MUST come from Patronus when it sends them (`paths`, `branchWide` of a reviewer group); otherwise a group
-gets the changed paths whose owner by the `OWNERSHIP` files has its name (trimmed, case-insensitive).
-
-#### Scenario: Groups Patronus sent with and without their paths
-- **WHEN** Patronus sends a reviewer group with its `paths` or `branchWide`, and another without them
-- **THEN** the first keeps the files of Patronus
-- **AND** the other gets the changed paths whose owner by the `OWNERSHIP` files has its name, trimmed, case-insensitive
-  [@test] crates/sync-core/src/patronus_test.rs (`the_ownership_files_give_the_paths_to_the_groups_patronus_sent_without_them`)
-
-### Requirement: The files of each reviewer group (Safe Push popover): A group only Patronus knows stays without files
-
-A delegated review or other reviewers named by `review-rules.yaml` are known only to Patronus: such a group MUST stay
-without files.
-
-#### Scenario: A reviewer group of another owner
-- **WHEN** a group is a delegated review, or other reviewers named by `review-rules.yaml`, and Patronus sends no paths of it
-- **THEN** the group stays without files
-  [@test] crates/sync-core/src/patronus_test.rs (`the_ownership_files_give_the_paths_to_the_groups_patronus_sent_without_them`)
-
 ## User Experience
 
 - The window (`WindowPage`) is the title bar on the canvas, the review card below it (the commit review: its sidebar

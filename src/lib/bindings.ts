@@ -6540,13 +6540,12 @@ export type PatronusReviewerGroup = {
 	name: string,
 	reviewers: PatronusReviewer[],
 	/**
-	 *  The changed paths whose review the group owes, sorted; empty when `paths_source` is `Unknown` or the group
-	 *  reviews every change (`branch_wide`)
+	 *  The changed paths whose review the group owes, as Patronus names them, sorted; empty when the group reviews every
+	 *  change (`branch_wide`), or when Patronus doesn't say (a legacy review rule): then nobody knows its files
 	 */
 	paths: string[],
 	/**  Any change of the branch needs the group, not only the paths it owns */
 	branchWide: boolean,
-	pathsSource: ReviewPathsSource,
 	/**  The approvals the group needs; only in an answer about a pull request, of an ownership rule */
 	requiredApprovals?: number | null,
 	/**  The approvals that count (a self-approval too), may be more than `required_approvals`; as `required_approvals` */
@@ -8503,18 +8502,6 @@ export type ReviewPart =
 "own" | 
 /**  Every part: a stack from the baseline */
 "all";
-
-/**  Who told which paths a reviewer group owes */
-export type ReviewPathsSource = 
-/**  Patronus, from the rules it checked */
-"patronus" | 
-/**  The `OWNERSHIP` files of the baseline: the paths whose owner has the name of the group */
-"ownership" | 
-/**
- *  Neither: Patronus sends no paths and no path is owned by the group by name (a delegated review, or other
- *  reviewers named by `review-rules.yaml`)
- */
-"unknown";
 
 /**  The plan of a review */
 export type ReviewPlan = {

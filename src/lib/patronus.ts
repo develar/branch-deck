@@ -370,7 +370,7 @@ export function formatReviewerGroupFiles(group: PatronusReviewerGroup): string |
   if (group.branchWide) {
     return "all files"
   }
-  if (group.pathsSource === "unknown" || group.paths.length === 0) {
+  if (group.paths.length === 0) {
     return null
   }
   return group.paths.length === 1 ? "1 file" : `${group.paths.length} files`

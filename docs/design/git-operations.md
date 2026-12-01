@@ -5508,9 +5508,9 @@ sync, before anything is asked of Patronus.
    session's host derives it; the landing needs of a branch are its landing gate's (below). No read runs under the
    lock.
    For the code-owner pre-check of a Safe Push, one `git log -z ^<baseline> <tip>` for the commits, their paths from
-   the object cache (one `diff-tree --stdin` for the misses), and, for the groups Patronus names without paths, one
-   `cat-file --batch` of the `OWNERSHIP` files of the baseline (`remote_facts::review_readiness`, shared with the app's
-   start of a Safe Push).
+   the object cache (one `diff-tree --stdin` for the misses) (`remote_facts::review_readiness`, shared with the app's
+   start of a Safe Push); the files of each reviewer group are the ones Patronus names, nothing reads the `OWNERSHIP`
+   files for them.
    The dangling references of the branch and its ancestors come from a trial check on the sync's report
    (`session_of_sync`, `CheckSession::of_sync`): no guards, HEAD, config, stores or baseline are read again, only the
    commits ahead of the baseline with the mapping notes the sync wrote (one `log`, so the trial reuses the virtual

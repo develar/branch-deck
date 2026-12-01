@@ -144,7 +144,7 @@ export const SetupRepoOptionsSchema = z.object({
   /**
    * What the fake Patronus answers the code-owner pre-check with, by branch (see `TestRepositoryBuilder.setReviewAnswers`),
    * set before the first sync
-   * Default: undefined - the owners of the files a branch changes by the `OWNERSHIP` files of the target
+   * Default: undefined - the owners of the files a branch changes by the `OWNERSHIP` files of the target, each with its files
    */
   reviewAnswers: z.any().optional(),
 

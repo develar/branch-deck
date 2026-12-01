@@ -256,7 +256,6 @@ fn an_answer_with_the_evaluation_holds_a_day_one_without_it_minutes() {
         reviewers: Vec::new(),
         paths: Vec::new(),
         branch_wide: false,
-        paths_source: domain_types::patronus::ReviewPathsSource::Patronus,
         required_approvals: Some(1),
         collected_approvals: Some(0),
         approved: Some(false),

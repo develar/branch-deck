@@ -7,10 +7,8 @@ use crate::github_repository::{GitHubRepository, parse_github_repository, read_s
 use crate::push::PUSH_REMOTE;
 use crate::remote_url::{origin_push_url, parse_remote_url, split_owner_and_name};
 use domain_types::landing_route::LandingSetting;
-use domain_types::patronus::{PatronusReviewRequirement, ReviewPathsSource};
 use git_executor::git_command_executor::GitCommandExecutor;
 use git_ops::commit_files::read_commit_files_cached;
-use git_ops::ownership::OwnershipRules;
 use object_cache::cache::ObjectCache;
 use object_cache::commit_files::FileStatus;
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -314,27 +312,4 @@ pub fn fill_changed_paths(git_executor: &GitCommandExecutor, repository_path: &s
 pub fn review_paths(commits: &[ReviewCommit]) -> Vec<String> {
   let paths: BTreeSet<&str> = commits.iter().flat_map(|commit| commit.changed_paths.iter().map(String::as_str)).collect();
   paths.into_iter().map(str::to_string).collect()
-}
-
-/// Whether some group of the requirement lacks the paths it owes, so the `OWNERSHIP` files are worth reading
-pub fn needs_ownership_paths(requirement: &PatronusReviewRequirement) -> bool {
-  requirement.groups.iter().any(|group| group.paths_source == ReviewPathsSource::Unknown)
-}
-
-/// Give each group Patronus sent without paths the changed paths whose owner by the `OWNERSHIP` files has its name
-/// (trimmed, case-insensitive, as Patronus resolves an owner to a group). A group that owns none by name stays
-/// `Unknown`: Patronus delegated its review, or `review-rules.yaml` names it as the reviewer of another owner.
-pub fn attribute_paths_by_ownership(requirement: &mut PatronusReviewRequirement, rules: &OwnershipRules, paths: &[String]) {
-  let owners: Vec<(String, &str)> = paths
-    .iter()
-    .filter_map(|path| rules.owner_of(path).map(|owner| (owner.owner.trim().to_lowercase(), path.as_str())))
-    .collect();
-  for group in requirement.groups.iter_mut().filter(|group| group.paths_source == ReviewPathsSource::Unknown) {
-    let name = group.name.trim().to_lowercase();
-    let owned: Vec<String> = owners.iter().filter(|(owner, _)| *owner == name).map(|(_, path)| (*path).to_string()).collect();
-    if !owned.is_empty() {
-      group.paths = owned;
-      group.paths_source = ReviewPathsSource::Ownership;
-    }
-  }
 }

@@ -48,8 +48,8 @@ pub struct ReviewSummary {
 pub struct ReviewGroupSummary {
   pub name: String,
   pub reviewers: Vec<ReviewerSummary>,
-  /// The files the group reviews: the ones Patronus names, else the ones its `OWNERSHIP` entries own; empty while
-  /// neither says
+  /// The files the group reviews, as Patronus names them; empty for a branch-wide group (`branch_wide`), and when
+  /// Patronus doesn't say (a legacy review rule)
   pub paths: Vec<String>,
   /// The group reviews every file of the branch
   pub branch_wide: bool,

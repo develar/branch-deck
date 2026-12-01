@@ -1,7 +1,8 @@
 use crate::review_readiness::review_readiness;
+use domain_types::fixtures::reviewer_group;
 use domain_types::patronus::{
-  ApprovedReviewGroup, MissingApprovalsReason, MissingReviewGroup, PatronusReviewRequirement, PatronusReviewer, PatronusReviewerGroup, Person, ReviewPathsSource, ReviewReadiness,
-  ReviewStart, ReviewerApprovalState, UnknownReadinessReason,
+  ApprovedReviewGroup, MissingApprovalsReason, MissingReviewGroup, PatronusReviewRequirement, PatronusReviewer, PatronusReviewerGroup, Person, ReviewReadiness, ReviewStart,
+  ReviewerApprovalState, UnknownReadinessReason,
 };
 use domain_types::pull_request::{Reviewer, ReviewerState};
 use pretty_assertions::assert_eq;
@@ -20,17 +21,7 @@ fn member(full_name: &str, login: &str, state: Option<ReviewerApprovalState>) ->
 }
 
 fn group(name: &str, approved: Option<bool>, reviewers: Vec<PatronusReviewer>) -> PatronusReviewerGroup {
-  PatronusReviewerGroup {
-    name: name.to_string(),
-    reviewers,
-    paths: vec!["platform/core/A.kt".to_string()],
-    branch_wide: false,
-    paths_source: ReviewPathsSource::Patronus,
-    required_approvals: approved.map(|_| 1),
-    collected_approvals: approved.map(u32::from),
-    approved,
-    self_approval_allowed: approved.map(|_| false),
-  }
+  reviewer_group(name, "platform/core/A.kt", approved, reviewers)
 }
 
 fn requirement(required: bool, groups: Vec<PatronusReviewerGroup>) -> PatronusReviewRequirement {

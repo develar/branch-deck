@@ -1624,8 +1624,7 @@ fn profile_choice(args: &SafePushArgs, profiles: &[PatronusProfile], target: &st
 }
 
 /// The review of the subject as the session read it, asked again with the pull request the robot starts from (never a
-/// kept answer, which it writes for the app), the paths from the object cache, then the `OWNERSHIP` files for the
-/// groups Patronus names without their files. A pre-check that failed is an answer (`Unavailable`), which the decision
+/// kept answer, which it writes for the app), the paths from the object cache. A pre-check that failed is an answer (`Unavailable`), which the decision
 /// asks the user to accept (`review_unknown`, D14); a Patronus that doesn't let the user in is `not_logged_in`; `None`
 /// when nothing was asked (no tip)
 pub(crate) fn subject_readiness<'s>(session: &'s OneShot, subject: &Subject) -> Result<Option<&'s Fact<SubjectReadiness>>, CliError> {

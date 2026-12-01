@@ -170,7 +170,7 @@ describe("formatSafePushLoginCommand", () => {
   })
 })
 
-const NO_PATHS = { paths: [] as string[], branchWide: false, pathsSource: "unknown" as const }
+const NO_PATHS = { paths: [] as string[], branchWide: false }
 
 describe("formatReviewerGroup", () => {
   it("names the group and the available reviewers Patronus suggests", () => {
@@ -192,9 +192,9 @@ describe("formatReviewerGroup", () => {
 describe("formatReviewerGroupFiles", () => {
   it("counts the files of a group, all of them for a branch-wide one, nothing when nobody tells", () => {
     const group = { ...NO_PATHS, name: "Air Plugin", reviewers: [] }
-    expect(formatReviewerGroupFiles({ ...group, paths: ["a.kt", "b.kt"], pathsSource: "patronus" })).toBe("2 files")
-    expect(formatReviewerGroupFiles({ ...group, paths: ["a.kt"], pathsSource: "ownership" })).toBe("1 file")
-    expect(formatReviewerGroupFiles({ ...group, branchWide: true, pathsSource: "patronus" })).toBe("all files")
+    expect(formatReviewerGroupFiles({ ...group, paths: ["a.kt", "b.kt"] })).toBe("2 files")
+    expect(formatReviewerGroupFiles({ ...group, paths: ["a.kt"] })).toBe("1 file")
+    expect(formatReviewerGroupFiles({ ...group, branchWide: true })).toBe("all files")
     expect(formatReviewerGroupFiles(group)).toBeNull()
   })
 })

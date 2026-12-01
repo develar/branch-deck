@@ -1,13 +1,11 @@
 use crate::baseline::BaselineUpstream;
 use crate::github_repository::GitHubRepository;
 use crate::patronus::{
-  PatronusOrigin, SpaceRepository, attribute_paths_by_ownership, find_patronus_repository, needs_ownership_paths, no_target_message, parse_patronus_repository,
-  parse_space_repository, patronus_origin_of, patronus_repository_of, required_target_branch, target_branch_of,
+  PatronusOrigin, SpaceRepository, find_patronus_repository, no_target_message, parse_patronus_repository, parse_space_repository, patronus_origin_of, patronus_repository_of,
+  required_target_branch, target_branch_of,
 };
 use domain_types::landing_route::LandingSetting;
-use domain_types::patronus::{PatronusReviewRequirement, PatronusReviewerGroup, ReviewPathsSource};
 use git_executor::git_command_executor::GitCommandExecutor;
-use git_ops::ownership::OwnershipRules;
 use test_utils::git_test_utils::TestRepo;
 
 #[test]
@@ -186,50 +184,5 @@ fn an_action_reads_the_target_with_the_urls_of_the_remotes() {
   assert_eq!(
     no_target_message("fork/master", Some(&github)),
     "The baseline fork/master is not a branch of origin or of owner/repository: a robot pushes into a branch of origin, and a pull request goes into it"
-  );
-}
-
-fn group(name: &str, paths: &[&str], paths_source: ReviewPathsSource) -> PatronusReviewerGroup {
-  PatronusReviewerGroup {
-    name: name.to_string(),
-    reviewers: Vec::new(),
-    paths: paths.iter().map(ToString::to_string).collect(),
-    branch_wide: false,
-    paths_source,
-    required_approvals: None,
-    collected_approvals: None,
-    approved: None,
-    self_approval_allowed: None,
-  }
-}
-
-#[test]
-fn the_ownership_files_give_the_paths_to_the_groups_patronus_sent_without_them() {
-  let rules = OwnershipRules::from_files([
-    ("OWNERSHIP", "owner 'Monorepo'\n"),
-    ("plugins/air/OWNERSHIP", "owner 'Air Plugin'\n"),
-    ("build/OWNERSHIP", "owner 'IJ Build Scripts Maintainers'\n"),
-  ]);
-  let paths = ["build/a.kts", "plugins/air/A.kt", "plugins/air/B.kt", "README.md"].map(str::to_string);
-  let mut requirement = PatronusReviewRequirement {
-    required: true,
-    merge_request: None,
-    groups: vec![
-      group(" air plugin", &[], ReviewPathsSource::Unknown),
-      group("IJ Build Scripts Maintainers", &["build/a.kts"], ReviewPathsSource::Patronus),
-      group("Kotlin Build Tools & Kotlin IntelliJ Plugin", &[], ReviewPathsSource::Unknown),
-    ],
-    skipped: false,
-  };
-  assert!(needs_ownership_paths(&requirement));
-  attribute_paths_by_ownership(&mut requirement, &rules, &paths);
-  assert_eq!(
-    requirement.groups,
-    vec![
-      group(" air plugin", &["plugins/air/A.kt", "plugins/air/B.kt"], ReviewPathsSource::Ownership),
-      group("IJ Build Scripts Maintainers", &["build/a.kts"], ReviewPathsSource::Patronus),
-      // a reviewer group of another owner: only Patronus knows its paths
-      group("Kotlin Build Tools & Kotlin IntelliJ Plugin", &[], ReviewPathsSource::Unknown),
-    ]
   );
 }

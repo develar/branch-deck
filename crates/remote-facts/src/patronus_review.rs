@@ -1,15 +1,13 @@
 //! The git side of the code-owner review check before a Safe Push, shared by the app and `brd safe-push`: the commits of
-//! the branches as the pre-check reads them (one `git log` of all of them, their paths from the object cache), then the
-//! paths of the groups Patronus names without them (one `cat-file --batch` of the `OWNERSHIP` files). Both are
-//! blocking; the check itself is `review_readiness` in between.
+//! the branches as the pre-check reads them (one `git log` of all of them, their paths from the object cache), blocking;
+//! the check itself is `review_readiness`. The files of each reviewer group are the ones Patronus names.
 
 use domain_types::patronus::PatronusReviewRequirement;
 use git_executor::git_command_executor::GitCommandExecutor;
-use git_ops::ownership::read_ownership;
 use object_cache::cache::ObjectCache;
 use patronus::client::PreMergeCommitDto;
 use std::collections::{BTreeSet, HashMap};
-use sync_core::patronus::{ReviewCommit, attribute_paths_by_ownership, fill_changed_paths, needs_ownership_paths, read_review_commits, review_paths};
+use sync_core::patronus::{ReviewCommit, fill_changed_paths, read_review_commits, review_paths};
 use sync_utils::timestamp::{format_utc_timestamp, parse_rfc3339_timestamp};
 use tracing::instrument;
 
@@ -68,30 +66,6 @@ pub const fn skipped_review() -> PatronusReviewRequirement {
     merge_request: None,
     groups: Vec::new(),
     skipped: true,
-  }
-}
-
-/// Give the groups Patronus sent without paths the changed paths their `OWNERSHIP` entries at `baseline_branch` own (the
-/// code owners of the target branch decide, as for Patronus): one read of the files for all `requirements`, each with
-/// the paths of its branch. Without the files the groups are still right.
-pub fn attribute_ownership_paths(
-  git_executor: &GitCommandExecutor,
-  repository_path: &str,
-  baseline_branch: &str,
-  requirements: &mut [(&mut PatronusReviewRequirement, &[String])],
-) {
-  let needing: Vec<&mut (&mut PatronusReviewRequirement, &[String])> = requirements.iter_mut().filter(|(requirement, _)| needs_ownership_paths(requirement)).collect();
-  if needing.is_empty() {
-    return;
-  }
-  let paths: Vec<String> = needing.iter().flat_map(|(_, paths)| paths.iter().cloned()).collect::<BTreeSet<_>>().into_iter().collect();
-  match read_ownership(git_executor, repository_path, baseline_branch, &paths) {
-    Ok(rules) => {
-      for (requirement, paths) in needing {
-        attribute_paths_by_ownership(requirement, &rules, paths);
-      }
-    }
-    Err(error) => tracing::warn!(error = %error, "cannot read the OWNERSHIP files"),
   }
 }
 

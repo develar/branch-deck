@@ -620,8 +620,8 @@ export class TestRepositoryBuilder {
    * Sets what the fake Patronus answers the pre-check of the readiness reads of the session with, by branch (see
    * `patronus-helpers.ts`): a virtual branch by its name, the stack branch of a whole stack as `stack:<root>`, the
    * answer of the pre-check whose newest commit is that branch's tip; the real core judges it. A branch without an
-   * answer: the owners of its files by the `OWNERSHIP` files of the target, as a Patronus that doesn't evaluate pull
-   * requests. An answer Patronus could not give is refused. `mergeRequest`: the Space merge request found open for
+   * answer: the owners of its files by the `OWNERSHIP` files of the target, each with its files, as a Patronus that
+   * doesn't evaluate pull requests. An answer Patronus could not give is refused. `mergeRequest`: the Space merge request found open for
    * every branch, whose approvals a repository only on Space counts, with what the pre-check answers asked with its
    * review (as `answers`; a branch without one answers as without the review)
    */

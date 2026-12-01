@@ -24,6 +24,7 @@ fake = ["dep:axum", "dep:test-utils", "dep:tokio-stream"]
 
 [dev-dependencies]
 axum.workspace = true
+domain-types = { path = "../domain-types", features = ["fixtures"] }
 pretty_assertions.workspace = true
 tempfile.workspace = true
 # `fake_patronus` serves through `test_utils::fake_server` under `cfg(test)` too, without the workspace's feature unification

@@ -2040,7 +2040,8 @@ nothing, a Dry Run and `--dry-run` included: `parked` (exit 4) right after the s
 - The code-owner review (never for a dry run): the commits of the branch go to the pre-check of Patronus. Missing
   approvals refuse a Safe Push with `approvals_missing` (exit 4), nothing pushed or started, as the app refuses the start, and
   an agent shall not send a robot that Patronus fails with "Changes require review approval". `error.review` lists the
-  `groups` with their `reviewers` (`suggested`, `available`) and `paths` (`branch_wide` for all files).
+  `groups` with their `reviewers` (`suggested`, `available`) and `paths` as Patronus names them (`branch_wide` for all
+  files; neither when Patronus doesn't say, a legacy review rule).
 - The approvals count in the GitHub pull request of the branch (Space merge requests are deprecated; one found open,
   `review.merge_request`, still counts for a start through the API). `--create-pull-request` pushes the branch and
   opens its pull request through the GitHub API, as the `gh pr create` that `brd push` prints would (into the target,

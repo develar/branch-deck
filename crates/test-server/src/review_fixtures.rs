@@ -10,7 +10,7 @@ use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use domain_types::error::ApiError;
-use domain_types::patronus::{PatronusCommandReply, PatronusMergeRequest, PatronusReviewRequirement, PatronusReviewer, ReviewPathsSource, ReviewerApprovalState};
+use domain_types::patronus::{PatronusCommandReply, PatronusMergeRequest, PatronusReviewRequirement, PatronusReviewer, ReviewerApprovalState};
 use domain_types::pull_request::{PullRequest, PullRequestState, Reviewer, ReviewerState};
 use domain_types::review_request::{
   ClosedReviewsResult, LinkedAnswer, LinkedPullRequest, ReviewEntry, ReviewInvolvement, ReviewRequest, ReviewRequestsResult, ReviewSearch, ReviewsAnswer,
@@ -65,8 +65,8 @@ pub struct ReviewAnswers {
 }
 
 /// `requirement` as Patronus answers the pre-check of a branch with a GitHub pull request, after a check that the real
-/// parser reads it back (`to_requirement`): an answer Patronus could not give fails, e.g. a merge request (Space only),
-/// a skipped review (the app's own) or paths of the `OWNERSHIP` files (the app attributes them)
+/// parser reads it back (`to_requirement`): an answer Patronus could not give fails, e.g. a merge request (Space only)
+/// or a skipped review (the app's own)
 pub fn fixture_review_answer(requirement: &PatronusReviewRequirement) -> anyhow::Result<Value> {
   let groups: Vec<Value> = requirement
     .groups
@@ -80,12 +80,12 @@ pub fn fixture_review_answer(requirement: &PatronusReviewRequirement) -> anyhow:
         "approved": group.approved,
         "selfApprovalAllowed": group.self_approval_allowed,
       });
-      // a branch-wide group reviews every changed path: Patronus names none
-      if group.paths_source == ReviewPathsSource::Patronus {
+      // a branch-wide group reviews every changed path: Patronus names none; a group without either is of a legacy rule
+      if group.branch_wide || !group.paths.is_empty() {
         wire["branchWide"] = json!(group.branch_wide);
-        if !group.branch_wide {
-          wire["paths"] = json!(group.paths);
-        }
+      }
+      if !group.paths.is_empty() {
+        wire["paths"] = json!(group.paths);
       }
       wire
     })
@@ -163,8 +163,15 @@ fn answer_for(git: &git_executor::git_command_executor::GitCommandExecutor, repo
   if resolve_commit(git, repository_path, &target_ref)?.is_none() {
     target_ref = format!("refs/heads/{target}");
   }
-  let owners: BTreeSet<String> = read_file_owners(git, repository_path, &target_ref, &paths)?.into_iter().map(|owner| owner.owner).collect();
-  let groups: Vec<Value> = owners.iter().map(|owner| json!({"groupName": owner, "reviewers": []})).collect();
+  // as Patronus answers an ownership rule: one group per owner with the paths it owns
+  let mut owners: BTreeMap<String, Vec<String>> = BTreeMap::new();
+  for owner in read_file_owners(git, repository_path, &target_ref, &paths)? {
+    owners.entry(owner.owner).or_default().push(owner.path);
+  }
+  let groups: Vec<Value> = owners
+    .iter()
+    .map(|(owner, paths)| json!({"groupName": owner, "reviewers": [], "paths": paths, "branchWide": false}))
+    .collect();
   Ok(json!({"approvalRequired": !groups.is_empty(), "reviewerGroups": groups}))
 }
 

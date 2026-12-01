@@ -11,7 +11,7 @@ function requirement(groups: { name: string; reviewers: PatronusReviewer[] }[], 
     required,
     mergeRequest: null,
     skipped: false,
-    groups: groups.map(group => ({ ...group, paths: [], branchWide: false, pathsSource: "patronus" })),
+    groups: groups.map(group => ({ ...group, paths: [], branchWide: false })),
   } as PatronusReviewRequirement
 }
 

@@ -276,7 +276,6 @@ pub fn reviewer_group(name: &str, path: &str, approved: Option<bool>, reviewers:
     reviewers,
     paths: vec![path.to_string()],
     branch_wide: false,
-    paths_source: crate::patronus::ReviewPathsSource::Patronus,
     required_approvals: approved.map(|_| 1),
     collected_approvals: approved.map(u32::from),
     approved,

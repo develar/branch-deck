@@ -4326,7 +4326,7 @@ be `missing` for certain; with one, nobody but Patronus can tell whether it coun
 
 ### Requirement: Code-owner review: The answer of the pre-check is kept by what Patronus decides on
 
-The pre-check is the heaviest call of the API: its answer MUST be kept on disk, in the `review_answer.v1` store of the
+The pre-check is the heaviest call of the API: its answer MUST be kept on disk, in the `review_answer.v2` store of the
 object cache the app and `brd` share, keyed by a hash of what Patronus decides on: the Patronus server and token, the
 Space repository, the target, the sorted changed paths, and with a pull request its number, its author and its
 reviews (login, state, request).
@@ -4488,20 +4488,19 @@ robot would fail (as `brd`'s `approvals_missing`). No button creates anything.
 
 ### Requirement: Code-owner review: Each reviewer group names the files it has to review
 
-Each group MUST name the files it has to review: `paths` and `branchWide` of the group when Patronus sends them (a
-branch-wide group comes without `paths`: every file of the branch is its), else the changed paths whose owner by the
-`OWNERSHIP` files of the baseline has the name of the group; a group Patronus delegates to, or names as the reviewer
-of another owner, stays without files.
+Each group MUST name the files it has to review as Patronus names them: `paths` of the group, sorted, or every file
+of the branch for a branch-wide group (`branchWide`, which comes without `paths`). A group Patronus names neither of
+(a legacy review rule) MUST stay without files: nothing guesses them.
 
 #### Scenario: Patronus sent no paths
-- **WHEN** Patronus sends a group without paths
-- **THEN** the `OWNERSHIP` files of the baseline give the group its changed paths
-  [@test] crates/sync-core/src/patronus_test.rs (`the_ownership_files_give_the_paths_to_the_groups_patronus_sent_without_them`)
+- **WHEN** Patronus sends a group with neither `paths` nor `branchWide`
+- **THEN** the group has no files: the popover names no count, and its chip marks none
+  [@test] crates/patronus/src/review_test.rs (`a_group_has_the_paths_patronus_names_all_for_a_branch_wide_one_none_when_it_does_not_say`)
 
 #### Scenario: A branch-wide group
 - **WHEN** Patronus sends a branch-wide group
 - **THEN** it comes without `paths` and reviews every file of the branch
-  [@test] crates/patronus/src/review_test.rs (`a_branch_wide_group_comes_without_paths_and_reviews_every_file`)
+  [@test] crates/patronus/src/review_test.rs (`a_group_has_the_paths_patronus_names_all_for_a_branch_wide_one_none_when_it_does_not_say`)
 
 ### Requirement: Code-owner review: Review Changes reviews the branch with the groups as filters
 
@@ -6819,8 +6818,8 @@ have no line.
   read details, and the start requests, the restarts, the cancels and the status reads the fake got, in order.
   The readiness reads of the sessions run the real core against the fake's pre-check (`TestFactSources::readiness`, logged with
   their subjects and `recheck`), which answers per branch what `POST /repositories/{id}/review-answers` sets (with
-  `mergeRequest` the Space merge request found open for every branch and the answers asked with its review), else by the code owners of the branch's paths
-  (none without `OWNERSHIP` files). The `/patronus` comment goes to the fake GitHub, whose bot replies as `…/patronus-replies` says
+  `mergeRequest` the Space merge request found open for every branch and the answers asked with its review), else by the code owners of the branch's paths,
+  one group per owner with its paths, as Patronus (none without `OWNERSHIP` files). The `/patronus` comment goes to the fake GitHub, whose bot replies as `…/patronus-replies` says
   (👍 by default); a test asserts the comment GitHub got. A push of a Safe Push, a restart or a row goes to the remote
   of the test repository, a bare `.git/upstream.git`, and the test asserts what it has (`expectPushedToRemote`): a
   push held there shows its progress, a test reads what Patronus had done when it came, and a branch pushed before or

@@ -471,11 +471,11 @@ Mock implementation:
   [Remote services](#remote-services). `POST /repositories/{id}/review-answers` (`setReviewAnswers`, the `reviewAnswers`
   setup option) sets what the pre-check answers by branch (`{answers: {<branch> | stack:<root>: PatronusReviewRequirement}}`;
   `AWAITING_CODE_OWNER`, `APPROVED_BY_CODE_OWNER`, `NOT_EVALUATED` in `patronus-helpers.ts`), written once in the wire
-  form the real parser reads back (`fixture_review_answer`; an answer Patronus could not give, a skipped review or
-  paths of the `OWNERSHIP` files, is refused with 422). The fake answers a pre-check whose newest commit is the tip of
+  form the real parser reads back (`fixture_review_answer`; an answer Patronus could not give, a skipped review, is
+  refused with 422). The fake answers a pre-check whose newest commit is the tip of
   `{prefix}/virtual/<branch>` (or `{prefix}/stack/<root>`) with its answer, any other by the code owners of the paths of
-  its commits by the `OWNERSHIP` files of the target (`origin/<target>`), one group per owner, none approved, as a
-  Patronus that doesn't evaluate pull requests; the core attributes the paths (`review_readiness_test.rs`). A template
+  its commits by the `OWNERSHIP` files of the target (`origin/<target>`), one group per owner with its paths, none
+  approved, as a Patronus that doesn't evaluate pull requests (`review_readiness_test.rs`). A template
   without `OWNERSHIP` files needs no review. `mergeRequest: { request, answers }` is the Space merge request the fake
   finds open for every branch (a repository only on Space counts its approvals) with what the pre-check answers asked
   with its review. `GET` returns the sessions' `calls` (the subjects of each,

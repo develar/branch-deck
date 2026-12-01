@@ -14,7 +14,7 @@
 //! day, one without it (an older Patronus, a start through the API) as long as before: 2 minutes while approvals are
 //! missing, 10 without. Errors are never kept. A repository only on Space keeps its own path (`review_requirement`).
 
-use crate::patronus_review::{ReviewInput, attribute_ownership_paths, read_review_inputs, skipped_review};
+use crate::patronus_review::{ReviewInput, read_review_inputs, skipped_review};
 use anyhow::anyhow;
 use domain_types::branch_names::{BranchKind, strip_branch_namespace, to_final_branch_name};
 use domain_types::patronus::{
@@ -102,9 +102,8 @@ pub fn readiness_inputs(
 }
 
 /// Of `branches`, in their order, the answers the object cache keeps for what Patronus decides on that still hold
-/// (`is_fresh`), without asking Patronus: one `git log` for the commits of all of them, one read of the cache, the
-/// `OWNERSHIP` files for the groups named without their files; a branch too long to check is skipped (as the
-/// pre-check skips it). `None` for each the cache doesn't answer, and for all of a repository only on Space (its
+/// (`is_fresh`), without asking Patronus: one `git log` for the commits of all of them, one read of the cache; a branch
+/// too long to check is skipped (as the pre-check skips it). `None` for each the cache doesn't answer, and for all of a repository only on Space (its
 /// service keeps its own answers) or without the identity of the service
 #[instrument(skip_all, fields(branches = branches.len()))]
 pub async fn kept_review_readiness(
@@ -119,9 +118,8 @@ pub async fn kept_review_readiness(
     return vec![None; branches.len()];
   };
   let tips: Vec<String> = branches.iter().map(|branch| branch.tip.clone()).collect();
-  let (git, path, cache, baseline) = (git.clone(), repository_path.to_string(), cache.clone(), repository.baseline.to_string());
   let read = {
-    let (git, path, cache, baseline) = (git.clone(), path.clone(), cache.clone(), baseline.clone());
+    let (git, path, cache, baseline) = (git.clone(), repository_path.to_string(), cache.clone(), repository.baseline.to_string());
     tokio::task::spawn_blocking(in_current_span(move || read_inputs(&git, &path, &cache, &baseline, &tips))).await
   };
   let Ok(inputs) = read else {
@@ -135,13 +133,13 @@ pub async fn kept_review_readiness(
       _ => None,
     })
     .collect();
-  let branches = branches.to_vec();
+  let (branches, cache) = (branches.to_vec(), cache.clone());
   let count = branches.len();
   let kept = tokio::task::spawn_blocking(in_current_span(move || {
     let asked: Vec<[u8; 32]> = keys.iter().flatten().copied().collect();
     let mut found = cache.get_review_answers::<PatronusReviewRequirement>(&asked).into_iter();
     let now = unix_now();
-    let mut answers: Vec<Option<PatronusReviewRequirement>> = inputs
+    let answers: Vec<Option<PatronusReviewRequirement>> = inputs
       .iter()
       .zip(&keys)
       .map(|(input, key)| match (input, key) {
@@ -150,7 +148,6 @@ pub async fn kept_review_readiness(
         _ => None,
       })
       .collect();
-    attribute_answered(&git, &path, &baseline, answers.iter_mut().map(Option::as_mut), &inputs);
     branches
       .into_iter()
       .zip(answers)
@@ -193,31 +190,7 @@ pub async fn branch_review_readiness(
     answers.push(answer);
   }
 
-  let (git, path, baseline) = (git.clone(), repository_path.to_string(), repository.baseline.to_string());
-  let branches = branches.to_vec();
-  tokio::task::spawn_blocking(in_current_span(move || {
-    let mut answers = answers;
-    attribute_answered(&git, &path, &baseline, answers.iter_mut().map(|answer| answer.as_mut().ok()), &inputs);
-    branches.into_iter().zip(answers).map(|(branch, answer)| to_branch_readiness(branch, answer)).collect()
-  }))
-  .await
-  .map_err(|e| anyhow!("The review readiness task failed: {e}"))
-}
-
-/// Gives the groups of each answer Patronus sent without paths the changed paths of its branch that their `OWNERSHIP`
-/// entries own (`attribute_ownership_paths`, one read for all)
-fn attribute_answered<'a>(
-  git: &GitCommandExecutor,
-  repository_path: &str,
-  baseline: &str,
-  answers: impl Iterator<Item = Option<&'a mut PatronusReviewRequirement>>,
-  inputs: &'a [Result<Option<ReviewInput>, String>],
-) {
-  let mut owed: Vec<(&mut PatronusReviewRequirement, &[String])> = answers
-    .zip(inputs)
-    .filter_map(|(answer, input)| Some((answer?, input.as_ref().ok()?.as_ref()?.paths.as_slice())))
-    .collect();
-  attribute_ownership_paths(git, repository_path, baseline, &mut owed);
+  Ok(branches.iter().cloned().zip(answers).map(|(branch, answer)| to_branch_readiness(branch, answer)).collect())
 }
 
 /// The commits and paths of each tip, one `git log` for all; when it fails (a tip gone since the page sent it), each tip
@@ -335,7 +308,7 @@ pub fn review_answer_key(identity: &str, repository: &ReadinessRepository<'_>, p
     hasher.update(value.as_bytes());
     hasher.update([0]);
   };
-  field("review_answer.v1");
+  field("review_answer.v2");
   field(identity);
   field(&repository.space.name);
   field(repository.target);

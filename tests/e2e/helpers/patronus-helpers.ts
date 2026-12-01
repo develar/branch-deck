@@ -337,7 +337,6 @@ export function evaluatedGroup(name: string, approved: boolean, reviewers: Patro
     reviewers,
     paths: [],
     branchWide: true,
-    pathsSource: "patronus",
     requiredApprovals: 1,
     collectedApprovals: approved ? 1 : 0,
     approved,
@@ -376,7 +375,7 @@ export const APPROVED_BY_CODE_OWNER: PatronusReviewRequirement = {
 export const NOT_EVALUATED: PatronusReviewRequirement = {
   required: true,
   mergeRequest: null,
-  groups: [{ name: "IJPL Code Platform", reviewers: [codeOwner("Ilya Korennoy", "ikorennoy", { suggested: true })], paths: [], branchWide: true, pathsSource: "patronus" }],
+  groups: [{ name: "IJPL Code Platform", reviewers: [codeOwner("Ilya Korennoy", "ikorennoy", { suggested: true })], paths: [], branchWide: true }],
   skipped: false,
 }
 

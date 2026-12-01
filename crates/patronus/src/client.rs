@@ -526,10 +526,11 @@ pub struct ReviewerGroupDto {
   pub group_name: String,
   #[serde(default)]
   pub reviewers: Vec<ReviewerDto>,
-  /// The changed paths the group has to review; absent on a server without the feature
+  /// The changed paths the group has to review, distinct and sorted; absent for a branch-wide group, and for a legacy
+  /// review rule (or while the flag `review.precheck.paths.enabled` of Patronus is off)
   #[serde(default)]
   pub paths: Option<Vec<String>>,
-  /// Any change of the branch needs the group
+  /// Any change of the branch needs the group; absent as `paths` for a legacy review rule
   #[serde(default)]
   pub branch_wide: Option<bool>,
   /// The approvals an ownership rule needs; only with a pull request (and the flag of its evaluation on)

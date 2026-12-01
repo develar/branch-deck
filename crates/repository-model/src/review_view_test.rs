@@ -211,7 +211,7 @@ fn the_view_has_the_reviewer_groups_of_a_pull_request_a_review_window_shows() {
   ask(&mut facts, &windows);
   let member =
     |login: &str, state: &str| serde_json::json!({"fullName": login, "username": login, "githubLogin": login, "available": true, "suggested": false, "approvalState": state});
-  let group = |name: &str, approved: bool, reviewers: serde_json::Value| serde_json::json!({"name": name, "paths": [format!("{name}.kt")], "branchWide": false, "pathsSource": "patronus", "approved": approved, "reviewers": reviewers});
+  let group = |name: &str, approved: bool, reviewers: serde_json::Value| serde_json::json!({"name": name, "paths": [format!("{name}.kt")], "branchWide": false, "approved": approved, "reviewers": reviewers});
   let groups: PatronusReviewRequirement = serde_json::from_value(serde_json::json!({"required": true, "mergeRequest": null, "skipped": false, "groups": [
     group("Design", false, serde_json::json!([member("user-name", "notAdded")])),
     group("Air Plugin", true, serde_json::json!([member("carol", "approved")])),

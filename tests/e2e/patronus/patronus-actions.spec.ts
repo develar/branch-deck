@@ -1529,7 +1529,7 @@ test.describe("Patronus actions", () => {
     await expect(popover.getByTestId("patronus-problems")).toHaveText("Tests failed")
   })
 
-  /** One group must approve, without the files it reviews: Patronus doesn't say, no OWNERSHIP file names it */
+  /** One group must approve, without the files it reviews: Patronus doesn't say (a legacy rule) */
   const REVIEW_REQUIRED: PatronusReviewRequirement = {
     required: true,
     mergeRequest: null,
@@ -1539,7 +1539,6 @@ test.describe("Patronus actions", () => {
         reviewers: [{ fullName: "Alice", username: "alice", githubLogin: null, available: true, suggested: true }],
         paths: [],
         branchWide: false,
-        pathsSource: "unknown",
       },
     ],
     skipped: false,

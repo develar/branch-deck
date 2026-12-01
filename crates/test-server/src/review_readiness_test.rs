@@ -18,7 +18,7 @@ use test_utils::git_test_utils::git_command;
 fn awaiting_code_owner() -> Value {
   json!({
     "required": true, "mergeRequest": null, "skipped": false,
-    "groups": [{"name": "IJPL Code Platform", "paths": ["file2.txt"], "branchWide": false, "pathsSource": "patronus",
+    "groups": [{"name": "IJPL Code Platform", "paths": ["file2.txt"], "branchWide": false,
       "requiredApprovals": 1, "collectedApprovals": 0, "approved": false, "selfApprovalAllowed": false,
       "reviewers": [{"fullName": "Ilya Korennoy", "username": "ikorennoy", "githubLogin": "ikorennoy", "available": true, "suggested": true, "approvalState": "reviewing"}]}],
   })
@@ -40,11 +40,11 @@ fn git(repository_path: &str, args: &[&str]) -> String {
 }
 
 /// Each answer of a fixture, written as Patronus answers the pre-check, reads back through the real parser as the
-/// fixture; one Patronus could not give (a skipped review, paths of the `OWNERSHIP` files) is refused
+/// fixture; one Patronus could not give (a skipped review) is refused
 #[test]
 fn a_fixture_answer_reads_back_through_the_real_parser() {
   let not_evaluated = json!({"required": true, "mergeRequest": null, "skipped": false,
-    "groups": [{"name": "IJPL Code Platform", "paths": [], "branchWide": true, "pathsSource": "patronus",
+    "groups": [{"name": "IJPL Code Platform", "paths": [], "branchWide": true,
       "reviewers": [{"fullName": "Ilya Korennoy", "username": "ikorennoy", "githubLogin": "ikorennoy", "available": true, "suggested": true}]}]});
   let not_required = json!({"required": false, "mergeRequest": null, "groups": [], "skipped": false});
   for fixture in [awaiting_code_owner(), not_evaluated, not_required] {
@@ -54,9 +54,6 @@ fn a_fixture_answer_reads_back_through_the_real_parser() {
   }
   let skipped: PatronusReviewRequirement = serde_json::from_value(json!({"required": false, "mergeRequest": null, "groups": [], "skipped": true})).unwrap();
   fixture_review_answer(&skipped).unwrap_err();
-  let mut ownership = serde_json::from_value::<PatronusReviewRequirement>(awaiting_code_owner()).unwrap();
-  ownership.groups[0].paths_source = domain_types::patronus::ReviewPathsSource::Ownership;
-  fixture_review_answer(&ownership).unwrap_err();
 }
 
 /// The readiness as the session of the repository at `path` reads it (`TestFactSources`), against `origin/master`
@@ -139,7 +136,7 @@ async fn the_fake_patronus_answers_a_pull_request_of_someone_else_by_its_number(
   let member =
     |name: &str, login: &str, state: &str| json!({"fullName": name, "username": login, "githubLogin": login, "available": true, "suggested": false, "approvalState": state});
   let group = |name: &str, approved: bool, reviewers: Value| {
-    json!({"name": name, "paths": [], "branchWide": true, "pathsSource": "patronus", "requiredApprovals": 1, "collectedApprovals": u32::from(approved),
+    json!({"name": name, "paths": [], "branchWide": true, "requiredApprovals": 1, "collectedApprovals": u32::from(approved),
       "approved": approved, "selfApprovalAllowed": false, "reviewers": reviewers})
   };
   let groups = json!({"required": true, "mergeRequest": null, "skipped": false, "groups": [
@@ -168,8 +165,8 @@ async fn review_log(client: &reqwest::Client, addr: std::net::SocketAddr, id: &s
     .unwrap()
 }
 
-/// A branch the fixture doesn't answer is reviewed by the owners of its paths by the `OWNERSHIP` files of the target,
-/// one group per owner with its paths, none approved
+/// A branch the fixture doesn't answer is reviewed by the owners of its paths by the `OWNERSHIP` files of the target:
+/// the fake answers, as Patronus, one group per owner with its paths, none approved
 #[tokio::test]
 async fn a_branch_without_an_answer_is_reviewed_by_the_owners_of_its_paths() {
   let (addr, state, client, id, repository_path, tip) = setup().await;
@@ -190,8 +187,8 @@ async fn a_branch_without_an_answer_is_reviewed_by_the_owners_of_its_paths() {
   assert_eq!(answer[0]["requirement"]["required"], json!(true), "{answer}");
   let group = &answer[0]["requirement"]["groups"][0];
   assert_eq!(
-    (group["name"].clone(), group["paths"].clone(), group["pathsSource"].clone()),
-    (json!("IJPL Code Platform"), json!([changed]), json!("ownership"))
+    (group["name"].clone(), group["paths"].clone(), group["branchWide"].clone()),
+    (json!("IJPL Code Platform"), json!([changed]), json!(false))
   );
   assert_eq!(answer[0]["readiness"]["kind"], json!("missing"));
 }
