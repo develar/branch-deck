@@ -25,7 +25,7 @@
 //!   plan held 13.8 GB for minutes, killed and started again on the same head by every such sync before.
 //! - **It yields to a window**: a window that asks the plan being read ahead joins that reading, which then ends
 //!   without a plan, its queries killed, and the window reads the plan itself at the priority of the app
-//!   (`PlanReader::read`); accio keeps the closure of the killed query, not its caller scans (JetBrains/accio#1832).
+//!   (`PlanReader::read`); accio keeps what the killed query finished (JetBrains/accio#1832).
 //!   The read ahead goes on with its next branch.
 //! - **No memory of its own**: the plans go into the memory of the plans (`ReviewPlans`), the only one of Branch Deck
 //!   (docs/design/change-review.md, decision 16): the speed comes from accio.
