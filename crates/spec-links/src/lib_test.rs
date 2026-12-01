@@ -35,6 +35,29 @@ fn local() -> GitSources<'static> {
 }
 
 #[test]
+fn a_rust_test_link_names_a_function_or_a_module_of_tests() {
+  let spec = spec_of(
+    &["crates/example/src/table_test.rs"],
+    &[
+      "- A requirement.",
+      "  [@test] crates/example/src/table_test.rs (`the_rows_answer`, `the_cases_answer`, `a_case`, `the_case_runner`)",
+    ]
+    .join("\n"),
+  );
+  let root = repository_of(&[
+    (
+      "crates/example/src/table_test.rs",
+      "#[test]\nfn the_rows_answer() {}\n\nmod the_cases_answer {\n  #[test]\n  fn a_case() {}\n}\n\nmod the_case_runner;\n",
+    ),
+    (SPEC, &spec),
+  ]);
+  assert_eq!(
+    check_test_links(root.path(), &local()),
+    [format!("{SPEC}:8: crates/example/src/table_test.rs has no test `the_case_runner`")]
+  );
+}
+
+#[test]
 fn a_test_link_names_a_file_and_the_tests_it_declares_on_a_line_of_its_own() {
   let spec = spec_of(
     &["src/example.test.ts"],

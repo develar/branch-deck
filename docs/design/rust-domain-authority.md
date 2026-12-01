@@ -3227,12 +3227,15 @@ rewrites между процессами через файл `s10`; `s12` ждё
   которых говорят его слова, `SafePushOutput.plan`, `.step`), затем `brd safe-push` без `--dry-run`: стартует (маршрут, cancel), когда ничто не отказывает и флаги принимают
   каждое подтверждение (`land::unaccepted`), иначе отказывает. Флаги случая — intent обеих сторон (`Land.allow`): Start
   Anyway и строка заменяемого робота в popover — те же допуски.
-- **Имена тестов фиксированы:** по тесту на группу (`the_<…>_cases_answer_alike_in_the_app_and_bd`), реестр —
-  `the_discrepancy_cases_name_every_id_as_the_register_does` (каждый id раз, указатели `today` разрешаются, закрытая
-  запись названа строкой «закрыт» этапа), форма — `the_cases_are_well_formed_and_name_every_row_of_the_next_step_table`
-  (id, группы, каждая строка таблицы Next Step названа случаем), D8 —
-  `the_whole_stack_of_a_blocked_branch_with_an_inactive_declared_parent_is_d8`. Новая группа приходит со своим тестом в
-  том же коммите; спецификации и реестр ссылаются на эти имена.
+- **Имена тестов фиксированы:** по тесту на случай в модуле группы (`the_<…>_cases_answer_alike_in_the_app_and_bd`,
+  тесты пишет `UPDATE_SCENARIO_CASES=1` в `scenario_cases/<group>.rs`, `the_case_tests_are_the_cases` сверяет их со
+  случаями), реестр — `the_discrepancy_cases_name_every_id_as_the_register_does` (каждый id раз, указатели `today`
+  разрешаются, закрытая запись названа строкой «закрыт» этапа; модуль того же имени — тесты его случаев), форма —
+  `the_cases_are_well_formed_and_name_every_row_of_the_next_step_table` (id, группы, каждая строка таблицы Next Step
+  названа случаем), D8 — `the_whole_stack_of_a_blocked_branch_with_an_inactive_declared_parent_is_d8`. Новая группа
+  приходит со своим модулем в том же коммите; спецификации и реестр ссылаются на эти имена (ссылка на модуль называет
+  его тесты, `pnpm lint:specs`). До 2026-12-01 случаи группы шли одним тестом в потоках по числу ядер (26–45 с): один
+  случай нельзя было запустить отдельно, падение называло группу.
 - **Ожидания — сегодняшние**, не желаемые: изменение правила `domain-policy`, вывода `repository_model::derive`,
   чтений `brd` или `plan()` меняет затронутые случаи в том же коммите, diff рецензируется как код. Проверка: `cargo
   nextest run -p bd-remote -E 'test(/scenario/)'`.

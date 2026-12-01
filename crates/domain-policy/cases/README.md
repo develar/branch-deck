@@ -6,9 +6,12 @@ rules](../../../docs/design/rust-domain-authority.md#таблица-сценар
 don't read it, the test does. Every expectation is today's answer, never the wished one; where `brd` answers otherwise
 by design, the case says so (`asymmetry`) beside the answer of `brd`.
 
-One test reads every `*.json` file here, `crates/bd-remote/src/scenario_test.rs`, one test function per `group`, and
-names the case id in each failure. It builds one repository of `given` per case with the fixtures of `bd-cli`, the
-fake Patronus and the fake GitHub, and asks both sides of it:
+`crates/bd-remote/src/scenario_test.rs` reads every `*.json` file here, a test per case
+(`scenario_test::<the module of its group>::<its id in snake case>`, of `crates/bd-remote/src/scenario_cases/<group>.rs`,
+which `UPDATE_SCENARIO_CASES=1 cargo nextest run -p bd-remote -E 'test(/the_case_tests_are_the_cases/)'` writes; the
+test without it fails on a file that is not the cases), and names the case id in each failure: `-E
+'test(/the_landing_cases/)'` runs a group, `-E 'test(/::<id_in_snake_case>$/)'` one case. It builds one repository of
+`given` per case with the fixtures of `bd-cli`, the fake Patronus and the fake GitHub, and asks both sides of it:
 
 - **The app**: the table its sync folds (`TableState`) and the facts its session holds (`FactStore`), each read of the
   same fakes as the session's host reads them, in the order its scheduler asks them after a sync: the robots, the
@@ -29,9 +32,9 @@ replaces accept what `--allow-missing`, `--allow-dangling`, `--allow-unknown-rul
 app's Start Anyway lifts the refusals its popover showed (`Land.anyway`: those of the start without the overrides), the
 flags of `bd` every refusal of their kind: of one case they are the same refusals.
 
-The fixed test names, by group:
+The fixed names of the modules of the tests of a group, which the specs link:
 
-| `group` | Test |
+| `group` | Module |
 | --- | --- |
 | `modes-and-routes` | `the_safe_push_mode_and_route_cases_answer_alike_in_the_app_and_bd` |
 | `profiles` | `the_safe_push_profile_cases_answer_alike_in_the_app_and_bd` |
@@ -39,10 +42,11 @@ The fixed test names, by group:
 | `next-step-rows` | `the_next_step_row_cases_answer_alike_in_the_app_and_bd` |
 | `stack-and-whole-stack` | `the_stack_and_whole_stack_cases_answer_alike_in_the_app_and_bd` |
 | `landing` | `the_landing_cases_answer_alike_in_the_app_and_bd` |
-| `discrepancies` | `the_discrepancy_cases_name_every_id_as_the_register_does` |
+| `discrepancies` | `the_discrepancy_cases_name_every_id_as_the_register_does`, beside the test of the registry of that name |
 
 `the_cases_are_well_formed_and_name_every_row_of_the_next_step_table` checks that the ids are unique and of kebab
-case, that every group has its test (a new group gets its test in the same commit), and that every row of the table of
+case from a letter and no word Rust keeps (the name of its test), that every group has its module (a new group gets
+its module in the same commit), and that every row of the table of
 [Next Step](../../../openspec/specs/branch/next-step/spec.md#the-table) is named by a case.
 
 `safe-push.json` holds the first three groups, `next-step.json` the next two: one case per row of the table of

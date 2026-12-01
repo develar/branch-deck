@@ -280,17 +280,20 @@ fn linked_file(doc: &str, path: &str) -> String {
   spec_syntax::resolve(doc, spec_syntax::Format::OpenSpec, path).unwrap_or_else(|| path.to_string())
 }
 
-/// Whether the file declares the test: a Rust function (`\bfn <name>\s*[(<]`), else a title in any string quote,
-/// escaped as the source writes it
+/// Whether the file declares the test: a Rust function (`\bfn <name>\s*[(<]`) or a module of tests, which names the
+/// tests in it (`\bmod <name>\s*{`), else a title in any string quote, escaped as the source writes it
 fn declares(path: &str, source: &str, name: &str) -> bool {
   if Path::new(path).extension().is_some_and(|extension| extension == "rs") {
     let word = |c: char| c.is_alphanumeric() || c == '_';
-    let needle = format!("fn {name}");
-    return source.match_indices(&needle).any(|(at, _)| {
-      let before = source[..at].chars().next_back();
-      let after = source[at + needle.len()..].trim_start();
-      !before.is_some_and(word) && (after.starts_with('(') || after.starts_with('<'))
-    });
+    let declared = |keyword: &str, opens: &[char]| {
+      let needle = format!("{keyword} {name}");
+      source.match_indices(&needle).any(|(at, _)| {
+        let before = source[..at].chars().next_back();
+        let after = source[at + needle.len()..].trim_start();
+        !before.is_some_and(word) && after.starts_with(opens)
+      })
+    };
+    return declared("fn", &['(', '<']) || declared("mod", &['{']);
   }
   ['"', '\'', '`']
     .iter()

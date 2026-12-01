@@ -50,7 +50,7 @@ use repository_model::table::TableState;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeSet, HashMap};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use sync_core::github_repository::GitHubRepository;
@@ -60,15 +60,22 @@ use test_utils::git_test_utils::{TestRepo, append_config};
 use test_utils::history::HistoryCommit;
 use trial_check::landing_gate::landing_needs_of;
 
-/// The groups of the cases and their test functions here
-const GROUPS: [&str; 7] = [
-  "modes-and-routes",
-  "profiles",
-  "review",
-  "next-step-rows",
-  "stack-and-whole-stack",
-  "landing",
-  "discrepancies",
+/// The groups of the cases and the modules of their tests here (a test per case, `scenario_cases/<group>.rs`)
+const GROUPS: [(&str, &str); 7] = [
+  ("modes-and-routes", "the_safe_push_mode_and_route_cases_answer_alike_in_the_app_and_bd"),
+  ("profiles", "the_safe_push_profile_cases_answer_alike_in_the_app_and_bd"),
+  ("review", "the_safe_push_review_cases_answer_alike_in_the_app_and_bd"),
+  ("next-step-rows", "the_next_step_row_cases_answer_alike_in_the_app_and_bd"),
+  ("stack-and-whole-stack", "the_stack_and_whole_stack_cases_answer_alike_in_the_app_and_bd"),
+  ("landing", "the_landing_cases_answer_alike_in_the_app_and_bd"),
+  ("discrepancies", "the_discrepancy_cases_name_every_id_as_the_register_does"),
+];
+
+/// The words Rust keeps, which no case id may be as the name of its test
+const KEYWORDS: [&str; 51] = [
+  "abstract", "as", "async", "await", "become", "box", "break", "const", "continue", "crate", "do", "dyn", "else", "enum", "extern", "false", "final", "fn", "for", "gen", "if",
+  "impl", "in", "let", "loop", "macro", "match", "mod", "move", "mut", "override", "priv", "pub", "ref", "return", "self", "static", "struct", "super", "trait", "true", "try",
+  "type", "typeof", "unsafe", "unsized", "use", "virtual", "where", "while", "yield",
 ];
 
 /// The ids of the registry of `docs/design/rust-domain-authority.md`: the group `discrepancies` has one entry of each
@@ -1707,87 +1714,95 @@ fn cases() -> Vec<Case> {
     .collect()
 }
 
-/// The failures of each case of `cases`, in their order, a panic of a case among them. The cases run in at most one
-/// thread per core, each taking the next case once it ended: each thread of a case starts its runtime and dozens of
-/// gits, and 38 of them at once beside the other test processes made a git process cost several times its time
-fn answers(cases: &[&Case]) -> Vec<Vec<String>> {
-  let next = AtomicUsize::new(0);
-  let answers: Vec<Mutex<Vec<String>>> = cases.iter().map(|_| Mutex::new(Vec::new())).collect();
-  let threads = std::thread::available_parallelism().map_or(4, std::num::NonZeroUsize::get).min(cases.len());
-  std::thread::scope(|scope| {
-    for _ in 0..threads {
-      scope.spawn(|| {
-        loop {
-          let index = next.fetch_add(1, Ordering::SeqCst);
-          let Some(case) = cases.get(index) else {
-            break;
-          };
-          let failures = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| answer(case))).unwrap_or_else(|panic| {
-            let message = panic.downcast_ref::<String>().cloned().or_else(|| panic.downcast_ref::<&str>().map(ToString::to_string));
-            vec![format!("{}: panicked: {} — {}", case.id, message.unwrap_or_default(), case.title)]
-          });
-          *answers[index].lock().unwrap() = failures;
-        }
-      });
-    }
-  });
-  answers.into_iter().map(|answer| answer.into_inner().unwrap()).collect()
-}
-
-/// Every case of `group`, each in its own repository, built once for both sides: one message names every case that
-/// answers otherwise, with its `given`
-fn assert_group(group: &str) {
+/// The case `id`, in its own repository, built once for both sides: one message names every answer of it that differs,
+/// with its `given`, so the message is enough to make it again. Each case is a test of its own
+/// (`scenario_cases/<group>.rs`, written by `the_case_tests_are_the_cases`), so nextest runs the cases of the table
+/// beside the other tests, one filter runs one case and the failure names it
+fn assert_case(id: &str) {
   let cases = cases();
-  let unknown: Vec<&str> = cases.iter().map(|case| case.group.as_str()).filter(|known| !GROUPS.contains(known)).collect();
-  assert!(unknown.is_empty(), "groups without their test: {unknown:?}");
-  let of_group: Vec<&Case> = cases.iter().filter(|case| case.group == group).collect();
-  assert!(!of_group.is_empty(), "no case of {group}");
-  let failing: Vec<(Vec<String>, &&Case)> = answers(&of_group).into_iter().zip(&of_group).filter(|(failures, _)| !failures.is_empty()).collect();
-  let count = failing.len();
-  let failures: Vec<String> = failing
-    .into_iter()
-    .flat_map(|(mut failures, case)| {
-      // the situation of the case, so its message is enough to make it again
-      failures.push(format!("{}: given {}", case.id, case.given_text));
-      failures
-    })
-    .collect();
-  assert!(
-    failures.is_empty(),
-    "{count} of {} cases of {group} answer otherwise:\n{}",
-    of_group.len(),
-    failures.join("\n")
+  let case = cases
+    .iter()
+    .find(|case| case.id == id)
+    .unwrap_or_else(|| panic!("no case {id}: UPDATE_SCENARIO_CASES=1 writes the case tests again"));
+  let mut failures = answer(case);
+  if !failures.is_empty() {
+    failures.push(format!("{}: given {}", case.id, case.given_text));
+  }
+  assert!(failures.is_empty(), "{} of {} answers otherwise:\n{}", case.id, case.group, failures.join("\n"));
+}
+
+/// The text of `scenario_cases/<group>.rs`: a test of each case of `group`
+fn case_tests(cases: &[Case], group: &str) -> String {
+  let header = format!(
+    "// The tests of the cases of the group `{group}` of crates/domain-policy/cases/, a test per case: written by\n// `UPDATE_SCENARIO_CASES=1 cargo nextest run -p bd-remote -E 'test(/the_case_tests_are_the_cases/)'`\n"
   );
+  let tests = cases
+    .iter()
+    .filter(|case| case.group == group)
+    .map(|case| format!("\n#[test_log::test]\nfn {}() {{\n  super::assert_case(\"{}\");\n}}\n", case.id.replace('-', "_"), case.id));
+  std::iter::once(header).chain(tests).collect()
 }
 
-#[test_log::test]
-fn the_safe_push_mode_and_route_cases_answer_alike_in_the_app_and_bd() {
-  assert_group("modes-and-routes");
+/// The cases of `modes-and-routes`, a test each
+mod the_safe_push_mode_and_route_cases_answer_alike_in_the_app_and_bd {
+  include!("scenario_cases/modes_and_routes.rs");
 }
 
-#[test_log::test]
-fn the_safe_push_profile_cases_answer_alike_in_the_app_and_bd() {
-  assert_group("profiles");
+/// The cases of `profiles`, a test each
+mod the_safe_push_profile_cases_answer_alike_in_the_app_and_bd {
+  include!("scenario_cases/profiles.rs");
 }
 
-#[test_log::test]
-fn the_safe_push_review_cases_answer_alike_in_the_app_and_bd() {
-  assert_group("review");
+/// The cases of `review`, a test each
+mod the_safe_push_review_cases_answer_alike_in_the_app_and_bd {
+  include!("scenario_cases/review.rs");
 }
 
-#[test_log::test]
-fn the_next_step_row_cases_answer_alike_in_the_app_and_bd() {
-  assert_group("next-step-rows");
+/// The cases of `next-step-rows`, a test each
+mod the_next_step_row_cases_answer_alike_in_the_app_and_bd {
+  include!("scenario_cases/next_step_rows.rs");
 }
 
-#[test_log::test]
-fn the_stack_and_whole_stack_cases_answer_alike_in_the_app_and_bd() {
-  assert_group("stack-and-whole-stack");
+/// The cases of `stack-and-whole-stack`, a test each
+mod the_stack_and_whole_stack_cases_answer_alike_in_the_app_and_bd {
+  include!("scenario_cases/stack_and_whole_stack.rs");
 }
 
+/// The cases of `landing`, a test each
+mod the_landing_cases_answer_alike_in_the_app_and_bd {
+  include!("scenario_cases/landing.rs");
+}
+
+/// The cases of `discrepancies`, a test each, beside the test of the registry of the same name
+mod the_discrepancy_cases_name_every_id_as_the_register_does {
+  include!("scenario_cases/discrepancies.rs");
+}
+
+/// The tests of the cases are the cases: `scenario_cases/<group>.rs` of each group has a test of each case of it, and
+/// this file includes it in the module of the group; `UPDATE_SCENARIO_CASES=1` writes the files of the cases as they are
 #[test_log::test]
-fn the_landing_cases_answer_alike_in_the_app_and_bd() {
-  assert_group("landing");
+fn the_case_tests_are_the_cases() {
+  let cases = cases();
+  let directory = concat!(env!("CARGO_MANIFEST_DIR"), "/src/scenario_cases");
+  let source = include_str!("scenario_test.rs");
+  let update = std::env::var_os("UPDATE_SCENARIO_CASES").is_some();
+  let mut stale = Vec::new();
+  for (group, module) in GROUPS {
+    let file = format!("{}.rs", group.replace('-', "_"));
+    let include = format!("mod {module} {{\n  include!(\"scenario_cases/{file}\");\n}}");
+    assert!(source.contains(&include), "the module of the group {group} includes its tests: {include}");
+    let text = case_tests(&cases, group);
+    let path = format!("{directory}/{file}");
+    if update {
+      std::fs::write(&path, &text).unwrap();
+    } else if std::fs::read_to_string(&path).ok().as_deref() != Some(text.as_str()) {
+      stale.push(file);
+    }
+  }
+  assert!(
+    stale.is_empty(),
+    "the case tests of {stale:?} are not the cases: UPDATE_SCENARIO_CASES=1 cargo nextest run -p bd-remote -E 'test(/the_case_tests_are_the_cases/)'"
+  );
 }
 
 const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
@@ -1982,11 +1997,11 @@ fn design_doc_failures(registry: &[&Case]) -> Vec<String> {
   failures
 }
 
+/// The registry, beside the tests of its cases in the module of the same name
 #[test_log::test]
 fn the_discrepancy_cases_name_every_id_as_the_register_does() {
   let failures = registry_failures(&cases());
   assert!(failures.is_empty(), "the registry:\n{}", failures.join("\n"));
-  assert_group("discrepancies");
 }
 
 /// The rows of the tables of `openspec/specs/branch/next-step/spec.md` (`  | <row> | ` from the requirement "The table: …" on;
@@ -2004,7 +2019,7 @@ fn next_step_rows() -> Vec<String> {
     .collect()
 }
 
-/// The ids are unique and of kebab case, each group has its test, and every row of the table of the next step is
+/// The ids are unique and of kebab case from a letter (each the name of its test), each group has its module of tests, and every row of the table of the next step is
 /// named by a case (`openspec/specs/branch/next-step/spec.md#the-table:<row>`)
 #[test_log::test]
 fn the_cases_are_well_formed_and_name_every_row_of_the_next_step_table() {
@@ -2016,12 +2031,23 @@ fn the_cases_are_well_formed_and_name_every_row_of_the_next_step_table() {
     .iter()
     .map(|case| case.id.as_str())
     .filter(|id| {
-      id.split('-')
-        .any(|part| part.is_empty() || !part.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit()))
+      !id.starts_with(|c: char| c.is_ascii_lowercase())
+        || KEYWORDS.contains(id)
+        || id
+          .split('-')
+          .any(|part| part.is_empty() || !part.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit()))
     })
     .collect();
-  assert_eq!(malformed, Vec::<&str>::new(), "ids not in kebab case");
-  let unknown: Vec<&str> = cases.iter().map(|case| case.group.as_str()).filter(|group| !GROUPS.contains(group)).collect();
+  assert_eq!(
+    malformed,
+    Vec::<&str>::new(),
+    "ids not in kebab case from a letter, or a word Rust keeps, which no test may be named"
+  );
+  let unknown: Vec<&str> = cases
+    .iter()
+    .map(|case| case.group.as_str())
+    .filter(|group| !GROUPS.iter().any(|(known, _)| known == group))
+    .collect();
   assert_eq!(unknown, Vec::<&str>::new(), "groups without their test");
   let rows = next_step_rows();
   assert!(rows.contains(&"1".to_string()) && !rows.contains(&"4".to_string()), "{rows:?}");
