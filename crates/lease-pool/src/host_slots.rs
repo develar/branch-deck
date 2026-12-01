@@ -2042,7 +2042,9 @@ pub fn relieve_across(pools: &[HostPool<'_>], available: &dyn Fn(&Path) -> Optio
     let pool = &pools[*index];
     // the output bases before any clean: a rule may delete the `bazel-out` links that lead to their root
     let of_pool = bases.entry(*index).or_insert_with(|| Machine::read(pool.params.repository, pool.params.home).bases);
-    relief.slots.push((*index, relieve_host_slot(pool.git, &pool.params, slot, of_pool, &scan, &low)));
+    relief
+      .slots
+      .push((*index, relieve_host_slot(pool.git, &pool.params, (slot, ReliefRule::of(slot, now)), of_pool, &scan, &low)));
   }
   relief.after = available(&volume);
   Ok(relief)
@@ -2124,6 +2126,32 @@ pub struct RelievedHostSlot {
   pub output_bases: Vec<RemovedBase>,
   /// Why a step did not run or failed: a process in it, a Bazel server that did not exit, a run that took it meanwhile
   pub error: Option<String>,
+  /// The rule that took the slot
+  pub rule: ReliefRule,
+}
+
+/// The rule of a relief that took an idle host slot (`relieve_host_slots`, `relieve_across`), which the line of the
+/// keeper names
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReliefRule {
+  /// The idle slot used longest ago that no live pin holds, whatever its repository
+  Coldest,
+  /// The slot of a live pin, after every other one, as the volume was below half of the minimum
+  PinnedBelowHalf,
+}
+
+impl ReliefRule {
+  /// The rule in words, for the line of the keeper
+  pub const fn words(self) -> &'static str {
+    match self {
+      Self::Coldest => "the coldest idle slot",
+      Self::PinnedBelowHalf => "pinned, below half of the minimum",
+    }
+  }
+
+  fn of(slot: &HostSlot, now_ms: u64) -> Self {
+    if slot.live_pin(now_ms).is_some() { Self::PinnedBelowHalf } else { Self::Coldest }
+  }
 }
 
 impl RelievedHostSlot {
@@ -2181,7 +2209,7 @@ pub fn relieve_host_slots(
     if !low() || (slot.live_pin(now).is_some() && !hard_low()) {
       break;
     }
-    slots.push(relieve_host_slot(git_executor, params, slot, &bases, &scan, &low));
+    slots.push(relieve_host_slot(git_executor, params, (slot, ReliefRule::of(slot, now)), &bases, &scan, &low));
   }
   if slots.is_empty() {
     return Ok(relieved);
@@ -2208,7 +2236,7 @@ pub fn relieve_host_slots(
 fn relieve_host_slot(
   git_executor: &GitCommandExecutor,
   params: &HostSlotsParams<'_>,
-  slot: &HostSlot,
+  (slot, rule): (&HostSlot, ReliefRule),
   bases: &[OutputBase],
   scan: &ProcessScan,
   low: &dyn Fn() -> bool,
@@ -2219,6 +2247,7 @@ fn relieve_host_slot(
     cleaned: Vec::new(),
     output_bases: Vec::new(),
     error: None,
+    rule,
   };
   let workers: Vec<String> = workers_inside(scan, &slot.path)
     .iter()

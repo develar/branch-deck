@@ -737,3 +737,29 @@ fn a_reclaimed_slot_with_the_number_of_an_earlier_free_period_is_measured_again(
   set_state(Some("idle-2"));
   assert_eq!(cached(), [false, true]);
 }
+
+/// A host slot that the keeper cleaned after its measure is walked in full, first, whatever the history says: its saved
+/// bytes are gone, and a report never shows them again as what the slot holds
+#[test]
+fn a_host_slot_cleaned_after_its_measure_is_walked_again_first() {
+  let (_repo, git, dirs, slot_root) = measured_slot();
+  let slot = &slot_root.path().join("1/repo");
+  let (before, _) = refresh(&git, &dirs, history(Vec::new()), tuning(1_000));
+  // the measure of ten seconds ago, and the clean of the keeper since: it deleted the build output and recorded when
+  let store = DiskStore::of(Path::new(&dirs.git_common_dir));
+  let earlier = saved(&dirs, slot);
+  let measured = Saved { at: earlier.at - 10, ..earlier };
+  std::fs::write(store.slot_file(&slot.to_string_lossy()), serde_json::to_vec(&measured).unwrap()).unwrap();
+  std::fs::remove_dir_all(slot.join("target")).unwrap();
+  let table = serde_json::json!({
+    "slots": [{ "n": 1, "lease_id": "l1", "path": measured.path, "cleaned_at": measured.at + 5, "state": { "kind": "idle" } }]
+  });
+  std::fs::write(Path::new(&dirs.git_common_dir).join("branch-deck/host-slots.json"), table.to_string()).unwrap();
+  let (cleaned, _) = refresh(&git, &dirs, history(Vec::new()), tuning(1_000));
+  let usage = &cleaned.pools[0].slots[0];
+  assert_eq!(usage.walk, SlotWalk::Cleaned, "a history without a change does not keep the bytes of a cleaned slot");
+  assert!(usage.bytes() < before.pools[0].slots[0].bytes(), "{usage:?}");
+  assert_eq!(crate::step::walk_words(SlotWalk::Cleaned, 0), "in full, first: the keeper cleaned it since its measure");
+  let (again, _) = refresh(&git, &dirs, history(Vec::new()), tuning(1_000));
+  assert_eq!(again.pools[0].slots[0].walk, SlotWalk::Unchanged, "the new measure is after the clean");
+}

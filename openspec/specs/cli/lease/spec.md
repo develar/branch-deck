@@ -3434,6 +3434,12 @@ brd before 1.20 MUST stay.
 - **WHEN** the history lost events, the mark is none or of another volume, nothing was saved, or `--fresh` is given
 - **THEN** the full slot is walked; a new root alone is walked whole
 
+#### Scenario: A host slot cleaned after its measure
+- **WHEN** the keeper cleaned a host slot after its saved measure (`cleaned_at` of the lend table)
+- **THEN** the report walks the slot in full before every other walk, whatever the history says, and says `in full,
+  first: the keeper cleaned it since its measure`; its saved bytes never show as what it holds
+  [@test] crates/pool-disk/src/disk_test.rs (`a_host_slot_cleaned_after_its_measure_is_walked_again_first`)
+
 #### Scenario: Linux, Windows and the output bases of the main worktree
 - **WHEN** the report runs on Linux or Windows
 - **THEN** a slot keeps its returned/leased cache policy, with 15 minutes for a leased slot, and the output bases of the
@@ -3945,7 +3951,9 @@ the minimum still, its Bazel output bases, its Bazel servers stopped first, as t
 - **WHEN** the volume of several pools is below the minimum
 - **THEN** the idle host slot used longest ago goes first, whatever its repository, and the slot of a live pin only
   below half of the minimum, after every other slot
-  [@test] crates/bd-lease/src/host_slots_test.rs (`a_relief_across_the_pools_takes_the_coldest_slot_first_whatever_its_repository`, `a_relief_takes_the_slot_of_a_live_pin_last_and_only_below_half_of_the_minimum`)
+- **AND** the line of the keeper names each slot with the rule that took it: `<repository> <n> <bytes> (the coldest
+  idle slot)` or `(pinned, below half of the minimum)`
+  [@test] crates/bd-lease/src/host_slots_test.rs (`a_relief_across_the_pools_takes_the_coldest_slot_first_whatever_its_repository`, `a_relief_takes_the_slot_of_a_live_pin_last_and_only_below_half_of_the_minimum`, `a_relief_across_the_pools_takes_a_pinned_slot_last_and_only_below_half_and_names_each_rule`)
   [@test] crates/host-agent/tests/serve/lend.rs (`the_keeper_keeps_the_minimum_free_space_once_per_volume_and_waits_after_a_relief_that_left_it_low`)
 
 ### Requirement: Host slots: The keeper answers what went, not low disk space

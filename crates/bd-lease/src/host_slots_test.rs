@@ -15,6 +15,7 @@ use crate::takeover_test::landed_lease;
 use bd_cli::fixture_test::{assert_error, canonical, git, gone_process, make_lease_idle};
 use git_ops::lease_slot::STATE_DIR;
 use lease_pool::host_refs::have;
+use lease_pool::host_slots::ReliefRule;
 use lease_pool::host_slots::{
   Filled, HostPool, HostSlotRefusal, HostSlots, HostSlotsParams, HostState, KeepFreeOptions, Lend, LendAnswer, LendRequest, Queued, ReclaimAction, ShrinkOutcome, SlotCheckout,
   SlotChoice, SlotMiss, changes_run, checkout, clean_idle_slots, clean_slot, fill, give_back, give_back_run, keep_free, lend, lend_waiting, read_host_slots, reclaim,
@@ -429,6 +430,38 @@ fn a_relief_across_the_pools_takes_the_coldest_slot_first_whatever_its_repositor
   };
   assert_eq!(order(&second, &first), [1, 0], "the slot of the second pool was used longer ago");
   assert_eq!(order(&first, &second), [0, 1]);
+}
+
+/// The relief of every pool keeps the slot of a live pin of one pool warm above half of the minimum, though it was used
+/// longer ago than the unpinned slot of another pool, and takes it below half, after that one; each relieved slot names
+/// the rule that took it
+#[test_log::test]
+fn a_relief_across_the_pools_takes_a_pinned_slot_last_and_only_below_half_and_names_each_rule() {
+  let (first, second) = (Host::filled(1), Host::filled(1));
+  {
+    let (fixture, context, params) = first.parts();
+    let slot = lent(pin_to(&params, "gate", "checkout-a"));
+    give_back(&context.git, &params, slot.n, "gate").unwrap();
+    git(&fixture.repo, &["config", "branchdeck.leaseMinFree", "1000"]);
+  }
+  std::thread::sleep(Duration::from_millis(5));
+  {
+    let (fixture, context, params) = second.parts();
+    let slot = lent(lend_to(&params, "run", None));
+    give_back(&context.git, &params, slot.n, "run").unwrap();
+    git(&fixture.repo, &["config", "branchdeck.leaseMinFree", "1000"]);
+  }
+  let relieved = |free: u64| {
+    let pools = [first.parts(), second.parts()].map(|(_, context, params)| HostPool { git: &context.git, params });
+    relieve_across(&pools, &|_| Some(free))
+      .unwrap()
+      .slots
+      .iter()
+      .map(|(index, slot)| (*index, slot.rule))
+      .collect::<Vec<(usize, ReliefRule)>>()
+  };
+  assert_eq!(relieved(700), [(1, ReliefRule::Coldest)], "the pinned slot of the first pool stays warm");
+  assert_eq!(relieved(400), [(1, ReliefRule::Coldest), (0, ReliefRule::PinnedBelowHalf)]);
 }
 
 /// A fill keeps a slot for each live pin and one unpinned slot beside them, past `branchdeck.hostSlots` up to

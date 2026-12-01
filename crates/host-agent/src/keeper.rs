@@ -340,7 +340,8 @@ fn relieve(repos: Vec<Repository>, relief: &Arc<Mutex<Relief>>, home: PathBuf) -
 }
 
 /// The line of a relief of the host slots of every pool (`relieve_across`): the free bytes before and the minimum, each
-/// slot of each repository with what it freed or why it could not, and the free bytes after
+/// slot of each repository with what it freed or why it could not and the rule that took it (`ReliefRule`), and the
+/// free bytes after
 fn across_line(repos: &[Repository], across: &ReliefAcross) -> String {
   let slots: Vec<String> = across
     .slots
@@ -351,8 +352,8 @@ fn across_line(repos: &[Repository], across: &ReliefAcross) -> String {
         .file_name()
         .map_or_else(|| repos[*index].path.display().to_string(), |name| name.to_string_lossy().into_owned());
       match &slot.error {
-        Some(error) => format!("{name} {} not ({error})", slot.n),
-        None => format!("{name} {} {}", slot.n, describe_size(slot.freed_bytes())),
+        Some(error) => format!("{name} {} not ({}; {error})", slot.n, slot.rule.words()),
+        None => format!("{name} {} {} ({})", slot.n, describe_size(slot.freed_bytes()), slot.rule.words()),
       }
     })
     .collect();

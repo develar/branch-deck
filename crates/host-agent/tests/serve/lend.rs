@@ -174,7 +174,9 @@ fn the_keeper_keeps_the_minimum_free_space_once_per_volume_and_waits_after_a_rel
     .find(|logged| logged.contains("the idle host slots of every pool, used longest ago first, freed "))
     .unwrap_or_else(|| panic!("no relief of the host slots: {log}"));
   assert!(
-    across.contains("less than `branchdeck.leaseMinFree` 1048576.0 GiB") && names.iter().all(|name| across.contains(&format!("{name} 1 "))),
+    across.contains("less than `branchdeck.leaseMinFree` 1048576.0 GiB")
+      && names.iter().all(|name| across.contains(&format!("{name} 1 ")))
+      && across.matches("(the coldest idle slot)").count() == 2,
     "{across}"
   );
   assert_eq!(agent.slot_states(world.repo.path()), ["idle"], "a host slot is a lease: cleaned, never trimmed");

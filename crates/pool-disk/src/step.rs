@@ -97,6 +97,7 @@ pub fn walk_words(walk: SlotWalk, parts: u32) -> String {
     SlotWalk::HistoryLateLong => "in full: the history came late for a day".to_owned(),
     SlotWalk::HistoryLateWalked => "in full: the history of the file system came late".to_owned(),
     SlotWalk::NoHistory => "in full: no history of the file system".to_owned(),
+    SlotWalk::Cleaned => "in full, first: the keeper cleaned it since its measure".to_owned(),
   }
 }
 

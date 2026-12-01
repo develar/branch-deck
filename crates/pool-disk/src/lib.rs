@@ -120,6 +120,9 @@ pub enum SlotWalk {
   HistoryLateWalked,
   /// Walked in full: the history could not be read
   NoHistory,
+  /// Walked in full, before every other walk: the keeper cleaned the host slot after its measure (`HostSlot::cleaned_at`),
+  /// so the saved bytes are gone; a cleaned slot is small, and its walk is short
+  Cleaned,
 }
 
 impl SlotWalk {
@@ -615,9 +618,17 @@ struct Unit {
   queried: bool,
   /// Its saved measure comes from the file of brd before 1.20: it is written into `disk/` unless walked
   migrated: bool,
+  /// When the keeper last cleaned the host slot it measures, in Unix seconds (`HostSlot::cleaned_at`); `None` for no
+  /// host slot
+  cleaned_at: Option<u64>,
 }
 
 impl Unit {
+  /// The keeper cleaned its host slot after its saved measure: what the measure counts is gone
+  fn cleaned_after_measure(&self) -> bool {
+    self.cleaned_at.zip(self.saved.as_ref()).is_some_and(|(cleaned, saved)| cleaned > saved.at)
+  }
+
   fn age_key(&self) -> u64 {
     self.saved.as_ref().map_or(0, |saved| saved.at)
   }
@@ -730,6 +741,18 @@ fn disk_usage_core_inner(
       free.into_iter().take(present.len().saturating_sub(limit)).map(|slot| slot.path.clone()).collect()
     };
     let repository = main_worktree(&pool.git_common_dir);
+    // the cleans of the host slots of the pool, by the path of the slot: a clean after a measure makes it stale
+    let cleaned: HashMap<String, u64> = lease_pool::host_slots::read_host_slots(&pool.git_common_dir).map_or_else(
+      |_| HashMap::new(),
+      |table| {
+        table
+          .slots
+          .into_iter()
+          .filter(|slot| !slot.path.is_empty())
+          .map(|slot| (slot.path, slot.cleaned_at))
+          .collect()
+      },
+    );
     let mut report = PoolUsage {
       git_common_dir: display_path(&pool.git_common_dir),
       repository: repository.as_deref().map(display_path),
@@ -819,6 +842,7 @@ fn disk_usage_core_inner(
         state,
       );
       unit.migrated = old.is_some();
+      unit.cleaned_at = cleaned.get(&slot.path).copied();
       units.push(unit);
     }
     usage.pools.push(report);
@@ -860,10 +884,11 @@ fn disk_usage_core_inner(
       SlotWalk::Busy
     } else if params.fresh {
       SlotWalk::Fresh
+    } else if unit.cleaned_after_measure() {
+      SlotWalk::Cleaned
     } else if unit.saved.is_none() {
       SlotWalk::NoSaved
-    } else if cfg!(target_os = "macos") || seamed {
-      let saved = unit.saved.as_ref().expect("a saved measure");
+    } else if let Some(saved) = unit.saved.as_ref().filter(|_| cfg!(target_os = "macos") || seamed) {
       match saved.mark {
         None => SlotWalk::NoMark,
         Some(mark) => {
@@ -977,9 +1002,10 @@ fn disk_usage_core_inner(
   // bytes unless the budget reaches them; each the least recently measured first
   order.sort_by_key(|&index| {
     let class = match units[index].walk {
-      SlotWalk::Parts => 0,
-      SlotWalk::HistoryLate => 2,
-      _ => 1,
+      SlotWalk::Cleaned => 0,
+      SlotWalk::Parts => 1,
+      SlotWalk::HistoryLate => 3,
+      _ => 2,
     };
     (class, units[index].age_key())
   });
@@ -1182,6 +1208,7 @@ impl Unit {
       state,
       queried: false,
       migrated: false,
+      cleaned_at: None,
     }
   }
 
