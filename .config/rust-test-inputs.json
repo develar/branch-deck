@@ -1,0 +1,238 @@
+{
+  "$comment": "What the Rust tests read besides their packages, for scripts/rust-affected.mjs (docs/contributing/checks.md#the-affected-tests). workspace: a change of one of these paths builds every package, so it runs the whole suite. notRust: paths no Rust test reads but through a reader below. readers: each file that reads outside its package; dependents: the read is compiled in, or in library code other packages' tests call, so the packages that depend on it run too; tests: a nextest filter when not the reader's own tests (a reader file_test.rs runs the tests of its module, tests/x.rs its binary; \"all\" the whole package); through: a read that no Rust literal names, so the scan of the sources cannot see it.",
+  "workspace": ["Cargo.toml", "Cargo.lock", ".cargo/**", ".config/nextest.toml", "rust-toolchain.toml", ".gitattributes", "crates/*/Cargo.toml", "src-tauri/Cargo.toml"],
+  "notRust": [
+    "docs/**",
+    "openspec/**",
+    "src/**",
+    "tests/**",
+    "scripts/**",
+    ".github/**",
+    ".claude/**",
+    ".junie/**",
+    ".idea/**",
+    ".githooks/**",
+    "patches/**",
+    "*.md",
+    "*.ts",
+    "tsconfig*.json",
+    "index.html",
+    "components.json",
+    "package.json",
+    "pnpm-lock.yaml",
+    "pnpm-workspace.yaml",
+    ".node-version",
+    ".jscpd.json",
+    ".editorconfig",
+    ".gitignore",
+    ".git-blame-ignore-revs",
+    "release-please-config.json",
+    ".release-please-manifest.json",
+    "install.sh",
+    "install.ps1",
+    "LICENSE",
+    "clippy.toml",
+    "rustfmt.toml",
+    ".branchdeck.toml",
+    ".config/rust-test-inputs.json",
+    ".config/rust-test-weights.json"
+  ],
+  "readers": [
+    {
+      "reader": "crates/bd-core/build.rs",
+      "packages": ["bd-core", "bd-cli", "bd-host"],
+      "dependents": true,
+      "inputs": [{ "path": "package.json", "keys": ["version"] }],
+      "why": "the build script of bd-core, bd-cli and bd-host compiles the version into BD_VERSION"
+    },
+    {
+      "reader": "src-tauri/build.rs",
+      "through": "src-tauri/tauri.conf.json",
+      "dependents": true,
+      "inputs": [{ "path": "package.json", "keys": ["version"] }],
+      "why": "tauri.conf.json takes its version from ../package.json, which tauri-build compiles in"
+    },
+    {
+      "reader": "crates/app-settings/build.rs",
+      "dependents": true,
+      "inputs": [{ "path": "src-tauri/tauri.conf.json", "keys": ["identifier"] }],
+      "why": "the identifier of the app, compiled in as BRANCH_DECK_APP_IDENTIFIER"
+    },
+    {
+      "reader": "crates/app-settings/src/identity_test.rs",
+      "inputs": [{ "path": "src-tauri/tauri.conf.json", "keys": ["identifier"] }],
+      "why": "the compiled identifier is the one of tauri.conf.json"
+    },
+    {
+      "reader": "crates/app-settings/src/service_test.rs",
+      "inputs": ["src/stores/settings/repositoryState.ts"],
+      "why": "the fields of the page's entry of a repository"
+    },
+    {
+      "reader": "crates/app-api/src/command_scan_test.rs",
+      "inputs": ["crates/**/*.rs", "src-tauri/**/*.rs"],
+      "why": "scans the sources of every crate and of src-tauri"
+    },
+    {
+      "reader": "crates/backend-host/src/corpus_test.rs",
+      "inputs": ["docs/design/backend-protocol/corpus/*.ndjson"],
+      "why": "the corpus of the backend protocol"
+    },
+    {
+      "reader": "crates/bd-cli/src/architecture_test.rs",
+      "inputs": ["Cargo.toml"],
+      "why": "cargo metadata of the workspace: every manifest, which the workspace rule covers"
+    },
+    {
+      "reader": "crates/bd-cli/src/install_test.rs",
+      "inputs": ["docs/design/ide-embedding/protocol/examples/branch-deck.yaml"],
+      "why": "the example app file of the IDE contract"
+    },
+    {
+      "reader": "crates/bd-host/src/skill.rs",
+      "dependents": true,
+      "inputs": ["openspec/specs/cli/host/spec.md", "docs/design/host-runs.md"],
+      "why": "the skill of brd-host compiles in its spec and its design doc"
+    },
+    {
+      "reader": "crates/bd-host/src/cli_test.rs",
+      "inputs": ["openspec/specs/cli/host/spec.md"],
+      "why": "the synopsis of the spec"
+    },
+    {
+      "reader": "crates/bd-host/src/schema_test.rs",
+      "inputs": ["openspec/specs/cli/host/spec.md"],
+      "why": "the refusal codes of the spec"
+    },
+    {
+      "reader": "crates/host-client/src/report_test.rs",
+      "inputs": ["openspec/specs/cli/host/spec.md"],
+      "why": "the report fields of the spec"
+    },
+    {
+      "reader": "crates/host-link/src/refusal_test.rs",
+      "inputs": ["openspec/specs/cli/host/spec.md"],
+      "why": "the refusal table of the spec"
+    },
+    {
+      "reader": "crates/host-link/src/config_test.rs",
+      "inputs": [".branchdeck.toml", { "path": "package.json", "keys": ["scripts", "packageManager"] }],
+      "why": "the [host] table of this repository, the scripts of package.json heavy or light, the pnpm of packageManager; \"out/../..\" is a path it checks, no read"
+    },
+    {
+      "reader": "crates/bd-remote/src/scenario_test.rs",
+      "inputs": ["docs/design/rust-domain-authority.md", "openspec/specs/branch/next-step/spec.md", { "pointersOf": "crates/domain-policy/cases/*.json" }],
+      "why": "the register of discrepancies, the rows of the next-step table and the spec and today pointers of each case"
+    },
+    {
+      "reader": "crates/commit-rules/src/lib_test.rs",
+      "inputs": [".branchdeck.toml"],
+      "why": "the commit rules of this repository"
+    },
+    {
+      "reader": "crates/lease-pool/src/lease_clean_test.rs",
+      "inputs": [".branchdeck.toml"],
+      "why": "the clean rules of this repository"
+    },
+    {
+      "reader": "crates/domain-policy/src/branch_name_cases_test.rs",
+      "inputs": ["src/test-support/branch-names.cases.json"],
+      "why": "the branch name cases the page's tests share"
+    },
+    {
+      "reader": "crates/domain-types/src/landing_test.rs",
+      "inputs": ["crates/**/*.rs", "src-tauri/**/*.rs"],
+      "why": "scans the sources of every crate for the words of a whole stack"
+    },
+    {
+      "reader": "crates/file-diffs/src/lib_test.rs",
+      "inputs": ["Cargo.lock"],
+      "why": "the revision of psi-syntax cargo builds"
+    },
+    {
+      "reader": "crates/file-diffs/src/syntax_test.rs",
+      "inputs": ["src/lib/diff/islands-themes.ts"],
+      "why": "the roles of the highlighting are those of the view"
+    },
+    {
+      "reader": "crates/git-executor/src/source_scan_test.rs",
+      "tests": "test(/^(\\w+_scan_test|worktree_safety_test)::/)",
+      "inputs": ["crates/**/*.rs", "src-tauri/**/*.rs"],
+      "why": "the sources of every crate for the scans of git, locks, processes and spans that use it"
+    },
+    {
+      "reader": "crates/git-executor/src/git_usage_scan_test.rs",
+      "inputs": ["crates/**/*.rs", "src-tauri/**/*.rs"],
+      "why": "scans the sources of every crate for git outside the executor"
+    },
+    {
+      "reader": "crates/operations/src/remote_write_scan_test.rs",
+      "tests": "test(/^(remote_write|registry|lease_files)_scan_test::/)",
+      "inputs": ["crates/**/*.rs", "src-tauri/**/*.rs"],
+      "why": "the sources of every crate for the scans of the writes of the remote, the registry and the lease files"
+    },
+    {
+      "reader": "crates/ide-host/build.rs",
+      "dependents": true,
+      "inputs": [],
+      "why": "dist-air and target/dist-air.builds are build outputs that git ignores"
+    },
+    {
+      "reader": "crates/ide-host/src/resources_test.rs",
+      "inputs": ["docs/design/ide-embedding/protocol/**"],
+      "why": "the views of the app file of the IDE contract"
+    },
+    {
+      "reader": "crates/ide-host/src/server_test.rs",
+      "inputs": ["docs/design/ide-embedding/protocol/**"],
+      "why": "the schema and the example of the IDE contract"
+    },
+    {
+      "reader": "crates/test-server/src/mcp_corpus_test.rs",
+      "inputs": ["docs/design/ide-embedding/protocol/corpus/*.ndjson"],
+      "why": "the corpus of the IDE contract"
+    },
+    {
+      "reader": "crates/test-server/src/command_registry_test.rs",
+      "inputs": ["tests/e2e/**/*.ts", "src/lib/bindings.ts"],
+      "why": "the page answers of the E2E tests and the commands of the bindings"
+    },
+    {
+      "reader": "crates/spec-links/src/lib.rs",
+      "tests": "all",
+      "inputs": ["pnpm-lock.yaml"],
+      "why": "openspec validate runs the openspec of node_modules"
+    },
+    {
+      "reader": "crates/spec-links/src/lib_test.rs",
+      "inputs": ["Cargo.lock"],
+      "why": "the checkout of psi-syntax at the revision of Cargo.lock"
+    },
+    {
+      "reader": "crates/spec-links/src/main.rs",
+      "inputs": [],
+      "why": "the binary of pnpm lint:specs reads the whole checkout: a lint, not a test"
+    },
+    {
+      "reader": "crates/test-utils/src/git_command_test.rs",
+      "inputs": ["crates/**/*.rs", "src-tauri/**/*.rs"],
+      "why": "scans the test code of every crate for a git outside git_command()"
+    },
+    {
+      "reader": "crates/test-utils/src/repo_template.rs",
+      "dependents": true,
+      "inputs": ["crates/file-diffs/testdata/split-reformat/*"],
+      "why": "a template of the E2E server compiles in the split reformat of file-diffs, which test-utils does not depend on"
+    },
+    {
+      "reader": "src-tauri/src/bindings_test.rs",
+      "inputs": ["src/lib/bindings.ts"],
+      "why": "the bindings are what the export writes"
+    },
+    {
+      "reader": "src-tauri/src/log_rotation_test.rs",
+      "inputs": ["Cargo.lock"],
+      "why": "the log retention comment names the plugin version the lockfile pins"
+    }
+  ]
+}

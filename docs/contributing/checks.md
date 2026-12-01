@@ -1,7 +1,7 @@
 # Checks
 
 **Status:** Active  
-**Updated:** 2026-11-24  
+**Updated:** 2026-12-01  
 **Tags:** [tests, lint, nextest, e2e]
 
 ## Summary
@@ -36,7 +36,8 @@ time in git and beside git (`pnpm test:perf` tests the script).
 takes a run only when it has room at once; where `brd-host set any` prints no set, run to `studio`. This Mac runs
 several agents at once, and under that load a plain run of the suites takes far longer and E2E fails on timeouts. What
 a command edits (`cargo fmt`, `pnpm e2e-up`, `UPDATE_BINDINGS=1`) comes back with `--apply`. Exit code 75: no host
-ran it; run it here, but never after `heavy_timeout`, `superseded` or `busy`.
+ran it; run it here, but never after `heavy_timeout`, `superseded` or `busy`. `pnpm rust:affected` sends its run to a host itself
+([The affected tests](#the-affected-tests)).
 
 If Homebrew `cargo`/`rustc` come before rustup in `PATH`, prefix cargo commands with `PATH=$HOME/.cargo/bin:$PATH`:
 the nightly toolchain pinned in `rust-toolchain.toml` is required to parse the workspace manifest.
@@ -45,10 +46,10 @@ the nightly toolchain pinned in `rust-toolchain.toml` is required to parse the w
 
 Measured on 2026-11-02 in a lease with a warm `target/` (the developer Mac, beside other agents' runs):
 
-- **Each set of packages compiles its own copy once.** Cargo unifies the features of the packages a command selects,
-  so `-p sync-core`, `-p bd-remote` and `--workspace` each build their own feature set of the crates below them: the
-  first `--no-run` of each in the lease compiled 11, 19 and 56 crates (9, 32 and 134 s); the same set again compiled
-  nothing (2 s). The sets stay side by side in `target/`, so switching back costs nothing.
+- **A set of packages compiles what it lacks once.** The features of the dependencies are unified over the whole
+  workspace (`feature-unification = "workspace"` of `.cargo/config.toml`), so `-p sync-core`, `-p bd-remote` and
+  `--workspace` share their units: the first `--no-run` of each in the lease compiled 11, 19 and 56 crates (9, 32 and
+  134 s), the crates the set needs and the sets before it had not built; the same set again compiled nothing (2 s).
 - **An edit costs its set**: one line in `crates/sync-core` rebuilt `-p sync-core` in 5 s and `--workspace` in 21–26 s
   (20 units). Iterate with `-p` of the crate you change (and the crates of the tests you run), and leave
   `--workspace` to the run on the Studio.
@@ -61,11 +62,67 @@ Measured on 2026-11-02 in a lease with a warm `target/` (the developer Mac, besi
   104 s every time; `pnpm fix:backend` formats and applies clippy's suggestions when there are some, then
   `lint:backend` checks.
 
+## The affected tests
+
+`pnpm rust:affected` (`scripts/rust-affected.mjs`, tested by `pnpm test:scripts`) runs the Rust tests a change can
+break, the change being every path that differs from the merge base of HEAD and `master` (its commits, the index, the
+working tree and the untracked files; `--base <rev>` names another base). The whole suite stays the check of CI on a
+pull request. It decides before it builds anything, from `cargo metadata` and `.config/rust-test-inputs.json`:
+
+1. **The build**: the root `Cargo.toml`, `Cargo.lock`, `.cargo/`, `.config/nextest.toml`, `rust-toolchain.toml`,
+   `.gitattributes`, and the manifest of any crate (`workspace` of the table) run the whole workspace: the features of
+   the dependencies are unified over the workspace, so a feature or a dependency of one crate changes the build and the
+   behaviour of crates that do not depend on it. A path under `crates/` outside every package, and a path the table
+   names nowhere, also run the whole workspace.
+2. **A path in a package** (the longest directory of a manifest, or a target of the package, as the build script that
+   `bd-cli` and `bd-host` take from `crates/bd-core/build.rs`) runs that package and every package that depends on it
+   through normal and build dependencies, transitively, and then the packages with a dev dependency on one of them,
+   which go no further: a dev dependency builds only the tests of its own package. A read of another package's files
+   along a dependency (`bd-remote` of `crates/domain-policy/cases/`, `bd-update` of `crates/commit-rules/testdata/`)
+   needs nothing more.
+3. **A read outside the package** is a record of the table: the file that reads (`reader`), what it reads (`inputs`:
+   globs, a JSON file whose `keys` changed, the `spec` and `today` pointers of the scenario cases), and whose tests run:
+   the reader's own module (`src/a/b_test.rs`: `test(/^a::b_test::/)`) or binary, the filter of `tests`, or with
+   `dependents` the package and those that depend on it, as a path of rule 2 (a build script, `include_str!` in code,
+   a template of `test-utils`). The scans of every source (`git-executor`, `operations`, `app-api`, `domain-types`,
+   `test-utils`) are records of `crates/**/*.rs`: a change of any source runs their scan tests.
+4. **No Rust input**: `notRust` of the table (`docs/`, `openspec/`, `src/`, `tests/`, `scripts/`, the configs of the
+   page) runs no Rust test but through a record; nothing else changed, the command says so and exits 0.
+
+**The guard** runs with every selection and in `pnpm test:scripts`: each string literal of a Rust source with a `..`
+segment that names a file or directory of the checkout outside the package of its file (resolved from the file, as
+`include_str!` does, and from the package, the working directory of a build script and of a test), and each climb from
+`CARGO_MANIFEST_DIR` by `parent()` or `ancestors()`, must be inside a package the reader depends on or a record of the
+reader whose inputs cover it; a record whose reader reads nothing outside is stale. An undeclared reader makes the
+selection the whole workspace and names the record to add. It cannot see a read that no literal names (a path built
+from words, `tauri.conf.json` that takes the version of `package.json`: a record with `through`), nor a new read of a
+reader that already reads a directory outside (`ROOT` of the scenario table), so a test that reads outside its package
+gets its record in the same commit. A literal that is data and names an existing directory (`"out/../.."` of a check
+of a path) needs a record too, saying so.
+
+**The run** is `cargo nextest run -p <every selected package> [-E <filter>]`, the filter only for the packages selected
+in part, and the whole workspace as `cargo nextest run --workspace`. It goes to a host by its cost, the summed seconds
+of its tests by `.config/rust-test-weights.json` (`node scripts/rust-affected.mjs --weights <junit.xml>` of a run on the
+Studio writes it): up to 120 s it runs on `brd-host run any` at once, as a light `-p` iteration does; up to 1,200 s and
+past it under the measures `rust-affected-m` and `rust-affected-l` (`-base` with `--base`), which make it heavy and let
+a later run of the same class supersede a waiting one, as the default base is cumulative; the whole workspace under
+the measure of its own command. `--here` runs it on this machine, and so do CI and a run inside `brd-host`, where it
+needs `--base` (exit 2 without: the master of a host slot is another one). `--print` prints the selection, its reasons
+and the command; the words after `--` go to nextest. There is no rerun: the slot of the next run may be another
+checkout's, whose `-R latest` record is not this run's. Exit 75 of the host is passed on, and nothing runs here.
+
+What it does not cover: `master` that moved between the merge base and `brd lease pick` (another lease landed: the
+landing replays onto it untested, as before); `#[cfg(windows)]` code ([Platform Checks](platform-checks.md)); doc
+tests, which nextest runs nowhere; a fixture that reads the global git config of the machine. `pnpm lint:backend`
+builds every target of the workspace, so a selection is sound only beside it. On the 150 commits of master before
+67d76488 the selection was the whole workspace for 19 (a lockfile or a manifest), nothing for 3, a light run for 17
+and on average 70 % of the summed seconds of the suite: `bd-*` depend on nearly every crate.
+
 ## By Change
 
 | You changed | Run |
 |---|---|
-| Rust | `pnpm lint:backend`, then `cargo nextest run --workspace` (`-p <crate>` or `-E 'test(/…/)'` while iterating); a new cross-crate edge fails the architecture test (`crates/bd-cli/src/architecture_test.rs`: the rules of [Crates](../design/rust-domain-authority.md#crates-и-направление-зависимостей) on `cargo metadata`, an allowlist that only shrinks); a lock, an async mutex or a network call changed: `cargo nextest run -p git-executor -E 'test(/scan/)'` (the concurrency scan beside the git scans) |
+| Rust, or a file a Rust test reads | `pnpm lint:backend`, then `pnpm rust:affected` ([The affected tests](#the-affected-tests): the packages the change reaches on a host, no Rust tests without a Rust input; `-p <crate>` or `-E 'test(/…/)'` while iterating); a new cross-crate edge fails the architecture test (`crates/bd-cli/src/architecture_test.rs`: the rules of [Crates](../design/rust-domain-authority.md#crates-и-направление-зависимостей) on `cargo metadata`, an allowlist that only shrinks); a lock, an async mutex or a network call changed: `cargo nextest run -p git-executor -E 'test(/scan/)'` (the concurrency scan beside the git scans) |
 | a git operation | also its test in `process_budget_test.rs` and the scan tests (`worktree_safety_test.rs`, `git_usage_scan_test.rs`, `concurrency_scan_test.rs`: `cargo nextest run -p git-executor`); a core that takes the repository lock: its row of [Lock spans](../design/git-operations.md#lock-spans) and the test that pins its span (`test_utils::lock_span::LockSpan`, `bd_cli::fixture_test::LockSpanGit` for a `brd` command) |
 | a command of app-api (`crates/app-api/src/commands.rs`) or a type it passes | `src/lib/bindings.ts`: `UPDATE_BINDINGS=1 cargo nextest run -p branch-deck -E 'test(/the_bindings_are_what_the_export_writes/)'` writes it, headless, the commands in the order of the registry; `crates/app-api/commands.json`, the table of the page mock: `UPDATE_COMMANDS=1 cargo nextest run -p app-api -E 'test(/commands_json/)'`; without the variables the tests fail on a stale file; a new command raises `COMMAND_COUNT` (`registry_test.rs`) and needs no route or wrapper of its own |
 | frontend | `pnpm lint:frontend`, `pnpm test:unit`, `pnpm e2e`; `pnpm e2e-up` when the HTML changes, its snapshot diff reviewed like code; an E2E spec or helper changed: also `pnpm lint:e2e-pins` (`command_registry_test.rs`: no page answer of a write, the pinned page answers only go down; `pnpm e2e` doesn't run it) |
@@ -93,12 +150,14 @@ pnpm dev                  # Only the Vite frontend (port 1420)
 pnpm build                # The frontend into dist/ (E2E global setup runs it when its inputs changed)
 pnpm install-app          # Unsigned release build of the .app, copied to /Applications (macOS)
 
-pnpm test                 # test:backend + test:unit + test:perf (Rust, Vitest and the perf scripts; not E2E)
+pnpm test                 # test:backend + test:unit + test:perf + test:scripts (Rust, Vitest, the scripts; not E2E)
+pnpm rust:affected        # The Rust tests the change reaches, on a host (#the-affected-tests); --print shows them
 pnpm test:backend         # cargo nextest run --workspace
 brd-host run any -- cargo nextest run --workspace  # The same on the host where it ends first, on this working tree
 brd-host run any -- pnpm e2e  # The E2E suite there; --apply brings back what a command edits (pnpm e2e-up, pnpm fix:backend)
 cargo nextest run -R latest  # Rerun what failed or did not run in the last run (record on in the user config)
 pnpm test:unit            # Vitest (`vp test run`; src/**/*.test.ts)
+pnpm test:scripts         # node --test of scripts/rust-affected.test.mjs, the guard of the Rust inputs among them
 pnpm test:perf            # node --test of scripts/perf/test-processes.test.mjs
 
 pnpm e2e                  # Playwright E2E tests (installs Chromium if needed; `pnpm setup:e2e` for every browser)

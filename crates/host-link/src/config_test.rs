@@ -283,6 +283,7 @@ fn the_host_table_of_this_repository_parses() {
   let package: serde_json::Value = serde_json::from_str(include_str!("../../../package.json")).expect("package.json");
   let heavy_scripts = [
     "test:backend",
+    "rust:affected",
     "e2e",
     "e2e-up",
     "e2e:webkit",
@@ -306,6 +307,7 @@ fn the_host_table_of_this_repository_parses() {
     "build:air",
     "test:unit",
     "test:perf",
+    "test:scripts",
     "setup:e2e",
     "tauri",
     "test-server:dev",

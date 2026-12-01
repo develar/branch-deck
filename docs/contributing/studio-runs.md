@@ -20,6 +20,7 @@ burst no longer queue one by one on the Studio. Where `brd-host set any` prints 
 to `studio`: never treat the `no_host` of `any` as a reason to run the command here.
 
 ```bash
+pnpm rust:affected                                         # the Rust tests a change reaches: it runs brd-host itself
 brd-host run any -- cargo nextest run --workspace          # the Rust suite
 brd-host run any -- pnpm e2e                               # the whole E2E suite
 brd-host run any -- pnpm e2e tests/e2e/branch-row.spec.ts  # one spec

@@ -42,6 +42,8 @@ heavy = [
   "pnpm run test",
   "pnpm test:backend*",
   "pnpm run test:backend*",
+  "pnpm rust:affected*",
+  "pnpm run rust:affected*",
   "pnpm lint",
   "pnpm run lint",
   "pnpm lint:backend*",

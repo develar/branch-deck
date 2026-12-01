@@ -1,0 +1,508 @@
+// The Rust tests a change can break, and their run: the packages of the changed paths with the packages that depend
+// on them (`cargo metadata`), the readers of files outside their package (`.config/rust-test-inputs.json`), and the
+// whole workspace for a change of the build itself. No Rust input changed: no Rust tests. The run goes to a host by
+// its estimated cost (`.config/rust-test-weights.json`): a small one starts there at once, a larger one waits for the
+// heavy turn under a measure of its size. docs/contributing/checks.md#the-affected-tests says why each rule is so.
+// Run: `pnpm rust:affected [--base <rev>] [--print] [--here] [-- <nextest arguments>]`.
+import { execFileSync, spawnSync } from "node:child_process"
+import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs"
+import path from "node:path"
+import { testCases } from "./slowest-tests.mjs"
+
+const INPUTS = ".config/rust-test-inputs.json"
+const WEIGHTS = ".config/rust-test-weights.json"
+/** The summed seconds of tests a run may take and still start at once, beside the heavy runs of the host */
+export const LIGHT_SECONDS = 120
+/** The summed seconds of tests of the middle measure class; past them a run is of the large one */
+export const MIDDLE_SECONDS = 1200
+/** The seconds a filtered part of a package counts, and a package that no weight names */
+const PART_SECONDS = 10
+const UNKNOWN_SECONDS = 60
+
+/** Whether `pattern` (`*` within a segment, `**` any segments) matches the slash-separated `file` */
+export function globMatches(pattern, file) {
+  const segment = (p, v) => {
+    if (p.length === 0) {
+      return v.length === 0
+    }
+    if (p[0] === "*") {
+      for (let at = 0; at <= v.length; at++) {
+        if (segment(p.slice(1), v.slice(at))) {
+          return true
+        }
+      }
+      return false
+    }
+    return v.length > 0 && p[0] === v[0] && segment(p.slice(1), v.slice(1))
+  }
+  const parts = (p, v) => {
+    if (p.length === 0) {
+      return v.length === 0
+    }
+    if (p[0] === "**") {
+      return parts(p.slice(1), v) || (v.length > 0 && parts(p, v.slice(1)))
+    }
+    return v.length > 0 && segment(p[0], v[0]) && parts(p.slice(1), v.slice(1))
+  }
+  return parts(pattern.split("/"), file.split("/"))
+}
+
+/** The order of paths and names, as `sort` needs a comparator */
+export const byText = (a, b) => a.localeCompare(b)
+
+const slash = text => text.split(path.sep).join("/")
+
+/**
+ * The packages of `cargo metadata`, paths relative to the workspace root: `{name, dir, targets, deps: [{name, kind}]}`,
+ * `deps` only the path dependencies of the workspace, `kind` "normal", "build" or "dev"
+ */
+export function workspacePackages(metadata) {
+  const root = metadata.workspace_root
+  const relative = file => slash(path.relative(root, path.resolve(file)))
+  const byDir = new Map(metadata.packages.map(it => [relative(path.dirname(it.manifest_path)), it.name]))
+  return metadata.packages.map(it => ({
+    name: it.name,
+    dir: relative(path.dirname(it.manifest_path)),
+    targets: it.targets.map(target => relative(target.src_path)),
+    deps: it.dependencies.filter(dep => dep.path !== undefined && byDir.has(relative(dep.path))).map(dep => ({ name: byDir.get(relative(dep.path)), kind: dep.kind ?? "normal" })),
+  }))
+}
+
+/** The package whose directory holds `file` (the longest one), or undefined */
+export function packageOf(packages, file) {
+  let best
+  for (const it of packages) {
+    if ((file === it.dir || file.startsWith(`${it.dir}/`)) && (best === undefined || it.dir.length > best.dir.length)) {
+      best = it
+    }
+  }
+  return best
+}
+
+/**
+ * The packages whose tests a change of `names` reaches: the packages and those that depend on them through normal and
+ * build dependencies, transitively, and then the packages with a dev dependency on one of these, which no package
+ * depends on in turn (a dev dependency builds only the tests of its package)
+ */
+export function reachedBy(packages, names) {
+  const reached = new Set(names)
+  let grew = true
+  while (grew) {
+    grew = false
+    for (const it of packages) {
+      if (!reached.has(it.name) && it.deps.some(dep => dep.kind !== "dev" && reached.has(dep.name))) {
+        reached.add(it.name)
+        grew = true
+      }
+    }
+  }
+  for (const it of packages) {
+    if (it.deps.some(dep => dep.kind === "dev" && reached.has(dep.name))) {
+      reached.add(it.name)
+    }
+  }
+  return reached
+}
+
+/** The paths that the `spec` and `today` pointers of the scenario cases name: `path#text`, `path:line#text`, `path` */
+export function pointedPaths(cases) {
+  const paths = new Set()
+  const walk = (value, pointer) => {
+    if (typeof value === "string") {
+      if (pointer) {
+        paths.add(value.split("#")[0].replace(/:\d+$/, ""))
+      }
+    } else if (Array.isArray(value)) {
+      value.forEach(it => walk(it, pointer))
+    } else if (value !== null && typeof value === "object") {
+      for (const [key, it] of Object.entries(value)) {
+        walk(it, pointer || key === "spec" || key === "today")
+      }
+    }
+  }
+  walk(cases, false)
+  return paths
+}
+
+/**
+ * What the changed paths select. `context`: `{packages, inputs, changed, keyChanged(path, keys), pointed(glob)}`.
+ * The answer: `{workspace: reason?, packages: Map<name, {whole, filters: Set, reasons: []}>}`
+ */
+export function select(context) {
+  const { packages, inputs, changed } = context
+  const selected = new Map()
+  const add = (name, filter, reason) => {
+    const entry = selected.get(name) ?? { whole: false, filters: new Set(), reasons: [] }
+    if (filter === undefined) {
+      entry.whole = true
+    } else {
+      entry.filters.add(filter)
+    }
+    if (entry.reasons.length < 3) {
+      entry.reasons.push(reason)
+    }
+    selected.set(name, entry)
+  }
+  const reach = (names, reason) => {
+    for (const name of reachedBy(packages, names)) {
+      add(name, undefined, reason)
+    }
+  }
+  for (const file of changed) {
+    const workspace = inputs.workspace.find(pattern => globMatches(pattern, file))
+    if (workspace !== undefined) {
+      return { workspace: `${file} (${workspace}) builds every package`, packages: new Map() }
+    }
+    const records = inputs.readers.filter(record => record.inputs.some(input => inputMatches(context, input, file)))
+    for (const record of records) {
+      const owner = packageOf(packages, record.reader)
+      const names = record.packages ?? [owner.name]
+      const reason = `${file}, read by ${record.reader}`
+      if (record.dependents) {
+        reach(names, reason)
+      } else {
+        names.forEach(name => add(name, testsOf(record, owner), reason))
+      }
+    }
+    const owners = packages.filter(it => it.targets.includes(file)).map(it => it.name)
+    const owner = packageOf(packages, file)
+    if (owner !== undefined) {
+      owners.push(owner.name)
+    }
+    if (owners.length > 0) {
+      reach([...new Set(owners)], file)
+    } else if (records.length === 0 && !inputs.notRust.some(pattern => globMatches(pattern, file))) {
+      return { workspace: `${file} is neither in a package nor in notRust of ${INPUTS}`, packages: new Map() }
+    }
+  }
+  return { workspace: undefined, packages: selected }
+}
+
+/**
+ * The nextest filter of the tests a record names: its `tests`, the whole package for "all", else the tests of the
+ * reader's own module (`src/a/b_test.rs`: `test(/^a::b_test::/)`) or binary (`tests/x.rs`: `binary(=x)`), and the
+ * whole package for any other reader
+ */
+export function testsOf(record, owner) {
+  if (record.tests === "all") {
+    return undefined
+  }
+  if (record.tests !== undefined) {
+    return record.tests
+  }
+  const relative = record.reader.slice(owner.dir.length + 1)
+  const module = /^src\/(.+)\.rs$/.exec(relative)?.[1]?.replace(/\/mod$/, "")
+  if (module !== undefined && module.endsWith("_test")) {
+    return `test(/^${module.replaceAll("/", "::")}::/)`
+  }
+  const binary = /^tests\/([^/]+)\.rs$/.exec(relative)?.[1]
+  return binary === undefined ? undefined : `binary(=${binary})`
+}
+
+function inputMatches(context, input, file) {
+  if (typeof input === "string") {
+    return globMatches(input, file)
+  }
+  if (input.path !== undefined) {
+    return input.path === file && context.keyChanged(input.path, input.keys)
+  }
+  return context.pointed(input.pointersOf).has(file)
+}
+
+/** The summed seconds of the selected tests by the weights of their packages */
+export function estimate(selection, weights) {
+  let seconds = 0
+  for (const [name, entry] of selection.packages) {
+    const weight = weights[name] ?? UNKNOWN_SECONDS
+    seconds += entry.whole ? weight : Math.min(weight, PART_SECONDS * entry.filters.size)
+  }
+  return seconds
+}
+
+/** The nextest command of a selection, `extra` after its own arguments; undefined when nothing is selected */
+export function nextestCommand(selection, extra = []) {
+  if (selection.workspace !== undefined) {
+    return ["cargo", "nextest", "run", "--workspace", ...extra]
+  }
+  if (selection.packages.size === 0) {
+    return undefined
+  }
+  const names = [...selection.packages.keys()].sort(byText)
+  const args = ["cargo", "nextest", "run", ...names.flatMap(name => ["-p", name])]
+  if (names.some(name => !selection.packages.get(name).whole)) {
+    const terms = names.map(name => {
+      const entry = selection.packages.get(name)
+      return entry.whole ? `package(=${name})` : `(package(=${name}) & (${[...entry.filters].sort(byText).join(" | ")}))`
+    })
+    args.push("-E", terms.join(" | "))
+  }
+  return [...args, ...extra]
+}
+
+/**
+ * Where the run goes: `{where: "here"}`, or `{where: "host", target, measureAs?}`. Here with `--here`, in CI and inside
+ * a run of brd-host (`BD_HOST_RUN`); else the set `any`, or `studio` where there is no set. A small run takes no
+ * measure, so the host starts it at once as it starts a light `-p` iteration; a larger one takes the measure of its
+ * size, which makes it heavy (a later run of the same class supersedes a waiting one: the default base is cumulative,
+ * an explicit one names its own class); the whole workspace keeps the measure of its own command
+ */
+export function route({ here, env, hostSet, seconds, workspace, explicitBase }) {
+  if (here || env.CI || env.BD_HOST_RUN) {
+    return { where: "here" }
+  }
+  if (hostSet === undefined) {
+    return { where: "here", why: "brd-host is not set up" }
+  }
+  const target = hostSet ? "any" : "studio"
+  if (workspace || seconds <= LIGHT_SECONDS) {
+    return { where: "host", target }
+  }
+  const size = seconds <= MIDDLE_SECONDS ? "m" : "l"
+  return { where: "host", target, measureAs: `rust-affected-${size}${explicitBase ? "-base" : ""}` }
+}
+
+/**
+ * The reads of files outside their package that no record of `inputs` declares, as `{file, path}`: a string literal
+ * of a path with a `..` segment that names a file or directory of the checkout outside the package of the reader
+ * (resolved from the file, as `include_str!` does, and from the package, the working directory of a build script and
+ * of a test), and a file that climbs from `CARGO_MANIFEST_DIR` by `parent()` or `ancestors()`. A read inside a package
+ * that the reader's package depends on needs no record: a change there selects the reader by its dependency. A record
+ * that declares no read the scan finds is stale and named too, as `{file, stale: true}`
+ */
+export function undeclaredReaders({ files, readText, exists, packages, inputs }) {
+  const found = []
+  const readers = new Set()
+  for (const file of files) {
+    const owner = packageOf(packages, file)
+    if (owner === undefined) {
+      continue
+    }
+    const text = readText(file)
+    const records = inputs.readers.filter(record => record.reader === file)
+    const depends = new Set(owner.deps.map(dep => dep.name))
+    const outside = []
+    if (/CARGO_MANIFEST_DIR[^\n]*\.(parent|ancestors)\(\)/.test(text)) {
+      outside.push({ path: path.posix.dirname(owner.dir), dir: true })
+    }
+    const manifestDir = /CARGO_MANIFEST_DIR/.test(text)
+    for (const [, literal] of text.matchAll(/"((?:[^"\\\n]|\\.)*)"/g)) {
+      const segments = literal.replace(/^\/+/, "").replace(/\/+$/, "").split("/")
+      // a literal of `..` alone is a range or a check of a name, unless the file climbs from its manifest with it
+      if (!segments.includes("..") || (segments.every(it => it === "..") && !manifestDir)) {
+        continue
+      }
+      for (const base of [path.posix.dirname(file), owner.dir]) {
+        const resolved = path.posix.normalize(`${base}/${segments.join("/")}`)
+        if (resolved.startsWith("..") || !exists(resolved)) {
+          continue
+        }
+        const target = packageOf(packages, resolved)
+        const inside = target !== undefined && (target.name === owner.name || depends.has(target.name))
+        if (!inside) {
+          outside.push({ path: resolved, dir: !exists.file(resolved) })
+        }
+      }
+    }
+    if (outside.length > 0) {
+      readers.add(file)
+    }
+    const seen = new Set()
+    for (const read of outside) {
+      if (seen.has(read.path)) {
+        continue
+      }
+      seen.add(read.path)
+      const covered = read.dir ? records.length > 0 : records.some(record => record.inputs.length === 0 || record.inputs.some(input => coversPath(input, read.path)))
+      if (!covered) {
+        found.push({ file, path: read.path })
+      }
+    }
+  }
+  for (const record of inputs.readers) {
+    if (!readers.has(record.reader) && record.through === undefined) {
+      found.push({ file: record.reader, stale: true })
+    }
+  }
+  return found
+}
+
+function coversPath(input, file) {
+  if (typeof input === "string") {
+    return globMatches(input, file)
+  }
+  return input.path === file || input.pointersOf !== undefined
+}
+
+/** The problems of the records themselves: a reader, package or plain input path that does not exist */
+export function recordProblems({ inputs, packages, exists }) {
+  const names = new Set(packages.map(it => it.name))
+  const problems = []
+  for (const record of inputs.readers) {
+    if (!exists(record.reader)) {
+      problems.push(`${record.reader}: no such reader`)
+    }
+    if (record.through !== undefined && !exists(record.through)) {
+      problems.push(`${record.reader}: no file ${record.through} it reads through`)
+    }
+    for (const name of record.packages ?? []) {
+      if (!names.has(name)) {
+        problems.push(`${record.reader}: no package ${name}`)
+      }
+    }
+    for (const input of record.inputs) {
+      const plain = typeof input === "string" ? input : input.path
+      if (plain !== undefined && !plain.includes("*") && !exists(plain)) {
+        problems.push(`${record.reader}: no file ${plain}`)
+      }
+    }
+    if (record.why === undefined) {
+      problems.push(`${record.reader}: a record says why`)
+    }
+  }
+  return problems
+}
+
+/** The summed seconds of the tests of each package of a nextest JUnit report (a binary `pkg::target` is of `pkg`) */
+export function weightsOf(xml) {
+  const weights = {}
+  for (const test of testCases(xml)) {
+    const name = test.binary.split("::")[0]
+    weights[name] = (weights[name] ?? 0) + test.seconds
+  }
+  return Object.fromEntries(
+    Object.entries(weights)
+      .sort(([a], [b]) => byText(a, b))
+      .map(([name, seconds]) => [name, Math.round(seconds)]),
+  )
+}
+
+function parseArgs(argv) {
+  const options = { base: undefined, print: false, here: false, weights: undefined, extra: [] }
+  for (let at = 0; at < argv.length; at++) {
+    const arg = argv[at]
+    if (arg === "--") {
+      options.extra = argv.slice(at + 1)
+      break
+    } else if (arg === "--base") {
+      options.base = argv[++at]
+    } else if (arg === "--print") {
+      options.print = true
+    } else if (arg === "--here") {
+      options.here = true
+    } else if (arg === "--weights") {
+      options.weights = argv[++at]
+    } else {
+      throw new Error(`unknown argument ${arg}: --base <rev>, --print, --here, --weights <junit.xml>, -- <nextest arguments>`)
+    }
+  }
+  return options
+}
+
+function main() {
+  const root = execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).trim()
+  const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8", maxBuffer: 64 << 20 })
+  const options = parseArgs(process.argv.slice(2))
+  if (options.weights !== undefined) {
+    writeFileSync(path.join(root, WEIGHTS), `${JSON.stringify({ source: options.weights, packages: weightsOf(readFileSync(options.weights, "utf8")) }, null, 2)}\n`)
+    return 0
+  }
+  const say = line => process.stderr.write(`rust:affected: ${line}\n`)
+  if (options.base === undefined && process.env.BD_HOST_RUN) {
+    say("inside a run of brd-host the base of the slot is another master: pass --base <rev>, or run it on the client, which routes it")
+    return 2
+  }
+  let base
+  try {
+    base = git("merge-base", "HEAD", options.base ?? "master").trim()
+  } catch {
+    say(`no merge base of HEAD and ${options.base ?? "master"}: pass --base <rev>`)
+    return 2
+  }
+  const split = text => text.split("\0").filter(Boolean)
+  const changed = [...new Set([...split(git("diff", "--name-only", "-z", "--no-renames", base)), ...split(git("ls-files", "-z", "--others", "--exclude-standard"))])].sort(byText)
+  const metadata = JSON.parse(execFileSync("cargo", ["metadata", "--no-deps", "--offline", "--format-version", "1"], { cwd: root, encoding: "utf8", maxBuffer: 64 << 20 }))
+  const packages = workspacePackages(metadata)
+  const inputs = JSON.parse(readFileSync(path.join(root, INPUTS), "utf8"))
+  const exists = Object.assign(file => existsSync(path.join(root, file)), { file: file => existsSync(path.join(root, file)) && statSync(path.join(root, file)).isFile() })
+  const sources = split(git("ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "crates", "src-tauri")).filter(file => file.endsWith(".rs") && exists(file))
+  const undeclared = undeclaredReaders({ files: sources, readText: file => readFileSync(path.join(root, file), "utf8"), exists, packages, inputs })
+  const problems = recordProblems({ inputs, packages, exists })
+  const pointedCache = new Map()
+  const context = {
+    packages,
+    inputs,
+    changed,
+    keyChanged: (file, keys) => {
+      const read = text => {
+        try {
+          return JSON.parse(text)
+        } catch {
+          return undefined
+        }
+      }
+      const now = exists(file) ? read(readFileSync(path.join(root, file), "utf8")) : undefined
+      let then
+      try {
+        then = read(git("show", `${base}:${file}`))
+      } catch {
+        then = undefined
+      }
+      return keys.some(key => JSON.stringify(now?.[key]) !== JSON.stringify(then?.[key]))
+    },
+    pointed: glob => {
+      if (!pointedCache.has(glob)) {
+        const files = split(git("ls-files", "-z", "--", glob.replace("/*.json", ""))).filter(file => globMatches(glob, file))
+        pointedCache.set(glob, pointedPaths(files.map(file => JSON.parse(readFileSync(path.join(root, file), "utf8")))))
+      }
+      return pointedCache.get(glob)
+    },
+  }
+  let selection
+  if (undeclared.length > 0 || problems.length > 0) {
+    for (const it of undeclared) {
+      say(it.stale ? `${it.file} reads nothing outside its package: drop its record from ${INPUTS}` : `undeclared reader ${it.file} of ${it.path}: add it to ${INPUTS}`)
+    }
+    problems.forEach(say)
+    selection = { workspace: `${INPUTS} is not what the sources read`, packages: new Map() }
+  } else {
+    selection = select(context)
+  }
+  const weights = existsSync(path.join(root, WEIGHTS)) ? JSON.parse(readFileSync(path.join(root, WEIGHTS), "utf8")).packages : {}
+  const command = nextestCommand(selection, options.extra)
+  const since = `${changed.length} changed path(s) since ${base.slice(0, 12)}`
+  if (command === undefined) {
+    say(`no Rust input changed (${since}): no Rust tests`)
+    return 0
+  }
+  const seconds = selection.workspace !== undefined ? Object.values(weights).reduce((sum, it) => sum + it, 0) : estimate(selection, weights)
+  let hostSet
+  try {
+    hostSet = execFileSync("brd-host", ["set", "any"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).startsWith("set any:")
+  } catch (error) {
+    hostSet = error.code === "ENOENT" ? undefined : false
+  }
+  const where = route({ here: options.here, env: process.env, hostSet, seconds, workspace: selection.workspace !== undefined, explicitBase: options.base !== undefined })
+  const scope = selection.workspace !== undefined ? "the whole workspace" : `${selection.packages.size} package(s)`
+  const machine = where.where === "here" ? `here${where.why ? ` (${where.why})` : ""}` : `brd-host ${where.target}${where.measureAs ? ` as ${where.measureAs}` : ", at once"}`
+  say(`${scope}, ~${Math.round(seconds)} s of tests, ${since} → ${machine}`)
+  if (selection.workspace !== undefined) {
+    say(`  ${selection.workspace}`)
+  }
+  for (const [name, entry] of [...selection.packages].sort(([a], [b]) => byText(a, b))) {
+    say(`  ${name}${entry.whole ? "" : ` (${[...entry.filters].join(" | ")})`} ← ${entry.reasons.join("; ")}`)
+  }
+  const run = where.where === "here" ? command : ["brd-host", "run", where.target, "--max", "9m", ...(where.measureAs ? ["--measure-as", where.measureAs] : []), "--", ...command]
+  say(run.map(word => (/^[\w./=:@-]+$/.test(word) ? word : `'${word}'`)).join(" "))
+  if (options.print) {
+    return 0
+  }
+  const result = spawnSync(run[0], run.slice(1), { cwd: root, stdio: "inherit" })
+  if (result.status === 124) {
+    say("the run goes on there: `brd-host wait any <run>` with the run its first lines named")
+  }
+  return result.status ?? 1
+}
+
+if (import.meta.main) {
+  process.exitCode = main()
+}

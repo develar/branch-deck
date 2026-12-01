@@ -88,8 +88,8 @@ Parallel work runs in a worktree of the `brd lease` pool (`~/.branch-deck/pool/<
 ## Verification
 ⚠️ **NEVER `cargo test`, ALWAYS `cargo nextest run`**: `cargo test` runs a binary's tests as threads of one process,
 and a test that sets environment variables (`test_utils::env_vars::EnvVars`) changes them under the others. In CI a
-pass only on a retry is FLAKY and fails the run: a race to fix. `cargo nextest run -R latest` reruns what failed
-(record on in the user config); finish with a full run. More: [Checks](docs/contributing/checks.md).
+pass only on a retry is FLAKY and fails the run: a race to fix. `cargo nextest run -R latest` reruns what failed;
+finish with a full run. More: [Checks](docs/contributing/checks.md).
 
 **A test's time is its git processes** ([Fast Rust Tests](docs/contributing/rust-tests.md)): `TestRepo::new()`,
 `create_commit*` or `commit_with`, `with_history` for many commits; never a `git config` process per key, a sleep, or
@@ -104,7 +104,7 @@ Homebrew `cargo` before rustup in `PATH`: prefix `PATH=$HOME/.cargo/bin:$PATH`.
 
 | You changed | Run (every filter: [Checks → By Change](docs/contributing/checks.md#by-change)) |
 |---|---|
-| Rust | `pnpm lint:backend` (`fix:backend` applies clippy's fixes), then `cargo nextest run --workspace` (`-p <the crate>` while iterating); a new cross-crate edge fails `crates/bd-cli/src/architecture_test.rs` |
+| Rust | `pnpm lint:backend` (`fix:backend` fixes), then `pnpm rust:affected` (on a host, what the change reaches, none without a Rust input: [how](docs/contributing/checks.md#the-affected-tests); `-p <crate>` while iterating); a new cross-crate edge fails `architecture_test.rs` |
 | a git operation | also its test in `process_budget_test.rs`, the scan tests (`cargo nextest run -p git-executor`), a core under the repository lock its row of [Lock spans](docs/design/git-operations.md#lock-spans) and its test |
 | a command of app-api or a type it passes | `UPDATE_BINDINGS=1 cargo nextest run -p branch-deck -E 'test(/the_bindings_are_what_the_export_writes/)'` (`src/lib/bindings.ts`), `UPDATE_COMMANDS=1 cargo nextest run -p app-api -E 'test(/commands_json/)'`; a new command raises `COMMAND_COUNT` |
 | frontend | `pnpm lint:frontend`, `pnpm test:unit`, `pnpm e2e`; `pnpm e2e-up` when the HTML changes, its snapshot diff reviewed like code; an E2E spec or helper: also `pnpm lint:e2e-pins` |
@@ -120,7 +120,6 @@ Homebrew `cargo` before rustup in `PATH`: prefix `PATH=$HOME/.cargo/bin:$PATH`.
 
 ```bash
 pnpm run tauri dev        # The full app
-pnpm test:unit            # Vitest
 pnpm e2e                  # Playwright; DEBUG_E2E=1 for the mock server's log
 pnpm lint                 # Every lint:* script; `pnpm exec vp check` is what CI checks first
 ```
