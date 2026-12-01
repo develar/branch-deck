@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.34.0](https://github.com/develar/branch-deck/compare/v1.33.0...v1.34.0) (2026-12-01)
+
+
+### Features
+
+* **review:** the app rebuilds a stale accio index once and reads the plan again after ([c3007ba](https://github.com/develar/branch-deck/commit/c3007ba9a650698fba98705e03ba0f1c0465423c))
+
+
+### Bug Fixes
+
+* **patronus:** Branch Deck starts a robot as CUSTOM, named by its branch ([3961cf8](https://github.com/develar/branch-deck/commit/3961cf80b91a7e880e2b3ed719d0403a623fe4bc))
+* **patronus:** the reviewer groups of the pre-check take their files from Patronus alone ([67d7648](https://github.com/develar/branch-deck/commit/67d76488016ddbb343f4c7b76bbcecd5e81befc8))
+* **review:** accio's exit 3 is no index with its reason, not a failure ([c9205bb](https://github.com/develar/branch-deck/commit/c9205bb734b15843e3cf56155bb6317bc8abc6ac))
+
 ## [1.33.0](https://github.com/develar/branch-deck/compare/v1.32.0...v1.33.0) (2026-12-01)
 
 
