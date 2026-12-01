@@ -424,14 +424,14 @@ async fn queue_chunks(channel: &mut Channel, mut chunks: mpsc::Receiver<io::Resu
   while let Some(chunk) = chunks.recv().await {
     match chunk {
       Ok(chunk) => {
-        channel.queue_chunk(&chunk).await?;
+        channel.send_bytes(&chunk).await?;
         sent += chunk.len() as u64;
       }
       Err(error) => return Ok(Err(error)),
     }
   }
   debug_assert!(sent <= size, "a read past the size of the open");
-  channel.end_stream().await?;
+  channel.queue_end().await?;
   Ok(Ok(sent))
 }
 

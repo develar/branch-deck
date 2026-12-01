@@ -118,6 +118,43 @@ async fn a_pinned_client_and_an_allowed_client_exchange_messages_and_bytes() {
   assert_eq!(served.await.expect("the agent task"), Ok(client.fingerprint()));
 }
 
+/// A frame over the limit of its kind fails at its sender, by the table the reads check, and writes nothing: no call
+/// can send what the other end refuses. `send_bytes` cuts any bytes into chunks within it
+#[tokio::test(start_paused = true)]
+async fn a_frame_over_its_limit_is_refused_at_its_sender_and_send_bytes_cuts_into_chunks() {
+  let mut frames = Frames::new();
+  let mut written = BytesMut::new();
+  let over_a_chunk = vec![0; CHUNK + 1];
+  let over_a_message = vec![b' '; MAX_MESSAGE + 1];
+  for (frame, said) in [
+    (Out::Bytes(&over_a_chunk), "a frame of 65537 bytes is over the limit of 65536"),
+    (Out::Message(&over_a_message), "a frame of 1048577 bytes is over the limit of 1048576"),
+  ] {
+    match frames.encode(frame, &mut written) {
+      Err(LinkError::Protocol(message)) => assert_eq!(message, said),
+      other => panic!("{other:?}"),
+    }
+    assert!(written.is_empty());
+  }
+  frames.encode(Out::Bytes(&over_a_chunk[..CHUNK]), &mut written).expect("a chunk of the limit");
+
+  let (client, agent) = allowed();
+  let bytes: Vec<u8> = (0..=4 * CHUNK).map(|index| u8::try_from(index % 251).expect("below 251")).collect();
+  let queued = bytes.clone();
+  let (link, served) = agent.serve(|mut channel| async move {
+    expect_hello(&mut channel).await;
+    channel.send_bytes(&queued).await.expect("queued");
+    channel.send_end().await.expect("ended");
+    channel
+  });
+  let mut channel = connect(link, agent.identity.fingerprint(), &client, DEADLINE).await.expect("connected");
+  channel.send(&Request::hello("test")).await.expect("sent");
+  let mut received = Vec::new();
+  assert_eq!(channel.recv_stream(&mut received).await.expect("the bytes"), 4 * CHUNK as u64 + 1);
+  assert_eq!(received, bytes);
+  assert_eq!(served.await.expect("the agent task"), Ok(client.fingerprint()));
+}
+
 /// A TLS stream that counts the writes of the channel: the writes of the buffer between two flushes count as one, so a
 /// write that TLS takes in parts is still one write of the channel.
 struct CountedWrites {

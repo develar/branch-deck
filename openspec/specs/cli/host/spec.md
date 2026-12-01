@@ -145,8 +145,8 @@ chunk of at most 64 KiB. An empty chunk keeps a byte stream alive. An end frame 
 #### Scenario: A byte stream
 - **WHEN** an end sends a byte stream
 - **THEN** it goes as chunks of at most 64 KiB, an empty chunk keeps it alive, and an end frame completes it
-  [@test] crates/host-link/src/channel_test.rs (`the_frames_go_to_tls_in_one_write_per_full_buffer_and_at_a_flush`)
-  [@test] crates/host-agent/tests/serve/follow.rs (`a_fetch_of_many_small_files_takes_few_tls_records`)
+  [@test] crates/host-link/src/channel_test.rs (`the_frames_go_to_tls_in_one_write_per_full_buffer_and_at_a_flush`, `a_frame_over_its_limit_is_refused_at_its_sender_and_send_bytes_cuts_into_chunks`)
+  [@test] crates/host-agent/tests/serve/follow.rs (`a_fetch_of_many_small_files_takes_few_tls_records`, `a_fetch_of_a_file_larger_than_a_frame_brings_it_whole`)
 
 ### Requirement: The link: A frame outside the protocol is a protocol error
 

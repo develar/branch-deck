@@ -371,15 +371,9 @@ impl Channel {
     Ok(total)
   }
 
-  /// Queues `bytes` as the next chunk of a byte stream that [`Self::end_stream`] completes, without a flush: a stream
-  /// whose reads happen elsewhere, such as on the blocking pool of an agent, so no read of a disk holds the task that
-  /// writes it
-  pub async fn queue_chunk(&mut self, bytes: &[u8]) -> Result<(), LinkError> {
-    self.feed(Out::Bytes(bytes)).await
-  }
-
-  /// Completes the byte stream of the chunks that [`Self::queue_chunk`] queued, without a flush
-  pub async fn end_stream(&mut self) -> Result<(), LinkError> {
+  /// Completes a byte stream without a flush, as [`Self::queue`] queues a message: the stream of a sender that queues
+  /// more after it, such as the files of a fetch. [`Self::send_end`] flushes
+  pub async fn queue_end(&mut self) -> Result<(), LinkError> {
     self.feed(Out::End).await
   }
 
@@ -526,15 +520,7 @@ impl Decoder for Frames {
       return Ok(None);
     };
     let length = u32::from_be_bytes([head[1], head[2], head[3], head[4]]) as usize;
-    let limit = match head[0] {
-      KIND_MESSAGE => MAX_MESSAGE,
-      KIND_BYTES => CHUNK,
-      KIND_END => 0,
-      kind => return Err(LinkError::Protocol(format!("a frame of the unknown kind {kind}"))),
-    };
-    if length > limit {
-      return Err(LinkError::Protocol(format!("a frame of {length} bytes is over the limit of {limit}")));
-    }
+    within_limit(head[0], length)?;
     let Some(mut frame) = self.reads.decode(src)? else {
       return Ok(None);
     };
@@ -556,9 +542,26 @@ impl Encoder<Out<'_>> for Frames {
       Out::Bytes(chunk) => (KIND_BYTES, chunk),
       Out::End => (KIND_END, &[]),
     };
+    // the limit the other end reads with: a frame over it fails here, at its sender, and never reaches the link
+    within_limit(kind, payload.len())?;
     dst.put_u8(kind);
     self.writes.encode(payload, dst).map_err(LinkError::Io)
   }
+}
+
+/// A payload of `length` bytes fits a frame of `kind`, by the one table of the limits that the reads and the writes
+/// both check: a message [`MAX_MESSAGE`], a chunk of a byte stream [`CHUNK`], an end nothing
+fn within_limit(kind: u8, length: usize) -> Result<(), LinkError> {
+  let limit = match kind {
+    KIND_MESSAGE => MAX_MESSAGE,
+    KIND_BYTES => CHUNK,
+    KIND_END => 0,
+    kind => return Err(LinkError::Protocol(format!("a frame of the unknown kind {kind}"))),
+  };
+  if length > limit {
+    return Err(LinkError::Protocol(format!("a frame of {length} bytes is over the limit of {limit}")));
+  }
+  Ok(())
 }
 
 /// The connection to `address` within `deadline`: a direct one, or the relay when a direct connect to it got the refusal

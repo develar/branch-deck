@@ -86,7 +86,7 @@ it, byte for byte, so the schema stayed 1 and an agent of an older build took th
   sends the heartbeats. A follow reads the run files on a blocking task, which hands each batch of replies to the
   task of the connection through a channel. Every request that reads or writes the disk answers on the blocking pool
   too, with heartbeats meanwhile (`Agent::off_worker`): `Runs`, `Slots`, `Cancel`, `Forget`, `Withdraw`, the start of
-  a run, the open of the log of a follow, and the stage and each read of a fetch (`queue_chunk`). On 2026-12-01 the
+  a run, the open of the log of a follow, and the stage and each read of a fetch, whose chunks go out as they come (`Channel::send_bytes`). On 2026-12-01 the
   follows of the clients of a loaded Studio went 120 s without a heartbeat, beside the `Runs` that each `brd-host
   wait` asks every 5 s and that read every kept run on a worker; a read of the disk on a worker holds each task of that
   worker, a heartbeat among them. A heartbeat that goes out more than 30 s after it was due counts in the line

@@ -193,6 +193,38 @@ fn a_fetch_of_many_small_files_takes_few_tls_records() {
   assert!(fetched <= 10, "the fetch took {fetched} TLS records");
 }
 
+/// A staged file larger than a read of the agent (256 KiB) and than a frame (64 KiB) comes whole: the agent sends its
+/// reads as frames of at most 64 KiB, the limit of the client
+#[test]
+fn a_fetch_of_a_file_larger_than_a_frame_brings_it_whole() {
+  let world = World::new(1, &[]);
+  let agent = world.serve();
+  let script = "mkdir -p out/bt-runs && head -c 600000 /dev/zero | tr '\\0' x >out/bt-runs/large.log";
+  agent.start(world.spec("32-1", script));
+  assert_eq!(agent.follow("32-1").end, Reply::Exit { code: 0 }, "{}", agent.dump("32-1"));
+
+  let tls = ClientTls::new(agent.fingerprint, &world.client).expect("the TLS setup");
+  let mut channel = TestChannel::connect(agent.address, &tls, DEADLINE).expect("connected");
+  channel.send(&Request::hello("test")).expect("the hello");
+  assert!(matches!(channel.recv::<Reply>().expect("the hello reply"), Reply::Hello { .. }));
+  channel.send(&Request::Fetch { run: "32-1".to_owned() }).expect("the request");
+  let mut bytes = Vec::new();
+  loop {
+    match channel.recv::<Reply>().expect("a reply") {
+      Reply::File { .. } => {
+        channel.recv_stream(&mut bytes).expect("the bytes");
+      }
+      Reply::Fetched { files, .. } => {
+        assert_eq!(files, 1);
+        break;
+      }
+      other => panic!("{other:?}"),
+    }
+  }
+  assert_eq!(bytes.len(), 600_000);
+  assert!(bytes.iter().all(|byte| *byte == b'x'));
+}
+
 /// The lines of the stdout of `pieces`, each with the offset after it
 fn stdout_lines(pieces: &[(Stream, Piece, u64)]) -> Vec<(String, u64)> {
   pieces
