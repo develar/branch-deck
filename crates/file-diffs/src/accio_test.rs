@@ -137,24 +137,31 @@ fn a_search_in_the_background_runs_its_queries_at_the_lowest_priority() {
   assert_eq!(read(accio.search(&canceled).in_background()), (19, test));
 }
 
-/// Every query runs with `--no-build`; accio without a usable index answers `available: false`, which the lookup answers
-/// as no index, its reason kept for the plan, never as a failure
+/// Every query runs with `--no-build`; accio without a usable index answers `available: false` and exits 3 (0 before
+/// accio 0.51.2), which the lookup answers as no index, its reason kept for the plan, never as a failure; an exit 3
+/// whose answer does not parse is no index too, of a reason of none
 #[test]
 fn an_index_accio_cannot_use_answers_no_index_with_its_reason() {
-  let dir = tempfile::tempdir().unwrap();
-  let started = dir.path().join("started");
   let unavailable = r#"[{"available":false,"note":"accio is building the index of this repository","target":"helper"}]"#;
-  let accio = fake_accio(
-    dir.path(),
-    &started,
-    &format!("[ \"$2\" = --no-build ] || {{ echo \"no --no-build: $*\" >&2; exit 2; }}\nprintf '%s' '{unavailable}'"),
-  );
-  let canceled = || false;
-  let search = accio.search(&canceled);
-  let lenient = Lenient::new(&search);
-  assert_eq!(lenient.indexed_references(ROOT, "helper", Some("HEAD")).unwrap(), None);
-  assert_eq!(lenient.unavailable().as_deref(), Some("accio is building the index of this repository"));
-  assert_eq!(lenient.error(), None);
+  for (answer, exit, reason) in [
+    (unavailable, 3, "accio is building the index of this repository"),
+    (unavailable, 0, "accio is building the index of this repository"),
+    ("unavailable — not json", 3, "accio has no index of this repository"),
+  ] {
+    let dir = tempfile::tempdir().unwrap();
+    let started = dir.path().join("started");
+    let accio = fake_accio(
+      dir.path(),
+      &started,
+      &format!("[ \"$2\" = --no-build ] || {{ echo \"no --no-build: $*\" >&2; exit 2; }}\nprintf '%s' '{answer}'\nexit {exit}"),
+    );
+    let canceled = || false;
+    let search = accio.search(&canceled);
+    let lenient = Lenient::new(&search);
+    assert_eq!(lenient.indexed_references(ROOT, "helper", Some("HEAD")).unwrap(), None, "{answer} {exit}");
+    assert_eq!(lenient.unavailable().as_deref(), Some(reason), "{answer} {exit}");
+    assert_eq!(lenient.error(), None, "{answer} {exit}");
+  }
 }
 
 #[test]
@@ -166,7 +173,7 @@ fn an_index_format_mismatch_says_which_accio_version_to_run() {
     ("archive /Users/develar/.cache/accio/index.shard has format 30, expected 32", "an older", "run accio index"),
   ] {
     let unavailable = format!(r#"[{{"available":false,"note":"{note}","target":"helper"}}]"#);
-    let executable = fake_executable(dir.path(), "accio", &format!("printf '%s' '{unavailable}'"));
+    let executable = fake_executable(dir.path(), "accio", &format!("printf '%s' '{unavailable}'\nexit 3"));
     let accio = AccioCli::at(executable.clone());
     let search = accio.search(&canceled);
     let lenient = Lenient::new(&search);
@@ -697,7 +704,7 @@ fn an_accio_that_answers_no_moves_as_they_are_read_is_not_asked() {
     dir.path(),
     &started,
     r#"{"answers":{"moves":2}}"#,
-    r#"printf '%s' '{"available":false,"note":"no index of this repository"}'"#,
+    "printf '%s' '{\"available\":false,\"note\":\"no index of this repository\"}'\nexit 3",
   );
   let error = accio.search(&canceled).moves(ROOT, "base", "head").unwrap_err();
   assert!(error.is::<IndexUnavailable>(), "{error:#}");
@@ -744,7 +751,7 @@ fn the_modules_of_a_side_are_read_in_one_process_of_an_accio_that_answers_them()
     dir.path(),
     &started,
     r#"{"answers":{"modules":1}}"#,
-    r#"printf '%s' '{"available":false,"note":"no index of this repository"}'"#,
+    "printf '%s' '{\"available\":false,\"note\":\"no index of this repository\"}'\nexit 3",
   );
   let error = accio.search(&canceled).modules(ROOT, &paths, "head").unwrap_err();
   assert!(error.is::<IndexUnavailable>(), "{error:#}");
@@ -808,7 +815,7 @@ fn an_accio_updated_while_the_app_runs_is_asked_again_what_it_answers() {
   assert_eq!((versions_asked(), started.exists()), (3, false));
 }
 
-/// Without a usable index of the repository accio answers `available: false` for each pair: no index, never "no use",
+/// Without a usable index of the repository accio answers `available: false` for each pair and exits 3: no index, never "no use",
 /// and never a failure of the diffs. A query that fails, and one that answers another number of pairs, is an error
 /// its caller reads as no answer; a canceled one is killed
 #[test]
@@ -817,7 +824,7 @@ fn renames_without_an_index_answer_no_index_and_a_canceled_query_is_killed() {
   let started = dir.path().join("started");
   let canceled = || false;
   let unavailable = r#"[{"available":false,"note":"no index of this repository","old_at":"src/Store.kt:6:5","new_at":"src/Store.kt:6:5"}]"#;
-  let accio = fake_accio_with_versions(dir.path(), &started, ANSWERS_RENAMES, &format!("printf '%s' '{unavailable}'"));
+  let accio = fake_accio_with_versions(dir.path(), &started, ANSWERS_RENAMES, &format!("printf '%s' '{unavailable}'\nexit 3"));
   let error = accio.search(&canceled).renames(ROOT, &[store_pair()], "base", "head").unwrap_err();
   assert_eq!(
     error.downcast_ref::<IndexUnavailable>().map(ToString::to_string).as_deref(),

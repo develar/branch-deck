@@ -25,8 +25,9 @@
 //!
 //! - **Never an index build**: every query runs with `--no-build`, so accio neither builds, waits for nor refreshes
 //!   an index; without a usable index of the checkout it answers `available: false` with the reason in `note` ("no
-//!   index of this repository", "accio is building the index of this repository", …), which the lookup answers as no
-//!   index (`IndexUnavailable`): the review then looks only at its files, and the plan says why.
+//!   index of this repository", "accio is building the index of this repository", …) and exits 3 (`UNAVAILABLE_EXIT`;
+//!   0 before accio 0.51.2), which the lookup answers as no index (`IndexUnavailable`), never as a failure: the review
+//!   then looks only at its files, and the plan says why.
 //! - **No deadline, a cancel**: one process per lookup, a null stdin, waited for as long as it runs: a warm query of the
 //!   IntelliJ monorepo takes 0.03–0.4 s, one at a revision far from the commit of its index reads the changed files
 //!   first (2.8 s for 535 of them), and a loaded machine stretches either, so a fixed bound failed answers the user
@@ -961,6 +962,19 @@ impl AccioCli {
   }
 }
 
+/// The exit code of a `--no-build` query that no usable index of the repository answers: accio printed its answer whole,
+/// `available: false` with the reason in `note`, in the shape of the command (accio 0.51.2 on; one before exits 0 with
+/// it). Neither a failure (1) nor a usage error (2); `stats` reports the state of the index and exits 0
+const UNAVAILABLE_EXIT: i32 = 3;
+
+/// The reason of an `available: false` answer without its own
+const NO_INDEX_NOTE: &str = "accio has no index of this repository";
+
+/// Whether an answer of accio says it has no usable index of the repository (`available: false`)
+fn says_unavailable(answer: &serde_json::Value) -> bool {
+  answer.get("available").and_then(serde_json::Value::as_bool) == Some(false)
+}
+
 fn index_unavailable_note(note: &str, executable: &Path) -> String {
   let Some((_, versions)) = note.rsplit_once(" has format ") else {
     return note.to_string();
@@ -1043,12 +1057,8 @@ impl AccioSearch<'_> {
   /// entry says accio has no usable index of the repository
   fn entries<T: serde::de::DeserializeOwned>(&self, stdout: &[u8], asked: usize) -> Result<Vec<T>> {
     let entries: Vec<serde_json::Value> = serde_json::from_slice(stdout).context("the answer of accio")?;
-    if let Some(unavailable) = entries.iter().find(|entry| entry.get("available").and_then(serde_json::Value::as_bool) == Some(false)) {
-      let note = unavailable
-        .get("note")
-        .and_then(serde_json::Value::as_str)
-        .unwrap_or("accio has no index of this repository");
-      return Err(IndexUnavailable(index_unavailable_note(note, &self.accio.executable)).into());
+    if let Some(unavailable) = entries.iter().find(|entry| says_unavailable(entry)) {
+      return Err(self.unavailable(unavailable));
     }
     if entries.len() != asked {
       bail!("accio answered {} entries for {asked} targets", entries.len());
@@ -1058,20 +1068,35 @@ impl AccioSearch<'_> {
 
   /// `IndexUnavailable` when the one object of an answer says accio has no usable index of the repository
   fn available(&self, answer: &serde_json::Value) -> Result<()> {
-    if answer.get("available").and_then(serde_json::Value::as_bool) == Some(false) {
-      let note = answer.get("note").and_then(serde_json::Value::as_str).unwrap_or("accio has no index of this repository");
-      return Err(IndexUnavailable(index_unavailable_note(note, &self.accio.executable)).into());
+    if says_unavailable(answer) {
+      return Err(self.unavailable(answer));
     }
     Ok(())
   }
 
+  /// `IndexUnavailable` with the reason of an `available: false` answer (its `note`), worded for the user
+  fn unavailable(&self, answer: &serde_json::Value) -> anyhow::Error {
+    let note = answer.get("note").and_then(serde_json::Value::as_str).unwrap_or(NO_INDEX_NOTE);
+    IndexUnavailable(index_unavailable_note(note, &self.accio.executable)).into()
+  }
+
   /// The standard output of `command`, given `stdin`, run until it answers; `SearchCanceled` once the search is
-  /// canceled, an error with what accio printed when it fails
+  /// canceled, `IndexUnavailable` when accio exits `UNAVAILABLE_EXIT` (the reason from the answer it printed), an
+  /// error with what accio printed when it fails
   fn run(&self, command: &mut WindowlessCommand, stdin: Option<Vec<u8>>) -> Result<Vec<u8>> {
     let output = run_child_until_superseded(command, stdin, self.canceled).map_err(|error| match error {
       ChildProcessError::Superseded => anyhow::Error::new(SearchCanceled),
       other => anyhow::anyhow!("{other:?}"),
     })?;
+    if output.status.code() == Some(UNAVAILABLE_EXIT) {
+      // the answer in the shape of the command: one object, or an entry per target; a line per path of `parse` and
+      // an answer that does not parse give the reason of none
+      let answer = match serde_json::from_slice(&output.stdout).unwrap_or_default() {
+        serde_json::Value::Array(entries) => entries.into_iter().find(says_unavailable).unwrap_or_default(),
+        answer => answer,
+      };
+      return Err(self.unavailable(&answer));
+    }
     if !output.status.success() {
       bail!("{}", output.failure_message("accio"));
     }
