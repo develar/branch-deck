@@ -361,10 +361,11 @@ pub(crate) fn local_target(root: &Path, path: &str, fetch: &[String]) -> Result<
 }
 
 /// The local file of a path that the host chose: a plain relative path below the checkout root, outside each `.git`
-/// directory. Answers why else
+/// directory. Answers why else. A `:` is a character of a name, as in the trace of a test `module::test`, but on
+/// Windows, where it names a drive (`c:x`) or a stream of NTFS (`a.log:x`)
 fn plain_target(root: &Path, path: &str) -> Result<PathBuf, String> {
   let parts: Vec<&str> = path.split('/').collect();
-  let plain = |part: &&str| !part.is_empty() && *part != "." && *part != ".." && !part.contains(['\\', ':']);
+  let plain = |part: &&str| !part.is_empty() && *part != "." && *part != ".." && !part.contains('\\') && !(cfg!(windows) && part.contains(':'));
   if !parts.iter().all(plain) || path.ends_with(PART_SUFFIX) {
     return Err("the path is not a plain relative path".to_owned());
   }

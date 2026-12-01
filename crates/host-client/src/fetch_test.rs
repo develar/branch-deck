@@ -382,6 +382,22 @@ fn a_fetched_path_stays_below_a_fetch_directory_of_the_checkout() {
   }
 }
 
+/// A `:` is a character of a name, as in the directory of the trace of a test (`module::test`), but on Windows, where
+/// it names a drive or a stream of NTFS
+#[test]
+fn a_colon_in_a_fetched_path_is_a_character_of_its_name_but_on_windows() {
+  let fetch = fetch();
+  let root = Path::new("/c");
+  for path in ["out/bt-runs/sync_core::push_test::a_push/trace.json", "out/bt-runs/c:x", "out/bt-runs/a.log:x"] {
+    let target = local_target(root, path, &fetch);
+    if cfg!(windows) {
+      target.expect_err(path);
+    } else {
+      assert_eq!(target.expect(path), root.join(path), "{path}");
+    }
+  }
+}
+
 /// A host that sends a hook or a git config would run code here, so no path inside a `.git` directory comes, in any
 /// spelling that a file system of the client reads as `.git`. A path without fetch directories comes nowhere
 #[test]
