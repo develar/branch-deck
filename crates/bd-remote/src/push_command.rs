@@ -384,7 +384,7 @@ pub fn push(context: &RepoContext, args: &PushArgs, environment: &Environment) -
   let target = base_on_remote(&synced.baseline, STACK_REMOTE).to_string();
   let services = {
     let github = repository.map(|repository| (Arc::clone(&github), repository));
-    let mut services = start_services(context, patronus, space.map_or_default(|space| space.url), github, target, &synced.baseline)?;
+    let mut services = start_services(context, patronus, space.map_or_default(|space| space.name), github, target, &synced.baseline)?;
     services.push.remote.clone_from(&run.remote);
     services
   };

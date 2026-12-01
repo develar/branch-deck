@@ -541,7 +541,7 @@ pub async fn session_start(services: &dyn ServiceHost, sessions: &Arc<Sessions>,
     Some(repository) => Some((services.github(key)?, repository)),
     None => None,
   };
-  start_of(services, sessions, key, Some((patronus, space.url)), github, Target::Required).await
+  start_of(services, sessions, key, Some((patronus, space.name)), github, Target::Required).await
 }
 
 /// What the creation of a pull request and a review request of the app run on (`session_start` without Patronus: they
@@ -578,7 +578,7 @@ async fn optional_services(
     None => None,
   };
   let patronus = match services.patronus_repository(key).await {
-    Ok(Some(space)) => services.patronus(key).ok().map(|patronus| (patronus, space.url)),
+    Ok(Some(space)) => services.patronus(key).ok().map(|patronus| (patronus, space.name)),
     _ => None,
   };
   Ok((patronus, github))

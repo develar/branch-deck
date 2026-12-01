@@ -191,10 +191,7 @@ async fn start_options_take_the_profile_the_list_named_without_reading_the_last_
     name: Some("Large Scale Change".to_string()),
     skips_review: Some(true),
   };
-  let options = service
-    .start_options("https://git.jetbrains.team/ij/ultimate.git", "master", Some("finished"), Some(listed))
-    .await
-    .unwrap();
+  let options = service.start_options("ultimate", "master", Some("finished"), Some(listed)).await.unwrap();
   assert_eq!(options.default_profile_id.as_deref(), Some("lsc"));
   assert_eq!(options.profiles.iter().map(|profile| profile.skips_review).collect::<Vec<_>>(), [None, Some(true)]);
   assert_eq!(fake.detail_calls.load(Ordering::SeqCst), 0, "the list said it");
@@ -204,10 +201,7 @@ async fn start_options_take_the_profile_the_list_named_without_reading_the_last_
     name: None,
     skips_review: None,
   };
-  let options = service
-    .start_options("https://git.jetbrains.team/ij/ultimate.git", "master", Some("finished"), Some(unknown))
-    .await
-    .unwrap();
+  let options = service.start_options("ultimate", "master", Some("finished"), Some(unknown)).await.unwrap();
   assert_eq!(options.default_profile_id.as_deref(), Some("lsc"));
   assert_eq!(fake.detail_calls.load(Ordering::SeqCst), 1);
 }
@@ -413,10 +407,7 @@ async fn problems_the_details_could_not_read_are_asked_again() {
 async fn start_options_keep_the_emergency_profiles_apart_and_default_to_the_profile_of_the_last_robot() {
   let (fake, client) = start_fake().await;
   let (service, _) = service(client, token("t"));
-  let options = service
-    .start_options("https://git.jetbrains.team/ij/ultimate.git", "master", Some("finished"), None)
-    .await
-    .unwrap();
+  let options = service.start_options("ultimate", "master", Some("finished"), None).await.unwrap();
   assert!(options.supported);
   assert_eq!(options.target_branch, "master");
   assert_eq!(options.profiles.iter().map(|profile| profile.id.as_str()).collect::<Vec<_>>(), ["default", "lsc"]);
@@ -433,7 +424,7 @@ async fn start_options_keep_the_emergency_profiles_apart_and_default_to_the_prof
     [("emergency", Some(true))]
   );
 
-  let without_robot = service.start_options("https://git.jetbrains.team/ij/ultimate.git", "master", None, None).await.unwrap();
+  let without_robot = service.start_options("ultimate", "master", None, None).await.unwrap();
   assert_eq!(without_robot.default_profile_id, None);
   assert_eq!(without_robot.profiles[1].skips_review, None);
   assert_eq!(fake.start_supported_calls.load(Ordering::SeqCst), 1, "the profiles are cached");

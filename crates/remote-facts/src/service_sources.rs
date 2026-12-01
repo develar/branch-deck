@@ -242,7 +242,7 @@ impl<H: ServiceHost> FactSources for ServiceFactSources<H> {
         Ok(service) => service,
         Err(error) => return unavailable(error),
       };
-      let mut result = service.robots(&space.url, &key.prefix, &ask, background, self.host.new_api(key)).await;
+      let mut result = service.robots(&space.name, &key.prefix, &ask, background, self.host.new_api(key)).await;
       match self.host.github_repository(key).await {
         Ok(github) => result.github_repository = github.map(|github| github.full_name()),
         Err(error) => warn!(error = ?error, "the robots name no GitHub repository: it can't be read"),
@@ -329,7 +329,7 @@ impl<H: ServiceHost> FactSources for ServiceFactSources<H> {
       let service = self.host.patronus(key)?;
       let space = self.required_space(key).await?;
       let target = self.host.target(key, &baseline).await?;
-      service.start_options(&space.url, &target, None, None).await.map_err(patronus_error)
+      service.start_options(&space.name, &target, None, None).await.map_err(patronus_error)
     })
   }
 

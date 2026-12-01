@@ -70,7 +70,7 @@ pub fn robot_stats(context: &RepoContext, args: &RobotStatsArgs, environment: &E
   let source = RobotStatsSource {
     service: &service,
     cache: &cache,
-    repository: &space.url,
+    repository: &space.name,
     target: &target,
     branch_prefix: &context.prefix,
     reads: None,

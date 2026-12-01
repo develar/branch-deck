@@ -350,7 +350,7 @@ pub fn request_review(context: &RepoContext, args: &RequestReviewArgs, environme
     key: session_key(context),
     text: None,
   };
-  let space = space.map_or_default(|space| space.url);
+  let space = space.map_or_default(|space| space.name);
   let run = start_services(context, patronus, space, Some((Arc::clone(&github), repository)), target.clone(), &synced.baseline)?;
   // busy while another process runs what the request needs; the record leaves once the run ended
   let entry = admit_planned(context, &run, &planned)?;

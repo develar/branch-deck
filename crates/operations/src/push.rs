@@ -1020,7 +1020,7 @@ async fn robots_to_check(services: &dyn ServiceHost, sessions: &Sessions, key: &
   let space = services.patronus_repository(key).await.ok().flatten()?;
   let patronus = services.patronus(key).ok()?;
   let robot_sources = sessions.table(key).await.map_or_default(|facts| facts.table.robot_sources_of(&push.subject, &facts.remote));
-  Some(patronus.robots_for_checks(&space.url, &key.prefix, robot_sources).await)
+  Some(patronus.robots_for_checks(&space.name, &key.prefix, robot_sources).await)
 }
 
 /// The holds the run of a push checks: `robots` (`robots_to_check`) and the Patronus view of the table of the last sync

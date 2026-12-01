@@ -1194,7 +1194,7 @@ impl<'c> AppSession<'c> {
     let robots = match &space {
       Some(space) => PatronusRobotsResult {
         github_repository: self.github.as_ref().map(GitHubRepository::full_name),
-        ..runtime.block_on(service.robots(&space.url, &context.prefix, &domain_types::patronus::RobotsAsk::mine(), false, context.patronus_new_api))
+        ..runtime.block_on(service.robots(&space.name, &context.prefix, &domain_types::patronus::RobotsAsk::mine(), false, context.patronus_new_api))
       },
       None => PatronusRobotsResult::from(PatronusAvailability::NotPatronus),
     };
@@ -1239,7 +1239,7 @@ impl<'c> AppSession<'c> {
     }
     if let Some(space) = &space {
       let result = runtime
-        .block_on(service.start_options(&space.url, baseline_on_remote(&baseline), None, None))
+        .block_on(service.start_options(&space.name, baseline_on_remote(&baseline), None, None))
         .map_err(ApiError::internal);
       self.apply(FactResult::Profiles { baseline, result });
     }

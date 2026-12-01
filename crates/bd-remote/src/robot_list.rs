@@ -130,7 +130,7 @@ pub fn next_request(kept: Option<&KeptRobots>, sources: &[String], now: u32) -> 
 /// repository and the branch prefix, which names the branches of the robots
 pub fn robots_key(identity: &str, space: &PatronusRepository, prefix: &str) -> [u8; 32] {
   let mut hasher = Sha256::new();
-  for part in ["patronus_robots", identity, &space.url, prefix] {
+  for part in ["patronus_robots", identity, &space.name, prefix] {
     hasher.update(part.as_bytes());
     hasher.update([0]);
   }
@@ -207,7 +207,9 @@ pub fn read_robots_at(source: &RobotSource<'_>, now: u32) -> ReadRobots {
     }
     NextRequest::Ask { ask, poll } => (ask, poll),
   };
-  let answer = source.runtime.block_on(source.service.robots(&source.space.url, source.prefix, &ask, true, source.new_api));
+  let answer = source
+    .runtime
+    .block_on(source.service.robots(&source.space.name, source.prefix, &ask, true, source.new_api));
   let base = kept.as_ref().and_then(|kept| kept.listed.as_ref());
   let listed_before = base.is_some();
   let availability = answer.availability.clone();

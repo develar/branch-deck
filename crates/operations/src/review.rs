@@ -504,7 +504,7 @@ impl Review<'_> {
       .patronus_repository(self.key)
       .await?
       .ok_or_else(|| ApiError::new(ErrorCode::NotPatronus, "Patronus does not land the repository: it can't merge the pull request"))?;
-    Ok((self.services.patronus(self.key)?, space.url))
+    Ok((self.services.patronus(self.key)?, space.name))
   }
 }
 

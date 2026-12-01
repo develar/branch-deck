@@ -33,7 +33,7 @@ pub async fn get_robot_stats(ctx: &AppContext, _call: &Call, key: SessionKey, pa
   let source = RobotStatsSource {
     service: &service,
     cache: &cache,
-    repository: &repository.url,
+    repository: &repository.name,
     target: &target,
     branch_prefix: &key.prefix,
     reads: Some(&ctx.remote.robot_stats),

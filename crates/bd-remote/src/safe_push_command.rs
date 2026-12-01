@@ -730,7 +730,7 @@ pub fn safe_push(context: &RepoContext, args: &SafePushArgs, environment: &Envir
       text,
     };
     let github = plan.github.clone().map(|repository| (Arc::clone(&github), repository));
-    let services = start_services(context, Some(Arc::clone(&service)), plan.space.url.clone(), github, plan.target.clone(), &synced.baseline)?;
+    let services = start_services(context, Some(Arc::clone(&service)), plan.space.name.clone(), github, plan.target.clone(), &synced.baseline)?;
     // busy while another process runs what the start needs; the record leaves once the run ended
     let entry = admit_planned(context, &services, &plan.planned).map_err(|error| start_error(context, args, &plan, error))?;
     let accepted = Accepted {

@@ -249,7 +249,7 @@ async fn ask(
 ) -> Result<PatronusReviewRequirement, PatronusAvailability> {
   let source_branch = source_branch(repository.branch_prefix, branch).map_err(|message| PatronusAvailability::Error { message })?;
   let subject = ReviewSubject {
-    repository: &repository.space.url,
+    repository: &repository.space.name,
     space_name: repository.space.space.as_ref().map(|space| space.name.as_str()),
     target_branch: repository.target,
     source_branch: &source_branch,
@@ -337,7 +337,7 @@ pub fn review_answer_key(identity: &str, repository: &ReadinessRepository<'_>, p
   };
   field("review_answer.v1");
   field(identity);
-  field(&repository.space.url);
+  field(&repository.space.name);
   field(repository.target);
   field(&paths.len().to_string());
   for path in paths {

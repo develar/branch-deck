@@ -470,7 +470,7 @@ fn land_directly(context: &RepoContext, args: &LandArgs, environment: &Environme
       text: None,
     };
     let github = github.map(|repository| (Arc::clone(&github_service), repository));
-    let space_url = space.map_or_default(|space| space.url);
+    let space_url = space.map_or_default(|space| space.name);
     let services = start_services(context, patronus, space_url, github, target.clone(), &synced.baseline)?;
     // busy while another process runs what the push needs (a landing into the same target); the record leaves once the
     // run ended

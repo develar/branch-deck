@@ -25,7 +25,7 @@ fn commits() -> Vec<PreMergeCommitDto> {
 
 fn subject(commits: &[PreMergeCommitDto]) -> ReviewSubject<'_> {
   ReviewSubject {
-    repository: "https://git.jetbrains.team/ij/ultimate.git",
+    repository: "ultimate",
     space_name: Some("ultimate"),
     target_branch: "master",
     source_branch: "me/virtual/AIR-1",
@@ -55,10 +55,7 @@ async fn no_merge_request_is_looked_up_when_no_approval_is_needed() {
   service.review_requirement(&subject(&commits), false).await.unwrap();
   assert_eq!(fake.check_calls.load(Ordering::SeqCst), 1);
   // Patronus finds the repository by its URL
-  assert_eq!(
-    *fake.checked_repositories.lock().unwrap(),
-    [serde_json::json!("https://git.jetbrains.team/ij/ultimate.git")]
-  );
+  assert_eq!(*fake.checked_repositories.lock().unwrap(), [serde_json::json!("ultimate")]);
 }
 
 /// Off Space a branch has no merge request of Space: none is looked up, whatever the pre-check wants

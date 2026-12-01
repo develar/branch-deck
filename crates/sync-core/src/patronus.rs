@@ -30,9 +30,9 @@ pub struct SpaceRepository {
 /// A repository Patronus lands, as its requests name it
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PatronusRepository {
-  /// The push URL of `origin` as `https://<host>/<path>.git`, without the user, the credentials and the port: Patronus
-  /// finds the repository by it, on Space and on GitHub (`repository` of its requests)
-  pub url: String,
+  /// The name Patronus finds the repository by (`repository` of its requests): the alias of the Space repository
+  /// (`ultimate`) when `origin` is on Space, else the push URL of `origin` as `https://github.com/<owner>/<name>.git`
+  pub name: String,
   /// The Space repository, when `origin` is on Space: only there a branch has a merge request of Space
   pub space: Option<SpaceRepository>,
 }
@@ -94,20 +94,18 @@ pub fn parse_space_repository(url: &str) -> Option<SpaceRepository> {
   })
 }
 
-/// The repository Patronus would know by the remote URL `url`: one on Space or on github.com, named as
-/// `https://<host>/<owner>/<name>.git` (`PatronusRepository::url`); None for another host or a local path. Whether
-/// Patronus lands it is `PatronusOrigin::lands`
+/// The repository Patronus would know by the remote URL `url`: one on Space, named by its alias, or one on github.com,
+/// named as `https://github.com/<owner>/<name>.git` (`PatronusRepository::name`); None for another host or a local
+/// path. Whether Patronus lands it is `PatronusOrigin::lands`. The start of a robot (`ROBOT_WEB_UI`) finds a Space
+/// repository only by its alias: its URL is `not found`
 pub fn parse_patronus_repository(url: &str) -> Option<PatronusRepository> {
   let space = parse_space_repository(url);
-  let (host, owner, name) = match (&space, parse_github_repository(url)) {
-    (Some(space), _) => (SPACE_GIT_HOST, space.project_key.clone(), space.name.clone()),
-    (None, Some(github)) => ("github.com", github.owner, github.name),
+  let name = match (&space, parse_github_repository(url)) {
+    (Some(space), _) => space.name.clone(),
+    (None, Some(github)) => format!("https://github.com/{}/{}.git", github.owner, github.name),
     (None, None) => return None,
   };
-  Some(PatronusRepository {
-    url: format!("https://{host}/{owner}/{name}.git"),
-    space,
-  })
+  Some(PatronusRepository { name, space })
 }
 
 /// The repository Patronus lands of `origin` (the virtual branches are pushed to origin): one on Space, or one on

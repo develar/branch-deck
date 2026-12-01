@@ -40,17 +40,17 @@ fn rejects_remote_urls_outside_space() {
   }
 }
 
-/// Patronus finds a repository by its URL on Space and on GitHub: one form of it, whatever the remote writes, and none
-/// for another host or a local path
+/// Patronus finds a repository of Space by its alias and one of GitHub by its URL: one form of it, whatever the remote
+/// writes, and none for another host or a local path. The start of a robot finds a URL of Space `not found`
 #[test]
-fn names_a_repository_of_space_or_github_by_its_url() {
+fn names_a_repository_of_space_by_its_alias_and_one_of_github_by_its_url() {
   for url in [
     "ssh://git@git.jetbrains.team/ij/ultimate.git",
     "git@git.jetbrains.team:ij/ultimate",
     "https://user:token@Git.JetBrains.Team/ij/ultimate.git",
   ] {
     let repository = parse_patronus_repository(url).expect(url);
-    assert_eq!(repository.url, "https://git.jetbrains.team/ij/ultimate.git", "{url}");
+    assert_eq!(repository.name, "ultimate", "{url}");
     assert_eq!(repository.space.map(|space| space.name).as_deref(), Some("ultimate"), "{url}");
   }
   for url in [
@@ -59,7 +59,7 @@ fn names_a_repository_of_space_or_github_by_its_url() {
     "ssh://git@ssh.github.com:443/JetBrains/ultimate.git",
   ] {
     let repository = parse_patronus_repository(url).expect(url);
-    assert_eq!(repository.url, "https://github.com/JetBrains/ultimate.git", "{url}");
+    assert_eq!(repository.name, "https://github.com/JetBrains/ultimate.git", "{url}");
     assert_eq!(repository.space, None, "{url}");
   }
   for url in ["https://gitlab.example.com/acme/app.git", "/Users/me/ultimate", ""] {
@@ -74,7 +74,7 @@ fn names_a_repository_of_space_or_github_by_its_url() {
 fn patronus_lands_space_and_its_github_mirror_and_github_only_by_the_setting() {
   let mirror = || Ok(Some(GitHubRepository::new("jetbrains", "Ultimate")));
   let unread = || -> anyhow::Result<Option<GitHubRepository>> { panic!("the Space settings are not read") };
-  let url = |repository: Option<crate::patronus::PatronusRepository>| repository.map(|repository| repository.url);
+  let url = |repository: Option<crate::patronus::PatronusRepository>| repository.map(|repository| repository.name);
   let github = "git@github.com:JetBrains/ultimate.git";
   let space = "ssh://git@git.jetbrains.team/ij/ultimate.git";
   assert_eq!(patronus_origin_of(space, unread).unwrap(), PatronusOrigin::Patronus);
@@ -87,10 +87,7 @@ fn patronus_lands_space_and_its_github_mirror_and_github_only_by_the_setting() {
   assert_eq!(patronus_origin_of("https://gitlab.example.com/acme/app.git", unread).unwrap(), PatronusOrigin::Other);
 
   let on_github = Some("https://github.com/JetBrains/ultimate.git".to_string());
-  assert_eq!(
-    url(patronus_repository_of(space, None, unread).unwrap()),
-    Some("https://git.jetbrains.team/ij/ultimate.git".to_string())
-  );
+  assert_eq!(url(patronus_repository_of(space, None, unread).unwrap()), Some("ultimate".to_string()));
   assert_eq!(url(patronus_repository_of(github, None, mirror).unwrap()), on_github);
   assert_eq!(url(patronus_repository_of(github, Some(LandingSetting::PullRequest), mirror).unwrap()), on_github);
   assert_eq!(url(patronus_repository_of(github, None, || Ok(None)).unwrap()), None);
@@ -109,12 +106,12 @@ fn finds_the_repository_patronus_lands_of_origin() {
   repo.create_commit("Initial commit", "README.md", "# Test");
   let find = || {
     let git = GitCommandExecutor::new().with_process_stats("test");
-    let found = find_patronus_repository(&git, repo.path_str()).unwrap().map(|repository| repository.url);
+    let found = find_patronus_repository(&git, repo.path_str()).unwrap().map(|repository| repository.name);
     (found, git.process_stats().unwrap().total())
   };
   assert_eq!(find(), (None, 1));
   repo.git(&["remote", "add", "origin", "ssh://git@git.jetbrains.team/ij/ultimate.git"]);
-  assert_eq!(find(), (Some("https://git.jetbrains.team/ij/ultimate.git".to_string()), 1));
+  assert_eq!(find(), (Some("ultimate".to_string()), 1));
   repo.git(&["remote", "set-url", "origin", "git@github.com:JetBrains/ultimate.git"]);
   assert_eq!(find(), (None, 3));
   repo.create_commit(
