@@ -311,14 +311,14 @@ impl FakePatronus {
     self.starts.lock().unwrap().last().cloned().unwrap_or_default()
   }
 
-  /// Lists a new running robot `id` of `source` (the branches, the mode and the options of a start or of the robot a
-  /// restart restarts), on the commit its source branch points to now (`robots_hook`)
+  /// Lists a new running robot `id` of `source` (the name, the branches, the mode and the options of a start or of the
+  /// robot a restart restarts), on the commit its source branch points to now (`robots_hook`)
   async fn list_started(&self, id: &str, source: &serde_json::Value, push_mode: &serde_json::Value) {
     let created = self.created.fetch_add(1, Ordering::SeqCst) + 1;
     let start = self.clock.lock().unwrap().map_or_else(sync_utils::timestamp::unix_now, |clock| clock + created);
     let mut robot = serde_json::json!({
       "id": id,
-      "name": source["sourceBranch"].as_str().map(|branch| branch.trim_start_matches("refs/heads/")),
+      "name": source.get("robotName").unwrap_or_else(|| &source["name"]),
       "repository": source["repository"],
       "sourceBranch": source["sourceBranch"],
       "sourceRevision": "",
@@ -584,6 +584,10 @@ pub fn router(fake: Arc<FakePatronus>) -> axum::Router {
         };
         if *fake.status.lock().unwrap() != 200 {
           return fake.answer(serde_json::Value::Null);
+        }
+        // as Patronus: a start of `CUSTOM` without its mandatory `robotName` does not parse
+        if body["type"] == "CUSTOM" && body["robotName"].as_str().is_none_or(str::is_empty) {
+          return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error": "BAD_REQUEST", "description": "'robotName' is missing"}))).into_response();
         }
         let refusal = fake.start_refusal.lock().unwrap().clone();
         if let Some(description) = refusal {

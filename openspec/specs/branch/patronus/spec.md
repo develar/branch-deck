@@ -225,7 +225,7 @@ the session asks Patronus about the pull request a review window shows, as the r
 
 The repository MUST be the one `origin` pushes to (`git remote get-url --push origin`), on `git.jetbrains.team` or
 on `github.com`. Every request of Patronus MUST name it (`repository`) by its alias, the name of the repository
-(`ultimate`): the start of a robot (`ROBOT_WEB_UI`) finds no repository by its URL.
+(`ultimate`).
 
 #### Scenario: SSH, scp-like and HTTPS URLs of Space
 - **WHEN** the push URL of `origin` is an SSH, scp-like or HTTPS URL of `git.jetbrains.team/<project>/<repository>`
@@ -2978,14 +2978,16 @@ A Safe Push of the branch still running on an older commit MUST be canceled befo
 
 ### Requirement: Starting a Safe Push or a Dry Run: `POST /robots` starts the robot on the pushed branch
 
-Then `POST /robots` MUST start the robot on the pushed virtual branch, as the web UI does (`ROBOT_WEB_UI`, the source
+Then `POST /robots` MUST start the robot on the pushed virtual branch as a client of Patronus (`CUSTOM`, the source
 branch `refs/heads/{prefix}/virtual/{name}`, kept: delete policy `NEVER`), so a restart takes the newest commit of the
-branch. The robot MUST go into the session at once and be polled.
+branch. The robot MUST be named as the web UI names its own, by the source branch without `refs/heads/`
+(`robotName`). The robot MUST go into the session at once and be polled.
 
 #### Scenario: The request of a start
 - **WHEN** the robot is started
-- **THEN** the request names the profile chosen (`mergeProfileId`, null for the default checks), the mode
-  (`REBASE_AUTOSQUASH`, `DRY_RUN`) and the Space merge request whose approvals count (`spaceReview`)
+- **THEN** the request names the robot by its branch (`robotName`), the profile chosen (`mergeProfileId`, null for the
+  default checks), the mode (`REBASE_AUTOSQUASH`, `DRY_RUN`) and the Space merge request whose approvals count
+  (`spaceReview`)
   [@test] crates/patronus/src/actions_test.rs (`starts_a_robot_on_the_pushed_branch_and_keeps_the_branch`)
   [@test] tests/e2e/patronus/patronus-actions.spec.ts (`should start a Safe Push from the branch menu, pushing the branch first`, `should start a Safe Push with the profile chosen in the popover of S and of Safe Push With Profile…`)
   [@test] tests/e2e/patronus/patronus-actions.spec.ts (`should not check the review of a dry run`, `should name the approvals a Safe Push needs on Space, and start with the merge request found open`)

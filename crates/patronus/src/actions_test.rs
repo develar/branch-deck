@@ -469,8 +469,9 @@ async fn starts_a_robot_on_the_pushed_branch_and_keeps_the_branch() {
   assert_eq!(
     fake.last_start(),
     serde_json::json!({
-      "type": "ROBOT_WEB_UI",
+      "type": "CUSTOM",
       "repository": "ultimate",
+      "robotName": "me/virtual/IJPL-1",
       "sourceBranch": "refs/heads/me/virtual/IJPL-1",
       "targetBranch": "master",
       "mode": "REBASE_AUTOSQUASH",

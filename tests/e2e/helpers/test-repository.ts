@@ -106,8 +106,10 @@ export type HistoryRobotFixture = {
 
 /** A start request as the fake Patronus logs it (`BranchRobotStartRequest` of the patronus crate); see `startRequest` */
 export type PatronusStartRequest = {
-  type: "ROBOT_WEB_UI"
+  type: "CUSTOM"
   repository: string
+  /** The source branch without `refs/heads/` */
+  robotName: string
   sourceBranch: string
   targetBranch: string
   mode: "REBASE_AUTOSQUASH" | "DRY_RUN"

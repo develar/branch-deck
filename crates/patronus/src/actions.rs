@@ -532,8 +532,9 @@ impl PatronusService {
       other => return Err(StartFailure::Refused(format!("Branch Deck starts a Safe Push or a Dry Run, not {other:?}"))),
     };
     let request = BranchRobotStartRequest {
-      kind: "ROBOT_WEB_UI",
+      kind: "CUSTOM",
       repository: repository.to_string(),
+      robot_name: source_branch.strip_prefix("refs/heads/").unwrap_or(source_branch).to_string(),
       source_branch: source_branch.to_string(),
       target_branch: target_branch.to_string(),
       mode,

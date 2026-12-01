@@ -13,12 +13,13 @@ use std::collections::BTreeMap;
 pub enum HistoryRobotKind {
   /// The Safe Push CLI or the IDE
   SafePush,
-  /// The web UI of Patronus, which Branch Deck also starts through
+  /// The web UI of Patronus
   WebUi,
   /// The safe merge of a Space merge request
   SpaceSafeMerge,
   /// The `/patronus` comment of a GitHub pull request
   GithubPr,
+  /// Automation, Branch Deck too
   Custom,
   /// A cherry-pick into a release branch: lands no work of its own
   CherryPick,

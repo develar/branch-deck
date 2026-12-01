@@ -96,8 +96,7 @@ pub fn parse_space_repository(url: &str) -> Option<SpaceRepository> {
 
 /// The repository Patronus would know by the remote URL `url`: one on Space or on github.com, named by the name of the
 /// repository as its alias (`PatronusRepository::name`); None for another host or a local path. Whether Patronus lands
-/// it is `PatronusOrigin::lands`. The start of a robot (`ROBOT_WEB_UI`) finds a repository only by its alias: a URL is
-/// `not found`
+/// it is `PatronusOrigin::lands`
 pub fn parse_patronus_repository(url: &str) -> Option<PatronusRepository> {
   let space = parse_space_repository(url);
   let name = match (&space, parse_github_repository(url)) {

@@ -440,16 +440,17 @@ pub struct StartSupportedDto {
   pub profiles: Vec<MergeProfileDto>,
 }
 
-/// `POST /robots` of a robot on a pushed branch, as the web UI starts it: the branch is kept, and a restart takes its
-/// newest commit
+/// `POST /robots` of a robot on a pushed branch, which is kept: a restart takes its newest commit
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BranchRobotStartRequest {
-  /// `ROBOT_WEB_UI`
+  /// `CUSTOM`, the type Patronus asks of a client (`ROBOT_WEB_UI` is the one of its web UI)
   #[serde(rename = "type")]
   pub kind: &'static str,
-  /// The repository alias (`ultimate`): the start of `ROBOT_WEB_UI` finds no repository by its URL
+  /// The repository alias (`ultimate`), as every request of Patronus names it
   pub repository: String,
+  /// The source branch without `refs/heads/`, as the web UI names its robot; mandatory for `CUSTOM`
+  pub robot_name: String,
   /// `refs/heads/{prefix}/virtual/{name}`
   pub source_branch: String,
   pub target_branch: String,

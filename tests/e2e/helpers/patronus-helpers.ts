@@ -170,10 +170,12 @@ export function buildsNeverStarted(robotId: string) {
  * Patronus logs it (`getPatronusLog().starts`): a Safe Push with the default checks unless `patch` says otherwise
  */
 export function startRequest(branchName: string, patch: Partial<PatronusStartRequest> = {}): PatronusStartRequest {
+  const sourceBranch = patch.sourceBranch ?? `refs/heads/user-name/virtual/${branchName}`
   return {
-    type: "ROBOT_WEB_UI",
-    repository: "https://git.jetbrains.team/e2e/repository.git",
-    sourceBranch: `refs/heads/user-name/virtual/${branchName}`,
+    type: "CUSTOM",
+    repository: "repository",
+    robotName: sourceBranch.replace(/^refs\/heads\//, ""),
+    sourceBranch,
     targetBranch: "master",
     mode: "REBASE_AUTOSQUASH",
     sourceBranchDeletePolicy: "NEVER",
