@@ -1,5 +1,6 @@
 //! The plans read ahead after a rewrite (`review_prefetch`): a commit of the table that moved a branch a closed window
-//! asked reads its plan once, below the app; no other branch; a newer commit supersedes the reading in flight; a window
+//! asked reads its plan once, below the app; no other branch; a newer commit that moved a watched branch supersedes the
+//! reading in flight, one that moved none leaves it; a window
 //! that asks the plan being read ahead makes that reading yield and reads the plan itself. And the one reading of a
 //! plan (`PlanReader::read`): a window that joins the reading of another gets each stage it published, then the plan,
 //! and reads the plan itself when that reading ends without one
@@ -468,6 +469,39 @@ async fn a_newer_commit_supersedes_the_read_ahead_in_flight() {
     fixture.asked(),
     [(asked, ChildPriority::Normal), (between, ChildPriority::Background), (newest, ChildPriority::Background)]
   );
+}
+
+/// A commit that moved no watched branch, as the sync on each focus of a window, leaves the read ahead in flight: its
+/// query is not killed, and the plan is read once
+#[tokio::test(flavor = "multi_thread")]
+async fn a_commit_that_moved_no_watched_branch_leaves_the_read_ahead_in_flight() {
+  let fixture = Fixture::new(&["auth"]);
+  let asked = fixture.head("auth");
+  let Held { moved, reading, .. } = fixture.read_ahead_held().await;
+
+  assert!(fixture.commit(&["auth"]).is_none(), "the head in flight");
+  assert!(fixture.commit(&["auth"]).is_none(), "nor again");
+  fixture.release();
+  reading.await.unwrap();
+  assert_eq!(fixture.index.killed.load(Ordering::SeqCst), 0, "the query in flight is not killed");
+  assert_eq!(fixture.asked(), [(asked, ChildPriority::Normal), (moved.clone(), ChildPriority::Background)]);
+  assert_eq!(fixture.ask("review", "auth").await, [(moved, None)]);
+}
+
+/// A commit that moved only a branch a window shows, which reads its own plan, leaves the read ahead of another branch
+/// in flight
+#[tokio::test(flavor = "multi_thread")]
+async fn a_commit_that_moved_only_a_branch_a_window_shows_leaves_the_read_ahead_in_flight() {
+  let fixture = Fixture::new(&["auth", "docs"]);
+  fixture.ask("review-2", "docs").await;
+  let Held { moved, reading, .. } = fixture.read_ahead_held().await;
+
+  fixture.move_branch("docs", "x: Int, y: Int, z: Int");
+  assert!(fixture.commit(&["auth", "docs"]).is_none(), "docs is left to its window");
+  fixture.release();
+  reading.await.unwrap();
+  assert_eq!(fixture.index.killed.load(Ordering::SeqCst), 0, "the query in flight is not killed");
+  assert_eq!(fixture.asked().last(), Some(&(moved, ChildPriority::Background)));
 }
 
 /// A window that asks the plan being read ahead joins that reading, which shows it the plan as it stands and then

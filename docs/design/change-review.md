@@ -189,8 +189,17 @@ plan as it sees the new head, at the priority of the app. A newer commit superse
 window that asks the plan being read ahead joins that reading (`sync_utils::single_flight`), which then yields to it
 (`Stage::yields` of `review_plan.rs`): its queries are killed, it ends without a plan, and the window, the first of
 its joiners, reads the plan itself at the priority of the app. accio keeps what a killed query resolved, so little is
-read twice. It
-watches the 4 branches of a repository asked last: `brd update` moves every branch at once, so a day of reviews read
+read twice.
+
+Only a commit that moved a watched branch no open window shows, or whose table lost one, supersedes it
+(`Watch::seen`, the head of each watched branch in the last table the read ahead saw); one that moved nothing reads
+nothing and leaves the read ahead in flight. Before, every commit superseded it, also the sync on each focus of a window,
+and the head counted as read only once the plan was: the same commit started the killed query again. On idea-1 on
+2026-12-01 the cold `accio tests --resolved` of `develar/virtual/jb-light-hang` (31 places, 2 given tests; accio
+`0.59.0`) held 13.8 GB at 400 to 600 % CPU for more than 3 minutes, and was killed and started again on the same head
+at 18:00, 18:04 and 18:07; the cost of that first query of a new tree is JetBrains/accio#725.
+
+It watches the 4 branches of a repository asked last: `brd update` moves every branch at once, so a day of reviews read
 again on each update. At the measured warm cost, 15 full plans would use about 2.6 min of user CPU at nice 19
 (`15 × 10.49 s`); the cold cost was not recorded. The watch remains at 4 branches.
 

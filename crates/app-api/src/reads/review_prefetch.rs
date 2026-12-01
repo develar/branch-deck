@@ -19,8 +19,10 @@
 //!   flag of the repository or an index on the machine: a plan without its usages is not kept.
 //! - **Below the app** (`ChildPriority::Background`): its queries of accio run at nice 19 (below normal on Windows); its
 //!   git runs as the app's.
-//! - **A newer commit of the repository supersedes** the read ahead in flight: its queries are killed, and the newer one
-//!   reads what is left to read.
+//! - **A newer commit that moved a watched branch supersedes** the read ahead in flight: its queries are killed, and the
+//!   newer one reads what is left to read. A commit that moved none, or only one a window shows, supersedes nothing and
+//!   reads nothing: a sync runs on each focus of a window, and on the IntelliJ monorepo the cold query of the tests of a
+//!   plan held 13.8 GB for minutes, killed and started again on the same head by every such sync before.
 //! - **It yields to a window**: a window that asks the plan being read ahead joins that reading, which then ends
 //!   without a plan, its queries killed, and the window reads the plan itself at the priority of the app
 //!   (`PlanReader::read`); accio keeps what the killed query resolved. The read ahead goes on with its next branch.
@@ -113,6 +115,9 @@ struct Watch {
   since_reviewed: bool,
   /// The head its plan was asked or read ahead at: a commit that leaves the branch there reads nothing
   head: String,
+  /// Its head in the last table a commit gave the read ahead (else as asked): a commit that leaves every watched branch
+  /// there supersedes nothing
+  seen: String,
   /// The number of the ask: the most recent is read first
   number: u64,
 }
@@ -159,6 +164,7 @@ impl Prefetch {
       parent: asked.subject.stack_parent.clone(),
       since_reviewed: asked.params.since_reviewed,
       head: asked.subject.head.clone(),
+      seen: asked.subject.head.clone(),
       number: watches.last,
     };
     let branches = watches.asked.entry(repository.clone()).or_default();
@@ -176,24 +182,38 @@ impl Prefetch {
     self.watches().shown.remove(window);
   }
 
-  /// A sync of `key` committed `table`: the read ahead of the repository in flight is superseded, and the branches to
-  /// read now are those whose head the table moved and no window shows, the most recently asked first. A branch the
-  /// table no longer has is forgotten; one whose stack parent left it is on the baseline now
-  fn committed(&self, key: &SessionKey, table: &BranchTable) -> (Ticket, Vec<Job>) {
+  /// A sync of `key` committed `table`: `None` when it moved no watched branch that no window shows and none left it,
+  /// so that the read ahead in flight goes on (a sync on each focus of a window moves nothing, and a cold query of the
+  /// tests of a plan costs minutes); else the read ahead in flight is superseded, and the branches to read now are those
+  /// whose head moved from the head read and no window shows, the most recently asked first. A branch the table no
+  /// longer has is forgotten; one whose stack parent left it is on the baseline now
+  fn committed(&self, key: &SessionKey, table: &BranchTable) -> Option<(Ticket, Vec<Job>)> {
     let mut watches = self.watches();
     let Watches { asked, shown, commits, .. } = &mut *watches;
+    let branches = asked.get_mut(&key.worktree)?;
+    let watched = branches.len();
+    branches.retain(|branch, _| table.tips.contains_key(branch));
+    let is_shown = |branch: &str| shown.values().any(|(repository, shown)| *repository == key.worktree && shown == branch);
+    let mut moved = branches.len() != watched;
+    for (branch, watch) in branches.iter_mut() {
+      if let Some(tip) = table.tips.get(branch)
+        && *tip != watch.seen
+      {
+        moved |= !is_shown(branch);
+        tip.clone_into(&mut watch.seen);
+      }
+    }
+    if !moved {
+      return None;
+    }
     let counter = Arc::clone(commits.entry(key.worktree.clone()).or_default());
     let number = counter.fetch_add(1, Ordering::SeqCst) + 1;
     let ticket = Ticket { counter, number };
-    let Some(branches) = asked.get_mut(&key.worktree) else {
-      return (ticket, Vec::new());
-    };
-    branches.retain(|branch, _| table.tips.contains_key(branch));
     let in_table = |name: &str| to_final_branch_name(&key.prefix, name).is_ok_and(|full| table.tips.contains_key(&full));
     let mut jobs: Vec<Job> = branches
       .iter()
       .filter(|(branch, watch)| table.tips.get(*branch).is_some_and(|tip| *tip != watch.head))
-      .filter(|(branch, _)| !shown.values().any(|(repository, shown)| *repository == key.worktree && shown == *branch))
+      .filter(|(branch, _)| !is_shown(branch))
       .map(|(branch, watch)| {
         let parent = watch.parent.clone().filter(|parent| in_table(parent));
         let baseline_branch = parent.is_none().then(|| table.baseline.clone());
@@ -214,7 +234,7 @@ impl Prefetch {
       })
       .collect();
     jobs.sort_by_key(|job| std::cmp::Reverse(job.number));
-    (ticket, jobs)
+    Some((ticket, jobs))
   }
 
   /// The plan of the ask `number` of `branch` was read at `head`: a commit that leaves the branch there reads nothing.
@@ -270,10 +290,10 @@ pub fn prefetch_after_commit(ctx: &AppContext, key: &SessionKey, table: &BranchT
   }
 }
 
-/// The read ahead after the commit of `table` by a sync of `key`, which supersedes the one in flight of the repository:
-/// `None` when it has no branch to read
+/// The read ahead after the commit of `table` by a sync of `key`, which supersedes the one in flight of the repository
+/// when it moved a watched branch: `None` when it has no branch to read
 pub(crate) fn read_ahead(reader: PlanReader, key: &SessionKey, table: &BranchTable) -> Option<impl Future<Output = ()> + Send + use<>> {
-  let (ticket, jobs) = reader.plans.prefetch.committed(key, table);
+  let (ticket, jobs) = reader.plans.prefetch.committed(key, table)?;
   if jobs.is_empty() {
     return None;
   }
