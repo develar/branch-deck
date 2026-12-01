@@ -267,8 +267,8 @@ while it ran, and `bt --lane fast` alone held a load of 77 to 122, as Bazel coun
   whether the head can start. Rounds alone bound the passes per other group, not the groups: a stream of new groups,
   each of round 0, would pass a backlog for as long as it came. The price: once 8 runs of other groups got ahead of a
   backlog, the next ones wait behind it again; and with the short lane's 4 a run waits up to 12 runs longer than first
-  come first, which behind runs of an hour is past its 2 h, so it can end with `heavy_timeout` where first come first
-  would have started it. `groups.json` beside the table, a file no older build reads or writes (builds 1.24 to 1.27
+  come first, which behind runs of an hour is hours, through which its client waits ([The patience of a waiting
+  run](#heavy-runs)). `groups.json` beside the table, a file no older build reads or writes (builds 1.24 to 1.27
   rewrite `passes.json` without the fields they do not know, so it could not hold the turns), names the group of each
   run, the runs it went ahead of and whether it took the turn, with a schema of its own. No file of any build makes
   the turn refuse, as only a join rewrites the file and a refusal would keep the heavy turn of the host down: the file
@@ -407,7 +407,7 @@ while it ran, and `bt --lane fast` alone held a load of 77 to 122, as Bazel coun
   admitted, and such a look changes nothing. A process that is gone holds no lock, as the system frees a `flock` with
   its process; a live holder that hangs is not broken, as the record of the lock names it in the line. It gives the turn back after its give-back, so the
   processes that it left are gone first. A killed supervisor holds nothing: the next run takes the turn of a gone
-  holder at its next look. A wait past 2 h ends with `heavy_timeout`. A plain run of the command on the client is still
+  holder at its next look. A wait lasts while a client is in contact with the run (below). A plain run of the command on the client is still
   the run under load that the turn keeps from failing; a run to a set of hosts goes to another member only by its
   estimate, and to a laptop only when its agent admits the run at once ([Sets of hosts](#sets-of-hosts)). The line of the wait says that it is a wait, not a hang,
   since an agent reads only the output and cancelled runs that only waited.
@@ -440,6 +440,16 @@ while it ran, and `bt --lane fast` alone held a load of 77 to 122, as Bazel coun
   not wait refuse with `not_withdrawable` (exit 255) and change nothing. An automatic deprioritise of the older run of
   a lease was left out: it cannot fire before the new head either, and it would still run the stale gate on a free
   host.
+- **The patience of a waiting run is the contact of its client** (`supervise::take_turn`, `RunDir::note_contact`):
+  each loop of a follow and each `Runs` of the run, so each reply of the watch of `brd-host wait`, notes a contact in
+  `contact` of the run directory, at most twice a minute, and the supervisor waits while the last contact, or the
+  start, is within 2 h (`slots::wait_in_looks`). A run that no client was in contact with for 2 h ends with
+  `abandoned` (exit 75) and runs nothing. Until 2026-12-01 a wait ended 2 h after the join with `heavy_timeout`,
+  whoever waited: 17 runs of the Studio and the local host ended so in a day, reviewed gates of live agents among them,
+  and each went to the back of the queue when started again. The bound protected against one thing, a waiting run
+  whose client is gone; the end of a lease cancels those of a lease ([The end of a lease](#the-end-of-a-lease)), and
+  the rest are clients killed outside a lease, which `abandoned` still ends. A supervisor of a build before keeps its
+  `heavy_timeout` after an upgrade.
 - **A client that a signal stops** cancels its run: SIGTERM and SIGHUP count as Ctrl+C, so a tool that kills an
   agent's call at its timeout leaves no run waiting for the turn and running for nobody. A SIGKILL cannot be caught;
   the run goes on until `brd-host cancel`.
@@ -803,7 +813,7 @@ stderr.
 
 A run of a lease of Branch Deck has no client after the end of the lease: no process of the slot follows it, and a
 later holder of the slot has no use for it. A heavy run of it keeps its place in the queue of the host up to
-`heavy_timeout`. So each end of a lease (`lease::finish_return`: the return, `pick --return`, the takeover of a get,
+`abandoned`, 2 h after the last contact of its client. So each end of a lease (`lease::finish_return`: the return, `pick --return`, the takeover of a get,
 the reclaim of `brd lease reclaim`, of a get and of the keeper of a host) cancels the runs of the slot that have no
 end, before it changes the slot.
 
@@ -966,6 +976,14 @@ the `brd lease host …` and `brd host …` commands of brd were removed.
     `--measure-as` by default. The replay of the Studio's history ranks it below the turn before and at the same
     stretch; overcommit stays out, as the history shows runs side by side slowing beyond their cores.
 
+17. **Decision**: A waiting heavy run ends only after 2 h without a contact of a client, with `abandoned`; the end by
+    the time it waited, `heavy_timeout`, stays for the supervisors of a build before (2026-12-01).
+    **Rationale**: Under a queue that holds more work than the host does, an expiry adds no capacity and only throws
+    a wait away: 17 runs a day ended so, and their clients started them again at the back of the queue. A contact is
+    what the agent can see of a live client: a follow, a watch, a `Runs` of the run. Rejected: a bound from the head
+    of the group, as a head waits for hours behind hour-long holders and tells no orphan from a live client; no bound
+    at all, as an orphan outside a lease would run once for nobody.
+
 ## Alternatives Considered
 
 - **Borrow only** (revision 3): brd gets `brd lease borrow`, and yonder stays as it is.
@@ -986,7 +1004,7 @@ the `brd lease host …` and `brd host …` commands of brd were removed.
   by a timeout ([Sets of hosts](#sets-of-hosts)).
 - A run that is not heavy still runs beside a heavy one: a `cargo nextest run -p <crate>` compiles beside a full suite.
 - An exclusive run gets one drain. On a host of runs that are not heavy and last longer than it, it may never find a
-  quiet host and end with `heavy_timeout`, while the heavy runs behind it pass it.
+  quiet host, while the heavy runs behind it pass it; it waits as long as its client is in contact.
 - The command of a killed supervisor lives on until the keeper or a waiting lend gives its slot back, up to a minute,
   beside the next heavy run.
 - The holder of the turn waits for a slot of its repository while all of them are lent, up to an hour, and the heavy

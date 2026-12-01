@@ -86,6 +86,8 @@ const SLOT: &str = "slot.json";
 const PACK_BYTES: &str = "pack.json";
 /// The bytes of the fetches of the run
 const FETCHED: &str = "fetched.json";
+/// The last contact of a client with the run (`RunDir::note_contact`), by its modification time
+const CONTACT: &str = "contact";
 pub(crate) const SUPERVISOR_LOG: &str = "supervisor.log";
 
 /// The most bytes of one event. A longer line becomes several events, so each reply stays far below the message limit
@@ -409,6 +411,24 @@ impl RunDir {
       .ok()
       .and_then(|text| serde_json::from_slice(&text).ok())
       .unwrap_or_default()
+  }
+
+  /// Notes that a client is in contact with the run now: a follow, a watch or a `Runs` of the run. A contact within the
+  /// last 30 s stands, so the file changes at most twice a minute. The supervisor of a waiting heavy run counts its
+  /// patience from the last contact ([`Self::last_contact_ms`]); a contact that cannot be written is none
+  pub(crate) fn note_contact(&self) {
+    let path = self.path.join(CONTACT);
+    let recent = fs::metadata(&path)
+      .and_then(|metadata| metadata.modified())
+      .is_ok_and(|at| at.elapsed().is_ok_and(|age| age < crate::tuning::contact_every()));
+    if !recent {
+      let _ = write_private(&path, b"");
+    }
+  }
+
+  /// The last contact of a client with the run in Unix milliseconds ([`Self::note_contact`]), `None` before the first
+  pub(crate) fn last_contact_ms(&self) -> Option<u64> {
+    fs::metadata(self.path.join(CONTACT)).and_then(|metadata| metadata.modified()).map(epoch_ms).ok()
   }
 
   pub(crate) fn write_pid(&self, pid: u32) -> io::Result<()> {

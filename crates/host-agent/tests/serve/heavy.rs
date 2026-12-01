@@ -190,24 +190,65 @@ fn a_killed_heavy_run_frees_the_turn_for_the_next_one() {
   fs::write(&gate, "").expect("the gate of the orphaned command opens");
 }
 
+/// A heavy run waits for the turn while a client is in contact with it, past the 2 h of its patience (here 1.5 s): a
+/// follow or a watch notes a contact every interval, and the run takes the turn once it is free. A run that no client follows,
+/// watches or asks for ends at the end of its patience with `abandoned`, in the phase `heavy` only, and leaves the
+/// queue; nothing of it ran
 #[test]
-fn a_heavy_run_that_waits_past_its_time_ends_with_heavy_timeout() {
-  let world = World::new(2, &[]);
-  let agent = world.serve_with(&[("BD_HOST_TEST_HEAVY_WAIT_MS", "1500"), ("BD_HOST_TEST_CORES", "20")]);
+fn a_waiting_heavy_run_lasts_while_a_client_is_in_contact_and_ends_abandoned_without_one() {
+  let world = World::new(3, &[]);
+  let agent = world.serve_with(&[
+    ("BD_HOST_TEST_HEAVY_WAIT_MS", "1500"),
+    ("BD_HOST_TEST_CONTACT_EVERY_MS", "100"),
+    ("BD_HOST_TEST_WATCH_EVERY_MS", "200"),
+    ("BD_HOST_TEST_CORES", "20"),
+  ]);
   let (gate, marks) = gate_and_marks(&world);
   agent.start(heavy(&world, "10-1", &marks, &gate));
   eventually("the first heavy run holds the turn", || started(&marks) == ["10-1"]);
   agent.start(heavy(&world, "10-2", &marks, &gate));
-  let timed_out = agent.follow("10-2");
-  assert!(
-    matches!(&timed_out.end, Reply::Refused { code, message } if code == "heavy_timeout" && message.starts_with("no heavy turn for 1 s; giving up: run 10-2 waits ") && message.contains(" for the heavy turn of the host, all its 20 cores, as the command has no measure yet (a command whose text changes every run never gets one: `--measure-as <class>` gives it one), 0 s left: run 10-1 of ")),
-    "{timed_out:?}"
-  );
-  assert_eq!(timed_out.phase_names(), ["heavy"]);
-  eventually("the run that gave up left the heavy queue", || heavy_turn(&agent) == (Some("10-1".to_owned()), vec![]));
-  assert_eq!(started(&marks), ["10-1"]);
-  fs::write(&gate, "").expect("the gate opens");
+  agent.start(heavy(&world, "10-3", &marks, &gate));
+  agent.start(heavy(&world, "10-4", &marks, &gate));
+  // 10-2 is followed the whole time, 10-4 watched as `brd-host wait` does, 10-3 by nobody
+  let (followed, watched) = std::thread::scope(|scope| {
+    let followed = scope.spawn(|| agent.follow("10-2"));
+    let watched = scope.spawn(|| {
+      let mut watch = agent.ask(&Request::Watch { run: "10-4".to_owned() });
+      loop {
+        match watch.recv::<Reply>().expect("a state") {
+          Reply::Runs { runs, .. } if runs[0].exit.is_some() => break runs[0].exit,
+          _ => {}
+        }
+      }
+    });
+    // the list of every run is no contact with one of them, and a follow of an ended run changes nothing
+    eventually("the run that no client follows ends", || {
+      let Reply::Runs { runs, .. } = agent.reply(&Request::Runs { run: None }) else {
+        panic!("no runs");
+      };
+      runs.iter().any(|run| run.run == "10-3" && run.exit.is_some())
+    });
+    let Reply::Refused { code, message } = agent.follow("10-3").end else {
+      panic!("10-3 did not end refused: {}", agent.dump("10-3"));
+    };
+    assert_eq!(code, "abandoned", "{message}");
+    assert!(
+      message.starts_with("no client was in contact with run 10-3 for 1 s while it waited for the heavy turn (no `brd-host run`, `wait` or `follow` of it): it ends with `abandoned` and ran nothing. run 10-3 waits "),
+      "{message}"
+    );
+    std::thread::sleep(std::time::Duration::from_secs(2));
+    assert_eq!(
+      heavy_turn(&agent),
+      (Some("10-1".to_owned()), vec!["10-2".to_owned(), "10-4".to_owned()]),
+      "the followed and the watched runs wait past their patience"
+    );
+    fs::write(&gate, "").expect("the gate opens");
+    (followed.join().expect("the follow"), watched.join().expect("the watch"))
+  });
+  assert_eq!(followed.end, Reply::Exit { code: 0 }, "{}", agent.dump("10-2"));
+  assert_eq!(watched, Some(0), "{}", agent.dump("10-4"));
   assert_eq!(agent.follow("10-1").end, Reply::Exit { code: 0 });
+  assert_eq!(started(&marks), ["10-1", "10-2", "10-4"], "the abandoned run ran nothing");
 }
 
 #[test]

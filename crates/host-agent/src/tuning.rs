@@ -33,6 +33,13 @@ pub(crate) fn watch_every() -> Duration {
   from_env("BD_HOST_TEST_WATCH_EVERY_MS", Duration::from_secs(WATCH_SECONDS))
 }
 
+/// How old the last contact of a client with a run may be before a new one writes it again (`RunDir::note_contact`): a
+/// watch notes one every 5 s, a follow every second, so the file changes at most twice a minute:
+/// `BD_HOST_TEST_CONTACT_EVERY_MS`, else 30 s
+pub(crate) fn contact_every() -> Duration {
+  from_env("BD_HOST_TEST_CONTACT_EVERY_MS", Duration::from_secs(30))
+}
+
 /// How late a heartbeat may go out before the agent logs it (`serve::note_heartbeat`): `BD_HOST_TEST_LATE_HEARTBEAT_MS`,
 /// else 30 s
 pub(crate) fn late_heartbeat() -> Duration {

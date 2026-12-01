@@ -104,6 +104,7 @@ pub enum Code {
   SlotTimeout,
   NoSlots,
   HeavyTimeout,
+  Abandoned,
   Superseded,
   Withdrawn,
   NotWithdrawable,
@@ -131,7 +132,7 @@ pub enum Code {
 
 impl Code {
   /// Every code, in the order of the table of the spec
-  pub const ALL: [Self; 46] = [
+  pub const ALL: [Self; 47] = [
     Self::Usage,
     Self::Interrupted,
     Self::Config,
@@ -155,6 +156,7 @@ impl Code {
     Self::SlotTimeout,
     Self::NoSlots,
     Self::HeavyTimeout,
+    Self::Abandoned,
     Self::Superseded,
     Self::Withdrawn,
     Self::NotWithdrawable,
@@ -264,7 +266,12 @@ impl Code {
       Self::HeavyTimeout => (
         "heavy_timeout",
         ExitRule::Always(Exit::NotRun),
-        "The heavy run got no heavy turn of the host within 2 hours: other heavy runs held it. Run it there again later, or through a set of hosts whose other members can take it; never as a plain command where the client runs.",
+        "The heavy run got no heavy turn of the host within 2 hours, on an agent before `abandoned`: other heavy runs held it. Run it there again later, or through a set of hosts whose other members can take it; never as a plain command where the client runs.",
+      ),
+      Self::Abandoned => (
+        "abandoned",
+        ExitRule::Always(Exit::NotRun),
+        "No client followed, watched or asked for this heavy run for 2 hours while it waited for the heavy turn: nothing ran. Its client is gone; run it again only if it is still wanted, never as a plain command where the client runs.",
       ),
       Self::Superseded => (
         "superseded",

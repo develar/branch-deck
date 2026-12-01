@@ -178,16 +178,14 @@ fn a_heavy_run_says_its_wait_at_once_and_a_stop_ends_it() {
     cores: 20,
     ..TurnRun::default()
   };
-  let first = take(&home, &run("run-1", "/r/branch-deck"), Duration::from_mins(1), &never, &mut quiet).unwrap();
+  let first = take(&home, &run("run-1", "/r/branch-deck"), &within(Duration::from_mins(1)), &never, &mut quiet).unwrap();
   assert_eq!(first, Some(TurnAnswer::Taken));
 
-  let mut said = Vec::new();
   let looks = AtomicU32::new(0);
   // the wait asks `stop` once before each look: two looks of 2 s, then the stop
   let stop = || looks.fetch_add(1, Ordering::SeqCst) >= 2;
   let before = watches_started();
-  let waited = take(&home, &run("run-2", "/r/idea-1"), Duration::from_mins(1), &stop, &mut |line| said.push(line.to_owned())).unwrap();
-  assert_eq!(waited, None, "the stop ended the wait");
+  let said = lines_until_stopped(&home, &run("run-2", "/r/idea-1"), &stop);
   assert_eq!(watches_started() - before, 1, "one watch of the table for the whole wait");
   assert_eq!(said.len(), 1, "{said:?}");
   // the first line has waited nothing; how long run-1 holds is measured
@@ -202,7 +200,7 @@ fn a_heavy_run_says_its_wait_at_once_and_a_stop_ends_it() {
   assert_eq!((table["holder"]["run"].as_str(), table["queue"][0]["run"].as_str()), (Some("run-1"), Some("run-2")));
 
   assert_eq!(
-    take(&home, &run("run-1", "/r/branch-deck"), Duration::ZERO, &never, &mut quiet).unwrap(),
+    take(&home, &run("run-1", "/r/branch-deck"), &within(Duration::ZERO), &never, &mut quiet).unwrap(),
     Some(TurnAnswer::Taken)
   );
   assert!(!leave(&home, "run-2").unwrap(), "a ticket is no turn");
@@ -229,13 +227,16 @@ fn a_later_run_says_whom_it_replaces_and_who_else_of_its_checkout_waits() {
   let never = || false;
   let at_once = || true;
   let mut quiet = |_: &str| {};
-  assert_eq!(take(&home, &run("holder", &lint), Duration::ZERO, &never, &mut quiet).unwrap(), Some(TurnAnswer::Taken));
+  assert_eq!(
+    take(&home, &run("holder", &lint), &within(Duration::ZERO), &never, &mut quiet).unwrap(),
+    Some(TurnAnswer::Taken)
+  );
   for waiting in [run("old", &e2e), run("other", &lint)] {
-    assert_eq!(take(&home, &waiting, Duration::from_mins(1), &at_once, &mut quiet).unwrap(), None, "it waits");
+    assert_eq!(take(&home, &waiting, &within(Duration::from_mins(1)), &at_once, &mut quiet).unwrap(), None, "it waits");
   }
   let mut said = Vec::new();
   assert_eq!(
-    take(&home, &run("new", &e2e), Duration::from_mins(1), &at_once, &mut |line| said.push(line.to_owned())).unwrap(),
+    take(&home, &run("new", &e2e), &within(Duration::from_mins(1)), &at_once, &mut |line| said.push(line.to_owned())).unwrap(),
     None
   );
   assert_eq!(said.len(), 3, "{said:?}");
@@ -261,7 +262,7 @@ fn a_later_run_says_whom_it_replaces_and_who_else_of_its_checkout_waits() {
     "{said:?}"
   );
   assert_eq!(
-    take(&home, &run("old", &e2e), Duration::from_mins(1), &never, &mut quiet).unwrap(),
+    take(&home, &run("old", &e2e), &within(Duration::from_mins(1)), &never, &mut quiet).unwrap(),
     Some(TurnAnswer::Superseded { by: "new".to_owned() })
   );
   assert_eq!(
@@ -293,7 +294,7 @@ fn a_run_that_is_not_heavy_waits_for_the_end_of_an_exclusive_run() {
     priority: None,
     commit: "",
   };
-  assert_eq!(take(&home, &exclusive, Duration::ZERO, &never, &mut quiet).unwrap(), Some(TurnAnswer::Taken));
+  assert_eq!(take(&home, &exclusive, &within(Duration::ZERO), &never, &mut quiet).unwrap(), Some(TurnAnswer::Taken));
   let shown = lines(&live(&home).unwrap()).unwrap();
   assert!(
     shown
@@ -344,7 +345,7 @@ fn a_held_lock_of_the_table_retries_and_the_run_keeps_its_place_in_the_queue() {
   };
   let never = || false;
   let mut quiet = |_: &str| {};
-  assert_eq!(take(&home, &run("holder"), Duration::ZERO, &never, &mut quiet).unwrap(), Some(TurnAnswer::Taken));
+  assert_eq!(take(&home, &run("holder"), &within(Duration::ZERO), &never, &mut quiet).unwrap(), Some(TurnAnswer::Taken));
   // the lock as another process holds it: a lock of a file of its own, outside the line of the locks of this process
   let dir = home.heavy_dir();
   let lock = std::fs::OpenOptions::new().write(true).open(dir.join(lease_pool::host_turn::LOCK_FILE)).unwrap();
@@ -353,7 +354,7 @@ fn a_held_lock_of_the_table_retries_and_the_run_keeps_its_place_in_the_queue() {
   std::thread::scope(|scope| {
     let waiter = scope.spawn(|| {
       let mut say = |line: &str| said.send(line.to_owned()).unwrap();
-      take_with(&home, &run("first"), Duration::from_mins(1), Duration::from_millis(100), &never, &mut say).unwrap()
+      take_with(&home, &run("first"), &within(Duration::from_mins(1)), Duration::from_millis(100), &never, &mut say).unwrap()
     });
     let held = lines.recv().unwrap();
     assert!(
@@ -364,7 +365,7 @@ fn a_held_lock_of_the_table_retries_and_the_run_keeps_its_place_in_the_queue() {
     lock.unlock().unwrap();
     let queued = lines.recv().unwrap();
     assert!(queued.starts_with("run first waits 0 s for the heavy turn of the host"), "{queued}");
-    let TurnAnswer::Queued(later) = take(&home, &run("later"), Duration::ZERO, &never, &mut quiet).unwrap().unwrap() else {
+    let TurnAnswer::Queued(later) = take(&home, &run("later"), &within(Duration::ZERO), &never, &mut quiet).unwrap().unwrap() else {
       panic!("the holder holds the turn");
     };
     assert_eq!(later.ahead.iter().map(|entry| entry.ticket.run.as_str()).collect::<Vec<_>>(), ["first"]);
@@ -416,10 +417,9 @@ fn a_measure_that_comes_while_a_run_waits_counts_at_its_next_look() {
   let never = || false;
   let mut quiet = |_: &str| {};
   assert_eq!(
-    take(&home, &run("holder", &lint, &[]), Duration::ZERO, &never, &mut quiet).unwrap(),
+    take(&home, &run("holder", &lint, &[]), &within(Duration::ZERO), &never, &mut quiet).unwrap(),
     Some(TurnAnswer::Taken)
   );
-  let mut said = Vec::new();
   let looks = AtomicU32::new(0);
   // before its first look the other run of the command ends with its measure, and the second look stops
   let stop = || match looks.fetch_add(1, Ordering::SeqCst) {
@@ -429,11 +429,7 @@ fn a_measure_that_comes_while_a_run_waits_counts_at_its_next_look() {
     }
     _ => true,
   };
-  let waited = take(&home, &run("waiting", &light5, &fetch5), Duration::from_mins(1), &stop, &mut |line| {
-    said.push(line.to_owned());
-  })
-  .unwrap();
-  assert_eq!(waited, None, "the stop ended the wait");
+  let said = lines_until_stopped(&home, &run("waiting", &light5, &fetch5), &stop);
   assert!(
     said[0].contains(", all its 20 cores, as the command has no measure yet (a command whose text changes every run never gets one: `--measure-as <class>` gives it one), "),
     "{said:?}"
@@ -479,11 +475,20 @@ fn a_short_run_says_whom_it_went_ahead_of_and_the_lines_mark_both() {
   for (earlier, passed) in [("lint-1", true), ("lint-2", true), ("lint-failed", false)] {
     record(&home, &run(earlier, &lint), &ended(Cores(60), Cores(90), Duration::from_secs(50)), passed).unwrap();
   }
-  assert_eq!(take(&home, &run("holder", &e2e), Duration::ZERO, &never, &mut quiet).unwrap(), Some(TurnAnswer::Taken));
-  assert_eq!(take(&home, &run("long", &e2e), Duration::from_mins(1), &at_once, &mut quiet).unwrap(), None, "it waits");
+  assert_eq!(
+    take(&home, &run("holder", &e2e), &within(Duration::ZERO), &never, &mut quiet).unwrap(),
+    Some(TurnAnswer::Taken)
+  );
+  assert_eq!(
+    take(&home, &run("long", &e2e), &within(Duration::from_mins(1)), &at_once, &mut quiet).unwrap(),
+    None,
+    "it waits"
+  );
   let mut said = Vec::new();
   assert_eq!(
-    take(&home, &run("not-yet", &lint), Duration::from_mins(1), &at_once, &mut |line| said.push(line.to_owned())).unwrap(),
+    take(&home, &run("not-yet", &lint), &within(Duration::from_mins(1)), &at_once, &mut |line| said
+      .push(line.to_owned()))
+    .unwrap(),
     None,
     "2 passed runs: it waits behind"
   );
@@ -492,7 +497,9 @@ fn a_short_run_says_whom_it_went_ahead_of_and_the_lines_mark_both() {
   record(&home, &run("lint-3", &lint), &ended(Cores(60), Cores(90), Duration::from_secs(40)), true).unwrap();
   let mut said = Vec::new();
   assert_eq!(
-    take(&home, &run("lint", &lint), Duration::from_mins(1), &at_once, &mut |line| said.push(line.to_owned())).unwrap(),
+    take(&home, &run("lint", &lint), &within(Duration::from_mins(1)), &at_once, &mut |line| said
+      .push(line.to_owned()))
+    .unwrap(),
     None,
     "no run joins the whole host"
   );
@@ -596,9 +603,9 @@ fn the_lines_name_a_priority_and_prioritize_says_where_the_run_moved() {
   };
   let (never, at_once) = (|| false, || true);
   let mut quiet = |_: &str| {};
-  assert_eq!(take(&home, &run("holder"), Duration::ZERO, &never, &mut quiet).unwrap(), Some(TurnAnswer::Taken));
+  assert_eq!(take(&home, &run("holder"), &within(Duration::ZERO), &never, &mut quiet).unwrap(), Some(TurnAnswer::Taken));
   for waiting in ["s1", "s2", "s3"] {
-    assert_eq!(take(&home, &run(waiting), Duration::from_mins(1), &at_once, &mut quiet).unwrap(), None, "it waits");
+    assert_eq!(take(&home, &run(waiting), &within(Duration::from_mins(1)), &at_once, &mut quiet).unwrap(), None, "it waits");
   }
   assert_eq!(
     prioritize(&home, "s3", host_link::proto::Priority::High).unwrap(),
@@ -722,10 +729,13 @@ fn a_note_of_the_groups_of_the_queue_reaches_the_line_of_the_run_and_the_log_of_
     cores: 20,
     ..TurnRun::default()
   };
-  assert_eq!(take(&home, &run("run-1"), Duration::from_mins(1), &at_once, &mut quiet).unwrap(), Some(TurnAnswer::Taken));
+  assert_eq!(
+    take(&home, &run("run-1"), &within(Duration::from_mins(1)), &at_once, &mut quiet).unwrap(),
+    Some(TurnAnswer::Taken)
+  );
   std::fs::write(home.heavy_dir().join("groups.json"), "{").unwrap();
   let mut said = Vec::new();
-  take(&home, &run("run-2"), Duration::from_mins(1), &at_once, &mut |line| said.push(line.to_owned())).unwrap();
+  take(&home, &run("run-2"), &within(Duration::from_mins(1)), &at_once, &mut |line| said.push(line.to_owned())).unwrap();
   assert!(
     said
       .iter()
@@ -746,4 +756,18 @@ fn a_note_of_the_groups_of_the_queue_reaches_the_line_of_the_run_and_the_log_of_
   let mut logged = Vec::new();
   log_notes("run-3", &joined, &mut |run, note| logged.push((run.to_owned(), note.to_owned())));
   assert_eq!(logged, [("run-3".to_owned(), joined.notes[0].clone())], "the log of the agent, by the id of the run");
+}
+
+/// The deadline of a wait of `wait` from now, as a fixed patience
+fn within(wait: Duration) -> impl Fn() -> Instant {
+  let until = Instant::now() + wait;
+  move || until
+}
+
+/// The lines that a wait of up to a minute for the turn of `of` says until `stop` ends it, which it must
+fn lines_until_stopped(home: &Home, of: &TurnRun<'_>, stop: &dyn Fn() -> bool) -> Vec<String> {
+  let mut said = Vec::new();
+  let waited = take(home, of, &within(Duration::from_mins(1)), stop, &mut |line| said.push(line.to_owned())).unwrap();
+  assert_eq!(waited, None, "the stop ended the wait");
+  said
 }

@@ -309,7 +309,8 @@ heavy runs went first, a long `slot` that every slot was busy, a long `prepare` 
 |---|---|---|
 | the code of the command | The command ran to its end. | Read the output as for a local run. |
 | 75 | The host did not run the command: asleep, behind, all slots busy for an hour. | Run it here. |
-| 75 with `heavy_timeout` | Other heavy runs held the heavy turn for 2 hours. | Not here: under the load of this Mac its tests fail on timeouts. `brd-host runs studio`, then run it again later. |
+| 75 with `abandoned` | No client followed or waited for the heavy run for 2 hours while it waited for its turn: nothing ran. | Run it again only if you still want it, not here; keep a `brd-host wait` going for a run you want. |
+| 75 with `heavy_timeout` | An agent before `abandoned`: other heavy runs held the heavy turn for 2 hours. | Not here: under the load of this Mac its tests fail on timeouts. `brd-host runs studio`, then run it again later. |
 | 75 with `superseded` | A later heavy run of the same checkout and command, or of another commit with the same measures, took its place while it waited: nothing ran. | Never again: `brd-host follow studio <later run>`, which the message names. |
 | 124 | `brd-host wait` passed its `--max`, and the run goes on (`still_running`). | `brd-host wait studio <run>` again. |
 | 130 | Ctrl+C before the command started, or a second Ctrl+C. | Before the start nothing ran. After a second Ctrl+C the run goes on: `brd-host follow` shows its end. |
@@ -427,7 +428,8 @@ A refusal prints `brd-host: <code>: <message>` and exits 75 before the command, 
 | `old_git` | The git of the host is too old and Homebrew cannot upgrade it. | Install or repair Homebrew on the host. |
 | `slot_timeout` | Every slot stayed busy for an hour. | `brd-host slots studio`, then try again. |
 | `no_slots` | The host keeps no slot for the repository: `branchdeck.hostSlots` is 0 there, or a shrink kept 0. | The command of the message on the host: `git -C <repo> config branchdeck.hostSlots 4`, or `brd-host slots --local -C <repo> --shrink 4`. |
-| `heavy_timeout` | Other heavy runs held the heavy turn for 2 hours. | `brd-host runs studio`, then run it again later or through a set, not as a plain command here. |
+| `abandoned` | No client followed or waited for the heavy run for 2 hours while it waited: nothing ran. | Run it again only if you still want it, not as a plain command here. |
+| `heavy_timeout` | An agent before `abandoned`: other heavy runs held the heavy turn for 2 hours. | `brd-host runs studio`, then run it again later or through a set, not as a plain command here. |
 | `busy` | A member of a set that takes runs only at once had no room. | Nothing ran; the run went to the next member. |
 | `superseded` | A later heavy run of the same checkout and command, or of another commit with the same measures, replaced it while it waited. | Nothing ran: follow the later run that the message names. |
 | `bad_config` | `[host]` of the commit does not parse, or has a key of a later Branch Deck. | Fix the key, or update brd-host on both ends. |

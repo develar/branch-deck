@@ -32,12 +32,14 @@ pub(crate) enum Look<T, Q> {
   Queued(Q),
 }
 
-/// Waits up to `wait` in looks of at most 2 s each (`look` waits up to the time it gets), so `stop` ends the wait within
+/// Waits in looks of at most 2 s each (`look` waits up to the time it gets), so `stop` ends the wait within
 /// 2 s. Each minute of the wait (`tuning::wait_progress`) says `line` of the place in the queue and the time waited
 /// through `say`. Answers what the run waits for, the place in the queue once the time is up, or `None` when `stop`
-/// ended the wait. The wait for a host slot and the wait for the heavy turn of the host are this one wait
+/// ended the wait. The wait for a host slot and the wait for the heavy turn of the host are this one wait. It lasts up
+/// to the time that `until` answers at each look, which can move later while the run waits: a fixed hour of a slot,
+/// the patience of a heavy run that each contact of its client renews (`supervise::take_turn`)
 pub(crate) fn wait_in_looks<T, Q>(
-  wait: Duration,
+  until: &dyn Fn() -> Instant,
   stop: &dyn Fn() -> bool,
   look: &mut dyn FnMut(Duration) -> Result<Look<T, Q>, Refusal>,
   line: &dyn Fn(&Q, Duration) -> String,
@@ -50,12 +52,12 @@ pub(crate) fn wait_in_looks<T, Q>(
     if stop() {
       return Ok(None);
     }
-    let queued = match look(wait.saturating_sub(started.elapsed()).min(STOP_CHECK))? {
+    let queued = match look(until().saturating_duration_since(Instant::now()).min(STOP_CHECK))? {
       Look::Got(got) => return Ok(Some(Look::Got(got))),
       Look::Queued(queued) => queued,
     };
     let waited = started.elapsed();
-    if waited >= wait {
+    if Instant::now() >= until() {
       return Ok(Some(Look::Queued(queued)));
     }
     if said.elapsed() >= every {
@@ -98,7 +100,8 @@ pub(crate) fn lend(
     LendAnswer::Queued(queued) if queued.slots == 0 => refuse_without_slots(repo).map(|()| Look::Queued(queued)),
     LendAnswer::Queued(queued) => Ok(Look::Queued(queued)),
   };
-  let waited = wait_in_looks(wait, stop, &mut look, &|queued: &Queued, waited| queue_line(run, queued, waited), say)?;
+  let until = Instant::now() + wait;
+  let waited = wait_in_looks(&|| until, stop, &mut look, &|queued: &Queued, waited| queue_line(run, queued, waited), say)?;
   Ok(waited.map(|look| match look {
     Look::Got(lent) => LendAnswer::Lent(lent),
     Look::Queued(queued) => LendAnswer::Queued(queued),

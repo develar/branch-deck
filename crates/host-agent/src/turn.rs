@@ -166,12 +166,19 @@ const NOT_A_HANG: &str = "a wait, not a hang: do not cancel it and do not run it
 /// look, not the run: the run keeps its place, says so at once and once a minute while it lasts, and looks again
 /// ([`LockLine`]). A table that cannot be read or written otherwise refuses with `agent_error`, and so does a lock that
 /// kept the run out of the queue for its whole wait
-pub(crate) fn take(home: &Home, of: &TurnRun<'_>, wait: Duration, stop: &dyn Fn() -> bool, say: &mut dyn FnMut(&str)) -> Result<Option<TurnAnswer>, Refusal> {
-  take_with(home, of, wait, LOOK_LOCK_TIMEOUT, stop, say)
+pub(crate) fn take(home: &Home, of: &TurnRun<'_>, until: &dyn Fn() -> Instant, stop: &dyn Fn() -> bool, say: &mut dyn FnMut(&str)) -> Result<Option<TurnAnswer>, Refusal> {
+  take_with(home, of, until, LOOK_LOCK_TIMEOUT, stop, say)
 }
 
 /// [`take`] with the wait `lock_timeout` for the lock of the table at each look
-fn take_with(home: &Home, of: &TurnRun<'_>, wait: Duration, lock_timeout: Duration, stop: &dyn Fn() -> bool, say: &mut dyn FnMut(&str)) -> Result<Option<TurnAnswer>, Refusal> {
+fn take_with(
+  home: &Home,
+  of: &TurnRun<'_>,
+  until: &dyn Fn() -> Instant,
+  lock_timeout: Duration,
+  stop: &dyn Fn() -> bool,
+  say: &mut dyn FnMut(&str),
+) -> Result<Option<TurnAnswer>, Refusal> {
   let pid = std::process::id();
   let command_key = run_key(of.command);
   let cores_key = of.measure_key();
@@ -224,7 +231,11 @@ fn take_with(home: &Home, of: &TurnRun<'_>, wait: Duration, lock_timeout: Durati
   let refused = |error: anyhow::Error| Refusal::new(Code::AgentError, format!("cannot take the heavy turn of the host: {error:#}"));
   let started = Instant::now();
   let run = of.run;
-  let line = |queue: &TurnQueue, waited: Duration| format!("{}; {NOT_A_HANG}", turn_line(run, queue, of.measure_as, waited, wait.saturating_sub(waited), now_ms()));
+  let line = |queue: &TurnQueue, waited: Duration| {
+    // to the nearest second: a deadline taken a moment before the first line still says its whole wait
+    let left = Duration::from_secs(until().saturating_duration_since(Instant::now()).as_millis().div_ceil(1000).try_into().unwrap_or(u64::MAX));
+    format!("{}; {NOT_A_HANG}", turn_line(run, queue, of.measure_as, waited, left, now_ms()))
+  };
   let mut lock_line = LockLine::default();
   // the first ask, until the run has its place in the queue
   let joined = loop {
@@ -235,7 +246,7 @@ fn take_with(home: &Home, of: &TurnRun<'_>, wait: Duration, lock_timeout: Durati
         if stop() {
           return Ok(None);
         }
-        if started.elapsed() >= wait {
+        if Instant::now() >= until() {
           return Err(refused(error));
         }
       }
@@ -267,8 +278,7 @@ fn take_with(home: &Home, of: &TurnRun<'_>, wait: Duration, lock_timeout: Durati
       Ok(Look::Queued(last.clone()))
     }
   };
-  let left = wait.saturating_sub(started.elapsed());
-  let waited = slots::wait_in_looks(left, stop, &mut look, &|queue: &TurnQueue, _| line(queue, started.elapsed()), &mut |text| {
+  let waited = slots::wait_in_looks(until, stop, &mut look, &|queue: &TurnQueue, _| line(queue, started.elapsed()), &mut |text| {
     (say.borrow_mut())(text);
   })?;
   Ok(waited.map(|look| match look {
@@ -539,6 +549,18 @@ pub(crate) fn withdrawn_message(run: &str, withdrawal: Option<&Withdrawal>) -> S
   format!("run {run} was withdrawn from the heavy queue before it started{who}; nothing ran; do not run it again, here or on the client")
 }
 
+/// The message of the refusal `abandoned` of the run of `spec`, which waited `waited` in `queue` for the heavy turn and
+/// that no client followed, watched or asked for in the last `patience`: what happened, that nothing ran, and that its
+/// client is gone, so only a person who still wants it runs it again
+pub(crate) fn abandoned_message(spec: &RunSpec, queue: &TurnQueue, patience: Duration, waited: Duration) -> String {
+  format!(
+    "no client was in contact with run {} for {} while it waited for the heavy turn (no `brd-host run`, `wait` or `follow` of it): it ends with `abandoned` and ran nothing. {}. Its client is gone: run it again only if it is still wanted; `brd-host runs <host>` names the heavy runs",
+    spec.run,
+    span(patience),
+    timeout_line(spec, queue, waited)
+  )
+}
+
 /// The message of the refusal `superseded` of the run `run`, which the later run `by` superseded: what happened, that
 /// nothing ran, and the follow of the later run. The client puts its alias for `<host>`
 pub(crate) fn superseded_message(run: &str, by: &str) -> String {
@@ -640,7 +662,7 @@ pub(crate) fn took_line(waited: Duration, busy: Option<Cores>, cores: u32, past:
 }
 
 /// The line of a wait for the turn of the run `spec` that ended in the queue after `waited`, for the refusal
-/// `heavy_timeout`
+/// `abandoned`
 pub(crate) fn timeout_line(spec: &RunSpec, queue: &TurnQueue, waited: Duration) -> String {
   turn_line(&spec.run, queue, spec.measure_as.as_deref(), waited, Duration::ZERO, now_ms())
 }

@@ -327,10 +327,14 @@ impl Agent {
         thread::sleep(HOLD_POLL);
       }
     }
-    let runs = match only {
+    let runs: Vec<RunDir> = match only {
       Some(run) => self.runs().get(run).into_iter().collect(),
       None => self.runs().list(),
     };
+    // a client that asks for one run, as a wait or its watch does, is in contact with it
+    if only.is_some() {
+      runs.iter().for_each(RunDir::note_contact);
+    }
     for run in runs.iter().filter(|run| run.end_if_lost()) {
       log(&format!("ended the run {}, which lost its supervisor", run.path().display()));
     }
@@ -445,6 +449,8 @@ fn follow_to_end(run: &RunDir, mut log: LogReader, offset: u64, batches: &mpsc::
   let send = |replies: Vec<Reply>| batches.blocking_send(replies).is_ok();
   let mut offset = offset;
   loop {
+    // the client of a follow is in contact with its run while it follows
+    run.note_contact();
     if let Some(hold) = &hold {
       while hold.exists() && !batches.is_closed() {
         thread::sleep(HOLD_POLL);

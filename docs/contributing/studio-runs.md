@@ -90,9 +90,10 @@ yonder of the IntelliJ monorepo did these runs until 2026-10-28, when brd-host t
   says `brd-host: run … waits … for the heavy turn of the host, 7.5 of its 20 cores, … left: run … holds 12.0 for … (…,
   measured), …; a wait, not a hang: …` at once
   and once a minute. `brd-host runs studio` names the holder and the waiting runs, and `brd-host stats studio --days 1`
-  how long the heavy runs of the last day waited, by command. A wait past 2 h exits 75
-  (`heavy_timeout`): never run it here as a plain command then, as this Mac's load is what fails its tests; run it on
-  the Studio again later, or through a set of hosts.
+  how long the heavy runs of the last day waited, by command. A waiting run keeps its
+  place while you follow it or `brd-host wait` for it; only one that no client was in contact with for 2 h exits 75
+  (`abandoned`, `heavy_timeout` on an agent before it): never run it here as a plain command then, as this Mac's load
+  is what fails its tests; run it on the Studio again, or through a set of hosts.
 - **A set of hosts** (`brd-host set any studio local --idle-only local`, [Sets of hosts](../design/host-runs.md#sets-of-hosts)):
   `brd-host run any --max 9m -- <command>` asks each member what the run would meet there and says its choice in one
   line; a heavy run goes to this Mac only with a measure of the command here, and only when its agent admits it at
@@ -132,7 +133,7 @@ yonder of the IntelliJ monorepo did these runs until 2026-10-28, when brd-host t
   itself below `branchdeck.leaseMinFree` there; `brd-host disk studio` shows the pools, `brd-host trim studio --plan`
   what a trim would delete, and `brd-host trim studio` deletes it, after the user agrees.
 - **Exit codes**: the command's own; 75 when the Studio did not run it (unreachable, a refusal before the command):
-  run the same command here then, but never after `heavy_timeout`, `superseded` or `withdrawn`; 130 after Ctrl+C, which cancels the
+  run the same command here then, but never after `heavy_timeout`, `abandoned`, `superseded` or `withdrawn`; 130 after Ctrl+C, which cancels the
   run there. `studio runs another build of brd-host … only after the user agrees` is a hint: the run goes on.
   `brd-host schema` lists every refusal code with its exit code.
 - **Output**: stdout is only the stdout of the command, byte for byte, when the agent of the Studio is not older than

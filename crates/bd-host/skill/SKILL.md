@@ -117,9 +117,12 @@ run ahead: …; a wait, not a hang: …`. At the end of its command
 a run says `brd-host: the command used 7.5 cores on average and 14.0 at its peak, of the 20 of the host`, which the
 next runs of that command are expected to use. Never cancel and rerun it locally for it, and never
 treat a test that failed on a timeout beside another heavy run as a flake to fix. `brd-host runs <host>` names the
-holder and each waiting run with their times. After 2 h the run refuses with `heavy_timeout` (exit 75): never run it
-locally as a plain command then, as under the load of this machine its tests fail on timeouts; read `brd-host runs
-<host>` and run it again later, or through a set of hosts. A run that is not heavy runs at once.
+holder and each waiting run with their times. A waiting run keeps its place while you follow it or wait for it
+(`brd-host run`, `wait`, `follow`): it never ends by the time it waited. Only after 2 h with none of them it ends with
+`abandoned` (exit 75), as its client is gone: start it again only if you still want it, never locally as a plain
+command, as under the load of this machine its tests fail on timeouts. An agent before `abandoned` ends a wait of 2 h
+with `heavy_timeout`; read `brd-host runs <host>` and run it again later, or through a set of hosts. A run that is not
+heavy runs at once.
 
 ### A set of hosts
 
@@ -142,7 +145,7 @@ are not heavy wait for it for at most 5 min (`… waits for the host to drain (�
 ends, or in at most 3 min`), and no heavy run starts past it. Once that drain has ended without a quiet host, the
 heavy runs behind it start past it in their order while they fit (`took the heavy turn of the host after <n> s, past
 the exclusive run <run> of <repo> at the head of the queue, …`); it keeps its place and starts once the host is quiet,
-or ends with `heavy_timeout` after 2 h. While it holds the turn no heavy run is admitted, and each new run that is not heavy waits
+or ends with `abandoned` after 2 h without a client. While it holds the turn no heavy run is admitted, and each new run that is not heavy waits
 before its slot with
 `brd-host: run <run> waits 2 min for a measurement: run <run> of <repo> holds the host for 5 min (<command>); a
 measurement holds the host; this run starts when it ends` (the step `exclusive` of its phases, at most 1 h, then
@@ -237,7 +240,8 @@ have started, a dry run that starts nothing. Read it before you guess why heavy 
 |---|---|---|
 | The code of the command | The command ran to its end. | Read the output as for a local run. |
 | 75 | The host did not run the command: a refusal before the start, such as `unreachable`, `behind` or `slot_timeout`. | Run the command locally. |
-| 75 with `heavy_timeout` | Other heavy runs held the heavy turn for 2 hours. | Never locally: `brd-host runs <host>`, then run it again later. |
+| 75 with `abandoned` | No client followed or waited for the run for 2 hours while it waited for the heavy turn: nothing ran. | Run it again only if still wanted, never locally; keep a `brd-host wait` going for a run you want. |
+| 75 with `heavy_timeout` | An agent before `abandoned`: other heavy runs held the heavy turn for 2 hours. | Never locally: `brd-host runs <host>`, then run it again later. |
 | 75 with `superseded` | A later run of your checkout and command took its place before it started: nothing ran. | Never run it again: `brd-host wait <host> <later run>`, for the later run that the message names. |
 | 75 with `withdrawn` | Its checkout withdrew it from the heavy queue before it started: nothing ran. | Never run it again; gate the new head when it exists. |
 | 75 with `busy` | Every member of the set that it tried took runs only at once and had no room: nothing ran anywhere. A single `busy` line is no end: the set goes on to its next member by itself. | Run it to the set again later; never as a plain command here. |
@@ -284,7 +288,7 @@ command that follows the run.
   finished, on the host that its record names: the hosts in parallel, each for at most `--max` (5 s by default). The
   record of a cancelled run goes; a run of a host that did not answer stays. A return of a lease of Branch Deck runs it
   by itself before it frees the slot (`cancelled_runs`, `uncancelled_runs` of `brd lease return`): a run that you leave
-  in a lease has no client after the return, and a heavy one would hold its place in the queue up to `heavy_timeout`.
+  in a lease has no client after the return, and a heavy one would hold its place in the queue up to `abandoned`.
   Wait for the runs you need before the return.
 - Ctrl+C in `brd-host run` cancels the run on the host and shows the output to its end. A second Ctrl+C leaves at once.
 - `brd-host fetch <host> <run> [--fetch <dir>]` copies the files of a run whose copy failed (`fetch_failed`). Run it in
@@ -363,7 +367,8 @@ A refusal says `brd-host: <code>: <message>` on stderr. Give the message to the 
 | `schema` | The agent speaks another protocol. Ask the user for `brd-host upgrade <host>`. |
 | `lease_failed`, `slot_timeout` | The host lent no slot. Exit 75: run locally, or try again later. |
 | `no_slots` | The host keeps no slot for the repository: nothing ran. Exit 75: run on another host or locally, and tell the user the command of the message that raises the limit. |
-| `heavy_timeout` | Other heavy runs held the heavy turn for 2 hours. Exit 75, but never run it locally: `brd-host runs <host>`, then run it again later. |
+| `abandoned` | No client followed, watched or asked for the heavy run for 2 hours while it waited: nothing ran. Exit 75, but never run it locally; run it again only if it is still wanted. |
+| `heavy_timeout` | An agent before `abandoned`: other heavy runs held the heavy turn for 2 hours. Exit 75, but never run it locally: `brd-host runs <host>`, then run it again later. |
 | `superseded` | A later heavy run of the same checkout and command, or of another commit with the same measures (the gate of an amended head), replaced it while it waited: nothing ran. Exit 75, but never run it again: wait for the later run that the message names. |
 | `withdrawn` | Its checkout withdrew it while it waited (`brd-host withdraw`): nothing ran. Exit 75, but never run it again: the message names who withdrew it and why. |
 | `not_withdrawable` | The withdraw changed nothing: the run holds the turn, ran, ended, is not heavy, or another checkout started it. The run goes on. |

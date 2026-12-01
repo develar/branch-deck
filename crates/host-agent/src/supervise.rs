@@ -8,8 +8,8 @@
 //!
 //! 0. A heavy run (`RunSpec::heavy`) takes the heavy turn of the host first (`turn::take`, with the pid of this
 //!    process), in the phase `heavy`: at once when no other heavy run of the host holds it or waits before it, else
-//!    after a wait of up to 2 h whose line goes to the log at once and once a minute. A wait that ends in the queue ends
-//!    the run with `heavy_timeout`; a later run of the same checkout and command that took its place in the queue ends
+//!    after a wait whose line goes to the log at once and once a minute, which lasts while a client was in contact with
+//!    the run in the last 2 h. A wait that ends in the queue ends the run with `abandoned`; a later run of the same checkout and command that took its place in the queue ends
 //!    it with `superseded`. After its wait, whatever its end, it writes `queue.json`: its place in the queue as it joined,
 //!    what it needed, and its wait behind the others and for the load of the host (`history::QueueWatch`). A run that
 //!    is not heavy takes no turn.
@@ -555,16 +555,24 @@ fn host_jobs(repo: &Repository) -> Option<u32> {
 }
 
 /// Takes the heavy turn of the host for a heavy run, in the phase `heavy`: at once when no other heavy run holds it or
-/// waits before it, else after a wait of up to `tuning::heavy_wait` (2 h) whose line goes to the log at once and once
-/// a minute, with the time left. A wait that ends in the queue refuses with `heavy_timeout`, one that a later run of the
+/// waits before it, else after a wait whose line goes to the log at once and once a minute, with the time left. The
+/// wait lasts while a client is in contact with the run: up to `tuning::heavy_wait` (2 h) from its start or from the
+/// last contact of a client (`RunDir::note_contact`: a follow, a watch or a `Runs` of the run), whichever is later, so
+/// a run whose client waits for it never ends by the time it waited. A wait that ends in the queue refuses with
+/// `abandoned`, as no client was in contact for 2 h; one that a later run of the
 /// same checkout and command superseded with `superseded`, one that its checkout withdrew with `withdrawn`. A run of
 /// `RunSpec::admit_now` takes it in one look, without
 /// a wait and its lines, or refuses with `busy`, its ticket out of the queue at once. Answers `false` when a cancel
 /// ended the wait; the end of the run takes it out of the queue then
 fn take_turn(context: &Context<'_>, phases: &mut Phases<'_>, stop: &dyn Fn() -> bool) -> Result<bool, Refusal> {
   let spec = context.spec;
-  let wait = if spec.admit_now { Duration::ZERO } else { tuning::heavy_wait() };
   let started = Instant::now();
+  let started_ms = epoch_ms(SystemTime::now());
+  let patience = if spec.admit_now { Duration::ZERO } else { tuning::heavy_wait() };
+  let until = || {
+    let contact = context.run.last_contact_ms().unwrap_or(started_ms).max(started_ms);
+    started + Duration::from_millis(contact - started_ms) + patience
+  };
   let repo = context.repo.path.display().to_string();
   let of = turn_run(context, &repo);
   // each look of the wait also looks where the run waits, for its `queue.json`
@@ -574,7 +582,7 @@ fn take_turn(context: &Context<'_>, phases: &mut Phases<'_>, stop: &dyn Fn() -> 
     stop()
   };
   let taken = phases.time("heavy", || {
-    turn::take(context.home, &of, wait, &stop_and_look, &mut |line| {
+    turn::take(context.home, &of, &until, &stop_and_look, &mut |line| {
       if !spec.admit_now {
         context.say(line);
       }
@@ -606,14 +614,7 @@ fn take_turn(context: &Context<'_>, phases: &mut Phases<'_>, stop: &dyn Fn() -> 
       }
       Ok(true)
     }
-    Ok(Some(TurnAnswer::Queued(queue))) => Err(Refusal::new(
-      Code::HeavyTimeout,
-      format!(
-        "no heavy turn for {} s; giving up: {}. Run it on this host again later, or through a set of hosts whose other members can take it (`brd-host set`), never as a plain command on the client, whose load fails the tests of a heavy run: `brd-host runs` names the heavy runs",
-        wait.as_secs(),
-        turn::timeout_line(spec, &queue, waited)
-      ),
-    )),
+    Ok(Some(TurnAnswer::Queued(queue))) => Err(Refusal::new(Code::Abandoned, turn::abandoned_message(spec, &queue, patience, waited))),
     Ok(Some(TurnAnswer::Superseded { by })) => Err(Refusal::new(Code::Superseded, turn::superseded_message(&spec.run, &by))),
     Ok(Some(TurnAnswer::Withdrawn { withdrawal })) => Err(Refusal::new(Code::Withdrawn, turn::withdrawn_message(&spec.run, withdrawal.as_ref()))),
     Err(refusal) => Err(refusal),

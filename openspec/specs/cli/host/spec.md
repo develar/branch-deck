@@ -2804,11 +2804,11 @@ keeps no run going, and a lost heavy run holds no cores of the heavy turn.
 
 ### Requirement: serve: Heavy runs share the cores of the host by their measure
 
-Before its lend, a heavy run MUST take its cores of the heavy turn in the phase `heavy`, up to 2 h, and free them
-after its give-back. Only the head of the queue MUST be admitted, or a run past an exclusive head: while it
+Before its lend, a heavy run MUST take its cores of the heavy turn in the phase `heavy`, waiting while a client
+keeps in contact, and free them after its give-back. Only the head of the queue MUST be admitted, or a run past an exclusive head: while it
 fits beside the holders and the load of the host, or on a free turn of a quiet host or after 15 min. A new run MUST
-join by its group's turn, a short one ahead of those it may pass. A holder MUST count its measure or assumed cores for 10 min;
-a held lock MUST cost a look.
+join by its group's turn, a short one ahead of those it may pass. A holder MUST count its measure or assumed cores
+for 10 min.
 
 #### Scenario: Two heavy runs and one that is not heavy
 - **WHEN** a heavy run without a measure holds the turn, a second heavy run starts, and a run that is not heavy starts
@@ -2963,11 +2963,16 @@ a held lock MUST cost a look.
   [@test] crates/host-agent/tests/serve/heavy.rs (`a_killed_heavy_run_frees_the_turn_for_the_next_one`)
   [@test] crates/lease-pool/src/host_turn_test.rs (`a_gone_holder_frees_the_turn_and_a_gone_ticket_leaves_the_queue`)
 
-#### Scenario: No turn within 2 h
-- **WHEN** a heavy run gets no turn within 2 h
-- **THEN** it ends with `heavy_timeout`, the line of its wait and the advice to run it on the host again later, not on
-  the client, and its ticket leaves the queue
-  [@test] crates/host-agent/tests/serve/heavy.rs (`a_heavy_run_that_waits_past_its_time_ends_with_heavy_timeout`)
+#### Scenario: A wait with and without a client
+- **WHEN** a heavy run waits for the turn while a client follows it, watches it (`brd-host wait`) or asks for it
+  (`Runs` of the run), each a contact that `contact` of its run directory records at most twice a minute
+- **THEN** it keeps its place past 2 h, and takes the turn once it is free
+- **AND** a run that no client was in contact with for 2 h, counted from its start or its last contact, ends with
+  `abandoned` (exit 75), in the phase `heavy` only, with `no client was in contact with run <run> for 2 h while it
+  waited for the heavy turn (no `brd-host run`, `wait` or `follow` of it): it ends with `abandoned` and ran nothing.
+  <the line of its wait>. Its client is gone: run it again only if it is still wanted; …`, and its ticket leaves the
+  queue; a supervisor of a build before ends a wait of 2 h with `heavy_timeout`
+  [@test] crates/host-agent/tests/serve/heavy.rs (`a_waiting_heavy_run_lasts_while_a_client_is_in_contact_and_ends_abandoned_without_one`)
 
 #### Scenario: A table of another schema
 - **WHEN** `turn.json` has a schema other than the one of this build, or none, as an agent of another build wrote it
@@ -3009,7 +3014,8 @@ per group. The turns MUST keep none of the short lane's state.
   the end of its process, a write of the table that failed) counts none: the count is derived from `groups.json`,
   which names the runs that each run went ahead of and whether it took the turn
 - **AND** with the 4 passes of the short lane a run waits at most 12 runs longer than first come first; behind long
-  runs that can pass its 2 h of a heavy wait, and it ends with `heavy_timeout` then
+  runs that wait goes on while its client is in contact, and only a run that no client follows or waits for ends
+  with `abandoned` after 2 h
   [@test] crates/lease-pool/src/host_turn_test.rs (`a_run_is_passed_by_the_turns_at_most_eight_times_whatever_the_count_of_groups`, `a_first_waiting_run_behind_a_run_of_a_later_round_is_passed_within_its_budget`, `a_run_of_the_turns_that_is_gone_or_whose_table_write_failed_counts_no_pass`)
   [@test] crates/lease-pool/src/host_estimate_test.rs (`the_estimate_places_a_run_where_the_join_puts_it_over_generated_queues`)
 
@@ -3999,7 +4005,8 @@ Each code MUST be one variant of the refusal type of `host-link`, with its name 
 | `pack_missing` | 75 | The pack of the commit did not come within 30 min, or sent no chunk for 2 min. |
 | `slot_timeout` | 75 | The run got no host slot within an hour. |
 | `no_slots` | 75 | The host keeps no slot for the runs of the repository: `branchdeck.hostSlots` of its git config is 0, or the last `brd-host slots --local --shrink` kept 0, so a run would wait for a slot forever. The message names each and how to raise it. |
-| `heavy_timeout` | 75 | The heavy run got no heavy turn of the host within 2 hours: other heavy runs held it. Run it there again later, or through a set of hosts whose other members can take it; never as a plain command where the client runs. |
+| `heavy_timeout` | 75 | The heavy run got no heavy turn of the host within 2 hours, on an agent before `abandoned`: other heavy runs held it. Run it there again later, or through a set of hosts whose other members can take it; never as a plain command where the client runs. |
+| `abandoned` | 75 | No client followed, watched or asked for this heavy run for 2 hours while it waited for the heavy turn: nothing ran. Its client is gone; run it again only if it is still wanted, never as a plain command where the client runs. |
 | `superseded` | 75 | A later heavy run of the same checkout and command, or of another commit with the same measures, came while this one waited for the heavy turn: nothing ran. Never run it again, here or there: the message names the later run and its `brd-host follow`. |
 | `withdrawn` | 75 | The checkout of this heavy run withdrew it while it waited for the heavy turn (`brd-host withdraw`): nothing ran. Never run it again, here or there: the message names who withdrew it and why. |
 | `not_withdrawable` | 255 | A withdraw of a run that does not wait in the heavy queue: it holds the turn, its command ran or runs, it ended, it is not heavy, or another checkout started it. Nothing changed, and the run goes on; the message says which. |
@@ -4047,7 +4054,8 @@ Each code MUST be one variant of the refusal type of `host-link`, with its name 
   process.
 - The budget of 8 runs of the turns trades fairness for a bound: once 8 runs of other groups got ahead of the runs of
   a deep backlog, the next runs of other groups wait behind those again, as behind the short lane's budget of 4. A
-  passed run waits up to 12 runs longer than first come first, and behind long runs it can reach `heavy_timeout`. No
+  passed run waits up to 12 runs longer than first come first, which its client waits through: a waiting run ends only
+  with `abandoned`, once no client was in contact for 2 h. No
   cap of holders or cores per group: the admission by cores decides.
 
 ## References
