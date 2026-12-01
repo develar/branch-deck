@@ -34,8 +34,8 @@
 //! where a move between files may name it (`moved_across`, "Cost").
 
 use crate::files::without_whitespace;
-use code_tokens::{Equality, Token, TokenClass, Tokens, content, equal_by_tokens, same_without_blanks, tokens};
 use code_tokens::Grammar;
+use code_tokens::{Equality, Token, TokenClass, Tokens, content, equal_by_tokens, same_without_blanks, tokens};
 use diff_marks::marks::pair_grammar;
 use std::cell::RefCell;
 use std::collections::HashMap;
