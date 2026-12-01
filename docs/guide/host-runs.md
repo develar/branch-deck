@@ -362,7 +362,9 @@ borrows one for its own time only, so there is nothing to keep or give back:
 
 - `brd-host slots studio` shows each slot, its state, its run and the queue.
 - `brd-host runs studio` lists the runs that the host keeps, with the time of each step, and the heavy turn.
-- `brd-host slots --local -C <repo> --shrink <n>` on the host gives the slots past `n` back and keeps `n` as the limit.
+- `brd-host slots --local -C <repo> --shrink <n>` on the host gives the slots past `n` back and keeps `n` as the limit:
+  a fill then keeps at most `n`, the pins included. `brd-host slots` names that limit and the age of its shrink; a
+  shrink to a larger `n` raises it.
 
 ## The disk of the host
 

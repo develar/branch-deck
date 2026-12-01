@@ -284,6 +284,11 @@ fn a_run_gets_the_slot_of_its_affinity_else_the_one_used_longest_ago_else_waits_
 
 /// The lend of `run` of the checkout `affinity` that asks for a pin of its lease
 fn pin_to(params: &HostSlotsParams<'_>, run: &str, affinity: &str) -> LendAnswer {
+  pin_of(params, run, affinity, "the lease agent-a")
+}
+
+/// The lend of `run` of the checkout `affinity` that asks for a pin of the lease `by`
+fn pin_of(params: &HostSlotsParams<'_>, run: &str, affinity: &str, by: &str) -> LendAnswer {
   let pid = std::process::id();
   lend(
     params,
@@ -292,10 +297,16 @@ fn pin_to(params: &HostSlotsParams<'_>, run: &str, affinity: &str) -> LendAnswer
       pid,
       process_started: process_started(pid),
       affinity: Some(affinity),
-      pin: Some("the lease agent-a"),
+      pin: Some(by),
     },
   )
   .unwrap()
+}
+
+/// A volume with room for each new slot of a fill: no minimum and a reserve of one byte
+fn room_for_slots(fixture: &Fixture) {
+  git(&fixture.repo, &["config", "branchdeck.leaseMinFree", "0"]);
+  git(&fixture.repo, &["config", "branchdeck.hostSlotReserve", "1"]);
 }
 
 /// The first run of a pin takes an idle slot and pins it; each later run of the pin waits for that slot alone, while
@@ -471,8 +482,7 @@ fn a_relief_across_the_pools_takes_a_pinned_slot_last_and_only_below_half_and_na
 fn a_fill_keeps_a_slot_for_each_pin_and_one_beside_them_up_to_the_max_while_the_volume_has_room() {
   let host = Host::filled(1);
   let (fixture, context, params) = host.parts();
-  git(&fixture.repo, &["config", "branchdeck.leaseMinFree", "0"]);
-  git(&fixture.repo, &["config", "branchdeck.hostSlotReserve", "1"]);
+  room_for_slots(fixture);
   let count = || table(fixture).slots.len();
   assert!(fill(&context.git, &params, None).unwrap().is_empty(), "no pin, no slot past hostSlots");
   let a = lent(pin_to(&params, "a", "checkout-a"));
@@ -480,36 +490,11 @@ fn a_fill_keeps_a_slot_for_each_pin_and_one_beside_them_up_to_the_max_while_the_
   git(&fixture.repo, &["config", "branchdeck.hostSlotsMax", "3"]);
   assert_eq!(fill(&context.git, &params, None).unwrap().len(), 1, "a pin and one slot beside it");
   assert_eq!(count(), 2);
-  let pid = std::process::id();
-  let b = lent(
-    lend(
-      &params,
-      &LendRequest {
-        run: "b",
-        pid,
-        process_started: process_started(pid),
-        affinity: Some("checkout-b"),
-        pin: Some("the lease agent-b"),
-      },
-    )
-    .unwrap(),
-  );
+  let b = lent(pin_of(&params, "b", "checkout-b", "the lease agent-b"));
   assert_ne!(a.n, b.n);
   assert_eq!(fill(&context.git, &params, None).unwrap().len(), 1, "two pins and one beside them");
   assert_eq!(count(), 3);
-  let c = lent(
-    lend(
-      &params,
-      &LendRequest {
-        run: "c",
-        pid,
-        process_started: process_started(pid),
-        affinity: Some("checkout-c"),
-        pin: Some("the lease agent-c"),
-      },
-    )
-    .unwrap(),
-  );
+  let c = lent(pin_of(&params, "c", "checkout-c", "the lease agent-c"));
   assert!(c.pinned);
   assert!(fill(&context.git, &params, None).unwrap().is_empty(), "at hostSlotsMax");
   for (n, run) in [(a.n, "a"), (b.n, "b"), (c.n, "c")] {
@@ -518,6 +503,28 @@ fn a_fill_keeps_a_slot_for_each_pin_and_one_beside_them_up_to_the_max_while_the_
   git(&fixture.repo, &["config", "branchdeck.hostSlotsMax", "5"]);
   git(&fixture.repo, &["config", "branchdeck.hostSlotReserve", "1P"]);
   assert!(fill(&context.git, &params, None).unwrap().is_empty(), "no room on the volume for a new slot");
+}
+
+/// The limit of a shrink caps the count of a fill, and does not switch the pins off: under a limit above
+/// `branchdeck.hostSlots` a fill still keeps a slot for a pin and one beside it, up to the limit and not past it
+#[test_log::test]
+fn a_fill_under_the_limit_of_a_shrink_keeps_a_slot_for_each_pin_up_to_the_limit() {
+  let host = Host::filled(1);
+  let (fixture, context, params) = host.parts();
+  room_for_slots(fixture);
+  git(&fixture.repo, &["config", "branchdeck.hostSlotsMax", "3"]);
+  set_limit(&params, Some(2)).unwrap();
+  let count = || table(fixture).slots.len();
+  let a = lent(pin_to(&params, "a", "checkout-a"));
+  assert_eq!(fill(&context.git, &params, None).unwrap().len(), 1, "a pin and one slot beside it, within the limit");
+  assert_eq!(count(), 2);
+  let b = lent(pin_of(&params, "b", "checkout-b", "the lease agent-b"));
+  assert!(b.pinned);
+  assert!(fill(&context.git, &params, None).unwrap().is_empty(), "two pins want 3, and the limit keeps 2");
+  assert_eq!(count(), 2);
+  for (n, run) in [(a.n, "a"), (b.n, "b")] {
+    give_back(&context.git, &params, n, run).unwrap();
+  }
 }
 
 /// Each lend says how it chose its slot, as it happened: the slot no run used is another idle slot, a run after a wait

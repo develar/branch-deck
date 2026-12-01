@@ -16,10 +16,25 @@ fn the_lines_of_a_table_name_the_limit_the_queue_and_each_slot() {
   }))
   .expect("a table");
   let lines = lines("~/projects/repo", &table, &[]);
-  assert_eq!(lines[0], "~/projects/repo: 2 slots, limit 2, queue: r-2");
+  assert_eq!(
+    lines[0],
+    "~/projects/repo: 2 slots, limit 2 (kept by a shrink; `brd-host slots --local -C ~/projects/repo --shrink N` on the host raises it), queue: r-2"
+  );
   assert_eq!(lines[1], "  slot 1: idle, affinity checkout-0123456789ab  /pool/1/repo");
   assert!(lines[2].starts_with("  slot 2: lent to the run r-1 (pid 4242)"), "{}", lines[2]);
   assert!(lines[2].ends_with("/pool/2/repo"), "{}", lines[2]);
+}
+
+/// The limit of a shrink of this build says how long ago the shrink set it
+#[test]
+fn the_limit_of_a_shrink_says_when_the_shrink_set_it_and_how_to_raise_it() {
+  let table = parse(&json!({ "slots": [], "limit": 4, "limit_at_ms": now_ms() - 3 * 86_400_000 })).expect("a table");
+  assert_eq!(
+    lines("/repo", &table, &[])[0],
+    "/repo: 0 slots, limit 4 (kept by the shrink of 3 d ago; `brd-host slots --local -C /repo --shrink N` on the host raises it)"
+  );
+  let unlimited = parse(&json!({ "slots": [] })).expect("a table");
+  assert_eq!(lines("/repo", &unlimited, &[])[0], "/repo: 0 slots", "no shrink, no limit");
 }
 
 /// A slot of a live pin names its checkout, its lease and since when; a pin past its life names nothing

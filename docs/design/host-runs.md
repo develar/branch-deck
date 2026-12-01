@@ -127,7 +127,7 @@ slots per repository (`branchdeck.hostSlots`, 4 by default) as plain `ready` lea
   only 47.8 % ran warm. A pin lives while its slot is lent and 6 h after its last run, and the end of its lease unpins
   it (`cancel-unfinished`, `Request::Unpin`). The slot of a live pin is hot: the idle clean leaves it, and a relief
   takes it only below half of `branchdeck.leaseMinFree`. A fill keeps the live pins and one slot beside them, up to
-  `branchdeck.hostSlotsMax`, while the volume keeps `branchdeck.hostSlotReserve` (60 GiB) beside the minimum for each
+  `branchdeck.hostSlotsMax` and never past the limit of a shrink, while the volume keeps `branchdeck.hostSlotReserve` (60 GiB) beside the minimum for each
   new slot. `--no-pin` runs in another slot, cold. A run of a pin waits behind its own gate, as a focused test of a
   newer commit in that tree would undo the warm state of the gate.
 - The keeper fills, cleans and shrinks the slots. Nothing on the client keeps or returns a slot.

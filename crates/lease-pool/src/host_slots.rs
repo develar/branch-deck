@@ -105,10 +105,13 @@ pub struct HostSlots {
   /// The runs that wait for a slot, first come first
   #[serde(default)]
   pub queue: Vec<Ticket>,
-  /// The count the last shrink kept: a fill adds no slot past it, so a shrink beside a running agent of the host stays
-  /// (`set_limit` lifts it)
+  /// The count the last shrink kept: a fill adds no slot past it, so a shrink beside a running agent of the host stays;
+  /// a later shrink to a larger count raises it (`set_limit` lifts it)
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub limit: Option<u32>,
+  /// When the shrink set `limit`, in ms since the epoch; `None` for a limit of a build before
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub limit_at_ms: Option<u64>,
   /// The git of the host (`ensure_host_git`): an upgrade that runs, or the refusal of the last check
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub git: Option<HostGitState>,
@@ -394,7 +397,8 @@ fn slot_count(config: &LeaseConfig) -> Result<u32> {
 }
 
 /// The limit of the host slots of a repository for its runs: `branchdeck.hostSlots` (4 by default) and the limit of
-/// the last shrink (`brd-host slots --local --shrink N`), of which a fill keeps the smaller ([`fill`])
+/// the last shrink (`brd-host slots --local --shrink N`), of which a fill keeps at least the smaller, and more for the
+/// pins up to `branchdeck.hostSlotsMax`, never past the shrink ([`fill`])
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SlotLimit {
   pub host_slots: u32,
@@ -1867,7 +1871,8 @@ fn config_count(key: &str, value: Option<&String>) -> Result<Option<u32>> {
     .transpose()
 }
 
-/// Lease the missing host slots, up to `branchdeck.hostSlots` (4 by default) and the limit of the last shrink: each
+/// Lease the missing host slots, up to the count of [`sized_count`] (the pins and one beside them, at least
+/// `branchdeck.hostSlots`, 4 by default) and never past the limit of the last shrink: each
 /// number reserved as `filling` under the lock of the table, then, without it, the gets of the pool with the holders
 /// `brd-host/<n>` at the HEAD of the host checkout, detached, side by side: a free slot reused at once, the clones one
 /// at a time behind the clones lock; then each idle. A get that fails frees its number, and the first failure is the
@@ -1889,11 +1894,9 @@ pub fn fill(git_executor: &GitCommandExecutor, params: &HostSlotsParams<'_>, pro
       .find(|slot| !slot.path.is_empty())
       .and_then(|slot| available_bytes(Path::new(&slot.path)))
       .or_else(|| available_bytes(Path::new(&params.repository.git_common_dir)));
-    // a shrink keeps its limit; else the pins and one slot beside them, while the volume has room
-    let count = table.limit.map_or_else(
-      || sized_count(table, (base, max), now_ms(), |extra| room_for(room, min_free, reserve, extra)),
-      |limit| limit.min(base),
-    );
+    // the pins and one slot beside them, while the volume has room, and never past the limit of a shrink
+    let sized = sized_count(table, (base, max), now_ms(), |extra| room_for(room, min_free, reserve, extra));
+    let count = table.limit.map_or(sized, |limit| sized.min(limit));
     let have: HashSet<u32> = table.slots.iter().map(|slot| slot.n).collect();
     let missing: Vec<u32> = (1..=count).filter(|n| !have.contains(n)).collect();
     for &n in &missing {
@@ -2420,6 +2423,7 @@ pub fn shrink(git_executor: &GitCommandExecutor, params: &HostSlotsParams<'_>, k
   let me = Owner::this();
   let taken: Vec<Result<HostSlot, Shrunk>> = params.update(|table| {
     table.limit = Some(keep);
+    table.limit_at_ms = Some(now_ms());
     let upgrading = live_upgrade(table).map(|command| HostSlotRefusal::GitUpgrading(command.to_string()).to_string());
     Ok(
       table
@@ -2512,6 +2516,7 @@ fn empty_trash<'a>(trash: &Trash, outcomes: impl Iterator<Item = &'a mut ShrinkO
 pub fn set_limit(params: &HostSlotsParams<'_>, limit: Option<u32>) -> Result<()> {
   params.update(|table| {
     table.limit = limit;
+    table.limit_at_ms = limit.map(|_| now_ms());
     Ok(())
   })
 }
