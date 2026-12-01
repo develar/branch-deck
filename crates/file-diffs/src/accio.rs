@@ -28,6 +28,11 @@
 //!   index of this repository", "accio is building the index of this repository", …) and exits 3 (`UNAVAILABLE_EXIT`;
 //!   0 before accio 0.51.2), which the lookup answers as no index (`IndexUnavailable`), never as a failure: the review
 //!   then looks only at its files, and the plan says why.
+//! - **The app rebuilds a stale index** (`AccioSearch::rebuilding_stale`, `AccioCli::rebuild_index`): an index accio says
+//!   is stale (`state` `incomplete` or `unopenable` of an accio of `UNAVAILABLE_ANSWER`, an index of an older format
+//!   after an update of accio) is rebuilt once per repository and build of accio, `accio index --quiet --layer` beside
+//!   the queries at the lowest priority, which answer `REBUILDING_NOTE` meanwhile; never an index that is missing,
+//!   being built or of a newer accio, never by `brd`.
 //! - **No deadline, a cancel**: one process per lookup, a null stdin, waited for as long as it runs: a warm query of the
 //!   IntelliJ monorepo takes 0.03–0.4 s, one at a revision far from the commit of its index reads the changed files
 //!   first (2.8 s for 535 of them), and a loaded machine stretches either, so a fixed bound failed answers the user
@@ -45,9 +50,11 @@ use anyhow::{Context, Result, bail};
 use diff_marks::index::{Access, Columns, MovesAnswer, RenameAnswer, RenamePair, Resolved};
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::SystemTime;
 use sync_utils::child_process::{ChildPriority, ChildProcessError, WindowlessCommand, cached_login_shell_path, find_executable, run_child_until_superseded, windowless_command_at};
+use sync_utils::span::in_current_span;
+use tracing::{debug, warn};
 
 /// The declarations a lookup answers at most
 const LIMIT: &str = "20";
@@ -73,6 +80,16 @@ pub const MOVES_ANSWER: u32 = 2;
 /// its fields are only ever added (`module_graph::ModulesAnswer` of accio), so an accio of another revision, or one
 /// without it, is not asked
 pub const MODULES_ANSWER: u32 = 1;
+/// The revision of the answer `available: false` this reader was written for (`answers.unavailable` of `accio
+/// versions`): 1 says in `state` why no index answers (`none`, `building`, `incomplete`, `unopenable`, `newer`,
+/// `no_repository`). Only an accio of it has an index rebuilt (`AccioSearch::rebuilding_stale`); the reason of one
+/// without it is its `note` alone
+pub const UNAVAILABLE_ANSWER: u32 = 1;
+/// The states of `available: false` of an index the app rebuilds: one that is there but stale (of an older format, or
+/// incomplete); never one that is missing (`none`), being built, or of a newer accio than this one (`newer`)
+const STALE_STATES: &[&str] = &["incomplete", "unopenable"];
+/// The reason of no index while the app rebuilds it (`AccioCli::rebuild_index`)
+pub const REBUILDING_NOTE: &str = "accio is rebuilding the index of this repository; the review asks it again once it is built";
 /// The moves `accio moves` lists at most: more make its answer not `complete`, and the rest are read as no move
 const MOVES_LIMIT: &str = "500";
 /// The tests a lookup answers at most, per declaration: the given tests of a change reach one declaration by the
@@ -813,6 +830,18 @@ pub struct AccioCli {
   columns: OfBuild<Columns>,
   /// The revisions of the answers it gives, from its `versions`
   answers: OfBuild<Answers>,
+  /// The rebuilds of a stale index it started, by the root of the repository (`rebuild_index`); shared with the
+  /// thread that waits for each
+  rebuilds: Arc<Mutex<std::collections::HashMap<String, Rebuild>>>,
+}
+
+/// A rebuild of the stale index of one repository (`AccioCli::rebuild_index`)
+#[derive(Debug, Clone, Copy)]
+struct Rebuild {
+  /// The build of accio that started it (`build_of`): the next one starts only of another build
+  build: Option<(SystemTime, u64)>,
+  /// Whether its process still runs
+  running: bool,
 }
 
 /// The revisions of the answers an accio gives (`answers` of `accio versions`); `None` for one it gives none of
@@ -822,6 +851,7 @@ struct Answers {
   surface: Option<u32>,
   moves: Option<u32>,
   modules: Option<u32>,
+  unavailable: Option<u32>,
 }
 
 /// What an executable says of itself, asked once of each build of it: again once its file is another one, by its
@@ -837,7 +867,7 @@ impl<T: Copy> OfBuild<T> {
 
   /// What the build of `executable` that is there now says: the known answer of it, else what `ask` answers
   pub(crate) fn of(&self, executable: &Path, ask: impl FnOnce() -> T) -> T {
-    let build = std::fs::metadata(executable).ok().and_then(|file| Some((file.modified().ok()?, file.len())));
+    let build = build_of(executable);
     let known = *self.0.lock().unwrap_or_else(PoisonError::into_inner);
     if let (Some(build), Some((of, said))) = (build, known)
       && of == build
@@ -851,12 +881,26 @@ impl<T: Copy> OfBuild<T> {
   }
 }
 
+/// The rebuild of the index of the repository at `root` no longer runs
+fn rebuild_ended(rebuilds: &Mutex<std::collections::HashMap<String, Rebuild>>, root: &str) {
+  if let Some(rebuild) = rebuilds.lock().unwrap_or_else(PoisonError::into_inner).get_mut(root) {
+    rebuild.running = false;
+  }
+}
+
+/// The build of `executable` that is there now, by the time its file was written and its size; none of a file that
+/// cannot be read
+fn build_of(executable: &Path) -> Option<(SystemTime, u64)> {
+  std::fs::metadata(executable).ok().and_then(|file| Some((file.modified().ok()?, file.len())))
+}
+
 /// The lookups of one navigation: each query runs until it answers, at `priority`, and is killed once `canceled` turns
-/// true
+/// true; `rebuild`: a stale index it meets is rebuilt (`rebuilding_stale`)
 pub struct AccioSearch<'a> {
   accio: &'a AccioCli,
   canceled: &'a (dyn Fn() -> bool + Sync),
   priority: ChildPriority,
+  rebuild: bool,
 }
 
 impl AccioCli {
@@ -882,20 +926,22 @@ impl AccioCli {
       accio: self,
       canceled,
       priority: ChildPriority::Normal,
+      rebuild: false,
     }
   }
 
-  const fn new(executable: PathBuf) -> Self {
+  fn new(executable: PathBuf) -> Self {
     Self {
       executable,
       columns: OfBuild::new(),
       answers: OfBuild::new(),
+      rebuilds: Arc::default(),
     }
   }
 
   /// accio at `executable`, for a test
   #[cfg(test)]
-  pub(crate) const fn at(executable: PathBuf) -> Self {
+  pub(crate) fn at(executable: PathBuf) -> Self {
     Self::new(executable)
   }
 
@@ -926,6 +972,61 @@ impl AccioCli {
     self.answers().modules == Some(MODULES_ANSWER)
   }
 
+  /// Whether the answer `available: false` of this accio says why in `state` (`UNAVAILABLE_ANSWER`), as
+  /// `answers_renames` asks it
+  pub(crate) fn answers_unavailable_state(&self) -> bool {
+    self.answers().unavailable == Some(UNAVAILABLE_ANSWER)
+  }
+
+  /// Starts one rebuild of the stale index of the repository at `repository_root`: `accio index --quiet --layer`, which
+  /// reuses what the index holds, at the lowest priority (`ChildPriority::Background`), waited for by a thread of its
+  /// own. True when a rebuild runs now, the one started or one already running; false when one of this build of accio
+  /// ran already, which failed or left the index stale: another starts only once accio is another build, so a build
+  /// that fails does not run again and again
+  pub(crate) fn rebuild_index(&self, repository_root: &str) -> bool {
+    let build = build_of(&self.executable);
+    {
+      let mut rebuilds = self.rebuilds.lock().unwrap_or_else(PoisonError::into_inner);
+      match rebuilds.get(repository_root) {
+        Some(rebuild) if rebuild.running => return true,
+        Some(rebuild) if rebuild.build == build => return false,
+        _ => {}
+      }
+      rebuilds.insert(repository_root.to_string(), Rebuild { build, running: true });
+    }
+    let mut command = windowless_command_at(&self.executable, ChildPriority::Background);
+    command.args(["index", "--quiet", "--layer", "--project", repository_root]);
+    let started = std::thread::Builder::new().name("accio-rebuild".to_owned()).spawn(in_current_span({
+      let (rebuilds, root) = (Arc::clone(&self.rebuilds), repository_root.to_string());
+      move || {
+        debug!(repository_root = %root, "accio rebuilds the stale index of the repository");
+        match run_child_until_superseded(&mut command, None, &|| false) {
+          Ok(output) if output.status.success() => debug!(repository_root = %root, "accio rebuilt the index of the repository"),
+          Ok(output) => warn!(repository_root = %root, failure = %output.failure_message("accio"), "accio did not rebuild the index of the repository"),
+          Err(error) => warn!(repository_root = %root, ?error, "accio did not rebuild the index of the repository"),
+        }
+        rebuild_ended(&rebuilds, &root);
+      }
+    }));
+    if let Err(error) = started {
+      warn!(%repository_root, %error, "the rebuild of the index of the repository did not start");
+      rebuild_ended(&self.rebuilds, repository_root);
+      return false;
+    }
+    true
+  }
+
+  /// Whether a rebuild of the index of the repository at `repository_root` this accio started still runs
+  /// (`rebuild_index`)
+  pub fn rebuilding(&self, repository_root: &str) -> bool {
+    self
+      .rebuilds
+      .lock()
+      .unwrap_or_else(PoisonError::into_inner)
+      .get(repository_root)
+      .is_some_and(|rebuild| rebuild.running)
+  }
+
   /// The revisions of the answers of this accio, from `accio versions`, asked once of each build of it (`OfBuild`);
   /// none of an accio without them and of one whose `versions` fails
   fn answers(&self) -> Answers {
@@ -945,6 +1046,7 @@ impl AccioCli {
         surface: revision("surface"),
         moves: revision("moves"),
         modules: revision("modules"),
+        unavailable: revision("unavailable"),
       }
     })
   }
@@ -1028,6 +1130,14 @@ impl AccioSearch<'_> {
     }
   }
 
+  /// The same search, which rebuilds a stale index of the repository it meets once (`AccioCli::rebuild_index`) and
+  /// answers no index meanwhile, its reason `REBUILDING_NOTE`: the app's, which asks again once the rebuild ended; `brd`
+  /// ends before it would, and accio itself refreshes the index of an agent's own queries
+  #[must_use]
+  pub const fn rebuilding_stale(self) -> Self {
+    Self { rebuild: true, ..self }
+  }
+
   /// The JSON answer of `accio <command> --no-build … <targets>` at `revision`, one entry per target in their order;
   /// `IndexUnavailable` when accio has no usable index of the repository
   fn query<T: serde::de::DeserializeOwned>(&self, command_name: &str, options: &[&str], repository_root: &str, targets: &Targets<'_>, revision: Option<&str>) -> Result<Vec<T>> {
@@ -1049,16 +1159,16 @@ impl AccioSearch<'_> {
         declarations.len()
       }
     };
-    let stdout = self.run(&mut command, None)?;
-    self.entries(&stdout, asked)
+    let stdout = self.run(&mut command, None, repository_root)?;
+    self.entries(repository_root, &stdout, asked)
   }
 
   /// The entries of a JSON answer of accio to `asked` targets, one for each in their order; `IndexUnavailable` when an
   /// entry says accio has no usable index of the repository
-  fn entries<T: serde::de::DeserializeOwned>(&self, stdout: &[u8], asked: usize) -> Result<Vec<T>> {
+  fn entries<T: serde::de::DeserializeOwned>(&self, repository_root: &str, stdout: &[u8], asked: usize) -> Result<Vec<T>> {
     let entries: Vec<serde_json::Value> = serde_json::from_slice(stdout).context("the answer of accio")?;
     if let Some(unavailable) = entries.iter().find(|entry| says_unavailable(entry)) {
-      return Err(self.unavailable(unavailable));
+      return Err(self.unavailable(repository_root, unavailable));
     }
     if entries.len() != asked {
       bail!("accio answered {} entries for {asked} targets", entries.len());
@@ -1067,15 +1177,23 @@ impl AccioSearch<'_> {
   }
 
   /// `IndexUnavailable` when the one object of an answer says accio has no usable index of the repository
-  fn available(&self, answer: &serde_json::Value) -> Result<()> {
+  fn available(&self, repository_root: &str, answer: &serde_json::Value) -> Result<()> {
     if says_unavailable(answer) {
-      return Err(self.unavailable(answer));
+      return Err(self.unavailable(repository_root, answer));
     }
     Ok(())
   }
 
-  /// `IndexUnavailable` with the reason of an `available: false` answer (its `note`), worded for the user
-  fn unavailable(&self, answer: &serde_json::Value) -> anyhow::Error {
+  /// `IndexUnavailable` with the reason of an `available: false` answer (its `note`), worded for the user; of a search
+  /// that rebuilds a stale index (`rebuilding_stale`), `REBUILDING_NOTE` while it rebuilds the one of the repository
+  /// at `repository_root`, a rebuild started here when the `state` of the answer says it is stale (`STALE_STATES`)
+  fn unavailable(&self, repository_root: &str, answer: &serde_json::Value) -> anyhow::Error {
+    if self.rebuild && self.accio.answers_unavailable_state() {
+      let stale = answer.get("state").and_then(serde_json::Value::as_str).is_some_and(|state| STALE_STATES.contains(&state));
+      if self.accio.rebuilding(repository_root) || (stale && self.accio.rebuild_index(repository_root)) {
+        return IndexUnavailable(REBUILDING_NOTE.to_string()).into();
+      }
+    }
     let note = answer.get("note").and_then(serde_json::Value::as_str).unwrap_or(NO_INDEX_NOTE);
     IndexUnavailable(index_unavailable_note(note, &self.accio.executable)).into()
   }
@@ -1083,7 +1201,7 @@ impl AccioSearch<'_> {
   /// The standard output of `command`, given `stdin`, run until it answers; `SearchCanceled` once the search is
   /// canceled, `IndexUnavailable` when accio exits `UNAVAILABLE_EXIT` (the reason from the answer it printed), an
   /// error with what accio printed when it fails
-  fn run(&self, command: &mut WindowlessCommand, stdin: Option<Vec<u8>>) -> Result<Vec<u8>> {
+  fn run(&self, command: &mut WindowlessCommand, stdin: Option<Vec<u8>>, repository_root: &str) -> Result<Vec<u8>> {
     let output = run_child_until_superseded(command, stdin, self.canceled).map_err(|error| match error {
       ChildProcessError::Superseded => anyhow::Error::new(SearchCanceled),
       other => anyhow::anyhow!("{other:?}"),
@@ -1095,7 +1213,7 @@ impl AccioSearch<'_> {
         serde_json::Value::Array(entries) => entries.into_iter().find(says_unavailable).unwrap_or_default(),
         answer => answer,
       };
-      return Err(self.unavailable(&answer));
+      return Err(self.unavailable(repository_root, &answer));
     }
     if !output.status.success() {
       bail!("{}", output.failure_message("accio"));
@@ -1174,7 +1292,7 @@ impl SymbolIndex for AccioSearch<'_> {
     // `--root`: the paths are of the repository, whatever the directory the app runs in
     command.args(["parse", "--descriptor", "--resolve", "--no-build", "--project", repository_root, "--root", repository_root]);
     command.args(["--ref", revision, "--files-from", "-"]);
-    let stdout = self.run(&mut command, Some(lines(paths)))?;
+    let stdout = self.run(&mut command, Some(lines(paths)), repository_root)?;
     let mut descriptors = stdout
       .split(|byte| *byte == b'\n')
       .filter(|line| !line.is_empty())
@@ -1212,7 +1330,7 @@ impl SymbolIndex for AccioSearch<'_> {
     for module in modules {
       command.args(["--module", module]);
     }
-    let stdout = self.run(&mut command, None)?;
+    let stdout = self.run(&mut command, None, repository_root)?;
     let mut surfaces: Vec<ModuleSurface> = serde_json::from_slice(&stdout).context("the answer of accio")?;
     if surfaces.len() != modules.len() {
       bail!("accio answered {} modules for {}", surfaces.len(), modules.len());
@@ -1243,15 +1361,15 @@ impl SymbolIndex for AccioSearch<'_> {
       listed.push('\n');
       listed
     });
-    let stdout = self.run(&mut command, Some(listed.into_bytes()))?;
-    self.entries(&stdout, pairs.len()).map(Some)
+    let stdout = self.run(&mut command, Some(listed.into_bytes()), repository_root)?;
+    self.entries(repository_root, &stdout, pairs.len()).map(Some)
   }
 
   /// `accio stats --no-build`: some tens of milliseconds where the repository has no index (`available: false`)
   fn has_index(&self, repository_root: &str) -> Result<Option<bool>> {
     let mut command = windowless_command_at(&self.accio.executable, self.priority);
     command.args(["stats", "--no-build", "--format", "json", "--project", repository_root]);
-    let stdout = self.run(&mut command, None)?;
+    let stdout = self.run(&mut command, None, repository_root)?;
     let stats: serde_json::Value = serde_json::from_slice(&stdout).context("the answer of accio stats")?;
     let flag = |name: &str| stats.get(name).and_then(serde_json::Value::as_bool);
     Ok(flag("indexed").map(|indexed| indexed || flag("building") == Some(true)))
@@ -1266,9 +1384,9 @@ impl SymbolIndex for AccioSearch<'_> {
     let mut command = windowless_command_at(&self.accio.executable, self.priority);
     command.args(["moves", "--no-build", "--format", "json", "--project", repository_root]);
     command.args(["--base", base, "--ref", head, "--limit", MOVES_LIMIT]);
-    let stdout = self.run(&mut command, None)?;
+    let stdout = self.run(&mut command, None, repository_root)?;
     let answer: serde_json::Value = serde_json::from_slice(&stdout).context("the answer of accio")?;
-    self.available(&answer)?;
+    self.available(repository_root, &answer)?;
     serde_json::from_value(answer).context("the answer of accio").map(Some)
   }
 
@@ -1284,9 +1402,9 @@ impl SymbolIndex for AccioSearch<'_> {
     let mut command = windowless_command_at(&self.accio.executable, self.priority);
     command.args(["modules", "--no-build", "--format", "json", "--project", repository_root]);
     command.args(["--ref", revision, "--paths-from", "-"]);
-    let stdout = self.run(&mut command, Some(lines(paths)))?;
+    let stdout = self.run(&mut command, Some(lines(paths)), repository_root)?;
     let answer: serde_json::Value = serde_json::from_slice(&stdout).context("the answer of accio")?;
-    self.available(&answer)?;
+    self.available(repository_root, &answer)?;
     let answer: ModulesAnswer = serde_json::from_value(answer).context("the answer of accio")?;
     if answer.paths.len() != paths.len() {
       bail!("accio answered {} paths for {}", answer.paths.len(), paths.len());

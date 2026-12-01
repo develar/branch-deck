@@ -1,11 +1,9 @@
 //! The accio process of a lookup: waited for as long as it runs, killed once the navigation is canceled, below the app
 //! for a plan read ahead of its window
 
-#[cfg(unix)]
-use crate::accio::AccioSearch;
 use crate::accio::{
-  AccioCli, CallArgument, DeclarationAt, DescriptorClass, DescriptorService, HitKind, IndexUnavailable, Lenient, OfBuild, ReferenceHit, SearchCanceled, SurfaceDeclaration,
-  SurfaceSite, SurfaceUse, SymbolHit, SymbolIndex,
+  AccioCli, AccioSearch, CallArgument, DeclarationAt, DescriptorClass, DescriptorService, HitKind, IndexUnavailable, Lenient, OfBuild, REBUILDING_NOTE, ReferenceHit,
+  SearchCanceled, SurfaceDeclaration, SurfaceSite, SurfaceUse, SymbolHit, SymbolIndex,
 };
 use crate::fixture_test::{RENAMED_STORE_ANSWER, commit_all, renamed_store, repo_path, unhurried, write};
 use crate::model::{DiffContent, DiffSource};
@@ -180,6 +178,85 @@ fn an_index_format_mismatch_says_which_accio_version_to_run() {
     assert_eq!(lenient.indexed_references(ROOT, "helper", Some("HEAD")).unwrap(), None);
     let expected = format!("the index of this repository is from {version} accio than {}: {action}", executable.display());
     assert_eq!(lenient.unavailable().as_deref(), Some(expected.as_str()));
+  }
+}
+
+/// A fake accio of `versions` whose `index` records its arguments and niceness in `dir` and waits for `go` there, and
+/// whose queries answer no index of `state`, exit 3
+fn fake_accio_of_stale_index(dir: &Path, versions: &str, state: &str) -> AccioCli {
+  let at = |name: &str| shell_path(&dir.join(name));
+  let unavailable =
+    format!(r#"[{{"available":false,"state":"{state}","note":"the index of this repository does not open: archive has format 30, expected 32","target":"helper"}}]"#);
+  let body = format!(
+    "if [ \"$1\" = versions ]; then printf '%s' '{versions}'; exit 0; fi\n\
+     if [ \"$1\" = index ]; then echo \"$@\" >> {args}; ps -o nice= -p $$ > {nice}; while [ ! -e {go} ]; do sleep 0.01; done; exit 0; fi\n\
+     printf '%s' '{unavailable}'\nexit 3",
+    args = at("args"),
+    nice = at("nice"),
+    go = at("go"),
+  );
+  AccioCli::at(fake_executable(dir, "accio", &body))
+}
+
+/// The reason of no index a search of `accio` answers
+fn no_index_reason(search: &AccioSearch<'_>) -> String {
+  let error = search.symbols(ROOT, "helper", None).unwrap_err();
+  error.downcast_ref::<IndexUnavailable>().map_or_else(|| panic!("{error:#}"), ToString::to_string)
+}
+
+/// The app's search (`rebuilding_stale`) rebuilds a stale index of the repository once, below the app: `accio index
+/// --quiet --layer --project <root>` at nice 19, one process however many queries meet it, which answer meanwhile that
+/// it is being rebuilt; one that left the index stale is not started again by this build of accio
+#[cfg(unix)]
+#[test]
+fn a_stale_index_is_rebuilt_once_below_the_app_and_the_queries_meanwhile_say_so() {
+  let dir = tempfile::tempdir().unwrap();
+  let accio = fake_accio_of_stale_index(dir.path(), r#"{"answers":{"unavailable":1}}"#, "unopenable");
+  let canceled = || false;
+  let search = accio.search(&canceled).rebuilding_stale();
+  assert_eq!(no_index_reason(&search), REBUILDING_NOTE);
+  assert!(accio.rebuilding(ROOT));
+  wait_for(&dir.path().join("nice"));
+  assert_eq!(no_index_reason(&search), REBUILDING_NOTE);
+  assert_eq!(
+    std::fs::read_to_string(dir.path().join("args")).unwrap(),
+    format!("index --quiet --layer --project {ROOT}\n")
+  );
+  assert_eq!(std::fs::read_to_string(dir.path().join("nice")).unwrap().trim(), "19");
+
+  std::fs::write(dir.path().join("go"), "").unwrap();
+  while accio.rebuilding(ROOT) {
+    std::thread::sleep(Duration::from_millis(10));
+  }
+  // the rebuild left the index stale: its reason, and no second rebuild
+  let older = format!("the index of this repository is from an older accio than {}: run accio index", accio.executable().display());
+  assert_eq!(no_index_reason(&search), older);
+  assert!(!accio.rebuilding(ROOT));
+  assert_eq!(std::fs::read_to_string(dir.path().join("args")).unwrap().lines().count(), 1);
+}
+
+/// No rebuild of an index that is missing, being built or of a newer accio, of an accio whose `available: false` says
+/// no state, nor of a search that rebuilds none (`brd`'s): the reason of accio, no `accio index`
+#[test]
+fn an_index_that_is_not_stale_is_never_rebuilt() {
+  let canceled = || false;
+  let stale = r#"{"answers":{"unavailable":1}}"#;
+  for (versions, state, rebuilds) in [
+    (stale, "none", true),
+    (stale, "building", true),
+    (stale, "newer", true),
+    (stale, "no_repository", true),
+    (r#"{"answers":{"moves":2}}"#, "unopenable", true),
+    (stale, "unopenable", false),
+  ] {
+    let dir = tempfile::tempdir().unwrap();
+    let accio = fake_accio_of_stale_index(dir.path(), versions, state);
+    let search = accio.search(&canceled);
+    let search = if rebuilds { search.rebuilding_stale() } else { search };
+    let older = format!("the index of this repository is from an older accio than {}: run accio index", accio.executable().display());
+    assert_eq!(no_index_reason(&search), older, "{versions} {state} {rebuilds}");
+    assert!(!accio.rebuilding(ROOT), "{versions} {state} {rebuilds}");
+    assert!(!dir.path().join("args").exists(), "{versions} {state} {rebuilds}");
   }
 }
 

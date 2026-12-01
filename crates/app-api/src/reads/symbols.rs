@@ -20,18 +20,29 @@ pub trait SymbolIndexes: Send + Sync {
   /// The index of one search, whose queries run at `priority` (below the app for a plan read ahead of its window) and
   /// are killed once `canceled` turns true; None when there is none
   fn search<'a>(&'a self, canceled: &'a (dyn Fn() -> bool + Sync), priority: ChildPriority) -> Option<Box<dyn SymbolIndex + 'a>>;
+
+  /// Whether the index of the repository at `repository_root` is being rebuilt, which the plan of a window waits for
+  /// to ask it again (`review_plan::ask_plan`); none of a host that rebuilds none
+  fn rebuilding(&self, _repository_root: &str) -> bool {
+    false
+  }
 }
 
-/// accio, when this machine has it (`AccioCli::discover`), and the repository an index
+/// accio, when this machine has it (`AccioCli::discover`), and the repository an index; a stale index a search meets
+/// is rebuilt once (`AccioSearch::rebuilding_stale`)
 pub struct Accio;
 
 impl SymbolIndexes for Accio {
   fn search<'a>(&'a self, canceled: &'a (dyn Fn() -> bool + Sync), priority: ChildPriority) -> Option<Box<dyn SymbolIndex + 'a>> {
     AccioCli::discover().map(|accio| {
-      let search = accio.search(canceled);
+      let search = accio.search(canceled).rebuilding_stale();
       let search = if priority == ChildPriority::Background { search.in_background() } else { search };
       Box::new(search) as Box<dyn SymbolIndex + 'a>
     })
+  }
+
+  fn rebuilding(&self, repository_root: &str) -> bool {
+    AccioCli::discover().is_some_and(|accio| accio.rebuilding(repository_root))
   }
 }
 

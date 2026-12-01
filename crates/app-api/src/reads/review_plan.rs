@@ -25,6 +25,9 @@
 //!   it, its queries of the index killed, and reads the plan itself at the priority of the app
 //! - **Read ahead after a rewrite** (`review_prefetch`): the branch a window asked the plan of is read again, below the
 //!   app, once a sync moved it
+//! - **A rebuild of the index** (`SymbolIndexes::rebuilding`): a plan whose index did not answer while the host rebuilds
+//!   a stale index of the repository is sent whole, and read once more when the rebuild ends, before the command
+//!   ends; a newer plan of the window or its close ends the wait
 
 use crate::api_error::api_error;
 use crate::context::{AppContext, PrefixInputs};
@@ -152,6 +155,8 @@ const MAX_READINGS: u64 = 4096;
 const INDEXED_FOR: Duration = Duration::from_secs(600);
 /// How often a caller that waits for the reading of another asks whether its own caller went away
 const CANCEL_POLL: Duration = Duration::from_millis(20);
+/// How often the plan of a window that waits for a rebuild of the index looks whether it ended (`ask_plan`)
+const REBUILD_POLL: Duration = Duration::from_millis(500);
 
 impl Default for ReviewPlans {
   fn default() -> Self {
@@ -457,10 +462,33 @@ pub(crate) async fn ask_plan(reader: PlanReader, windows: &Windows, window: &Win
   };
   let Some(asked) = asked else { return Ok(()) };
   let canceled: Canceled = Arc::new(move || request.is_superseded());
-  let plan = reader.read(&asked, &canceled, ChildPriority::Normal, Some(&events)).await?;
+  let mut plan = reader.read(&asked, &canceled, ChildPriority::Normal, Some(&events)).await?;
   // a plan the window asked again meanwhile is of no use to it; kept, it is of use to the next one
   if canceled() {
     return Err(api_error(SearchCanceled.into()));
+  }
+  let repository_path = asked.params.repository_path.as_str();
+  if plan.index_note.is_some() && reader.indexes.rebuilding(repository_path) {
+    // the plan as it stands, whole, then the plan again once the index is rebuilt: a plan with a note is not kept,
+    // so the reading after the rebuild asks the index
+    send(
+      &events,
+      ReviewPlanEvent::Plan {
+        plan: Box::new(plan.as_ref().clone()),
+        waits: None,
+      },
+    );
+    while reader.indexes.rebuilding(repository_path) {
+      if canceled() {
+        return Err(api_error(SearchCanceled.into()));
+      }
+      tokio::time::sleep(REBUILD_POLL).await;
+    }
+    reader.plans.indexed.invalidate(repository_path);
+    plan = reader.read(&asked, &canceled, ChildPriority::Normal, None).await?;
+    if canceled() {
+      return Err(api_error(SearchCanceled.into()));
+    }
   }
   send(
     &events,

@@ -15,7 +15,7 @@ use app_settings::branch_prefixes::BranchPrefixes;
 use app_settings::service::SettingsService;
 use diff_marks::index::{RenameAnswer, RenamePair};
 use domain_types::error::{ApiError, ErrorCode};
-use file_diffs::accio::{DeclarationAt, References, SearchCanceled, SymbolHit, SymbolIndex, TestReach};
+use file_diffs::accio::{DeclarationAt, IndexUnavailable, REBUILDING_NOTE, References, SearchCanceled, SymbolHit, SymbolIndex, TestReach};
 use file_diffs::service::FileDiffs;
 use pretty_assertions::assert_eq;
 use repository_model::branch_table::BranchTable;
@@ -46,6 +46,10 @@ pub(crate) struct Index {
   pub(crate) killed: AtomicU32,
   /// The revision of each query as it starts
   pub(crate) started: Mutex<Option<mpsc::UnboundedSender<String>>>,
+  /// While it is set, the queries of the usages answer that there is no index (`IndexUnavailable`)
+  pub(crate) unavailable: AtomicBool,
+  /// While it is set, the host rebuilds the index (`SymbolIndexes::rebuilding`)
+  pub(crate) rebuilding: AtomicBool,
 }
 
 pub(crate) struct Indexes(pub(crate) Arc<Index>);
@@ -57,6 +61,10 @@ impl SymbolIndexes for Indexes {
       canceled,
       priority,
     }))
+  }
+
+  fn rebuilding(&self, _repository_root: &str) -> bool {
+    self.0.rebuilding.load(Ordering::SeqCst)
   }
 }
 
@@ -102,6 +110,9 @@ impl SymbolIndex for Search<'_> {
 
   fn references_at(&self, _repository_root: &str, declarations: &[DeclarationAt], revision: &str) -> anyhow::Result<Option<Vec<References>>> {
     self.query(revision)?;
+    if self.index.unavailable.load(Ordering::SeqCst) {
+      return Err(IndexUnavailable(REBUILDING_NOTE.to_string()).into());
+    }
     let none = References {
       hits: Vec::new(),
       by_name: 0,
@@ -553,4 +564,62 @@ async fn a_window_that_waited_for_a_superseded_reading_reads_the_plan_itself() {
   assert_eq!(fixture.index.killed.load(Ordering::SeqCst), 1, "the query of the superseded reading is killed");
   assert_eq!(second, [vec![(auth.clone(), Some(PlanWait::Index))], staged(&auth)].concat());
   assert_eq!(newer, staged(&docs));
+}
+
+/// Of each plan sent whole to `page`, the note of its index
+fn notes_of_whole(page: &Page) -> Vec<Option<String>> {
+  let events = page.events.lock().unwrap();
+  events
+    .iter()
+    .filter_map(|event| match event {
+      ReviewPlanEvent::Plan { plan, waits: None } => Some(plan.index_note.clone()),
+      _ => None,
+    })
+    .collect()
+}
+
+/// A plan whose index did not answer while the host rebuilds it is sent whole with the reason, then read again once
+/// the rebuild ends, with what the index answers then, before the command ends
+#[tokio::test(flavor = "multi_thread")]
+async fn a_window_whose_plan_waits_for_a_rebuild_of_the_index_gets_it_with_its_usages() {
+  let fixture = Fixture::new(&["auth"]);
+  fixture.index.unavailable.store(true, Ordering::SeqCst);
+  fixture.index.rebuilding.store(true, Ordering::SeqCst);
+  let (page, mut heard) = Page::heard();
+  let ask = fixture.ask_on("review", "auth", Arc::clone(&page));
+  let rebuilt = async {
+    // the plan as it stands, whole, while the index is rebuilt
+    while heard.recv().await.expect("a plan").is_some() {}
+    let asked = fixture.asked().len();
+    fixture.index.unavailable.store(false, Ordering::SeqCst);
+    fixture.index.rebuilding.store(false, Ordering::SeqCst);
+    asked
+  };
+  let (plans, asked_while_rebuilt) = tokio::join!(ask, rebuilt);
+  plans.expect("the plan");
+  assert_eq!(notes_of_whole(&page), [Some(REBUILDING_NOTE.to_string()), None]);
+  assert!(fixture.asked().len() > asked_while_rebuilt, "the index is asked again once rebuilt");
+}
+
+/// A newer plan of the window ends the wait of the one before for the rebuild of the index: that one is canceled, the
+/// newer one answers
+#[tokio::test(flavor = "multi_thread")]
+async fn a_newer_plan_of_the_window_ends_the_wait_for_the_rebuild() {
+  let fixture = Fixture::new(&["auth"]);
+  fixture.index.unavailable.store(true, Ordering::SeqCst);
+  fixture.index.rebuilding.store(true, Ordering::SeqCst);
+  let (page, mut heard) = Page::heard();
+  let first = fixture.ask_on("review", "auth", Arc::clone(&page));
+  let newer = async {
+    while heard.recv().await.expect("a plan").is_some() {}
+    // the index answers again, the rebuild still runs: the newer plan waits for nothing
+    fixture.index.unavailable.store(false, Ordering::SeqCst);
+    let newer = Arc::new(Page::default());
+    fixture.ask_on("review", "auth", Arc::clone(&newer)).await.expect("the newer plan");
+    newer
+  };
+  let (first, newer) = tokio::join!(first, newer);
+  assert_eq!(first.unwrap_err().code, ErrorCode::Canceled);
+  assert_eq!(notes_of_whole(&page), [Some(REBUILDING_NOTE.to_string())]);
+  assert_eq!(notes_of_whole(&newer), [None]);
 }
