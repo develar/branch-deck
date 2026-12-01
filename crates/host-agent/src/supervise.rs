@@ -126,7 +126,7 @@ const SAY: &str = "brd-host: ";
 pub fn supervise(home: &Home, run_dir: &Path, lock: Option<RawFd>) {
   sys::catch_stop_signals();
   awake::hold_for_life();
-  if let Err(error) = run_env::raise_open_files() {
+  if let Err(error) = sync_utils::open_files::raise_open_files() {
     supervisor(&format!("cannot raise the open-files limit: {error}"));
   }
   let run = RunDir::new(run_dir.to_path_buf());
@@ -777,7 +777,7 @@ fn prepare_slot(context: &Context<'_>, slot: &Path, stop: &dyn Fn() -> bool, hel
 fn start_line(slot: &Path, launch: &Launch) -> String {
   let load = run_env::load().map_or_else(|| "?".to_owned(), |load| format!("{load:.1}"));
   let cores = thread::available_parallelism().map_or(0, std::num::NonZero::get);
-  let files = run_env::raise_open_files().map_or_else(|error| format!("? ({error})"), |limit| limit.to_string());
+  let files = sync_utils::open_files::raise_open_files().map_or_else(|error| format!("? ({error})"), |limit| limit.to_string());
   let login = launch.login.as_ref().map_or_else(
     || "the environment of the agent".to_owned(),
     |login| format!("the login environment of {} from {} ago", login.shell, login.age_text(SystemTime::now())),

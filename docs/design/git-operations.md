@@ -485,6 +485,10 @@ All git runs through `GitCommandExecutor` (`crates/git-executor/src/git_command_
   `notes.displayRef=refs/notes/*`, `%N` would otherwise print the notes of every ref, and the mapping readers would take
   a wrong id. The mapping readers also parse only the first line of a note.
 - stdout is a pipe, so git never starts a pager and callers do not need `--no-pager`.
+- Every git inherits a soft open-files limit of 65536, or the lower hard limit: the app binary and `brd.exe` raise their
+  own first in `main` (`sync_utils::open_files`). launchd starts the app with 256, and git keeps as many pack files
+  open as its limit lets it, so in a repository of a thousand packs a `push` had no descriptor left for the pipe of
+  its `pack-objects` ("Too many open files").
 - On Windows git opens no console window (`CREATE_NO_WINDOW`, `sync_utils::child_process::windowless_command`) while our process has none. The release
   app is a GUI program, so Windows gave every git a console of its own, which Windows Terminal showed as a window in
   front of the app, five to thirteen a second. `brd` and a debug build of the app have a console, and their gits share

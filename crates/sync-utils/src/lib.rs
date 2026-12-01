@@ -5,7 +5,7 @@
 //!   own)
 //! - the processes that are not git: `child_process`, `known_tools` (where each is looked for), `process_scan` (the
 //!   processes inside a directory, the CPU of a process and of its reaped children), `host_cpu` (the busy cores of the
-//!   whole host)
+//!   whole host), `open_files` (the open-files limit every child inherits)
 //! - the grammars of a commit: `commit_subject`, `commit_body` (its Markdown: `markdown_table`, `markdown_inline`,
 //!   `markdown_comments`), `code_spans` (the code in a line of prose), `issue_pattern`
 //! - an operation: `operation_id` (its ULID), `operation_tally` (what it cost), `clock` (the clock of its timers),
@@ -31,6 +31,7 @@ pub mod list_cut;
 mod markdown_comments;
 mod markdown_inline;
 mod markdown_table;
+pub mod open_files;
 pub mod operation_id;
 pub mod operation_tally;
 pub mod page_writes;

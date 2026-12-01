@@ -10,6 +10,7 @@ use bd_core::bd_command::CLI_NAME;
 const IDE_ARG: &str = "ide";
 
 fn main() {
+  raise_open_files();
   // `branch-deck cli <command>`, or the binary symlinked as `brd`: the agent CLI, without starting Tauri
   let mut args = std::env::args_os();
   let program = args.next();
@@ -28,6 +29,16 @@ fn main() {
     std::process::exit(bd_cli::run(bridge_args(args)));
   }
   branch_deck_lib::run();
+}
+
+/// Before any thread and any git: launchd starts the app with 256 open files, and a git of a repository of many packs
+/// keeps that many open, so its push has no pipe left for its `pack-objects`. A limit that stays is no reason to stop;
+/// no log is set up yet, so its error goes to stderr
+#[expect(clippy::print_stderr, reason = "before the log of the app or of brd is set up")]
+fn raise_open_files() {
+  if let Err(error) = sync_utils::open_files::raise_open_files() {
+    eprintln!("cannot raise the open-files limit: {error}");
+  }
 }
 
 /// The arguments of `brd` that run the bridge with `rest`, the arguments after `ide`

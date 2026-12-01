@@ -5,8 +5,8 @@
 //! git of the host before `/usr/bin` in `PATH`, then the variables of the run (`BD_HOST_RUN`, `BD_HOST_AFFINITY`,
 //! `BD_HOST_COMMIT`, `BD_HOST_SLOT`), then the jobs of `branchdeck.hostJobs` of the host (`CARGO_BUILD_JOBS`,
 //! `NEXTEST_TEST_THREADS`, `BRD_HOST_JOBS`: a host that a person works on keeps cores for that work), then
-//! `[host.env]`. The open-files limit goes up to [`OPEN_FILES`], because
-//! launchd starts a job with 256: too few for a parallel test run
+//! `[host.env]`. The open-files limit goes up to `sync_utils::open_files::OPEN_FILES`, because launchd starts a job
+//! with 256: too few for a parallel test run
 
 use crate::home::Home;
 use host_link::config::EnvValue;
@@ -14,13 +14,9 @@ use host_link::proto::RunSpec;
 use host_link::refusal::{Code, Refusal};
 use std::collections::BTreeMap;
 use std::ffi::OsString;
-use std::io;
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, TcpStream};
 use std::path::Path;
 use std::time::Duration;
-
-/// The open-files limit of a run, or the hard limit when it is lower
-pub(crate) const OPEN_FILES: u64 = 65_536;
 
 /// How many ports after the first one a port variable tries
 const PORT_TRIES: u16 = 100;
@@ -134,18 +130,6 @@ pub(crate) fn free_port(first: u16) -> Option<u16> {
 fn is_free(port: u16) -> bool {
   let answers = |address: SocketAddr| TcpStream::connect_timeout(&address, PORT_PROBE).is_ok();
   TcpListener::bind((Ipv4Addr::LOCALHOST, port)).is_ok() && !answers(SocketAddr::from((Ipv4Addr::LOCALHOST, port))) && !answers(SocketAddr::from((Ipv6Addr::LOCALHOST, port)))
-}
-
-/// Raises the soft open-files limit of this process to [`OPEN_FILES`], or to the hard limit when it is lower. The
-/// children of the process inherit it. Answers the soft limit after the call
-pub(crate) fn raise_open_files() -> io::Result<u64> {
-  let (soft, hard) = crate::sys::open_files()?;
-  let target = OPEN_FILES.min(hard).min(crate::sys::max_files_per_process());
-  if soft >= target {
-    return Ok(soft);
-  }
-  crate::sys::set_open_files(target, hard)?;
-  Ok(target)
 }
 
 /// The load average of the last minute, or `None` when the system does not tell

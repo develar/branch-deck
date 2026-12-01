@@ -1,5 +1,5 @@
 //! The calls of the system that std has no safe form of, each in a safe function: flock, the process groups and the
-//! sessions of the children, the signals of the supervisor, the open-files limit, the load, the user database, and the
+//! sessions of the children, the signals of the supervisor, the load, the user database, and the
 //! kqueue of a watch on macOS (the niceness of a child is `sync_utils::child_process::set_niceness`). No other module
 //! has an unsafe block.
 
@@ -108,42 +108,6 @@ pub(crate) fn catch_stop_signals() {
 /// Whether a stop signal came since [`catch_stop_signals`]
 pub(crate) fn stop_signalled() -> bool {
   SIGNALLED.load(Ordering::SeqCst)
-}
-
-/// The soft and the hard open-files limit of this process
-pub(crate) fn open_files() -> io::Result<(u64, u64)> {
-  let mut limit = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
-  // SAFETY: getrlimit writes the struct that it gets, which lives for the call.
-  if unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &raw mut limit) } != 0 {
-    return Err(io::Error::last_os_error());
-  }
-  Ok((limit.rlim_cur, limit.rlim_max))
-}
-
-/// Sets the soft open-files limit of this process; the hard limit stays
-pub(crate) fn set_open_files(soft: u64, hard: u64) -> io::Result<()> {
-  let limit = libc::rlimit { rlim_cur: soft, rlim_max: hard };
-  // SAFETY: setrlimit reads the struct that it gets, which lives for the call.
-  if unsafe { libc::setrlimit(libc::RLIMIT_NOFILE, &raw const limit) } != 0 {
-    return Err(io::Error::last_os_error());
-  }
-  Ok(())
-}
-
-/// `kern.maxfilesperproc` of macOS, above which `setrlimit` refuses a soft limit
-#[cfg(target_os = "macos")]
-pub(crate) fn max_files_per_process() -> u64 {
-  let mut value: libc::c_int = 0;
-  let mut size = size_of::<libc::c_int>();
-  // SAFETY: the name is NUL-terminated, and the value and its size live for the call.
-  let result = unsafe { libc::sysctlbyname(c"kern.maxfilesperproc".as_ptr(), (&raw mut value).cast(), &raw mut size, std::ptr::null_mut(), 0) };
-  if result == 0 && value > 0 { u64::try_from(value).unwrap_or(u64::MAX) } else { u64::MAX }
-}
-
-/// Linux has no limit beside the hard one
-#[cfg(not(target_os = "macos"))]
-pub(crate) const fn max_files_per_process() -> u64 {
-  u64::MAX
 }
 
 /// The load average of the last minute, or `None` when the system does not tell

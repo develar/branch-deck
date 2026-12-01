@@ -23,7 +23,7 @@ use crate::repo::Repository;
 use crate::run::{RunDir, Runs};
 use crate::tally::{self, Tally};
 use crate::upgrade::{Install, Staging};
-use crate::{cleanup, keeper, login_env, run_env, tuning, upgrade};
+use crate::{cleanup, keeper, login_env, tuning, upgrade};
 use git_ops::revs::is_object_id;
 use host_link::channel::{Channel, Frame, LinkError, ServerTls};
 use host_link::digest::{is_sha256, sha256_file};
@@ -208,7 +208,7 @@ pub fn serve(options: ServeOptions, out: &mut dyn Write) -> Result<(), Refusal> 
     fingerprint: identity.fingerprint(),
   };
   let _ = writeln!(out, "{}", serde_json::to_string(&line).unwrap_or_default()).and_then(|()| out.flush());
-  match run_env::raise_open_files() {
+  match sync_utils::open_files::raise_open_files() {
     Ok(limit) => log(&format!("the open-files limit is {limit}")),
     Err(error) => log(&format!("cannot raise the open-files limit: {error}")),
   }

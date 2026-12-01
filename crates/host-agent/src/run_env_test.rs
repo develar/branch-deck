@@ -94,10 +94,6 @@ fn the_jobs_of_the_host_go_to_the_command_under_the_config_of_the_commit() {
 }
 
 #[test]
-fn the_open_files_limit_goes_up_to_the_target_or_the_hard_limit() {
-  let soft = raise_open_files().expect("the limit");
-  let (current, hard) = crate::sys::open_files().expect("the limits");
-  assert_eq!(current, soft);
-  assert!(soft >= OPEN_FILES.min(hard).min(crate::sys::max_files_per_process()), "{soft}");
+fn the_load_of_the_last_minute_is_known() {
   assert!(load().is_some_and(|load| load >= 0.0));
 }
