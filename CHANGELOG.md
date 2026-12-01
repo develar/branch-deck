@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.33.0](https://github.com/develar/branch-deck/compare/v1.32.0...v1.33.0) (2026-12-01)
+
+
+### Features
+
+* **diff:** a name of Python's data model has PyCharm's colour of a special name, apart from a built-in ([4066ee8](https://github.com/develar/branch-deck/commit/4066ee8a00f5286b4b3a6ea1386f68a24ed9d07e))
+* **diff:** a Python file is coloured by the backend from ruff's tree, as PyCharm colours it ([c053226](https://github.com/develar/branch-deck/commit/c0532266c7583c3ad8ac6bc78b20cd0d64f0d9dd))
+
+
+### Bug Fixes
+
+* **patronus:** Patronus finds a repository on GitHub by its alias too ([06fc1fe](https://github.com/develar/branch-deck/commit/06fc1fe4c99f62f48849fcb94cd01109db056902))
+* **patronus:** Patronus finds a repository on Space by its alias again ([71fe780](https://github.com/develar/branch-deck/commit/71fe78088c0808f1214766161cfead909f74f35a))
+
 ## [1.32.0](https://github.com/develar/branch-deck/compare/v1.31.1...v1.32.0) (2026-11-30)
 
 
