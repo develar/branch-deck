@@ -3517,6 +3517,20 @@ run once it ended, and `supervisor.log` goes with its directory.
 - **THEN** it lands, and it marks no run
   [@test] crates/host-agent/tests/serve/pack.rs (`a_pack_after_the_end_of_its_run_lands_and_marks_no_run`)
 
+### Requirement: serve: The command of a run that is not heavy has 2 h
+
+A run that is not heavy holds its host slot without the heavy turn. Its command MUST get the signals of a cancel once
+it has run for 2 h: the SIGINT, the SIGINT again a second later, the SIGKILL after the grace. The run MUST then stage
+and end with `light_timeout` without `cancelled`, so its slot goes back. A heavy run MUST have no such limit.
+
+#### Scenario: A command that is not heavy runs past its limit
+- **WHEN** the command of a run that is not heavy runs for its limit, and a heavy run waits for its slot
+- **THEN** the log says `brd-host: the command ran for <limit>, the most of a run that is not heavy; SIGINT`, the
+  command gets the SIGINT, and the run ends with `light_timeout` (exit 255), whose message names the limit, the exit of
+  the command and `brd-host run --heavy` for a longer command
+- **AND** `exit.json` says no `cancelled`, and the heavy run gets the slot and runs past the same time to its end
+  [@test] crates/host-agent/tests/serve/signals.rs (`a_command_that_is_not_heavy_is_interrupted_at_its_limit_and_its_slot_goes_back`)
+
 ### Requirement: serve: The changes of a command leave out the prepare steps
 
 With changes asked for, the supervisor MUST take the tree of the slot after the prepare steps (`snapshot_run`), and
@@ -4067,6 +4081,7 @@ Each code MUST be one variant of the refusal type of `host-link`, with its name 
 | `superseded` | 75 | A later heavy run of the same checkout and command, or of another commit with the same measures, came while this one waited for the heavy turn: nothing ran. Never run it again, here or there: the message names the later run and its `brd-host follow`. |
 | `withdrawn` | 75 | The checkout of this heavy run withdrew it while it waited for the heavy turn (`brd-host withdraw`): nothing ran. Never run it again, here or there: the message names who withdrew it and why. |
 | `not_withdrawable` | 255 | A withdraw of a run that does not wait in the heavy queue: it holds the turn, its command ran or runs, it ended, it is not heavy, or another checkout started it. Nothing changed, and the run goes on; the message says which. |
+| `light_timeout` | 255 | The command of a run that is not heavy ran for 2 hours, the most such a run holds a slot of the host: the agent interrupted it and gave the slot back. A longer command is a heavy run (`--heavy`, or a pattern of `heavy` in `[host]`), which takes the heavy turn and has no such limit. |
 | `busy` | 75 | A member of a set that takes runs only at once (`idle_only`) had no room for the run now: nothing ran, and the client goes to the next member. |
 | `still_running` | 124 | The run goes on past `--max` of `wait` or `run --max`, or another brd-host of the checkout finishes it; nothing was cancelled. The next `brd-host wait <alias> <run>` waits again. |
 | `lease_failed` | 75 | The lend failed. The message has the error of the pool. |

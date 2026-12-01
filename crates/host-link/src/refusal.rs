@@ -108,6 +108,7 @@ pub enum Code {
   Superseded,
   Withdrawn,
   NotWithdrawable,
+  LightTimeout,
   Busy,
   StillRunning,
   LeaseFailed,
@@ -132,7 +133,7 @@ pub enum Code {
 
 impl Code {
   /// Every code, in the order of the table of the spec
-  pub const ALL: [Self; 47] = [
+  pub const ALL: [Self; 48] = [
     Self::Usage,
     Self::Interrupted,
     Self::Config,
@@ -160,6 +161,7 @@ impl Code {
     Self::Superseded,
     Self::Withdrawn,
     Self::NotWithdrawable,
+    Self::LightTimeout,
     Self::Busy,
     Self::StillRunning,
     Self::LeaseFailed,
@@ -287,6 +289,11 @@ impl Code {
         "not_withdrawable",
         ExitRule::Always(Exit::Refused),
         "A withdraw of a run that does not wait in the heavy queue: it holds the turn, its command ran or runs, it ended, it is not heavy, or another checkout started it. Nothing changed, and the run goes on; the message says which.",
+      ),
+      Self::LightTimeout => (
+        "light_timeout",
+        ExitRule::Always(Exit::Refused),
+        "The command of a run that is not heavy ran for 2 hours, the most such a run holds a slot of the host: the agent interrupted it and gave the slot back. A longer command is a heavy run (`--heavy`, or a pattern of `heavy` in `[host]`), which takes the heavy turn and has no such limit.",
       ),
       Self::Busy => (
         "busy",

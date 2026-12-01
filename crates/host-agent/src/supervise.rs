@@ -33,7 +33,9 @@
 //!    bytes of its stdout and its stderr go to `events.log` as they are, in pieces of at most a line (`read_pieces`).
 //!    When the command exits, the other processes of its group get SIGTERM, and SIGKILL 5 s later. When the supervisor
 //!    sent the group the SIGINT of a cancel or a stop signal, `exit.json` says `cancelled`, whatever code the command
-//!    then exited with; a cancel after the command exited interrupts nothing.
+//!    then exited with; a cancel after the command exited interrupts nothing. The command of a run that is not heavy,
+//!    which holds its slot without the heavy turn, has 2 h (`tuning::light_max`): then its group gets the signals of a
+//!    cancel, and after the stage the run ends with `light_timeout`, so a forgotten diagnostic gives its slot back.
 //! 6. Stage: the patch of the changes of the command, the outputs, and the new entries of each `fetch` directory, into
 //!    the run directory: nothing reads the slot after the run.
 //!
@@ -71,6 +73,7 @@ use host_link::proto::{Phase, RunSpec, Stream};
 use host_link::refusal::{Code, Refusal};
 use lease_pool::host_git::with_first;
 use lease_pool::host_history::SlotRecord;
+use lease_pool::host_runs::span;
 use lease_pool::host_slots::{Lend, LendAnswer, PinnedWait, Queued, SlotCheckout};
 use lease_pool::host_turn::TurnAnswer;
 use std::collections::{BTreeMap, BTreeSet};
@@ -410,13 +413,28 @@ fn steps(context: &Context<'_>, stop: &dyn Fn() -> bool, held: &mut Held) -> Res
   {
     supervisor(&format!("run {}: {refusal}", spec.run));
   }
-  let ran = phases.time("command", || run_group(&spec.command, &slot, &launch, context.log, stop, Stream::Stdout, &mut on_poll));
+  // a run that is not heavy holds its slot without the heavy turn, so its command has a limit
+  let limit = (!spec.heavy).then(tuning::light_max);
+  let ran = phases.time("command", || {
+    run_group(&spec.command, &slot, &launch, context.log, (stop, limit), Stream::Stdout, &mut on_poll)
+  });
   // the command may exit with any code after the SIGINT of a cancel (Bazel 8, 137 after the SIGKILL): the end says it,
   // and a cancel that came after the command exited, while its group ended, interrupted nothing
-  held.command_cancelled = matches!(&ran, Ok(end) if end.interrupted);
+  let interrupted = ran.as_ref().ok().and_then(|end| end.interrupted);
+  held.command_cancelled = interrupted == Some(Interrupt::Stop);
+  let over = match interrupted {
+    Some(Interrupt::Limit(limit)) => Some(limit),
+    _ => None,
+  };
   let measure_ended = Instant::now();
   // a run passed only by an exit 0 of its command that no cancel ended: the walls of the passed runs tell a short command
-  measure_end(context, &of, &mut sampler, sampled_group, matches!(ran, Ok(GroupEnd { code: 0, .. })) && !stop());
+  measure_end(
+    context,
+    &of,
+    &mut sampler,
+    sampled_group,
+    matches!(ran, Ok(GroupEnd { code: 0, interrupted: None })) && !stop(),
+  );
   if !spec.heavy
     && let Err(refusal) = turn::leave(context.home, &spec.run)
   {
@@ -427,7 +445,19 @@ fn steps(context: &Context<'_>, stop: &dyn Fn() -> bool, held: &mut Held) -> Res
   for error in phases.time("stage", || stage_run(context, &slot, &launch, &before)) {
     context.say(&error);
   }
-  Ok(code)
+  match over {
+    Some(limit) => Err(Refusal::new(Code::LightTimeout, light_timeout_message(&spec.run, limit, code))),
+    None => Ok(code),
+  }
+}
+
+/// The message of the refusal `light_timeout` of the run `run`, whose command ran for `limit` and then exited with
+/// `code`: what the agent did, and what a longer command is
+fn light_timeout_message(run: &str, limit: Duration, code: i32) -> String {
+  format!(
+    "the command of run {run} ran for {}, the most a run that is not heavy holds a slot of the host: the agent interrupted it (it exited with {code}; its output is above) and gave the slot back. A longer command is a heavy run, `brd-host run --heavy` or a pattern of `heavy` in `[host]` of `.branchdeck.toml`, which takes the heavy turn and has no such limit",
+    span(limit)
+  )
 }
 
 /// The measure of the command of the run `of`, which ended and `passed` or not: `cores.json` of the run, its line in the
@@ -759,7 +789,7 @@ fn prepare_slot(context: &Context<'_>, slot: &Path, stop: &dyn Fn() -> bool, hel
       continue;
     };
     context.say(&format!("prepare: {} ({why})", step.name));
-    let code = run_group(&step.run, slot, &launch, context.log, stop, Stream::Stderr, &mut |_| {})?.code;
+    let code = run_group(&step.run, slot, &launch, context.log, (stop, None), Stream::Stderr, &mut |_| {})?.code;
     if stop() {
       return Ok(None);
     }
@@ -940,15 +970,15 @@ pub(crate) fn wait_for_pack(
 }
 
 /// Runs `argv` in the slot root, in its own process group, with the environment and the niceness of `launch`, and
-/// answers its exit code and whether a stop interrupted it. The bytes of its stdout go to `events.log` as events of
-/// `stdout`, and of its stderr as stderr events, each pipe a source of its own. The other processes of the group end
-/// before the answer
+/// answers its exit code and what interrupted it: a stop, or `limit` past its start, which gets the SIGINT, the SIGINT
+/// again and the SIGKILL of a stop. The bytes of its stdout go to `events.log` as events of `stdout`, and of its stderr
+/// as stderr events, each pipe a source of its own. The other processes of the group end before the answer
 fn run_group(
   argv: &[String],
   slot: &Path,
   launch: &Launch,
   log: &Arc<EventLog>,
-  stop: &dyn Fn() -> bool,
+  (stop, limit): (&dyn Fn() -> bool, Option<Duration>),
   stdout: Stream,
   on_poll: &mut dyn FnMut(u32),
 ) -> Result<GroupEnd, Refusal> {
@@ -972,6 +1002,7 @@ fn run_group(
     .spawn()
     .map_err(|error| Refusal::new(Code::SpawnFailed, format!("cannot start `{program}` in {}: {error}", slot.display())))?;
   let group = child.id();
+  let started = Instant::now();
   let (done, readers) = mpsc::channel();
   for (stream, pipe) in [
     (stdout, child.stdout.take().map(|pipe| Box::new(pipe) as Box<dyn Read + Send>)),
@@ -1002,12 +1033,26 @@ fn run_group(
         return Err(Refusal::new(Code::AgentError, format!("cannot wait for `{program}`: {error}")));
       }
     }
-    if interrupted.is_none() && stop() {
+    let by = if interrupted.is_some() {
+      None
+    } else if stop() {
+      Some(Interrupt::Stop)
+    } else {
+      limit.filter(|limit| started.elapsed() >= *limit).map(Interrupt::Limit)
+    };
+    if let Some(by) = by {
+      if let Interrupt::Limit(limit) = by {
+        log.line(
+          Stream::Stderr,
+          &format!("{SAY}the command ran for {}, the most of a run that is not heavy; SIGINT", span(limit)),
+        );
+      }
       sys::signal_group(group, libc::SIGINT);
       interrupted = Some(Interrupted {
         at: Instant::now(),
         clock: start_clock(),
         repeated: false,
+        by,
       });
     }
     if let Some(interrupt) = interrupted.as_mut()
@@ -1037,15 +1082,23 @@ fn run_group(
   }
   Ok(GroupEnd {
     code: status.map_or(128 + libc::SIGKILL, exit_code),
-    interrupted: interrupted.is_some(),
+    interrupted: interrupted.map(|interrupted| interrupted.by),
   })
 }
 
-/// How a command of [`run_group`] ended: its exit code, and whether the supervisor sent its group the SIGINT of a stop
-/// while it ran
+/// How a command of [`run_group`] ended: its exit code, and why the supervisor sent its group a SIGINT while it ran
 struct GroupEnd {
   code: i32,
-  interrupted: bool,
+  interrupted: Option<Interrupt>,
+}
+
+/// Why the supervisor interrupted a command group
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Interrupt {
+  /// A cancel, or a stop signal of the supervisor
+  Stop,
+  /// The command ran for its limit, the one of a run that is not heavy (`tuning::light_max`)
+  Limit(Duration),
 }
 
 /// The status of `child` within `deadline`, or `None`
@@ -1069,6 +1122,7 @@ struct Interrupted {
   clock: Option<StartClock>,
   /// The processes that started as it came got it again (`interrupt_newcomers`)
   repeated: bool,
+  by: Interrupt,
 }
 
 /// Sends SIGINT again to each process of the command group `group` that started as or after the SIGINT of a cancel at

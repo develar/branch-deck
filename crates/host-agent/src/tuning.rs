@@ -99,6 +99,18 @@ pub(crate) fn heavy_wait() -> Duration {
   from_env("BD_HOST_TEST_HEAVY_WAIT_MS", Duration::from_hours(2))
 }
 
+/// How long the command of a run that is not heavy may run before the supervisor interrupts it and the run ends with
+/// `light_timeout`, so a run that holds a slot of the host without the heavy turn gives it back:
+/// `BD_HOST_TEST_LIGHT_MAX_MS`, else [`LIGHT_MAX`]
+pub(crate) fn light_max() -> Duration {
+  from_env("BD_HOST_TEST_LIGHT_MAX_MS", LIGHT_MAX)
+}
+
+/// The longest command of a run that is not heavy: 2 h. Of the 2 001 runs that are not heavy in the history of the Studio up to
+/// 2026-12-02 the longest command ran 80 min, and none ran 2 h, while two diagnostic `find` runs of 2026-12-01 held two of
+/// the four slots of accio for more than 5 h at 0 cores
+pub(crate) const LIGHT_MAX: Duration = Duration::from_hours(2);
+
 /// How long a run waits for the pack of its commit: `BD_HOST_TEST_PACK_WAIT_MS`, else [`PACK_WAIT_SECONDS`]
 pub(crate) fn pack_wait() -> Duration {
   from_env("BD_HOST_TEST_PACK_WAIT_MS", Duration::from_secs(PACK_WAIT_SECONDS))

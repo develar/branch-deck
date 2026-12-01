@@ -122,7 +122,8 @@ holder and each waiting run with their times. A waiting run keeps its place whil
 `abandoned` (exit 75), as its client is gone: start it again only if you still want it, never locally as a plain
 command, as under the load of this machine its tests fail on timeouts. An agent before `abandoned` ends a wait of 2 h
 with `heavy_timeout`; read `brd-host runs <host>` and run it again later, or through a set of hosts. A run that is not
-heavy runs at once.
+heavy runs at once, and its command gets 2 h: then the host interrupts it, gives its slot back and ends it with
+`light_timeout`, so run a longer command with `--heavy`.
 
 ### A set of hosts
 
@@ -247,6 +248,7 @@ have started, a dry run that starts nothing. Read it before you guess why heavy 
 | 75 with `busy` | Every member of the set that it tried took runs only at once and had no room: nothing ran anywhere. A single `busy` line is no end: the set goes on to its next member by itself. | Run it to the set again later; never as a plain command here. |
 | 124 with `still_running` | `brd-host wait` or `run --max` passed its `--max`; the run goes on, and nothing was cancelled. | `brd-host wait <host> <run>` again. A command that itself exits 124 has no `still_running` line. |
 | 130 | Ctrl+C before the command, or a second Ctrl+C. | Before the command, nothing ran. After a second Ctrl+C, the run goes on: `brd-host follow <host> <run>` shows its end. |
+| 255 with `light_timeout` | The command of a run that is not heavy ran for 2 hours: the host interrupted it and gave its slot back. | Run it again with `--heavy` only if it needs that long. |
 | 255 with `unknown_run` | The run started and is gone on the host. Whether its command ran is unknown. | Never rerun it locally on your own. Tell the user. |
 | 255, any other | The link broke after the start, the fetch or the changes failed, or a request other than a run failed. | Read the message. A lost run goes on: `brd-host follow`. |
 | 2 | A usage error. | Fix the command line. |
@@ -376,6 +378,7 @@ A refusal says `brd-host: <code>: <message>` on stderr. Give the message to the 
 | `no_slots` | The host keeps no slot for the repository: nothing ran. Exit 75: run on another host or locally, and tell the user the command of the message that raises the limit. |
 | `abandoned` | No client followed, watched or asked for the heavy run for 2 hours while it waited: nothing ran. Exit 75, but never run it locally; run it again only if it is still wanted. |
 | `heavy_timeout` | An agent before `abandoned`: other heavy runs held the heavy turn for 2 hours. Exit 75, but never run it locally: `brd-host runs <host>`, then run it again later. |
+| `light_timeout` | The command of a run that is not heavy ran for 2 hours: the host interrupted it and gave its slot back. Exit 255; a longer command is a heavy run, `--heavy`. |
 | `superseded` | A later heavy run of the same checkout and command, or of another commit with the same measures (the gate of an amended head), replaced it while it waited: nothing ran. Exit 75, but never run it again: wait for the later run that the message names. |
 | `withdrawn` | Its checkout withdrew it while it waited (`brd-host withdraw`): nothing ran. Exit 75, but never run it again: the message names who withdrew it and why. |
 | `not_withdrawable` | The withdraw changed nothing: the run holds the turn, ran, ended, is not heavy, or another checkout started it. The run goes on. |

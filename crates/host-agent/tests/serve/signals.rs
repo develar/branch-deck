@@ -3,7 +3,7 @@
 //! and SIGKILL, and a run whose supervisor is killed ends for a cancel and a follow
 
 use super::{World, eventually, process_alive, wait_for};
-use host_link::proto::{Reply, Request};
+use host_link::proto::{Reply, Request, RunSpec};
 use pretty_assertions::assert_eq;
 use std::fs;
 use std::process::Command;
@@ -78,6 +78,41 @@ fn a_command_that_ignores_sigint_gets_sigkill_after_the_grace_time() {
   assert_eq!(followed.end, Reply::Exit { code: 128 + 9 }, "{}", agent.dump("2-1"));
   assert!(followed.has_line("brd-host: the command did not end 500 ms after SIGINT; SIGKILL"), "{followed:?}");
   assert_eq!(cancelled(&world, "2-1"), Some(true));
+}
+
+/// The command of a run that is not heavy holds its slot without the heavy turn, so past its limit it gets the SIGINT of
+/// a cancel and the run ends with `light_timeout`, after the stage, without `cancelled`; the slot goes back, and the
+/// heavy run that waited for it runs past the same time to its end
+#[test]
+fn a_command_that_is_not_heavy_is_interrupted_at_its_limit_and_its_slot_goes_back() {
+  let world = World::new(1, &[]);
+  let agent = world.serve_with(&[("BD_HOST_TEST_LIGHT_MAX_MS", "1000"), ("BD_HOST_TEST_CORES", "20"), ("BD_HOST_TEST_GROUP_TERM_MS", "100")]);
+  agent.start(world.spec("6-1", &format!("trap 'echo interrupted; exit 7' INT; echo ready; {LOOP} & wait")));
+  agent.follow_until("6-1", "ready");
+  let heavy = RunSpec {
+    heavy: true,
+    ..world.spec("6-2", "sleep 2; echo heavy done")
+  };
+  agent.start(heavy);
+  let followed = agent.follow("6-1");
+  assert_eq!(
+    followed.end,
+    Reply::Refused {
+      code: "light_timeout".to_owned(),
+      message: "the command of run 6-1 ran for 1 s, the most a run that is not heavy holds a slot of the host: the agent interrupted it (it exited with 7; its output is above) and gave the slot back. A longer command is a heavy run, `brd-host run --heavy` or a pattern of `heavy` in `[host]` of `.branchdeck.toml`, which takes the heavy turn and has no such limit".to_owned(),
+    },
+    "{}",
+    agent.dump("6-1")
+  );
+  assert!(
+    followed.has_line("brd-host: the command ran for 1 s, the most of a run that is not heavy; SIGINT"),
+    "{followed:?}"
+  );
+  assert!(followed.has_line("interrupted"), "{followed:?}");
+  assert_eq!(cancelled(&world, "6-1"), None, "no cancel interrupted it");
+  let heavy = agent.follow("6-2");
+  assert_eq!(heavy.end, Reply::Exit { code: 0 }, "{}", agent.dump("6-2"));
+  assert!(heavy.has_line("heavy done"), "{heavy:?}");
 }
 
 /// `cancelled` of `exit.json` of the run `run`: `None` while the file says none

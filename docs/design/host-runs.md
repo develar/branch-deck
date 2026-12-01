@@ -1000,6 +1000,14 @@ the `brd lease host …` and `brd host …` commands of brd were removed.
     of the group, as a head waits for hours behind hour-long holders and tells no orphan from a live client; no bound
     at all, as an orphan outside a lease would run once for nobody.
 
+18. **Decision**: The command of a run that is not heavy has 2 h, then the supervisor interrupts it as a cancel does
+    and the run ends with `light_timeout` (2026-12-02).
+    **Rationale**: Such a run holds a host slot without the heavy turn, so nothing but its end gave the slot back: two
+    diagnostic `find` runs held two of the four slots of accio for more than 5 h at 0 cores while an edit-loop waited.
+    Of 2 001 such runs in the Studio's history the longest ran 80 min. Rejected: no slot for a run that needs no
+    checkout, as the agent cannot tell such a command from one that reads the tree; a bound by idle cores, as a run
+    that waits for a lock or the network is idle and still wanted. A longer command is a heavy run.
+
 ## Alternatives Considered
 
 - **Borrow only** (revision 3): brd gets `brd lease borrow`, and yonder stays as it is.
