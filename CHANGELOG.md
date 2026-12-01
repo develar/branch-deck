@@ -1,5 +1,25 @@
 # Changelog
 
+## [1.35.0](https://github.com/develar/branch-deck/compare/v1.34.0...v1.35.0) (2026-12-01)
+
+
+### Features
+
+* **brd-host:** a waiting heavy run lasts while a client is in contact with it, and only one without a contact for 2 h ends abandoned ([a38b964](https://github.com/develar/branch-deck/commit/a38b9649c412b7a25975eddc7517b317d755ba90))
+* **brd-host:** an address whose client passed a handshake gets 64 handshakes at a time for an hour, not 8 ([f14ad0f](https://github.com/develar/branch-deck/commit/f14ad0f459fbd9cfe23ae18243b73dfdaca719c6))
+* **brd-host:** brd-host wait watches its run on one connection that the agent holds until the end, not a new connection every 5 s ([d4def52](https://github.com/develar/branch-deck/commit/d4def52fc3ed76eea7e9b3d60ccbf7d76d575d21))
+* **brd-host:** brd-host withdraw takes a waiting heavy run of its checkout out of the queue, and it ends with withdrawn ([28e1a0f](https://github.com/develar/branch-deck/commit/28e1a0f3a25c8b0d9a89909bfe18ca2c7b998382))
+* **brd-host:** the agent logs each heartbeat that goes out more than 30 s late, with the run or request and its client ([361aa66](https://github.com/develar/branch-deck/commit/361aa66d7df9935b1a65644ffceac9ea32ce6008))
+* **patronus:** the new Patronus API is the only one: its switch and the requests of each build are gone ([c41f225](https://github.com/develar/branch-deck/commit/c41f2256c599b9487974d96a73683f2792cb0dee))
+
+
+### Bug Fixes
+
+* **bd-host:** the CLI tests drain the stdout and stderr of each client they spawn, so a pipe they read late never blocks its follow ([44c2e30](https://github.com/develar/branch-deck/commit/44c2e3048c45e2aaafec8ce5e4bccd5216c42951)), closes [#295](https://github.com/develar/branch-deck/issues/295)
+* **bd:** the app and brd raise their open-files limit before any git ([6dc9244](https://github.com/develar/branch-deck/commit/6dc92447ee95bc5162a1ff48e65cb0d8d7b1c6e0))
+* **brd-host:** the agent reads and writes the disk of every request on the blocking pool, so no heartbeat of a follow waits for a slow disk ([acdb362](https://github.com/develar/branch-deck/commit/acdb362e1dc8fa7efa242fcf886871d8d8c7cfa3))
+* **landed:** a push of the branch itself is reported as landed ([b1e0200](https://github.com/develar/branch-deck/commit/b1e0200eebcca558f76e163aded77aaa6c030824))
+
 ## [1.34.0](https://github.com/develar/branch-deck/compare/v1.33.0...v1.34.0) (2026-12-01)
 
 
