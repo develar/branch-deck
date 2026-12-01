@@ -230,29 +230,52 @@ fn search_replays(n: usize) -> usize {
   usize::try_from(n.next_power_of_two().trailing_zeros()).unwrap()
 }
 
+/// The update of `n` local commits whose commit `conflict_at` conflicts finds it with a binary search, and its
+/// `--continue` replays the rest once
 #[cfg(unix)]
-#[test_log::test]
-fn the_first_conflict_is_found_with_a_binary_search() {
-  for (n, conflict_at) in [(1, 1), (10, 7), (10, 1), (10, 10)] {
-    let (upstream, clone) = clone_with_commits(n, conflict_at);
-    // the replays of the session alone: the check replays the commits once more to resolve them by words
-    append_config(clone.path(), &[("branchdeck.resolveByWords", "false")]);
-    let wrapped = Wrapped::new(&clone, "");
-    let (exit_code, round) = wrapped.run(&["update"]);
-    assert_eq!(exit_code, 1, "{round}");
-    assert_eq!((&round["session"]["replayed"], &round["session"]["total"]), (&json!(conflict_at - 1), &json!(n)), "{round}");
-    assert_eq!(round["session"]["commit"]["subject"], json!(format!("(auth) Commit {conflict_at}")));
-    // the replay of the check and its search for the first conflict, then one replay of the commits before it in the
-    // session, which opens the round there without a search of its own
-    assert!(wrapped.count("replay") <= 2 + search_replays(n), "{n}/{conflict_at}: {} replays", wrapped.count("replay"));
+fn assert_the_first_conflict_is_found(n: usize, conflict_at: usize) {
+  let (upstream, clone) = clone_with_commits(n, conflict_at);
+  // the replays of the session alone: the check replays the commits once more to resolve them by words
+  append_config(clone.path(), &[("branchdeck.resolveByWords", "false")]);
+  let wrapped = Wrapped::new(&clone, "");
+  let (exit_code, round) = wrapped.run(&["update"]);
+  assert_eq!(exit_code, 1, "{round}");
+  assert_eq!((&round["session"]["replayed"], &round["session"]["total"]), (&json!(conflict_at - 1), &json!(n)), "{round}");
+  assert_eq!(round["session"]["commit"]["subject"], json!(format!("(auth) Commit {conflict_at}")));
+  // the replay of the check and its search for the first conflict, then one replay of the commits before it in the
+  // session, which opens the round there without a search of its own
+  assert!(wrapped.count("replay") <= 2 + search_replays(n), "{n}/{conflict_at}: {} replays", wrapped.count("replay"));
 
-    std::fs::write(edit_of(&round, "shared.txt"), "one\ntheirs\nmine\nthree\n").unwrap();
-    let (exit_code, done) = wrapped.run(&["update", "--continue"]);
-    assert_eq!((exit_code, &done["state"], &done["replayed"]), (0, &json!("rebase"), &json!(n)), "{done}");
-    // one replay of the rest, none after the last commit
-    assert_eq!(wrapped.count("replay"), usize::from(conflict_at < n));
-    assert_eq!(git(&clone, &["rev-list", "--count", &format!("{}..HEAD", upstream.head())]), n.to_string());
-    assert_eq!(worktree_status(&clone), "");
+  std::fs::write(edit_of(&round, "shared.txt"), "one\ntheirs\nmine\nthree\n").unwrap();
+  let (exit_code, done) = wrapped.run(&["update", "--continue"]);
+  assert_eq!((exit_code, &done["state"], &done["replayed"]), (0, &json!("rebase"), &json!(n)), "{done}");
+  // one replay of the rest, none after the last commit
+  assert_eq!(wrapped.count("replay"), usize::from(conflict_at < n));
+  assert_eq!(git(&clone, &["rev-list", "--count", &format!("{}..HEAD", upstream.head())]), n.to_string());
+  assert_eq!(worktree_status(&clone), "");
+}
+
+/// A test per place of the conflict: they share nothing, so each runs beside the others
+#[cfg(unix)]
+mod the_first_conflict_is_found_with_a_binary_search {
+  #[test_log::test]
+  fn in_a_single_commit() {
+    super::assert_the_first_conflict_is_found(1, 1);
+  }
+
+  #[test_log::test]
+  fn in_the_middle_of_ten() {
+    super::assert_the_first_conflict_is_found(10, 7);
+  }
+
+  #[test_log::test]
+  fn at_the_first_of_ten() {
+    super::assert_the_first_conflict_is_found(10, 1);
+  }
+
+  #[test_log::test]
+  fn at_the_last_of_ten() {
+    super::assert_the_first_conflict_is_found(10, 10);
   }
 }
 
