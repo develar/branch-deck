@@ -371,6 +371,18 @@ impl Channel {
     Ok(total)
   }
 
+  /// Queues `bytes` as the next chunk of a byte stream that [`Self::end_stream`] completes, without a flush: a stream
+  /// whose reads happen elsewhere, such as on the blocking pool of an agent, so no read of a disk holds the task that
+  /// writes it
+  pub async fn queue_chunk(&mut self, bytes: &[u8]) -> Result<(), LinkError> {
+    self.feed(Out::Bytes(bytes)).await
+  }
+
+  /// Completes the byte stream of the chunks that [`Self::queue_chunk`] queued, without a flush
+  pub async fn end_stream(&mut self) -> Result<(), LinkError> {
+    self.feed(Out::End).await
+  }
+
   /// Writes the buffer to TLS, and flushes TLS, within the write deadline.
   pub async fn flush(&mut self) -> Result<(), LinkError> {
     within(self.write_deadline, self.framed.flush()).await

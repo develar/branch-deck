@@ -11,7 +11,7 @@
 use crate::files::append_private;
 use crate::log::log;
 use crate::run::{ExitRecord, KEPT_FORGOTTEN, KeptLog, LogCut, RunDir, SUPERVISOR_LOG, epoch_ms, is_line_start, read_events_in};
-use crate::serve::{Agent, blocking, check_affinity, check_group, check_measure_class, with_heartbeats};
+use crate::serve::{Agent, blocking, check_affinity, check_group, check_measure_class};
 use crate::watch::Watch;
 use crate::{admit, cleanup, sys, tuning};
 use git_ops::revs::is_object_id;
@@ -25,6 +25,7 @@ use std::os::fd::{AsFd, AsRawFd, RawFd};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, SystemTime};
 use sync_utils::child_process::windowless_command;
@@ -82,17 +83,17 @@ impl Agent {
 
   /// Answers `Request::Start`: the start, and for a run of `RunSpec::admit_now` the decision of its supervisor, with
   /// heartbeats while it comes (`admit::wait_for_decision`)
-  pub(crate) async fn start_request(&self, channel: &mut Channel, spec: &RunSpec) -> Result<(), LinkError> {
-    let started = match self.start(spec) {
-      Ok(reply) if spec.admit_now => match self.runs().get(&spec.run) {
-        Ok(run) => {
-          let decided = with_heartbeats(channel, &mut || {}, blocking(move || admit::wait_for_decision(&run, admit::DECIDE_WAIT))).await?;
-          decided.map(|()| reply)
+  pub(crate) async fn start_request(self: &Arc<Self>, channel: &mut Channel, spec: &RunSpec) -> Result<(), LinkError> {
+    let spec = spec.clone();
+    let started = self
+      .off_worker(channel, move |agent| {
+        let reply = agent.start(&spec)?;
+        if spec.admit_now {
+          admit::wait_for_decision(&agent.runs().get(&spec.run)?, admit::DECIDE_WAIT)?;
         }
-        Err(refusal) => Err(refusal),
-      },
-      started => started,
-    };
+        Ok(reply)
+      })
+      .await?;
     match started {
       Ok(reply) => channel.send(&reply).await,
       Err(refusal) => channel.send(&Reply::of_refusal(&refusal)).await,
@@ -130,34 +131,13 @@ impl Agent {
   /// exit code or the refusal. The follow reads the log that it opened: a forget that cuts the log meanwhile renames
   /// another file over it. Offsets are those of the log before a cut, so a client that follows again goes on where it
   /// was: a follow of the cut log maps `offset` into it and each end out of it (`LogCut`)
-  pub(crate) async fn follow(&self, channel: &mut Channel, run: &str, offset: u64) -> Result<(), LinkError> {
-    let run = match self.runs().get(run) {
-      Ok(run) => run,
+  pub(crate) async fn follow(self: &Arc<Self>, channel: &mut Channel, run: &str, offset: u64) -> Result<(), LinkError> {
+    let run_id = run.to_owned();
+    let opened = self.off_worker(channel, move |agent| open_log(agent, &run_id, offset)).await?;
+    let (run, log, cut, offset) = match opened {
+      Ok(opened) => opened,
       Err(refusal) => return channel.send(&Reply::of_refusal(&refusal)).await,
     };
-    let opened = File::open(run.events_path()).and_then(|file| {
-      let ino = file.metadata()?.ino();
-      // read after the open: a forget records its cut before the rename, so a cut log has its record
-      let cut = match run.kept_log()? {
-        Some(KeptLog::Cut(cut)) if cut.ino == ino => Some(cut),
-        _ => None,
-      };
-      Ok((file, cut))
-    });
-    let (mut log, cut) = match opened {
-      Ok(opened) => opened,
-      Err(error) => return channel.send(&Reply::refused(Code::AgentError, format!("cannot read the log: {error}"))).await,
-    };
-    let offset = cut.map_or(offset, |cut| cut.into_cut(offset));
-    match is_line_start(&mut log, offset) {
-      Ok(true) => {}
-      Ok(false) => {
-        return channel
-          .send(&Reply::refused(Code::BadRequest, format!("the offset {offset} is not the start of a line of the log")))
-          .await;
-      }
-      Err(error) => return channel.send(&Reply::refused(Code::AgentError, format!("cannot read the log: {error}"))).await,
-    }
     channel.set_write_deadline(WRITE_DEADLINE);
     let started_ms = run.started_ms();
     let (batches, mut received) = mpsc::channel::<Vec<Reply>>(FOLLOW_BATCHES);
@@ -220,33 +200,18 @@ impl Agent {
 
   /// Sends each staged file of an ended run, then the counts. The files go into the buffer of the channel, and only the
   /// counts flush it, so many small files share a few TLS records
-  pub(crate) async fn fetch(&self, channel: &mut Channel, run_id: &str) -> Result<(), LinkError> {
-    let run = match self.runs().get(run_id) {
-      Ok(run) => run,
+  pub(crate) async fn fetch(self: &Arc<Self>, channel: &mut Channel, run_id: &str) -> Result<(), LinkError> {
+    let id = run_id.to_owned();
+    let staged = self.off_worker(channel, move |agent| staged_of(agent, &id)).await?;
+    let (run, files) = match staged {
+      Ok(staged) => staged,
       Err(refusal) => return channel.send(&Reply::of_refusal(&refusal)).await,
-    };
-    match run.exit() {
-      Ok(Some(_)) => {}
-      Ok(None) => {
-        return channel
-          .send(&Reply::refused(Code::BadRequest, format!("the run {run_id} goes on; fetch its files after its end")))
-          .await;
-      }
-      Err(error) => return channel.send(&Reply::refused(Code::AgentError, format!("cannot read the end of the run: {error}"))).await,
-    }
-    if run.is_forgotten() {
-      return channel
-        .send(&Reply::refused(Code::BadRequest, format!("the run {run_id} was forgotten: its files are gone")))
-        .await;
-    }
-    let files = match run_files(&run) {
-      Ok(files) => files,
-      Err(error) => return channel.send(&Reply::refused(Code::AgentError, format!("cannot read the stage: {error}"))).await,
     };
     channel.set_write_deadline(WRITE_DEADLINE);
     let (mut count, mut bytes) = (0u64, 0u64);
     for staged in files {
-      let (file, size) = match open_regular(&staged.path) {
+      let path = staged.path.clone();
+      let (chunks, size) = match blocking(move || read_in_chunks(&path)).await? {
         Ok(opened) => opened,
         Err(error) => {
           return channel
@@ -262,7 +227,10 @@ impl Agent {
           kind: staged.kind,
         })
         .await?;
-      let sent = channel.queue_stream(&mut file.take(size), &mut |_| {}).await?;
+      let sent = match queue_chunks(channel, chunks, size).await? {
+        Ok(sent) => sent,
+        Err(error) => return Err(LinkError::Io(error)),
+      };
       if sent != size {
         return channel
           .send(&Reply::refused(
@@ -275,8 +243,9 @@ impl Agent {
       count += 1;
     }
     // the bytes of each fetch of the run, for its line in the history
-    if let Err(error) = run.add_fetched_bytes(bytes) {
-      log(&format!("cannot count the fetch of {}: {error}", run.path().display()));
+    let counted = blocking(move || run.add_fetched_bytes(bytes).map_err(|error| (run.path().display().to_string(), error))).await?;
+    if let Err((path, error)) = counted {
+      log(&format!("cannot count the fetch of {path}: {error}"));
     }
     channel.send(&Reply::Fetched { files: count, bytes }).await
   }
@@ -317,6 +286,11 @@ impl Agent {
   /// without the gone runs. A heavy turn that cannot be read is left out, and the log says why. A run that lost its
   /// supervisor ends first, as for a follow: it never reads as going on
   pub(crate) fn list_runs(&self, only: Option<&str>) -> Reply {
+    if let Some(hold) = tuning::runs_hold() {
+      while hold.exists() {
+        thread::sleep(HOLD_POLL);
+      }
+    }
     let runs = match only {
       Some(run) => self.runs().get(run).into_iter().collect(),
       None => self.runs().list(),
@@ -331,6 +305,94 @@ impl Agent {
         .ok(),
     }
   }
+}
+
+/// The run `run_id` and its log, opened for a follow from `offset`, on the blocking pool ([`Agent::off_worker`]): the
+/// run, the log, its cut, and the offset in it; else the refusal
+fn open_log(agent: &Agent, run_id: &str, offset: u64) -> Result<(RunDir, File, Option<LogCut>, u64), Refusal> {
+  let run = agent.runs().get(run_id)?;
+  let unreadable = |error: io::Error| Refusal::new(Code::AgentError, format!("cannot read the log: {error}"));
+  let file = File::open(run.events_path()).map_err(unreadable)?;
+  let ino = file.metadata().map_err(unreadable)?.ino();
+  // read after the open: a forget records its cut before the rename, so a cut log has its record
+  let cut = match run.kept_log().map_err(unreadable)? {
+    Some(KeptLog::Cut(cut)) if cut.ino == ino => Some(cut),
+    _ => None,
+  };
+  let offset = cut.map_or(offset, |cut| cut.into_cut(offset));
+  let mut file = file;
+  if !is_line_start(&mut file, offset).map_err(unreadable)? {
+    return Err(Refusal::new(Code::BadRequest, format!("the offset {offset} is not the start of a line of the log")));
+  }
+  Ok((run, file, cut, offset))
+}
+
+/// The ended run `run_id` and the files of its stage, on the blocking pool ([`Agent::off_worker`]); else the refusal: a run that goes on, one that was forgotten, a stage that cannot be read
+fn staged_of(agent: &Agent, run_id: &str) -> Result<(RunDir, Vec<StagedFile>), Refusal> {
+  let run = agent.runs().get(run_id)?;
+  match run.exit() {
+    Ok(Some(_)) => {}
+    Ok(None) => return Err(Refusal::new(Code::BadRequest, format!("the run {run_id} goes on; fetch its files after its end"))),
+    Err(error) => return Err(Refusal::new(Code::AgentError, format!("cannot read the end of the run: {error}"))),
+  }
+  if run.is_forgotten() {
+    return Err(Refusal::new(Code::BadRequest, format!("the run {run_id} was forgotten: its files are gone")));
+  }
+  let files = run_files(&run).map_err(|error| Refusal::new(Code::AgentError, format!("cannot read the stage: {error}")))?;
+  Ok((run, files))
+}
+
+/// How many chunks of a staged file wait for their send
+const FILE_CHUNKS: usize = 4;
+
+/// The bytes of a chunk of a staged file that one read takes
+const FILE_CHUNK: usize = 256 * 1024;
+
+/// Opens the regular file `path` ([`open_regular`]) and reads it on a thread of the blocking pool into chunks of at most
+/// [`FILE_CHUNK`] bytes, up to the size of the open: the chunks, and that size. A read that fails ends the chunks with
+/// its error
+fn read_in_chunks(path: &Path) -> io::Result<(mpsc::Receiver<io::Result<Vec<u8>>>, u64)> {
+  let (file, size) = open_regular(path)?;
+  let (chunks, received) = mpsc::channel(FILE_CHUNKS);
+  tokio::task::spawn_blocking(in_current_span(move || {
+    let mut file = file.take(size);
+    loop {
+      let mut chunk = vec![0u8; FILE_CHUNK];
+      let read = match file.read(&mut chunk) {
+        Ok(0) => return,
+        Ok(read) => read,
+        Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+        Err(error) => {
+          let _ = chunks.blocking_send(Err(error));
+          return;
+        }
+      };
+      chunk.truncate(read);
+      // the send fails once the connection is gone: the read ends
+      if chunks.blocking_send(Ok(chunk)).is_err() {
+        return;
+      }
+    }
+  }));
+  Ok((received, size))
+}
+
+/// Queues the chunks of a staged file as one byte stream of `channel`, as they come: the reads stay on the blocking
+/// pool. Answers the count of bytes, or the error of a read
+async fn queue_chunks(channel: &mut Channel, mut chunks: mpsc::Receiver<io::Result<Vec<u8>>>, size: u64) -> Result<io::Result<u64>, LinkError> {
+  let mut sent = 0u64;
+  while let Some(chunk) = chunks.recv().await {
+    match chunk {
+      Ok(chunk) => {
+        channel.queue_chunk(&chunk).await?;
+        sent += chunk.len() as u64;
+      }
+      Err(error) => return Ok(Err(error)),
+    }
+  }
+  debug_assert!(sent <= size, "a read past the size of the open");
+  channel.end_stream().await?;
+  Ok(Ok(sent))
 }
 
 /// The log that a follow opened, and its cut when it is the cut log of a forgotten run

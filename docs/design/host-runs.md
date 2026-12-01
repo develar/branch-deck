@@ -84,7 +84,12 @@ it, byte for byte, so the schema stayed 1 and an agent of an older build took th
 - **The agent** (`serve`) runs a multi-thread runtime: a task per connection, the TLS accept under the deadline of the
   handshake, the blocking work (git, the walks of the disk, the reads of a follow) on the blocking pool while the task
   sends the heartbeats. A follow reads the run files on a blocking task, which hands each batch of replies to the
-  task of the connection through a channel. The keeper, the cleanup and the other loops of `serve` stay threads.
+  task of the connection through a channel. Every request that reads or writes the disk answers on the blocking pool
+  too, with heartbeats meanwhile (`Agent::off_worker`): `Runs`, `Slots`, `Cancel`, `Forget`, `Withdraw`, the start of
+  a run, the open of the log of a follow, and the stage and each read of a fetch (`queue_chunk`). On 2026-12-01 the
+  follows of the clients of a loaded Studio went 120 s without a heartbeat, beside the `Runs` that each `brd-host
+  wait` asks every 5 s and that read every kept run on a worker; a read of the disk on a worker holds each task of that
+  worker, a heartbeat among them. The keeper, the cleanup and the other loops of `serve` stay threads.
 - **The tests** of the channel and of the client run on paused time (`#[tokio::test(start_paused = true)]`) over pipes in
   memory (`tokio::io::duplex`; `MemoryNet` of the fake agent of `host-client`): a deadline passes exactly when
   nothing else can go on, and no test waits for the clock. The process tests of the agent run a real `serve` in real

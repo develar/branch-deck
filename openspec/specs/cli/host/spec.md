@@ -282,6 +282,13 @@ dead.
   [@test] crates/host-agent/tests/serve/lend.rs (`a_have_sends_heartbeats_while_it_waits_for_an_upgrade_of_git`)
   [@test] crates/host-client/src/run_test.rs (`heartbeats_keep_a_waiting_request_alive`)
 
+#### Scenario: A request beside one that reads a slow disk
+- **WHEN** a `Runs`, `Slots`, `Cancel`, `Forget`, `Withdraw`, start, follow or fetch reads a disk that a loaded host
+  holds, on an agent of one worker thread
+- **THEN** it reads on the blocking pool and heartbeats meanwhile, and a follow beside it gets its heartbeats every 15 s
+  all the while
+  [@test] crates/host-agent/tests/serve/follow.rs (`a_follow_keeps_its_heartbeats_while_a_runs_waits_for_the_disk`)
+
 ### Requirement: The link: The handshakes of the agent have a deadline and a cap
 
 A TLS handshake MUST have 3 s in all. The agent MUST take at most 128 handshakes at a time and 8 of one peer

@@ -263,3 +263,55 @@ fn a_follow_across_the_forget_that_cuts_the_log_keeps_its_bytes_and_its_offsets(
   // from the start: the same
   assert_eq!(agent.pieces_from("30-1", 0), resumed);
 }
+
+/// A `Runs` that a slow disk holds never holds the follows beside it: on an agent of one worker thread, a follow of a
+/// quiet run gets its heartbeats while a `Runs` waits for its hold, and the `Runs` answers once it is released. An answer
+/// that read the disk on the worker held the one worker, and no heartbeat of the follow went out until it ended, as 120 s
+/// of a loaded host cut the follows of its clients
+#[test]
+fn a_follow_keeps_its_heartbeats_while_a_runs_waits_for_the_disk() {
+  let world = World::new(1, &[]);
+  let hold = world.home.path().join("runs-hold");
+  let agent = world.serve_with(&[
+    ("BD_HOST_TEST_WORKERS", "1"),
+    ("BD_HOST_TEST_HEARTBEAT_MS", "100"),
+    ("BD_HOST_TEST_RUNS_HOLD", hold.to_str().expect("a text path")),
+  ]);
+  let gate = world.home.path().join("gate");
+  agent.start(world.spec("40-1", &format!("echo started; {}", wait_for(&gate))));
+  let mut follow = agent.ask(&Request::Follow {
+    run: "40-1".to_owned(),
+    offset: 0,
+  });
+  loop {
+    if let Reply::Output { piece, .. } = follow.recv::<Reply>().expect("a reply")
+      && piece.text == "started"
+    {
+      break;
+    }
+  }
+  fs::write(&hold, "").expect("the hold");
+  let runs = thread::scope(|scope| {
+    let held = scope.spawn(|| agent.reply_beating(&Request::Runs { run: None }, &mut |_| {}));
+    let started = std::time::Instant::now();
+    let mut beats = 0;
+    while beats < 10 {
+      match follow.recv::<Reply>().expect("a heartbeat while the Runs waits") {
+        Reply::Heartbeat { .. } => beats += 1,
+        other => panic!("{other:?}"),
+      }
+    }
+    assert!(!held.is_finished(), "the Runs still waits for its hold after {} ms", started.elapsed().as_millis());
+    sync_utils::fs_retry::remove_file(&hold).expect("the hold released");
+    held.join().expect("the Runs")
+  });
+  assert!(runs.0 > 0, "the held Runs got heartbeats too");
+  assert!(matches!(runs.1, Reply::Runs { .. }), "{:?}", runs.1);
+  fs::write(&gate, "").expect("the gate opens");
+  loop {
+    if let Reply::Exit { code } = follow.recv::<Reply>().expect("a reply") {
+      assert_eq!(code, 0);
+      break;
+    }
+  }
+}

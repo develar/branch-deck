@@ -136,6 +136,21 @@ pub(crate) fn upgrade_wait() -> Duration {
   from_env("BD_HOST_TEST_UPGRADE_WAIT_MS", Duration::from_secs(UPGRADE_WATCHDOG_SECONDS))
 }
 
+/// A file that holds each answer of `Request::Runs` while it exists, as a read of a slow disk under load would:
+/// `BD_HOST_TEST_RUNS_HOLD`. A test holds it to check that the heartbeats of a follow beside it go on
+pub(crate) fn runs_hold() -> Option<PathBuf> {
+  std::env::var_os("BD_HOST_TEST_RUNS_HOLD").map(PathBuf::from)
+}
+
+/// The worker threads of the runtime of `serve`: `BD_HOST_TEST_WORKERS`, else one per core. A test of a stalled request
+/// takes one, so a request that held a worker would hold every other connection too
+pub(crate) fn workers() -> Option<usize> {
+  std::env::var("BD_HOST_TEST_WORKERS")
+    .ok()
+    .and_then(|workers| workers.parse().ok())
+    .filter(|&workers| workers > 0)
+}
+
 /// A file that holds a follow before each read of the run files while it exists: `BD_HOST_TEST_FOLLOW_HOLD`. A test
 /// holds the follow thread with it to check that the heartbeats go on
 pub(crate) fn follow_hold() -> Option<PathBuf> {

@@ -194,7 +194,11 @@ pub fn serve(options: ServeOptions, out: &mut dyn Write) -> Result<(), Refusal> 
     private_dir(&dir).map_err(|error| Refusal::new(Code::AgentError, format!("cannot make {}: {error}", dir.display())))?;
   }
   let exe = std::env::current_exe().map_err(|error| Refusal::new(Code::AgentError, format!("cannot find the agent binary: {error}")))?;
-  let runtime = tokio::runtime::Builder::new_multi_thread()
+  let mut builder = tokio::runtime::Builder::new_multi_thread();
+  if let Some(workers) = tuning::workers() {
+    builder.worker_threads(workers);
+  }
+  let runtime = builder
     .enable_all()
     .thread_name("brd-host-serve")
     .build()
@@ -375,7 +379,7 @@ impl Agent {
   }
 
   /// Serves one connection from `address`. `admitted` counts this one until its handshake ends
-  async fn connection(&self, socket: TcpStream, address: SocketAddr, admitted: Admitted) {
+  async fn connection(self: Arc<Self>, socket: TcpStream, address: SocketAddr, admitted: Admitted) {
     let accepted = handshake(socket, &self.tls).await;
     drop(admitted);
     let mut channel = match accepted {
@@ -398,7 +402,7 @@ impl Agent {
   }
 
   /// Serves the hello and the request of one connection. Answers whether the request upgraded the binary
-  async fn converse(&self, channel: &mut Channel) -> Result<bool, LinkError> {
+  async fn converse(self: &Arc<Self>, channel: &mut Channel) -> Result<bool, LinkError> {
     match channel.recv::<Request>().await? {
       Request::Hello { schema_version, .. } if schema_version == SCHEMA_VERSION => {
         channel.send(&Reply::hello(&self.version, self.sha256.clone())).await?;
@@ -426,7 +430,15 @@ impl Agent {
     self.answer_request(channel, request).await.map(|()| false)
   }
 
-  async fn answer_request(&self, channel: &mut Channel, request: Request) -> Result<(), LinkError> {
+  /// `work` of this agent on the blocking pool, with a heartbeat to `channel` each `HEARTBEAT_SECONDS` meanwhile: every
+  /// request that reads or writes the disk answers here, so no read of a slow disk under load holds a worker of the
+  /// runtime, and the heartbeats of the follows on that worker never wait for it
+  pub(crate) async fn off_worker<T: Send + 'static>(self: &Arc<Self>, channel: &mut Channel, work: impl FnOnce(&Self) -> T + Send + 'static) -> Result<T, LinkError> {
+    let agent = Arc::clone(self);
+    with_heartbeats(channel, &mut || {}, blocking(move || work(&agent))).await
+  }
+
+  async fn answer_request(self: &Arc<Self>, channel: &mut Channel, request: Request) -> Result<(), LinkError> {
     match request {
       Request::Hello { .. } => answer(channel, Err(Refusal::new(Code::BadRequest, "a connection carries one hello"))).await,
       Request::Have { repo, commits } => match self.repo(&repo) {
@@ -439,15 +451,25 @@ impl Agent {
       Request::Pack { repo, commit, target } => self.pack(channel, &repo, &commit, target).await,
       Request::Start(spec) => self.start_request(channel, &spec).await,
       Request::Follow { run, offset } => self.follow(channel, &run, offset).await,
-      Request::Cancel { run } => answer(channel, self.cancel(&run)).await,
+      Request::Cancel { run } => {
+        let result = self.off_worker(channel, move |agent| agent.cancel(&run)).await?;
+        answer(channel, result).await
+      }
       Request::Fetch { run } => self.fetch(channel, &run).await,
       Request::Forget { run } => {
         // who removed a run, for a client that finds it gone (`unknown_run`)
         log(&format!("{} forgets the run {run}", channel.peer().short()));
-        answer(channel, self.forget(&run)).await
+        let result = self.off_worker(channel, move |agent| agent.forget(&run)).await?;
+        answer(channel, result).await
       }
-      Request::Runs { run } => answer(channel, Ok(self.list_runs(run.as_deref()))).await,
-      Request::Slots => answer(channel, Ok(self.slots())).await,
+      Request::Runs { run } => {
+        let reply = self.off_worker(channel, move |agent| agent.list_runs(run.as_deref())).await?;
+        answer(channel, Ok(reply)).await
+      }
+      Request::Slots => {
+        let reply = self.off_worker(channel, Self::slots).await?;
+        answer(channel, Ok(reply)).await
+      }
       Request::Disk { fresh } => {
         let home = self.home.clone();
         let result = with_heartbeats(channel, &mut || {}, blocking(move || disk(&home, fresh))).await?;
@@ -494,15 +516,12 @@ impl Agent {
         let client = channel.peer().short();
         // who took a run out of the queue, for a run that finds itself withdrawn
         log(&format!("{client} of the checkout {affinity} withdraws the run {run} from the heavy queue"));
-        // what a run that the turn does not name is: none kept, ended, or kept and going on
-        let kept = self.runs().get(&run).ok().map(|kept| kept.exit().ok().flatten().is_some());
-        let home = self.home.clone();
-        let result = with_heartbeats(
-          channel,
-          &mut || {},
-          blocking(move || {
+        let result = self
+          .off_worker(channel, move |agent| {
+            // what a run that the turn does not name is: none kept, ended, or kept and going on
+            let kept = agent.runs().get(&run).ok().map(|kept| kept.exit().ok().flatten().is_some());
             crate::turn::withdraw(
-              &home,
+              &agent.home,
               &crate::turn::WithdrawOf {
                 run: &run,
                 affinity: &affinity,
@@ -511,9 +530,8 @@ impl Agent {
                 kept,
               },
             )
-          }),
-        )
-        .await?;
+          })
+          .await?;
         answer(channel, result).await
       }
     }
