@@ -102,14 +102,15 @@ of a path) needs a record too, saying so.
 
 **The run** is `cargo nextest run -p <every selected package> [-E <filter>]`, the filter only for the packages selected
 in part, and the whole workspace as `cargo nextest run --workspace`. It goes to a host by its cost, the summed seconds
-of its tests by `.config/rust-test-weights.json` (`node scripts/rust-affected.mjs --weights <junit.xml>` of a run on the
-Studio writes it): up to 120 s it runs on `brd-host run any` at once, as a light `-p` iteration does; up to 1,200 s and
-past it under the measures `rust-affected-m` and `rust-affected-l` (`-base` with `--base`), which make it heavy and let
-a later run of the same class supersede a waiting one, as the default base is cumulative; the whole workspace under
-the measure of its own command. `--here` runs it on this machine, and so do CI and a run inside `brd-host`, where it
-needs `--base` (exit 2 without: the master of a host slot is another one). `--print` prints the selection, its reasons
-and the command; the words after `--` go to nextest. There is no rerun: the slot of the next run may be another
-checkout's, whose `-R latest` record is not this run's. Exit 75 of the host is passed on, and nothing runs here.
+of its tests by `.config/rust-test-weights.json` (`node scripts/rust-affected.mjs --weights <file>` writes it of the
+JUnit report or the log of a whole run on the Studio, a test that timed out not counted): up to 120 s it runs on
+`brd-host run any` at once, as a light `-p` iteration does; up to 1,200 s and past it under the measures
+`rust-affected-m` and `rust-affected-l` (`-base` with `--base`), which make it heavy and let a later run of the same
+class supersede a waiting one, as the default base is cumulative; the whole workspace under the measure of its own
+command. `--here` runs it on this machine, and so do CI and a run inside `brd-host`, where it needs `--base` (exit 2
+without: the master of a host slot is another one). `--print` prints the selection, its reasons and the command; the
+words after `--` go to nextest. There is no rerun: the slot of the next run may be another checkout's, whose `-R latest`
+record is not this run's. Exit 75 of the host is passed on, and nothing runs here.
 
 What it does not cover: `master` that moved between the merge base and `brd lease pick` (another lease landed: the
 landing replays onto it untested, as before); `#[cfg(windows)]` code ([Platform Checks](platform-checks.md)); doc

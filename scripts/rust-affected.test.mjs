@@ -205,6 +205,16 @@ test("a small run goes to the host at once, a larger one under the measure of it
 test("the weights of a JUnit report sum the tests of each package, an integration binary in its package", () => {
   const xml = `<testsuites><testsuite name="git"><testcase name="a" time="1.5"/><testcase name="b" time="2"/></testsuite><testsuite name="git::cli"><testcase name="c" time="3"/></testsuite><testsuite name="cli"><testcase name="d" time="0.2"/></testsuite></testsuites>`
   assert.deepEqual(weightsOf(xml), { cli: 0, git: 7 })
+  const log = [
+    "    Starting 4 tests across 3 binaries",
+    "        PASS [   1.500s] (  1/4) git a",
+    "        PASS [   2.000s] ( 2/4) git::cli c",
+    "        FAIL [  10.400s] (3/4) cli d",
+    "     TIMEOUT [ 300.017s] (4/4) cli e",
+    "     Summary [ 312.000s] 4 tests run: 2 passed, 1 failed, 1 timed out",
+    "        FAIL [  10.400s] (3/4) cli d",
+  ].join("\n")
+  assert.deepEqual(weightsOf(log), { cli: 10, git: 4 })
 })
 
 // The guard on a checkout of files: a build script reads package.json outside its package, a test reads a fixture of

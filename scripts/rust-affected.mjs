@@ -362,10 +362,23 @@ export function recordProblems({ inputs, packages, exists }) {
   return problems
 }
 
-/** The summed seconds of the tests of each package of a nextest JUnit report (a binary `pkg::target` is of `pkg`) */
-export function weightsOf(xml) {
+/** The tests of the lines of a nextest run, `PASS [   1.234s] (  12/5746) <binary> <test>`, as `testCases` reads them */
+export function loggedCases(log) {
+  // the summary at the end repeats the line of each failed test: a test counts once
+  const cases = new Map()
+  for (const [, seconds, binary, name] of log.matchAll(/^\s*(?:PASS|FAIL|FLAKY)\s+\[\s*([\d.]+)s\]\s+(?:\(\s*\d+\/\d+\)\s+)?(\S+)\s+(\S+)/gm)) {
+    cases.set(`${binary} ${name}`, { binary, name, seconds: Number(seconds) })
+  }
+  return [...cases.values()]
+}
+
+/**
+ * The summed seconds of the tests of each package of a nextest JUnit report or the log of a run (a binary
+ * `pkg::target` is of `pkg`)
+ */
+export function weightsOf(text) {
   const weights = {}
-  for (const test of testCases(xml)) {
+  for (const test of text.trimStart().startsWith("<") ? testCases(text) : loggedCases(text)) {
     const name = test.binary.split("::")[0]
     weights[name] = (weights[name] ?? 0) + test.seconds
   }
@@ -392,7 +405,7 @@ function parseArgs(argv) {
     } else if (arg === "--weights") {
       options.weights = argv[++at]
     } else {
-      throw new Error(`unknown argument ${arg}: --base <rev>, --print, --here, --weights <junit.xml>, -- <nextest arguments>`)
+      throw new Error(`unknown argument ${arg}: --base <rev>, --print, --here, --weights <junit.xml or nextest log>, -- <nextest arguments>`)
     }
   }
   return options
