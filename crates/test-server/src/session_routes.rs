@@ -623,12 +623,6 @@ impl ServiceHost for TestServices {
     })
   }
 
-  fn new_api(&self, key: &SessionKey) -> bool {
-    self
-      .state()
-      .is_ok_and(|state| state.repository(&key.worktree).is_ok_and(|repository| repository.store.app().patronus_new_api))
-  }
-
   fn object_cache<'a>(&'a self, _key: &'a SessionKey) -> Read<'a, ObjectCache> {
     Box::pin(async { ObjectCache::disabled() })
   }

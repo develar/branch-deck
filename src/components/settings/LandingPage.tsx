@@ -2,7 +2,7 @@ import { Button } from "@/components/ui/button"
 import { CompanionsSetting } from "@/components/settings/CompanionsSetting"
 import { ConfigChoices, ConfigTextField, ScopedConfigSections } from "@/components/settings/ConfigControls"
 import { ScopedConfigRow } from "@/components/settings/ScopedConfigRow"
-import { SettingsSection, SettingSwitch } from "@/components/settings/SettingRow"
+import { SettingsSection } from "@/components/settings/SettingRow"
 import { useConfigDraft } from "@/hooks/useConfigDraft"
 import type { ScopedConfig } from "@/hooks/useScopedConfig"
 import { useSettingsScope } from "@/hooks/useSettingsScope"
@@ -62,15 +62,6 @@ export function LandingPage() {
           <SettingsSection title="Push" description="A push of the app or brd that adds more files is refused before it is sent">
             <PushSizeLimitRow config={config} scoped={scoped} />
           </SettingsSection>
-          {scope === "all" && (
-            <SettingsSection title="Safe Push" description="How Branch Deck and brd read the robots of Patronus">
-              <SettingSwitch
-                name="patronusNewApi"
-                label="New Patronus API"
-                description="The progress of a running robot in one request and its merge profile in the robot list; the old requests while Patronus has them off"
-              />
-            </SettingsSection>
-          )}
         </>
       )}
     </ScopedConfigSections>

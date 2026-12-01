@@ -464,7 +464,7 @@ export const commands = {
 };
 
 /* Constants */
-export const APP_SETTINGS_DEFAULTS = {"autoSyncOnFocus":true,"patronusNewApi":false,"systemTitleBar":false,"unattended":false,"zoom":1} as const;
+export const APP_SETTINGS_DEFAULTS = {"autoSyncOnFocus":true,"systemTitleBar":false,"unattended":false,"zoom":1} as const;
 
 export const ROW_FORM_ACTIONS = ["safe-push","safe-push-with-profile","dry-run","safe-push-without-review","safe-push-request-review","push","push-with-children","pick-remote-commits","push-to-baseline","merge-pull-request","request-review","request-shown-review","close-shown-review","mark-shown-review","cancel-shown-review","rename","move-to","stack-on","ungroup","amend-changes","add-issue-reference","squash-fixups","unapply","park","add-need","delete-kept-branch","safe-push-whole-stack","dry-run-whole-stack","safe-push-main-line","close-stack-pull-request"] as const;
 
@@ -848,11 +848,6 @@ export type ApiError = {
 export type AppSettings = {
 	/**  General → Branch prefix: the prefix of every repository whose own git config sets none (`resolve_branch_prefix`) */
 	globalUserBranchPrefix?: string | null,
-	/**
-	 *  Settings → Landing: the new API of Patronus (the progress of a running robot in one request, the merge profile
-	 *  in the robot list); off by default
-	 */
-	patronusNewApi: boolean,
 	/**  The zoom of the pages in every window, positive; 1 by default */
 	zoom: number | null,
 	/**  A focus of the main window syncs when what a sync reads changed; on by default */
@@ -6490,8 +6485,8 @@ export type PatronusProfile = {
 	/**  Empty: any mode */
 	allowedPushModes: PatronusPushMode[],
 	/**
-	 *  The profile skips the code-owner review approval check: known for an emergency profile and for the profile of the
-	 *  last robot (its options say it); None: Patronus doesn't tell before a start
+	 *  The profile skips the code-owner review approval check: known for an emergency profile; of another profile, what
+	 *  the list said of the last robot (`domain_policy::land::default_profile`); None: Patronus doesn't tell before a start
 	 */
 	skipsReview: boolean | null,
 };
@@ -6634,8 +6629,8 @@ export type PatronusRobotProfile = {
 };
 
 /**
- *  How far a running robot is by the CI's own estimate of its running checks (`build-progress`), read only while its
- *  details are open
+ *  How far a running robot is by the CI's own estimate of its running checks, as Patronus folds it (`robots/progress`),
+ *  read only while its details are open
  */
 export type PatronusRobotProgress = {
 	/**
@@ -6672,8 +6667,6 @@ export type PatronusStartOptions = {
 	profiles: PatronusProfile[],
 	/**  The emergency profiles (they skip all checks): only a Safe Push without review offers them, after a warning */
 	emergencyProfiles: PatronusProfile[],
-	/**  The profile of the last robot of the branch, if it is still offered */
-	defaultProfileId: string | null,
 };
 
 /**  What the robots land, landed and hold of the branches as they are now */

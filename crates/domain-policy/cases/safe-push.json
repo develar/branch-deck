@@ -245,7 +245,7 @@
   {
     "id": "last-robot-profile-from-the-list",
     "group": "profiles",
-    "title": "with the new API the robot list names the profile of the last robot, the default",
+    "title": "the robot list names the profile of the last robot and that it skips the review: the default",
     "spec": ["openspec/specs/branch/patronus/spec.md#starting-a-safe-push-or-a-dry-run", "openspec/specs/cli/agent-cli/spec.md#brd-safe-push"],
     "given": {
       "robot": {
@@ -254,8 +254,7 @@
       },
       "profile": {
         "lastRobot": "lsc",
-        "skipsReview": true,
-        "newApi": true
+        "skipsReview": true
       }
     },
     "expect": {

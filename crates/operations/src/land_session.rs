@@ -55,11 +55,10 @@ pub struct SessionStart {
   pub sessions: Arc<Sessions>,
   pub key: SessionKey,
   pub git: GitCommandExecutor,
-  /// The service and the Space repository the robot of a comment is listed from; `new_api` as the settings say. `None`
-  /// for a run that starts no robot (a pull request, a review request) off Patronus or without a token
+  /// The service and the Space repository the robot of a comment is listed from. `None` for a run that starts no robot
+  /// (a pull request, a review request) off Patronus or without a token
   pub patronus: Option<Arc<PatronusService>>,
   pub space: String,
-  pub new_api: bool,
   /// The object cache of the repository, which the landing gate of a whole stack checks through
   pub cache: ObjectCache,
   /// The start being planned, which must not count itself as a landing already in flight
@@ -409,7 +408,7 @@ impl StartHost for SessionStart {
       let Some(patronus) = &self.patronus else {
         return Err(ApiError::new(ErrorCode::NotPatronus, "Patronus does not land the repository"));
       };
-      robots_since(patronus, &self.space, &self.key.prefix, self.new_api, since).await
+      robots_since(patronus, &self.space, &self.key.prefix, since).await
     })
   }
 
@@ -512,8 +511,8 @@ impl StartHost for SessionStart {
 ///
 /// # Errors
 /// What Patronus answered instead: an error, a token it rejected, a repository off Patronus
-pub(crate) async fn robots_since(patronus: &PatronusService, space: &str, prefix: &str, new_api: bool, since: u32) -> Result<Vec<PatronusRobot>, ApiError> {
-  let result = patronus.robots(space, prefix, &RobotsAsk::mine_since(since), false, new_api).await;
+pub(crate) async fn robots_since(patronus: &PatronusService, space: &str, prefix: &str, since: u32) -> Result<Vec<PatronusRobot>, ApiError> {
+  let result = patronus.robots(space, prefix, &RobotsAsk::mine_since(since), false).await;
   match result.availability {
     PatronusAvailability::Available => Ok(result.robots),
     PatronusAvailability::Error { message } => Err(ApiError::new(ErrorCode::PatronusError, message)),
@@ -629,7 +628,6 @@ async fn start_of(
     git: services.git(),
     patronus: patronus.clone(),
     space: space.clone(),
-    new_api: services.new_api(key),
     cache: services.object_cache(key).await,
     excluded_operation: None,
     fetch: StartFetch::default(),

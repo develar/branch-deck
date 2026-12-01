@@ -115,10 +115,10 @@ pub fn by_robots(start: &PendingStart, mode: PatronusPushMode, prefix: &str, rob
   }
 }
 
-/// What a reconcile reads with: the Patronus of the session of `key` with its Space repository and whether it asks the
-/// new API, its GitHub with the repository of the branches (none: not asked), at `now` (Unix seconds)
+/// What a reconcile reads with: the Patronus of the session of `key` with its Space repository, its GitHub with the
+/// repository of the branches (none: not asked), at `now` (Unix seconds)
 pub struct ReconcileSources {
-  pub patronus: Option<(Arc<PatronusService>, String, bool)>,
+  pub patronus: Option<(Arc<PatronusService>, String)>,
   pub github: Option<(Arc<GitHubService>, GitHubRepository)>,
   pub key: SessionKey,
   pub now: u32,
@@ -129,7 +129,7 @@ impl ReconcileSources {
   pub async fn of(host: &dyn ServiceHost, key: &SessionKey, now: u32) -> Self {
     let space = host.patronus_repository(key).await.ok().flatten();
     let patronus = match (space, host.patronus(key)) {
-      (Some(space), Ok(patronus)) => Some((patronus, space.name, host.new_api(key))),
+      (Some(space), Ok(patronus)) => Some((patronus, space.name)),
       _ => None,
     };
     let github = match (host.github(key), host.github_repository(key).await) {
@@ -144,11 +144,11 @@ impl ReconcileSources {
     }
   }
 
-  /// The services a run of `bd` runs on (`StartServices`), its Patronus asking the new API when `new_api`
+  /// The services a run of `bd` runs on (`StartServices`)
   #[must_use]
-  pub fn of_start(services: &StartServices, key: &SessionKey, new_api: bool, now: u32) -> Self {
+  pub fn of_start(services: &StartServices, key: &SessionKey, now: u32) -> Self {
     Self {
-      patronus: services.patronus.clone().map(|patronus| (patronus, services.space.clone(), new_api)),
+      patronus: services.patronus.clone().map(|patronus| (patronus, services.space.clone())),
       github: services.github.clone(),
       key: key.clone(),
       now,
@@ -256,8 +256,8 @@ async fn reconcile_one(record: &Record, sources: &ReconcileSources, listed: Opti
 
 /// The robots of the user since `since`, asked now; none when Patronus can't be asked
 async fn list_robots(sources: &ReconcileSources, since: u32) -> Option<Vec<PatronusRobot>> {
-  let (patronus, space, new_api) = sources.patronus.as_ref()?;
-  robots_since(patronus, space, &sources.key.prefix, *new_api, since)
+  let (patronus, space) = sources.patronus.as_ref()?;
+  robots_since(patronus, space, &sources.key.prefix, since)
     .await
     .inspect_err(|error| debug!(error = %error.message, "the robots can't be listed: the start stays unknown"))
     .ok()

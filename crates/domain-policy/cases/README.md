@@ -142,7 +142,7 @@ fakes; both sides read that.
 | `pullRequest` | `{ of [the branch], base [master], draft [false], approvers [[]], reviewers [[]], changesRequested [[]], state [open] }` | the GitHub search answer (`latestReviews`, `reviewRequests`); a `merged` one at the tip the sync builds (merged with the commits of the branch); GitHub retargets it when asked |
 | `stackPullRequest` | `true` | the open #12 of `{prefix}/stack/<root>` in the search |
 | `readiness` | `notRequired` · `approved` · `missing` · `unknown` · `unavailable` · `unlisted` · `space` · `notAsked` [`notRequired`] | the pre-check answer, see below |
-| `profile` | `{ chosen: <id>·none, lastRobot: lsc, skipsReview, newApi }` | the profile of the start (`--profile`); the last robot's options |
+| `profile` | `{ chosen: <id>·none, lastRobot: lsc, skipsReview }` | the profile of the start (`--profile`); the last robot's options, which the list names too (`mergeProfile`) |
 | `flags` | `withoutApprovals` · `cancelRunning` · `createPullRequest` · `allowMissing` · `allowDangling` · `allowUnlanded` · `allowUnknownRules` · `withoutChecks` · `bypassRules` | the flags of `brd` of the same names, the choices of the popover (`Land`); `withoutChecks` and `bypassRules` the ones of `brd land` |
 | `route` | `push` | `branchdeck.landing push`: the repository lands by a push of the copy into the target, `brd land` its side |
 | `permission` | `read` · `write` | `remote.origin.pushurl` github.com/acme/monorepo, and the listing of the pull requests names `viewerPermission: READ` or `WRITE` |
@@ -180,8 +180,7 @@ GitHub is configured (`branchdeck.githubRepository`, a token) for every value bu
 
 - `profile.chosen`: the profile of the start; `none` is the default checks.
 - `profile.lastRobot`: the profile of the last robot of the branch (`lsc`, the only one the fake names), the default of
-  the start; it needs `robot`. Patronus says that a profile skips the review only of this one: by the robot's options,
-  or with `newApi` (Settings → Landing) by the robot list, which says `skipsReview: true`. `skipsReview` without
-  `lastRobot` is refused.
+  the start; it needs `robot`. Patronus says that a profile skips the review only of this one: by the robot list
+  (`mergeProfile`) and the robot's options, which say `skipsReview`. `skipsReview` without `lastRobot` is refused.
 - `robot.on: older`: the robot ran on another commit (`sourceRevision` `0000`); `tip` on the branch's tip; `remote`
   on the remote branch, which `remote: rebuiltOnNewerBaseline` rebuilt since (a start would test the same commits).

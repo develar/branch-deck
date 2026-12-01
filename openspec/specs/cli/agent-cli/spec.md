@@ -256,14 +256,14 @@ Every output MUST echo the prefix, and `brd status` MUST name its source (`prefi
 
 ### Requirement: Invocation: The settings of the app are read once through its loader
 
-The settings of the app (its prefix, `patronusNewApi`) MUST be read once as `brd` starts, through the loader of the
-app (`app_settings::file::SettingsFile::load`), with the same defaults: a missing file, one that does not parse and a
-field of the wrong type are the defaults.
+The settings of the app (its prefix) MUST be read once as `brd` starts, through the loader of the app
+(`app_settings::file::SettingsFile::load`), with the same defaults: a missing file, one that does not parse and a field
+of the wrong type are the defaults.
 
 #### Scenario: The settings file of the app
 - **WHEN** `brd` starts
-- **THEN** it reads the prefix and `patronusNewApi` of the settings file of the app
-  [@test] crates/bd-core/src/context_test.rs (`the_new_patronus_api_setting_of_the_app_is_read_from_its_settings_file`, `the_prefix_of_the_app_is_read_from_its_settings_file`)
+- **THEN** it reads the prefix of the settings file of the app
+  [@test] crates/bd-core/src/context_test.rs (`the_prefix_of_the_app_is_read_from_its_settings_file`)
 
 #### Scenario: A settings file that does not parse
 - **WHEN** the file is missing, does not parse (it was cut) or has a field of the wrong type
@@ -5057,7 +5057,7 @@ checks the approvals when the robot starts and fails without them"), and its nex
 ### Requirement: `brd safe-push`: A profile that skips the review starts without the approvals
 
 A start through the API (no open pull request to start from) whose merge profile is known to skip the review (the
-options of the last robot say `patronus.review.approval.check.skip`, or the list names it with the new API) MUST start
+robot list or the options of the last robot say `skipsReview`, `patronus.review.approval.check.skip`) MUST start
 without them, as the app's start does (`skipsApprovals`).
 
 #### Scenario: The merge profile skips the review

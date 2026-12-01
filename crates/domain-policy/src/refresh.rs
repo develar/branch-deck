@@ -36,7 +36,7 @@ pub const ROBOTS_MIN_POLL_GAP: Duration = Duration::from_secs(50);
 /// An incremental list starts this long before the previous list started, so a robot started meanwhile is not missed
 pub const ROBOTS_LIST_OVERLAP: Duration = Duration::from_secs(120);
 /// The details of a running robot are asked again this often while a surface demands them: the backend caches them
-/// and the progress of each build for a minute, as Patronus caches the progress
+/// and the progress of the robot for a minute, as Patronus caches the progress
 pub const RUNNING_DETAILS_REFRESH: Duration = Duration::from_secs(61);
 /// The merge profiles of a target are asked again after this: Patronus caches the answer for the app (10 minutes)
 pub const START_OPTIONS_TTL: Duration = MINUTE;

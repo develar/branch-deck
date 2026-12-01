@@ -56,7 +56,6 @@ impl Fixture {
       space: &self.space,
       prefix: "test-user",
       cache: &self.cache,
-      new_api: false,
       sources,
     };
     read_robots_at(&source, now).robots.iter().map(|robot| format!("{} {:?}", robot.id, robot.status)).collect()

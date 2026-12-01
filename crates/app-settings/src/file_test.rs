@@ -26,7 +26,6 @@ fn a_missing_file_is_the_defaults_and_saves_as_an_empty_object() {
   assert_eq!(settings, SettingsFile::default());
   assert_eq!(settings.app.zoom.to_bits(), 1.0_f64.to_bits());
   assert!(settings.app.auto_sync_on_focus);
-  assert!(!settings.app.patronus_new_api);
   assert!(!settings.app.system_title_bar);
   assert_eq!(settings.app.global_user_branch_prefix, None);
   // the directory is created
@@ -62,7 +61,6 @@ fn a_partially_invalid_file_keeps_the_valid_fields() {
     &json!({
       "appSettings": {
         "zoom": "big",
-        "patronusNewApi": "yes",
         "autoSyncOnFocus": false,
         "globalUserBranchPrefix": 5,
         "systemTitleBar": null,
@@ -112,7 +110,7 @@ fn app_settings_that_are_all_defaults_delete_the_key() {
   write(
     &path,
     &json!({
-      "appSettings": { "zoom": 1, "autoSyncOnFocus": true, "patronusNewApi": false, "systemTitleBar": false },
+      "appSettings": { "zoom": 1, "autoSyncOnFocus": true, "systemTitleBar": false },
       "recentProjects": { "items": [] },
     }),
   );
@@ -183,6 +181,15 @@ fn the_activity_log_of_a_file_of_before_is_dropped_by_the_load_and_the_next_save
   let path = directory.path().join("settings.json");
   write(&path, &json!({ "activity": [{ "id": "1", "title": "Pushed auth" }], "diffView": { "mode": "split" } }));
   assert_eq!(round_trip(&path), json!({ "diffView": { "mode": "split" } }));
+}
+
+#[test]
+fn the_switch_of_the_new_patronus_api_of_a_file_of_before_is_dropped_by_the_load_and_the_next_save() {
+  let directory = tempfile::tempdir().unwrap();
+  let path = directory.path().join("settings.json");
+  write(&path, &json!({ "appSettings": { "patronusNewApi": true, "reviewSidebar": false } }));
+  assert_eq!(SettingsFile::load(&path).app.other.get("patronusNewApi"), None);
+  assert_eq!(round_trip(&path), json!({ "appSettings": { "reviewSidebar": false } }));
 }
 
 #[test]

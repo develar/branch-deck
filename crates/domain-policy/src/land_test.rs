@@ -349,7 +349,6 @@ fn options(supported: bool) -> PatronusStartOptions {
     supported,
     profiles: vec![profile("lsc", None), profile("fast", Some(false))],
     emergency_profiles: Vec::new(),
-    default_profile_id: None,
   }
 }
 
@@ -1131,11 +1130,10 @@ fn the_default_profile_is_the_last_robots_while_offered_and_a_profile_is_confirm
   let mut offered = options(true);
   assert_eq!(default_profile(&offered, Some(&last), SAFE_PUSH), Some(profile("lsc", Some(true))));
   assert_eq!(default_profile(&offered, None, SAFE_PUSH), None);
-  offered.default_profile_id = Some("fast".to_string());
-  assert_eq!(default_profile(&offered, None, SAFE_PUSH).map(|profile| profile.id), Some("fast".to_string()));
   offered.profiles[0].allowed_push_modes = vec![DRY_RUN];
   assert!(!allows_mode(&offered.profiles[0], SAFE_PUSH) && allows_mode(&offered.profiles[0], DRY_RUN));
-  assert_eq!(default_profile(&offered, Some(&last), SAFE_PUSH).map(|profile| profile.id), Some("fast".to_string()));
+  assert_eq!(default_profile(&offered, Some(&last), SAFE_PUSH), None, "not offered for the mode: the default checks");
+  assert_eq!(default_profile(&offered, Some(&last), DRY_RUN).map(|profile| profile.id), Some("lsc".to_string()));
 
   let world = World {
     last_profile: Some(last),

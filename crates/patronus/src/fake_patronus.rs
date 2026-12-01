@@ -80,14 +80,12 @@ pub struct FakePatronus {
   pub restarts: Mutex<Vec<String>>,
   /// The robots whose status was asked (`GET /robots/{id}/status`), in order
   pub status_calls: Mutex<Vec<String>>,
-  /// The builds whose progress was asked, in order
-  pub build_progress_calls: Mutex<Vec<String>>,
   /// The robots whose progress was asked (`robots/progress`), one entry per request with its ids joined by a comma
   pub progress_calls: Mutex<Vec<String>>,
   /// `robots/progress` answers 404: the `robot.progress.enabled` flag of Patronus is off for the user
   pub progress_unavailable: std::sync::atomic::AtomicBool,
-  /// The list names the merge profile of the robots that have one (`mergeProfile`): the `robot.list.merge.profile.enabled`
-  /// flag of Patronus is on for the user
+  /// The list names the merge profile of each robot (`mergeProfile`), as the options of its `details` say it, the
+  /// default ones for `older`: the `robot.list.merge.profile.enabled` flag of Patronus is on for the user
   pub list_profiles: std::sync::atomic::AtomicBool,
   /// The query of the last list request
   pub last_query: Mutex<HashMap<String, String>>,
@@ -424,12 +422,20 @@ fn profile_options() -> serde_json::Value {
   })
 }
 
-/// `mergeProfile` of a robot of the list that ran with the Large Scale Change profile, as `profile_options` say it
-fn listed_profile_json() -> serde_json::Value {
-  serde_json::json!({"id": "lsc", "name": "Large Scale Change", "skipsReview": true})
+/// `mergeProfile` of a robot of the list, as the options of the robot say it: null without a profile
+fn listed_profile_of(options: &serde_json::Value) -> serde_json::Value {
+  let option = |key: &str| options[key].as_str().filter(|value| !value.is_empty());
+  match option("patronus.merge.profile.id") {
+    Some(id) => serde_json::json!({
+      "id": id,
+      "name": option("patronus.merge.profile.name").unwrap_or(id),
+      "skipsReview": option("patronus.review.approval.check.skip") == Some("true"),
+    }),
+    None => serde_json::Value::Null,
+  }
 }
 
-/// The progress of a running robot as `GET /robots/progress` folds it, matching `default_checks` and the build progress:
+/// The progress of a running robot as `GET /robots/progress` folds it, matching `default_checks`:
 /// Unit Tests (93%, its second attempt) ends last in 9 minutes, Smoke waits, Integration Tests runs too, three finished.
 /// A robot just started has no checks yet
 fn robot_progress_json(id: &str) -> serde_json::Value {
@@ -564,9 +570,15 @@ pub fn router(fake: Arc<FakePatronus>) -> axum::Router {
         let listed: Vec<serde_json::Value> = fake.listed_robots().into_iter().filter(|robot| list_filter(&query, robot)).collect();
         let mut robots = fake.hooked(listed).await;
         if fake.list_profiles.load(Ordering::SeqCst) {
-          // the older robot ran with the Large Scale Change profile, the newer one without a profile
+          // the older robot ran with the Large Scale Change profile unless its details say otherwise, the others without one
+          let details = fake.details.lock().unwrap().clone();
           for robot in &mut robots {
-            robot["mergeProfile"] = if robot["id"] == "older" { listed_profile_json() } else { serde_json::Value::Null };
+            let id = robot["id"].as_str().unwrap_or_default();
+            robot["mergeProfile"] = match details.get(id) {
+              Some(detail) => listed_profile_of(&detail["options"]),
+              None if id == "older" => listed_profile_of(&profile_options()),
+              None => serde_json::Value::Null,
+            };
           }
         }
         fake.answer(serde_json::json!({
@@ -727,15 +739,6 @@ pub fn router(fake: Arc<FakePatronus>) -> axum::Router {
         fake.test_runs_in_flight.fetch_sub(1, Ordering::SeqCst);
         let message = format!("expected: <true> but was: <false>\n\tat com.intellij.Test{test}.run(Test.kt:1)");
         fake.answer(serde_json::json!({"buildId": build, "testId": test, "testRunId": run, "testFailureMessage": message}))
-      }),
-    )
-    .route(
-      "/app/rest/v1/teamcity-proxy/build-progress/{id}",
-      get(|State(fake): State<Arc<FakePatronus>>, Path(id): Path<String>| async move {
-        fake.build_progress_calls.lock().unwrap().push(id.clone());
-        // Unit Tests: 9 minutes left; Integration Tests: 5
-        let (percent, elapsed, total) = if id == "102" { (93, 1000, 1540) } else { (50, 300, 600) };
-        fake.answer(serde_json::json!({"queued": false, "elapsedQueueSeconds": 12, "percentageComplete": percent, "elapsedRunningSeconds": elapsed, "estimatedTotalRunningSeconds": total, "probablyHanging": false}))
       }),
     )
     .route(

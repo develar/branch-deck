@@ -1,13 +1,13 @@
 //! What the user does with a robot (start, restart, cancel) and what the chip popover asks on demand (the checks, the
 //! problems, the merge profiles, the progress of the running checks, why it failed). Each is one request or a few in
 //! parallel; the answers that don't change are cached: the details of a finished robot for the session, of a running
-//! one for a minute, the progress of a build or of a robot for a minute, the profiles for 10 minutes, the failed builds
+//! one for a minute, the progress of a running robot for a minute, the profiles for 10 minutes, the failed builds
 //! of a finished robot for the session.
 
 use crate::ci_text::{cut_head, strip_ansi};
 use crate::client::{
-  BranchRobotStartRequest, BuildDto, BuildProgressDto, MergeProfileDto, PatronusError, ProblemDto, RobotDto, RobotProgressDto, SpaceReviewDto, StartSupportedDto,
-  TeamCityCheckAttemptDetailsDto, TeamCityCheckAttemptDto, TeamCityCheckDto,
+  BranchRobotStartRequest, BuildDto, MergeProfileDto, PatronusError, ProblemDto, RobotDto, RobotProgressDto, SpaceReviewDto, StartSupportedDto, TeamCityCheckAttemptDetailsDto,
+  TeamCityCheckAttemptDto, TeamCityCheckDto,
 };
 use crate::service::{PatronusService, parse_push_mode, parse_status, robot_profile, to_robot};
 use crate::teamcity_cli::{TeamCityCli, server_of};
@@ -29,10 +29,9 @@ use tracing::{info, instrument};
 
 /// The details of a running robot change: asked again after this
 const RUNNING_DETAILS_TTL: Duration = Duration::from_secs(60);
-/// Patronus caches the progress of a build for a minute: asking more often would read the same answer
-const BUILD_PROGRESS_TTL: Duration = Duration::from_secs(60);
-/// Patronus answered 404 to `robots/progress`, its flag is off for the user: the builds are asked instead this long
-const PROGRESS_API_REST: Duration = Duration::from_secs(600);
+/// Patronus folds the progress of a robot from the progress of its builds, which it caches for a minute: asking more
+/// often would read the same answer
+const PROGRESS_TTL: Duration = Duration::from_secs(60);
 /// The profiles of a branch change rarely
 const START_SUPPORTED_TTL: Duration = Duration::from_secs(600);
 const START_SUPPORTED_ERROR_TTL: Duration = Duration::from_secs(60);
@@ -99,16 +98,17 @@ impl StartFailure {
 
 impl PatronusService {
   /// The robot with its profile, checks, error problems and whether it will fail; of a running one also the estimate of
-  /// the CI for its running checks: with `new_api` in one request to Patronus (`robots/progress`), else one per check
+  /// the CI for its running checks, in one request to Patronus (`robots/progress`)
   #[instrument(skip(self))]
-  pub async fn robot_details(&self, branch_prefix: &str, robot_id: &str, new_api: bool) -> Result<PatronusRobotDetails, ActionError> {
+  pub async fn robot_details(&self, branch_prefix: &str, robot_id: &str) -> Result<PatronusRobotDetails, ActionError> {
     let details = self.cached_details(robot_id).await?;
     let robot = to_robot(&details.robot, branch_prefix, self.client(), self.me().as_ref());
     let profile = robot_profile(&details.robot);
     // only while the details of a running robot are open
-    let progress = match details.raw_checks.as_deref() {
-      Some(checks) if robot.status == PatronusRobotStatus::Running => self.running_progress(robot_id, checks, new_api).await,
-      _ => None,
+    let progress = if robot.status == PatronusRobotStatus::Running {
+      self.running_progress(robot_id).await
+    } else {
+      None
     };
     Ok(PatronusRobotDetails {
       profile_id: profile.as_ref().and_then(|profile| profile.id.clone()),
@@ -172,69 +172,20 @@ impl PatronusService {
     self.client().get_problems(token, robot_id).await.map(Arc::from)
   }
 
-  /// The estimate of the CI for the running checks of a running robot: with `new_api` what Patronus folded for the robot
-  /// (`robots/progress`, one request, kept for a minute as a build's progress is), else the progress of each running
-  /// check's build. Patronus answers 404 while its flag is off for the user: then the builds, and the endpoint rests
-  async fn running_progress(&self, robot_id: &str, checks: &[TeamCityCheckDto], new_api: bool) -> Option<PatronusRobotProgress> {
-    let token = self.action_token().ok()?;
-    if !new_api || self.progress_api_rests() {
-      return self.checks_progress(&token, checks).await;
-    }
+  /// The estimate of the CI for the running checks of a running robot, as Patronus folded it (`robots/progress`, one
+  /// request, kept for a minute); none while Patronus has no estimate or doesn't answer
+  async fn running_progress(&self, robot_id: &str) -> Option<PatronusRobotProgress> {
     if let Some((fetched_at, known)) = self.caches.robot_progress.get(robot_id)
-      && fetched_at.elapsed() < BUILD_PROGRESS_TTL
+      && fetched_at.elapsed() < PROGRESS_TTL
     {
       return known;
     }
+    let token = self.action_token().ok()?;
     let answer = self.client().get_robots_progress(&token.value, &[robot_id]).await;
-    if let Err(PatronusError::Http { status: 404, .. }) = &answer {
-      info!("Patronus has no progress of robots for this user (the flag is off): the builds are asked instead");
-      self.lock().progress_api_rests_until = Some(Instant::now() + PROGRESS_API_REST);
-      return self.checks_progress(&token, checks).await;
-    }
     let robots = self.settle(answer, &token.stamp).ok()?;
     let progress = robots.iter().find(|robot| robot.robot_id == robot_id).and_then(|robot| progress_of(robot, unix_now()));
     self.caches.robot_progress.insert(robot_id.to_string(), (Instant::now(), progress.clone()));
     progress
-  }
-
-  fn progress_api_rests(&self) -> bool {
-    self.lock().progress_api_rests_until.is_some_and(|until| Instant::now() < until)
-  }
-
-  /// The progress of the current build of each running check, in parallel, each cached for a minute; None before a check
-  /// runs. A build Patronus can't answer for is left out.
-  async fn checks_progress(&self, token: &Token, checks: &[TeamCityCheckDto]) -> Option<PatronusRobotProgress> {
-    let builds: Vec<String> = checks
-      .iter()
-      .filter(|check| check.status == "RUNNING")
-      .filter_map(|check| check.running_build_id().map(str::to_string))
-      .collect();
-    let mut progress = HashMap::new();
-    let mut pending = tokio::task::JoinSet::new();
-    for build_id in builds {
-      if let Some((fetched_at, known)) = self.caches.build_progress.get(&build_id)
-        && fetched_at.elapsed() < BUILD_PROGRESS_TTL
-      {
-        progress.insert(build_id, known);
-        continue;
-      }
-      let client = self.client().clone();
-      let token = token.value.clone();
-      pending.spawn(
-        async move {
-          let answer = client.get_build_progress(&token, &build_id).await;
-          (build_id, answer)
-        }
-        .in_current_span(),
-      );
-    }
-    while let Some(Ok((build_id, answer))) = pending.join_next().await {
-      if let Ok(answer) = self.settle(answer, &token.stamp) {
-        self.caches.build_progress.insert(build_id.clone(), (Instant::now(), answer.clone()));
-        progress.insert(build_id, answer);
-      }
-    }
-    summarize_progress(checks, &progress)
   }
 
   /// Why the robot failed, or fails while it runs, from its details (cached as `robot_details`): the failed checks by
@@ -450,50 +401,27 @@ impl PatronusService {
     Ok(failing)
   }
 
-  /// The merge profiles of the target branch and the profile of the last robot of the branch as the default; the
-  /// emergency profiles apart. Patronus says before a start only of an emergency profile that it skips the review:
-  /// for the profile of the last robot its options say it, or `last_robot_profile`, what the list named with the new
-  /// API, which spares the request for the robot
+  /// The merge profiles of the target branch, the emergency profiles apart. Patronus says before a start only of an
+  /// emergency profile that it skips the review; the default of a start is the profile of its last robot, which the
+  /// list names (`domain_policy::land::default_profile`)
   #[instrument(skip(self))]
-  pub async fn start_options(
-    &self,
-    repository: &str,
-    target_branch: &str,
-    last_robot_id: Option<&str>,
-    last_robot_profile: Option<PatronusRobotProfile>,
-  ) -> Result<PatronusStartOptions, ActionError> {
+  pub async fn start_options(&self, repository: &str, target_branch: &str) -> Result<PatronusStartOptions, ActionError> {
     let supported = self.cached_start_supported(repository, target_branch).await?;
-    let last_profile = match (last_robot_profile, last_robot_id) {
-      (Some(profile), _) if profile.id.is_some() => Some(profile),
-      // the last robot is usually in the cache: its popover was open
-      (_, Some(robot_id)) => self.cached_details(robot_id).await.ok().and_then(|details| robot_profile(&details.robot)),
-      (_, None) => None,
-    };
     let to_profile = |profile: &MergeProfileDto| PatronusProfile {
       id: profile.id.clone(),
       name: profile.name.clone(),
       description: profile.description.clone().filter(|description| !description.is_empty()),
       allowed_push_modes: profile.allowed_push_modes.iter().map(|mode| parse_push_mode(mode)).collect(),
-      skips_review: if profile.is_emergency {
-        Some(true)
-      } else {
-        last_profile
-          .as_ref()
-          .filter(|last| last.id.as_deref() == Some(profile.id.as_str()))
-          .and_then(|last| last.skips_review)
-      },
+      skips_review: profile.is_emergency.then_some(true),
     };
     let (emergency, regular): (Vec<&MergeProfileDto>, Vec<&MergeProfileDto>) = supported.profiles.iter().partition(|profile| profile.is_emergency);
     let profiles: Vec<PatronusProfile> = regular.into_iter().map(to_profile).collect();
     let emergency_profiles = emergency.into_iter().map(to_profile).collect();
-    // never an emergency profile: a start with one is chosen each time
-    let default_profile_id = last_profile.and_then(|last| last.id).filter(|id| profiles.iter().any(|profile| &profile.id == id));
     Ok(PatronusStartOptions {
       target_branch: target_branch.to_string(),
       supported: supported.supported,
       profiles,
       emergency_profiles,
-      default_profile_id,
     })
   }
 
@@ -646,7 +574,7 @@ pub fn summarize_checks(checks: &[TeamCityCheckDto]) -> Option<PatronusChecks> {
   Some(summary)
 }
 
-/// What Patronus folded for a running robot (`robots/progress`), as `summarize_progress` reads it from the builds: the
+/// What Patronus folded for a running robot (`robots/progress`) from the estimates of the CI for its builds: the
 /// time left until its latest estimated finish, or by how much every running check ran past it, against `now` (Unix
 /// seconds); the check that ends last and its percent; the queued checks. None when nothing runs or waits
 pub fn progress_of(robot: &RobotProgressDto, now: u32) -> Option<PatronusRobotProgress> {
@@ -673,52 +601,6 @@ pub fn progress_of(robot: &RobotProgressDto, now: u32) -> Option<PatronusRobotPr
 #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "0 to 100 after the clamp")]
 fn percent(fraction: f32) -> u32 {
   (fraction.clamp(0.0, 1.0) * 100.0).round() as u32
-}
-
-/// How far a robot is by the estimates of the CI: the running check that ends last (its estimate minus its running time),
-/// its name and percent; when every running check ran past its estimate, the one closest to its estimate and by how
-/// much; the queued checks; whether one probably hangs. None before a check runs.
-pub fn summarize_progress(checks: &[TeamCityCheckDto], progress: &HashMap<String, BuildProgressDto>) -> Option<PatronusRobotProgress> {
-  let mut queued = 0;
-  let mut probably_hanging = false;
-  let mut running = false;
-  // the check that ends last: the most seconds left, or the least overtime
-  let mut last: Option<(i64, &TeamCityCheckDto, &BuildProgressDto)> = None;
-  for check in checks {
-    match check.status.as_str() {
-      "QUEUED" => queued += 1,
-      "RUNNING" => {
-        running = true;
-        let Some(build) = check.running_build_id().and_then(|build_id| progress.get(build_id)) else {
-          continue;
-        };
-        if build.queued {
-          queued += 1;
-          continue;
-        }
-        probably_hanging |= build.probably_hanging == Some(true);
-        if let Some(estimate) = build.estimated_total_running_seconds {
-          let left = estimate - build.elapsed_running_seconds;
-          if last.is_none_or(|(known, _, _)| left > known) {
-            last = Some((left, check, build));
-          }
-        }
-      }
-      _ => {}
-    }
-  }
-  if !running && queued == 0 {
-    return None;
-  }
-  let seconds = |value: i64| u32::try_from(value.max(0)).unwrap_or(u32::MAX);
-  Some(PatronusRobotProgress {
-    remaining_seconds: last.filter(|(left, _, _)| *left > 0).map(|(left, _, _)| seconds(left)),
-    check_name: last.map(|(_, check, _)| check.label().to_string()),
-    check_percent: last.map(|(_, _, build)| seconds(build.percentage_complete.min(100))),
-    overtime_seconds: last.filter(|(left, _, _)| *left <= 0).map(|(left, _, _)| seconds(-left)),
-    queued,
-    probably_hanging,
-  })
 }
 
 /// The checks of the details, for a failure: an error when Patronus did not answer them, as the failure would be unknown

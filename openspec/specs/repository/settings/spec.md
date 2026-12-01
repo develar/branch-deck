@@ -879,9 +879,9 @@ array left empty removes its key. Keys the backend does not know MUST be kept as
 
 ### Requirement: Writes through the backend: The defaults of the fields Rust reads are Rust's alone
 
-The defaults of the fields Rust reads (the app's prefix, the new Patronus API, the zoom, the sync on focus, the system
-title bar) MUST be Rust's alone: the page takes them from the bindings (`APP_SETTINGS_DEFAULTS`), so a value the page
-sends back as its default is the one Rust and `brd` read as the default too.
+The defaults of the fields Rust reads (the app's prefix, the zoom, the sync on focus, the system title bar) MUST be
+Rust's alone: the page takes them from the bindings (`APP_SETTINGS_DEFAULTS`), so a value the page sends back as its
+default is the one Rust and `brd` read as the default too.
 
 #### Scenario: A field Rust reads back at its default
 - **WHEN** the page sends a field Rust reads back as its default
@@ -1662,20 +1662,6 @@ backend's words for an invalid value.
 - **THEN** it is refused in place (`isValidPushSizeLimit`): "lots is not a size such as 50M or 1G, nor 0 or off"
 - **AND** the backend refuses an invalid value in the same words, before git runs
   [@test] crates/sync-core/src/repository_config_test.rs (`invalid_values_are_refused_before_git_runs`)
-
-### Requirement: Landing: Safe Push on All repositories switches the new Patronus API
-
-"Safe Push" on All repositories, how Branch Deck and brd read the robots of Patronus, SHALL have the switch "New
-Patronus API" (`appSettings.patronusNewApi`, off by default, a setting of the app): the progress of a running robot in
-one request and its merge profile in the robot list, the old requests while Patronus has them off
-([Patronus](../../branch/patronus/spec.md)). `brd` MUST read the setting from the settings file
-([Agent CLI](../../../../docs/contributing/agent-cli.md)).
-
-#### Scenario: New Patronus API on and off
-- **WHEN** "New Patronus API" is on
-- **THEN** the details a window demands ask the folded progress of a running robot in one request
-- **AND** with it off, the old requests
-  [@test] crates/test-server/src/remote_fixtures_test.rs (`the_details_a_window_demands_ask_the_folded_progress_only_with_the_new_api_of_the_settings`)
 
 ### Requirement: Agents: Coding agents has the three rules of agents
 

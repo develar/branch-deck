@@ -144,8 +144,6 @@ pub struct RobotSource<'a> {
   pub space: &'a PatronusRepository,
   pub prefix: &'a str,
   pub cache: &'a ObjectCache,
-  /// `RepoContext::patronus_new_api`: the list names the merge profiles
-  pub new_api: bool,
   /// The pushed branches of the table (`BranchTable::robot_sources`), whose robots count whoever started them
   pub sources: &'a [String],
 }
@@ -207,9 +205,7 @@ pub fn read_robots_at(source: &RobotSource<'_>, now: u32) -> ReadRobots {
     }
     NextRequest::Ask { ask, poll } => (ask, poll),
   };
-  let answer = source
-    .runtime
-    .block_on(source.service.robots(&source.space.name, source.prefix, &ask, true, source.new_api));
+  let answer = source.runtime.block_on(source.service.robots(&source.space.name, source.prefix, &ask, true));
   let base = kept.as_ref().and_then(|kept| kept.listed.as_ref());
   let listed_before = base.is_some();
   let availability = answer.availability.clone();
@@ -285,7 +281,6 @@ pub fn read_robots(context: &RepoContext, environment: &Environment, sources: &[
       space: &space,
       prefix: &context.prefix,
       cache: &cache,
-      new_api: context.patronus_new_api,
       sources,
     };
     Ok(read_robots_at(&source, unix_now()))

@@ -57,7 +57,7 @@ pub fn admit(context: &RepoContext, request: &OperationRequest, settle: Option<S
 /// As `admit`
 pub fn admit_planned(context: &RepoContext, services: &StartServices, planned: &Planned) -> Result<Entry, ApiError> {
   let key = session_key(context);
-  let sources = ReconcileSources::of_start(services, &key, context.patronus_new_api, unix_now());
+  let sources = ReconcileSources::of_start(services, &key, unix_now());
   admit(context, &request_of(&context.prefix, planned), Some(SettleWith::Sources(sources)))
 }
 

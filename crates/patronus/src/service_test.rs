@@ -29,7 +29,7 @@ async fn lists_the_robots_newest_first_and_names_the_virtual_branch() {
   let base_url = client.base_url().to_string();
   let (service, _) = service(client, token("t"));
 
-  let result = service.robots("ultimate", "me", &RobotsAsk::mine(), false, false).await;
+  let result = service.robots("ultimate", "me", &RobotsAsk::mine(), false).await;
   assert_eq!(result.availability, PatronusAvailability::Available);
   assert_eq!(
     result.robots,
@@ -70,11 +70,11 @@ async fn lists_the_robots_newest_first_and_names_the_virtual_branch() {
 }
 
 #[tokio::test]
-async fn with_the_new_api_a_list_names_the_merge_profile_patronus_put_on_a_robot() {
+async fn a_list_names_the_merge_profile_patronus_put_on_a_robot() {
   let (fake, client) = start_fake().await;
   fake.list_profiles.store(true, Ordering::SeqCst);
   let (service, _) = service(client, token("t"));
-  let result = service.robots("ultimate", "me", &RobotsAsk::mine(), false, true).await;
+  let result = service.robots("ultimate", "me", &RobotsAsk::mine(), false).await;
   let profile = |id: &str| result.robots.iter().find(|robot| robot.id == id).unwrap().profile.clone();
   assert_eq!(
     profile("older"),
@@ -84,15 +84,8 @@ async fn with_the_new_api_a_list_names_the_merge_profile_patronus_put_on_a_robot
       skips_review: Some(true),
     })
   );
-  // null: the robot ran without a profile, or the flag of Patronus is off for the user; unknown either way, never "none"
+  // null: the robot ran without a profile; unknown, never "none"
   assert_eq!(profile("newer"), None);
-
-  // without the setting the list is read as before, whatever Patronus put on it
-  let (fake, client) = start_fake().await;
-  fake.list_profiles.store(true, Ordering::SeqCst);
-  let (other, _) = crate::service_test::service(client, token("t"));
-  let result = other.robots("ultimate", "me", &RobotsAsk::mine(), false, false).await;
-  assert!(result.robots.iter().all(|robot| robot.profile.is_none()));
 }
 
 #[test]
@@ -165,11 +158,11 @@ async fn reuses_a_fresh_full_list_but_not_an_incremental_one() {
   let (fake, client) = start_fake().await;
   let (service, _) = service(client, token("t"));
 
-  service.robots("ultimate", "me", &RobotsAsk::mine(), false, false).await;
-  service.robots("ultimate", "other", &RobotsAsk::mine(), true, false).await;
+  service.robots("ultimate", "me", &RobotsAsk::mine(), false).await;
+  service.robots("ultimate", "other", &RobotsAsk::mine(), true).await;
   assert_eq!(fake.list_calls.load(Ordering::SeqCst), 1, "a second window of the repository reuses the list");
 
-  service.robots("ultimate", "me", &RobotsAsk::mine_since(1_791_970_000), true, false).await;
+  service.robots("ultimate", "me", &RobotsAsk::mine_since(1_791_970_000), true).await;
   assert_eq!(fake.list_calls.load(Ordering::SeqCst), 2);
   assert_eq!(fake.last_query.lock().unwrap().get("start").map(String::as_str), Some("2026-10-14T09:26:40Z"));
 }
@@ -178,7 +171,7 @@ async fn reuses_a_fresh_full_list_but_not_an_incremental_one() {
 async fn sends_nothing_without_a_token() {
   let (fake, client) = start_fake().await;
   let (service, _) = service(client, TokenLookup::Missing);
-  let result = service.robots("ultimate", "me", &RobotsAsk::mine(), false, false).await;
+  let result = service.robots("ultimate", "me", &RobotsAsk::mine(), false).await;
   assert_eq!(result.availability, PatronusAvailability::NotLoggedIn);
   assert_eq!(fake.list_calls.load(Ordering::SeqCst), 0);
 }
@@ -190,11 +183,11 @@ async fn a_rejected_token_is_not_sent_in_the_background_until_it_changes() {
   fake.set_status(401);
 
   assert_eq!(
-    service.robots("ultimate", "me", &RobotsAsk::mine_since(1), true, false).await.availability,
+    service.robots("ultimate", "me", &RobotsAsk::mine_since(1), true).await.availability,
     PatronusAvailability::NotLoggedIn
   );
   assert_eq!(
-    service.robots("ultimate", "me", &RobotsAsk::mine_since(1), true, false).await.availability,
+    service.robots("ultimate", "me", &RobotsAsk::mine_since(1), true).await.availability,
     PatronusAvailability::NotLoggedIn
   );
   let known = [KnownRobotStatus {
@@ -209,7 +202,7 @@ async fn a_rejected_token_is_not_sent_in_the_background_until_it_changes() {
   );
 
   // the user asks: sent again
-  service.robots("ultimate", "me", &RobotsAsk::mine_since(1), false, false).await;
+  service.robots("ultimate", "me", &RobotsAsk::mine_since(1), false).await;
   assert_eq!(fake.list_calls.load(Ordering::SeqCst), 2);
 
   // the CLI wrote a new token
@@ -219,7 +212,7 @@ async fn a_rejected_token_is_not_sent_in_the_background_until_it_changes() {
     stamp: TokenStamp::File(Some(std::time::SystemTime::now())),
   });
   assert_eq!(
-    service.robots("ultimate", "me", &RobotsAsk::mine_since(1), true, false).await.availability,
+    service.robots("ultimate", "me", &RobotsAsk::mine_since(1), true).await.availability,
     PatronusAvailability::Available
   );
   assert_eq!(fake.list_calls.load(Ordering::SeqCst), 3);
@@ -231,7 +224,7 @@ async fn background_requests_back_off_after_a_server_failure() {
   let (service, _) = service(client, token("t"));
   fake.set_status(503);
 
-  let failed = service.robots("ultimate", "me", &RobotsAsk::mine_since(1), true, false).await;
+  let failed = service.robots("ultimate", "me", &RobotsAsk::mine_since(1), true).await;
   assert!(
     matches!(failed.availability, PatronusAvailability::Error { ref message } if message == "no such repository"),
     "{failed:?}"
@@ -239,19 +232,19 @@ async fn background_requests_back_off_after_a_server_failure() {
   // a GET is asked once more after a transient failure
   assert_eq!(fake.list_calls.load(Ordering::SeqCst), 2);
 
-  let skipped = service.robots("ultimate", "me", &RobotsAsk::mine_since(1), true, false).await;
+  let skipped = service.robots("ultimate", "me", &RobotsAsk::mine_since(1), true).await;
   assert_eq!(skipped.availability, failed.availability);
   assert_eq!(fake.list_calls.load(Ordering::SeqCst), 2, "no request while backing off");
 
   // the user asks anyway
   fake.set_status(200);
   assert_eq!(
-    service.robots("ultimate", "me", &RobotsAsk::mine_since(1), false, false).await.availability,
+    service.robots("ultimate", "me", &RobotsAsk::mine_since(1), false).await.availability,
     PatronusAvailability::Available
   );
   assert_eq!(fake.list_calls.load(Ordering::SeqCst), 3);
   // and the backoff is over
-  service.robots("ultimate", "me", &RobotsAsk::mine_since(1), true, false).await;
+  service.robots("ultimate", "me", &RobotsAsk::mine_since(1), true).await;
   assert_eq!(fake.list_calls.load(Ordering::SeqCst), 4);
 }
 
@@ -264,14 +257,14 @@ async fn a_list_that_timed_out_is_not_asked_again_and_backs_off() {
   let (service, _) = service(client, token("t"));
   let held = fake.hold("GET", "/app/rest/v1/robots");
   let ask = RobotsAsk::mine_since(1);
-  let mut list = std::pin::pin!(service.robots("ultimate", "me", &ask, true, false));
+  let mut list = std::pin::pin!(service.robots("ultimate", "me", &ask, true));
   held.reached_by(&mut list).await;
   tokio::time::pause();
   tokio::time::advance(LIST_TIMEOUT).await;
   let failed = list.await;
   assert!(matches!(failed.availability, PatronusAvailability::Error { .. }), "{failed:?}");
   assert_eq!(held.arrivals(), 1);
-  service.robots("ultimate", "me", &RobotsAsk::mine_since(1), true, false).await;
+  service.robots("ultimate", "me", &RobotsAsk::mine_since(1), true).await;
   assert_eq!(held.arrivals(), 1, "no request while backing off");
 }
 
@@ -280,8 +273,8 @@ async fn a_client_error_is_not_asked_again() {
   let (fake, client) = start_fake().await;
   let (service, _) = service(client, token("t"));
   fake.set_status(400);
-  service.robots("ultimate", "me", &RobotsAsk::mine_since(1), true, false).await;
-  service.robots("ultimate", "me", &RobotsAsk::mine_since(1), true, false).await;
+  service.robots("ultimate", "me", &RobotsAsk::mine_since(1), true).await;
+  service.robots("ultimate", "me", &RobotsAsk::mine_since(1), true).await;
   assert_eq!(fake.list_calls.load(Ordering::SeqCst), 2, "no retry and no backoff for a 4xx");
 }
 
@@ -335,7 +328,7 @@ async fn the_checks_ask_patronus_every_time_and_see_a_robot_started_elsewhere() 
 
   // the page loads: no robot
   *fake.robots.lock().unwrap() = Some(Vec::new());
-  assert_eq!(service.robots("ultimate", "me", &RobotsAsk::mine(), false, false).await.robots, Vec::new());
+  assert_eq!(service.robots("ultimate", "me", &RobotsAsk::mine(), false).await.robots, Vec::new());
   assert_eq!(fake.list_calls.load(Ordering::SeqCst), 1);
 
   // `brd safe-push` starts a robot, which no poll of the page knows yet
@@ -345,7 +338,7 @@ async fn the_checks_ask_patronus_every_time_and_see_a_robot_started_elsewhere() 
   assert_eq!(fake.list_calls.load(Ordering::SeqCst), 2, "the check asked, within the reuse window of the page's list");
 
   // the page's list right after is the one the check fetched
-  assert_eq!(ids(&service.robots("ultimate", "other", &RobotsAsk::mine(), true, false).await.robots), ["started"]);
+  assert_eq!(ids(&service.robots("ultimate", "other", &RobotsAsk::mine(), true).await.robots), ["started"]);
   assert_eq!(fake.list_calls.load(Ordering::SeqCst), 2);
 }
 
@@ -361,7 +354,7 @@ async fn a_poll_that_sees_a_change_drops_the_kept_full_list() {
   let newer = |status: &str| robot_json("newer", status, "refs/heads/me/virtual/IJPL-1", "2026-10-14T09:30:00Z");
 
   *fake.robots.lock().unwrap() = Some(vec![newer("RUNNING")]);
-  let listed = service.robots("ultimate", "me", &RobotsAsk::mine(), false, false).await.robots;
+  let listed = service.robots("ultimate", "me", &RobotsAsk::mine(), false).await.robots;
   assert_eq!(status_of(&listed, "newer"), PatronusRobotStatus::Running);
   // the robot finishes; the page's poll sees it
   *fake.robots.lock().unwrap() = Some(vec![newer("SUCCESS")]);
@@ -371,7 +364,7 @@ async fn a_poll_that_sees_a_change_drops_the_kept_full_list() {
   }];
   assert_eq!(status_of(&service.poll("me", &known).await.robots, "newer"), PatronusRobotStatus::Success);
 
-  let listed = service.robots("ultimate", "me", &RobotsAsk::mine(), false, false).await.robots;
+  let listed = service.robots("ultimate", "me", &RobotsAsk::mine(), false).await.robots;
   assert_eq!(status_of(&listed, "newer"), PatronusRobotStatus::Success);
   assert_eq!(fake.list_calls.load(Ordering::SeqCst), 2, "the list of before the poll is not reused");
 
@@ -381,7 +374,7 @@ async fn a_poll_that_sees_a_change_drops_the_kept_full_list() {
     status: PatronusRobotStatus::Success,
   }];
   assert_eq!(service.poll("me", &known).await.robots, Vec::new());
-  service.robots("ultimate", "me", &RobotsAsk::mine(), false, false).await;
+  service.robots("ultimate", "me", &RobotsAsk::mine(), false).await;
   assert_eq!(fake.list_calls.load(Ordering::SeqCst), 2);
 }
 
@@ -392,7 +385,7 @@ async fn the_checks_send_nothing_while_the_requests_back_off() {
   let (fake, client) = start_fake().await;
   let (service, _) = service(client, token("t"));
   fake.set_status(503);
-  service.robots("ultimate", "me", &RobotsAsk::mine_since(1), true, false).await;
+  service.robots("ultimate", "me", &RobotsAsk::mine_since(1), true).await;
   let sent = fake.list_calls.load(Ordering::SeqCst);
 
   fake.set_status(200);
@@ -410,12 +403,12 @@ async fn a_full_list_in_flight_when_the_robots_changed_is_not_kept() {
   // the robots change while Patronus answers the list
   let changing = Arc::clone(&service);
   *fake.robots_hook.lock().unwrap() = Some(Arc::new(move |_| changing.forget_full_lists()));
-  service.robots("ultimate", "me", &RobotsAsk::mine(), false, false).await;
+  service.robots("ultimate", "me", &RobotsAsk::mine(), false).await;
   *fake.robots_hook.lock().unwrap() = None;
 
-  service.robots("ultimate", "me", &RobotsAsk::mine(), false, false).await;
+  service.robots("ultimate", "me", &RobotsAsk::mine(), false).await;
   assert_eq!(fake.list_calls.load(Ordering::SeqCst), 2, "the list of before the change is not reused");
-  service.robots("ultimate", "me", &RobotsAsk::mine(), false, false).await;
+  service.robots("ultimate", "me", &RobotsAsk::mine(), false).await;
   assert_eq!(fake.list_calls.load(Ordering::SeqCst), 2, "the list of after it is");
 }
 
@@ -440,7 +433,7 @@ async fn a_full_list_asks_the_users_robots_and_those_of_each_pushed_branch() {
     someone_elses("unrelated", "RUNNING", "refs/heads/jane/virtual/IJPL-9", "2026-10-14T09:31:00Z"),
   ]);
   let ask = RobotsAsk::full(vec!["me/virtual/IJPL-1".to_string(), "me/virtual/IJPL-2".to_string()]);
-  let result = service.robots("ultimate", "me", &ask, false, false).await;
+  let result = service.robots("ultimate", "me", &ask, false).await;
   assert_eq!(result.availability, PatronusAvailability::Available);
   let named: Vec<(String, Option<String>, Option<String>)> = result
     .robots
@@ -476,7 +469,7 @@ async fn a_short_incremental_list_asks_everyone_once_and_keeps_the_users_robots_
     sources: vec!["me/virtual/IJPL-2".to_string(), "me/virtual/IJPL-3".to_string()],
     new_sources: vec!["me/virtual/IJPL-3".to_string()],
   };
-  let result = service.robots("ultimate", "me", &ask, true, false).await;
+  let result = service.robots("ultimate", "me", &ask, true).await;
   let ids: Vec<&str> = result.robots.iter().map(|robot| robot.id.as_str()).collect();
   assert_eq!(ids, ["reviewers", "mine-cli"]);
   assert_eq!(fake.take_list_kinds(), ["everyone", "sourceBranch=me/virtual/IJPL-3"]);
@@ -487,7 +480,7 @@ async fn a_short_incremental_list_asks_everyone_once_and_keeps_the_users_robots_
     since: Some(since - crate::service::EVERYONE_WINDOW),
     ..ask
   };
-  service.robots("ultimate", "me", &ask, true, false).await;
+  service.robots("ultimate", "me", &ask, true).await;
   assert_eq!(fake.take_list_kinds(), ["owner=me", "sourceBranch=me/virtual/IJPL-2"]);
 }
 
@@ -499,7 +492,7 @@ async fn a_full_list_that_failed_for_one_branch_fails_whole() {
   let (service, _) = service(client, token("t"));
   *fake.failing_source.lock().unwrap() = Some("me/virtual/IJPL-2".to_string());
   let ask = RobotsAsk::full(vec!["me/virtual/IJPL-1".to_string(), "me/virtual/IJPL-2".to_string()]);
-  let result = service.robots("ultimate", "me", &ask, false, false).await;
+  let result = service.robots("ultimate", "me", &ask, false).await;
   assert!(matches!(result.availability, PatronusAvailability::Error { .. }), "{result:?}");
   assert_eq!(result.robots, Vec::new());
 }
@@ -519,9 +512,7 @@ async fn a_poll_names_who_started_a_robot_by_the_principal_of_the_last_list() {
   *fake.updates.lock().unwrap() = Some(vec![reviewers("SUCCESS")]);
   assert_eq!(service.poll("me", &known).await.robots[0].started_by, None);
 
-  service
-    .robots("ultimate", "me", &RobotsAsk::full(vec!["me/virtual/IJPL-2".to_string()]), false, false)
-    .await;
+  service.robots("ultimate", "me", &RobotsAsk::full(vec!["me/virtual/IJPL-2".to_string()]), false).await;
   let polled = service.poll("me", &known).await;
   assert_eq!(polled.robots[0].started_by.as_deref(), Some("Jane Doe"));
 }

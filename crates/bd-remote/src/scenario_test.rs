@@ -441,8 +441,6 @@ struct GivenProfile {
   /// The profile of the last robot: `lsc`, the one the fake names
   last_robot: Option<String>,
   skips_review: bool,
-  /// The robot list names the last robot's profile (Settings → Landing)
-  new_api: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -509,10 +507,6 @@ impl Given {
       assert!(
         !profile.skips_review || profile.last_robot.is_some(),
         "given.profile.skipsReview needs given.profile.lastRobot"
-      );
-      assert!(
-        !profile.new_api || profile.skips_review,
-        "given.profile.newApi: the list of the fake says skipsReview: true"
       );
     }
   }
@@ -727,8 +721,8 @@ fn stack_pull_request_of(root: &str) -> Value {
 }
 
 /// The options of the robot `older` as `GET /robots/{id}` answers them: the profile of `profile.lastRobot`, and whether
-/// it skips the review
-fn add_profile_details(space: &Space, environment: &mut Environment, listed: &Value, profile: Option<&GivenProfile>) {
+/// it skips the review; the list names the same (`mergeProfile`)
+fn add_profile_details(space: &Space, listed: &Value, profile: Option<&GivenProfile>) {
   let mut details = listed.clone();
   details["finishDateTime"] = json!(minutes_ago(120));
   details["options"] = match profile.filter(|profile| profile.last_robot.is_some()) {
@@ -738,17 +732,14 @@ fn add_profile_details(space: &Space, environment: &mut Environment, listed: &Va
     Some(_) => json!({"patronus.merge.profile.id": "lsc", "patronus.merge.profile.name": "Large Scale Change"}),
     None => json!({}),
   };
-  if profile.is_some_and(|profile| profile.new_api) {
-    environment.settings.patronus_new_api = true;
-    space.fake.list_profiles.store(true, Ordering::SeqCst);
-  }
+  space.fake.list_profiles.store(true, Ordering::SeqCst);
   space.fake.details.lock().unwrap().insert("older".to_string(), details);
 }
 
 /// The robots of the case as the list answers them, after the list `reviewed_on_github` left: `older` (`sourceRevision`
 /// `0000`), the others on the tips the sync built of their branch or of the stack branch (`0000` of a branch it never
 /// built); the first the newest
-fn add_robots(space: &Space, environment: &mut Environment, given: &Given) {
+fn add_robots(space: &Space, given: &Given) {
   let mut robots = space.fake.robots.lock().unwrap().take().unwrap_or_default();
   for (index, robot_of) in given.robots().iter().enumerate() {
     let state = format!("{:?}", robot_of.state).to_uppercase();
@@ -780,7 +771,7 @@ fn add_robots(space: &Space, environment: &mut Environment, given: &Given) {
       listed["githubPrUrl"] = json!("https://github.com/acme/monorepo/pull/7");
     }
     if robot_of.on == "older" {
-      add_profile_details(space, environment, &listed, given.profile.as_ref());
+      add_profile_details(space, &listed, given.profile.as_ref());
     }
     // the problems the fake answers by default say it failed for the approvals
     if robot_of.reason.as_deref() != Some("approvals") {
@@ -905,7 +896,7 @@ impl Situation {
       pull_requests.push(stack_pull_request_of(given.root_of(branch)));
     }
     // every repository but one only on Space is reviewed on GitHub
-    let (mut environment, github) = if given.readiness == Readiness::Space {
+    let (environment, github) = if given.readiness == Readiness::Space {
       (space.environment(), None)
     } else {
       let (github, url) = fake_github(&space, &pull_requests);
@@ -1025,7 +1016,7 @@ impl Situation {
     if given.robot.is_some() {
       // the robots ran on the tips the sync builds; a branch that fails to sync fails it
       let _ = run_json(&environment, &["--prefix", PREFIX, "sync"]);
-      add_robots(&space, &mut environment, given);
+      add_robots(&space, given);
     }
     // a merged pull request merged the commits the branch has, one to merge shows them: its head is the tip the sync
     // builds
@@ -1194,7 +1185,7 @@ impl<'c> AppSession<'c> {
     let robots = match &space {
       Some(space) => PatronusRobotsResult {
         github_repository: self.github.as_ref().map(GitHubRepository::full_name),
-        ..runtime.block_on(service.robots(&space.name, &context.prefix, &domain_types::patronus::RobotsAsk::mine(), false, context.patronus_new_api))
+        ..runtime.block_on(service.robots(&space.name, &context.prefix, &domain_types::patronus::RobotsAsk::mine(), false))
       },
       None => PatronusRobotsResult::from(PatronusAvailability::NotPatronus),
     };
@@ -1210,10 +1201,7 @@ impl<'c> AppSession<'c> {
     self.derive_patronus();
     if let Some(id) = self.subject_robot(given) {
       self.facts.demand_details(std::slice::from_ref(&id));
-      let result = runtime
-        .block_on(service.robot_details(&context.prefix, &id, context.patronus_new_api))
-        .map(Box::new)
-        .map_err(ApiError::internal);
+      let result = runtime.block_on(service.robot_details(&context.prefix, &id)).map(Box::new).map_err(ApiError::internal);
       self.apply(FactResult::RobotDetails { id, result });
       self.derive_patronus();
     }
@@ -1239,7 +1227,7 @@ impl<'c> AppSession<'c> {
     }
     if let Some(space) = &space {
       let result = runtime
-        .block_on(service.start_options(&space.name, baseline_on_remote(&baseline), None, None))
+        .block_on(service.start_options(&space.name, baseline_on_remote(&baseline)))
         .map_err(ApiError::internal);
       self.apply(FactResult::Profiles { baseline, result });
     }

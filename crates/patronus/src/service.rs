@@ -53,8 +53,6 @@ pub(crate) struct ServiceState {
   /// Patronus rejected this token: background requests wait for a new one
   rejected: Option<TokenStamp>,
   backoff: Option<Backoff>,
-  /// Patronus answered 404 to `robots/progress` (its flag is off for the user): the builds are asked instead until then
-  pub(crate) progress_api_rests_until: Option<Instant>,
   /// Counts `forget_full_lists`: a full list that was in flight when the robots changed is not kept
   full_list_generation: u64,
   /// Who asks, as the last list answered: a poll and the details, which do not say it, tell the robots of someone else
@@ -119,9 +117,7 @@ pub(crate) struct Caches {
   pub(crate) problems: Cache<String, Arc<[crate::client::ProblemDto]>>,
   /// By robot id: the problems requests in flight, one for the details of its card and the read ahead that ask at once
   pub(crate) problem_reads: sync_utils::single_flight::SingleFlight<String, Result<Arc<[crate::client::ProblemDto]>, PatronusError>>,
-  /// By build id: its progress, so the details open in two windows ask it once a minute
-  pub(crate) build_progress: Cache<String, (Instant, crate::client::BuildProgressDto)>,
-  /// By robot id: its progress of the new API (`robots/progress`), kept as a build's is
+  /// By robot id: its progress (`robots/progress`), so the details open in two windows ask it once a minute
   pub(crate) robot_progress: Cache<String, (Instant, Option<domain_types::patronus::PatronusRobotProgress>)>,
   /// By `robot id/with the teamcity CLI`, of finished robots: the failed builds of the full failure
   pub(crate) failed_builds: Cache<String, crate::actions::FailedBuilds>,
@@ -137,7 +133,6 @@ impl Caches {
       merge_requests: Cache::new(500),
       problems: Cache::new(1_000),
       problem_reads: sync_utils::single_flight::SingleFlight::default(),
-      build_progress: Cache::new(500),
       robot_progress: Cache::new(200),
       failed_builds: Cache::new(50),
     }
@@ -163,18 +158,18 @@ impl PatronusService {
 
   /// The robots of `ask` in the Space repository `repository` (e.g. `ultimate`), for the page: the user's, and those of
   /// the pushed branches `ask.sources` whoever started them, started since `ask.since` or in the last `FULL_LIST_DAYS`
-  /// days. A list of the full window fetched within `FULL_LIST_REUSE` (another window) answers again. With `new_api` the
-  /// list names the merge profile of a robot where Patronus put it (`mergeProfile`). A list that failed fails the read:
+  /// days. A list of the full window fetched within `FULL_LIST_REUSE` (another window) answers again. The list names the
+  /// merge profile of a robot where Patronus put it (`mergeProfile`). A list that failed fails the read:
   /// a full one without the robots of a branch would drop them from the session
   #[instrument(skip(self, ask), fields(since = ask.since, sources = ask.sources.len(), new_sources = ask.new_sources.len()))]
-  pub async fn robots(&self, repository: &str, branch_prefix: &str, ask: &RobotsAsk, background: bool, new_api: bool) -> PatronusRobotsResult {
+  pub async fn robots(&self, repository: &str, branch_prefix: &str, ask: &RobotsAsk, background: bool) -> PatronusRobotsResult {
     let fetched = match self.fetch(repository, ask, background, true).await {
       Ok(fetched) => fetched,
       Err(result) => return result,
     };
     match fetched.failure {
       Some(availability) => PatronusRobotsResult::from(availability),
-      None => self.to_result(&fetched.robots, branch_prefix, new_api, fetched.me.as_ref()),
+      None => self.to_result(&fetched.robots, branch_prefix, fetched.me.as_ref()),
     }
   }
 
@@ -258,7 +253,7 @@ impl PatronusService {
         if let Some(availability) = &fetched.failure {
           info!(availability = ?availability, "a list for the checks failed: its robots hold nothing");
         }
-        self.to_result(&fetched.robots, branch_prefix, false, fetched.me.as_ref()).robots
+        self.to_result(&fetched.robots, branch_prefix, fetched.me.as_ref()).robots
       }
       Err(result) => {
         info!(availability = ?result.availability, "no robots for the checks: nothing holds");
@@ -298,7 +293,7 @@ impl PatronusService {
           // the robots changed: a kept full list, or one in flight, would show a robot that finished running
           self.forget_full_lists();
         }
-        self.to_result(&robots, branch_prefix, false, self.me().as_ref())
+        self.to_result(&robots, branch_prefix, self.me().as_ref())
       }
       Err(availability) => PatronusRobotsResult::from(availability),
     }
@@ -416,14 +411,14 @@ impl PatronusService {
     Some(format!("{} {}", self.client.base_url(), to_hex(&digest[..16])))
   }
 
-  /// `listed_profiles`: the new API, the profile a list names (`mergeProfile`) counts; `me`: who asks, which tells the
-  /// robots someone else started
-  fn to_result(&self, robots: &[RobotDto], branch_prefix: &str, listed_profiles: bool, me: Option<&RobotOwnerDto>) -> PatronusRobotsResult {
+  /// `me`: who asks, which tells the robots someone else started; the profile of a robot is what the list names
+  /// (`mergeProfile`) when its options don't say it
+  fn to_result(&self, robots: &[RobotDto], branch_prefix: &str, me: Option<&RobotOwnerDto>) -> PatronusRobotsResult {
     let mut robots: Vec<PatronusRobot> = robots
       .iter()
       .map(|robot| {
         let mut known = to_robot(robot, branch_prefix, &self.client, me);
-        if listed_profiles && known.profile.is_none() {
+        if known.profile.is_none() {
           known.profile = listed_profile(robot);
         }
         known
@@ -532,8 +527,8 @@ pub fn robot_profile(robot: &RobotDto) -> Option<PatronusRobotProfile> {
   })
 }
 
-/// The merge profile a list names with the new API (`mergeProfile`); None while Patronus leaves it null, for a robot
-/// without one as while its flag is off for the user: unknown either way, as from a list without it
+/// The merge profile a list names (`mergeProfile`); None while Patronus leaves it null, for a robot without one: unknown,
+/// never "none"
 pub fn listed_profile(robot: &RobotDto) -> Option<PatronusRobotProfile> {
   let profile = robot.merge_profile.as_ref()?;
   Some(PatronusRobotProfile {

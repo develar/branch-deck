@@ -139,7 +139,6 @@ impl FactSources for Counted {
       supported: true,
       profiles: Vec::new(),
       emergency_profiles: Vec::new(),
-      default_profile_id: None,
     };
     self.first("profiles", Ok(options))
   }

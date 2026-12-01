@@ -247,7 +247,6 @@ impl FactSources for ScriptedSources {
           supported: true,
           profiles: Vec::new(),
           emergency_profiles: Vec::new(),
-          default_profile_id: None,
         })
       }
     })

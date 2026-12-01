@@ -203,11 +203,10 @@ async fn the_robots_of_the_fixture_come_through_the_real_service() {
 }
 
 /// The details of a robot a window shows come through the real service from the fake Patronus as a fact of the
-/// session, read when the window demands them (`robotDetails`), counted by the fake. Settings → Landing, the new API,
-/// is read in Rust from the settings of the repository, never sent by the page: the details of a running robot ask
-/// Patronus for its folded progress (`robots/progress`) only once the setting is on
+/// session, read when the window demands them (`robotDetails`), counted by the fake: the details of a running robot ask
+/// Patronus for its folded progress (`robots/progress`), one request, never one per check
 #[tokio::test]
-async fn the_details_a_window_demands_ask_the_folded_progress_only_with_the_new_api_of_the_settings() {
+async fn the_details_a_window_demands_ask_the_folded_progress_of_a_running_robot() {
   let (addr, client, id, repository_path, _) = repository_with_branch("feature", "HEAD~1").await;
   post(&client, addr, &format!("/repositories/{id}/patronus"), running_on("feature")).await;
   let mut messages = subscribe(&client, addr, &id, &repository_path, 41).await;
@@ -236,20 +235,7 @@ async fn the_details_a_window_demands_ask_the_folded_progress_only_with_the_new_
   show(json!(["r1"])).await;
   let view = view_when(&client, addr, &repository_path, |view| view["facts"]["robotDetails"]["r1"]["state"]["kind"] == "fresh").await;
   assert_eq!(view["facts"]["robotDetails"]["r1"]["value"]["robot"]["id"], "r1");
-  assert_eq!(patronus().await, (json!(1), json!([])));
-  show(json!([])).await;
-  view_when(&client, addr, &repository_path, |view| view["facts"]["robotDetails"].get("r1").is_none()).await;
-
-  let saved = client
-    .post(format!("http://{addr}/store/{id}/appSettings"))
-    .json(&json!({ "patronusNewApi": true }))
-    .send()
-    .await
-    .unwrap();
-  assert_eq!(saved.status(), 200);
-  show(json!(["r1"])).await;
-  view_when(&client, addr, &repository_path, |view| view["facts"]["robotDetails"]["r1"]["state"]["kind"] == "fresh").await;
-  assert_eq!(patronus().await, (json!(2), json!(["r1"])));
+  assert_eq!(patronus().await, (json!(1), json!(["r1"])));
 }
 
 /// A server with a repository of the simple template on Space (a Patronus fixture without robots), its branches parked

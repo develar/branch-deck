@@ -18,9 +18,8 @@ test.describe("Settings → Landing", () => {
     const repo = await setupRepo("issue_links", { pullRequests: availablePullRequests() })
     await syncAndWaitForBranches()
     const window = await openSettingsWindow(page, { page: "landing" })
-    // All repositories: the route is one of each repository, and the robots of Patronus a setting of the app
+    // All repositories: the route is one of each repository
     await expect(window.getByTestId("landing-per-repository")).toContainText("The route into master, the GitHub repository and the companions are set for each repository")
-    await expect(window.getByRole("switch", { name: "New Patronus API" })).toBeVisible()
     await window
       .getByTestId("landing-per-repository")
       .getByRole("button", { name: /^Open / })
@@ -34,9 +33,8 @@ test.describe("Settings → Landing", () => {
     await expect(route.getByTestId("setting-landing-source")).toHaveText("Pull Request by default: the repository is neither on Space nor its GitHub mirror")
     // off Patronus the pull requests of a straight stack are a stack of GitHub (docs/design/github-stacks.md)
     await expect(route).toContainText("Its pull request lands each piece, merged on GitHub; a straight stack is a stack of GitHub")
-    // the push size limit of every push stays; the robots are a setting of the app, on All repositories
+    // the push size limit of every push stays
     await expect(window.getByRole("heading", { name: "Push", exact: true })).toBeVisible()
-    await expect(window.getByRole("switch", { name: "New Patronus API" })).toHaveCount(0)
 
     // Push: written to .git/config, the main window syncs and offers Push to master
     let syncs = await finishedSyncCount(page)

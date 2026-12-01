@@ -148,7 +148,7 @@ test.describe("Patronus chip", () => {
     await expect(popover.getByTestId("patronus-name")).toHaveText("JIRA-456 fix the database connection pool")
     await expect(popover.getByTestId("patronus-state")).toHaveText("Running")
     await expect(popover.getByTestId("patronus-target")).toHaveText("master")
-    // the profile of JIRA-456 is not known (a list doesn't name it): the rough estimate of the push mode, and the time it
+    // the profile of JIRA-456 is not known (the list names none): the rough estimate of the push mode, and the time it
     // runs past it in the row Progress
     await expect(popover.getByTestId("patronus-started")).toHaveText("Yesterday 9:00 PM · usually ~1 h for Safe Push")
     await expect(popover.getByTestId("patronus-progress")).toHaveText("14 h, longer than usual")
@@ -278,10 +278,9 @@ baseTest.describe("Patronus robot timing", () => {
   baseTest("should read the estimate of the CI only while the details of a running robot are open", async ({ page, setupRepo, syncAndWaitForBranches }) => {
     // two Safe Pushes of 40 minutes this week; JIRA-456 started 18 minutes ago, its Unit Tests have 9 minutes left
     const history = weekHistory()
-    // the new API of Settings → Landing: Patronus folds the progress of the robot in one request
+    // Patronus folds the progress of the robot in one request
     const repo = await setupRepo("issue_links", {
       patronus: availableRobots(robot("JIRA-456", "running-robot", { startTime: NOW - 18 * 60 }), ...history),
-      initialStoreValues: { appSettings: { patronusNewApi: true } },
     })
     await repo.setPatronusProgress({
       "running-robot": { remainingSeconds: 540, checkName: "Unit Tests", checkPercent: 93, overtimeSeconds: null, queued: 1, probablyHanging: false },
@@ -340,7 +339,7 @@ baseTest.describe("Patronus robot timing", () => {
     const repo = await setupRepo("issue_links", {
       patronus: availableRobots(
         robot("JIRA-456", "lsc-robot", { startTime: NOW - 18 * 60, profile: LSC }),
-        // a list doesn't name its profile
+        // the list names no profile of it
         robot("ABC-123", "unknown-robot", { startTime: NOW - 18 * 60 }),
         ...history,
       ),

@@ -81,7 +81,6 @@ pub struct BdServices {
   /// The branch the robots push into and a pull request goes into, as the sync found it (`SyncReport::target_branch`);
   /// `None` for a baseline without one
   pub target: Option<String>,
-  pub new_api: bool,
   pub cache: ObjectCache,
 }
 
@@ -97,7 +96,6 @@ impl BdServices {
       space: None,
       github_repository: None,
       target: None,
-      new_api: context.patronus_new_api,
       cache: context.cache(),
     }
   }
@@ -142,10 +140,6 @@ impl ServiceHost for BdServices {
       .clone()
       .ok_or_else(|| ApiError::new(ErrorCode::NotPatronus, no_target_message(baseline, self.github_repository.as_ref())));
     Box::pin(std::future::ready(target))
-  }
-
-  fn new_api(&self, _key: &SessionKey) -> bool {
-    self.new_api
   }
 
   fn object_cache<'a>(&'a self, _key: &'a SessionKey) -> Read<'a, ObjectCache> {

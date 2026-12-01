@@ -479,7 +479,6 @@ fn the_view_decides_the_default_starts_of_each_branch_and_a_read_answers_another
     supported: true,
     profiles: vec![fast.clone()],
     emergency_profiles: Vec::new(),
-    default_profile_id: Some("fast".to_string()),
   });
   let pull_requests = PullRequestsView {
     head: fresh(PullRequestAvailability::Available {
@@ -542,17 +541,14 @@ fn the_view_decides_the_default_starts_of_each_branch_and_a_read_answers_another
   };
   let oauth = &lands["oauth"].safe_push;
   assert_eq!((&oauth.blockers, &oauth.waits), (&Vec::new(), &Vec::new()));
-  assert_eq!(
-    oauth.confirmations,
-    vec![Confirmation::LandsMoreThanRow { count: 2 }, Confirmation::NonDefaultProfile { id: "fast".to_string() }]
-  );
+  assert_eq!(oauth.confirmations, vec![Confirmation::LandsMoreThanRow { count: 2 }]);
   assert_eq!(
     oauth.effects,
     vec![
       retarget.clone(),
       push(&["auth", "login", "oauth"]),
       PlannedEffect::StartRobot {
-        route: StartRoute::Api { profile: Some(fast.clone()) }
+        route: StartRoute::Api { profile: None }
       }
     ]
   );

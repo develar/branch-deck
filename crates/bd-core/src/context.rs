@@ -39,9 +39,8 @@ pub struct Environment {
   /// The directory `-C` defaults to
   pub cwd: PathBuf,
   /// The settings of the app (`app_settings`), read once as `brd` starts (`app_settings_of`): General → Branch prefix
-  /// (`globalUserBranchPrefix`) and Settings → Landing (`patronusNewApi`), with the defaults the app has without them;
-  /// never Unattended Mode, which `brd install` and `brd unattended` read from the file under the lock of a switch
-  /// (`app_settings::unattended`)
+  /// (`globalUserBranchPrefix`), with the default the app has without it; never Unattended Mode, which `brd install` and
+  /// `brd unattended` read from the file under the lock of a switch (`app_settings::unattended`)
   pub settings: AppSettings,
   /// The data directory of the app (`app_data_dir`): `brd unattended` switches the mode through the writer of its
   /// settings and reads the denials of the hook beside them; `None` without one
@@ -183,9 +182,6 @@ pub struct RepoContext {
   pub bd: String,
   /// The global options of the command line that every command it names carries (`bd`, `bd_in`)
   pub flags: GlobalFlags,
-  /// Settings → Landing of the app (`patronusNewApi`): the progress of a running robot in one request and the merge
-  /// profile from the list, as the app reads them; off without the setting
-  pub patronus_new_api: bool,
   /// The operation of the command (`with_operation_id`): the id of its root span and of its JSON, which its operation of
   /// the remote is recorded and journaled under; a new one for a context that no command resolved
   pub operation_id: OperationId,
@@ -274,7 +270,6 @@ impl RepoContext {
       use_cache: !options.no_cache,
       cache_config,
       lock_timeout: environment.lock_timeout,
-      patronus_new_api: environment.settings.patronus_new_api,
       operation_id: OperationId::new(),
       bd: bd_command(environment).map_or_else(|_| in_worktree(CLI_NAME, &repository, &flags), |command| command.for_shell_in(&repository, &flags)),
       flags,

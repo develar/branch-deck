@@ -227,16 +227,6 @@ impl TeamCityCheckDto {
     self.name.as_deref().filter(|name| !name.is_empty()).unwrap_or(&self.build_configuration_name)
   }
 
-  /// The build of the attempt that runs now: the running attempt with the highest number
-  pub fn running_build_id(&self) -> Option<&str> {
-    self
-      .attempts
-      .iter()
-      .filter(|attempt| attempt.status == "RUNNING")
-      .max_by_key(|attempt| attempt.number)
-      .map(|attempt| attempt.build_id.as_str())
-  }
-
   /// The attempt with the highest number
   pub fn last_attempt(&self) -> Option<&TeamCityCheckAttemptDto> {
     self.attempts.iter().max_by_key(|attempt| attempt.number)
@@ -330,19 +320,6 @@ pub struct FailedTestDto {
 #[serde(rename_all = "camelCase")]
 struct TestRunDetailsDto {
   test_failure_message: String,
-}
-
-/// The estimate of the CI for a build (its `RUNNING_INFO`), as the robot page of the web UI shows it
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct BuildProgressDto {
-  pub queued: bool,
-  #[serde(default)]
-  pub percentage_complete: i64,
-  #[serde(default)]
-  pub elapsed_running_seconds: i64,
-  pub estimated_total_running_seconds: Option<i64>,
-  pub probably_hanging: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -749,8 +726,7 @@ impl PatronusClient {
   }
 
   /// The progress of the running robots among `robot_ids`, `MAX_PROGRESS_ROBOTS` per request: what took one request per
-  /// running check, folded by Patronus (from the same cache of a minute); a finished or unknown robot is left out. 404
-  /// while the `robot.progress.enabled` flag of Patronus is off for the user
+  /// running check, folded by Patronus (from the same cache of a minute); a finished or unknown robot is left out
   #[instrument(skip(self, token, robot_ids), fields(count = robot_ids.len()))]
   pub async fn get_robots_progress(&self, token: &str, robot_ids: &[&str]) -> Result<Vec<RobotProgressDto>, PatronusError> {
     let mut robots = Vec::new();
@@ -763,16 +739,6 @@ impl PatronusClient {
       robots.extend(answer.robots);
     }
     Ok(robots)
-  }
-
-  /// The estimate of the CI for a build of a check (`teamcity-proxy`, cached by Patronus for a minute)
-  #[instrument(skip(self, token))]
-  pub async fn get_build_progress(&self, token: &str, build_id: &str) -> Result<BuildProgressDto, PatronusError> {
-    let url = self.api_url(&["teamcity-proxy", "build-progress", build_id])?;
-    let started = Instant::now();
-    let progress: BuildProgressDto = self.get_json(|| self.http.get(url.clone()).bearer_auth(token), LIST_TIMEOUT).await?;
-    info!(elapsed_ms = started.elapsed().as_millis(), "read the build progress");
-    Ok(progress)
   }
 
   /// The failed builds of an attempt of a check, with their problems and failed tests (Patronus asks TeamCity)
@@ -1004,7 +970,6 @@ mod tests {
     .unwrap();
     let labels: Vec<&str> = checks.team_city_checks.iter().map(super::TeamCityCheckDto::label).collect();
     assert_eq!(labels, ["Bazel Community Build Aggregator", "IntelliJ Aggregator"]);
-    assert_eq!(checks.team_city_checks[1].running_build_id(), Some("1095220200"));
     let failed = &checks.team_city_checks[0];
     assert_eq!(
       (failed.build_configuration_id.as_deref(), failed.attempt_limit),

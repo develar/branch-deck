@@ -368,10 +368,6 @@ impl<S: ContextSource> ServiceHost for AppServices<S> {
     Box::pin(async move { run_blocking(move || repository_state.github_repository(&git, &path)).await })
   }
 
-  fn new_api(&self, _key: &SessionKey) -> bool {
-    self.context().settings.app().patronus_new_api
-  }
-
   fn object_cache<'a>(&'a self, key: &'a SessionKey) -> Read<'a, ObjectCache> {
     let ctx = self.context();
     let (git, repository_state, path) = (ctx.git.clone(), ctx.repository_state.clone(), key.worktree.clone());

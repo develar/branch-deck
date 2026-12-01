@@ -738,35 +738,40 @@ itself.
 
 ### Requirement: Load on Patronus: The progress of the running checks is asked only with open details
 
-The progress of the running checks of a robot (`GET /teamcity-proxy/build-progress/{buildId}`, the estimate of the CI
-for a build, as the robot page of the web UI shows it) MUST be asked only with the details of a running robot, while
-they are open: the popover of the robot in the row, the Patronus section of the branch preview, or a running row of
-the landing overview.
+The progress of the running checks of a robot (`GET /robots/progress?robotId=…`, the estimate of the CI for its builds
+that Patronus folds, as the robot page of the web UI shows it) MUST be asked only with the details of a running robot,
+while they are open: the popover of the robot in the row, the Patronus section of the branch preview, or a running row
+of the landing overview.
 
 #### Scenario: The details of a running robot open
 - **WHEN** the details of a running robot open
 - **THEN** they have the estimate of its running checks
-  [@test] crates/patronus/src/actions_test.rs (`details_of_a_running_robot_have_the_estimate_of_its_running_checks`)
+  [@test] crates/patronus/src/actions_test.rs (`the_progress_of_a_running_robot_is_one_request_kept_for_a_minute`)
   [@test] tests/e2e/patronus/patronus.spec.ts (`should read the estimate of the CI only while the details of a running robot are open`)
 
-### Requirement: Load on Patronus: One progress request per running check, again once a minute
+#### Scenario: Patronus does not answer the progress
+- **WHEN** the progress request fails, or answers 404
+- **THEN** the details show without the progress
+  [@test] crates/patronus/src/actions_test.rs (`the_details_of_a_running_robot_show_without_the_progress_patronus_does_not_answer`)
 
-The progress MUST be asked with one request per running check, for the build of its current attempt (the running
-attempt with the highest number), in parallel, after the details' checks; again once a minute while they stay open
-(61 s on the clock of the session, as Patronus caches the progress for a minute: never faster), never after they
-closed.
+### Requirement: Load on Patronus: One progress request per robot, again once a minute
+
+The progress MUST be asked with one request for the robot, after the details' checks; again once a minute while they
+stay open (61 s on the clock of the session, as Patronus caches the progress for a minute: never faster), never after
+they closed.
 
 #### Scenario: The details stay open
 - **WHEN** the details of a running robot stay open
-- **THEN** the progress of each build is asked once a minute, never faster
+- **THEN** its progress is asked once a minute, never faster
 - **AND** never for a finished robot, never after the details closed
-  [@test] crates/patronus/src/actions_test.rs (`the_progress_of_a_build_is_asked_once_a_minute_and_never_for_a_finished_robot`)
+  [@test] crates/patronus/src/actions_test.rs (`the_progress_of_a_running_robot_is_one_request_kept_for_a_minute`)
+  [@test] crates/test-server/src/remote_fixtures_test.rs (`the_details_a_window_demands_ask_the_folded_progress_of_a_running_robot`)
 
 ### Requirement: Load on Patronus: The details are a fact of the session, read once for all windows
 
 The details MUST be a fact of the session of the repository (`facts.robotDetails`): a window demands them while a
 surface shows them (`robotDetails` of its demand), the session reads them by its scheduler and drops them once no
-window demands them, so two windows ask them once; the backend caches the progress of each build for 60 s.
+window demands them, so two windows ask them once; the backend keeps the progress of each robot for 60 s.
 
 #### Scenario: Two windows show the details
 - **WHEN** two windows of the session show the details of one robot
@@ -777,7 +782,7 @@ window demands them, so two windows ask them once; the backend caches the progre
 
 No request SHALL come from the row, the landing indicator, the Dock or a timer of the page. The request MUST go through
 the request policy above (the token, the backoff, the user agent, a GET asked once more after a transient failure, the
-log line "read the build progress" with its duration).
+log line "read the progress of the robots" with its duration).
 
 #### Scenario: The hover and the menu of a row
 - **WHEN** the user hovers a row and opens its menu
@@ -785,60 +790,27 @@ log line "read the build progress" with its duration).
 - **AND** it is told only the details of the robot whose popover opens
   [@test] tests/e2e/patronus/patronus.spec.ts (`should ask the session nothing for the hover and the menu of a row, and tell it only the details of the robot whose popover opens`)
 
-### Requirement: Load on Patronus: The new Patronus API reads the progress in one request
-
-With Settings → Landing, All repositories, "New Patronus API" (`appSettings.patronusNewApi`, off by default; Rust reads
-it from the settings writer for each command, the page sends nothing), the same estimate MUST come from one request,
-`GET /robots/progress?robotId=…`, which Patronus folds from the same cache of a minute.
-
-#### Scenario: The new API is on
-- **WHEN** the setting is on and a window demands the details of a running robot
-- **THEN** the progress is one request of the robot
-- **AND** the builds are asked only when the setting is off
-  [@test] crates/patronus/src/actions_test.rs (`with_the_new_api_the_progress_of_a_running_robot_is_one_request_kept_for_a_minute`)
-  [@test] crates/test-server/src/remote_fixtures_test.rs (`the_details_a_window_demands_ask_the_folded_progress_only_with_the_new_api_of_the_settings`)
-
-### Requirement: Load on Patronus: The folded progress reads as the one from the builds
+### Requirement: Load on Patronus: The folded progress reads against now
 
 The folded answer MUST give the latest estimated finish over the running checks (`estimatedFinishAt`, the time left or
 the overtime against now), the check that ends last and its fraction done, the queued checks (also a running check
 whose build waits for an agent or for its next attempt), whether one probably hangs; a robot without a running or
-waiting check has no progress. It MUST be kept for 60 s per robot, as a build's is.
+waiting check has no progress. It MUST be kept for 60 s per robot, as Patronus caches the progress of a build.
 
 #### Scenario: The folded progress of a running robot
 - **WHEN** Patronus answers the folded progress
-- **THEN** it reads as the progress from the builds: the time left or the overtime, the check that ends last, the queued
-  checks, whether one probably hangs
-  [@test] crates/patronus/src/actions_test.rs (`the_progress_patronus_folded_reads_as_the_one_from_the_builds`)
+- **THEN** it reads as the time left or the overtime, the check that ends last, the queued checks, whether one
+  probably hangs
+  [@test] crates/patronus/src/actions_test.rs (`the_progress_patronus_folded_reads_against_now`)
 
 #### Scenario: The answer is kept
 - **WHEN** the progress of a robot is asked again within 60 s
 - **THEN** the kept answer is used
-  [@test] crates/patronus/src/actions_test.rs (`with_the_new_api_the_progress_of_a_running_robot_is_one_request_kept_for_a_minute`)
+  [@test] crates/patronus/src/actions_test.rs (`the_progress_of_a_running_robot_is_one_request_kept_for_a_minute`)
 
 #### Scenario: A robot whose checks have not run yet
 - **WHEN** a robot has no running or waiting check, as before its checks run
 - **THEN** it has no progress
-
-### Requirement: Load on Patronus: Without the progress endpoint the builds are asked
-
-The endpoint is behind the `robot.progress.enabled` flag of Patronus: a 404 MUST mean it is off for the user, then the
-builds are asked as above and the endpoint rests for 10 minutes.
-
-#### Scenario: Patronus answers 404
-- **WHEN** the progress endpoint answers 404
-- **THEN** the builds are asked as above
-- **AND** the endpoint rests for 10 minutes
-  [@test] crates/patronus/src/actions_test.rs (`while_patronus_has_no_progress_of_robots_the_builds_are_asked_and_the_endpoint_rests`)
-
-### Requirement: Load on Patronus: `brd robot` reads the setting from the app's settings file
-
-`brd robot` MUST read the setting from the app's settings file ([Agent CLI](../../../../docs/contributing/agent-cli.md)).
-
-#### Scenario: The setting of the app
-- **WHEN** `brd robot` runs
-- **THEN** it reads the new Patronus API setting from the app's settings file
-  [@test] crates/bd-core/src/context_test.rs (`the_new_patronus_api_setting_of_the_app_is_read_from_its_settings_file`)
 
 ### Requirement: Load on Patronus: One HTTP client with a kept-alive connection and its user agent
 
@@ -1442,8 +1414,8 @@ it, it comes from the robots the app already listed and polled, and the polling 
 
 ### Requirement: Timing: The estimate of the CI is read only while the details are open
 
-The estimate of the CI is precise but costs a request per running check: it MUST be read only while the details of the
-robot are open ([above](#load-on-patronus)), and used only while they are.
+The estimate of the CI is precise but costs Patronus a request of TeamCity per running check: it MUST be read only
+while the details of the robot are open ([above](#load-on-patronus)), and used only while they are.
 
 #### Scenario: The details open and close
 - **WHEN** the details of a running robot open, then close
@@ -1452,9 +1424,9 @@ robot are open ([above](#load-on-patronus)), and used only while they are.
 ### Requirement: Timing: The answers that name the merge profile carry it onto the robot
 
 The merge profile decides the checks of a robot, and so how long it runs (a Large Scale Change runs for hours, the
-default checks for minutes). A list doesn't name it; the answers that do MUST carry it onto the robot at no cost: a
-poll (`fetch-updates` answers a robot with its options once its status changed, so every robot polled to its finish),
-the details (`GET /robots/{id}`) and a start.
+default checks for minutes). The answers that name it MUST carry it onto the robot at no cost: a list (`mergeProfile`,
+null for a robot it names none of), a poll (`fetch-updates` answers a robot with its options once its status changed,
+so every robot polled to its finish), the details (`GET /robots/{id}`) and a start.
 
 #### Scenario: A poll names the profile
 - **WHEN** a poll answers a robot whose status changed
@@ -1472,7 +1444,7 @@ A later list MUST keep the merge profile: the robot merges, the profile isn't ov
 
 #### Scenario: A list after a poll, the details or the start named the profile
 - **GIVEN** a poll, the details or the start named the merge profile of a robot
-- **WHEN** a list, which never names it, answers the robot
+- **WHEN** a list that names none (a null `mergeProfile`) answers the robot
 - **THEN** the robot keeps the profile
   [@test] crates/repository-model/src/facts_test.rs (`keeps_the_merge_profile_a_poll_the_details_or_the_start_named_when_a_list_which_never_names_it_answers_the_robot`)
 
@@ -1618,7 +1590,7 @@ past its estimate; "probably hanging" in `warning` when the CI says so; until th
 #### Scenario: Every running check ran past its estimate
 - **WHEN** every running check ran past its estimate
 - **THEN** the row says "Overtime 4 min"
-  [@test] crates/patronus/src/actions_test.rs (`a_robot_ends_with_its_slowest_check_and_runs_over_when_every_check_did`)
+  [@test] crates/patronus/src/actions_test.rs (`the_progress_patronus_folded_reads_against_now`)
 
 #### Scenario: A check probably hangs, or the CI tells nothing
 - **WHEN** the CI says a check probably hangs, or tells none of it
@@ -2403,7 +2375,7 @@ by its robots.
 #### Scenario: The default is the profile of the last robot
 - **WHEN** the popover of a branch whose last robot ran a profile opens
 - **THEN** that profile is chosen, named so: "The profile of the last Safe Push of auth."
-  [@test] crates/patronus/src/actions_test.rs (`start_options_keep_the_emergency_profiles_apart_and_default_to_the_profile_of_the_last_robot`)
+  [@test] crates/patronus/src/service_test.rs (`a_list_names_the_merge_profile_patronus_put_on_a_robot`)
   [@test] crates/domain-policy/src/land_test.rs (`the_default_profile_is_the_last_robots_while_offered_and_a_profile_is_confirmed`)
   [@test] tests/e2e/patronus/patronus-actions.spec.ts (`should start a Safe Push with the profile chosen in the popover of S and of Safe Push With Profile…`, `should open the popover of a click for the profile of the last Safe Push, and start with the one chosen`)
 
@@ -2427,7 +2399,7 @@ target of its baseline (`facts.profiles`), which the popover when it opens and a
 
 The default of the last robot MUST be Rust's (`domain_policy::land::default_profile`, the profiles a start offers
 `offered_profiles`, which `prepare` answers with the plan, its `alternatives`): the profile an answer named on the robot
-(a poll, a start, the New API's list), else the one its details name, read once for it.
+(the list, a poll, a start, its details while a surface shows them); a start reads no robot for it.
 
 #### Scenario: The default while it is offered
 - **WHEN** the profile of the last robot is offered
@@ -2465,18 +2437,18 @@ A profile known to skip the review SHALL let the start run without the approvals
   Platform: Large Scale Change skips the code-owner review."
   [@test] crates/domain-policy/src/land_test.rs (`a_start_offers_the_profiles_of_its_mode_and_without_approvals_the_emergency_ones_and_a_skipping_default`)
 
-### Requirement: Starting a Safe Push or a Dry Run: With the New Patronus API a list names the profile
+### Requirement: Starting a Safe Push or a Dry Run: A list names the profile
 
-With the New Patronus API (the setting above) a list SHALL name the profile of a robot where Patronus put it
-(`mergeProfile`: id, name, `skipsReview`; behind its `robot.list.merge.profile.enabled` flag), and the last robot MUST
-NOT be read for the default profile and whether it skips the review (`domain_policy::land::default_profile` takes the
-profile the list named).
+A list SHALL name the profile of a robot where Patronus put it (`mergeProfile`: id, name, `skipsReview`; behind its
+`robot.list.merge.profile.enabled` flag, on in production), and the last robot MUST NOT be read for the default
+profile and whether it skips the review (`domain_policy::land::default_profile` takes the profile the list named; the
+start options name no default).
 
 #### Scenario: A list names the merge profile
-- **WHEN** a list of the New API names the profile of a robot
+- **WHEN** a list names the profile of a robot
 - **THEN** the default profile and whether it skips the review come with the list, without a read of the last robot
-  [@test] crates/patronus/src/service_test.rs (`with_the_new_api_a_list_names_the_merge_profile_patronus_put_on_a_robot`)
-  [@test] crates/patronus/src/actions_test.rs (`start_options_take_the_profile_the_list_named_without_reading_the_last_robot`)
+  [@test] crates/patronus/src/service_test.rs (`a_list_names_the_merge_profile_patronus_put_on_a_robot`)
+  [@test] crates/patronus/src/actions_test.rs (`start_options_keep_the_emergency_profiles_apart`)
 
 #### Scenario: A null merge profile
 - **WHEN** the list has a null `mergeProfile`

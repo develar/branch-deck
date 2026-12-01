@@ -9,7 +9,7 @@ import { closeToast } from "./toast-helpers"
 import { animationsEnded, expectClosed, recordCommand, waitForStepFacts, openTooltip } from "./wait-helpers"
 
 /** The merge profiles of master without any: a start runs the default checks */
-export const DEFAULT_CHECKS_ONLY: PatronusStartOptions = { targetBranch: "master", supported: true, profiles: [], emergencyProfiles: [], defaultProfileId: null }
+export const DEFAULT_CHECKS_ONLY: PatronusStartOptions = { targetBranch: "master", supported: true, profiles: [], emergencyProfiles: [] }
 
 /** The popover of a start (`SafePushPopover`): it opens at the slot of the row, or of the island header */
 export function safePushPopover(page: Page): Locator {

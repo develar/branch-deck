@@ -61,22 +61,11 @@ import {
   useLandingRoute,
 } from "@/stores/branch-sync"
 import { requestReveal } from "@/stores/commit-move"
-import {
-  askStartProfiles,
-  getBranchRobot,
-  getPatronusGitHubRepository,
-  getPushHold,
-  getRobot,
-  getStackPushHold,
-  getStackRobot,
-  isPatronusAvailable,
-  patronusStore,
-} from "@/stores/patronus"
+import { askStartProfiles, getPatronusGitHubRepository, getPushHold, getRobot, getStackPushHold, isPatronusAvailable, patronusStore } from "@/stores/patronus"
 import { askBranchRulesAgain, getPullRequest, getPullRequestListing, getStackPullRequest, pullRequestsStore } from "@/stores/pull-requests"
 import { getRepositorySwitchReason, getSelectedRepositoryPath, isSelectedRepository } from "@/stores/repository"
 import type { ReadinessEntry } from "@/stores/review-readiness"
 import { getReadinessTarget, getReviewReadiness, reviewReadinessStore } from "@/stores/review-readiness"
-import { readRobotDetails } from "@/stores/robot-details"
 import type { SafePushAsk, SafePushMode, SafePushPlacement, StartPlace } from "@/stores/safe-push"
 import { getLandRun, openSafePushPopover, safePushStore, setLandAsking, setLandProgress, startPlaceOf } from "@/stores/safe-push"
 import { repositorySettingsStore } from "@/stores/settings/repositorySettings"
@@ -209,36 +198,6 @@ export interface WholeStackRead {
 
 /** No reviewer picked yet */
 const NO_REVIEWERS: readonly string[] = []
-
-// ---- the profile of the last robot ----
-
-/** The last robot of the branch, or of the whole stack of a key (`stackReadinessKey`): its profile is the default */
-function lastRobotOf(branchName: string): PatronusRobot | undefined {
-  const root = stackRootOfReadinessKey(branchName)
-  return root === null ? getBranchRobot(branchName) : getStackRobot(root)
-}
-
-/** The robots whose details were read for their profile in this window: once each */
-const profileReads = new Set<string>()
-
-/**
- * The profile of the last robot of the branch, which a list doesn't name: read from its details once (the session reads
- * them while demanded and keeps the profile they name on the robot), as the default profile of a start is the last
- * robot's
- */
-async function readLastRobotProfile(branchName: string): Promise<void> {
-  const robot = lastRobotOf(branchName)
-  if (robot === undefined || robot.profile?.id != null || profileReads.has(robot.id)) {
-    return
-  }
-  profileReads.add(robot.id)
-  await readRobotDetails(robot.id)
-}
-
-/** Asks what a start of the branch reads of its profiles: the merge profiles of the target, the last robot's profile */
-function askStartOptions(branchName: string): Promise<unknown> {
-  return Promise.all([askStartProfiles(), readLastRobotProfile(branchName)])
-}
 
 // ---- the read ----
 
@@ -423,7 +382,7 @@ async function settleSafePush(branchName: string, request: Omit<SafePushRequest,
   })
   try {
     // the profiles as the session has them now, the rules GitHub didn't give read again: the start decides on new answers
-    await Promise.all([askStartOptions(branchName), askBranchRulesAgain()])
+    await Promise.all([askStartProfiles(), askBranchRulesAgain()])
     return await askUntilSettled<Settled>(
       async () => {
         const plan = switched ? null : await prepareLand(repositoryPath, land)
@@ -1093,7 +1052,7 @@ function useStartPlan(branchName: string, request: Omit<SafePushRequest, "placem
  */
 export function useSafePushRead(ask: SafePushAsk, profileId: string | null | undefined, reviewers: readonly string[] = NO_REVIEWERS): SafePushRead | null {
   useEffect(() => {
-    void askStartOptions(ask.branchName)
+    void askStartProfiles()
   }, [ask.branchName])
   useDemandReviewReadiness(ask.branchName, ask.mode === "rebaseAutosquash")
   const request: Omit<SafePushRequest, "placement"> = {

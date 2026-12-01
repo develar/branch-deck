@@ -373,7 +373,7 @@ pub struct TestRepository {
   /// By id, the robots the lists and the polls of the session answered last: a robot of a fixture without its revision
   /// has the one the fake resolved (`robots` of `GET /repositories/{id}/patronus`)
   pub patronus_answered: std::sync::Mutex<std::collections::BTreeMap<String, domain_types::patronus::PatronusRobot>>,
-  /// How often the session read the details of a robot a window shows: the build progress of its checks comes only with them
+  /// How often the session read the details of a robot a window shows: the progress of a running one comes only with them
   pub patronus_detail_calls: AtomicU32,
   /// The readiness reads of the sessions (`TestFactSources::readiness`), in order: the subjects asked and whether it was a recheck
   pub review_readiness_calls: std::sync::Mutex<Vec<serde_json::Value>>,

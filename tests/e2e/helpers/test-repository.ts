@@ -574,8 +574,8 @@ export class TestRepositoryBuilder {
   }
 
   /**
-   * Sets the estimate of the CI that Patronus folds for running robots (`robots/progress`, read by the details with the
-   * new API of Settings → Landing), by robot id, as of now
+   * Sets the estimate of the CI that Patronus folds for running robots (`robots/progress`, read by the details of a
+   * running robot), by robot id, as of now
    */
   async setPatronusProgress(progress: Record<string, PatronusRobotProgress>): Promise<void> {
     await this.setFixture("patronus-progress", progress)

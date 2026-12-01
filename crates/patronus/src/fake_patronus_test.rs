@@ -77,12 +77,12 @@ async fn a_hook_that_blocks_holds_up_no_other_answer() {
 
 /// Every route of the fake, as the test server hosts it: nothing built in reaches a page. The routes that answer
 /// without state are the start options (every fixture sets them), the pre-check (its hook answers), the merge
-/// requests (none) and the two TeamCity proxies, whose answer is a function of the path alone (the robot prompt e2e
-/// reads their test message); a new route gets its case here, so the count of `.route(` in `fake_patronus.rs` is pinned
+/// requests (none) and the TeamCity proxy of a test run, whose answer is a function of the path alone (the robot prompt
+/// e2e reads its test message); a new route gets its case here, so the count of `.route(` in `fake_patronus.rs` is pinned
 #[tokio::test]
 async fn under_state_only_every_route_answers_only_the_state_set() {
   let routes_in_source = include_str!("fake_patronus.rs").matches(".route(").count();
-  assert_eq!(routes_in_source, 16, "a new route of the fake: add what it answers under state_only to this test");
+  assert_eq!(routes_in_source, 15, "a new route of the fake: add what it answers under state_only to this test");
   let fake = Arc::new(FakePatronus::default());
   fake.set_status(200);
   fake.state_only.store(true, Ordering::SeqCst);
@@ -141,7 +141,6 @@ async fn under_state_only_every_route_answers_only_the_state_set() {
     .await
     .unwrap();
   assert_eq!(check.json::<Value>().await.unwrap()["approvalRequired"], json!(false));
-  assert_eq!(get(format!("{base}/teamcity-proxy/build-progress/1")).await.1["percentageComplete"], json!(50));
   assert_eq!(get(format!("{base}/teamcity-proxy/test-run-details/1/2/3")).await.1["testRunId"], json!("3"));
 }
 

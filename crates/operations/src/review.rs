@@ -473,8 +473,8 @@ impl Review<'_> {
       subject: PatronusCommandSubject::ReviewedPullRequest,
       robot_wait: RobotWait::For(PATRONUS_REVIEWED_ROBOT_WAIT),
     };
-    let (prefix, new_api) = (self.key.prefix.as_str(), self.services.new_api(self.key));
-    let listed = |since: u32| -> Read<'_, Result<Vec<PatronusRobot>, ApiError>> { Box::pin(robots_since(&patronus, &space, prefix, new_api, since)) };
+    let prefix = self.key.prefix.as_str();
+    let listed = |since: u32| -> Read<'_, Result<Vec<PatronusRobot>, ApiError>> { Box::pin(robots_since(&patronus, &space, prefix, since)) };
     let clock = self.sessions.clock(self.key);
     match start_by_comment(start, clock.as_ref(), &listed).await {
       Ok(commented) => {

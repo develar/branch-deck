@@ -105,9 +105,6 @@ pub trait ServiceHost: Send + Sync + 'static {
     })
   }
 
-  /// Settings → Landing: the progress of a running robot in one request and the merge profile from the list
-  fn new_api(&self, key: &SessionKey) -> bool;
-
   /// The object cache of the worktree of `key`, which keeps the answers of the review readiness
   fn object_cache<'a>(&'a self, key: &'a SessionKey) -> Read<'a, ObjectCache>;
 
@@ -242,7 +239,7 @@ impl<H: ServiceHost> FactSources for ServiceFactSources<H> {
         Ok(service) => service,
         Err(error) => return unavailable(error),
       };
-      let mut result = service.robots(&space.name, &key.prefix, &ask, background, self.host.new_api(key)).await;
+      let mut result = service.robots(&space.name, &key.prefix, &ask, background).await;
       match self.host.github_repository(key).await {
         Ok(github) => result.github_repository = github.map(|github| github.full_name()),
         Err(error) => warn!(error = ?error, "the robots name no GitHub repository: it can't be read"),
@@ -268,12 +265,11 @@ impl<H: ServiceHost> FactSources for ServiceFactSources<H> {
     Box::pin(async move { self.host.patronus(key)?.robot_problems(&id).await.map_err(patronus_error) })
   }
 
-  /// With the new API the progress of a running robot comes in one request (`GET /robots/progress`, behind the
-  /// `robot.progress.enabled` flag of Patronus) instead of one per running check
+  /// The details of a robot; the progress of a running one in one request (`GET /robots/progress`)
   fn robot_details<'a>(&'a self, key: &'a SessionKey, id: String) -> Read<'a, Result<PatronusRobotDetails, ApiError>> {
     Box::pin(async move {
       let service = self.host.patronus(key)?;
-      service.robot_details(&key.prefix, &id, self.host.new_api(key)).await.map_err(patronus_error)
+      service.robot_details(&key.prefix, &id).await.map_err(patronus_error)
     })
   }
 
@@ -329,7 +325,7 @@ impl<H: ServiceHost> FactSources for ServiceFactSources<H> {
       let service = self.host.patronus(key)?;
       let space = self.required_space(key).await?;
       let target = self.host.target(key, &baseline).await?;
-      service.start_options(&space.name, &target, None, None).await.map_err(patronus_error)
+      service.start_options(&space.name, &target).await.map_err(patronus_error)
     })
   }
 

@@ -1310,7 +1310,7 @@ Update Project, rewrite или fetch, — он перестраивает вет
 ### Настройки
 
 - Схема `AppSettings` для ключей, которые Rust читает или на которых должен сойтись с UI (`globalUserBranchPrefix`,
-  `patronusNewApi`, `zoom`, `autoSyncOnFocus`, `systemTitleBar`; serde, specta, defaults в `impl Default`), и типы
+  `zoom`, `autoSyncOnFocus`, `systemTitleBar`; serde, specta, defaults в `impl Default`), и типы
   префикса `GitBranchPrefix` (из `sync-core/src/branch_prefix.rs`) и `ResolvedBranchPrefix { prefix, source }` лежат в
   `domain-types::settings` — wire-типы, которые пересекают окно и процесс; `s2-types` этот модуль не создал, его
   создаёт `s5-settings`. `app-settings` владеет файлом (`SettingsFile`), писателем и `resolve`. Настройки агентов
@@ -1340,8 +1340,7 @@ Update Project, rewrite или fetch, — он перестраивает вет
   не пишет.
 - `resolve_branch_prefix` живёт в `app-settings::resolve` с `source` (флаг CLI, конфиг репозитория, настройка
   приложения, глобальный конфиг). В `s5-settings` он вызывается в Rust на каждую команду (по ключу
-  `RepositoryViews`), команды теряют параметр `branch_prefix` (и Patronus-команды — `new_api`: `patronusNewApi` Rust
-  читает сам), `computeEffectiveBranchPrefix` удаляется; ключевание сессии разрешённым префиксом приходит с
+  `RepositoryViews`), команды теряют параметр `branch_prefix`, `computeEffectiveBranchPrefix` удаляется; ключевание сессии разрешённым префиксом приходит с
   `s6-session-table`. Команда не платит git-процессом за префикс: `BranchPrefixes` (state `src-tauri`, в test-server
   тот же тип) держит `GitBranchPrefix` по пути репозитория и обновляется каждым чтением git config — командой
   `resolve_branch_prefix` (бывшая `get_branch_prefix_from_git_config`, страница зовёт её при открытии и на фокус),

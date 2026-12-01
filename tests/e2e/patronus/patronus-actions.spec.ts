@@ -722,12 +722,12 @@ test.describe("Patronus actions", () => {
     { tag: "@webkit" },
     async ({ page, setupRepo, syncAndWaitForBranches }) => {
       await page.setViewportSize({ width: 960, height: UNDER.height })
-      // the new API of Settings → Landing: Patronus folds the progress of the robot in one request
+      // Patronus folds the progress of the robot in one request
       const repo = await setupRobotsWith(
         page,
         setupRepo,
         syncAndWaitForBranches,
-        { patronusDetails: robotChecks(RUNNING.id, [["Unit Tests", "RUNNING"], ...passedChecks(3)]), initialStoreValues: { appSettings: { patronusNewApi: true } } },
+        { patronusDetails: robotChecks(RUNNING.id, [["Unit Tests", "RUNNING"], ...passedChecks(3)]) },
         RUNNING,
       )
       await repo.setPatronusProgress({
@@ -1515,7 +1515,7 @@ test.describe("Patronus actions", () => {
   })
 
   test("should show the profile, the checks and the problems in the popover", async ({ page, setupRepo, syncAndWaitForBranches }) => {
-    // a list doesn't name the profile: the details do, which the session reads while the popover is open
+    // the list names no profile: the details do, which the session reads while the popover is open
     const details = {
       ...robotChecks(FAILED.id, [["Fast Tests", "FAILURE"], ...passedChecks(9)]),
       problems: { [FAILED.id]: [{ id: "p", uniqueId: null, title: "Tests failed", detailsMarkdown: null, severity: "ERROR", subsystem: "TEAMCITY" }] },

@@ -90,8 +90,8 @@ cargo run -p branch-deck -- cli status -C .   # from a checkout
   `no_branch_prefix`. Every output echoes the prefix, and `brd status` names where it came from (`prefix_source`:
   `cli`, `repository_config`, `app_setting`, `global_config`).
 - The settings of the app are read once as brd starts, by the app's own loader (`app_settings::file::SettingsFile`),
-  with its defaults: without the file, or when it does not parse, brd runs with the defaults (no prefix of the app,
-  `patronusNewApi` off). The app writes the file only by a rename, so brd never reads a cut file.
+  with its defaults: without the file, or when it does not parse, brd runs with the defaults (no prefix of the app).
+  The app writes the file only by a rename, so brd never reads a cut file.
 - `--full-ids` prints full commit ids. By default an id is cut to 8 characters, as in Branch Deck's messages
   (`git_ops::revs::short_id`). When two ids of one output share that prefix, all ids in it get longer.
 - `--no-cache` neither reads nor writes the object cache (see below).
@@ -1932,10 +1932,9 @@ pass) or, with `--patronus-dry-run`, a Patronus Dry Run (the checks only; it pus
 does, so it needs the user's approval too; `--dry-run` is the preview that starts nothing). The repository must be on Space (`origin` on
 `git.jetbrains.team`, else `not_patronus`), and the Space token of the Safe Push CLI must be there: run
 `./safePush.cmd` once, or set `SPACE_TOKEN` (else `not_logged_in`). `SAFEPUSH_PATRONUS_URL` picks another Patronus
-instance, as for the Safe Push CLI. The app's setting Settings → Landing → "New Patronus API"
-(`appSettings.patronusNewApi` of its settings file) holds for brd too: `brd robot` reads the progress of a running
-robot in one request, and the robot lists name the merge profiles, so `brd safe-push` needs no request for the profile
-of the last robot; off, or while Patronus has the flags off, the requests are the ones of before.
+instance, as for the Safe Push CLI. `brd robot` reads the progress of a running robot in one request
+(`robots/progress`), and the robot lists name the merge profiles, so `brd safe-push` needs no request for the profile of
+the last robot.
 
 A stacked branch lands with every branch it is built on, in one robot, as the app's Safe Push of a piece
 ([Landing](../design/landing.md)): its virtual branch carries their commits, so the robot starts on it and Patronus

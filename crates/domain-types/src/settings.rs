@@ -17,14 +17,10 @@ pub const APP_SETTINGS_KEY: &str = "appSettings";
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
-#[expect(clippy::struct_excessive_bools, reason = "each is a switch of its own the user sets, as the settings file stores it")]
 pub struct AppSettings {
   /// General → Branch prefix: the prefix of every repository whose own git config sets none (`resolve_branch_prefix`)
   #[serde(skip_serializing_if = "Option::is_none")]
   pub global_user_branch_prefix: Option<String>,
-  /// Settings → Landing: the new API of Patronus (the progress of a running robot in one request, the merge profile
-  /// in the robot list); off by default
-  pub patronus_new_api: bool,
   /// The zoom of the pages in every window, positive; 1 by default
   pub zoom: f64,
   /// A focus of the main window syncs when what a sync reads changed; on by default
@@ -45,7 +41,6 @@ impl Default for AppSettings {
   fn default() -> Self {
     Self {
       global_user_branch_prefix: None,
-      patronus_new_api: false,
       zoom: 1.0,
       auto_sync_on_focus: true,
       system_title_bar: false,
@@ -62,7 +57,6 @@ impl AppSettings {
   pub fn from_stored(mut stored: Map<String, Value>) -> Self {
     let defaults = Self::default();
     let mut take_bool = |key: &str, default: bool| stored.remove(key).and_then(|value| value.as_bool()).unwrap_or(default);
-    let patronus_new_api = take_bool("patronusNewApi", defaults.patronus_new_api);
     let auto_sync_on_focus = take_bool("autoSyncOnFocus", defaults.auto_sync_on_focus);
     let system_title_bar = take_bool("systemTitleBar", defaults.system_title_bar);
     let unattended = take_bool("unattended", defaults.unattended);
@@ -77,7 +71,6 @@ impl AppSettings {
     };
     Self {
       global_user_branch_prefix,
-      patronus_new_api,
       zoom,
       auto_sync_on_focus,
       system_title_bar,
@@ -100,7 +93,6 @@ impl AppSettings {
         stored.insert(key.to_owned(), Value::Bool(value));
       }
     };
-    put_bool("patronusNewApi", self.patronus_new_api, defaults.patronus_new_api);
     put_bool("autoSyncOnFocus", self.auto_sync_on_focus, defaults.auto_sync_on_focus);
     put_bool("systemTitleBar", self.system_title_bar, defaults.system_title_bar);
     put_bool("unattended", self.unattended, defaults.unattended);
@@ -122,7 +114,6 @@ impl AppSettings {
     if let Some(prefix) = &self.global_user_branch_prefix {
       full.insert("globalUserBranchPrefix".to_owned(), Value::String(prefix.clone()));
     }
-    full.insert("patronusNewApi".to_owned(), Value::Bool(self.patronus_new_api));
     full.insert("autoSyncOnFocus".to_owned(), Value::Bool(self.auto_sync_on_focus));
     full.insert("systemTitleBar".to_owned(), Value::Bool(self.system_title_bar));
     full.insert("unattended".to_owned(), Value::Bool(self.unattended));

@@ -309,10 +309,6 @@ impl ServiceHost for Services {
     Box::pin(async { Ok(repository) })
   }
 
-  fn new_api(&self, _key: &SessionKey) -> bool {
-    false
-  }
-
   fn object_cache<'a>(&'a self, _key: &'a SessionKey) -> Read<'a, ObjectCache> {
     Box::pin(std::future::ready(ObjectCache::disabled()))
   }
@@ -1202,10 +1198,6 @@ impl ServiceHost for Counted {
 
   fn github_repository<'a>(&'a self, key: &'a SessionKey) -> Read<'a, Result<Option<GitHubRepository>, ApiError>> {
     OFFLINE.github_repository(key)
-  }
-
-  fn new_api(&self, key: &SessionKey) -> bool {
-    OFFLINE.new_api(key)
   }
 
   fn object_cache<'a>(&'a self, key: &'a SessionKey) -> Read<'a, ObjectCache> {

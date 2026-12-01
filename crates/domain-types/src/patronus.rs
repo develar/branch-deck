@@ -309,8 +309,8 @@ pub struct PatronusRobotDetails {
   pub progress: Option<PatronusRobotProgress>,
 }
 
-/// How far a running robot is by the CI's own estimate of its running checks (`build-progress`), read only while its
-/// details are open
+/// How far a running robot is by the CI's own estimate of its running checks, as Patronus folds it (`robots/progress`),
+/// read only while its details are open
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
@@ -366,8 +366,8 @@ pub struct PatronusProfile {
   pub description: Option<String>,
   /// Empty: any mode
   pub allowed_push_modes: Vec<PatronusPushMode>,
-  /// The profile skips the code-owner review approval check: known for an emergency profile and for the profile of the
-  /// last robot (its options say it); None: Patronus doesn't tell before a start
+  /// The profile skips the code-owner review approval check: known for an emergency profile; of another profile, what
+  /// the list said of the last robot (`domain_policy::land::default_profile`); None: Patronus doesn't tell before a start
   pub skips_review: Option<bool>,
 }
 
@@ -384,8 +384,6 @@ pub struct PatronusStartOptions {
   pub profiles: Vec<PatronusProfile>,
   /// The emergency profiles (they skip all checks): only a Safe Push without review offers them, after a warning
   pub emergency_profiles: Vec<PatronusProfile>,
-  /// The profile of the last robot of the branch, if it is still offered
-  pub default_profile_id: Option<String>,
 }
 
 /// What the user lets a start do although it refuses or asks first (the `allow` of the contract's `Land`,

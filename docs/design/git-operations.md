@@ -6625,7 +6625,7 @@ session close, `CloseLandedPullRequests`, and `brd robot` lists), a failure once
 without a robot is news too, by the same rule (`repository_model::landed_closes`, `NewsEvent::Landed`): a push into the
 target as it ends, the fetched baseline once per branch and tip, a merged pull request once per head, each pull request
 told once by any landing; the session keeps what landed them for the comments of their close. The details of a robot (`facts.robotDetails`: its checks,
-the build progress of the running ones, its profile, the problems of a robot not read ahead) are read while a surface of a window demands them, again when its
+the progress Patronus folds of a running one, its profile, the problems of a robot not read ahead) are read while a surface of a window demands them, again when its
 status changes and every 61 s while it runs, and dropped when no window demands them; a details answer puts on the
 robot what a list doesn't name (`RobotsFact::details_answer`: the profile, failing while it runs). The page stores what
 the patches bring (`applyRobotsFacts`, `src/stores/robot-details.ts`), tells each news once (`tellRobotNews`) and asks

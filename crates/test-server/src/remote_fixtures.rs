@@ -232,7 +232,7 @@ pub async fn set_patronus(Path(id): Path<String>, State(state): State<Arc<AppSta
   Ok(StatusCode::OK)
 }
 
-/// Sets what Patronus folds as the progress of running robots (`robots/progress`, the new API), by robot id, as of now
+/// Sets what Patronus folds as the progress of running robots (`robots/progress`), by robot id, as of now
 pub async fn set_patronus_progress(Path(id): Path<String>, State(state): State<Arc<AppState>>, Json(progress): Json<HashMap<String, PatronusRobotProgress>>) -> FixtureResult {
   let (host, _) = host_of(&state, &id)?;
   let now = unix_now();

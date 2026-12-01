@@ -296,20 +296,16 @@ pub fn allows_mode(profile: &PatronusProfile, mode: PatronusPushMode) -> bool {
   profile.allowed_push_modes.is_empty() || profile.allowed_push_modes.contains(&mode)
 }
 
-/// The default profile of a start in `mode`: the profile of the last robot (`last`, as an answer named it) while the
-/// target offers it for the mode, with what that answer said of the review when the profiles don't tell; else the
-/// default the profiles name; else none, the default checks
+/// The default profile of a start in `mode`: the profile of the last robot (`last`, as the list named it) while the
+/// target offers it for the mode, with what the list said of the review when the profiles don't tell; else none, the
+/// default checks
 #[must_use]
 pub fn default_profile(options: &PatronusStartOptions, last: Option<&PatronusRobotProfile>, mode: PatronusPushMode) -> Option<PatronusProfile> {
-  let offered = |id: &str| options.profiles.iter().find(|profile| profile.id == id && allows_mode(profile, mode));
-  if let Some(last) = last
-    && let Some(profile) = last.id.as_deref().and_then(offered)
-  {
-    let mut profile = profile.clone();
-    profile.skips_review = profile.skips_review.or(last.skips_review);
-    return Some(profile);
-  }
-  options.default_profile_id.as_deref().and_then(offered).cloned()
+  let last = last?;
+  let id = last.id.as_deref()?;
+  let mut profile = options.profiles.iter().find(|profile| profile.id == id && allows_mode(profile, mode))?.clone();
+  profile.skips_review = profile.skips_review.or(last.skips_review);
+  Some(profile)
 }
 
 /// The profiles a start of `land` offers over the options of its target (`LandProfiles`): those the mode allows, the

@@ -327,7 +327,6 @@ fn an_invalid_value_of_a_field_rust_knows_is_refused_and_changes_nothing() {
     ("zoom", json!(0)),
     ("zoom", json!(-1.5)),
     ("zoom", json!("big")),
-    ("patronusNewApi", json!("yes")),
     ("autoSyncOnFocus", json!(1)),
     ("systemTitleBar", json!([])),
     ("globalUserBranchPrefix", json!(5)),
@@ -378,7 +377,6 @@ fn the_snapshot_has_the_defaults_of_the_fields_rust_knows_and_the_file_keeps_onl
   let service = SettingsService::open_with_debounce(directory.path().to_path_buf(), NEVER).unwrap();
   let full_app = json!({
     "zoom": 1.25,
-    "patronusNewApi": false,
     "autoSyncOnFocus": true,
     "systemTitleBar": false,
     "unattended": false,
@@ -465,7 +463,7 @@ fn the_snapshot_of_a_cut_file_is_a_json_object_of_the_defaults() {
     let script_value: Value = serde_json::from_str(&snapshot.to_string()).unwrap();
     assert_eq!(
       script_value,
-      json!({ "appSettings": { "patronusNewApi": false, "autoSyncOnFocus": true, "systemTitleBar": false, "unattended": false, "zoom": 1 } }),
+      json!({ "appSettings": { "autoSyncOnFocus": true, "systemTitleBar": false, "unattended": false, "zoom": 1 } }),
       "{cut:?}"
     );
   }

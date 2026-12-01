@@ -52,10 +52,6 @@ impl ServiceHost for Host {
     ApiError::internal(error.to_string())
   }
 
-  fn new_api(&self, _key: &SessionKey) -> bool {
-    false
-  }
-
   fn fetch_moved_remotes<'a>(&'a self, _key: &'a SessionKey, _asks: Vec<MovedRemoteAsk>) -> Read<'a, ()> {
     Box::pin(async {})
   }

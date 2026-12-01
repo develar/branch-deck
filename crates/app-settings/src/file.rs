@@ -63,6 +63,10 @@ const RETIRED_KEYS: &[&str] = &["activity"];
 /// session of the repository carries now (`TableHeader.prefix`)
 const RETIRED_PROJECT_FIELDS: &[&str] = &["cachedBranchPrefix"];
 
+/// The fields of `appSettings` that a settings file of before kept and no version reads any more: a load drops them the
+/// same way. `patronusNewApi`: the switch of the new API of Patronus, the only one Branch Deck asks now
+const RETIRED_APP_FIELDS: &[&str] = &["patronusNewApi"];
+
 /// Why the text of a settings file is no settings
 #[derive(Debug, thiserror::Error)]
 pub enum ParseError {
@@ -126,7 +130,12 @@ impl SettingsFile {
     }
     let app = match other.remove(APP_SETTINGS_KEY) {
       None => AppSettings::default(),
-      Some(Value::Object(stored)) => AppSettings::from_stored(stored),
+      Some(Value::Object(mut stored)) => {
+        for field in RETIRED_APP_FIELDS {
+          stored.remove(*field);
+        }
+        AppSettings::from_stored(stored)
+      }
       Some(value) => {
         warn!(kind = json_kind(&value), "{APP_SETTINGS_KEY} of the settings file is no object, using the defaults");
         AppSettings::default()
