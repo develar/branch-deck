@@ -1953,10 +1953,16 @@ Skip the cache warm-up that hangs on startup until CRITICAL-112 is fixed.",
     pub fn build(self, output_path: &Path) -> Result<()> {
       fs::create_dir_all(output_path)?;
       run_git(output_path, &["init", "--quiet", "--template=", "--initial-branch=master"])?;
-      disable_background_maintenance(output_path);
-      run_git(output_path, &["config", "user.name", "Test User"])?;
-      run_git(output_path, &["config", "user.email", "test@example.com"])?;
-      run_git(output_path, &["config", "branchdeck.branchPrefix", "user-name"])?;
+      append_config(
+        output_path,
+        &[
+          NO_BACKGROUND_MAINTENANCE[0],
+          NO_BACKGROUND_MAINTENANCE[1],
+          ("user.name", "Test User"),
+          ("user.email", "test@example.com"),
+          ("branchdeck.branchPrefix", "user-name"),
+        ],
+      );
       Ok(())
     }
   }
@@ -2349,10 +2355,16 @@ Skip the cache warm-up that hangs on startup until CRITICAL-112 is fixed.",
       // Initialize repo
       fs::create_dir_all(output_path)?;
       git_command().args(["init", "--template=", "--initial-branch=main"]).current_dir(output_path).output()?;
-      disable_background_maintenance(output_path);
-      git_command().args(["config", "user.name", "Test User"]).current_dir(output_path).output()?;
-      git_command().args(["config", "user.email", "test@example.com"]).current_dir(output_path).output()?;
-      git_command().args(["config", "branchdeck.branchPrefix", "user-name"]).current_dir(output_path).output()?;
+      append_config(
+        output_path,
+        &[
+          NO_BACKGROUND_MAINTENANCE[0],
+          NO_BACKGROUND_MAINTENANCE[1],
+          ("user.name", "Test User"),
+          ("user.email", "test@example.com"),
+          ("branchdeck.branchPrefix", "user-name"),
+        ],
+      );
 
       // Helper closures
       let write_file = |rel: &str, content: &str| -> Result<()> {

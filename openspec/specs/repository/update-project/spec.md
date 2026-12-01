@@ -2951,8 +2951,9 @@ again, and a moved branch or baseline is checked again. The toast and Activity n
   `update_conflict_wide` (60 files, 7 upstream commits each) and `update_blocked`: a clone with a bare upstream at
   `.git/upstream.git`, already fetched, so the update works offline.
   The upstream commit that conflicts landed 15 hours after it was written, so the dialog and the prompt show both
-  times (`e2e_templates_have_the_expected_update_states` checks it); every template time is before the fixed clock of
-  the e2e pages, 2024-01-02 10:00 UTC.
+  times (`the_e2e_template_update_conflict_names_its_file_and_when_its_upstream_commit_was_written_and_landed` of
+  `crates/update-core/src/update_project_test.rs` checks it, a test per template); every template time is before the
+  fixed clock of the e2e pages, 2024-01-02 10:00 UTC.
 
 ## Open Questions / Risks
 

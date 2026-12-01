@@ -36,6 +36,7 @@ use sync_core::sync::{SyncOptions, sync_branches};
 use test_log::test;
 use test_utils::git_test_utils::{LAUNCH_KT, LAUNCH_START, TestRepo, append_config, launch_without_old_path};
 use test_utils::history::{HistoryCommit, one_file_each};
+use test_utils::repo_template::templates;
 use test_utils::sync_fixtures::TestReporter;
 use trial_check::lost_bindings::find_lost_bindings;
 
@@ -747,25 +748,23 @@ async fn sync_on_a_detached_head_is_deferred_before_the_update_check() -> anyhow
   Ok(())
 }
 
-#[test]
-fn e2e_templates_have_the_expected_update_states() {
-  use test_utils::repo_template::templates;
+/// An E2E template of an update, built in a directory of its own, and the state its check of the baseline answers:
+/// the directory, the path of the repository and the state. Each template is a test of its own, as they share nothing
+fn e2e_template(name: &str, template: templates::UpdateTemplate) -> (tempfile::TempDir, String, UpdateState) {
   let dir = tempfile::tempdir().unwrap();
-  let git_executor = GitCommandExecutor::new();
-  let check = |name: &str, template: templates::UpdateTemplate| {
-    let repo = dir.path().join(name);
-    template.build(&repo).unwrap();
-    let repo = repo.to_str().unwrap().to_string();
-    let check = check_baseline_update(&git_executor, &repo, "origin/master").unwrap().unwrap().check;
-    (repo, check.state)
-  };
+  let repo = dir.path().join(name);
+  template.build(&repo).unwrap();
+  let repo = repo.to_str().unwrap().to_string();
+  let state = check_baseline_update(&GitCommandExecutor::new(), &repo, "origin/master").unwrap().unwrap().check.state;
+  (dir, repo, state)
+}
 
-  let (repo, state) = check("behind_upstream", templates::behind_upstream());
-  assert_eq!(state, UpdateState::Clean { kind: UpdateKind::Rebase });
-  let result = update_project_core(
-    &git_executor,
+/// The update of an E2E template with a fetch, as the dialog applies it
+fn update_e2e_template(repo: String) -> UpdateProjectResult {
+  update_project_core(
+    &GitCommandExecutor::new(),
     &UpdateProjectParams {
-      repository_path: repo.clone(),
+      repository_path: repo,
       fetch: true,
       lease: LeaseGuard::any(),
       keep: Vec::new(),
@@ -774,11 +773,21 @@ fn e2e_templates_have_the_expected_update_states() {
     &|_| {},
     LockWait::default(),
   )
-  .unwrap();
+  .unwrap()
+}
+
+#[test]
+fn the_e2e_template_behind_upstream_updates_clean_and_keeps_its_dirty_file() {
+  let (_dir, repo, state) = e2e_template("behind_upstream", templates::behind_upstream());
+  assert_eq!(state, UpdateState::Clean { kind: UpdateKind::Rebase });
+  let result = update_e2e_template(repo.clone());
   assert_eq!(result.applied.unwrap().replayed, 1);
   assert_eq!(fs::read_to_string(format!("{repo}/src/config.txt")).unwrap(), "debug=true\n", "the dirty file is kept");
+}
 
-  let (_, state) = check("update_conflict", templates::update_conflict());
+#[test]
+fn the_e2e_template_update_conflict_names_its_file_and_when_its_upstream_commit_was_written_and_landed() {
+  let (_dir, _, state) = e2e_template("update_conflict", templates::update_conflict());
   // the dialog shows when the upstream commit was written and, more than an hour later, when it landed
   assert!(
     matches!(&state, UpdateState::Conflict { first_conflict: FirstConflict { files, file_count: 1, upstream_commits, .. } }
@@ -786,23 +795,35 @@ fn e2e_templates_have_the_expected_update_states() {
         && upstream_commits[0].committer_time > upstream_commits[0].time + 3600),
     "{state:?}"
   );
-  let (_, state) = check("update_conflict_wide", templates::update_conflict_wide());
+}
+
+#[test]
+fn the_e2e_template_update_conflict_wide_lists_50_of_its_60_files_and_its_7_upstream_commits() {
+  let (_dir, _, state) = e2e_template("update_conflict_wide", templates::update_conflict_wide());
   // the dialog lists the first 50 files and the newest 5 of the 7 upstream commits of each
   assert!(
     matches!(&state, UpdateState::Conflict { first_conflict: FirstConflict { files, file_count: 60, upstream_commits, .. } }
       if files.len() == 50 && files[0] == "src/wide/file00.txt" && upstream_commits.len() == 7),
     "{state:?}"
   );
-  let (repo, state) = check("landed_upstream", templates::landed_upstream());
+}
+
+#[test]
+fn the_e2e_template_landed_upstream_updates_clean_and_names_the_branches_that_landed() {
+  let (_dir, repo, state) = e2e_template("landed_upstream", templates::landed_upstream());
   assert_eq!(state, UpdateState::Clean { kind: UpdateKind::Rebase });
-  let landing = check_baseline_update(&git_executor, &repo, "origin/master").unwrap().unwrap().landing;
+  let landing = check_baseline_update(&GitCommandExecutor::new(), &repo, "origin/master").unwrap().unwrap().landing;
   let landing: Vec<(Option<&str>, usize, u32)> = landing.iter().map(|b| (b.name.as_deref(), b.commits.len(), b.remaining)).collect();
   assert_eq!(landing, vec![(Some("feature-auth"), 1, 0), (Some("search"), 1, 1)]);
+}
 
-  // the squash of a pull request under a noreply address conflicts without the merged pull request, and lands as its
-  // merge commit with it: the two commits of `debug` the virtual branch pushed, not `feature-auth`
-  let (repo, state) = check("squashed_on_github", templates::squashed_on_github());
+/// The squash of a pull request under a noreply address conflicts without the merged pull request, and lands as its
+/// merge commit with it: the two commits of `debug` the virtual branch pushed, not `feature-auth`
+#[test]
+fn the_e2e_template_squashed_on_github_conflicts_without_its_merged_pull_request_and_lands_with_it() {
+  let (_dir, repo, state) = e2e_template("squashed_on_github", templates::squashed_on_github());
   assert!(matches!(&state, UpdateState::Conflict { .. }), "{state:?}");
+  let git_executor = GitCommandExecutor::new();
   let revision = |rev: &str| git_executor.execute_command(&["rev-parse", rev], &repo).unwrap();
   let merged = KnownMergedPullRequests::new(vec![MergedPullRequest {
     number: 7,
@@ -823,31 +844,25 @@ fn e2e_templates_have_the_expected_update_states() {
   assert_eq!(preview.check.state, UpdateState::Clean { kind: UpdateKind::Rebase });
   let landing: Vec<(Option<&str>, usize, u32)> = preview.landing.iter().map(|b| (b.name.as_deref(), b.commits.len(), b.remaining)).collect();
   assert_eq!(landing, vec![(Some("debug"), 2, 0)]);
+}
 
-  let (_, state) = check("update_blocked", templates::update_blocked());
+#[test]
+fn the_e2e_template_update_blocked_is_blocked_by_its_changed_file() {
+  let (_dir, _, state) = e2e_template("update_blocked", templates::update_blocked());
   assert_eq!(state, blocked_state(vec!["src/app.txt".to_string()]));
+}
 
-  // the check of a sync with the rule finds the lost bindings, and so does the update, used by the upstream's one commit
-  // of the file
-  let (repo, _) = check("update_lost_bindings", templates::update_lost_bindings());
-  let state = preview_update(&git_executor, &repo, "origin/master", None).unwrap().unwrap().check.state;
+/// The check of a sync with the rule finds the lost bindings, and so does the update, used by the upstream's one commit
+/// of the file
+#[test]
+fn the_e2e_template_update_lost_bindings_finds_them_in_the_check_and_in_the_update() {
+  let (_dir, repo, _) = e2e_template("update_lost_bindings", templates::update_lost_bindings());
+  let state = preview_update(&GitCommandExecutor::new(), &repo, "origin/master", None).unwrap().unwrap().check.state;
   assert!(
     matches!(&state, UpdateState::Conflict { first_conflict } if first_conflict.lost_bindings.len() == 2),
     "{state:?}"
   );
-  let result = update_project_core(
-    &git_executor,
-    &UpdateProjectParams {
-      repository_path: repo,
-      fetch: true,
-      lease: LeaseGuard::any(),
-      keep: Vec::new(),
-      pull_requests: None,
-    },
-    &|_| {},
-    LockWait::default(),
-  )
-  .unwrap();
+  let result = update_e2e_template(repo);
   assert!(
     matches!(&result.check.state, UpdateState::Conflict { first_conflict: FirstConflict { files, lost_bindings, upstream_commits, .. } }
       if files == &["src/Launch.kt"] && lost_bindings.len() == 2 && upstream_commits.len() == 1),
