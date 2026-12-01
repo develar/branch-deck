@@ -1461,8 +1461,8 @@ the callee of a top-level call as a declaration (a target's rule, `bazel_dep`), 
 ### Requirement: Files section: Python is coloured as PyCharm colours it, from ruff's tree
 
 Python (`.py`) and its stubs (`.pyi`) MUST be coloured as PyCharm colours them without resolving a name, from ruff's
-tree and tokens: in the roles of its scenarios, a built-in or a name of the data model as a predefined symbol until the
-file binds it.
+tree and tokens: in the roles of its scenarios, a built-in as a predefined symbol until the file binds it, and a name of
+the data model as a special name, in another colour.
 
 #### Scenario: The grammars of Python
 - **WHEN** a diff shows a `.py` or a `.pyi` file
@@ -1472,7 +1472,7 @@ file binds it.
 #### Scenario: The roles of Python
 - **WHEN** a Python file has a class with a method, a decorator, a keyword argument and a call of a built-in
 - **THEN** the names of the class and the method are declarations, the decorator is its `@` and its dotted name, the first parameter is `self`, the keyword argument is a named argument
-- **AND** the built-in is a predefined symbol until the file rebinds its name
+- **AND** the built-in is a predefined symbol until the file rebinds its name, and a method or an attribute of the data model (`__init__`, `__slots__`, `x.__class__`) a special name
   [@test] psi-syntax:crates/code-symbols/src/python/highlight_test.rs (`a_def_and_a_class_are_declarations`, `a_decorator_is_its_at_and_its_dotted_name`, `the_first_parameter_of_a_method_is_self`, `a_keyword_argument_is_a_named_argument`, `a_builtin_is_predefined_until_the_file_rebinds_it`)
 
 #### Scenario: The strings and comments of Python

@@ -36,7 +36,7 @@ mod worktree;
 /// keyed by it (`code_tokens::tokens_version`), `line-diff` and `diff-marks`
 /// (`the_psi_syntax_revision_is_the_one_cargo_builds`). A new revision makes the stored diffs (`file_diff`) and
 /// summaries (`blob_summary`) again; the highlighting is kept in memory only
-pub const PSI_SYNTAX_REVISION: &str = "a990383f026aeee1371bb67c0466bafa43a596d8";
+pub const PSI_SYNTAX_REVISION: &str = "c104610f4c0af9a08c15957837c2c6847a1512e3";
 
 /// The version of the summaries of this build (`code_symbols::extract::extractor_version` of `PSI_SYNTAX_REVISION`): the
 /// one the `blob_summary` store is read and written by, so a summary of other rules or other parsers is made again

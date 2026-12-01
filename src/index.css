@@ -514,8 +514,10 @@
   --syntax-parameter-underline: #000000;
   --syntax-global-function: var(--syntax-foreground);
   --syntax-global-function-style: italic;
-  /* a built-in of Python and a name of its data model: `PY.BUILTIN_NAME` of PyCharm's `PythonDefault.xml` */
+  /* a built-in of Python, `PY.BUILTIN_NAME` of PyCharm's `PythonDefault.xml`, and a name of its data model,
+     `PY.PREDEFINED_USAGE` */
   --syntax-predefined-symbol: #000080;
+  --syntax-special-name: #b200b2;
   /* the underline of a mutable binding (`DEFAULT_REASSIGNED_LOCAL_VARIABLE`, Java's) */
   --syntax-mutable-underline: #909090;
   /* what a plugin gives a role in its language only (`.dv-section[data-language]` of diff-view.css) */
@@ -655,8 +657,9 @@
   --syntax-parameter-decoration: none;
   --syntax-global-function: #56a8f5;
   --syntax-global-function-style: normal;
-  /* `PY.BUILTIN_NAME` of PyCharm's `PythonDarcula.xml` */
+  /* `PY.BUILTIN_NAME` and `PY.PREDEFINED_USAGE` of PyCharm's `PythonDarcula.xml` */
   --syntax-predefined-symbol: #8888c6;
+  --syntax-special-name: #b200b2;
   --syntax-mutable-underline: #84868c;
   --syntax-mutable-underline-kotlin: #84868c;
   --syntax-mutable-underline-rust: #84868c;

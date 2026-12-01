@@ -1674,8 +1674,8 @@ tokens, the keywords by their kind, decision 26 of [Symbol Dependencies](symbol-
 and JavaScript from oxc's tokens and tree (psi-syntax's `js-syntax` in the dialect of the grammar: `.ts`, `.mts`,
 `.cts` TypeScript, `.tsx` TSX, `.js`, `.mjs`, `.cjs`, `.jsx` JavaScript with JSX, read by `js/highlight.rs`, decision
 27), Python and its stubs (`.py`, `.pyi`) from ruff's tokens and tree (psi-syntax's `python-syntax`, read by
-`python/highlight.rs`: a walk marks the names, a pass over the tokens paints them; a built-in or a name of the data
-model is `predefinedSymbol`, in the colour of PyCharm's `PY.BUILTIN_NAME`). Python's grammar has no tokens
+`python/highlight.rs`: a walk marks the names, a pass over the tokens paints them; a built-in is `predefinedSymbol`,
+in the colour of PyCharm's `PY.BUILTIN_NAME`, a name of the data model `specialName`, of its `PY.PREDEFINED_USAGE`). Python's grammar has no tokens
 (`Grammar::has_tokens`), so a reader of tokens takes a grammar through `diff_marks::marks::pair_grammar` and a Python
 file has no marks and no proofs, as a file of no grammar:
 - Kotlin, Java, C# and Rust: one pass over the tree in preorder with an explicit stack of the open nodes, each leaf of

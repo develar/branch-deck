@@ -37,6 +37,7 @@ interface EditorPalette {
   parameter: string
   globalFunction: string
   predefinedSymbol: string
+  specialName: string
 }
 
 /** TextMate scopes by palette role; a later rule wins over an earlier one for the same token */
@@ -124,12 +125,13 @@ function tokenColors(palette: EditorPalette): ThemeRegistration["tokenColors"] {
     // a regular expression of JavaScript (`JS.REGEXP`), in HTML or Vue
     { scope: ["string.regexp.js", "string.regexp.ts"], settings: { foreground: palette.regexp } },
     { scope: ["entity.other.attribute-name"], settings: { foreground: palette.attribute } },
-    // a built-in of Python (`len`, `ValueError`) and a name of its data model (`__init__`), as PyCharm's
-    // `PY.BUILTIN_NAME`: after `support.function`, which would make them declarations
+    // a built-in of Python (`len`, `ValueError`), PyCharm's `PY.BUILTIN_NAME`, and a name of its data model
+    // (`__init__`), its `PY.PREDEFINED_USAGE`: after `support.function`, which would make them declarations
     {
-      scope: ["support.function.builtin.python", "support.type.exception.python", "support.type.python", "support.function.magic.python", "support.variable.magic.python"],
+      scope: ["support.function.builtin.python", "support.type.exception.python", "support.type.python"],
       settings: { foreground: palette.predefinedSymbol },
     },
+    { scope: ["support.function.magic.python", "support.variable.magic.python"], settings: { foreground: palette.specialName } },
     { scope: ["markup.bold", "markup.heading"], settings: { fontStyle: "bold" } },
     { scope: ["markup.italic"], settings: { fontStyle: "italic" } },
   ]
@@ -173,6 +175,7 @@ export const SYNTAX_ROLES = [
   "parameter",
   "globalFunction",
   "predefinedSymbol",
+  "specialName",
 ] as const
 
 /** The colour that stands for a role in `ROLE_THEME`: no real colour, an id */
