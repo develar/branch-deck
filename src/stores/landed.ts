@@ -30,8 +30,8 @@ export const landedStore = createStore<LandedState>(() => ({
 }))
 
 /**
- * The landing and the report of a sync (`baselineStatus`); a report of an update made elsewhere goes to Activity, and the
- * toast of a merge it lands says so in place (`src/lib/landing-toast.ts`)
+ * The landing and the report of a sync (`baselineStatus`); a report the sync found (an update made elsewhere, a push of
+ * the branch itself) goes to Activity, and the toast of a merge it lands says so in place (`src/lib/landing-toast.ts`)
  */
 export function setLandedStatus(repositoryPath: string, landing: readonly LandedBranch[], landed: readonly LandedBranch[], upstream: string): void {
   landedStore.setState({ repositoryPath, landing, landed, upstream })

@@ -13,10 +13,11 @@
 //!
 //! The report of what landed lives in `branch-deck/landed.json` in the git directory of the worktree, shared by the app
 //! and `bd`: each sync compares the local commits with the ones of the previous sync, so an update made elsewhere (the
-//! IDE, `git pull --rebase`) is reported too. It is a file of the lease of a slot of a lease pool, written only through
-//! `lease_state`: the record of a sync under the guard of the sync (`LeaseGuard`), so a run of the app's session writes
-//! nothing into a slot leased again meanwhile; Update Project, its undo and a dismiss are intents of the user on the
-//! worktree as it is, which write at any time.
+//! IDE, `git pull --rebase`) and a push of the branch itself are reported too, but an own commit of no branch that the
+//! upstream has as it is (no news: the user pushed it). It is a file of the lease of a slot of a lease pool, written
+//! only through `lease_state`: the record of a sync under the guard of the sync (`LeaseGuard`), so a run of the app's
+//! session writes nothing into a slot leased again meanwhile; Update Project, its undo and a dismiss are intents of the
+//! user on the worktree as it is, which write at any time.
 
 use crate::lease_state::{LEASE_DIR, LeaseGuard, LeasePaths, lock_landed, write_lease_file};
 use anyhow::Result;
@@ -234,6 +235,8 @@ pub fn find_landed(git_executor: &GitCommandExecutor, repo_path: &str, query: La
       landed_at: now,
     });
     match landed_commit {
+      // an own commit of no branch that the upstream has as it is: the user pushed it, no news
+      Some(Some(upstream)) if branch.name.is_none() && upstream.id == commit.id => {}
       Some(upstream) => branch.commits.push(LandedCommit {
         id: commit.id.clone(),
         subject: shown_subject(&commit.subject),
@@ -423,9 +426,49 @@ fn expire(report: &mut Vec<LandedBranch>, now: u32) {
   report.retain(|branch| branch.landed_at.saturating_add(REPORT_RETENTION_SECONDS) > now);
 }
 
-/// For the sync: if the local commits moved onto a newer upstream since the previous sync (an update here or elsewhere),
-/// add the commits that landed to the report; remember where the branch is, while `guard` holds (`SyncOptions::lease`).
-/// `paths` are the files of the lease of the worktree (`LeasePaths::landed`). Returns the undismissed report.
+/// What landed since `state`, the record of the previous sync or update, by the facts of `check`: the commits that were
+/// local then and that the upstream has now. Only a moved merge base brings any: an update (here or elsewhere) brings
+/// the branch onto a newer upstream, a push of the branch itself brings the upstream onto the branch (HEAD stays).
+/// Amend, reword and squash keep the merge base, so they cost nothing and report nothing. A failure is logged: the
+/// previous HEAD may be gone (gc), and the record starts over from here
+fn landed_since(git_executor: &GitCommandExecutor, repo_path: &str, state: &LandedState, check: &UpdateCheck, grouping: &GroupingInputs) -> Vec<LandedBranch> {
+  let same_branch = state.branch == check.branch && state.upstream == check.upstream && !state.head.is_empty();
+  if !same_branch || state.base == check.base {
+    return Vec::new();
+  }
+  let local = vec![state.head.clone(), format!("^{}", state.upstream_head)];
+  let remaining = remaining_revs(&check.head, &check.upstream_head);
+  let query = LandedQuery {
+    local: &local,
+    remaining: Some(&remaining),
+    base: &state.base,
+    upstream_head: &check.upstream_head,
+    gone_is_landed: false,
+    grouping,
+    proven: &[],
+    candidates: &[],
+    reads: None,
+    paths: None,
+    not_landed: &[],
+  };
+  match find_landed(git_executor, repo_path, query) {
+    Ok(found) => {
+      if !found.is_empty() {
+        info!(branches = found.len(), "commits landed since the previous record");
+      }
+      found
+    }
+    Err(e) => {
+      warn!(error = %format!("{e:#}"), "can't compare with the previous record");
+      Vec::new()
+    }
+  }
+}
+
+/// For the sync: if the merge base moved since the previous sync (an update here or elsewhere, a push of the branch
+/// itself), add the commits that landed to the report (`landed_since`); remember where the branch is, while `guard`
+/// holds (`SyncOptions::lease`). `paths` are the files of the lease of the worktree (`LeasePaths::landed`). Returns the
+/// undismissed report.
 #[instrument(skip(git_executor, check, grouping), fields(branch = %check.branch))]
 pub fn record_sync(
   git_executor: &GitCommandExecutor,
@@ -437,35 +480,8 @@ pub fn record_sync(
 ) -> Result<Vec<LandedBranch>> {
   let previous = load_state(&paths.landed());
   let mut state = previous.clone().unwrap_or_default();
-  let same_branch = state.branch == check.branch && state.upstream == check.upstream && !state.head.is_empty();
-  // amend, reword or squash keep the merge base: only an update brings the branch onto a newer upstream
-  if same_branch && state.base != check.base && state.head != check.head {
-    let local = vec![state.head.clone(), format!("^{}", state.upstream_head)];
-    let remaining = remaining_revs(&check.head, &check.upstream_head);
-    let query = LandedQuery {
-      local: &local,
-      remaining: Some(&remaining),
-      base: &state.base,
-      upstream_head: &check.upstream_head,
-      gone_is_landed: false,
-      grouping,
-      proven: &[],
-      candidates: &[],
-      reads: None,
-      paths: None,
-      not_landed: &[],
-    };
-    match find_landed(git_executor, repo_path, query) {
-      Ok(found) => {
-        if !found.is_empty() {
-          info!(branches = found.len(), "commits landed since the previous sync");
-        }
-        merge_report(&mut state.landed, found);
-      }
-      // the previous HEAD may be gone (gc); start over from here
-      Err(e) => warn!(error = %format!("{e:#}"), "can't compare with the previous sync"),
-    }
-  }
+  let since = landed_since(git_executor, repo_path, &state, check, grouping);
+  merge_report(&mut state.landed, since);
   if state.head != check.head {
     // the branch moved since the update: it can't be undone any more
     state.previous = None;
@@ -482,6 +498,11 @@ pub fn record_sync(
   Ok(state.landed)
 }
 
+/// Whether two states name the same place of the branch: a comparison made from one holds for the other
+fn same_record(a: &LandedState, b: &LandedState) -> bool {
+  a.branch == b.branch && a.upstream == b.upstream && a.head == b.head && a.upstream_head == b.upstream_head && a.base == b.base
+}
+
 /// How long a record waits for another: the other one only reads and writes the state file
 const STATE_LOCK_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -494,14 +515,30 @@ fn lock_state(paths: &LeasePaths) -> Result<RepositoryLock> {
 }
 
 /// For Update Project: add what this update landed to the report and remember the branch after it, so the next sync
-/// doesn't report it again. The state before is kept as `previous` for the undo of the update. The update records
-/// after the repository lock: when HEAD is no longer at `new_head` (a later update moved the branch, and it records
-/// where the branch is and its undo), this one only adds what it landed to the report. Written while `guard` holds: the
-/// lease the update began under (`UpdateProjectParams::lease`)
-pub fn record_update(git_executor: &GitCommandExecutor, repo_path: &str, check: &UpdateCheck, new_head: &str, found: Vec<LandedBranch>, guard: &LeaseGuard) -> Result<()> {
+/// doesn't report it again. What landed since the previous record that no sync saw (a push of the branch itself or an
+/// update elsewhere, then this update before a sync) is added first: compared before the lock of the state (the
+/// comparison is slow), kept only while the state still names where it compared from. The state before is kept as
+/// `previous` for the undo of the update; an undo restores it without what landed before the update, which the next
+/// update finds again. The update records after the repository lock: when HEAD is no longer at `new_head` (a later
+/// update moved the branch, and it records where the branch is and its undo), this one only adds what it landed to the
+/// report. Written while `guard` holds: the lease the update began under (`UpdateProjectParams::lease`)
+pub fn record_update(
+  git_executor: &GitCommandExecutor,
+  repo_path: &str,
+  check: &UpdateCheck,
+  new_head: &str,
+  found: Vec<LandedBranch>,
+  grouping: &GroupingInputs,
+  guard: &LeaseGuard,
+) -> Result<()> {
   let paths = lease_paths(git_executor, repo_path)?;
+  let compared = load_state(&paths.landed()).unwrap_or_default();
+  let since = landed_since(git_executor, repo_path, &compared, check, grouping);
   let _lock = lock_state(&paths)?;
   let mut state = load_state(&paths.landed()).unwrap_or_default();
+  if !since.is_empty() && same_record(&compared, &state) {
+    merge_report(&mut state.landed, since);
+  }
   let head = read_head(git_executor, repo_path)?.map(|(id, _)| id);
   if head.as_deref() != Some(new_head) {
     if !state.branch.is_empty() && (state.branch != check.branch || state.upstream != check.upstream) {

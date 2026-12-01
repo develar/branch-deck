@@ -217,6 +217,14 @@ fn virtual_branch(name: &str) -> String {
 }
 
 impl Fixture {
+  /// `new` whose index is being rebuilt and does not answer meanwhile
+  fn rebuilding_index(branches: &[&str]) -> Self {
+    let fixture = Self::new(branches);
+    fixture.index.unavailable.store(true, Ordering::SeqCst);
+    fixture.index.rebuilding.store(true, Ordering::SeqCst);
+    fixture
+  }
+
   fn new(branches: &[&str]) -> Self {
     let files: Vec<(String, String)> = branches.iter().map(|name| (path(name), declaration(name, "x: Int"))).collect();
     let files: Vec<(&str, &str)> = files.iter().map(|(path, text)| (path.as_str(), text.as_str())).collect();
@@ -582,9 +590,7 @@ fn notes_of_whole(page: &Page) -> Vec<Option<String>> {
 /// the rebuild ends, with what the index answers then, before the command ends
 #[tokio::test(flavor = "multi_thread")]
 async fn a_window_whose_plan_waits_for_a_rebuild_of_the_index_gets_it_with_its_usages() {
-  let fixture = Fixture::new(&["auth"]);
-  fixture.index.unavailable.store(true, Ordering::SeqCst);
-  fixture.index.rebuilding.store(true, Ordering::SeqCst);
+  let fixture = Fixture::rebuilding_index(&["auth"]);
   let (page, mut heard) = Page::heard();
   let ask = fixture.ask_on("review", "auth", Arc::clone(&page));
   let rebuilt = async {
@@ -605,9 +611,7 @@ async fn a_window_whose_plan_waits_for_a_rebuild_of_the_index_gets_it_with_its_u
 /// newer one answers
 #[tokio::test(flavor = "multi_thread")]
 async fn a_newer_plan_of_the_window_ends_the_wait_for_the_rebuild() {
-  let fixture = Fixture::new(&["auth"]);
-  fixture.index.unavailable.store(true, Ordering::SeqCst);
-  fixture.index.rebuilding.store(true, Ordering::SeqCst);
+  let fixture = Fixture::rebuilding_index(&["auth"]);
   let (page, mut heard) = Page::heard();
   let first = fixture.ask_on("review", "auth", Arc::clone(&page));
   let newer = async {

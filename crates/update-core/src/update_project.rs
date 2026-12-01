@@ -541,7 +541,7 @@ pub(crate) fn record_landed_update(
         not_landed,
       },
     )?;
-    record_update(git_executor, repo_path, check, new_head, landed.clone(), lease)?;
+    record_update(git_executor, repo_path, check, new_head, landed.clone(), grouping, lease)?;
     anyhow::Ok(landed)
   })();
   result.unwrap_or_else(|e| {

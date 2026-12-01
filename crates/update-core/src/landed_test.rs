@@ -152,7 +152,16 @@ fn a_late_record_of_an_update_keeps_the_record_of_the_update_after_it() {
   let second_head = second.applied.as_ref().unwrap().new_head.clone();
 
   let first_head = &first.applied.as_ref().unwrap().new_head;
-  record_update(clone.git_executor(), path(&clone), &first.check, first_head, first.landed.clone(), &LeaseGuard::any()).unwrap();
+  record_update(
+    clone.git_executor(),
+    path(&clone),
+    &first.check,
+    first_head,
+    first.landed.clone(),
+    &GroupingInputs::default(),
+    &LeaseGuard::any(),
+  )
+  .unwrap();
   assert_eq!(
     describe(&read_report(clone.git_executor(), path(&clone)).unwrap()),
     vec![format!("auth: Add logout -> {landed_logout}, Add login -> {landed_login} | 0 stay")]
@@ -385,6 +394,47 @@ fn update_made_elsewhere_is_reported_by_the_next_sync_once() {
 
   dismiss_landed(clone.git_executor(), path(&clone), &LeaseGuard::any()).unwrap();
   assert_eq!(record(&clone), Vec::<String>::new());
+}
+
+/// `upstream` takes a push into its checked out `master`, as a server would
+fn accept_pushes(upstream: &TestRepo) {
+  git(upstream, &["config", "receive.denyCurrentBranch", "updateInstead"]);
+}
+
+#[test]
+fn a_push_of_the_branch_itself_is_reported_by_the_next_sync_once() {
+  let Setup { upstream, clone } = setup();
+  accept_pushes(&upstream);
+  clone.create_commit("Tidy", "tidy.txt", "tidy\n");
+  let login = clone.create_commit("(auth) Add login", "login.txt", "login\n");
+  let logout = clone.create_commit("(auth) Add logout", "logout.txt", "logout\n");
+  assert_eq!(record(&clone), Vec::<String>::new(), "the first sync only remembers where the branch is");
+
+  // HEAD stays: the upstream comes onto the branch; the own commit of no branch is no news
+  git(&clone, &["push", "origin", "HEAD~1:master"]);
+  let expected = vec![format!("auth: Add login -> {login} | 1 stay")];
+  assert_eq!(record(&clone), expected);
+  assert_eq!(record(&clone), expected, "reported once, kept until dismissed");
+
+  git(&clone, &["push", "origin", "master"]);
+  assert_eq!(record(&clone), vec![format!("auth: Add login -> {login}, Add logout -> {logout} | 0 stay")]);
+}
+
+#[test]
+fn a_push_then_an_update_before_a_sync_reports_the_push() {
+  let Setup { upstream, clone } = setup();
+  accept_pushes(&upstream);
+  let login = clone.create_commit("(auth) Add login", "login.txt", "login\n");
+  assert_eq!(record(&clone), Vec::<String>::new());
+
+  git(&clone, &["push", "origin", "master"]);
+  upstream.create_commit("Someone else", "shared.txt", "one\nTWO\nthree\n");
+  let result = update(&clone).unwrap();
+  assert!(result.applied.is_some(), "a fast-forward onto the commit of someone else");
+
+  let expected = vec![format!("auth: Add login -> {login} | 0 stay")];
+  assert_eq!(describe(&read_report(clone.git_executor(), path(&clone)).unwrap()), expected);
+  assert_eq!(record(&clone), expected, "the sync after the update adds nothing");
 }
 
 #[test]

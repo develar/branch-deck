@@ -200,9 +200,16 @@ flowchart TB
    - **The update** (`UpdateProjectResult.landed`): the toast leads with what landed.
    - **After it** (`BaselineStatus.landed`): the undismissed report in `branch-deck/landed.json` of the worktree's git
      directory, shared by the app and `brd`, shown as the Landed island until Dismiss (or 7 days). Each sync keeps where
-     the branch was; when the merge base moved since (an update here or in the IDE, `git pull --rebase`), the commits
-     that were local then and match the upstream now are added. Amend, reword and squash keep the merge base, so they
-     cost nothing and report nothing.
+     the branch was; when the merge base moved since (an update here or in the IDE, `git pull --rebase`, or a push of
+     the branch itself, which leaves HEAD where it was and brings the upstream onto it), the commits that were local
+     then and match the upstream now are added. Update Project compares the same way before it records, so a push and
+     then an update with no sync in between still reports the push. Amend, reword and squash keep the merge base, so
+     they cost nothing and report nothing. An own commit of no branch that the upstream has as it is (the same object)
+     is left out: the user pushed it, and in a repository that lands by pushing master every push would be an island.
+     The island hides once it is seen (`domain_policy::landed_island`): a window sees it while it has focus
+     (`document.hasFocus()`; in the IDE the focus of the page in its tool window, `src/platform/air/shim.ts`), and the
+     first successful sync at least 10 s later that completes while that window has focus hides it everywhere and
+     remembers it (`landedHiddenUntil`). Being seen changes nothing on screen until that sync.
 
 ### Implementation Notes
 

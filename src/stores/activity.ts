@@ -387,8 +387,8 @@ function recordedLandedCommits(repositoryPath: string): Set<string> {
 }
 
 /**
- * The commits of the report of a sync that no entry has yet: an update made outside Branch Deck (the IDE, `git pull`),
- * found by the sync after it. An update made here recorded its report already.
+ * The commits of the report of a sync that no entry has yet: an update made outside Branch Deck (the IDE, `git pull`)
+ * or a push of the branch itself, found by the sync after it. An update made here recorded its report already.
  */
 export function recordLanded(repositoryPath: string, report: readonly LandedBranch[], upstream: string): void {
   if (report.length === 0 || !isMainWindow) {
