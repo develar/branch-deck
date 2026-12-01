@@ -1,6 +1,6 @@
 use super::{WaitRequest, Waited};
 use crate::record::{RunEnd, RunFiles, RunRecord};
-use crate::testkit::{ALIAS, Answer, FakeProcesses, Said, Setup, calm, leak};
+use crate::testkit::{ALIAS, Answer, FakeProcesses, Hello, Said, Setup, calm, leak};
 use git_ops::lease_slot::STATE_DIR;
 use host_link::channel::Channel;
 use host_link::proto::{FileKind, Phase, Piece, Reply, Request, RunInfo, RunRefusal, Stream};
@@ -46,6 +46,10 @@ fn step(name: &str, ms: u64) -> Phase {
 struct Agent {
   /// The `Runs` that came so far
   polls: AtomicUsize,
+  /// The watches that came so far
+  watches: AtomicUsize,
+  /// The first watch breaks its link after this many states; `usize::MAX`: none breaks
+  watch_breaks_after: AtomicUsize,
   /// The `Fetch` that came so far
   fetches: AtomicUsize,
   /// `Runs` answers the first state, as for a run that goes on
@@ -77,6 +81,19 @@ fn agent(states: States, end: End) -> (Setup, &'static Agent) {
   (setup, counts)
 }
 
+/// `agent` of the feature `watch`, whose first watch breaks its link after `breaks_after` states
+fn watching_agent(states: States, end: End, breaks_after: usize) -> (Setup, &'static Agent) {
+  let counts: &'static Agent = leak(Agent::default());
+  counts.watch_breaks_after.store(breaks_after, Ordering::SeqCst);
+  let states: &'static States = leak(states);
+  let hello = Hello {
+    features: vec!["heavy".to_owned(), "watch".to_owned()],
+    ..Hello::default()
+  };
+  let setup = Setup::with_hello(hello, move |request, channel| answer(request, channel, states, end, counts));
+  (setup, counts)
+}
+
 fn answer<'c>(request: &'c Request, channel: &'c mut Channel, states: &'static States, end: End, counts: &'static Agent) -> Answer<'c> {
   Box::pin(answer_async(request, channel, states, end, counts))
 }
@@ -84,6 +101,7 @@ fn answer<'c>(request: &'c Request, channel: &'c mut Channel, states: &'static S
 async fn answer_async(request: &Request, channel: &mut Channel, states: &States, end: End, counts: &Agent) {
   let kind = match request {
     Request::Runs { .. } => "runs",
+    Request::Watch { .. } => "watch",
     Request::Follow { .. } => "follow",
     Request::Fetch { .. } => "fetch",
     Request::Forget { .. } => "forget",
@@ -97,6 +115,23 @@ async fn answer_async(request: &Request, channel: &mut Channel, states: &States,
       let index = if counts.held.load(Ordering::SeqCst) { 0 } else { poll.min(states.len() - 1) };
       let (info, heavy) = states[index].clone();
       channel.send(&Reply::Runs { runs: vec![info], heavy }).await
+    }
+    // each state once, a second apart, from the first one that no watch said yet; the first watch can break early
+    Request::Watch { .. } => {
+      let watch = counts.watches.fetch_add(1, Ordering::SeqCst);
+      let breaks = if watch == 0 { counts.watch_breaks_after.load(Ordering::SeqCst) } else { usize::MAX };
+      let mut sent = Ok(());
+      for _ in 0..breaks {
+        let index = counts.polls.fetch_add(1, Ordering::SeqCst).min(states.len() - 1);
+        let (info, heavy) = states[index].clone();
+        let ended = info.exit.is_some();
+        sent = channel.send(&Reply::Runs { runs: vec![info], heavy }).await;
+        if ended || sent.is_err() {
+          break;
+        }
+        tokio::time::sleep(Duration::from_secs(1)).await;
+      }
+      sent
     }
     Request::Follow { .. } => {
       let replies = [
@@ -197,31 +232,14 @@ fn log_of(setup: &Setup) -> PathBuf {
 /// the summary with the last lines of the output; it exits with the exit code of the command
 #[tokio::test(start_paused = true)]
 async fn a_wait_says_each_state_of_the_run_then_takes_its_log_fetches_and_forgets_it_by_its_record() {
-  let queued = json!({"holders": [{"run": "0-1", "pid": 1}], "queue": [{"run": "0-2", "pid": 2}, {"run": RUN, "pid": 3}]});
-  let states = vec![
-    (info(&[], None), Some(queued.clone())),
-    (info(&[], None), Some(queued)),
-    (info(&["heavy", "slot"], None), None),
-    (info(&["heavy", "slot", "pack_wait", "checkout", "prepare"], None), None),
-    (info(&["heavy", "slot", "pack_wait", "checkout", "prepare", "command", "measure", "stage"], Some(3)), None),
-  ];
-  let (setup, agent) = agent(states, End::Exit(3));
+  let (setup, agent) = agent(five_states(), End::Exit(3));
   record(&setup);
   let said = Said::default();
   let say = |line: &str| said.push(line);
   let waited = wait(&setup, &say, &calm, &never).await;
   assert_eq!(waited, Waited { exit: 3, refusal: None });
   let lines = said.lines();
-  assert_eq!(
-    states_said(&lines),
-    [
-      "run 1-2 waits for the heavy turn of studio, 1 run ahead: `brd-host runs studio` names the runs that hold it",
-      "run 1-2 checks out its commit and prepares on studio",
-      "run 1-2 runs its command on studio",
-      "run 1-2 ended on studio",
-    ],
-    "{lines:#?}"
-  );
+  assert_eq!(states_said(&lines), FIVE_STATES_SAID, "{lines:#?}");
   let kinds = agent.kinds();
   assert_eq!(kinds[kinds.len() - 3..], ["follow", "fetch", "forget"]);
   assert_eq!(std::fs::read_to_string(log_of(&setup)).unwrap(), "test a ... ok\ntest result: FAILED\n");
@@ -245,6 +263,72 @@ async fn a_wait_says_each_state_of_the_run_then_takes_its_log_fetches_and_forget
       "test result: FAILED",
     ]
   );
+}
+
+/// What a wait says of [`five_states`]: each state once
+const FIVE_STATES_SAID: [&str; 4] = [
+  "run 1-2 waits for the heavy turn of studio, 1 run ahead: `brd-host runs studio` names the runs that hold it",
+  "run 1-2 checks out its commit and prepares on studio",
+  "run 1-2 runs its command on studio",
+  "run 1-2 ended on studio",
+];
+
+/// The states of a run from start to end, through the heavy queue
+fn five_states() -> States {
+  let queued = json!({"holders": [{"run": "0-1", "pid": 1}], "queue": [{"run": "0-2", "pid": 2}, {"run": RUN, "pid": 3}]});
+  vec![
+    (info(&[], None), Some(queued.clone())),
+    (info(&[], None), Some(queued)),
+    (info(&["heavy", "slot"], None), None),
+    (info(&["heavy", "slot", "pack_wait", "checkout", "prepare"], None), None),
+    (info(&["heavy", "slot", "pack_wait", "checkout", "prepare", "command", "measure", "stage"], Some(3)), None),
+  ]
+}
+
+/// A wait of [`five_states`] to its end on an agent of the feature `watch` whose first watch breaks after
+/// `breaks_after` states: the states it said, and the kinds of the requests that the agent got
+async fn watched_to_the_end(breaks_after: usize) -> (Vec<String>, Vec<&'static str>) {
+  let (setup, agent) = watching_agent(five_states(), End::Exit(3), breaks_after);
+  record(&setup);
+  let said = Said::default();
+  let say = |line: &str| said.push(line);
+  assert_eq!(wait(&setup, &say, &calm, &never).await, Waited { exit: 3, refusal: None });
+  (states_said(&said.lines()), agent.kinds())
+}
+
+/// An agent of the feature `watch` says the states of the run on one connection: the wait opens one watch, asks no
+/// `Runs`, says each state once and finishes the run at its end, as a wait of polls does
+#[tokio::test(start_paused = true)]
+async fn a_wait_watches_the_run_on_one_connection_when_the_agent_can() {
+  let (said, kinds) = watched_to_the_end(usize::MAX).await;
+  assert_eq!(said, FIVE_STATES_SAID);
+  assert_eq!(kinds, ["watch", "follow", "fetch", "forget"], "one connection says every state");
+}
+
+/// A watch whose link breaks connects again and goes on from the state the agent has: the wait says each state once and
+/// ends the run as before
+#[tokio::test(start_paused = true)]
+async fn a_watch_whose_link_breaks_watches_again_and_says_each_state_once() {
+  let (said, kinds) = watched_to_the_end(2).await;
+  assert_eq!(said, FIVE_STATES_SAID);
+  assert_eq!(kinds, ["watch", "watch", "follow", "fetch", "forget"]);
+}
+
+/// A watch past the `--max` of the wait leaves the run going with `still_running` (124) and the state it said, on one
+/// connection that it drops
+#[tokio::test(start_paused = true)]
+async fn a_watch_past_the_max_leaves_the_run_going_with_still_running() {
+  let states = vec![(info(&["heavy", "slot", "pack_wait", "checkout", "prepare"], None), None)];
+  let (setup, agent) = watching_agent(states, End::Exit(0), usize::MAX);
+  record(&setup);
+  let seen = AtomicUsize::new(0);
+  // the max passes after the first state came
+  let past_max = || seen.fetch_add(1, Ordering::SeqCst) > 20;
+  let waited = wait(&setup, &|_| {}, &calm, &past_max).await;
+  let refusal = waited.refusal.expect("a refusal");
+  assert_eq!((waited.exit, refusal.code), (124, Code::StillRunning), "{}", refusal.message);
+  assert!(refusal.message.contains("it runs its command"), "{}", refusal.message);
+  assert_eq!(agent.kinds(), ["watch"]);
 }
 
 /// In a lease of the pool, whose `notes.local` links to the notes of the lease, the log of the run goes into

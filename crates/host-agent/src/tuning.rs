@@ -1,7 +1,7 @@
 //! The durations that a process test shortens through the environment, and the hold of a follow. Each duration
 //! variable holds milliseconds. Without a variable, the agent uses the value of the protocol
 
-use host_link::proto::{HEARTBEAT_SECONDS, PACK_STALL_SECONDS, PACK_WAIT_SECONDS, UPGRADE_DRAIN_SECONDS, UPGRADE_WATCHDOG_SECONDS};
+use host_link::proto::{HEARTBEAT_SECONDS, PACK_STALL_SECONDS, PACK_WAIT_SECONDS, UPGRADE_DRAIN_SECONDS, UPGRADE_WATCHDOG_SECONDS, WATCH_SECONDS};
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -25,6 +25,12 @@ pub(crate) fn handshake() -> Duration {
 /// [`HEARTBEAT_SECONDS`]
 pub(crate) fn heartbeat() -> Duration {
   from_env("BD_HOST_TEST_HEARTBEAT_MS", Duration::from_secs(HEARTBEAT_SECONDS))
+}
+
+/// The longest time between two replies of a watch of a run (`Request::Watch`): `BD_HOST_TEST_WATCH_EVERY_MS`, else
+/// [`WATCH_SECONDS`]
+pub(crate) fn watch_every() -> Duration {
+  from_env("BD_HOST_TEST_WATCH_EVERY_MS", Duration::from_secs(WATCH_SECONDS))
 }
 
 /// How late a heartbeat may go out before the agent logs it (`serve::note_heartbeat`): `BD_HOST_TEST_LATE_HEARTBEAT_MS`,

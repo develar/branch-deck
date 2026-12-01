@@ -90,10 +90,13 @@ pub mod feature {
   pub const PRIORITY: &str = "priority";
   /// `Request::Withdraw`: the checkout of a heavy run that waits in the queue takes it out, and it ends with `withdrawn`
   pub const WITHDRAW: &str = "withdraw";
+  /// `Request::Watch`: one connection says the state of a run until its end, for `brd-host wait`, in place of a
+  /// connection of `Request::Runs` every 5 s
+  pub const WATCH: &str = "watch";
 }
 
 /// The features of an agent of this build on this platform: `disk`, `trim`, `heavy`, `exclusive`, `stats`, `estimate`,
-/// `measure_as`, `group`, `priority` and `withdraw` everywhere, `upgrade` on macOS
+/// `measure_as`, `group`, `priority`, `withdraw` and `watch` everywhere, `upgrade` on macOS
 pub fn features() -> Vec<&'static str> {
   let mut features = vec![
     feature::DISK,
@@ -106,6 +109,7 @@ pub fn features() -> Vec<&'static str> {
     feature::GROUP,
     feature::PRIORITY,
     feature::WITHDRAW,
+    feature::WATCH,
   ];
   if cfg!(target_os = "macos") {
     features.insert(0, feature::UPGRADE);
@@ -206,7 +210,15 @@ pub enum Request {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     reason: Option<String>,
   },
+  /// The state of the run `run` on one connection until its end: `Reply::Runs` of the run and the heavy turn at once,
+  /// then again at each change of the files of the run and at least every `WATCH_SECONDS`, the last one of its end,
+  /// after which the agent closes the connection. `Reply::Refused` with `unknown_run` for a run that the agent does not
+  /// keep. Each reply is a contact of a client with the run. Feature `feature::WATCH`
+  Watch { run: String },
 }
+
+/// The longest time between two replies of `Request::Watch`
+pub const WATCH_SECONDS: u64 = 5;
 
 /// The longest reason of `Request::Withdraw`, in characters
 pub const WITHDRAW_REASON_CHARS: usize = 300;

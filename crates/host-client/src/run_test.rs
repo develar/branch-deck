@@ -205,6 +205,7 @@ fn kind(request: &Request) -> &'static str {
     Request::Estimate(_) => "estimate",
     Request::Prioritize { .. } => "prioritize",
     Request::Withdraw { .. } => "withdraw",
+    Request::Watch { .. } => "watch",
   }
 }
 

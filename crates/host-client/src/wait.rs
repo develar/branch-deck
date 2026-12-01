@@ -8,8 +8,10 @@
 //!    `still_running`.
 //! 2. Answers from the end file of the run when an earlier call finished it, and forgets the run on the host when that
 //!    call could not.
-//! 3. Asks the agent for the run every `Timing::state_poll` (`Request::Runs` of the run, which an older agent answers
-//!    with every run), each time on a new connection, so a lost link costs one poll. Each change of the state of the run (`RunState`) is one line with the local time. Past `max` it ends with
+//! 3. Watches the run on one connection (`Request::Watch`), which says its state at each change and at least every
+//!    5 s up to its end, and connects again after a lost link; an agent without the feature `watch` is asked every
+//!    `Timing::state_poll` (`Request::Runs` of the run, which an older agent answers with every run), each time on a new
+//!    connection, so a lost link costs one poll. Each change of the state of the run (`RunState`) is one line with the local time. Past `max` it ends with
 //!    `still_running` (124) when the host answered in this call, else with `timed_out` (255): the run goes on, and
 //!    nothing is cancelled.
 //! 4. At the end of the run it finishes it as `run` does: the output into `<run>.log` by one `Follow` from its first
@@ -27,7 +29,8 @@ use crate::report::command_exit_code;
 use crate::run::{Ended, HostRuns, Taken, Watch, ask_within, is_link, reached_of, vanished};
 use crate::state::RunState;
 use crate::{Client, request_exit};
-use host_link::proto::{Reply, Request, RunInfo, is_run_id};
+use host_link::channel::Channel;
+use host_link::proto::{Reply, Request, RunInfo, feature, is_run_id};
 use host_link::refusal::{Code, Reached, Refusal};
 use std::fs::{File, OpenOptions};
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
@@ -45,6 +48,16 @@ const TAIL_LINES: usize = 30;
 
 /// How much of the end of the log the summary reads for its lines
 const TAIL_BYTES: u64 = 64 * 1024;
+
+/// Where a wait reads the state of its run
+enum Source {
+  /// Not connected yet, or the link of the watch broke: the next state connects
+  Unknown,
+  /// The agent has no feature `watch`: one `Request::Runs` each time
+  Poll,
+  /// The connection of `Request::Watch`
+  Watch(Box<Channel>),
+}
 
 /// What a wait asks
 #[derive(Clone, Copy, Debug)]
@@ -141,17 +154,27 @@ impl Client<'_> {
     let alias = host.alias().to_owned();
     let mut said: Option<RunState> = None;
     // why the last poll got no answer; every poll sets it
-    let mut lost: Option<Refusal>;
+    let mut lost: Option<Refusal> = None;
+    let mut source = Source::Unknown;
     loop {
       // a poll never holds the call past its max by more than a second
       let deadline = self.timing.read.min(max.saturating_sub(started.elapsed())).max(Duration::from_secs(1));
-      // an agent of this build answers the run alone, an older one every run: the run is found in either list
-      let one = Request::Runs { run: Some(run.to_owned()) };
-      let asked = ask_within(host, &one, deadline, |reply| match reply {
-        Reply::Runs { runs, heavy } => Taken::Answer(HostRuns { runs, heavy }),
-        reply => Taken::Other(reply),
-      })
-      .await;
+      // the first answer comes whatever the max, as a poll's does; a watch that said a state then waits for the next one
+      // only until the stop or the max
+      let asked = if said.is_some() && matches!(source, Source::Watch(_)) {
+        let ending = async {
+          while !stop() && !past_max() {
+            sleep(self.timing.interrupt_poll).await;
+          }
+        };
+        tokio::select! {
+          asked = self.next_state(host, run, &mut source, deadline) => asked,
+          () = ending => Err(Refusal::new(Code::Interrupted, "the wait ended")),
+        }
+      } else {
+        self.next_state(host, run, &mut source, deadline).await
+      };
+      let watched = matches!(source, Source::Watch(_));
       match asked {
         Ok(HostRuns { runs, heavy }) => {
           lost = None;
@@ -167,10 +190,13 @@ impl Client<'_> {
             return Ok(info);
           }
         }
+        // the stop or the max came first: the last answer, or the lost link before it, says how the wait ends
+        Err(_) if stop() || past_max() => {}
         Err(refusal) if is_link(&refusal) => lost = Some(refusal),
         Err(refusal) => return Err(refusal),
       }
-      let until = Instant::now() + self.timing.state_poll;
+      // a watch says the next state by itself; a poll, or a watch that lost its link, asks again after a pause
+      let until = Instant::now() + if watched { Duration::ZERO } else { self.timing.state_poll };
       while Instant::now() < until && !stop() && !past_max() {
         sleep(self.timing.interrupt_poll.min(until.saturating_duration_since(Instant::now()))).await;
       }
@@ -195,6 +221,41 @@ impl Client<'_> {
             ),
           ),
         });
+      }
+    }
+  }
+
+  /// The next state of the run `run` from `source`: the next reply of its watch, a watch opened when the agent has the
+  /// feature `watch`, else one `Request::Runs` of the run. A watch whose link broke is `Source::Unknown` again, so the
+  /// next state connects anew
+  async fn next_state(&self, host: &mut Host, run: &str, source: &mut Source, deadline: Duration) -> Result<HostRuns, Refusal> {
+    if matches!(source, Source::Unknown) {
+      let (mut channel, agent) = host.connect().await?;
+      if agent.features.iter().any(|known| known == feature::WATCH) {
+        channel.send(&Request::Watch { run: run.to_owned() }).await.map_err(|error| host.link_refusal(&error))?;
+        *source = Source::Watch(Box::new(channel));
+      } else {
+        channel.close().await;
+        *source = Source::Poll;
+      }
+    }
+    match source {
+      Source::Watch(channel) => match host.recv(channel, deadline).await {
+        Ok(Reply::Runs { runs, heavy }) => Ok(HostRuns { runs, heavy }),
+        Ok(Reply::Refused { code, message }) => Err(host.agent_refusal(&code, &message)),
+        Ok(reply) => Err(host.unexpected(&reply)),
+        Err(refusal) => {
+          *source = Source::Unknown;
+          Err(refusal)
+        }
+      },
+      // an agent of this build answers the run alone, an older one every run: the run is found in either list
+      _ => {
+        ask_within(host, &Request::Runs { run: Some(run.to_owned()) }, deadline, |reply| match reply {
+          Reply::Runs { runs, heavy } => Taken::Answer(HostRuns { runs, heavy }),
+          reply => Taken::Other(reply),
+        })
+        .await
       }
     }
   }

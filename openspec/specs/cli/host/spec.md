@@ -1657,9 +1657,9 @@ brd-host wait <alias> <run> [--max <duration>]
 
 ### Requirement: wait: wait says each state of the run as it changes
 
-A wait MUST ask the agent for its runs (`Request::Runs`) every 5 s, each time on a new connection, and MUST say one line
-`brd-host: <hh:mm:ss> run <run> <state>` for each state of the run that it sees, the first one at once, and nothing else
-while it waits. The state comes from the ended steps and the heavy turn that `Reply::Runs` of any agent carries, as
+A wait MUST watch the run on one connection (`Request::Watch`), and ask for `Request::Runs` every 5 s only of an agent
+without the feature `watch`. It MUST say one line `brd-host: <hh:mm:ss> run <run> <state>` for each state it sees,
+the first at once, and nothing else. The state comes from the ended steps and the heavy turn that `Reply::Runs` of any agent carries, as
 the table below names it.
 
 #### Scenario: A wait from the heavy turn to the end
@@ -1668,6 +1668,16 @@ the table below names it.
 - **AND** it says neither the output of the run nor the lines of the heavy turn
   [@test] crates/host-client/src/wait_test.rs (`a_wait_says_each_state_of_the_run_then_takes_its_log_fetches_and_forgets_it_by_its_record`)
   [@test] crates/host-client/src/state_test.rs (`the_state_of_a_run_comes_from_its_ended_steps_and_the_heavy_queue`)
+
+#### Scenario: One connection of a watch
+- **WHEN** the agent has the feature `watch`
+- **THEN** the wait opens one `Request::Watch` and asks no `Runs`; the agent answers `Reply::Runs` of the run and the
+  heavy turn at once, again at each change of the files of the run and at least every 5 s, and once with its end,
+  after which it closes the connection; a run that it does not keep refuses with `unknown_run`
+- **AND** a watch whose link breaks opens another one and says each state once; past the `--max` the wait leaves with
+  `still_running` and drops the connection
+  [@test] crates/host-client/src/wait_test.rs (`a_wait_watches_the_run_on_one_connection_when_the_agent_can`, `a_watch_whose_link_breaks_watches_again_and_says_each_state_once`, `a_watch_past_the_max_leaves_the_run_going_with_still_running`)
+  [@test] crates/host-agent/tests/serve/follow.rs (`a_watch_says_the_state_of_a_run_on_one_connection_until_its_end`)
 
 | The run | State |
 |---|---|

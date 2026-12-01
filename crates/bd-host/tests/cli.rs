@@ -1035,7 +1035,7 @@ fn schema_and_version_answer_one_json_object() {
 /// The features an agent of this build answers: the upgrade only on macOS, where launchd starts the new binary, and the
 /// disk report, the trim, the heavy turn and the estimate everywhere
 fn features_of_this_platform() -> Value {
-  let everywhere = "disk trim heavy exclusive stats estimate measure_as group priority withdraw";
+  let everywhere = "disk trim heavy exclusive stats estimate measure_as group priority withdraw watch";
   let names = if cfg!(target_os = "macos") {
     format!("upgrade {everywhere}")
   } else {

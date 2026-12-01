@@ -284,6 +284,40 @@ impl Agent {
     })
   }
 
+  /// Says the state of the run `run_id` on `channel` until its end (`Request::Watch`): its `Reply::Runs` at once, then
+  /// at each change of the files of its directory and at least every [`tuning::watch_every`], the last one of its end;
+  /// a run that the agent does not keep refuses with `unknown_run`. The reads and the wait for a change are on the
+  /// blocking pool, so one connection of each `brd-host wait` costs the agent no worker, where a `Runs` every 5 s cost a
+  /// handshake each
+  pub(crate) async fn watch(self: &Arc<Self>, channel: &mut Channel, run_id: &str) -> Result<(), LinkError> {
+    let dir = match self.runs().get(run_id) {
+      Ok(run) => run.path().to_path_buf(),
+      Err(refusal) => return channel.send(&Reply::of_refusal(&refusal)).await,
+    };
+    let every = tuning::watch_every();
+    // the watch of the directory comes before the first read, so no change between a read and a wait is lost
+    let watched = dir.clone();
+    let mut watch = self.off_worker(channel, move |_| Watch::new(&[&watched])).await?;
+    loop {
+      let id = run_id.to_owned();
+      let reply = self.off_worker(channel, move |agent| agent.list_runs(Some(&id))).await?;
+      let ended = match &reply {
+        Reply::Runs { runs, .. } => runs.first().is_none_or(|info| info.exit.is_some()),
+        _ => true,
+      };
+      channel.send(&reply).await?;
+      if ended {
+        return Ok(());
+      }
+      watch = self
+        .off_worker(channel, move |_| {
+          watch.wait(every);
+          watch
+        })
+        .await?;
+    }
+  }
+
   /// The kept runs, or only the run `only` (none when the agent keeps no such run), and the heavy turn of the host
   /// without the gone runs. A heavy turn that cannot be read is left out, and the log says why. A run that lost its
   /// supervisor ends first, as for a follow: it never reads as going on

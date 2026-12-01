@@ -501,6 +501,7 @@ impl Agent {
         let result = self.off_worker(channel, move |agent| agent.forget(&run)).await?;
         answer(channel, result).await
       }
+      Request::Watch { run } => self.watch(channel, &run).await,
       Request::Runs { run } => {
         let reply = self.off_worker(channel, move |agent| agent.list_runs(run.as_deref())).await?;
         answer(channel, Ok(reply)).await

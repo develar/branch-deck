@@ -634,8 +634,11 @@ background and waited by hand: on 2026-11-23, 93 follows in `timeout 59x`, 59 po
 waits in calls that end before the tool does (`host_client::wait`), and `brd-host run … --max 9m` starts a run and
 waits for it the same way, so a run of minutes takes one call and a longer one a few.
 
-- **Polls, not a follow**: a wait asks the agent for its runs (`Request::Runs`) every 5 s, each on a new connection,
-  so a lost link costs one poll and no reconnect logic. The agent writes the steps that have ended to `phases.json` at
+- **One watch, not polls**: a wait watches its run on one connection (`Request::Watch`): the agent answers
+  `Reply::Runs` of the run at once, at each change of the files of the run and at least every 5 s, and once with its
+  end; a lost link opens another watch. On 2026-12-01 the polls of `Request::Runs` every 5 s, each on a new
+  connection, of some 20 agents of one Mac cost the Studio 4 handshakes a second from one address and passed its cap
+  of handshakes of one peer; an agent without the feature `watch` still gets them. The agent writes the steps that have ended to `phases.json` at
   the end of each step, and `Reply::Runs` carries them and the heavy turn, so the state of a run (`state::RunState`:
   the heavy turn, a slot, the checkout and prepare, the command, the stage) comes from an agent of any build, and the
   feature needs no upgrade of a host. A wait says a line only when that state changes, with the local time.

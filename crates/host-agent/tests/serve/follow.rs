@@ -308,12 +308,7 @@ fn a_follow_keeps_its_heartbeats_while_a_runs_waits_for_the_disk() {
   assert!(runs.0 > 0, "the held Runs got heartbeats too");
   assert!(matches!(runs.1, Reply::Runs { .. }), "{:?}", runs.1);
   fs::write(&gate, "").expect("the gate opens");
-  loop {
-    if let Reply::Exit { code } = follow.recv::<Reply>().expect("a reply") {
-      assert_eq!(code, 0);
-      break;
-    }
-  }
+  assert_eq!(exit_of(&mut follow), 0);
 }
 
 /// A heartbeat that goes out late says so in the log of the agent: a `serve` that a SIGSTOP holds for 1.5 s past the due
@@ -342,10 +337,52 @@ fn a_heartbeat_that_goes_out_late_says_so_in_the_log_of_the_agent() {
     "{log}"
   );
   fs::write(&gate, "").expect("the gate opens");
+  assert_eq!(exit_of(&mut follow), 0);
+}
+
+/// A watch says the state of a run on one connection until its end: its `Runs` at once, again at least every watch
+/// interval while it goes on, and once with its end, after which the agent closes the connection; a run that the agent
+/// does not keep refuses with `unknown_run`
+#[test]
+fn a_watch_says_the_state_of_a_run_on_one_connection_until_its_end() {
+  let world = World::new(1, &[]);
+  let agent = world.serve_with(&[("BD_HOST_TEST_WATCH_EVERY_MS", "200")]);
+  let gate = world.home.path().join("gate");
+  agent.start(world.spec("42-1", &format!("echo started; {}", wait_for(&gate))));
+  let mut watch = agent.ask(&Request::Watch { run: "42-1".to_owned() });
+  let mut going = 0;
+  let ended = loop {
+    match watch.recv::<Reply>().expect("a state") {
+      Reply::Runs { runs, heavy } => {
+        assert_eq!(runs.len(), 1, "the run alone");
+        assert!(heavy.is_some(), "with the heavy turn");
+        if runs[0].exit.is_some() {
+          break runs.into_iter().next().expect("the run");
+        }
+        going += 1;
+        if going == 3 {
+          fs::write(&gate, "").expect("the gate opens");
+        }
+      }
+      Reply::Heartbeat { .. } => {}
+      other => panic!("{other:?}"),
+    }
+  };
+  assert!(going >= 3, "the states of a run that goes on come again: {going}");
+  assert_eq!((ended.run.as_str(), ended.exit), ("42-1", Some(0)));
+  assert!(watch.recv::<Reply>().is_err(), "the agent closes the watch after the end");
+  let mut unknown = agent.ask(&Request::Watch { run: "42-9".to_owned() });
+  assert!(
+    matches!(unknown.recv::<Reply>(), Ok(Reply::Refused { code, .. }) if code == "unknown_run"),
+    "a run that the agent does not keep"
+  );
+}
+
+/// The exit code at the end of a follow, past its other replies
+fn exit_of(follow: &mut TestChannel) -> i32 {
   loop {
     if let Reply::Exit { code } = follow.recv::<Reply>().expect("a reply") {
-      assert_eq!(code, 0);
-      break;
+      return code;
     }
   }
 }
