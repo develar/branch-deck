@@ -49,6 +49,12 @@ machine.
   and `core.sshCommand` appended too), a case of the scenario table is one `Space::with_history` (`space_of`), and the
   Safe Push failures of `commit_dangling_reference` and its siblings are one stream on top of master
   (`on_a_new_baseline`). A `Space` of one commit went 11 → 4 processes.
+- **The accio of the machine indexes without its model**: a test of the real accio (`indexed_by_accio` of
+  `crates/file-diffs/src/accio_test.rs` and `crates/review-plan/src/test_support.rs`) builds its index in an
+  `ACCIO_HOME` of its own, where accio found no embedding model and fetched it from the network: 6 of the 6.3 s of an
+  index of two files (the `dense` stage of `ACCIO_TIMING=1`), each of the seven tests 13–24 s in a loaded run.
+  `ACCIO_MODEL_DIR` names no model and `ACCIO_NO_DOWNLOAD` forbids the fetch, as accio's own fixtures do: the reads
+  of a review ask no semantic search, and the index takes 0.1 s.
 - **A git answers its version once per process**, whoever asks (`checked` of `git_executor::git_info`: `DISCOVERED` of
   the executor, `discover_for_cli` of `brd`, with or without `BD_GIT`), and the environment of the `brd` tests runs the
   git the fixtures discovered (`Environment::git`, Homebrew's first on macOS): one `git version` per test process,

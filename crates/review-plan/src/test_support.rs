@@ -25,12 +25,20 @@ pub(crate) fn plan_of(repo: &TestRepo, index: Option<&dyn SymbolIndex>, params: 
 }
 
 /// The accio of this machine with an index of `repo` of its own, built of its head: its `ACCIO_HOME` in the git
-/// directory of `repo`, set while the returned guard lives. `None`, and nothing indexed, on a machine without an accio
-/// that answers `moves` and `modules` as the plan reads them (`AccioCli::answers_moves`, `AccioCli::answers_modules`)
+/// directory of `repo`, set while the returned guard lives, with no embedding model (`ACCIO_MODEL_DIR` names none,
+/// `ACCIO_NO_DOWNLOAD`): the plan asks no semantic search, and the build of a new home fetched the model from the
+/// network, 6 of the 6.3 s of its index. `None`, and nothing indexed, on a machine without an accio that answers
+/// `moves` and `modules` as the plan reads them (`AccioCli::answers_moves`, `AccioCli::answers_modules`)
 fn indexed_by_accio(repo: &TestRepo) -> Option<(&'static AccioCli, EnvVars)> {
   let accio = AccioCli::discover().filter(|accio| accio.answers_moves() && accio.answers_modules())?;
   let home = repo.path().join(".git/accio-home");
-  let env = EnvVars::set(&[("ACCIO_HOME", home.as_os_str()), ("ACCIO_NO_LIBS", OsStr::new("1"))]);
+  let no_model = home.join("no-model");
+  let env = EnvVars::set(&[
+    ("ACCIO_HOME", home.as_os_str()),
+    ("ACCIO_NO_LIBS", OsStr::new("1")),
+    ("ACCIO_NO_DOWNLOAD", OsStr::new("1")),
+    ("ACCIO_MODEL_DIR", no_model.as_os_str()),
+  ]);
   let indexed = windowless_command_at(accio.executable(), ChildPriority::Normal)
     .args(["--project", repo.path_str(), "index", "--quiet"])
     .output()
