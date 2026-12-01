@@ -14,7 +14,8 @@ use serde_json::{Value, json};
 use std::fs;
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Output, Stdio};
+use std::process::{Child, Command, ExitStatus, Output, Stdio};
+use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 use test_utils::git_test_utils::{TestRepo, append_config};
@@ -106,6 +107,71 @@ impl Drop for Agent {
   fn drop(&mut self) {
     let _ = self.child.kill();
     let _ = self.child.wait();
+  }
+}
+
+/// A client process whose stdout and stderr drain from its start on threads of their own, so a stream that a test reads
+/// late, or never, never fills its pipe: a client that writes into a full pipe blocks the one thread of its runtime, and
+/// its follow with it. On a loaded macOS the kernel gives a new pipe as little as 512 bytes, so three lines of a run
+/// filled an unread stderr and its command never seemed to start
+struct Drained {
+  child: Child,
+  /// Each line of the stdout, without its line end, as it comes
+  lines: mpsc::Receiver<String>,
+  stdout: thread::JoinHandle<Vec<u8>>,
+  stderr: thread::JoinHandle<Vec<u8>>,
+}
+
+impl Drained {
+  /// Spawns `command` with both streams piped and drained
+  fn spawn(command: &mut Command) -> Self {
+    let mut child = command.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().expect("a client");
+    let (sender, lines) = mpsc::channel();
+    let mut out = BufReader::new(child.stdout.take().expect("the stdout"));
+    let stdout = thread::spawn(move || {
+      let mut all = Vec::new();
+      let mut line = Vec::new();
+      while out.read_until(b'\n', &mut line).is_ok_and(|read| read > 0) {
+        all.extend_from_slice(&line);
+        let _ = sender.send(text(line.strip_suffix(b"\n").unwrap_or(&line)));
+        line.clear();
+      }
+      all
+    });
+    let mut err = child.stderr.take().expect("the stderr");
+    let stderr = thread::spawn(move || {
+      let mut all = Vec::new();
+      let _ = err.read_to_end(&mut all);
+      all
+    });
+    Self { child, lines, stdout, stderr }
+  }
+
+  /// The next line of the stdout; `None` once it ended
+  fn line(&self) -> Option<String> {
+    self.lines.recv().ok()
+  }
+
+  fn id(&self) -> u32 {
+    self.child.id()
+  }
+
+  fn wait(&mut self) -> ExitStatus {
+    self.child.wait().expect("the client ended")
+  }
+
+  fn kill(&mut self) {
+    let _ = self.child.kill();
+  }
+
+  /// The end of the client and both of its streams, whole
+  fn wait_with_output(mut self) -> Output {
+    let status = self.wait();
+    Output {
+      status,
+      stdout: self.stdout.join().expect("the stdout drained"),
+      stderr: self.stderr.join().expect("the stderr drained"),
+    }
   }
 }
 
@@ -369,31 +435,44 @@ fn the_report_goes_to_its_descriptor_on_every_way_out() {
 /// of it and sh runs the trap. The trap makes the end of the command certain: without it, sh goes on when SIGINT comes
 /// while it reaps a child that has exited 0, as it takes the signal as handled by its child. A failed test leaves the
 /// command for at most 60 s
-fn start_a_run_that_waits(world: &World, stderr: Stdio) -> Child {
-  start_a_run_that_waits_in(world, world.repo.path(), stderr)
+fn start_a_run_that_waits(world: &World) -> Drained {
+  start_a_run_that_waits_in(world, world.repo.path())
 }
 
 /// `start_a_run_that_waits` of the checkout `dir`
-fn start_a_run_that_waits_in(world: &World, dir: &Path, stderr: Stdio) -> Child {
-  let mut run = world
-    .command()
-    .current_dir(dir)
-    .args(["run", ALIAS, "--head", "--", "/bin/sh", "-c", "trap 'exit 130' INT; echo started; sleep 60"])
-    .stdout(Stdio::piped())
-    .stderr(stderr)
-    .spawn()
-    .expect("a run");
-  let mut first = String::new();
-  BufReader::new(run.stdout.take().expect("the stdout")).read_line(&mut first).expect("the first line");
-  assert_eq!(first, "started\n", "serve: {}", world.serve_log());
+fn start_a_run_that_waits_in(world: &World, dir: &Path) -> Drained {
+  let run = Drained::spawn(
+    world
+      .command()
+      .current_dir(dir)
+      .args(["run", ALIAS, "--head", "--", "/bin/sh", "-c", "trap 'exit 130' INT; echo started; sleep 60"]),
+  );
+  assert_eq!(run.line().as_deref(), Some("started"), "serve: {}", world.serve_log());
   run
+}
+
+/// A client whose run writes more to the stderr than any pipe holds, 256 KiB before its first line of stdout, still
+/// gives that line: the stderr drains while the test waits for the stdout (`Drained`). A test that piped the stderr and
+/// read it only at the end blocked the client in its write, and its follow with it, the way a loaded macOS did with three
+/// lines in a pipe of 512 bytes
+#[test]
+fn a_client_whose_stderr_outgrows_a_pipe_still_follows_its_run() {
+  let world = World::new();
+  let _agent = world.serve();
+  let script = "head -c 262144 /dev/zero | tr '\\0' x >&2; echo >&2; echo started";
+  let run = Drained::spawn(world.command().args(["run", ALIAS, "--head", "--", "/bin/sh", "-c", script]));
+  assert_eq!(run.line().as_deref(), Some("started"), "serve: {}", world.serve_log());
+  let ended = run.wait_with_output();
+  let stderr = text(&ended.stderr);
+  assert_eq!(ended.status.code(), Some(0), "{}", stderr.replace(&"x".repeat(1024), ""));
+  assert!(stderr.contains(&"x".repeat(262_144)), "the whole stderr came: {} bytes", stderr.len());
 }
 
 #[test]
 fn follow_cancel_fetch_forget_and_runs_answer_the_runs_of_the_agent() {
   let world = World::new();
   let _agent = world.serve();
-  let run = start_a_run_that_waits(&world, Stdio::piped());
+  let run = start_a_run_that_waits(&world);
 
   let runs = world.bd_host(&["runs", ALIAS, "--json"]);
   assert_eq!(runs.status.code(), Some(0), "{}", text(&runs.stderr));
@@ -418,7 +497,7 @@ fn follow_cancel_fetch_forget_and_runs_answer_the_runs_of_the_agent() {
 
   let cancel = world.bd_host(&["cancel", ALIAS, &id]);
   assert_eq!(cancel.status.code(), Some(0), "{}", text(&cancel.stderr));
-  let ended = run.wait_with_output().expect("the run ended");
+  let ended = run.wait_with_output();
   let run_dir = world.home.path().join(".cache/brd-host/runs").join(&id);
   assert_eq!(
     ended.status.code(),
@@ -504,9 +583,9 @@ fn a_return_of_a_lease_cancels_only_its_runs_without_an_end_and_a_silent_host_ho
 
   let ended = world.command().current_dir(&slot).args(["run", ALIAS, "--head", "--", "true"]).output().expect("a run");
   assert_eq!(ended.status.code(), Some(0), "{}", text(&ended.stderr));
-  let mut waiting = start_a_run_that_waits_in(&world, Path::new(&slot), Stdio::null());
+  let mut waiting = start_a_run_that_waits_in(&world, Path::new(&slot));
   // SIGKILL leaves the run going on the host, with no client and no end in the slot
-  waiting.kill().expect("the kill of the client");
+  waiting.kill();
   let _ = waiting.wait();
   let listed: Value = serde_json::from_slice(&world.bd_host(&["runs", ALIAS, "--json"]).stdout).expect("JSON");
   let id = listed["runs"]
@@ -598,9 +677,9 @@ fn a_return_of_a_lease_cancels_only_its_runs_without_an_end_and_a_silent_host_ho
 fn sigterm_to_the_client_cancels_the_run_on_the_host() {
   let world = World::new();
   let _agent = world.serve();
-  let run = start_a_run_that_waits(&world, Stdio::piped());
+  let run = start_a_run_that_waits(&world);
   assert!(Command::new("kill").args(["-TERM", &run.id().to_string()]).status().expect("kill").success());
-  let ended = run.wait_with_output().expect("the client ended");
+  let ended = run.wait_with_output();
   let stderr = text(&ended.stderr);
   assert_eq!(ended.status.code(), Some(130), "the command ended on the SIGINT of the cancel: {stderr}");
   assert!(stderr.contains("brd-host: Ctrl+C, SIGTERM or SIGHUP: cancelling the run "), "{stderr}");
@@ -613,22 +692,13 @@ fn sigterm_to_the_client_cancels_the_run_on_the_host() {
 fn sigterm_to_a_follow_leaves_it_and_the_run_goes_on() {
   let world = World::new();
   let _agent = world.serve();
-  let mut run = start_a_run_that_waits(&world, Stdio::null());
+  let mut run = start_a_run_that_waits(&world);
   let runs: Value = serde_json::from_slice(&world.bd_host(&["runs", ALIAS, "--json"]).stdout).expect("JSON");
   let id = runs["runs"][0]["run"].as_str().expect("the run").to_owned();
-  let mut follow = world
-    .command()
-    .args(["follow", ALIAS, &id])
-    .stdout(Stdio::piped())
-    .stderr(Stdio::piped())
-    .spawn()
-    .expect("a follow");
-  let mut stdout = BufReader::new(follow.stdout.take().expect("the stdout of the follow"));
-  let mut line = String::new();
-  stdout.read_line(&mut line).expect("the first line of the follow");
-  assert_eq!(line, "started\n");
+  let follow = Drained::spawn(world.command().args(["follow", ALIAS, &id]));
+  assert_eq!(follow.line().as_deref(), Some("started"));
   assert!(Command::new("kill").args(["-TERM", &follow.id().to_string()]).status().expect("kill").success());
-  let left = follow.wait_with_output().expect("the follow ended");
+  let left = follow.wait_with_output();
   let stderr = text(&left.stderr);
   assert_eq!(left.status.code(), Some(130), "{stderr}");
   assert!(
@@ -640,7 +710,7 @@ fn sigterm_to_a_follow_leaves_it_and_the_run_goes_on() {
   let listed: Value = serde_json::from_slice(&world.bd_host(&["runs", ALIAS, "--json"]).stdout).expect("JSON");
   assert_eq!(listed["runs"][0]["exit"], Value::Null, "the run goes on: {listed}");
   assert_eq!(world.bd_host(&["cancel", ALIAS, &id]).status.code(), Some(0));
-  assert_eq!(run.wait().expect("the run ended").code(), Some(130));
+  assert_eq!(run.wait().code(), Some(130));
 }
 
 /// SIGTERM to a command whose request goes on on the host without it (`trim`, `upgrade`) ends it at once with 130 and
@@ -690,23 +760,9 @@ fn runs_shows_who_holds_the_heavy_turn_and_who_waits_for_how_long() {
   let world = World::new();
   let _agent = world.serve();
   let script = "trap 'exit 130' INT; echo started; sleep 60";
-  let mut holder = world
-    .command()
-    .args(["run", ALIAS, "--head", "--heavy", "--", "/bin/sh", "-c", script])
-    .stdout(Stdio::piped())
-    .stderr(Stdio::piped())
-    .spawn()
-    .expect("a heavy run");
-  let mut first = String::new();
-  BufReader::new(holder.stdout.take().expect("the stdout")).read_line(&mut first).expect("the first line");
-  assert_eq!(first, "started\n", "serve: {}", world.serve_log());
-  let waiting = world
-    .command()
-    .args(["run", ALIAS, "--head", "--heavy", "--", "true"])
-    .stdout(Stdio::piped())
-    .stderr(Stdio::piped())
-    .spawn()
-    .expect("a second heavy run");
+  let mut holder = Drained::spawn(world.command().args(["run", ALIAS, "--head", "--heavy", "--", "/bin/sh", "-c", script]));
+  assert_eq!(holder.line().as_deref(), Some("started"), "serve: {}", world.serve_log());
+  let waiting = Drained::spawn(world.command().args(["run", ALIAS, "--head", "--heavy", "--", "true"]));
   let heavy = || -> Value {
     let runs = world.bd_host(&["runs", ALIAS, "--json"]);
     serde_json::from_slice::<Value>(&runs.stdout).expect("JSON")["heavy"].clone()
@@ -739,8 +795,8 @@ fn runs_shows_who_holds_the_heavy_turn_and_who_waits_for_how_long() {
 
   let cancel = world.bd_host(&["cancel", ALIAS, held_by]);
   assert_eq!(cancel.status.code(), Some(0), "{}", text(&cancel.stderr));
-  assert_eq!(holder.wait().expect("the holder ended").code(), Some(130));
-  let waited = waiting.wait_with_output().expect("the second heavy run ended");
+  assert_eq!(holder.wait().code(), Some(130));
+  let waited = waiting.wait_with_output();
   let stderr = text(&waited.stderr);
   assert_eq!(waited.status.code(), Some(0), "{stderr}");
   assert!(
