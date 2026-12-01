@@ -509,11 +509,8 @@ function main() {
   if (options.print) {
     return 0
   }
-  const result = spawnSync(run[0], run.slice(1), { cwd: root, stdio: "inherit" })
-  if (result.status === 124) {
-    say("the run goes on there: `brd-host wait any <run>` with the run its first lines named")
-  }
-  return result.status ?? 1
+  // at 124 the run goes on: the last line of brd-host names the `brd-host wait` of it
+  return spawnSync(run[0], run.slice(1), { cwd: root, stdio: "inherit" }).status ?? 1
 }
 
 if (import.meta.main) {
