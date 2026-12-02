@@ -2,8 +2,8 @@
 //! for a plan read ahead of its window
 
 use crate::accio::{
-  AccioCli, AccioSearch, CallArgument, DeclarationAt, DescriptorClass, DescriptorService, HitKind, IndexUnavailable, Lenient, OfBuild, REBUILDING_NOTE, ReferenceHit,
-  SearchCanceled, SurfaceDeclaration, SurfaceSite, SurfaceUse, SymbolHit, SymbolIndex,
+  AccioCli, AccioSearch, CallArgument, DeclarationAt, DescriptorClass, DescriptorService, HitKind, IndexUnavailable, Lenient, OfBuild, ReferenceHit, SearchCanceled,
+  SurfaceDeclaration, SurfaceSite, SurfaceUse, SymbolHit, SymbolIndex,
 };
 use crate::fixture_test::{RENAMED_STORE_ANSWER, commit_all, renamed_store, repo_path, unhurried, write};
 use crate::model::{DiffContent, DiffSource};
@@ -210,6 +210,8 @@ fn no_index_reason(search: &AccioSearch<'_>) -> String {
 #[cfg(unix)]
 #[test]
 fn a_stale_index_is_rebuilt_once_below_the_app_and_the_queries_meanwhile_say_so() {
+  use crate::accio::REBUILDING_NOTE;
+
   let dir = tempfile::tempdir().unwrap();
   let accio = fake_accio_of_stale_index(dir.path(), r#"{"answers":{"unavailable":1}}"#, "unopenable");
   let canceled = || false;

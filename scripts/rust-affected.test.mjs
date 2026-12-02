@@ -1,10 +1,12 @@
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
-import { existsSync, readFileSync, statSync } from "node:fs"
+import { readFileSync } from "node:fs"
 import path from "node:path"
 import { test } from "node:test"
 import {
   LIGHT_SECONDS,
+  checkoutExists,
+  checkoutPaths,
   estimate,
   globMatches,
   nextestCommand,
@@ -251,6 +253,22 @@ test("the guard names a read outside the package that no record declares, and a 
   assert.deepEqual(guard([{ reader: "crates/core/build.rs", inputs: ["docs/**"] }, ...readers.slice(1)]), [{ file: "crates/core/build.rs", path: "package.json" }])
 })
 
+test("a path of the checkout is a file git knows or a directory above one, so a build output git ignores is no read", () => {
+  const exists = checkoutExists(["crates/core/build.rs", "crates/core/data/x.json", "package.json"])
+  assert.deepEqual(
+    [".", "crates", "crates/core/data", "package.json", "crates/cor", "dist-air", "target/dist-air.builds"].map(it => exists(it)),
+    [true, true, true, true, false, false, false],
+  )
+  assert.deepEqual([exists.file("package.json"), exists.file("crates/core")], [true, false])
+  const files = { "crates/core/build.rs": `let dist = manifest.join("../../dist-air");` }
+  const scan = (known, readers) =>
+    undeclaredReaders({ files: Object.keys(files), readText: file => files[file], exists: checkoutExists(known), packages: PACKAGES, inputs: { ...INPUTS, readers } })
+  // a directory of the checkout is a read; the same literal on a path git ignores (no file of it listed) is none, and its record is stale
+  assert.deepEqual(scan([...Object.keys(files), "dist-air/index.html"], []), [{ file: "crates/core/build.rs", path: "dist-air" }])
+  assert.deepEqual(scan(Object.keys(files), []), [])
+  assert.deepEqual(scan(Object.keys(files), [{ reader: "crates/core/build.rs", inputs: [] }]), [{ file: "crates/core/build.rs", stale: true }])
+})
+
 test("a record names a reader, packages and plain inputs that exist, and why", () => {
   const files = new Set(["crates/core/build.rs", "package.json"])
   const problems = recordProblems({
@@ -277,15 +295,9 @@ test("the sources of this checkout read nothing outside their packages that .con
     JSON.parse(execFileSync("cargo", ["metadata", "--no-deps", "--offline", "--format-version", "1"], { cwd: root, encoding: "utf8", maxBuffer: 64 << 20 })),
   )
   const inputs = JSON.parse(readFileSync(path.join(root, ".config/rust-test-inputs.json"), "utf8"))
-  const at = file => path.join(root, file)
-  const exists = Object.assign(file => existsSync(at(file)), { file: file => existsSync(at(file)) && statSync(at(file)).isFile() })
-  const files = execFileSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "crates", "src-tauri"], {
-    cwd: root,
-    encoding: "utf8",
-    maxBuffer: 64 << 20,
-  })
-    .split("\0")
-    .filter(file => file.endsWith(".rs") && exists(file))
-  assert.deepEqual(undeclaredReaders({ files, readText: file => readFileSync(at(file), "utf8"), exists, packages, inputs }), [])
+  const checkout = checkoutPaths(root)
+  const exists = checkout.exists
+  const files = checkout.files.filter(file => /^(crates|src-tauri)\//.test(file) && file.endsWith(".rs"))
+  assert.deepEqual(undeclaredReaders({ files, readText: file => readFileSync(path.join(root, file), "utf8"), exists, packages, inputs }), [])
   assert.deepEqual(recordProblems({ inputs, packages, exists }), [])
 })

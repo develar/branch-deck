@@ -172,12 +172,6 @@
       "why": "the sources of every crate for the scans of the writes of the remote, the registry and the lease files"
     },
     {
-      "reader": "crates/ide-host/build.rs",
-      "dependents": true,
-      "inputs": [],
-      "why": "dist-air and target/dist-air.builds are build outputs that git ignores"
-    },
-    {
       "reader": "crates/ide-host/src/resources_test.rs",
       "inputs": ["docs/design/ide-embedding/protocol/**"],
       "why": "the views of the app file of the IDE contract"

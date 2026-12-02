@@ -90,7 +90,8 @@ pull request. It decides before it builds anything, from `cargo metadata` and `.
    page) runs no Rust test but through a record; nothing else changed, the command says so and exits 0.
 
 **The guard** runs with every selection and in `pnpm test:scripts`: each string literal of a Rust source with a `..`
-segment that names a file or directory of the checkout outside the package of its file (resolved from the file, as
+segment that names a file or directory of the checkout (one git knows: a path it ignores, a build output such as
+`dist-air`, is none, so a fresh clone and a built one read the same) outside the package of its file (resolved from the file, as
 `include_str!` does, and from the package, the working directory of a build script and of a test), and each climb from
 `CARGO_MANIFEST_DIR` by `parent()` or `ancestors()`, must be inside a package the reader depends on or a record of the
 reader whose inputs cover it; a record whose reader reads nothing outside is stale. An undeclared reader makes the

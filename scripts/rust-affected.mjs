@@ -5,7 +5,7 @@
 // heavy turn under a measure of its size. docs/contributing/checks.md#the-affected-tests says why each rule is so.
 // Run: `pnpm rust:affected [--base <rev>] [--print] [--here] [-- <nextest arguments>]`.
 import { execFileSync, spawnSync } from "node:child_process"
-import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs"
+import { existsSync, readFileSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { testCases } from "./slowest-tests.mjs"
 
@@ -51,6 +51,29 @@ export function globMatches(pattern, file) {
 export const byText = (a, b) => a.localeCompare(b)
 
 const slash = text => text.split(path.sep).join("/")
+
+/**
+ * The paths of the checkout as git knows them, `files` (tracked and untracked but not ignored), as `exists` of
+ * `undeclaredReaders` and `recordProblems`: a file of the list, a directory above one, or the root `.`. A path git
+ * ignores, a build output such as `dist-air`, is none, so the guard reads the same in a fresh clone as in a built one
+ */
+export function checkoutExists(files) {
+  const known = new Set(files)
+  const dirs = new Set(["."])
+  for (const file of files) {
+    for (let dir = path.posix.dirname(file); dir !== "." && !dirs.has(dir); dir = path.posix.dirname(dir)) {
+      dirs.add(dir)
+    }
+  }
+  return Object.assign(file => known.has(file) || dirs.has(file), { file: file => known.has(file) })
+}
+
+/** The files of the checkout at `root` that are on the disk (`git ls-files` keeps a tracked file deleted in the working tree), with their `checkoutExists` */
+export function checkoutPaths(root) {
+  const listed = execFileSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], { cwd: root, encoding: "utf8", maxBuffer: 64 << 20 })
+  const files = [...new Set(listed.split("\0").filter(Boolean))].filter(file => existsSync(path.join(root, file)))
+  return { files, exists: checkoutExists(files) }
+}
 
 /**
  * The packages of `cargo metadata`, paths relative to the workspace root: `{name, dir, targets, deps: [{name, kind}]}`,
@@ -436,8 +459,9 @@ function main() {
   const metadata = JSON.parse(execFileSync("cargo", ["metadata", "--no-deps", "--offline", "--format-version", "1"], { cwd: root, encoding: "utf8", maxBuffer: 64 << 20 }))
   const packages = workspacePackages(metadata)
   const inputs = JSON.parse(readFileSync(path.join(root, INPUTS), "utf8"))
-  const exists = Object.assign(file => existsSync(path.join(root, file)), { file: file => existsSync(path.join(root, file)) && statSync(path.join(root, file)).isFile() })
-  const sources = split(git("ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "crates", "src-tauri")).filter(file => file.endsWith(".rs") && exists(file))
+  const checkout = checkoutPaths(root)
+  const exists = checkout.exists
+  const sources = checkout.files.filter(file => /^(crates|src-tauri)\//.test(file) && file.endsWith(".rs"))
   const undeclared = undeclaredReaders({ files: sources, readText: file => readFileSync(path.join(root, file), "utf8"), exists, packages, inputs })
   const problems = recordProblems({ inputs, packages, exists })
   const pointedCache = new Map()
