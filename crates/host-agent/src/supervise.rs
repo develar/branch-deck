@@ -24,8 +24,9 @@
 //!    ref. A watch of the run directory ends the wait at once.
 //! 3. Check out the commit in the slot by the diff (`slots::checkout`). The give-back of the last run discarded its
 //!    changes; the ignored files stay as the warm cache.
-//! 4. Prepare: read `[host]` of the commit, build the environment (`run_env`, with the login environment of `login_env`
-//!    and the directory of the git of the host before `/usr/bin`, `run_git::for_run`), and run each prepare step whose
+//! 4. Prepare: read `[host]` of the commit, build the environment (`run_env`, with the login environment of `login_env`,
+//!    the directory of the git of the host before `/usr/bin`, `run_git::for_run`, and the `TMPDIR` of the run on the RAM
+//!    disk of the host, `ram_tmp`), and run each prepare step whose
 //!    inputs changed since its last success in this slot (`prepare`). For a client that asks for them, remove the
 //!    outputs of the config, and take the tree of the slot before the command (`repo::Repository::snapshot`).
 //! 5. Run the command in the slot root, in its own process group, with stdin `/dev/null`, the environment of step 4 and
@@ -45,7 +46,7 @@
 //!
 //! On every way out it keeps the fingerprints of the slot, and writes `exit.json` last. Then it drops the flock of the
 //! run and gives the slot back (`slots::give_back`): the processes that the run left in the slot stop, its changes go,
-//! the ref of its pack goes, and a run that got no slot leaves the queue. A heavy run then leaves the heavy turn: it
+//! the ref of its pack goes, and a run that got no slot leaves the queue. Its `TMPDIR` on the RAM disk goes then. A heavy run then leaves the heavy turn: it
 //! gives the turn back, or its ticket leaves the queue; a killed supervisor holds no turn, since the next heavy run
 //! takes the turn of a gone holder. No signal cuts the give-back. Its lines, as every line after `exit.json`, go to
 //! `supervisor.log` and with the id of the run to the log of the agent, the stdout that `serve` gives the supervisor
@@ -67,7 +68,8 @@ use crate::login_env::LoginEnv;
 use crate::prepare::Prepared;
 use crate::repo::Repository;
 use crate::run::{EventLog, ExitRecord, MAX_EVENT_BYTES, RunDir, char_cut, epoch_ms};
-use crate::{admit, awake, login_env, prepare, run_env, run_git, slots, sys, tuning, turn};
+use crate::{admit, awake, login_env, prepare, ram_tmp, run_env, run_git, slots, sys, tuning, turn};
+use git_ops::lease_slot::LeaseConfig;
 use host_link::config::{ReadError, RepoConfig, read_commit_config};
 use host_link::proto::{Phase, RunSpec, Stream};
 use host_link::refusal::{Code, Refusal};
@@ -162,6 +164,9 @@ pub fn supervise(home: &Home, run_dir: &Path, lock: Option<RawFd>) {
   drop(lock);
   if let Some(spec) = spec {
     give_back(home, repo, &spec);
+    if let Err(error) = ram_tmp::remove_run(home, &spec.run) {
+      supervisor_after_end(&spec.run, &format!("cannot remove the TMPDIR of the run on the RAM disk: {error}"));
+    }
     // a heavy run gives its cores back, a run that is not heavy takes its live cores out
     leave_turn(home, &spec.run);
   }
@@ -576,12 +581,28 @@ fn tenths(cores: f64) -> Option<Cores> {
 
 /// The jobs of each command of the host: `branchdeck.hostJobs` of the config of the repository (its global config, as a
 /// host is one machine), `None` when it names no count above 0
-fn host_jobs(repo: &Repository) -> Option<u32> {
-  git_ops::lease_slot::lease_config(&repo.git, &repo.dirs.top_level)
-    .ok()
-    .and_then(|config| config.host_jobs)
+fn host_jobs(config: Option<&LeaseConfig>) -> Option<u32> {
+  config
+    .and_then(|config| config.host_jobs.as_deref())
     .and_then(|jobs| jobs.trim().parse::<u32>().ok())
     .filter(|jobs| *jobs > 0)
+}
+
+/// The `TMPDIR` of the run on the RAM disk of `branchdeck.hostRamDisk` of the config of the repository (its global
+/// config), after its line in the log of the run; `None` without the key, or after the line of why the run keeps its
+/// `TMPDIR`
+fn host_tmp(context: &Context<'_>, config: Option<&LeaseConfig>) -> Option<PathBuf> {
+  let setting = config.and_then(|config| config.host_ram_disk.as_deref());
+  match ram_tmp::for_run(context.home, setting, &context.spec.run)? {
+    Ok((dir, line)) => {
+      context.say(&line);
+      Some(dir)
+    }
+    Err(line) => {
+      context.say(&line);
+      None
+    }
+  }
 }
 
 /// Takes the heavy turn of the host for a heavy run, in the phase `heavy`: at once when no other heavy run holds it or
@@ -759,7 +780,13 @@ fn prepare_slot(context: &Context<'_>, slot: &Path, stop: &dyn Fn() -> bool, hel
     let path = base.get(std::ffi::OsStr::new("PATH")).cloned().unwrap_or_default();
     base.insert(OsString::from("PATH"), with_first(&path, dir));
   }
-  let env = run_env::run_env(base, &config.env, context.home, spec, slot, host_jobs(context.repo))?;
+  let host_config = git_ops::lease_slot::lease_config(&context.repo.git, &context.repo.dirs.top_level).ok();
+  let tmp = host_tmp(context, host_config.as_ref());
+  let host = run_env::OfHost {
+    jobs: host_jobs(host_config.as_ref()),
+    tmp: tmp.as_deref(),
+  };
+  let env = run_env::run_env(base, &config.env, context.home, spec, slot, &host)?;
   let launch = Launch {
     env,
     nice: spec.nice,

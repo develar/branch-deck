@@ -91,6 +91,22 @@ impl Home {
     self.cache_dir().join("slots")
   }
 
+  /// The mount point of the RAM disk of the runs (`ram_tmp`): `~/.cache/brd-host/ram-tmp/`, a directory of its own for
+  /// the `TMPDIR` of each run on it
+  pub fn ram_tmp_dir(&self) -> PathBuf {
+    self.cache_dir().join("ram-tmp")
+  }
+
+  /// The flock of the make of the RAM disk, so two runs never make two: `~/.cache/brd-host/ram-tmp.lock`
+  pub fn ram_tmp_lock_file(&self) -> PathBuf {
+    self.cache_dir().join("ram-tmp.lock")
+  }
+
+  /// The device of the RAM disk, as `hdiutil attach` named it, for its detach: `~/.cache/brd-host/ram-tmp.device`
+  pub fn ram_tmp_device_file(&self) -> PathBuf {
+    self.cache_dir().join("ram-tmp.device")
+  }
+
   /// The plist of the `LaunchAgent`
   pub fn launch_agent_file(&self) -> PathBuf {
     self.dir.join(format!("Library/LaunchAgents/{LAUNCHD_LABEL}.plist"))

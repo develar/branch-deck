@@ -799,6 +799,15 @@ it at the start; the run never moves after that.
 - **Cores of a laptop.** `branchdeck.hostCores` bounds only the admission. `branchdeck.hostJobs` of the host gives each
   command `CARGO_BUILD_JOBS`, `NEXTEST_TEST_THREADS` and `BRD_HOST_JOBS` (before `[host.env]`, which still decides). It
   stays below `hostCores`: a command that uses every core measures the whole host and waits for a quiet one.
+- **The temporary files in memory.** `branchdeck.hostRamDisk` of the host gives each run `TMPDIR` on one RAM disk
+  (`host_agent::ram_tmp`), before `[host.env]`. The host, not the repository, names it: `[host.env]` applies on every
+  host, and the disk is one of a host. The agent makes the disk at the first run that finds none, not at the start of
+  `serve`, so a restart of the Mac needs no job of its own, and no run waits for a disk it does not use; a flock keeps two
+  runs from making two. The disk stays across the restarts of `serve` and the upgrades. The directory of a run is the
+  id of the run, removed after the give-back and by the hourly cleanup once the run ended, so leftovers of tests never
+  pile up as in `/var/folders` (100k `accio-test-*` there once cost 7–28 s of each `getcwd` of a deleted directory).
+  `nobrowse` keeps Spotlight off it; `noowners` gives its files to the user, as the root of a new volume is root's. A
+  disk that cannot be made or is nearly full leaves `TMPDIR`: a faster run is no reason to fail one.
 - **The host of a run.** `RunReport.alias` is the member that ran it. `<run>.host` beside the run record names it,
   since `RunRecord`, `RunEnd` and `RunReport` refuse a field that they do not know, and a client of the build before in
   the same checkout would refuse a record with one. A `wait`, `cancel`, `follow`, `fetch` or `forget` to the name of a

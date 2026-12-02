@@ -387,6 +387,23 @@ brd-host trim studio --plan     # what a trim would delete now
 brd-host trim studio --max 6    # delete the free worktrees past 6 in every pool now
 ```
 
+### The temporary files of the runs in memory
+
+A test of git writes and removes thousands of small files in `TMPDIR`; on a RAM disk the whole test suite of Branch
+Deck took 10 % less on the Studio. Give the runs of a Mac host one, on the host:
+
+```sh
+git config --global branchdeck.hostRamDisk 4G
+```
+
+The first run that finds no disk makes it, an APFS volume in memory at `~/.cache/brd-host/ram-tmp/` that Spotlight does
+not index. Each run gets a `TMPDIR` of its own there, `ram-tmp/<run>`, which goes at its end, so the disk holds only the
+files of the runs that go on: a run of the Branch Deck suite left 12–23 MB. Its memory is taken as the runs write, up to
+the size. `[host.env]` of a repository that sets `TMPDIR` still decides. The line of a run says where its `TMPDIR` is,
+or why it kept its own: a disk that cannot be made, less than 512 MiB free, a host but macOS. A new size applies to a
+disk made after it, after a restart of the host or `hdiutil detach $(cat ~/.cache/brd-host/ram-tmp.device)` while no
+run goes on.
+
 ## How the host spends its time
 
 ```sh
@@ -454,6 +471,7 @@ A refusal prints `brd-host: <code>: <message>` and exits 75 before the command, 
 | Host | `~/.cache/brd-host/runs/<run>/` | The events, the exit and the outputs of each run, for 24 h |
 | Host | `~/.cache/brd-host/heavy/turn.json` | The heavy turn: the heavy runs that hold cores, the ones that wait, and the live cores of the others |
 | Host | `~/.cache/brd-host/heavy/cores.json` | What the last 5 runs of each command used, which a heavy run of it is expected to use |
+| Host | `~/.cache/brd-host/ram-tmp/` | The RAM disk of `branchdeck.hostRamDisk`, with the `TMPDIR` of each run that goes on |
 
 ## Remove a host
 

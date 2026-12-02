@@ -4,8 +4,8 @@
 //! The environment is the one of the agent, then the login environment of the user on top, then the directory of the
 //! git of the host before `/usr/bin` in `PATH`, then the variables of the run (`BD_HOST_RUN`, `BD_HOST_AFFINITY`,
 //! `BD_HOST_COMMIT`, `BD_HOST_SLOT`), then the jobs of `branchdeck.hostJobs` of the host (`CARGO_BUILD_JOBS`,
-//! `NEXTEST_TEST_THREADS`, `BRD_HOST_JOBS`: a host that a person works on keeps cores for that work), then
-//! `[host.env]`. The open-files limit goes up to `sync_utils::open_files::OPEN_FILES`, because launchd starts a job
+//! `NEXTEST_TEST_THREADS`, `BRD_HOST_JOBS`: a host that a person works on keeps cores for that work) and the `TMPDIR`
+//! of the run on the RAM disk of `branchdeck.hostRamDisk` (`ram_tmp`), then `[host.env]`. The open-files limit goes up to `sync_utils::open_files::OPEN_FILES`, because launchd starts a job
 //! with 256: too few for a parallel test run
 
 use crate::home::Home;
@@ -27,15 +27,24 @@ const PORT_PROBE: Duration = Duration::from_millis(200);
 /// The variables that `branchdeck.hostJobs` of the host sets for each command, to its count of jobs
 pub(crate) const JOBS_VARIABLES: [&str; 3] = ["CARGO_BUILD_JOBS", "NEXTEST_TEST_THREADS", "BRD_HOST_JOBS"];
 
-/// The variables of a run on top of `env`: the variables of the run, then the jobs of the host (`jobs`, of
-/// `branchdeck.hostJobs`), then `[host.env]` in the order of the names
+/// What the host gives each command of its own, below `[host.env]`
+#[derive(Debug, Default)]
+pub(crate) struct OfHost<'a> {
+  /// The jobs of `branchdeck.hostJobs`
+  pub(crate) jobs: Option<u32>,
+  /// The `TMPDIR` of the run on the RAM disk of `branchdeck.hostRamDisk`
+  pub(crate) tmp: Option<&'a Path>,
+}
+
+/// The variables of a run on top of `env`: the variables of the run, then the jobs and the `TMPDIR` of the host
+/// (`host`), then `[host.env]` in the order of the names
 pub(crate) fn run_env(
   mut env: BTreeMap<OsString, OsString>,
   config: &[(String, EnvValue)],
   home: &Home,
   spec: &RunSpec,
   slot: &Path,
-  jobs: Option<u32>,
+  host: &OfHost<'_>,
 ) -> Result<BTreeMap<OsString, OsString>, Refusal> {
   let number = slot_number(slot);
   for (name, value) in [
@@ -46,10 +55,13 @@ pub(crate) fn run_env(
   ] {
     env.insert(OsString::from(name), OsString::from(value));
   }
-  if let Some(jobs) = jobs {
+  if let Some(jobs) = host.jobs {
     for name in JOBS_VARIABLES {
       env.insert(OsString::from(name), OsString::from(jobs.to_string()));
     }
+  }
+  if let Some(tmp) = host.tmp {
+    env.insert(OsString::from("TMPDIR"), tmp.as_os_str().to_owned());
   }
   for (name, value) in config {
     let key = OsString::from(name);

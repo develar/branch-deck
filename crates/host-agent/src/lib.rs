@@ -21,7 +21,8 @@
 //! - `table`: the lend table for `brd-host slots`: its lines, `--local`, `--shrink` and `--sizes`
 //! - `setup`: `setup --agent` and the `LaunchAgent`
 //! - `upgrade`: the install of a new binary and its watchdog
-//! - `login_env`, `run_env`, `prepare`: the environment and the prepare steps of a run
+//! - `login_env`, `run_env`, `prepare`, `ram_tmp`: the environment, the prepare steps and the `TMPDIR` on the RAM disk
+//!   of the host of a run
 //! - `awake`, `watch`, `tally`, `cleanup`, `tuning`: the power assertions, the watch of a follow, the log of a flood, the
 //!   hourly cleanup, and the durations that a test shortens
 //! - `sys`: the only unsafe calls of the system
@@ -44,6 +45,7 @@ mod log;
 pub mod login_env;
 mod outsiders;
 mod prepare;
+mod ram_tmp;
 mod repo;
 mod run;
 mod run_env;

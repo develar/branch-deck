@@ -1,4 +1,5 @@
-//! The hourly cleanup of `serve`: it ends each run that lost its supervisor, finishes each forget that was cut short,
+//! The hourly cleanup of `serve`: it ends each run that lost its supervisor, removes the `TMPDIR` of each run that ended
+//! from the RAM disk of the host (`ram_tmp`), finishes each forget that was cut short,
 //! removes each run a day after its end and each forgotten run past the last `KEPT_FORGOTTEN` (a forget removes them
 //! too), each after its line in the history (`history`), and the months of the history past 90 days. It
 //! also keeps the repository list of the packs and the runs, from which the keeper of the host slots and
@@ -26,6 +27,15 @@ pub(crate) fn clean(home: &Home, now: SystemTime) -> Vec<String> {
     .filter(|run| run.end_if_lost())
     .map(|run| format!("ended the run {}, which lost its supervisor", run.path().display()))
     .collect();
+  // the TMPDIR on the RAM disk of a run that ended, whose supervisor did not live to remove it; a run whose end does not
+  // read stays
+  let live: std::collections::BTreeSet<String> = runs
+    .list()
+    .iter()
+    .filter(|run| !matches!(run.exit(), Ok(Some(_))))
+    .filter_map(|run| run.path().file_name().and_then(|name| name.to_str()).map(str::to_owned))
+    .collect();
+  lines.extend(crate::ram_tmp::sweep(home, &|run| live.contains(run)));
   // a forget that was cut short goes on from where it stopped, one that is done changes nothing, and one that goes on
   // in a request keeps its run till the next round
   for run in runs.list().iter().filter(|run| run.is_forgotten()) {

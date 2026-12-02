@@ -31,6 +31,7 @@ targets:
   - crates/host-agent/src/keeper.rs
   - crates/host-link/src/heavy.rs
   - crates/host-agent/src/supervise.rs
+  - crates/host-agent/src/ram_tmp.rs
   - crates/host-agent/src/cores.rs
   - crates/lease-pool/src/host_cores.rs
   - crates/lease-pool/src/host_history.rs
@@ -422,7 +423,7 @@ and the patch of a run MUST go to `notes.local/brd-host/` instead, in the pool d
 | Agent | `~/.config/brd-host/agent/clients` | The allow list: one `<64 hex> <name>` line per client |
 | Agent | `~/.cache/brd-host/runs/<run>/` | `spec.json`, `events.log`, `exit.json` (the end, its phases, `lost` and `cancelled`), `supervisor.log`, `outputs/`, `changes.patch`, `queue.json` (the place and the wait of a heavy run in the queue of the heavy turn), `slot.json` (the slot of the run and how its lend chose it), `pack.json` and `fetched.json` (the bytes of its packs and of its fetches), `admitted` (a run of `admit_now` that its supervisor admitted) |
 | Agent | `~/.cache/brd-host/history/` | `<YYYY-MM>.jsonl`, one line per ended run in the month of its end by UTC, and `bases-<YYYY-MM>.jsonl`, one line per pack of a base, each kept 90 days |
-| Agent | `~/.cache/brd-host/` | `repos`, `login-env.json`, `listening.json`, `upgrade.json`, `upgrade.lock`, `slots/<lease id>.prepared`, `heavy/turn.json` and `heavy/turn.lock` (the heavy turn of the host, in a directory of its own), `heavy/cores.json` and `heavy/cores.lock` (the measures of the commands), `heavy/host.json` (the busy cores of the host every 2 s, with the most of the last 30 s), `heavy/exclusive.json` (the exclusive run that holds the turn), `heavy/drain.json` (the exclusive run that drains the host, since when), `heavy/heavy.json` (the heavy turn of the build before, which this build only reads), `runs/<run>/cores.json` (the cores of the command of a run) |
+| Agent | `~/.cache/brd-host/` | `repos`, `login-env.json`, `listening.json`, `upgrade.json`, `upgrade.lock`, `slots/<lease id>.prepared`, `heavy/turn.json` and `heavy/turn.lock` (the heavy turn of the host, in a directory of its own), `heavy/cores.json` and `heavy/cores.lock` (the measures of the commands), `heavy/host.json` (the busy cores of the host every 2 s, with the most of the last 30 s), `heavy/exclusive.json` (the exclusive run that holds the turn), `heavy/drain.json` (the exclusive run that drains the host, since when), `heavy/heavy.json` (the heavy turn of the build before, which this build only reads), `runs/<run>/cores.json` (the cores of the command of a run), `ram-tmp/<run>/` (the `TMPDIR` of a run on the RAM disk of `branchdeck.hostRamDisk`, the mount point of the disk), `ram-tmp.lock` (the flock of its make) and `ram-tmp.device` (its device, for a detach) |
 | Agent | `~/.local/bin/brd-host`, on a local host `~/.local/share/brd-host/agent/brd-host` | The binary that the LaunchAgent runs, and `<binary>.previous` after an upgrade |
 | Agent | `~/Library/LaunchAgents/com.jetbrains.brd-host.plist`, `~/Library/Logs/brd-host.log` | The LaunchAgent and its log |
 | Checkout | `<git dir>/branch-deck/host/runs/<run>.json`, `<run>.patch` | The run record and the patch of `--apply`; in a lease the patch is `notes.local/brd-host/<run>.patch` |
@@ -3744,6 +3745,37 @@ and `BRD_HOST_JOBS` of each prepare step and command to it, before `[host.env]`,
 - **THEN** the command gets `CARGO_BUILD_JOBS=6`, `NEXTEST_TEST_THREADS=2` and `BRD_HOST_JOBS=6`
 - **AND** a host without the key sets none of them
   [@test] crates/host-agent/src/run_env_test.rs (`the_jobs_of_the_host_go_to_the_command_under_the_config_of_the_commit`, `the_variables_of_the_run_and_of_the_config_go_on_top_of_the_base`)
+
+### Requirement: serve: branchdeck.hostRamDisk gives each run a TMPDIR in memory
+
+With `branchdeck.hostRamDisk` (a size, `4G`) in the git config of the host, a run MUST get `TMPDIR` of its own,
+`~/.cache/brd-host/ram-tmp/<run>`, on one RAM disk, before `[host.env]`, which MUST still decide, and its log MUST name
+it. The first run on macOS that finds no disk MUST make it under a flock: an APFS volume of that size in memory, out of
+Spotlight, its files of the user. The end of a run and the hourly cleanup MUST remove the directory of an ended run.
+
+#### Scenario: Two runs on a host with a RAM disk
+- **WHEN** the host has `branchdeck.hostRamDisk` 4G and two runs start on macOS
+- **THEN** each gets `TMPDIR=~/.cache/brd-host/ram-tmp/<run>` on one volume in memory, with the line `TMPDIR on the RAM
+  disk of the host: <dir> (<free> free of <total>)`
+- **AND** the end of each run removes its directory, and the hourly cleanup the one of a run that ended without it
+  [@test] crates/host-agent/src/ram_tmp_test.rs (`a_run_gets_a_tmpdir_of_its_own_on_one_ram_disk_and_its_end_removes_it`)
+
+#### Scenario: [host.env] sets TMPDIR
+- **WHEN** the host has a RAM disk and `[host.env]` of the commit sets `TMPDIR`
+- **THEN** the command gets the `TMPDIR` of `[host.env]`
+  [@test] crates/host-agent/src/run_env_test.rs (`the_tmpdir_of_the_ram_disk_goes_to_the_command_under_the_config_of_the_commit`, `the_variables_of_the_run_and_of_the_config_go_on_top_of_the_base`)
+
+### Requirement: serve: a host that gives no RAM disk keeps the TMPDIR of a run
+
+Without `branchdeck.hostRamDisk`, with 0, with a size that does not parse, a disk that cannot be made or that has less
+than 512 MiB free (a quarter of a smaller disk), and on a host but macOS, a run MUST keep its `TMPDIR`; but for no key
+or 0, the log of the run MUST say why. A new size MUST apply only to a disk made after it.
+
+#### Scenario: A host that gives no RAM disk
+- **WHEN** the key is unset or 0, its size does not parse, or the host is not macOS
+- **THEN** the run keeps its `TMPDIR`; a bad size and a host but macOS add the line `branchdeck.hostRamDisk <size>:
+  <why>; TMPDIR stays as it was`
+  [@test] crates/host-agent/src/ram_tmp_test.rs (`a_host_without_the_setting_gives_no_tmpdir_and_a_bad_size_says_why`, `a_run_gets_a_tmpdir_of_its_own_on_one_ram_disk_and_its_end_removes_it`)
 
 ### Requirement: The environment of a run and `[host]`: A prepare step and the command get the environment in order
 
