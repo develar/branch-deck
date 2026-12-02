@@ -1153,7 +1153,10 @@ object cache (a next round of a branch: its blobs parsed before), accio answerin
 | `HEAD~3..HEAD` | 38 | 57 | 24 (42%) | 9 `newFile`, 10 `added`, 2 `removed`, 1 `shape`, 9 `other`, 2 `mechanical` | 36 | 0.22 s |
 | `HEAD~5..HEAD` | 40 | 67 | 29 (43%) | 9 `newFile`, 16 `added`, 1 `removed`, 1 `shape`, 9 `other`, 2 `mechanical` | 36 | 0.11 s |
 
-About 40% of the units are a change of a body alone, which the plan before the units did not show at all.
+About 40% of the units of this branch are a change of a body alone, which the plan before the units did not show at all.
+On every 5th of the last 3000 non-merge commits of idea-1 and on the 94 ranges of the review-concerns lab (2026-12-02,
+without an index) it is about a third of the units (31.8 % and 33.5 %), 46 % and 39 % of the units of a declaration
+([Change Review → Facts of a changed body](../../../../docs/design/change-review.md#facts-of-a-changed-body)).
 
 The moves between files (`moved_from`, `moved_to`), 2026-11-21: `brd review-plan` (release build of the change) on
 shared clones without an index, at a load of 57–360. The branch `air-local-launch` is gone; its build of 2026-10-30

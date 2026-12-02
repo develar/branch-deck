@@ -288,7 +288,7 @@ the review.
 | Folding: generated files | Landed | 46faf0108, b57c2e95b | by name, attributes or the header a tool wrote; the renderer's echo is no repeated edit | |
 | Deletion as real work | Landed | c60b21a1b | a deleted file is a unit of its own; 3 or more of one directory one unit | |
 | Dependency order of the files | Partial | 1db3d3d4f, d61bd2446 | lives in the story of the diffs | the Order toggle was reverted: no switches |
-| Units and the story of the diffs | Landed | 7658a56f7, 9734e000b, a75281f1d | every block in one unit; about 40% of the units are a change of a body alone, which no part showed before | a file of no parsed language (Markdown, JSON, TOML, Python) is one unit as a whole |
+| Units and the story of the diffs | Landed | 7658a56f7, 9734e000b, a75281f1d | every block in one unit; about a third of the units, 39 to 46 % of those of a declaration, are a change of a body alone, which no part showed before ([Facts of a changed body](#facts-of-a-changed-body)); it says nothing beyond its lines and its tests (decision 38) | a file of no parsed language (Markdown, JSON, TOML, Python) is one unit as a whole |
 | Concerns (untangling) | Landed: in the plan, `brd` and the window | 97e92369, v4 of 2026-10-31, the window (this change) | on four labelled corpora (the lab, [Review Concerns → Measurements](../../openspec/specs/branch/review-concerns/spec.md#measurements)) purer than a group per file on three (idea-1 85.4 vs 84.7, Java 95.3 vs 89.9) and than `inspect`; build files and imports follow their concern; a server dropped from six configs is one concern; the tree lists the concerns, a file of two of them has its row in the one of most of its lines and a row "also in" the other, the story follows them; a step of a concern is titled by what it does to the declaration of its name ("Add probe", "Change the parameters of open"; `change`, schema 34, this change) | a concern of a token no declaration is named by keeps the bare name (`ijproxy`): a verb from the tokens alone was wrong most of the time ("Add over"); recall below a group per file (idea-1 67.0 vs 77.8), though scored as the window shows Other changes (a file's parts together) Java is 75.8 vs 81.4 and this repository above a group per file on recall and purity; four edges for more recall (a test that adds a use of a changed body, any added use, the added uses of a hub, a cut weak bridge) measured and rejected on 2026-11-12 ([Measurements](../../openspec/specs/branch/review-concerns/spec.md#measurements)); the rest buys recall back and costs purity, so it is off; a declaration two tasks change joins them; a module whose files are in concerns has no directory row, its dependency badge is on its build file, in the Mechanical group |
 | The story: the brief and the steps | Landed in the plan and `brd` (schema 10), and in the window | 3b9fb5275, this change | a step per commit whose body tells it, the units that land by the commit of their lines, rounds and rewritten commits glued, mechanical parts with the commit that wrote them; every block in one stop on 38 real ranges; the brief quotes the rules of the specs with the tests their test links name | a commit that owns a non-mechanical unit its earlier step did not change starts its own step, even when its old-side lines meet the follow-up ratio |
 | The window, round two: one mark per row | Landed | b94b51243 | up to four badges a row (links, `+1 new`, breaks, same edit) and a dependency badge became one mark, warning only when the file breaks uses left outside; its hover card lists Breaks, Uses, Used by, Same edit, Dependencies, a link selects its file; the description of the row keeps every fact; `I` on the focused row opens the card, the focus on its first file, Escape gives it back to the row (round three) | the card opened by the pointer only until round three: the mark is still no tab stop, the keyboard reaches it from its row |
@@ -782,6 +782,35 @@ the review.
    stays read: a module renamed on the way (`scope_shape_tests`); the API follows `pub use` since (decision "A Rust
    re-export keeps the path of the API" of the table above). Measured in
    [A file split into modules](#a-file-split-into-modules).
+38. **A changed body says nothing beyond its lines and its tests** (2026-12-02). What a unit `behaviour` could tell
+   beside its lines was measured before anything was built, by the gate of decision 35: a fact is built only where at
+   least 12 of 20 firings read at random tell the reader what the red and green lines do not
+   ([Measurements → Facts of a changed body](#facts-of-a-changed-body)). None passed, and none is built, the decision of
+   the user and the lead on the measurement:
+   - **The calls of the body by name** (the callee names of its calls in the summaries of both sides): a change fires
+     in 44 % of the `behaviour` units of 600 commits and 62 % of the 94 ranges of the lab, but a name of a callee
+     changes only on a changed line, so the fact repeats a line the reader sees; 1 of 20 told more, a body lost in a
+     rewritten block of 637 lines. Decided by name it was a guess besides (decision 12).
+   - **The same line, another callee**, by accio's resolver (`accio dump --types` at the parent and at the commit, the
+     call sites of the lines the diff leaves paired by line and column): what it finds is a migration (an inherited
+     member replaced by a field of the class, JUnit 6), a move of the callee or of its owner, or a callee whose
+     parameters the commit changed, the fan-in of its new form. A real change of target, through the type of a
+     receiver another file changed, came out once in 35 random commits, and in none of 14 that change the import of a
+     called name; 3 of 20 read told more, 2 of them that fan-in, which the API has where the callee is API. The two
+     dumps cost 21 s of wall and 32 s of CPU per commit (median, a commit of two files), 54 s and 42 s for one of a
+     dozen, and 18 minutes for one side of a commit of 672 files.
+   - **Contract annotations** (`@RequiresEdt` and the other thread and lock annotations, `@Nullable` and `@NotNull`,
+     `@Deprecated`, `@Throws`, Rust `#[must_use]`), planned as a change of form asked of the fan-in: 12 units in 9 of
+     600 commits change one, and 1 unit in the 94 ranges. Of the 12, `@Deprecated` added to a base class in the commit
+     that migrates its subclasses is the one whose uses left outside would say more; the others are private functions,
+     overrides, a contract made weaker, or a unit already `shape` by its parameters. Every other change of annotations
+     (15 % of the `behaviour` units of the commits) is a mass edit, `@Test` of JUnit 6 and `@ChecklistItems` first: 0
+     of 20 told more. A Rust contract would need a field of the summaries besides: they hold no reference of a built-in
+     attribute (`#[must_use]`, `#[inline]`; `BUILTIN_ATTRIBUTES` of psi-syntax), by design.
+   The measurement met four wrong answers of accio's types, filed: a local of a `try` whose `catch` returns has no type
+   (JetBrains/accio#1917), a tie of overloads drops the inherited one the argument takes (JetBrains/accio#1918), a loop
+   variable over `mapTo(mutableSetOf()) { … }` is `Long` (JetBrains/accio#1919), the members the compiler generates
+   (`copy`, `entries`) have no callee (JetBrains/accio#1920).
 
 ## Review Rounds
 
@@ -879,6 +908,51 @@ commits of idea-1 (2026-11-18 to 2026-11-21); none is built (decision 35):
 
 The monorepo mutes its tests mostly on CI, outside the code, so a silent signal would not mean that nothing was muted;
 the volume of the mutes on CI was not measured.
+
+### Facts of a changed body
+
+What a unit `behaviour` could say beside its lines (decision 38), 2026-12-02: `review_plan_of` of a release build
+without an index on every 5th of the last 3000 non-merge commits of idea-1 (600 commits, 2026-11-29 to 2026-12-02, each
+against its parent) and on the 94 ranges of idea-1 of the review-concerns lab; the facts from the summaries the plan
+reads. The data, the scripts and the firings read: `call-delta-census/` of the lab.
+
+| | All units | `behaviour` | of the units of a declaration (`behaviour`, `shape`, `added`, `removed`) |
+|---|---|---|---|
+| 600 commits | 12 613 | 4 015 (31.8 %) | 46.0 % |
+| 94 ranges | 6 121 | 2 050 (33.5 %) | 39.0 % |
+
+A change of a body alone is about a third of the units, 39 to 46 % of those of a declaration; without an index a
+declaration moved inside its file is `behaviour` too, so these are upper bounds.
+
+| Fact of a `behaviour` unit | 600 commits | 94 ranges | Read: tells more than the diff |
+|---|---|---|---|
+| The names of its callees changed | 1 746 of 4 008 (43.6 %) | 1 281 of 2 049 (62.5 %) | 1 of 20 |
+| … a callee removed | 757 (18.9 %) | 769 (37.5 %) | |
+| … of it, a callee a new declaration it calls now calls | 140 | 103 | |
+| Its annotations changed | 609 (15.2 %) | 8 (0.4 %) | 0 of 20 |
+| … a contract annotation | 3 (and 9 units `shape`) | 0 (and 1 `shape`) | |
+
+The 20 changes of the callees read: 9 removals (6 a call replaced on the same changed line), 5 additions, 3 calls
+moved into a new helper, 1 change of a count, 1 callee renamed, 1 body lost in a rewritten block. The 20 changes of
+annotations: 15 `@Test`, 3 `@ChecklistItems`, 1 `@TestApplication`, 1 `@Volatile`, each a line `+@X` above the name;
+685 such firings fall in 61 commits, 547 of them in 5 commits of mass edits.
+
+The same line, another callee, by accio 0.61.0 (`accio dump --types --ref` of the parent and of the commit over the
+files it changes, the sites of unchanged lines paired by line and column), on the 15 commits where an import of a called
+name changed (14 measured; one of 672 files left out) and on 50 random of the 600 (35 change source code):
+
+| | Paired sites | Typed sites of another callee | in commits | Real change of target, read | Two dumps, wall / CPU (median) |
+|---|---|---|---|---|---|
+| 14 commits of a changed import | 33 038 | 513 | 11 | 1, its type written two lines above | 54 s / 42 s |
+| 35 random commits | 50 574 | 50 | 11 | 1, the type of a receiver another file changed | 21 s / 32 s |
+
+The rest is the same declaration or a known change: a package or an owner moved, a member made top-level, an inherited
+member replaced by one of the class (JUnit 6), a callee whose parameters the commit changed (45 of the 50 random sites,
+in 9 commits: a call over several lines, a new parameter with a default). Ties of several callees and sites without one
+on a side are left out (629 and 26).
+
+A second run of a dump at the same revision gives the same bytes (17 of 17) and takes about half the CPU; a dump of the
+672 files of one side took 18 minutes and 362 MB.
 
 ## Lessons for Other Review Tools
 
