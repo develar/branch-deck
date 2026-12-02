@@ -18,7 +18,7 @@ export interface BranchNameCellProps {
   descriptionLead?: IssueLead | null
   /** The issue key the name starts with (Rust's `nameIssueKey`), which the name shows */
   nameIssueKey?: string | null
-  /** Why a parked branch stays local, its note, shown instead of the summary, issue keys as links */
+  /** Why a parked branch stays local, its note, shown instead of the summary (`ParkedNoteSummary`) */
   parkedNote?: string | null
   expanded: boolean
   canExpand?: boolean
@@ -52,8 +52,8 @@ export function BranchNameCell({
   onToggleExpanded,
 }: BranchNameCellProps) {
   const FolderIcon = expanded ? FolderOpenIcon : FolderClosedIcon
-  const shownSummary =
-    parkedNote !== null && parkedNote !== "" ? { prefix: null, text: parkedNote } : getBranchSummary(summary, descriptionTitle, issueKey ?? nameIssueKey, descriptionLead)
+  const note = parkedNote === "" ? null : parkedNote
+  const shownSummary = note === null ? getBranchSummary(summary, descriptionTitle, issueKey ?? nameIssueKey, descriptionLead) : null
   const content = (
     <div className="flex min-w-0 items-center gap-2">
       {lanes}
@@ -86,9 +86,13 @@ export function BranchNameCell({
       {fixups}
       {mark}
       {/* the rest of the row; below 6rem the summary would be a letter or two, so it drops out */}
-      {shownSummary !== null && (
+      {(note !== null || shownSummary !== null) && (
         <span className="@container min-w-0 flex-1" data-testid="branch-summary-slot">
-          <BranchSummary summary={shownSummary} className="hidden @min-[6rem]:block" />
+          {note !== null ? (
+            <ParkedNoteSummary note={note} className="hidden @min-[6rem]:block" />
+          ) : (
+            shownSummary !== null && <BranchSummary summary={shownSummary} className="hidden @min-[6rem]:block" />
+          )}
         </span>
       )}
     </div>
@@ -107,6 +111,30 @@ export function BranchIssueBadge({ issueKey }: { issueKey: string }) {
     <Badge variant="outline" className="shrink-0" data-testid="branch-issue-key">
       <LinkedText text={issueKey} linkClassName="text-muted-foreground hover:underline" />
     </Badge>
+  )
+}
+
+/**
+ * The note of a parked branch in the place of its summary, its issue keys and web addresses as links; cut to the width
+ * of the row, its hover tells it whole (a text tooltip, which lets the clicks through to the links under it), an uncut
+ * one opens none
+ */
+function ParkedNoteSummary({ note, className }: { note: string; className: string }) {
+  return (
+    <Tooltip
+      lazy
+      onOpenChange={(open, eventDetails) => {
+        const trigger = eventDetails.trigger
+        if (open && trigger !== undefined && trigger.scrollWidth <= trigger.clientWidth) {
+          eventDetails.cancel()
+        }
+      }}
+    >
+      <TooltipTrigger delay={300} render={<span className={cn("truncate text-xs text-muted-foreground", className)} data-testid="branch-summary" />}>
+        <LinkedText text={note} />
+      </TooltipTrigger>
+      <TooltipContent className="max-w-sm break-words">{note}</TooltipContent>
+    </Tooltip>
   )
 }
 

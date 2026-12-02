@@ -2,6 +2,7 @@
 import type { Locator, Page } from "@playwright/test"
 import { test, expect } from "../fixtures/test-fixtures"
 import { expandBranch, findBranchRow, getBranchCommitRows, getMoreButton, verifyBranchState } from "../helpers/branch-helpers"
+import { getOpenedUrls } from "../helpers/pull-request-helpers"
 import { addRecentProject, switchRepository } from "../helpers/repository-switch-helpers"
 import { dropAt, dropOn, startDrag } from "../helpers/selection-helpers"
 import { runAndWaitForSync } from "../helpers/sync-helpers"
@@ -48,6 +49,18 @@ async function parkWithForm(page: Page, open: () => Promise<void>, note: string)
     await page.keyboard.type(note)
   }
   await runAndWaitForSync(page, () => page.keyboard.press("Enter"))
+}
+
+/** The address of a note, which its link opens */
+const REVIEW_URL = "https://example.com/review/1"
+/** A note longer than the row is wide, its address at the start, in brackets */
+const LONG_NOTE = `later (${REVIEW_URL}): the fix of the build wrappers waits for the better one of the Bazel team, which drops the variables of the shell before the build starts`
+
+/** A click on `link` opens the review in the browser, once more than before */
+async function expectOpensReview(page: Page, link: Locator): Promise<void> {
+  const before = (await getOpenedUrls(page)).filter(url => url === REVIEW_URL).length
+  await link.click()
+  await expect.poll(async () => (await getOpenedUrls(page)).filter(url => url === REVIEW_URL).length).toBe(before + 1)
 }
 
 /** Parks lint from its menu, with no note: the Parked card shows, lint its one row */
@@ -157,13 +170,27 @@ test.describe("Parked branches", () => {
     await page.getByRole("menuitem", { name: "Edit Park Note…" }).click()
     const input = page.getByTestId("inline-park-input").getByRole("textbox")
     await expect(input).toBeFocused()
-    await page.keyboard.type("later")
+    await page.keyboard.type(LONG_NOTE)
     await runAndWaitForSync(page, () => page.keyboard.press("Enter"))
-    await expect(findBranchRow(page, "core").getByTestId("branch-summary")).toHaveText("later")
-    // a branch parked with it keeps its own summary; the hover of its status tells the note
-    await expect(findBranchRow(page, "api").getByTestId("parked-status")).toHaveText("Parked with core")
-    await findBranchRow(page, "api").getByTestId("parked-status").hover()
-    await expect(openTooltip(page)).toHaveText("Parked with core, kept local: later")
+    // its name cell shows the note, the address a link without the bracket after it, cut to the row: its hover tells it whole
+    const summary = findBranchRow(page, "core").getByTestId("branch-summary")
+    await expect(summary).toHaveText(LONG_NOTE)
+    await summary.hover()
+    await expect(openTooltip(page)).toHaveText(LONG_NOTE)
+    await expectOpensReview(page, summary.getByRole("link", { name: REVIEW_URL, exact: true }))
+    // the click opened the link, not the row: core stays open, as "Show core" left it
+    await verifyBranchState(findBranchRow(page, "core"), "open")
+    // a branch parked with it keeps its own summary; the hover of its status tells the note, whose link is there to follow
+    const status = findBranchRow(page, "api").getByTestId("parked-status")
+    await expect(status).toHaveText("Parked with core")
+    await verifyBranchState(findBranchRow(page, "api"), "closed")
+    await status.hover()
+    const note = page.getByTestId("parked-note")
+    await expect(note).toHaveText(`Parked with core, kept local: ${LONG_NOTE}`)
+    await expectOpensReview(page, note.getByRole("link", { name: REVIEW_URL, exact: true }))
+    await verifyBranchState(findBranchRow(page, "api"), "closed")
+    await page.keyboard.press("Escape")
+    await expectClosed(note)
 
     // Unpark Branch puts the stack back into the table
     await findBranchRow(page, "core").click({ button: "right" })

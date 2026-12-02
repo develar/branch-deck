@@ -37,7 +37,7 @@ interface BranchRowElementProps {
   /** The row can be dragged: a drag of the branch, or of the selected branches */
   onDragStart?: (event: DragEvent) => void
   onDragEnd?: () => void
-  /** A click on the row: it toggles the expansion, or, with a modifier, the selection */
+  /** A click on the row (`isOwnRowClick`): it toggles the expansion, or, with a modifier, the selection */
   onToggle: (event: MouseEvent) => void
   /** the row cells */
   children: ReactNode
@@ -94,7 +94,11 @@ export function BranchRowElement({
         className,
         "select-none",
       )}
-      onClick={onToggle}
+      onClick={event => {
+        if (isOwnRowClick(event)) {
+          onToggle(event)
+        }
+      }}
       onDragStart={onDragStart}
       onDragEnd={onDragEnd}
       {...dropProps}
@@ -102,4 +106,14 @@ export function BranchRowElement({
       {children}
     </tr>
   )
+}
+
+/**
+ * A click the row takes: one in its own cells, never one on a link, which only opens (a link of `LinkedText` keeps its
+ * click itself, another may not), nor one in a popup of a cell (the note of a parked branch), which a portal renders and
+ * React still passes up the component tree through the row
+ */
+function isOwnRowClick(event: MouseEvent<HTMLElement>): boolean {
+  const target = event.target
+  return target instanceof Element && event.currentTarget.contains(target) && target.closest("a[href]") === null
 }

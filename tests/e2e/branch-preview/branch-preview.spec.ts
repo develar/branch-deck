@@ -101,7 +101,8 @@ test.describe("Branch preview", () => {
 
   test("should open the preview of the last toggled branch with Space while the table has the focus", async ({ page }) => {
     const branchRow = findBranchRow(page, NEXT_BRANCH)
-    await branchRow.getByText(NEXT_BRANCH, { exact: true }).click()
+    // a click on the row, not on its name: ABC-123 is an issue key, its link opens the issue and leaves the row as it is
+    await branchRow.click()
     await verifyBranchState(branchRow, "open")
 
     // away from every row: the focused table falls back to its last toggled row

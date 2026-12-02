@@ -1605,6 +1605,7 @@ MUST NOT.
 #### Scenario: A click on another button, a chip or a link
 - **WHEN** the user clicks another button, a chip or a link in the row
 - **THEN** the row does not toggle
+  [@test] tests/e2e/parked-branches/parked-branches.spec.ts (`should park a stack root with the branches built on it, edit its note and unpark it from the menus`)
 
 ### Requirement: Hover and click: Cmd-click and Shift-click select the row
 

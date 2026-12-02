@@ -1,11 +1,13 @@
 import { cn } from "cn"
 import { CirclePauseIcon } from "lucide-react"
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { BranchStatusBadge } from "@/components/branch/BranchStatusBadge"
 import { RobotStatusChip } from "@/components/branch/PatronusChip"
 import { RobotProgressBar, RobotRing } from "@/components/branch/RobotProgress"
 import { StatusChipDot } from "@/components/branch/StatusChip"
 import { StepWaitStatus } from "@/components/branch/StepWaitStatus"
+import { LinkedText } from "@/components/commit/LinkedText"
 import { useLandedIn } from "@/hooks/useLandedIn"
 import { useRobotTiming } from "@/hooks/useRobotTiming"
 import { useRowRobotChip } from "@/hooks/useRowRobot"
@@ -126,18 +128,32 @@ function RowStatusMark({ mark }: { mark: RowMark }) {
   )
 }
 
-/** "Parked", "Parked with auth": muted, the note in the hover (the name cell of the parked branch shows it too) */
+/**
+ * "Parked", "Parked with auth": muted, a button whose hover (or click) opens why it stays local, the note whole with
+ * its issue keys and web addresses as links one can follow and text one can select (the name cell of the parked branch
+ * shows the note too, cut to its width)
+ */
 function ParkedStatus({ state }: { state: ParkedState }) {
   const what = state.with === null ? "Parked" : `Parked with ${state.with}`
   return (
     <div className="min-w-0">
-      <Tooltip lazy>
-        <TooltipTrigger delay={300} render={<span className="flex h-6 max-w-full items-center gap-2 text-sm text-muted-foreground" data-testid="parked-status" />}>
+      <Popover lazy>
+        <PopoverTrigger
+          openOnHover
+          delay={300}
+          className="flex h-6 max-w-full items-center gap-2 rounded-sm text-sm text-muted-foreground outline-none focus-visible:bd-focus"
+          data-testid="parked-status"
+          // the press opens the note, not the row
+          onClick={event => event.stopPropagation()}
+        >
           <CirclePauseIcon aria-hidden className="size-3.5 shrink-0" />
           <span className="truncate">{what}</span>
-        </TooltipTrigger>
-        <TooltipContent className="max-w-sm whitespace-pre-line">{formatParkedLabel(state)}</TooltipContent>
-      </Tooltip>
+        </PopoverTrigger>
+        {/* a portal: React passes its clicks to the row, which takes none of them (`isOwnRowClick`) */}
+        <PopoverContent className="w-auto max-w-sm p-3 text-sm select-text" data-testid="parked-note">
+          <LinkedText text={formatParkedLabel(state)} className="break-words" linkClassName="text-primary hover:underline" />
+        </PopoverContent>
+      </Popover>
     </div>
   )
 }

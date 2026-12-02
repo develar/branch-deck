@@ -66,12 +66,16 @@ test.describe("Branch graph", () => {
     await row.getByTestId("lane-node-target").hover()
     const details = page.getByTestId("lane-node-details")
     await expect(details.getByText("Safe Push failed on ABC-123 as it is: fix it, or Restart Safe Push")).toBeVisible()
-    // the issue key is a link to the tracker, ↗ opens the robot in Patronus
-    await expect(details.getByRole("link", { name: "ABC-123" })).toHaveAttribute("href", "https://jira.example.com/browse/ABC-123")
+    // the issue key is a link that opens the tracker, though the hover keeps its clicks from the row; ↗ opens the
+    // robot in Patronus
+    const issueLink = details.getByRole("link", { name: "ABC-123" })
+    await expect(issueLink).toHaveAttribute("href", "https://jira.example.com/browse/ABC-123")
+    await issueLink.click()
+    await expect.poll(() => getOpenedUrls(page)).toEqual(["https://jira.example.com/browse/ABC-123"])
     const robotRow = details.getByTestId("lane-node-robot").getByTestId("robots-row")
     await expect(robotRow.getByTestId("robots-row-state")).toHaveText(/^Failed · /)
     await robotRow.getByRole("button", { name: "Open Safe Push of ABC-123 in Patronus" }).click()
-    expect(await getOpenedUrls(page)).toEqual([failed.url])
+    expect(await getOpenedUrls(page)).toEqual(["https://jira.example.com/browse/ABC-123", failed.url])
 
     // the fix: the prompt for an agent; the actions of the robot as in the landing overview, the row stays as it was
     await robotRow.getByRole("button", { name: "Copy Prompt for Agent of ABC-123" }).click()

@@ -528,6 +528,26 @@ export const tauriMockScript = (pageCommands: PageCommand[]) => {
   // of its exit). The label is `main`, or that of a linked sub-window (`__e2eWindowLabel`, `openLinkedSubWindow`)
   installTauriInternals(window, { label: windowLabel, invoke: handleMockCommand, plugins: PAGE_PLUGINS })
 
+  // The opener of Tauri opens a link of `target="_blank"` in the browser from a click listener on `window` (the
+  // `init-iife.js` of tauri-plugin-opener): the same here, so a link whose click a handler stops (a popup that keeps
+  // its clicks from the row under it) opens nothing in a test either, as in the app; a test reads the opened URLs
+  // (`getOpenedUrls`)
+  window.addEventListener("click", event => {
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.altKey) {
+      return
+    }
+    const anchor = event.composedPath().find((node): node is HTMLAnchorElement => node instanceof HTMLAnchorElement)
+    if (anchor === undefined || anchor.href === "" || (anchor.getAttribute("target") !== "_blank" && !event.ctrlKey && !event.shiftKey)) {
+      return
+    }
+    const url = new URL(anchor.href)
+    if (!["http:", "https:", "mailto:", "tel:"].includes(url.protocol)) {
+      return
+    }
+    event.preventDefault()
+    void (window as any).__TAURI_INTERNALS__.invoke("plugin:opener|open_url", { url: url.href })
+  })
+
   // Mock window API for pages that use getCurrentWindow
   ;(window as any).__TAURI__ = (window as any).__TAURI__ || {}
   ;(window as any).__TAURI__.window = {

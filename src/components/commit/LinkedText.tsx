@@ -1,5 +1,8 @@
 import { useMemo } from "react"
+import type { MouseEvent } from "react"
+import { openUrl } from "@tauri-apps/plugin-opener"
 import { cn } from "cn"
+import { notifyError } from "@/lib/errors"
 import { parseTextSegments, useIssuePatterns } from "@/lib/issue-links"
 import type { CompiledIssuePattern } from "@/lib/issue-links"
 import { youTrackKeyOf } from "@/lib/youtrack"
@@ -13,8 +16,10 @@ export interface LinkedTextProps {
 }
 
 /**
- * Text with issue references (per the project's issue navigation config) rendered as external links. A link to an issue
- * of the YouTrack signed in to carries its key (`data-issue-key`): hovering it shows the issue (`IssueHoverHost`).
+ * Text with its web addresses and issue references (per the project's issue navigation config) rendered as external
+ * links (`parseTextSegments`). A link to an issue of the YouTrack signed in to carries its key (`data-issue-key`):
+ * hovering it shows the issue (`IssueHoverHost`). A click on a link opens it in the browser and nothing else
+ * (`openLink`): the row, the header or the toast it is in takes no click of it.
  */
 export function LinkedText({ text, className, linkClassName = "text-muted-foreground" }: LinkedTextProps) {
   const patterns = useIssuePatterns()
@@ -22,6 +27,18 @@ export function LinkedText({ text, className, linkClassName = "text-muted-foregr
   const content = useMemo(() => renderLinks(text, patterns, linkClassName, youTrackUrl), [text, patterns, linkClassName, youTrackUrl])
 
   return <span className={className}>{content}</span>
+}
+
+/**
+ * Opens the link through the opener: the one of Tauri opens a link only from a click that reaches `window`, which a
+ * popup that keeps its clicks from the row under it (the hover of a landing node) stopped before, so its links opened
+ * nothing
+ */
+function openLink(event: MouseEvent<HTMLAnchorElement>) {
+  event.preventDefault()
+  event.stopPropagation()
+  const url = event.currentTarget.href
+  void openUrl(url).catch((error: unknown) => notifyError(`Cannot open ${url}`, error))
 }
 
 function renderLinks(text: string, patterns: readonly CompiledIssuePattern[], linkClassName: string, youTrackUrl: string | null) {
@@ -40,6 +57,7 @@ function renderLinks(text: string, patterns: readonly CompiledIssuePattern[], li
         target="_blank"
         rel="noopener noreferrer"
         className={cn("rounded-sm transition-colors outline-none hover:text-foreground focus-visible:bd-focus", linkClassName)}
+        onClick={openLink}
       >
         {segment.content}
       </a>
