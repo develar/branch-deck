@@ -111,6 +111,9 @@ what the window draws and what the screen shows, cold and warm, under Wayland (G
 - **Logs**: `journalctl -u <unit> -o short-precise --since @<epoch of the launch>` stamps the app's lines in
   microseconds (its log file in whole seconds): the page's `main open … ms: loaded …, shell …`, the backend's
   `the page settled its content, showing the window` (`presented_ms=0`: WebKitGTK tells no presentation), the sync.
+- **The frames of WebKit**: `tr '\0' '\n' < /proc/<pid>/environ | grep WEBKIT_` of the `WebKitWebProcess` shows
+  `WEBKIT_DMABUF_RENDERER_FORCE_SHM=1`, or the value the unit set (`=0` stays `0`); the `environ` of the app itself
+  shows only what it was started with, not what it set.
 - **The window's own frames** (X11): GTK creates the X window at the show, 50–120 ms after that log line, so poll
   `xwininfo -root -tree` for `"BranchDeck"` every few ms and read the window from the first poll on. A Python `gi` loop
   of `Gdk.pixbuf_get_from_window(GdkX11.X11Window.foreign_new_for_display(display, xid), 0, 0, width, height)` at

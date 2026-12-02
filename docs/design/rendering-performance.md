@@ -713,10 +713,15 @@ used to download and compile the main window's tree before its own page: 61 modu
   logs the show; its pixels are transparent with GTK's shadow until WebKit's first paint 107–275 ms later, and that
   paint is the whole page, the title row with the rows (of the frame on a warm start), never a canvas or a part of
   the page. On the screen GNOME animates that transparent window in under X11, a see-through outline for about 0.2 s;
-  under Wayland, GNOME's default, the first frame it shows of the window has the page, as it fades in. WebView2 paints a hidden page (it is `visible` to itself,
-  its first rendering update came 6–9 ms after the shell, while the window was hidden), and Windows fades the window
-  in from that frame: the frames of the fade had the shell or the Welcome card from the first one on, never a bare
-  canvas.
+  under Wayland, GNOME's default, the first frame it shows of the window has the page, as it fades in. The app hands
+  WebKitGTK's frames to the window through shared memory (`WEBKIT_DMABUF_RENDERER_FORCE_SHM=1`,
+  `force_webkit_shm_frames` of `src-tauri/src/main.rs`, unless the user set it or `WEBKIT_DISABLE_DMABUF_RENDERER`): on
+  Fedora 45 under X11 with the proprietary NVIDIA driver (WebKitGTK 2.54.3, 2026-12-02) its DMA-BUF frames painted
+  nothing, the window stayed transparent, and empty with the system title bar (an opaque window). WebKit keeps its GPU
+  rendering; the cost is a copy of each frame into shared memory, and the processes the app starts inherit the variable
+  (another WebKitGTK app opened from it draws the same way). WebView2 paints a hidden page (it is `visible` to itself,
+  its first rendering update came 6–9 ms after the shell, while the window was hidden), and Windows fades the window in
+  from that frame: the frames of the fade had the shell or the Welcome card from the first one on, never a bare canvas.
 - The review page imports `CommitReviewCode` statically (the page is the chunk the window loads): a `React.lazy` there
   committed its fallback even after the chunk was loaded and revealed the diffs only after React's 300 ms throttle.
   The page starts the highlight worker when its module loads, beside the reads of the files and the diffs.

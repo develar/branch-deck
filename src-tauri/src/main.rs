@@ -28,7 +28,35 @@ fn main() {
     args.next();
     std::process::exit(bd_cli::run(bridge_args(args)));
   }
+  force_webkit_shm_frames();
   branch_deck_lib::run();
+}
+
+/// On Linux `WebKitGTK` hands its frames over through shared memory: its DMA-BUF frames paint nothing on some drivers
+/// (Fedora 45, X11, the proprietary NVIDIA driver, `WebKitGTK` 2.54: the window stayed transparent, and empty with the
+/// system title bar). Before any thread, as `set_var` needs, and before GTK: the UI process of `WebKit` reads it at its
+/// first view and its web process inherits it. A variable the user set stays as it is (`=0` keeps DMA-BUF frames)
+#[cfg(target_os = "linux")]
+#[expect(unsafe_code, reason = "`set_var` is unsafe in edition 2024")]
+fn force_webkit_shm_frames() {
+  // the frames through shared memory, not as DMA-BUF buffers; the DMA-BUF renderer off is a choice of the renderer too
+  const WEBKIT_FORCE_SHM: &str = "WEBKIT_DMABUF_RENDERER_FORCE_SHM";
+  const WEBKIT_DISABLE_DMABUF: &str = "WEBKIT_DISABLE_DMABUF_RENDERER";
+  if forces_shm_frames(std::env::var_os(WEBKIT_FORCE_SHM).as_deref(), std::env::var_os(WEBKIT_DISABLE_DMABUF).as_deref()) {
+    // SAFETY: no thread runs yet: the arguments were read, the open-files limit raised, and Tauri starts after this
+    unsafe { std::env::set_var(WEBKIT_FORCE_SHM, "1") };
+  }
+}
+
+/// Elsewhere the webview is not `WebKitGTK`
+#[cfg(not(target_os = "linux"))]
+const fn force_webkit_shm_frames() {}
+
+/// Whether the app sets `WEBKIT_DMABUF_RENDERER_FORCE_SHM`, from the values of it and of
+/// `WEBKIT_DISABLE_DMABUF_RENDERER` in the environment: only where the user chose neither
+#[cfg_attr(all(not(target_os = "linux"), not(test)), expect(dead_code, reason = "only WebKitGTK reads the variables"))]
+const fn forces_shm_frames(force_shm: Option<&OsStr>, disable_dmabuf: Option<&OsStr>) -> bool {
+  force_shm.is_none() && disable_dmabuf.is_none()
 }
 
 /// Before any thread and any git: launchd starts the app with 256 open files, and a git of a repository of many packs
@@ -52,7 +80,7 @@ fn is_agent_cli(program: &OsStr) -> bool {
 
 #[cfg(test)]
 mod tests {
-  use super::{bridge_args, is_agent_cli};
+  use super::{bridge_args, forces_shm_frames, is_agent_cli};
   use std::ffi::{OsStr, OsString};
 
   #[test]
@@ -67,5 +95,14 @@ mod tests {
     assert!(is_agent_cli(OsStr::new("brd.exe")));
     assert!(!is_agent_cli(OsStr::new("bd")));
     assert!(!is_agent_cli(OsStr::new("branch-deck")));
+  }
+
+  #[test]
+  fn webkit_draws_through_shared_memory_unless_the_user_chose_a_renderer() {
+    assert!(forces_shm_frames(None, None));
+    assert!(!forces_shm_frames(Some(OsStr::new("0")), None));
+    assert!(!forces_shm_frames(Some(OsStr::new("1")), None));
+    assert!(!forces_shm_frames(None, Some(OsStr::new("1"))));
+    assert!(!forces_shm_frames(None, Some(OsStr::new("0"))));
   }
 }
