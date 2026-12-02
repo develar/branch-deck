@@ -235,6 +235,12 @@ debug = "line-tables-only"
 [profile.dev.package.oxc_parser]
 opt-level = 1
 
+# `serve` of brd-host takes the SHA-256 of its own binary at its start (`host_link::digest::sha256_file`), and a test of
+# host-agent or bd-host starts one or more: unoptimized, the 50 MB of the test agent took 450–510 ms on a quiet Mac, at
+# opt-level 3 25 ms
+[profile.dev.package.sha2]
+opt-level = 3
+
 [profile.release]
 codegen-units = 1 # Allows LLVM to perform better optimization
 lto = true # Enables link-time-optimizations
