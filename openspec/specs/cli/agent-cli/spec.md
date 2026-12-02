@@ -3004,12 +3004,24 @@ only a `possible_changed_declaration` warning with its `fixed_by`. A possible on
 ### Requirement: `brd check`: A type declared again in the same package is a duplicate
 
 A JVM type or Kotlin top-level function a commit of the branch adds while the branch's tree, but not HEAD's, declares
-the key in another file of the same package and module MUST be `duplicate_declaration`.
+the key in another file of the same package and module MUST be `duplicate_declaration`; a private Kotlin function or
+property beside a public, internal or protected one of the key too (kotlinc: "conflicting overloads"), but not beside a
+private one of another file: each is seen in its own file only.
 
 #### Scenario: A type declared again in the same package
 - **WHEN** a commit of the branch adds a type that the branch's tree, but not HEAD's, declares in another file of the same package and module
 - **THEN** it is a `duplicate_declaration`
   [@test] crates/trial-check/src/declaration_checks_test.rs (`a_type_declared_again_in_the_same_package_is_a_duplicate`)
+
+#### Scenario: A private function beside a public one
+- **WHEN** a commit of the branch adds a private top-level Kotlin function whose key another file of the package declares public in the branch's tree, but not in HEAD's
+- **THEN** it is a `duplicate_declaration`
+  [@test] crates/trial-check/src/declaration_checks_test.rs (`a_private_kotlin_top_level_function_declared_again_beside_a_public_one_is_a_duplicate`)
+
+#### Scenario: Two private functions of two files
+- **WHEN** a commit of the branch adds a private top-level Kotlin function whose key another file of the package declares private too (the Safe Push of the air-fast-lane-slow stack, 2026-12-02)
+- **THEN** it is no duplicate
+  [@test] crates/trial-check/src/declaration_checks_test.rs (`a_private_kotlin_top_level_function_declared_again_in_another_file_beside_a_private_one_is_no_duplicate`)
 
 ### Requirement: `brd check`: Changes and uses that are no changed or duplicate declaration
 

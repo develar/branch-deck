@@ -1,7 +1,8 @@
 //! What refuses the start of a Safe Push or a Dry Run before anything is pushed, one rule for `brd safe-push` and the
 //! app (openspec/specs/cli/agent-cli/spec.md, openspec/specs/branch/patronus/spec.md). One trial check of what the robot lands, in one
 //! `CheckSession`:
-//! - a dangling reference a commit proves (`dangling_references`): the build of the tree it lands fails;
+//! - a dangling reference a commit proves (`dangling_references`): the build of the tree it lands fails, unless the
+//!   commit that changes the use lands too (a branch above the one that dangles, in a whole stack): its tree has the fix;
 //! - a lost binding (`lost_bindings`, `branchdeck.symbols on`): a commit of what lands removes the import or the private
 //!   declaration of a name that its file in the tree that lands still uses, which its original ahead of the baseline
 //!   doesn't (the branch is built onto a parent that added the use): git merges it and the build fails, as the robot
@@ -222,6 +223,11 @@ impl Landing<'_> {
       .filter(|(_, reference)| reference.is_confirmed())
       .filter_map(|(branch, reference)| {
         let fixed_by = commit(reference.fixed_by.as_deref()?);
+        // the commit that changes the use lands too: the tree the robot builds has it (a branch built on the one that
+        // dangles, in a whole stack or a branch above), so the build passes, and its fix would be this same start
+        if self.lands.contains(&fixed_by.branch) {
+          return None;
+        }
         Some(LandingRefusal::DanglingReference {
           branch: branch.clone(),
           reference: match reference.kind {

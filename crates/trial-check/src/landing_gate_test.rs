@@ -151,6 +151,36 @@ fn a_commit_whose_branch_keeps_a_use_of_what_it_removes_refuses_the_start() {
   assert_eq!(lost.reason(), "\"Drop old\" of drop removes the import of rethrow, which src/a/Session.kt:7 still uses");
 }
 
+/// `lower` removes `old`, which `Use.kt` still calls in its tree; `lower/upper`, built on it, changes that call: HEAD
+/// builds. The start of `lower` alone is refused with the commit of `upper`; the start of the whole stack and of `upper`
+/// land that commit too, and build
+#[test]
+fn a_dangling_reference_a_branch_built_on_it_fixes_refuses_only_the_start_without_that_branch() {
+  let repo = repo_on_origin();
+  repo.create_commit_with_files(
+    "Add old",
+    &[
+      ("src/a/Util.kt", "package a\n\nfun old() = 1\n\nfun fresh() = 2\n"),
+      ("src/b/Use.kt", "package b\n\nimport a.old\n\nfun start() = old()\n"),
+    ],
+  );
+  repo.git(&["update-ref", "refs/remotes/origin/master", "HEAD"]);
+  repo.create_commit_with_files("(lower) Drop old", &[("src/a/Util.kt", "package a\n\nfun fresh() = 2\n")]);
+  let fixed_by = repo.create_commit_with_files("(lower/upper) Start fresh", &[("src/b/Use.kt", "package b\n\nimport a.fresh\n\nfun start() = fresh()\n")]);
+
+  let needs = needs_of(&repo, &HashSet::new());
+  assert_eq!(needs.keys().collect::<Vec<_>>(), ["lower"]);
+  let [LandingRefusal::DanglingReference { identifier, fixed_by: by, .. }] = needs["lower"].as_slice() else {
+    panic!("{:?}", needs["lower"]);
+  };
+  assert_eq!((identifier.as_str(), by.id.as_str(), by.branch.as_str()), ("old", fixed_by.as_str(), "upper"));
+
+  let session = CheckSession::open(repo.git_executor(), repo.path_str(), PREFIX, &ObjectCache::disabled()).unwrap();
+  let gate = check_landing_gate(&session, &Subject::whole_stack("lower"), &HashSet::new()).unwrap();
+  assert_eq!(gate.lands, ["lower", "upper"]);
+  assert_eq!(gate.refusals(&session), []);
+}
+
 const SESSION: &str = "package a
 
 import b.rethrow

@@ -511,7 +511,12 @@ flowchart TD
       defaults included, are in the header, and their forms are not judged.
     - `duplicate`: a JVM type, or a Kotlin top-level function or property (its parameter types told apart), that a
       commit adds while the branch's tree has a second declaration of the key in another file of the same package and
-      module, or twice in one file, that HEAD's tree lacks: a move whose deletion is in another branch.
+      module, or twice in one file, that HEAD's tree lacks: a move whose deletion is in another branch. A private
+      Kotlin function or property beside a private one of another file is none: each is seen in its own file only, and
+      kotlinc compiles them, while one beside a declaration the other file can see is "conflicting overloads" (the
+      refused Safe Push of the air-fast-lane-slow stack, 2026-12-02, two private `textsOf`); a private type still
+      clashes by its JVM class name. The landing gate refuses no dangling reference whose `fixed_by` lands in the same
+      start, a branch above the one that dangles: the tree the robot builds has the change of the use.
     **Rationale**: the Safe Push of IJAI-4185 failed on `ledger.cleanup()` in a test that HEAD no longer has, because
     a commit of another branch deleted it, while the branch made `cleanup` suspend: no line dependency, no edge (the
     form of decision 10 has no `suspend`, and `removes_after` needs the whole key gone), no dangling reference (only a

@@ -205,6 +205,57 @@ fn a_type_declared_again_in_the_same_package_is_a_duplicate() {
   );
 }
 
+const OLD_USAGE: &str = "air/src/SessionUsage.kt";
+const NEW_CHANNEL: &str = "air/src/WatchChannel.kt";
+
+/// The Safe Push of the air-fast-lane-slow stack (2026-12-02): `(add)` writes its own private `textsOf` in a new file,
+/// `(drop)` removes the old one, `old` (`private` or none), from the other file of the package; the duplicates of
+/// `(add)` and the ids of both commits
+fn function_declared_again(old: &str) -> (Vec<DanglingReference>, String, String) {
+  let repo = TestRepo::new();
+  let usage = |texts: &str| format!("package air\n\nfun usage(value: String?) = {texts}(value)\n{old}fun textsOf(element: String?): List<String>? = element?.let(::listOf)\n");
+  repo.create_commit_with_files("Initial commit", &[("air/BUILD.bazel", "kt_jvm_library(name = \"air\")\n"), (OLD_USAGE, &usage("textsOf"))]);
+  let channel = "package air\n\nfun paths(value: String?) = textsOf(value)\n\nprivate fun textsOf(value: String?): List<String>? = value?.let(::listOf)\n";
+  let added_by = repo.create_commit_with_files("(add) IJAI-1 The watch channel", &[(NEW_CHANNEL, channel)]);
+  let dropped_by = repo.create_commit_with_files(
+    "(drop) IJAI-2 The usage reads the shared texts",
+    &[(OLD_USAGE, "package air\n\nfun usage(value: String?) = sharedTextsOf(value)\n")],
+  );
+  (references(&check(&repo), "add"), added_by, dropped_by)
+}
+
+/// Two private top-level functions of one key in two files of a package are each seen in their own file only: kotlinc
+/// compiles them, no duplicate
+#[test]
+fn a_private_kotlin_top_level_function_declared_again_in_another_file_beside_a_private_one_is_no_duplicate() {
+  assert_eq!(function_declared_again("private ").0, []);
+}
+
+/// A private one beside a public one of the key in another file is "conflicting overloads" of kotlinc: a duplicate
+#[test]
+fn a_private_kotlin_top_level_function_declared_again_beside_a_public_one_is_a_duplicate() {
+  let (references, added_by, dropped_by) = function_declared_again("");
+  assert_eq!(
+    references,
+    [DanglingReference {
+      kind: DanglingKind::Duplicate,
+      identifier: "textsOf".to_string(),
+      file: OLD_USAGE.to_string(),
+      line: 4,
+      removed_by: added_by,
+      fixed_by: Some(dropped_by),
+      on_baseline: false,
+      possible: false,
+      mutual: false,
+      by_syntax: true,
+      declared_in: DeclaredIn {
+        file: NEW_CHANNEL.to_string(),
+        line: Some(5),
+      },
+    }]
+  );
+}
+
 /// The same name in another package is another key: no duplicate
 #[test]
 fn a_type_of_the_same_name_in_another_package_is_no_duplicate() {

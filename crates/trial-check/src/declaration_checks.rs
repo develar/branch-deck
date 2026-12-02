@@ -16,7 +16,8 @@
 //!   of the body alone changes nothing, and a use the branch's own commits wrote is written against the new form.
 //! - **A duplicate declaration** (`Duplicate`): a commit of the branch adds a JVM type, or a Kotlin top-level function
 //!   or property, whose key another file of the same package and module declares in the branch's tree but not in HEAD's
-//!   (a move whose deletion is in another branch). Overloads are told apart by their parameter types.
+//!   (a move whose deletion is in another branch). Overloads are told apart by their parameter types; a private Kotlin
+//!   function or property beside a private one of another file is none, each seen in its own file only.
 //! - **Counts, not lines**, as in the line search: a path counts where the branch's tree has more such uses than HEAD's.
 //!
 //! The forms a commit's change of a file gives the declarations on its changed lines (`changed_declarations`), by the
@@ -982,6 +983,13 @@ fn push_duplicates<'a>(searches: &mut BTreeMap<(DanglingKind, String), Declarati
   }
 }
 
+/// A Kotlin top-level function or property that is `private`: seen in its own file only, so two of one key in two
+/// files of a package don't clash, while one of them beside a declaration another file can see does (kotlinc 2.5:
+/// "conflicting overloads"); a private type still does, by its JVM class name
+fn file_private(declaration: &Declaration) -> bool {
+  declaration.reach == Reach::File && matches!(declaration.kind, DeclKind::Function | DeclKind::Value)
+}
+
 /// The names a use of a declaration is found by: its own, and those of its accessors in the other JVM language
 fn words_of(kind: DanglingKind, name: &str, language: Language) -> Vec<String> {
   let mut words = vec![name.to_string()];
@@ -1080,20 +1088,22 @@ impl DeclarationSearch<'_> {
     }
   }
 
-  /// The declarations of a duplicate's key in `ctx`: the same key and identity, of the same package and module
+  /// The declarations of a duplicate's key in `ctx`: the same key and identity, of the same package and module; in
+  /// another file not one that is private to its file as the added one is (`file_private`)
   fn declarations_of_key(&self, ctx: &FileCtx<'_>) -> Vec<u32> {
     if ctx.module_root != self.side.module_root || ctx.namespace != self.side.namespace {
       return Vec::new();
     }
     let added = self.old_sites();
     let Some(added) = added.first() else { return Vec::new() };
+    let both_file_private = |site: &Site<'_>| ctx.path != self.side.path && file_private(site.declaration) && file_private(added.declaration);
     ctx
       .summary
       .declarations
       .iter()
       .filter(|declaration| ctx.summary.name(declaration.name) == self.name && !declaration.in_error)
       .map(|declaration| site_of(ctx, declaration))
-      .filter(|site| site.key == added.key && has_entries(site) == has_entries(added) && same_entry(site, added))
+      .filter(|site| site.key == added.key && has_entries(site) == has_entries(added) && same_entry(site, added) && !both_file_private(site))
       .map(|site| site.declaration.name_line)
       .collect()
   }
