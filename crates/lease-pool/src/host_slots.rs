@@ -44,6 +44,7 @@ use crate::lease_clean::{
 };
 use crate::output_bases::OutputBase;
 use crate::shrink::{CachedBuild, DEEP};
+use crate::slot_config::SlotConfig;
 use crate::state_file::StateFile;
 use crate::trim::{Machine, RemovedBase, TrimParams, Trimmed, remove_all, trash_bases, trim_core};
 use anyhow::{Result, bail};
@@ -2295,8 +2296,10 @@ fn drop_output_bases(params: &HostSlotsParams<'_>, slot: &HostSlot, bases: &[&Ou
     Ok(())
   })?;
   let mine = |state: &HostState| matches!(state, HostState::Cleaning(owner) if *owner == me);
-  let (servers, _) = slot_servers(scan, Path::new(&slot.path));
-  let ServerStop { running, .. } = stop_servers(&servers.iter().collect::<Vec<_>>(), None, params.server_timeout);
+  // the Bazel servers only, which hold the output bases: with no `[slot]` table the slot has no other server
+  let undeclared = SlotConfig::default();
+  let (servers, _) = slot_servers(scan, Path::new(&slot.path), &undeclared);
+  let ServerStop { running, .. } = stop_servers(&servers.iter().collect::<Vec<_>>(), &undeclared, None, params.server_timeout);
   if !running.is_empty() {
     set_state(params, n, mine, |slot| slot.state = HostState::Idle)?;
     let pids: Vec<String> = running.iter().map(|process| process.pid.to_string()).collect();

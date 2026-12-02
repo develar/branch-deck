@@ -30,6 +30,7 @@ use crate::lease_clean::{
 };
 use crate::lease_notes::{LeaseNotes, NotesRoots, close_notes, new_notes_root, open_notes};
 use crate::shrink::{CachedBuild, ShrinkParams, Shrunk, lock_pressure, shrink_core};
+use crate::slot_config::{Declared, ProcessRule, SlotConfig};
 use crate::state_file::StateFile;
 use crate::trim::{EvictParams, RemovedSlot, TrimParams, Trimmed, evict_core, machine_pools, remove_unfinished_slots, trim_core};
 use anyhow::{Context, Result, anyhow, bail};
@@ -817,6 +818,18 @@ pub struct BusyProcess {
   /// A command of the session that holds the lease, seen by a return that this session runs (`HolderProcesses`):
   /// `--stop-own` ends it
   pub holder: bool,
+  /// The rule of `[slot]` of `.branchdeck.toml` that declares it (`slot_config`): a server of the slot, which a return
+  /// stops, or a process that keeps no slot busy, which only a listing names
+  pub slot_rule: Option<SlotRule>,
+}
+
+/// The rule of `[slot]` that declares a process of a slot, as one line (`ProcessRule::describe`)
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SlotRule {
+  /// `servers`: the return stops it as it stops a Bazel server
+  Server(String),
+  /// `ignore`: it keeps no slot busy and is never signalled
+  Ignored(String),
 }
 
 impl BusyProcess {
@@ -828,7 +841,29 @@ impl BusyProcess {
       bazel_workspace: process.bazel_workspace().map(|workspace| display_path(&workspace)),
       stop_error: None,
       holder: false,
+      slot_rule: None,
     }
+  }
+
+  /// The process as `of` names it, with the rule of `config` that declares it
+  pub(crate) fn declared(process: &ProcessInfo, config: &SlotConfig) -> Self {
+    let slot_rule = match config.declared(process) {
+      _ if process.bazel_workspace().is_some() => None,
+      Some(Declared::Server(rule)) => Some(SlotRule::Server(rule.describe())),
+      Some(Declared::Ignored(rule)) => Some(SlotRule::Ignored(rule.describe())),
+      None => None,
+    };
+    Self { slot_rule, ..Self::of(process) }
+  }
+
+  /// Whether it is a server of its slot: a Bazel server, or one that `[slot] servers` declares
+  pub const fn is_server(&self) -> bool {
+    self.bazel_workspace.is_some() || matches!(self.slot_rule, Some(SlotRule::Server(_)))
+  }
+
+  /// Whether `[slot] ignore` declares it: it keeps no slot busy
+  pub const fn is_ignored(&self) -> bool {
+    matches!(self.slot_rule, Some(SlotRule::Ignored(_)))
   }
 }
 
@@ -882,7 +917,10 @@ pub enum LeaseRefusal {
     servers_note(.processes)
   )]
   SlotBusy { path: String, processes: Vec<BusyProcess> },
-  #[error("Bazel servers of {path} did not exit on {SERVER_STOP}: {}; wait, or stop them with `bazel shutdown` in their workspace", describe_processes(.processes))]
+  #[error(
+    "Servers of {path} did not exit on {SERVER_STOP}: {}; wait, or stop them (a Bazel server with `bazel shutdown` in its workspace)",
+    describe_processes(.processes)
+  )]
   ServersRunning { path: String, processes: Vec<BusyProcess> },
   #[error(
     "The volume of the pool {pool} has {} free, less than the {} a lease needs (`branchdeck.leaseMinFree`, `--min-free`); {free_slots} free slot(s){}{}{}{}{}{}{}. Tell the user (`brd lease clean --free`, `brd lease reclaim --idle`, a lower `branchdeck.leaseMaxSlots` and `brd lease trim` free space); never pass `--min-free 0` on your own",
@@ -994,13 +1032,15 @@ fn describe_reclaimed(path: &str, reclaimed: &Reclaimed, in_progress: bool) -> S
 fn describe_processes(processes: &[BusyProcess]) -> String {
   processes
     .iter()
-    .map(|process| match &process.bazel_workspace {
-      Some(workspace) => match &process.stop_error {
+    .map(|process| match (&process.bazel_workspace, &process.slot_rule) {
+      (Some(workspace), _) => match &process.stop_error {
         Some(error) => format!("{} ({}, the Bazel server of {workspace}: {error})", process.name, process.pid),
         None => format!("{} ({}, the Bazel server of {workspace})", process.name, process.pid),
       },
-      None if process.holder => format!("{} ({}, a command of your own session: {})", process.name, process.pid, process.command),
-      None => format!("{} ({}: {})", process.name, process.pid, process.command),
+      (None, Some(SlotRule::Server(rule))) => format!("{} ({}, a server of the slot by `[slot] servers` {rule}: {})", process.name, process.pid, process.command),
+      (None, Some(SlotRule::Ignored(rule))) => format!("{} ({}, ignored by `[slot] ignore` {rule}: {})", process.name, process.pid, process.command),
+      (None, None) if process.holder => format!("{} ({}, a command of your own session: {})", process.name, process.pid, process.command),
+      (None, None) => format!("{} ({}: {})", process.name, process.pid, process.command),
     })
     .collect::<Vec<_>>()
     .join(", ")
@@ -1009,7 +1049,7 @@ fn describe_processes(processes: &[BusyProcess]) -> String {
 /// What a return can do about the commands of the session that holds the lease, among the processes of a busy slot
 fn holders_note(processes: &[BusyProcess]) -> &'static str {
   let holders = processes.iter().any(|process| process.holder);
-  let others = processes.iter().any(|process| !process.holder && process.bazel_workspace.is_none());
+  let others = processes.iter().any(|process| !process.holder && !process.is_server() && !process.is_ignored());
   match (holders, others) {
     (true, false) => "; once you no longer need the output of the commands of your own session, `brd lease return --stop-own` ends them",
     (true, true) => "; `--stop-own` ends only the commands of your own session, never those of another session",
@@ -1017,12 +1057,18 @@ fn holders_note(processes: &[BusyProcess]) -> &'static str {
   }
 }
 
-/// What a return does about the Bazel servers among `processes`: each serves only its slot, so the return stops it
+/// What a return does about the servers among `processes`, and where a daemon of another session that serves only the
+/// slot is declared: each server serves only its slot, so the return stops it
 fn servers_note(processes: &[BusyProcess]) -> &'static str {
-  if processes.iter().any(|process| process.bazel_workspace.is_some()) {
-    "; the return stops the Bazel servers of the slot itself once no other process is there"
-  } else {
-    ""
+  let servers = processes.iter().any(BusyProcess::is_server);
+  let others = processes.iter().any(|process| !process.holder && !process.is_server() && !process.is_ignored());
+  match (servers, others) {
+    (true, false) => "; the return stops the servers of the slot itself once no other process is there",
+    (true, true) => {
+      "; the return stops the servers of the slot itself once no other process is there; a daemon that serves only the slot is declared in `[slot]` of `.branchdeck.toml` in the main worktree of the repository: ask the user, never kill it"
+    }
+    (false, true) => "; a daemon that serves only the slot is declared in `[slot]` of `.branchdeck.toml` in the main worktree of the repository: ask the user, never kill it",
+    (false, false) => "",
   }
 }
 
@@ -1134,6 +1180,12 @@ impl Pool {
       state: StateFile::new(git_common_dir, POOL_FILE, LOCK_FILE, "the lease state"),
       git_common_dir: git_common_dir.to_path_buf(),
     }
+  }
+
+  /// The processes its slots declare (`[slot]` of `.branchdeck.toml` in the main worktree), with why the table declares
+  /// nothing when it does not parse
+  pub(crate) fn slot_config(&self) -> (SlotConfig, Option<String>) {
+    SlotConfig::of_pool(&self.git_common_dir)
   }
 
   /// The state, without the lock: the file is replaced by a rename, so a read sees one whole state. A missing file is an
@@ -2071,7 +2123,7 @@ fn end_checks_under_lock(clones_lock: &mut Option<RepositoryLock>) {
   drop(clones_lock.take());
 }
 
-/// Stop the Bazel servers of the slot `(name, path)` that the get of `lease_id` reserved, added to `stopped`: with one
+/// Stop the servers of the slot `(name, path)` that the get of `lease_id` reserved, added to `stopped`: with one
 /// that did not exit, the slot is given back, free or to its `idle` lease before the commit point of a takeover, and
 /// skipped as busy
 fn stop_reserved_servers(
@@ -2092,12 +2144,13 @@ fn stop_reserved_servers(
     });
   }
   let servers: Vec<&ProcessInfo> = servers.iter().collect();
-  let ServerStop { stopped: exited, running } = stop_servers(&servers, params.bazel, params.server_timeout);
+  let (config, _) = pool.slot_config();
+  let ServerStop { stopped: exited, running } = stop_servers(&servers, &config, params.bazel, params.server_timeout);
   stopped.extend(exited);
   if running.is_empty() {
     return None;
   }
-  debug!(slot = %path, servers = running.len(), "skipping a slot whose Bazel servers did not exit");
+  debug!(slot = %path, servers = running.len(), "skipping a slot whose servers did not exit");
   match idle {
     Some(idle) => keep_idle(pool, params.lock_timeout, path, lease_id, idle.clone()),
     None => release_marker(pool, params.lock_timeout, path, lease_id),
@@ -2876,6 +2929,7 @@ fn reserve(
     settle_abandoned(slot);
   }
   store.slots.retain(|slot| slot.lease.is_some() || Path::new(&slot.path).is_dir());
+  let (config, _) = SlotConfig::of_pool(git_common_dir);
   for dirty in [false, true] {
     // a slot that a get ahead in the queue has not tried is that get's
     let mut order: Vec<usize> = (0..store.slots.len())
@@ -2904,7 +2958,7 @@ fn reserve(
       }
       // a Bazel server serves only its slot, and a free slot is the pool's: the get stops it. A `--watchfs` server could
       // miss the events of the checkout and build stale
-      let Some(servers) = servers_alone(scan, slot, skipped) else {
+      let Some(servers) = servers_alone(scan, &config, slot, skipped) else {
         continue;
       };
       slot.lease = Some(lease.clone());
@@ -2974,10 +3028,10 @@ pub(crate) fn is_unfinished(slot: &Slot) -> bool {
   slot.name.is_empty() && slot.returned.is_none() && is_free(slot)
 }
 
-/// The Bazel servers of `slot` when they are the only processes in it, which the get stops itself; else `None`, and the
-/// slot skipped as busy
-fn servers_alone(scan: &ProcessScan, slot: &Slot, skipped: &mut Vec<SkippedSlot>) -> Option<Vec<ProcessInfo>> {
-  let (servers, others) = slot_servers(scan, Path::new(&slot.path));
+/// The servers of `slot` (`slot_servers`) when they are the only processes in it, which the get stops itself; else
+/// `None`, and the slot skipped as busy
+fn servers_alone(scan: &ProcessScan, config: &SlotConfig, slot: &Slot, skipped: &mut Vec<SkippedSlot>) -> Option<Vec<ProcessInfo>> {
+  let (servers, others) = slot_servers(scan, Path::new(&slot.path), config);
   if !others.is_empty() {
     skipped.push(SkippedSlot {
       name: slot.name.clone(),
@@ -2991,15 +3045,27 @@ fn servers_alone(scan: &ProcessScan, slot: &Slot, skipped: &mut Vec<SkippedSlot>
   Some(servers)
 }
 
-/// The processes in the slot at `path`: its Bazel servers, which serve only it and which a return, a get and a reclaim
-/// stop, and every other process, which keeps it busy. Without a scan (Windows) no other process is known, and the
-/// servers are told by the pid file of their output base (`servers_by_output_base`)
-pub(crate) fn slot_servers<'a>(scan: &'a ProcessScan, path: &Path) -> (Vec<ProcessInfo>, Vec<&'a ProcessInfo>) {
+/// The processes in the slot at `path`: its servers, which serve only it and which a return, a get, a reclaim and a trim
+/// stop (its Bazel servers, and the processes that `[slot] servers` of `config` declares), and every other process,
+/// which keeps it busy, but the ones that `[slot] ignore` declares. Without a scan (Windows) no other process is known,
+/// and the Bazel servers are told by the pid file of their output base (`servers_by_output_base`)
+pub(crate) fn slot_servers<'a>(scan: &'a ProcessScan, path: &Path, config: &SlotConfig) -> (Vec<ProcessInfo>, Vec<&'a ProcessInfo>) {
   if !scan.is_available() {
     return (servers_by_output_base(path), Vec::new());
   }
-  let (servers, others): (Vec<&ProcessInfo>, Vec<&ProcessInfo>) = scan.inside(path).into_iter().partition(|process| process.bazel_workspace().is_some());
-  (servers.into_iter().cloned().collect(), others)
+  let (mut servers, mut others) = (Vec::new(), Vec::new());
+  for process in scan.inside(path) {
+    if process.bazel_workspace().is_some() {
+      servers.push(process.clone());
+      continue;
+    }
+    match config.declared(process) {
+      Some(Declared::Server(_)) => servers.push(process.clone()),
+      Some(Declared::Ignored(_)) => {}
+      None => others.push(process),
+    }
+  }
+  (servers, others)
 }
 
 /// Whether the get that tried `tried` may take over the lease of `slot` at `now`: an idle lease (`Lease::is_idle`),
@@ -3027,10 +3093,11 @@ fn reserve_idle(
     })
     .collect();
   order.sort_by_key(|&index| store.slots[index].lease.as_ref().map_or(0, |idle| idle.leased_at));
+  let (config, _) = SlotConfig::of_pool(git_common_dir);
   for index in order {
     let slot = &mut store.slots[index];
     tried.insert(slot.path.clone());
-    let Some(servers) = servers_alone(scan, slot, skipped) else {
+    let Some(servers) = servers_alone(scan, &config, slot, skipped) else {
       continue;
     };
     let old = Box::new(slot.lease.take()?);
@@ -3886,6 +3953,8 @@ pub struct LeaseReturned {
   pub notes: Option<LeaseNotes>,
   /// What the return did with the runs of brd-host that the lease left (`host_cancel`)
   pub host_runs: HostRuns,
+  /// Why `[slot]` of `.branchdeck.toml` declared nothing: it does not parse (`slot_config`)
+  pub config_warning: Option<String>,
   pub process_scan: bool,
 }
 
@@ -4076,13 +4145,14 @@ impl<'a> HolderProcesses<'a> {
     split
   }
 
-  /// The processes of the slot as a `slot_busy` names them, the commands of the holder marked
-  fn busy(&self, inside: &[&ProcessInfo]) -> Vec<BusyProcess> {
+  /// The processes of the slot as a `slot_busy` names them, the commands of the holder and the processes that `[slot]`
+  /// of `config` declares marked
+  fn busy(&self, inside: &[&ProcessInfo], config: &SlotConfig) -> Vec<BusyProcess> {
     inside
       .iter()
       .map(|process| BusyProcess {
         holder: self.holders.iter().any(|holder| holder.pid == process.pid),
-        ..BusyProcess::of(process)
+        ..BusyProcess::declared(process, config)
       })
       .collect()
   }
@@ -4134,6 +4204,7 @@ const fn joined_return(slot: Slot, landed_check: Option<LandedCheck>, process_sc
       cancelled: Vec::new(),
       not_cancelled: Vec::new(),
     },
+    config_warning: None,
     process_scan,
   }
 }
@@ -4217,14 +4288,15 @@ fn return_once(
   let scan = ProcessScan::scan();
   let inside = scan.inside(Path::new(&path));
   let maintenance = scan.maintenance_inside(Path::new(&path));
-  // the Bazel servers of the slot, which serve only it; every other process keeps the slot busy, but the commands of the
-  // holder when the pass ends them
-  let (servers, others) = slot_servers(&scan, Path::new(&path));
+  let (slot_config, config_warning) = pool.slot_config();
+  // the servers of the slot, which serve only it; every other process keeps the slot busy, but the ones `[slot] ignore`
+  // declares and the commands of the holder when the pass ends them
+  let (servers, others) = slot_servers(&scan, Path::new(&path), &slot_config);
   let split = HolderProcesses::of(&scan, &lease, others);
   if !split.others.is_empty() || (!split.holders.is_empty() && !pass.stops_holders) {
     bail!(LeaseRefusal::SlotBusy {
       path,
-      processes: split.busy(&inside),
+      processes: split.busy(&inside, &slot_config),
     });
   }
   // a resolve session of the slot (`brd lease pick` opens one onto its home): the next lease of the slot would find it
@@ -4274,9 +4346,24 @@ fn return_once(
   let ServerStop {
     stopped: stopped_servers,
     running,
-  } = stop_servers(&servers, params.bazel, params.server_timeout);
+  } = stop_servers(&servers, &slot_config, params.bazel, params.server_timeout);
   if !running.is_empty() {
     bail!(LeaseRefusal::ServersRunning { path, processes: running });
+  }
+  // a server that a supervisor started again, or a process that came meanwhile, would work in the slot under its reset:
+  // one more scan once a server was stopped, which runs no git
+  if !servers.is_empty() {
+    let again = ProcessScan::scan();
+    let (servers, others) = slot_servers(&again, Path::new(&path), &slot_config);
+    if !servers.is_empty() || !others.is_empty() {
+      let processes = again
+        .inside(Path::new(&path))
+        .into_iter()
+        .filter(|process| !slot_config.ignores(process))
+        .map(|process| BusyProcess::declared(process, &slot_config))
+        .collect();
+      bail!(LeaseRefusal::SlotBusy { path, processes });
+    }
   }
   // from here on the return acts on the slot: reserved under the pool lock, while the lease is still the one it
   // checked, so a retried return beside it, or one that another return overtook and whose slot a get leased meanwhile,
@@ -4365,6 +4452,7 @@ fn return_once(
     clean_error,
     notes,
     host_runs,
+    config_warning,
     process_scan: scan.is_available(),
   })))
 }
@@ -4577,20 +4665,25 @@ fn detach_waiting_for_head_lock(git_executor: &GitCommandExecutor, path: &str) -
   }
 }
 
-/// A Bazel server of a slot that the return stopped
+/// A server of a slot that the return stopped: a Bazel server, or one that `[slot] servers` declares
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StoppedServer {
   pub pid: u32,
-  /// Its `--workspace_directory`: the slot or a directory in it (`community/`)
+  /// Its `--workspace_directory`: the slot or a directory in it (`community/`); of a declared server, its working
+  /// directory
   pub workspace: String,
   /// Its `--output_base`, which stays on disk: the next lease of the slot gets the same one, with its disk cache
   pub output_base: Option<String>,
+  /// The rule of `[slot] servers` that declares it (`ProcessRule::describe`); `None` for a Bazel server
+  pub rule: Option<String>,
+  /// Its arguments as one line, of a declared server
+  pub command: Option<String>,
 }
 
-/// How a return, a get and a reclaim ask a Bazel server to exit, as their refusal names it
+/// How a return, a get and a reclaim ask a server to exit, as their refusal names it
 const SERVER_STOP: &str = if cfg!(windows) { "`bazel shutdown`" } else { "SIGTERM" };
 
-/// What `stop_servers` did with the Bazel servers of a slot
+/// What `stop_servers` did with the servers of a slot
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct ServerStop {
   /// The servers that are gone
@@ -4599,28 +4692,37 @@ pub(crate) struct ServerStop {
   pub running: Vec<BusyProcess>,
 }
 
-/// Ask each Bazel server to exit and wait up to `timeout` for them. On macOS and Linux with SIGTERM; on Windows, which
-/// has no signals, with `bazel shutdown` for its output base (`bazel_servers::shutdown`, through `bazel`, else `bazel`
-/// of the `PATH`), the shutdowns side by side, each with the whole `timeout`: one after the other, a slow shutdown left
-/// the next one only the rest of it. A `bazel shutdown` that could not run or failed is not waited for:
-/// its server, unless gone anyway, runs on with the error as its `stop_error`. No other process is ever signalled: the
-/// caller passes only processes with `--workspace_directory` in the slot, and each is asked only while its pid still
-/// has the start time of the scan, checked right before its `kill`. Between the scan and the signal a server can exit
-/// and the system can give its pid to an unrelated process. A server without a known start time is never signalled and
-/// stays running, so the slot stays busy
-pub(crate) fn stop_servers(servers: &[&ProcessInfo], bazel: Option<&OsStr>, timeout: Duration) -> ServerStop {
+/// Ask each server of a slot (`slot_servers`) to exit and wait up to `timeout` for them all. A Bazel server is asked
+/// on macOS and Linux with SIGTERM; on Windows, which has no signals, with `bazel shutdown` for its output base
+/// (`bazel_servers::shutdown`, through `bazel`, else `bazel` of the `PATH`), the shutdowns side by side, each with the
+/// whole `timeout`: one after the other, a slow shutdown left the next one only the rest of it. A `bazel shutdown` that
+/// could not run or failed is not waited for: its server, unless gone anyway, runs on with the error as its
+/// `stop_error`. A server that `[slot] servers` of `config` declares gets SIGTERM unless its parent is another declared
+/// server of the slot, which ends it (the router below a guardian); no process scan on Windows finds one. No other
+/// process is ever signalled: the caller passes only the servers of the slot, and each is asked only while its pid
+/// still has the start time of the scan, checked right before its `kill`. Between the scan and the signal a server can
+/// exit and the system can give its pid to an unrelated process. A server without a known start time is never
+/// signalled and stays running, so the slot stays busy
+pub(crate) fn stop_servers(servers: &[&ProcessInfo], config: &SlotConfig, bazel: Option<&OsStr>, timeout: Duration) -> ServerStop {
   let deadline = Instant::now() + timeout;
   let running = |server: &ProcessInfo| server.started.is_none_or(|started| is_running(server.pid, Some(started)));
+  let is_bazel = |server: &ProcessInfo| server.bazel_workspace().is_some();
+  // a declared server below another one ends with it, as a guardian ends the group of its child
+  let declared: HashSet<u32> = servers.iter().filter(|server| !is_bazel(server)).map(|server| server.pid).collect();
   // the servers to ask, each checked right before it is asked (lazily)
   let asked = || {
     servers.iter().copied().filter(|server| {
       let Some(started) = server.started else {
-        debug!(pid = server.pid, "a Bazel server without a start time is not signalled");
+        debug!(pid = server.pid, "a server without a start time is not signalled");
         return false;
       };
+      if !is_bazel(server) && declared.contains(&server.parent) {
+        debug!(pid = server.pid, parent = server.parent, "a declared server below another one ends with it");
+        return false;
+      }
       let asks = is_running(server.pid, Some(started));
       if asks {
-        debug!(pid = server.pid, argv = ?server.argv, "stopping a Bazel server of the slot");
+        debug!(pid = server.pid, argv = ?server.argv, "stopping a server of the slot");
       }
       asks
     })
@@ -4630,6 +4732,7 @@ pub(crate) fn stop_servers(servers: &[&ProcessInfo], bazel: Option<&OsStr>, time
     std::thread::scope(|scope| {
       #[expect(clippy::needless_collect, reason = "every shutdown starts before the first one is joined")]
       let shutdowns: Vec<_> = asked()
+        .filter(|server| is_bazel(server))
         .map(|server| (server, scope.spawn(in_current_span(move || shutdown(bazel, server, timeout)))))
         .collect();
       shutdowns
@@ -4651,20 +4754,33 @@ pub(crate) fn stop_servers(servers: &[&ProcessInfo], bazel: Option<&OsStr>, time
   while servers.iter().any(|server| stop_error(server).is_none() && running(server)) && Instant::now() < deadline {
     std::thread::sleep(Duration::from_millis(50));
   }
+  let rule = |server: &ProcessInfo| (!is_bazel(server)).then(|| config.server(server).map(ProcessRule::describe)).flatten();
   let (left, gone): (Vec<&ProcessInfo>, Vec<&ProcessInfo>) = servers.iter().copied().partition(|server| running(server));
   ServerStop {
     stopped: gone
       .into_iter()
-      .map(|server| StoppedServer {
-        pid: server.pid,
-        workspace: server.bazel_workspace().map_or_default(|workspace| display_path(&workspace)),
-        output_base: server.output_base().map(str::to_string),
+      .map(|server| match server.bazel_workspace() {
+        Some(workspace) => StoppedServer {
+          pid: server.pid,
+          workspace: display_path(&workspace),
+          output_base: server.output_base().map(str::to_string),
+          rule: None,
+          command: None,
+        },
+        None => StoppedServer {
+          pid: server.pid,
+          workspace: server.cwd.as_deref().map_or_default(display_path),
+          output_base: None,
+          rule: rule(server),
+          command: Some(server.command_line(COMMAND_LIMIT)),
+        },
       })
       .collect(),
     running: left
       .into_iter()
       .map(|server| BusyProcess {
         stop_error: stop_error(server),
+        slot_rule: rule(server).map(SlotRule::Server),
         ..BusyProcess::of(server)
       })
       .collect(),
@@ -4967,7 +5083,8 @@ pub fn lease_status_core(git_common_dir: &Path, scan: StatusScan) -> Result<(Vec
 
 /// `lease_status_core` with the scan of the processes `process_scan`: `ProcessScan::scan`, and a counted one of a test
 pub fn lease_status_with(git_common_dir: &Path, scan: StatusScan, process_scan: &dyn Fn() -> ProcessScan) -> Result<(Vec<SlotStatus>, bool)> {
-  let mut store = Pool::new(Path::new(&canonical_path(git_common_dir))).read()?;
+  let pool = Pool::new(Path::new(&canonical_path(git_common_dir)));
+  let mut store = pool.read()?;
   // a get gone while it took an idle lease over gave it back: the state as the next writer settles it
   store.slots.iter_mut().for_each(settle_abandoned_takeover);
   let idle: Vec<bool> = store.slots.iter().map(|slot| slot.lease.as_ref().is_some_and(Lease::is_idle)).collect();
@@ -4977,6 +5094,7 @@ pub fn lease_status_with(git_common_dir: &Path, scan: StatusScan, process_scan: 
   } else {
     ProcessScan::Unavailable
   };
+  let (config, _) = if scan.is_available() { pool.slot_config() } else { (SlotConfig::default(), None) };
   let slots = store
     .slots
     .into_iter()
@@ -4993,11 +5111,17 @@ pub fn lease_status_with(git_common_dir: &Path, scan: StatusScan, process_scan: 
         Some(_) => SlotState::Ready,
       };
       let missing = !Path::new(&slot.path).is_dir();
-      let processes = processes.then(|| busy_processes(&scan.inside(Path::new(&slot.path))));
+      let processes = processes.then(|| {
+        scan
+          .inside(Path::new(&slot.path))
+          .into_iter()
+          .map(|process| BusyProcess::declared(process, &config))
+          .collect()
+      });
       // without a scan no other process is known: `slot_servers` would read the pid files of the output bases
       let idle = idle.then(|| {
         let others = if scan.is_available() {
-          slot_servers(&scan, Path::new(&slot.path)).1
+          slot_servers(&scan, Path::new(&slot.path), &config).1
         } else {
           Vec::new()
         };
@@ -5076,6 +5200,7 @@ pub fn lease_clean_core(git_executor: &GitCommandExecutor, params: &LeaseCleanPa
   let mut seen = HashSet::new();
   paths.retain(|path| seen.insert(path.clone()));
   let scan = ProcessScan::scan();
+  let (slot_config, _) = pool.slot_config();
   let marker = Lease::marker("clean", "brd lease clean", LeaseState::Cleaning);
   let trash = Trash::new(&pool.trash_dir());
   let mode = if params.apply { CleanMode::Trash(&trash) } else { CleanMode::Measure };
@@ -5107,7 +5232,12 @@ pub fn lease_clean_core(git_executor: &GitCommandExecutor, params: &LeaseCleanPa
         };
       }
       let is_slot = store.slots.iter().any(|slot| slot.path == path);
-      let processes = busy_processes(&scan.inside(Path::new(&path)));
+      let processes: Vec<BusyProcess> = scan
+        .inside(Path::new(&path))
+        .into_iter()
+        .filter(|process| !slot_config.ignores(process))
+        .map(BusyProcess::of)
+        .collect();
       // a free slot is cleaned only under the `cleaning` marker, set while it is free, so no get leases it meanwhile; a
       // dry run deletes nothing and only reads the state again
       let leased = if !is_slot {
@@ -5277,6 +5407,7 @@ pub fn lease_reclaim_core(git_executor: &GitCommandExecutor, params: &LeaseRecla
   }
   let mut scan: Option<ProcessScan> = None;
   let mut config: Option<LeaseConfig> = None;
+  let (slot_config, _) = pool.slot_config();
   let trash = Trash::new(&pool.trash_dir());
   let notes_roots = pool.notes_roots(None, None);
   let now = now();
@@ -5312,7 +5443,7 @@ pub fn lease_reclaim_core(git_executor: &GitCommandExecutor, params: &LeaseRecla
       continue;
     }
     let scan = scan.get_or_insert_with(ProcessScan::scan);
-    let (servers, others) = slot_servers(scan, Path::new(&path));
+    let (servers, others) = slot_servers(scan, Path::new(&path), &slot_config);
     if !others.is_empty() {
       answer.skipped.push(skip(IdleSkip::Busy {
         processes: busy_processes(&others),
@@ -5409,7 +5540,7 @@ pub fn lease_reclaim_core(git_executor: &GitCommandExecutor, params: &LeaseRecla
       continue;
     }
     let servers: Vec<&ProcessInfo> = servers.iter().collect();
-    let ServerStop { stopped, running } = stop_servers(&servers, params.bazel, params.server_timeout);
+    let ServerStop { stopped, running } = stop_servers(&servers, &slot_config, params.bazel, params.server_timeout);
     reclaimed.stopped_servers = stopped;
     if !running.is_empty() {
       failed(true);

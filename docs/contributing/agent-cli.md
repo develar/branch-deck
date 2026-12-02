@@ -1216,8 +1216,8 @@ branch prefix. The state is `$GIT_COMMON_DIR/branch-deck/leases.json`, under the
   (per slot the bytes of its build directories and its Bazel output bases, kept in `disk/` and refreshed by what changed). It leases a free slot at the exact HEAD of `-C`, detached (`-b <branch>` creates the branch
   there): one `status` of the slot, then `checkout --force`, only the diff written (`reused: true`). A free slot with
   local changes is skipped and marked dirty, one with a process of another session in it is skipped as busy
-  (`skipped`, `processes`); the Bazel servers of a free slot are stopped with SIGTERM (`bazel shutdown` on Windows;
-  `stopped_servers`). No free slot: an idle lease, its holder process gone for an hour, is taken over when every commit its home branch lacks is
+  (`skipped`, `processes`); the Bazel servers of a free slot, and the daemons that `[slot] servers` declares, are stopped
+  with SIGTERM (`bazel shutdown` on Windows; `stopped_servers`). No free slot: an idle lease, its holder process gone for an hour, is taken over when every commit its home branch lacks is
   proven there (the landed rule of the return) and its tree is clean (`took_over`: `lease_id`, `holder`, `branch`,
   which stays, `landed` with the proof of each commit); one whose only work is local changes untouched for
   `branchdeck.leaseIdleChangesAfter` (`12h`) is taken over once they are patches in its notes (`took_over.preserved`:
@@ -1295,7 +1295,11 @@ branch prefix. The state is `$GIT_COMMON_DIR/branch-deck/leases.json`, under the
   with `git config branchdeck.leaseMaintenance true` the return starts `git maintenance run --auto --detach` once the
   slot is free, `maintenance_started`, for a repository whose `maintenance.auto` is false) and
   `caffeinate`. A Bazel server of the worktree (`--workspace_directory` in it) is asked to exit with SIGTERM once no
-  other process is there, up to 30 s, and named in `stopped_servers`; one that does not exit is `slot_busy`. On
+  other process is there, up to 30 s, and named in `stopped_servers`; one that does not exit is `slot_busy`. So is a
+  daemon that `[slot] servers` of `.branchdeck.toml` in the main worktree declares (`kind: slot_server`; `rule` and
+  `argv` in `stopped_servers`), only one whose parent is no declared server, while a daemon of `[slot] ignore` (`kind:
+  ignored`) keeps no worktree busy; a return that stopped a server scans the worktree once more, and a `[slot]` that
+  does not parse is `config_warning`. On
   Windows, which has no process scan, the server is found by the pid file of the output base its `bazel-out` link
   leads to, and asked with `bazel shutdown` (`bazel` of the `PATH` with the extensions of `PATHEXT`); one whose
   `bazel shutdown` can't run or fails is `slot_busy` at once, its `stop_error` naming the program and the error.

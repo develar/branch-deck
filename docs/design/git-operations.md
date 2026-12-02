@@ -3270,7 +3270,21 @@ the monorepo) run side by side, each with the whole 30 s: until 2026-10-31 they 
 the 30 s for a server nothing had asked and refused it as one that did not exit. A `bazel shutdown` that can't run or
 fails is not waited for: its server keeps the slot busy at once, its `stop_error` naming the program and the error. A
 server whose link is missing or named otherwise is not found and keeps running, as before. There is no flag to keep a server: `--keep-servers` turned the stop into a refusal that could never pass
-while the server ran, and a wrong note that a return stopped a shared server made agents pass it. Unlanded commits,
+while the server ran, and a wrong note that a return stopped a shared server made agents pass it.
+
+A tool of the repository may start daemons of its own in a slot that no command of the holder runs: IDE CLI of the
+monorepo starts a guardian per root (`setsid`, its working directory the slot) with a router below it, a shared
+IntelliJ server that may serve the main checkout too, and a host per user that only kept the working directory of the
+`ide` command that started it (CLI-442 of YouTrack). Each is `other`, and on 2026-12-02 agents asked the user for a
+`kill` to return their leases. The repository declares such daemons in `[slot]` of `.branchdeck.toml`
+(`lease_pool::slot_config`): `servers` are stopped as a Bazel server is, `ignore` keep no slot busy. A rule names the
+file name of `argv[0]` and a prefix of the arguments, never a pattern of the command line, so a search for its text is
+no server; a process with a terminal is never declared, nor one of unknown start. The table is read from the main
+worktree only: a slot's file is whatever the last lease left. No tree of a server is inferred: only a declared server
+whose parent is no declared server gets SIGTERM (the guardian ends its router), the wait covers each declared one,
+and a build below a server stays `other`. A supervisor of IDE CLI starts a guardian again about a minute after its
+end, so a return that stopped a server scans the slot once more before it acts on it; one that comes back later is
+in a free slot, which the next get or trim stops again. Unlanded commits,
 local changes and a process of another session in the slot refuse it; with
 `--confirm-preserved` the changes go with `reset --hard HEAD` and `remove_untracked`, and the ignored build outputs
 stay for the next lease. `remove_untracked` (`git_ops::lease_slot`, every discard of a slot and the clean of a clone)

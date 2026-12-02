@@ -211,6 +211,16 @@ pub(crate) fn holder_command(dir: &str) -> (Killed, u64, sync_utils::process_sca
   }
 }
 
+/// `brd lease return` in the slot at `path` that waits 500 ms for its servers, which must refuse as `slot_busy`
+#[cfg(unix)]
+fn refused_with_a_short_server_stop(fixture: &Fixture, path: &str) -> Value {
+  let mut environment = fixture.environment(Path::new(path));
+  environment.server_stop_timeout = Duration::from_millis(500);
+  let (exit_code, output) = run_json(&environment, &["lease", "return"]);
+  assert_error(&output, exit_code, (4, "slot_busy"));
+  output
+}
+
 /// The `pid` and `kind` of each process of a `slot_busy`, by pid
 #[cfg(unix)]
 fn busy_kinds(output: &Value) -> Vec<(u64, String)> {
@@ -1754,20 +1764,217 @@ fn a_return_signals_no_other_process_and_a_server_that_does_not_exit_keeps_the_s
   assert_eq!(busy_kinds(&output), expected);
   let message = output["error"]["message"].as_str().unwrap();
   assert!(
-    message.contains(&format!("sleep ({other_pid}: sleep 30)")) && message.contains("stops the Bazel servers"),
+    message.contains(&format!("sleep ({other_pid}: sleep 30)")) && message.contains("stops the servers of the slot itself") && message.contains("ask the user, never kill it"),
     "{output}"
   );
   assert!(server.running(), "a refusal signals no server");
   drop(server);
 
   let mut stubborn = FakeServer::start(&path, Path::new(&path), true);
-  let mut environment = fixture.environment(Path::new(&path));
-  environment.server_stop_timeout = Duration::from_millis(500);
-  let (exit_code, output) = run_json(&environment, &["lease", "return"]);
-  assert_error(&output, exit_code, (4, "slot_busy"));
+  let output = refused_with_a_short_server_stop(&fixture, &path);
   assert_eq!(output["error"]["processes"][0]["pid"], json!(stubborn.pid()), "{output}");
   assert!(output["error"]["message"].as_str().unwrap().contains("did not exit on SIGTERM"), "{output}");
   assert!(stubborn.running());
+  assert_eq!(states(&fixture.status())[0].1, "ready");
+}
+
+/// The `[slot]` table of the fake tool (`FakeTool`), in `.branchdeck.toml` of the main worktree of the fixture
+#[cfg(unix)]
+pub(crate) const SLOT_TABLE: &str = "[slot]\nservers = [{ program = \"fake-guardian\" }, { program = \"fake-router\" }]\nignore = [{ program = \"fake-host\" }]\n";
+
+/// The programs of a fake tool whose daemons work in a slot, as a language tool runs a guardian with a router below it
+/// and a host of the user: links outside the slot whose names are the file names of their `argv[0]`, `fake-guardian`
+/// to `sh`, `fake-router` and `fake-host` to `sleep`. Each daemon runs in a session of its own without a terminal, as a
+/// detached daemon does
+#[cfg(unix)]
+pub(crate) struct FakeTool {
+  dir: tempfile::TempDir,
+}
+
+#[cfg(unix)]
+impl FakeTool {
+  pub(crate) fn new() -> Self {
+    let dir = tempfile::tempdir().unwrap();
+    for (name, target) in [("fake-guardian", "/bin/sh"), ("fake-router", "/bin/sleep"), ("fake-host", "/bin/sleep")] {
+      std::os::unix::fs::symlink(target, dir.path().join(name)).unwrap();
+    }
+    Self { dir }
+  }
+
+  fn program(&self, name: &str) -> PathBuf {
+    self.dir.path().join(name)
+  }
+
+  /// A guardian in `slot` that runs `script` with `$ROUTER`, `$READY` and `$RESTARTED` set; the script writes `$READY`
+  /// once its traps are set. Waits for that file and for each child of the guardian to run its program
+  pub(crate) fn guardian(&self, slot: &str, script: &str) -> (Killed, u64) {
+    static GUARDIANS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let ready = self.dir.path().join(format!("ready-{}", GUARDIANS.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+    let guardian = test_utils::session::spawn_in_session(
+      std::process::Command::new(self.program("fake-guardian"))
+        .args(["-c", script])
+        .env("ROUTER", self.program("fake-router"))
+        .env("READY", &ready)
+        .env("RESTARTED", self.dir.path().join("restarted"))
+        .current_dir(slot),
+    );
+    let started = sync_utils::process_scan::process_started(guardian.id()).unwrap();
+    let deadline = std::time::Instant::now() + SERVER_STATE;
+    while !ready.exists() {
+      assert!(std::time::Instant::now() < deadline, "the fake guardian never got ready");
+      std::thread::sleep(Duration::from_millis(5));
+    }
+    // a forked child runs the guardian's argv until its exec, and a scan meanwhile would see a second guardian
+    let guardian_program = self.program("fake-guardian").to_string_lossy().into_owned();
+    for child in sync_utils::process_scan::descendants(guardian.id(), started).unwrap() {
+      while ProcessScan::scan()
+        .processes()
+        .iter()
+        .any(|process| process.pid == child.pid && process.argv.first().is_none_or(|program| *program == guardian_program))
+      {
+        assert!(std::time::Instant::now() < deadline, "a child of the fake guardian never ran its program");
+        std::thread::sleep(Duration::from_millis(5));
+      }
+    }
+    (guardian, started)
+  }
+
+  /// A host of the user in `slot`, which `[slot] ignore` declares
+  pub(crate) fn host(&self, slot: &str) -> Killed {
+    test_utils::session::spawn_in_session(std::process::Command::new(self.program("fake-host")).arg("30").current_dir(slot))
+  }
+}
+
+/// A guardian that ends its router on SIGTERM, as a guardian ends the group of its child; the router ignores SIGTERM,
+/// so only the end of the guardian ends it
+#[cfg(unix)]
+pub(crate) const GUARDIAN_WITH_ROUTER: &str = "trap '' TERM; \"$ROUTER\" 30 & child=$!; trap 'kill -HUP $child; exit 0' TERM; : > \"$READY\"; wait";
+
+/// A fixture whose main worktree declares the fake tool in `[slot]`
+#[cfg(unix)]
+fn declaring_fixture() -> Fixture {
+  let fixture = Fixture::new();
+  std::fs::write(fixture.repo.path().join(".branchdeck.toml"), SLOT_TABLE).unwrap();
+  fixture
+}
+
+/// The `pid` and `rule` of each server of `stopped_servers`, by pid
+#[cfg(unix)]
+fn stopped_rules(returned: &Value) -> Vec<(u64, Option<String>)> {
+  let mut servers: Vec<(u64, Option<String>)> = returned["stopped_servers"]
+    .as_array()
+    .unwrap_or_else(|| panic!("{returned}"))
+    .iter()
+    .map(|server| (server["pid"].as_u64().unwrap(), server["rule"].as_str().map(str::to_string)))
+    .collect();
+  servers.sort();
+  servers
+}
+
+/// The return asks the server that `[slot] servers` of the main worktree declares to exit with SIGTERM, only the guardian
+/// and not the router below it, which ends with the guardian; it waits for both and names them with their rule. A host
+/// that `[slot] ignore` declares keeps no slot busy and gets no signal
+#[cfg(unix)]
+#[test_log::test]
+fn a_return_stops_the_declared_servers_of_the_slot_and_leaves_an_ignored_daemon() {
+  let fixture = declaring_fixture();
+  let path = path_of(&fixture.get(&[]));
+  let tool = FakeTool::new();
+  let (mut guardian, started) = tool.guardian(&path, GUARDIAN_WITH_ROUTER);
+  let router = sync_utils::process_scan::descendants(guardian.id(), started).unwrap()[0];
+  let mut host = tool.host(&path);
+  let (_, status) = fixture.run(&["lease", "status", "--processes"]);
+  let mut listed: Vec<(u64, String, String)> = status["slots"][0]["processes"]
+    .as_array()
+    .unwrap_or_else(|| panic!("{status}"))
+    .iter()
+    .map(|process| {
+      (
+        process["pid"].as_u64().unwrap(),
+        process["kind"].as_str().unwrap().to_string(),
+        process["rule"].as_str().unwrap().to_string(),
+      )
+    })
+    .collect();
+  listed.sort();
+  let mut expected = vec![
+    (u64::from(guardian.id()), "slot_server".to_string(), "fake-guardian".to_string()),
+    (u64::from(router.pid), "slot_server".to_string(), "fake-router".to_string()),
+    (u64::from(host.id()), "ignored".to_string(), "fake-host".to_string()),
+  ];
+  expected.sort();
+  assert_eq!(listed, expected);
+  let returned = fixture.give_back(&path);
+  let mut expected = vec![
+    (u64::from(guardian.id()), Some("fake-guardian".to_string())),
+    (u64::from(router.pid), Some("fake-router".to_string())),
+  ];
+  expected.sort();
+  assert_eq!(stopped_rules(&returned), expected);
+  assert_eq!(guardian.wait().unwrap().code(), Some(0), "the guardian ended on its SIGTERM");
+  assert!(host.try_wait().unwrap().is_none(), "an ignored daemon gets no signal");
+  assert_eq!(states(&fixture.status())[0].1, "free");
+}
+
+/// A process below a declared server that no rule declares (a build the server runs) keeps the slot busy, and the
+/// return signals nothing; the refusal names the declared servers as `slot_server`
+#[cfg(unix)]
+#[test_log::test]
+fn the_work_of_a_declared_server_keeps_the_slot_busy_and_nothing_is_signalled() {
+  let fixture = declaring_fixture();
+  let path = path_of(&fixture.get(&[]));
+  let tool = FakeTool::new();
+  let (mut guardian, started) = tool.guardian(&path, "sleep 30 & : > \"$READY\"; wait");
+  let work = sync_utils::process_scan::descendants(guardian.id(), started).unwrap()[0];
+  wait_for_exec(work.pid, "sleep");
+  let (exit_code, output) = fixture.run_in(Path::new(&path), &["lease", "return"]);
+  assert_error(&output, exit_code, (4, "slot_busy"));
+  let mut expected = vec![(u64::from(guardian.id()), "slot_server".to_string()), (u64::from(work.pid), "holder".to_string())];
+  expected.sort();
+  assert_eq!(busy_kinds(&output), expected);
+  assert_eq!(
+    output["error"]["processes"]
+      .as_array()
+      .unwrap()
+      .iter()
+      .find(|process| process["kind"] == "slot_server")
+      .unwrap()["rule"],
+    json!("fake-guardian"),
+    "{output}"
+  );
+  assert!(guardian.try_wait().unwrap().is_none(), "a refusal signals no server");
+  assert_eq!(states(&fixture.status())[0].1, "ready");
+}
+
+/// A declared server that ignores SIGTERM keeps the slot busy as `slot_server`, and one that a supervisor starts again
+/// as the old one ends is found by the scan after the stop: the return refuses rather than frees a slot it works in
+#[cfg(unix)]
+#[test_log::test]
+fn a_declared_server_that_does_not_exit_or_comes_back_keeps_the_slot_busy() {
+  let fixture = declaring_fixture();
+  let path = path_of(&fixture.get(&[]));
+  let tool = FakeTool::new();
+  let (stubborn, started) = tool.guardian(&path, "trap '' TERM; \"$ROUTER\" 30 & : > \"$READY\"; wait");
+  let router = sync_utils::process_scan::descendants(stubborn.id(), started).unwrap()[0];
+  let output = refused_with_a_short_server_stop(&fixture, &path);
+  let mut expected = vec![(u64::from(stubborn.id()), "slot_server".to_string()), (u64::from(router.pid), "slot_server".to_string())];
+  expected.sort();
+  assert_eq!(busy_kinds(&output), expected);
+  assert!(output["error"]["message"].as_str().unwrap().contains("did not exit on SIGTERM"), "{output}");
+  sync_utils::process_scan::kill(router.pid, router.started);
+  drop(stubborn);
+
+  // the old router ends with its guardian, and a new one starts in the slot, which outlives them
+  let script =
+    "trap '' TERM; \"$ROUTER\" 30 & child=$!; trap '\"$ROUTER\" 30 </dev/null >/dev/null 2>&1 & echo $! > \"$RESTARTED\"; kill -HUP $child; exit 0' TERM; : > \"$READY\"; wait";
+  let (_guardian, _) = tool.guardian(&path, script);
+  let (exit_code, output) = fixture.run_in(Path::new(&path), &["lease", "return"]);
+  let again: u32 = std::fs::read_to_string(tool.dir.path().join("restarted")).unwrap().trim().parse().unwrap();
+  if let Some(again_started) = sync_utils::process_scan::process_started(again) {
+    sync_utils::process_scan::kill(again, again_started);
+  }
+  assert_error(&output, exit_code, (4, "slot_busy"));
+  assert_eq!(busy_kinds(&output), vec![(u64::from(again), "slot_server".to_string())]);
   assert_eq!(states(&fixture.status())[0].1, "ready");
 }
 
@@ -1806,6 +2013,24 @@ fn a_get_stops_the_bazel_server_of_a_free_slot_and_leases_it() {
     "{third}"
   );
   assert_eq!(states(&fixture.status())[0], (first, "free".to_string()));
+}
+
+/// A get stops a server that `[slot] servers` declares in a free slot as it stops a Bazel server, and leases the slot;
+/// a daemon that `[slot] ignore` declares keeps no free slot busy
+#[cfg(unix)]
+#[test_log::test]
+fn a_get_stops_the_declared_server_of_a_free_slot_and_leases_it() {
+  let fixture = declaring_fixture();
+  let first = path_of(&fixture.get(&[]));
+  fixture.give_back(&first);
+  let tool = FakeTool::new();
+  let (mut guardian, _) = tool.guardian(&first, GUARDIAN_WITH_ROUTER);
+  let mut host = tool.host(&first);
+  let second = fixture.get(&[]);
+  assert_eq!((path_of(&second), &second["reused"]), (first, &json!(true)), "{second}");
+  assert!(stopped_rules(&second).contains(&(u64::from(guardian.id()), Some("fake-guardian".to_string()))), "{second}");
+  assert_eq!(guardian.wait().unwrap().code(), Some(0), "the guardian ended on its SIGTERM");
+  assert!(host.try_wait().unwrap().is_none(), "an ignored daemon gets no signal");
 }
 
 /// A process in the slot that runs in the process group of bd (the `jq` of `brd lease return | jq`, the `caffeinate` of

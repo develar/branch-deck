@@ -312,13 +312,18 @@ pub struct ProcessOutput {
   /// The arguments as one line, at most 200 characters
   pub argv: String,
   /// `bazel_server`: it serves only this worktree, and `brd lease return` stops it itself once no other process is in
-  /// the worktree; `holder`: a command of your own session (a background command of the agent that holds the lease):
-  /// stop it yourself, or `brd lease return --stop-own` ends it, once you no longer need its output; `other`: a process
-  /// of another session, wait until it is done
+  /// the worktree; `slot_server`: a daemon that `[slot] servers` of `.branchdeck.toml` declares, which the return stops
+  /// as it stops a Bazel server; `ignored`: a daemon that `[slot] ignore` declares, which keeps no worktree busy;
+  /// `holder`: a command of your own session (a background command of the agent that holds the lease): stop it
+  /// yourself, or `brd lease return --stop-own` ends it, once you no longer need its output; `other`: a process of
+  /// another session, wait until it is done, and never kill it
   pub kind: ProcessKind,
   /// The `--workspace_directory` of a Bazel server
   #[serde(skip_serializing_if = "Option::is_none")]
   pub workspace: Option<String>,
+  /// The rule of `[slot]` that declares a `slot_server` or an `ignored` process: its program and first arguments
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub rule: Option<String>,
   /// Why a Bazel server that still runs was not asked to exit (Windows): its `bazel shutdown` could not run, as with
   /// no `bazel` on the `PATH`, or failed; the message names the program and the error
   #[serde(skip_serializing_if = "Option::is_none")]
@@ -329,6 +334,8 @@ pub struct ProcessOutput {
 #[serde(rename_all = "snake_case")]
 pub enum ProcessKind {
   BazelServer,
+  SlotServer,
+  Ignored,
   Holder,
   Other,
 }

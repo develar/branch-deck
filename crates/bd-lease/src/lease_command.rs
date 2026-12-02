@@ -21,7 +21,7 @@ use lease_pool::idle_changes::Preserved;
 use lease_pool::landed_work::{LandedCheck, LandedCommit, Proof};
 use lease_pool::lease::{
   Adopted, BusyProcess, CreatedBy, GetStep, IdleCheck, IdleLease, IdleSkip, IdleStatus, Lease, LeaseAdoptParams, LeaseCleanParams, LeaseGetParams, LeaseGot, LeaseHome,
-  LeaseReclaimParams, LeaseRefusal, LeaseReturnParams, PATH_LIMIT, Pool, Reclaimed, ReclaimedLease, SkipReason, SlotState, StatusScan, StoppedServer, canonical_path,
+  LeaseReclaimParams, LeaseRefusal, LeaseReturnParams, PATH_LIMIT, Pool, Reclaimed, ReclaimedLease, SkipReason, SlotRule, SlotState, StatusScan, StoppedServer, canonical_path,
   lease_adopt_core, lease_clean_core, lease_get_core, lease_reclaim_core, lease_return_core, lease_status_core, pool_dir, ready_slot_at, rebind_before_write, reclaimed_refusal,
 };
 use lease_pool::lease_clean::{CleanOverrides, Cleaned, RETURN_CARGO_LOCK_WAIT, parse_age};
@@ -901,14 +901,15 @@ pub(crate) fn processes_output(processes: &[BusyProcess]) -> Vec<ProcessOutput> 
       pid: process.pid,
       command: process.name.clone(),
       argv: process.command.clone(),
-      kind: if process.bazel_workspace.is_some() {
-        ProcessKind::BazelServer
-      } else if process.holder {
-        ProcessKind::Holder
-      } else {
-        ProcessKind::Other
+      kind: match (&process.bazel_workspace, &process.slot_rule) {
+        (Some(_), _) => ProcessKind::BazelServer,
+        (None, Some(SlotRule::Server(_))) => ProcessKind::SlotServer,
+        (None, Some(SlotRule::Ignored(_))) => ProcessKind::Ignored,
+        (None, None) if process.holder => ProcessKind::Holder,
+        (None, None) => ProcessKind::Other,
       },
       workspace: process.bazel_workspace.clone(),
+      rule: process.slot_rule.as_ref().map(|(SlotRule::Server(rule) | SlotRule::Ignored(rule))| rule.clone()),
       stop_error: process.stop_error.clone(),
     })
     .collect()
@@ -921,6 +922,8 @@ fn stopped_output(servers: &[StoppedServer]) -> Vec<StoppedServerOutput> {
       pid: server.pid,
       workspace: server.workspace.clone(),
       output_base: server.output_base.clone(),
+      rule: server.rule.clone(),
+      argv: server.command.clone(),
     })
     .collect()
 }
@@ -1145,6 +1148,10 @@ pub struct LeaseReturnOutput {
   /// Why the rules could not be read; the return succeeded anyway
   #[serde(skip_serializing_if = "Option::is_none")]
   pub clean_error: Option<String>,
+  /// Why `[slot]` of `.branchdeck.toml` in the main worktree declared no server and no ignored process: it does not
+  /// parse; the return went on as without the table
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub config_warning: Option<String>,
   /// The branch HEAD was on; HEAD is detached now, the branch stays
   #[serde(skip_serializing_if = "Option::is_none")]
   pub detached_branch: Option<String>,
@@ -1200,11 +1207,19 @@ pub(crate) fn cleaned_output(cleaned: &[Cleaned]) -> Vec<CleanedOutput> {
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct StoppedServerOutput {
   pub pid: u32,
-  /// Its `--workspace_directory`: the worktree or a directory in it
+  /// Its `--workspace_directory`: the worktree or a directory in it; of a server that `[slot] servers` declares, its
+  /// working directory
   pub workspace: String,
   /// Its `--output_base`
   #[serde(skip_serializing_if = "Option::is_none")]
   pub output_base: Option<String>,
+  /// The rule of `[slot] servers` of `.branchdeck.toml` that declares it: its program and first arguments; none for a
+  /// Bazel server
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub rule: Option<String>,
+  /// The arguments of a declared server as one line, at most 200 characters
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub argv: Option<String>,
 }
 
 /// A command of your own session that `brd lease return --stop-own` ended
@@ -1362,6 +1377,7 @@ pub fn lease_return_after_pick(context: &LeaseContext, args: &LeaseReturnArgs, p
     removed: returned.removed.clone(),
     cleaned: cleaned_output(&returned.cleaned),
     clean_error: returned.clean_error.clone(),
+    config_warning: returned.config_warning.clone(),
     detached_branch: returned.detached_branch.clone(),
     notes: returned.notes.as_ref().map(|notes| notes.dir.to_string_lossy().into_owned()),
     cancelled_runs: cancelled_runs_output(&returned.host_runs),
@@ -1931,10 +1947,11 @@ pub(crate) fn refusal_error(refusal: &LeaseRefusal) -> CliError {
         processes: processes_output(processes),
         ..ErrorExtra::default()
       }));
-      // only commands of the session that returns: the return that ends them is the next step
+      // only commands of the session that returns, beside the servers the return stops and the processes `[slot]`
+      // ignores: the return that ends them is the next step
       if let LeaseRefusal::SlotBusy { path, .. } = refusal
-        && !processes.is_empty()
-        && processes.iter().all(|process| process.holder)
+        && processes.iter().any(|process| process.holder)
+        && processes.iter().all(|process| process.holder || process.is_server() || process.is_ignored())
       {
         error.push_next_step(NextStep::new(format!("brd lease return --workspace {} --stop-own", shell_word(path)), false));
       }

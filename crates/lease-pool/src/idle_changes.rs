@@ -13,9 +13,10 @@
 use crate::lease::{DirtyCheck, FileStat, IdleCheck, Lease, SlotMark, slot_servers};
 use crate::lease_clean::parse_age;
 use crate::lease_notes::{LeaseNotes, NotesRoots, notes_keep, now_seconds, write_preserved};
+use crate::slot_config::SlotConfig;
 use anyhow::{Result, bail};
 use git_executor::git_command_executor::GitCommandExecutor;
-use git_ops::lease_slot::{LeaseConfig, PreserveRefusal, SlotChange, preserve_refusal, preserve_slot_changes, slot_change_entries};
+use git_ops::lease_slot::{LeaseConfig, PreserveRefusal, SlotChange, linked_worktree, preserve_refusal, preserve_slot_changes, slot_change_entries};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 use std::time::{Duration, UNIX_EPOCH};
@@ -227,7 +228,8 @@ fn proven(
   }
   // a session that came back meanwhile keeps its lease: the status would call it busy, and no busy lease is returned
   let scan = ProcessScan::scan();
-  let (_, others) = slot_servers(&scan, slot);
+  let config = linked_worktree(slot).map_or_default(|worktree| SlotConfig::of_pool(&worktree.git_common_dir).0);
+  let (_, others) = slot_servers(&scan, slot, &config);
   if let Some(process) = others.first() {
     bail!("A process of another session works in {path} ({}, pid {})", process.name, process.pid);
   }

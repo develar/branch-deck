@@ -25,11 +25,12 @@ use crate::lease_clean::{Trash, remove_measured, remove_measured_until};
 use crate::lease_notes::{DEFAULT_NOTES_KEEP, ExpiredNotes, NotesRoots, config_pool_dir, expire_notes, held_leases, notes_keep};
 use crate::output_bases::{OutputBase, orphans, output_bases, output_user_roots};
 use crate::shrink::{next_free, shrink_order};
+use crate::slot_config::SlotConfig;
 use anyhow::{Result, anyhow};
 use git_executor::git_command_executor::GitCommandExecutor;
 use git_ops::lease_slot::{LEASE_NOTES_DIR, LeaseConfig, forget_slot, lease_config};
 use git_ops::revs::RepositoryDirs;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -401,9 +402,18 @@ pub fn evict_core(git_executor: &GitCommandExecutor, params: &EvictParams<'_>) -
     .collect();
   let slots: Vec<&[Slot]> = stores.iter().map(|(_, store)| store.slots.as_slice()).collect();
   let volume = Volume::of(params.volume);
+  // the processes each pool declares in its slots, by the path of the slot
+  let configs: Vec<SlotConfig> = stores.iter().map(|(pool, _)| SlotConfig::of_pool(&pool.git_common_dir).0).collect();
+  let config_of: HashMap<&str, &SlotConfig> = stores
+    .iter()
+    .zip(&configs)
+    .flat_map(|((_, store), config)| store.slots.iter().map(move |slot| (slot.path.as_str(), config)))
+    .collect();
+  let undeclared = SlotConfig::default();
   let present = |slot: &Slot| {
     let path = Path::new(&slot.path);
-    path.is_dir() && volume.holds(path) && slot_servers(&scan, path).1.is_empty()
+    let config = config_of.get(slot.path.as_str()).copied().unwrap_or(&undeclared);
+    path.is_dir() && volume.holds(path) && slot_servers(&scan, path, config).1.is_empty()
   };
   let own = PathBuf::from(canonical_path(Path::new(&params.trim.repository.git_common_dir)));
   let kept = stores
@@ -498,10 +508,11 @@ pub(crate) fn remove_unfinished_slots(
     }
   };
   let (mut removed, mut skipped) = (Vec::new(), Vec::new());
-  // a slot with a process in it stays before the step names the removals; one with only its Bazel servers goes with them
+  let (config, _) = SlotConfig::of_pool(&git_common_dir);
+  // a slot with a process in it stays before the step names the removals; one with only its servers goes with them
   let mut unfinished = Vec::new();
   for slot in store.slots.iter().filter(|slot| is_unfinished(slot) && Path::new(&slot.path).is_dir()) {
-    let (_, others) = slot_servers(scan, Path::new(&slot.path));
+    let (_, others) = slot_servers(scan, Path::new(&slot.path), &config);
     if others.is_empty() {
       unfinished.push(slot);
     } else {
@@ -582,7 +593,8 @@ impl SlotRemoval<'_> {
         reason: SkipReason::Busy { processes },
       })
     };
-    let (servers, others) = slot_servers(self.scan, Path::new(&slot.path));
+    let (config, _) = SlotConfig::of_pool(self.git_common_dir);
+    let (servers, others) = slot_servers(self.scan, Path::new(&slot.path), &config);
     if !others.is_empty() {
       return Removal::Skipped(busy(busy_processes(&others)));
     }
@@ -614,7 +626,7 @@ impl SlotRemoval<'_> {
       }
     }
     let servers: Vec<_> = servers.iter().collect();
-    let ServerStop { running, .. } = stop_servers(&servers, self.params.bazel, self.params.server_timeout);
+    let ServerStop { running, .. } = stop_servers(&servers, &config, self.params.bazel, self.params.server_timeout);
     if !running.is_empty() {
       release_marker(pool, timeout, &slot.path, &marker.id);
       return Removal::Skipped(busy(running));

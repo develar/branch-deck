@@ -2,6 +2,7 @@ use crate::bazel_servers::{find_program, servers_by_output_base, shutdown};
 #[cfg(windows)]
 use crate::lease::LeaseRefusal;
 use crate::lease::{slot_servers, stop_servers};
+use crate::slot_config::SlotConfig;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -105,7 +106,7 @@ fn a_server_is_told_by_the_pid_file_of_the_output_base_its_bazel_out_link_leads_
     assert_eq!(found[0].output_base(), Some(display_path(&server.output_base).as_str()), "{workspace:?}");
     assert_eq!(found[0].started, process_started(server.pid()), "{workspace:?}");
 
-    let (servers, others) = slot_servers(&ProcessScan::Unavailable, &server.slot);
+    let (servers, others) = slot_servers(&ProcessScan::Unavailable, &server.slot, &SlotConfig::default());
     assert_eq!(servers, found, "without a scan the slot's servers are told by their output base");
     assert_eq!(others, Vec::<&ProcessInfo>::new());
   }
@@ -193,7 +194,7 @@ fn the_stop_of_a_server_told_by_its_output_base_names_it_stopped() {
     EnvVars::set(&[("PATH", path.as_os_str()), ("PATHEXT", OsStr::new(".COM;.EXE;.BAT;.CMD"))])
   };
 
-  let stop = stop_servers(&found.iter().collect::<Vec<_>>(), None, Duration::from_secs(60));
+  let stop = stop_servers(&found.iter().collect::<Vec<_>>(), &SlotConfig::default(), None, Duration::from_secs(60));
   assert_eq!(stop.running, Vec::new());
   let stopped = stop.stopped;
   assert_eq!(stopped.iter().map(|stopped| stopped.pid).collect::<Vec<_>>(), [server.pid()]);
@@ -235,7 +236,12 @@ fn a_server_that_does_not_exit_when_asked_is_not_stopped() {
   let found = servers_by_output_base(&server.slot);
   assert_eq!(found.len(), 1);
 
-  let stop = stop_servers(&found.iter().collect::<Vec<_>>(), bazel.as_deref().map(Path::as_os_str), Duration::from_millis(300));
+  let stop = stop_servers(
+    &found.iter().collect::<Vec<_>>(),
+    &SlotConfig::default(),
+    bazel.as_deref().map(Path::as_os_str),
+    Duration::from_millis(300),
+  );
   assert_eq!(stop.stopped, Vec::new());
   assert_eq!(
     stop.running.iter().map(|running| (running.pid, running.stop_error.clone())).collect::<Vec<_>>(),
@@ -276,7 +282,7 @@ fn a_server_whose_bazel_shutdown_cannot_run_or_fails_is_named_running_with_why()
   let failing = failing_bazel(scripts.path());
   let no_bazel = EnvVars::set(&[("PATH", scripts.path().join("empty").as_os_str())]);
 
-  let stop = stop_servers(&found, None, Duration::from_secs(60));
+  let stop = stop_servers(&found, &SlotConfig::default(), None, Duration::from_secs(60));
   drop(no_bazel);
   assert_eq!(stop.stopped, Vec::new());
   assert_eq!(stop.running.iter().map(|running| running.pid).collect::<Vec<_>>(), [server.pid()]);
@@ -288,7 +294,7 @@ fn a_server_whose_bazel_shutdown_cannot_run_or_fails_is_named_running_with_why()
   };
   assert!(refusal.to_string().contains(&error), "{refusal}");
 
-  let stop = stop_servers(&found, Some(failing.as_os_str()), Duration::from_secs(60));
+  let stop = stop_servers(&found, &SlotConfig::default(), Some(failing.as_os_str()), Duration::from_secs(60));
   assert_eq!(stop.stopped, Vec::new());
   assert_names_the_failing_bazel(stop.running[0].stop_error.as_deref().unwrap(), &failing);
   assert!(server.child.try_wait().unwrap().is_none(), "the server still runs");
@@ -333,7 +339,7 @@ fn the_bazel_shutdowns_of_the_servers_run_side_by_side() {
 
   // a limit no healthy run reaches: of two shutdowns one after the other, the first waits for the second until its
   // timeout kills it
-  let stop = stop_servers(&found.iter().collect::<Vec<_>>(), Some(script.as_os_str()), Duration::from_mins(2));
+  let stop = stop_servers(&found.iter().collect::<Vec<_>>(), &SlotConfig::default(), Some(script.as_os_str()), Duration::from_mins(2));
   assert_eq!(stop.running, Vec::new());
   let mut stopped: Vec<u32> = stop.stopped.iter().map(|stopped| stopped.pid).collect();
   stopped.sort_unstable();

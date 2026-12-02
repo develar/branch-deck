@@ -13,6 +13,7 @@ targets:
   - crates/domain-types/src/error.rs
   - crates/bd-cli/src/schema.rs
   - crates/lease-pool/src/lease.rs
+  - crates/lease-pool/src/slot_config.rs
   - crates/lease-pool/src/host_cancel.rs
   - crates/lease-pool/src/get_queue.rs
   - crates/lease-pool/src/landed_work.rs
@@ -2019,16 +2020,114 @@ one, a return under a running server could never pass, the trap agents fell into
   [@test] crates/bd-lease/src/lease_test.rs (`a_return_stops_the_bazel_servers_of_the_slot`)
   [@test] crates/sync-utils/src/process_scan_test.rs (`the_argv_comes_from_the_procargs_buffer_without_the_environment`)
 
+### Requirement: Return: The repository declares the daemons of a slot
+
+A repository MAY declare the daemons of its tools in a slot in `[slot]` of `.branchdeck.toml`: `servers`, which serve
+only the slot, and `ignore`, which keep no slot busy. A rule `{ program = "<file name>", args = [...] }` MUST match a
+process whose `argv[0]` has that file name (its command name without an argv) and whose other arguments start with
+`args`, never a pattern of the command line. A process with a controlling terminal or an unknown start MUST match no
+rule.
+
+#### Scenario: A rule matches the program and its first arguments
+- **GIVEN** `servers = [{ program = "language-daemon", args = ["guardian"] }]`
+- **WHEN** a process runs `/opt/tools/bin/language-daemon guardian -- …`, another runs `language-daemon embedded`, and
+  a third is `rg '/language-daemon guardian ' .`
+- **THEN** only the first is a server of the slot
+  [@test] crates/lease-pool/src/slot_config_test.rs (`a_rule_matches_the_file_name_of_the_program_and_the_first_arguments_never_a_text_of_the_line`)
+
+#### Scenario: A shell of the user
+- **WHEN** a process that a rule names has a controlling terminal, or its start is unknown
+- **THEN** no rule declares it
+  [@test] crates/lease-pool/src/slot_config_test.rs (`a_process_with_a_terminal_or_without_a_known_start_is_never_declared`)
+
+### Requirement: Return: The daemons of a slot are read from the main worktree
+
+The `[slot]` table MUST be read from the main worktree of the repository of the pool, never from a slot, whose file the
+last lease may have changed; a bare repository declares nothing. A table that does not parse (an unknown key, a rule
+that is no table, a `program` with a directory) MUST declare nothing, the return naming why in `config_warning`; the
+`[lease]` rules stay in force, and another table stays unread.
+
+#### Scenario: Where the table is read
+- **WHEN** `.branchdeck.toml` of the main worktree has `[slot]` beside `[lease]`, or a `[slot]` that does not parse
+- **THEN** the first declares its rules and the `[lease]` rules stay in force; the second declares nothing, with the
+  reason as the warning
+  [@test] crates/lease-pool/src/slot_config_test.rs (`the_slot_table_declares_servers_and_ignored_processes_beside_the_lease_rules`, `an_unknown_key_or_a_program_with_a_directory_is_an_error`, `the_table_is_read_from_the_main_worktree_of_the_pool_and_one_that_does_not_parse_declares_nothing`)
+
+### Requirement: Return: A return stops the servers the repository declares
+
+The return, the get of a free slot, the takeover, the reclaim and the trim MUST stop a process of the slot that
+`[slot] servers` declares as a Bazel server of it: SIGTERM once nothing else refuses, while its pid has the start of
+the scan, a wait of up to 30 s for every declared server, its `rule` and `argv` in `stopped_servers`. Only one whose
+parent is no declared server MUST be signalled. A process below it that no rule declares MUST keep the slot busy.
+
+#### Scenario: A guardian with its router
+- **WHEN** a declared guardian with a declared router below it works in the slot, and nothing else refuses the return
+- **THEN** the return signals the guardian, which ends the router, names both in `stopped_servers` with their rules,
+  and frees the slot
+  [@test] crates/bd-lease/src/lease_test.rs (`a_return_stops_the_declared_servers_of_the_slot_and_leaves_an_ignored_daemon`)
+
+#### Scenario: The work of a declared server
+- **WHEN** a process that no rule declares runs below a declared server in the slot
+- **THEN** the return refuses as `slot_busy`, the server `kind: slot_server`, and no process is signalled
+  [@test] crates/bd-lease/src/lease_test.rs (`the_work_of_a_declared_server_keeps_the_slot_busy_and_nothing_is_signalled`)
+
+#### Scenario: A declared server that does not exit
+- **WHEN** a declared server ignores SIGTERM
+- **THEN** the return refuses as `slot_busy` after the wait, each server `kind: slot_server`, the message saying it did
+  not exit on SIGTERM
+  [@test] crates/bd-lease/src/lease_test.rs (`a_declared_server_that_does_not_exit_or_comes_back_keeps_the_slot_busy`)
+
+#### Scenario: A free slot
+- **WHEN** a get reuses a free slot, or a trim deletes one, with a declared server and an ignored daemon in it
+- **THEN** it stops the server and leases or deletes the slot; the daemon gets no signal
+  [@test] crates/bd-lease/src/lease_test.rs (`a_get_stops_the_declared_server_of_a_free_slot_and_leases_it`)
+  [@test] crates/bd-lease/src/trim_test.rs (`a_free_slot_with_only_declared_daemons_in_it_goes`)
+
+### Requirement: Return: An ignored daemon keeps no slot busy
+
+A process that `[slot] ignore` declares MUST keep no slot busy and MUST never be signalled. A listing of the processes
+of a slot (`brd lease status --processes`, a refusal) MUST name it `kind: ignored`, and a declared server `kind:
+slot_server`, each with its `rule`. Without a process scan (Windows) no declared process is found.
+
+#### Scenario: An ignored host
+- **WHEN** a host of the user that `[slot] ignore` declares works in the slot beside a declared server
+- **THEN** `brd lease status --processes` names it `ignored` and the server `slot_server`, and the return frees the
+  slot and leaves the host running
+  [@test] crates/bd-lease/src/lease_test.rs (`a_return_stops_the_declared_servers_of_the_slot_and_leaves_an_ignored_daemon`)
+
+### Requirement: Return: A return scans the slot again after it stopped servers
+
+A return that stopped a server of the slot MUST scan the processes once more before it acts on the slot, and refuse as
+`slot_busy` with any process there but an ignored one: a supervisor may start a server again as it ends, and the reset
+of the slot would run under it.
+
+#### Scenario: A server that comes back
+- **WHEN** a declared server ends on SIGTERM and another one starts in the slot as it ends
+- **THEN** the return refuses as `slot_busy`, naming the new one `kind: slot_server`, and the lease stays `ready`
+  [@test] crates/bd-lease/src/lease_test.rs (`a_declared_server_that_does_not_exit_or_comes_back_keeps_the_slot_busy`)
+
 ### Requirement: Return: A return signals no other process
 
-The return MUST NOT signal any other process: any other process in the slot refuses as `slot_busy` before a server is
-signalled, and the message says that the return stops the servers itself. Only `--stop-own` MUST end a process, and
-only a command of the holder. A server that does not exit MUST keep the slot busy (`slot_busy`, the message saying it
-did not exit on SIGTERM, on `bazel shutdown` on Windows).
+The return MUST NOT signal any other process than the servers of the slot (its Bazel servers and the roots of `[slot]
+servers`): any other process in the slot refuses as `slot_busy` before a server is signalled, and the message says
+that the return stops the servers itself. Only `--stop-own` MUST end a process, and only a command of the holder. A
+server that does not exit MUST keep the slot busy (`slot_busy`, the message saying it did not exit on SIGTERM, on
+`bazel shutdown` on Windows).
 
 #### Scenario: Another process and a server that does not exit
 - **WHEN** another process is in the slot, or a server does not exit within 30 s
 - **THEN** the return refuses as `slot_busy`, and no other process is signalled
+  [@test] crates/bd-lease/src/lease_test.rs (`a_return_signals_no_other_process_and_a_server_that_does_not_exit_keeps_the_slot_busy`)
+
+### Requirement: Return: A refusal names where a daemon of the slot is declared
+
+When a process that is no command of the holder, no server and not ignored keeps the slot busy, the message MUST say
+that a daemon that serves only the slot is declared in `[slot]` of `.branchdeck.toml` in the main worktree, to ask the
+user, and never to kill it.
+
+#### Scenario: A process of another session
+- **WHEN** a process of another session is in the slot
+- **THEN** the message names `[slot]` and tells to ask the user, never to kill it
   [@test] crates/bd-lease/src/lease_test.rs (`a_return_signals_no_other_process_and_a_server_that_does_not_exit_keeps_the_slot_busy`)
 
 ### Requirement: Return: A command of the holder is told from another session's
@@ -2054,9 +2153,9 @@ session.
 
 ### Requirement: Return: A slot busy only with commands of the holder names the return that ends them
 
-A `slot_busy` of a return whose processes are all commands of the holder (`kind: holder`) MUST name
-`brd lease return --workspace <slot> --stop-own` as the first of `next_steps`; with a process of another session it
-MUST name none.
+A `slot_busy` of a return whose processes are commands of the holder (`kind: holder`) beside only servers of the slot
+and ignored processes MUST name `brd lease return --workspace <slot> --stop-own` as the first of `next_steps`; with a
+process of another session it MUST name none.
 
 #### Scenario: Only commands of the holder
 - **WHEN** a background command of the holder is the only process in the slot, and the return runs without `--stop-own`
@@ -2090,7 +2189,8 @@ in `stopped_processes` [{`pid`, `command`, `argv`}]. With a process of another s
 ### Requirement: Return: Without a process scan the servers are found by their output base
 
 Where no process scan runs (Windows), the return, the get of a free slot, the takeover and the reclaim MUST find the
-Bazel servers of the slot by their output base; other processes MUST stay unchecked (`processes_checked: false`).
+Bazel servers of the slot by their output base; other processes MUST stay unchecked (`processes_checked: false`), and
+no server that `[slot] servers` declares is found.
 
 #### Scenario: A server told by its output base
 - **GIVEN** a workspace that is the slot or a directory right in it with `MODULE.bazel`, `WORKSPACE.bazel` or

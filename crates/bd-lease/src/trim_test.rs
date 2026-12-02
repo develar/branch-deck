@@ -6,7 +6,7 @@
 use crate::disk_command::{LeaseDiskArgs, lease_disk_reporting};
 use crate::lease_command::LeaseContext;
 #[cfg(unix)]
-use crate::lease_test::busy_in;
+use crate::lease_test::{FakeTool, GUARDIAN_WITH_ROUTER, SLOT_TABLE, busy_in};
 use crate::lease_test::{Fixture, path_of, slot_path, states};
 use bd_cli::fixture_test::{assert_error, canonical, git, repo_on_baseline, run_json};
 use git_ops::lease_slot::STATE_DIR;
@@ -174,6 +174,24 @@ fn a_free_slot_with_a_process_in_it_stays_and_the_next_one_goes() {
   assert!(Path::new(first).is_dir());
   assert!(trim.base("slot-1").is_dir());
   assert_eq!(states(&trim.fixture.status()), [(first.clone(), "free".to_string())]);
+}
+
+/// A free slot with only a server that `[slot] servers` declares, or a daemon that `[slot] ignore` declares, in it goes:
+/// the trim stops the server as it stops a Bazel server, and leaves the daemon unsignalled
+#[cfg(unix)]
+#[test_log::test]
+fn a_free_slot_with_only_declared_daemons_in_it_goes() {
+  let trim = TrimFixture::new();
+  std::fs::write(trim.fixture.repo.path().join(".branchdeck.toml"), SLOT_TABLE).unwrap();
+  let [first, second, third] = &trim.slots;
+  let tool = FakeTool::new();
+  let (mut guardian, _) = tool.guardian(first, GUARDIAN_WITH_ROUTER);
+  let mut host = tool.host(second);
+  let output = trim.trim(&["--max", "1"]);
+  assert_eq!(TrimFixture::named(&output, "removed"), [first.clone(), second.clone()], "{output}");
+  assert_eq!(guardian.wait().unwrap().code(), Some(0), "the guardian ended on its SIGTERM");
+  assert!(host.try_wait().unwrap().is_none(), "an ignored daemon gets no signal");
+  assert_eq!(states(&trim.fixture.status()), [(third.clone(), "free".to_string())]);
 }
 
 /// Below a minimum no volume has, a get's trim keeps the free slots past the limit, each with its output base, and
