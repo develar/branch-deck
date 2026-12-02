@@ -1,5 +1,28 @@
 # Changelog
 
+## [1.37.0](https://github.com/develar/branch-deck/compare/v1.36.0...v1.37.0) (2026-12-02)
+
+
+### Features
+
+* **bd:** Take Out of Stack takes one branch out of its stack, and one "Stack ›" gathers the stack items of the branch menu ([3bb400b](https://github.com/develar/branch-deck/commit/3bb400b04568095aa2eb882b68e9c8cf233e1c39))
+
+
+### Bug Fixes
+
+* **brd-host:** the note of a forgotten pin is removed through fs_retry, as the scan of removals asks ([8f74ebd](https://github.com/develar/branch-deck/commit/8f74ebd65e4802861f64f4eb934cf9948a91a7ae))
+* **ci:** the guard of rust:affected reads only the paths git knows, and a Windows build imports REBUILDING_NOTE only in its unix test ([74759bb](https://github.com/develar/branch-deck/commit/74759bbf6dfcb9538bb510c74051dc8aa3cc50ba))
+* **test:** the fill tests of host slots assert on Windows that a volume without measured free space adds no slot past hostSlots ([5b1e271](https://github.com/develar/branch-deck/commit/5b1e271a0cebe78f24483f1108e0493e0599e604))
+* **test:** the Windows branch of the fill tests of host slots is one helper, not a clone jscpd fails ([6524940](https://github.com/develar/branch-deck/commit/65249403f843b9b4b7e97fd1d05d29b0ab29c1f6))
+* **trial-check:** the app's search of a conflict fix fixes the conflicts only and reads no dangling reference ([3c94302](https://github.com/develar/branch-deck/commit/3c943028b3adb6e34f5a2190e4f4d66f5390d1d4))
+* **trial-check:** two private Kotlin functions of two files are no duplicate, and a whole stack is not refused for a use a branch of it changes ([a231498](https://github.com/develar/branch-deck/commit/a231498d336b630cb1bd10cedb6b0c930283b25f))
+
+
+### Performance Improvements
+
+* **model:** a derive decides the next step of each row once, for its node and its Status cell too, and the rare parts of a step view are boxed ([1cfab68](https://github.com/develar/branch-deck/commit/1cfab683fae9c29d1fc62332e8e570daae3de1dd))
+* **test:** sha2 builds optimized in the dev profile, so a serve of a test hashes its 50 MB binary in 25 ms, not 500 ([b7c765c](https://github.com/develar/branch-deck/commit/b7c765cab89b8857a71d8bd04ceb6ae9629d93e3))
+
 ## [1.36.0](https://github.com/develar/branch-deck/compare/v1.35.0...v1.36.0) (2026-12-02)
 
 
