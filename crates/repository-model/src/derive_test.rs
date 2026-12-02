@@ -1646,8 +1646,8 @@ fn a_view_of_another_table_leaves_pending_the_branches_built_on_one_it_does_not_
     "{stack:?}"
   );
   assert_eq!(
-    stack.rest,
-    Some(WholeStackRest {
+    stack.rest.as_deref(),
+    Some(&WholeStackRest {
       members: names(&["air-child"]),
       commit_count: 2,
       landed: names(&["air"]),
@@ -1937,7 +1937,7 @@ fn a_push_reads_no_hold_of_what_a_view_of_another_table_says_landed() {
   assert_eq!(steps["notes"].hold.as_ref().map(|hold| hold.kind), Some(HoldKind::Landed));
   // a fix that changes notes: Update Project brings what landed it; grown is no hold of a fix
   assert_eq!(steps["grown"].fix_hold, None);
-  assert!(matches!(steps["notes"].fix_hold, Some(FixHold::Landed { .. })), "{:?}", steps["notes"].fix_hold);
+  assert!(matches!(steps["notes"].fix_hold.as_deref(), Some(FixHold::Landed { .. })), "{:?}", steps["notes"].fix_hold);
 }
 
 /// What the hold of a branch means for a fix that changes it, as the view sends it (`domain_policy::holds::fix_hold`):
@@ -1990,9 +1990,9 @@ fn the_view_says_whether_the_robot_that_holds_a_branch_of_a_fix_lands_it_or_fail
     ..PatronusView::default()
   };
   answer_patronus(&mut facts, 3, view, &table);
-  assert_eq!(merged_robot_steps_of(&state, &facts)["auth"].fix_hold, Some(FixHold::Lands { by: by.clone() }));
+  assert_eq!(merged_robot_steps_of(&state, &facts)["auth"].fix_hold.as_deref(), Some(&FixHold::Lands { by: by.clone() }));
   facts.apply(at(4), FactResult::Failing(Ok(vec!["r".to_string()])));
-  assert_eq!(merged_robot_steps_of(&state, &facts)["auth"].fix_hold, Some(FixHold::Failing { by }));
+  assert_eq!(merged_robot_steps_of(&state, &facts)["auth"].fix_hold.as_deref(), Some(&FixHold::Failing { by }));
 }
 
 /// The whole stack of air: air-child and air-side on air, newest first, the commits of each `<name>-1`, air-child with a
@@ -2285,7 +2285,7 @@ fn the_step_of_a_whole_stack_names_its_own_robot_only_while_it_holds_the_stack_b
   let running = stack_held("air", "whole");
   let hold_of = |status| {
     let (state, facts) = air_stack_session(air_stack_view(&[], Some(running.clone())), vec![whole_robot(status)], &[], false);
-    merged_robot_steps_of(&state, &facts).remove("stack:air").and_then(|step| step.hold)
+    merged_robot_steps_of(&state, &facts).remove("stack:air").and_then(|step| step.hold).map(|hold| *hold)
   };
   assert_eq!(
     hold_of(PatronusRobotStatus::Running),

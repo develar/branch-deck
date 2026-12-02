@@ -29,6 +29,13 @@ pub fn row_status(facts: &NodeFacts<'_>) -> RowStatus {
   status_of(facts, &next_step(&facts.step))
 }
 
+/// The Status cell of the branch of `facts`, whose next step the caller decided already (`next_step(&facts.step)`): a
+/// derive of the view decides each step once
+#[must_use]
+pub fn row_status_of_step(facts: &NodeFacts<'_>, step: &NextStep) -> RowStatus {
+  status_of(facts, step)
+}
+
 /// The Status cell of the root of a stack that forks whose row hosts its whole stack (`NextStepView::hosted`):
 /// its own facts as of any branch, and the state `whole_stack` waits in, the step its slot shows, in place of a state its
 /// own step waits in, which its slot doesn't show

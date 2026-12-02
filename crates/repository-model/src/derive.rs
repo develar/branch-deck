@@ -72,7 +72,7 @@ use domain_policy::land::{
 use domain_policy::landed::{LandedFacts, LandedSubject, Of, landed_reason, landed_state};
 use domain_policy::landing_edges::{edges_of, landing_edges, whole_stack_refusals};
 use domain_policy::landing_needs::name_landing_robots;
-use domain_policy::landing_node::{NodeFacts, hosts_whole_stack, landing_node, root_own_node};
+use domain_policy::landing_node::{NodeFacts, hosts_whole_stack, landing_node_of_step, root_own_node};
 use domain_policy::landing_plan::{PlanFacts, UnitFacts, landing_plan, landing_units, together_forks};
 use domain_policy::landing_route::{GitHubFacts, RouteFacts, TargetRules, route, rules_target};
 use domain_policy::next_step::{Listing, Needs, PatronusStanding, StackUnit, StepFacts, StepPullRequest, StepRobot, next_step};
@@ -85,7 +85,7 @@ use domain_policy::readiness::wanted;
 use domain_policy::reasons::{held, stack_not_built};
 use domain_policy::review::candidates;
 use domain_policy::robot_estimate::estimates;
-use domain_policy::row_status::{hosting_row_status, row_status};
+use domain_policy::row_status::{hosting_row_status, row_status_of_step};
 use domain_policy::stack::{WholeStack, build_ancestors, children, declared_parent, descendants, main_line, whole_stack_members, whole_stack_of, whole_stack_rest};
 use domain_types::branch_names::baseline_on_remote;
 use domain_types::commit::Commit;
@@ -2008,12 +2008,13 @@ pub fn next_steps(sources: &StepSources<'_>) -> BTreeMap<String, NextStepView> {
       regenerate_fix: None,
       shown: None,
     };
+    let decided = next_step(&step);
     let view = NextStepView {
-      step: next_step(&step),
-      node: landing_node(&node),
+      node: landing_node_of_step(&node, &decided),
+      step: decided,
       status: RowStatus::default(),
-      rest: Some(rest),
-      hold: own_robot,
+      rest: Some(Box::new(rest)),
+      hold: own_robot.map(Box::new),
       fix_hold: None,
       push: PushSlot::default(),
       hosted: None,
@@ -2128,17 +2129,20 @@ pub fn next_steps(sources: &StepSources<'_>) -> BTreeMap<String, NextStepView> {
     if hosting.is_some() {
       hosting_roots.insert(name.as_str());
     }
+    let decided = next_step(&step);
     let view = NextStepView {
-      step: next_step(&step),
-      node: landing_node(&node),
-      status: row_status(&node),
+      status: row_status_of_step(&node, &decided),
+      node: landing_node_of_step(&node, &decided),
+      step: decided,
       rest: None,
-      hold: hold.map(|(hold, _)| hold.clone()),
-      fix_hold: hold.map(|(hold, _)| fix_hold(hold, sources.robots.failing.contains(&hold.by.robot_id))),
+      hold: hold.map(|(hold, _)| Box::new(hold.clone())),
+      fix_hold: hold.map(|(hold, _)| Box::new(fix_hold(hold, sources.robots.failing.contains(&hold.by.robot_id)))),
       push: PushSlot::default(),
-      hosted: hosting.map(|(stack_node, stack_step, _)| HostedStack {
-        node: root_own_node(&node).unwrap_or_else(|| stack_node.clone()),
-        status: hosting_row_status(&node, stack_step),
+      hosted: hosting.map(|(stack_node, stack_step, _)| {
+        Box::new(HostedStack {
+          node: root_own_node(&node).unwrap_or_else(|| stack_node.clone()),
+          status: hosting_row_status(&node, stack_step),
+        })
       }),
     };
     steps.push((name.clone(), view));

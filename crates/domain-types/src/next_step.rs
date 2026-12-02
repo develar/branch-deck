@@ -729,18 +729,18 @@ pub struct NextStepView {
   /// it reads this, never what the view of another table says; `None` of a branch
   #[serde(default, skip_serializing_if = "Option::is_none")]
   #[cfg_attr(feature = "specta", specta(optional))]
-  pub rest: Option<WholeStackRest>,
+  pub rest: Option<Box<WholeStackRest>>,
   /// Of a branch, what holds its push now (`derive::hold_now`): a running Safe Push that runs on it or lands it, or a
   /// merged one that landed all of it as it is now; what the page says of the hold reads this, never what the view of
   /// another table says. `None` while nothing holds it, and of a whole stack
   #[serde(default, skip_serializing_if = "Option::is_none")]
   #[cfg_attr(feature = "specta", specta(optional))]
-  pub hold: Option<HoldView>,
+  pub hold: Option<Box<HoldView>>,
   /// Of a branch, what its hold means for a fix of a conflict that changes it (`domain_policy::holds::fix_hold`):
   /// `None` while nothing holds it, and of a whole stack
   #[serde(default, skip_serializing_if = "Option::is_none")]
   #[cfg_attr(feature = "specta", specta(optional))]
-  pub fix_hold: Option<FixHold>,
+  pub fix_hold: Option<Box<FixHold>>,
   /// Of a branch, where the page shows its push and whether the side stack it heads is quiet (`domain_policy::push_slot`),
   /// derived with its actions over the pushes of the view; absent while it is the common one (a push on its row and where
   /// the push keeps its place), and of a whole stack
@@ -756,5 +756,5 @@ pub struct NextStepView {
   /// in master, and of a whole stack
   #[serde(default, skip_serializing_if = "Option::is_none")]
   #[cfg_attr(feature = "specta", specta(optional))]
-  pub hosted: Option<HostedStack>,
+  pub hosted: Option<Box<HostedStack>>,
 }

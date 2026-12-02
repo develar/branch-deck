@@ -103,10 +103,22 @@ fn waits(label: NodeLabel) -> LandingNode {
 /// The node of the subject of `facts`: the first state that matches (module docs), with the ring of its own robot running
 #[must_use]
 pub fn landing_node(facts: &NodeFacts<'_>) -> LandingNode {
+  node_of(facts, None)
+}
+
+/// The node of the subject of `facts`, whose next step the caller decided already (`next_step(&facts.step)`): a derive
+/// of the view decides each step once, and the node takes it where it decides the same (no sync running, no start
+/// refused by the robots)
+#[must_use]
+pub fn landing_node_of_step(facts: &NodeFacts<'_>, step: &NextStep) -> LandingNode {
+  node_of(facts, Some(step))
+}
+
+fn node_of(facts: &NodeFacts<'_>, decided: Option<&NextStep>) -> LandingNode {
   let own = own_facts(facts);
   LandingNode {
     ring: matches!(own.slot, Slot::Running { .. }),
-    ..first_state(facts, &own)
+    ..own_state(facts, &own).unwrap_or_else(|| step_state(facts, &own, decided))
   }
 }
 
@@ -129,10 +141,6 @@ pub fn root_own_node(root: &NodeFacts<'_>) -> Option<LandingNode> {
   let own = own_facts(root);
   let failed = own.slot == Slot::Finished(Chip::Failed) && !root.step.landing_part;
   (failed || own_state(root, &own).is_some()).then(|| landing_node(root))
-}
-
-fn first_state(facts: &NodeFacts<'_>, own: &OwnFacts) -> LandingNode {
-  own_state(facts, own).unwrap_or_else(|| step_state(facts, own))
 }
 
 /// The states of the subject itself, which no step of it decides: parked, all of it in master, a failure, no commits, a
@@ -187,7 +195,7 @@ fn own_state(facts: &NodeFacts<'_>, own: &OwnFacts) -> Option<LandingNode> {
 }
 
 /// The node the facts of the step decide, once nothing of the subject itself did (`own_state`)
-fn step_state(facts: &NodeFacts<'_>, own: &OwnFacts) -> LandingNode {
+fn step_state(facts: &NodeFacts<'_>, own: &OwnFacts, decided: Option<&NextStep>) -> LandingNode {
   let step = StepFacts { syncing: false, ..facts.step };
   let slot = own.slot;
   // a push into the target or a merge on GitHub lands it: its own table decides
@@ -196,7 +204,7 @@ fn step_state(facts: &NodeFacts<'_>, own: &OwnFacts) -> LandingNode {
     if step.held {
       return node(LandingNodeKind::Waiting, NodeLabel::Held);
     }
-    return of_step(facts);
+    return of_step(facts, decided);
   }
   let failure = match step.patronus {
     // what the robots hold and land waits for the first answers of Patronus, as the step does
@@ -243,16 +251,20 @@ fn step_state(facts: &NodeFacts<'_>, own: &OwnFacts) -> LandingNode {
   if finished && slot == Slot::Finished(Chip::Failed) {
     return robot(LandingNodeKind::NeedsFix, NodeLabel::RobotFailed { problems: None }, true);
   }
-  of_step(facts)
+  of_step(facts, decided)
 }
 
 /// The node the next step decides, with no start refused by the robots: a robot that lands an ancestor is said apart
-fn of_step(facts: &NodeFacts<'_>) -> LandingNode {
-  let step = next_step(&StepFacts {
-    syncing: false,
-    start: None,
-    ..facts.step
-  });
+fn of_step(facts: &NodeFacts<'_>, decided: Option<&NextStep>) -> LandingNode {
+  // the step of the facts as they are is this one while no sync runs and no start is refused
+  let step = match decided.filter(|_| !facts.step.syncing && facts.step.start.is_none()) {
+    Some(step) => step.clone(),
+    None => next_step(&StepFacts {
+      syncing: false,
+      start: None,
+      ..facts.step
+    }),
+  };
   let kind = match &step.kind {
     StepKind::SafePush | StepKind::Restart { .. } => return ready(facts),
     StepKind::PushToBaseline { .. } | StepKind::MergePullRequest { .. } => return push_ready(facts, step),
