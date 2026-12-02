@@ -4964,8 +4964,12 @@ Code: `crates/file-diffs/src/merge.rs`, `crates/text-diff/src/merge_model.rs`, `
 
 The fix of a sync conflict (`conflict_fix.rs`, [Conflict Fix](../../openspec/specs/branch/conflict-fix/spec.md)) is a search over
 trial builds of one `CheckSession`: it writes commit objects and the object cache, no ref, and takes no lock.
-1. One check of the current grouping finds the problems: the conflicts, then the proven dangling references, each in
-   build order (`brd check --fix` reuses the check it just printed). The changes of every commit ahead of the baseline
+1. One check of the current grouping finds the problems: the conflicts, then (`brd check --fix` only) the proven
+   dangling references, each in build order (`brd check --fix` reuses the check it just printed). The app's search
+   (`FixBudget::dangling` off) fixes the conflicts only and reads no dangling reference at all: its view of a conflict
+   offers the component of its branch, and the landing gate proves a dangling reference before a Safe Push. In
+   idea-1 on 2026-12-02 the answer to the conflict was ready after 4 s of a 22 s search; the other 18 s read and fixed
+   the dangling references of other branches (2.5–3 s a read of 13 branches). The changes of every commit ahead of the baseline
    (the object cache, one `log` for the misses) give the line dependencies, with the fixup units, read once.
 2. The direct answer, one trial by the line dependencies alone: every conflicting branch is restacked on the branch
    that holds what it needs, or on a chain of those branches, unless that stack has a conflict the answer leaves. Of an
@@ -4990,7 +4994,7 @@ trial builds of one `CheckSession`: it writes commit objects and the object cach
 The budget (`FixBudget`, `FixRun`) counts the trials and the time from the start of the command, the first check
 included: the app's 24 trials and 60 s (Cancel stops it), `brd check --fix`'s 12 and 180 s (--max-trials,
 --time-budget). The time and a cancel are checked before every branch build of a trial; a trial cut short is thrown
-away, its merges stay in the memo. Each trial is a line of progress, which `brd check --fix` prints on stderr.
+away, its merges stay in the memo. Each trial is a line of progress, which `brd check --fix` prints on stderr and the app logs at `info`.
 
 Merges are memoized (`merge_result`), so the trials repeat no `merge-tree` of a tree pair; on the IntelliJ checkout a
 trial took 0.5–2.5 s and the search 9 trials. Apply (the rewrite `applyConflictFix` of the engine,

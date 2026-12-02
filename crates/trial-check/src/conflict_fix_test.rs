@@ -37,6 +37,14 @@ fn run(budget: FixBudget) -> FixRun<'static> {
   }
 }
 
+/// The budget of `brd check --fix`, whose search fixes the dangling references too
+fn with_dangling() -> FixBudget {
+  FixBudget {
+    dangling: true,
+    ..FixBudget::default()
+  }
+}
+
 fn find_fix(repo: &TestRepo, budget: FixBudget) -> ConflictFix {
   session(repo).find_conflict_fix(None, None, &run(budget)).unwrap()
 }
@@ -198,11 +206,43 @@ fn a_dangling_reference_moves_the_removal_to_the_branch_that_fixes_the_use() {
   let repo = baseline_repo();
   let remove = helper_removed_after_its_use(&repo);
 
-  let fix = find_fix(&repo, FixBudget::default());
+  let fix = find_fix(&repo, with_dangling());
 
   assert_the_removal_goes_to_c(&fix, &remove);
   assert_eq!(fix.components[0].fixed, ["c", "a"]);
   assert_eq!(fix.components[0].emptied, Vec::<String>::new());
+  assert_applies(&repo, &fix);
+}
+
+/// The app's search fixes the conflict of c and leaves the removal of the helper, a dangling reference, where it is: no
+/// dangling reference is read, so its git reads neither the changes of the built branches nor their blobs
+#[test]
+fn the_search_of_the_app_fixes_the_conflicts_only_and_reads_no_dangling_reference() {
+  let repo = baseline_repo();
+  helper_removed_after_its_use(&repo);
+  let path = repo.path().to_str().unwrap();
+  let search = |budget: FixBudget| {
+    let git = repo.git_executor().with_process_stats("test");
+    let fix = CheckSession::open(&git, path, PREFIX, &ObjectCache::disabled())
+      .unwrap()
+      .find_conflict_fix(None, None, &run(budget))
+      .unwrap();
+    (fix, processes(&git, "cat-file"), processes(&git, "diff-tree"))
+  };
+
+  let (fix, cat_files, diff_trees) = search(FixBudget::default());
+  let (_, cat_files_with_dangling, diff_trees_with_dangling) = search(with_dangling());
+
+  assert_eq!((fix.search, fix.unresolved.as_slice()), (SearchState::Complete, &[] as &[String]), "{fix:?}");
+  assert_eq!(fix.components.len(), 1);
+  assert_eq!(fix.components[0].steps, [step(FixStepKind::Restack, &[], &[], "a", "c")]);
+  assert_eq!(fix.components[0].fixed, ["c"]);
+  // the dangling references read the changes of the built branches and the blobs they touch
+  assert_eq!((diff_trees, diff_trees_with_dangling > 0), (0, true));
+  assert!(
+    cat_files < cat_files_with_dangling,
+    "{cat_files} cat-file of the conflicts only, {cat_files_with_dangling} with the dangling references"
+  );
   assert_applies(&repo, &fix);
 }
 
@@ -247,7 +287,7 @@ fn the_fixes_are_the_same_with_the_symbols_off() {
   let repo = baseline_repo();
   repo.set_config("branchdeck.symbols", "off").unwrap();
   let remove = helper_removed_after_its_use(&repo);
-  let fix = find_fix(&repo, FixBudget::default());
+  let fix = find_fix(&repo, with_dangling());
   assert_the_removal_goes_to_c(&fix, &remove);
   assert_applies(&repo, &fix);
 }

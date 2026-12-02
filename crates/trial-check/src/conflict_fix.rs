@@ -44,7 +44,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
-use tracing::{debug, instrument};
+use tracing::{debug, info, instrument};
 
 /// How much the search may try
 #[derive(Debug, Clone, Copy)]
@@ -55,15 +55,19 @@ pub struct FixBudget {
   pub trials_per_problem: usize,
   /// The time of the whole search from `FixRun::started`, the first check and the dependencies included
   pub time: Duration,
+  /// Whether the search reads and fixes the dangling references too (`brd check --fix`), or the conflicts only (the
+  /// app: its view of a conflict offers the component of its branch, and the landing gate proves a dangling reference)
+  pub dangling: bool,
 }
 
 impl Default for FixBudget {
-  /// The app's: a minute, which its Cancel can cut short
+  /// The app's: a minute, which its Cancel can cut short, for the conflicts only
   fn default() -> Self {
     Self {
       trials: 24,
       trials_per_problem: 8,
       time: Duration::from_mins(1),
+      dangling: false,
     }
   }
 }
@@ -384,6 +388,8 @@ impl CheckSession {
     let base_plan = base_plan.cloned().unwrap_or_default();
     let base_report = match base_report {
       Some(report) => report,
+      // the conflicts only: no dangling reference of any branch is read
+      None if !run.budget.dangling => self.check_only(Some(&base_plan), None, Some(&[]))?,
       None => self.check_only(Some(&base_plan), None, None)?,
     };
     let mut search = Search {
@@ -405,7 +411,9 @@ impl CheckSession {
     run.say(&format!("base check: {}", describe_problems(&base_facts)));
     search.direct()?;
     search.rounds(true)?;
-    search.dangling()?;
+    if run.budget.dangling {
+      search.dangling()?;
+    }
     let components = self.components(&base_plan, &base_report, &search.report, &search.change, &mut search.trials, run)?;
     Ok(search.finish(&base_report, components))
   }
@@ -522,10 +530,12 @@ impl CheckSession {
     }
     let fixed_by_all = component(base, report, Vec::new(), RegroupPlan::default()).fixed;
     let mut components = Vec::with_capacity(groups.len());
+    // a search of the conflicts only reads no dangling reference of a part either
+    let dangling_of: Option<&[String]> = if run.budget.dangling { None } else { Some(&[]) };
     for steps in groups {
       let plan = self.plan_of(base_plan, &change_of(&steps, change))?;
       *trials += 1;
-      let Some(alone) = self.check_until(Some(&plan), None, None, &|| run.stopped())? else {
+      let Some(alone) = self.check_until(Some(&plan), None, dangling_of, &|| run.stopped())? else {
         return Ok(vec![whole(change.steps.clone())?]);
       };
       let part = component(base, &alone, steps, plan);
@@ -1315,7 +1325,7 @@ pub fn find_conflict_fix_core(
     budget: FixBudget::default(),
     started: Instant::now(),
     cancel,
-    progress: &|line| debug!(line, "conflict fix"),
+    progress: &|line| info!(line, "conflict fix"),
   };
   let session = CheckSession::open(git_executor, &params.repository_path, branch_prefix, cache)?;
   Ok(session.find_conflict_fix(None, None, &run)?)

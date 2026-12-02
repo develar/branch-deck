@@ -401,6 +401,7 @@ pub fn check(context: &RepoContext, args: &CheckArgs) -> Result<CheckOutput, Cli
       budget: FixBudget {
         trials: args.max_trials.unwrap_or(DEFAULT_MAX_TRIALS),
         time: Duration::from_secs(args.time_budget.unwrap_or(DEFAULT_TIME_BUDGET)),
+        dangling: true,
         ..FixBudget::default()
       },
       started,
