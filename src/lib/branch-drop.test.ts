@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vite-plus/test"
 import type { ActionId, StackProblemView } from "@/lib/bindings"
 import type { BranchDropFacts } from "@/lib/branch-drop"
-import { moveDrop, parkDrop, showsParkDrop, showsUnparkDrop, stackOnDrop, stackTogetherDrop, unparkDrop, unstackDrop } from "@/lib/branch-drop"
+import { formatStackOff, moveDrop, parkDrop, showsParkDrop, showsUnparkDrop, stackOffAction, stackOffDrop, stackOnDrop, stackTogetherDrop, unparkDrop } from "@/lib/branch-drop"
 import type { ParkedState } from "@/lib/parked"
 import type { Branch } from "@/stores/branch-sync"
 import { testBranch, testTip } from "@/stores/test-branch"
@@ -40,13 +40,14 @@ const descendants: Record<string, string[]> = { auth: ["login", "oauth"], login:
 
 /**
  * Why Rust refuses an action of a branch, as its menu words it: null while it can run, undefined while the branch doesn't
- * offer it. `viewer` failed for its stack problem: only its fixes run; a root offers no Unstack
+ * offer it. `viewer` failed for its stack problem: only its fixes run; a root offers no Unstack, a branch others are
+ * stacked on Take Out of Stack
  */
 const RUST: Record<string, Partial<Record<ActionId, string | null>>> = {
   viewer: { "move-to": "viewer has conflicting parents", park: "viewer has conflicting parents", "stack-on": null, unstack: null },
-  auth: { "move-to": null, park: null, "stack-on": null },
+  auth: { "move-to": null, park: null, "stack-on": null, "take-out": null },
   docs: { "move-to": null, park: null, "stack-on": null },
-  login: { "move-to": null, park: null, "stack-on": null, unstack: null },
+  login: { "move-to": null, park: null, "stack-on": null, unstack: null, "take-out": null },
   oauth: { "move-to": null, park: null, "stack-on": null, unstack: null },
 }
 
@@ -64,6 +65,8 @@ function facts(patch: Partial<Omit<BranchDropFacts, "blocker">> & { readonly rus
 
 /** The actions of `RUST` while the session unstacks login: its own item runs, a start of the others waits in the queue */
 const UNSTACKING: typeof RUST = { ...RUST, login: { ...RUST.login, unstack: "Unstacking login…" } }
+/** The actions of `RUST` while the session unstacks oauth and takes auth out of its stack */
+const TAKING_OUT: typeof RUST = { ...RUST, auth: { ...RUST.auth, "take-out": "Taking auth out of the stack…" }, oauth: { ...RUST.oauth, unstack: "Unstacking oauth…" } }
 
 describe("branch drop", () => {
   it("parks the dragged branches that land and leaves the parked ones, refuses one a robot lands, and never waits for a sync", () => {
@@ -116,17 +119,26 @@ describe("branch drop", () => {
     // a fix of its problem runs
     expect(stackOnDrop(["viewer"], "tools", facts())).toEqual({ names: ["viewer"] })
     // no declared parent, yet the problem offers the unstack
-    expect(unstackDrop(["viewer"], facts())).toEqual({ names: ["viewer"] })
+    expect(stackOffAction(["viewer"], facts())).toBe("unstack")
+    expect(stackOffDrop(["viewer"], facts())).toEqual({ names: ["viewer"] })
   })
 
-  it("unstacks one dragged branch that is stacked, and shows no zone for a root", () => {
-    expect(unstackDrop(["login"], facts())).toEqual({ names: ["login"] })
-    expect(unstackDrop(["docs"], facts())).toBeNull()
-    expect(unstackDrop(["login", "oauth"], facts())).toBeNull()
-    // Rust offers no Unstack of the branch: no zone
-    expect(unstackDrop(["login"], facts({ rust: { login: {} } }))).toBeNull()
-    // its own unstack runs in the session: as the menu says it
-    expect(unstackDrop(["login"], facts({ rust: UNSTACKING }))).toEqual({ refusal: "Cannot unstack login from auth: Unstacking login…" })
+  it("takes one dragged branch others are stacked on out of its stack, root too, unstacks a stacked leaf, and shows no zone for a lone root", () => {
+    // the root of a stack and a branch in its middle leave it alone; a leaf unstacks
+    expect(stackOffAction(["auth"], facts())).toBe("take-out")
+    expect(stackOffAction(["login"], facts())).toBe("take-out")
+    expect(stackOffAction(["oauth"], facts())).toBe("unstack")
+    expect(stackOffDrop(["auth"], facts())).toEqual({ names: ["auth"] })
+    expect(formatStackOff("take-out", branches.auth!)).toBe("Take auth Out of Stack")
+    expect(formatStackOff("unstack", branches.oauth!)).toBe("Unstack oauth from login")
+    expect(stackOffDrop(["docs"], facts())).toBeNull()
+    expect(stackOffDrop(["login", "oauth"], facts())).toBeNull()
+    // Rust offers neither: no zone
+    expect(stackOffDrop(["login"], facts({ rust: { login: {} } }))).toBeNull()
+    // its own rewrite runs in the session: as the menu says it
+    expect(stackOffDrop(["oauth"], facts({ rust: TAKING_OUT }))).toEqual({ refusal: "Cannot unstack oauth from login: Unstacking oauth…" })
+    expect(stackOffDrop(["auth"], facts({ rust: TAKING_OUT }))).toEqual({ refusal: "Cannot take auth out of the stack: Taking auth out of the stack…" })
+    expect(stackOffDrop(["login"], facts({ rust: UNSTACKING }))).toEqual({ names: ["login"] })
   })
 
   it("moves dragged commits onto a branch, leaves a drag of branches that land to the Parked card from its rows, and waits as Move to… does", () => {

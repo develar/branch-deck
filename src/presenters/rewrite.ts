@@ -46,6 +46,13 @@ export function presentRewrite(rewrite: RewriteIntent): RewriteWords {
       )
     case "unstack":
       return words(`Unstacking ${rewrite.branchName}`, `the unstack of ${rewrite.branchName}`, `Cannot unstack ${rewrite.branchName}`, `Unstacked ${rewrite.branchName}`)
+    case "takeOut":
+      return words(
+        `Taking ${rewrite.branchName} out of the stack`,
+        `the take out of ${rewrite.branchName}`,
+        `Cannot take ${rewrite.branchName} out of the stack`,
+        `Took ${rewrite.branchName} out of the stack`,
+      )
     case "stackTogether": {
       const names = joinNames(rewrite.branchNames)
       return words(`Stacking ${rewrite.branchNames.length} branches…`, `stacking ${names}`, "Cannot stack branches", `Stacked ${names}`)

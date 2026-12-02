@@ -1,12 +1,13 @@
 import type { ComponentType } from "react"
 import { cn } from "cn"
 import { CirclePauseIcon, CirclePlayIcon, Layers2Icon, LayersIcon } from "lucide-react"
-import { decidePark, decideUnpark, revealRow, UNPARK_TARGET, UNSTACK_TARGET, useBranchDropTarget, useParkDropTarget, useTakenNames } from "@/hooks/useBranchDropTarget"
+import { decidePark, decideUnpark, revealRow, STACK_OFF_TARGET, UNPARK_TARGET, useBranchDropTarget, useParkDropTarget, useTakenNames } from "@/hooks/useBranchDropTarget"
 import type { CommitDropTarget } from "@/hooks/useCommitDrag"
-import { dropTargetState } from "@/hooks/useCommitDrag"
+import { dropTargetState, getBranchDropFacts, useDragStores } from "@/hooks/useCommitDrag"
 import { unparkBranches } from "@/hooks/useParkBranch"
-import { restackBranch } from "@/hooks/useStackActions"
-import { stackOnDrop, unstackDrop } from "@/lib/branch-drop"
+import { restackBranch, takeOutOfStack } from "@/hooks/useStackActions"
+import { formatStackOff, stackOffAction, stackOffDrop, stackOnDrop } from "@/lib/branch-drop"
+import { getCommitDrag } from "@/stores/commit-move"
 
 interface DropZoneProps {
   target: CommitDropTarget
@@ -57,15 +58,26 @@ export function UnparkDropZone() {
   return <DropZone target={target} icon={CirclePlayIcon} label={`Unpark ${taken}`} data-testid="unpark-drop-zone" />
 }
 
-/** "Unstack auth" while a stacked branch is dragged: it becomes a root of its own */
-export function UnstackDropZone() {
-  const taken = useTakenNames(unstackDrop)
-  const target = useBranchDropTarget(UNSTACK_TARGET, unstackDrop, ([branch]) => {
-    if (branch !== undefined) {
-      void restackBranch(branch, null).then(unstacked => unstacked && revealRow(branch))
-    }
+/**
+ * "Take auth Out of Stack" while a branch others are stacked on is dragged (it alone leaves the stack, they go onto its
+ * parent), "Unstack auth from core" while a stacked leaf is: what its menu offers (`stackOffAction`)
+ */
+export function StackOffDropZone() {
+  const label = useDragStores(() => {
+    const drag = getCommitDrag()
+    const facts = getBranchDropFacts()
+    const action = drag === null ? null : stackOffAction(drag.branches, facts)
+    const branch = drag?.branches[0] === undefined ? undefined : facts.branch(drag.branches[0])
+    return action === null || branch === undefined ? "" : formatStackOff(action, branch)
   })
-  return <DropZone target={target} icon={Layers2Icon} label={`Unstack ${taken}`} data-testid="unstack-drop-zone" />
+  const target = useBranchDropTarget(STACK_OFF_TARGET, stackOffDrop, ([branch]) => {
+    if (branch === undefined) {
+      return
+    }
+    const run = stackOffAction([branch], getBranchDropFacts()) === "take-out" ? takeOutOfStack(branch) : restackBranch(branch, null)
+    void run.then(done => done && revealRow(branch))
+  })
+  return <DropZone target={target} icon={Layers2Icon} label={label} data-testid="stack-off-drop-zone" />
 }
 
 /**

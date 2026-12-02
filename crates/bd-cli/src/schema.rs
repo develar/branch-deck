@@ -46,7 +46,7 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
 /// The outputs of each command, by their names in `brd schema --all`: `rewrite` is the output of group, rename, restack,
-/// unstack, stack-together and reword, `commits_brief` and `status_brief` the outputs of `--brief`, `update_status` and `update_abort`
+/// unstack, take-out, stack-together and reword, `commits_brief` and `status_brief` the outputs of `--brief`, `update_status` and `update_abort`
 /// those of `brd update --status` and `--abort`, `lease_get` … `lease_reclaim` those of `brd lease <command>`. `error` is
 /// what any command prints when it fails
 pub const COMMAND_OUTPUTS: &[(&str, &[&str])] = &[
@@ -93,6 +93,7 @@ pub const COMMAND_OUTPUTS: &[(&str, &[&str])] = &[
   ("safe-push", &["safe_push"]),
   ("squash", &["squash"]),
   ("stack-together", &["rewrite"]),
+  ("take-out", &["rewrite"]),
   ("plan", &["plan"]),
   ("status", &["status", "status_brief"]),
   ("suggest", &["suggest"]),

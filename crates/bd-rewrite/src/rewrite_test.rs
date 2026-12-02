@@ -235,6 +235,32 @@ fn rename_restack_unstack_and_undo() {
 }
 
 #[test_log::test]
+fn take_out_restacks_the_children_onto_the_parent_and_undoes_once() {
+  let (repo, _) = repo_with(&["(core) Add core", "(core/auth) Add auth", "(core/auth/login) Add login"]);
+  let head = repo.head();
+
+  // a dry run writes nothing and prints what would change
+  let (exit_code, output) = run_in(&repo, &["take-out", "auth", "--dry-run"]);
+  assert_eq!(exit_code, 0, "{output}");
+  assert_eq!(output["stack_parents"], json!({ "login": "core" }));
+  assert_eq!(repo.head(), head);
+
+  let (exit_code, output) = run_in(&repo, &["take-out", "auth"]);
+  assert_eq!(exit_code, 0, "{output}");
+  assert_eq!(output["operation"], json!("take-out"));
+  assert_eq!(output["stack_parents"], json!({ "login": "core" }));
+  assert_eq!(subjects(&repo), ["(core) Add core", "(auth) Add auth", "(login) Add login"]);
+
+  let (exit_code, output) = run_in(&repo, &["undo", output["undo_token"].as_str().unwrap()]);
+  assert_eq!(exit_code, 0, "{output}");
+  assert_eq!(repo.head(), head);
+
+  // a leaf has nothing stacked on it: Unstack is its rewrite
+  let (exit_code, output) = run_in(&repo, &["take-out", "login"]);
+  assert_error(&output, exit_code, 2, "invalid_plan");
+}
+
+#[test_log::test]
 fn stack_together_stacks_branches_oldest_first_and_undoes_once() {
   let (repo, _) = repo_with(&["(alpha) A", "(beta) B", "(gamma) C"]);
   let head = repo.head();

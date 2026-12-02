@@ -1957,7 +1957,7 @@ anchor of the root's slot (`WholeStackRequestReviewAnchor`).
 
 Request Review… asks GitHub, not Patronus: in a repository without Patronus, where a row and the header of an island
 have no next step, it MUST still open from every menu that offers it (the branch menu, "⋯" of the row and of the
-preview, "Whole Stack ›" of the root, "⋯" of the island), never a dead item; no code owners without Patronus, the
+preview, "Stack › Whole Stack" of the root, "⋯" of the island), never a dead item; no code owners without Patronus, the
 search finds whom to ask.
 
 #### Scenario: The branch menu, the row's and the preview's ⋯
@@ -1968,7 +1968,7 @@ search finds whom to ask.
 
 #### Scenario: Whole Stack of the root and the island's ⋯
 - **GIVEN** a repository without Patronus
-- **WHEN** the user chooses Request Review… in "Whole Stack ›" of the root's menu, or "⋯" of the island
+- **WHEN** the user chooses Request Review… in "Stack › Whole Stack" of the root's menu, or "⋯" of the island
 - **THEN** the popover opens at the root's row, or at the header
   [@test] tests/e2e/stack-island/whole-stack.spec.ts (`should ask for a review of the pull request of a small stack without Patronus from Whole Stack › of the root's menu, the popover at the root's row`, `should ask for a review of the pull request of the whole stack without Patronus from the island's ⋯, the popover at the header`)
 

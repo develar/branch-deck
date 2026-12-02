@@ -49,9 +49,13 @@ export function keptBranchName(kept: KeptReview): string {
   return (kept.kind === "unapplied" ? getUnappliedBranch(kept.name)?.branch : undefined) ?? getSimpleBranchName(kept.name)
 }
 
-/** The items of a menu for the review: without a submenu (it stays in the row's menu) and without an id-less item */
+/**
+ * The items of a menu for the review: without a submenu (it stays in the row's menu) and without an id-less item; of a
+ * submenu that gathers items ("Stack ›"), its items outside a section in its place (the whole stack has its own review)
+ */
 export function reviewMenuGroups(groups: MenuItemGroups): MenuItemGroups {
-  return groups.map(group => group.filter(item => item.id !== undefined && item.children === undefined)).filter(group => group.length > 0)
+  const gathered = (item: MenuItem): MenuItem[] => (item.gathering === true ? (item.children ?? []).filter(child => child.section === undefined) : [item])
+  return groups.map(group => group.flatMap(gathered).filter(item => item.id !== undefined && item.children === undefined)).filter(group => group.length > 0)
 }
 
 /**

@@ -39,6 +39,16 @@ export interface MenuItem {
   /** Makes the item a submenu */
   children?: MenuItem[]
   /**
+   * The titled section of a submenu it opens ("Whole Stack"): its run of adjacent children of the same section shows
+   * after a separator under that title; the children before the first section show untitled
+   */
+  section?: string
+  /**
+   * A submenu that only gathers items of the menu in one place ("Stack ›"): a surface without submenus (the command
+   * palette, the "⋯" of a review) names its items as they are, an item of a section by its title ("Whole Stack › …")
+   */
+  gathering?: boolean
+  /**
    * The place it shares with the items that take it as the facts change ("Create Pull Request…" and "Open Pull
    * Request #7"): a menu open while one takes the other shows the new one there (`frozenMenuGroups`); its id otherwise
    */
@@ -47,6 +57,31 @@ export interface MenuItem {
 
 /** Groups are separated by a separator. */
 export type MenuItemGroups = MenuItem[][]
+
+/** A run of the children of a submenu in one section (`MenuItem.section`), untitled before the first one */
+export interface MenuSection {
+  readonly title: string | undefined
+  readonly items: readonly MenuItem[]
+}
+
+/** The path of the items of a section in a command id: "whole-stack" of "Whole Stack" */
+export function sectionPath(section: string): string {
+  return section.toLowerCase().replaceAll(" ", "-")
+}
+
+/** The children of a submenu by their sections, in menu order */
+export function menuSections(children: readonly MenuItem[]): MenuSection[] {
+  const sections: { title: string | undefined; items: MenuItem[] }[] = []
+  for (const child of children) {
+    const last = sections.at(-1)
+    if (last !== undefined && last.title === child.section) {
+      last.items.push(child)
+    } else {
+      sections.push({ title: child.section, items: [child] })
+    }
+  }
+  return sections
+}
 
 /** The key of an item among the items of its menu: its slot, else its id, else its label */
 export function menuItemKey(item: MenuItem): string {

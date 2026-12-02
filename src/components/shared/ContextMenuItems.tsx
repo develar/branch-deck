@@ -1,6 +1,7 @@
 import {
   ContextMenuGroup,
   ContextMenuItem,
+  ContextMenuLabel,
   ContextMenuSeparator,
   ContextMenuShortcut,
   ContextMenuSub,
@@ -14,6 +15,7 @@ import type { MenuItemGroups } from "@/lib/menu"
 const components: MenuComponents = {
   Group: ContextMenuGroup,
   Item: ContextMenuItem,
+  Label: ContextMenuLabel,
   Separator: ContextMenuSeparator,
   Shortcut: ContextMenuShortcut,
   Sub: ContextMenuSub,

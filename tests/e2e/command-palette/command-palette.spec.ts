@@ -7,7 +7,7 @@ import { openPalette, palette, runByKeyboard, search } from "../helpers/command-
 import { header } from "../helpers/header-helpers"
 import { getOpenedUrls } from "../helpers/pull-request-helpers"
 import { pressAndExpectReviewOpened } from "../helpers/review-window-helpers"
-import { openContextMenu } from "../helpers/selection-helpers"
+import { openContextMenu, openSubmenu } from "../helpers/selection-helpers"
 import { pressAndExpectSettingsOpened } from "../helpers/settings-helpers"
 import { getOpenedSubWindows } from "../helpers/sub-window-helpers"
 import { runAndWaitForSync, runAndWaitForUpdate, syncFromMenu } from "../helpers/sync-helpers"
@@ -234,6 +234,7 @@ test.describe("Command palette of a stack", () => {
     // the menu of the same row, open while a sync from the app's menu changes the stores it reads: it follows the sync
     // with its items, and the window keeps its rows (the palette read that menu again with every change, beside it)
     await openContextMenu(page, oauth)
+    await openSubmenu(page, "Stack")
     const unstack = page.getByRole("menuitem", { name: "Unstack from login" })
     await expect(unstack).toBeVisible()
     await syncFromMenu(page)

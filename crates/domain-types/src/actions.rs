@@ -67,6 +67,9 @@ pub enum ActionId {
   MoveTo,
   StackOn,
   Unstack,
+  /// The branch made a root, the branches stacked on it onto its parent (`RewriteIntent::TakeOut`): offered on a branch
+  /// that branches are stacked on
+  TakeOut,
   Ungroup,
   AmendChanges,
   AddIssueReference,
@@ -128,7 +131,7 @@ pub enum ActionId {
 
 impl ActionId {
   /// Every id, in the order of the enum: the catalog the page's presenter is tested on
-  pub const ALL: [Self; 61] = [
+  pub const ALL: [Self; 62] = [
     Self::SafePush,
     Self::SafePushWithProfile,
     Self::DryRun,
@@ -155,6 +158,7 @@ impl ActionId {
     Self::MoveTo,
     Self::StackOn,
     Self::Unstack,
+    Self::TakeOut,
     Self::Ungroup,
     Self::AmendChanges,
     Self::AddIssueReference,

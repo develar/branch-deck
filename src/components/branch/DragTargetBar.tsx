@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef } from "react"
 import type { RefObject } from "react"
 import { GitBranchPlusIcon } from "lucide-react"
-import { DropZone, ParkDropZone, UnparkDropZone, UnstackDropZone } from "@/components/branch/BranchDropZones"
+import { DropZone, ParkDropZone, UnparkDropZone, StackOffDropZone } from "@/components/branch/BranchDropZones"
 import { useCommitDropTarget } from "@/hooks/useCommitDrag"
 import { commitMoveStore, endCommitDrag, setNewBranchDrop, useCommitMove } from "@/stores/commit-move"
 
@@ -46,7 +46,7 @@ function DragTargetBarContent() {
             <NewBranchDropZone />
             <ParkDropZone />
             <UnparkDropZone />
-            <UnstackDropZone />
+            <StackOffDropZone />
           </div>
         </div>
       </div>

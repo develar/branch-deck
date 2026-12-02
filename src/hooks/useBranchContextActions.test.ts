@@ -62,11 +62,25 @@ function groupsOf(name: string): MenuItemGroups {
   return getBranchContextMenuItems(branchSyncStore.getState().branches[name]!, () => {})
 }
 
-/** The items of the menu of `name`, the actions of the branch in "Patronus ›" and "Copy ›" too, after their submenu */
+/** The items of the menu of `name`, the actions of the branch in "Patronus ›", "Stack ›" and "Copy ›" too, after their submenu */
 function menuOf(name: string): MenuItem[] {
   return groupsOf(name)
     .flat()
-    .flatMap(item => (item.id === "patronus" || item.id === "copy" ? [item, ...item.children!] : [item]))
+    .flatMap(item => (item.id === "patronus" || item.id === "stack" || item.id === "copy" ? [item, ...item.children!] : [item]))
+}
+
+/** The items of "Stack ›" of `name`; undefined without it */
+function stackOf(name: string): MenuItem[] | undefined {
+  return groupsOf(name)
+    .flat()
+    .find(item => item.id === "stack")?.children
+}
+
+/** The ids of the section "Whole Stack" of "Stack ›" of `name` */
+function wholeStackOf(name: string): (string | undefined)[] | undefined {
+  return stackOf(name)
+    ?.filter(item => item.section === "Whole Stack")
+    .map(item => item.id)
 }
 
 function itemOf(name: string, id: string): MenuItem | undefined {
@@ -169,18 +183,38 @@ describe("the items of the branch menu", () => {
   })
 })
 
-describe("Whole Stack › of the branch menu", () => {
-  it("is the submenu of the root's whole stack on every branch of the stack, none on a branch of no stack", () => {
+describe("Stack › of the branch menu", () => {
+  it("has the section of the root's whole stack on every branch of the stack, none on a branch of no stack", () => {
     setBranches(synced("auth", null, unpushed), synced("login", "auth", unpushed), synced("oauth", "login", unpushed), synced("docs", null, unpushed))
     offerOnly("stack:auth", "review-whole-stack")
-    const reviewOf = (name: string) =>
-      menuOf(name)
-        .find(item => item.id === "whole-stack")
-        ?.children?.find(item => item.id === "review-whole-stack")
     for (const name of ["auth", "login", "oauth"]) {
-      expect(reviewOf(name)).toMatchObject({ label: "Review Whole Stack" })
+      expect(stackOf(name)?.find(item => item.id === "review-whole-stack")).toMatchObject({ label: "Review Whole Stack", section: "Whole Stack" })
     }
-    expect(menuOf("docs").some(item => item.id === "whole-stack")).toBe(false)
+    expect(stackOf("docs")).toBeUndefined()
+  })
+
+  it("gathers Take Out of Stack, Unstack, Push with Children and the collapse before the whole stack, as Rust offers them", () => {
+    setBranches(synced("auth", null, unpushed), synced("login", "auth", unpushed), synced("oauth", "login", unpushed), synced("docs", null, unpushed))
+    offerOnly("stack:auth", "review-whole-stack")
+    setPushes({ auth: withChildren(["login", "oauth"], true), login: withChildren(["oauth"], true) })
+    setBranchActions("auth", ...enabled("take-out", "push-with-children"))
+    setBranchActions("login", ...enabled("take-out", "unstack", "push-with-children"))
+    setBranchActions("oauth", ...enabled("unstack"))
+    const ids = (name: string) => stackOf(name)?.map(item => item.id)
+    // the root: only its take out; the middle: both, Take Out first; the leaf: its unstack
+    expect(ids("auth")).toEqual(["take-out", "push-with-children", "collapse-stack", "review-whole-stack"])
+    expect(ids("login")).toEqual(["take-out", "unstack", "push-with-children", "collapse-stack", "review-whole-stack"])
+    expect(ids("oauth")).toEqual(["unstack", "collapse-stack", "review-whole-stack"])
+    // the hover says where the branches stacked on it go
+    expect(itemOf("auth", "take-out")).toMatchObject({ label: "Take Out of Stack", description: "auth becomes a root of its own, login becomes a root" })
+    expect(itemOf("login", "take-out")).toMatchObject({ description: "login becomes a root of its own, oauth is stacked on auth" })
+    expect(itemOf("login", "unstack")?.label).toBe("Unstack from auth")
+    // the shape group ends with it, Stack On… stays on top
+    expect(
+      groupsOf("login")
+        .find(group => group.some(item => item.id === "rename"))
+        ?.map(item => item.id),
+    ).toEqual(["rename", "move-to", "stack-on", "stack"])
   })
 })
 
@@ -219,9 +253,7 @@ describe("the Safe Push of the whole stack in the branch menu", () => {
     setForkingAuthStack()
     const rest = { members: ["session"], commitCount: 1, landed: ["auth", "login"], by: [{ branch: "login", robotId: "r1", wholeStack: false }], byOwnRobot: false }
     branchSyncStore.setState({ nextSteps: { "stack:auth": { ...testView(testStep({ kind: "safePush" }, { lands: 1 })), rest } } })
-    const item = menuOf("auth")
-      .find(item => item.id === "whole-stack")
-      ?.children?.find(item => item.id === "safe-push-whole-stack")
+    const item = stackOf("auth")?.find(item => item.id === "safe-push-whole-stack")
     // the target is the readiness's, none in this test
     expect(item?.description).toMatch(/^Lands 1 branch · 1 commit into .* in one Safe Push: session; auth and login landed with login$/)
   })
@@ -248,11 +280,7 @@ describe("the menu of a root whose row hosts its whole stack", () => {
     ])
     expect(landing[1]?.description).toMatch(/^Lands only auth into .*, without the branches stacked on it, which the Safe Push of the whole auth stack lands$/)
     expect(itemOf("auth", "dry-run")?.label).toBe("Dry Run Root Only")
-    // the start it leads with is not repeated in its "Whole Stack ›", which every other branch of the stack has whole
-    const wholeStackOf = (name: string) =>
-      menuOf(name)
-        .find(item => item.id === "whole-stack")
-        ?.children?.map(item => item.id)
+    // the start it leads with is not repeated in its section "Whole Stack", which every other branch of the stack has whole
     expect(wholeStackOf("auth")).toEqual(["dry-run-whole-stack"])
     expect(wholeStackOf("login")).toEqual(["safe-push-whole-stack", "dry-run-whole-stack"])
     // the review window of the root names its own start alike
@@ -411,13 +439,13 @@ describe("Push with Children in the branch menu", () => {
     expect(pushWithChildren("auth")?.disabled).toBeUndefined()
   })
 
-  it("is offered beside the push where Rust offers it, with its label of what it pushes, and the stack push over it", () => {
+  it("is offered in Stack › where Rust offers it, with its label of what it pushes, and the stack push over it", () => {
     setBranches(synced("auth", null, pushed), synced("login", "auth", unpushed), synced("docs", null, unpushed))
     setPushes({ auth: withChildren(["login"], true) })
     setBranchActions("auth", enabled("push-with-children")[0]!)
-    // the remote group: the push of the branch, then the push with its children
-    const items = menuOf("auth")
-    expect(items[items.findIndex(item => item.id === "push") + 1]).toMatchObject({ id: "push-with-children", label: "Push with Children (login)" })
+    // the stack of the branch gathers it: the landing group keeps only the push of the branch
+    expect(stackOf("auth")?.[0]).toMatchObject({ id: "push-with-children", label: "Push with Children (login)" })
+    expect(groupsOf("auth")[0]!.some(item => item.id === "push-with-children")).toBe(false)
     // a branch without children has nothing to push with them
     expect(menuOf("login").some(item => item.id === "push-with-children")).toBe(false)
     setStackPush("login", ["login"])

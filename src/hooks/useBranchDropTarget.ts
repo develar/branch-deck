@@ -9,7 +9,7 @@ import { getCommitDrag } from "@/stores/commit-move"
 /** Drop target keys that no list has, so a drag from every list may come */
 const PARK_TARGET = "\u0000park"
 export const UNPARK_TARGET = "\u0000unpark"
-export const UNSTACK_TARGET = "\u0000unstack"
+export const STACK_OFF_TARGET = "\u0000stack-off"
 
 export type DecideDrop = (names: readonly string[], facts: BranchDropFacts) => BranchDrop | null
 

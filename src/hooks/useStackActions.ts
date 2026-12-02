@@ -7,10 +7,10 @@ import { FROM_MENU } from "@/lib/menu"
 import { countMoved } from "@/lib/move-summary"
 import type { RewriteRunSpec } from "@/lib/rewrite-run"
 import { runRewriteIntent, undoRewrite, witnessed } from "@/lib/rewrite-run"
-import { formatMoveUnstackAction } from "@/lib/stack"
+import { formatMoveUnstackAction, formatTakeOutChildren } from "@/lib/stack"
 import { joinNames } from "@/lib/text"
 import { showUndoToast } from "@/lib/undo-toast"
-import { branchSyncStore, wholeStackRootIn } from "@/stores/branch-sync"
+import { branchSyncStore, declaredChildrenIn, wholeStackRootIn } from "@/stores/branch-sync"
 import { requestReveal } from "@/stores/commit-move"
 import { getSelectedProject, getSelectedRepositoryPath } from "@/stores/repository"
 import { forgetCollapsedStack, renameCollapsedStack } from "@/stores/stack-collapse"
@@ -119,6 +119,28 @@ export async function restackBranch(branchName: string, parent: string | null, o
   )
   // a collapsed root stacked on another branch heads no stack of its own anymore
   if (done && parent !== null) {
+    forgetCollapsedStack(branchName)
+  }
+  return done
+}
+
+/**
+ * Takes `branchName` out of its stack: it becomes a root, the branches stacked on it go onto its parent (roots of a
+ * root), in one rewrite of the stack parents with one undo; the toast says where they went
+ */
+export async function takeOutOfStack(branchName: string, options: Pick<LandingFixOptions, "surface" | "reveal"> = {}): Promise<boolean> {
+  const state = branchSyncStore.getState()
+  const parent = state.branches[branchName]?.stack?.declaredParent ?? null
+  const children = declaredChildrenIn(state, branchName)
+  const where = children.length === 0 ? "" : ` · ${formatTakeOutChildren(parent, children)}`
+  const done = await runStackOperation(
+    { surface: options.surface },
+    repositoryPath => witnessed(repositoryPath, { rewrite: "takeOut", branchName }),
+    suffix => stackSuccessTitle(`Took ${branchName} out of the stack${where}`, suffix),
+    options.reveal === false ? null : branchName,
+  )
+  // a collapsed root taken out heads no stack of its own anymore
+  if (done) {
     forgetCollapsedStack(branchName)
   }
   return done

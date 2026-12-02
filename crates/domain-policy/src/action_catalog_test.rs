@@ -215,6 +215,7 @@ fn the_action_catalog_names_every_id_once() {
       | ActionId::MoveTo
       | ActionId::StackOn
       | ActionId::Unstack
+      | ActionId::TakeOut
       | ActionId::Ungroup
       | ActionId::AmendChanges
       | ActionId::AddIssueReference

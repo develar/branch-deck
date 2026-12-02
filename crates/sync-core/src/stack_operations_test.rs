@@ -1,5 +1,5 @@
-//! The rename, the restack and the unstack of a branch and their undo as the rewrites `Rename`, `Restack`, `Unstack`
-//! and `Undo` of the engine run them (`operations::rewrite`): the cores of `history_rewrite::regroup`, their result as
+//! The rename, the restack, the unstack and the take out of a branch and their undo as the rewrites `Rename`,
+//! `Restack`, `Unstack`, `TakeOut` and `Undo` of the engine run them (`operations::rewrite`): the cores of `history_rewrite::regroup`, their result as
 //! a move (`move_result`), placed again by the grouping of a sync.
 
 use crate::grouping::group_commits_ahead_of_baseline;
@@ -117,6 +117,50 @@ fn unstack_removes_the_line_and_the_parent_levels() {
   // a root is not stacked
   let error = restack_branch(&test_repo, "login", None).unwrap_err();
   assert!(error.to_string().contains("not stacked"), "{error:#}");
+}
+
+/// `branch` taken out of its stack, as the rewrite `TakeOut` runs it
+fn take_out(test_repo: &TestRepo, branch: &str) -> anyhow::Result<MoveCommitsResult> {
+  let outcome = restack_core(test_repo.git_executor(), &path(test_repo), &Restack::TakeOut { leaf: branch }, &RegroupOptions::default())?;
+  Ok(move_result(&outcome, &[], Some(branch.to_owned())))
+}
+
+#[test]
+fn take_out_of_a_middle_branch_restacks_its_children_onto_its_parent() {
+  let test_repo = repo_with(&["(core) Add core", "(core/auth) Add auth", "(core/auth/login) Add form"]);
+  let result = take_out(&test_repo, "auth").unwrap();
+  // auth a root, login on core: the levels of auth are gone from every path, core stays the parent of login
+  assert_eq!(test_repo.get_commit_messages(3), ["(login) Add form", "(auth) Add auth", "(core) Add core"]);
+  assert_eq!(stack_parents(&test_repo), "login\tcore\n");
+
+  // one undo brings the stack back
+  undo_regroup(&test_repo, &result.undo_token.unwrap()).unwrap();
+  assert_eq!(test_repo.get_commit_messages(3), ["(core/auth/login) Add form", "(core/auth) Add auth", "(core) Add core"]);
+  assert_eq!(stack_parents(&test_repo), "");
+}
+
+#[test]
+fn take_out_of_a_root_makes_its_children_roots_and_splits_a_fork() {
+  let test_repo = stacked_repo();
+  test_repo.create_commit("(auth/oauth) Add oauth", "oauth.rs", "// oauth");
+  restack_branch(&test_repo, "docs", Some("login")).unwrap();
+  let result = take_out(&test_repo, "auth").unwrap();
+  // login and oauth are roots now; docs stays on login: the rest of the stack is whole
+  assert_eq!(
+    test_repo.get_commit_messages(4),
+    ["(oauth) Add oauth", "(docs) Document", "(login) Add form", "(auth) Add auth"]
+  );
+  assert_eq!(stack_parents(&test_repo), "docs\tlogin\n");
+  assert!(result.undo_token.is_some());
+}
+
+#[test]
+fn take_out_refuses_a_branch_nothing_is_stacked_on() {
+  let test_repo = stacked_repo();
+  for leaf in ["login", "docs"] {
+    let error = take_out(&test_repo, leaf).unwrap_err();
+    assert!(error.to_string().contains(&format!("No branch is stacked on {leaf}")), "{error:#}");
+  }
 }
 
 /// A stacked repository with `subjects` committed on top of its first commit

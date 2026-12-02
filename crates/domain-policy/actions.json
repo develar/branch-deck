@@ -26,6 +26,7 @@
     "move-to",
     "stack-on",
     "unstack",
+    "take-out",
     "ungroup",
     "amend-changes",
     "add-issue-reference",

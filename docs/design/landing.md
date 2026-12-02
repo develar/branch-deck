@@ -471,10 +471,10 @@ The whole stack is an object of its own in the app, beside its branches, named "
   `stack_pull_request_text`, the code owners Patronus names for the stack branch asked to review, the stack branch
   pushed alone on Create, the push step of its intent) and opens from "Open Pull Request #12".
 - **One list of its actions** (`getWholeStackMenuItems`, `src/hooks/useWholeStackActions.ts`) renders in the "⋯" of the
-  island and under "Whole Stack ›" in the menu of every branch of the stack, so a small stack without an island has them
+  island and under "Stack › Whole Stack" in the menu of every branch of the stack, so a small stack without an island has them
   too, and the root's preview: its Safe Push and Dry Run, the pull request, Push with Children, "Review Whole Stack" (the
   review window of the stack branch) and the actions of its robot; the root's menu leads with the Safe Push, as its slot,
-  and its "Whole Stack ›" has the rest.
+  and its "Stack › Whole Stack" has the rest.
 - **Its Safe Push** is one more subject of the decision of a start (`domain_policy::land::decide`), its subject the key
   `stack:<root>`: the stack branch, the robot of the whole stack, its pull request, its readiness
   (`ReviewReadinessBranch::source`). The header of its island shows its next step ("Safe Push · 7", the same table as a

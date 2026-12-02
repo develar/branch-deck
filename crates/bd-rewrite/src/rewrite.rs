@@ -1,4 +1,4 @@
-//! `brd group`, `brd rename`, `brd restack` and `brd unstack`: message-only history rewrites through
+//! `brd group`, `brd rename`, `brd restack`, `brd unstack` and `brd take-out`: message-only history rewrites through
 //! `history_rewrite::regroup`, which validates before it writes. The rewrite is recorded in the operations registry of
 //! the repository before the lock (`bd_core::operation_record::recorded`: the app's windows show it, the journal keeps
 //! it), then brd holds the repository lock over the rewrite and the descriptions of a plan; with --sync, the record ended
@@ -84,6 +84,14 @@ pub struct UnstackArgs {
 }
 
 #[derive(Debug, clap::Args)]
+pub struct TakeOutArgs {
+  /// The branch to take out of its stack, by its leaf: a branch that other branches are stacked on
+  pub branch: String,
+  #[command(flatten)]
+  pub rewrite: RewriteArgs,
+}
+
+#[derive(Debug, clap::Args)]
 pub struct StackTogetherArgs {
   /// The branches to stack together, oldest commit at the bottom
   #[arg(required = true, num_args = 2.., value_name = "BRANCH")]
@@ -92,13 +100,13 @@ pub struct StackTogetherArgs {
   pub rewrite: RewriteArgs,
 }
 
-/// The output of `brd group`, `rename`, `restack`, `unstack`, `stack-together` and `reword`
+/// The output of `brd group`, `rename`, `restack`, `unstack`, `take-out`, `stack-together` and `reword`
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct RewriteOutput {
   pub schema: SchemaVersion,
   pub repository: String,
   pub prefix: String,
-  /// `group`, `rename`, `restack`, `unstack`, `stack-together` or `reword`
+  /// `group`, `rename`, `restack`, `unstack`, `take-out`, `stack-together` or `reword`
   pub operation: String,
   pub dry_run: bool,
   pub previous_head: String,
@@ -288,6 +296,14 @@ pub fn unstack(context: &RepoContext, args: &UnstackArgs) -> Result<RewriteOutpu
     fixes: None,
   };
   rewrite_stack(context, "unstack", intent, &args.rewrite, Restack::Off { leaf: &args.branch })
+}
+
+pub fn take_out(context: &RepoContext, args: &TakeOutArgs) -> Result<RewriteOutput, CliError> {
+  let intent = RewriteIntent::TakeOut {
+    branch_name: args.branch.clone(),
+    witness: asked_on(args.rewrite.expect_head.as_deref()),
+  };
+  rewrite_stack(context, "take-out", intent, &args.rewrite, Restack::TakeOut { leaf: &args.branch })
 }
 
 pub fn stack_together(context: &RepoContext, args: &StackTogetherArgs) -> Result<RewriteOutput, CliError> {

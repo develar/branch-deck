@@ -2,6 +2,7 @@ import {
   DropdownMenuCheckboxItem,
   DropdownMenuGroup,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuShortcut,
   DropdownMenuSub,
@@ -15,6 +16,7 @@ import type { MenuItemGroups } from "@/lib/menu"
 const components: MenuComponents = {
   Group: DropdownMenuGroup,
   Item: DropdownMenuItem,
+  Label: DropdownMenuLabel,
   Separator: DropdownMenuSeparator,
   Shortcut: DropdownMenuShortcut,
   Sub: DropdownMenuSub,

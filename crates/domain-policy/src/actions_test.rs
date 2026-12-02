@@ -22,7 +22,7 @@ use ActionId::{
   CopyRobotPrompt, CreatePullRequest, CreateStackPullRequest, DryRun, DryRunWholeStack, ForgetStart, MarkShownReview, MergePullRequest, MoveTo, OpenPullRequest, OpenRobot,
   OpenRobotPullRequest, OpenStackPullRequest, OpenUnknownStart, Park, Push, PushAndRestartRobot, PushToBaseline, PushWithChildren, RemoveNeed, Rename, RequestReview,
   RequestShownReview, RestartRobot, RetargetPullRequest, ReviewChanges, ReviewWholeStack, SafePush, SafePushMainLine, SafePushRequestReview, SafePushWholeStack,
-  SafePushWithProfile, SafePushWithoutReview, SquashFixups, StackOn, StartRobotInAir, Unapply, Ungroup, Unpark, Unstack,
+  SafePushWithProfile, SafePushWithoutReview, SquashFixups, StackOn, StartRobotInAir, TakeOut, Unapply, Ungroup, Unpark, Unstack,
 };
 
 /// The actions as the table reads them: the id and why it can't run, `None` when it can
@@ -80,6 +80,7 @@ fn row(name: &str) -> Row<'_> {
     parked: None,
     needs: &[],
     declared_parent: None,
+    children: &[],
     all_referenced: false,
   }
 }
@@ -362,7 +363,7 @@ fn problem(fixes: Vec<StackFix>) -> StackProblemView {
 
 /// A rewrite needs commits and no error of the last sync, and no sync holds it back (the session admits it at once, C14);
 /// the fixes of a stack problem run while the problem blocks the rest; Add Issue Reference says when every commit has
-/// one; Unstack only of a stacked branch or where a fix offers it
+/// one; Unstack only of a stacked branch or where a fix offers it, Take Out of Stack only of a branch others are stacked on
 #[test]
 fn a_rewrite_needs_commits_and_no_error_of_the_sync_never_a_sync_and_the_fixes_of_a_stack_problem_run_while_it_blocks_the_rest() {
   let step = ready_step();
@@ -421,6 +422,39 @@ fn a_rewrite_needs_commits_and_no_error_of_the_sync_never_a_sync_and_the_fixes_o
   assert_eq!(reason_of(&referenced, AddIssueReference), Some(ActionBlocker::AllReferenced));
   assert_eq!(reason_of(&referenced, Unstack), None, "a stacked branch unstacks");
   assert!(!ids(&branch_actions(&facts(&step, &status))).contains(&Unstack), "a root has nothing to unstack from");
+  assert!(!ids(&referenced).contains(&TakeOut), "of a leaf Take Out would be Unstack: one action");
+  let children = ["oauth".to_string()];
+  let root = branch_actions(&BranchFacts {
+    row: Row {
+      children: &children,
+      ..row("auth")
+    },
+    ..facts(&step, &status)
+  });
+  assert_eq!(reason_of(&root, TakeOut), None, "a root with branches on it is taken out of its stack");
+  assert!(!ids(&root).contains(&Unstack), "a root has nothing to unstack from");
+  let middle = branch_actions(&BranchFacts {
+    row: Row {
+      declared_parent: Some("core"),
+      children: &children,
+      ..row("auth")
+    },
+    ..facts(&step, &status)
+  });
+  assert!(ids(&middle).contains(&Unstack) && ids(&middle).contains(&TakeOut), "a branch in the middle offers both");
+  let empty_middle = branch_actions(&BranchFacts {
+    row: Row {
+      commit_count: 0,
+      children: &children,
+      ..row("auth")
+    },
+    ..facts(&step, &status)
+  });
+  assert_eq!(
+    reason_of(&empty_middle, TakeOut),
+    reason_of(&empty_middle, StackOn),
+    "Take Out is held as every rewrite of the shape"
+  );
 }
 
 /// A merge conflict is a grouping the copies don't apply in: every rewrite of the original commits runs, a restack onto

@@ -239,11 +239,12 @@ fn named_branches(rewrite: &RewriteIntent) -> Vec<String> {
   }
 }
 
-/// The restack of an intent, including Stack On, Unstack and Stack Together
+/// The restack of an intent, including Stack On, Unstack, Take Out of Stack and Stack Together
 fn restack(rewrite: &RewriteIntent) -> Option<Restack<'_>> {
   match rewrite {
     RewriteIntent::Restack { branch_name, parent, .. } => Some(Restack::On { leaf: branch_name, parent }),
     RewriteIntent::Unstack { branch_name, .. } => Some(Restack::Off { leaf: branch_name }),
+    RewriteIntent::TakeOut { branch_name, .. } => Some(Restack::TakeOut { leaf: branch_name }),
     RewriteIntent::StackTogether { branch_names, .. } => Some(Restack::Together { names: branch_names }),
     _ => None,
   }
@@ -874,7 +875,7 @@ impl Core {
         let outcome = rename_branch_core(git, path, branch_name, new_name, &regroup).map_err(|error| failed(error.into()))?;
         moved(move_result(&outcome, &[], Some(new_name.clone())))
       }
-      RewriteIntent::Restack { .. } | RewriteIntent::Unstack { .. } | RewriteIntent::StackTogether { .. } => {
+      RewriteIntent::Restack { .. } | RewriteIntent::Unstack { .. } | RewriteIntent::TakeOut { .. } | RewriteIntent::StackTogether { .. } => {
         let Some(restack) = restack else {
           return Err(failed(anyhow::anyhow!("A restack intent has no restack core operation")));
         };

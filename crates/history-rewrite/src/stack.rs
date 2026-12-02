@@ -60,6 +60,16 @@ impl StackForest {
     self.nodes.get(branch).map_or(&[], |node| node.problems.as_slice())
   }
 
+  /// The branches whose declared parent is `branch`, in first-seen order
+  pub fn children_of(&self, branch: &str) -> Vec<&str> {
+    self
+      .nodes
+      .iter()
+      .filter(|(_, node)| node.declared_parent.as_deref() == Some(branch))
+      .map(|(name, _)| name.as_str())
+      .collect()
+  }
+
   /// The branch and its declared parents, nearest first; a cycle ends at its first repeat
   pub fn chain<'a>(&'a self, branch: &'a str) -> Vec<&'a str> {
     let mut chain: Vec<&'a str> = Vec::new();

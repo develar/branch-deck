@@ -100,7 +100,7 @@ describe("paletteCommands", () => {
     expect(commands.filter(command => command.id === "branch:auth")).toHaveLength(1)
   })
 
-  it("offers the actions of the branch at hand as its menu has them, an item of a submenu named with it, disabled with the reason", () => {
+  it("offers the actions of the branch at hand as its menu has them, an item of a submenu named with it, of Stack › by its own name, disabled with the reason", () => {
     const review = vi.fn()
     const dryRun = vi.fn()
     const groups: MenuItemGroups = [
@@ -109,7 +109,19 @@ describe("paletteCommands", () => {
         { id: "patronus", label: "Patronus", onSelect: () => {}, children: [{ id: "dry-run", label: "Dry Run", onSelect: dryRun }] },
       ],
       [{ id: "review-changes", label: "Review Changes", kbds: ["d"], description: "The diff of the branch", onSelect: review }],
-      [{ id: "stack-on", label: "Stack On…", onSelect: () => {}, children: [{ label: "docs", onSelect: () => {} }] }],
+      [
+        { id: "stack-on", label: "Stack On…", onSelect: () => {}, children: [{ label: "docs", onSelect: () => {} }] },
+        {
+          id: "stack",
+          label: "Stack",
+          gathering: true,
+          onSelect: () => {},
+          children: [
+            { id: "take-out", label: "Take Out of Stack", onSelect: () => {} },
+            { id: "review-whole-stack", label: "Review Whole Stack", section: "Whole Stack", onSelect: () => {} },
+          ],
+        },
+      ],
     ]
     const commands = paletteCommands(sources({ branchMenu: { name: "auth", groups } })).filter(command => command.group === "Branch")
     expect(commands.map(command => [command.id, command.label, command.disabled ?? false, command.description ?? null])).toEqual([
@@ -117,6 +129,9 @@ describe("paletteCommands", () => {
       ["action:auth:patronus/dry-run", "Patronus › Dry Run", false, null],
       ["action:auth:review-changes", "Review Changes", false, null],
       ["action:auth:stack-on/docs", "Stack On › docs", false, null],
+      // the items "Stack ›" gathers are commands of their own, of the whole stack named by its section
+      ["action:auth:take-out", "Take Out of Stack", false, null],
+      ["action:auth:whole-stack/review-whole-stack", "Whole Stack › Review Whole Stack", false, null],
     ])
     // the keys of the row are no keys of the window
     expect(commands.some(command => command.kbds !== undefined)).toBe(false)

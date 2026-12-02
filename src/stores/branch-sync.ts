@@ -174,6 +174,13 @@ export interface BranchRowFacts extends Pick<
   readonly commitsHidden: boolean
 }
 
+/** The branches that declare `name` their stack parent, parked ones too */
+export function declaredChildrenIn(state: BranchSyncState, name: string): string[] {
+  return Object.values(state.branches)
+    .filter(branch => branch.stack?.declaredParent === name)
+    .map(branch => branch.name)
+}
+
 /** The structure of `name` as the view placed it; `ROOT_STRUCTURE` for a branch the table lacks */
 export function structureIn(state: BranchSyncState, name: string): BranchStructure {
   return state.branches[name]?.structure ?? ROOT_STRUCTURE

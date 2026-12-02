@@ -58,6 +58,11 @@ pub enum RewriteIntent {
     #[cfg_attr(feature = "specta", specta(optional))]
     fixes: Option<Box<LandingRefusal>>,
   },
+  /// The branch is made a root and the branches stacked on it go onto its parent, roots of a root (Take Out of Stack)
+  TakeOut {
+    branch_name: String,
+    witness: TableWitness,
+  },
   /// The branches are parked with their notes, or the notes of parked ones change
   Park {
     branches: Vec<ParkBranchLine>,
@@ -200,6 +205,7 @@ impl RewriteIntent {
       | Self::Rename { witness, .. }
       | Self::Restack { witness, .. }
       | Self::Unstack { witness, .. }
+      | Self::TakeOut { witness, .. }
       | Self::StackTogether { witness, .. }
       | Self::Park { witness, .. }
       | Self::Unpark { witness, .. }
@@ -257,6 +263,7 @@ impl RewriteIntent {
       | Self::Rename { branch_name, .. }
       | Self::Restack { branch_name, .. }
       | Self::Unstack { branch_name, .. }
+      | Self::TakeOut { branch_name, .. }
       | Self::Unapply { branch_name, .. }
       | Self::Reapply { branch_name, .. }
       | Self::Amend { branch_name, .. }

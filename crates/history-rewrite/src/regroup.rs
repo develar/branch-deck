@@ -608,12 +608,25 @@ fn has_commits(snapshot: &Snapshot, branch: &str) -> bool {
   snapshot.groups.values().any(|group| group.as_deref() == Some(branch))
 }
 
-/// A stack change: one branch on another, a branch made a root, or several branches stacked oldest-first
+/// A stack change: one branch on another, a branch made a root, a branch taken out of its stack, or several branches
+/// stacked oldest-first
 #[derive(Debug, Clone, Copy)]
 pub enum Restack<'a> {
-  On { leaf: &'a str, parent: &'a str },
-  Off { leaf: &'a str },
-  Together { names: &'a [String] },
+  On {
+    leaf: &'a str,
+    parent: &'a str,
+  },
+  Off {
+    leaf: &'a str,
+  },
+  /// The branch made a root, the branches stacked on it restacked onto its parent (roots, of a root): the rest of the
+  /// stack stays whole
+  TakeOut {
+    leaf: &'a str,
+  },
+  Together {
+    names: &'a [String],
+  },
 }
 
 /// Stack branches in the stack parents, or make a branch a root, without a rewrite: only commits whose prefix declares
@@ -638,9 +651,28 @@ pub fn restack_core(git_executor: &GitCommandExecutor, repository_path: &str, re
         (BTreeMap::from([(leaf.to_string(), parent.to_string())]), BTreeSet::new())
       }
       Restack::Off { leaf } => (BTreeMap::new(), BTreeSet::from([leaf.to_string()])),
+      Restack::TakeOut { leaf } => take_out_edges(snapshot, leaf)?,
       Restack::Together { names } => (together_chain(snapshot, names)?, BTreeSet::new()),
     };
     with_stack_parents(snapshot, Change::default(), set, unstacked)
+  })
+}
+
+/// The edges that take `leaf` out of its stack: of a branch with a parent, its children onto that parent and its own
+/// line removed; of a root, the lines of its children removed, each a root then
+fn take_out_edges(snapshot: &Snapshot, leaf: &str) -> Result<(BTreeMap<String, String>, BTreeSet<String>), RegroupError> {
+  validate_leaf_name(leaf, "branch name").map_err(|message| RegroupError::invalid(message, Vec::new()))?;
+  let forest = &snapshot.forest;
+  let children = forest.children_of(leaf);
+  if children.is_empty() {
+    return Err(RegroupError::invalid(format!("No branch is stacked on {leaf}: unstack it instead"), Vec::new()));
+  }
+  Ok(match forest.declared_parent(leaf) {
+    Some(parent) => (
+      children.into_iter().map(|child| (child.to_string(), parent.to_string())).collect(),
+      BTreeSet::from([leaf.to_string()]),
+    ),
+    None => (BTreeMap::new(), children.into_iter().map(str::to_string).collect()),
   })
 }
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test"
 import type { MenuItem } from "@/lib/menu"
-import { formatKbds, frozenMenuGroups, kbdLabel } from "@/lib/menu"
+import { formatKbds, frozenMenuGroups, kbdLabel, menuSections } from "@/lib/menu"
 
 /** An item of a menu by its id and label */
 function item(id: string, label = id, patch: Partial<MenuItem> = {}): MenuItem {
@@ -42,6 +42,23 @@ describe("an open menu", () => {
       "Copy Pull Request Link (disabled)",
     ])
     expect(frozen[1]![0]).toMatchObject({ label: "Patronus", disabled: true, children: undefined })
+  })
+
+  it("splits a submenu into its sections, untitled first, and keeps the section of an item as it freezes", () => {
+    const stack = (children: MenuItem[]) => item("stack", "Stack", { children, gathering: true })
+    const whole = { section: "Whole Stack" }
+    const children = [item("take-out"), item("collapse-stack"), item("safe-push-whole-stack", "Safe Push Whole Stack", whole), item("review-whole-stack", "Review", whole)]
+    expect(menuSections(children).map(section => [section.title, section.items.map(entry => entry.id)])).toEqual([
+      [undefined, ["take-out", "collapse-stack"]],
+      ["Whole Stack", ["safe-push-whole-stack", "review-whole-stack"]],
+    ])
+    const frozen = frozenMenuGroups([[stack(children)]], [[stack(children.filter(entry => entry.id !== "take-out"))]])
+    expect(frozen[0]![0]!.children?.map(child => [child.id, child.section, child.disabled === true])).toEqual([
+      ["take-out", undefined, true],
+      ["collapse-stack", undefined, false],
+      ["safe-push-whole-stack", "Whole Stack", false],
+      ["review-whole-stack", "Whole Stack", false],
+    ])
   })
 
   it("matches the items of one key in the order of the menu, and a running item that left runs no longer", () => {

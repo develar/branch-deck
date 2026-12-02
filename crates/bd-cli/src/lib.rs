@@ -51,7 +51,9 @@ use bd_rewrite::need_command::{NeedArgs, need};
 use bd_rewrite::park_command::{ParkArgs, UnparkArgs, park, unpark};
 use bd_rewrite::review_plan_command::{ReviewPlanArgs, review_plan};
 use bd_rewrite::reword_command::{RewordArgs, reword};
-use bd_rewrite::rewrite::{GroupArgs, RenameArgs, RestackArgs, RewriteOutput, StackTogetherArgs, UnstackArgs, group, rename, restack, stack_together, unstack};
+use bd_rewrite::rewrite::{
+  GroupArgs, RenameArgs, RestackArgs, RewriteOutput, StackTogetherArgs, TakeOutArgs, UnstackArgs, group, rename, restack, stack_together, take_out, unstack,
+};
 use bd_rewrite::squash_command::{SquashArgs, SquashOutput, squash};
 use bd_rewrite::suggest::{SuggestArgs, suggest, suggest_input_dump};
 use bd_rewrite::symbol_stats::symbol_stats;
@@ -129,6 +131,11 @@ enum Command {
   /// Make a stacked branch a root again
   #[command(after_help = "Outputs and refusals: `brd group --help`")]
   Unstack(UnstackArgs),
+  /// Take a branch out of its stack: it becomes a root, the branches stacked on it go onto its parent
+  ///
+  /// The rest of the stack stays whole; the branches stacked on a root become roots. One rewrite, one undo token
+  #[command(after_help = "Outputs and refusals: `brd group --help`")]
+  TakeOut(TakeOutArgs),
   /// Stack two or more branches together, with the oldest commit at the bottom
   #[command(after_help = "Outputs and refusals: `brd group --help`")]
   StackTogether(StackTogetherArgs),
@@ -664,6 +671,7 @@ fn dispatch(cli: &Cli, environment: &Environment, out: &mut Out<'_>, common_dir:
     Command::Rename(args) => print_summary(out, context().and_then(|context| rename(&context, args)), RewriteOutput::exit_code),
     Command::Restack(args) => print_summary(out, context().and_then(|context| restack(&context, args)), RewriteOutput::exit_code),
     Command::Unstack(args) => print_summary(out, context().and_then(|context| unstack(&context, args)), RewriteOutput::exit_code),
+    Command::TakeOut(args) => print_summary(out, context().and_then(|context| take_out(&context, args)), RewriteOutput::exit_code),
     Command::StackTogether(args) => print_summary(out, context().and_then(|context| stack_together(&context, args)), RewriteOutput::exit_code),
     Command::Reword(args) => {
       let run = |context: RepoContext| {
@@ -848,6 +856,7 @@ const fn reads_only(command: &Command) -> bool {
     | Command::Rename(RenameArgs { rewrite, .. })
     | Command::Restack(RestackArgs { rewrite, .. })
     | Command::Unstack(UnstackArgs { rewrite, .. })
+    | Command::TakeOut(TakeOutArgs { rewrite, .. })
     | Command::StackTogether(StackTogetherArgs { rewrite, .. })
     | Command::Reword(RewordArgs { rewrite, .. }) => rewrite.dry_run,
     Command::Fold(args) => args.dry_run,

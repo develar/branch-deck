@@ -190,6 +190,7 @@ const STEPS_THAT_NEED_APPROVAL: &[&str] = &[
   "update",
   "restack",
   "unstack",
+  "take-out",
   "stack-together",
   "park",
   "unpark",

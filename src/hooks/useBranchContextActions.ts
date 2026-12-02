@@ -9,7 +9,7 @@ import { ungroupBranch } from "@/hooks/useMoveCommits"
 import { unparkBranch } from "@/hooks/useParkBranch"
 import { requestSafePush } from "@/hooks/useSafePush"
 import { useSourceMemo } from "@/hooks/useSourceMemo"
-import { restackBranch } from "@/hooks/useStackActions"
+import { restackBranch, takeOutOfStack } from "@/hooks/useStackActions"
 import { getStackNextStep, hostsWholeStackNow } from "@/hooks/useStackNextStep"
 import { getWholeStackMenuItems, getWholeStackStartItems } from "@/hooks/useWholeStackActions"
 import { cancelAutoMerge } from "@/lib/auto-merge-news"
@@ -25,7 +25,7 @@ import { pushFromButton, pushWithChildren } from "@/lib/push-run"
 import { describePushToBaseline, formatPushToBaselineLabel } from "@/lib/push-to-baseline"
 import { openBranchReviewWindow } from "@/lib/review-window"
 import { getRobotActionItemsNow } from "@/lib/robot-items"
-import { formatPushWithChildrenLabel, stackOnFixes, stackProblemOf } from "@/lib/stack"
+import { formatPushWithChildrenLabel, formatTakeOutChildren, stackOnFixes, stackProblemOf } from "@/lib/stack"
 import { joinNames } from "@/lib/text"
 import { describeRootOnly, describeStackBranchAlong, formatRootOnlyLabel } from "@/lib/whole-stack"
 import { getRowPart } from "@/model/store"
@@ -40,6 +40,7 @@ import { authStore } from "@/stores/auth"
 import type { Branch } from "@/stores/branch-sync"
 import {
   branchSyncStore,
+  declaredChildrenIn,
   getAutosquashPlan,
   getBranch,
   getBranchTableOrder,
@@ -170,8 +171,6 @@ export function getBranchContextMenuItems(branch: Branch, setExpanded: (name: st
   )
   // a listed robot keeps its actions while Patronus doesn't answer for a new start
   landingActions.push(...robotActions, ...present(getPatronusMenuItem(branch, nextStep, hosts)), ...getPushMenuItems(branch))
-  // the push of the branches stacked on it, beside the push of the branch: offered on every branch with children
-  landingActions.push(...present(getPushWithChildrenItem(branch.name)))
   // the commits someone else pushed to its remote branch: the question of the push button lists them with the pick
   landingActions.push(
     ...present(
@@ -207,11 +206,8 @@ export function getBranchContextMenuItems(branch: Branch, setExpanded: (name: st
     ),
   )
 
-  groups.push(present(getRenameItem(branch), getMoveMenuItem(branch), ...getStackShapeItems(branch), getUngroupItem(branch)))
-  const stackView = getStackViewItems(branch)
-  if (stackView.length > 0) {
-    groups.push(stackView)
-  }
+  // the shape, "Stack ›" last: what changes the stack of a branch of a stack and what it does with the stack
+  groups.push(present(getRenameItem(branch), getMoveMenuItem(branch), getStackOnItem(branch), getUngroupItem(branch), getStackMenuItem(branch)))
 
   const plan = getAutosquashPlan()
   const fixupCount = getListFixups(plan, branch.name).count
@@ -712,11 +708,9 @@ const STACK_TARGET_LIMIT = 20
 
 /**
  * "Stack On…" (any other branch that isn't stacked on this one; of a branch with a stack problem, the parents its fixes
- * name) and "Unstack from ‹parent›" ("Unstack" where a stack problem offers it to a branch without a parent), as Rust
- * offers them (the fixes of a problem running while it blocks the rest): the rewrites of the shape
- * group. A "Stack On…" with no branch to list is disabled
+ * name), as Rust offers it (the fix of a problem running while it blocks the rest); disabled with no branch to list
  */
-function getStackShapeItems(branch: Branch): (MenuItem | null)[] {
+function getStackOnItem(branch: Branch): MenuItem | null {
   const parent = branch.stack?.declaredParent ?? null
   const problem = stackProblemOf(branch)
   const fixTargets = problem === null ? [] : stackOnFixes(problem)
@@ -729,8 +723,7 @@ function getStackShapeItems(branch: Branch): (MenuItem | null)[] {
           .branchOrder.filter(name => !excluded.has(name) && name !== parent)
           .slice(0, STACK_TARGET_LIMIT)
   const stackOn = branchItem(branch, "stack-on", { onSelect: () => {}, children: targets.map(target => getStackOnTargetItem(branch.name, target)) })
-  const listed = stackOn !== null && targets.length === 0 && stackOn.disabled !== true ? { ...stackOn, disabled: true, description: "No other branch to stack on" } : stackOn
-  return [listed, getUnstackItem(branch)]
+  return stackOn !== null && targets.length === 0 && stackOn.disabled !== true ? { ...stackOn, disabled: true, description: "No other branch to stack on" } : stackOn
 }
 
 /** The item of "Stack On…" that stacks the branch on `target`, named by the target */
@@ -755,13 +748,15 @@ function getUngroupItem(branch: Branch): MenuItem | null {
 }
 
 /**
- * The collapse of the stack and, on every branch of a stack, "Whole Stack ›", the actions of the whole stack of its root
- * (`getWholeStackMenuItems`; Push with Children stays beside the push of the root; the start the menu of a root whose
- * row hosts its whole stack leads with stays there), so a small stack without an island has them in the menu and the
- * preview of each of its branches; none for a branch of no stack
+ * "Stack ›" of a branch of a stack, its one place in the menu: what takes the branch out ("Take Out of Stack" of a
+ * branch others are stacked on, "Unstack from ‹parent›" of a stacked one, or "Unstack" where a stack problem offers it),
+ * "Push with Children", the collapse of the stack, and the section "Whole Stack": the actions of the whole stack of its
+ * root (`getWholeStackMenuItems`; the start the menu of a root whose row hosts its whole stack leads with stays there),
+ * so a small stack without an island has them in the menu and the preview of each of its branches. None for a branch of
+ * no stack that no stack problem offers an unstack
  */
-function getStackViewItems(branch: Branch): MenuItem[] {
-  const items: MenuItem[] = []
+function getStackMenuItem(branch: Branch): MenuItem | null {
+  const items: MenuItem[] = present(getTakeOutItem(branch), getUnstackItem(branch), getPushWithChildrenItem(branch.name))
   // the stack folds into its root, from any of its rows, as ⌥← and ⌥→ do
   const collapse = getStackCollapse(branch.name)
   if (collapse !== null) {
@@ -776,10 +771,27 @@ function getStackViewItems(branch: Branch): MenuItem[] {
   const root = getStackAncestors(branch.name)[0] ?? (getStackDescendants(branch.name).length > 0 ? branch.name : null)
   const onTop = root === branch.name && hostsWholeStackNow(branch.name) ? getHostedStackStartItem(branch.name)?.id : undefined
   const wholeStack = root === null ? [] : getWholeStackMenuItems(root, { withPush: false }).filter(item => item.id !== onTop)
-  if (wholeStack.length > 0) {
-    items.push({ id: "whole-stack", label: "Whole Stack", icon: LayersIcon, onSelect: () => {}, children: wholeStack })
-  }
-  return items
+  items.push(...wholeStack.map(item => ({ ...item, section: WHOLE_STACK_SECTION })))
+  return items.length === 0 ? null : { id: "stack", label: "Stack", icon: LayersIcon, onSelect: () => {}, children: items, gathering: true }
+}
+
+/** The title of the section of "Stack ›" with the actions of the whole stack */
+export const WHOLE_STACK_SECTION = "Whole Stack"
+
+/**
+ * "Take Out of Stack" of a branch others are stacked on, as Rust offers it: the branch becomes a root, the branches
+ * stacked on it go onto its parent (roots of a root); its hover says where they go, and of a root whose whole stack
+ * has a pull request, that the pull request no longer matches the stack
+ */
+function getTakeOutItem(branch: Branch): MenuItem | null {
+  const parent = branch.stack?.declaredParent ?? null
+  const where = formatTakeOutChildren(parent, declaredChildrenIn(branchSyncStore.getState(), branch.name))
+  const stackPullRequest = parent === null ? getStackPullRequest(branch.name) : undefined
+  const orphans = stackPullRequest?.state === "open" ? `; #${stackPullRequest.number} of the whole stack no longer matches it` : ""
+  return branchItem(branch, "take-out", {
+    description: `${branch.name} becomes a root of its own, ${where}${orphans}`,
+    onSelect: context => void takeOutOfStack(branch.name, { surface: context.surface }),
+  })
 }
 
 /**

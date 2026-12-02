@@ -6,7 +6,7 @@ import { Kbd, KbdGroup } from "@/components/ui/kbd"
 import { Spinner } from "@/components/ui/spinner"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { MenuOpeningContext } from "@/hooks/useMenuOpenings"
-import { FROM_MENU, frozenMenuGroups, hasMenuItems, kbdLabel, menuItemKey } from "@/lib/menu"
+import { FROM_MENU, frozenMenuGroups, hasMenuItems, kbdLabel, menuItemKey, menuSections } from "@/lib/menu"
 import type { MenuItem, MenuItemGroups } from "@/lib/menu"
 
 /**
@@ -15,6 +15,8 @@ import type { MenuItem, MenuItemGroups } from "@/lib/menu"
  */
 export interface MenuComponents {
   Group: ComponentType<{ children: ReactNode }>
+  /** The title of a section of a submenu (`MenuItem.section`), inside its group */
+  Label: ComponentType<{ children: ReactNode }>
   /** Without children when it is the `render` element of a tooltip trigger, which passes them */
   Item: ComponentType<{ disabled?: boolean; variant?: "default" | "destructive"; className?: string; onClick?: () => void; children?: ReactNode }>
   Separator: ComponentType
@@ -67,7 +69,7 @@ function itemKey(item: MenuItem): string {
 }
 
 function MenuEntry({ item, components }: { item: MenuItem; components: MenuComponents }) {
-  const { Item, Shortcut, Sub, SubTrigger, SubContent, CheckboxItem } = components
+  const { Group, Label, Separator, Item, Shortcut, Sub, SubTrigger, SubContent, CheckboxItem } = components
   if (item.checked !== undefined && CheckboxItem !== undefined) {
     return (
       // closes as the other items and a native checkbox item do
@@ -86,8 +88,16 @@ function MenuEntry({ item, components }: { item: MenuItem; components: MenuCompo
           <span className="truncate">{item.label}</span>
         </SubTrigger>
         <SubContent>
-          {item.children.map(child => (
-            <MenuEntry key={itemKey(child)} item={child} components={components} />
+          {menuSections(item.children).map((section, index) => (
+            <Fragment key={section.title ?? ""}>
+              {index > 0 && <Separator />}
+              <Group>
+                {section.title !== undefined && <Label>{section.title}</Label>}
+                {section.items.map(child => (
+                  <MenuEntry key={itemKey(child)} item={child} components={components} />
+                ))}
+              </Group>
+            </Fragment>
           ))}
         </SubContent>
       </Sub>

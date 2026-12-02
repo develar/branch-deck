@@ -4,7 +4,7 @@ import { test, expect } from "../fixtures/test-fixtures"
 import { expandBranch, findBranchRow, getBranchCommitRow, getBranchDetailsRow } from "../helpers/branch-helpers"
 import { openBranchPreview } from "../helpers/review-status-helpers"
 import { expectDisabledItems } from "../helpers/safe-push-helpers"
-import { clickContextMenuItem, openContextMenu, openSubmenu } from "../helpers/selection-helpers"
+import { clickContextMenuItem, closeMenus, openContextMenu, openSubmenu } from "../helpers/selection-helpers"
 import { runAndWaitForSync } from "../helpers/sync-helpers"
 import { holdRewrites, expectClosed } from "../helpers/wait-helpers"
 
@@ -79,8 +79,12 @@ test.describe("Stack problems", () => {
       // the review waits for a build, the problem says why there is none
       [/^Review Changes/, "publish-viewer has conflicting parents"],
     ])
+    // its fixes run: Unstack of its "Stack ›", and Stack On…, which lists the parents its fixes name: the stack parent
+    // too, which no prefix declares
+    await openSubmenu(page, "Stack")
     await expect(page.getByRole("menuitem", { name: "Unstack", exact: true })).not.toHaveAttribute("aria-disabled", "true")
-    // Stack On… lists the parents its fixes name: the stack parent too, which no prefix declares
+    await closeMenus(page)
+    await openContextMenu(page, findBranchRow(page, "publish-viewer"))
     await openSubmenu(page, "Stack On…")
     await expect(page.getByRole("menu").last().getByRole("menuitem")).toHaveText(["ci-traces", "trace-tools"])
     await runAndWaitForSync(page, () => page.getByRole("menuitem", { name: "trace-tools", exact: true }).click())
@@ -98,7 +102,8 @@ test.describe("Stack problems", () => {
     await syncAndWaitForBranches()
 
     await openContextMenu(page, findBranchRow(page, "publish-viewer"))
-    await runAndWaitForSync(page, () => clickContextMenuItem(page, "Unstack"))
+    await openSubmenu(page, "Stack")
+    await runAndWaitForSync(page, () => clickContextMenuItem(page, "Unstack", { exact: true }))
     await expect(page.getByText(/^Unstacked publish-viewer/)).toBeVisible()
     await expect.poll(() => shownParent(page, "publish-viewer")).toBeNull()
     await expect(findBranchRow(page, "publish-viewer")).not.toContainText("conflicting parents")

@@ -11,7 +11,7 @@ How `brd` is built, for contributors; how a person installs it and lets agents w
 
 `brd` lets an agent read what Branch Deck sees (the commits ahead of the baseline, their groups, and what ties them
 together), regroup the commits and sync them. It reads with `status`, `commits`, `schema` and `version`, suggests a
-checked grouping with `suggest`, rewrites commit messages with `group`, `rename`, `restack`, `unstack`,
+checked grouping with `suggest`, rewrites commit messages with `group`, `rename`, `restack`, `unstack`, `take-out`,
 `stack-together` and `undo`,
 rebuilds the virtual branches with `sync` and keeps their pull request text with `describe`, tries a plan without
 writing refs with `check`, pushes with `push`, asks the code owners to review a pull request with `request-review`,
@@ -38,7 +38,7 @@ recorded in the operations registry of the repository under the `operation_id` o
 below), `busy` while another process runs what it needs, and once it ended it goes into the journal of the operations
 of the repository under that id, beside the app's (what it did, how it ended, its git processes, its HTTP requests and
 its time from the admission; [Journal](../design/git-operations.md#journal)). A rewrite (`group`, `rename`,
-`restack`, `unstack`, `stack-together`, `reword`, `fold`, `squash`, `park`, `unpark`, `unapply`, `reapply`, `undo`, `move-hunk`),
+`restack`, `unstack`, `take-out`, `stack-together`, `reword`, `fold`, `squash`, `park`, `unpark`, `unapply`, `reapply`, `undo`, `move-hunk`),
 `update` and `pick` that write are recorded too, before they take any lock (`bd_core::operation_record::recorded`): the app's
 windows show them on their rows ("brd: Unstacking beta…") and Activity lists them, but HEAD, which they hold, makes no
 other process `busy`: the repository lock orders the rewrites of the app and of every `brd`, and a rewrite of the app
@@ -704,7 +704,7 @@ rewrite may come in between, and the sync then shows the newer HEAD. The plan is
 - `brd undo` moves back only HEAD, the issue groups and the stack parents: the descriptions stay, and the virtual
   branches stay as the sync built them until the next `brd sync`.
 
-### `brd rename <old> <new>`, `brd restack <branch> <parent>`, `brd unstack <branch>`
+### `brd rename <old> <new>`, `brd restack <branch> <parent>`, `brd unstack <branch>`, `brd take-out <branch>`
 
 Plans that `brd` computes, validated and written like `brd group`, with the same options (`--sync` too) and output:
 
@@ -715,6 +715,10 @@ Plans that `brd` computes, validated and written like `brd group`, with the same
 - `restack` writes the stack parent of the branch, `unstack` removes it; both rewrite only the commits whose prefix
   declares another parent. An issue branch and an issue group are stacked like any branch, without a rewrite.
   `unstack` of a root is `invalid_plan`.
+- `take-out` takes the branch alone out of its stack: its line goes, the branches stacked on it get a line onto its
+  parent (of a root, their lines go: a stack that forks splits into its pieces), and the levels of the branch go from
+  every prefix (`(core/auth/login)` becomes `(login)`). One rewrite, one undo token; `--dry-run` prints the
+  `stack_parents` it would write. A branch nothing is stacked on is `invalid_plan`: `unstack` is its rewrite.
 
 ### `brd park <branch> [--note <why>]`, `brd unpark <branch>`
 

@@ -35,7 +35,7 @@ import { branchOf, expectPushedToRemote, holdRemotePushes, pushedBefore, pushedB
 import { landingRow, openBranchPreview, openLandingOverview, pushBranchFromRow } from "../helpers/review-status-helpers"
 import { openReviewWindow, pressAndExpectReviewOpened } from "../helpers/review-window-helpers"
 import { expectDisabledItems, expectLandedActions, expectPopoverAtSlot, popoverStart, safePushPopover, slotSafePush } from "../helpers/safe-push-helpers"
-import { openSubmenu } from "../helpers/selection-helpers"
+import { closeMenus, openSubmenu } from "../helpers/selection-helpers"
 import type { SetupRepoOptions } from "../helpers/setup-options"
 import { getOpenedSubWindows, openLinkedSubWindow } from "../helpers/sub-window-helpers"
 import { emitTauriEvent, moveClockUntil, runAndWaitForAnswer, runAndWaitForSync } from "../helpers/sync-helpers"
@@ -55,10 +55,10 @@ async function openIslandMenu(page: Page, root: string): Promise<void> {
     .click()
 }
 
-/** Opens "Whole Stack ›" of the menu of a branch of the stack, its root's too (the right-click on its row) */
+/** Opens "Stack ›" of the menu of a branch of the stack, its root's too (the right-click on its row), whose section "Whole Stack" has the actions of the whole stack */
 async function openWholeStackSubmenu(page: Page, root: string): Promise<void> {
   await findBranchRow(page, root).click({ button: "right" })
-  await openSubmenu(page, "Whole Stack")
+  await openSubmenu(page, "Stack")
 }
 
 /**
@@ -75,11 +75,11 @@ async function setupUnaskedSmallStack(
 }
 
 /**
- * "Request Review…" of the open submenu "Whole Stack ›": the root's own Request Review… is in the menu around it,
- * disabled, while the root has no pull request of its own
+ * "Request Review…" of the section "Whole Stack" of the open submenu "Stack ›": the root's own Request Review… is in the
+ * menu around it, disabled, while the root has no pull request of its own
  */
 function wholeStackRequestReview(page: Page): Locator {
-  return page.getByRole("menu", { name: "Whole Stack" }).getByRole("menuitem", { name: "Request Review…" })
+  return page.getByRole("menu", { name: "Stack", exact: true }).getByRole("group", { name: "Whole Stack" }).getByRole("menuitem", { name: "Request Review…" })
 }
 
 /** "Request Review…" of "Whole Stack ›" of the root's menu: its popover, which asks on #12, without code owners yet */
@@ -554,7 +554,7 @@ test.describe("Whole stack", () => {
 
     // "⋯" of the root's row: the same item, the same popover
     await findBranchRow(page, "auth").getByRole("button", { name: "More actions for auth" }).click()
-    await openSubmenu(page, "Whole Stack")
+    await openSubmenu(page, "Stack")
     await wholeStackRequestReview(page).click()
     await expect(popover).toContainText("Request a review on #12")
     await expectPopoverAtSlot(popover, rootSlot)
@@ -564,7 +564,7 @@ test.describe("Whole stack", () => {
     // "⋯" of the root's preview: the preview closes, the popover opens at the root's row
     const preview = await openBranchPreview(page, "auth")
     await preview.getByRole("button", { name: "More actions for auth" }).click()
-    await openSubmenu(page, "Whole Stack")
+    await openSubmenu(page, "Stack")
     await wholeStackRequestReview(page).click()
     await expectClosed(preview)
     await expect(popover).toHaveCount(1)
@@ -1083,8 +1083,9 @@ test.describe("Whole stack", () => {
     await expectLandedActions(page, "session", "Landed in master with the whole auth stack")
     // nor Push with Children of the root: nothing of the stack is left, its stack branch neither
     await findBranchRow(page, "auth").click({ button: "right" })
+    await openSubmenu(page, "Stack")
     await expectDisabledItems(page, [["Push with Children", "Merged by Patronus: nothing of auth and its children is left to push"]])
-    await page.keyboard.press("Escape")
+    await closeMenus(page)
   })
 
   test("should land only what is left of the whole stack after a piece landed its main line, and offer nothing once every branch of it landed", async ({

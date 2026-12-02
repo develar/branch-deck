@@ -208,15 +208,16 @@ whose row had the focus when the palette opened, else the one branch selected; n
 
 The commands of the branch at hand MUST be the items of its menu ([Branch Row](../../branch/branch-row/spec.md#branch-menu),
 `getBranchContextMenuItems`, which presents the actions Rust decides: `domain_policy::actions`), the same names,
-disabled with the same reasons; an item of a submenu is named with it. A key of the row is no key of the window: none
-is hinted.
+disabled with the same reasons; an item of a submenu is named with it, an item "Stack ›" gathers by its own name or
+its section. A key of the row is no key of the window: none is hinted.
 
 #### Scenario: The items of the branch menu
 - **WHEN** the palette lists the actions of the branch at hand
 - **THEN** they are the items of its menu, the same names, disabled with the same reasons
 - **AND** an item of a submenu is named with it ("Patronus › Dry Run", "Copy › Copy Branch Name")
+- **AND** an item of "Stack ›" is named as it is ("Take Out of Stack", "Unstack from login"), one of its section with the section
 - **AND** no key is hinted
-  [@test] src/lib/command-palette.test.ts (`offers the actions of the branch at hand as its menu has them, an item of a submenu named with it, disabled with the reason`)
+  [@test] src/lib/command-palette.test.ts (`offers the actions of the branch at hand as its menu has them, an item of a submenu named with it, of Stack › by its own name, disabled with the reason`)
 
 #### Scenario: An action runs as its menu item does
 - **WHEN** the user runs an action of the focused branch

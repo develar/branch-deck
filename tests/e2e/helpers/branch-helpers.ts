@@ -1,5 +1,6 @@
 import type { Page, Locator } from "@playwright/test"
 import { expect } from "../fixtures/base-test"
+import { openSubmenu } from "./selection-helpers"
 import type { TestRepositoryBuilder } from "./test-repository"
 import { openToast } from "./toast-helpers"
 import { waitForStepFacts, openTooltip } from "./wait-helpers"
@@ -42,6 +43,7 @@ export async function branchTree(page: Page): Promise<string[]> {
  */
 export async function unstackOauthFromMenuWaiting(page: Page, busy: string | RegExp): Promise<Locator> {
   await page.locator('[data-testid="branch-row"][data-branch-name="oauth"]').click({ button: "right" })
+  await openSubmenu(page, "Stack")
   await page.getByRole("menuitem", { name: "Unstack from login" }).click()
   const more = findBranchRow(page, "oauth").getByRole("button", { name: "More actions for oauth" })
   await expect(more).toHaveAttribute("aria-busy", "true")

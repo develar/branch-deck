@@ -148,13 +148,18 @@ test.describe("Rewrites while another process holds the repository lock", () => 
       await more.focus()
       await expect(more).toBeFocused()
 
-      // Enter opens its menu, the arrows go to the item, Enter runs it: the menu gives the focus back to the "⋯"
+      // Enter opens its menu, the arrows go to "Stack ›" and into it to the item, Enter runs it: the menu gives the focus
+      // back to the "⋯"
       await page.keyboard.press("Enter")
-      const unstack = page.getByRole("menuitem", { name: "Unstack from login" })
-      await expect(unstack).toBeVisible()
-      for (let step = 0; step < 20 && !(await unstack.evaluate(item => item === document.activeElement)); step++) {
+      const stack = page.getByRole("menuitem", { name: "Stack", exact: true })
+      await expect(stack).toBeVisible()
+      for (let step = 0; step < 20 && !(await stack.evaluate(item => item === document.activeElement)); step++) {
         await page.keyboard.press("ArrowDown")
       }
+      await expect(stack).toBeFocused()
+      // the submenu opened by key takes the focus on its first item, the Unstack of a leaf
+      await page.keyboard.press("ArrowRight")
+      const unstack = page.getByRole("menuitem", { name: "Unstack from login" })
       await expect(unstack).toBeFocused()
       await page.keyboard.press("Enter")
       await expectClosed(page.getByRole("menu"))

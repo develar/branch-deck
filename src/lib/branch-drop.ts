@@ -1,8 +1,8 @@
 /**
  * What a drag of whole branches does where it is dropped, beside the move of their commits onto another branch
  * ([Move Commits](../../openspec/specs/branch/move-commits/spec.md#drag-and-drop)): the Parked card and the park zone of the drag
- * bar park them, the unpark zone unparks them, the "Stack on" chip of a row stacks the branch there, the unstack zone
- * makes it a root. Each answer takes the branches or refuses them with the reason the target shows, the reason the menu
+ * bar park them, the unpark zone unparks them, the "Stack on" chip of a row stacks the branch there, the stack-off zone
+ * takes it out of its stack (Take Out of Stack of a branch others are stacked on, else Unstack). Each answer takes the branches or refuses them with the reason the target shows, the reason the menu
  * gives for the same action (Rust's, with the operations of the session laid over it). A drop during a sync or while a
  * rewrite of the repository runs is taken: its rewrite goes to the session at once and waits there in the queue.
  */
@@ -155,24 +155,43 @@ export function stackTogetherDrop(names: readonly string[], facts: BranchDropFac
 }
 
 /**
- * The unstack of the one dragged branch: null where the zone doesn't show (more than one branch dragged, a branch whose
- * menu offers no Unstack: stacked on none and no stack problem offers it); refused while it can't
- * run, as its menu says (`blocker`)
+ * What the drop of the one dragged branch on the stack-off zone runs, as its menu offers it: "take-out" of a branch
+ * others are stacked on (it alone leaves the stack), else "unstack" of a stacked one or of one a stack problem offers it
+ * to; null where the zone doesn't show (more than one branch dragged, a branch whose menu offers neither)
  */
-export function unstackDrop(names: readonly string[], facts: BranchDropFacts): BranchDrop | null {
+export function stackOffAction(names: readonly string[], facts: BranchDropFacts): "take-out" | "unstack" | null {
   const [name] = names
-  if (names.length !== 1 || name === undefined) {
+  if (names.length !== 1 || name === undefined || facts.branch(name) === undefined) {
     return null
   }
-  const branch = facts.branch(name)
-  if (branch === undefined) {
+  if (facts.blocker(name, "take-out") !== undefined) {
+    return "take-out"
+  }
+  return facts.blocker(name, "unstack") === undefined ? null : "unstack"
+}
+
+/**
+ * The drop of the one dragged branch on the stack-off zone (`stackOffAction`): null where the zone doesn't show;
+ * refused while its action can't run, as its menu says (`blocker`)
+ */
+export function stackOffDrop(names: readonly string[], facts: BranchDropFacts): BranchDrop | null {
+  const action = stackOffAction(names, facts)
+  const [name] = names
+  const branch = name === undefined ? undefined : facts.branch(name)
+  if (action === null || name === undefined || branch === undefined) {
     return null
   }
+  const blocker = facts.blocker(name, action)
+  return blocker == null ? { names } : { refusal: `${formatStackOffCannot(action, branch)}: ${blocker}` }
+}
+
+/** "Take auth Out of Stack", "Unstack auth from core", "Unstack auth": what the drop on the stack-off zone does */
+export function formatStackOff(action: "take-out" | "unstack", branch: Branch): string {
   const parent = branch.stack?.declaredParent ?? null
-  const blocker = facts.blocker(name, "unstack")
-  if (blocker === undefined) {
-    return null
-  }
-  const cannot = parent === null ? `Cannot unstack ${branch.name}` : `Cannot unstack ${branch.name} from ${parent}`
-  return blocker === null ? { names } : { refusal: `${cannot}: ${blocker}` }
+  return action === "take-out" ? `Take ${branch.name} Out of Stack` : parent === null ? `Unstack ${branch.name}` : `Unstack ${branch.name} from ${parent}`
+}
+
+function formatStackOffCannot(action: "take-out" | "unstack", branch: Branch): string {
+  const parent = branch.stack?.declaredParent ?? null
+  return action === "take-out" ? `Cannot take ${branch.name} out of the stack` : parent === null ? `Cannot unstack ${branch.name}` : `Cannot unstack ${branch.name} from ${parent}`
 }

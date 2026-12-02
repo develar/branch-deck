@@ -704,7 +704,7 @@ of a row whose robot runs.
 ### Requirement: Header: "⋯" is the menu of the whole stack
 
 "⋯" MUST be the menu of the stack ("More actions for the air stack"), built when it opens: the actions of the whole
-stack, the list the menu of every branch of the stack shows under "Whole Stack ›" (`getWholeStackMenuItems`,
+stack, the list the menu of every branch of the stack shows under "Stack › Whole Stack" (`getWholeStackMenuItems`,
 [Whole Stack](../whole-stack/spec.md#the-whole-stack-in-the-app)), then "Collapse Stack" / "Expand Stack".
 
 #### Scenario: The items of the menu

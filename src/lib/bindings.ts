@@ -594,7 +594,12 @@ export type ActionId = "safe-push" | "safe-push-with-profile" | "dry-run" | "che
  *  Its review after landing marked ahead of time canceled after a confirmation: the draft closed with its branches
  *  (`Intent::CloseShownReview`) before the branch landed
  */
-"cancel-shown-review" | "rename" | "move-to" | "stack-on" | "unstack" | "ungroup" | "amend-changes" | "add-issue-reference" | "squash-fixups" | "unapply" | "park" | "unpark" | 
+"cancel-shown-review" | "rename" | "move-to" | "stack-on" | "unstack" | 
+/**
+ *  The branch made a root, the branches stacked on it onto its parent (`RewriteIntent::TakeOut`): offered on a branch
+ *  that branches are stacked on
+ */
+"take-out" | "ungroup" | "amend-changes" | "add-issue-reference" | "squash-fixups" | "unapply" | "park" | "unpark" | 
 /**  What lands before the branch, typed in a form of the row (`RewriteIntent::Need`) */
 "add-need" | 
 /**  One declared need of the branch taken back (`RewriteIntent::Unneed`) */
@@ -9214,6 +9219,8 @@ fixes?: LandingRefusal | null } |
 { rewrite: "unstack"; branchName: string; witness: TableWitness; 
 /**  The declared need it fixes, inherited from the branch it is built on (`Restack::fixes`) */
 fixes?: LandingRefusal | null } | 
+/**  The branch is made a root and the branches stacked on it go onto its parent, roots of a root (Take Out of Stack) */
+{ rewrite: "takeOut"; branchName: string; witness: TableWitness } | 
 /**  The branches are parked with their notes, or the notes of parked ones change */
 { rewrite: "park"; branches: ParkBranchLine[]; witness: TableWitness } | { rewrite: "unpark"; branchNames: string[]; witness: TableWitness } | 
 /**

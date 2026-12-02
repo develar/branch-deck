@@ -167,7 +167,7 @@ test.describe("ResizeObserver loops", () => {
     await syncAndWaitForBranches()
     for (let round = 0; round < 3; round++) {
       await findBranchRow(page, "air").click({ button: "right" })
-      await openSubmenu(page, "Whole Stack")
+      await openSubmenu(page, "Stack")
       await page.keyboard.press("Escape")
       await page.keyboard.press("Escape")
       await expectClosed(page.getByRole("menu"))

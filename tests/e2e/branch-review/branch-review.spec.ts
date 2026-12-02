@@ -16,7 +16,7 @@ import { reviewSidebar, turnOnReviewPlan } from "../helpers/review-plan-helpers"
 import { openBranchPreview } from "../helpers/review-status-helpers"
 import { openReviewWindow, pressAndExpectReviewOpened } from "../helpers/review-window-helpers"
 import { popoverStart, safePushPopover } from "../helpers/safe-push-helpers"
-import { clickContextMenuItem, openContextMenu } from "../helpers/selection-helpers"
+import { clickContextMenuItem, openContextMenu, openSubmenu } from "../helpers/selection-helpers"
 import { getEmittedEvents, getOpenedSubWindows, openLinkedSubWindow, openSubWindowPage, reopenLinkedSubWindow } from "../helpers/sub-window-helpers"
 import { emitTauriEvent, runAndWaitForAnswer, runAndWaitForSync } from "../helpers/sync-helpers"
 import type { TestRepositoryBuilder } from "../helpers/test-repository"
@@ -980,6 +980,7 @@ test.describe("Branch review window", () => {
     // the row's menu starts it: it waits in the session for the repository lock another process holds
     await repo.holdRepositoryLock(true)
     await openContextMenu(page, findBranchRow(page, "oauth"))
+    await openSubmenu(page, "Stack")
     await clickContextMenuItem(page, "Unstack from login")
     await expect.poll(() => unstacks.length).toBe(1)
     // the window's session runs it: the item of its menu is running, as on the row, so a click there starts nothing

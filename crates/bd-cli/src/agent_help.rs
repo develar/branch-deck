@@ -4,7 +4,8 @@ macro_rules! read_only {
     "Read only: `brd status`, `brd plan`, `brd commits`, `brd suggest`, `brd check`, `brd robot`, `brd robot-stats`, `brd schema`,
 `brd version`, `brd describe <branch>` without a setter, `brd update --status` without
 --materialize, `brd lease status`, `brd workspace`, and
-`brd group`, `brd rename`, `brd restack`, `brd unstack`, `brd stack-together`, `brd update` (also --continue), `brd pick`, `brd fold`,
+`brd group`, `brd rename`, `brd restack`, `brd unstack`, `brd take-out`, `brd stack-together`, `brd update` (also --continue),
+`brd pick`, `brd fold`,
 `brd drop`, `brd unapply`, `brd reapply`, `brd move-hunk` and `brd reword` with --dry-run
 write no ref, config, index or working tree: at most git objects (a trial sync, a replay, a move) and the
 object cache (none with --no-cache); `brd check --build` runs its command in a temporary copy of each tree.
@@ -101,7 +102,7 @@ Workflow: the commits into pull requests
    branch is `ok`; `brd check --fix` searches the regroup that fixes the rest. First run `brd check --help`: what each
    `result` asks.
 3. Apply. `brd group --expect-head <head of brd suggest> --sync --plan plan.json`: one message-only rewrite, then a sync.
-   `brd rename <old> <new>`, `brd restack <branch> <parent>` and `brd unstack <branch>` take the same options;
+   `brd rename`, `brd restack`, `brd unstack` and `brd take-out` take the same options;
    `brd stack-together <branch> <branch>...` stacks oldest-first.
    `brd describe <branch> --title ... --body ...` sets the pull request text of a branch. `brd group --help`: its
    refusals, its undo.
@@ -566,8 +567,9 @@ files and the commits it needs). Exit 1, a branch not built: `brd check --fix`, 
 it needs are in one branch or its parent, then `brd sync`. `head_moved`, `groups_moved`, `stacks_moved` or `locked`
 (exit 3): read again and retry; a peer that only added commits on top: `brd group --expect-head <head>
 --allow-append` takes them along (`appended`). `brd group --dry-run` prints the changed subjects. `brd rename <old>
-<new>`, `brd restack <branch> <parent>` and `brd unstack <branch>` take the same options. `brd describe <branch>
---title ... --body ...` sets the text of one branch. The undo token of a regroup moves HEAD, the issue groups and
+<new>`, `brd restack <branch> <parent>`, `brd unstack <branch>` and `brd take-out <branch>` take the same options: `brd unstack`
+makes a branch a root with the branches stacked on it, `brd take-out` a root alone, those branches onto its parent.
+`brd describe <branch> --title ... --body ...` sets the text of one branch. The undo token of a regroup moves HEAD, the issue groups and
 the stack parents back (`<head>..<head>`, `groups:<id>..<id>`, `stacks:<id>..<id>`, joined by `+`); the
 descriptions stay, and the virtual branches change with the next sync.
 ";

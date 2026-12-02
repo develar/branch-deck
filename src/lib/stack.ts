@@ -178,6 +178,16 @@ export function formatAskFirst(names: readonly string[]): string {
 }
 
 /**
+ * Where Take Out of Stack puts the branches stacked on `branchName`: onto its parent, or roots of their own when it is a
+ * root ("login is stacked on core", "login and oauth are roots")
+ */
+export function formatTakeOutChildren(parent: string | null, children: readonly string[]): string {
+  const one = children.length === 1
+  const names = joinNames(children)
+  return parent === null ? `${names} ${one ? "becomes a root" : "become roots"}` : `${names} ${one ? "is" : "are"} stacked on ${parent}`
+}
+
+/**
  * The toast action that unstacks a branch of a move: "Unstack from r" for the target of the move, which the toast
  * names, else "Unstack a from r", so the action says which branch it changes
  */

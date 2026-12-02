@@ -67,6 +67,8 @@ pub struct Row<'a> {
   pub needs: &'a [String],
   /// The parent it declares (D8)
   pub declared_parent: Option<&'a str>,
+  /// The branches that declare it their parent, parked ones too
+  pub children: &'a [String],
   pub all_referenced: bool,
 }
 
@@ -124,7 +126,7 @@ pub struct BranchFacts<'a> {
 }
 
 /// The most actions a branch offers: the vector of them is sized once (every row of every patch of a view derives them)
-const BRANCH_ACTIONS: usize = 29;
+const BRANCH_ACTIONS: usize = 30;
 
 /// The actions of a branch, in the order of the enum
 #[must_use]
@@ -225,6 +227,10 @@ pub fn branch_actions(facts: &BranchFacts<'_>) -> Vec<ActionState> {
   offer(ActionId::StackOn, fix(&|fix| matches!(fix, StackFix::StackOn(_))));
   if row.declared_parent.is_some() || row.problem.is_some_and(|problem| problem.fixes.contains(&StackFix::Unstack)) {
     offer(ActionId::Unstack, fix(&|fix| *fix == StackFix::Unstack));
+  }
+  // of a leaf it would be Unstack: one action, one name
+  if !row.children.is_empty() {
+    offer(ActionId::TakeOut, rewrite.clone());
   }
   offer(ActionId::Ungroup, rewrite.clone());
   offer(ActionId::AmendChanges, rewrite.clone());
@@ -973,11 +979,12 @@ fn overlay(action: ActionState, of: Of<'_>, operations: &[RunningOperation]) -> 
 }
 
 /// The actions that rewrite HEAD or the refs of Branch Deck: their starts queue behind each other in the session
-const REWRITES: [ActionId; 15] = [
+const REWRITES: [ActionId; 16] = [
   ActionId::Rename,
   ActionId::MoveTo,
   ActionId::StackOn,
   ActionId::Unstack,
+  ActionId::TakeOut,
   ActionId::Ungroup,
   ActionId::AmendChanges,
   ActionId::AddIssueReference,
@@ -1065,6 +1072,7 @@ fn is_own_rewrite(id: ActionId, name: &str, unparks: &str, rewrite: &RewriteInte
     (ActionId::Rename, RewriteIntent::Rename { branch_name, .. })
     | (ActionId::StackOn, RewriteIntent::Restack { branch_name, .. })
     | (ActionId::Unstack, RewriteIntent::Unstack { branch_name, .. })
+    | (ActionId::TakeOut, RewriteIntent::TakeOut { branch_name, .. })
     | (ActionId::Ungroup, RewriteIntent::Ungroup { branch_name, .. })
     | (ActionId::Unapply, RewriteIntent::Unapply { branch_name, .. })
     | (ActionId::PickRemoteCommits, RewriteIntent::PickRemote { branch_name, .. })

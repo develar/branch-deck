@@ -36,7 +36,7 @@ use bd_rewrite::mark_stats::mark_stats;
 use bd_rewrite::move_hunk_command::{MoveHunkArgs, move_hunk};
 use bd_rewrite::review_plan_command::{ReviewPlanArgs, ReviewPlanOutput, review_plan};
 use bd_rewrite::reword_command::{RewordArgs, reword};
-use bd_rewrite::rewrite::{GroupArgs, RestackArgs, RewriteArgs, StackTogetherArgs, group, restack, stack_together};
+use bd_rewrite::rewrite::{GroupArgs, RestackArgs, RewriteArgs, StackTogetherArgs, TakeOutArgs, UnstackArgs, group, restack, stack_together, take_out, unstack};
 use bd_rewrite::squash_command::{SquashArgs, squash};
 use bd_update::pick_command::{PickArgs, PickOutput, pick};
 use domain_types::{ProgressReporter, SyncEvent};
@@ -90,21 +90,23 @@ fn repo_with_branches() -> TestRepo {
   repo
 }
 
+/// The git processes of `context` by their subcommand
+fn process_counts(context: &RepoContext) -> Vec<(String, u32)> {
+  context
+    .git
+    .process_stats()
+    .expect("a counting executor")
+    .by_command()
+    .into_iter()
+    .map(|(command, stats)| (command, stats.count))
+    .collect()
+}
+
 #[test]
 fn stack_together_uses_the_same_number_of_git_processes_as_restack() {
   let repo_with_two_branches = || {
     let (repo, _) = repo_with_subjects(&[("README.md", "readme\n")], &["(alpha) A", "(beta) B"]);
     repo
-  };
-  let process_counts = |context: &RepoContext| {
-    context
-      .git
-      .process_stats()
-      .expect("a counting executor")
-      .by_command()
-      .into_iter()
-      .map(|(command, stats)| (command, stats.count))
-      .collect::<Vec<_>>()
   };
 
   let restack_repo = repo_with_two_branches();
@@ -131,6 +133,38 @@ fn stack_together_uses_the_same_number_of_git_processes_as_restack() {
   )
   .unwrap();
   assert_eq!(process_counts(&together_context), restack_process_counts);
+}
+
+#[test]
+fn take_out_uses_the_same_number_of_git_processes_as_unstack() {
+  let stacked = || {
+    let (repo, _) = repo_with_subjects(&[("README.md", "readme\n")], &["(alpha) A", "(alpha/beta) B", "(alpha/beta/gamma) C"]);
+    repo
+  };
+
+  let unstack_repo = stacked();
+  let unstack_context = context(&unstack_repo);
+  // the unstack of gamma rewrites a subject and writes the stack parents (beta on alpha), as the take out of beta does
+  unstack(
+    &unstack_context,
+    &UnstackArgs {
+      branch: "gamma".to_owned(),
+      rewrite: RewriteArgs::default(),
+    },
+  )
+  .unwrap();
+
+  let take_out_repo = stacked();
+  let take_out_context = context(&take_out_repo);
+  take_out(
+    &take_out_context,
+    &TakeOutArgs {
+      branch: "beta".to_owned(),
+      rewrite: RewriteArgs::default(),
+    },
+  )
+  .unwrap();
+  assert_eq!(process_counts(&take_out_context), process_counts(&unstack_context));
 }
 
 /// A build that passes in the shell of `brd check --build` on every OS: `sh -c`, and `cmd` on Windows, which has no `true`

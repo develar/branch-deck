@@ -817,7 +817,7 @@ robot canceled first), only while the sync built it; cancel, the prompts, Patron
 
 #### Scenario: Cancel, the prompt and Patronus of a small stack and an island
 - **WHEN** the robot of the whole stack runs on a small stack, or failed on an island
-- **THEN** "Whole Stack ›" of the root's menu cancels it, and the hover of the island's node offers its prompt and opens it in Patronus
+- **THEN** "Stack › Whole Stack" of the root's menu cancels it, and the hover of the island's node offers its prompt and opens it in Patronus
   [@test] tests/e2e/stack-island/whole-stack.spec.ts (`should show the robot of the whole stack on the rows of a small stack, hold their pushes and cancel it from the root's menu`, `should show the failed robot of the whole stack in the hover of the island's node, with its actions`)
 
 ### Requirement: The whole stack in the app: Its restart is refused once every branch of the stack landed
@@ -830,7 +830,7 @@ Stack ›" of the menus of its branches).
 #### Scenario: Merged Safe Pushes of its branches landed every branch of it
 - **GIVEN** the robot of the whole stack failed
 - **WHEN** merged Safe Pushes of its branches landed every branch of the stack
-- **THEN** its restart, with or without the push, of a Dry Run too, is disabled with "Landed in master with deploy and side-test" (`reasons::stack_landed`) in the "⋯" of the island and in "Whole Stack ›" of the menus of its branches
+- **THEN** its restart, with or without the push, of a Dry Run too, is disabled with "Landed in master with deploy and side-test" (`reasons::stack_landed`) in the "⋯" of the island and in "Stack › Whole Stack" of the menus of its branches
 - **AND** the header offers no step, and the landing overview lists the stack in master without its robot
   [@test] tests/e2e/stack-island/whole-stack.spec.ts (`should refuse the restart of the failed robot of the whole stack once Safe Pushes of its branches landed every branch of it, on every surface that offers it`)
 
@@ -1026,14 +1026,14 @@ of it ("Landed with the whole air stack · 1 commit after it").
 ### Requirement: The whole stack in the app: One builder lists the actions of the whole stack
 
 One builder MUST list the actions of the whole stack (`getWholeStackMenuItems`), which the "⋯" of the stack island
-renders, the menu of every branch of the stack under "Whole Stack ›", the root's whole stack (so their previews too),
-and the title bar and "⋯" of the review of the whole stack ([Branch Review](../branch-review/spec.md#title-bar-footer-and-actions)):
+renders, the menu of every branch of the stack in the section "Whole Stack" of "Stack ›", the root's whole stack (so
+their previews too), and the title bar and "⋯" of the review of the whole stack ([Branch Review](../branch-review/spec.md#title-bar-footer-and-actions)):
 every branch is a piece of it, for a small stack without an island as for an island.
 
 #### Scenario: Whole Stack › on every branch of the stack
 - **WHEN** the menu of a branch of a stack opens
-- **THEN** it holds the root's whole stack under "Whole Stack ›", and a branch of no stack has none
-  [@test] src/hooks/useBranchContextActions.test.ts (`is the submenu of the root's whole stack on every branch of the stack, none on a branch of no stack`)
+- **THEN** its "Stack ›" holds the root's whole stack in the section "Whole Stack", and a branch of no stack has no "Stack ›"
+  [@test] src/hooks/useBranchContextActions.test.ts (`has the section of the root's whole stack on every branch of the stack, none on a branch of no stack`)
 
 #### Scenario: The surfaces of the whole stack
 - **WHEN** the user opens the "⋯" of the island, the root's menu, or the menu of a branch of the stack
@@ -1068,7 +1068,7 @@ first.
 
 #### Scenario: A small stack, from Whole Stack › of the root's menu
 - **GIVEN** a small stack without an island, its pull request open
-- **WHEN** the user chooses "Request Review…" in "Whole Stack ›" of the root's menu
+- **WHEN** the user chooses "Request Review…" in "Stack › Whole Stack" of the root's menu
 - **THEN** its popover opens at the root's row
   [@test] tests/e2e/stack-island/whole-stack.spec.ts (`should ask for a review of the pull request of a small stack from Whole Stack › of the root's menu, the popover at the root's row`)
 
@@ -1383,7 +1383,7 @@ overview said.
 #### Scenario: The root's own start
 - **WHEN** the user opens the "⋯" of the row of auth
 - **THEN** it leads with "Safe Push Whole Stack" (S), then "Safe Push Root Only", which lands auth alone ("Lands only auth into master, without the branches stacked on it, which the Safe Push of the whole auth stack lands"), and "Patronus ›" has "Dry Run Root Only"
-- **AND** its "Whole Stack ›" has "Dry Run Whole Stack" and the rest, never the start the menu leads with
+- **AND** its "Stack › Whole Stack" has "Dry Run Whole Stack" and the rest, never the start the menu leads with
   [@test] tests/e2e/stacked-branches/stacked-branches.spec.ts (`should start the whole stack from the slot and S of the root of a small stack that forks, as the landing overview says it, and the root alone from Safe Push Root Only`)
   [@test] src/hooks/useBranchContextActions.test.ts (`leads with Safe Push Whole Stack (S), as its slot, once, and offers the root's own start as Safe Push Root Only and Dry Run Root Only, without a key`)
 
@@ -1415,7 +1415,7 @@ overview said.
 
 It MUST be asked from the header of an island (its slot, "Safe Push Whole Stack" and "Dry Run Whole Stack" of its "⋯",
 S on the focused header and on the root's row; [Stack Island](../stack-island/spec.md#header)); without an island from
-the root's row, which hosts it (its slot, S, its menu); from "Whole Stack ›" of the menu of every other branch of the
+the root's row, which hosts it (its slot, S, its menu); from "Stack › Whole Stack" of the menu of every other branch of the
 stack, and from the Safe Push popover of the root and of any branch of a stack that forks ("Land the whole stack: Safe
 Push Whole Stack").
 
@@ -1425,7 +1425,7 @@ Push Whole Stack").
   [@test] tests/e2e/stack-island/stack-island.spec.ts (`should land the whole stack in one Safe Push from the header, its popover at the header`, `should start the whole stack from the island's ⋯ and with S on its header and on its root's row, the popover at the header`, `should check the whole stack in a Dry Run from the island's ⋯, its popover at the header`)
 
 #### Scenario: Whole Stack › of the root's menu of a small stack
-- **WHEN** the user chooses "Safe Push Whole Stack", which the root's menu of a small stack leads with, or "Dry Run Whole Stack" of its "Whole Stack ›"
+- **WHEN** the user chooses "Safe Push Whole Stack", which the root's menu of a small stack leads with, or "Dry Run Whole Stack" of its "Stack › Whole Stack"
 - **THEN** the popover opens at the root's row (`getWholeStackStartItems`)
   [@test] tests/e2e/stacked-branches/stacked-branches.spec.ts (`should land a small stack with its side branch from the root's menu, its popover at the root`)
 

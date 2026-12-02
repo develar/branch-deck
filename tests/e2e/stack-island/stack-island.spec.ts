@@ -19,7 +19,7 @@ import {
 } from "../helpers/push-helpers"
 import { pressAndExpectReviewOpened } from "../helpers/review-window-helpers"
 import { closeRefusal, expectDisabledItems, expectPopoverAtSlot, openSafePushWithKey, popoverStart, safePushPopover } from "../helpers/safe-push-helpers"
-import { openContextMenu } from "../helpers/selection-helpers"
+import { closeMenus, openContextMenu, openSubmenu } from "../helpers/selection-helpers"
 import { runAndWaitForAnswer, runAndWaitForSync, syncBranches } from "../helpers/sync-helpers"
 import type { TestRepositoryBuilder } from "../helpers/test-repository"
 import { routeCommandError, waitForStorePersistence, expectClosed, openTooltip, waitForStepFacts } from "../helpers/wait-helpers"
@@ -360,10 +360,11 @@ test.describe("Stack island", () => {
       ["Create Pull Request of the Stack…", reason],
     ])
     await page.keyboard.press("Escape")
-    // the root's menu says it too
+    // the root's menu says it too, in its "Stack ›"
     await openContextMenu(page, findBranchRow(page, "air"))
+    await openSubmenu(page, "Stack")
     await expectDisabledItems(page, [["Push with Children", nothingLeft]])
-    await page.keyboard.press("Escape")
+    await closeMenus(page)
     expect(await remotePushes(repo)).toEqual([])
 
     // a commit of side-test added since is what is left: it goes with the stack branch, the landed branches stay

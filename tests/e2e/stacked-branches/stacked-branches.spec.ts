@@ -189,6 +189,9 @@ async function changedBelowMergedOauthRobot(page: Page, setupRepo: Parameters<ty
   })
 }
 
+/** The rows of `stacked_branches` as its first sync shows them: auth forks into session and login, oauth on login */
+const STACKED_BRANCHES_TREE = ["docs@0", "auth@0", "session@1", "login@1", "oauth@2"]
+
 test.describe("Stacked branches", () => {
   test("should show the branches of a stack under their parents", async ({ page, setupRepo, syncAndWaitForBranches }) => {
     await setupRepo("stacked_branches", { patronus: availableRobots() })
@@ -388,6 +391,7 @@ test.describe("Stacked branches", () => {
     await page.keyboard.press("Alt+ArrowLeft")
     await expect(page.getByTestId("branch-row")).toHaveCount(5)
     await openContextMenu(page, findBranchRow(page, "login"))
+    await openSubmenu(page, "Stack")
     await clickContextMenuItem(page, "Collapse Stack")
     await expect.poll(() => branchTree(page)).toEqual(["docs@0", "auth@0"])
   })
@@ -490,6 +494,7 @@ test.describe("Stacked branches", () => {
     await expect.poll(() => branchTree(page)).toEqual(["auth@0", "session@1", "login@1", "oauth@2", "docs@3"])
 
     await openContextMenu(page, findBranchRow(page, "docs"))
+    await openSubmenu(page, "Stack")
     await runAndWaitForSync(page, () => clickContextMenuItem(page, "Unstack from oauth"))
     await expect.poll(() => branchTree(page)).toEqual(["docs@0", "auth@0", "session@1", "login@1", "oauth@2"])
   })
@@ -524,7 +529,37 @@ test.describe("Stacked branches", () => {
     await expect(status).not.toHaveText("merge conflict")
   })
 
-  test("should stack a dragged branch dropped on the Stack on chip of a row, refuse a cycle there, and unstack it on the unstack zone", async ({
+  test("should take a branch out of its stack from Stack ›, the stack around it whole, and bring it back with Undo", async ({ page, setupRepo, syncAndWaitForBranches }) => {
+    await setupRepo("stacked_branches")
+    await syncAndWaitForBranches()
+    await expect.poll(() => branchTree(page)).toEqual(STACKED_BRANCHES_TREE)
+
+    // login in the middle: it alone leaves, oauth stays in the stack, on auth
+    await openContextMenu(page, findBranchRow(page, "login"))
+    await openSubmenu(page, "Stack")
+    await runAndWaitForSync(page, () => clickContextMenuItem(page, "Take Out of Stack"))
+    await expect(page.getByText(/^Took login out of the stack · oauth is stacked on auth/)).toBeVisible()
+    await expect.poll(async () => (await branchTree(page)).toSorted()).toEqual(["auth@0", "docs@0", "login@0", "oauth@1", "session@1"])
+
+    // one undo brings the stack back as it was
+    await runAndWaitForSync(page, () => page.getByRole("button", { name: "Undo" }).click())
+    await expect.poll(() => branchTree(page)).toEqual(STACKED_BRANCHES_TREE)
+  })
+
+  test("should take the root of a stack out of it on the stack-off zone, its children roots then", async ({ page, setupRepo, syncAndWaitForBranches }) => {
+    await setupRepo("stacked_branches")
+    await syncAndWaitForBranches()
+    // the root has no parent to unstack from: the zone takes it out, the branches on it become roots
+    await expect.poll(() => branchTree(page)).toEqual(STACKED_BRANCHES_TREE)
+    await startDrag(page, findBranchRow(page, "auth"))
+    const zone = page.getByTestId("drag-target-bar").getByTestId("stack-off-drop-zone")
+    await expect(zone).toHaveText("Take auth Out of Stack")
+    await runAndWaitForSync(page, () => dropAt(page, zone))
+    await expect(page.getByText(/^Took auth out of the stack · (session and login|login and session) become roots/)).toBeVisible()
+    await expect.poll(async () => (await branchTree(page)).toSorted()).toEqual(["auth@0", "docs@0", "login@0", "oauth@1", "session@0"])
+  })
+
+  test("should stack a dragged branch dropped on the Stack on chip of a row, refuse a cycle there, and unstack it on the stack-off zone", async ({
     page,
     setupRepo,
     syncAndWaitForBranches,
@@ -536,9 +571,9 @@ test.describe("Stacked branches", () => {
     // the chip shows over the row under the pointer, and a drop on it stacks instead of moving the commits
     await startDrag(page, findBranchRow(page, "docs"))
     await expect(page.getByTestId("stack-on-drop-chip")).toHaveCount(0)
-    // a root has no unstack
+    // a lone root has nothing to leave
     await expect(page.getByTestId("new-branch-drop-zone")).toBeVisible()
-    await expect(page.getByTestId("unstack-drop-zone")).toHaveCount(0)
+    await expect(page.getByTestId("stack-off-drop-zone")).toHaveCount(0)
     await findBranchRow(page, "oauth").hover()
     const chip = findBranchRow(page, "oauth").getByTestId("stack-on-drop-chip")
     await expect(chip).toHaveText("Stack on oauth")
@@ -557,10 +592,10 @@ test.describe("Stacked branches", () => {
     await dropOn(page, refused)
     await expect.poll(() => branchTree(page)).toEqual(["auth@0", "session@1", "login@1", "oauth@2", "docs@3"])
 
-    // the unstack zone of the drag bar makes it a root again
+    // the stack-off zone of the drag bar makes it a root again
     await startDrag(page, findBranchRow(page, "docs"))
-    const unstack = page.getByTestId("drag-target-bar").getByTestId("unstack-drop-zone")
-    await expect(unstack).toHaveText("Unstack docs")
+    const unstack = page.getByTestId("drag-target-bar").getByTestId("stack-off-drop-zone")
+    await expect(unstack).toHaveText("Unstack docs from oauth")
     await runAndWaitForSync(page, () => dropAt(page, unstack))
     await expect(page.getByText("Unstacked docs")).toBeVisible()
     await expect.poll(() => branchTree(page)).toEqual(["docs@0", "auth@0", "session@1", "login@1", "oauth@2"])
@@ -720,6 +755,7 @@ test.describe("Stacked branches", () => {
 
     // the unstack is offered during the sync and goes to the session at once, named on the table the row shows
     await openContextMenu(page, findBranchRow(page, "oauth"))
+    await openSubmenu(page, "Stack")
     await clickContextMenuItem(page, "Unstack from login")
     await expect.poll(() => unstacks.length).toBe(1)
     // its answer waits for the sync it asked, after the held one: no toast yet, nothing refused
@@ -912,9 +948,10 @@ test.describe("Stacked branches", () => {
     // one push of the four; the stack branch of the whole stack, on no remote and in no pull request, stays local
     expect(await remotePushes(repo)).toEqual([["auth", "login", "oauth", "session"]])
     expect(await pushedBranches(repo)).toEqual(["auth", "login", "oauth", "session"])
-    // every branch is on the remote: the menu keeps it beside the push, disabled with the reason, which says that the
-    // stack branch isn't
+    // every branch is on the remote: the menu keeps it in Stack ›, disabled with the reason, which says that the stack
+    // branch isn't
     await openContextMenu(page, findBranchRow(page, "auth"))
+    await openSubmenu(page, "Stack")
     const item = page.getByRole("menuitem", { name: "Push with Children", exact: true })
     await expect(item).toHaveAttribute("aria-disabled", "true")
     await item.hover()
@@ -922,7 +959,7 @@ test.describe("Stacked branches", () => {
       "The branches of the stack are on the remote. Its stack branch goes there with the pull request or the Safe Push of the whole stack",
     )
     // the root row has nothing left to push: its push leaves
-    await page.keyboard.press("Escape")
+    await closeMenus(page)
     await expectNothingToPush(findBranchRow(page, "auth"))
   })
 
@@ -940,6 +977,7 @@ test.describe("Stacked branches", () => {
 
     // Push with Children asks first in the push button of auth, which lists Ann's commit; nothing went yet
     await openContextMenu(page, auth)
+    await openSubmenu(page, "Stack")
     await page.getByRole("menuitem", { name: /^Push with Children/ }).click()
     await expect(getPushButton(auth)).toHaveAttribute("aria-expanded", "true")
     const description = page.getByTestId("push-description").filter({ has: page.getByTestId("push-confirm") })
@@ -1024,6 +1062,7 @@ test.describe("Stacked branches", () => {
     await page.getByTestId("sync-button").click()
     await expect(page.getByTestId("sync-button")).toHaveAttribute("aria-busy", "true")
     await openContextMenu(page, auth)
+    await openSubmenu(page, "Stack")
     const item = page.getByRole("menuitem", { name: "Push with Children (3 branches)" })
     await expect(item).toBeEnabled()
     await item.click()
@@ -1083,17 +1122,19 @@ test.describe("Stacked branches", () => {
 
     // everything is on the remote now, the stack branch too: nothing to push
     await openContextMenu(page, auth)
+    await openSubmenu(page, "Stack")
     const disabled = page.getByRole("menuitem", { name: "Push with Children", exact: true })
     await expect(disabled).toHaveAttribute("aria-disabled", "true")
     await disabled.hover()
     await expect(openTooltip(page).filter({ hasText: "Nothing to push" })).toHaveText("Nothing to push: the stack is on the remote")
-    await page.keyboard.press("Escape")
+    await closeMenus(page)
 
     // the remote of the stack branch lacks its newest commit, the branches stay as they are on the remote
     await repo.pushInTerminal(branchOf(stackBranchOf("auth")), { revision: `${branchOf(stackBranchOf("auth"))}~1` })
     await runAndWaitForSync(page, () => page.getByTestId("sync-button").click())
     // the menu: the stack branch alone, named and leased on its remote head
     await openContextMenu(page, auth)
+    await openSubmenu(page, "Stack")
     const item = page.getByRole("menuitem", { name: "Push with Children (the whole stack branch)" })
     await expect(item).toBeEnabled()
     await item.hover()
@@ -1266,7 +1307,7 @@ test.describe("Stacked branches", () => {
       const rootSlot = findBranchRow(page, "auth").getByTestId("next-step-slot")
       const openWholeStack = async () => {
         await findBranchRow(page, "auth").click({ button: "right" })
-        await openSubmenu(page, "Whole Stack")
+        await openSubmenu(page, "Stack")
       }
 
       // the steps of the start show in the root's slot, which hosts the whole stack: "⋯" of the row stays where it is,
@@ -1447,7 +1488,7 @@ test.describe("Stacked branches", () => {
       await expect(safePush).toHaveAttribute("aria-disabled", "true")
       await safePush.hover()
       await expect(openTooltip(page)).toHaveText(missing)
-      await openSubmenu(page, "Whole Stack")
+      await openSubmenu(page, "Stack")
       await page.getByRole("menuitem", { name: "Create Pull Request of the Stack…" }).click()
       const dialog = createPullRequestDialog(page)
       await expect(dialog.getByTestId("create-pull-request-base")).toHaveText("Whole auth stack → master")

@@ -3,7 +3,7 @@ import { AppWindowIcon, FolderSearchIcon, GitBranchIcon, HardDriveIcon, HistoryI
 import { mainMenus } from "@/lib/main-menu"
 import type { MainMenuState } from "@/lib/main-menu"
 import type { MenuItem, MenuItemGroups } from "@/lib/menu"
-import { findMenuItem, FROM_MENU } from "@/lib/menu"
+import { findMenuItem, FROM_MENU, sectionPath } from "@/lib/menu"
 import type { MainViewEntry } from "@/stores/main-view"
 
 /*
@@ -81,6 +81,15 @@ function branchActions(name: string, groups: MenuItemGroups): PaletteCommand[] {
     const path = item.id ?? item.label
     if (item.children === undefined) {
       return [command(item, path, item.label)]
+    }
+    // the items "Stack ›" gathers are commands of their own, an item of a section named with it ("Whole Stack › …")
+    if (item.gathering === true) {
+      return item.children
+        .filter(child => child.children === undefined)
+        .map(child => {
+          const own = child.id ?? child.label
+          return child.section === undefined ? command(child, own, child.label) : command(child, `${sectionPath(child.section)}/${own}`, `${child.section} › ${child.label}`)
+        })
     }
     return item.children
       .filter(child => child.children === undefined)

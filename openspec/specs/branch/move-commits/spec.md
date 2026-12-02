@@ -1159,12 +1159,14 @@ moving its commits.
 
 ### Requirement: Drag and drop: The unstack zone makes a stacked branch a root
 
-The unstack zone of the drag bar MUST make a stacked branch a root ([Stack Parents](../stack-parents/spec.md#app)).
+The stack-off zone of the drag bar MUST take one dragged branch out of its stack as its menu offers it
+([Stack Parents](../stack-parents/spec.md#app)): Take Out of Stack of a branch others are stacked on, the root of a
+stack included, else Unstack of a stacked branch; no zone for a lone root.
 
-#### Scenario: A stacked branch dropped on the unstack zone
-- **WHEN** the user drops a stacked branch on the unstack zone
-- **THEN** it becomes a root
-  [@test] src/lib/branch-drop.test.ts (`unstacks one dragged branch that is stacked, and shows no zone for a root`)
+#### Scenario: A stacked branch dropped on the stack-off zone
+- **WHEN** the user drops a stacked branch on the stack-off zone
+- **THEN** it becomes a root; the branches stacked on it stay in the stack, on its parent
+  [@test] src/lib/branch-drop.test.ts (`takes one dragged branch others are stacked on out of its stack, root too, unstacks a stacked leaf, and shows no zone for a lone root`)
 
 ### Requirement: Drag and drop: After the drop the row is scrolled into view
 
@@ -1189,7 +1191,7 @@ pointer shows no drop there (`data-drop-target="refused"`), and a row or a card 
 #### Scenario: A stack that would be a cycle
 - **WHEN** a dragged branch would be stacked on a branch stacked on it
 - **THEN** the chip says why ("Cannot stack auth on oauth: oauth is stacked on it")
-  [@test] tests/e2e/stacked-branches/stacked-branches.spec.ts (`should stack a dragged branch dropped on the Stack on chip of a row, refuse a cycle there, and unstack it on the unstack zone`)
+  [@test] tests/e2e/stacked-branches/stacked-branches.spec.ts (`should stack a dragged branch dropped on the Stack on chip of a row, refuse a cycle there, and unstack it on the stack-off zone`)
 
 ### Requirement: Drag and drop: An issue row, the archived table and a collapsed island header are no targets
 

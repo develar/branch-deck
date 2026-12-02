@@ -160,13 +160,13 @@ blocked one (its virtual branch is not built on its parent).
 
 ### Requirement: Opening: Review Whole Stack opens the window of the whole stack
 
-"Review Whole Stack" (the "⋯" of a stack island and "Whole Stack ›" of the menu of every branch of the stack) MUST
+"Review Whole Stack" (the "⋯" of a stack island and "Stack › Whole Stack" of the menu of every branch of the stack) MUST
 open the same window for the whole stack of a stack that forks (`openWholeStackReviewWindow`, titled "Review the whole
 air stack"). Its title bar holds the actions of the whole stack ([below](#title-bar-footer-and-actions)).
 
 #### Scenario: From the island's menu, the root's menu and the menu of a branch of the stack
 - **GIVEN** a stack that forks
-- **WHEN** the user chooses "Review Whole Stack" in the "⋯" of its stack island, or in "Whole Stack ›" of the menu of a branch of the stack
+- **WHEN** the user chooses "Review Whole Stack" in the "⋯" of its stack island, or in "Stack › Whole Stack" of the menu of a branch of the stack
 - **THEN** the review window opens for the whole stack (`openWholeStackReviewWindow`), titled "Review the whole air stack"
   [@test] tests/e2e/stack-island/whole-stack.spec.ts (`should review the whole stack in the window of its stack branch, from the island's menu, the root's menu and the menu of a branch of it`)
   [@test] tests/e2e/stack-island/stack-island.spec.ts (`should keep the popover of a row of the island at its slot, and review the whole stack in the window of its stack branch`)

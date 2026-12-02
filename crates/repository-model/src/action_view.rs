@@ -172,6 +172,13 @@ fn actions_over(state: &TableState, facts: &FactStore, sources: &ActionSources<'
   // what the pushes, the starts and the pull requests read; a restart and a cancel only the robots
   let cached = reads_cached_frame(state, facts, FrameReads::Landing);
   let robots_cached = reads_cached_frame(state, facts, FrameReads::Robots);
+  // the branches that declare each branch their parent, parked ones too: what Take Out of Stack restacks
+  let mut declared_children: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+  for (name, branch) in &parts.branches {
+    if let Some(parent) = branch.head.stack.as_ref().and_then(|stack| stack.declared_parent.as_deref()) {
+      declared_children.entry(parent).or_default().push(name.clone());
+    }
+  }
   let mut actions = BTreeMap::new();
   for (name, branch) in &parts.branches {
     let Some(step) = sources.steps.get(name) else {
@@ -208,6 +215,7 @@ fn actions_over(state: &TableState, facts: &FactStore, sources: &ActionSources<'
         parked: branch.structure.parked.as_ref(),
         needs: &branch.structure.needs,
         declared_parent: branch.head.stack.as_ref().and_then(|stack| stack.declared_parent.as_deref()),
+        children: declared_children.get(name.as_str()).map_or(&[][..], Vec::as_slice),
         all_referenced: branch.head.all_commits_have_issue_references,
       },
       patronus,
@@ -275,6 +283,7 @@ fn actions_over(state: &TableState, facts: &FactStore, sources: &ActionSources<'
         parked: None,
         needs: &[],
         declared_parent: None,
+        children: &[],
         all_referenced: false,
       })
     });
