@@ -169,10 +169,20 @@ impl LockHolder {
   }
 }
 
+/// The holder record of the lock `lock` (a file name): `<lock>.holder` beside it, which each take of the lock writes
+/// (through its temporary file, `write_atomically`) and deletes again, so a watch of the directory that the take changes
+/// nothing of tells it apart (`lease_pool::host_slots::TableWake`)
+#[must_use]
+pub fn holder_name(lock: &str) -> String {
+  format!("{lock}{HOLDER_SUFFIX}")
+}
+
+const HOLDER_SUFFIX: &str = ".holder";
+
 /// `<lock>.holder`
 fn holder_path(lock_path: &Path) -> PathBuf {
   let mut path = lock_path.as_os_str().to_owned();
-  path.push(".holder");
+  path.push(HOLDER_SUFFIX);
   PathBuf::from(path)
 }
 

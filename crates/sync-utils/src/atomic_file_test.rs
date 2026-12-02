@@ -1,4 +1,4 @@
-use crate::atomic_file::{AtomicWrite, replace_if_unchanged, write_atomically};
+use crate::atomic_file::{AtomicWrite, replace_if_unchanged, temporary_of, write_atomically};
 use pretty_assertions::assert_eq;
 use std::io::Read;
 use std::path::Path;
@@ -148,4 +148,23 @@ fn a_program_that_keeps_the_file_without_sharing_delete_fails_the_write_after_a_
   drop(holder);
   assert_eq!(std::fs::read_to_string(&path).unwrap(), "old");
   assert_eq!(names(dir.path()), ["settings.json"]);
+}
+
+/// A temporary file of a write names the file it is renamed over (`.<name>.<pid>.<n>.tmp`), so a watch tells a write of
+/// one file from a write of another; a name of another shape names none
+#[test]
+fn a_temporary_file_names_the_file_it_is_renamed_over() {
+  let of = |name: &'static str| temporary_of(std::ffi::OsStr::new(name));
+  assert_eq!(of(".turn.lock.holder.37464.407434.tmp"), Some("turn.lock.holder"));
+  assert_eq!(of(".turn.json.1.0.tmp"), Some("turn.json"));
+  for other in [
+    "turn.json",
+    ".turn.json.tmpQ7x",
+    ".turn.json.12.tmp",
+    ".turn.json.a.1.tmp",
+    "..1.2.tmp",
+    "turn.json.1.2.tmp",
+  ] {
+    assert_eq!(of(other), None, "{other}");
+  }
 }

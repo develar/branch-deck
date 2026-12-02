@@ -223,6 +223,9 @@ watches):
    file the waiter looks at (`WatchedDir::wake_of`, `Wake::Any`); an event below the directory wakes none, and so does
    an open, a read or a close without a write: inotify tells every open of a file of the directory (`IN_OPEN`), the
    read of the waiter itself too, so a waiter that reads a file at a look would look again at its own read, for ever.
+   For the same reason a waiter whose look takes a lock of the directory names the lock: the events of the lock, its
+   holder record and the temporary file of the record wake it not (`WatchedDir::wake_of_except`, `TableWake`), as
+   each take writes, renames and deletes the record, and the take of its own look would wake it again.
 2. **Every wait on a watch has a bounded look of its own.** The waiter takes its first look before the watcher starts
    (`dir_watch::watch_from`, whose test holds the order, and the only source of `Fingerprints`, so no waiter can take a
    first look after its watcher):
@@ -252,7 +255,7 @@ and one test of the events of the system, which writes what it waits for only on
 |---|---|---|---|
 | `operations::registry_watch`: `operations.json`, the stamp, the journal | a lost event yes, an event of another name or of the directory no | none: a focus or an admission read the registry alone, a stamp waited for a focus, a journal for its next change | both rules: a look every 2 s and at a focus, the first before the watcher, any event a look; since 2026-11-17 a look reads the registry only when its stat changed, a session joined, a focus asked, a read failed or its last read is 2 s old, and the next look comes when that read is due at the latest |
 | `app_settings::watch`: `settings.json`, `repository-state.json` | a lost event yes, another name no | none: the next save of the writer | both rules: the writer looks every 2 s while nothing is due; no window at the start, as it reads both files once its watch started |
-| `lease_pool::host_slots::TableWake`: the table of the host slots, the heavy turn | an error yes, a lost event and another name no (the rename of `heavy.json` came as its temporary file only) | yes: a look every 5 s (`WAIT_RECHECK`, `host_turn::RECHECK`) | rule 1; no window at the start, as each look reads the table |
+| `lease_pool::host_slots::TableWake`: the table of the host slots, the heavy turn | an error yes, a lost event and another name no (the rename of `heavy.json` came as its temporary file only) | yes: a look every 5 s (`WAIT_RECHECK`, `host_turn::RECHECK`) | rule 1; no window at the start, as each look reads the table; since 2026-12-01 a take of the lock of the table (the lock, its holder record and the temporary file of the record, `WatchedDir::wake_of_except`) wakes none: the take of the look of the head of the heavy queue woke it again, about 60 looks a second |
 | `host-agent` `watch::Watch`: `events.log` and the directory of a run (kqueue) | a vnode event of a named file: no rescan, no fseventsd | yes: each wait ends at its timeout, then the follow reads the files | none |
 | `fs_walk::changes::changed_since`: the history of a disk report | `MUST_SCAN_SUBDIRS` (with the drop that caused it) is that subtree to walk again; wrapped ids or a drop without a subtree refuse every measure (`Dropped`: a full walk) | the replays of every measure at once, by a deadline of 10 s; a late one keeps the saved bytes (`Late`) and walks them in the budget the other walks leave | since 2026-11-21: a reader that routes an event by the ancestors of its path keeps up with a replay of an overloaded `fseventsd` (a scan of the roots lost events, `UserDropped`) |
 | the lease state, the companions, the epoch of a worktree | no watch: read by each command, look or stamp | | |

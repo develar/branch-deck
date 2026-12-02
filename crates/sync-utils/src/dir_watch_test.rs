@@ -39,6 +39,22 @@ fn an_event_names_its_files_and_anything_else_of_the_directory_wakes_for_all() {
   assert!(Wake::Any.names(2) && Wake::Named(0b10).names(1) && !Wake::Named(0b10).names(0) && !Wake::None.wakes());
 }
 
+/// A name that the waiter calls quiet (the lock of its table and its holder record, which its own look writes) wakes
+/// none, alone or with another quiet name; with a file of the waiter it names that file, with another name it wakes all
+#[test]
+fn a_quiet_name_of_the_directory_wakes_no_waiter() {
+  let dir = tempfile::tempdir().unwrap();
+  let watched = WatchedDir::new(dir.path());
+  let lock = dir.path().join("operations.lock");
+  let holder = dir.path().join("operations.lock.holder");
+  let quiet = |name: &std::ffi::OsStr| name == "operations.lock" || name == "operations.lock.holder";
+  assert_eq!(watched.wake_of_except(&Ok(event(&[&lock])), &NAMES, &quiet), Wake::None);
+  assert_eq!(watched.wake_of_except(&Ok(event(&[&lock, &holder])), &NAMES, &quiet), Wake::None);
+  assert_eq!(watched.wake_of_except(&Ok(event(&[&holder, &dir.path().join("stamp")])), &NAMES, &quiet), Wake::Named(0b10));
+  assert_eq!(watched.wake_of_except(&Ok(event(&[&holder, &dir.path().join("other")])), &NAMES, &quiet), Wake::Any);
+  assert_eq!(watched.wake_of(&Ok(event(&[&holder])), &NAMES), Wake::Any, "a waiter that names no quiet name");
+}
+
 /// An open, a read or a close without a write of a file of the directory changes nothing and wakes no waiter: inotify
 /// tells every open (`IN_OPEN`), the read of the waiter itself too, which would else ask a look of it, whose read asks
 /// the next, for ever. A close after a write (`IN_CLOSE_WRITE`) names its file, and a lost event wakes for all

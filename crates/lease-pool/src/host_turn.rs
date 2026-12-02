@@ -90,11 +90,13 @@
 //! not in a repository. Each entry names the process of its run (the supervisor), as a lend and a ticket of `host_slots`
 //! do, so a gone process leaves the table without a keeper. The lock is a leaf, held only while the table changes,
 //! never across git or another lock. A run that waits watches the directory once for its whole wait (`TurnWatch`) and
-//! looks again every 5 s, as the end of a process makes no file event. A look of a run behind the head of the queue
-//! reads the table without the lock ([`look`]): each change of the table wakes every run that waits, and only the head
-//! can be admitted. The table names its schema: a table of another schema refuses. `heavy.json` is the table of the
-//! build before (one holder, schema 1): its supervisors go on with it after an upgrade, and its live holder counts here
-//! as one that holds the whole host, so no run of this build joins it.
+//! looks again every 5 s, as the end of a process makes no file event; a take of the lock (the lock, its holder record
+//! and the temporary file of the record) wakes no wait. A look of a run of the queue reads the table without the lock
+//! and takes it only when that table admits the run, starts its drain or changes its entry ([`look`]): each change of
+//! the table wakes every run that waits, and a look that changes nothing writes nothing. The table names its schema: a
+//! table of another schema refuses. `heavy.json` is the table of the build before (one holder, schema 1): its
+//! supervisors go on with it after an upgrade, and its live holder counts here as one that holds the whole host, so no
+//! run of this build joins it.
 //!
 //! A later heavy run of the same checkout (its affinity) and the same command (`host_link::heavy::run_key`) supersedes
 //! the runs of the queue that wait for the turn with them: it takes the place of the first in the queue, and each of
@@ -547,7 +549,7 @@ pub struct TurnWatch(TableWake);
 /// The watch of the table of `params`, started before the first look of a wait, so no change between a look and the
 /// wait after it is lost
 pub fn watch(params: &TurnParams<'_>) -> TurnWatch {
-  TurnWatch(TableWake::start(params.dir, &WAKE_FILES))
+  TurnWatch(TableWake::start(params.dir, &WAKE_FILES, &[LOCK_FILE]))
 }
 
 impl TurnParams<'_> {
@@ -1330,15 +1332,11 @@ pub fn join(params: &TurnParams<'_>, request: &TurnRequest<'_>) -> Result<Joined
     table.queue[position].expectation = request.expectation;
     table.queue[position].exclusive |= request.exclusive;
     let mut seen = Seen::of(params, table, legacy.as_ref());
-    let waited_out = seen.now.saturating_sub(table.queue[position].since_ms) >= millis(params.load_bound);
-    let load = seen.load(&table.light);
-    // `Some(None)`: the head of the queue is admitted; `Some(Some(head))`: the run starts past the exclusive head
-    let admitted = if position == 0 {
-      admits(&table.queue[0], &seen.holders, &load, params.cores, waited_out).then_some(None)
-    } else {
-      passes(&table.queue, position, &seen, &load, params.cores, waited_out).then(|| Some(table.queue[0].clone()))
-    };
-    if let Some(past) = admitted {
+    if let Some(admitted) = admission(table, position, &seen, params) {
+      let past = match admitted {
+        Admitted::Head => None,
+        Admitted::Past(head) => Some(*head),
+      };
       note_took(params.dir, &table.queue[position].ticket.run)?;
       let mut entry = table.queue.remove(position);
       entry.since_ms = seen.now;
@@ -1354,13 +1352,39 @@ pub fn join(params: &TurnParams<'_>, request: &TurnRequest<'_>) -> Result<Joined
       return Ok(joined);
     }
     // an exclusive run at the head of the queue with no holder drains the host: the new runs that are not heavy wait
-    if position == 0 && request.exclusive && seen.holders.is_empty() {
+    if starts_drain(position, request, &seen) {
       let since = start_drain(params.dir, &table.queue[0], seen.now)?;
       seen.head_drain = Some(drain_state(since, seen.now, params.drain_bar));
     }
     joined.answer = TurnAnswer::Queued(seen.queue(params, table, position));
     Ok(joined)
   })
+}
+
+/// How a run of the queue is admitted ([`admission`])
+enum Admitted {
+  /// As the head of the queue
+  Head,
+  /// Past this exclusive head, whose drain ended ([`passes`])
+  Past(Box<TurnEntry>),
+}
+
+/// How the run at `position` of `table` is admitted by what `seen` saw; `None` not yet. The one rule of the admission
+/// of a join under the lock and of a look without it ([`look`])
+fn admission(table: &HeavyTurn, position: usize, seen: &Seen, params: &TurnParams<'_>) -> Option<Admitted> {
+  let waited_out = seen.now.saturating_sub(table.queue[position].since_ms) >= millis(params.load_bound);
+  let load = seen.load(&table.light);
+  if position == 0 {
+    admits(&table.queue[0], &seen.holders, &load, params.cores, waited_out).then_some(Admitted::Head)
+  } else {
+    passes(&table.queue, position, seen, &load, params.cores, waited_out).then(|| Admitted::Past(Box::new(table.queue[0].clone())))
+  }
+}
+
+/// Whether the exclusive run of `request` at `position` of the queue starts to drain the host: at the head, with no
+/// holder ([`start_drain`], which keeps the start of a drain that began)
+const fn starts_drain(position: usize, request: &TurnRequest<'_>, seen: &Seen) -> bool {
+  position == 0 && request.exclusive && seen.holders.is_empty()
 }
 
 /// What a look of a run sees of the turn beside the queue: the holders, the holder of `heavy.json` of the build before
@@ -1421,25 +1445,29 @@ impl Seen {
   }
 }
 
-/// A look of the run of `request` that waits for the turn: without the lock of the table while the run waits behind the
-/// head of the queue and its entry is as the request says, as such a look changes nothing; else [`take`]. So only the
-/// head of the queue, the run that may pass an exclusive head whose drain ended ([`passes`]) and a run whose entry
-/// changes take the lock at each change of the table, not every run that waits
+/// A look of the run of `request` that waits for the turn: without the lock of the table while the run waits in the
+/// queue, its entry is as the request says, and the table read without the lock admits it not ([`admission`]) nor
+/// starts its drain ([`starts_drain`]), as such a look changes nothing; else [`take`], which decides again under the
+/// lock. So a look takes the lock and writes only when a take may change the table: a run that is admitted, a drain
+/// that starts, an entry that changes, a superseded run, a holder and a run new to the queue. The head of the queue took
+/// the lock at each look before, and the events of the holder record of its own take woke it at once again: about 60
+/// looks a second, each of them a wake of every run that waited (2026-12-01)
 pub fn look(params: &TurnParams<'_>, request: &TurnRequest<'_>) -> Result<TurnAnswer> {
   let mut table: HeavyTurn = params.table().read()?;
   table.of_this_schema(params.dir)?;
   table.prune();
-  let behind = table.queue.iter().position(|entry| entry.ticket.run == request.run).filter(|&position| {
+  let waiting = table.queue.iter().position(|entry| entry.ticket.run == request.run).filter(|&position| {
     let entry = &table.queue[position];
-    position > 0 && entry.expected == request.expected && entry.expectation == request.expectation && (entry.exclusive || !request.exclusive)
+    entry.expected == request.expected && entry.expectation == request.expectation && (entry.exclusive || !request.exclusive)
   });
   // a superseded run, a holder and a run new to the queue are in no place of the queue
-  let Some(position) = behind else {
+  let Some(position) = waiting else {
     return take(params, request);
   };
   let legacy = legacy_holder(params.dir);
   let seen = Seen::of(params, &table, legacy.as_ref());
-  if passer(&table.queue) == Some(position) && matches!(seen.head_drain, Some(HeadDrain::Ended { .. })) {
+  let drains = starts_drain(position, request, &seen) && matches!(seen.head_drain, Some(HeadDrain::Pending));
+  if drains || admission(&table, position, &seen, params).is_some() {
     return take(params, request);
   }
   Ok(TurnAnswer::Queued(seen.queue(params, &table, position)))

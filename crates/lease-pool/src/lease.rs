@@ -64,7 +64,7 @@ use tracing::{debug, instrument, warn};
 
 /// The state of the pool in `branch-deck/` of the common dir
 pub(crate) const POOL_FILE: &str = "leases.json";
-const LOCK_FILE: &str = "leases.lock";
+pub(crate) const LOCK_FILE: &str = "leases.lock";
 /// The trash of the returns and the cleans, in `branch-deck/` of the common dir (`lease_clean::Trash`)
 const TRASH_DIR: &str = "trash";
 /// How many characters of the argv of a busy process an answer names

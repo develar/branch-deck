@@ -3760,7 +3760,10 @@ look and the wait is lost, wakes only on a change of `host-slots.json` or `lease
 - **WHEN** the watch tells an event of another name of its directory (the temporary file of a rename over the table),
   of the directory itself, a lost event or an error
 - **THEN** the wait looks again at once, as at a change of the table; an event below the directory does not end it
-  [@test] crates/lease-pool/src/table_wake_test.rs (`a_wait_ends_at_an_event_of_its_table_and_at_any_event_that_may_be_one`)
+- **AND** an event of the lock of the table or of the pool (`host-slots.lock`, `leases.lock`), of its holder record or
+  of the temporary file of the record does not end it: a take of a lock changes neither file, and the take of each
+  look of the wait itself would else wake it again at once
+  [@test] crates/lease-pool/src/table_wake_test.rs (`a_wait_ends_at_an_event_of_its_table_and_at_any_event_that_may_be_one`, `a_take_of_the_lock_of_the_table_ends_no_wait`)
 
 ### Requirement: Host slots: A waiting lend gives back an abandoned slot itself
 

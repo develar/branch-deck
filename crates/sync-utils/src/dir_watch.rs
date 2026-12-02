@@ -26,6 +26,7 @@
 use crate::span::in_current_span;
 use notify::event::{AccessKind, AccessMode};
 use notify::{Event, EventHandler, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 use tracing::warn;
@@ -121,6 +122,14 @@ impl WatchedDir {
   /// open, a read or a close without a write (`changes_nothing`)
   #[must_use]
   pub fn wake_of(&self, event: &notify::Result<Event>, names: &[&str]) -> Wake {
+    self.wake_of_except(event, names, &|_| false)
+  }
+
+  /// As `wake_of`, but an event of a name of the directory that `quiet` answers, and not one of `names`, is no change
+  /// of them: the lock of a table and the holder record of the lock, which the look of a waiter writes itself
+  /// (`TableWake` of `lease_pool`), so its own look never wakes it again. An event of such names alone wakes none
+  #[must_use]
+  pub fn wake_of_except(&self, event: &notify::Result<Event>, names: &[&str], quiet: &dyn Fn(&OsStr) -> bool) -> Wake {
     debug_assert!(names.len() <= MAX_FILES, "{} names", names.len());
     let Ok(event) = event else { return Wake::Any };
     if event.need_rescan() || event.paths.is_empty() {
@@ -137,8 +146,10 @@ impl WatchedDir {
       if !path.parent().is_some_and(|parent| self.is(parent)) {
         continue;
       }
-      match path.file_name().and_then(|name| names.iter().position(|known| name == *known)) {
+      let Some(name) = path.file_name() else { return Wake::Any };
+      match names.iter().position(|known| name == *known) {
         Some(index) => bits |= 1 << index,
+        None if quiet(name) => {}
         None => return Wake::Any,
       }
     }

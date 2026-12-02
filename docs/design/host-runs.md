@@ -414,7 +414,14 @@ while it ran, and `bt --lane fast` alone held a load of 77 to 122, as Bazel coun
   in the queue, and the end of each took its ticket out. The lock is a polled `flock` with no order between processes,
   and each change of the table, a sample of every run among them, woke every run that waited, each of which took the
   lock. So a look of a run behind the head of the queue reads the table without the lock: only the head can be
-  admitted, and such a look changes nothing. A process that is gone holds no lock, as the system frees a `flock` with
+  admitted, and such a look changes nothing. The head took the lock at each look still, and on 2026-12-01 each take
+  woke it again: the lock writes its holder record into the directory of the table, renames it in and deletes it, the
+  watch woke for every name of the directory but the table, and the head of the Studio looked about 60 times a second
+  for 2 h (407 thousand writes of the record, 0.16 to 0.33 of a core of the system for each of the 10 runs that waited,
+  as each take woke them all, with fseventsd at 67 to 84 %). Now a look of any run of the queue takes the lock only
+  when the table read without it admits the run, starts its drain or changes its entry, and the take decides again
+  under the lock; and a take of the lock of a table, its holder record and the temporary file of the record wake no
+  wait of the table (`TableWake`), the wait of a lend too. A process that is gone holds no lock, as the system frees a `flock` with
   its process; a live holder that hangs is not broken, as the record of the lock names it in the line. It gives the turn back after its give-back, so the
   processes that it left are gone first. A killed supervisor holds nothing: the next run takes the turn of a gone
   holder at its next look. A wait lasts while a client is in contact with the run (below). A plain run of the command on the client is still

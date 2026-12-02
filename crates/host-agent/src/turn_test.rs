@@ -328,8 +328,8 @@ fn a_run_that_is_not_heavy_waits_for_the_end_of_an_exclusive_run() {
 }
 
 /// A look that finds the lock of the table held by another process costs the look, not the run: a run that asks for its
-/// first place asks again, a run of the queue keeps its place ahead of a later run, each says so at once, and the run
-/// takes the turn once the lock is free and the holder leaves
+/// first place asks again, a run of the queue that the table admits keeps its place ahead of a later run, each says so
+/// at once, and the run takes the turn once the lock is free
 #[test]
 fn a_held_lock_of_the_table_retries_and_the_run_keeps_its_place_in_the_queue() {
   let dir = tempfile::tempdir().unwrap();
@@ -371,13 +371,16 @@ fn a_held_lock_of_the_table_retries_and_the_run_keeps_its_place_in_the_queue() {
     assert_eq!(later.ahead.iter().map(|entry| entry.ticket.run.as_str()).collect::<Vec<_>>(), ["first"]);
 
     lock.lock().unwrap();
-    // a change of the table under the lock wakes the wait of the run, whose look finds the lock held
-    let table = std::fs::read(dir.join("turn.json")).unwrap();
+    // the holder leaves the table under the lock, as a process whose entry another one dropped: the change wakes the
+    // wait of the run, whose look finds the turn free and takes the lock to take it, which another process holds (a
+    // look that the table admits not reads it without the lock and says nothing)
+    let mut table: serde_json::Value = serde_json::from_slice(&std::fs::read(dir.join("turn.json")).unwrap()).unwrap();
+    table["holders"] = serde_json::json!([]);
+    let table = serde_json::to_vec(&table).unwrap();
     sync_utils::atomic_file::write_atomically(&dir.join("turn.json"), &table, sync_utils::atomic_file::AtomicWrite::default()).unwrap();
     let held = lines.recv().unwrap();
     assert!(held.ends_with("turn.lock); this run keeps its place in the queue and looks again"), "{held}");
     lock.unlock().unwrap();
-    assert!(leave(&home, "holder").unwrap());
     assert_eq!(waiter.join().unwrap(), Some(TurnAnswer::Taken), "no refusal: the lock cost looks only");
   });
   let table = live(&home).unwrap();

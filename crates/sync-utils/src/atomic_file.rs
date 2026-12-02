@@ -13,6 +13,7 @@
 //! program after the read is kept, and the writer reads and merges again; only a write in the moment between that
 //! compare and the rename is not seen.
 
+use std::ffi::OsStr;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -82,6 +83,17 @@ fn write_then_rename(path: &Path, content: &[u8], options: AtomicWrite, still: i
     return Err(error);
   }
   Ok(true)
+}
+
+/// The name of the file whose temporary file `name` is (`.<name>.<pid>.<n>.tmp`, [`create_temporary`]); `None` for a
+/// name of another shape: what a watch of the directory needs to tell a write of one file from a write of another
+#[must_use]
+pub fn temporary_of(name: &OsStr) -> Option<&str> {
+  let inner = name.to_str()?.strip_prefix('.')?.strip_suffix(".tmp")?;
+  let (rest, number) = inner.rsplit_once('.')?;
+  let (target, pid) = rest.rsplit_once('.')?;
+  let digits = |part: &str| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit());
+  (digits(number) && digits(pid) && !target.is_empty()).then_some(target)
 }
 
 /// A new file `.<name>.<pid>.<n>.tmp` beside `path`; a name that exists (a symlink included, which `create_new` never

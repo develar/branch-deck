@@ -1004,33 +1004,51 @@ fn a_run_without_a_measure_takes_a_busy_free_turn_after_the_load_bound_ahead_of_
   assert!(!leave(&base, "ab").unwrap());
 }
 
-/// A look of a run behind the head of the queue reads the table without its lock and answers its place, so a lock that
-/// another process holds stops no such look; the head of the queue, and a run whose expectation changed, take the lock
+/// A look of a run of the queue that the table admits not reads the table without its lock and answers its place, so a
+/// lock that another process holds stops no such look and the look writes nothing: the head of the queue behind a holder
+/// of the whole host too, which took the lock at each look before, and the events of the holder record of its own take
+/// woke it at once again, about 60 looks a second for hours. A run whose expectation changed, and the head once the table
+/// admits it, take the lock, and the take decides again under it
 #[test]
-fn a_look_behind_the_head_of_the_queue_takes_no_lock() {
+fn a_look_that_changes_nothing_takes_no_lock() {
   let dir = tempfile::tempdir().unwrap();
   let base = params(dir.path());
   let command = command();
   three_in_line(&base, &command);
   // the lock as another process holds it: a lock of a file of its own, outside the line of the locks of this process
-  let held = std::fs::OpenOptions::new()
-    .create(true)
-    .truncate(false)
-    .write(true)
-    .open(dir.path().join(LOCK_FILE))
-    .unwrap();
-  held.lock().unwrap();
+  let hold = || {
+    let held = std::fs::OpenOptions::new()
+      .create(true)
+      .truncate(false)
+      .write(true)
+      .open(dir.path().join(LOCK_FILE))
+      .unwrap();
+    held.lock().unwrap();
+    held
+  };
+  let held = hold();
   let short = TurnParams {
     lock_timeout: Duration::from_millis(50),
     ..base
   };
-  assert_eq!(queued(&look(&short, &request("run-3", &command)).unwrap()), (Some("run-1"), vec!["run-2"]));
   let locked = |answer: Result<TurnAnswer>| answer.unwrap_err().downcast_ref::<history_rewrite::repository_lock::RepositoryLocked>().is_some();
-  assert!(locked(look(&short, &request("run-2", &command))), "the head of the queue takes the lock");
+  for _ in 0..3 {
+    assert_eq!(queued(&look(&short, &request("run-3", &command)).unwrap()), (Some("run-1"), vec!["run-2"]));
+    assert_eq!(
+      queued(&look(&short, &request("run-2", &command)).unwrap()),
+      (Some("run-1"), vec![]),
+      "the head of the queue behind a holder of the whole host"
+    );
+  }
   assert!(locked(look(&short, &measured("run-3", &command, 40))), "a new expectation goes into the table");
   held.unlock().unwrap();
   assert_eq!(queued(&look(&short, &measured("run-3", &command, 40)).unwrap()), (Some("run-1"), vec!["run-2"]));
   assert_eq!(read_live(dir.path()).unwrap().queue[1].expected, Some(Cores(40)));
+  assert!(leave(&base, "run-1").unwrap(), "the holder gives the turn back");
+  let held = hold();
+  assert!(locked(look(&short, &request("run-2", &command))), "the head that the table admits takes the lock");
+  held.unlock().unwrap();
+  assert_eq!(look(&short, &request("run-2", &command)).unwrap(), TurnAnswer::Taken);
 }
 
 /// A request as `measured` whose last passed runs took 50 s: a short run

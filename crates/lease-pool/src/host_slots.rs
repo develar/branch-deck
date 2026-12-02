@@ -1013,7 +1013,7 @@ impl HostUser {
       } else {
         // the watch starts before the next look, so no change between the two is lost
         debug!(%command, "a host-object call waits for the upgrade of git");
-        wake = Some(TableWake::start(table.dir(), &WAKE_FILES));
+        wake = Some(TableWake::start(table.dir(), &WAKE_FILES, &WAKE_LOCKS));
       }
     }
   }
@@ -1067,6 +1067,8 @@ pub(crate) const WAIT_RECHECK: Duration = Duration::from_secs(5);
 pub const WAIT_PROGRESS: Duration = Duration::from_mins(1);
 /// The files of `branch-deck/` whose change can lend a slot: the table and the pool, whose `ready` leases a lend takes
 const WAKE_FILES: [&str; 2] = [STATE_FILE, crate::lease::POOL_FILE];
+/// The locks of those files, which each lend takes, the look of a waiting lend too: their takes wake no wait
+const WAKE_LOCKS: [&str; 2] = [LOCK_FILE, crate::lease::LOCK_FILE];
 
 /// The watch of the table and the pool of a repository for one whole wait of a lend (`lend_watching`): a wait in short
 /// looks, so a cancel ends it, keeps one watch for all of them rather than one per look
@@ -1074,7 +1076,7 @@ pub struct LendWatch(TableWake);
 
 /// The watch of the table and the pool of `params`, started before the first look of a wait
 pub fn watch_lends(params: &HostSlotsParams<'_>) -> LendWatch {
-  LendWatch(TableWake::start(params.table().dir(), &WAKE_FILES))
+  LendWatch(TableWake::start(params.table().dir(), &WAKE_FILES, &WAKE_LOCKS))
 }
 
 /// `lend_watching` with a watch of its own, for a wait of one call
@@ -1162,11 +1164,14 @@ pub(crate) struct TableWake {
   dir: sync_utils::dir_watch::WatchedDir,
   /// The names of the files of `dir` whose change wakes a wait
   files: &'static [&'static str],
+  /// The locks of `dir` and the holder record of each (`repository_lock::holder_name`): a take of a lock changes none
+  /// of `files`
+  locks: Vec<String>,
 }
 
 impl TableWake {
-  /// The watch of `dir`, which a change of one of `files` there wakes
-  pub(crate) fn start(dir: &Path, files: &'static [&'static str]) -> Self {
+  /// The watch of `dir`, which a change of one of `files` there wakes, and a take of one of `locks` does not
+  pub(crate) fn start(dir: &Path, files: &'static [&'static str], locks: &[&str]) -> Self {
     WATCHES_STARTED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let (sender, events) = std::sync::mpsc::channel();
     Self {
@@ -1174,31 +1179,42 @@ impl TableWake {
       _watch: Some(sync_utils::dir_watch::watch(dir, sender)),
       dir: sync_utils::dir_watch::WatchedDir::new(dir),
       files,
+      locks: lock_names(locks),
     }
   }
 
   /// A wake of `dir` whose events come from `events` alone, as a test gives them
   #[cfg(test)]
-  pub(crate) fn of_events(dir: &Path, files: &'static [&'static str], events: std::sync::mpsc::Receiver<notify::Result<notify::Event>>) -> Self {
+  pub(crate) fn of_events(dir: &Path, files: &'static [&'static str], locks: &[&str], events: std::sync::mpsc::Receiver<notify::Result<notify::Event>>) -> Self {
     Self {
       events,
       _watch: None,
       dir: sync_utils::dir_watch::WatchedDir::new(dir),
       files,
+      locks: lock_names(locks),
     }
+  }
+
+  /// Whether `name` is a lock of the directory, the holder record of one, or the temporary file of a holder record:
+  /// what each take of a lock writes and deletes, the look of a waiter itself too
+  fn is_of_a_lock(&self, name: &OsStr) -> bool {
+    let of = |name: &str| self.locks.iter().any(|lock| lock == name);
+    name.to_str().is_some_and(of) || sync_utils::atomic_file::temporary_of(name).is_some_and(of)
   }
 
   /// Until a change of one of the files, or `timeout`; the events that came meanwhile are one wake. Anything that may be
   /// a change of them wakes too (`WatchedDir::wake_of`): an event of another name of the directory (the temporary file
   /// of `write_atomically`, whose rename over the table may come as its only event), of the directory itself, a lost
-  /// event (`need_rescan`: `FSEvents` tells `MUST_SCAN_SUBDIRS` under load) and an error of the watcher. Whether an event
-  /// ended it
+  /// event (`need_rescan`: `FSEvents` tells `MUST_SCAN_SUBDIRS` under load) and an error of the watcher. An event of
+  /// the locks alone does not ([`Self::is_of_a_lock`]): the head of the heavy queue took the lock of the table at each
+  /// look, and the events of the holder record of its own take woke it again, about 60 looks a second for hours, each
+  /// of them a wake of every other run that waited too (2026-12-01). Whether an event ended it
   pub(crate) fn wait(&self, timeout: Duration) -> bool {
     let deadline = Instant::now() + timeout;
     loop {
       let left = deadline.saturating_duration_since(Instant::now());
       match self.events.recv_timeout(left) {
-        Ok(event) if self.dir.wake_of(&event, self.files).wakes() => break,
+        Ok(event) if self.dir.wake_of_except(&event, self.files, &|name| self.is_of_a_lock(name)).wakes() => break,
         Ok(_) => {}
         // the time is up, or no watch: the sender went with it
         Err(std::sync::mpsc::RecvTimeoutError::Timeout) => return false,
@@ -1211,6 +1227,14 @@ impl TableWake {
     while self.events.try_recv().is_ok() {}
     true
   }
+}
+
+/// The locks `locks` and the holder record of each
+fn lock_names(locks: &[&str]) -> Vec<String> {
+  locks
+    .iter()
+    .flat_map(|lock| [(*lock).to_owned(), history_rewrite::repository_lock::holder_name(lock)])
+    .collect()
 }
 
 /// Take the run's ticket out of the queue: it stopped waiting

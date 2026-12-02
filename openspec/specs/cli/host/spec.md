@@ -2965,10 +2965,14 @@ for 10 min.
   again for its place in the queue`; `<holder>` is the holder of the record of the lock, else `another process of the
   host`
 - **AND** a process that is gone holds no lock: the system frees it with the process
-- **AND** a look of a run behind the head of the queue reads the table without the lock, so it waits for no lock; the
-  head of the queue, and a run whose expectation changed, take it
+- **AND** a look of a run of the queue reads the table without the lock, so it waits for no lock and writes nothing;
+  only a look that the table admits, that starts the drain of an exclusive head, or of a run whose expectation
+  changed takes it, and the take decides again under the lock
+- **AND** a take of the lock, its holder record (`turn.lock.holder`) and the temporary file of the record wake no run
+  that waits: the take of a look of the run itself never wakes it again
   [@test] crates/host-agent/src/turn_test.rs (`a_held_lock_of_the_table_retries_and_the_run_keeps_its_place_in_the_queue`)
-  [@test] crates/lease-pool/src/host_turn_test.rs (`a_look_behind_the_head_of_the_queue_takes_no_lock`)
+  [@test] crates/lease-pool/src/host_turn_test.rs (`a_look_that_changes_nothing_takes_no_lock`)
+  [@test] crates/lease-pool/src/table_wake_test.rs (`a_take_of_the_lock_of_the_table_ends_no_wait`)
   [@test] crates/sync-utils/src/host_cpu_test.rs (`the_busy_cores_are_the_busy_part_of_the_ticks_between_two_readings`, `the_ticks_of_proc_stat_count_the_work_as_busy_and_idle_and_iowait_as_not`, `the_ticks_of_this_host_grow`)
   [@test] crates/host-agent/tests/serve/heavy.rs (`serve_samples_the_busy_cores_of_the_host_for_the_heavy_turn`)
 
