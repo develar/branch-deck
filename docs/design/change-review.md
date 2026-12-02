@@ -204,9 +204,11 @@ at 18:00, 18:04 and 18:07. The cost of that first query of a new tree is JetBrai
 a query of that shape did not end in 50 minutes (23.6 GB, a caller scan that stays in the receivers of Kotlin lambdas,
 JetBrains/accio#1831). With accio `0.61.0` the same query of the laptop, cold, ends in 53 s (197 s of CPU) and still
 holds 24.1 GB, the heap of the query (JetBrains/accio#725). Since JetBrains/accio#1862 the closure and each set of
-caller scans read through a query of their own moment, replaced every 32 MB of source read: the cold query of a later
-head of the laptop (29 places, 151 tests, the same answer) has a peak footprint of 11.6 to 16.4 GB (median 13.4 GB, 5
-runs) instead of 19 GB, for 20 to 30 % more CPU; the rest is held by the name memos of the batch.
+caller scans read through a query of their own moment, replaced every 32 MB of source read, and since
+JetBrains/accio#1867 a caller scan of a `--tests` batch reads each candidate file in a query of its own, freed once the
+file is decided: the cold query of a later head of the laptop, as Branch Deck runs it (29 places, 303 tests, the same
+answer), has a peak footprint of 6.5 GB instead of 23.3 GB (13.0 GB of RSS instead of 28.3 GB), in the same wall time
+for 23 % more CPU; about 2 GB left are the name memos of the batch.
 
 It watches the 4 branches of a repository asked last: `brd update` moves every branch at once, so a day of reviews read
 again on each update. At the measured warm cost, 15 full plans would use about 2.6 min of user CPU at nice 19
