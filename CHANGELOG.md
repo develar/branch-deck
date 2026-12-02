@@ -1,5 +1,24 @@
 # Changelog
 
+## [1.36.0](https://github.com/develar/branch-deck/compare/v1.35.0...v1.36.0) (2026-12-02)
+
+
+### Features
+
+* **brd-host:** a host slot pinned to a lease keeps one warm tree for its runs, the keeper keeps it hot, and the pool grows with its pins ([d575032](https://github.com/develar/branch-deck/commit/d575032905db5e96fe1d531d998b55f638a0d921))
+* **brd-host:** a minute of the heavy turn whose load outside the heavy runs reaches 4 cores names the processes that took it ([543a5be](https://github.com/develar/branch-deck/commit/543a5bef3b7e1ea4cfd2a19b995672ded9d063d1))
+* **brd-host:** the command of a run that is not heavy has 2 h, then the host interrupts it and ends the run with light_timeout ([f1453e8](https://github.com/develar/branch-deck/commit/f1453e8f0a3d0a436ea4ec6e9c61dd6c34ace37f))
+
+
+### Bug Fixes
+
+* **brd-host:** a fetched file larger than 64 KiB comes whole: the writes of the link check the limits its reads check ([ef777ee](https://github.com/develar/branch-deck/commit/ef777ee2e1accca71af0c7e4d998cc05e5caa319))
+* **brd-host:** a fetched path keeps a `:` of its name, which only a client on Windows skips ([9f8b37b](https://github.com/develar/branch-deck/commit/9f8b37b24279198b85532d7b9d100d23e492cbde))
+* **brd-host:** a shrink limit caps the slots of the pins instead of switching them off, and `brd-host slots` names the shrink that kept it ([9fc9cd2](https://github.com/develar/branch-deck/commit/9fc9cd29cd6fabb313cd51a43322212209475dd0))
+* **brd-host:** the keeper names the rule that freed each host slot, and brd-host disk walks a slot it cleaned before showing its size ([bfd7d57](https://github.com/develar/branch-deck/commit/bfd7d573c9818de1c265ad28cddcad0321965a3f))
+* **lease:** a clone leaves out the nested worktrees and repositories of its source, and a failed get leaves no slot or branch ([f57c1a0](https://github.com/develar/branch-deck/commit/f57c1a0e5bded08b4c31d3372c3e4839164530c5)), closes [#293](https://github.com/develar/branch-deck/issues/293)
+* **review:** only a commit that moved a watched branch supersedes the read ahead of the plans ([9d0a06b](https://github.com/develar/branch-deck/commit/9d0a06bb775a8376bad9b098de2da7af820777b4))
+
 ## [1.35.0](https://github.com/develar/branch-deck/compare/v1.34.0...v1.35.0) (2026-12-01)
 
 
