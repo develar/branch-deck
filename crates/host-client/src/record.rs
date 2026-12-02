@@ -213,7 +213,7 @@ impl RunFiles {
 
   /// Removes the note of the pin on the host `alias`: the host has no pin of the checkout any more
   pub(crate) fn forget_pin(&self, alias: &str) {
-    let _ = std::fs::remove_file(self.0.join(format!("{alias}.pin")));
+    let _ = sync_utils::fs_retry::remove_file(self.0.join(format!("{alias}.pin")));
   }
 
   /// The alias of the host of `run`, or `None` when this checkout has none
