@@ -477,7 +477,8 @@ fn a_relief_across_the_pools_takes_a_pinned_slot_last_and_only_below_half_and_na
 
 /// A fill keeps a slot for each live pin and one unpinned slot beside them, past `branchdeck.hostSlots` up to
 /// `branchdeck.hostSlotsMax`, and only while the volume has room for each new one beside `branchdeck.leaseMinFree`
-/// (`branchdeck.hostSlotReserve` each)
+/// (`branchdeck.hostSlotReserve` each). Where no free space is measured (Windows) the volume has no room it can tell,
+/// and a fill adds none past `branchdeck.hostSlots`
 #[test_log::test]
 fn a_fill_keeps_a_slot_for_each_pin_and_one_beside_them_up_to_the_max_while_the_volume_has_room() {
   let host = Host::filled(1);
@@ -488,6 +489,11 @@ fn a_fill_keeps_a_slot_for_each_pin_and_one_beside_them_up_to_the_max_while_the_
   let a = lent(pin_to(&params, "a", "checkout-a"));
   assert!(fill(&context.git, &params, None).unwrap().is_empty(), "without hostSlotsMax, none past hostSlots");
   git(&fixture.repo, &["config", "branchdeck.hostSlotsMax", "3"]);
+  if cfg!(not(unix)) {
+    assert!(fill(&context.git, &params, None).unwrap().is_empty(), "no free space measured, no slot past hostSlots");
+    assert_eq!(count(), 1);
+    return;
+  }
   assert_eq!(fill(&context.git, &params, None).unwrap().len(), 1, "a pin and one slot beside it");
   assert_eq!(count(), 2);
   let b = lent(pin_of(&params, "b", "checkout-b", "the lease agent-b"));
@@ -506,7 +512,8 @@ fn a_fill_keeps_a_slot_for_each_pin_and_one_beside_them_up_to_the_max_while_the_
 }
 
 /// The limit of a shrink caps the count of a fill, and does not switch the pins off: under a limit above
-/// `branchdeck.hostSlots` a fill still keeps a slot for a pin and one beside it, up to the limit and not past it
+/// `branchdeck.hostSlots` a fill still keeps a slot for a pin and one beside it, up to the limit and not past it; where
+/// no free space is measured (Windows), none past `branchdeck.hostSlots`
 #[test_log::test]
 fn a_fill_under_the_limit_of_a_shrink_keeps_a_slot_for_each_pin_up_to_the_limit() {
   let host = Host::filled(1);
@@ -516,6 +523,11 @@ fn a_fill_under_the_limit_of_a_shrink_keeps_a_slot_for_each_pin_up_to_the_limit(
   set_limit(&params, Some(2)).unwrap();
   let count = || table(fixture).slots.len();
   let a = lent(pin_to(&params, "a", "checkout-a"));
+  if cfg!(not(unix)) {
+    assert!(fill(&context.git, &params, None).unwrap().is_empty(), "no free space measured, no slot past hostSlots");
+    assert_eq!(count(), 1);
+    return;
+  }
   assert_eq!(fill(&context.git, &params, None).unwrap().len(), 1, "a pin and one slot beside it, within the limit");
   assert_eq!(count(), 2);
   let b = lent(pin_of(&params, "b", "checkout-b", "the lease agent-b"));
