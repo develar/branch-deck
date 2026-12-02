@@ -304,6 +304,17 @@ fn pin_of(params: &HostSlotsParams<'_>, run: &str, affinity: &str, by: &str) -> 
 }
 
 /// A volume with room for each new slot of a fill: no minimum and a reserve of one byte
+/// Where no free space is measured (Windows) a fill adds no slot past `branchdeck.hostSlots` (1 here): true there, and
+/// the test of a fill past it ends
+fn fills_nothing_without_free_space(fixture: &Fixture, context: &LeaseContext, params: &HostSlotsParams<'_>) -> bool {
+  if cfg!(unix) {
+    return false;
+  }
+  assert!(fill(&context.git, params, None).unwrap().is_empty(), "no free space measured, no slot past hostSlots");
+  assert_eq!(table(fixture).slots.len(), 1);
+  true
+}
+
 fn room_for_slots(fixture: &Fixture) {
   git(&fixture.repo, &["config", "branchdeck.leaseMinFree", "0"]);
   git(&fixture.repo, &["config", "branchdeck.hostSlotReserve", "1"]);
@@ -489,9 +500,7 @@ fn a_fill_keeps_a_slot_for_each_pin_and_one_beside_them_up_to_the_max_while_the_
   let a = lent(pin_to(&params, "a", "checkout-a"));
   assert!(fill(&context.git, &params, None).unwrap().is_empty(), "without hostSlotsMax, none past hostSlots");
   git(&fixture.repo, &["config", "branchdeck.hostSlotsMax", "3"]);
-  if cfg!(not(unix)) {
-    assert!(fill(&context.git, &params, None).unwrap().is_empty(), "no free space measured, no slot past hostSlots");
-    assert_eq!(count(), 1);
+  if fills_nothing_without_free_space(fixture, context, &params) {
     return;
   }
   assert_eq!(fill(&context.git, &params, None).unwrap().len(), 1, "a pin and one slot beside it");
@@ -523,9 +532,7 @@ fn a_fill_under_the_limit_of_a_shrink_keeps_a_slot_for_each_pin_up_to_the_limit(
   set_limit(&params, Some(2)).unwrap();
   let count = || table(fixture).slots.len();
   let a = lent(pin_to(&params, "a", "checkout-a"));
-  if cfg!(not(unix)) {
-    assert!(fill(&context.git, &params, None).unwrap().is_empty(), "no free space measured, no slot past hostSlots");
-    assert_eq!(count(), 1);
+  if fills_nothing_without_free_space(fixture, context, &params) {
     return;
   }
   assert_eq!(fill(&context.git, &params, None).unwrap().len(), 1, "a pin and one slot beside it, within the limit");
