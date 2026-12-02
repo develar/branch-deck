@@ -315,7 +315,7 @@ the review.
 | UI texts of the change | Landed in the plan and `brd` (schema 26), the line "UI texts" of the map | this change | the keys the commits add to, remove from or change in the message bundles (a `*.properties` file in a `messages` directory or named `*Bundle` or `*Messages`; `gradle.properties` and a registry are none), read as `java.util.Properties` reads them (the three separators, continuation lines, `\uXXXX`), before the first commit and after the last, each with its values, its line and its module; a comment, a value broken over other lines, a value changed and changed back is no text; the texts come with the text of the hunks, no process more. On idea-1 IJAI-5083 the 14 texts the review showed only as diff cards: 13 of view.gui ("Play", …, "The chat cannot play this file") and "Media Clips" of view.gui.showcase The map quotes the first two and opens all of them under its line ("4 new: “Video: {0}”, “Sound: {0}” and 2 more") | the texts of each module group wait for the openings of the groups; where a text is shown waits for accio (JetBrains/accio#542); a bundle in ISO-8859-1 reads with U+FFFD from the memory of the diffs and has no text from the batch of the summaries |
 | The map says each thing once | Landed | this change | the last look at the map on the template of #1512 and the plan of #1512 itself: the folders of a module are those its code and tests share, its resources apart (view.gui read "com/example 7 · messages 1" on the template, then "ui/embeds 22 … embeds 7" on #1512 while split per source directory; now "ui/embeds 29 · ui/markdown 11 · ui/util 2"); "No use left outside breaks" stood on the API line and again in the fold under it, now the changes it covers fold under the verdict on the line, and the line names only what no row opens wider; the opening of a step named the new declarations of a new module on three lines, now "New module view.gui.media: 8 declarations", their names in the hover; a pair of modules counts its links in parentheses; a JSON list of the module names a change adds (`*.dev-plan.json`, its `{` and `},`) is wiring, so the step of #1512 has no group of one file | the openings of the groups (a group's uses, registrations and new API above its first card) are the next round |
 | Openings of the groups | Landed | this change | each group of a module or a folder of a large step opens above its first card, in place of its divider: its name, "New module", "also shared/code", the tests of the change that reach its code and its code none reaches (`StepGroup.tested`, from the same answer of accio as the step, schema 28), its new API by name, what it opens wider, its new uses between modules by direction ("Now uses view.gui (32 links)", "Now used by view.gui.media"), what its module registers, its texts of the UI; the opening of the step keeps its story and its contract, the wall of 26 test files and 50 names of step 1 of IJAI-5083 goes to the groups where that code is | the entry points of a new module (JetBrains/accio#541) are not named yet, nor do they order its group |
-| What enters a new module | Landed | this change, JetBrains/accio#541 | the declarations of a module the change adds that something outside it uses, from `accio surface` at the head (one process for every new module, a budget of 15 s, beside the usages and the tests; `ModuleShape.entries`, schema 29): its group opens with "Entered by TranscriptEmbedPlayersImpl (applicationService of TranscriptEmbedPlayers)" and reads from that file on; on idea-1 IJAI-5083 (#1512) the one entry of view.gui.media, complete; a module nothing enters says so | a module the change changes is not asked; the budget can cut a large new module (`complete: false`, said in the opening) |
+| What enters a new module | Landed | this change, JetBrains/accio#541 | the declarations of a module the change adds that something outside it uses, from `accio surface` at the head (one process for every new module, a budget of 15 s, beside the usages and the tests; `ModuleShape.entries`, schema 29): its group opens with "Entered by TranscriptEmbedPlayersImpl (applicationService of TranscriptEmbedPlayers)" and reads from that file on; on idea-1 IJAI-5083 (#1512) the one entry of view.gui.media, complete; a module nothing enters says so | a module the change changes is not asked, and the nearest registered entries of a step's code were measured and not built (decision 39); the budget can cut a large new module (`complete: false`, said in the opening) |
 | What a range leaves to read, read ahead in Your Turn | Landed | 316b12d76, this change | each row and stack header says what its request leaves to read before any window opens, one read of every waiting request a listing names (one fetch, one `rev-parse`, one `diff-tree`), the final readings on disk | the read ahead asks no index (JetBrains/accio#777): a rename across files waits for a window |
 | A Rust re-export keeps the path of the API | Landed | this change, develar/branch-deck#281 | the split of accio's `crates/search/src/lib.rs` into modules the root passes on (`mod scope; pub use scope::*;`) listed 40 public functions as removed from the root and added to their modules, `breaks`, as the key of a Rust declaration is the module path of its file; a public declaration is now keyed at the path its crate passes it on at, through each `pub use` of its module, whole or by its name (`RustReexports`), carried from commit to commit of the range, and the four plans of the split say `noUseBreaks` with no entry; the reach of a glob `use` comes from psi-syntax (`Import::exported`), so a `pub(crate) use x::*` passes nothing on | a re-export in a file no commit of the range changes is not known (the summaries are of the blobs of the diffs alone); a public declaration of a private module that nothing re-exports still reads as API of its module path |
 | An agent reviews by the plan | Landed in the skill | this change | the skill `branch-deck` teaches an agent asked to review a commit, a branch or a range the order of the plan: `reading` first (nothing to read is the report), the `units` in their order, the mechanical ones passed, a move read where it stands now, no removal skipped, the changes of behaviour alone reported, or that there is none; its test reads the kinds of the units from the schema of the output | `reading` is summed by role: a unit whose every line the reading passes (a body changed in a rename the index proved) is read all the same; the marks of each line are no output of `brd` |
@@ -811,6 +811,19 @@ the review.
    (JetBrains/accio#1917), a tie of overloads drops the inherited one the argument takes (JetBrains/accio#1918), a loop
    variable over `mapTo(mutableSetOf()) { … }` is `Long` (JetBrains/accio#1919), the members the compiler generates
    (`copy`, `entries`) have no callee (JetBrains/accio#1920).
+39. **No "entered by" of a step's changed code** (2026-12-02). The plan names what enters a module the change adds
+   ("What enters a new module" of the Ledger); for the code a step changes, the nearest declarations a plugin descriptor
+   registers (a service, an extension, an action, a listener) were measured before anything was built, by the gate of
+   decision 38 ([Measurements → Entries of a step's code](#entries-of-a-steps-code)). In 40 commits a walk up the callers
+   (`accio impact`, depth 4) finds such an entry for 25 steps, but 6 of 20 read name a way to try the code (Go to Test,
+   the inlays of an editor, a startup activity, a row provider, a diff tool); 7 were hubs, a service everything goes
+   through or any consumer of shared code, and 4 the unit's own class, which the diff names. Cut by rules that need no
+   guess (the unit's own class is none; a walk cut at its limit or reaching more than 6 entries is shared code; a
+   service whose interface more than 20 files outside tests use is a hub), the entries keep 19 steps and every one of
+   the 7 hubs goes, but 7 of 20 fresh firings name a way to try the code: what is left is mostly a service of the same
+   module, which tells no way in. Not built, the decision of the user and the lead on the measurement; the entries of
+   a new module stay. A place written `<commit>:community/…` lost its `:c` (JetBrains/accio#1921); the census asked
+   `--ref <commit> --at <path>:<line>`.
 
 ## Review Rounds
 
@@ -953,6 +966,30 @@ on a side are left out (629 and 26).
 
 A second run of a dump at the same revision gives the same bytes (17 of 17) and takes about half the CPU; a dump of the
 672 files of one side took 18 minutes and 362 MB.
+
+### Entries of a step's code
+
+The nearest registered entries of the units a step changes (decision 39), 2026-12-02, on 40 random of the 600 commits
+above that change Kotlin or Java code outside tests: 557 units `behaviour`, `shape` and `added`. Per commit one `accio
+impact --ref <commit> --no-tests --depth 4 --limit 100` with an `--at` per unit, and one `accio references --ref <commit>
+--scope '*.xml'` over the classes of every caller; a class is registered where a line of a descriptor names it in full.
+
+| | Steps with an entry | Units with one | Nearest at depth 0 / 1 / 2 / 3 / 4 | Read: names a way to try the code |
+|---|---|---|---|---|
+| Every entry, up to 3 nearest | 25 of 40 | 203 of 557 | 39 / 29 / 36 / 33 / 66 | 6 of 20 (7 hubs, 4 the unit's own class) |
+| Hubs and the own class cut | 19 of 40 | 90 of 557 | – / 16 / 23 / 25 / 26 | 7 of 20, fresh |
+
+The rules of the cut, read off the corpus:
+- A walk cut at its limit (74 units) or reaching more than 6 entries (the 75th percentile of the units with one; the
+  median is 1) is shared code.
+- A service is a hub where its interface is used in more than 20 files outside tests: twice the median of the 70
+  services the walks reached, at the first gap of their counts (18 to 27). One `accio references --no-tests --files`
+  over their 66 interfaces took 0.7 s.
+- An entry reached from more than K steps was no rule: every one is reached from one or two of the 40.
+- Nor the uses of the class itself: an implementation of a service has 2 to 4, as it is asked by its interface.
+
+76 units have no caller. The walk and the descriptors cost 10 s of wall and 25 s of CPU per commit (median); one walk of
+8 units took 525 s. The data, the rules and both sets of firings read: `call-delta-census/` of the review-concerns lab.
 
 ## Lessons for Other Review Tools
 
