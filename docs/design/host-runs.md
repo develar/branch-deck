@@ -226,6 +226,11 @@ while it ran, and `bt --lane fast` alone held a load of 77 to 122, as Bazel coun
   2026-11-26 (`pnpm perf:host-admission`, its model of the turn before within 15 % of the real wait) waits 328 h with
   the turn before, 291 h with the program alone, 263 h with both, at the same stretch; of the 112 runs without a measure
   of their command, the program gave 51 % one, a key without the commits of a run 5 %, so no such key was taken.
+  The rig also replays the order of the queue (first come first, or the turns of `turn_place` with a flat budget or one
+  by the depth of a run in its group), checks the places it gives against the recorded `queue.place`, and its `report`
+  reads the raw history and series of a host for the minutes a holder count by real use would free, the widths of the
+  commands before and after a change of `branchdeck.hostJobs`, the waits by group, the exclusive minutes and the turn
+  time of the failed runs.
   Overcommit of the measures was not taken here: the runs of the history that ran beside others ran up to 3 times
   slower than the cores they shared tell (a lint 0.6 min alone, 1.8 min beside 11 cores of others, at 3.4 of its own),
   and two E2E suites ran 3.6 times slower, so the measures stay the bound.
