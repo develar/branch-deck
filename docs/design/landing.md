@@ -649,12 +649,22 @@ its own robot and a start beside it would fail. The plan says that need once, as
   one that may ever land in one robot with what it needs; `declared` and `companion` (`brd need`), never, since the
   need is what keeps them apart; a lost binding is no edge, no branch helps it, only its own commit.
 - **States.** An edge waits while a running Safe Push lands the branch it needs (`Waits`, the refusal names it:
-  `landing_in`, of a dangling reference too), restarts first while that branch's robot failed and the session offers
-  its restart (`NeededFailed`; a branch the sync did not build has none, its edge is open), is a cycle while that
+  `landing_in`, of a dangling reference too), restarts first while the row of that branch offers the restart of its
+  failed robot itself (`NeededFailed`), is a cycle while that
   branch is built on what lands (`Cycle`: the start of the branch built on both or of the whole stack, never the move
   of a commit between the pieces of an agent), groups an unassigned commit (`Unassigned`, the only move), else is
   `Open`. `LandingFix::for_need` decides the fix the same way for the gate and for a copy to
   regenerate.
+- **One decision of a restart.** An edge once decided "restart it first" by the status of the robot, while the row of
+  that branch decided by rows 2 and 3 of its next step and the robot's own action by the approvals its step waits for:
+  on idea-1 `air-unused-cleanup` offered "Restart air-agent-stores-rust", whose robot had failed for approvals and
+  whose row said "Create Pull Request…", and the click was refused. Now the step of a branch is the one decision
+  (`next_step::offered_restart`): `next_steps` decides the step of each branch with a failed robot first, as its row
+  does (rows 2 and 3 read no edge, any need is row 1′), and an edge, the landing plan, `brd plan` and "Restart after"
+  read it. An edge whose branch its row offers no restart of (not built, approvals missing, an ancestor landing) is
+  `Open`: "Needs air-agent-stores-rust", whose start says what holds it. `repository_model::restart_check` keeps it so:
+  the derive tests and the scenario table assert that every restart a row or an edge offers is enabled in the actions
+  of its robot.
 - **A wait is a state.** A start whose every edge waits is `StepKind::AfterLanding`: the Status cell says "Lands after
   acp-load-replay" (its own failed robot "Restart after acp-load-replay"), the slot is empty, the node waits; the
   popover of its Safe Push offers Start Anyway only in its "⋯". Another need names its first edge in one sentence

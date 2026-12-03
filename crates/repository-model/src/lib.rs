@@ -44,6 +44,8 @@
 //! - `review_readings`: what those requests leave to read, as the host reads them ahead on each listing
 //! - `review_view`: what the view derives of the pull requests to review: the sections of Reviews and the actions of
 //!   each pull request by `pull:<number>`
+//! - `restart_check`: the check of the tests that every restart a step offers runs (`refused_restarts`); only a
+//!   dev-dependency builds it
 //! - `refusal_words`: the words of the refusals of the rules for `bd`, the engine and the push guard
 //!   (`start_refusal_text`), and why the stack branch of a whole stack is no build of its commits
 //! - `runtime`: the actor of a session: its mailbox, the runs of its syncs with the mailbox as their reporter, the
@@ -87,6 +89,8 @@ pub mod push_guard;
 pub mod readiness_facts;
 pub mod ref_claims;
 pub mod refusal_words;
+#[cfg(any(test, feature = "fixtures"))]
+pub mod restart_check;
 pub mod review_readings;
 pub mod review_request_facts;
 pub mod review_view;

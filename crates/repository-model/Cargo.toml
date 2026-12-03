@@ -27,6 +27,11 @@ object-cache = { path = "../object-cache" }
 serde_json.workspace = true
 sha2 = "0.11.1"
 
+[features]
+# `restart_check`: the check of the tests of the crates that derive steps that every restart a step offers runs; only
+# a dev-dependency enables it, never a build of the app
+fixtures = []
+
 [dev-dependencies]
 domain-types = { path = "../domain-types", features = ["fixtures"] }
 pretty_assertions.workspace = true

@@ -75,7 +75,7 @@ use domain_policy::landing_needs::name_landing_robots;
 use domain_policy::landing_node::{NodeFacts, hosts_whole_stack, landing_node_of_step, root_own_node};
 use domain_policy::landing_plan::{PlanFacts, UnitFacts, landing_plan, landing_units, together_forks};
 use domain_policy::landing_route::{GitHubFacts, RouteFacts, TargetRules, route, rules_target};
-use domain_policy::next_step::{Listing, Needs, PatronusStanding, StackUnit, StepFacts, StepPullRequest, StepRobot, next_step};
+use domain_policy::next_step::{Listing, Needs, PatronusAnswer, PatronusStanding, StackUnit, StepFacts, StepPullRequest, StepRobot, next_step, offered_restart};
 use domain_policy::parked::{parked_state, whole_stack_parked};
 use domain_policy::pull_request::{github_repository_known, layer_base_of};
 use domain_policy::push::{
@@ -1785,38 +1785,25 @@ impl StepSources<'_> {
     self.robots.robots.get(id?)
   }
 
-  /// The failed Safe Push of `branch` itself, as the view names its robot, while the view offers its restart
-  /// (`PatronusView.restarts`, what the row of the branch and the restart read): what an edge that needs the branch waits
-  /// on to restart (`EdgeState::NeededFailed`). One it offers no restart of (a branch the sync did not build) leaves the
-  /// edge open: the start of that branch says what holds it
-  fn failed_robot_of(&self, branch: &str) -> Option<RobotOf> {
+  /// The failed Safe Push of `branch` itself, as the view names its robot, whose restart the view offers with nothing
+  /// refusing it: the only robot an edge that needs the branch may restart (`needed_restart`), before the row of the
+  /// branch says whether it offers that restart. A Dry Run lands nothing, so no edge restarts one
+  fn restart_candidate(&self, branch: &str) -> Option<&PatronusRobot> {
     let id = self.view.branches.get(branch)?.robot_id.as_deref()?;
-    let robot = self
+    let offered = self.view.restarts.get(id).is_some_and(|restart| restart.refusal.is_none());
+    self
       .robot(Some(id))
-      .filter(|robot| robot.status == PatronusRobotStatus::Failure && robot.push_mode == PatronusPushMode::RebaseAutosquash && self.view.restarts.contains_key(&robot.id))?;
-    Some(Subject::branch(branch).robot_of(&robot.id))
+      .filter(|robot| offered && robot.status == PatronusRobotStatus::Failure && robot.push_mode == PatronusPushMode::RebaseAutosquash)
   }
 
-  /// The edges of the start of the whole stack of `root` (`members`, its root first), of the needs its branches have
-  /// (`needs`), lifted to its root as its unit in the landing plan has them (`landing_edges`), but of a branch of it, with
-  /// their actions
-  fn stack_edges(&self, repo: &Repository<'_>, root: &str, members: &[&str], needs: &[(&str, &[LandingRefusal])]) -> Vec<LandingEdge> {
-    let mut edges = landing_edges(
-      needs.iter().map(|(branch, refusals)| (*branch, root, *refusals)),
-      |name| members.contains(&name).then_some(root),
-      |needed| self.failed_robot_of(needed),
-    );
-    edges.retain(|edge| !members.contains(&edge.needed.as_str()));
-    with_edge_actions(&mut edges, |edge| restack_forks(repo, edge));
-    edges
-  }
-
-  /// The edges of the start of `branch` (root of what lands `root`) of `refusals`, with their actions
-  /// (`edges_of`, `with_edge_actions`)
-  fn edges(&self, repo: &Repository<'_>, branch: &str, root: &str, refusals: &[LandingRefusal]) -> Vec<LandingEdge> {
-    let mut edges = edges_of(branch, root, refusals, |needed| self.failed_robot_of(needed));
-    with_edge_actions(&mut edges, |edge| restack_forks(repo, edge));
-    edges
+  /// The failed Safe Push of `branch` that an edge needing the branch restarts first (`EdgeState::NeededFailed`): the
+  /// restart the row of the branch offers itself (`offered_restart` of `step`, its next step), of its candidate
+  /// (`restart_candidate`). One its row offers no restart of (a branch the sync did not build, a robot that failed for
+  /// the approvals the branch still lacks, an ancestor that lands) leaves the edge open: the start of that branch says
+  /// what holds it
+  fn needed_restart(&self, branch: &str, step: &NextStep) -> Option<RobotOf> {
+    let robot = self.restart_candidate(branch)?;
+    (offered_restart(step) == Some(robot.id.as_str())).then(|| Subject::branch(branch).robot_of(&robot.id))
   }
 
   /// The robot of a subject with what the session learned of it; `restart` whether its restart is offered
@@ -1883,6 +1870,29 @@ pub fn next_steps(sources: &StepSources<'_>) -> BTreeMap<String, NextStepView> {
   let unknown = sources.patronus.of_unknown(sources.view_state);
   let listing = Listing::of_remote(&sources.pull_requests.head, sources.landing);
   let rows: HashMap<&str, &RowFacts> = sources.rows.iter().map(|(name, row)| (name.as_str(), row)).collect();
+  let context = RowContext {
+    sources,
+    repo: &repo,
+    merged_needs: &merged_needs,
+    repository,
+    patronus,
+    unknown: &unknown,
+    listing,
+  };
+  // the restart the row of each branch offers itself, which an edge that needs the branch restarts first: only of a
+  // failed robot whose restart the view offers (`restart_candidate`), decided as its row decides it with no edge
+  // restarting anything, which a step of rows 2 and 3 never reads (any need is row 1′)
+  let own_restarts: HashMap<&str, RobotOf> = sources
+    .rows
+    .iter()
+    .filter(|(name, _)| sources.restart_candidate(name).is_some())
+    .filter_map(|(name, row)| {
+      let inputs = context.inputs(name, row, &|_| None);
+      let step = next_step(&context.facts(&inputs, None));
+      Some((name.as_str(), sources.needed_restart(name, &step)?))
+    })
+    .collect();
+  let restart_of = |branch: &str| own_restarts.get(branch).cloned();
   // in the order of the stacks, then of the rows: collected into the map at once
   let mut steps = Vec::with_capacity(sources.rows.len() + sources.table.stack_branches.len());
   // the whole stacks first, by root, their node and their step: the row of the root of each may host it
@@ -1948,7 +1958,7 @@ pub fn next_steps(sources: &StepSources<'_>) -> BTreeMap<String, NextStepView> {
       })
       .collect();
     let refusals = whole_stack_refusals(&members, found.iter().flat_map(|(_, refusals)| refusals.iter()));
-    let edges = sources.stack_edges(&repo, &stack.root, &members, &found);
+    let edges = stack_edges(&repo, &stack.root, &members, &found, &restart_of);
     let computing = member_needs.iter().any(|(_, needs)| matches!(needs, Needs::Computing));
     let needs = if !refusals.is_empty() || (!computing && !found.is_empty()) {
       Needs::Known(&refusals)
@@ -2034,80 +2044,20 @@ pub fn next_steps(sources: &StepSources<'_>) -> BTreeMap<String, NextStepView> {
     .filter(|(name, _)| hosted.contains_key(name))
     .chain(sources.rows.iter().filter(|(name, _)| !hosted.contains_key(name)));
   for (name, row) in roots_first {
-    let facts = sources.view.branches.get(name);
-    let landing = facts.map(|facts| &facts.landing);
-    let robot = sources.step_robot(facts.and_then(|facts| facts.robot_id.as_deref()), |_| true);
-    let landed_by = facts.and_then(|facts| facts.landed_by.as_ref());
-    let ancestors = build_ancestors(&repo, name);
-    let known = view_knows_with_ancestors(sources.table, sources.view, name, &ancestors);
-    // all of the branch as the table has it now: every commit of it one the robot landed
-    let own_robot_landed = landed_by
-      .zip(robot)
-      .is_some_and(|(landed, robot)| landed.own && sources.table.landed_whole(name, landed) && landed.by.robot_id == robot.robot.id);
-    let commits = sources.table.branch(name).map(|branch| branch.commits.as_slice());
-    let hold = facts.and_then(|facts| live_hold(facts, sources.robots, commits));
-    let subject = Subject::branch(name);
-    let stack_pull_request = sources.stack_pull_request_of(name);
-    let remote = sources.remote.branches.get(name.as_str()).and_then(RemoteFact::branch);
-    let landed_whole = |ancestor: &&str| {
-      let landed = sources.view.branches.get(*ancestor).and_then(|facts| facts.landed_by.as_ref());
-      let commits = sources.table.branch(ancestor).map(|branch| branch.commits.as_slice());
-      landed.is_some_and(|landed| landed_whole_now(landed, |id| sources.robot(Some(id)), commits).is_some())
-    };
+    let inputs = context.inputs(name, row, &restart_of);
+    let unit = inputs
+      .ancestors
+      .first()
+      .filter(|root| hosting_roots.contains(**root))
+      .and_then(|root| hosted.get(*root))
+      .map(|(_, _, edges)| StackUnit { root: inputs.ancestors[0], edges });
+    let step = context.facts(&inputs, unit);
+    let (facts, hold, remote) = (inputs.facts, inputs.hold, inputs.remote);
     // a canceling Safe Push lands nothing
     let lands_with = facts
       .and_then(|facts| facts.span.as_ref())
       .filter(|span| sources.robot(Some(&span.by.robot_id)).is_some_and(holds_pushes))
       .map(|span| &span.by);
-    let needs = match merged_needs.get(name.as_str()) {
-      Some(refusals) => Needs::Known(refusals),
-      None => Needs::of(facts.map(|facts| &facts.landing_needs), sources.landing_needs),
-    };
-    let edges = match needs {
-      Needs::Known(refusals) if !refusals.is_empty() => sources.edges(&repo, name, ancestors.first().copied().unwrap_or(name), refusals),
-      _ => Vec::new(),
-    };
-    let step = StepFacts {
-      subject: &subject,
-      route: sources.route,
-      patronus: if known { patronus } else { unknown.answer() },
-      syncing: row.syncing,
-      sync_failed: row.sync_failed,
-      problem: row.problem.as_deref(),
-      commit_count: row.commit_count,
-      blocked: row.status == BranchStatus::Blocked,
-      start: landing.and_then(|landing| landing.start.as_ref()),
-      dry_run_start: landing.and_then(|landing| landing.dry_run.as_ref()),
-      landing_part: facts
-        .and_then(|facts| facts.landing_ancestor.as_ref())
-        .is_some_and(|ancestor| sources.robot(Some(&ancestor.robot_id)).is_some_and(is_active)),
-      held: hold.is_some(),
-      parked: row.parked.as_ref(),
-      landed: sources.landed.get(name.as_str()),
-      tip: sources.table.tip_of(name),
-      remote,
-      robot,
-      own_robot_landed,
-      listing,
-      pull_request: sources.pull_requests.pull_requests.get(name.as_str()).map(|pull_request| StepPullRequest {
-        pull_request,
-        base: sources.open_pull_requests.get(name.as_str()).map(|open| &open.base),
-      }),
-      target: sources.target,
-      needs,
-      edges: &edges,
-      readiness: (sources.readiness)(name),
-      stack_pull_request: stack_pull_request.as_ref(),
-      repository,
-      merge_methods: sources.pull_requests.merge_methods,
-      lands: u32::try_from(ancestors.iter().filter(|ancestor| !landed_whole(ancestor)).count() + 1).unwrap_or(u32::MAX),
-      listed: Some(&sources.pull_requests.pull_requests),
-      unit: ancestors
-        .first()
-        .filter(|root| hosting_roots.contains(**root))
-        .and_then(|root| hosted.get(*root))
-        .map(|(_, _, edges)| StackUnit { root: ancestors[0], edges }),
-    };
     // the generated files the words merged that its copy holds, and how what lands from its root gets the commit the copy
     // lacks
     let regenerate = sources.table.regenerate.get(name.as_str()).map_or(&[][..], Vec::as_slice);
@@ -2150,6 +2100,148 @@ pub fn next_steps(sources: &StepSources<'_>) -> BTreeMap<String, NextStepView> {
     steps.push((name.clone(), view));
   }
   steps.into_iter().collect()
+}
+
+/// What the steps of the rows of a table are decided on beside `sources`, read once by `next_steps`
+struct RowContext<'s, 'a> {
+  sources: &'s StepSources<'a>,
+  repo: &'s Repository<'a>,
+  /// The order the user declared with the needs the check found, by branch
+  merged_needs: &'s BTreeMap<&'a str, Vec<LandingRefusal>>,
+  repository: bool,
+  patronus: PatronusAnswer<'a>,
+  /// How Patronus stands for a subject the view doesn't know as it is
+  unknown: &'s PatronusStanding,
+  listing: Listing<'a>,
+}
+
+/// The inputs of the step of the row of a branch that its `StepFacts` borrow (`RowContext::facts`)
+struct RowInputs<'s> {
+  name: &'s str,
+  row: &'s RowFacts,
+  facts: Option<&'s BranchPatronus>,
+  robot: Option<StepRobot<'s>>,
+  /// Its ancestors, the root first
+  ancestors: Vec<&'s str>,
+  known: bool,
+  own_robot_landed: bool,
+  hold: Option<(&'s HoldView, &'s PatronusRobot)>,
+  subject: Subject,
+  stack_pull_request: Option<StackPullRequest>,
+  remote: Option<RemoteBranch<'s>>,
+  needs: Needs<'s>,
+  edges: Vec<LandingEdge>,
+}
+
+impl<'s, 'a: 's> RowContext<'s, 'a> {
+  /// The inputs of the step of the row `name`; `restart_of` the restart of a branch it needs (`needed_restart`)
+  fn inputs(&self, name: &'s str, row: &'s RowFacts, restart_of: &dyn Fn(&str) -> Option<RobotOf>) -> RowInputs<'s> {
+    let sources = self.sources;
+    let facts = sources.view.branches.get(name);
+    let robot = sources.step_robot(facts.and_then(|facts| facts.robot_id.as_deref()), |_| true);
+    let landed_by = facts.and_then(|facts| facts.landed_by.as_ref());
+    let ancestors = build_ancestors(self.repo, name);
+    let known = view_knows_with_ancestors(sources.table, sources.view, name, &ancestors);
+    // all of the branch as the table has it now: every commit of it one the robot landed
+    let own_robot_landed = landed_by
+      .zip(robot)
+      .is_some_and(|(landed, robot)| landed.own && sources.table.landed_whole(name, landed) && landed.by.robot_id == robot.robot.id);
+    let commits = sources.table.branch(name).map(|branch| branch.commits.as_slice());
+    let needs = match self.merged_needs.get(name) {
+      Some(refusals) => Needs::Known(refusals),
+      None => Needs::of(facts.map(|facts| &facts.landing_needs), sources.landing_needs),
+    };
+    let edges = match needs {
+      Needs::Known(refusals) if !refusals.is_empty() => branch_edges(self.repo, name, ancestors.first().copied().unwrap_or(name), refusals, restart_of),
+      _ => Vec::new(),
+    };
+    RowInputs {
+      name,
+      row,
+      facts,
+      robot,
+      known,
+      own_robot_landed,
+      hold: facts.and_then(|facts| live_hold(facts, sources.robots, commits)),
+      subject: Subject::branch(name),
+      stack_pull_request: sources.stack_pull_request_of(name),
+      remote: sources.remote.branches.get(name).and_then(RemoteFact::branch),
+      needs,
+      edges,
+      ancestors,
+    }
+  }
+
+  /// The facts the step of the row of `inputs` is decided on; `unit` the whole stack its root's row hosts
+  fn facts<'b>(&'b self, inputs: &'b RowInputs<'s>, unit: Option<StackUnit<'b>>) -> StepFacts<'b> {
+    let sources = self.sources;
+    let (name, row, facts) = (inputs.name, inputs.row, inputs.facts);
+    let landing = facts.map(|facts| &facts.landing);
+    let landed_whole = |ancestor: &&str| {
+      let landed = sources.view.branches.get(*ancestor).and_then(|facts| facts.landed_by.as_ref());
+      let commits = sources.table.branch(ancestor).map(|branch| branch.commits.as_slice());
+      landed.is_some_and(|landed| landed_whole_now(landed, |id| sources.robot(Some(id)), commits).is_some())
+    };
+    StepFacts {
+      subject: &inputs.subject,
+      route: sources.route,
+      patronus: if inputs.known { self.patronus } else { self.unknown.answer() },
+      syncing: row.syncing,
+      sync_failed: row.sync_failed,
+      problem: row.problem.as_deref(),
+      commit_count: row.commit_count,
+      blocked: row.status == BranchStatus::Blocked,
+      start: landing.and_then(|landing| landing.start.as_ref()),
+      dry_run_start: landing.and_then(|landing| landing.dry_run.as_ref()),
+      landing_part: facts
+        .and_then(|facts| facts.landing_ancestor.as_ref())
+        .is_some_and(|ancestor| sources.robot(Some(&ancestor.robot_id)).is_some_and(is_active)),
+      held: inputs.hold.is_some(),
+      parked: row.parked.as_ref(),
+      landed: sources.landed.get(name),
+      tip: sources.table.tip_of(name),
+      remote: inputs.remote,
+      robot: inputs.robot,
+      own_robot_landed: inputs.own_robot_landed,
+      listing: self.listing,
+      pull_request: sources.pull_requests.pull_requests.get(name).map(|pull_request| StepPullRequest {
+        pull_request,
+        base: sources.open_pull_requests.get(name).map(|open| &open.base),
+      }),
+      target: sources.target,
+      needs: inputs.needs,
+      edges: &inputs.edges,
+      readiness: (sources.readiness)(name),
+      stack_pull_request: inputs.stack_pull_request.as_ref(),
+      repository: self.repository,
+      merge_methods: sources.pull_requests.merge_methods,
+      lands: u32::try_from(inputs.ancestors.iter().filter(|ancestor| !landed_whole(ancestor)).count() + 1).unwrap_or(u32::MAX),
+      listed: Some(&sources.pull_requests.pull_requests),
+      unit,
+    }
+  }
+}
+
+/// The edges of the start of the whole stack of `root` (`members`, its root first), of the needs its branches have
+/// (`needs`), lifted to its root as its unit in the landing plan has them (`landing_edges`), but of a branch of it, with
+/// their actions; `restart_of` the restart of a needed branch (`needed_restart`)
+fn stack_edges(repo: &Repository<'_>, root: &str, members: &[&str], needs: &[(&str, &[LandingRefusal])], restart_of: &dyn Fn(&str) -> Option<RobotOf>) -> Vec<LandingEdge> {
+  let mut edges = landing_edges(
+    needs.iter().map(|(branch, refusals)| (*branch, root, *refusals)),
+    |name| members.contains(&name).then_some(root),
+    restart_of,
+  );
+  edges.retain(|edge| !members.contains(&edge.needed.as_str()));
+  with_edge_actions(&mut edges, |edge| restack_forks(repo, edge));
+  edges
+}
+
+/// The edges of the start of `branch` (root of what lands `root`) of `refusals`, with their actions
+/// (`edges_of`, `with_edge_actions`); `restart_of` the restart of a needed branch (`needed_restart`)
+fn branch_edges(repo: &Repository<'_>, branch: &str, root: &str, refusals: &[LandingRefusal], restart_of: &dyn Fn(&str) -> Option<RobotOf>) -> Vec<LandingEdge> {
+  let mut edges = edges_of(branch, root, refusals, restart_of);
+  with_edge_actions(&mut edges, |edge| restack_forks(repo, edge));
+  edges
 }
 
 /// Whether landing `edge` together (the restack of its fix) makes a stack that forks (`together_forks`)
@@ -2216,13 +2308,14 @@ pub fn landing_plan_of(sources: &StepSources<'_>, steps: &BTreeMap<String, NextS
       .filter(|it| it.state == PullRequestState::Open)
       .map(|it| it.number),
   };
-  let failed_robot_of = |branch: &str| sources.failed_robot_of(branch);
+  // the restart an edge restarts first is the one the row of the needed branch offers (`needed_restart`)
+  let restart_of = |branch: &str| steps.get(branch).and_then(|view| sources.needed_restart(branch, &view.step));
   landing_plan(PlanFacts {
     repo: &repo,
     units,
     needs: merged.iter().map(|(name, refusals)| (*name, refusals.as_slice())).collect(),
     stale: !matches!(sources.landing_needs, FactState::Fresh),
-    failed_robot_of: &failed_robot_of,
+    restart_of: &restart_of,
     footprints,
     github: !matches!(sources.route, LandingRoute::Patronus { .. }),
     open_pull_request: &open_pull_request,

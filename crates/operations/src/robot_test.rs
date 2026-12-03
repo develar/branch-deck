@@ -467,7 +467,7 @@ fn a_restart_runs_only_where_the_session_offers_it_and_each_blocker_refuses_it_b
     (
       restart(ActionId::RestartRobot, Some(ActionBlocker::Step { blocker: StepBlocker::Step })),
       ErrorCode::ApprovalsMissing,
-      "Its Safe Push waits for approvals, which a restart would fail on again",
+      "auth still lacks approvals, which a restart would fail on again",
     ),
     (
       restart(ActionId::RestartRobot, Some(ActionBlocker::Cached)),
@@ -484,7 +484,7 @@ fn a_restart_runs_only_where_the_session_offers_it_and_each_blocker_refuses_it_b
     ),
   ];
   for (actions, code, words) in cases {
-    let refusal = restart_refusal_of("r1", Some(&actions)).unwrap_or_else(|| panic!("{actions:?} restarts"));
+    let refusal = restart_refusal_of("r1", Some("auth"), Some(&actions)).unwrap_or_else(|| panic!("{actions:?} restarts"));
     assert_eq!((refusal.code, refusal.message), (code, format!("{words}: nothing was pushed or restarted")), "{actions:?}");
   }
   let held = ActionBlocker::Rule {
@@ -495,12 +495,12 @@ fn a_restart_runs_only_where_the_session_offers_it_and_each_blocker_refuses_it_b
     },
   };
   assert_eq!(
-    restart_refusal_of("r1", Some(&restart(ActionId::RestartRobot, Some(held)))),
+    restart_refusal_of("r1", Some("auth"), Some(&restart(ActionId::RestartRobot, Some(held)))),
     None,
     "a reason of the rules is the plan's"
   );
-  assert_eq!(restart_refusal_of("r1", Some(&restart(ActionId::PushAndRestartRobot, None))), None);
-  assert_eq!(restart_refusal_of("r1", None), None, "a robot the session lists not has no plan");
+  assert_eq!(restart_refusal_of("r1", Some("auth"), Some(&restart(ActionId::PushAndRestartRobot, None))), None);
+  assert_eq!(restart_refusal_of("r1", Some("auth"), None), None, "a robot the session lists not has no plan");
 }
 
 /// What a restart holds by its plan (`restart_request`): its robot, what it lands, the ref of its push, and the base of

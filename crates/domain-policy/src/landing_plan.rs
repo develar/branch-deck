@@ -117,8 +117,8 @@ pub struct PlanFacts<'a, 'r> {
   pub needs: Vec<(&'a str, &'a [LandingRefusal])>,
   /// The landing needs are still computed or stale
   pub stale: bool,
-  /// The failed Safe Push of a branch itself whose restart the session offers (`EdgeState::NeededFailed`)
-  pub failed_robot_of: &'a dyn Fn(&str) -> Option<RobotOf>,
+  /// The failed Safe Push of a branch itself whose restart the row of that branch offers (`EdgeState::NeededFailed`)
+  pub restart_of: &'a dyn Fn(&str) -> Option<RobotOf>,
   pub footprints: &'a LandingFootprints,
   /// The repository lands off Patronus: two units in one robot become one stack of GitHub
   pub github: bool,
@@ -141,7 +141,7 @@ pub fn landing_plan(facts: PlanFacts<'_, '_>) -> LandingPlan {
     let root = build_ancestors(repo, branch).first().copied().unwrap_or(branch);
     (*branch, root, *refusals)
   });
-  let mut edges = landing_edges(needs, root_of, facts.failed_robot_of);
+  let mut edges = landing_edges(needs, root_of, facts.restart_of);
   with_edge_actions(&mut edges, |edge| match &edge.fix {
     Some(LandingFix::Restack { branch, onto }) => together_forks(repo, branch, onto),
     _ => false,

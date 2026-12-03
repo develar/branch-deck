@@ -46,6 +46,7 @@ use remote_facts::pull_requests::list_pull_requests as list_open_pull_requests;
 use remote_facts::review_readiness::{ReadinessRepository, branch_review_readiness};
 use repository_model::derive::{landed_states_of, next_steps_of, repository, session_open_pull_requests, wanted_readiness, with_land_sources};
 use repository_model::facts::{AskedRobots, FactResult, FactStore, Observation, RobotsRead, Seq, derive_patronus, robots_digest};
+use repository_model::restart_check::refused_restarts;
 use repository_model::table::TableState;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -1354,6 +1355,9 @@ impl AppSession<'_> {
     let open = session_open_pull_requests(&self.state, &self.facts, prefix);
     let landed = landed_states_of(&self.state, &self.facts);
     let steps = next_steps_of(&self.state, &self.facts, &open, &landed);
+    // no surface of the case offers a restart its click refuses: a row, an edge
+    let refused = refused_restarts(&self.state, &self.facts, &steps);
+    assert!(refused.is_empty(), "{refused:#?}");
     let land = given.land(subject);
     let plan = with_land_sources(&self.state, &self.facts, prefix, |sources| {
       // Start Anyway of the popover lifts the refusals the popover showed: those of the start without the overrides

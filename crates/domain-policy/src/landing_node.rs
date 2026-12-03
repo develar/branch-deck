@@ -231,7 +231,7 @@ fn step_state(facts: &NodeFacts<'_>, own: &OwnFacts, decided: Option<&NextStep>)
   // its start lands after the running Safe Push of what it needs: a failed robot of its own restarts after it too, and
   // nothing is the user's move until then
   if let Needs::Known(refusals) = step.needs
-    && after_landing(&step, refusals).is_some()
+    && after_landing(&step, refusals, || None).is_some()
   {
     let step = next_step(&StepFacts { start: None, ..step });
     if matches!(step.kind, StepKind::AfterLanding { .. }) {

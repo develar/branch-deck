@@ -1,6 +1,6 @@
 use crate::facts::RemoteBranch;
 use crate::landing_edges::edges_of;
-use crate::next_step::{Listing, Needs, PatronusStanding, StackUnit, StepFacts, StepPullRequest, StepRobot, next_step};
+use crate::next_step::{Listing, Needs, PatronusStanding, StackUnit, StepFacts, StepPullRequest, StepRobot, next_step, offered_restart};
 use domain_types::error::{ApiError, ErrorCode};
 use domain_types::fixtures::{missing_approvals, pull_request, robot, robot_of, stack_commit, stack_robot, whole_stack_robot_of};
 use domain_types::landing::{Landed, LandedBy, LandingEdge, LandingFix, LandingRefusal, NeedState, Subject};
@@ -706,6 +706,26 @@ fn row_1_prime_needs_a_branch_outside_what_the_safe_push_lands_and_keeps_the_sta
   assert_eq!(shape(&needs.step()), (StepRow::OnePrime, kind, None, None));
 }
 
+/// The one decision of "a restart helps now" (`offered_restart`), which the row, an edge that needs the branch and
+/// "Restart after" read: a step of rows 2 and 3 where nothing holds the start back, a stale answer of the readiness
+/// aside; no other step offers one
+#[test]
+fn a_restart_is_offered_by_rows_2_and_3_only_where_nothing_holds_the_start_back() {
+  let restart = Fixture::branch()
+    .with(|it| it.robot = Some((robot_on_tip(PatronusRobotStatus::Failure), Some(false), None, true)))
+    .step();
+  assert_eq!(restart.kind, StepKind::Restart { robot_id: "r1".to_string() });
+  assert_eq!(offered_restart(&restart), Some("r1"));
+  let held = |blocker: StepBlocker| NextStep {
+    safe_push: Some(blocker),
+    ..restart.clone()
+  };
+  assert_eq!(offered_restart(&held(StepBlocker::StaleReadiness)), Some("r1"), "its action waits for the new answer only");
+  assert_eq!(offered_restart(&held(StepBlocker::Step)), None);
+  assert_eq!(offered_restart(&held(StepBlocker::Syncing)), None);
+  assert_eq!(offered_restart(&Fixture::branch().step()), None, "row 11");
+}
+
 /// Row 1′ while every edge of the needs waits for a running Safe Push of what it needs: the start lands after it, a
 /// wait whose status says it ("Lands after codec"), the Safe Push enabled (its popover starts anyway from "⋯"); its own
 /// failed robot restarts after it too. An edge that doesn't wait, or a lost binding beside, keeps the need
@@ -734,8 +754,26 @@ fn row_1_prime_waits_while_every_need_is_landing_in_a_running_safe_push() {
   assert_eq!(shape(&step), (StepRow::OnePrime, after(None), None, None));
   assert!(step.wait, "a wait: the status says it, the slot shows none");
   // its own robot failed: the restart waits for that landing too
-  let failed = waits.with(|it| it.robot = Some((robot_on_tip(PatronusRobotStatus::Failure), Some(false), None, true)));
+  let failed = waits
+    .clone()
+    .with(|it| it.robot = Some((robot_on_tip(PatronusRobotStatus::Failure), Some(false), None, true)));
   assert_eq!(failed.step().kind, after(Some("r1")));
+  // a robot that failed for the approvals the branch still lacks restarts after it no more than its row restarts it
+  // now: the pull request collects them first
+  let approvals = waits.with(|it| {
+    it.robot = Some((robot_on_tip(PatronusRobotStatus::Failure), Some(true), None, true));
+    it.readiness = Some(answered(missing_approvals("IJPL Code Platform", Some(1))));
+  });
+  assert_eq!(approvals.step().kind, after(None));
+  // nor while a reason of the subject holds every start back
+  let parked = failed.with(|it| {
+    it.start = Some(Reason::Parked {
+      branch: "auth".to_string(),
+      with: None,
+      note: String::new(),
+    });
+  });
+  assert!(!matches!(parked.step().kind, StepKind::AfterLanding { restart: Some(_), .. }), "{:?}", parked.step().kind);
   // a second need nothing lands: the need, not the wait
   let open = Fixture::branch().with(|it| {
     it.needs = Some(LandingNeeds::Known {

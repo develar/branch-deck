@@ -16,17 +16,17 @@
 //! it needs; `Declared` and `Companion` (`brd need`), never: the need is what keeps them apart. The state, first that
 //! matches: `Unassigned` (the commit it needs is in no branch: its group is the only move), `Waits` (a running Safe Push
 //! lands the branch it needs: the start lands after it), `Cycle` (that branch is built on what lands: the start of the
-//! branch built on both or of the whole stack), `NeededFailed` (the robot of that branch failed and the session offers
-//! its restart: its restart first), `Open`.
+//! branch built on both or of the whole stack), `NeededFailed` (the row of that branch offers the restart of its failed
+//! robot: that restart first, as the row and its robot's action decide it, never a restart they refuse), `Open`.
 
 use domain_types::landing::{EdgeKind, EdgeState, LandingEdge, LandingFix, LandingRefusal};
 use domain_types::repository_view::RobotOf;
 
 /// The edges of the start of `branch`, whose root of what lands is `root`, from its `refusals` (the landing needs and
 /// the declared needs, with the running Safe Push of what they need named, `name_landing_robots`), in the order of their
-/// first refusal; `failed_of` the failed robot of a branch, by name
+/// first refusal; `restart_of` the failed robot of a branch whose restart its row offers, by name
 #[must_use]
-pub fn edges_of(branch: &str, root: &str, refusals: &[LandingRefusal], failed_of: impl Fn(&str) -> Option<RobotOf>) -> Vec<LandingEdge> {
+pub fn edges_of(branch: &str, root: &str, refusals: &[LandingRefusal], restart_of: impl Fn(&str) -> Option<RobotOf>) -> Vec<LandingEdge> {
   let mut edges: Vec<(LandingEdge, Option<RobotOf>)> = Vec::new();
   for refusal in refusals {
     let Some((needed, kind)) = needed_of(refusal) else {
@@ -73,7 +73,7 @@ pub fn edges_of(branch: &str, root: &str, refusals: &[LandingRefusal], failed_of
     .into_iter()
     .map(|(mut edge, landing)| {
       edge.names.sort_unstable();
-      edge.state = state_of(&edge, landing, &failed_of);
+      edge.state = state_of(&edge, landing, &restart_of);
       edge
     })
     .collect()
@@ -87,12 +87,12 @@ pub fn edges_of(branch: &str, root: &str, refusals: &[LandingRefusal], failed_of
 pub fn landing_edges<'a>(
   needs: impl IntoIterator<Item = (&'a str, &'a str, &'a [LandingRefusal])>,
   stack_root_of: impl Fn(&str) -> Option<&'a str>,
-  failed_of: impl Fn(&str) -> Option<RobotOf>,
+  restart_of: impl Fn(&str) -> Option<RobotOf>,
 ) -> Vec<LandingEdge> {
   let mut lifted: Vec<LandingEdge> = Vec::new();
   for (branch, root, refusals) in needs {
     let stack = stack_root_of(branch).unwrap_or(branch);
-    for mut edge in edges_of(branch, root, refusals, &failed_of) {
+    for mut edge in edges_of(branch, root, refusals, &restart_of) {
       // a branch of the same stack: the whole stack lands it (a cycle always is one)
       if edge.kind == EdgeKind::Build && !matches!(edge.state, EdgeState::Unassigned) && stack_root_of(&edge.needed) == Some(stack) {
         continue;
@@ -194,7 +194,7 @@ fn evidence_of(refusal: &LandingRefusal) -> Option<(&str, &str)> {
 
 /// Where the branch `edge` needs stands: the first state that matches (the module's header); `landing` the running Safe
 /// Push a refusal of it named
-fn state_of(edge: &LandingEdge, landing: Option<RobotOf>, failed_of: impl Fn(&str) -> Option<RobotOf>) -> EdgeState {
+fn state_of(edge: &LandingEdge, landing: Option<RobotOf>, restart_of: impl Fn(&str) -> Option<RobotOf>) -> EdgeState {
   if matches!(edge.fix, Some(LandingFix::MoveCommit { .. })) {
     return EdgeState::Unassigned;
   }
@@ -206,7 +206,7 @@ fn state_of(edge: &LandingEdge, landing: Option<RobotOf>, failed_of: impl Fn(&st
   }
   // the robots of a companion are its own
   if edge.kind != EdgeKind::Companion
-    && let Some(robot) = failed_of(&edge.needed)
+    && let Some(robot) = restart_of(&edge.needed)
   {
     return EdgeState::NeededFailed { robot };
   }

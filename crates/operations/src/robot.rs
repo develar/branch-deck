@@ -252,21 +252,24 @@ async fn read_restart(sessions: &Sessions, key: &SessionKey, robot_id: &str) -> 
   sessions
     .read(key, move |state, facts| {
       let planned = with_land_sources(state, facts, &prefix, |sources| restart_planned(sources, &robot_id)).flatten();
-      let refusal = planned
-        .as_ref()
-        .and_then(|_| restart_refusal_of(&robot_id, actions_now(state, facts).get(&format!("robot:{robot_id}")).map(Vec::as_slice)));
+      let branch = facts.robots.view().robots.get(&robot_id).and_then(|robot| robot.branch_name.clone());
+      let refusal = planned.as_ref().and_then(|_| {
+        let actions = actions_now(state, facts);
+        restart_refusal_of(&robot_id, branch.as_deref(), actions.get(&format!("robot:{robot_id}")).map(Vec::as_slice))
+      });
       (planned, refusal)
     })
     .await
 }
 
-/// What refuses the restart of `robot_id` by the actions of the robot as the menus have them (`actions`: none for a robot
-/// the session lists not), with the code `bd` would fail with and the words of the menu: no restart offered (a robot of
-/// no row of the table is pushed by nobody), the reason of its failure still to come from Patronus or not told, the
-/// approvals its Safe Push waits for, which a restart would fail on again. A reason of the rules (`Rule`: a robot that
-/// holds it, what landed it) is a blocker of the plan, refused by its run; `None` where it runs
+/// What refuses the restart of `robot_id` (of the branch `branch`, `None` for a robot of a whole stack) by the actions of
+/// the robot as the menus have them (`actions`: none for a robot the session lists not), with the code `bd` would fail
+/// with and the words of the menu: no restart offered (a robot of no row of the table is pushed by nobody), the reason of
+/// its failure still to come from Patronus or not told, the approvals the branch still lacks, which a restart would fail
+/// on again. A reason of the rules (`Rule`: a robot that holds it, what landed it) is a blocker of the plan, refused by
+/// its run; `None` where it runs
 #[must_use]
-pub fn restart_refusal_of(robot_id: &str, actions: Option<&[ActionState]>) -> Option<ApiError> {
+pub fn restart_refusal_of(robot_id: &str, branch: Option<&str>, actions: Option<&[ActionState]>) -> Option<ApiError> {
   let refusal = |code: ErrorCode, words: String| Some(ApiError::new(code, format!("{words}: nothing was pushed or restarted")));
   let restart = actions?.iter().find(|action| matches!(action.id, ActionId::RestartRobot | ActionId::PushAndRestartRobot));
   let Some(restart) = restart else {
@@ -281,7 +284,7 @@ pub fn restart_refusal_of(robot_id: &str, actions: Option<&[ActionState]>) -> Op
     // the approvals the Safe Push of its branch waits for (`robot_actions`: a step that waits for them)
     ActionBlocker::Step { .. } => refusal(
       ErrorCode::ApprovalsMissing,
-      "Its Safe Push waits for approvals, which a restart would fail on again".to_owned(),
+      format!("{} still lacks approvals, which a restart would fail on again", branch.unwrap_or("The stack")),
     ),
     ActionBlocker::Cached => refusal(ErrorCode::PlanChanged, "Waits for the first sync: the rows are the frame of an earlier run".to_owned()),
     // a reason of the rules is a blocker of the plan: its run refuses it in the words of the guards

@@ -1360,10 +1360,13 @@ fn merged_robot_steps(branches: &[(&str, Option<&str>)], robots: &[(&str, &str)]
   merged_robot_steps_of(&state, &facts)
 }
 
-/// The next step of every subject of the session `state` and `facts`
+/// The next step of every subject of the session `state` and `facts`, each restart they offer one that runs
+/// (`assert_offered_restarts_run`)
 fn merged_robot_steps_of(state: &TableState, facts: &FactStore) -> BTreeMap<String, domain_types::next_step::NextStepView> {
   use crate::derive::{landed_states_of, next_steps_of};
-  next_steps_of(state, facts, &BTreeMap::new(), &landed_states_of(state, facts))
+  let steps = next_steps_of(state, facts, &BTreeMap::new(), &landed_states_of(state, facts));
+  assert_offered_restarts_run(state, facts, &steps);
+  steps
 }
 
 /// The session of `merged_robot_steps`
@@ -2387,24 +2390,49 @@ fn the_whole_stack_takes_the_needs_of_its_branches_outside_it() {
   assert_eq!(steps["air"].hosted.as_ref().map(|hosted| hosted.node.kind), Some(LandingNodeKind::YourStep));
 }
 
-/// The session of `flow`, which uses Stills of `codec`, and `codec`, two branches of the baseline, each on its remote:
-/// the robot `r1` of codec failed on `codec-tip`; `built` whether the sync built codec at `codec-tip` (else it has no
-/// tip, its remote behind it: a conflict of its sync)
-fn needs_failed_codec_session(built: bool) -> (TableState, FactStore) {
-  let branches = [("flow", "flow-1"), ("codec", "codec-1")];
-  let grouped: Vec<GroupedBranchInfo> = branches.iter().map(|(name, commit)| on_with(name, None, &[commit])).collect();
+/// How the robot `r1` of `codec` ended and what the row of codec knows of it (`needs_failed_codec_session`)
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Codec {
+  /// It failed on a check, the sync built codec at its commit: the row of codec restarts it
+  FailedOnCheck,
+  /// The sync did not build codec (a conflict): no tip, its remote behind it, no restart offered
+  NotBuilt,
+  /// It failed for the code-owner approvals codec still lacks, no pull request open: the row of codec creates one
+  FailedOnApprovals,
+  /// It failed on a check while the Safe Push of `base`, which codec is built on, runs: the failure waits for it
+  AncestorLands,
+}
+
+/// The session of `flow`, which uses Stills of `codec`, and `codec` (on `base` for `Codec::AncestorLands`, else on the
+/// baseline), each on its remote: the robot `r1` of codec failed on `codec-tip` as `codec` says, Patronus told why,
+/// GitHub lists no pull request, and the readiness of each branch is answered (codec misses approvals for
+/// `Codec::FailedOnApprovals`)
+fn needs_failed_codec_session(codec: Codec) -> (TableState, FactStore) {
+  use crate::derive::derive_budget_test::listed_pull_requests;
+  use crate::derive::wanted_readiness;
+  use domain_types::fixtures::missing_approvals;
+  use domain_types::patronus::{BranchReviewReadiness, PatronusProblem, PatronusPushMode, REVIEW_APPROVAL_SUBSYSTEM};
+  use domain_types::session::Demand;
+
+  let built = codec != Codec::NotBuilt;
+  let lands_base = codec == Codec::AncestorLands;
+  let mut branches = vec![("flow", None, "flow-1"), ("codec", lands_base.then_some("base"), "codec-1")];
+  if lands_base {
+    branches.insert(0, ("base", None, "base-1"));
+  }
+  let grouped: Vec<GroupedBranchInfo> = branches.iter().map(|(name, parent, commit)| on_with(name, *parent, &[commit])).collect();
   let mut events = vec![grouping(grouped.clone(), &[], &[])];
-  for (name, commit) in branches {
+  for (name, _, commit) in &branches {
     events.push(synced(name, commit, CommitSyncStatus::Created));
     events.push(branch_status(name, BranchSyncStatus::Created));
-    let unpushed: &[&str] = if built || name != "codec" { &[] } else { &["codec-1"] };
+    let unpushed: &[&str] = if built || *name != "codec" { &[] } else { &["codec-1"] };
     events.push(SyncEvent::RemoteStatusUpdate(remote_status(name, unpushed)));
   }
   let table = BranchTable {
     tips: branches
       .iter()
-      .filter(|(name, _)| built || *name != "codec")
-      .map(|(name, _)| (format!("user/virtual/{name}"), format!("{name}-tip")))
+      .filter(|(name, _, _)| built || *name != "codec")
+      .map(|(name, _, _)| (format!("user/virtual/{name}"), format!("{name}-tip")))
       .collect(),
     branches: grouped,
     ..BranchTable::default()
@@ -2414,52 +2442,126 @@ fn needs_failed_codec_session(built: bool) -> (TableState, FactStore) {
     finish_time: Some(20),
     ..robot("r1", Some("codec"), PatronusRobotStatus::Failure, 10)
   };
-  let view = PatronusView {
-    branches: BTreeMap::from([(
-      "codec".to_string(),
+  let mut robots = vec![failed];
+  let mut view_branches = BTreeMap::from([(
+    "codec".to_string(),
+    BranchPatronus {
+      robot_id: Some("r1".to_string()),
+      landing_ancestor: lands_base.then(|| Subject::branch("base").robot_of("r0")),
+      ..BranchPatronus::default()
+    },
+  )]);
+  if lands_base {
+    robots.push(PatronusRobot {
+      source_revision: Some("base-tip".to_string()),
+      push_mode: PatronusPushMode::RebaseAutosquash,
+      ..robot("r0", Some("base"), PatronusRobotStatus::Running, 30)
+    });
+    view_branches.insert(
+      "base".to_string(),
       BranchPatronus {
-        robot_id: Some("r1".to_string()),
+        robot_id: Some("r0".to_string()),
         ..BranchPatronus::default()
       },
-    )]),
+    );
+  }
+  let view = PatronusView {
+    branches: view_branches,
     ..PatronusView::default()
   };
   let needs = Needs::from([("flow".to_string(), vec![uses_stills_of("flow", "flow", "codec")])]);
-  answered_session(events, table, vec![failed], view, needs)
+  let (state, mut facts) = answered_session(events, table, robots, view, needs);
+  let approvals = codec == Codec::FailedOnApprovals;
+  let problem = PatronusProblem {
+    title: if approvals { "Code owners did not approve" } else { "Tests failed" }.to_string(),
+    subsystem: approvals.then(|| REVIEW_APPROVAL_SUBSYSTEM.to_string()),
+  };
+  facts.apply(
+    at(4),
+    FactResult::Problems {
+      id: "r1".to_string(),
+      result: Ok(vec![problem]),
+    },
+  );
+  facts.apply(at(5), listed_pull_requests(BTreeMap::new()));
+
+  let demand = Demand {
+    visible_branches: branches.iter().map(|(name, _, _)| (*name).to_string()).collect(),
+    ..Demand::default()
+  };
+  let wanted = wanted_readiness(&state, &facts, "user", &demand);
+  let head = facts.robots.view().head.value.clone();
+  facts.readiness.update(&state, facts.pull_requests.view(), head.as_ref(), &demand, "user", &wanted);
+  let answers = facts
+    .readiness
+    .digest()
+    .subjects
+    .iter()
+    .map(|subject| crate::readiness_facts::ReadinessAnswer {
+      subject: subject.clone(),
+      result: Ok(BranchReviewReadiness {
+        branch_name: subject.ask.branch_name.clone(),
+        tip: subject.ask.tip.clone(),
+        requirement: None,
+        readiness: if approvals && subject.ask.branch_name == "codec" {
+          missing_approvals("UI", Some(1))
+        } else {
+          ReviewReadiness::NotRequired
+        },
+      }),
+    })
+    .collect();
+  facts.apply(at(6), FactResult::Readiness(answers));
+  // what the view decides of the restarts and the holds over the sync of `state`
+  let _ = facts.publish_patronus(&state);
+  (state, facts)
 }
 
-/// An edge restarts the failed robot of the branch it needs only where the session offers that restart, as the row of
-/// that branch does: of a branch the sync did not build there is none, the edge is open
+/// Every restart `steps` offer runs (`restart_check::refused_restarts`)
+fn assert_offered_restarts_run(state: &TableState, facts: &FactStore, steps: &BTreeMap<String, domain_types::next_step::NextStepView>) {
+  let refused = crate::restart_check::refused_restarts(state, facts, steps);
+  assert!(refused.is_empty(), "{refused:#?}");
+}
+
+/// An edge restarts the failed robot of the branch it needs only where the row of that branch offers that restart, as
+/// the row and the robot's own action decide it: of a branch the sync did not build, of a robot that failed for the
+/// approvals the branch still lacks, of a failure that waits for an ancestor that lands, the edge is open and its start
+/// says what holds it
 #[test]
-fn an_edge_restarts_the_failed_robot_of_what_it_needs_only_where_the_session_offers_that_restart() {
+fn an_edge_restarts_the_robot_of_what_it_needs_only_where_the_row_of_that_branch_offers_its_restart() {
   use domain_types::landing::{EdgeAction, EdgeState, LandingEdge};
 
-  let edge_of = |built: bool| -> (LandingEdge, bool) {
-    let (state, mut facts) = needs_failed_codec_session(built);
-    let offered = published(&state, &mut facts).restarts.contains_key("r1");
+  let session = |codec: Codec| -> (LandingEdge, StepKind) {
+    let (state, facts) = needs_failed_codec_session(codec);
     let steps = merged_robot_steps_of(&state, &facts);
     match &steps["flow"].step.kind {
-      StepKind::NeedsBranch { edges, .. } => (edges[0].clone(), offered),
+      StepKind::NeedsBranch { edges, .. } => (edges[0].clone(), steps["codec"].step.kind.clone()),
       other => panic!("flow needs codec: {other:?}"),
     }
   };
-  let (edge, offered) = edge_of(true);
-  assert!(offered, "codec is built: the session offers the restart of its robot");
-  assert_eq!(
-    edge.state,
-    EdgeState::NeededFailed {
-      robot: Subject::branch("codec").robot_of("r1")
-    }
+  let failed = Subject::branch("codec").robot_of("r1");
+  let (edge, codec) = session(Codec::FailedOnCheck);
+  assert_eq!(codec, StepKind::Restart { robot_id: "r1".to_string() }, "the row of codec restarts its robot");
+  assert_eq!(edge.state, EdgeState::NeededFailed { robot: failed.clone() });
+  assert_eq!(edge.actions, vec![EdgeAction::Restart { robot: failed }]);
+  for case in [Codec::NotBuilt, Codec::FailedOnApprovals, Codec::AncestorLands] {
+    let (edge, codec) = session(case);
+    assert!(!matches!(codec, StepKind::Restart { .. }), "{case:?}: the row of codec offers no restart: {codec:?}");
+    assert_eq!(edge.state, EdgeState::Open, "{case:?}");
+    assert!(
+      !edge.actions.iter().any(|action| matches!(action, EdgeAction::Restart { .. })),
+      "{case:?}: {:?}",
+      edge.actions
+    );
+    assert!(
+      edge.actions.contains(&EdgeAction::LandFirst { branch: "codec".to_string() }),
+      "{case:?}: {:?}",
+      edge.actions
+    );
+  }
+  let (_, codec) = session(Codec::FailedOnApprovals);
+  assert!(
+    matches!(codec, StepKind::CreatePullRequest { .. }),
+    "codec lacks approvals and has no pull request: {codec:?}"
   );
-  assert_eq!(
-    edge.actions,
-    vec![EdgeAction::Restart {
-      robot: Subject::branch("codec").robot_of("r1")
-    }]
-  );
-  let (edge, offered) = edge_of(false);
-  assert!(!offered, "codec has no tip: the session offers no restart of its robot");
-  assert_eq!(edge.state, EdgeState::Open);
-  assert!(!edge.actions.iter().any(|action| matches!(action, EdgeAction::Restart { .. })), "{:?}", edge.actions);
-  assert!(edge.actions.contains(&EdgeAction::LandFirst { branch: "codec".to_string() }), "{:?}", edge.actions);
 }

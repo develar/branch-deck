@@ -23,7 +23,7 @@ use crate::table::table_test::{branch_status, grouped, run_sync, synced};
 use domain_types::fixtures::{missing_approvals, pull_request, robot};
 use domain_types::next_step::NextStepView;
 use domain_types::patronus::{PatronusAvailability, PatronusRobot, PatronusRobotStatus, PatronusRobotsResult, ReviewReadiness};
-use domain_types::pull_request::{PullRequestAvailability, PullRequestsResult};
+use domain_types::pull_request::{PullRequest, PullRequestAvailability, PullRequestsResult};
 use domain_types::repository_view::{BranchPatronus, LandingNeeds, PatronusView};
 use domain_types::session::Demand;
 use domain_types::stack::{BranchStack, StackBranchState, StackBranchUpdate};
@@ -244,28 +244,13 @@ pub(crate) fn session() -> (TableState, FactStore) {
     ..PatronusView::default()
   };
   answer_patronus(&mut facts, 3, view, &table);
-  facts.apply(
-    at(4),
-    FactResult::PullRequests(PullRequestsResult {
-      viewer_permission: None,
-      merge_methods: None,
-      availability: PullRequestAvailability::Available {
-        owner: "acme".to_owned(),
-        name: "monorepo".to_owned(),
-      },
-      pull_requests: branches
-        .iter()
-        .step_by(2)
-        .enumerate()
-        .map(|(number, branch)| (branch.name.clone(), pull_request(&branch.name, 100 + u32::try_from(number).unwrap_or(0))))
-        .collect(),
-      stack_pull_requests: BTreeMap::new(),
-      github_stacks: false,
-      shown_reviews: BTreeMap::new(),
-      closed_shown_reviews: None,
-      merged_pull_requests: Vec::new(),
-    }),
-  );
+  let open = branches
+    .iter()
+    .step_by(2)
+    .enumerate()
+    .map(|(number, branch)| (branch.name.clone(), pull_request(&branch.name, 100 + u32::try_from(number).unwrap_or(0))))
+    .collect();
+  facts.apply(at(4), listed_pull_requests(open));
   let demand = Demand {
     visible_branches: branches.iter().map(|branch| branch.name.clone()).collect(),
     visible_stacks: (0..3).map(|stack| format!("stack{stack}")).collect(),
@@ -296,6 +281,24 @@ pub(crate) fn session() -> (TableState, FactStore) {
     .collect();
   facts.apply(at(5), FactResult::Readiness(answers));
   (state, facts)
+}
+
+/// A listing of `pull_requests` by branch in acme/monorepo on GitHub, nothing else of it
+pub(crate) fn listed_pull_requests(pull_requests: BTreeMap<String, PullRequest>) -> FactResult {
+  FactResult::PullRequests(PullRequestsResult {
+    viewer_permission: None,
+    merge_methods: None,
+    availability: PullRequestAvailability::Available {
+      owner: "acme".to_owned(),
+      name: "monorepo".to_owned(),
+    },
+    pull_requests,
+    stack_pull_requests: BTreeMap::new(),
+    github_stacks: false,
+    shown_reviews: BTreeMap::new(),
+    closed_shown_reviews: None,
+    merged_pull_requests: Vec::new(),
+  })
 }
 
 /// The CPU work of this thread in one run of `derive` (`thread_work`)

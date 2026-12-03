@@ -564,7 +564,7 @@ fn decide(facts: &StepFacts<'_>, slot: Slot, general: Option<StepBlocker>, dry_r
         settled(general, dry_run)
       } else if let Some(refusals) = declared_needs(facts) {
         // the order the user declared needs no answer: row 1′ says it before Patronus answers
-        needs_step(facts, refusals, general, dry_run)
+        needs_step(facts, refusals, general, dry_run, || None)
       } else {
         pending(StepFact::Patronus, general, dry_run)
       };
@@ -608,8 +608,10 @@ fn decide(facts: &StepFacts<'_>, slot: Slot, general: Option<StepBlocker>, dry_r
     }
   }
   if let Some(refusals) = needs {
-    // row 1′: the Safe Push stays enabled, its popover says why before the start
-    return needs_step(facts, refusals, general, dry_run);
+    // row 1′: the Safe Push stays enabled, its popover says why before the start; its own failed robot restarts after
+    // the landing it waits for only where the rows past it offer that restart (`offered_restart`)
+    let rows = Rows::of(facts, slot, general.clone(), dry_run.clone());
+    return needs_step(facts, refusals, general, dry_run, || offered_restart(&rows.decide()).map(str::to_owned));
   }
   // row 1″: the work of someone else on the remote branch comes in before any push drops it; the Safe Push stays
   // enabled, its start asks before a push that drops it
@@ -679,15 +681,22 @@ fn gated(facts: &StepFacts<'_>, gate: &RouteGate, general: Option<StepBlocker>, 
   if let Needs::Known(refusals) = facts.needs
     && !refusals.is_empty()
   {
-    return Err(Box::new(needs_step(facts, refusals, blocker, dry_run.cloned())));
+    return Err(Box::new(needs_step(facts, refusals, blocker, dry_run.cloned(), || None)));
   }
   Ok(blocker)
 }
 
 /// Row 1′ of `refusals`, the needs of the subject: a wait for the landing of what they need while every edge of them
-/// waits for a running Safe Push (`after_landing`), else the need, its edges for the words
-fn needs_step(facts: &StepFacts<'_>, refusals: &[LandingRefusal], general: Option<StepBlocker>, dry_run: Option<StepBlocker>) -> NextStep {
-  let kind = after_landing(facts, refusals)
+/// waits for a running Safe Push (`after_landing`, `restart` the robot whose restart the rows past 1′ offer), else the
+/// need, its edges for the words
+fn needs_step(
+  facts: &StepFacts<'_>,
+  refusals: &[LandingRefusal],
+  general: Option<StepBlocker>,
+  dry_run: Option<StepBlocker>,
+  restart: impl FnOnce() -> Option<String>,
+) -> NextStep {
+  let kind = after_landing(facts, refusals, restart)
     .or_else(|| with_stack(facts, refusals))
     .unwrap_or_else(|| StepKind::NeedsBranch {
       refusals: refusals.to_vec(),
@@ -716,8 +725,9 @@ fn with_stack(facts: &StepFacts<'_>, refusals: &[LandingRefusal]) -> Option<Step
 
 /// The wait of a subject whose every need is of an edge that waits for a running Safe Push (`EdgeState::Waits`): it
 /// lands after the branch of the first, as a start beside it fails; a lost binding is of no edge and keeps the need.
-/// Its own failed robot restarts after it too (`restart`)
-pub(crate) fn after_landing(facts: &StepFacts<'_>, refusals: &[LandingRefusal]) -> Option<StepKind> {
+/// Its own failed robot restarts after it too where its row would offer that restart without the need (`restart`, rows 2
+/// and 3: never one that waits for approvals, a hold or a landing ancestor)
+pub(crate) fn after_landing(facts: &StepFacts<'_>, refusals: &[LandingRefusal], restart: impl FnOnce() -> Option<String>) -> Option<StepKind> {
   let first = facts.edges.first()?;
   let EdgeState::Waits { robot } = &first.state else {
     return None;
@@ -726,16 +736,24 @@ pub(crate) fn after_landing(facts: &StepFacts<'_>, refusals: &[LandingRefusal]) 
   if !waits || refusals.iter().any(|refusal| matches!(refusal, LandingRefusal::LostBinding { .. })) {
     return None;
   }
-  let restart = facts
-    .robot
-    .filter(|robot| robot.robot.status == PatronusRobotStatus::Failure && robot.restart)
-    .map(|robot| robot.robot.id.clone());
   Some(StepKind::AfterLanding {
     needed: first.needed.clone(),
     robot: robot.clone(),
     edges: facts.edges.to_vec(),
-    restart,
+    restart: restart(),
   })
+}
+
+/// The robot whose restart `step` offers: rows 2 and 3 (`StepKind::Restart`) where nothing holds the start back, a
+/// stale answer of the readiness aside (its action waits for the new one only). The one decision of "a restart helps
+/// now" that the row of a branch, an edge that needs that branch (`EdgeState::NeededFailed`), the landing plan and
+/// "Restart after" read alike: a restart one of them offers and the robot's own action refuses is no restart
+#[must_use]
+pub fn offered_restart(step: &NextStep) -> Option<&str> {
+  match (&step.kind, &step.safe_push) {
+    (StepKind::Restart { robot_id }, None | Some(StepBlocker::StaleReadiness)) => Some(robot_id),
+    _ => None,
+  }
 }
 
 /// The needs of the subject while one of them is an order the user declared (`LandingRefusal::UnlandedNeed`): every

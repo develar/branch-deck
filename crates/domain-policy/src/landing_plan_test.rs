@@ -112,7 +112,7 @@ impl Table {
       units: self.units(repo),
       needs: self.needs.iter().map(|(branch, refusals)| (*branch, refusals.as_slice())).collect(),
       stale: self.stale,
-      failed_robot_of: &failed,
+      restart_of: &failed,
       footprints: &self.footprints,
       github: self.github,
       open_pull_request: &open,
