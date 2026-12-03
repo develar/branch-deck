@@ -202,7 +202,7 @@ and ignores the header. The lockfile holds the hash of each patch: a checkout ru
   trigger from under the pointer there; an item that takes the place of another shares its `slot`.
 - **What comes late beside a hovered control goes where it moves nothing**: a control that comes beside another goes on
   the side away from the edge of its place that stands (`fixedEdge`): the left in the header and in the step track of a
-  row, which stand at their end (Stop Waiting of Update, Stop Waiting and the actions of a lost start of Safe Push), the
+  row, which stand at their end (Stop Waiting of Update, Cancel and the actions of a lost start of Safe Push), the
   right in the robot card, whose line starts at its left, and the details of its robot, which the session reads as it
   opens, past its actions, away from the edge the card hangs by (`data-hang` of the popup: its chip's edge, or the bottom
   of a card beside its chip shifted up against the bottom of the window; why a failed robot failed, read ahead, stands

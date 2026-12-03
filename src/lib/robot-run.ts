@@ -12,7 +12,7 @@ import { showRemoteMovedToast } from "@/lib/push-run"
 import { showRobotToast } from "@/lib/robot-toast"
 import { showToast } from "@/lib/toast-message"
 import type { IntentRun } from "@/model/intents"
-import { failedEffect, runFailure, runIntent } from "@/model/intents"
+import { cancelIntent, failedEffect, runFailure, runIntent } from "@/model/intents"
 import { getBranch } from "@/stores/branch-sync"
 import { getSelectedRepositoryPath } from "@/stores/repository"
 
@@ -105,6 +105,14 @@ export function openUnknownStart(operation: RunningOperation): void {
   if (url !== null) {
     openUrl(url).catch((error: unknown) => notifyError("Cannot open the start", error))
   }
+}
+
+/**
+ * Cancel of a start of this process before its robot starts (`cancel_operation`): no effect starts after the one that
+ * runs, a push that sends goes to its end; the outcome of the start says what was done
+ */
+export async function cancelStart(operation: RunningOperation): Promise<void> {
+  await cancelIntent(operation.id)
 }
 
 /**

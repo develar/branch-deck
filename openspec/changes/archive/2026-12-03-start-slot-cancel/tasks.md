@@ -1,0 +1,5 @@
+- [x] One check of a stop before each effect of a start until its robot starts (`Run::effects`)
+- [x] `ActionId::CancelStart`, offered by `start_actions` while a start of this process waits, checks or pushes
+- [x] One slot rule for a running start (`SlotAction`, `useSlotStart`), Cancel beside `SafePushButton`
+- [x] The outcome of a canceled start names what was done before it
+- [x] Tests: `land_execute_test.rs`, `actions_test.rs`, `actions.test.ts`, `outcome.test.ts`, e2e

@@ -127,11 +127,13 @@ pub enum ActionId {
   OpenUnknownStart,
   /// Its record leaves the operations registry (`Intent::ForgetStart`)
   ForgetStart,
+  /// A start of this process stops before its robot starts (`cancel_operation`)
+  CancelStart,
 }
 
 impl ActionId {
   /// Every id, in the order of the enum: the catalog the page's presenter is tested on
-  pub const ALL: [Self; 62] = [
+  pub const ALL: [Self; 63] = [
     Self::SafePush,
     Self::SafePushWithProfile,
     Self::DryRun,
@@ -194,6 +196,7 @@ impl ActionId {
     Self::RemoveFromReviews,
     Self::OpenUnknownStart,
     Self::ForgetStart,
+    Self::CancelStart,
   ];
 
   /// Whether a start of the action opens a form, a confirmation or a popover under the row of its subject in the main

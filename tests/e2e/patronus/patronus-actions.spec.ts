@@ -171,9 +171,14 @@ async function remoteTipOfJira(repo: TestRepositoryBuilder): Promise<string | un
 /** The test id of the control at the middle of `box`, where a click left the pointer */
 function underThePointer(page: Page, box: { x: number; y: number; width: number; height: number }): Promise<string | null> {
   return page.evaluate(
-    ([x, y]) => document.elementFromPoint(x!, y!)?.closest("[data-testid=safe-push-button], [data-testid=stop-waiting]")?.getAttribute("data-testid") ?? null,
+    ([x, y]) => document.elementFromPoint(x!, y!)?.closest("[data-testid=safe-push-button], [data-testid=cancel-start]")?.getAttribute("data-testid") ?? null,
     [box.x + box.width / 2, box.y + box.height / 2],
   )
+}
+
+/** Cancel of the start that runs in the slot of `branchName`, beside its step */
+function cancelStart(page: Page, branchName: string): Locator {
+  return findBranchRow(page, branchName).getByRole("button", { name: "Cancel", exact: true })
 }
 
 /** Whether `point` is in `box` */
@@ -200,10 +205,10 @@ async function setupNeedsReview(
 }
 
 /**
- * The robot card hangs from the chip in the Status column, which moves left as Stop Waiting widens the step track of the
+ * The robot card hangs from the chip in the Status column, which moves left as Cancel widens the step track of the
  * row: the card followed it 97 px from under the pointer that pressed its Safe Push, and at 700 px closed. Presses Safe
  * Push in the card of ABC-123 (a robot that needs review: its card offers Safe Push) while another holder has the
- * repository lock, its push held at the remote, until Stop Waiting comes in the row and the chip moved: the card held
+ * repository lock, its push held at the remote, until Cancel comes in the row and the chip moved: the card held
  * still, the pressed point in Safe Push. The robot chip, the card and its box held
  */
 async function pressSafePushInTheRobotCard(
@@ -226,7 +231,7 @@ async function pressSafePushInTheRobotCard(
   await button.click()
   await repo.arrival("profiles")
   await repo.holdRemoteAnswers({ release: ["profiles"] })
-  await expect(findBranchRow(page, "ABC-123").getByRole("button", { name: "Stop Waiting" })).toBeVisible()
+  await expect(cancelStart(page, "ABC-123")).toBeVisible()
   await expect(button).toHaveAccessibleName(WAITING_FOR_HOLDER)
   expect((await boxOf(robot)).x, "the chip moved left").toBeLessThan(chipBefore.x)
   expect(contains(await boxOf(button), point), "the press point is in Safe Push").toBe(true)
@@ -607,11 +612,11 @@ test.describe("Patronus actions", () => {
   test("should wait for another holder of the repository lock as long as it lives, and then start", async ({ page, setupRepo, syncAndWaitForBranches }) => {
     const { repo, executes, button } = await safePushWhileLocked(page, setupRepo, syncAndWaitForBranches)
     // the start reached the backend and waits there for the lock, its step busy and named by whom it waits for, told
-    // again as the time grows (no bound while the holder lives); Stop Waiting beside it; nothing starts meanwhile
+    // again as the time grows (no bound while the holder lives); Cancel beside it; nothing starts meanwhile
     await expect.poll(() => executes.length).toBe(1)
     await expect(button).toHaveAttribute("aria-busy", "true")
     await expect(button).toHaveAccessibleName(WAITING_FOR_HOLDER)
-    await expect(findBranchRow(page, "JIRA-456").getByRole("button", { name: "Stop Waiting" })).toBeVisible()
+    await expect(cancelStart(page, "JIRA-456")).toBeVisible()
     expect((await repo.getPatronusLog()).starts).toEqual([])
     await expect(toastWith(page, "Cannot start the Safe Push")).toHaveCount(0)
     // the holder is done: the push goes and the robot starts
@@ -621,7 +626,7 @@ test.describe("Patronus actions", () => {
     await expectPushedToRemote(repo, ["JIRA-456"])
   })
 
-  test("should stop the wait of a Safe Push for another holder of the repository lock with Stop Waiting beside its step, nothing pushed or started", async ({
+  test("should stop the wait of a Safe Push for another holder of the repository lock with Cancel beside its step, nothing pushed or started", async ({
     page,
     setupRepo,
     syncAndWaitForBranches,
@@ -629,7 +634,7 @@ test.describe("Patronus actions", () => {
     const { repo, executes, button } = await safePushWhileLocked(page, setupRepo, syncAndWaitForBranches)
     await expect(button).toHaveAccessibleName(WAITING_FOR_HOLDER)
 
-    await runAndWaitForAnswer(page, "execute", () => findBranchRow(page, "JIRA-456").getByRole("button", { name: "Stop Waiting" }).click())
+    await runAndWaitForAnswer(page, "execute", () => cancelStart(page, "JIRA-456").click())
     await expect(toastWith(page, "Canceled the Safe Push of JIRA-456 before it started")).toBeVisible()
     await expect(button).not.toHaveAttribute("aria-busy", "true")
     await expect(toastWith(page, "Cannot start the Safe Push")).toHaveCount(0)
@@ -644,9 +649,9 @@ test.describe("Patronus actions", () => {
     expect((await repo.getPatronusLog()).starts).toEqual([startRequest("JIRA-456")])
   })
 
-  // the step track stands at the end of the row: Stop Waiting that came on the right of the button moved it about 100 px
+  // the step track stands at the end of the row: Cancel that came on the right of the button moved it about 100 px
   // from under the pointer that pressed it, and came there itself; on its left it moves nothing that pointer is on
-  test("should show Stop Waiting where the Safe Push button stays under the pointer that pressed it, its hover saying whom it waits for", async ({
+  test("should show Cancel where the Safe Push button stays under the pointer that pressed it, its hover saying whom it waits for", async ({
     page,
     setupRepo,
     syncAndWaitForBranches,
@@ -663,23 +668,24 @@ test.describe("Patronus actions", () => {
     await button.click()
     await repo.arrival("profiles")
     await repo.holdRemoteAnswers({ release: ["profiles"] })
-    const stop = findBranchRow(page, "JIRA-456").getByRole("button", { name: "Stop Waiting" })
+    const stop = cancelStart(page, "JIRA-456")
     await expect(stop).toBeVisible()
     await expect(button).toHaveAccessibleName(WAITING_FOR_HOLDER)
     expect(await boxOf(button)).toEqual(before)
-    expect(await underThePointer(page, before), "the button is under the pointer, not Stop Waiting").toBe("safe-push-button")
+    expect(await underThePointer(page, before), "the button is under the pointer, not Cancel").toBe("safe-push-button")
     // the next hover of the button says whom it waits for
     await page.mouse.move(0, 0)
     await button.hover()
     await expect(openTooltip(page)).toHaveText(WAITING_FOR_HOLDER)
 
-    // the holder is done: Stop Waiting goes as the push goes, and the button stays where it was
+    // the holder is done: Cancel stays while the push sends and goes as the robot starts, the button where it was
     await repo.holdRepositoryLock(false)
     await held.arrived()
-    await expect(stop).toHaveCount(0)
+    await expect(stop).toBeVisible()
     expect(await boxOf(button)).toEqual(before)
     await runAndWaitForAnswer(page, "execute", () => held.release())
     await expect(chip(page, "JIRA-456")).toHaveAccessibleName(/^Safe Push: Running, /)
+    await expect(stop).toHaveCount(0)
   })
 
   // why a failed robot failed is read ahead, so its card shows it above the actions as it opens; the details of the robot
@@ -799,7 +805,7 @@ test.describe("Patronus actions", () => {
   )
 
   test(
-    "should hold the robot card under the pointer that pressed its Safe Push as Stop Waiting comes in the row, 700 px high",
+    "should hold the robot card under the pointer that pressed its Safe Push as Cancel comes in the row, 700 px high",
     { tag: "@webkit" },
     async ({ page, setupRepo, syncAndWaitForBranches }) => {
       const { repo, robot, card, held } = await pressSafePushInTheRobotCard(page, setupRepo, syncAndWaitForBranches, 700)
@@ -830,12 +836,14 @@ test.describe("Patronus actions", () => {
       await expectClosed(card)
       expect((await boxOf(await openRobotCard(page, robot))).x, "the card stands by the chip").not.toBe(held.x)
 
-      // the pointer in the card again, the chip moves back as the wait for the lock ends (the push held at the remote)
+      // the pointer in the card again, the chip moves back as Cancel goes: the push sent, the start held at Patronus
       await text.hover()
       const chipBefore = await boxOf(robot)
+      await repo.holdRemoteAnswers({ hold: ["start"] })
       await repo.holdRepositoryLock(false)
-      await pushes.arrived()
-      await expect(findBranchRow(page, "ABC-123").getByRole("button", { name: "Stop Waiting" })).toHaveCount(0)
+      await pushes.release()
+      await repo.arrival("start")
+      await expect(cancelStart(page, "ABC-123")).toHaveCount(0)
       await expect.poll(async () => (await boxOf(robot)).x, { message: "the chip moved back" }).toBeGreaterThan(chipBefore.x)
       const heldAgain = await boxOf(card)
       // a press in the card that the browser cancels: the card stands by its chip once the pointer left, the button down
@@ -844,13 +852,13 @@ test.describe("Patronus actions", () => {
       await robot.hover()
       await expect.poll(async () => (await boxOf(card)).x, { message: "the card follows its chip" }).not.toBe(heldAgain.x)
       await page.mouse.up()
-      await pushes.release()
+      await repo.holdRemoteAnswers({ release: ["start"] })
     },
   )
 
   // the card lies over its chip, which no pointer reaches but through the card
   test(
-    "should hold the robot card under the pointer that pressed its Safe Push as Stop Waiting comes in the row, 420 px high",
+    "should hold the robot card under the pointer that pressed its Safe Push as Cancel comes in the row, 420 px high",
     { tag: "@webkit" },
     async ({ page, setupRepo, syncAndWaitForBranches }) => {
       const { repo } = await pressSafePushInTheRobotCard(page, setupRepo, syncAndWaitForBranches, 420)

@@ -41,7 +41,8 @@
 //! A refusal the facts know (a blocker, an unaccepted confirmation, a changed fingerprint, a held lock) does nothing:
 //! every effect comes after the full witness (a plan that moves and leases no ref reads none and takes no lock). The
 //! first effect that fails stops the start; the effects before it stay done, and the outcome lists each with its
-//! status.
+//! status. A start the user stopped (`Registry::cancel`, Cancel Safe Push of the slot) makes no effect after the one
+//! that runs, until its robot starts or GitHub is written (`Run::before_start`): what follows that completes it.
 
 use crate::push::{Sent, send};
 use crate::registry_file::{PendingStart, RecordHandle};
@@ -975,6 +976,10 @@ impl<'a> Run<'a> {
             Stopped::Changed(reason) => Some(reason.clone()),
           },
         }
+      } else if !self.checked && self.steps.canceled() {
+        // the user stopped the start before this effect: it and the ones after it are not made; once the robot started
+        // or GitHub was written (`before_start`), what follows completes it
+        self.skip(canceled())
       } else {
         match &effect {
           PlannedEffect::Retarget { branch, number, to, .. } => self.retarget(branch, *number, to).await,
@@ -1129,9 +1134,6 @@ impl Run<'_> {
     let Some(prepared) = prepared else {
       return EffectStatus::Done;
     };
-    if self.steps.canceled() {
-      return self.skip(canceled());
-    }
     self.steps.step(OperationStep::Pushing);
     let subjects: Vec<RemoteSubject> = self.planned.pushes.iter().map(PushedRef::subject).collect();
     let names: Vec<String> = self.planned.pushes.iter().map(|pushed| pushed.full_name.clone()).collect();
@@ -1187,9 +1189,6 @@ impl Run<'_> {
   /// lock: what it landed into the facts, a target that moved fetched and synced, a refusal of the server into the facts
   /// with its words
   async fn push_baseline(&mut self, tip: &str, remote: &str, target: &str) -> EffectStatus {
-    if self.steps.canceled() {
-      return self.skip(canceled());
-    }
     self.steps.step(OperationStep::Pushing);
     let (git, path, baseline, size_limit) = (
       self.services.git.clone(),
@@ -1807,9 +1806,6 @@ impl Run<'_> {
   /// The branches of the shown review of `branch` go to `tip` and to its fork point on the target in one atomic push,
   /// each leased on what the remote has (`sync_core::review_head::push_review`), before the start
   async fn push_review(&mut self, branch: &str, tip: &str) -> EffectStatus {
-    if self.steps.canceled() {
-      return self.skip(canceled());
-    }
     self.steps.step(OperationStep::Pushing);
     let services = self.services;
     let (git, path, remote, prefix) = (

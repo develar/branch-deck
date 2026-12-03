@@ -13,7 +13,6 @@ import { useOperationWords, useOperationWordsWhile } from "@/hooks/useOperationW
 import { requestSafePush } from "@/hooks/useSafePush"
 import { useStackNextStep } from "@/hooks/useStackNextStep"
 import type { ActionId } from "@/lib/bindings"
-import type { MenuItem } from "@/lib/menu"
 import { isStartItem } from "@/lib/push-to-baseline"
 import { formatStackPushing } from "@/lib/stack"
 import { transferLabel } from "@/lib/transfer-progress"
@@ -23,7 +22,7 @@ import { getStartActionItems } from "@/presenters/actions"
 import { presentOperationBusy } from "@/presenters/operations"
 import type { Branch } from "@/stores/branch-sync"
 import type { SafePushPlacement } from "@/stores/safe-push"
-import { stopStart, useLandProgress, useLandRun } from "@/stores/safe-push"
+import { useLandProgress, useLandRun } from "@/stores/safe-push"
 
 export interface SafePushButtonProps {
   /** The branch whose next step it starts, by its name */
@@ -55,8 +54,8 @@ export interface SafePushButtonProps {
    */
   compact?: boolean
   /**
-   * The edge of its place that stands where it is: the actions beside it (Stop Waiting, those of a start whose answer was
-   * lost) come on the other side, so they move nothing under the pointer that pressed it. `end` in the step track of a
+   * The edge of its place that stands where it is: the actions beside it (Cancel, those of a start whose answer was lost)
+   * come on the other side, so they move nothing under the pointer that pressed it. `end` in the step track of a
    * row or a header, which stand at the end of the row, and in the footer of the preview; `start` among the buttons of
    * the robot details, which start their line
    */
@@ -67,13 +66,8 @@ export interface SafePushButtonProps {
 /** A click right after the button took the place of another step under the pointer is a click meant for that step */
 const STEP_CHANGE_GUARD_MS = 700
 
-/** The actions of a start whose answer was lost, whose words name an operation while one of them runs */
-const START_ACTIONS: readonly ActionId[] = ["open-unknown-start", "forget-start"]
-
-/** Stop Waiting of a start that waits for another holder of the repository lock (`waiting` names whom for) */
-function stopStartItem(op: string, waiting: string): MenuItem {
-  return { id: "stop-waiting", label: "Stop Waiting", description: `${waiting}; stop and push nothing`, onSelect: () => void stopStart(op) }
-}
+/** The actions of a start (its cancel, those of a start whose answer was lost), whose words name an operation while one of them runs */
+const START_ACTIONS: readonly ActionId[] = ["cancel-start", "open-unknown-start", "forget-start"]
 
 /**
  * "Safe Push" ("Safe Push · 3" for a stacked branch; "Push to master · 3" where the repository lands by a push of the
@@ -81,10 +75,11 @@ function stopStartItem(op: string, waiting: string): MenuItem {
  * branch's next step (`getBranchNextStep`): a click starts at once when there is nothing to say, else opens the popover
  * at the slot (`requestSafePush`); the hover says what it lands. While a start runs, its step is the label: "Checking…",
  * "Pushing 45%" ("Pushing 2 branches 45%" for a stack; the stack branch of the whole stack "Pushing 45%"), "Starting…":
- * the one indicator of its push; compact, the spinner and "45%", as the compact push of the row. Disabled with the reason on hover as every surface
- * disables it. Inside the branch preview the preview closes first: the start is the row's. The second click of a
- * double click, and a click on the button that just took the place of another step under the pointer (a poll changed
- * the step), are ignored: they were meant for what was there before.
+ * the one indicator of its push; compact, the spinner and "45%", as the compact push of the row; Cancel beside it until
+ * its robot starts (`start_actions`). Disabled with the reason on hover as every surface disables it. Inside the branch
+ * preview the preview closes first: the start is the row's. The second click of a double click, and a click on the
+ * button that just took the place of another step under the pointer (a poll changed the step), are ignored: they were
+ * meant for what was there before.
  */
 export function SafePushButton({
   branch,
@@ -108,7 +103,8 @@ export function SafePushButton({
   const key = wholeStack === undefined ? branch.name : stackReadinessKey(wholeStack)
   const starting = useLandRun(key)
   // how far its push is, as the channel of this window's start tells it
-  const progress = useLandProgress(starting?.op ?? null)
+  const operation = starting?.operation ?? null
+  const progress = useLandProgress(operation?.id ?? null)
   // until when a click is ignored: the button took the place of another step under a pointer that stayed (null: not mounted yet)
   const guardUntil = useRef<number | null>(null)
   const item = step?.item != null && isStartItem(step.item) ? step.item : null
@@ -122,12 +118,13 @@ export function SafePushButton({
   const waiting = starting?.waitingFor ?? (queued === null ? null : presentOperationBusy(queued, queueWords))
   // another process runs the start (an agent's `brd safe-push`): its words take the place of its step
   const elsewhere = starting?.by ?? null
-  // a start whose answer was lost: its actions beside the slot, as Rust offers them
-  const lost = starting?.lost ?? null
-  const lostOffered = useRowPart(lost === null ? "" : `op:${lost.id}`, "actions")
+  // a start whose answer was lost is a status of the slot, not a start that runs
+  const lost = operation?.step.kind === "startUnknown"
+  // the actions of the start beside the slot, as Rust offers them: Cancel before its robot starts, those of a lost start
+  const offered = useRowPart(operation === null ? "" : `op:${operation.id}`, "actions")
   // the operations of the session, whose words its items may name: only while one of them runs or waits, so a row renders for nothing else
-  const words = useOperationWords(lostOffered, START_ACTIONS)
-  const lostItems = lost === null ? [] : getStartActionItems(lost, lostOffered, words)
+  const words = useOperationWords(offered, START_ACTIONS)
+  const besideActions = operation === null ? [] : getStartActionItems(operation, offered, words)
   const label =
     starting === null
       ? (item?.label ?? "Safe Push")
@@ -163,8 +160,6 @@ export function SafePushButton({
       restWidth.current = button.getBoundingClientRect().width
     }
   }, [compact, busy, label])
-  // it waits for another holder of the repository lock: Stop Waiting beside it, the hover says whom for
-  const stopWaiting = waiting !== null && starting?.op != null && elsewhere === null ? stopStartItem(starting.op, waiting) : null
   // the branches a compact label leaves out: "Pushing 2 branches 45%"; whom the wait is for
   const hovered = waiting ?? elsewhere?.description ?? (pushing !== null && pushing !== label ? pushing : (blocker ?? description ?? item?.description))
   const tooltip = (
@@ -179,7 +174,7 @@ export function SafePushButton({
   // turns lost; its reason, which the tooltip says, is its description for a screen reader too (`TooltipTrigger`): the
   // root of a lost start mounts at once, as a lazy root describes its trigger only once reached
   const button = (
-    <Tooltip lazy={lost === null}>
+    <Tooltip lazy={!lost}>
       <TooltipTrigger
         render={
           <Button
@@ -188,11 +183,11 @@ export function SafePushButton({
             disabled={disabled}
             // the hover says why: Base UI keeps the button focusable, dimmed by `Button` unless a start runs (`aria-busy`)
             focusableWhenDisabled
-            aria-busy={(starting !== null && lost === null) || undefined}
-            data-status={lost === null ? undefined : "unknown"}
+            aria-busy={(starting !== null && !lost) || undefined}
+            data-status={lost ? "unknown" : undefined}
             // the push a compact label says by its percent only, the wait by whom it is for
             aria-label={waiting ?? (compact && pushing !== null && elsewhere === null ? pushing : undefined)}
-            className={cn("tabular-nums", compact && "min-w-26 justify-start", lost !== null && "aria-disabled:not-aria-busy:opacity-100", className)}
+            className={cn("tabular-nums", compact && "min-w-26 justify-start", lost && "aria-disabled:not-aria-busy:opacity-100", className)}
             data-testid="safe-push-button"
             ref={element => {
               buttonRef.current = element
@@ -212,7 +207,7 @@ export function SafePushButton({
           />
         }
       >
-        {lost !== null ? (
+        {lost ? (
           <CircleHelpIcon data-icon="inline-start" />
         ) : starting !== null ? (
           <Spinner data-icon="inline-start" />
@@ -227,16 +222,9 @@ export function SafePushButton({
   // the actions beside the slot are no label the cap of the step track truncates: the track takes their width. One
   // wrapper whether they are there or not: the button keeps its element, its focus and its hover as they come and go.
   // On the side away from the edge that stands: after the button in the track of a row, which stands at the end of the
-  // row, they moved the button about 100 px from under the pointer that pressed it, and Stop Waiting came there
-  const beside = lostItems.length > 0 || stopWaiting !== null
-  const besideItems = (
-    <>
-      {lostItems.map(lostItem => (
-        <MenuItemButton key={lostItem.id} item={lostItem} variant="outline" data-testid={lostItem.id} />
-      ))}
-      {lostItems.length === 0 && stopWaiting !== null && <MenuItemButton item={stopWaiting} variant="outline" data-testid="stop-waiting" />}
-    </>
-  )
+  // row, they moved the button about 100 px from under the pointer that pressed it, and Cancel came there
+  const beside = besideActions.length > 0
+  const besideItems = besideActions.map(action => <MenuItemButton key={action.id} item={action} variant="outline" data-testid={action.id} />)
   return (
     <span className="inline-flex max-w-full min-w-0 items-center gap-1" data-beside-slot={beside ? "" : undefined}>
       {fixedEdge === "end" && besideItems}

@@ -61,7 +61,8 @@
     "show-branch",
     "remove-from-reviews",
     "open-unknown-start",
-    "forget-start"
+    "forget-start",
+    "cancel-start"
   ],
   "blockers": [
     [

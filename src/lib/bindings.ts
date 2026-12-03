@@ -630,7 +630,9 @@ export type ActionId = "safe-push" | "safe-push-with-profile" | "dry-run" | "che
 /**  Opens where its robot would be: Patronus, or the pull request of its comment */
 "open-unknown-start" | 
 /**  Its record leaves the operations registry (`Intent::ForgetStart`) */
-"forget-start";
+"forget-start" | 
+/**  A start of this process stops before its robot starts (`cancel_operation`) */
+"cancel-start";
 
 /**  An action a subject offers now, and whether it can run */
 export type ActionState = {

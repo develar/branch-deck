@@ -18,10 +18,10 @@ use domain_types::{PushAction, RemoteStatusUpdate};
 use pretty_assertions::assert_eq;
 
 use ActionId::{
-  AddIssueReference, AddNeed, AmendChanges, CancelAutoMerge, CancelRobot, CancelShownReview, CheckApprovals, CloseShownReview, CloseStackPullRequest, CopyRobotFullPrompt,
-  CopyRobotPrompt, CreatePullRequest, CreateStackPullRequest, DryRun, DryRunWholeStack, ForgetStart, MarkShownReview, MergePullRequest, MoveTo, OpenPullRequest, OpenRobot,
-  OpenRobotPullRequest, OpenStackPullRequest, OpenUnknownStart, Park, Push, PushAndRestartRobot, PushToBaseline, PushWithChildren, RemoveNeed, Rename, RequestReview,
-  RequestShownReview, RestartRobot, RetargetPullRequest, ReviewChanges, ReviewWholeStack, SafePush, SafePushMainLine, SafePushRequestReview, SafePushWholeStack,
+  AddIssueReference, AddNeed, AmendChanges, CancelAutoMerge, CancelRobot, CancelShownReview, CancelStart, CheckApprovals, CloseShownReview, CloseStackPullRequest,
+  CopyRobotFullPrompt, CopyRobotPrompt, CreatePullRequest, CreateStackPullRequest, DryRun, DryRunWholeStack, ForgetStart, MarkShownReview, MergePullRequest, MoveTo,
+  OpenPullRequest, OpenRobot, OpenRobotPullRequest, OpenStackPullRequest, OpenUnknownStart, Park, Push, PushAndRestartRobot, PushToBaseline, PushWithChildren, RemoveNeed, Rename,
+  RequestReview, RequestShownReview, RestartRobot, RetargetPullRequest, ReviewChanges, ReviewWholeStack, SafePush, SafePushMainLine, SafePushRequestReview, SafePushWholeStack,
   SafePushWithProfile, SafePushWithoutReview, SquashFixups, StackOn, StartRobotInAir, TakeOut, Unapply, Ungroup, Unpark, Unstack,
 };
 
@@ -1392,6 +1392,38 @@ fn a_start_whose_answer_was_lost_offers_open_in_patronus_and_forget_this_start()
   );
   assert_eq!(table(&start_actions(&unknown(None))), [(ForgetStart, None)]);
   assert_eq!(table(&start_actions(&operation(OperationStep::Starting))), []);
+}
+
+/// A start of this process offers Cancel while a stop leaves it sound: while it waits, checks or pushes; not while it
+/// retargets, cancels the robot it replaces or starts its robot, nor a start of another process nor another operation
+#[test]
+fn a_start_of_this_process_offers_cancel_until_it_retargets_cancels_or_starts() {
+  use domain_types::operation::{OperationId, OperationStep, Origin};
+  let land = domain_types::fixtures::land_intent("auth", PatronusPushMode::RebaseAutosquash);
+  let offered = |step: OperationStep| table(&start_actions(&operation("start", land.clone(), Vec::new(), step)));
+  let cancel = [(CancelStart, None)];
+  assert_eq!(
+    offered(OperationStep::Queued {
+      behind: OperationId("update".to_string())
+    }),
+    cancel
+  );
+  assert_eq!(offered(OperationStep::WaitingForSync), cancel);
+  assert_eq!(offered(OperationStep::WaitingForLock { holder: None }), cancel);
+  assert_eq!(offered(OperationStep::Checking), cancel);
+  assert_eq!(offered(OperationStep::Pushing), cancel);
+  assert_eq!(offered(OperationStep::Retargeting), []);
+  assert_eq!(offered(OperationStep::CancelingRobot), []);
+  assert_eq!(offered(OperationStep::Starting), []);
+  assert_eq!(offered(OperationStep::Writing), []);
+  let mut elsewhere = operation("start", land, Vec::new(), OperationStep::Checking);
+  elsewhere.origin = Origin::OtherProcess {
+    tool: domain_types::error::HolderTool::Bd,
+    pid: 4242,
+  };
+  assert_eq!(table(&start_actions(&elsewhere)), []);
+  let restart = domain_types::operation::Intent::RestartRobot { robot_id: "r1".to_string() };
+  assert_eq!(table(&start_actions(&operation("restart", restart, Vec::new(), OperationStep::Pushing))), []);
 }
 
 /// An operation of the session as the view has it

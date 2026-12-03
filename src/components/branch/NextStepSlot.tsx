@@ -8,6 +8,8 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { RequestReviewPopover } from "@/components/branch/RequestReviewPopover"
 import { SafePushButton } from "@/components/branch/SafePushButton"
 import { useBranchNextStep } from "@/hooks/useBranchNextStep"
+import type { SlotStart } from "@/hooks/useSlotStart"
+import { slotItems, useSlotStart } from "@/hooks/useSlotStart"
 import { useHostsWholeStack, useStackNextStep } from "@/hooks/useStackNextStep"
 import type { PullRequest } from "@/lib/bindings"
 import type { MenuItem } from "@/lib/menu"
@@ -21,8 +23,8 @@ import { useStackBranch, useWholeStack } from "@/stores/branch-sync"
 import { usePullRequest, useStackPullRequest } from "@/stores/pull-requests"
 import { setRequestReviewOpen, useRequestReviewOpen } from "@/stores/request-review-popover"
 import { useReviewReadiness } from "@/stores/review-readiness"
-import type { SafePushAsk } from "@/stores/safe-push"
-import { useLandRun, useSafePushAsk } from "@/stores/safe-push"
+import type { SafePushAsk, SafePushPlacement } from "@/stores/safe-push"
+import { useSafePushAsk } from "@/stores/safe-push"
 
 const SafePushPopover = lazy(() => import("@/components/branch/SafePushPopover").then(it => ({ default: it.SafePushPopover })))
 
@@ -42,7 +44,8 @@ type SlotBranch = Pick<Branch, "name" | "remoteStatus">
  * - nothing while the Status cell says why: a sync, a failed sync, a blocked branch, a robot that runs or merged, a
  *   Safe Push that lands the branch (`PushHold`), a branch that landed, and a wait (`BranchNextStep.wait`: "Awaiting
  *   review", "Changes requested", "Draft"), a state and no action, which the Status cell says (`StepWaitStatus`);
- * - on the root of a small stack, while the start of its whole stack runs, the steps of that start;
+ * - while a start of the branch runs, or on the root of a small stack of its whole stack, the steps of that start with
+ *   its Cancel, whatever the step (`SlotAction`);
  * - on the root of a stack that forks, whose row hosts its whole stack (`useHostsWholeStack`), the step of that whole
  *   stack ("Safe Push · 4", `HostedStackSlot`), the step of its island's header there instead.
  * Nothing in a repository that is off Patronus, but the anchors of Request Review…, which asks GitHub
@@ -78,36 +81,34 @@ function OwnStepSlot({ branch, stackHeader, wholeStackInHeader = false }: NextSt
   const placement = stackHeader === undefined ? "row" : "stack-header"
   const ask = useSafePushAsk(branch.name, placement)
   const wholeStackAsk = useSafePushAsk(stackReadinessKey(branch.name), "row")
-  // the start of the whole stack of a small stack runs: its steps show here, where it was asked, as the header of an
-  // island shows them ("Checking…", "Pushing 45%", "Starting…"), in place of the root's own step
-  const startsWholeStack = useLandRun(stackHeader === undefined && !wholeStackInHeader ? stackReadinessKey(branch.name) : "") !== null
+  // the start of the branch, or of the whole stack of a small stack (no island), asked here: its steps show here
+  const running = useSlotStart(branch.name, stackHeader === undefined && !wholeStackInHeader ? branch.name : "")
   const slotRef = useRef<HTMLDivElement>(null)
-  if (step === null || step.kind === "hidden") {
+  const shown = step === null || step.kind === "hidden" ? null : step
+  if (shown === null && running === null) {
     // no step where Patronus doesn't answer; Request Review… of an open pull request asks GitHub, from the menus
     return stackHeader === undefined ? <RequestReviewAnchors branch={branch} wholeStack={!wholeStackInHeader} /> : null
   }
-  // a wait is a state: the Status cell says it, the slot of the actions shows none
-  const item = step.wait === null ? step.item : null
-  const requestReview = !startsWholeStack && step.kind === "requestReview" && item?.disabled !== true ? item : null
+  const { button, requestReview } = slotItems(shown, running)
   return (
     <div
       ref={slotRef}
       className="flex min-w-0 items-center"
       data-testid="next-step-slot"
-      data-step={step.kind}
-      data-waits-for={step.waitsFor ?? undefined}
+      data-step={shown?.kind}
+      data-waits-for={shown?.waitsFor ?? undefined}
       data-stack-path="landing"
     >
-      {startsWholeStack ? (
-        <SafePushButton branch={branch} wholeStack={branch.name} placement="row" compact />
-      ) : (
-        item !== null &&
-        (isStartItem(item) ? (
-          <SafePushButton branch={branch} shortcut={stackHeader === undefined ? "S" : undefined} description={stackHeader?.description} placement={placement} compact />
-        ) : requestReview !== null ? null : (
-          <StepButton action={item} tone={step.tone} showKeys={stackHeader === undefined} />
-        ))
-      )}
+      <SlotAction
+        branch={branch}
+        running={running}
+        item={button}
+        tone={shown?.tone ?? "default"}
+        placement={placement}
+        shortcut={stackHeader === undefined ? "S" : undefined}
+        description={stackHeader?.description}
+        showKeys={stackHeader === undefined}
+      />
       {stackHeader === undefined && <RequestReview branch={branch} step={requestReview} />}
       <SafePushAskPopover ask={ask} anchor={slotRef} />
       {/* the start of the whole stack of a small stack (no island): from the root's menu, at the root's row */}
@@ -125,8 +126,8 @@ function OwnStepSlot({ branch, stackHeader, wholeStackInHeader = false }: NextSt
  * branch of it, side branches too; S starts it, its popover at this row), disabled with the reason while its stack
  * branch is not built; its restart, "Create Pull Request…" of the stack, Request Review… of its pull request; nothing of a
  * wait, which the Status cell says. In an island (`inIsland`) the header shows that step: the slot leaves it there, as
- * the row leaves Push with Children to the header. The root's own start ("Safe Push Root Only" of its "⋯") and the
- * Request Review… of its own pull request open here.
+ * the row leaves Push with Children to the header. The root's own start ("Safe Push Root Only" of its "⋯") shows its
+ * steps here, and its popover and the Request Review… of its own pull request open here.
  */
 function HostedStackSlot({ branch, inIsland }: { branch: SlotBranch; inIsland: boolean }) {
   countRender(`step:${branch.name}`)
@@ -136,19 +137,17 @@ function HostedStackSlot({ branch, inIsland }: { branch: SlotBranch; inIsland: b
   const ask = useSafePushAsk(root, "row")
   // the start of the whole stack asked at this row (the preview of the root), else at the header of its island
   const stackAsk = useSafePushAsk(key, "row")
-  // a start of the whole stack runs: its steps show here, where the slot shows the whole stack
-  const starting = useLandRun(inIsland ? "" : key) !== null
+  // a start of the whole stack (where the slot shows it) or of the root runs: its steps show here
+  const running = useSlotStart(root, inIsland ? "" : root)
   const stack = useStackBranch(root)
   const pullRequest = useStackPullRequest(root)
   const slotRef = useRef<HTMLDivElement>(null)
   const step = next?.leaf === null && next.step.kind !== "hidden" ? next.step : null
-  if (step === null && !starting && ask === null) {
+  if (step === null && running === null && ask === null) {
     // no step where Patronus doesn't answer; Request Review… of an open pull request asks GitHub, from the menus
     return <RequestReviewAnchors branch={branch} wholeStack={!inIsland} />
   }
-  // a wait is a state: the Status cell says it, the slot of the actions shows none
-  const item = step?.wait === null ? step.item : null
-  const requestReview = !starting && step?.kind === "requestReview" && item?.disabled !== true ? item : null
+  const { button, requestReview } = slotItems(step, running)
   return (
     <div
       ref={slotRef}
@@ -159,11 +158,7 @@ function HostedStackSlot({ branch, inIsland }: { branch: SlotBranch; inIsland: b
       data-stack-path="landing"
       data-whole-stack={root}
     >
-      {starting || (item !== null && isStartItem(item)) ? (
-        <SafePushButton branch={branch} wholeStack={root} shortcut="S" placement="row" compact />
-      ) : (
-        item !== null && requestReview === null && <StepButton action={item} tone={step!.tone} showKeys />
-      )}
+      <SlotAction branch={branch} wholeStack={root} running={running} item={button} tone={step?.tone ?? "default"} placement="row" shortcut="S" showKeys />
       {/* the Request Review… of its own pull request, from its "⋯" */}
       <RequestReview branch={branch} step={null} />
       {/* and of the pull request of its whole stack: the step's, else from "Whole Stack ›" of its "⋯" */}
@@ -171,6 +166,57 @@ function HostedStackSlot({ branch, inIsland }: { branch: SlotBranch; inIsland: b
       <SafePushAskPopover ask={ask} anchor={slotRef} />
       <SafePushAskPopover ask={stackAsk} anchor={slotRef} />
     </div>
+  )
+}
+
+/**
+ * What the slot of a row or of a stack header shows of its step, one rule for each of them: a start of its subjects
+ * that runs (`running`), whatever the step, with its steps, its progress and Cancel ("Pushing 45%", `SafePushButton`);
+ * else the start of the step ("Safe Push · 3", of `wholeStack` where the slot's step is a whole stack's); else the other
+ * action of the step (`StepButton`); nothing without an item (a wait, the Request Review… whose popover holds its button)
+ */
+export function SlotAction({
+  branch,
+  wholeStack,
+  running,
+  item,
+  tone,
+  placement,
+  shortcut,
+  description,
+  showKeys,
+}: {
+  branch: SlotBranch
+  wholeStack?: string
+  running: SlotStart
+  item: MenuItem | null
+  tone: NextStepTone
+  placement: SafePushPlacement
+  shortcut?: string
+  description?: string
+  showKeys: boolean
+}) {
+  if (running !== null) {
+    // the start of the step's own subject keeps its key and its words
+    const same = running.wholeStack === wholeStack
+    return (
+      <SafePushButton
+        branch={branch}
+        wholeStack={running.wholeStack}
+        shortcut={same ? shortcut : undefined}
+        description={same ? description : undefined}
+        placement={placement}
+        compact
+      />
+    )
+  }
+  if (item === null) {
+    return null
+  }
+  return isStartItem(item) ? (
+    <SafePushButton branch={branch} wholeStack={wholeStack} shortcut={shortcut} description={description} placement={placement} compact />
+  ) : (
+    <StepButton action={item} tone={tone} showKeys={showKeys} />
   )
 }
 

@@ -265,17 +265,24 @@ export function presentLandOutcome(outcome: Pick<Outcome, "effects" | "result">,
   if (stopped?.status.kind === "failed") {
     return failed(stopped.status.error.message, stopped.status.error)
   }
+  const pushed = outcome.effects.some(record => record.effect.kind === "push" && record.status.kind === "done")
+  const replaced = result?.canceled ?? null
+  // what was done before the start skipped: the robot it replaced, canceled, and the push
+  const done = (none: string) =>
+    replaced === null ? (pushed ? "the push stays" : none) : `the ${formatPushMode(replaced.pushMode)} it replaced was canceled${pushed ? " and the push stays" : ""}`
+  // the user stopped it before an effect, of any plan (a start, the pull request of `--create-pull-request`)
+  if (outcome.effects.some(record => record.status.kind === "skipped" && record.status.reason?.code === "canceled")) {
+    const description = done("nothing was pushed or started")
+    return {
+      kind: "stopped",
+      title: `Canceled the ${modeName} of ${subject} before its robot started`,
+      description: withNotes(description.charAt(0).toUpperCase() + description.slice(1), notes, outcome.effects, subject),
+    }
+  }
   const start = outcome.effects.find(record => record.effect.kind === "startRobot")
   if (start?.status.kind === "skipped") {
     const reason = start.status.reason
-    const pushed = outcome.effects.some(record => record.effect.kind === "push" && record.status.kind === "done")
-    if (reason?.code === "canceled") {
-      const description = pushed ? "The push stays" : "Nothing was pushed or started"
-      return { kind: "stopped", title: `Canceled the ${modeName} of ${subject} before its robot started`, description: withNotes(description, notes, outcome.effects, subject) }
-    }
-    const canceled = result?.canceled ?? null
-    const after =
-      canceled === null ? (pushed ? "; the push stays" : "") : `; the ${formatPushMode(canceled.pushMode)} it replaced was canceled${pushed ? " and the push stays" : ""}`
+    const after = replaced === null && !pushed ? "" : `; ${done("")}`
     return failed(`${reason?.message ?? "What it was planned on changed"}${after}`, reason ?? null, { again: true })
   }
   const title = `${modeName} started`

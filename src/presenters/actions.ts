@@ -70,7 +70,7 @@ import type { MenuItem } from "@/lib/menu"
 import { formatPushMode, formatRobotRestartLabel, formatRobotSubject, openRobot } from "@/lib/patronus"
 import { formatAvailabilityHint, openPullRequestUrl } from "@/lib/pull-request"
 import { copyRobotFullPrompt, copyRobotPrompt, startRobotInAir } from "@/lib/robot-prompt-copy"
-import { cancelRobot, forgetStart, openUnknownStart, restartRobot } from "@/lib/robot-run"
+import { cancelRobot, cancelStart, forgetStart, openUnknownStart, restartRobot } from "@/lib/robot-run"
 import { formatAskFirst } from "@/lib/stack"
 import { formatWholeStackStart, stackRootOfReadinessKey } from "@/lib/whole-stack"
 import { formatPendingFact, formatProblemsFailure, formatStepBlocker } from "@/presenters/next-step"
@@ -153,6 +153,8 @@ export const ACTION_LOOKS = {
   "remove-from-reviews": { label: "Remove from Reviews", icon: ListXIcon },
   "open-unknown-start": { label: "Open in Patronus", icon: ExternalLinkIcon },
   "forget-start": { label: "Forget This Start", icon: EraserIcon },
+  // beside the spinner of the start it cancels, which names it
+  "cancel-start": { label: "Cancel", icon: CircleSlashIcon },
 } as const satisfies Record<ActionId, ActionLook>
 
 /**
@@ -477,34 +479,46 @@ export function getRobotActionItems(robot: PatronusRobot, of: RobotItemsOf): Rob
   })
 }
 
-/** An action of a start whose answer was lost (`getStartActionItems`), named by its `id` */
+/** An action of a start (`getStartActionItems`), named by its `id` */
 export interface StartAction extends MenuItem {
-  id: "open-unknown-start" | "forget-start"
+  id: "cancel-start" | "open-unknown-start" | "forget-start"
 }
 
 /**
- * The actions of a start whose answer was lost as Rust offers them (`offered`: `op:<id>` of `RepositoryView.actions`,
- * `domain_policy::actions::start_actions`, which a component subscribed to), beside its row's slot: "Open in Patronus" (of a comment start "Open Pull
- * Request #7") where its robot would be, and "Forget This Start", which lets the subject start again while Patronus may
- * still run the robot it sent; none for an operation that runs
+ * The actions of a start as Rust offers them (`offered`: `op:<id>` of `RepositoryView.actions`,
+ * `domain_policy::actions::start_actions`, which a component subscribed to), beside its row's slot: "Cancel" of a start
+ * of this window's session before its robot starts; of a start whose answer was lost "Open in Patronus" (of a comment
+ * start "Open Pull Request #7") where its robot would be, and "Forget This Start", which lets the subject start again
+ * while Patronus may still run the robot it sent
  */
 export function getStartActionItems(operation: RunningOperation, offered: readonly ActionState[] | undefined, words: OperationWords): StartAction[] {
   const actions = offered ?? []
-  const subject = operation.intent.kind === "land" ? (operation.intent.subject.kind === "branch" ? operation.intent.subject.name : operation.intent.subject.root) : ""
+  const { intent } = operation
+  const subject = intent.kind === "land" ? (intent.subject.kind === "branch" ? intent.subject.name : intent.subject.root) : ""
+  const mode = formatPushMode(intent.kind === "land" ? intent.mode : "rebaseAutosquash")
   const step = operation.step.kind === "startUnknown" ? operation.step : null
   return actions.flatMap(action => {
     const id = action.id as StartAction["id"]
     const item: ActionItem =
-      id === "open-unknown-start"
+      id === "cancel-start"
         ? {
-            ...(step?.pullRequest != null && { label: `Open Pull Request #${step.pullRequest}` }),
+            description:
+              operation.step.kind === "pushing"
+                ? `Cancel the ${mode} of ${subject}: the push goes to its end, no robot starts`
+                : `Cancel the ${mode} of ${subject}: nothing is pushed or started`,
             kbds: null,
-            onSelect: () => openUnknownStart(operation),
+            onSelect: () => void cancelStart(operation),
           }
-        : {
-            description: `Lets ${subject} start again. Patronus may still run the start that was sent: its robot shows once Patronus lists it`,
-            onSelect: () => void forgetStart(operation),
-          }
+        : id === "open-unknown-start"
+          ? {
+              ...(step?.pullRequest != null && { label: `Open Pull Request #${step.pullRequest}` }),
+              kbds: null,
+              onSelect: () => openUnknownStart(operation),
+            }
+          : {
+              description: `Lets ${subject} start again. Patronus may still run the start that was sent: its robot shows once Patronus lists it`,
+              onSelect: () => void forgetStart(operation),
+            }
     const presented = presentAction(actions, id, item, { ...words, subject })
     return presented === null ? [] : [presented as StartAction]
   })

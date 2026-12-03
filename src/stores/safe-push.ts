@@ -2,7 +2,6 @@ import { useStore } from "zustand"
 import { createStore } from "zustand/vanilla"
 import type { OperationId, OperationStep, PatronusPushMode, RunningOperation, TransferProgress } from "@/lib/bindings"
 import { stackReadinessKey, stackRootOfReadinessKey } from "@/lib/whole-stack"
-import { cancelIntent } from "@/model/intents"
 import { presentOperationLockWait } from "@/presenters/lock-wait"
 import type { OtherProcessRun } from "@/presenters/operations"
 import { presentOtherProcess } from "@/presenters/operations"
@@ -84,8 +83,6 @@ export interface LandRun {
   readonly waitingFor: string | null
   /** While it waits in the queue of the session behind another operation (an Update Project): its operation, whose busy state names that one */
   readonly queued: RunningOperation | null
-  /** The operation; null while the click waits for its plan */
-  readonly op: OperationId | null
   /** The virtual branches its push sends, root first (the refs it reserves); empty without a push */
   readonly pushes: readonly string[]
   /**
@@ -93,8 +90,11 @@ export interface LandRun {
    * slot shows in place of its step; null for a start of this app
    */
   readonly by: OtherProcessRun | null
-  /** A start whose answer was lost (`startUnknown`), of any process: the operation its actions act on; null else */
-  readonly lost: RunningOperation | null
+  /**
+   * The operation of the start, which its actions beside the slot act on (`start_actions`: Cancel before its robot starts,
+   * those of a start whose answer was lost); null while the click waits for its plan
+   */
+  readonly operation: RunningOperation | null
 }
 
 export interface SafePushState {
@@ -170,13 +170,12 @@ function landRunOf(operation: RunningOperation | undefined, asking: SafePushMode
       step: slotStep(operation.step),
       waitingFor: presentOperationLockWait(operation),
       queued: operation.step.kind === "queued" ? operation : null,
-      op: operation.id,
       pushes: pushedBranches(operation),
       by: presentOtherProcess(operation),
-      lost: operation.step.kind === "startUnknown" ? operation : null,
+      operation,
     }
   }
-  return asking === undefined ? null : { mode: asking, step: "checking", waitingFor: null, queued: null, op: null, pushes: [], by: null, lost: null }
+  return asking === undefined ? null : { mode: asking, step: "checking", waitingFor: null, queued: null, pushes: [], by: null, operation: null }
 }
 
 /** The start of the subject `key` that runs in the selected repository */
@@ -231,12 +230,4 @@ export function setLandProgress(op: OperationId, progress: TransferProgress | nu
     }
     return { progress: { ...rest, [op]: progress } }
   })
-}
-
-/**
- * Stops the start `op` (`cancel_operation`): a wait for another holder of the repository lock ends with nothing pushed
- * or started, and no effect starts after it; a push that sends goes to its end
- */
-export async function stopStart(op: OperationId): Promise<void> {
-  await cancelIntent(op)
 }

@@ -5,7 +5,7 @@ use domain_types::RemoteStatusUpdate;
 use domain_types::error::{ApiError, ErrorCode};
 use domain_types::fixtures::{land_intent, robot};
 use domain_types::landing::{BaselinePush, Confirmation, Land, PlannedEffect, StartRoute, Subject, Unchecked};
-use domain_types::operation::{EffectStatus, Fingerprint, Intent, OperationId, Plan};
+use domain_types::operation::{EffectStatus, Fingerprint, Intent, OperationId, OperationStep, Plan};
 use domain_types::patronus::{PatronusPushMode, PatronusRobot, PatronusRobotStatus};
 use domain_types::reason::Reason;
 use domain_types::session::Version;
@@ -285,6 +285,48 @@ async fn a_start_cancels_the_robot_it_replaces_pushes_and_starts_in_the_order_of
     ]
   );
   assert!(free_while_pushing.load(Ordering::SeqCst), "the push sends without the lock");
+}
+
+/// The user stops a start (`Registry::cancel`) at the step it shows: while it checks, no effect is made, the robot it
+/// replaces runs on and nothing is pushed; while it pushes, the push goes to its end and no robot starts; once its robot
+/// starts, the stop changes nothing
+#[tokio::test(flavor = "multi_thread")]
+async fn a_start_stopped_while_it_checks_makes_no_effect_and_while_it_pushes_starts_no_robot() {
+  let canceled_reason = |status: &EffectStatus| matches!(status, EffectStatus::Skipped { reason: Some(reason) } if reason.code == ErrorCode::Canceled);
+  for at in [OperationStep::Checking, OperationStep::Pushing, OperationStep::Starting] {
+    let fixture = fixture().await;
+    let frozen = fixture.repo.rev_parse("test/virtual/alpha").unwrap();
+    let host = Fixture::host(fixture.planned(replace_and_start()));
+    let flag = Arc::new(AtomicBool::new(false));
+    let stop = Arc::clone(&flag);
+    let step = at.clone();
+    let steps = Steps::new(
+      Arc::new(move |now| {
+        if now == step {
+          stop.store(true, Ordering::SeqCst);
+        }
+      }),
+      Arc::new(|_: &TransferProgress| {}),
+      flag,
+    );
+    let started = fixture.run(&host, &steps).await.unwrap();
+    let [cancel, push, start] = statuses(&started).try_into().unwrap();
+    match at {
+      OperationStep::Checking => {
+        assert!([cancel, push, start].into_iter().all(canceled_reason), "{at:?}: {:?}", statuses(&started));
+        assert_eq!((fixture.canceled().len(), fixture.remote_alpha(), fixture.starts()), (0, None, 0), "{at:?}");
+      }
+      OperationStep::Pushing => {
+        assert_eq!((cancel, push), (&EffectStatus::Done, &EffectStatus::Done), "{at:?}");
+        assert!(canceled_reason(start), "{at:?}: {start:?}");
+        assert_eq!((fixture.canceled().len(), fixture.remote_alpha(), fixture.starts()), (1, Some(frozen), 0), "{at:?}");
+      }
+      _ => {
+        assert_eq!(statuses(&started), [&EffectStatus::Done, &EffectStatus::Done, &EffectStatus::Done], "{at:?}");
+        assert_eq!(fixture.starts(), 1, "{at:?}");
+      }
+    }
+  }
 }
 
 /// What a start runs under the repository lock: only the full witness and the freeze of the commits and the leases of

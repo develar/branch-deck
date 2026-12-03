@@ -123,6 +123,27 @@ describe("presentLandOutcome", () => {
     const stopped = presentLandOutcome(outcome([DONE, DONE, { kind: "skipped", reason: apiError("canceled", "stopped") }]), PLAN.intent, "auth")
     expect(stopped).toEqual({ kind: "stopped", title: "Canceled the Safe Push of auth before its robot started", description: "The push stays" })
   })
+
+  it("says what a canceled start did before it stopped: nothing, or the robot it replaced canceled and the push, of any plan", () => {
+    const stop = { kind: "skipped", reason: apiError("canceled", "The start was stopped before this effect") } as const
+    const title = "Canceled the Safe Push of auth before its robot started"
+    expect(presentLandOutcome(outcome([stop, stop, stop]), PLAN.intent, "auth")).toEqual({ kind: "stopped", title, description: "Nothing was pushed or started" })
+    const older = { ...ROBOT, id: "older", status: "canceling" as const }
+    expect(presentLandOutcome(outcome([DONE, DONE, stop], { canceled: older }), PLAN.intent, "auth")).toEqual({
+      kind: "stopped",
+      title,
+      description: "The Safe Push it replaced was canceled and the push stays",
+    })
+    // a start that opens the pull request instead of a robot (`createPullRequest`) has no startRobot to skip
+    const opening: Outcome = {
+      ...outcome([]),
+      effects: [
+        { effect: { kind: "push", branches: ["auth"], force: false }, status: DONE },
+        { effect: { kind: "createPullRequest", base: null }, status: stop },
+      ],
+    }
+    expect(presentLandOutcome(opening, PLAN.intent, "auth")).toMatchObject({ kind: "stopped", description: "The push stays" })
+  })
 })
 
 describe("presentLandRefusal", () => {

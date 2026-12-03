@@ -223,8 +223,10 @@ dialog keeps its message). There a polite live region says whom it waits for onc
 gives it back as the wait ends ([Frontend Rules](../contributing/frontend.md)). A push and a Safe Push start,
 operations of the session too, say it in their step in the
 view (`OperationStep.waitingForLock` with the holder its record names, so every window says it): the hover of the push
-button (`useBranchPushProgress`, `lockWaitProgress`) and the step of the Safe Push (`LandRun.waitingFor`), each with
-its Stop Waiting (`stopWaitingPushItem`, `stopStartItem`: `cancel_operation` of the operation). Update Project says it
+button (`useBranchPushProgress`, `lockWaitProgress`) with its Stop Waiting (`stopWaitingPushItem`), and the step of
+the Safe Push (`LandRun.waitingFor`) with its Cancel, which Rust offers until its robot starts (`start_actions`,
+`cancel-start`: `cancel_operation` of the operation; the engine checks it before each effect, `Run::effects`), and
+which the slot of every row whose subject starts shows, whatever its step (`SlotAction`). Update Project says it
 in the run of its window (`UpdateRun.lockWait`, from the step `waitingForLock` its channel tells), with Stop Waiting
 beside the Update button: `cancel_operation` of its operation, nothing changed but the fetch.
 

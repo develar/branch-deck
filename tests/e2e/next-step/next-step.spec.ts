@@ -18,7 +18,7 @@ import {
   setupApprovalsDismissedByPush,
 } from "../helpers/patronus-helpers"
 import { availablePullRequests, createPullRequestDialog, getOpenedUrls, gitHubRequests, gitHubWrites, pullRequest, repoPath, reviewer } from "../helpers/pull-request-helpers"
-import { expectPushedToRemote, pushedBefore, pushedToast, pushedBranches } from "../helpers/push-helpers"
+import { expectPushedToRemote, holdRemotePushes, pushedBefore, pushedToast, pushedBranches } from "../helpers/push-helpers"
 import { addRecentProject, switchRepository } from "../helpers/repository-switch-helpers"
 import { availableReviewRequests } from "../helpers/review-request-helpers"
 import { openBranchPreview } from "../helpers/review-status-helpers"
@@ -815,6 +815,40 @@ test.describe("Next step", () => {
       const dialog = createPullRequestDialog(page)
       return { dialog, withoutReview: dialog.getByRole("button", { name: "Safe Push Without Review…" }) }
     }
+
+    // the step of the row stays "Create Pull Request…" while the start runs: the slot shows the start, not the step
+    test("should show the steps of a start without review in the slot of its row, with its Cancel, which leaves the push and starts no robot", async ({
+      page,
+      setupRepo,
+      syncAndWaitForBranches,
+    }) => {
+      // unpushed: the start pushes the branch first
+      const repo = await setup(page, setupRepo, syncAndWaitForBranches, AWAITING_CODE_OWNER, [], availableRobots(), { patronusProfiles: PROFILES, unpushed: true })
+      const { dialog, withoutReview } = await openWithoutReview(page)
+      await withoutReview.click()
+      await expectClosed(dialog)
+      const popover = await expectPopoverWithoutReview(page, "IJPL Code Platform")
+      await chooseProfile(page, "Large Scale Change")
+      const pushes = await holdRemotePushes(repo)
+      await popoverStart(page).click()
+      await expectClosed(popover)
+
+      // the push sends: its progress in the slot of the row, its Cancel beside it
+      await pushes.arrived()
+      const start = slotSafePush(page, BRANCH)
+      await expect(start).toHaveAttribute("aria-busy", "true")
+      const cancel = slot(page).getByRole("button", { name: "Cancel", exact: true })
+      await cancel.hover()
+      await expect(openTooltip(page, { name: "Cancel the Safe Push" })).toHaveText("Cancel the Safe Push of JIRA-456: the push goes to its end, no robot starts")
+      await cancel.click()
+      await runAndWaitForAnswer(page, "execute", () => pushes.release())
+      await expect(page.locator("[data-slot=toast]", { hasText: "Canceled the Safe Push of JIRA-456 before its robot started" })).toContainText("The push stays")
+      expect((await repo.getPatronusLog()).starts).toEqual([])
+      await expectPushedToRemote(repo, [BRANCH])
+      // the start is over: the step of the row again
+      await expect(cancel).toHaveCount(0)
+      await expect(slot(page).getByTestId("next-step")).toHaveText("Create Pull Request…")
+    })
 
     test("should start from the pull request dialog with the profile the user chooses", async ({ page, setupRepo, syncAndWaitForBranches }) => {
       const repo = await setupRow7(page, setupRepo, syncAndWaitForBranches)

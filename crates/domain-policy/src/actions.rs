@@ -2,7 +2,8 @@
 //! "Branch menu"; openspec/specs/branch/whole-stack/spec.md; openspec/specs/branch/patronus/spec.md, "Restart and cancel";
 //! docs/design/rust-domain-authority.md, s8-policy): `branch_actions`, `stack_actions` and `robot_actions` answer an
 //! `ActionState` by stable id for each action the facts offer, disabled with the reason, never hidden for it;
-//! `start_actions` those of a start whose answer was lost (openspec/specs/branch/patronus/spec.md, "A start whose answer was lost").
+//! `start_actions` those of a start: its cancel before its robot starts, and of one whose answer was lost
+//! (openspec/specs/branch/patronus/spec.md, "A start whose answer was lost").
 //!
 //! - The starts take the reasons of the next step of the subject (`NextStep::safe_push`, `dry_run`, `without_review`):
 //!   one rule for the slot, the menu, S and the popover. A repository that lands by a push into the target offers its
@@ -800,16 +801,27 @@ pub fn robot_actions(facts: &RobotFacts<'_>) -> Vec<ActionState> {
   checked(actions, facts.cached)
 }
 
-/// The actions of a start whose answer was lost (`OperationStep::StartUnknown`), of any process: Open in Patronus where
-/// its robot would be (the robots of Patronus, the pull request of its comment), and Forget This Start, which frees what
-/// it holds (Patronus may still run it); none for an operation that runs
+/// The actions of a start (`Intent::Land`), beside its slot: one of this process offers Cancel Safe Push until its
+/// effects pass the point a stop leaves sound, while it waits (the queue, the sync, the repository lock), checks or
+/// pushes (the push goes to its end; no robot starts after it); not while it retargets or cancels the robot it replaces,
+/// whose stop would leave the new base or no robot, nor once it starts its robot, which its own cancel stops then. A
+/// start whose answer was lost (`OperationStep::StartUnknown`), of any process: Open in Patronus where its robot would
+/// be (the robots of Patronus, the pull request of its comment), and Forget This Start, which frees what it holds
+/// (Patronus may still run it)
 #[must_use]
 pub fn start_actions(operation: &RunningOperation) -> Vec<ActionState> {
-  let OperationStep::StartUnknown { url, .. } = &operation.step else {
-    return Vec::new();
-  };
-  let open = url.as_ref().map(|_| state(ActionId::OpenUnknownStart, None));
-  open.into_iter().chain([state(ActionId::ForgetStart, None)]).collect()
+  match &operation.step {
+    OperationStep::StartUnknown { url, .. } => {
+      let open = url.as_ref().map(|_| state(ActionId::OpenUnknownStart, None));
+      open.into_iter().chain([state(ActionId::ForgetStart, None)]).collect()
+    }
+    OperationStep::Queued { .. } | OperationStep::WaitingForSync | OperationStep::WaitingForLock { .. } | OperationStep::Checking | OperationStep::Pushing
+      if operation.origin == Origin::ThisProcess && matches!(operation.intent, Intent::Land(_)) =>
+    {
+      vec![state(ActionId::CancelStart, None)]
+    }
+    _ => Vec::new(),
+  }
 }
 
 /// The next steps that wait for approvals: a restart of a robot that failed for them would fail again

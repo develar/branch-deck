@@ -250,7 +250,8 @@ fn the_action_catalog_names_every_id_once() {
       | ActionId::ShowBranch
       | ActionId::RemoveFromReviews
       | ActionId::OpenUnknownStart
-      | ActionId::ForgetStart => {}
+      | ActionId::ForgetStart
+      | ActionId::CancelStart => {}
     }
   }
 }

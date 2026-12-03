@@ -178,7 +178,7 @@ describe("the actions Rust offers", () => {
   })
 })
 
-describe("the actions of a start whose answer was lost", () => {
+describe("the actions of a start", () => {
   const NO_WORDS: OperationWords = { operations: {}, named: {} }
 
   /** A Safe Push of auth whose answer was lost, sent through the API, or as a comment on #7 */
@@ -201,5 +201,19 @@ describe("the actions of a start whose answer was lost", () => {
     ])
     expect(getStartActionItems(lost(7), offered, NO_WORDS)[0]?.label).toBe("Open Pull Request #7")
     expect(getStartActionItems(lost(null), undefined, NO_WORDS)).toEqual([])
+  })
+
+  it("offers Cancel of a start that runs as Rust offers it, which says what a cancel at its step leaves", () => {
+    const running = (step: RunningOperation["step"], mode: "rebaseAutosquash" | "dryRun" = "rebaseAutosquash"): RunningOperation => ({
+      ...lost(null),
+      id: "01RUN",
+      intent: { kind: "land", subject: { kind: "branch", name: "auth" }, mode, profile: { kind: "default" } },
+      step,
+      origin: { kind: "thisProcess" },
+    })
+    const offered = enabled("cancel-start")
+    const words = (operation: RunningOperation) => getStartActionItems(operation, offered, NO_WORDS).map(item => [item.id, item.label, item.description ?? null])
+    expect(words(running({ kind: "checking" }))).toEqual([["cancel-start", "Cancel", "Cancel the Safe Push of auth: nothing is pushed or started"]])
+    expect(words(running({ kind: "pushing" }, "dryRun"))).toEqual([["cancel-start", "Cancel", "Cancel the Dry Run of auth: the push goes to its end, no robot starts"]])
   })
 })
