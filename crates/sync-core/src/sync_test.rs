@@ -1,11 +1,13 @@
 use crate::sync::{SyncDeferred, SyncOptions, prepare_branches_for_ui, sync_branches};
 use domain_types::commit::Commit;
 use domain_types::error::ErrorCode;
+use domain_types::rewrite::AutosquashPlan;
 use domain_types::stack::BlockReason;
 use domain_types::{BranchSyncStatus, SyncEvent};
 use git_executor::git_command_executor::GitCommandExecutor;
 use git_executor::process_stats::CommandStats;
 use git_ops::commit_list::get_commit_list;
+use history_rewrite::autosquash::FoldRange;
 use history_rewrite::baseline::detect_baseline_branch;
 use history_rewrite::commit_grouper::{CommitGrouper, GroupedCommits};
 use indexmap::IndexMap;
@@ -540,6 +542,61 @@ async fn a_sync_whose_notes_git_cannot_sign_fails_with_no_identity() -> anyhow::
   assert!(events.iter().any(|event| matches!(event, SyncEvent::CommitSynced { .. })));
   let notes = test_repo.git(&["notes", "list"]);
   assert_eq!(notes.lines().count(), 1, "the mapping note of the copy: {notes}");
+  Ok(())
+}
+
+/// The plan of the fixups each sync sends (`SyncEvent::Fixups`)
+fn fixups_of(events: &[SyncEvent]) -> Vec<AutosquashPlan> {
+  events
+    .iter()
+    .filter_map(|event| match event {
+      SyncEvent::Fixups { plan } => Some(plan.clone()),
+      _ => None,
+    })
+    .collect()
+}
+
+/// One source of the fixups: the plan a sync sends of the commits it walked is the plan a squash makes of the range,
+/// across the lists (an unassigned `squash!` goes into the branch of its target, a prefixed fixup into its own), with the
+/// fixups without a target; right after the grouping, so it lands with the rows
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sync_plans_the_fixups_as_a_squash_plans_them() -> anyhow::Result<()> {
+  let test_repo = repo_with_initial_commit();
+  test_repo.create_commit("(auth) Add login", "login.js", "login");
+  test_repo.create_commit("(docs) Write the guide", "guide.md", "guide");
+  test_repo.create_commit("Add build script", "build.js", "build");
+  test_repo.create_commit("(auth) fixup! Add login", "login.js", "login(user)");
+  test_repo.create_commit("squash! Write the guide\n\nCover the setup", "guide.md", "guide\nsetup");
+  test_repo.create_commit("fixup! (auth) Drop the session cookie", "session.js", "null");
+  test_repo.create_commit("fixup! Add build script", "build.js", "build(target)");
+
+  let events = sync_events(&GitCommandExecutor::new(), &test_repo).await?;
+  let squashed = FoldRange::read(test_repo.git_executor(), test_repo.path_str())?.plan();
+  assert_eq!(fixups_of(&events), std::slice::from_ref(&squashed));
+  let targets: Vec<(&str, Option<&str>, usize)> = squashed
+    .groups
+    .iter()
+    .map(|group| (group.target_subject.as_str(), group.branch.as_deref(), group.folded.len()))
+    .collect();
+  assert_eq!(
+    targets,
+    [
+      ("(auth) Add login", Some("auth"), 1),
+      ("(docs) Write the guide", Some("docs"), 1),
+      ("Add build script", None, 1)
+    ]
+  );
+  assert_eq!(
+    squashed.orphans.iter().map(|orphan| orphan.subject.as_str()).collect::<Vec<_>>(),
+    ["fixup! (auth) Drop the session cookie"]
+  );
+  let grouped = events.iter().position(|event| matches!(event, SyncEvent::BranchesGrouped { .. })).unwrap();
+  assert!(matches!(events[grouped + 1], SyncEvent::Fixups { .. }), "{:?}", events[grouped + 1]);
+
+  // a range without a marker plans nothing, and the empty plan clears the one before
+  test_repo.git(&["reset", "--hard", "HEAD~4"]);
+  let events = sync_events(&GitCommandExecutor::new(), &test_repo).await?;
+  assert_eq!(fixups_of(&events), [AutosquashPlan::default()]);
   Ok(())
 }
 

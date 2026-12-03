@@ -82,6 +82,8 @@ fn row(name: &str) -> Row<'_> {
     declared_parent: None,
     children: &[],
     all_referenced: false,
+    // a fixup of the plan of the table folds into one of its commits
+    has_fixups: true,
   }
 }
 
@@ -192,6 +194,21 @@ fn a_ready_branch_offers_every_action_enabled_and_off_space_no_start_of_patronus
       (CheckApprovals, None)
     ]
   );
+}
+
+/// Squash Fixups only of a branch a fixup of the plan of the table folds into: none of one whose fixups have no target
+/// in it, nor of one without fixups; the place of every other action stays
+#[test]
+fn squash_fixups_is_offered_only_where_a_fixup_folds_into_the_branch() {
+  let step = ready_step();
+  let status = remote(PushAction::Push);
+  let with = ids(&branch_actions(&facts(&step, &status)));
+  let without = ids(&branch_actions(&BranchFacts {
+    row: Row { has_fixups: false, ..row("auth") },
+    ..facts(&step, &status)
+  }));
+  assert!(with.contains(&SquashFixups));
+  assert_eq!(without, with.into_iter().filter(|id| *id != SquashFixups).collect::<Vec<_>>());
 }
 
 fn held(kind: HoldKind) -> Reason {

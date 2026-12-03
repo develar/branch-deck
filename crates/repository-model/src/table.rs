@@ -510,6 +510,7 @@ impl TableState {
         derive::place(&mut self.parts);
       }
       SyncEvent::UnassignedCommits { commits } => self.parts.sections.unassigned = commits,
+      SyncEvent::Fixups { plan } => self.parts.sections.fixups = plan,
       SyncEvent::CommitSynced {
         branch_name,
         commit_hash,

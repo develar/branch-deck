@@ -1412,6 +1412,16 @@ baseline, oldest first, and follows git's `todo_list_rearrange_squash`:
 3. A fixup of a fixup (by hash) goes to the final target. Anything unmatched, a newer target included, is an orphan:
    reported, not squashed.
 
+The sync makes the same plan of the commits it walked (`prepare_sync`): a commit whose subject has a marker
+(`first_marker`, before or after the prefix) makes it order the commits of the branches and of the unassigned list
+by the walk, by reference, and plan them, no git process and no copy of the range; without one it plans nothing. It
+sends the plan as `SyncEvent::Fixups` right after `BranchesGrouped`, also empty, so the plan and the rows of the
+grouping come in one patch; the session keeps it as a section of the table (`TableSections.fixups`), which the patches,
+the catch-up of a reload and the frame of the warm start carry and a failed sync restores. Every surface of the page
+reads it (the badge of a row, the button of the unassigned card, the menus, the tooltip of the marker, the
+confirmation), and Rust offers Squash Fixups only of a branch a fixup of it folds into (`Row.has_fixups`). The squash
+plans again, on HEAD as it reads it.
+
 Messages: a group of fixups only keeps the target's message and encoding (`SquashMessage::Target`). A `squash!` appends
 its body, an `amend!` replaces the message with its body, as UTF-8 text; if an involved commit has another encoding
 (one `cat-file --batch` for those), the squash is refused.
@@ -1443,7 +1453,7 @@ them) is nothing to fold too.
 
 Code: `crates/history-rewrite/src/autosquash.rs`, `crates/git-ops/src/autosquash_targets.rs` (the target of each
 fixup), `crates/sync-utils/src/commit_subject.rs` (`autosquash_subject`, `parse_subject`), `crates/history-rewrite/src/commit_grouper.rs`
-(`GroupingInputs::branch_of`).
+(`GroupingInputs::branch_of`), `crates/sync-core/src/sync.rs` (`plan_fixups`).
 
 #### Move a hunk
 

@@ -2,6 +2,7 @@ import { useCallback, useMemo, useState, useSyncExternalStore } from "react"
 import { useStore } from "zustand"
 import { useShallow } from "zustand/react/shallow"
 import { createStore } from "zustand/vanilla"
+import { NO_FIXUP_PLAN } from "@/lib/autosquash"
 import type {
   ErrorCode,
   ActionState,
@@ -300,10 +301,8 @@ export interface BranchSyncState {
   rows: TableRows
   branches: Record<string, Branch>
   unassignedCommits: Commit[]
-  /** The fixup commits and their targets, loaded after a sync that found fixup commits; null without any */
-  autosquashPlan: AutosquashPlan | null
-  /** The last read of the plan failed (logged): a fixup commit it does not know is not being read */
-  autosquashPlanFailed: boolean
+  /** The fixup commits and their targets, as the sync that grouped the table planned them (`TableSections.fixups`) */
+  fixups: AutosquashPlan
   /** null until a sync reported it */
   baselineStatus: BaselineStatus | null
   /** The run of the session (`nextRunNumber`) whose grouping `branches` holds: their counts tell how far it is; 0 before one */
@@ -487,8 +486,7 @@ export const branchSyncStore = createStore<BranchSyncState>(() => ({
   rows: NO_ROWS,
   branches: {},
   unassignedCommits: [],
-  autosquashPlan: null,
-  autosquashPlanFailed: false,
+  fixups: NO_FIXUP_PLAN,
   baselineStatus: null,
   groupedRun: 0,
   // unknown until a sync says (its default is on, in Rust): no plan is read before
@@ -1428,17 +1426,12 @@ export function useUnassignedCommits(): Commit[] {
   return useBranchSyncField("unassignedCommits", commits => commits)
 }
 
-export function useAutosquashPlan(): AutosquashPlan | null {
-  return useBranchSyncField("autosquashPlan", plan => plan)
+export function useAutosquashPlan(): AutosquashPlan {
+  return useBranchSyncField("fixups", plan => plan)
 }
 
-export function getAutosquashPlan(): AutosquashPlan | null {
-  return branchSyncStore.getState().autosquashPlan
-}
-
-/** Whether the last read of the plan failed, so a fixup commit it does not know waits for no answer */
-export function isAutosquashPlanFailed(): boolean {
-  return branchSyncStore.getState().autosquashPlanFailed
+export function getAutosquashPlan(): AutosquashPlan {
+  return branchSyncStore.getState().fixups
 }
 
 /** The update state of the selected repository; null before its first sync */

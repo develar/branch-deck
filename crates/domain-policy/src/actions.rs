@@ -29,8 +29,9 @@
 //! the repository for another process. A menu item names no commits, no files and no message: of a move, an amend and
 //! an added issue reference it only waits, their starts with what they name being operations of their own.
 //!
-//! Offered by the facts only (a lost start by its record); what the page alone knows decides the presence of a few
-//! items (the fixups of the autosquash plan, the label of Ungroup, an orphaned pull request of a whole stack).
+//! Offered by the facts only (a lost start by its record), Squash Fixups only of a branch that a fixup of the plan of the
+//! table folds into; what the page alone knows decides the presence of a few items (the label of Ungroup, an orphaned
+//! pull request of a whole stack).
 
 use crate::next_step::{Listing, PatronusAnswer};
 use crate::pull_request::creation_blocker;
@@ -51,6 +52,7 @@ use domain_types::{PushAction, RemoteStatusUpdate};
 
 /// What the row of a branch says of it, as its actions read it
 #[derive(Clone, Copy, Debug)]
+#[expect(clippy::struct_excessive_bools, reason = "independent facts of the row, each read by its own actions")]
 pub struct Row<'a> {
   pub name: &'a str,
   /// The sync rebuilds it: its push waits for the build
@@ -70,6 +72,9 @@ pub struct Row<'a> {
   /// The branches that declare it their parent, parked ones too
   pub children: &'a [String],
   pub all_referenced: bool,
+  /// A fixup of the plan of the table folds into a commit of it (`TableSections::fixups`): Squash Fixups has something
+  /// to squash
+  pub has_fixups: bool,
 }
 
 /// What Push with Children of a branch reads beside its order (`ChildrenPush`)
@@ -238,7 +243,10 @@ pub fn branch_actions(facts: &BranchFacts<'_>) -> Vec<ActionState> {
     ActionId::AddIssueReference,
     rewrite.clone().or_else(|| row.all_referenced.then_some(ActionBlocker::AllReferenced)),
   );
-  offer(ActionId::SquashFixups, rewrite.clone());
+  // only where the plan of the table squashes something: no item of a branch whose fixups have no target in it
+  if row.has_fixups {
+    offer(ActionId::SquashFixups, rewrite.clone());
+  }
   offer(ActionId::Unapply, rewrite_blocker(row, Reads::Build));
   // a need is a line of a branch that groups commits; one declared is taken back also of a branch without them
   offer(ActionId::AddNeed, (row.commit_count == 0).then_some(ActionBlocker::NoCommits));

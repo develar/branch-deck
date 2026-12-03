@@ -432,7 +432,7 @@ fn cluster_input(snapshot: &Snapshot, diffs: &LinkedDiffs, symbols: Option<&Symb
     .iter()
     .map(|commit| (commit, snapshot.groups.get(&commit.id).and_then(Option::as_deref)))
     .collect();
-  let fixups = fixup_targets(&snapshot.head, &ordered, &snapshot.grouping);
+  let fixups = fixup_targets(&ordered, &snapshot.grouping);
   let issue_groups = &snapshot.grouping.issue_groups.entries;
   let linked = diffs.linked();
   let commits = ordered

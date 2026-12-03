@@ -335,6 +335,9 @@ pub enum SyncEvent {
   },
   /// Sent for commits that don't match any prefix pattern
   UnassignedCommits { commits: Vec<Commit> },
+  /// Sent once right after `BranchesGrouped`, also empty, so the plan clears: the fixups of the commits ahead of the
+  /// baseline and their targets, as a squash plans them (`history_rewrite::autosquash::plan_autosquash`)
+  Fixups { plan: rewrite::AutosquashPlan },
   /// Sent when a commit is successfully cherry-picked
   #[serde(rename_all = "camelCase")]
   CommitSynced {

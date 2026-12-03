@@ -4,7 +4,7 @@ import type { ListFixups } from "@/lib/autosquash"
 import { describeDroppedTargets, formatFixupCount, getListFixups } from "@/lib/autosquash"
 import type { AutosquashScope } from "@/lib/bindings"
 import { runRewriteIntent, witnessed } from "@/lib/rewrite-run"
-import { getAutosquashPlan, useAutosquashPlan } from "@/stores/branch-sync"
+import { useAutosquashPlan } from "@/stores/branch-sync"
 import { getSelectedRepositoryPath } from "@/stores/repository"
 
 /** The surface of the squash of the fixups of a list (a branch, the unassigned commits): its popover */
@@ -42,15 +42,12 @@ export async function squashFixups(scope: AutosquashScope, options: SquashFixups
   return true
 }
 
-/** Squashes one fixup commit into its target, as planned after the last sync. */
+/** Squashes one fixup commit into its target, as the plan of the table names it */
 export function squashFixupInto(commitId: string): Promise<boolean> {
-  if (getAutosquashPlan() === null) {
-    return Promise.resolve(false)
-  }
   return squashFixups({ type: "fixup", value: commitId })
 }
 
-/** The fixups of a branch (null: the unassigned commits), from the plan loaded after the last sync */
+/** The fixups of a branch (null: the unassigned commits), from the plan of the table the window shows */
 export function useListFixups(branch: string | null): ListFixups {
   const plan = useAutosquashPlan()
   return useMemo(() => getListFixups(plan, branch), [plan, branch])

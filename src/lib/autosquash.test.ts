@@ -1,6 +1,6 @@
 // @spec openspec/specs/commit/fixups/spec.md
 import { describe, expect, it } from "vite-plus/test"
-import { describeDroppedTargets, describeFixupTarget, describeSquashFixups, formatSquashFixupsLabel, getFixupTarget, getListFixups } from "@/lib/autosquash"
+import { describeDroppedTargets, describeFixupTarget, describeSquashFixups, formatSquashFixupsLabel, getFixupTarget, getListFixups, NO_FIXUP_PLAN } from "@/lib/autosquash"
 import type { AutosquashPlan, PlannedGroup } from "@/lib/bindings"
 import { testSubject } from "@/test-support/subject-parts"
 
@@ -22,7 +22,6 @@ const build: PlannedGroup = {
   folded: [{ commitId: "f3", subject: "fixup! Add build script", subjectParts: testSubject("Add build script", { autosquash: "fixup! " }), kind: "Fixup" }],
 }
 const plan: AutosquashPlan = {
-  head: "head",
   groups: [login, build],
   orphans: [{ commitId: "o1", subject: "fixup! (auth) Gone", branch: "auth" }],
 }
@@ -32,7 +31,7 @@ describe("getListFixups", () => {
     expect(getListFixups(plan, "auth")).toEqual({ groups: [login], orphans: [plan.orphans[0]], count: 2 })
     expect(getListFixups(plan, null)).toEqual({ groups: [build], orphans: [], count: 1 })
     expect(getListFixups(plan, "docs").count).toBe(0)
-    expect(getListFixups(null, "auth").count).toBe(0)
+    expect(getListFixups(NO_FIXUP_PLAN, "auth").count).toBe(0)
   })
 })
 
@@ -41,7 +40,7 @@ describe("getFixupTarget", () => {
     expect(describeFixupTarget(getFixupTarget(plan, "f2"))).toBe("Squashes into “Add login”")
     expect(describeFixupTarget(getFixupTarget(plan, "o1"))).toBe("No target in this range")
     expect(describeFixupTarget(getFixupTarget(plan, "t1"))).toBeNull()
-    expect(describeFixupTarget(getFixupTarget(null, "f1"))).toBeNull()
+    expect(describeFixupTarget(getFixupTarget(NO_FIXUP_PLAN, "f1"))).toBeNull()
   })
 })
 

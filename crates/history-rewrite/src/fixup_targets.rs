@@ -3,12 +3,13 @@
 //! target or a marker added or removed would fold it elsewhere or nowhere, and a waiting `amend!` would replace a new
 //! message at the next `brd fold`
 
-use crate::autosquash::{AutosquashPlan, FixupKind, plan_autosquash};
+use crate::autosquash::{fixup_kind, plan_autosquash};
 use crate::commit_grouper::GroupingInputs;
 use crate::regroup::{FixupRefusal, RegroupError};
 use crate::reword::keeps_virtual_commit;
 use crate::snapshot::Snapshot;
 use domain_types::commit::Commit;
+use domain_types::rewrite::{AutosquashPlan, FixupKind};
 use git_ops::revs::short_id;
 use std::collections::HashMap;
 use sync_utils::commit_subject::autosquash_subject;
@@ -26,14 +27,14 @@ pub(crate) fn check_fixup_targets(snapshot: &Snapshot, regrouped: &[Commit], bef
   let marker_changed: Vec<String> = commits
     .iter()
     .zip(regrouped)
-    .filter(|(old, new)| FixupKind::of(&old.subject) != FixupKind::of(&new.subject))
+    .filter(|(old, new)| fixup_kind(&old.subject) != fixup_kind(&new.subject))
     .map(|(old, _)| short_id(&old.id).to_string())
     .collect();
   if !marker_changed.is_empty() {
     return Err(stranded(FixupRefusal::MarkerChanged, marker_changed));
   }
 
-  let after = plan_autosquash(snapshot.head.clone(), regrouped, grouping);
+  let after = plan_autosquash(regrouped, grouping);
   let targets_before = fixup_targets(before);
   let targets_after = fixup_targets(&after);
   let mut retargeted: Vec<String> = targets_before

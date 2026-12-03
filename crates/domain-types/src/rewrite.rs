@@ -721,6 +721,57 @@ pub struct OrphanFixup {
   pub branch: Option<String>,
 }
 
+/// How a commit is squashed into its target; the first marker of the subject decides (`fixup! squash! X` is a fixup,
+/// `history_rewrite::autosquash::fixup_kind`)
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+pub enum FixupKind {
+  /// `fixup!`: the target keeps its message
+  Fixup,
+  /// `squash!`: the body of the squash commit is appended to the target's message
+  Squash,
+  /// `amend!`: the body of the amend commit replaces the target's message
+  Amend,
+}
+
+/// A commit folded into its target
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct PlannedFixup {
+  pub commit_id: String,
+  pub subject: String,
+  /// The parts of `subject` the page shows (`Commit::subject_parts`)
+  pub subject_parts: SubjectParts,
+  pub kind: FixupKind,
+}
+
+/// The fixups of one target, oldest first
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct PlannedGroup {
+  pub target: String,
+  pub target_subject: String,
+  /// The parts of `target_subject` the page shows (`Commit::subject_parts`)
+  pub target_parts: SubjectParts,
+  /// The virtual branch the target is grouped into; `None` for an unassigned target
+  pub branch: Option<String>,
+  pub folded: Vec<PlannedFixup>,
+}
+
+/// What squashing the fixups of a range does (`history_rewrite::autosquash::plan_autosquash`): the plan of the commits
+/// ahead of the baseline that a sync computes with its table (`TableSections::fixups`), and the one a squash computes
+/// again on HEAD as it reads it
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct AutosquashPlan {
+  /// Ordered by the target, oldest first
+  pub groups: Vec<PlannedGroup>,
+  pub orphans: Vec<OrphanFixup>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]

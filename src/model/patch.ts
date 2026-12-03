@@ -102,6 +102,7 @@ export function applyViewPatch(view: RepositoryView, patch: ViewPatch): Reposito
     inputsCheckedAt: changes.inputsCheckedAt === undefined ? view.inputsCheckedAt : changes.inputsCheckedAt,
     sections: {
       unassigned: changes.unassigned ?? sections.unassigned,
+      fixups: changes.fixups ?? sections.fixups,
       unapplied: changes.unapplied ?? sections.unapplied,
       landed: changes.landed ?? sections.landed,
       archived:

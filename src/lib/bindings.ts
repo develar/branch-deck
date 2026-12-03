@@ -38,8 +38,6 @@ export const commands = {
 	 *  meta line of every list. The first view of a commit then needs no `diff-tree` (`get_file_diffs` reads the list here)
 	 */
 	getCommitsFiles: (params: GetCommitsFilesParams) => typedError<CommitFiles[], ApiError>("get_commits_files", __TAURI_INVOKE("get_commits_files", { params })),
-	/**  The `fixup!`, `squash!` and `amend!` commits ahead of the baseline, grouped by the commit each one is squashed into */
-	getAutosquashPlan: (params: GetAutosquashPlanParams) => typedError<AutosquashPlan, ApiError>("get_autosquash_plan", __TAURI_INVOKE("get_autosquash_plan", { params })),
 	/**
 	 *  What a move of commits would do, as the "Move to…" form previews it while the user types: the issues that go by
 	 *  their key and the commits that get a prefix, nothing written, no lock (`preview_move_core`). The move itself is the
@@ -949,9 +947,12 @@ export type AuthorClaim = {
 	source: ClaimSource,
 };
 
-/**  What squashing the fixups of a range does, with the HEAD it was computed for */
+/**
+ *  What squashing the fixups of a range does (`history_rewrite::autosquash::plan_autosquash`): the plan of the commits
+ *  ahead of the baseline that a sync computes with its table (`TableSections::fixups`), and the one a squash computes
+ *  again on HEAD as it reads it
+ */
 export type AutosquashPlan = {
-	head: string,
 	/**  Ordered by the target, oldest first */
 	groups: PlannedGroup[],
 	orphans: OrphanFixup[],
@@ -3847,7 +3848,10 @@ export type FixStepKind =
 /**  The branch `fixes` is stacked on `to` */
 "restack";
 
-/**  How a commit is squashed into its target; the first marker of the subject decides (`fixup! squash! X` is a fixup) */
+/**
+ *  How a commit is squashed into its target; the first marker of the subject decides (`fixup! squash! X` is a fixup,
+ *  `history_rewrite::autosquash::fixup_kind`)
+ */
 export type FixupKind = 
 /**  `fixup!`: the target keeps its message */
 "Fixup" | 
@@ -3952,10 +3956,6 @@ export type GeneratedName =
 "sourceMap" | 
 /**  `*.snap`: the expected output of a snapshot test, written by its tool */
 "snapshot";
-
-export type GetAutosquashPlanParams = {
-	repositoryPath: string,
-};
 
 /**  The parameters of `get_blob_texts` */
 export type GetBlobTextsParams = {
@@ -10894,9 +10894,12 @@ export type SubjectMarks = {
  *  `IJPL-1: Add login` with its issue key, and what a row shows of it led by that key
  */
 export type SubjectParts = {
-	/**  The leading autosquash markers with the whitespace after them (`fixup! `, `fixup! squash! `); empty for none */
+	/**
+	 *  The autosquash markers with the whitespace after them (`fixup! `, `fixup! squash! `): the leading ones, else those
+	 *  right after the prefix (`(b) fixup! X`); empty for none
+	 */
 	autosquash: string,
-	/**  The text of the `(prefix)` after the markers, unsanitized, without the parentheses */
+	/**  The text of the `(prefix)`, unsanitized, without the parentheses */
 	prefix: string | null,
 	/**  The subject after the markers and the prefix */
 	rest: string,
@@ -11089,6 +11092,7 @@ export type TableChanges = {
 	/**  When the check of a focus last found the inputs unchanged, `null` since a run ended; absent when it did not change */
 	inputsCheckedAt?: number | null,
 	unassigned?: Commit[] | null,
+	fixups?: AutosquashPlan | null,
 	archived?: ArchivedChanges | null,
 	unapplied?: UnappliedBranchInfo[] | null,
 	landed?: LandedSection | null,
@@ -11151,6 +11155,11 @@ export type TableHeader = {
 export type TableSections = {
 	/**  The commits no prefix and no issue key groups */
 	unassigned: Commit[],
+	/**
+	 *  The fixups of the commits ahead of the baseline and their targets, as the sync that grouped them planned them
+	 *  (`SyncEvent::Fixups`): the badge of a row, the squash of a list, the target of a fixup
+	 */
+	fixups: AutosquashPlan,
 	archived: ArchivedSection,
 	/**  The unapplied branches, newest first */
 	unapplied: UnappliedBranchInfo[],

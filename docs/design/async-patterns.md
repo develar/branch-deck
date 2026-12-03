@@ -110,8 +110,8 @@ Parallel operations:
 
 Sync pipeline (`sync_core::sync::sync_branches`):
 - Phase 1, one `spawn_blocking`: issue config, baseline, commit grouping; sends `IssueNavigationConfig`,
-  `UnassignedCommits` and `BranchesGrouped` (also when empty) before any per-branch work starts, so the
-  frontend always knows the branch set before per-branch events arrive
+  `UnassignedCommits`, `BranchesGrouped` and `Fixups` (each also when empty) before any per-branch work starts, so the
+  frontend always knows the branch set and the plan of its fixups before per-branch events arrive
 - Phase 2, concurrently: integration detection in one `spawn_blocking`, and branch processing as
   semaphore-bounded `JoinSet::spawn_blocking` tasks; joined with `tokio::join!` so one failure doesn't orphan the other
 

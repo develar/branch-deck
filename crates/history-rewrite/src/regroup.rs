@@ -1583,7 +1583,7 @@ fn apply_in_memory(snapshot: &Snapshot, change: Change) -> Result<RegroupOutcome
   };
 
   // a fixup goes where its target goes, or it would no longer fold into it
-  let autosquash = plan_autosquash(snapshot.head.clone(), &snapshot.commits, before);
+  let autosquash = plan_autosquash(&snapshot.commits, before);
   for group in &autosquash.groups {
     if let Some(target) = targets.get(&group.target).cloned() {
       for fixup in &group.folded {

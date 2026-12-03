@@ -13,7 +13,10 @@ export function disabled(id: ActionId, reason: ActionBlocker): ActionState {
   return { id, availability: { kind: "disabled", reason } }
 }
 
-/** The actions of a branch that lands, as Rust offers them on Space with nothing in the way: the starts, the push, the review, the rewrites, the park */
+/**
+ * The actions of a branch that lands, as Rust offers them on Space with nothing in the way: the starts, the push, the
+ * review, the rewrites (Squash Fixups only of a branch a fixup folds into, which this one has none of), the park
+ */
 export const LANDING_BRANCH: readonly ActionId[] = [
   "safe-push",
   "safe-push-with-profile",
@@ -28,7 +31,6 @@ export const LANDING_BRANCH: readonly ActionId[] = [
   "ungroup",
   "amend-changes",
   "add-issue-reference",
-  "squash-fixups",
   "unapply",
   "park",
 ]

@@ -38,11 +38,6 @@
     "transport": "json"
   },
   {
-    "name": "get_autosquash_plan",
-    "class": "read",
-    "transport": "json"
-  },
-  {
     "name": "preview_move",
     "class": "read",
     "transport": "json"

@@ -71,9 +71,10 @@ pub struct Commit {
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct SubjectParts {
-  /// The leading autosquash markers with the whitespace after them (`fixup! `, `fixup! squash! `); empty for none
+  /// The autosquash markers with the whitespace after them (`fixup! `, `fixup! squash! `): the leading ones, else those
+  /// right after the prefix (`(b) fixup! X`); empty for none
   pub autosquash: String,
-  /// The text of the `(prefix)` after the markers, unsanitized, without the parentheses
+  /// The text of the `(prefix)`, unsanitized, without the parentheses
   pub prefix: Option<String>,
   /// The subject after the markers and the prefix
   pub rest: String,

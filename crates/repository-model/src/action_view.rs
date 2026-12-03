@@ -37,7 +37,7 @@ use domain_types::pull_request::{PullRequestState, PullRequestView};
 use domain_types::reason::Reason;
 use domain_types::repository_view::{HoldKind, PatronusView, RobotOf};
 use domain_types::session::{BranchPush, BranchStatus, BranchView, GitHubLayer, RobotsView, SyncState, WholeStackView, stack_readiness_key};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 /// What of the session the remote actions of a subject read, and their intents with them, which the cached frame of an
 /// earlier run may hold
@@ -179,6 +179,8 @@ fn actions_over(state: &TableState, facts: &FactStore, sources: &ActionSources<'
       declared_children.entry(parent).or_default().push(name.clone());
     }
   }
+  // the branches a fixup of the plan of the table folds into, once per derive
+  let squashed: BTreeSet<&str> = parts.sections.fixups.groups.iter().filter_map(|group| group.branch.as_deref()).collect();
   let mut actions = BTreeMap::new();
   for (name, branch) in &parts.branches {
     let Some(step) = sources.steps.get(name) else {
@@ -217,6 +219,7 @@ fn actions_over(state: &TableState, facts: &FactStore, sources: &ActionSources<'
         declared_parent: branch.head.stack.as_ref().and_then(|stack| stack.declared_parent.as_deref()),
         children: declared_children.get(name.as_str()).map_or(&[][..], Vec::as_slice),
         all_referenced: branch.head.all_commits_have_issue_references,
+        has_fixups: squashed.contains(name.as_str()),
       },
       patronus,
       step: &step.step,
@@ -285,6 +288,7 @@ fn actions_over(state: &TableState, facts: &FactStore, sources: &ActionSources<'
         declared_parent: None,
         children: &[],
         all_referenced: false,
+        has_fixups: false,
       })
     });
     let (shape, step) = match &branch.structure.whole_stack {

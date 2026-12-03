@@ -150,7 +150,7 @@ fn reword_change(snapshot: &Snapshot, rewords: &[CommitReword]) -> Result<Change
 /// The fixups of a reworded target whose `(prefix)` changes go with it, as `brd group` moves them (unless the reword
 /// gives them their own message): the new prefix of the target, or none
 fn following_fixups(snapshot: &Snapshot, messages: &HashMap<String, String>) -> Assignment {
-  let plan = plan_autosquash(snapshot.head.clone(), &snapshot.commits, &snapshot.grouping);
+  let plan = plan_autosquash(&snapshot.commits, &snapshot.grouping);
   let prefix_of = |message: &str| parse_subject(message.lines().next().unwrap_or_default()).prefix.map(str::to_string);
   let old_messages: HashMap<&str, &str> = snapshot.commits.iter().map(|commit| (commit.id.as_str(), commit.message.as_str())).collect();
   let reworded: HashSet<&str> = messages.keys().map(String::as_str).collect();

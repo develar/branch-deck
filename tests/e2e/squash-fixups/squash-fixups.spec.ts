@@ -2,10 +2,11 @@
 import type { Locator, Page } from "@playwright/test"
 import { expect, test, expectErrorLog } from "../fixtures/test-fixtures"
 import { branchTree, expandBranch, findBranchRow, getBranchCommitRow, getUnassignedCommitRow, verifyCommitCount } from "../helpers/branch-helpers"
+import { releaseTheFirstSync, reloadWarm } from "../helpers/common-setup"
 import { editCommitMessage } from "../helpers/preview-helpers"
 import { clickContextMenuItem, openContextMenu } from "../helpers/selection-helpers"
-import { runAndWaitForSync, runAndWaitForAnswer } from "../helpers/sync-helpers"
-import { expectClosed, holdCommandCalls, openTooltip } from "../helpers/wait-helpers"
+import { runAndWaitForSync, runAndWaitForAnswer, syncFromMenu } from "../helpers/sync-helpers"
+import { expectClosed, openTooltip } from "../helpers/wait-helpers"
 
 function popover(page: Page): Locator {
   return page.getByTestId("squash-fixups-popover")
@@ -65,27 +66,57 @@ test.describe("Squash fixups", () => {
     await expect(authRow.getByTestId("branch-fixup-count")).toHaveText("1 fixup")
   })
 
-  test("should show Squash 1 Fixup… in a branch menu opened before the plan of the fixups answered, in the place it held", async ({ page, setupRepo, syncAndWaitForBranches }) => {
-    // the plan the page reads after each sync that found the fixups, held until the menu is open
-    const plan = await holdCommandCalls(page, "get_autosquash_plan")
-    await setupRepo("fixups")
-    await syncAndWaitForBranches()
-    await expect.poll(() => plan.calls.length).toBeGreaterThan(0)
+  test("should keep the fixup badge and Squash 1 Fixup… after a reload of a warm window", async ({ page, setupRepo }) => {
+    // the start of a window on the frame of an earlier run, its first sync held; the window sees that sync end
+    const repo = await setupRepo("fixups", { warmStart: true, remoteAnswers: { hold: ["sync"] }, waitForSync: false })
     const authRow = findBranchRow(page, "auth")
-    await openContextMenu(page, authRow)
-    const menu = page.getByRole("menu")
-    // its place in the menu, disabled while the plan reads the fixup commit of the branch
-    const reading = menu.getByRole("menuitem", { name: "Squash Fixups…" })
-    await expect(reading).toBeVisible()
-    await expect(reading).toHaveAttribute("aria-disabled", "true")
-    await expect(authRow.getByTestId("branch-fixup-count")).toHaveCount(0)
-    plan.release()
-    // the plan answered: the menu that stayed open shows the squash there, and it opens the confirmation
-    const squash = menu.getByRole("menuitem", { name: "Squash 1 Fixup…" })
-    await expect(squash).toBeEnabled()
-    await squash.click()
-    await expect(popover(page).getByTestId("squash-fixups-groups").locator("li")).toHaveCount(1)
+    await releaseTheFirstSync(page, repo)
+    await expect(page.getByTestId("sync-button")).toHaveAttribute("data-sync-count", "1")
     await expect(authRow.getByTestId("branch-fixup-count")).toHaveText("1 fixup")
+
+    // a reload (F5, a dev reload): the page catches up from the same seed, whose run the page before it saw end
+    await page.reload()
+    await expect(page.locator("[data-cached]")).toHaveCount(0)
+    await expect(page.getByTestId("sync-button")).toHaveAttribute("data-sync-count", "0")
+    await expect(authRow.getByTestId("branch-fixup-count")).toHaveText("1 fixup")
+    await expect(page.getByTestId("unassigned-commits-section").getByTestId("squash-fixups-button")).toHaveText("Squash 1 Fixup…")
+    await openContextMenu(page, authRow)
+    await clickContextMenuItem(page, "Squash 1 Fixup…")
+    await expect(popover(page).getByTestId("squash-fixups-groups").locator("li")).toHaveText(["Add login formfixup!Add login form"])
+
+    // the next start shows the fixups of the frame the sync saved before its first sync ends
+    await repo.holdRemoteAnswers({ hold: ["sync"] })
+    await reloadWarm(page, repo)
+    await expect(page.locator("[data-cached=true]")).toBeVisible()
+    await expect(authRow.getByTestId("branch-fixup-count")).toHaveText("1 fixup")
+    await releaseTheFirstSync(page, repo)
+    await expect(authRow.getByTestId("branch-fixup-count")).toHaveText("1 fixup")
+  })
+
+  test("should count a fixup whose marker follows the prefix and show its marker apart", async ({ page, setupRepo, syncAndWaitForBranches }) => {
+    // what `brd` and the agents write: `(test-branch) fixup! foo 2`, the only fixup of the range (the root `foo 1` is the
+    // base of the branch)
+    const repo = await setupRepo("simple")
+    await syncAndWaitForBranches()
+    const row = findBranchRow(page, "test-branch")
+    await verifyCommitCount(row, 1)
+    await repo.commit("(test-branch) fixup! foo 2", { "file2.txt": "Content 2, fixed" }, 1704121200)
+    await syncFromMenu(page)
+    await verifyCommitCount(row, 2)
+    await expect(row.getByTestId("branch-fixup-count")).toHaveText("1 fixup")
+    // its marker apart from the subject, with the target it squashes into
+    await expandBranch(page, row)
+    const fixup = fixupRow(getBranchCommitRow(page, "test-branch", "foo 2"), page)
+    await fixup.getByTestId("fixup-marker").hover()
+    await expect(openTooltip(page).filter({ hasText: "Squashes into" })).toHaveText("Squashes into “foo 2”")
+    await page.mouse.move(0, 0)
+    await row.getByTestId("branch-fixup-count").click()
+    const confirm = popover(page)
+    await expect(confirm.getByTestId("squash-fixups-groups").locator("li")).toHaveText(["foo 2fixup!foo 2"])
+    await runAndWaitForAnswer(page, "execute", () => confirm.getByTestId("squash-fixups-confirm").click())
+    await expect(page.getByText("Squashed 1 fixup")).toBeVisible()
+    await verifyCommitCount(row, 1)
+    await expect(row.getByTestId("branch-fixup-count")).toHaveCount(0)
   })
 
   test("should squash from the branch menu and one fixup from the commit menu", async ({ page, setupRepo, syncAndWaitForBranches }) => {
@@ -94,7 +125,7 @@ test.describe("Squash fixups", () => {
     await expect(unassignedRows(page)).toHaveCount(3)
 
     // the branch menu opens the confirmation at the fixup badge of the row, its commits left collapsed; it lists "Squash
-    // Fixups" from the plan that loads after the sync, which the fixup count of the row shows
+    // Fixups" from the plan the sync made with the table, which the fixup count of the row shows
     const docsRow = findBranchRow(page, "docs")
     await expect(docsRow.getByTestId("branch-fixup-count")).toHaveText("1 fixup")
     await openContextMenu(page, docsRow)
@@ -111,8 +142,8 @@ test.describe("Squash fixups", () => {
     await expandBranch(page, docsRow)
     await expect(getBranchCommitRow(page, "docs", "Write the guide").getByTestId("commit-row-mark")).toBeVisible()
 
-    // the squash rewrote the unassigned commits: the menu offers "Squash into" once the plan of the new hashes is loaded,
-    // which the marker shows with its target
+    // the squash rewrote the unassigned commits: the menu offers "Squash into" by the plan of the new hashes, which came
+    // with their table and which the marker shows with its target
     const buildFixup = fixupRow(getUnassignedCommitRow(page, "Add build script"), page)
     await expect(buildFixup.getByTestId("fixup-marker")).toHaveAttribute("data-target", /^[0-9a-f]+$/)
     await openContextMenu(page, buildFixup)

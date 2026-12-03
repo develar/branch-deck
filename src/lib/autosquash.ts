@@ -1,6 +1,7 @@
 import type { AutosquashPlan, AutosquashScope, FixupKind, OrphanFixup, PlannedGroup, SquashedTarget } from "@/lib/bindings"
-import type { CommitUnion } from "@/lib/commit"
-import { getCommitHash } from "@/lib/commit"
+
+/** The plan of a table without fixups, and of the window before its first view */
+export const NO_FIXUP_PLAN: AutosquashPlan = { groups: [], orphans: [] }
 
 /** The fixups of one list: a branch, or the unassigned commits (null) */
 export interface ListFixups {
@@ -15,10 +16,7 @@ export interface ListFixups {
 const NO_FIXUPS: ListFixups = { groups: [], orphans: [], count: 0 }
 
 /** The groups and orphans of a branch (null: the unassigned commits); the plan's groups are by target branch. */
-export function getListFixups(plan: AutosquashPlan | null, branch: string | null): ListFixups {
-  if (plan === null) {
-    return NO_FIXUPS
-  }
+export function getListFixups(plan: AutosquashPlan, branch: string | null): ListFixups {
   const groups = plan.groups.filter(group => group.branch === branch)
   const orphans = plan.orphans.filter(orphan => orphan.branch === branch)
   if (groups.length === 0 && orphans.length === 0) {
@@ -37,10 +35,7 @@ export type FixupTarget = PlannedGroup | null
 const targetIndexes = new WeakMap<AutosquashPlan, Map<string, FixupTarget>>()
 
 /** The target of a fixup commit, null for an orphan; undefined if the plan does not know the commit. */
-export function getFixupTarget(plan: AutosquashPlan | null, commitId: string): FixupTarget | undefined {
-  if (plan === null) {
-    return undefined
-  }
+export function getFixupTarget(plan: AutosquashPlan, commitId: string): FixupTarget | undefined {
   let index = targetIndexes.get(plan)
   if (index === undefined) {
     index = new Map()
@@ -55,19 +50,6 @@ export function getFixupTarget(plan: AutosquashPlan | null, commitId: string): F
     targetIndexes.set(plan, index)
   }
   return index.get(commitId)
-}
-
-/** Whether `commit` is a fixup commit: its subject starts with an autosquash marker (`fixup!`, `squash!`, `amend!`) */
-export function isFixupCommit(commit: Pick<CommitUnion, "subjectParts">): boolean {
-  return commit.subjectParts.autosquash !== ""
-}
-
-/**
- * Whether `commits` hold a fixup commit that `plan` does not know: the plan the page reads after a sync has not answered
- * for it yet (null before its first answer)
- */
-export function hasUnreadFixups(plan: AutosquashPlan | null, commits: readonly CommitUnion[]): boolean {
-  return commits.some(commit => isFixupCommit(commit) && getFixupTarget(plan, getCommitHash(commit)) === undefined)
 }
 
 /** "Squash 1 Fixup…", "Squash 3 Fixups…": the button above the commits and the branch menu, which open the confirmation */

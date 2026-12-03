@@ -1,5 +1,5 @@
-//! The commits of a repository and what the page previews of them: the working tree, the files of commits, the fixups,
-//! a move, the independence of a stacked branch, the archived and the unapplied branches, the owners of files
+//! The commits of a repository and what the page previews of them: the working tree, the files of commits, a move, the
+//! independence of a stacked branch, the archived and the unapplied branches, the owners of files
 
 use crate::context::{AppContext, PrefixInputs};
 use crate::operation::{operation, run_blocking};
@@ -10,7 +10,6 @@ use domain_types::rewrite::MoveCommitsResult;
 use git_executor::git_command_executor::GitCommandExecutor;
 use git_ops::commit_files::{CommitFiles, GetCommitFilesParams, GetCommitsFilesParams, read_commit_files_cached};
 use git_ops::ownership::{FileOwner, GetFileOwnersParams, read_file_owners};
-use history_rewrite::autosquash::{AutosquashPlan, GetAutosquashPlanParams, get_autosquash_plan_core};
 use history_rewrite::baseline::detect_baseline_branch;
 use history_rewrite::move_commits::{MovePreviewParams, preview_move_core};
 use sync_core::uncommitted_changes::{GetUncommittedChangesParams, UncommittedChangesResult, get_uncommitted_changes as read_uncommitted_changes};
@@ -51,13 +50,6 @@ async fn read_files(ctx: &AppContext, repository_path: String, ids: Vec<String>)
     read_commit_files_cached(&git, &repository_path, &cache, &ids)
   })
   .await
-}
-
-/// One `log` of the commits ahead of the baseline, grouped by their targets (`get_autosquash_plan_core`)
-#[instrument(skip(ctx))]
-pub async fn get_autosquash_plan(ctx: &AppContext, params: GetAutosquashPlanParams) -> Result<AutosquashPlan, ApiError> {
-  let git = ctx.git.clone();
-  run_blocking(move || get_autosquash_plan_core(&git, &params.repository_path)).await
 }
 
 /// The dry run of the move (`preview_move_core`)

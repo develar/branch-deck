@@ -6,6 +6,7 @@
 // names it
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 import { getBranchContextMenuItems, getBranchReviewItems } from "@/hooks/useBranchContextActions"
+import { NO_FIXUP_PLAN } from "@/lib/autosquash"
 import type { ActionId, ActionState, BranchPush, ChildrenPush } from "@/lib/bindings"
 import type { MenuItem, MenuItemGroups } from "@/lib/menu"
 import { findMenuItem } from "@/lib/menu"
@@ -14,6 +15,7 @@ import { branchSyncStore } from "@/stores/branch-sync"
 import { CREATE, forcePush, PUSH, placed, testBranch, testRemoteStatus, testTip } from "@/stores/test-branch"
 import { disabled, enabled, LANDING_BRANCH, setActions, withActions } from "@/test-support/actions"
 import { pendingStep, setNextSteps, testStep, testView } from "@/test-support/next-step"
+import { testSubject } from "@/test-support/subject-parts"
 
 vi.mock("@/stores/repository", () => import("@/test-support/selected-repository-mock"))
 
@@ -483,6 +485,17 @@ describe("the order of the branch menu", () => {
       expect(findMenuItem(groupsOf("auth"), id)?.id).toBe(id)
     }
     expect(findMenuItem(groupsOf("auth"), "patronus")).toBeUndefined()
+  })
+
+  it("lists Squash N Fixups… after the rewrites of the commits where Rust offers it, counted by the plan of the table", () => {
+    setBranches(synced("auth", null, unpushed))
+    const fixup = (commitId: string) => ({ commitId, subject: "fixup! Add login", subjectParts: testSubject("Add login", { autosquash: "fixup! " }), kind: "Fixup" as const })
+    const group = { target: "t1", targetSubject: "(auth) Add login", targetParts: testSubject("Add login", { prefix: "auth" }), branch: "auth", folded: [fixup("f1"), fixup("f2")] }
+    branchSyncStore.setState({ fixups: { groups: [group], orphans: [] } })
+    setBranchActions("auth", ...enabled("squash-fixups"))
+    expect(idsOf("auth")[3]).toEqual(["amend-changes", "add-issue-reference", "squash-fixups"])
+    expect(itemOf("auth", "squash-fixups")?.label).toBe("Squash 2 Fixups…")
+    branchSyncStore.setState({ fixups: NO_FIXUP_PLAN })
   })
 
   it("starts with the push off Patronus, where Rust offers no start of Patronus", () => {

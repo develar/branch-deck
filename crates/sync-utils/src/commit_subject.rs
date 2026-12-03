@@ -128,16 +128,21 @@ fn strip_autosquash_markers(subject: &str) -> &str {
   rest
 }
 
-/// The parts of `subject` the page shows and words (`SubjectParts`): the markers, the prefix, the rest with its issue key,
-/// and what a row shows (the subject of the virtual commit without the markers) split at the key it starts with
+/// The parts of `subject` the page shows and words (`SubjectParts`): the markers (before the prefix, else right after it,
+/// as `autosquash_subject` reads `(b) fixup! X`), the prefix, the rest with its issue key, and what a row shows (the
+/// subject of the virtual commit without the markers) split at the key it starts with
 pub fn subject_parts(subject: &str) -> SubjectParts {
   let parsed = parse_subject(subject);
-  let shown = parsed.prefix.map_or(Cow::Borrowed(parsed.rest), |prefix| subject_after_prefix(prefix, parsed.rest));
+  let (autosquash, rest) = match autosquash_subject(subject) {
+    Some(fixup) if parsed.autosquash.is_empty() && parsed.prefix.is_some() => (&parsed.rest[..parsed.rest.len() - fixup.after_markers.len()], fixup.after_markers),
+    _ => (parsed.autosquash, parsed.rest),
+  };
+  let shown = parsed.prefix.map_or(Cow::Borrowed(rest), |prefix| subject_after_prefix(prefix, rest));
   SubjectParts {
-    autosquash: parsed.autosquash.to_owned(),
+    autosquash: autosquash.to_owned(),
     prefix: parsed.prefix.map(str::to_owned),
-    rest: parsed.rest.to_owned(),
-    issue_key: find_issue_number(parsed.rest).map(str::to_owned),
+    rest: rest.to_owned(),
+    issue_key: find_issue_number(rest).map(str::to_owned),
     lead: issue_lead(&shown),
   }
 }
@@ -231,6 +236,18 @@ mod tests {
     // the key of a prefix that names an issue leads what the row shows, the subject of the virtual commit
     let parts = subject_parts("(IJPL-1) Fix x");
     assert_eq!((parts.issue_key, parts.lead.map(|lead| lead.text)), (None, Some("Fix x".to_string())));
+    // a marker right after the prefix, as `brd` and the agents write a fixup, is apart from the rest too
+    let prefixed = subject_parts("(auth) fixup! squash! IJPL-1: Add login");
+    assert_eq!(
+      (
+        prefixed.autosquash.as_str(),
+        prefixed.prefix.as_deref(),
+        prefixed.rest.as_str(),
+        prefixed.issue_key.as_deref()
+      ),
+      ("fixup! squash! ", Some("auth"), "IJPL-1: Add login", Some("IJPL-1"))
+    );
+    assert_eq!(subject_parts("(auth)fixup! Add login").rest, "fixup! Add login");
     let plain = subject_parts("[ui] fix(api): ABC-123 Fix");
     assert_eq!(
       (plain.autosquash.as_str(), plain.prefix, plain.issue_key.as_deref(), plain.lead),

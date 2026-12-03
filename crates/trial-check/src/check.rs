@@ -289,7 +289,7 @@ impl LineGraph {
     }
     let position_of: HashMap<&str, usize> = commits.iter().enumerate().map(|(position, commit)| (commit.id.as_str(), position)).collect();
     let mut unit: Vec<Vec<usize>> = vec![Vec::new(); commits.len()];
-    for group in plan_autosquash(snapshot.head.clone(), commits, &snapshot.grouping).groups {
+    for group in plan_autosquash(commits, &snapshot.grouping).groups {
       let members: Vec<usize> = std::iter::once(group.target.as_str())
         .chain(group.folded.iter().map(|fixup| fixup.commit_id.as_str()))
         .filter_map(|id| position_of.get(id).copied())

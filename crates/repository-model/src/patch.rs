@@ -132,6 +132,7 @@ pub(crate) fn apply_changes(view: &mut RepositoryView, next: Version, changes: T
     undo,
     inputs_checked_at,
     unassigned,
+    fixups,
     archived,
     unapplied,
     landed,
@@ -194,6 +195,7 @@ pub(crate) fn apply_changes(view: &mut RepositoryView, next: Version, changes: T
   set_if_some(&mut view.landing_plan, landing_plan);
   let sections = &mut view.sections;
   set_if_some(&mut sections.unassigned, unassigned);
+  set_if_some(&mut sections.fixups, fixups);
   set_if_some(&mut sections.unapplied, unapplied);
   set_if_some(&mut sections.landed, landed);
   if let Some(archived) = archived {
@@ -296,6 +298,7 @@ pub(crate) fn kept_parts(changes: &TableChanges) -> TableChanges {
     undo,
     inputs_checked_at,
     unassigned,
+    fixups,
     archived,
     unapplied,
     landed,
@@ -323,6 +326,7 @@ pub(crate) fn kept_parts(changes: &TableChanges) -> TableChanges {
     undo: undo.clone(),
     inputs_checked_at: *inputs_checked_at,
     unassigned: unassigned.clone(),
+    fixups: fixups.clone(),
     archived: archived.clone(),
     unapplied: unapplied.clone(),
     landed: landed.clone(),
@@ -561,6 +565,7 @@ pub(crate) fn changes(last: &RepositoryView, now: Now<'_>) -> TableChanges {
     undo: (last.undo.as_ref() != now.undo).then(|| now.undo.cloned()),
     inputs_checked_at: (last.inputs_checked_at != now.inputs_checked_at).then_some(now.inputs_checked_at),
     unassigned: changed_commits(&last.sections.unassigned, &now.sections.unassigned),
+    fixups: changed(&last.sections.fixups, &now.sections.fixups),
     archived: (archived_changes != ArchivedChanges::default()).then_some(archived_changes),
     unapplied: changed(&last.sections.unapplied, &now.sections.unapplied),
     landed: changed(&last.sections.landed, &now.sections.landed),

@@ -27,7 +27,7 @@
  * (`onSessionFacts`: the review status of the main window); a fact is asked again with `refreshSessionFacts`.
  */
 import { Channel } from "@tauri-apps/api/core"
-import { isFixupCommit } from "@/lib/autosquash"
+import { NO_FIXUP_PLAN } from "@/lib/autosquash"
 import type {
   ActionState,
   ApiError,
@@ -711,6 +711,10 @@ function projectView(
   if (changes === null || changes.unassigned != null) {
     update.unassignedCommits = next.sections.unassigned
   }
+  // the plan of the fixups the sync of the table made, the frame's included
+  if (changes === null || changes.fixups != null) {
+    update.fixups = next.sections.fixups
+  }
   if (changes === null || changes.landed != null) {
     const { baseline, landing, landed } = next.sections.landed
     update.baselineStatus = baseline === null ? null : { repositoryPath, ...baseline }
@@ -741,11 +745,6 @@ function projectView(
   if (ended || (!running && changes === null)) {
     // a placeholder still waiting got no result, also after a failed run
     settleArchivedPlaceholders()
-    // the fixups of the table the run left, whoever asked it: this window, another, a rewrite of the engine; none of the
-    // frame of an earlier run, whose HEAD git may have moved since
-    if (!next.cached) {
-      void loadAutosquashPlan(repositoryPath)
-    }
   }
 }
 
@@ -1054,7 +1053,6 @@ function toStackBranch(update: StackBranchUpdate): StackBranch {
 
 /** Forgets the table of the session the window held: none of its branches shows under the next one's name */
 function resetTable(): void {
-  autosquashPlanRequest++
   requestError = null
   branchSyncStore.setState({
     isSyncing: false,
@@ -1073,8 +1071,7 @@ function resetTable(): void {
     rows: NO_ROWS,
     branches: {},
     unassignedCommits: [],
-    autosquashPlan: null,
-    autosquashPlanFailed: false,
+    fixups: NO_FIXUP_PLAN,
     baselineStatus: null,
     // unknown until a sync of the repository says (its default is on, in Rust): no plan is read before
     reviewExperimental: false,
@@ -1383,31 +1380,6 @@ function recordSynced(repositoryPath: string, took: number): void {
 /** The run a request made now is served by: the next one to start (a run in flight serves it with its follow-up) */
 export function nextRunNumber(): number {
   return runCount + 1
-}
-
-let autosquashPlanRequest = 0
-
-/** Loads the plan only if a commit is a fixup: most syncs find none and need no extra git process */
-async function loadAutosquashPlan(repositoryPath: string): Promise<void> {
-  const request = ++autosquashPlanRequest
-  const { branches, unassignedCommits } = branchSyncStore.getState()
-  const hasFixups = unassignedCommits.some(isFixupCommit) || Object.values(branches).some(branch => branch.commits.some(isFixupCommit))
-  if (!hasFixups) {
-    branchSyncStore.setState({ autosquashPlan: null, autosquashPlanFailed: false })
-    return
-  }
-  branchSyncStore.setState({ autosquashPlanFailed: false })
-  const result = await commands.getAutosquashPlan({ repositoryPath })
-  // a later sync started its own request
-  if (request !== autosquashPlanRequest) {
-    return
-  }
-  if (result.status === "error") {
-    logError("Cannot read the plan of the fixups", result.error)
-    branchSyncStore.setState({ autosquashPlan: null, autosquashPlanFailed: true })
-    return
-  }
-  branchSyncStore.setState({ autosquashPlan: result.data })
 }
 
 /** The parts of the view a row reads by the key of its subject (a branch, `stack:<root>` the whole stack), by name */

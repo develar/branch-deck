@@ -1,3 +1,5 @@
+use crate::branch_table::BranchTable;
+use crate::derive::derive_budget_test::synced_facts;
 use crate::facts::FactResult;
 use crate::facts::FactStore;
 use crate::patch::{PatchRejected, apply_patch, diff_views};
@@ -9,10 +11,13 @@ use crate::table::{OperationPatch, TableState};
 use crate::warm_start::frame_of;
 use crate::warm_start::warm_start_test::{answered_facts, github, key, synced_state};
 use domain_types::actions::{ActionBlocker, ActionId, Availability};
+use domain_types::commit::SubjectParts;
+use domain_types::error::{ApiError, ErrorCode};
 use domain_types::fixtures::pull_request;
 use domain_types::landing::Subject;
 use domain_types::operation::{Intent, OperationId, OperationStep, Origin, Resource, RunningOperation};
 use domain_types::pull_request::PullRequestsResult;
+use domain_types::rewrite::{AutosquashPlan, FixupKind, PlannedFixup, PlannedGroup};
 use domain_types::session::{BranchChange, BranchRemote, FactState, RepositoryView, SyncState, SyncStep, TableChanges, Version, ViewPatch};
 use domain_types::{BranchSyncStatus, CommitSyncStatus, ProgressReporter, SyncEvent};
 use git_executor::git_command_executor::GitCommandExecutor;
@@ -382,6 +387,82 @@ fn the_pull_request_of_a_stack_that_is_no_more_closes_and_waits_for_the_first_sy
     close(&View::seeded(2, &seeded, &seeded_facts).snapshot()),
     Some(Availability::Disabled { reason: ActionBlocker::Cached })
   );
+}
+
+/// The plan of a fixup of `auth`'s `a1`: its fixup `a2`
+fn auth_fixups() -> AutosquashPlan {
+  AutosquashPlan {
+    groups: vec![PlannedGroup {
+      target: "a1".to_owned(),
+      target_subject: "(auth) Add login".to_owned(),
+      target_parts: SubjectParts::default(),
+      branch: Some("auth".to_owned()),
+      folded: vec![PlannedFixup {
+        commit_id: "a2".to_owned(),
+        subject: "fixup! (auth) Add login".to_owned(),
+        subject_parts: SubjectParts::default(),
+        kind: FixupKind::Fixup,
+      }],
+    }],
+    orphans: Vec::new(),
+  }
+}
+
+/// Whether the view offers Squash Fixups of `branch`
+fn offers_squash(view: &RepositoryView, branch: &str) -> bool {
+  let actions = view.actions.get(branch).unwrap_or_else(|| panic!("no actions of {branch}: {:?}", view.actions.keys()));
+  actions.iter().any(|action| action.id == ActionId::SquashFixups)
+}
+
+/// The plan of the fixups is a section of the table the sync that planned it commits: its patch carries it, a window
+/// that catches up from a seed gets it, the frame keeps it, a sync without fixups clears it; Squash Fixups is offered
+/// only of the branch a fixup folds into
+#[test]
+fn the_plan_of_the_fixups_comes_with_the_table_of_each_sync_and_its_frame() {
+  let mut state = TableState::with_prefix("user");
+  // the steps of the rows, which the actions are offered by, read the table of the sync
+  let facts = synced_facts(&BranchTable::default());
+  let mut view = View::new(3);
+  run_sync(&mut state, sync_events(CommitSyncStatus::Created, BranchSyncStatus::Created));
+  view.diff(&state, &facts).unwrap();
+  let before = view.snapshot();
+  assert!(!offers_squash(&before, "auth"));
+
+  let mut events = sync_events(CommitSyncStatus::Unchanged, BranchSyncStatus::Unchanged);
+  events.insert(1, SyncEvent::Fixups { plan: auth_fixups() });
+  run_sync(&mut state, events);
+  let patch = view.diff(&state, &facts).unwrap();
+  assert_eq!(patch.changes.fixups, Some(auth_fixups()));
+  let planned = view.snapshot();
+  assert_eq!(planned.sections.fixups, auth_fixups());
+  assert!(offers_squash(&planned, "auth"));
+  assert!(!offers_squash(&planned, "ui"));
+  // the catch-up of a window that holds the view before brings the plan
+  let catch_up = diff_views(&before, &planned);
+  let mut window = before;
+  apply_patch(&mut window, catch_up).unwrap();
+  assert_eq!(window.sections.fixups, auth_fixups());
+
+  // the frame of the table seeds the plan, the rows of the next start show it before their first sync
+  let (seeded, seeded_facts) = frame_of(&key(), None, &state, &facts).seed();
+  let start = View::seeded(4, &seeded, &seeded_facts).snapshot();
+  assert_eq!(start.sections.fixups, auth_fixups());
+  assert!(offers_squash(&start, "auth"));
+
+  // a failed sync restores the plan of the table before it
+  state.begin_sync();
+  state.apply(grouping(vec![grouped("auth", &["a3", "a2", "a1"])]));
+  state.apply(SyncEvent::Fixups { plan: AutosquashPlan::default() });
+  state.finish_sync(Err(ApiError::new(ErrorCode::Internal, "the sync failed")));
+  assert_eq!(state.parts.sections.fixups, auth_fixups());
+
+  // a sync that finds no fixup sends the empty plan, which clears it
+  let mut events = sync_events(CommitSyncStatus::Unchanged, BranchSyncStatus::Unchanged);
+  events.insert(1, SyncEvent::Fixups { plan: AutosquashPlan::default() });
+  run_sync(&mut state, events);
+  let patch = view.diff(&state, &facts).unwrap();
+  assert_eq!(patch.changes.fixups, Some(AutosquashPlan::default()));
+  assert!(!offers_squash(&view.snapshot(), "auth"));
 }
 
 /// The patch between two views of a session brings the one to the other, the parts that went included; the views

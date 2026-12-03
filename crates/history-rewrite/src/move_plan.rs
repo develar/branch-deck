@@ -33,7 +33,7 @@ pub(crate) fn move_target(name: &str) -> MoveTarget {
 /// their key. The fixups of a moved commit move with it
 pub fn plan_move(snapshot: &Snapshot, ids: &[String], target: Option<&str>) -> Result<RegroupPlan, RegroupError> {
   let mut moved = resolve_ids(snapshot, ids)?;
-  let autosquash = plan_autosquash(snapshot.head.clone(), &snapshot.commits, &snapshot.grouping);
+  let autosquash = plan_autosquash(&snapshot.commits, &snapshot.grouping);
   let fixups: Vec<String> = autosquash
     .groups
     .iter()

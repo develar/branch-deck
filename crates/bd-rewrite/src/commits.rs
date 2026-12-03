@@ -8,8 +8,9 @@ use clap::builder::RangedU64ValueParser;
 use commit_clustering::areas::{DEFAULT_AREA_DEPTH, DirLines, top_areas};
 use domain_types::commit::Commit;
 use domain_types::error::ErrorCode;
+use domain_types::rewrite::FixupKind;
 use git_ops::generated::generated_paths;
-use history_rewrite::autosquash::{FixupKind, plan_autosquash};
+use history_rewrite::autosquash::{fixup_kind, plan_autosquash};
 use history_rewrite::commit_grouper::GroupingInputs;
 use history_rewrite::commit_ids::{ResolvedIds, resolve_commit_ids};
 use history_rewrite::move_commits::with_branch_prefix;
@@ -19,7 +20,7 @@ use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use sync_core::config_snapshot::SymbolMode;
 use sync_core::grouping::BranchGrouping;
-use sync_utils::commit_subject::{AUTOSQUASH_MARKERS, autosquash_subject, parse_subject};
+use sync_utils::commit_subject::{autosquash_subject, parse_subject};
 use sync_utils::issue_pattern::find_issue_number;
 use trial_check::dependencies::{Dependency, compute_dependencies, connected_components, with_symbols};
 use trial_check::diff_scan::{CommitDiff, read_commit_diffs_cached};
@@ -368,7 +369,7 @@ impl Reading {
     let scope = Scope::of(args, &grouping.commit_ids)?;
     // the dependencies need every commit, whatever the scope
     let diffs = read_linked_diffs(context, &grouping.commit_ids, args.include_generated, args.files)?;
-    let fixups = fixup_targets(&head, &ordered_commits(&grouping), &grouping.grouping);
+    let fixups = fixup_targets(&ordered_commits(&grouping), &grouping.grouping);
     // the symbol setting of the command's config, which named the prefix already
     let symbols = match context.config()?.symbol_mode()? {
       SymbolMode::Off => None,
@@ -602,21 +603,17 @@ fn brief_subject(subject: &str, group: Option<&str>) -> String {
 }
 
 /// Fixup commit id -> its kind and the target `plan_autosquash` resolves, `None` for an orphan
-pub(crate) fn fixup_targets(head: &str, ordered: &[(&Commit, Option<&str>)], grouping: &GroupingInputs) -> HashMap<String, (FixupKind, Option<String>)> {
-  let commits: Vec<Commit> = ordered.iter().map(|(commit, _)| (*commit).clone()).collect();
-  let plan = plan_autosquash(head.to_string(), &commits, grouping);
+pub(crate) fn fixup_targets(ordered: &[(&Commit, Option<&str>)], grouping: &GroupingInputs) -> HashMap<String, (FixupKind, Option<String>)> {
+  let commits: Vec<&Commit> = ordered.iter().map(|(commit, _)| *commit).collect();
+  let plan = plan_autosquash(&commits, grouping);
   let mut targets: HashMap<String, (FixupKind, Option<String>)> = plan
     .groups
     .into_iter()
     .flat_map(|group| group.folded.into_iter().map(move |fixup| (fixup.commit_id, (fixup.kind, Some(group.target.clone())))))
     .collect();
   for orphan in plan.orphans {
-    // the first marker decides the kind, in the order of `AUTOSQUASH_MARKERS`
-    let kind = AUTOSQUASH_MARKERS
-      .iter()
-      .position(|marker| orphan.subject.starts_with(marker))
-      .map(|index| [FixupKind::Fixup, FixupKind::Squash, FixupKind::Amend][index]);
-    if let Some(kind) = kind {
+    // the first marker decides the kind, before or after a prefix
+    if let Some(kind) = fixup_kind(&orphan.subject) {
       targets.insert(orphan.commit_id, (kind, None));
     }
   }

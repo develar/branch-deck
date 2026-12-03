@@ -1054,8 +1054,8 @@ branch at the commit it was pushed up to.
   duration (`scripts/e2e-steps.mjs` reads it)
 - **Under load** (load average 80, several checkouts running e2e and cargo): a command takes seconds, so a test waits
   for the event a state comes with, never for one assertion to span two of them. A rewrite (move, rename, reword,
-  squash, stack, undo) shows its result with the sync it starts: `runAndWaitForSync` (`data-sync-count`). What loads
-  after a sync shows with its own element: the autosquash plan with the fixup count of a row. Sync is enabled while
+  squash, stack, undo) shows its result with the sync it starts: `runAndWaitForSync` (`data-sync-count`). What comes
+  with the table shows with its own element: the plan of the fixups with the fixup count of a row. Sync is enabled while
   the branch prefix still loads: the "Ready to Sync" card says it is loaded. The unassigned commits card above the
   table renders with the rows (a lazy chunk of it once came seconds later under load and moved the rows away from
   the pointer of a hover). A rest on a row (`restOnBranchRow`) waits for the facts of the steps first: the last answer

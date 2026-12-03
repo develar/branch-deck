@@ -6,8 +6,8 @@ use crate::commit_grouper::GroupingInputs;
 use crate::repository_lock::{Prepared, RewriteOptions, Witness};
 use crate::snapshot::{CommitsAhead, read_grouping_inputs};
 use anyhow::{Result, anyhow, bail};
-use domain_types::commit::{Commit, SubjectParts};
-use domain_types::rewrite::{AutosquashScope, OrphanFixup, SquashFixupsResult, SquashedTarget};
+use domain_types::commit::Commit;
+use domain_types::rewrite::{AutosquashPlan, AutosquashScope, FixupKind, OrphanFixup, PlannedFixup, PlannedGroup, SquashFixupsResult, SquashedTarget};
 use git_executor::git_command_executor::GitCommandExecutor;
 use git_ops::autosquash_targets::{FixupTarget, fixup_targets};
 use git_ops::commit_signing::{Signing, commit_signing};
@@ -18,78 +18,30 @@ use git_ops::revs::{checked_out_branch, short_id, with_dirs_of};
 use git_ops::rewrite_guard::HeadMoved;
 use git_ops::rewrite_plan::{IfEmpty, PreparedRewrite};
 use git_ops::squash_commits::{SquashGroup, SquashMessage, prepare_squash};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
+use std::borrow::Borrow;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use sync_utils::commit_subject::first_marker;
 use tracing::{info, instrument};
 
-/// How a commit is squashed into its target; the first marker of the subject decides (`fixup! squash! X` is a fixup)
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
-pub enum FixupKind {
-  /// `fixup!`: the target keeps its message
-  Fixup,
-  /// `squash!`: the body of the squash commit is appended to the target's message
-  Squash,
-  /// `amend!`: the body of the amend commit replaces the target's message
-  Amend,
+/// How a commit with this subject is squashed into its target; `None` for a commit that is not a fixup
+#[must_use]
+pub fn fixup_kind(subject: &str) -> Option<FixupKind> {
+  Some([FixupKind::Fixup, FixupKind::Squash, FixupKind::Amend][first_marker(subject)?])
 }
 
-impl FixupKind {
-  pub(crate) fn of(subject: &str) -> Option<Self> {
-    Some([Self::Fixup, Self::Squash, Self::Amend][first_marker(subject)?])
-  }
-}
-
-/// A commit folded into its target
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
-#[serde(rename_all = "camelCase")]
-pub struct PlannedFixup {
-  pub commit_id: String,
-  pub subject: String,
-  /// The parts of `subject` the page shows (`Commit::subject_parts`)
-  pub subject_parts: SubjectParts,
-  pub kind: FixupKind,
-}
-
-/// The fixups of one target, oldest first
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
-#[serde(rename_all = "camelCase")]
-pub struct PlannedGroup {
-  pub target: String,
-  pub target_subject: String,
-  /// The parts of `target_subject` the page shows (`Commit::subject_parts`)
-  pub target_parts: SubjectParts,
-  /// The virtual branch the target is grouped into; `None` for an unassigned target
-  pub branch: Option<String>,
-  pub folded: Vec<PlannedFixup>,
-}
-
-/// What squashing the fixups of a range does, with the HEAD it was computed for
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
-#[serde(rename_all = "camelCase")]
-pub struct AutosquashPlan {
-  pub head: String,
-  /// Ordered by the target, oldest first
-  pub groups: Vec<PlannedGroup>,
-  pub orphans: Vec<OrphanFixup>,
-}
-
-/// Plans squashing every fixup of `commits` (oldest first, ending at `head`) into its target, with git's rules
+/// Plans squashing every fixup of `commits` (oldest first) into its target, with git's rules
 /// (`git_ops::autosquash_targets::fixup_targets`). Prefixes agree when they name the same branch, and the branches are
 /// the leaves. The branches follow the issue groups of `grouping` too.
 #[must_use]
-pub fn plan_autosquash(head: String, commits: &[Commit], grouping: &GroupingInputs) -> AutosquashPlan {
+pub fn plan_autosquash<C: Borrow<Commit>>(commits: &[C], grouping: &GroupingInputs) -> AutosquashPlan {
   let branch_of = |subject: &str| grouping.branch_of(subject);
   let resolutions = fixup_targets(commits);
 
   // by target position, so the groups come out oldest target first
   let mut groups: BTreeMap<usize, PlannedGroup> = BTreeMap::new();
   let mut orphans = Vec::new();
-  for (commit, resolution) in commits.iter().zip(&resolutions) {
+  for (commit, resolution) in commits.iter().map(Borrow::<Commit>::borrow).zip(&resolutions) {
     match *resolution {
       FixupTarget::Commit => {}
       FixupTarget::Orphan => orphans.push(OrphanFixup {
@@ -99,24 +51,26 @@ pub fn plan_autosquash(head: String, commits: &[Commit], grouping: &GroupingInpu
         branch: branch_of(&commit.subject),
       }),
       FixupTarget::Fixup(target) => {
-        let group = groups.entry(target).or_insert_with(|| PlannedGroup {
-          target: commits[target].id.clone(),
-          target_subject: commits[target].subject.clone(),
-          target_parts: commits[target].subject_parts.clone(),
-          branch: branch_of(&commits[target].subject),
-          folded: Vec::new(),
+        let group = groups.entry(target).or_insert_with(|| {
+          let target: &Commit = commits[target].borrow();
+          PlannedGroup {
+            target: target.id.clone(),
+            target_subject: target.subject.clone(),
+            target_parts: target.subject_parts.clone(),
+            branch: branch_of(&target.subject),
+            folded: Vec::new(),
+          }
         });
         group.folded.push(PlannedFixup {
           commit_id: commit.id.clone(),
           subject: commit.subject.clone(),
           subject_parts: commit.subject_parts.clone(),
-          kind: FixupKind::of(&commit.subject).expect("a fixup has a marker"),
+          kind: fixup_kind(&commit.subject).expect("a fixup has a marker"),
         });
       }
     }
   }
   AutosquashPlan {
-    head,
     groups: groups.into_values().collect(),
     orphans,
   }
@@ -158,13 +112,6 @@ fn message_body(message: &str) -> &str {
     body = rest;
   }
   body.trim_end()
-}
-
-#[derive(Debug, Deserialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
-#[serde(rename_all = "camelCase")]
-pub struct GetAutosquashPlanParams {
-  pub repository_path: String,
 }
 
 /// What `squash_fixup_commits_core` squashes; the HEAD it expects, if any, is the one of its `RewriteOptions`
@@ -212,7 +159,13 @@ impl FoldRange {
 
   #[must_use]
   pub fn plan(&self) -> AutosquashPlan {
-    plan_autosquash(self.head.clone(), &self.commits, &self.grouping)
+    plan_autosquash(&self.commits, &self.grouping)
+  }
+
+  /// The HEAD the range ends at
+  #[must_use]
+  pub fn head(&self) -> &str {
+    &self.head
   }
 
   /// The branch of every commit of the range, named as the plan names them
@@ -220,12 +173,6 @@ impl FoldRange {
   pub fn branches(&self) -> BTreeSet<String> {
     self.commits.iter().filter_map(|commit| self.grouping.branch_of(&commit.subject)).collect()
   }
-}
-
-/// The fixups of the commits ahead of the baseline and where they go
-#[instrument(skip(git_executor))]
-pub fn get_autosquash_plan_core(git_executor: &GitCommandExecutor, repository_path: &str) -> Result<AutosquashPlan> {
-  Ok(FoldRange::read(git_executor, repository_path)?.plan())
 }
 
 /// Squashes the fixups of `scope` into their targets in one history rewrite that keeps HEAD's tree, so the index and
@@ -343,8 +290,8 @@ fn prepare_fold(git_executor: &GitCommandExecutor, params: &SquashFixupsParams, 
   if let Some(newest) = commits.last().filter(|newest| newest.id != head) {
     return Err(head_moved(&newest.id));
   }
-  let plan = plan_autosquash(head.clone(), &commits, &grouping);
-  let (groups, orphans) = select_scope(plan, &params.scope)?;
+  let plan = plan_autosquash(&commits, &grouping);
+  let (groups, orphans) = select_scope(plan, &head, &params.scope)?;
   // down to the oldest target: the history the squash replays, which must end at that HEAD too
   let rewritten: Vec<&str> = groups
     .iter()
@@ -396,8 +343,8 @@ const fn is_utf8(encoding: &str) -> bool {
 }
 
 /// The groups and orphans of `scope`; refused if nothing would be squashed (`NothingToSquash`)
-fn select_scope(plan: AutosquashPlan, scope: &AutosquashScope) -> Result<(Vec<PlannedGroup>, Vec<OrphanFixup>)> {
-  let AutosquashPlan { head, groups, orphans } = plan;
+fn select_scope(plan: AutosquashPlan, head: &str, scope: &AutosquashScope) -> Result<(Vec<PlannedGroup>, Vec<OrphanFixup>)> {
+  let AutosquashPlan { groups, orphans } = plan;
   let (groups, orphans): (Vec<PlannedGroup>, Vec<OrphanFixup>) = match scope {
     AutosquashScope::All => (groups, orphans),
     AutosquashScope::Branch(name) => (
@@ -423,7 +370,7 @@ fn select_scope(plan: AutosquashPlan, scope: &AutosquashScope) -> Result<(Vec<Pl
     }
   };
   if groups.is_empty() {
-    return Err(anyhow::Error::new(NothingToSquash { head, orphans }));
+    return Err(anyhow::Error::new(NothingToSquash { head: head.to_string(), orphans }));
   }
   Ok((groups, orphans))
 }

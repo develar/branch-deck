@@ -2,8 +2,7 @@
 // applies the patches of the session it subscribed to, and asks a sync of it
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import { internalError } from "@/lib/api-error"
-import { commands } from "@/lib/bindings"
-import type { AuthStatus, Fact, News, RepositoryLink, RunningOperation, StackBranchUpdate, TableChanges, Version } from "@/lib/bindings"
+import type { AuthStatus, AutosquashPlan, Fact, News, RepositoryLink, RunningOperation, StackBranchUpdate, TableChanges, Version } from "@/lib/bindings"
 import { toRemoteStatus } from "@/lib/remote-status"
 import { resetDemand } from "@/model/demand"
 import { applyViewPatch } from "@/model/patch"
@@ -373,22 +372,13 @@ describe("the warm start", () => {
     const seed = seedOf("a")
     fakeSessions.seed("/repo", seed)
     fakeSessions.holdSubscriptions = true
-    const plans = vi.spyOn(commands, "getAutosquashPlan")
     adoptCachedModel({ repositoryPath: "/repo", view: seed })
     expect(branchSyncStore.getState()).toMatchObject({ branchOrder: ["a"], cached: true, syncedRepositoryPath: null, viewVersion: seed.version })
     expect(fakeSessions.subscribeCalls).toEqual([{ repositoryPath: "/repo", have: seed.version }])
-    // the frame of an earlier run: no plan of its fixups, whose HEAD git may have moved since
-    expect(plans).not.toHaveBeenCalled()
     archived.settled = 0
 
     // the first sync commits before the subscription answers: its patch waits for the catch-up, which it is part of
-    const changes = grouping("a", "b")
-    const fixup = fakeCommit("b")
-    const committed = fakeSessions.send("/repo", {
-      ...changes,
-      branches: { ...changes.branches, b: { ...changes.branches!.b, commits: [{ ...fixup, subjectParts: { ...fixup.subjectParts, autosquash: "fixup!" } }] } },
-      cached: false,
-    })
+    const committed = fakeSessions.send("/repo", { ...grouping("a", "b"), cached: false })
     expect(branchSyncStore.getState().branchOrder).toEqual(["a"])
     fakeSessions.releaseSubscriptions()
     await whenSessionReady()
@@ -400,7 +390,6 @@ describe("the warm start", () => {
     // (`record_synced` of Rust): the window writes nothing of a run it did not ask
     expect(syncRecords).toEqual([])
     expect(archived.settled).toBe(1)
-    expect(plans).toHaveBeenCalledWith({ repositoryPath: "/repo" })
   })
 
   it("ends the first sync once: a reload that installs the seed again after its end catches up from it and ends no run", async () => {
@@ -424,6 +413,38 @@ describe("the warm start", () => {
     expect(table.getState()).toMatchObject({ branchOrder: ["a", "b"], cached: false, syncedRepositoryPath: "/repo", syncCount: 0 })
     expect(fakeSessions.snapshotCalls).toEqual([])
     reloaded.closeSession()
+  })
+
+  it("keeps the plan of the fixups of the table after a reload that ends no run: it comes with the catch-up from the seed", async () => {
+    const seed = seedOf("a")
+    fakeSessions.seed("/repo", seed)
+    adoptCachedModel({ repositoryPath: "/repo", view: seed })
+    await whenSessionReady()
+    const target = fakeCommit("b")
+    const fixups: AutosquashPlan = {
+      groups: [
+        {
+          target: target.originalHash,
+          targetSubject: target.strippedSubject,
+          targetParts: target.subjectParts,
+          branch: "b",
+          folded: [{ commitId: "b-fixup", subject: `fixup! ${target.strippedSubject}`, subjectParts: { ...target.subjectParts, autosquash: "fixup! " }, kind: "Fixup" }],
+        },
+      ],
+      orphans: [],
+    }
+    await send({ ...grouping("a", "b"), fixups, cached: false })
+    expect(branchSyncStore.getState().fixups).toEqual(fixups)
+
+    // a reload: the modules of the page afresh, the same seed, whose frame has no fixups
+    closeSession()
+    vi.resetModules()
+    const [page, { branchSyncStore: reloadedTable }] = await Promise.all([import("@/model/store"), import("@/stores/branch-sync")])
+    page.adoptCachedModel({ repositoryPath: "/repo", view: seed })
+    expect(reloadedTable.getState().fixups).toEqual({ groups: [], orphans: [] })
+    await page.whenSessionReady()
+    expect(reloadedTable.getState()).toMatchObject({ branchOrder: ["a", "b"], cached: false, syncCount: 0, fixups })
+    page.closeSession()
   })
 
   it("ends the first sync in a reload of a window whose page went away as the table of that sync came", async () => {

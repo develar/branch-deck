@@ -81,6 +81,7 @@ fn folded(context: &RepoContext, args: &FoldArgs) -> Result<FoldOutput, CliError
   let current_branch = ensure_guards(context)?;
   let range = FoldRange::read(&context.git, &context.repository)?;
   let plan = range.plan();
+  let head = range.head().to_string();
   if let Some(branch) = args.branch.as_ref().filter(|branch| !range.branches().contains(*branch)) {
     return Err(CliError::new(
       ErrorCode::UnknownBranch,
@@ -89,7 +90,7 @@ fn folded(context: &RepoContext, args: &FoldArgs) -> Result<FoldOutput, CliError
   }
   // also a dry run is refused on another HEAD; the core checks it again, and once more under the lock when HEAD moved
   // before it took the lock
-  ensure_expected_head(args.expect_head.as_deref(), &plan.head, || current_branch).map_err(|moved| head_moved(&moved))?;
+  ensure_expected_head(args.expect_head.as_deref(), &head, || current_branch).map_err(|moved| head_moved(&moved))?;
   let in_scope = |branch: &Option<String>| args.branch.as_ref().is_none_or(|name| branch.as_ref() == Some(name));
   let groups: Vec<Folded<'_>> = plan
     .groups
@@ -110,7 +111,7 @@ fn folded(context: &RepoContext, args: &FoldArgs) -> Result<FoldOutput, CliError
     .map(|orphan| orphan.commit_id.as_str())
     .collect();
   if groups.is_empty() {
-    return Ok(fold_output(context, args.dry_run, (&plan.head, &plan.head), &groups, &orphans));
+    return Ok(fold_output(context, args.dry_run, (&head, &head), &groups, &orphans));
   }
 
   let params = SquashFixupsParams {
@@ -132,7 +133,7 @@ fn folded(context: &RepoContext, args: &FoldArgs) -> Result<FoldOutput, CliError
         ..group
       })
       .collect();
-    return Ok(fold_output(context, true, (&plan.head, &plan.head), &groups, &orphans));
+    return Ok(fold_output(context, true, (&head, &head), &groups, &orphans));
   }
   let result = match squash_fixup_commits_on(&context.git, &params, &options, Some(range)) {
     Ok(result) => result,

@@ -4,6 +4,7 @@
 
 use domain_types::commit::Commit;
 use domain_types::stack::leaf_of;
+use std::borrow::Borrow;
 use std::collections::HashMap;
 use sync_utils::commit_subject::{autosquash_subject, first_marker, parse_subject};
 
@@ -28,11 +29,11 @@ pub enum FixupTarget {
 /// A fixup of a fixup (by hash) goes to the final target. A fixup without a target is an orphan. Prefixes agree when
 /// they name the same branch, so `fixup! (login) X` and `(login) fixup! X` find `(auth/login) X`.
 #[must_use]
-pub fn fixup_targets(commits: &[Commit]) -> Vec<FixupTarget> {
+pub fn fixup_targets<C: Borrow<Commit>>(commits: &[C]) -> Vec<FixupTarget> {
   let mut resolutions: Vec<FixupTarget> = Vec::with_capacity(commits.len());
   // full subject -> oldest position
   let mut by_subject: HashMap<&str, usize> = HashMap::new();
-  for (index, commit) in commits.iter().enumerate() {
+  for (index, commit) in commits.iter().map(Borrow::<Commit>::borrow).enumerate() {
     let resolution = match first_marker(&commit.subject) {
       None => FixupTarget::Commit,
       Some(_) => match find_target(commits, &by_subject, index) {
@@ -78,8 +79,8 @@ pub fn fixups_by_target<'a>(local: &'a [Commit], keep: impl Fn(&str) -> bool) ->
 }
 
 /// The position of the target of the fixup at `index`, among the older commits
-fn find_target(commits: &[Commit], by_subject: &HashMap<&str, usize>, index: usize) -> Option<usize> {
-  let fixup = autosquash_subject(&commits[index].subject)?;
+fn find_target<C: Borrow<Commit>>(commits: &[C], by_subject: &HashMap<&str, usize>, index: usize) -> Option<usize> {
+  let fixup = autosquash_subject(&Borrow::<Commit>::borrow(&commits[index]).subject)?;
   let wanted = fixup.names.as_ref();
   let parsed = parse_subject(wanted);
   if wanted.is_empty() {
@@ -92,7 +93,11 @@ fn find_target(commits: &[Commit], by_subject: &HashMap<&str, usize>, index: usi
   let older = &commits[..index];
   if fixup.after_markers.len() >= 4 && fixup.after_markers.bytes().all(|b| b.is_ascii_hexdigit()) {
     let wanted_id = fixup.after_markers.to_ascii_lowercase();
-    let mut matches = older.iter().enumerate().filter(|(_, commit)| commit.id.starts_with(&wanted_id));
+    let mut matches = older
+      .iter()
+      .map(Borrow::<Commit>::borrow)
+      .enumerate()
+      .filter(|(_, commit)| commit.id.starts_with(&wanted_id));
     if let (Some((target, _)), None) = (matches.next(), matches.next()) {
       return Some(target);
     }
@@ -102,9 +107,10 @@ fn find_target(commits: &[Commit], by_subject: &HashMap<&str, usize>, index: usi
   let candidates = || {
     older
       .iter()
+      .map(Borrow::<Commit>::borrow)
       .enumerate()
       .map(|(position, commit)| (position, parse_subject(&commit.subject)))
-      .filter(|(position, _)| autosquash_subject(&older[*position].subject).is_none())
+      .filter(|(position, _)| autosquash_subject(&Borrow::<Commit>::borrow(&older[*position]).subject).is_none())
   };
   let prefixes_agree = |candidate: Option<&str>| {
     parsed
@@ -116,7 +122,8 @@ fn find_target(commits: &[Commit], by_subject: &HashMap<&str, usize>, index: usi
   }
   candidates()
     .find(|&(position, ref candidate)| {
-      older[position].subject.starts_with(wanted) || (!parsed.rest.is_empty() && prefixes_agree(candidate.prefix) && candidate.rest.starts_with(parsed.rest))
+      Borrow::<Commit>::borrow(&older[position]).subject.starts_with(wanted)
+        || (!parsed.rest.is_empty() && prefixes_agree(candidate.prefix) && candidate.rest.starts_with(parsed.rest))
     })
     .map(|(target, _)| target)
 }

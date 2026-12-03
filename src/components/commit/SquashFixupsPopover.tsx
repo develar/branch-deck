@@ -1,20 +1,17 @@
-import { useEffect, useState } from "react"
+import { useState } from "react"
 import { CombineIcon, CornerDownRightIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { PopoverDescription, PopoverTitle } from "@/components/ui/popover"
 import { Spinner } from "@/components/ui/spinner"
 import { LinkedText } from "@/components/commit/LinkedText"
 import { LockWaitNotice } from "@/components/shared/LockWaitNotice"
-import { squashFixups, squashFixupsSurface } from "@/hooks/useSquashFixups"
-import { describeSquashFixups, formatFixupCount, getAutosquashScope, getFixupMarker, getListFixups, getOrphanSubject } from "@/lib/autosquash"
+import { squashFixups, squashFixupsSurface, useListFixups } from "@/hooks/useSquashFixups"
+import { describeSquashFixups, formatFixupCount, getAutosquashScope, getFixupMarker, getOrphanSubject } from "@/lib/autosquash"
 import type { ListFixups } from "@/lib/autosquash"
-import type { AutosquashPlan, PlannedGroup } from "@/lib/bindings"
-import { commands } from "@/lib/bindings"
-import { notifyError } from "@/lib/errors"
+import type { PlannedGroup } from "@/lib/bindings"
 import { UNASSIGNED_SOURCE } from "@/stores/commit-move"
 import { useIndicatorClaim, useSurfaceBusy } from "@/stores/indicators"
 import { withRowProgress } from "@/stores/inline-row-action"
-import { getSelectedProject } from "@/stores/repository"
 
 export interface SquashFixupsPopoverProps {
   /** The branch whose fixups are squashed; null for the unassigned commits */
@@ -24,46 +21,26 @@ export interface SquashFixupsPopoverProps {
 
 /**
  * Confirmation of squashing the fixups of a list: each target with the fixups folded into it, then the fixups without a
- * target, which stay. The plan is read again when it opens, and the squash is refused if the branch moved since.
+ * target, which stay, as the plan of the table the window shows has them (the sync that grouped it planned them). The
+ * squash plans them again on HEAD as it reads it and is refused if the branch moved past the table the request names.
  * The squash runs as an operation of the list started here (the popover stays open with its spinner meanwhile), then
  * closes it.
  */
 export function SquashFixupsPopover({ branch, onClose }: SquashFixupsPopoverProps) {
-  const [plan, setPlan] = useState<AutosquashPlan | null>(null)
   const key = branch ?? UNASSIGNED_SOURCE
   const surface = squashFixupsSurface(key)
   useIndicatorClaim(surface)
   const isSquashing = useSurfaceBusy(surface) !== null
-  useEffect(() => {
-    let cancelled = false
-    void commands.getAutosquashPlan({ repositoryPath: getSelectedProject()?.path ?? "" }).then(result => {
-      if (cancelled) {
-        return
-      }
-      if (result.status === "ok") {
-        setPlan(result.data)
-      } else {
-        notifyError("Cannot list the fixups", result.error)
-        onClose()
-      }
-    })
-    return () => {
-      cancelled = true
-    }
-  }, [onClose])
+  const live = useListFixups(branch)
+  // the fixups the press confirmed stay while their squash runs: its table comes before the popover closes
+  const [confirmed, setConfirmed] = useState<ListFixups | null>(null)
+  const fixups = confirmed ?? live
 
-  if (plan === null) {
-    return (
-      <div className="flex items-center gap-2 text-xs text-muted-foreground">
-        <Spinner className="size-3" />
-        Reading the fixups…
-      </div>
-    )
-  }
-
-  const fixups: ListFixups = getListFixups(plan, branch)
   // closes the popover after a failure too: the plan it shows is stale
-  const squash = () => void withRowProgress(key, () => squashFixups(getAutosquashScope(branch), { surface }))
+  const squash = () => {
+    setConfirmed(live)
+    void withRowProgress(key, () => squashFixups(getAutosquashScope(branch), { surface }))
+  }
   const description = describeSquashFixups(fixups.count)
   return (
     <>

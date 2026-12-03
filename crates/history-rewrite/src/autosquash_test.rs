@@ -1,7 +1,4 @@
-use crate::autosquash::{
-  AutosquashPlan, FixupKind, NothingToSquash, PlannedFixup, PlannedGroup, SquashFixupsParams, build_fixup_message, check_fold, get_autosquash_plan_core, plan_autosquash,
-  squash_fixup_commits_core,
-};
+use crate::autosquash::{FoldRange, NothingToSquash, SquashFixupsParams, build_fixup_message, check_fold, plan_autosquash, squash_fixup_commits_core};
 use crate::commit_grouper::GroupingInputs;
 use crate::repository_lock::RewriteOptions;
 use crate::test_commit::commit;
@@ -9,7 +6,7 @@ use crate::test_commit::commit;
 #[cfg(unix)]
 use crate::test_commit::write_mapping_notes;
 use domain_types::commit::Commit;
-use domain_types::rewrite::{AutosquashScope, OrphanFixup, SquashFixupsResult};
+use domain_types::rewrite::{AutosquashPlan, AutosquashScope, FixupKind, OrphanFixup, PlannedFixup, PlannedGroup, SquashFixupsResult};
 use git_ops::rewrite_guard::HeadMoved;
 use pretty_assertions::assert_eq;
 use sync_utils::commit_subject::subject_parts;
@@ -36,7 +33,7 @@ fn summary(plan: &AutosquashPlan) -> (Vec<String>, Vec<&str>) {
 }
 
 fn plan(messages: &[&str]) -> (Vec<String>, Vec<String>) {
-  let plan = plan_autosquash("c-head".to_string(), &commits(messages), &GroupingInputs::default());
+  let plan = plan_autosquash(&commits(messages), &GroupingInputs::default());
   let (groups, orphans) = summary(&plan);
   (groups, orphans.into_iter().map(str::to_string).collect())
 }
@@ -48,7 +45,6 @@ fn groups(list: &[&str]) -> Vec<String> {
 #[test]
 fn matches_the_exact_subject_and_keeps_the_details() {
   let plan = plan_autosquash(
-    "head".to_string(),
     &commits(&[
       "(auth) Add login",
       "(docs) Document",
@@ -61,7 +57,6 @@ fn matches_the_exact_subject_and_keeps_the_details() {
   assert_eq!(
     plan,
     AutosquashPlan {
-      head: "head".to_string(),
       groups: vec![
         PlannedGroup {
           target: "c0".to_string(),
@@ -117,11 +112,7 @@ fn a_fixup_marker_after_the_prefix_names_the_prefixed_subject() {
 
 #[test]
 fn a_prefixed_fixup_strips_every_marker_and_takes_the_first_kind() {
-  let plan = plan_autosquash(
-    "head".to_string(),
-    &commits(&["(b) Add b", "(other) Other work", "(b) squash! amend! Add b"]),
-    &GroupingInputs::default(),
-  );
+  let plan = plan_autosquash(&commits(&["(b) Add b", "(other) Other work", "(b) squash! amend! Add b"]), &GroupingInputs::default());
   assert_eq!(summary(&plan), (groups(&["c0 <- c2"]), vec![]));
   assert_eq!(plan.groups[0].folded[0].kind, FixupKind::Squash);
 }
@@ -129,7 +120,7 @@ fn a_prefixed_fixup_strips_every_marker_and_takes_the_first_kind() {
 #[test]
 fn a_prefixed_fixup_names_a_hash_prefix_by_id() {
   let commits = vec![commit("abcd1234", "(b) Add b"), commit("ffff0000", "(b) fixup! ABCD1")];
-  let plan = plan_autosquash("head".to_string(), &commits, &GroupingInputs::default());
+  let plan = plan_autosquash(&commits, &GroupingInputs::default());
   assert_eq!(summary(&plan), (groups(&["abcd1234 <- ffff0000"]), vec![]));
 }
 
@@ -150,7 +141,7 @@ fn matches_a_unique_hash_prefix() {
     // too short
     commit("ffff3333", "fixup! abc"),
   ];
-  let plan = plan_autosquash("head".to_string(), &commits, &GroupingInputs::default());
+  let plan = plan_autosquash(&commits, &GroupingInputs::default());
   assert_eq!(summary(&plan), (groups(&["abcd1234 <- ffff1111", "abcd5678 <- ffff0000"]), vec!["ffff2222", "ffff3333"]));
 }
 
@@ -165,11 +156,7 @@ fn falls_back_to_a_subject_starting_with_the_text() {
 
 #[test]
 fn strips_every_marker_and_takes_the_kind_from_the_first() {
-  let plan = plan_autosquash(
-    "head".to_string(),
-    &commits(&["Add a", "fixup! fixup! Add a", "squash!  amend! Add a"]),
-    &GroupingInputs::default(),
-  );
+  let plan = plan_autosquash(&commits(&["Add a", "fixup! fixup! Add a", "squash!  amend! Add a"]), &GroupingInputs::default());
   let kinds: Vec<FixupKind> = plan.groups[0].folded.iter().map(|fixup| fixup.kind).collect();
   assert_eq!(summary(&plan), (groups(&["c0 <- c1, c2"]), vec![]));
   assert_eq!(kinds, [FixupKind::Fixup, FixupKind::Squash]);
@@ -179,16 +166,13 @@ fn strips_every_marker_and_takes_the_kind_from_the_first() {
 fn resolves_a_fixup_of_a_fixup_to_the_final_target() {
   let commits = vec![commit("aaaa0000", "Add a"), commit("bbbb0000", "fixup! Add a"), commit("cccc0000", "fixup! bbbb0000")];
   assert_eq!(
-    summary(&plan_autosquash("head".to_string(), &commits, &GroupingInputs::default())),
+    summary(&plan_autosquash(&commits, &GroupingInputs::default())),
     (groups(&["aaaa0000 <- bbbb0000, cccc0000"]), vec![])
   );
 
   // a fixup of an orphan has no target either
   let commits = vec![commit("aaaa0000", "fixup! Gone"), commit("bbbb0000", "fixup! aaaa0000")];
-  assert_eq!(
-    summary(&plan_autosquash("head".to_string(), &commits, &GroupingInputs::default())),
-    (vec![], vec!["aaaa0000", "bbbb0000"])
-  );
+  assert_eq!(summary(&plan_autosquash(&commits, &GroupingInputs::default())), (vec![], vec!["aaaa0000", "bbbb0000"]));
 }
 
 #[test]
@@ -201,7 +185,7 @@ fn orphans_a_fixup_without_an_older_target() {
   // the target is newer than the fixup
   assert_eq!(plan(&["fixup! Add a", "Add a"]), (vec![], groups(&["c0"])));
   // the target is not in the range
-  let outside = plan_autosquash("head".to_string(), &commits(&["Add b", "fixup! (auth) Add a"]), &GroupingInputs::default());
+  let outside = plan_autosquash(&commits(&["Add b", "fixup! (auth) Add a"]), &GroupingInputs::default());
   assert_eq!(
     outside.orphans,
     [OrphanFixup {
@@ -327,8 +311,9 @@ fn a_target_its_fixups_cancel_leaves_the_history_with_them() {
 #[test]
 fn squashes_interleaved_groups_in_one_rewrite() {
   let (test_repo, head) = interleaved_repo();
-  let plan = get_autosquash_plan_core(test_repo.git_executor(), &repo_path(&test_repo)).unwrap();
-  assert_eq!(plan.head, head);
+  let range = FoldRange::read(test_repo.git_executor(), &repo_path(&test_repo)).unwrap();
+  assert_eq!(range.head(), head);
+  let plan = range.plan();
   assert_eq!(plan.groups.len(), 2);
 
   let result = squash_fixups(&test_repo, &head, AutosquashScope::All).unwrap();
@@ -458,7 +443,7 @@ fn refuses_to_combine_messages_in_another_encoding() {
 }
 
 fn stacked_plan(messages: &[&str]) -> AutosquashPlan {
-  plan_autosquash("head".to_string(), &commits(messages), &GroupingInputs::default())
+  plan_autosquash(&commits(messages), &GroupingInputs::default())
 }
 
 #[test]
@@ -498,7 +483,7 @@ fn the_plan_matches_a_fixup_by_the_leaf_of_its_prefix() {
   test_repo.create_commit("(auth/login) Add form", "form.txt", "form");
   test_repo.create_commit("fixup! (login) Add form", "form.txt", "fixed form");
 
-  let plan = get_autosquash_plan_core(test_repo.git_executor(), &repo_path(&test_repo)).unwrap();
+  let plan = FoldRange::read(test_repo.git_executor(), &repo_path(&test_repo)).unwrap().plan();
   assert_eq!(plan.groups.len(), 1);
   assert_eq!(plan.groups[0].branch.as_deref(), Some("login"));
   assert_eq!(plan.orphans, []);

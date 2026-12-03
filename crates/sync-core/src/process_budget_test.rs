@@ -222,6 +222,37 @@ async fn a_signed_sync_with_a_missing_key_moves_no_virtual_branch_ref() {
   assert_eq!(repo.git(&["for-each-ref", "--format=%(refname)", "refs/heads/test/virtual/"]), "");
 }
 
+/// The plan of the fixups comes of what the walk of the sync read: a range with fixups, before and after the prefix and
+/// unassigned, runs the processes of the same range without markers, and none of them clones the range
+#[tokio::test]
+async fn a_sync_of_fixups_plans_them_without_a_process() {
+  let mut counts = Vec::new();
+  for subjects in [
+    ["(alpha) Alpha 4", "(beta) Beta 4", "Gamma"],
+    ["fixup! (alpha) Alpha 1", "(beta) fixup! Beta 2", "squash! Alpha 3"],
+  ] {
+    let (repo, _) = alpha_and_beta_on_origin();
+    for (index, subject) in subjects.iter().enumerate() {
+      repo.create_commit(subject, &format!("more-{index}.txt"), "more\n");
+    }
+    let git = counting();
+    let progress = TestReporter::new();
+    sync_branches(&git, &path(&repo), PREFIX, progress.clone(), SyncOptions::default()).await.unwrap();
+    let planned: Vec<usize> = progress
+      .get_events()
+      .iter()
+      .filter_map(|event| match event {
+        SyncEvent::Fixups { plan } => Some(plan.groups.iter().map(|group| group.folded.len()).sum()),
+        _ => None,
+      })
+      .collect();
+    counts.push((processes(&git), planned));
+  }
+  let [(plain, none), (with_fixups, planned)] = <[_; 2]>::try_from(counts).unwrap();
+  assert_eq!((none, planned), (vec![0], vec![3]));
+  assert_eq!(with_fixups, plain);
+}
+
 #[tokio::test]
 async fn an_unchanged_sync() {
   let (repo, _) = alpha_and_beta_on_origin();

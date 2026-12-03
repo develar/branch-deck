@@ -36,7 +36,7 @@ use crate::range_reading::{RequestReading, StackRowReading};
 use crate::reason::Reason;
 use crate::repository_view::{BranchPatronus, PatronusView, RobotLandedBranch, RobotRestart, StackPatronus};
 use crate::review_request::{RequestRow, ReviewEntry, ReviewRequest};
-use crate::rewrite::TableWitness;
+use crate::rewrite::{AutosquashPlan, TableWitness};
 use crate::sign_in::AuthStatus;
 use crate::stack::{BranchStack, StackBranchUpdate};
 use crate::update_project::UpdateCheck;
@@ -1429,6 +1429,9 @@ pub struct BranchRemote {
 pub struct TableSections {
   /// The commits no prefix and no issue key groups
   pub unassigned: Vec<Commit>,
+  /// The fixups of the commits ahead of the baseline and their targets, as the sync that grouped them planned them
+  /// (`SyncEvent::Fixups`): the badge of a row, the squash of a list, the target of a fixup
+  pub fixups: AutosquashPlan,
   pub archived: ArchivedSection,
   /// The unapplied branches, newest first
   pub unapplied: Vec<UnappliedBranchInfo>,
@@ -1609,6 +1612,9 @@ pub struct TableChanges {
   #[serde(default, skip_serializing_if = "Option::is_none")]
   #[cfg_attr(feature = "specta", specta(optional))]
   pub unassigned: Option<Vec<Commit>>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  #[cfg_attr(feature = "specta", specta(optional))]
+  pub fixups: Option<AutosquashPlan>,
   #[serde(default, skip_serializing_if = "Option::is_none")]
   #[cfg_attr(feature = "specta", specta(optional))]
   pub archived: Option<ArchivedChanges>,

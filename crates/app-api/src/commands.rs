@@ -44,9 +44,6 @@ macro_rules! for_each_command {
       /// meta line of every list. The first view of a commit then needs no `diff-tree` (`get_file_diffs` reads the list here)
       read json get_commits_files(params: git_ops::commit_files::GetCommitsFilesParams) -> Vec<git_ops::commit_files::CommitFiles> = $crate::reads::commits::get_commits_files;
 
-      /// The `fixup!`, `squash!` and `amend!` commits ahead of the baseline, grouped by the commit each one is squashed into
-      read json get_autosquash_plan(params: history_rewrite::autosquash::GetAutosquashPlanParams) -> history_rewrite::autosquash::AutosquashPlan = $crate::reads::commits::get_autosquash_plan;
-
       /// What a move of commits would do, as the "Move to…" form previews it while the user types: the issues that go by
       /// their key and the commits that get a prefix, nothing written, no lock (`preview_move_core`). The move itself is the
       /// rewrite `Move` of `execute`

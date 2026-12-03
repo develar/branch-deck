@@ -30,6 +30,7 @@ use domain_types::commit::Commit;
 use domain_types::error::{ErrorCode, ErrorDetails, UnrelatedHistoryDetails};
 use domain_types::issue_navigation::IssueNavigationConfig;
 use domain_types::pull_request::MergedPullRequests;
+use domain_types::rewrite::AutosquashPlan;
 use domain_types::session::StoreTips;
 use domain_types::stack::{BlockReason, BranchStack, StackBlock, StackBranchUpdate};
 use domain_types::{BranchError, BranchOrigin, BranchSyncStatus, GroupedBranchInfo, ProgressReporter, SyncEvent, UnappliedBranchInfo};
@@ -48,6 +49,7 @@ use git_ops::tree_id_cache::TreeIdCache;
 use git_ops::update_branch::with_attribute_files;
 use git_ops::update_resolve::LostBindingRule;
 use git_ops::word_resolve::ResolveMode;
+use history_rewrite::autosquash::plan_autosquash;
 use history_rewrite::commit_grouper::{CommitGrouper, GroupedCommits, GroupingInputs};
 use history_rewrite::needs::{companion_targets, local_targets, needs_drop};
 use history_rewrite::parked::parked_drop;
@@ -60,7 +62,7 @@ use object_cache::cache::ObjectCache;
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BinaryHeap, HashMap, HashSet};
 use std::sync::{Arc, Mutex};
-use sync_utils::commit_subject::parse_subject;
+use sync_utils::commit_subject::{first_marker, parse_subject};
 use sync_utils::issue_pattern::{find_issue_number, find_issue_range, has_issue_reference};
 use sync_utils::span::in_current_span;
 use tokio::task::JoinSet;
@@ -465,8 +467,9 @@ fn check_sync_guards_on(git_executor: &GitCommandExecutor, repository_path: &str
   Ok(branch)
 }
 
-/// Phase 1 (blocking): issue config, baseline, commit grouping. Sends `IssueNavigationConfig`, `UnassignedCommits`
-/// and then `BranchesGrouped` (also when empty, so the UI drops stale branches) before any per-branch event can exist.
+/// Phase 1 (blocking): issue config, baseline, commit grouping. Sends `IssueNavigationConfig`, `UnassignedCommits`,
+/// then `BranchesGrouped` (also when empty, so the UI drops stale branches) and `Fixups` (also empty, so the plan
+/// clears) before any per-branch event can exist.
 /// Nothing is sent or changed before the walk of the commits ahead: a sync it refuses (`SyncDeferred::UnrelatedHistory`)
 /// reports nothing, as the guards. The update check runs beside the rest of the sync, from the end of the walk: its
 /// `BaselineStatus` can come at any point of the event stream.
@@ -529,11 +532,14 @@ fn prepare_sync<P: ProgressReporter + Clone + 'static>(
   // Use streaming commit processing, and the order of the history, for the stack branches
   let mut grouper = CommitGrouper::new_with(&grouping);
   let mut commit_ids = Vec::new();
+  // a fixup among them: only then is the plan of the fixups computed, of what the walk read
+  let mut has_fixups = false;
   // the ids the facts froze, not the names: a fetch or a commit meanwhile changes nothing of what this sync groups
   let on_local_baseline = facts.is_on_local_baseline();
   // a root ahead of the baseline refuses the walk at once: the range would be the whole history of HEAD
   get_frozen_commit_list_with_handler(git_executor, repository_path, &facts.baseline_commit, &facts.head, on_local_baseline, |commit| {
     commit_ids.push(commit.id.clone());
+    has_fixups |= first_marker(&commit.subject).is_some();
     grouper.add_commit(commit);
     Ok(())
   })
@@ -588,6 +594,8 @@ fn prepare_sync<P: ProgressReporter + Clone + 'static>(
     forest,
   ) = grouper.finish_with_stacks();
   info!(commit_count, total_branches = branches.len(), "Fetched and grouped commits");
+  let positions: HashMap<&str, usize> = commit_ids.iter().enumerate().map(|(index, id)| (id.as_str(), index)).collect();
+  let fixups = plan_fixups(has_fixups, &branches, &unassigned, &positions, &grouping);
 
   // Always send unassigned commits (even if empty) to ensure the frontend updates; newest first
   progress.send(SyncEvent::UnassignedCommits {
@@ -610,7 +618,6 @@ fn prepare_sync<P: ProgressReporter + Clone + 'static>(
   let stacks = place_branches(&forest, &empty_parents);
 
   let commits: HashMap<&str, &[Commit]> = branches.iter().map(|(name, commits)| (name.as_str(), commits.as_slice())).collect();
-  let positions: HashMap<&str, usize> = commit_ids.iter().enumerate().map(|(index, id)| (id.as_str(), index)).collect();
   let plans = plan_stack_branches(branch_prefix, &forest.order, &stacks, &commits, &positions);
   let stack_branches = StackBranchSync::new(plans, &facts.branches, branch_prefix, &facts.remote_tips);
   let unapplied: Vec<ListedBranch> = facts
@@ -686,6 +693,8 @@ fn prepare_sync<P: ProgressReporter + Clone + 'static>(
     review_experimental,
     companions,
   })?;
+  // with the rows of the grouping, in the same flush of the session
+  progress.send(SyncEvent::Fixups { plan: fixups })?;
 
   let tree_id_cache = seeded_tree_cache(tree_id_cache, branches.values().flatten());
   // every branch built on the base copies its first commit with the base's date: one read, not one per parallel build
@@ -719,6 +728,18 @@ fn prepare_sync<P: ProgressReporter + Clone + 'static>(
     unapplied,
     update_check,
   })
+}
+
+/// The plan of the fixups of the grouped commits (`plan_autosquash`), as a squash makes it of the commits ahead of the
+/// baseline: their references in the order of the walk (`positions`), nothing copied; empty, and nothing ordered,
+/// without a commit whose subject has a marker (`has_fixups`)
+fn plan_fixups(has_fixups: bool, branches: &IndexMap<String, Vec<Commit>>, unassigned: &[Commit], positions: &HashMap<&str, usize>, grouping: &GroupingInputs) -> AutosquashPlan {
+  if !has_fixups {
+    return AutosquashPlan::default();
+  }
+  let mut ordered: Vec<&Commit> = branches.values().flatten().chain(unassigned).collect();
+  ordered.sort_unstable_by_key(|commit| positions.get(commit.id.as_str()).copied().unwrap_or(usize::MAX));
+  plan_autosquash(&ordered, grouping)
 }
 
 /// Branch -> the title of its description (`brd describe`), for each virtual branch under `{branch_prefix}/` that has
