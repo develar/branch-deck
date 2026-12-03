@@ -20,6 +20,7 @@ use domain_policy::actions::{
 use domain_policy::github_stack::stack_writes;
 use domain_policy::kept::{KeptFacts, KeptKind, kept_actions};
 use domain_policy::land::{merges_on_github, patronus_lands};
+use domain_policy::move_back::ungroups;
 use domain_policy::next_step::{Listing, PatronusAnswer, PatronusStanding};
 use domain_policy::pull_request::github_repository_known;
 use domain_policy::push_slot::{PushSlotFacts, push_slot};
@@ -220,6 +221,7 @@ fn actions_over(state: &TableState, facts: &FactStore, sources: &ActionSources<'
         children: declared_children.get(name.as_str()).map_or(&[][..], Vec::as_slice),
         all_referenced: branch.head.all_commits_have_issue_references,
         has_fixups: squashed.contains(name.as_str()),
+        ungroups: ungroups(branch.head.origin, &branch.commits, &parts.header.issue_groups),
       },
       patronus,
       step: &step.step,
@@ -289,6 +291,7 @@ fn actions_over(state: &TableState, facts: &FactStore, sources: &ActionSources<'
         children: &[],
         all_referenced: false,
         has_fixups: false,
+        ungroups: false,
       })
     });
     let (shape, step) = match &branch.structure.whole_stack {

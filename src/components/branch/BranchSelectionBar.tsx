@@ -5,15 +5,15 @@ import { Button } from "@/components/ui/button"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { InlineBranchTarget } from "@/components/shared/InlineBranchTarget"
 import { getBranchDropFacts, useDragStores } from "@/hooks/useCommitDrag"
-import { getRemovePrefixLabel } from "@/hooks/useCommitMoveList"
 import { moveCommits } from "@/hooks/useMoveCommits"
 import { parkBranches, unparkBranches } from "@/hooks/useParkBranch"
 import { stackBranches } from "@/hooks/useStackActions"
 import type { BranchDrop } from "@/lib/branch-drop"
 import { parkDrop, showsParkDrop, showsUnparkDrop, stackTogetherDrop, unparkDrop } from "@/lib/branch-drop"
 import { inTableOrder } from "@/lib/branch-selection"
+import { formatMoveBack } from "@/presenters/move-back"
 import { useShownBranches } from "@/stores/branch-filter"
-import { useBranchCommits, useBranchTableRows, useIssueGroups, useParkedTableRows } from "@/stores/branch-sync"
+import { useBranchCommits, useBranchSync, useBranchTableRows, useParkedTableRows, waysBackIn } from "@/stores/branch-sync"
 import { clearBranchSelection, setBranchTargetOpen, useCommitMove } from "@/stores/commit-move"
 import { useRecentProjects } from "@/stores/settings/repositorySettings"
 import { useShownBranchTables } from "@/stores/stack-collapse"
@@ -59,13 +59,13 @@ export function BranchSelectionForm() {
  */
 export function BranchSelectionBar({ overHead }: { overHead: boolean }) {
   const isTargetOpen = useCommitMove(state => state.isBranchTargetOpen)
-  const issueGroups = useIssueGroups()
   const { names, commits, hiddenCount } = useBranchSelection()
+  // where a move back takes the commits, as Rust names it of their branches
+  const backLabel = useBranchSync(state => formatMoveBack(commits, waysBackIn(state)))
   if (names.length === 0 || (isTargetOpen && !overHead)) {
     return null
   }
 
-  const backLabel = getRemovePrefixLabel(commits, issueGroups)
   return (
     <div
       className={cn("flex items-center justify-end gap-2 bg-card px-4", overHead ? "absolute inset-x-0 top-0 h-8" : "border-b border-border py-2")}

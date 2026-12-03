@@ -44,6 +44,7 @@ import type {
   SyncStep,
   UpdateCheck,
   Version,
+  WayBack,
   WholeStackView,
   WordResolutionSummary,
 } from "@/lib/bindings"
@@ -312,8 +313,6 @@ export interface BranchSyncState {
    * last grouping read it
    */
   reviewExperimental: boolean
-  /** Issue key -> branch name: the issue groups the last grouping read (`refs/branch-deck/issue-groups`) */
-  issueGroups: Readonly<Record<string, string>>
   /** Child -> parent: the stack parents the last grouping read (`refs/branch-deck/stack-parents`) */
   stackParents: Readonly<Record<string, string>>
   /**
@@ -491,7 +490,6 @@ export const branchSyncStore = createStore<BranchSyncState>(() => ({
   groupedRun: 0,
   // unknown until a sync says (its default is on, in Rust): no plan is read before
   reviewExperimental: false,
-  issueGroups: {},
   stackParents: {},
   parked: {},
   companions: [],
@@ -1122,13 +1120,17 @@ export function getStackDescendants(name: string): readonly string[] {
   return structureIn(branchSyncStore.getState(), name).descendants
 }
 
-/** The issue groups of the last grouping: issue key -> branch name */
-export function useIssueGroups(): Readonly<Record<string, string>> {
-  return useBranchSyncField("issueGroups", groups => groups)
+/**
+ * The commits a move back takes into a branch, of every branch of the table (`BranchStructure.waysBack`, as Rust names
+ * them): what the way back of a selection says (`formatMoveBack`)
+ */
+export function waysBackIn(state: BranchSyncState): Readonly<Record<string, WayBack>> {
+  const branches = Object.values(state.branches).filter(branch => Object.keys(branch.structure.waysBack).length > 0)
+  return branches.length === 1 ? branches[0]!.structure.waysBack : Object.assign({}, ...branches.map(branch => branch.structure.waysBack))
 }
 
-export function getIssueGroups(): Readonly<Record<string, string>> {
-  return branchSyncStore.getState().issueGroups
+export function getWaysBack(): Readonly<Record<string, WayBack>> {
+  return waysBackIn(branchSyncStore.getState())
 }
 
 /** The stack parents of the last grouping: child -> parent */

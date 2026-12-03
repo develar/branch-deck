@@ -2142,16 +2142,21 @@ remote action whose resource an operation holds is disabled with it; no sync dis
 - **THEN** its own item is running, a rewrite waits behind HEAD, and a remote action whose resource it holds is busy
   [@test] src/presenters/actions.test.ts (`lays the operations of the session over an item as Rust decides it: its own runs, a rewrite waits behind HEAD, a remote action is busy`)
 
-### Requirement: Branch menu: Presence by what only the page holds stays the page's
+### Requirement: Branch menu: Rust decides the presence of every item
 
-Presence by what only the page holds MUST stay the page's: "Ungroup" (the prefix to remove). "Squash N Fixups…" MUST
-be Rust's: offered only of a branch a fixup of the plan of the table folds into (openspec/specs/commit/fixups/spec.md).
+The presence of every item of the branch menu MUST be Rust's: "Squash N Fixups…" only of a branch a fixup of the plan
+of the table folds into (openspec/specs/commit/fixups/spec.md), "Ungroup" only of one a move back of whose commits
+moves something (openspec/specs/branch/move-commits/spec.md). The page MUST only word the items by the facts of the
+view, as Ungroup by where its commits go back.
 
-#### Scenario: The items the page decides
+#### Scenario: The items Rust offers by the commits of the branch
 - **WHEN** the menu of a branch opens
-- **THEN** the page decides by the prefix to remove whether "Ungroup" is there, and "Squash N Fixups…" is there where
-  Rust offers it, counted by the plan of the table
+- **THEN** "Squash N Fixups…" is there where Rust offers it, counted by the plan of the table, and "Ungroup" where Rust
+  offers it, named by where Rust says its commits go back
   [@test] src/hooks/useBranchContextActions.test.ts (`lists Squash N Fixups… after the rewrites of the commits where Rust offers it, counted by the plan of the table`)
+  [@test] src/hooks/useBranchContextActions.test.ts (`is offered where Rust offers it, named by where a move back takes the commits, as Rust names it`)
+  [@test] crates/domain-policy/src/actions_test.rs (`squash_fixups_is_offered_only_where_a_fixup_folds_into_the_branch`)
+  [@test] crates/domain-policy/src/actions_test.rs (`ungroup_is_offered_only_where_a_move_back_moves_something`)
 
 ### Requirement: Branch menu: Rust offers the close of a pull request of the whole stack
 

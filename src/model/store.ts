@@ -841,7 +841,6 @@ function headerFields(state: BranchSyncState, view: RepositoryView): Partial<Bra
   return {
     baselineBranch: header.baselineBranch === "" ? null : header.baselineBranch,
     reviewExperimental: header.reviewExperimental,
-    issueGroups: sameFields(header.issueGroups, state.issueGroups) ? state.issueGroups : header.issueGroups,
     stackParents: sameFields(header.stackParents, state.stackParents) ? state.stackParents : header.stackParents,
     parked: sameFields(header.parked, state.parked) ? state.parked : header.parked,
     companions: sameRepositoryLinks(state.companions, header.companions ?? []) ? state.companions : (header.companions ?? []),
@@ -958,6 +957,7 @@ function toStructure(view: StructureView): BranchStructure {
     needs: view.needs ?? ROOT_STRUCTURE.needs,
     wholeStack: view.wholeStack ?? null,
     section: view.section ?? "main",
+    waysBack: view.waysBack ?? ROOT_STRUCTURE.waysBack,
   }
 }
 
@@ -1076,7 +1076,6 @@ function resetTable(): void {
     baselineStatus: null,
     // unknown until a sync of the repository says (its default is on, in Rust): no plan is read before
     reviewExperimental: false,
-    issueGroups: {},
     stackParents: {},
     parked: {},
     companions: [],

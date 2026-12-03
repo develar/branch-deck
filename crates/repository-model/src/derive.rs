@@ -1,8 +1,8 @@
 //! What a session derives of its table for the view by the rules of `domain-policy` (docs/design/rust-domain-authority.md,
 //! s8-policy), so the page and `bd` read one answer and the page decides nothing: `repository` is the input of the rules
 //! read from a table (`domain_policy::facts::Repository`), `place` the structure of each branch (its stack by declared
-//! parent, its ancestors by effective base, its main line, whether it is parked and its section) and the rows of each
-//! section, with the whole stack of each root (`domain_policy::stack::whole_stack_of`, by declared parent). The table
+//! parent, its ancestors by effective base, its main line, whether it is parked, its section and where a move back takes
+//! each of its commits, `domain_policy::move_back`) and the rows of each section, with the whole stack of each root (`domain_policy::stack::whole_stack_of`, by declared parent). The table
 //! places its branches once per grouping (`TableState::apply`), the root of a whole stack again when its stack branch is
 //! reported; a patch carries a structure only when it changed. `push_view` is what the pushes of each branch send
 //! (`domain_policy::push::branch_push`) over the table, the holds of the Patronus view and the pull requests of the
@@ -75,6 +75,7 @@ use domain_policy::landing_needs::name_landing_robots;
 use domain_policy::landing_node::{NodeFacts, hosts_whole_stack, landing_node_of_step, root_own_node};
 use domain_policy::landing_plan::{PlanFacts, UnitFacts, landing_plan, landing_units, together_forks};
 use domain_policy::landing_route::{GitHubFacts, RouteFacts, TargetRules, route, rules_target};
+use domain_policy::move_back::ways_back;
 use domain_policy::next_step::{Listing, Needs, PatronusAnswer, PatronusStanding, StackUnit, StepFacts, StepPullRequest, StepRobot, next_step, offered_restart};
 use domain_policy::parked::{parked_state, whole_stack_parked};
 use domain_policy::pull_request::{github_repository_known, layer_base_of};
@@ -128,6 +129,7 @@ pub(crate) fn place(parts: &mut TableParts) {
   for (name, mut structure) in structures {
     if let Some(branch) = parts.branches.get_mut(&name) {
       structure.needs = parts.header.needs.get(&name).map_or_default(|line| line.split_whitespace().map(str::to_string).collect());
+      structure.ways_back = ways_back(&branch.commits, &parts.header.issue_groups);
       branch.structure = structure;
     }
   }
@@ -172,8 +174,9 @@ fn structure_of(repo: &Repository<'_>, stacks: &BTreeMap<String, StackBranchUpda
     section: if parked.is_some() { BranchSection::Parked } else { BranchSection::Main },
     parked,
     stack_parked: stack_parked(repo, stacks.get(name)),
-    // the lines of the store, which `place` writes in
+    // the lines of the store and the ways back of the commits, which `place` writes in
     needs: Vec::new(),
+    ways_back: BTreeMap::new(),
     whole_stack: whole_stack_view(repo, stacks, name),
   }
 }

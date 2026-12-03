@@ -29,9 +29,11 @@
 //! the repository for another process. A menu item names no commits, no files and no message: of a move, an amend and
 //! an added issue reference it only waits, their starts with what they name being operations of their own.
 //!
-//! Offered by the facts only (a lost start by its record), Squash Fixups only of a branch that a fixup of the plan of the
-//! table folds into; what the page alone knows decides the presence of a few items (the label of Ungroup, an orphaned
-//! pull request of a whole stack).
+//! Offered by the facts only (a lost start by its record): Squash Fixups only of a branch that a fixup of the plan of the
+//! table folds into, Ungroup only of one a move back of whose commits moves something (`move_back::ungroups`). The page
+//! decides the presence of no item; it only words them by the facts of the view: Ungroup by where its commits go back
+//! (`BranchStructure::ways_back`), the hover of Take Out of Stack by the open pull request of the whole stack, which no
+//! longer matches it.
 
 use crate::next_step::{Listing, PatronusAnswer};
 use crate::pull_request::creation_blocker;
@@ -75,6 +77,8 @@ pub struct Row<'a> {
   /// A fixup of the plan of the table folds into a commit of it (`TableSections::fixups`): Squash Fixups has something
   /// to squash
   pub has_fixups: bool,
+  /// A move back of its commits moves something (`move_back::ungroups`): Ungroup has something to do
+  pub ungroups: bool,
 }
 
 /// What Push with Children of a branch reads beside its order (`ChildrenPush`)
@@ -237,7 +241,11 @@ pub fn branch_actions(facts: &BranchFacts<'_>) -> Vec<ActionState> {
   if !row.children.is_empty() {
     offer(ActionId::TakeOut, rewrite.clone());
   }
-  offer(ActionId::Ungroup, rewrite.clone());
+  // only where a move back of its commits moves something: no item of an issue branch, nor of one whose commits are
+  // where their keys group them
+  if row.ungroups {
+    offer(ActionId::Ungroup, rewrite.clone());
+  }
   offer(ActionId::AmendChanges, rewrite.clone());
   offer(
     ActionId::AddIssueReference,

@@ -7,10 +7,11 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 import { getBranchContextMenuItems, getBranchReviewItems } from "@/hooks/useBranchContextActions"
 import { NO_FIXUP_PLAN } from "@/lib/autosquash"
-import type { ActionId, ActionState, BranchPush, ChildrenPush } from "@/lib/bindings"
+import type { ActionId, ActionState, BranchPush, ChildrenPush, WayBack } from "@/lib/bindings"
 import type { MenuItem, MenuItemGroups } from "@/lib/menu"
 import { findMenuItem } from "@/lib/menu"
-import type { Branch, RemoteStatus, StackBranch } from "@/stores/branch-sync"
+import { ROOT_STRUCTURE } from "@/model/structure"
+import type { Branch, RemoteStatus, StackBranch, SyncedCommit } from "@/stores/branch-sync"
 import { branchSyncStore } from "@/stores/branch-sync"
 import { CREATE, forcePush, PUSH, placed, testBranch, testRemoteStatus, testTip } from "@/stores/test-branch"
 import { disabled, enabled, LANDING_BRANCH, setActions, withActions } from "@/test-support/actions"
@@ -453,6 +454,54 @@ describe("Push with Children in the branch menu", () => {
     setStackPush("login", ["login"])
     setBranchActions("auth", disabled("push-with-children", { code: "busy", op: "push" }))
     expect(pushWithChildren("auth")).toMatchObject({ disabled: true, description: "Pushing branch login…" })
+  })
+})
+
+describe("Ungroup of the branch menu", () => {
+  /** A synced commit `id` whose subject Rust split into `prefix` and the issue key of the rest */
+  function commitOf(id: string, prefix: string | null, issueKey: string | null): SyncedCommit {
+    return { ...testTip(id), subjectParts: testSubject(id, { prefix, issueKey }) }
+  }
+
+  /** The structure of a branch whose commits a move back takes into the branches of `waysBack`, as Rust names them */
+  function goingBack(waysBack: Record<string, WayBack>): Partial<Branch> {
+    return { structure: { ...ROOT_STRUCTURE, waysBack } }
+  }
+
+  it("is offered where Rust offers it, named by where a move back takes the commits, as Rust names it", () => {
+    const into = (to: string, leavesIssueGroup = false): WayBack => ({ to, leavesIssueGroup })
+    setBranches(
+      // an issue branch: its commits are where their key groups them
+      synced("ABC-1", null, unpushed, { origin: "Issue", commits: [commitOf("issue", null, "ABC-1")] }),
+      // a prefix branch whose commits all go to the unassigned commits, and one whose commits go to several branches
+      synced("lexer", null, unpushed, { commits: [commitOf("lexer-a", "lexer", null), commitOf("lexer-b", "lexer", null)] }),
+      synced("tokens", null, unpushed, {
+        commits: [commitOf("tokens-a", "tokens", "ABC-2"), commitOf("tokens-b", "tokens", "ABC-3")],
+        ...goingBack({ "tokens-a-original": into("ABC-2"), "tokens-b-original": into("ABC-3") }),
+      }),
+      // a prefix branch whose commit goes to the issue group of its key
+      synced("cache", null, unpushed, { commits: [commitOf("cache-a", "cache", "ABC-4")], ...goingBack({ "cache-a-original": into("parser") }) }),
+      // issue groups: of two issues, and of one
+      synced("grammar", null, unpushed, {
+        origin: "IssueGroup",
+        commits: [commitOf("grammar-a", null, "ABC-5"), commitOf("grammar-b", null, "ABC-6")],
+        ...goingBack({ "grammar-a-original": into("ABC-5", true), "grammar-b-original": into("ABC-6", true) }),
+      }),
+      synced("maps", null, unpushed, { origin: "IssueGroup", commits: [commitOf("maps-a", null, "ABC-7")], ...goingBack({ "maps-a-original": into("ABC-7", true) }) }),
+      // a branch nothing moves back: no prefix, and no issue group puts its key into it
+      synced("docs", null, unpushed, { origin: "IssueGroup", commits: [commitOf("docs-a", null, "ABC-8")] }),
+    )
+    // Rust offers Ungroup of every branch but the issue branch and the branch nothing moves back
+    for (const name of ["lexer", "tokens", "cache", "grammar", "maps"]) {
+      setBranchActions(name, ...enabled("ungroup"))
+    }
+    expect(itemOf("ABC-1", "ungroup")).toBeUndefined()
+    expect(itemOf("lexer", "ungroup")?.label).toBe("Ungroup: Move to Unassigned")
+    expect(itemOf("tokens", "ungroup")?.label).toBe("Ungroup")
+    expect(itemOf("cache", "ungroup")?.label).toBe("Ungroup: Move Back to parser")
+    expect(itemOf("grammar", "ungroup")?.label).toBe("Ungroup")
+    expect(itemOf("maps", "ungroup")?.label).toBe("Ungroup: Move Back to ABC-7")
+    expect(itemOf("docs", "ungroup")).toBeUndefined()
   })
 })
 

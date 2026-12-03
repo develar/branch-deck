@@ -53,6 +53,9 @@
 //! - `next_step`: the next step of a branch or a whole stack, the first row of the table of the next step that matches
 //!   (`next_step` over `StepFacts`), each fact of the remote as it stands (`PatronusStanding`, `Listing`, `Needs`): a
 //!   fact without an answer waits, a read that failed offers what helps
+//! - `move_back`: where a move back takes a commit (`way_back`: without its prefix where its key groups it, out of
+//!   the issue group of its key), those of the commits of a branch (`ways_back`), and whether Ungroup of a branch moves
+//!   anything back (`ungroups`)
 //! - `news`: what a window tells once of two answers of a fact: a robot known running that finished
 //!   (`robot_finished`), the approvals that arrived (`approval_news`), the review requests a listing adds
 //!   (`review_requested`)
@@ -123,6 +126,7 @@ pub mod landing_needs;
 pub mod landing_node;
 pub mod landing_plan;
 pub mod landing_route;
+pub mod move_back;
 pub mod news;
 pub mod next_step;
 mod own_facts;
@@ -180,6 +184,8 @@ mod landing_needs_test;
 mod landing_node_test;
 #[cfg(test)]
 mod landing_route_test;
+#[cfg(test)]
+mod move_back_test;
 #[cfg(test)]
 mod news_test;
 #[cfg(test)]

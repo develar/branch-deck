@@ -12,8 +12,9 @@ import { getCommitHash } from "@/lib/commit"
 import type { MenuItem, MenuItemGroups } from "@/lib/menu"
 import { hasKeyModifier } from "@/lib/preview-keys"
 import { pushUpTo } from "@/lib/push-run"
+import { formatMoveBack } from "@/presenters/move-back"
 import { describePushUpTo, pushUpToIn } from "@/presenters/push"
-import { branchSyncStore, getAutosquashPlan, getBranch, getIssueGroups, getMoveTargets, pushOrdersIn } from "@/stores/branch-sync"
+import { branchSyncStore, getAutosquashPlan, getBranch, getMoveTargets, getWaysBack, pushOrdersIn } from "@/stores/branch-sync"
 import { claimSelection, requestCommitForm, requestReveal, startCommitDrag, UNASSIGNED_SOURCE, useCommitFormRequest, useCommitMove, useRevealRequest } from "@/stores/commit-move"
 import type { CommitFormRequest } from "@/stores/commit-move"
 
@@ -54,36 +55,6 @@ export interface CommitMoveList<T extends Commit> {
   contextMenuItems: (commits: T[]) => MenuItemGroups
   onKeyDown: (event: KeyboardEvent<HTMLTableElement>) => void
   onDragCommits: (commits: readonly T[]) => void
-}
-
-/**
- * What moving the commits back does: a commit with an explicit prefix goes to the issue group of its key
- * (`issueGroups`, issue key -> branch name), to its issue branch (`strippedSubject` starts with the key) or to the
- * unassigned commits; a commit that the issue groups put into a branch goes back to the issue branch of its key. Null
- * if no commit has a way back.
- */
-export function getRemovePrefixLabel(commits: readonly Commit[], issueGroups: Readonly<Record<string, string>> = {}): string | null {
-  const branches = new Set<string | null>()
-  let isGrouped = false
-  for (const commit of commits) {
-    // the key of the subject itself, as Rust split it: a stripped `(ABC-1) X` names the key of its prefix, which goes
-    // with the prefix
-    const { prefix, issueKey: key } = commit.subjectParts
-    if (prefix !== null) {
-      branches.add(key === null ? null : (issueGroups[key] ?? key))
-    } else if (key !== null && issueGroups[key] !== undefined) {
-      branches.add(key)
-      isGrouped = true
-    }
-  }
-  if (branches.size === 0) {
-    return null
-  }
-  if (branches.size > 1) {
-    return isGrouped ? "Move Back" : "Remove Prefix"
-  }
-  const [branch] = branches
-  return branch == null ? "Move to Unassigned" : `Move Back to ${branch}`
 }
 
 /** "Squash into “Add login”" for a fixup commit with a target */
@@ -157,7 +128,7 @@ export function getCommitMenuGroups<T extends Commit>(sourceBranch: string | nul
       ],
     })
   }
-  const removeLabel = getRemovePrefixLabel(menuCommits, getIssueGroups())
+  const removeLabel = formatMoveBack(menuCommits, getWaysBack())
   if (removeLabel !== null) {
     moveItems.push({ id: "remove-prefix", label: removeLabel, icon: UndoDotIcon, onSelect: () => forms.removePrefix(menuCommits) })
   }
@@ -332,7 +303,7 @@ export function useCommitMoveList<T extends Commit>({ commits, oldestFirst = fal
     isTargetOpen,
     openTarget,
     closeTarget,
-    removePrefixLabel: getRemovePrefixLabel(selectedItems, getIssueGroups()),
+    removePrefixLabel: formatMoveBack(selectedItems, getWaysBack()),
     removePrefix: () => removePrefixFrom(selectedItems),
     squashCommits,
     openSquash,

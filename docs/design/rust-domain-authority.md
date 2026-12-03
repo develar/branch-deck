@@ -2463,7 +2463,10 @@ rewrites между процессами через файл `s10`; `s12` ждё
      `crates/domain-policy/actions.json` (каждый id и пример каждой причины) читает `src/presenters/actions.test.ts`.
      Sync таблицы не отключает rewrites в Rust: иначе каждый resync слал бы действия каждой строки; страница
      накладывает его (`whileSyncing`) вместе с операциями (`operationItem`) и идущим push — до `Queued{op}` (s11).
-     Присутствие по данным только страницы остаётся ей: «Squash N Fixups…» (план autosquash), «Ungroup» (префикс);
+     Присутствие каждого пункта решает Rust: «Squash N Fixups…» — по плану fixups таблицы (`TableSections.fixups`),
+     «Ungroup» — где возврат коммитов ветки что-то двигает (`domain_policy::move_back`, коммиты, которые он уводит в
+     ветку, — `BranchStructure.waysBack`, редко: коммит с префиксом без записи уходит в unassigned, так первые патчи
+     большой таблицы остаются в B15); страница лишь называет их (`src/presenters/move-back.ts`);
      «Close Pull Request #12…» PR whole stack решает Rust (s13: предлагается, только пока открытый PR больше не
      совпадает со стеком — посадка взяла корень по `landedStates` корня или стек больше не ветвится; память страницы
      `landed-stacks` удалена). Палитра ⌘K показывает действия

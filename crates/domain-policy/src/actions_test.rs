@@ -84,6 +84,8 @@ fn row(name: &str) -> Row<'_> {
     all_referenced: false,
     // a fixup of the plan of the table folds into one of its commits
     has_fixups: true,
+    // a move back of its commits moves something
+    ungroups: true,
   }
 }
 
@@ -200,15 +202,27 @@ fn a_ready_branch_offers_every_action_enabled_and_off_space_no_start_of_patronus
 /// in it, nor of one without fixups; the place of every other action stays
 #[test]
 fn squash_fixups_is_offered_only_where_a_fixup_folds_into_the_branch() {
+  offered_only_by(SquashFixups, |row| Row { has_fixups: false, ..row });
+}
+
+/// `id` is offered of a ready branch, and not of one whose row `without` changes; the place of every other action stays
+fn offered_only_by(id: ActionId, without: fn(Row<'_>) -> Row<'_>) {
   let step = ready_step();
   let status = remote(PushAction::Push);
   let with = ids(&branch_actions(&facts(&step, &status)));
-  let without = ids(&branch_actions(&BranchFacts {
-    row: Row { has_fixups: false, ..row("auth") },
+  let lacking = ids(&branch_actions(&BranchFacts {
+    row: without(row("auth")),
     ..facts(&step, &status)
   }));
-  assert!(with.contains(&SquashFixups));
-  assert_eq!(without, with.into_iter().filter(|id| *id != SquashFixups).collect::<Vec<_>>());
+  assert!(with.contains(&id));
+  assert_eq!(lacking, with.into_iter().filter(|it| *it != id).collect::<Vec<_>>());
+}
+
+/// Ungroup only of a branch a move back of whose commits moves something: none of an issue branch, nor of one whose
+/// commits are where their keys group them; the place of every other action stays
+#[test]
+fn ungroup_is_offered_only_where_a_move_back_moves_something() {
+  offered_only_by(Ungroup, |row| Row { ungroups: false, ..row });
 }
 
 fn held(kind: HoldKind) -> Reason {

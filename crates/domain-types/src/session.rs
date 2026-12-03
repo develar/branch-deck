@@ -1119,6 +1119,24 @@ pub struct BranchStructure {
   #[serde(default, skip_serializing_if = "BranchSection::is_main")]
   #[cfg_attr(feature = "specta", specta(optional))]
   pub section: BranchSection,
+  /// The commits of it a move back takes into a branch, by id (`domain_policy::move_back::ways_back`): what Ungroup of
+  /// it and the way back of a selection of its commits do. One with a prefix it does not list goes to the unassigned
+  /// commits, one without a prefix it does not list has no way back; absent while none goes into a branch
+  #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+  #[cfg_attr(feature = "specta", specta(optional))]
+  pub ways_back: BTreeMap<String, WayBack>,
+}
+
+/// The branch a move back (Ungroup, the way back of a selection, a drop on the unassigned commits) takes a commit into
+/// (`domain_policy::move_back::way_back`, openspec/specs/branch/move-commits/spec.md)
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct WayBack {
+  /// The branch it goes to: the issue group of its key, else the issue branch of the key
+  pub to: String,
+  /// It leaves the issue group of its key for the issue branch of the key (it has no prefix); else its prefix goes
+  pub leaves_issue_group: bool,
 }
 
 /// The whole stack of a root (openspec/specs/branch/whole-stack/spec.md): the stack branch of a stack that forks, or the last

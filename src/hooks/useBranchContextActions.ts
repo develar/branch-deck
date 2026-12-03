@@ -3,7 +3,6 @@ import { useStore } from "zustand"
 import { getBranchCopyMenuItems } from "@/hooks/useBranchCopyActions"
 import { getBranchNextStep, linkGitHubStackOf } from "@/hooks/useBranchNextStep"
 import { pushRunsOf } from "@/hooks/useBranchPushes"
-import { getRemovePrefixLabel } from "@/hooks/useCommitMoveList"
 import { removeNeed } from "@/hooks/useDeclareNeed"
 import { ungroupBranch } from "@/hooks/useMoveCommits"
 import { unparkBranch } from "@/hooks/useParkBranch"
@@ -31,6 +30,7 @@ import { describeRootOnly, describeStackBranchAlong, formatRootOnlyLabel } from 
 import { getRowPart } from "@/model/store"
 import type { ActionItem, BlockerWords } from "@/presenters/actions"
 import { ACTION_LOOKS, findAction, presentAction } from "@/presenters/actions"
+import { formatUngroupLabel } from "@/presenters/move-back"
 import type { BranchNextStep } from "@/presenters/next-step"
 import { NO_NEXT_STEP } from "@/presenters/next-step"
 import type { PushButtonState } from "@/presenters/push-button"
@@ -44,7 +44,6 @@ import {
   getAutosquashPlan,
   getBranch,
   getBranchTableOrder,
-  getIssueGroups,
   getDeclaredNeeds,
   getParkedState,
   getOpenPullRequest,
@@ -729,17 +728,14 @@ function getStackOnTargetItem(name: string, target: string): MenuItem {
 }
 
 /**
- * "Ungroup" ("Ungroup: ‹what›"): an issue group goes back to the issue branches of its keys, without a rewrite; a branch
- * whose children keep naming it as their parent confirms with them listed. None of an issue branch, or of one whose
- * commits carry no prefix to remove (`getRemovePrefixLabel`)
+ * "Ungroup" ("Ungroup: ‹what›") where Rust offers it (a move back of its commits moves something,
+ * `domain_policy::move_back`), named by where its commits go back (`formatUngroupLabel`): an issue group goes back to the
+ * issue branches of its keys, without a rewrite; a branch whose children keep naming it as their parent confirms with
+ * them listed
  */
 function getUngroupItem(branch: Branch): MenuItem | null {
-  const ungroupLabel = getRemovePrefixLabel(branch.commits, getIssueGroups())
-  if (branch.origin === "Issue" || ungroupLabel === null) {
-    return null
-  }
   return branchItem(branch, "ungroup", {
-    label: ungroupLabel === "Remove Prefix" || ungroupLabel === "Move Back" ? "Ungroup" : `Ungroup: ${ungroupLabel}`,
+    label: formatUngroupLabel(branch.commits, branch.structure.waysBack),
     onSelect: context => (getStackChildren(branch.name).length > 0 ? openInline("ungroup", branch.name) : void ungroupBranch(branch.name, { surface: context.surface })),
   })
 }

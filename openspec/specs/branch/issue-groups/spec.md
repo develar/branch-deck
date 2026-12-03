@@ -33,6 +33,7 @@ targets:
   - src/lib/stack.ts
   - src/stores/branch-sync.ts
   - src/hooks/useCommitMoveList.ts
+  - crates/domain-policy/src/move_back.rs
   - src/hooks/useBranchContextActions.ts
   - src/hooks/useStackActions.ts
   - src/hooks/useMoveCommits.ts
@@ -499,18 +500,20 @@ app): HEAD and the map in one transaction.
 
 ### Requirement: App: The commit editor names the issue group of a key
 
-The commit editor and "Move Back to …" MUST name the issue group of a key.
+The commit editor and "Move Back to …" MUST name the issue group of a key, as Rust decides where a move back takes a
+commit (`domain_policy::move_back`).
 
 #### Scenario: Commits that fall back to an issue group
 - **WHEN** the commit editor or "Move Back to …" lists where commits fall back to
 - **THEN** it names the issue group of their key
-  [@test] src/hooks/useCommitMoveList.test.ts (`names the issue group the commits fall back to`)
+  [@test] crates/domain-policy/src/move_back_test.rs (`a_commit_goes_back_where_its_key_groups_it_without_the_prefix`)
+  [@test] src/presenters/move-back.test.ts (`names the one place the commits go back to, as Rust names it, and the unassigned commits for a prefix it lists nowhere`)
 
 ## Testing / Local Run
 
 - `pnpm test:backend`: `crates/sync-core/src/issue_groups_test.rs`, `crates/bd-remote/src/status_test.rs`,
   `crates/bd-rewrite/src/suggest_test.rs`.
-- `pnpm test:unit`: `src/hooks/useCommitMoveList.test.ts`.
+- `pnpm test:unit`: `src/presenters/move-back.test.ts`; `pnpm test:backend` also `crates/domain-policy/src/move_back_test.rs`.
 - `pnpm e2e`: `tests/e2e/issue-groups/issue-groups.spec.ts`, on the `issue_groups` template;
   `tests/e2e/move-commits/combine-branches.spec.ts`, on the `issue_combine` template.
 

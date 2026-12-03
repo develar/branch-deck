@@ -1349,6 +1349,12 @@ export type BranchStructure = {
 	wholeStack?: WholeStackView | null,
 	/**  The table it is a row of, in the order of the table (`RepositoryView::order`); absent for the main one */
 	section?: BranchSection,
+	/**
+	 *  The commits of it a move back takes into a branch, by id (`domain_policy::move_back::ways_back`): what Ungroup of
+	 *  it and the way back of a selection of its commits do. One with a prefix it does not list goes to the unassigned
+	 *  commits, one without a prefix it does not list has no way back; absent while none goes into a branch
+	 */
+	waysBack?: { [key in string]: WayBack },
 };
 
 /**  What the sync made of a branch */
@@ -11918,6 +11924,17 @@ export type WaveKind =
 { kind: "next" } | 
 /**  After the units of `after` land ("After acp-load-replay"), which are in earlier waves */
 { kind: "after"; after: string[] };
+
+/**
+ *  The branch a move back (Ungroup, the way back of a selection, a drop on the unassigned commits) takes a commit into
+ *  (`domain_policy::move_back::way_back`, openspec/specs/branch/move-commits/spec.md)
+ */
+export type WayBack = {
+	/**  The branch it goes to: the issue group of its key, else the issue branch of the key */
+	to: string,
+	/**  It leaves the issue group of its key for the issue branch of the key (it has no prefix); else its prefix goes */
+	leavesIssueGroup: boolean,
+};
 
 export type WeekCount = {
 	/**  Unix seconds of the local Monday 00:00 */

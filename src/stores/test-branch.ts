@@ -208,6 +208,7 @@ export function placed(table: TestTable): { branches: Record<string, Branch>; ro
       needs: branches[name]?.structure.needs ?? [],
       wholeStack: wholeStack(name),
       section: state === null ? "main" : "parked",
+      waysBack: branches[name]?.structure.waysBack ?? {},
     }
     placedBranches[name] = { ...branches[name]!, structure }
   }

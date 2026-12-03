@@ -49,6 +49,8 @@ targets:
   - src/stores/commit-move.ts
   - src/stores/branch-sync.ts
   - src/presenters/rewrite.ts
+  - crates/domain-policy/src/move_back.rs
+  - src/presenters/move-back.ts
 ---
 
 # Move Commits
@@ -162,7 +164,8 @@ commits.
 - **GIVEN** a commit without a key of its own in the branch of an issue by its prefix
 - **WHEN** the user chooses its Move Back item
 - **THEN** it moves to the unassigned commits
-  [@test] src/hooks/useCommitMoveList.test.ts (`moves a commit of an issue prefix without a key of its own to the unassigned commits`)
+  [@test] crates/domain-policy/src/move_back_test.rs (`a_commit_goes_back_where_its_key_groups_it_without_the_prefix`)
+  [@test] src/presenters/move-back.test.ts (`names the one place the commits go back to, as Rust names it, and the unassigned commits for a prefix it lists nowhere`)
 
 ### Requirement: Move operation: A commit that its key puts into the target loses its prefix
 
@@ -696,7 +699,8 @@ Unassigned", "Remove Prefix", or "Move Back" when they go back to several branch
 - **GIVEN** selected commits that the issue groups put into a branch
 - **WHEN** the selection offers its way back
 - **THEN** it is "Move Back to ABC-123", which moves them to the issue branch of their key
-  [@test] src/hooks/useCommitMoveList.test.ts (`moves the commits that the issue groups put into a branch back to the issue branch of their key`)
+  [@test] crates/domain-policy/src/move_back_test.rs (`a_commit_goes_back_where_its_key_groups_it_without_the_prefix`)
+  [@test] src/presenters/move-back.test.ts (`names the one place the commits go back to, as Rust names it, and the unassigned commits for a prefix it lists nowhere`)
 
 #### Scenario: The other ways back
 - **WHEN** the selected commits go back to the unassigned commits, lose only a prefix, or go back to several branches
@@ -779,7 +783,9 @@ branch's restacks it, and the branches of the same stack come first. A bare name
 ### Requirement: Context menus: The commit menu offers Move to…, Move to Existing and the way back
 
 The commit menu MUST offer "Move to…" with the key `M` (the label of the selection button, for one commit or many), a
-"Move to Existing" submenu with the branches and "New Branch…", and the way back of the commits.
+"Move to Existing" submenu with the branches and "New Branch…", and the way back of the commits, named by where Rust
+says a move back takes them (`domain_policy::move_back`): "Move Back to ‹branch›" or "Move to Unassigned" when they all
+go to one place, else "Move Back" when one leaves an issue group and "Remove Prefix" when only prefixes go.
 
 #### Scenario: A commit moves to an existing branch from its menu
 - **WHEN** the user opens the menu of a commit
@@ -791,6 +797,8 @@ The commit menu MUST offer "Move to…" with the key `M` (the label of the selec
 - **WHEN** the user opens the menu of a split commit or of a prefix commit
 - **THEN** it offers their way back, which moves them back to their issue or to the unassigned commits
   [@test] tests/e2e/move-commits/move-commits.spec.ts (`should move a split commit back to its issue and a prefix commit to the unassigned commits`)
+  [@test] crates/domain-policy/src/move_back_test.rs (`a_commit_goes_back_where_its_key_groups_it_without_the_prefix`)
+  [@test] src/presenters/move-back.test.ts (`says what goes of commits that go back to several places: the prefixes, or a move back when one leaves an issue group`)
 
 #### Scenario: One commit or many
 - **WHEN** the user opens the menu of a selected row, or of a row that is not selected
@@ -854,7 +862,9 @@ issue branch is named after a stacked one.
 ### Requirement: Context menus: The branch menu offers Ungroup
 
 The branch menu of a prefix branch and of an issue group MUST offer "Ungroup": it moves all its commits back, the
-prefixes go and the issues leave the issue group.
+prefixes go and the issues leave the issue group. Rust MUST decide where a move back takes each commit
+(`domain_policy::move_back`) and offer Ungroup only of a branch a move back of whose commits moves something, never of
+an issue branch. Its label MUST name the one place its commits go ("Ungroup: Move to Unassigned"), else be "Ungroup".
 
 #### Scenario: A prefix branch ungrouped
 - **WHEN** the user chooses "Ungroup" in the menu of a prefix branch
@@ -864,6 +874,20 @@ prefixes go and the issues leave the issue group.
 #### Scenario: An issue group ungrouped
 - **WHEN** the user chooses "Ungroup" in the menu of an issue group
 - **THEN** its issues leave the issue group
+
+#### Scenario: Ungroup only where it moves something
+- **GIVEN** an issue branch, and a branch whose commits are all where their keys group them
+- **WHEN** their menus open
+- **THEN** neither offers "Ungroup"; a prefix branch and an issue group do
+  [@test] crates/domain-policy/src/move_back_test.rs (`ungroup_is_offered_only_of_a_branch_whose_commits_have_a_way_back`)
+  [@test] crates/repository-model/src/derive_test.rs (`a_grouping_says_where_a_move_back_takes_the_commits_and_offers_ungroup_only_where_it_moves_something`)
+
+#### Scenario: The label says where the commits go
+- **WHEN** the menu of a branch whose commits go back to one place opens, and of one whose commits go to several
+- **THEN** the first names that place ("Ungroup: Move Back to parser", "Ungroup: Move to Unassigned"), the second is
+  "Ungroup"
+  [@test] src/presenters/move-back.test.ts (`is Ungroup of a branch whose commits go back to several places, and names the one place of one whose commits go to one`)
+  [@test] src/hooks/useBranchContextActions.test.ts (`is offered where Rust offers it, named by where a move back takes the commits, as Rust names it`)
 
 ### Requirement: Context menus: A rename or an ungroup shows its progress row
 

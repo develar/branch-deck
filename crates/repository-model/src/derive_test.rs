@@ -24,10 +24,10 @@ use domain_types::reason::Reason;
 use domain_types::repository_view::{BranchLanding, BranchPatronus, FixHold, HoldKind, HoldView, LandingNeeds, PatronusView, RobotOf, StackLanding, StackPatronus, WholeStackRest};
 use domain_types::session::{
   BranchPush, BranchSection, BranchStatus, BranchStructure, ChildrenPush, Fact, FactState, LandedSection, Parked, ParkedMember, PullRequestsView, PushUpTo, StackBranchAlong,
-  SubjectReadiness, TableHeader, WholeStackView,
+  SubjectReadiness, TableHeader, WayBack, WholeStackView,
 };
 use domain_types::stack::{BranchStack, StackBranchState, StackBranchUpdate};
-use domain_types::{BranchSyncStatus, CommitSyncStatus, GroupedBranchInfo, PushAction, RemoteStatusUpdate, SyncEvent};
+use domain_types::{BranchOrigin, BranchSyncStatus, CommitSyncStatus, GroupedBranchInfo, PushAction, RemoteStatusUpdate, SyncEvent};
 use pretty_assertions::assert_eq;
 use std::collections::BTreeMap;
 
@@ -115,6 +115,8 @@ fn a_grouping_places_every_branch_with_its_section() {
       // the stack forks, and no stack branch of it is known yet
       whole_stack: None,
       section: BranchSection::Main,
+      // its commits are where their keys group them
+      ways_back: BTreeMap::new(),
     }
   );
   let oauth = structure("oauth");
@@ -142,6 +144,57 @@ fn a_grouping_places_every_branch_with_its_section() {
   );
   // `bd` reads the same rule over the same input
   assert_eq!(parked_state(&repository(&table), "oauth"), structure("oauth").parked);
+}
+
+/// `name` of `origin`, its commits `(id, prefix, issue key)` as Rust split their subjects, newest first
+fn split(name: &str, origin: BranchOrigin, commits: &[(&str, Option<&str>, Option<&str>)]) -> GroupedBranchInfo {
+  let mut branch = grouped(name, &commits.iter().map(|(id, ..)| *id).collect::<Vec<_>>());
+  branch.origin = origin;
+  for (commit, (_, prefix, key)) in branch.commits.iter_mut().zip(commits) {
+    commit.subject_parts.prefix = prefix.map(str::to_string);
+    commit.subject_parts.issue_key = key.map(str::to_string);
+  }
+  branch
+}
+
+/// The structure of a branch names the commits a move back takes into a branch, over the issue groups of the grouping
+/// (`domain_policy::move_back`), and the view offers Ungroup only of a branch a move back of whose commits moves
+/// something: a prefix branch and an issue group, never an issue branch nor one whose commits are where their keys
+/// group them
+#[test]
+fn a_grouping_says_where_a_move_back_takes_the_commits_and_offers_ungroup_only_where_it_moves_something() {
+  let mut table = TableState::with_prefix("user");
+  let mut event = branches_grouped(vec![
+    split("lexer", BranchOrigin::Prefix, &[("l1", Some("lexer"), Some("ABC-1")), ("l2", Some("lexer"), None)]),
+    split("grammar", BranchOrigin::IssueGroup, &[("g1", None, Some("ABC-2"))]),
+    split("ABC-3", BranchOrigin::Issue, &[("i1", None, Some("ABC-3"))]),
+    split("docs", BranchOrigin::IssueGroup, &[("d1", None, Some("ABC-4"))]),
+  ]);
+  if let SyncEvent::BranchesGrouped { issue_groups, .. } = &mut event {
+    *issue_groups = [("ABC-1", "parser"), ("ABC-2", "grammar")]
+      .iter()
+      .map(|(key, branch)| ((*key).to_string(), (*branch).to_string()))
+      .collect();
+  }
+  run_sync(&mut table, vec![event]);
+  let ways = |name: &str| table.branch(name).map(|branch| branch.structure.ways_back.clone()).unwrap();
+  let way = |to: &str, leaves_issue_group: bool| WayBack {
+    to: to.to_string(),
+    leaves_issue_group,
+  };
+  // `l2` goes to the unassigned commits, which its prefix says
+  assert_eq!(ways("lexer"), BTreeMap::from([("l1".to_string(), way("parser", false))]));
+  assert_eq!(ways("grammar"), BTreeMap::from([("g1".to_string(), way("ABC-2", true))]));
+  assert_eq!((ways("ABC-3"), ways("docs")), (BTreeMap::new(), BTreeMap::new()));
+  let mut view = View::new(1);
+  view.diff(&table, &synced_facts(&BranchTable::default())).unwrap();
+  let snapshot = view.snapshot();
+  let ungroups = |name: &str| snapshot.actions[name].iter().any(|action| action.id == ActionId::Ungroup);
+  assert_eq!(
+    ["lexer", "grammar", "ABC-3", "docs"].map(ungroups),
+    [true, true, false, false],
+    "Ungroup of a prefix branch, an issue group, an issue branch, a branch nothing moves back"
+  );
 }
 
 /// A grouping that changes nothing of the structure sends none; one that parks a branch sends the structures that

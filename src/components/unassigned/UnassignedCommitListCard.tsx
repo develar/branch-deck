@@ -6,11 +6,12 @@ import { InlineCode } from "@/components/shared/InlineCode"
 import { SectionCardHeader } from "@/components/shared/SectionCardHeader"
 import { UnassignedCommitsHelpPopover } from "@/components/unassigned/UnassignedCommitsHelpPopover"
 import { acceptanceOf, dropTargetState, getBranchDropFacts, useCommitDropTarget } from "@/hooks/useCommitDrag"
-import { getRemovePrefixLabel, useCommitMoveList } from "@/hooks/useCommitMoveList"
+import { useCommitMoveList } from "@/hooks/useCommitMoveList"
 import { moveCommits } from "@/hooks/useMoveCommits"
 import type { Commit } from "@/lib/bindings"
 import { moveDrop } from "@/lib/branch-drop"
-import { getIssueGroups, useBranchSync } from "@/stores/branch-sync"
+import { formatMoveBack } from "@/presenters/move-back"
+import { getWaysBack, useBranchSync } from "@/stores/branch-sync"
 import { UNASSIGNED_SOURCE } from "@/stores/commit-move"
 
 export interface UnassignedCommitListCardProps {
@@ -27,7 +28,7 @@ export function UnassignedCommitListCard({ commits }: UnassignedCommitListCardPr
   const dropTarget = useCommitDropTarget(
     UNASSIGNED_SOURCE,
     drag => void moveCommits(drag.commits, null),
-    drag => getRemovePrefixLabel(drag.commits, getIssueGroups()) !== null && acceptanceOf(moveDrop(drag.branches, null, getBranchDropFacts())),
+    drag => formatMoveBack(drag.commits, getWaysBack()) !== null && acceptanceOf(moveDrop(drag.branches, null, getBranchDropFacts())),
   )
 
   return (

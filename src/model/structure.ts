@@ -2,7 +2,7 @@
  * The structure of a branch of the table as the page holds it: what Rust placed it with (`BranchView.structure`), every
  * field present. A module of its own, without the stores, so the fixtures of the page tests read it too
  */
-import type { BranchSection, ParkedMember, WholeStackView } from "@/lib/bindings"
+import type { BranchSection, ParkedMember, WayBack, WholeStackView } from "@/lib/bindings"
 import type { ParkedState } from "@/lib/parked"
 
 /**
@@ -34,6 +34,11 @@ export interface BranchStructure {
    */
   readonly wholeStack: WholeStackView | null
   readonly section: BranchSection
+  /**
+   * The commits of it a move back takes into a branch, by id (`domain_policy::move_back::ways_back`); one with a prefix
+   * it does not list goes to the unassigned commits, one without a prefix it does not list has no way back
+   */
+  readonly waysBack: Readonly<Record<string, WayBack>>
 }
 
 const noBranches: readonly string[] = []
@@ -50,6 +55,7 @@ export const ROOT_STRUCTURE: BranchStructure = {
   needs: noBranches,
   wholeStack: null,
   section: "main",
+  waysBack: {},
 }
 
 /** The branches of each section of the table, in branch order */

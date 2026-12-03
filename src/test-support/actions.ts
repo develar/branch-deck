@@ -15,7 +15,8 @@ export function disabled(id: ActionId, reason: ActionBlocker): ActionState {
 
 /**
  * The actions of a branch that lands, as Rust offers them on Space with nothing in the way: the starts, the push, the
- * review, the rewrites (Squash Fixups only of a branch a fixup folds into, which this one has none of), the park
+ * review, the rewrites (Squash Fixups only of a branch a fixup folds into, Ungroup only of one a move back of whose
+ * commits moves something, which this one, of a commit without a prefix, has neither of), the park
  */
 export const LANDING_BRANCH: readonly ActionId[] = [
   "safe-push",
@@ -28,7 +29,6 @@ export const LANDING_BRANCH: readonly ActionId[] = [
   "rename",
   "move-to",
   "stack-on",
-  "ungroup",
   "amend-changes",
   "add-issue-reference",
   "unapply",
