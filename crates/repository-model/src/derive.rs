@@ -1785,13 +1785,15 @@ impl StepSources<'_> {
     self.robots.robots.get(id?)
   }
 
-  /// The failed Safe Push of `branch` itself, as the view names its robot: what an edge that needs the branch waits on
-  /// to restart (`EdgeState::NeededFailed`)
+  /// The failed Safe Push of `branch` itself, as the view names its robot, while the view offers its restart
+  /// (`PatronusView.restarts`, what the row of the branch and the restart read): what an edge that needs the branch waits
+  /// on to restart (`EdgeState::NeededFailed`). One it offers no restart of (a branch the sync did not build) leaves the
+  /// edge open: the start of that branch says what holds it
   fn failed_robot_of(&self, branch: &str) -> Option<RobotOf> {
     let id = self.view.branches.get(branch)?.robot_id.as_deref()?;
     let robot = self
       .robot(Some(id))
-      .filter(|robot| robot.status == PatronusRobotStatus::Failure && robot.push_mode == PatronusPushMode::RebaseAutosquash)?;
+      .filter(|robot| robot.status == PatronusRobotStatus::Failure && robot.push_mode == PatronusPushMode::RebaseAutosquash && self.view.restarts.contains_key(&robot.id))?;
     Some(Subject::branch(branch).robot_of(&robot.id))
   }
 

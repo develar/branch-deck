@@ -102,8 +102,9 @@ pub struct PlanEdge {
   pub needed: String,
   /// `build` (a name or a use: the only kind that may land in one robot with it), `declared` (`brd need`), `companion`
   pub kind: &'static str,
-  /// `waits` (a running Safe Push lands `needed`: wait for it), `needed_failed` (its robot failed: restart it first),
-  /// `open` (nothing lands it), `unassigned` (the commit is in no branch), `cycle` (`needed` is built on what lands)
+  /// `waits` (a running Safe Push lands `needed`: wait for it), `needed_failed` (its robot failed and its restart is
+  /// offered: restart it first), `open` (nothing lands it), `unassigned` (the commit is in no branch), `cycle` (`needed`
+  /// is built on what lands)
   pub state: &'static str,
   /// The robot it waits for, or that failed
   #[serde(skip_serializing_if = "Option::is_none")]

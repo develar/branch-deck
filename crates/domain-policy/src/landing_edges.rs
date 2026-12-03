@@ -16,8 +16,8 @@
 //! it needs; `Declared` and `Companion` (`brd need`), never: the need is what keeps them apart. The state, first that
 //! matches: `Unassigned` (the commit it needs is in no branch: its group is the only move), `Waits` (a running Safe Push
 //! lands the branch it needs: the start lands after it), `Cycle` (that branch is built on what lands: the start of the
-//! branch built on both or of the whole stack), `NeededFailed` (the robot of that branch failed: its restart first),
-//! `Open`.
+//! branch built on both or of the whole stack), `NeededFailed` (the robot of that branch failed and the session offers
+//! its restart: its restart first), `Open`.
 
 use domain_types::landing::{EdgeKind, EdgeState, LandingEdge, LandingFix, LandingRefusal};
 use domain_types::repository_view::RobotOf;

@@ -649,10 +649,11 @@ its own robot and a start beside it would fail. The plan says that need once, as
   one that may ever land in one robot with what it needs; `declared` and `companion` (`brd need`), never, since the
   need is what keeps them apart; a lost binding is no edge, no branch helps it, only its own commit.
 - **States.** An edge waits while a running Safe Push lands the branch it needs (`Waits`, the refusal names it:
-  `landing_in`, of a dangling reference too), restarts first while that branch's robot failed (`NeededFailed`), is a
-  cycle while that branch is built on what lands (`Cycle`: the start of the branch built on both or of the whole
-  stack, never the move of a commit between the pieces of an agent), groups an unassigned commit (`Unassigned`, the
-  only move), else is `Open`. `LandingFix::for_need` decides the fix the same way for the gate and for a copy to
+  `landing_in`, of a dangling reference too), restarts first while that branch's robot failed and the session offers
+  its restart (`NeededFailed`; a branch the sync did not build has none, its edge is open), is a cycle while that
+  branch is built on what lands (`Cycle`: the start of the branch built on both or of the whole stack, never the move
+  of a commit between the pieces of an agent), groups an unassigned commit (`Unassigned`, the only move), else is
+  `Open`. `LandingFix::for_need` decides the fix the same way for the gate and for a copy to
   regenerate.
 - **A wait is a state.** A start whose every edge waits is `StepKind::AfterLanding`: the Status cell says "Lands after
   acp-load-replay" (its own failed robot "Restart after acp-load-replay"), the slot is empty, the node waits; the

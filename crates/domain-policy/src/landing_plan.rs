@@ -117,7 +117,7 @@ pub struct PlanFacts<'a, 'r> {
   pub needs: Vec<(&'a str, &'a [LandingRefusal])>,
   /// The landing needs are still computed or stale
   pub stale: bool,
-  /// The failed Safe Push of a branch itself (`EdgeState::NeededFailed`)
+  /// The failed Safe Push of a branch itself whose restart the session offers (`EdgeState::NeededFailed`)
   pub failed_robot_of: &'a dyn Fn(&str) -> Option<RobotOf>,
   pub footprints: &'a LandingFootprints,
   /// The repository lands off Patronus: two units in one robot become one stack of GitHub
