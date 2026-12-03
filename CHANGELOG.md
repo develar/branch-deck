@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.38.1](https://github.com/develar/branch-deck/compare/v1.38.0...v1.38.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* **bd:** an edge restarts what it needs only where the row of that branch offers its restart ([ccbe803](https://github.com/develar/branch-deck/commit/ccbe803889c57c3e401af6c6dada91f2f6d5d931))
+* **fixups:** the plan of the fixups comes with the table of each sync, so a reload or a prefixed fixup keeps the squash ([95c199b](https://github.com/develar/branch-deck/commit/95c199ba30d0842cf4f106692c3e9ef753023535))
+* **session:** an archived branch without a result is unchecked in the table of its run, and the previews ask again by the commits revision ([931bb69](https://github.com/develar/branch-deck/commit/931bb690e8946ad5b8a7e59ad0161d3f8c4d5280))
+
 ## [1.38.0](https://github.com/develar/branch-deck/compare/v1.37.0...v1.38.0) (2026-12-03)
 
 
