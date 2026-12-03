@@ -118,13 +118,6 @@ pub(crate) fn entry_wall(runs: &Runs, dir: &Path, entry: &TurnEntry) -> Option<u
   wall(dir, &entry.repo, &entry_key(runs, entry)?)
 }
 
-/// The wall in milliseconds of the command of `entry` by its last passed runs, of 3 at least
-/// (`host_cores::passed_wall`); `None` without them
-pub(crate) fn entry_passed_wall(runs: &Runs, dir: &Path, entry: &TurnEntry) -> Option<u64> {
-  let wall = lease_pool::host_cores::passed_wall(dir, &entry.repo, &entry_key(runs, entry)?).ok().flatten()?;
-  Some(u64::try_from(wall.as_millis()).unwrap_or(u64::MAX))
-}
-
 /// The wall in milliseconds that the last runs of `command_key` in `repo` lead to expect: of the passed runs
 /// (`host_cores::passed_wall`), which the queue reads too, else of every measure (`host_cores::measured_wall`), whose
 /// failed and cancelled runs count; `None` without either

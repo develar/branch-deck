@@ -473,7 +473,7 @@ pub struct StatsReport {
   pub bytes: BytesTotals,
   /// The bytes of each UTC day with a run or a pack of a base, the oldest first
   pub by_day: Vec<DayBytes>,
-  /// The idle cores while heavy runs waited, by cause, and the dry backfill, by the series of the heavy turn
+  /// The idle cores while heavy runs waited, by cause, and the processes outside the runs, by the series of the heavy turn
   /// (`host_series::aggregate`); `None` without a minute in the window, and from an agent of a build before the series
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub series: Option<crate::host_series::SeriesTotals>,

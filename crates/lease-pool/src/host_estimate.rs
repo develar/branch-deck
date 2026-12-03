@@ -125,22 +125,6 @@ pub fn estimate(sight: &Sight, asked: &Asked<'_>, wall: &dyn Fn(&TurnEntry) -> O
   play.estimate()
 }
 
-/// When the run at `position` of the queue of `sight` would take the heavy turn, the head of the queue or the run that
-/// passes an exclusive head whose drain ended, by the walls of the holders, `wall` as for [`estimate`]: the runs before
-/// it in the queue take nothing here. An exclusive run that a busy host keeps out once no holder is left starts at the
-/// end of the last holder, as its drain begins there; it counts in `unknown_ahead` of no holder. The start `S` of the
-/// backfill of `host_series`, which nothing acts on
-pub fn head_start(sight: &Sight, position: usize, wall: &dyn Fn(&TurnEntry) -> Option<u64>) -> StartEstimate {
-  let mut play = Play::of(sight, wall);
-  if let Some(entry) = sight.turn.queue.get(position)
-    && !play.until_admitted(entry)
-    && !entry.exclusive
-  {
-    play.unknown += 1;
-  }
-  play.estimate()
-}
-
 /// The heavy turn of a sight played forward: the holders and the runs admitted on the way with the time of each end
 struct Play<'a> {
   load: Load<'a>,

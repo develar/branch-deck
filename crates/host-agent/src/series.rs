@@ -10,10 +10,8 @@ use crate::files::{append_private, private_dir};
 use crate::home::Home;
 use crate::log::log;
 use crate::outsiders::Outsiders;
-use crate::run::Runs;
 use lease_pool::host_history::utc_date;
-use lease_pool::host_series::{DAY_BYTES, DryState, KEEP_DAYS, MinuteBusy, OUTSIDE_NOTE, TurnMinute, Walls};
-use lease_pool::host_turn::TurnEntry;
+use lease_pool::host_series::{DAY_BYTES, KEEP_DAYS, MinuteBusy, OUTSIDE_NOTE, TurnMinute};
 use std::fs;
 use std::io::{self, Write as _};
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -56,12 +54,11 @@ pub(crate) fn start(home: &Home, cores: u32) -> SeriesFeed {
   let (feed, samples) = channel(QUEUED_SAMPLES);
   let home = home.clone();
   let started = std::thread::Builder::new().name("brd-host-series".to_owned()).spawn(in_current_span(move || {
-    let mut dry = DryState::default();
     let mut outsiders = Outsiders::default();
     write_minutes(
       &samples,
       crate::tuning::series_every(),
-      &mut |busy| note(&home, cores, crate::run::epoch_ms(std::time::SystemTime::now()), busy, (&mut dry, &mut outsiders)),
+      &mut |busy| note(&home, cores, crate::run::epoch_ms(std::time::SystemTime::now()), busy, &mut outsiders),
       &mut |line| log(line),
     );
   }));
@@ -172,19 +169,14 @@ impl Sampled {
 }
 
 /// Writes the minute of the heavy turn at `now_ms` with `busy` the samples of the host over it, `cores` the cores of
-/// the host when the table counts none, and `dry` the starts of the dry backfill. A turn without a heavy run writes
-/// nothing; a full day reads no turn
-fn note(home: &Home, cores: u32, now_ms: u64, busy: Option<MinuteBusy>, (dry, outsiders): (&mut DryState, &mut Outsiders)) -> Result<(), Failure> {
+/// the host when the table counts none, and `outsiders` the snapshot of the processes of the minute before. A turn
+/// without a heavy run writes nothing; a full day reads no turn
+fn note(home: &Home, cores: u32, now_ms: u64, busy: Option<MinuteBusy>, outsiders: &mut Outsiders) -> Result<(), Failure> {
   let history = home.history_dir();
   if is_full(&history, now_ms) {
     return Err(Failure::Full(day_of(now_ms)));
   }
-  let dir = home.heavy_dir();
-  let runs = Runs::new(home.runs_dir());
-  let wall = |entry: &TurnEntry| crate::estimate::entry_wall(&runs, &dir, entry);
-  let passed = |entry: &TurnEntry| crate::estimate::entry_passed_wall(&runs, &dir, entry);
-  let walls = Walls { wall: &wall, passed: &passed };
-  let minute = lease_pool::host_series::minute(&dir, cores, now_ms, crate::tuning::drain_bar(), busy, &walls, dry).map_err(|error| Failure::Read(format!("{error:#}")))?;
+  let minute = lease_pool::host_series::minute(&home.heavy_dir(), cores, now_ms, crate::tuning::drain_bar(), busy).map_err(|error| Failure::Read(format!("{error:#}")))?;
   let Some(mut minute) = minute else { return Ok(()) };
   // a snapshot of the processes each minute; a minute of a load outside the heavy runs names who took it
   let name = minute.outside.is_some_and(|outside| outside >= OUTSIDE_NOTE);
@@ -193,7 +185,8 @@ fn note(home: &Home, cores: u32, now_ms: u64, busy: Option<MinuteBusy>, (dry, ou
   } else {
     sync_utils::process_scan::process_list().unwrap_or_default()
   };
-  let runs = if name { run_processes(home) } else { Vec::new() };
+  // the supervisors every minute, so the snapshot before knows the processes of the runs that ended since
+  let runs = run_processes(home, name);
   minute.outsiders = outsiders.look(&processes, &runs, name);
   match append(&history, &minute) {
     Ok(true) => Ok(()),
@@ -203,9 +196,11 @@ fn note(home: &Home, cores: u32, now_ms: u64, busy: Option<MinuteBusy>, (dry, ou
 }
 
 /// The processes of the runs of the host, each with its start, whose descendants are theirs: the supervisor of each
-/// holder and of each run that is not heavy of the heavy turn, and the Bazel servers of the slots lent to runs, as a run
-/// counts them (`cores`). A table that cannot be read gives none of it
-fn run_processes(home: &Home) -> Vec<(u32, Option<u64>)> {
+/// holder and of each run that is not heavy of the heavy turn, and with `slots` the Bazel servers of the slots lent to
+/// runs, as a run counts them (`cores`). The servers ask a git process of each repository, so only a minute that names
+/// its outsiders reads them: a server is a daemon, a child of the init of the system, which no outsider is. A table
+/// that cannot be read gives none of it
+fn run_processes(home: &Home, slots: bool) -> Vec<(u32, Option<u64>)> {
   let mut runs: Vec<(u32, Option<u64>)> = lease_pool::host_turn::read_live(&home.heavy_dir()).map_or_else(
     |_| Vec::new(),
     |turn| {
@@ -214,6 +209,9 @@ fn run_processes(home: &Home) -> Vec<(u32, Option<u64>)> {
       holders.chain(light).collect()
     },
   );
+  if !slots {
+    return runs;
+  }
   for path in crate::cleanup::repos(home) {
     let Ok(repo) = crate::repo::Repository::open(home, path) else { continue };
     let Ok(table) = lease_pool::host_slots::read_host_slots(Path::new(&repo.dirs.git_common_dir)) else {

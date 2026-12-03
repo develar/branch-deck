@@ -8,7 +8,16 @@
 //! supervisors of the runs whose commands run (the holders and the runs that are not heavy of the heavy turn), the
 //! Bazel servers of the slots lent to runs, and every descendant of either, as a run counts them (`cores`). A process
 //! counts its own CPU time and the time of its reaped children, less the time of its children that the snapshot before
-//! saw and that are gone, so a reaped child counts once
+//! saw and that are gone, so a reaped child counts once.
+//!
+//! The time of a reaped child is known only at its end, so a child of a run would count its whole command for its
+//! parent: `serve` reaps the supervisor of each run, whose command's CPU time comes in with it, and `brd-host stats`
+//! named `brd-host serve` an outsider of 8.8 cores in 344 minutes of a week. So a process that reaped a process of a
+//! run since the snapshot before (a root of a run or its descendant in that snapshot, gone in this one) counts only
+//! its own CPU time over that interval: the time of every child it reaped then is left out, also of a child outside
+//! the runs, an undercount of one interval rather than a run counted twice. Each snapshot so marks the processes of
+//! the runs; the series passes the supervisors every minute, and a Bazel server, a child of the init of the system,
+//! only in the minutes that name
 
 use lease_pool::host_series::{OUTSIDERS, Outsider};
 use std::collections::{HashMap, HashSet};
@@ -19,8 +28,13 @@ use sync_utils::process_scan::{ProcessInfo, cpu_time, cpu_times};
 /// What a snapshot keeps of a process
 #[derive(Clone, Copy, Debug)]
 struct Seen {
+  /// Its own CPU time and the time of its reaped children
   total: Duration,
+  /// Its own CPU time; its total where the system tells no split
+  own: Duration,
   parent: u32,
+  /// A process of a run at the snapshot: a root of a run or a descendant of one
+  of_run: bool,
 }
 
 /// The CPU time of each process of a snapshot, by its pid and start
@@ -39,15 +53,25 @@ impl Outsiders {
   /// names none
   pub(crate) fn look(&mut self, processes: &[ProcessInfo], runs: &[(u32, Option<u64>)], name: bool) -> Vec<Outsider> {
     let now = Instant::now();
+    let of_runs = descendants(processes, runs);
     let snapshot: Snapshot = processes
       .iter()
       .filter_map(|process| {
-        let total = cpu_times(process.pid).map(sync_utils::process_scan::CpuTimes::total).or_else(|| cpu_time(process.pid))?;
-        Some(((process.pid, process.started), Seen { total, parent: process.parent }))
+        let (total, own) = match cpu_times(process.pid) {
+          Some(times) => (times.total(), times.own),
+          None => cpu_time(process.pid).map(|total| (total, total))?,
+        };
+        let seen = Seen {
+          total,
+          own,
+          parent: process.parent,
+          of_run: of_runs.contains(&process.pid),
+        };
+        Some(((process.pid, process.started), seen))
       })
       .collect();
     let named = match (&self.last, name) {
-      (Some((before, last)), true) => top(processes, runs, last, &snapshot, now.duration_since(*before)),
+      (Some((before, last)), true) => top(processes, &of_runs, last, &snapshot, now.duration_since(*before)),
       _ => Vec::new(),
     };
     self.last = Some((now, snapshot));
@@ -55,23 +79,34 @@ impl Outsiders {
   }
 }
 
-/// The outsiders of `processes` over `interval` from `last` to `now`: see [`Outsiders::look`]
-fn top(processes: &[ProcessInfo], runs: &[(u32, Option<u64>)], last: &Snapshot, now: &Snapshot, interval: Duration) -> Vec<Outsider> {
-  let of_runs = descendants(processes, runs);
-  // the time of the gone children of each parent, which its reaped time counts again
+/// The outsiders of `processes` over `interval` from `last` to `now`, with `of_runs` the processes of the runs now: see
+/// [`Outsiders::look`]
+fn top(processes: &[ProcessInfo], of_runs: &HashSet<u32>, last: &Snapshot, now: &Snapshot, interval: Duration) -> Vec<Outsider> {
+  // the time of the gone children of each parent, which its reaped time counts again, and the parents of a gone
+  // process of a run, which count their own time alone
   let mut reaped: HashMap<u32, Duration> = HashMap::new();
+  let mut reaped_runs: HashSet<u32> = HashSet::new();
   for seen in last.iter().filter(|(key, _)| !now.contains_key(*key)).map(|(_, seen)| seen) {
-    *reaped.entry(seen.parent).or_default() += seen.total;
+    if seen.of_run {
+      reaped_runs.insert(seen.parent);
+    } else {
+      *reaped.entry(seen.parent).or_default() += seen.total;
+    }
   }
+  // a process new to the snapshots counts what it used in the interval at most
+  let since = |time: Duration, before: Option<Duration>| time.saturating_sub(before.unwrap_or_else(|| time.saturating_sub(interval)));
   let mut used: Vec<(Duration, &ProcessInfo)> = processes
     .iter()
     .filter(|process| !of_runs.contains(&process.pid))
     .filter_map(|process| {
       let key = (process.pid, process.started);
-      let total = now.get(&key)?.total;
-      // a process new to the snapshots counts what it used in the interval at most
-      let before = last.get(&key).map_or_else(|| total.saturating_sub(interval), |seen| seen.total);
-      let used = total.saturating_sub(before).saturating_sub(reaped.get(&process.pid).copied().unwrap_or_default());
+      let seen = now.get(&key)?;
+      let before = last.get(&key);
+      let used = if reaped_runs.contains(&process.pid) {
+        since(seen.own, before.map(|before| before.own))
+      } else {
+        since(seen.total, before.map(|before| before.total)).saturating_sub(reaped.get(&process.pid).copied().unwrap_or_default())
+      };
       Some((used, process))
     })
     .collect();

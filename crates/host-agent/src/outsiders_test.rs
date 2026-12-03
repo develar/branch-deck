@@ -51,20 +51,61 @@ fn a_busy_process_outside_every_run_is_named_and_one_of_a_run_is_not() {
   assert!(named.len() <= OUTSIDERS);
 }
 
-/// The descendants of a process of a run are the run's, and a root whose start is another process's is none
-#[test]
-fn the_descendants_of_a_process_of_a_run_are_the_runs() {
-  let process = |pid: u32, parent: u32| ProcessInfo {
+/// A process of `pid` under `parent`, started at `pid`
+fn process(pid: u32, parent: u32) -> ProcessInfo {
+  ProcessInfo {
     pid,
     parent,
     group: 0,
-    name: String::new(),
+    name: format!("p{pid}"),
     cwd: None,
     argv: Vec::new(),
     started: Some(u64::from(pid)),
     terminal: false,
     session_leader: false,
+  }
+}
+
+/// What a snapshot saw of `pid` under `parent`: its total and its own CPU time in seconds
+fn seen(pid: u32, parent: u32, (total, own): (u64, u64), of_run: bool) -> ((u32, Option<u64>), Seen) {
+  let seen = Seen {
+    total: Duration::from_secs(total),
+    own: Duration::from_secs(own),
+    parent,
+    of_run,
   };
+  ((pid, Some(u64::from(pid))), seen)
+}
+
+/// A parent that reaped a root of a run since the snapshot before, with the busy grandchild that the root reaped, is
+/// no outsider by their CPU time: it counts its own time alone over that interval, as `serve` reaps the supervisor of
+/// each run and the whole command comes in with it. A parent that reaped a child outside every run counts what the
+/// child used since the snapshot before
+#[test]
+fn a_parent_is_no_outsider_by_the_cpu_time_of_a_run_that_it_reaped() {
+  let interval = Duration::from_mins(1);
+  // `serve` (100) reaped the supervisor (101) of a run, which reaped its command (102) that used 50 s of the minute;
+  // a shell (200) reaped a compiler (201) outside every run that used 30 s of it
+  let last: Snapshot = [
+    seen(100, 1, (10, 10), false),
+    seen(101, 100, (1, 1), true),
+    seen(102, 101, (5, 5), true),
+    seen(200, 1, (2, 2), false),
+    seen(201, 200, (4, 4), false),
+  ]
+  .into();
+  let now: Snapshot = [seen(100, 1, (10 + 12 + 1 + 55, 22), false), seen(200, 1, (2 + 6 + 34, 8), false)].into();
+  let processes = [process(100, 1), process(200, 1)];
+  let named: Vec<(u32, Cores)> = top(&processes, &HashSet::new(), &last, &now, interval)
+    .into_iter()
+    .map(|outsider| (outsider.pid, outsider.cores))
+    .collect();
+  assert_eq!(named, [(200, Cores(6)), (100, Cores(2))], "36 s of the shell and its compiler, 12 s of serve itself");
+}
+
+/// The descendants of a process of a run are the run's, and a root whose start is another process's is none
+#[test]
+fn the_descendants_of_a_process_of_a_run_are_the_runs() {
   let processes = [process(10, 1), process(11, 10), process(12, 11), process(20, 1)];
   let mut of_run: Vec<u32> = descendants(&processes, &[(10, Some(10))]).into_iter().collect();
   of_run.sort_unstable();

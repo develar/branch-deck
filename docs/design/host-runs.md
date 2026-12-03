@@ -163,8 +163,9 @@ while it ran, and `bt --lane fast` alone held a load of 77 to 122, as Bazel coun
   of the host and the schema of the table, which a supervisor of another build refuses rather than misread. A heavy
   run takes its cores before its lend, in the phase `heavy`, so it holds no slot while it waits and the runs that are
   not heavy keep every slot.
-- **The admission**: the head of the queue is admitted while the expected cores of the holders, the live cores of the
-  runs that are not heavy and its own expected cores fit the cores of the host (`branchdeck.hostCores` of the global
+- **The admission**: the head of the queue is admitted while what each holder counts (`TurnEntry::need`: in its grace
+  the larger of its expectation and its live use, past its grace the use of its last 5 min, below), the live cores of
+  the runs that are not heavy and its own expected cores fit the cores of the host (`branchdeck.hostCores` of the global
   git config of the host, else what the system counts). Only the head: a run of the queue never overtakes one that
   waits for more, so a host that frees cores gives them to the run at the head; the one exception is an exclusive head
   whose drain ended (below). The place in the queue takes turns between groups, first come first inside one, but for a
@@ -252,8 +253,9 @@ while it ran, and `bt --lane fast` alone held a load of 77 to 122, as Bazel coun
   15 min in the queue: a head that it passed on a busy free turn would else wait a new bound behind it. A run without
   a measure is never short: an accio measurement of a new command takes the whole host, and nothing goes beside it. A
   measure of the whole host is never short either: it waits for every holder and would hold back a run behind it that
-  fits beside them. The two rejected ways above stay rejected: no core is kept back for the light runs, and no command
-  is guessed short without its runs.
+  fits beside them. Two other ways were not taken: a core kept back for the light runs, which wait for no heavy run
+  (above), and a command guessed short without passed runs of its own, which would put a run of unknown wall ahead of
+  the queue.
 - **The turns of the groups** (`host_turn::place`, `host_turn::turn_place`): first come first could not tell who sent
   a run. On one day of 2026-11 a 20-core host ran 579 runs, 297 heavy, which waited 248 h against 37 h of work; 87 of
   them, of one class (`--measure-as`, command p50 10 min), came from the 5 to 6 agents of one orchestrating session,
@@ -624,7 +626,12 @@ day had no line left, so a check of the admission rested on the 27 % that a scri
   run that used the most since the minute before, at most 5, with their command, cores and working directory
   (`outsiders`, `host-agent::outsiders`: a snapshot of the CPU time of every process each minute; the supervisors of
   the runs, the Bazel servers of the lent slots and their descendants are left out, as a run counts them), and
-  `brd-host stats` sums them by command. On 2026-12-01 the head of the queue waited 61 of 189 minutes for load outside
+  `brd-host stats` sums them by command. A process counts its own CPU time and the time of its reaped children, which
+  the system adds only at a child's end; so a process that reaped a process of a run since the snapshot before counts
+  its own time alone for that minute. `serve` reaps the supervisor of each run, whose whole command came in with it:
+  the week to 2026-12-03 named `brd-host serve` an outsider of 8.8 cores in 344 minutes. The series passes the
+  supervisors every minute, so the snapshot before knows them; the Bazel servers, children of the init of the system,
+  only in a minute that names. On 2026-12-01 the head of the queue waited 61 of 189 minutes for load outside
   the heavy runs, 12 cores at the median, and nothing told whose.
 - **Where**: `~/.cache/brd-host/history/turn-<YYYY-MM-DD>.jsonl`, a file of each UTC day, beside the history of the
   runs. A day stops at 4 MiB (`DAY_BYTES`, about three busy days), and the hourly cleanup removes the days more than
@@ -637,21 +644,16 @@ day had no line left, so a check of the admission rested on the 27 % that a scri
   host (no measure in its grace, or a measure of the whole host), the holders count cores before their command (their
   slot, checkout or prepare), or the cores. The cause is of the run that can start: the head, or the run
   that may pass an exclusive head whose drain ended, as the rule of the turn reads it (`admits`, `passer`).
-- **A dry backfill**: the runs that the backfill of a run behind the head would start now, each with its cores, its
-  passed wall `W` and the estimated start `S` of the head (`host_estimate::head_start`). The rule: a run behind the
-  head, scanned to the end of the queue, not exclusive, of a measure below the whole host, admitted now with the head
-  left out and no load bound, of a passed wall of at most 30 min (`BACKFILL_WALL`), with `1.25 W` within `S`; no
-  unknown wall before the head, no drain, no exclusive holder, and a head passed fewer than 4 times. Behind an
-  exclusive head whose drain ended, the head is the run that may pass it. The writer keeps the dry starts from minute to
-  minute (`DryState`), as a real backfill would leave its traces: a started run leaves the candidates, holds its cores
-  for the next candidate and for `S` until its `W` ends, and counts a pass of its head with the passes of the short
-  runs; a run that leaves the queue leaves the state. Without it the same run shadowed the candidates behind it each
-  minute and a head took more than 4 dry passes. The state is in memory: a restart of `serve` begins with none. Nothing
-  acts on it: a day of minutes tells how often a backfill would start and how wrong `S` was, against the same queue,
-  before any admission changes.
-- **A thread of its own**: the minute reads `turn.json`, the drain, the marks and the walls of each run, which can take
-  seconds on a slow volume, and the admissions count a sample of `host.json` only while it is 10 s old at most. So the
-  sampler hands each sample to the writer of the series through a queue of 64 without a wait (`SeriesFeed`); a writer
+- **No dry backfill**: a minute named, from 2026-11-25, the runs behind the head that a backfill would start now, a dry
+  run that nothing acted on (`DryBackfill`, kept from minute to minute in `DryState`), to tell whether a backfill pays
+  before any admission changed. In the 7 days to 2026-12-03 of the Studio it found 9 starts in 8050 waiting minutes,
+  and 0 in the last day: every waiting run needs more than the room the holders leave, as the measures of the
+  commands are 10 to 18 of the 20 cores. A real backfill would have nothing to start, so the dry one went with its
+  fields; a minute of a past day that carries `backfills` and `dry_holders` still reads, as a minute ignores a field it
+  does not know.
+- **A thread of its own**: the minute reads `turn.json`, `host.json` and the drain, and takes a snapshot of the
+  processes, which can take seconds on a slow volume, and the admissions count a sample of `host.json` only while it
+  is 10 s old at most. So the sampler hands each sample to the writer of the series through a queue of 64 without a wait (`SeriesFeed`); a writer
   that lags loses samples, never the sampler. A panic of a minute is caught and ends that minute only, and a failure
   is said in the log once per state (a read, a write, a full day), again after a minute is written.
 - **One reader of the turn**: the writer reads `turn.json` without its lock, as `brd-host runs` does, so it holds no
@@ -659,8 +661,8 @@ day had no line left, so a check of the admission rested on the 27 % that a scri
 - **Later builds**: each enum of a minute (`IdleCause`, `MinuteDrain`) reads a value that it does not know as
   `other`, so a summary of a later agent reads in this client, and a line of a later agent counts after a downgrade.
 - **The summary**: `brd-host stats` reads the days of its window and gives the minutes in which heavy runs waited, the
-  idle cores of the host then (its cores less the mean busy cores of each minute), the same by cause, and the runs that
-  the dry backfill started (`host_series::aggregate`). Its line names the days that it covers: at most the 30 that the
+  idle cores of the host then (its cores less the mean busy cores of each minute), the same by cause, and the commands
+  of the outsiders (`host_series::aggregate`). Its line names the days that it covers: at most the 30 that the
   series keeps, also for `--days 90`.
 
 ### Waiting in bounded calls

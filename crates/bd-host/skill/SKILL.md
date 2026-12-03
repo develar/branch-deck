@@ -231,8 +231,8 @@ others missed it, and per command what the warm hits, the hits on a slot cleaned
 runs), the outcomes, the runs that ended before their command, the cores, the 30 commands that waited longest, what each
 exclusive command cost (the time it held and drained the host, the runs that waited in it, its outcomes), and the bytes.
 The line `heavy turn by the minute` comes from the series of the heavy turn that the agent keeps for 30 days: the idle
-cores of the host while heavy runs waited, by why no run started, and the runs that a backfill behind the head would
-have started, a dry run that starts nothing. Read it before you guess why heavy runs wait; an agent without the feature
+cores of the host while heavy runs waited, by why no run started, and the processes outside the runs that took cores
+then. Read it before you guess why heavy runs wait; an agent without the feature
 `stats` names `brd-host upgrade <host>`: ask the user for it.
 
 ## Exit codes
