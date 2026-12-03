@@ -2181,8 +2181,9 @@ The groups MUST come in the order of how often their actions are wanted, Safe Pu
   (`getRobotActionItems`, [Patronus](../patronus/spec.md#restart-and-cancel): "Restart Safe Push" (it pushes first while the
   remote lacks work), "Cancel Safe Push", "Open in Patronus", and "Open Pull Request #12" for a robot of a pull request
   other than the branch's own), then "Patronus ›" with the rarer starts: "Safe Push With Profile…" (always the popover,
-  its profile to choose; disabled for a start that comments on a pull request, which runs the default checks), "Dry
-  Run" and "Check Approvals Again"; on the root of a stack that forks whose row hosts its whole stack, "Safe Push Whole
+  its profile to choose; disabled for a start that comments on a pull request, which runs the default checks), "Safe
+  Push Without Review…" below it where the approvals count only in a pull request the branch doesn't have
+  ([Patronus](../patronus/spec.md#safe-push-without-review)), "Dry Run" and "Check Approvals Again"; on the root of a stack that forks whose row hosts its whole stack, "Safe Push Whole
   Stack" (`S`) as its slot, then "Safe Push Root Only", and "Dry Run Root Only" in "Patronus ›"
   ([Whole Stack](../whole-stack/spec.md#requirement-the-safe-push-of-the-whole-stack-in-the-app-the-row-of-its-root-hosts-it))
 - **AND** then the push of the branch, named as its push button, "Push oauth Only" after it
@@ -2203,6 +2204,7 @@ The groups MUST come in the order of how often their actions are wanted, Safe Pu
 - **AND** last "Copy ›" ("Copy Full Branch Name", "Copy Branch Name", "Copy Pull Request Link" for a branch
   with a pull request, "Copy Retarget Command" for an open one into a virtual branch)
   [@test] src/hooks/useBranchContextActions.test.ts (`leads with Safe Push, keeps every keyed item on top and puts the rarer starts and the copies into submenus`)
+  [@test] src/hooks/useBranchContextActions.test.ts (`offers Safe Push Without Review… in Patronus › below the disabled Safe Push With Profile… where the approvals count only in a pull request the branch lacks`)
   [@test] src/hooks/useBranchContextActions.test.ts (`leads with Safe Push Whole Stack (S), as its slot, once, and offers the root's own start as Safe Push Root Only and Dry Run Root Only, without a key`)
   [@test] src/hooks/useBranchContextActions.test.ts (`gathers Take Out of Stack, Unstack, Push with Children and the collapse before the whole stack, as Rust offers them`)
   [@test] src/hooks/useBranchContextActions.test.ts (`is offered in Stack › where Rust offers it, with its label of what it pushes, and the stack push over it`)

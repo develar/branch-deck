@@ -200,8 +200,9 @@ reports in it and closes it once merged.
 - The TeamCity checks of a robot in detail beyond the counts: Patronus links them, and the prompt for an agent of a
   failed robot carries its builds, problems and failed tests ([Safe Push Failure Prompt](../safe-push-failure-prompt/spec.md)).
 - Other push modes than Safe Push (rebase with autosquash) and Dry Run, cherry-picks into other branches: the web UI
-  and the CLI do them. An emergency profile is offered only by a Safe Push without review ([below](#safe-push-without-review)),
-  told in red; `brd safe-push` never takes one.
+  and the CLI do them. An emergency profile is offered only by a Safe Push without review
+  ([below](#safe-push-without-review): the pull request dialog of row 7 and "Patronus ›"), told in red; `brd safe-push`
+  never takes one.
 - Knowing before a start which profile skips the code-owner review: Patronus tells it only of an emergency profile
   (`isEmergency`) and, once a robot runs, in its options (`patronus.review.approval.check.skip`).
 
@@ -4839,6 +4840,20 @@ skips the code-owner review, such as Large Scale Change". The dialog of any othe
 - **WHEN** the dialog opens for a branch whose Safe Push needs no pull request
 - **THEN** it has no such button
   [@test] tests/e2e/next-step/next-step.spec.ts (`should not offer it in the dialog of a branch whose Safe Push needs no pull request`)
+
+### Requirement: Safe Push without review: Patronus › of the menu has it below Safe Push With Profile…
+
+"Patronus ›" of the branch menu MUST offer "Safe Push Without Review…" wherever the pull request dialog does (row 7, and
+row 11 while GitHub lists no pull request), below "Safe Push With Profile…", which keeps its own state (at row 7
+disabled with the missing approvals): the same item, the same hover, the same popover at the row's slot.
+
+#### Scenario: The menu of row 7
+- **GIVEN** the approvals of a branch are missing and it has no open pull request
+- **WHEN** the user opens "Patronus ›" of its menu and chooses "Safe Push Without Review…"
+- **THEN** "Safe Push With Profile…" above it is disabled with "Code owners must approve in a pull request: IJPL Code
+  Platform", and the popover of the Safe Push without review opens at the row's slot, the Emergency profile among its
+  choices
+  [@test] tests/e2e/next-step/next-step.spec.ts (`should start with the emergency profile from Safe Push Without Review… of Patronus › in the menu`)
 
 ### Requirement: Safe Push without review: The button is disabled by the reasons of the branch only
 

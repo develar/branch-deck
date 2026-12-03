@@ -929,12 +929,36 @@ test.describe("Next step", () => {
       expect((await box(submit)).y).toBeGreaterThanOrEqual(button.y + button.height)
     })
 
+    /**
+     * "Safe Push Without Review…" of Patronus › in the menu of row 7, below "Safe Push With Profile…", which stays and
+     * says why it can't start
+     */
+    async function openWithoutReviewFromMenu(page: Page) {
+      await expect(slot(page)).toHaveAttribute("data-step", "createPullRequest")
+      const menu = await openMenu(page)
+      await openSubmenu(page, "Patronus")
+      const withProfile = menu.getByRole("menuitem", { name: "Safe Push With Profile…" })
+      await expect(withProfile).toBeDisabled()
+      await withProfile.hover()
+      await expect(openTooltip(page, { name: "Code owners" })).toHaveText("Code owners must approve in a pull request: IJPL Code Platform")
+      await menu.getByRole("menuitem", { name: "Safe Push Without Review…" }).click()
+    }
+
     test("should say that an emergency profile skips all checks, and start with it", async ({ page, setupRepo, syncAndWaitForBranches }) => {
       const repo = await setupRow7(page, setupRepo, syncAndWaitForBranches)
-
       await (await openWithoutReview(page)).withoutReview.click()
-      const popover = safePushPopover(page)
-      await expect(popover).toBeVisible()
+      await expectEmergencyStart(page, repo)
+    })
+
+    test("should start with the emergency profile from Safe Push Without Review… of Patronus › in the menu", async ({ page, setupRepo, syncAndWaitForBranches }) => {
+      const repo = await setupRow7(page, setupRepo, syncAndWaitForBranches)
+      await openWithoutReviewFromMenu(page)
+      await expectEmergencyStart(page, repo)
+    })
+
+    /** The popover of the Safe Push without review: Emergency chosen, its warning, and the start with it by Enter */
+    async function expectEmergencyStart(page: Page, repo: TestRepositoryBuilder) {
+      const popover = await expectPopoverWithoutReview(page, "IJPL Code Platform")
       await chooseProfile(page, "Emergency")
       const note = popover.getByTestId("safe-push-profile-note")
       await expect(note).toHaveAttribute("data-kind", "emergency")
@@ -944,7 +968,7 @@ test.describe("Next step", () => {
       await popoverStart(page).focus()
       await page.keyboard.press("Enter")
       await expectStartedWith(page, repo, "emergency")
-    })
+    }
 
     test("should start with the profile of the last robot when its options said it skips the review", async ({ page, setupRepo, syncAndWaitForBranches }) => {
       // a Large Scale Change that failed on its tests: the approvals still missing don't hold its profile back

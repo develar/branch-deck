@@ -15,7 +15,7 @@ import type { Branch, RemoteStatus, StackBranch, SyncedCommit } from "@/stores/b
 import { branchSyncStore } from "@/stores/branch-sync"
 import { CREATE, forcePush, PUSH, placed, testBranch, testRemoteStatus, testTip } from "@/stores/test-branch"
 import { disabled, enabled, LANDING_BRANCH, setActions, withActions } from "@/test-support/actions"
-import { pendingStep, setNextSteps, testStep, testView } from "@/test-support/next-step"
+import { missingGroup, pendingStep, setNextSteps, testStep, testView } from "@/test-support/next-step"
 import { testSubject } from "@/test-support/subject-parts"
 
 vi.mock("@/stores/repository", () => import("@/test-support/selected-repository-mock"))
@@ -534,6 +534,22 @@ describe("the order of the branch menu", () => {
       expect(findMenuItem(groupsOf("auth"), id)?.id).toBe(id)
     }
     expect(findMenuItem(groupsOf("auth"), "patronus")).toBeUndefined()
+  })
+
+  it("offers Safe Push Without Review… in Patronus › below the disabled Safe Push With Profile… where the approvals count only in a pull request the branch lacks", () => {
+    setBranches(synced("auth", null, unpushed))
+    const own = { code: "step" } as const
+    setNextSteps({
+      auth: testStep(
+        { kind: "createPullRequest", groups: [missingGroup("IJPL Code Platform")], stack: null, repository: true },
+        { safePush: own, withoutReview: { blocker: null } },
+      ),
+    })
+    const blocker = { code: "step", blocker: own } as const
+    setBranchActions("auth", disabled("safe-push", blocker), disabled("safe-push-with-profile", blocker), ...enabled("safe-push-without-review"))
+    expect(itemOf("auth", "patronus")?.children?.map(item => item.id)).toEqual(["safe-push-with-profile", "safe-push-without-review", "dry-run", "check-approvals"])
+    expect(itemOf("auth", "safe-push-with-profile")).toMatchObject({ disabled: true, description: "Code owners must approve in a pull request: IJPL Code Platform" })
+    expect(itemOf("auth", "safe-push-without-review")?.disabled).not.toBe(true)
   })
 
   it("lists Squash N Fixups… after the rewrites of the commits where Rust offers it, counted by the plan of the table", () => {

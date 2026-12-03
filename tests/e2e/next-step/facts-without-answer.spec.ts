@@ -338,6 +338,15 @@ test.describe("Next step before the answers", () => {
     await expectClosed(dialog)
     await expect(safePushPopover(page)).toBeVisible()
     await expect(popoverStart(page)).toHaveText("Safe Push Without Review")
+    await page.keyboard.press("Escape")
+    await expectClosed(safePushPopover(page))
+
+    // Patronus › offers it too, beside the start with a profile, which nothing holds back here
+    await findBranchRow(page, BRANCH).click({ button: "right" })
+    const menu = page.getByRole("menu")
+    await openSubmenu(page, "Patronus")
+    await expect(menu.getByRole("menuitem", { name: "Safe Push With Profile…" })).toBeEnabled()
+    await expect(menu.getByRole("menuitem", { name: "Safe Push Without Review…" })).toBeEnabled()
   })
 
   test("should offer no start while Patronus gave no view of its robots, and stand on what it listed through a failed refresh", async ({

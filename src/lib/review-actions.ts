@@ -1,4 +1,4 @@
-import { actionsOf, getBranchContextMenuItems, getBranchReviewItems, getSafePushWithoutReviewItem } from "@/hooks/useBranchContextActions"
+import { actionsOf, getBranchContextMenuItems, getBranchReviewItems } from "@/hooks/useBranchContextActions"
 import type { BranchActionItem } from "@/hooks/useBranchContextActions"
 import { getCommitMenuGroups } from "@/hooks/useCommitMoveList"
 import { getKeptBranchMenu } from "@/hooks/useKeptBranchMenu"
@@ -208,9 +208,5 @@ export function findReviewItem(subject: string, itemId: string, commitId: string
     const commit = branch.commits.find(it => it.hash === commitId)
     return commit === undefined ? undefined : findMenuItem(getReviewCommitMenu(branch, commit), itemId)
   }
-  return (
-    findMenuItem(getBranchContextMenuItems(branch, revealRow), itemId) ??
-    getBranchReviewItems(branch).find(item => item.id === itemId) ??
-    (itemId === "safe-push-without-review" ? (getSafePushWithoutReviewItem(branch) ?? undefined) : undefined)
-  )
+  return findMenuItem(getBranchContextMenuItems(branch, revealRow), itemId) ?? getBranchReviewItems(branch).find(item => item.id === itemId)
 }
