@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.38.0](https://github.com/develar/branch-deck/compare/v1.37.0...v1.38.0) (2026-12-03)
+
+
+### Features
+
+* **brd-host:** branchdeck.hostRamDisk gives each run a TMPDIR of its own on a RAM disk of the host, which its end removes ([e363c63](https://github.com/develar/branch-deck/commit/e363c63ad2e2f3dbccf3010fe39965d1652ae987))
+* **lease:** a return stops the daemons that [slot] of .branchdeck.toml declares as servers of a slot, and the ones it ignores keep no slot busy ([8ffa8ee](https://github.com/develar/branch-deck/commit/8ffa8eed62af5d2cb63cb81044446745d9f1725f))
+
+
+### Bug Fixes
+
+* **bd:** an edge restarts the failed robot of what it needs only where the session offers that restart ([6368315](https://github.com/develar/branch-deck/commit/636831545af665f7c3dc7eb994904135c0723dfb))
+* **bd:** the web addresses of a text are links, a link opens through the opener and takes its click, and the note of a parked branch reads whole ([94f381a](https://github.com/develar/branch-deck/commit/94f381a4816f5811d677d97c7581fdc9290af2d9))
+* **host:** a look of the heavy queue that changes nothing takes no lock, and a take of the lock of a table wakes no wait ([07a91cb](https://github.com/develar/branch-deck/commit/07a91cbd8248d8d72330073e38d30adf4008e444))
+
 ## [1.37.0](https://github.com/develar/branch-deck/compare/v1.36.0...v1.37.0) (2026-12-02)
 
 
