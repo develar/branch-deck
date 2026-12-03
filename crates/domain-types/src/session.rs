@@ -1438,7 +1438,8 @@ pub struct TableSections {
   pub landed: LandedSection,
 }
 
-/// The archived branches: their names as the sync found them, and the integration each detection reported
+/// The archived branches: their names as the sync found them, the integration each detection reported, and the names
+/// a finished run reported none of
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
@@ -1449,6 +1450,10 @@ pub struct ArchivedSection {
   pub newly_archived: Vec<String>,
   /// The integration of the archived branches whose detection reported
   pub integration: BTreeMap<String, BranchIntegrationInfo>,
+  /// The names, in their order, a finished run left without integration (its detection of them failed), set by the
+  /// session as the run commits (`TableState::finish_sync`; a failed run restores the ones before it): the page shows
+  /// them "Not checked" instead of waiting for a result; a later result takes the name out
+  pub unchecked: Vec<String>,
 }
 
 /// The check of the checked out branch against the last fetched baseline and the commits that landed or are landing
@@ -1848,6 +1853,9 @@ pub struct ArchivedChanges {
   #[serde(default, skip_serializing_if = "Vec::is_empty")]
   #[cfg_attr(feature = "specta", specta(optional))]
   pub removed_integration: Vec<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  #[cfg_attr(feature = "specta", specta(optional))]
+  pub unchecked: Option<Vec<String>>,
 }
 
 #[cfg(test)]

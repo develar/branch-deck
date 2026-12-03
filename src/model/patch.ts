@@ -112,6 +112,7 @@ export function applyViewPatch(view: RepositoryView, patch: ViewPatch): Reposito
               names: archived.names ?? sections.archived.names,
               newlyArchived: archived.newlyArchived ?? sections.archived.newlyArchived,
               integration: { ...withoutKeys(sections.archived.integration, archived.removedIntegration ?? []), ...archived.integration },
+              unchecked: archived.unchecked ?? sections.archived.unchecked,
             },
     },
     reviews: changes.reviews ?? view.reviews,

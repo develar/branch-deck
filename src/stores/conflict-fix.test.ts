@@ -39,7 +39,7 @@ vi.mock("@/stores/unapplied-branches", () => ({ setUnappliedBranches: () => {}, 
 vi.mock("@/stores/archived-branches", () => ({
   updateFromArchivedNames: () => {},
   updateFromIntegrationInfos: () => {},
-  settleArchivedPlaceholders: () => {},
+  setUncheckedArchived: () => {},
   resetArchivedBranches: () => {},
 }))
 

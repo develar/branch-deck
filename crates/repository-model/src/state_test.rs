@@ -25,7 +25,7 @@ use pretty_assertions::assert_eq;
 use std::collections::BTreeMap;
 use sync_core::sync::{SyncOptions, SyncReport, sync_branches};
 use test_utils::git_test_utils::TestRepo;
-use test_utils::sync_fixtures::TestReporter;
+use test_utils::sync_fixtures::{TestReporter, integrated_branch_info};
 
 /// The view a window holds after `patches`, from an empty one of `epoch`
 fn fold(epoch: u32, patches: Vec<ViewPatch>) -> RepositoryView {
@@ -389,6 +389,18 @@ fn the_pull_request_of_a_stack_that_is_no_more_closes_and_waits_for_the_first_sy
   );
 }
 
+/// The table of `user` after its first sync (`sync_events`), the facts its rows read, the view of it and its snapshot
+fn first_synced_view() -> (TableState, FactStore, View, RepositoryView) {
+  let mut state = TableState::with_prefix("user");
+  // the steps of the rows, which the actions are offered by, read the table of the sync
+  let facts = synced_facts(&BranchTable::default());
+  let mut view = View::new(3);
+  run_sync(&mut state, sync_events(CommitSyncStatus::Created, BranchSyncStatus::Created));
+  view.diff(&state, &facts).unwrap();
+  let before = view.snapshot();
+  (state, facts, view, before)
+}
+
 /// The plan of a fixup of `auth`'s `a1`: its fixup `a2`
 fn auth_fixups() -> AutosquashPlan {
   AutosquashPlan {
@@ -419,13 +431,7 @@ fn offers_squash(view: &RepositoryView, branch: &str) -> bool {
 /// only of the branch a fixup folds into
 #[test]
 fn the_plan_of_the_fixups_comes_with_the_table_of_each_sync_and_its_frame() {
-  let mut state = TableState::with_prefix("user");
-  // the steps of the rows, which the actions are offered by, read the table of the sync
-  let facts = synced_facts(&BranchTable::default());
-  let mut view = View::new(3);
-  run_sync(&mut state, sync_events(CommitSyncStatus::Created, BranchSyncStatus::Created));
-  view.diff(&state, &facts).unwrap();
-  let before = view.snapshot();
+  let (mut state, facts, mut view, before) = first_synced_view();
   assert!(!offers_squash(&before, "auth"));
 
   let mut events = sync_events(CommitSyncStatus::Unchanged, BranchSyncStatus::Unchanged);
@@ -463,6 +469,63 @@ fn the_plan_of_the_fixups_comes_with_the_table_of_each_sync_and_its_frame() {
   let patch = view.diff(&state, &facts).unwrap();
   assert_eq!(patch.changes.fixups, Some(AutosquashPlan::default()));
   assert!(!offers_squash(&view.snapshot(), "auth"));
+}
+
+/// The integration of the archived branch `name`, as its detection reports it
+fn detected(name: &str) -> SyncEvent {
+  let mut info = integrated_branch_info();
+  name.clone_into(&mut info.name);
+  SyncEvent::BranchIntegrationDetected { info }
+}
+
+/// The archived branches a run that committed reported no integration of are unchecked in the section of its table: the
+/// patch of the run carries them, a window that catches up from a seed gets them (a reload ends no run there), the frame
+/// keeps them, a later result takes its name out, and a failed sync restores them
+#[test]
+fn the_archived_branches_a_run_reported_no_integration_of_are_unchecked_in_its_table() {
+  let (detected_name, failed) = ("user/archived/2026-12-01/a", "user/archived/2026-12-01/b");
+  let found = || SyncEvent::ArchivedBranchesFound {
+    branch_names: vec![detected_name.to_owned(), failed.to_owned()],
+    newly_archived: Vec::new(),
+  };
+  let (mut state, facts, mut view, before) = first_synced_view();
+
+  // while the run detects, a name without a result waits for it
+  state.begin_sync();
+  for event in sync_events(CommitSyncStatus::Unchanged, BranchSyncStatus::Unchanged) {
+    state.apply(event);
+  }
+  state.apply(found());
+  state.apply(detected(detected_name));
+  assert_eq!(state.sections().archived.unchecked, Vec::<String>::new());
+  state.finish_sync(Ok(()));
+  assert_eq!(state.sections().archived.unchecked, [failed]);
+  let patch = view.diff(&state, &facts).unwrap();
+  assert_eq!(patch.changes.archived.and_then(|archived| archived.unchecked), Some(vec![failed.to_owned()]));
+  let committed = view.snapshot();
+  // the catch-up of a window that holds the view before brings them
+  let catch_up = diff_views(&before, &committed);
+  let mut window = before;
+  apply_patch(&mut window, catch_up).unwrap();
+  assert_eq!(window.sections.archived.unchecked, [failed]);
+
+  // the frame of the table seeds them: the next start shows them as the run left them
+  let (seeded, seeded_facts) = frame_of(&key(), None, &state, &facts).seed();
+  assert_eq!(View::seeded(4, &seeded, &seeded_facts).snapshot().sections.archived.unchecked, [failed]);
+
+  // a failed sync restores them, though it reported the branch meanwhile
+  state.begin_sync();
+  state.apply(found());
+  state.apply(detected(failed));
+  assert_eq!(state.sections().archived.unchecked, Vec::<String>::new(), "a result takes the name out");
+  state.finish_sync(Err(ApiError::new(ErrorCode::Internal, "the sync failed")));
+  assert_eq!(state.sections().archived.unchecked, [failed]);
+
+  // a run that reports it leaves none unchecked
+  run_sync(&mut state, vec![found(), detected(detected_name), detected(failed)]);
+  assert_eq!(state.sections().archived.unchecked, Vec::<String>::new());
+  let patch = view.diff(&state, &facts).unwrap();
+  assert_eq!(patch.changes.archived.and_then(|archived| archived.unchecked), Some(Vec::new()));
 }
 
 /// The patch between two views of a session brings the one to the other, the parts that went included; the views

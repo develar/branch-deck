@@ -11,7 +11,7 @@ export const archivedBranchesMock = {
   updateFromArchivedNames: () => {},
   updateFromIntegrationInfos: () => {},
   clearNewlyArchived: () => {},
-  settleArchivedPlaceholders: () => {},
+  setUncheckedArchived: () => {},
 }
 
 /** `@/stores/activity` for tests of the modules that record what they did: nothing is recorded */

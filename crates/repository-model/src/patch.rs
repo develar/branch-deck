@@ -202,6 +202,7 @@ pub(crate) fn apply_changes(view: &mut RepositoryView, next: Version, changes: T
     let section = &mut sections.archived;
     set_if_some(&mut section.names, archived.names);
     set_if_some(&mut section.newly_archived, archived.newly_archived);
+    set_if_some(&mut section.unchecked, archived.unchecked);
     apply_keyed(&mut section.integration, archived.integration, &archived.removed_integration);
   }
   if let Some(patronus) = patronus {
@@ -523,6 +524,7 @@ pub(crate) fn changes(last: &RepositoryView, now: Now<'_>) -> TableChanges {
   let archived_changes = ArchivedChanges {
     names: changed(&last_archived.names, &archived.names),
     newly_archived: changed(&last_archived.newly_archived, &archived.newly_archived),
+    unchecked: changed(&last_archived.unchecked, &archived.unchecked),
     integration,
     removed_integration,
   };

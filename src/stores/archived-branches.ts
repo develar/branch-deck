@@ -7,7 +7,8 @@ import { getSelectedRepositoryPath } from "@/stores/repository"
 
 /**
  * Archived branch, filled in progressively: a placeholder first, then integration info, then (lazily) its commits.
- * `unknown` is a placeholder the sync finished without a result for (its detection failed).
+ * `unknown` is a branch the session names unchecked (`ArchivedSection.unchecked`): the run that committed the table
+ * reported no integration of it (its detection failed).
  */
 export interface ArchivedBranch {
   readonly name: string
@@ -168,16 +169,22 @@ export function updateFromArchivedNames(names: string[], newlyArchived: string[]
 }
 
 /**
- * Marks the placeholders a finished sync left without integration info as `unknown`: their detection failed, and
- * without this they would spin until the next sync, with their commits out of reach.
+ * Shows the branches without integration info as the session says (`ArchivedSection.unchecked`): `unknown` the ones the
+ * run that committed the table left without a result, which would otherwise spin until the next sync with their
+ * commits out of reach; a placeholder the others, whose result is still to come.
  */
-export function settleArchivedPlaceholders(): void {
+export function setUncheckedArchived(unchecked: readonly string[]): void {
   const { branches } = archivedBranchesStore.getState()
+  const names = new Set(unchecked)
   let next: Record<string, ArchivedBranch> | null = null
   for (const [name, branch] of Object.entries(branches)) {
-    if (branch.type === "placeholder") {
+    if (branch.type !== "placeholder" && branch.type !== "unknown") {
+      continue
+    }
+    const type = names.has(name) ? "unknown" : "placeholder"
+    if (branch.type !== type) {
       next ??= { ...branches }
-      next[name] = { ...branch, type: "unknown" }
+      next[name] = { ...branch, type }
     }
   }
   if (next !== null) {

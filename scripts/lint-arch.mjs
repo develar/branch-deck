@@ -47,6 +47,15 @@
 //   synced" (`ConfigurationHeader.tsx`, `RepositorySelector.tsx`) and its schema (`repositoryState.ts`): whether a
 //   repository was synced before is the session's (`RepositoryView.synced`: the time of the app or the mark of a sync of
 //   `brd`), read from the view; a write of the time (`lastSyncTime: syncedAt` of `recordSynced`) passes.
+// The session knows when a table came, the page only guesses it (`ended` of `projectView`, src/model/store.ts: a reload of
+// a warm window ends no run there), so nothing of a table is read or settled on that guess: a part of the table comes
+// with the view (the plan of the fixups, the unchecked archived branches), a read the table changes keys on
+// `commitsRevision`:
+// - `run-end-read`: a read of `syncCount` in src (its tests and test-support aside) outside the store that holds it
+//   (`src/stores/branch-sync.ts`) and the projection that counts it (`src/model/store.ts`); a count of the runs the
+//   window saw end (a mark for E2E, whether any sync ended) is an entry of ALLOWLIST that says so;
+// - `projection-read`: a command (`commands.…`) or a call it leaves running (`void …(`) in a projection of the view
+//   (a `function project…` of src/model/store.ts): the view is what the projection shows, it asks nothing.
 // The page calls the engine only through its intents (docs/design/rust-domain-authority.md, s14-fence); a command of the
 // app (`app(…)` of crates/app-api/src/commands.rs) has no plan and one calling module:
 // - `intent-call`: an `engine` command of the registry (`commands.execute`, `commands.cancelOperation`) called outside
@@ -119,8 +128,8 @@
 //   cause.
 // Scanned: src/**/*.ts(x) and tests/e2e/**/*.ts, comments left out. An exception is an entry of ALLOWLIST with its
 // file, its rule and the reason it holds, only of a timer of the UI (`poll-timer`), of a write a test polls
-// (`e2e-remote-poll`, with the exact `count` of its findings in the file) and of a store of the view (`row-store`;
-// `EXCEPTED_RULES`): every other rule holds without exceptions; an entry that matches nothing fails, so the list never
+// (`e2e-remote-poll`, with the exact `count` of its findings in the file), of a store of the view (`row-store`) and of
+// a count of the runs the window saw end (`run-end-read`; `EXCEPTED_RULES`): every other rule holds without exceptions; an entry that matches nothing fails, so the list never
 // outlives its code.
 import { globSync, readFileSync } from "node:fs"
 import { join } from "node:path"
@@ -178,6 +187,16 @@ export const ALLOWLIST = [
   { file: "src/hooks/useSettledLayout.ts", rule: "row-store", reason: "the layouts the page settled, by the key of an element, of no row" },
   { file: "src/components/branch/BranchRow.tsx", rule: "failed-read", reason: "the row of a failed branch opens to the error of its sync: a layout, no action" },
   {
+    file: "src/components/repository/SyncButton.tsx",
+    rule: "run-end-read",
+    reason: "data-sync-count, the mark E2E tests wait on for a run of the window to end: no read of the table",
+  },
+  {
+    file: "src/components/branch/BranchCreator.tsx",
+    rule: "run-end-read",
+    reason: "hasSyncEnded: whether the window saw any sync end (one git deferred leaves no rows), for its empty states: no read of the table",
+  },
+  {
     file: "tests/e2e/next-step/next-step.spec.ts",
     rule: "e2e-remote-poll",
     count: 2,
@@ -198,7 +217,7 @@ const SOURCES = ["src/**/*.{ts,tsx}", "tests/e2e/**/*.ts"]
  * The rules an entry of ALLOWLIST may except: a timer of the UI, which `poll-timer` cannot tell from a poll, and a write a
  * running operation makes while it waits for the test, which `e2e-remote-poll` cannot tell from one after its answer
  */
-const EXCEPTED_RULES = new Set(["poll-timer", "e2e-remote-poll", "row-store", "failed-read"])
+const EXCEPTED_RULES = new Set(["poll-timer", "e2e-remote-poll", "row-store", "failed-read", "run-end-read"])
 /** The rules whose entry of ALLOWLIST names the exact count of its findings in the file */
 const COUNTED_RULES = new Set(["e2e-remote-poll"])
 
@@ -258,6 +277,29 @@ function lastSyncRead(line) {
 /** The sources that may not read it: the page, its tests, test-support and what shows "Last synced" aside */
 const SYNC_DECIDING =
   /^src\/(?!test-support\/)(?!components\/repository\/(?:ConfigurationHeader|RepositorySelector)\.tsx$)(?!stores\/settings\/repositoryState\.ts$)(?!.*\.test\.tsx?$)/
+
+// a read of the count of the runs the window saw end, its guess of when a table came
+const RUN_END_READ = /\bsyncCount\b/
+/** The sources that may not read it: the page, its tests, test-support, the store that holds it and the projection aside */
+const RUN_END_READING = /^src\/(?!test-support\/)(?!stores\/branch-sync\.ts$)(?!model\/store\.ts$)(?!.*\.test\.tsx?$)/
+/** The module whose projections of the view (`function project…`) ask nothing */
+export const PROJECTION_MODULE = "src/model/store.ts"
+const PROJECTION = /^(?:export\s+)?function\s+project[A-Z][\w$]*\s*\(/gm
+// a command, or a call left running (`void read(…)`), in a projection
+const PROJECTION_READ = /\bcommands\s*\.\s*[\w$]+|\bvoid\s+[\w$.]+\s*\(/g
+
+/** The indexes of the reads in the projections of the view in `code`: from a `function project…` to its closing line */
+function projectionReads(code) {
+  const reads = []
+  for (const found of code.matchAll(PROJECTION)) {
+    const end = code.indexOf("\n}", found.index)
+    const body = code.slice(found.index, end === -1 ? code.length : end)
+    for (const read of body.matchAll(PROJECTION_READ)) {
+      reads.push(found.index + read.index)
+    }
+  }
+  return reads
+}
 
 /** The module of the page that calls the engine (`engine` of the registry): the intents of a repository */
 export const INTENTS_MODULE = "src/model/intents.ts"
@@ -740,6 +782,9 @@ export function findProblems(file, source, { registry = OWN_REGISTRY, callers = 
     if (SYNC_DECIDING.test(file) && lastSyncRead(line)) {
       problems.push({ ...at, rule: "last-sync-read" })
     }
+    if (RUN_END_READING.test(file) && RUN_END_READ.test(line)) {
+      problems.push({ ...at, rule: "run-end-read" })
+    }
     if (PRESENTING.test(file) && STATE_READ.test(line)) {
       problems.push({ ...at, rule: "presenter-state" })
     }
@@ -781,6 +826,13 @@ export function findProblems(file, source, { registry = OWN_REGISTRY, callers = 
     for (const index of lateProjectReads(code)) {
       const line = code.slice(0, index).split("\n").length
       problems.push({ file, line, rule: "late-project-read", text: sourceLines[line - 1].trim() })
+    }
+  }
+  if (file === PROJECTION_MODULE) {
+    const code = withoutStrings(text)
+    for (const index of projectionReads(code)) {
+      const line = code.slice(0, index).split("\n").length
+      problems.push({ file, line, rule: "projection-read", text: sourceLines[line - 1].trim() })
     }
   }
   if (EXPECTING.test(file)) {
@@ -864,7 +916,7 @@ export function lintArchitecture(root, allowlist = ALLOWLIST, callers = APP_COMM
   allowlist.forEach((entry, index) => {
     if (!EXCEPTED_RULES.has(entry.rule)) {
       problems.push(
-        `ALLOWLIST: ${entry.file} (${entry.rule}): the rule takes no exception, only a timer of the UI (poll-timer), a write of a waiting operation (e2e-remote-poll) and a store of the view (row-store) do`,
+        `ALLOWLIST: ${entry.file} (${entry.rule}): the rule takes no exception, only a timer of the UI (poll-timer), a write of a waiting operation (e2e-remote-poll), a store of the view (row-store), a layout of a failed branch (failed-read) and a count of the runs the window saw end (run-end-read) do`,
       )
     } else if (typeof entry.reason !== "string" || entry.reason.trim() === "") {
       problems.push(`ALLOWLIST: ${entry.file} (${entry.rule}) gives no reason`)
@@ -882,7 +934,7 @@ if (import.meta.main) {
   if (problems.length > 0) {
     console.error(problems.join("\n"))
     console.error(
-      `${problems.length} architecture problem(s): the page acts on the code of an error, never on its words, polls on no timer of its own, decides no rule of the domain, admits no operation, reads nothing before its subscription, calls the engine only through its intents and a command of the app from one module, presents what the caller selected, reads the selected project before it waits, draws the focus only with the bd-focus token and forgets the rows of a view of another session (scripts/lint-arch.mjs)`,
+      `${problems.length} architecture problem(s): the page acts on the code of an error, never on its words, polls on no timer of its own, decides no rule of the domain, admits no operation, reads nothing before its subscription, reads nothing of a table on a guessed end of a run, calls the engine only through its intents and a command of the app from one module, presents what the caller selected, reads the selected project before it waits, draws the focus only with the bd-focus token and forgets the rows of a view of another session (scripts/lint-arch.mjs)`,
     )
     process.exit(1)
   }

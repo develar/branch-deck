@@ -90,7 +90,7 @@ export function emptyView(version: Version = { epoch: 1, seq: 0 }): RepositoryVi
     sections: {
       unassigned: [],
       fixups: { groups: [], orphans: [] },
-      archived: { names: [], newlyArchived: [], integration: {} },
+      archived: { names: [], newlyArchived: [], integration: {}, unchecked: [] },
       unapplied: [],
       landed: { baseline: null, landing: [], landed: [] },
     },

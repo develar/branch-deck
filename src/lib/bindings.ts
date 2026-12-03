@@ -923,9 +923,13 @@ export type ArchivedChanges = {
 	newlyArchived?: string[] | null,
 	integration?: { [key in string]: BranchIntegrationInfo },
 	removedIntegration?: string[],
+	unchecked?: string[] | null,
 };
 
-/**  The archived branches: their names as the sync found them, and the integration each detection reported */
+/**
+ *  The archived branches: their names as the sync found them, the integration each detection reported, and the names
+ *  a finished run reported none of
+ */
 export type ArchivedSection = {
 	/**  In the order the sync reported them (the page sorts them by the integration date) */
 	names: string[],
@@ -933,6 +937,12 @@ export type ArchivedSection = {
 	newlyArchived: string[],
 	/**  The integration of the archived branches whose detection reported */
 	integration: { [key in string]: BranchIntegrationInfo },
+	/**
+	 *  The names, in their order, a finished run left without integration (its detection of them failed), set by the
+	 *  session as the run commits (`TableState::finish_sync`; a failed run restores the ones before it): the page shows
+	 *  them "Not checked" instead of waiting for a result; a later result takes the name out
+	 */
+	unchecked: string[],
 };
 
 /**  The sign-ins of the app's accounts and where their tokens come from */

@@ -72,7 +72,7 @@ import { setDemandFocused, setDemandSubscription } from "@/model/demand"
 import { applyViewPatch } from "@/model/patch"
 import type { BranchStructure } from "@/model/structure"
 import { NO_ROWS, ROOT_STRUCTURE, rowsOf } from "@/model/structure"
-import { resetArchivedBranches, settleArchivedPlaceholders, updateFromArchivedNames, updateFromIntegrationInfos } from "@/stores/archived-branches"
+import { resetArchivedBranches, setUncheckedArchived, updateFromArchivedNames, updateFromIntegrationInfos } from "@/stores/archived-branches"
 import { applyAuthFacts } from "@/stores/auth"
 import type { Branch, BranchSyncState, StackBranch, SyncedCommit, SyncFailure } from "@/stores/branch-sync"
 import { branchSyncStore, NO_SUBJECT_PARTS, useBranchSyncEntry } from "@/stores/branch-sync"
@@ -742,10 +742,6 @@ function projectView(
     update.commitsRevision = state.commitsRevision + 1
   }
   branchSyncStore.setState(update)
-  if (ended || (!running && changes === null)) {
-    // a placeholder still waiting got no result, also after a failed run
-    settleArchivedPlaceholders()
-  }
 }
 
 /**
@@ -868,6 +864,7 @@ function projectArchived(previous: RepositoryView | null, next: RepositoryView, 
     resetArchivedBranches()
     updateFromArchivedNames(archived.names, archived.newlyArchived)
     updateFromIntegrationInfos(Object.values(archived.integration))
+    setUncheckedArchived(archived.unchecked)
     return
   }
   const change = changes.archived
@@ -884,6 +881,10 @@ function projectArchived(previous: RepositoryView | null, next: RepositoryView, 
   const infos = Object.values(change.integration ?? {})
   if (infos.length > 0) {
     updateFromIntegrationInfos(infos)
+  }
+  // the names a finished run reported no integration of, as the session says (a name placed anew waits until then)
+  if (change.unchecked != null || change.names != null) {
+    setUncheckedArchived(archived.unchecked)
   }
 }
 

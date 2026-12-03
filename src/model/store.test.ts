@@ -28,7 +28,7 @@ const { toasts, archived, syncRecords, answers } = vi.hoisted(() => ({
   /** What the store told the repository store of each subscription (`setSessionAnswer`): its prefix, or its failure */
   answers: [] as { prefix: string | null; failure: { code: string } | null }[],
   /** Each `updateFromArchivedNames` of the archived branches: the names, and the ones marked new */
-  archived: { names: [] as [readonly string[], readonly string[]][], settled: 0 },
+  archived: { names: [] as [readonly string[], readonly string[]][] },
   /** What each sync that ended recorded of its repository (`repositoryState`): the durations of a sync the window asked */
   syncRecords: [] as { path: string; record: unknown }[],
 }))
@@ -54,14 +54,17 @@ vi.mock("@/stores/settings/repositoryState", () => ({
 }))
 vi.mock("@/stores/landed", () => ({ setLandedStatus: () => {} }))
 vi.mock("@/stores/unapplied-branches", () => ({ setUnappliedBranches: () => {}, resetUnappliedBranches: () => {} }))
-vi.mock("@/stores/archived-branches", () => ({
-  updateFromArchivedNames: (names: readonly string[], marked: readonly string[]) => archived.names.push([names, marked]),
-  updateFromIntegrationInfos: () => {},
-  settleArchivedPlaceholders: () => {
-    archived.settled++
-  },
-  resetArchivedBranches: () => {},
-}))
+// the archived branches of the page as they are, each placement of their names recorded
+vi.mock("@/stores/archived-branches", async importOriginal => {
+  const actual = await importOriginal<typeof import("@/stores/archived-branches")>()
+  return {
+    ...actual,
+    updateFromArchivedNames: (names: string[], marked: string[]) => {
+      archived.names.push([names, marked])
+      actual.updateFromArchivedNames(names, marked)
+    },
+  }
+})
 
 /** The window subscribed to the session of `repositoryPath`, its view in the store */
 async function open(repositoryPath = "/repo"): Promise<void> {
@@ -104,7 +107,6 @@ beforeEach(() => {
   branchSyncStore.setState(branchSyncStore.getInitialState(), true)
   toasts.length = 0
   archived.names.length = 0
-  archived.settled = 0
   syncRecords.length = 0
   answers.length = 0
   // what the page of a window keeps over a reload (the end of a run of its seed)
@@ -375,7 +377,6 @@ describe("the warm start", () => {
     adoptCachedModel({ repositoryPath: "/repo", view: seed })
     expect(branchSyncStore.getState()).toMatchObject({ branchOrder: ["a"], cached: true, syncedRepositoryPath: null, viewVersion: seed.version })
     expect(fakeSessions.subscribeCalls).toEqual([{ repositoryPath: "/repo", have: seed.version }])
-    archived.settled = 0
 
     // the first sync commits before the subscription answers: its patch waits for the catch-up, which it is part of
     const committed = fakeSessions.send("/repo", { ...grouping("a", "b"), cached: false })
@@ -389,7 +390,6 @@ describe("the warm start", () => {
     // the time of the sync and the count of its branches are the session's own record, of the lease it opened under
     // (`record_synced` of Rust): the window writes nothing of a run it did not ask
     expect(syncRecords).toEqual([])
-    expect(archived.settled).toBe(1)
   })
 
   it("ends the first sync once: a reload that installs the seed again after its end catches up from it and ends no run", async () => {
@@ -408,9 +408,12 @@ describe("the warm start", () => {
     const table = (await import("@/stores/branch-sync")).branchSyncStore
     reloaded.adoptCachedModel({ repositoryPath: "/repo", view: seed })
     expect(table.getState()).toMatchObject({ branchOrder: ["a"], cached: true })
+    const installed = table.getState().commitsRevision
     await reloaded.whenSessionReady()
     // the catch-up from the seed to the table of this run, whose end the page before the reload saw: none ends here
     expect(table.getState()).toMatchObject({ branchOrder: ["a", "b"], cached: false, syncedRepositoryPath: "/repo", syncCount: 0 })
+    // but the commits of the table changed: the reads by their revision (the previews of a group and of a move) ask again
+    expect(table.getState().commitsRevision).toBeGreaterThan(installed)
     expect(fakeSessions.snapshotCalls).toEqual([])
     reloaded.closeSession()
   })
@@ -444,6 +447,31 @@ describe("the warm start", () => {
     expect(reloadedTable.getState().fixups).toEqual({ groups: [], orphans: [] })
     await page.whenSessionReady()
     expect(reloadedTable.getState()).toMatchObject({ branchOrder: ["a", "b"], cached: false, syncCount: 0, fixups })
+    page.closeSession()
+  })
+
+  it("shows an archived branch whose detection did not report as not checked after a reload that ends no run: the section says it", async () => {
+    const seed = seedOf("a")
+    fakeSessions.seed("/repo", seed)
+    adoptCachedModel({ repositoryPath: "/repo", view: seed })
+    await whenSessionReady()
+    const detected = "user/archived/2026-12-01/a"
+    const failed = "user/archived/2026-12-01/b"
+    const integration = { [detected]: { name: detected, summary: "", status: { kind: "partial" as const, missing: 1 } } }
+    // the run ended with no result of `failed`: the session names it unchecked
+    await send({ ...grouping("a"), archived: { names: [detected, failed], integration, unchecked: [failed] }, cached: false })
+    const { archivedBranchesStore } = await import("@/stores/archived-branches")
+    expect(archivedBranchesStore.getState().branches[failed]?.type).toBe("unknown")
+
+    // a reload: the modules of the page afresh, the same seed, whose frame has no archived branch; the catch-up brings them
+    closeSession()
+    vi.resetModules()
+    const [page, { archivedBranchesStore: reloaded }] = await Promise.all([import("@/model/store"), import("@/stores/archived-branches")])
+    page.adoptCachedModel({ repositoryPath: "/repo", view: seed })
+    await page.whenSessionReady()
+    expect(reloaded.getState().branches[detected]?.type).toBe("not-integrated")
+    // not a placeholder that spins until the next sync, its commits out of reach
+    expect(reloaded.getState().branches[failed]?.type).toBe("unknown")
     page.closeSession()
   })
 
@@ -540,8 +568,6 @@ describe("the warm start", () => {
 describe("a sync of the session", () => {
   it("keeps Sync busy from the request to the last patch of the run that serves it, and counts the runs that ended", async () => {
     await open()
-    // the view of the subscription settled the placeholders of the archived branches once already
-    archived.settled = 0
     const synced = requestSessionSync("manual")
     // busy from the click, before the run's first patch
     expect(branchSyncStore.getState().isSyncing).toBe(true)
@@ -563,8 +589,6 @@ describe("a sync of the session", () => {
     expect(branchSyncStore.getState()).toMatchObject({ isSyncing: false, syncCount: 1, syncedRepositoryPath: "/repo" })
     // every sync teaches the usual time of a sync, with the branch count
     expect(syncRecords).toEqual([{ path: "/repo", record: { updateTimings: { sync: [expect.any(Number)] } } }])
-    // once, after the run: a placeholder still waiting got no result
-    expect(archived.settled).toBe(1)
   })
 
   it("tells the session the focus of the window, and shows the check the session says found nothing changed", async () => {

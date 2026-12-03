@@ -17,15 +17,15 @@ export interface MovePreview {
 const NO_PREVIEW: MovePreview = { result: null, error: null }
 
 /**
- * A dry run of moving `commits` to `targetBranch` while `enabled` (a valid name), debounced and repeated after every
- * sync: the "Move to…" form says what the move does from it, the issues that go by their key and the commits that get
+ * A dry run of moving `commits` to `targetBranch` while `enabled` (a valid name), debounced and repeated whenever the
+ * commits of the table or their grouping change (`commitsRevision`): the "Move to…" form says what the move does from it, the issues that go by their key and the commits that get
  * a prefix, before anything is written.
  */
 export function useMovePreview(commits: readonly Commit[], targetBranch: string, enabled: boolean): MovePreview {
   const repositoryPath = useSelectedProjectPath() ?? ""
-  const syncCount = useBranchSync(state => state.syncCount)
+  const commitsRevision = useBranchSync(state => state.commitsRevision)
   const commitKey = commits.map(commit => commit.originalHash).join(",")
-  // a sync repeats the dry run, the last result stays until the new one is there
+  // a new table of the commits repeats the dry run, the last result stays until the new one is there
   const requestKey = enabled && commitKey !== "" ? `${repositoryPath}\n${targetBranch}\n${commitKey}` : null
   const [preview, setPreview] = useState<{ key: string; preview: MovePreview } | null>(null)
 
@@ -46,7 +46,7 @@ export function useMovePreview(commits: readonly Commit[], targetBranch: string,
       isCurrent = false
       clearTimeout(timer)
     }
-  }, [requestKey, repositoryPath, targetBranch, commitKey, syncCount])
+  }, [requestKey, repositoryPath, targetBranch, commitKey, commitsRevision])
 
   return requestKey !== null && preview?.key === requestKey ? preview.preview : NO_PREVIEW
 }

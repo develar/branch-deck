@@ -142,7 +142,9 @@ flowchart TB
    `update-ref` delete would leave that worktree on an unborn branch. A branch is virtual or archived by its namespace
    (`strip_branch_namespace`, `BranchKind::Archived`), never by a `/virtual/` anywhere in it: a group name may contain
    one, and an unapplied branch named `x/archived/y` must not be cleaned up. A detection that fails leaves no result;
-   when the sync ends, the UI shows such a row as "Not checked" (`settleArchivedPlaceholders`).
+   the session names such a branch unchecked as the run commits its table (`ArchivedSection.unchecked`, set by
+   `TableState::finish_sync`; the frame and the catch-up of a reloaded window carry it), and the UI shows its row as
+   "Not checked".
 
 10. **Decision**: `ArchivedBranchesFound` carries `newlyArchived`, the branches this sync archived
    **Rationale**: Archiving is the moment a branch landed; the archived card marks those rows "New" for the rest of

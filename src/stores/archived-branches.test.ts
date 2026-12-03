@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test"
-import { archivedBranchesStore, clearNewlyArchived, settleArchivedPlaceholders, updateFromArchivedNames, updateFromIntegrationInfos } from "@/stores/archived-branches"
+import { archivedBranchesStore, clearNewlyArchived, setUncheckedArchived, updateFromArchivedNames, updateFromIntegrationInfos } from "@/stores/archived-branches"
 
 vi.mock("@/lib/bindings", () => ({ commands: {} }))
 vi.mock("@/stores/repository", async () => (await import("@/stores/test-store-mocks")).repositoryMock)
@@ -25,16 +25,19 @@ describe("archived branches", () => {
     expect(newlyArchived()).toEqual([])
   })
 
-  it("marks the placeholders a finished sync left without a result as unknown", () => {
+  it("shows the branches the session names unchecked as unknown, the others without a result as placeholders", () => {
     const detected = "user/archived/2026-10-14/a"
     const failed = "user/archived/2026-10-14/b"
-    updateFromArchivedNames([detected, failed], [])
+    const waiting = "user/archived/2026-10-14/c"
+    updateFromArchivedNames([detected, failed, waiting], [])
     updateFromIntegrationInfos([{ name: detected, summary: "", status: { kind: "notIntegrated", totalCommitCount: 2, integratedCount: 0, orphanedCount: 2, integratedAt: null } }])
 
-    settleArchivedPlaceholders()
+    // the run that committed the table reported no integration of `failed`; `waiting` came after it, its run still runs
+    setUncheckedArchived([failed])
     const { branches } = archivedBranchesStore.getState()
     expect(branches[detected]?.type).toBe("not-integrated")
     expect(branches[failed]?.type).toBe("unknown")
+    expect(branches[waiting]?.type).toBe("placeholder")
 
     // a later result still lands
     updateFromIntegrationInfos([{ name: failed, summary: "", status: { kind: "partial", missing: 1 } }])

@@ -1093,7 +1093,8 @@ A changed grouping MUST show a warning that names the new branch, or the unassig
 
 Rust MUST group the message as it was and as typed (`preview_group`: the subject as git reads it, by `CommitGrouper`'s
 rule with the stacked branches, issue groups and stack parents of the last grouping; the typed one once the typing
-pauses, again after a sync): an explicit prefix, else the issue group of the subject's key, else the key.
+pauses, again when the commits of the table or their grouping change, `commitsRevision`, a catch-up of a reload
+included): an explicit prefix, else the issue group of the subject's key, else the key.
 
 #### Scenario: The group of a subject
 - **WHEN** Rust groups a subject (`preview_group`)
@@ -1102,7 +1103,9 @@ pauses, again after a sync): an explicit prefix, else the issue group of the sub
 
 #### Scenario: The typed message
 - **WHEN** the user types a message
-- **THEN** Rust groups the typed one once the typing pauses, and again after a sync
+- **THEN** Rust groups the typed one once the typing pauses, and again when the commits of the table or their grouping
+  change, also by the catch-up of a reload that ends no run
+  [@test] src/model/store.test.ts (`ends the first sync once: a reload that installs the seed again after its end catches up from it and ends no run`)
 
 ### Requirement: Message editing: With stacked branches the warning names the parent
 

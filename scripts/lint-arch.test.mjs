@@ -6,6 +6,7 @@ import { test } from "node:test"
 import {
   APP_COMMAND_CALLERS,
   ENGINE_EVENT_MODULE,
+  PROJECTION_MODULE,
   SIZE_OBSERVER_MODULE,
   START_TRUNCATED_MODULE,
   STARTUP_MODULES,
@@ -228,7 +229,7 @@ test("an allowlist entry needs its reason and a finding to hold, and only a time
   // the words of an error, a rule of the domain: no exception
   assert.deepEqual(problems([{ file: "src/b.ts", rule: "message-control", reason: "the words of a third-party library" }]), [
     timer,
-    "ALLOWLIST: src/b.ts (message-control): the rule takes no exception, only a timer of the UI (poll-timer), a write of a waiting operation (e2e-remote-poll) and a store of the view (row-store) do",
+    "ALLOWLIST: src/b.ts (message-control): the rule takes no exception, only a timer of the UI (poll-timer), a write of a waiting operation (e2e-remote-poll), a store of the view (row-store), a layout of a failed branch (failed-read) and a count of the runs the window saw end (run-end-read) do",
   ])
 })
 
@@ -393,6 +394,49 @@ test("a read of the time of the last sync is refused outside what shows Last syn
   assert.deepEqual(rules("src/model/store.test.ts"), [])
   assert.deepEqual(rules("src/test-support/example.ts"), [])
   assert.deepEqual(rules("tests/e2e/startup/warm-start.spec.ts"), [])
+})
+
+test("a read of the count of the runs the window saw end is refused outside the store that holds it and the projection", () => {
+  const source = [
+    "const syncCount = useBranchSync(state => state.syncCount)",
+    "  }, [requestKey, syncCount])",
+    "const { syncCount } = branchSyncStore.getState()",
+    // what the session keys a read of the table on, a comment
+    "const commitsRevision = useBranchSync(state => state.commitsRevision)",
+    "// asks again after every syncCount",
+  ].join("\n")
+  const rules = file => findProblems(file, source, { registry: new Map() }).map(problem => `${problem.line} ${problem.rule}`)
+  const reads = ["1 run-end-read", "2 run-end-read", "3 run-end-read"]
+  assert.deepEqual(rules("src/hooks/usePreviewGroup.ts"), reads)
+  assert.deepEqual(rules("src/components/repository/SyncButton.tsx"), reads)
+  assert.deepEqual(rules("src/stores/archived-branches.ts"), reads)
+  assert.deepEqual(rules("src/stores/branch-sync.ts"), [])
+  assert.deepEqual(rules("src/model/store.ts"), [])
+  assert.deepEqual(rules("src/model/store.test.ts"), [])
+  assert.deepEqual(rules("src/test-support/example.ts"), [])
+})
+
+test("a projection of the view asks no command and leaves no call running, the rest of its module may", () => {
+  const source = [
+    "function projectView(next: RepositoryView): void {",
+    "  update.fixups = next.sections.fixups",
+    "  void loadAutosquashPlan(repositoryPath)",
+    "  const plan = await commands.getAutosquashPlan({ repositoryPath })",
+    '  logError("void read(x) commands.x")',
+    "}",
+    "",
+    "function projectArchived(next: RepositoryView): void {",
+    "  void commands",
+    "    .getArchivedBranchCommits(path, name)",
+    "}",
+    "",
+    "export async function requestSessionSync(): Promise<void> {",
+    "  void commands.sync({ repositoryPath })",
+    "}",
+  ].join("\n")
+  const rules = file => findProblems(file, source, { registry: new Map() }).map(problem => `${problem.line} ${problem.rule}`)
+  assert.deepEqual(rules(PROJECTION_MODULE), ["3 projection-read", "4 projection-read", "9 projection-read"])
+  assert.deepEqual(rules("src/model/patch.ts"), [])
 })
 
 /** A registry of four commands, by the names the bindings give them (`readRegistry`) */

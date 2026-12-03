@@ -406,11 +406,13 @@ impl TableState {
     self.run
   }
 
-  /// The sync ended: on success the table is what its events left, no frame of an earlier run any more; on a failure the
-  /// table of the sync before comes back, with the error
+  /// The sync ended: on success the table is what its events left, no frame of an earlier run any more, and an archived
+  /// branch it reported no integration of is unchecked; on a failure the table of the sync before comes back, with the
+  /// error
   pub fn finish_sync(&mut self, result: Result<(), ApiError>) {
     match result {
       Ok(()) => {
+        settle_unchecked(&mut self.parts.sections.archived);
         self.before_sync = None;
         self.writes.clear();
         self.sync = SyncState::Idle;
@@ -552,6 +554,8 @@ impl TableState {
         if !archived.names.contains(&info.name) {
           archived.names.push(info.name.clone());
         }
+        // a result of a branch the last run left unchecked replaces it
+        archived.unchecked.retain(|name| *name != info.name);
         archived.integration.insert(info.name.clone(), info);
       }
       SyncEvent::ArchivedBranchesFound {
@@ -910,18 +914,20 @@ fn write_into(parts: &mut TableParts, write: OwnWrite) {
       let archived = &mut parts.sections.archived;
       archived.names.retain(|archived| *archived != name);
       archived.newly_archived.retain(|archived| *archived != name);
+      archived.unchecked.retain(|archived| *archived != name);
       archived.integration.remove(&name);
     }
     OwnWrite::RemovedUnapplied(name) => parts.sections.unapplied.retain(|branch| branch.name != name),
   }
 }
 
-/// The archived branches of the sync: the names it found; the integration of the others goes, and a branch this sync
-/// archived is marked beside the earlier marks that are still archived
+/// The archived branches of the sync: the names it found; the integration and the unchecked mark of the others go, and a
+/// branch this sync archived is marked beside the earlier marks that are still archived
 fn apply_archived_names(archived: &mut ArchivedSection, branch_names: Vec<String>, newly_archived: Vec<String>) {
   let mut seen = HashSet::with_capacity(branch_names.len());
   archived.names = branch_names.into_iter().filter(|name| seen.insert(name.clone())).collect();
   archived.integration.retain(|name, _| seen.contains(name));
+  archived.unchecked.retain(|name| seen.contains(name));
   let mut marked: Vec<String> = Vec::with_capacity(archived.newly_archived.len() + newly_archived.len());
   for name in std::mem::take(&mut archived.newly_archived).into_iter().chain(newly_archived) {
     if seen.contains(&name) && !marked.contains(&name) {
@@ -929,6 +935,13 @@ fn apply_archived_names(archived: &mut ArchivedSection, branch_names: Vec<String
     }
   }
   archived.newly_archived = marked;
+}
+
+/// The archived branches a run that committed reported no integration of, in the order of the names: a placeholder no
+/// result will come to before the next run (its detection failed, or the whole detection did), which the page shows as
+/// not checked instead of one that waits
+fn settle_unchecked(archived: &mut ArchivedSection) {
+  archived.unchecked = archived.names.iter().filter(|name| !archived.integration.contains_key(*name)).cloned().collect();
 }
 
 #[cfg(test)]
