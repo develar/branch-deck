@@ -173,15 +173,17 @@ The contract is [Landing Routes](../../openspec/specs/branch/landing-routes/spec
 - **Next step.** A stacked branch has no row of its own in the [Next Step](../../openspec/specs/branch/next-step/spec.md) table
   (row 4, "Safe Push ‹root›…", is removed). It takes the rows of its own pull request into master: its approvals, its
   draft, its wait. The reasons of its ancestors come through the rows that already hold them: a parent that doesn't
-  build blocks it, a Safe Push that lands the branch holds it, and a robot that lands an ancestor is the reason of
-  its start refusal (`domain_policy::land::start_refusal`) that disables its start.
+  build blocks it, a Safe Push that lands the branch holds it, and a robot that lands an ancestor makes its step a
+  wait, "Lands after login" (row 11′, `domain_policy::land::start_beside`): its start stays enabled and asks to keep
+  that robot running, the one that merges second rebases onto the first or fails.
 - **The start, not a form.** A start of a piece has nothing to ask in the usual case: the piece is the branch the
   user pressed and what it is built on. So "Safe Push" is an action (`requestSafePush`, `src/hooks/useSafePush.ts`),
   named by what it lands ("Safe Push · 3"), and one decision (`domain_policy::land::decide`, the one of `brd
   safe-push`, which the view carries as `RepositoryView.lands` and `prepare` answers as the plan of the start) says
   whether it starts at once, refuses with the reason every surface says, or confirms first in a popover at the button: a stacked branch always confirms, since it lands more than its row; so do
-  a profile other than the default checks, a running Safe Push it cancels, approvals Patronus judges only at the
-  start. The popover's title is what the one robot lands, worded by `describeStackLanding`
+  a profile other than the default checks, a running Safe Push it cancels, a running Safe Push of another subject
+  that lands the same commits, which it starts beside and keeps running (a warning, `Confirmation::KeepsRobotRunning`),
+  approvals Patronus judges only at the start. The popover's title is what the one robot lands, worded by `describeStackLanding`
   (`src/lib/patronus-stack.ts`): "Lands oauth with auth and login, which it is built on: 3 branches · 12 commits into
   master."; its start takes the focus, Enter starts. The ancestors with work for the remote are pushed first, a step
   of the start shown in the slot button ("Pushing 2 branches 45%"). The branches built on it stay; the next sync after
@@ -450,11 +452,13 @@ beside the branches ([Whole Stack](../../openspec/specs/branch/whole-stack/spec.
   branch, not even by its revision. It lands every branch of the stack, so a branch's Safe Push and push wait for it;
   a robot of a branch lands a part of the stack, so the whole stack's Safe Push waits for it (the `landingMember` of
   the repository view, `repository_model::patronus_view`). A robot started elsewhere on a temporary ref is matched by its tip, as a branch's is.
-  `brd safe-push --keep-running` is the one way past the wait, once the user approved: a cheap piece lands beside a
-  long robot of the whole stack, or the reverse, and both robots run. The one that merges second rebases onto the
-  first or fails in Patronus. Their sources differ (the stack branch, the branch), so each stays the robot of its own
-  subject. The start cancels nothing and pushes no branch a robot runs on; a push of a branch the other robot only
-  lands fails no robot. The app keeps the wait.
+  A Safe Push starts beside such a robot once the user accepts it (`Confirmation::KeepsRobotRunning`: the warning of
+  the popover in the app, `brd safe-push --keep-running` once the user approved): a cheap piece lands beside a long
+  robot of the whole stack, or the reverse, and both robots run. The one that merges second rebases onto the first or
+  fails in Patronus. Their sources differ (the stack branch, the branch), so each stays the robot of its own subject.
+  The start cancels nothing and pushes no branch a robot runs on; a push of a branch the other robot only lands fails no
+  robot. A restart, a push into the target and a merge on GitHub start no robot beside it and wait
+  (`domain_policy::land::start_or_beside`); a robot that started after the popover is asked again, never an error.
 
 ### The whole stack in the app
 

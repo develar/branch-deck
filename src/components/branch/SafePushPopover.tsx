@@ -78,7 +78,7 @@ import type { DetailPart, LandingRefused } from "@/presenters/landing"
 import { describeEdge, describeEdgeEvidence, describeLandingRefusals, describeRefusalDetail, describeRegenerate, formatLandingFix, formatLandsAfter } from "@/presenters/landing"
 import { describeTogetherPrice } from "@/presenters/landing-plan"
 import { edgeActionItems, formatPerson } from "@/presenters/next-step"
-import { formatReason } from "@/presenters/reasons"
+import { describeKeptRobot, formatReason } from "@/presenters/reasons"
 import { describeMarkedLanding, describeShowCandidates, describeShowStart } from "@/presenters/shown"
 import { getBranch, useBranchSync, wholeStackRootIn } from "@/stores/branch-sync"
 import { useIndicatorClaim } from "@/stores/indicators"
@@ -107,11 +107,12 @@ function syncedCommits(commits: readonly StackCommit[]): Commit[] {
 /**
  * The popover of a start that has something to say before it starts (`presentLand` of the plan Rust answers, `prepare`:
  * S, and each of `Plan.confirmations`: a stack, a profile other than the default checks, a running Safe Push it cancels,
- * approvals Patronus judges only at the start, a push that dismisses approvals, a start without review, a branch its
+ * one of another subject that lands the same commits it runs beside, approvals Patronus judges only at the start, a push that dismisses approvals, a start without review, a branch its
  * build needs), at the slot it was asked from (`anchor`). Its title is what lands: "Lands
  * oauth with auth and login, which it is built on: 3 branches · 12 commits into master."; below it only what applies,
  * in sentences: why its build fails (the landing needs, with the fix; its start is Start Anyway), the pull request it comments on, the branches that stay, the profile (the branch's own named as the last
- * Safe Push's), the review as Patronus answered it, the running Safe Push it cancels, the second way to land a stacked
+ * Safe Push's), the review as Patronus answered it, the running Safe Push it cancels, the ones of other subjects it runs
+ * beside (a warning: the one that merges second rebases onto the first or fails), the second way to land a stacked
  * branch alone (the unstack, the move of what it needs; offered, never decided), and of the root of a stack or a branch
  * of one that forks the whole stack in one robot (`WholeStackOption`). The footer says what it waits for or
  * why it can't start, then Dry Run, Cancel and the start, which takes Enter once it can run. A start closes it: the
@@ -560,6 +561,7 @@ function Lines({
           {formatReplacedRobot(read.mode, read.subject, read.replaces)}
         </Line>
       )}
+      <KeptRobotLines confirmations={confirmations} subject={read.subject} />
       {dismisses !== undefined && (
         <Line tone="warning" testId="safe-push-dismisses">
           {`The push dismisses the approvals of #${dismisses.number}: the rules of the repository dismiss stale reviews when new commits are pushed.`}
@@ -572,6 +574,20 @@ function Lines({
       )}
       <RegenerateLines confirmations={confirmations} />
     </>
+  )
+}
+
+/**
+ * The running Safe Pushes of other subjects that land the same commits (`Confirmation::KeepsRobotRunning`), a line each:
+ * the start runs beside each and keeps it running, the one that merges second rebases onto the first or fails
+ */
+function KeptRobotLines({ confirmations, subject }: { confirmations: readonly Confirmation[]; subject: string }) {
+  return confirmations.map(confirmation =>
+    confirmation.kind === "keepsRobotRunning" ? (
+      <Line key={formatReason(confirmation.reason)} tone="warning" testId="safe-push-keeps">
+        {describeKeptRobot(confirmation.reason, subject)}
+      </Line>
+    ) : null,
   )
 }
 

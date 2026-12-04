@@ -266,7 +266,7 @@ fn of_step(facts: &NodeFacts<'_>, decided: Option<&NextStep>) -> LandingNode {
     }),
   };
   let kind = match &step.kind {
-    StepKind::SafePush | StepKind::Restart { .. } => return ready(facts),
+    StepKind::SafePush | StepKind::AfterAncestor { .. } | StepKind::Restart { .. } => return ready(facts),
     StepKind::PushToBaseline { .. } | StepKind::MergePullRequest { .. } => return push_ready(facts, step),
     StepKind::AutoMerging { .. } => LandingNodeKind::Landing,
     StepKind::MergeHeld { .. } => merge_held(&step),
@@ -301,11 +301,13 @@ fn of_step(facts: &NodeFacts<'_>, decided: Option<&NextStep>) -> LandingNode {
   node(kind, NodeLabel::Step { step: Box::new(step) })
 }
 
-/// A start can land it now, unless a robot that lands an ancestor runs (it lands with it later). Ready only when
-/// Patronus judged the approvals; otherwise the start is still the user's step, and Patronus checks them then
+/// A start can land it now, unless a robot that lands an ancestor runs (it lands with it later, or a Safe Push starts
+/// beside it: `StepFacts::beside`). Ready only when Patronus judged the approvals; otherwise the start is still the
+/// user's step, and Patronus checks them then
 fn ready(facts: &NodeFacts<'_>) -> LandingNode {
   let lands = facts.step.lands;
-  if let Some(reason) = facts.step.start {
+  if let Some(reason) = facts.step.start.or(facts.step.beside) {
+    let beside = facts.step.start.is_none();
     // the hover offers to show the branch whose robot lands a part of it
     let shows = match reason {
       Reason::Ancestor { landing, .. } if !landing.whole_stack => Some(landing.branch.clone()),
@@ -313,7 +315,7 @@ fn ready(facts: &NodeFacts<'_>) -> LandingNode {
     };
     return LandingNode {
       shows,
-      ..node(LandingNodeKind::Waiting, NodeLabel::StartWaits { reason: reason.clone() })
+      ..node(LandingNodeKind::Waiting, NodeLabel::StartWaits { reason: reason.clone(), beside })
     };
   }
   let listed = matches!(facts.step.listing, Listing::Listed);
@@ -359,8 +361,14 @@ fn push_ready(facts: &NodeFacts<'_>, step: NextStep) -> LandingNode {
     Some(StepBlocker::Rule { reason }) => Some(reason),
     _ => None,
   };
-  if let Some(reason) = facts.step.start.or(refused) {
-    return node(LandingNodeKind::Waiting, NodeLabel::StartWaits { reason: reason.clone() });
+  if let Some(reason) = facts.step.start.or(facts.step.beside).or(refused) {
+    return node(
+      LandingNodeKind::Waiting,
+      NodeLabel::StartWaits {
+        reason: reason.clone(),
+        beside: false,
+      },
+    );
   }
   node(LandingNodeKind::Ready, NodeLabel::Step { step: Box::new(step) })
 }

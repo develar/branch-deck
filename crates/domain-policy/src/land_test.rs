@@ -1,7 +1,7 @@
 use crate::facts::{RemoteBranch, Robots};
 use crate::land::{
   BranchStart, BranchSubject, LandFacts, LandsBranch, StackStart, StackSubject, Start, SubjectFacts, TargetConflictFact, allows_mode, decide, default_profile, offered_profiles,
-  on_last_commit, restart_refusal, start_refusal, took_as_is, unaccepted,
+  on_last_commit, restart_refusal, start_beside, start_or_beside, start_refusal, took_as_is, unaccepted,
 };
 use domain_types::conflict::RegenerateFile;
 use domain_types::error::{ApiError, ErrorCode};
@@ -71,7 +71,9 @@ fn a_robot_on_the_last_commit_is_one_that_runs_on_the_branch_as_it_is() {
 }
 
 /// A start of a branch, in the order of the refusals: blocked, a robot on the last commit, then for a Safe Push the
-/// robot of a branch built on it that lands it, then one that lands an ancestor
+/// robot of a branch built on it that lands it, then one that lands an ancestor. The last two refuse no Safe Push: it
+/// starts beside them, each once (`start_beside`); a restart, a push into the target and a merge on GitHub wait for
+/// them (`start_or_beside`)
 #[test]
 fn a_safe_push_waits_for_a_block_the_last_commit_a_robot_that_lands_it_then_one_that_lands_an_ancestor() {
   let last = running("last", "login");
@@ -99,7 +101,9 @@ fn a_safe_push_waits_for_a_block_the_last_commit_a_robot_that_lands_it_then_one_
     landing_ancestor: Some(&ancestor),
     ..start()
   };
-  let refusal = |start: BranchStart<'_>| start_refusal(&Start::Branch(start), SAFE_PUSH, &robots);
+  let refusal = |start: BranchStart<'_>| start_or_beside(&Start::Branch(start), SAFE_PUSH, &robots);
+  let beside = |start: BranchStart<'_>| start_beside(&Start::Branch(start), SAFE_PUSH, &robots);
+  assert_eq!(beside(all), Vec::new());
   assert_eq!(
     refusal(all),
     Some(Reason::Blocked {
@@ -117,15 +121,36 @@ fn a_safe_push_waits_for_a_block_the_last_commit_a_robot_that_lands_it_then_one_
     })
   );
   let all = BranchStart { last_commit: None, ..all };
+  let lands_it_reason = Reason::Descendant {
+    branch: "login".to_string(),
+    by: robot_of("session", "s"),
+    mode: SAFE_PUSH,
+    carried: None,
+  };
+  assert_eq!(refusal(all), Some(lands_it_reason.clone()));
+  assert_eq!(start_refusal(&Start::Branch(all), SAFE_PUSH, &robots), None);
   assert_eq!(
-    refusal(all),
-    Some(Reason::Descendant {
-      branch: "login".to_string(),
-      by: robot_of("session", "s"),
-      mode: SAFE_PUSH,
-      carried: None
-    })
+    beside(all),
+    vec![
+      lands_it_reason,
+      Reason::Ancestor {
+        landing: ancestor.clone(),
+        mode: SAFE_PUSH
+      }
+    ]
   );
+  // the robot of the whole stack lands it and its ancestor: one robot, said once
+  let same = robot_of("session", "s");
+  assert_eq!(
+    beside(BranchStart {
+      landing_ancestor: Some(&same),
+      ..all
+    })
+    .len(),
+    1
+  );
+  // a Dry Run lands nothing beside them
+  assert_eq!(start_beside(&Start::Branch(all), DRY_RUN, &robots), Vec::new());
   let all = BranchStart { span: None, ..all };
   assert_eq!(
     refusal(all),
@@ -145,7 +170,7 @@ fn a_safe_push_waits_for_a_block_the_last_commit_a_robot_that_lands_it_then_one_
   );
   // a fact whose robot the user's robots lack refuses nothing
   assert_eq!(
-    start_refusal(&Start::Branch(BranchStart { span: Some(&span), ..start() }), SAFE_PUSH, &Robots::default()),
+    start_or_beside(&Start::Branch(BranchStart { span: Some(&span), ..start() }), SAFE_PUSH, &Robots::default()),
     None
   );
 }
@@ -198,7 +223,7 @@ fn stack(state: StackBranchState) -> StackBranchUpdate {
 }
 
 /// A start of the whole stack: a stack branch the sync did not build, the robot on its commit, then for a Safe Push the
-/// robot of a member that lands a part of it; a Dry Run waits for no member
+/// robot of a member that lands a part of it, which it starts beside (`start_beside`); a Dry Run waits for no member
 #[test]
 fn a_whole_stack_waits_for_its_build_its_last_commit_then_a_member_that_lands_a_part() {
   let whole = stack_robot("w", "auth", PatronusRobotStatus::Running, "stack-tip");
@@ -211,7 +236,7 @@ fn a_whole_stack_waits_for_its_build_its_last_commit_then_a_member_that_lands_a_
     last_commit: Some(&whole),
     landing_member: Some(&landing),
   };
-  let refusal = |start: StackStart<'_>, mode| start_refusal(&Start::WholeStack(start), mode, &robots);
+  let refusal = |start: StackStart<'_>, mode| start_or_beside(&Start::WholeStack(start), mode, &robots);
   let conflict = stack(StackBranchState::Conflict);
   assert!(matches!(
     refusal(StackStart { stack: &conflict, ..start }, SAFE_PUSH),
@@ -222,13 +247,13 @@ fn a_whole_stack_waits_for_its_build_its_last_commit_then_a_member_that_lands_a_
   ));
   assert!(matches!(refusal(start, DRY_RUN), Some(Reason::LastCommit { .. })));
   let start = StackStart { last_commit: None, ..start };
-  assert_eq!(
-    refusal(start, SAFE_PUSH),
-    Some(Reason::Ancestor {
-      landing: landing.clone(),
-      mode: SAFE_PUSH
-    })
-  );
+  let member_reason = Reason::Ancestor {
+    landing: landing.clone(),
+    mode: SAFE_PUSH,
+  };
+  assert_eq!(refusal(start, SAFE_PUSH), Some(member_reason.clone()));
+  assert_eq!(start_refusal(&Start::WholeStack(start), SAFE_PUSH, &robots), None);
+  assert_eq!(start_beside(&Start::WholeStack(start), SAFE_PUSH, &robots), vec![member_reason]);
   assert_eq!(refusal(start, DRY_RUN), None);
 }
 
@@ -781,12 +806,13 @@ fn a_safe_push_replaces_its_own_older_robot_a_dry_run_is_refused_its_push_and_th
   assert_eq!(above_held.decide(&land(DRY_RUN)).effects.len(), 1, "nothing to push: a StartRobot only");
 }
 
-/// A Safe Push the user starts beside a running robot that lands login with more keeps that robot running
-/// (`keep_running`): it refuses nothing, nothing is canceled, and the push takes the branches that robot holds by its
-/// span, as a push of them fails no robot. Without the allowance it refuses; a Dry Run keeps no robot running, and its
-/// push into what that robot holds is refused (D15)
+/// A Safe Push beside a running robot that lands login with more asks to keep that robot running
+/// (`Confirmation::KeepsRobotRunning`): it refuses nothing, nothing is canceled, and the push takes the branches that
+/// robot holds by its span, as a push of them fails no robot; `bd` accepts it by `keep_running` only. A start that opens
+/// a pull request starts no robot beside it, so the robot refuses it; a Dry Run keeps no robot running, and its push
+/// into what that robot holds is refused (D15)
 #[test]
-fn a_safe_push_kept_beside_a_robot_that_lands_it_with_more_starts_and_pushes_what_that_robot_holds_by_its_span() {
+fn a_safe_push_beside_a_robot_that_lands_it_with_more_asks_to_keep_it_running_and_pushes_what_that_robot_holds_by_its_span() {
   let by = robot_of("oauth", "oauth-run");
   let beside = World {
     robots: vec![running("oauth-run", "oauth")],
@@ -797,23 +823,41 @@ fn a_safe_push_kept_beside_a_robot_that_lands_it_with_more_starts_and_pushes_wha
     }),
     hold: Some(HoldView {
       kind: HoldKind::Span,
-      by,
+      by: by.clone(),
       carried: None,
       started_by: None,
     }),
     chain: vec![("auth", Some(UNPUSHED), false, true), ("login", Some(UNPUSHED), false, false)],
     ..world()
   };
-  assert_eq!(codes(&beside.decide(&land(SAFE_PUSH))), ["descendant"]);
-  let keeps = |mode| {
-    let mut land = land(mode);
-    land.allow.keep_running = true;
-    land
+  let lands_it = Reason::Descendant {
+    branch: "login".to_string(),
+    by,
+    mode: SAFE_PUSH,
+    carried: None,
   };
-  // the push and the start of a start with nothing in its way
-  let decision = beside.decide(&keeps(SAFE_PUSH));
-  assert_eq!((codes(&decision), decision.effects), (Vec::<String>::new(), world().decide(&land(SAFE_PUSH)).effects));
-  assert_eq!(codes(&beside.decide(&keeps(DRY_RUN))), ["held"]);
+  let kept = Confirmation::KeepsRobotRunning { reason: lands_it };
+  // the push and the start of a start with nothing in its way, and the robot it keeps running asked
+  let decision = beside.decide(&land(SAFE_PUSH));
+  let free = world().decide(&land(SAFE_PUSH));
+  assert_eq!((codes(&decision), &decision.effects), (Vec::<String>::new(), &free.effects));
+  assert!(decision.confirmations.contains(&kept), "{:?}", decision.confirmations);
+  assert!(!free.confirmations.contains(&kept));
+  // `bd` accepts it only by its flag
+  assert_eq!(unaccepted(&decision.confirmations, &LandingAllowances::default()), [&kept]);
+  let keep = LandingAllowances {
+    keep_running: true,
+    ..LandingAllowances::default()
+  };
+  assert_eq!(unaccepted(&decision.confirmations, &keep), Vec::<&Confirmation>::new());
+  assert_eq!(beside.decide(&Land { allow: keep, ..land(SAFE_PUSH) }), decision);
+  // a pull request it opens starts no robot beside it
+  let opens = Land {
+    create_pull_request: true,
+    ..land(SAFE_PUSH)
+  };
+  assert_eq!(codes(&beside.decide(&opens)), ["descendant"]);
+  assert_eq!(codes(&beside.decide(&land(DRY_RUN))), ["held"]);
 }
 
 /// The landing gate refuses what would not build unless allowed, kind by kind; a conflict with the newest target refuses
@@ -1240,7 +1284,7 @@ fn bd_accepts_by_an_allowance_only_the_cancel_an_unknown_review_and_unknown_rule
 }
 
 /// The whole stack: a stack branch that is no build of its commits is said first and asks no review, then a push that
-/// drops remote commits, then (of a built one) a robot that lands a part of it; its own robot on an older stack branch is replaced by a
+/// drops remote commits; (of a built one) a robot that lands a part of it asks to keep it running; its own robot on an older stack branch is replaced by a
 /// Safe Push and holds the push of a Dry Run; its pull request into a virtual branch is another base, never retargeted
 #[test]
 fn the_whole_stack_says_its_build_first_and_its_own_robot_holds_or_is_replaced() {
@@ -1293,8 +1337,12 @@ fn the_whole_stack_says_its_build_first_and_its_own_robot_holds_or_is_replaced()
     (codes(&not_built), not_built.waits),
     (vec!["stackNotBuilt".to_string(), "dropsRemote".to_string()], Vec::new())
   );
+  // the robot of a member lands a part of it: the start keeps it running beside it, once the user accepts it
   let landing_member = decide_stack(&built, behind, Some(&landing), None, SAFE_PUSH, &listed(&[]));
-  assert_eq!(codes(&landing_member), ["dropsRemote", "ancestor"]);
+  assert_eq!(codes(&landing_member), ["dropsRemote"]);
+  assert!(landing_member.confirmations.contains(&Confirmation::KeepsRobotRunning {
+    reason: Reason::Ancestor { landing, mode: SAFE_PUSH }
+  }));
   let replaced = decide_stack(&built, UNPUSHED, None, Some(&own), SAFE_PUSH, &listed(&[]));
   assert_eq!(
     (replaced.lands, replaced.effects[..2].to_vec()),

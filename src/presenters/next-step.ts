@@ -37,7 +37,7 @@ import type {
 import { formatCommitCount } from "@/lib/commit"
 import type { MenuItem } from "@/lib/menu"
 import { describeMerge, formatMergeLabel, formatMergeMethod } from "@/lib/merge-pull-request"
-import { describeStart, formatPatronusAvailabilityHint, formatStartLabel } from "@/lib/patronus"
+import { describeStart, formatLandingSubject, formatPatronusAvailabilityHint, formatStartLabel } from "@/lib/patronus"
 import { formatAvailabilityHint } from "@/lib/pull-request"
 import { describePushToBaseline, formatPushToBaselineLabel } from "@/lib/push-to-baseline"
 import { sameJson } from "@/lib/record"
@@ -539,6 +539,20 @@ function landsAfter(kind: Extract<StepKind, { kind: "afterLanding" }>, context: 
 }
 
 /**
+ * Row 11′: a running Safe Push lands an ancestor of it (`afterAncestor`): a wait, "Lands after auth", its hover why and
+ * that a Safe Push starts beside it; it shows the branch whose robot lands a part of it. The Safe Push (its menu item, S)
+ * stays enabled: its popover asks to keep that robot running
+ */
+function landsAfterAncestor(kind: Extract<StepKind, { kind: "afterAncestor" }>, context: StepContext): Shown {
+  const landing = formatLandingSubject(kind.robot)
+  const status = formatLandsAfter(landing, false)
+  const reason = `${formatReason(kind.reason)}, or Safe Push starts beside it`
+  const item: MenuItem = { id: "lands-after", label: status, icon: ClockIcon, description: reason, onSelect: () => context.actions.showBranch(kind.robot.branch) }
+  const notice = { title: `${context.subject} lands after ${landing}`, description: reason }
+  return { kind: "landsAfter", item, tone: "quiet", own: reason, notice, status }
+}
+
+/**
  * Row 1′ of a branch of a stack that forks whose root's row hosts its whole stack, every need of it one of the unit
  * (`withStack`): a state, "Needs stills-codec with lane-run", its hover the sentence of each edge and where it is fixed;
  * it shows the row of the root, whose slot shows the need once and fixes it. Its Safe Push popover (S) says the need of
@@ -663,6 +677,8 @@ function show(step: NextStep, context: StepContext, general: string | null): Sho
       return needsBranch(kind, context)
     case "afterLanding":
       return landsAfter(kind, context)
+    case "afterAncestor":
+      return landsAfterAncestor(kind, context)
     case "withStack":
       return withStack(kind, context)
     case "pickRemoteCommits": {

@@ -65,6 +65,9 @@ describe("the words of the node of a row", () => {
     const ancestor = { code: "ancestor", landing: { branch: "auth", robotId: "r", wholeStack: false }, mode: "rebaseAutosquash" } as const
     const waits = present(nodeView("waiting", { kind: "startWaits", reason: ancestor }, { shows: "auth" }))
     expect(waits).toMatchObject({ kind: "waiting", shows: "auth", label: "A Safe Push of auth is running: wait until it merges" })
+    // on the robot's route a Safe Push starts beside it
+    const beside = present(nodeView("waiting", { kind: "startWaits", reason: ancestor, beside: true }, { shows: "auth" }))
+    expect(beside).toMatchObject({ label: "A Safe Push of auth is running: wait until it merges, or Safe Push starts beside it" })
   })
 
   it("words the step of the node as its slot says it: a pull request, a review request, a wait, In #12, Checking…", () => {

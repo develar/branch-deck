@@ -8,14 +8,16 @@
 //!   build of its commits;
 //! - while a robot runs on the commit the subject is at, or on its remote branch that has the same commits rebuilt on a
 //!   newer baseline (`on_last_commit`): Patronus would refuse it, the robot tests and lands the subject as it is;
-//! - for a Safe Push, while a running robot of a branch built on it, or of its whole stack, lands the branch with more
-//!   (`Descendant`), or one lands a part of what it would land (`Ancestor`: an ancestor, a side branch built on one, for
-//!   the whole stack a branch of it): two robots would land the same commits. `decide` lifts these two once the user
-//!   keeps that robot running (`LandingAllowances::keep_running`, `kept_running`): both run, and the one that merges
-//!   second rebases onto the first or fails in Patronus; a span hold then holds no push of the start (only a push into
-//!   the branch a robot runs on fails it);
 //! - for a Dry Run, while a running Safe Push of a branch built on it lands it and the start pushes (D15): the push
 //!   would fail that Safe Push at the end, as it fails any push into what a running Safe Push lands.
+//!
+//! A running robot of a branch built on it, or of its whole stack, that lands the branch with more (`Descendant`), or
+//! one that lands a part of what it would land (`Ancestor`: an ancestor, a side branch built on one, for the whole
+//! stack a branch of it), refuses no Safe Push (`start_beside`): two robots land the same commits, and the one that
+//! merges second rebases onto the first or fails in Patronus. The start asks to keep each running
+//! (`Confirmation::KeepsRobotRunning`, `--keep-running` of `bd`); the span hold of a robot it keeps holds no push of
+//! it (only a push into the branch a robot runs on fails it). A start that opens a pull request, a restart, a push into
+//! the target and a merge on GitHub start no robot beside it: they wait for it (`start_or_beside`).
 //!
 //! A restart is a start of the robot's subject in its mode that the robot itself does not refuse and that pushes
 //! nothing; a subject merged Safe Pushes landed whole has nothing left to land (`restart_refusal`).
@@ -30,7 +32,7 @@
 //!   conflict with the newest target, a draft pull request, a pull request into another base when the approvals count
 //!   (D3b), missing approvals unless skipped (D2), a push that dismisses the approvals Patronus counts;
 //! - confirmations, what the user accepts first: more than the row lands, a profile, the cancel of the Safe Push it
-//!   replaces, approvals Patronus judges only at the start, a review Patronus couldn't answer (D14), approvals the push
+//!   replaces, a running Safe Push of another subject it keeps running beside it, approvals Patronus judges only at the start, a review Patronus couldn't answer (D14), approvals the push
 //!   dismisses, rules GitHub didn't answer, a start without approvals, a piece of a stack whose pull request is open, a
 //!   force push the user allowed; `unaccepted` names the ones an allowance of `bd` accepts;
 //! - effects, in order: the retargets of the pull requests into a virtual branch (D11), the cancel, the push (of a
@@ -121,8 +123,11 @@ pub enum Start<'a> {
   WholeStack(StackStart<'a>),
 }
 
-/// Why a start of `start` in `mode` is refused (module docs), in this order; `None` when nothing refuses. The robots a
-/// reason names come from `robots`: a fact whose robot the user's robots lack refuses nothing
+/// Why a start of `start` in `mode` is refused (module docs), in this order: a block (of a whole stack a stack branch
+/// that is no build of its commits), a robot on the last commit, of a Dry Run the hold of the push it makes; `None`
+/// when nothing refuses. The robots a reason names come from `robots`: a fact whose robot the user's robots lack
+/// refuses nothing. A running Safe Push of another subject that lands the same commits refuses no Safe Push: it starts
+/// beside it once the user keeps it running (`start_beside`)
 #[must_use]
 pub fn start_refusal(start: &Start<'_>, mode: PatronusPushMode, robots: &Robots<'_>) -> Option<Reason> {
   let dry_run = mode == PatronusPushMode::DryRun;
@@ -134,33 +139,67 @@ pub fn start_refusal(start: &Start<'_>, mode: PatronusPushMode, robots: &Robots<
       if let Some(robot) = branch.last_commit {
         return Some(last_commit(robot));
       }
-      if dry_run {
-        // a Safe Push of a branch built on it lands it: the push of the dry run fails it at the end (D15)
-        let hold = branch.hold.filter(|hold| branch.pushes && hold.kind == HoldKind::Span)?;
-        return robots.get(&hold.by.robot_id).map(|robot| held(branch.name, hold, robot));
+      if !dry_run {
+        return None;
       }
-      let span = branch.span.and_then(|span| Some(descendant(branch.name, span, robots.get(&span.by.robot_id)?)));
-      span.or_else(|| branch.landing_ancestor.and_then(|landing| Some(ancestor(landing, robots.get(&landing.robot_id)?))))
+      // a Safe Push of a branch built on it lands it: the push of the dry run fails it at the end (D15)
+      let hold = branch.hold.filter(|hold| branch.pushes && hold.kind == HoldKind::Span)?;
+      robots.get(&hold.by.robot_id).map(|robot| held(branch.name, hold, robot))
     }
     Start::WholeStack(stack) => {
       if let Some(reason) = stack_not_built(stack.stack) {
         return Some(reason);
       }
-      if let Some(robot) = stack.last_commit {
-        return Some(last_commit(robot));
-      }
-      if dry_run {
-        return None;
-      }
-      stack.landing_member.and_then(|landing| Some(ancestor(landing, robots.get(&landing.robot_id)?)))
+      stack.last_commit.map(last_commit)
     }
   }
+}
+
+/// The running Safe Pushes of other subjects that land the same commits as a Safe Push of `start` (module docs): the
+/// robot of a branch built on it, or of its whole stack, that lands it with more (`Descendant`), then the one that
+/// lands a part of it (`Ancestor`: an ancestor, a side branch built on one; of a whole stack a branch of it), each
+/// robot once. A Safe Push starts beside them once the user keeps them running (`Confirmation::KeepsRobotRunning`); a
+/// push into the target or a merge on GitHub waits for them (`start_or_beside`). None for a Dry Run, which lands
+/// nothing beside them, nor while `start_refusal` refuses
+#[must_use]
+pub fn start_beside(start: &Start<'_>, mode: PatronusPushMode, robots: &Robots<'_>) -> Vec<Reason> {
+  if mode == PatronusPushMode::DryRun || start_refusal(start, mode, robots).is_some() {
+    return Vec::new();
+  }
+  let found: Vec<Reason> = match start {
+    Start::Branch(branch) => {
+      let span = branch.span.and_then(|span| Some(descendant(branch.name, span, robots.get(&span.by.robot_id)?)));
+      let landing = branch.landing_ancestor.and_then(|landing| Some(ancestor(landing, robots.get(&landing.robot_id)?)));
+      span.into_iter().chain(landing).collect()
+    }
+    Start::WholeStack(stack) => stack
+      .landing_member
+      .and_then(|landing| Some(ancestor(landing, robots.get(&landing.robot_id)?)))
+      .into_iter()
+      .collect(),
+  };
+  let mut beside: Vec<Reason> = Vec::with_capacity(found.len());
+  for reason in found {
+    if !beside.iter().any(|it| it.robot_id() == reason.robot_id()) {
+      beside.push(reason);
+    }
+  }
+  beside
+}
+
+/// Why a start of `start` waits where no robot starts beside a running one: what refuses it (`start_refusal`), else the
+/// first running Safe Push that lands the same commits (`start_beside`): a restart, a push into the target, a merge on
+/// GitHub
+#[must_use]
+pub fn start_or_beside(start: &Start<'_>, mode: PatronusPushMode, robots: &Robots<'_>) -> Option<Reason> {
+  start_refusal(start, mode, robots).or_else(|| start_beside(start, mode, robots).into_iter().next())
 }
 
 /// Why a restart of a robot in `mode` is refused: what the table refuses first (`table`: the subject stays local,
 /// parked or built on parked, a whole stack with a parked member; a restart that pushes first a branch the sync did not
 /// build), then a start of its subject that the robot itself does not refuse (it is the robot on the last commit) and
-/// that pushes nothing, then `landed`, what tells that merged Safe Pushes landed the subject whole
+/// that pushes nothing, a running Safe Push that lands the same commits included (a restart asks nothing, so it waits
+/// for it: `start_or_beside`), then `landed`, what tells that merged Safe Pushes landed the subject whole
 #[must_use]
 pub fn restart_refusal(start: &Start<'_>, mode: PatronusPushMode, robots: &Robots<'_>, table: Option<Reason>, landed: Option<Reason>) -> Option<Reason> {
   if table.is_some() {
@@ -174,7 +213,7 @@ pub fn restart_refusal(start: &Start<'_>, mode: PatronusPushMode, robots: &Robot
     }),
     Start::WholeStack(stack) => Start::WholeStack(StackStart { last_commit: None, ..stack }),
   };
-  start_refusal(&start, mode, robots).or(landed)
+  start_or_beside(&start, mode, robots).or(landed)
 }
 
 /// A branch of what a start of a branch lands: one it is built on, or the branch itself
@@ -397,7 +436,7 @@ pub fn table_blocker(subject: &SubjectFacts<'_>) -> Option<Reason> {
 }
 
 /// The confirmations of `confirmations` that `allow` doesn't accept, of those an allowance accepts in `bd` (a flag): the
-/// cancel of the robot the start replaces, a review Patronus couldn't answer, rules GitHub didn't answer; of a push into
+/// cancel of the robot the start replaces, a running Safe Push of another subject it keeps running, a review Patronus couldn't answer, rules GitHub didn't answer; of a push into
 /// the target the checks that did not pass and the changes requested (`allow_without_checks`), of a merge the checks
 /// its base doesn't require that fail (`allow_without_checks`), what the gate of the route asks (`bypass_rules`). The others the start says and `bd` prints; the app's popover asks every one
 #[must_use]
@@ -406,6 +445,7 @@ pub fn unaccepted<'c>(confirmations: &'c [Confirmation], allow: &LandingAllowanc
     .iter()
     .filter(|confirmation| match confirmation {
       Confirmation::CancelsRobot { .. } => !allow.cancel_running,
+      Confirmation::KeepsRobotRunning { .. } => !allow.keep_running,
       Confirmation::ReviewUnknown { .. } => !allow.allow_unknown_review,
       Confirmation::RulesUnknown { .. } => !allow.allow_unknown_rules,
       Confirmation::Unchecked { .. } | Confirmation::ChangesRequested { .. } | Confirmation::ChecksNotRequired { .. } => !allow.allow_without_checks,
@@ -428,6 +468,9 @@ struct SubjectPart<'a> {
   retargets: Vec<PlannedEffect>,
   /// The robot it replaces, once the start replaces one
   cancels: Option<&'a str>,
+  /// The running Safe Pushes of other subjects that land the same commits, which the start keeps running beside it
+  /// (`start_beside`): each a confirmation
+  kept: Vec<Reason>,
   forced: Vec<Confirmation>,
   /// A whole stack whose stack branch is no build of its commits has no commits to review
   reviewable: bool,
@@ -536,6 +579,7 @@ fn decide_robot(facts: &LandFacts<'_>, land: &Land, gate: Option<&RouteGate>) ->
   if let Some(robot_id) = part.cancels {
     confirmations.push(Confirmation::CancelsRobot { robot_id: robot_id.to_string() });
   }
+  confirmations.extend(part.kept.iter().map(|reason| Confirmation::KeepsRobotRunning { reason: reason.clone() }));
   confirmations.extend(review);
   confirmations.extend(rules_part(facts, land, &part, start_pull_request, &mut decision));
   if missing && skipped == Some(ApprovalsSkip::WithoutApprovals) {
@@ -729,9 +773,12 @@ fn branch_part<'a>(facts: &LandFacts<'a>, land: &Land, branch: &BranchSubject<'a
   // the push takes the branch and the ancestors with work up to the nearest one a running Safe Push holds (one the start
   // replaces holds nothing: a Dry Run replaces none), past one that landed (`push::start_push`)
   let replaces = branch.replaces.filter(|_| safe_push);
+  let beside = start_beside(&Start::Branch(BranchStart { pushes: false, ..branch.start }), land.mode, facts.robots);
+  let (kept_running, waits_for) = kept_beside(beside, land);
   // a robot kept running beside the start that lands a branch with more holds no push of it: the start lands what it
   // pushes, and only a push into the branch a robot runs on fails that robot
-  let hold_of = |hold: Option<&'a HoldView>| hold.filter(|hold| !(keeps_running(land) && hold.kind == HoldKind::Span));
+  let hold_of =
+    |hold: Option<&'a HoldView>| hold.filter(|hold| !(hold.kind == HoldKind::Span && kept_running.iter().any(|reason| reason.robot_id() == Some(hold.by.robot_id.as_str()))));
   let (own, ancestors) = branch.chain.split_last().map_or((None, &[][..]), |(own, ancestors)| (Some(own), ancestors));
   let started = start_push(
     name,
@@ -753,7 +800,7 @@ fn branch_part<'a>(facts: &LandFacts<'a>, land: &Land, branch: &BranchSubject<'a
   let pushes = !push.is_empty();
   decision.blockers.extend(branch.landed.clone());
   let robot = start_refusal(&Start::Branch(BranchStart { pushes, ..branch.start }), land.mode, facts.robots);
-  let robot = robot.filter(|reason| !kept_running(reason, land));
+  let robot = robot.or(waits_for);
   let robot_refuses = robot.is_some();
   decision.blockers.extend(robot);
   let forced = drops(push.iter().map(|step| (step.name, step.remote)), land, decision);
@@ -798,6 +845,7 @@ fn branch_part<'a>(facts: &LandFacts<'a>, land: &Land, branch: &BranchSubject<'a
     own: open(name).map(|pull_request| (pull_request, start_base(pull_request, facts.target, facts.prefix, false))),
     retargets,
     cancels: branch.replaces.filter(|_| safe_push && (pushes || !land.create_pull_request)),
+    kept: kept_running,
     forced,
     reviewable: true,
     whole_stack_pull_request: branch.whole_stack_pull_request,
@@ -809,8 +857,8 @@ fn stack_part<'a>(facts: &LandFacts<'a>, land: &Land, stack: &StackSubject<'a>, 
   let root = stack.start.stack.root.as_str();
   let safe_push = land.mode != PatronusPushMode::DryRun;
   decision.blockers.extend(stack.landed.clone());
-  let robot = start_refusal(&Start::WholeStack(stack.start), land.mode, facts.robots);
-  let robot = robot.filter(|reason| !kept_running(reason, land));
+  let (kept_running, waits_for) = kept_beside(start_beside(&Start::WholeStack(stack.start), land.mode, facts.robots), land);
+  let robot = start_refusal(&Start::WholeStack(stack.start), land.mode, facts.robots).or(waits_for);
   // a stack branch that is no build of its commits is said first: nothing of it is reviewed or pushed as it should be
   let not_built = matches!(robot, Some(Reason::StackNotBuilt { .. }));
   let (not_built_refusal, robot) = if not_built { (robot, None) } else { (None, robot) };
@@ -861,6 +909,7 @@ fn stack_part<'a>(facts: &LandFacts<'a>, land: &Land, stack: &StackSubject<'a>, 
     own,
     retargets: Vec::new(),
     cancels: stack.replaces.filter(|_| safe_push && (pushes || !land.create_pull_request)),
+    kept: kept_running,
     forced,
     reviewable: !not_built,
     // the whole stack lands every branch of it with its root, always more than the root's row
@@ -869,17 +918,15 @@ fn stack_part<'a>(facts: &LandFacts<'a>, land: &Land, stack: &StackSubject<'a>, 
   }
 }
 
-/// The user keeps a running robot that lands the same commits beside a Safe Push start (`LandingAllowances::keep_running`);
-/// a Dry Run lands nothing beside it
-fn keeps_running(land: &Land) -> bool {
-  land.allow.keep_running && land.mode != PatronusPushMode::DryRun
-}
-
-/// A robot of another subject that lands the subject with more (`Descendant`) or a part of it (`Ancestor`) refuses no
-/// start that keeps it running (`keeps_running`); one on the last commit, a block and a push into the branch a robot
-/// runs on still refuse
-fn kept_running(reason: &Reason, land: &Land) -> bool {
-  keeps_running(land) && matches!(reason, Reason::Descendant { .. } | Reason::Ancestor { .. })
+/// Of `beside`, the running Safe Pushes of other subjects that land the same commits as the start (`start_beside`): the
+/// ones a Safe Push keeps running beside it once the user accepts each (`Confirmation::KeepsRobotRunning`,
+/// `--keep-running` of `bd`), and the first, the reason of the robots, of a start that opens a pull request, which
+/// starts no robot beside them
+fn kept_beside(beside: Vec<Reason>, land: &Land) -> (Vec<Reason>, Option<Reason>) {
+  if land.create_pull_request {
+    return (Vec::new(), beside.into_iter().next());
+  }
+  (beside, None)
 }
 
 /// The remote branches of `pushed` whose push drops commits the branch lacks (someone's work): each refuses the start

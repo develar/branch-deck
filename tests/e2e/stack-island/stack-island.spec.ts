@@ -1,7 +1,17 @@
 // @spec openspec/specs/branch/stack-island/spec.md
 import type { Locator, Page } from "@playwright/test"
 import { test, expect, allowErrorLog } from "../fixtures/test-fixtures"
-import { expandBranch, findBranchRow, getBranchCells, getBranchCommitRows, getBranchDetailsRow, getPushButton, getStackChip, verifyBranchState } from "../helpers/branch-helpers"
+import {
+  expandBranch,
+  findBranchRow,
+  getBranchCells,
+  getBranchCommitRows,
+  getBranchDetailsRow,
+  getPushButton,
+  getRowWait,
+  getStackChip,
+  verifyBranchState,
+} from "../helpers/branch-helpers"
 import { pressCopyKey, readClipboard } from "../helpers/clipboard-helpers"
 import { columnLefts, expectColumnAligned } from "../helpers/column-helpers"
 import { availableRobots, expectPatronusStarts, mergeRunningRobots, robot, startRequest, wholeStackStartRequest } from "../helpers/patronus-helpers"
@@ -212,9 +222,12 @@ test.describe("Stack island", () => {
     await page.mouse.move(0, 0)
     await expectClosed(page.getByTestId("stack-island-push-description"))
     await expect(air.getByTestId("stack-island-actions").getByTestId("next-step-slot")).toHaveCount(0)
-    // side-fix is built on bazel, which runtime lands: no restart, which would land bazel a second time; its Safe Push
-    // waits for that robot
-    await expect(findBranchRow(page, "side-fix").getByRole("button", { name: "Safe Push · 3" })).toBeDisabled()
+    // side-fix is built on bazel, which runtime lands: no restart, which would land bazel a second time; it lands after
+    // that robot, a wait its failed robot outranks in the Status cell, and side-test, built on it, says it; their Safe
+    // Push starts beside that robot only from its popover, which asks
+    await expect(findBranchRow(page, "side-fix").getByTestId("next-step-slot")).toHaveAttribute("data-step", "landsAfter")
+    await expect(findBranchRow(page, "side-fix").getByRole("button", { name: /^Safe Push ·/ })).toHaveCount(0)
+    await expect(getRowWait(findBranchRow(page, "side-test"))).toHaveText("Lands after runtime")
 
     // collapsed, the island still tells it, and the count shows its branch
     await air.getByTestId("stack-island-root").click()

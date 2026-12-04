@@ -67,7 +67,7 @@ use domain_policy::github_stack::chain_of;
 use domain_policy::holds::{StackHoldFacts, branch_hold, fix_hold, holds_pushes, is_active, restart_action, stack_branch_hold};
 use domain_policy::land::{
   BranchStart, BranchSubject, LandFacts, LandsBranch, StackStart, StackSubject, Start, SubjectFacts, TargetConflictFact, decide, offered_profiles, on_last_commit, patronus_lands,
-  restart_refusal, standing, start_refusal,
+  restart_refusal, standing, start_beside, start_refusal,
 };
 use domain_policy::landed::{LandedFacts, LandedSubject, Of, landed_reason, landed_state};
 use domain_policy::landing_edges::{edges_of, landing_edges, whole_stack_refusals};
@@ -961,6 +961,7 @@ impl<'a> LandingFacts<'a> {
     BranchLanding {
       hold: self.holds.get(name).cloned(),
       start: start_refusal(&start, PatronusPushMode::RebaseAutosquash, &self.robots),
+      beside: start_beside(&start, PatronusPushMode::RebaseAutosquash, &self.robots).into_iter().next(),
       dry_run: start_refusal(&start, PatronusPushMode::DryRun, &self.robots),
       replaces: self.replaces(name).map(str::to_string),
     }
@@ -973,6 +974,7 @@ impl<'a> LandingFacts<'a> {
     StackLanding {
       hold: self.stack_hold(stack),
       start: start_refusal(&start, PatronusPushMode::RebaseAutosquash, &self.robots),
+      beside: start_beside(&start, PatronusPushMode::RebaseAutosquash, &self.robots).into_iter().next(),
       dry_run: start_refusal(&start, PatronusPushMode::DryRun, &self.robots),
       replaces,
       rest,
@@ -1970,6 +1972,7 @@ pub fn next_steps(sources: &StepSources<'_>) -> BTreeMap<String, NextStepView> {
     } else {
       Needs::Unknown
     };
+    let (start, beside, dry_run_start) = landing.map_or((None, None, None), |landing| (landing.start.as_ref(), landing.beside.as_ref(), landing.dry_run.as_ref()));
     let step = StepFacts {
       subject: &subject,
       route: sources.route,
@@ -1979,8 +1982,9 @@ pub fn next_steps(sources: &StepSources<'_>) -> BTreeMap<String, NextStepView> {
       problem: None,
       commit_count: usize::try_from(stack.commit_count).unwrap_or(usize::MAX),
       blocked: false,
-      start: landing.and_then(|landing| landing.start.as_ref()),
-      dry_run_start: landing.and_then(|landing| landing.dry_run.as_ref()),
+      start,
+      beside,
+      dry_run_start,
       landing_part: facts
         .and_then(|facts| facts.landing_member.as_ref())
         .is_some_and(|member| sources.robot(Some(&member.robot_id)).is_some_and(is_active)),
@@ -2185,6 +2189,7 @@ impl<'s, 'a: 's> RowContext<'s, 'a> {
       let commits = sources.table.branch(ancestor).map(|branch| branch.commits.as_slice());
       landed.is_some_and(|landed| landed_whole_now(landed, |id| sources.robot(Some(id)), commits).is_some())
     };
+    let (start, beside, dry_run_start) = landing.map_or((None, None, None), |landing| (landing.start.as_ref(), landing.beside.as_ref(), landing.dry_run.as_ref()));
     StepFacts {
       subject: &inputs.subject,
       route: sources.route,
@@ -2194,8 +2199,9 @@ impl<'s, 'a: 's> RowContext<'s, 'a> {
       problem: row.problem.as_deref(),
       commit_count: row.commit_count,
       blocked: row.status == BranchStatus::Blocked,
-      start: landing.and_then(|landing| landing.start.as_ref()),
-      dry_run_start: landing.and_then(|landing| landing.dry_run.as_ref()),
+      start,
+      beside,
+      dry_run_start,
       landing_part: facts
         .and_then(|facts| facts.landing_ancestor.as_ref())
         .is_some_and(|ancestor| sources.robot(Some(&ancestor.robot_id)).is_some_and(is_active)),

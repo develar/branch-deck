@@ -85,7 +85,7 @@ function whenStepDecided(key: string): Promise<void> {
  *   dialog or its error toast says why;
  * - a landing of its branches that a sync found after an update elsewhere: "auth landed in origin/master" / "Found by a
  *   sync", in place;
- * - once landed, of a subject whose start waited for this robot (`afterLanding`: "Lands after auth"): "Start ui", the
+ * - once landed, of a subject whose start waited for this robot (`afterLanding`, `afterAncestor`: "Lands after auth"): "Start ui", the
  *   click of its Safe Push once its step is decided again (`whenStepDecided`), which opens its popover when it has
  *   something to say; nothing starts by itself.
  * `landedBranches` are the branches the merge landed besides its own (the ancestors of a stacked branch, every branch of

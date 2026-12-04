@@ -177,6 +177,20 @@ describe("the words of the next step", () => {
     expect(after("r1").wait?.label).toBe("Restart after util")
   })
 
+  it("row 11′: lands after the running Safe Push of an ancestor, a wait that shows that branch, its Safe Push enabled to start beside it", () => {
+    const robot = { branch: "core", robotId: "r5", wholeStack: false }
+    const reason = { code: "ancestor", landing: robot, mode: "rebaseAutosquash" } as const
+    const calls: string[] = []
+    const after = presentNextStep(testStep({ kind: "afterAncestor", robot, reason }, { wait: true }), testContext({ actions: testActions(calls) }))
+    expect(after).toMatchObject({ kind: "landsAfter", tone: "quiet", safePushBlocker: null })
+    expect(after.wait).toMatchObject({
+      label: "Lands after core",
+      description: "A Safe Push of core is running: wait until it merges, or Safe Push starts beside it",
+    })
+    after.wait!.open(FROM_MENU)
+    expect(calls).toEqual(["showBranch core"])
+  })
+
   it("row 1′: a branch of a stack whose root's row hosts its whole stack says a need of the unit as a state that shows the root's row", () => {
     const refused = (reasonOf("landingRefused") as Extract<Reason, { code: "landingRefused" }>).refusal
     const calls: string[] = []

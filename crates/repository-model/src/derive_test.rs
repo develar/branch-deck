@@ -2283,21 +2283,17 @@ fn a_robot_started_since_the_view_holds_its_branch_and_the_stack_branch_before_a
 /// answers, the step of air offers its Safe Push, and the robot its restart
 #[test]
 fn a_robot_that_ended_since_the_view_refuses_no_start_and_offers_its_restart() {
-  use domain_types::next_step::StepBlocker;
+  use domain_types::next_step::StepKind;
 
   let running = running_on("child", "air-child");
   let (state, mut facts) = air_stack_session(PatronusView::default(), vec![running.clone()], &[], false);
   let of_running = published(&state, &mut facts);
-  let refusal = of_running.branches["air"].landing.start.clone();
-  assert!(matches!(refusal, Some(Reason::Descendant { .. })), "{refusal:?}");
+  let beside = of_running.branches["air"].landing.beside.clone();
+  assert!(matches!(beside, Some(Reason::Descendant { .. })), "{beside:?}");
+  // held by it: the Status cell says the hold (row 1), its Safe Push starts beside it once the rows past 1 let it
   let refused = |facts: &FactStore| {
     let step = merged_robot_steps_of(&state, facts).remove("air").map(|view| view.step);
-    matches!(
-      step.and_then(|step| step.safe_push),
-      Some(StepBlocker::Rule {
-        reason: Reason::Descendant { .. }
-      })
-    )
+    step.is_some_and(|step| step.kind == StepKind::Settled)
   };
   assert!(refused(&facts), "the robot of air-child runs");
   let table = facts.table.value().map(|table| BranchTable::clone(table)).unwrap();
@@ -2313,7 +2309,7 @@ fn a_robot_that_ended_since_the_view_refuses_no_start_and_offers_its_restart() {
     }],
   );
   let view = published(&state, &mut facts);
-  assert_eq!(view.branches["air"].landing.start, None);
+  assert_eq!((&view.branches["air"].landing.start, &view.branches["air"].landing.beside), (&None, &None));
   assert!(view.restarts.contains_key("child"), "{:?}", view.restarts);
   assert!(!refused(&facts), "the robot of air-child ended");
 }

@@ -36,13 +36,14 @@ describe("presentLand", () => {
     expect(presentLand(null, CLICK)).toEqual({ kind: "wait", what: "Reading auth…" })
   })
 
-  it("opens the popover for a key and for each confirmation of the decision: a stack, a profile, a running Safe Push it cancels, a review Patronus judges only at the start, a piece of a stack whose pull request is open", () => {
+  it("opens the popover for a key and for each confirmation of the decision: a stack, a profile, a running Safe Push it cancels, one of another subject it keeps running, a review Patronus judges only at the start, a piece of a stack whose pull request is open", () => {
     expect(presentLand(decision(), { ...CLICK, via: "key" })).toEqual({ kind: "confirm", reasons: ["key"] })
     const confirmed = decision({
       confirmations: [
         { kind: "landsMoreThanRow", count: 2 },
         { kind: "nonDefaultProfile", id: "lsc" },
         { kind: "cancelsRobot", robotId: "older" },
+        { kind: "keepsRobotRunning", reason: { code: "ancestor", landing: { branch: "core", robotId: "r5", wholeStack: false }, mode: "rebaseAutosquash" } },
         { kind: "approvalsJudgedAtStart" },
         { kind: "reviewUnknown", message: "Patronus answered 500" },
         { kind: "dismissesApprovals", number: 7 },
@@ -50,7 +51,7 @@ describe("presentLand", () => {
         { kind: "stackPullRequestApprovalsDontCount", number: 12 },
       ],
     })
-    expect(presentLand(confirmed, CLICK)).toEqual({ kind: "confirm", reasons: ["stack", "profile", "replaces", "review", "dismisses", "rulesUnknown", "wholeStack"] })
+    expect(presentLand(confirmed, CLICK)).toEqual({ kind: "confirm", reasons: ["stack", "profile", "replaces", "keeps", "review", "dismisses", "rulesUnknown", "wholeStack"] })
   })
 
   it("lets Start Anyway accept only the confirmations its popover or toast showed: one the plan asks now asks again", () => {

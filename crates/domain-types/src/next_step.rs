@@ -112,6 +112,10 @@ pub enum StepRow {
   TenPrime,
   #[serde(rename = "11")]
   Eleven,
+  /// Row 11 while a running Safe Push lands a part of what its start lands (an ancestor; of a whole stack a branch of
+  /// it): "Lands after auth", the Safe Push starts beside it once the user keeps it running
+  #[serde(rename = "11′")]
+  ElevenPrime,
   /// The row of a repository that lands by a push into the target (openspec/specs/branch/next-step/spec.md, "A push into the
   /// target"): "Push to master"
   #[serde(rename = "push")]
@@ -156,6 +160,7 @@ impl StepRow {
       Self::EightPrime => "8′",
       Self::TenPrime => "10′",
       Self::Eleven => "11",
+      Self::ElevenPrime => "11′",
       Self::Push => "push",
       Self::PushPrime => "push′",
       Self::PullRequest => "pr",
@@ -251,6 +256,10 @@ pub enum StepKind {
   AwaitingUnjudged { number: u32, reviewers: Vec<String> },
   /// Row 11: "Safe Push" (also row 2 where Patronus can't restart, row 3 approved outside the robot's pull request)
   SafePush,
+  /// Row 11′: a Safe Push could start, but the running robot `robot` lands a part of what it lands (`reason`, a
+  /// `Reason::Ancestor`): the start lands after it ("Lands after auth"), or starts beside it once the user keeps it
+  /// running (`Confirmation::KeepsRobotRunning`); its start is `NextStep::safe_push`
+  AfterAncestor { robot: RobotOf, reason: Reason },
   /// The row `push` of a repository that lands by a push into the target: "Push to master", its copy pushed into
   /// `target` as a fast-forward (`NextStep::lands` the branches it lands); its start is `NextStep::safe_push`
   PushToBaseline { target: String },
@@ -290,6 +299,7 @@ impl StepKind {
       | Self::AutoMerging { .. }
       | Self::MergeHeld { .. }
       | Self::AfterLanding { .. }
+      | Self::AfterAncestor { .. }
       | Self::WithStack { .. } => true,
       Self::CreatePullRequest { stack, .. } => stack.is_some(),
       Self::RobotPullRequest { number } => number.is_some(),
@@ -464,9 +474,12 @@ pub enum NodeLabel {
   RobotFailed {
     problems: Option<String>,
   },
-  /// A start can't now (`reason`): it lands with a robot that lands a part of it, later
+  /// A start can't now (`reason`): it lands with a robot that lands a part of it, later; `beside` a Safe Push starts
+  /// beside that robot once the user keeps it running (`StepFacts::beside` on the robot's route)
   StartWaits {
     reason: Reason,
+    #[serde(default)]
+    beside: bool,
   },
   /// Patronus counts the approvals: a Safe Push of `lands` branches lands it
   Ready {

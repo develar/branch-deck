@@ -40,6 +40,26 @@ function landingReason(
   return `A ${formatPushMode(mode)} of ${formatLandingSubject(by)}${startedByWords(startedBy)} is running: it lands ${what} with it`
 }
 
+/**
+ * The popover line of a running Safe Push of another subject that lands the same commits, which a start keeps running
+ * beside it (`keepsRobotRunning` of the plan, its `reason` a `descendant` or an `ancestor`): "Runs beside the Safe Push of
+ * oauth, which lands 2 commits of auth too: the one that merges second rebases onto the first or fails."
+ */
+export function describeKeptRobot(reason: Reason, subject: string): string {
+  const both = "the one that merges second rebases onto the first or fails."
+  switch (reason.code) {
+    case "descendant": {
+      const commits = reason.carried?.commits.length
+      const what = commits === undefined ? subject : `${formatCommitCount(commits)} of ${subject}`
+      return `Runs beside the ${formatPushMode(reason.mode)} of ${formatLandingSubject(reason.by)}, which lands ${what} too: ${both}`
+    }
+    case "ancestor":
+      return `Runs beside the ${formatPushMode(reason.mode)} of ${formatLandingSubject(reason.landing)}, which lands ${formatLandingSubject(reason.landing)} too: ${both}`
+    default:
+      return `${formatReason(reason)}: ${both}`
+  }
+}
+
 /** " that Jane Doe started": who started a robot of someone else, after what it is of; nothing for the user's own */
 function startedByWords(startedBy: string | null | undefined): string {
   return startedBy == null ? "" : ` that ${startedBy} started`

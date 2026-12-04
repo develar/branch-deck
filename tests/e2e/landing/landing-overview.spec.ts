@@ -256,12 +256,11 @@ test.describe("Landing overview", () => {
     popover = await openLandingOverview(page)
     await expect(popover.getByTestId("landing-running").getByTestId("robots-row")).toHaveAttribute("data-branch-name", "IJPL-257337")
     const waiting = landingRow(popover.getByTestId("landing-waiting"), "IJPL-257337")
-    await expect(waiting.getByTestId("landing-row-reason")).toHaveText("A Safe Push of IJPL-257337 is running: wait until it merges")
+    await expect(waiting.getByTestId("landing-row-reason")).toHaveText("A Safe Push of IJPL-257337 is running: wait until it merges, or Safe Push starts beside it")
     await expect(popover.getByTestId("landing-your-move")).toHaveCount(0)
-    // the step of the stack is no restart: two robots would land the same commits; its Safe Push says why it waits
-    const step = waiting.getByTestId("next-step")
-    await expect(step).toHaveText("Safe Push · 2")
-    await expect(step).toHaveAttribute("aria-disabled", "true")
+    // the step of the stack is no restart: two robots would land the same commits; it lands after that robot, a wait,
+    // and its Safe Push starts beside it only from its popover, which asks
+    await expect(waiting.getByTestId("next-step")).toHaveCount(0)
   })
 
   test("should keep the button while a pushed branch waits for its pull request", async ({ page, setupRepo, syncAndWaitForBranches }) => {

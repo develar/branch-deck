@@ -17,6 +17,8 @@ export type PromptLine =
   | "profile"
   /** It cancels the Safe Push running on an older commit */
   | "replaces"
+  /** It starts beside a running Safe Push of another subject that lands the same commits, and keeps that one running */
+  | "keeps"
   /** Patronus judges the approvals only at the start, or couldn't answer the review */
   | "review"
   /** The push dismisses approvals of the pull request (not the ones Patronus counts) */
@@ -132,6 +134,8 @@ function lineOf(confirmation: Confirmation): PromptLine {
       return "profile"
     case "cancelsRobot":
       return "replaces"
+    case "keepsRobotRunning":
+      return "keeps"
     case "approvalsJudgedAtStart":
     case "reviewUnknown":
       return "review"

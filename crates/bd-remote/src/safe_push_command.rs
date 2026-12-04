@@ -144,7 +144,7 @@ pub struct SafePushArgs {
   /// a branch built on this one, a branch it is built on), and keep that one running; only once the user agreed. Both
   /// robots run: the one that merges second rebases onto the first or fails. A robot on the last commit still refuses,
   /// and the push goes into no branch a robot runs on
-  #[arg(long, conflicts_with_all = ["cancel_running", "patronus_dry_run", "create_pull_request"])]
+  #[arg(long, conflicts_with_all = ["patronus_dry_run", "create_pull_request"])]
   pub keep_running: bool,
   /// Obsolete and without effect: the Safe Push of a stacked branch always lands the branches it is built on with it.
   /// Accepted so that an older command line still runs
@@ -1929,11 +1929,18 @@ impl Told<'_> {
       }
       Reason::LandingRefused { refusal } => Refusal::new(ErrorCode::MissingDeclaration, refusal.reason()),
       Reason::Blocked { .. } | Reason::LastCommit { .. } | Reason::Descendant { .. } | Reason::Ancestor { .. } | Reason::Held { .. } | Reason::StackHeld { .. } => {
-        let robot = robot_command(context, &refusing_subject(reason, &self.subject()));
-        let refusal = Refusal::new(ErrorCode::RobotRunning, start_refusal_text(reason, what, self.session.robots())).with_next_step(robot, false);
-        self.with_keep_running(reason, refusal)
+        self.robot_refusal(reason)
       }
     }
+  }
+
+  /// `robot_running` of `reason`, a robot that refuses the start or one it would keep running: its words, the robot as a
+  /// step, and the start with `--keep-running` where that lifts it
+  fn robot_refusal(&self, reason: &Reason) -> Refusal {
+    let what = self.landing.what.as_str();
+    let robot = robot_command(self.context, &refusing_subject(reason, &self.subject()));
+    let refusal = Refusal::new(ErrorCode::RobotRunning, start_refusal_text(reason, what, self.session.robots())).with_next_step(robot, false);
+    self.with_keep_running(reason, refusal)
   }
 
   /// A running Safe Push of another subject that lands the same commits (`Descendant`, `Ancestor`) refuses a Safe Push
@@ -2061,6 +2068,9 @@ impl Told<'_> {
     let context = self.context;
     let (name, what, target) = (self.landing.name.as_str(), self.landing.what.as_str(), self.target);
     match confirmation {
+      // a running Safe Push of another subject that lands the same commits: its robot, and the start beside it with
+      // `--keep-running` once the user approved
+      Confirmation::KeepsRobotRunning { reason } => self.robot_refusal(reason),
       Confirmation::CancelsRobot { robot_id } => {
         let robot = self.session.robot(robot_id);
         let why = if self.pushes { "the push fails it at the end" } else { "the start would run beside it" };

@@ -186,8 +186,10 @@ fn a_running_robot_at_its_tip_lands_the_branches_it_is_built_on() {
     Some((&robot_of("oauth", "r"), &Some(carried(&["a1"]))))
   );
   let span = view.branches["login"].span.clone().unwrap();
+  // it refuses no Safe Push of login, which starts beside it once the user keeps it running
+  assert_eq!(view.branches["login"].landing.start, None);
   assert_eq!(
-    view.branches["login"].landing.start,
+    view.branches["login"].landing.beside,
     Some(Reason::Descendant {
       branch: "login".to_string(),
       by: span.by,
@@ -196,7 +198,7 @@ fn a_running_robot_at_its_tip_lands_the_branches_it_is_built_on() {
     })
   );
   let oauth = &view.branches["oauth"];
-  assert_eq!(oauth.landing.start, Some(last_commit("r")));
+  assert_eq!((&oauth.landing.start, &oauth.landing.beside), (&Some(last_commit("r")), &None));
   assert_eq!(oauth.landing.dry_run, oauth.landing.start);
   // its own robot runs on the last commit: a start replaces nothing
   assert_eq!(oauth.landing.replaces, None);
@@ -431,8 +433,8 @@ fn a_dry_run_lands_nothing() {
   );
 }
 
-/// A Safe Push of a stacked branch waits for a robot that lands an ancestor: of the ancestor itself, or of a side branch
-/// built on it, which lands it too; a dry run lands nothing, so nothing waits for it
+/// A Safe Push of a stacked branch starts beside a robot that lands an ancestor (`beside`): of the ancestor itself, or of
+/// a side branch built on it, which lands it too; a dry run lands nothing, so nothing waits for it
 #[test]
 fn a_branch_waits_for_a_robot_that_lands_an_ancestor_not_for_a_dry_run() {
   // runtime and side-fix are built on bazel, bazel on air
@@ -445,8 +447,9 @@ fn a_branch_waits_for_a_robot_that_lands_an_ancestor_not_for_a_dry_run() {
   let view = view_of(&table, &[running("rt", "runtime", "vr1")]);
   let side_fix = &view.branches["side-fix"];
   assert_eq!(side_fix.landing_ancestor, Some(robot_of("runtime", "rt")));
+  assert_eq!(side_fix.landing.start, None);
   assert_eq!(
-    side_fix.landing.start,
+    side_fix.landing.beside,
     Some(Reason::Ancestor {
       landing: robot_of("runtime", "rt"),
       mode: PatronusPushMode::RebaseAutosquash

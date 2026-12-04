@@ -1043,10 +1043,18 @@
       "commits": ["(auth) Add auth", "(auth/login) Add login"],
       "branch": "login",
       "conflicts": "auth",
-      "robot": { "state": "running", "on": "tip" }
+      "robot": {
+        "state": "running",
+        "on": "tip"
+      }
     },
     "expect": {
-      "step": { "row": "1", "kind": "settled", "safePush": "blocked", "dryRun": "blocked" },
+      "step": {
+        "row": "1",
+        "kind": "settled",
+        "safePush": "blocked",
+        "dryRun": "blocked"
+      },
       "land": {
         "blockers": ["cantPush", "blocked"],
         "confirmations": ["landsMoreThanRow", "nonDefaultProfile", "cancelsRobot"],
@@ -1074,14 +1082,23 @@
       "commits": ["(auth) Add auth", "(auth/login) Add login"],
       "branch": "auth",
       "conflicts": "auth",
-      "robot": { "state": "running", "on": "child:login" }
+      "robot": {
+        "state": "running",
+        "on": "child:login"
+      }
     },
     "expect": {
-      "step": { "row": "1", "kind": "settled", "safePush": "syncFailed", "dryRun": "syncFailed" },
+      "step": {
+        "row": "1",
+        "kind": "settled",
+        "safePush": "syncFailed",
+        "dryRun": "syncFailed"
+      },
       "land": {
-        "blockers": ["cantPush", "descendant"],
+        "blockers": ["cantPush"],
         "start": "api",
-        "lands": ["auth"]
+        "lands": ["auth"],
+        "confirmations": ["keepsRobotRunning"]
       },
       "status": ["merge_conflict"]
     },
@@ -1129,8 +1146,8 @@
   {
     "id": "stacked-robot-lands-an-ancestor",
     "group": "stack-and-whole-stack",
-    "title": "a Safe Push of auth runs: login, which carries its commits, waits until it merges",
-    "spec": ["openspec/specs/branch/next-step/spec.md#the-table", "openspec/specs/cli/agent-cli/spec.md#brd-safe-push"],
+    "title": "a Safe Push of auth runs: login, which carries its commits, lands after it (row 11′), or its Safe Push starts beside it once the user keeps it running",
+    "spec": ["openspec/specs/branch/next-step/spec.md#the-table:11′", "openspec/specs/branch/next-step/spec.md#the-table", "openspec/specs/cli/agent-cli/spec.md#brd-safe-push"],
     "given": {
       "commits": ["(auth) Add auth", "(auth/login) Add login"],
       "branch": "login",
@@ -1141,13 +1158,13 @@
     },
     "expect": {
       "step": {
-        "row": "11",
-        "kind": "safePush",
-        "safePush": "ancestor"
+        "row": "11′",
+        "kind": "afterAncestor",
+        "safePush": null
       },
       "land": {
-        "blockers": ["ancestor"],
-        "confirmations": ["landsMoreThanRow"],
+        "blockers": [],
+        "confirmations": ["landsMoreThanRow", "keepsRobotRunning"],
         "start": "api",
         "lands": ["auth", "login"]
       }
@@ -1169,9 +1186,9 @@
     },
     "expect": {
       "step": {
-        "row": "11",
-        "kind": "safePush",
-        "safePush": "ancestor"
+        "row": "11′",
+        "kind": "afterAncestor",
+        "safePush": null
       },
       "land": {
         "confirmations": ["landsMoreThanRow"],
@@ -1179,12 +1196,23 @@
         "pushes": ["login"],
         "lands": ["auth", "login"]
       }
+    },
+    "asymmetry": {
+      "kind": "byDesign",
+      "why": "bd asks Patronus for the review only when the start waits for it, never for a Dry Run, so the step of --dry-run waits for it: openspec/specs/cli/agent-cli/spec.md#brd-safe-push"
+    },
+    "bd": {
+      "step": {
+        "row": "0",
+        "kind": "pending",
+        "safePush": "step"
+      }
     }
   },
   {
     "id": "row-2-waits-for-the-earlier-piece",
     "group": "stack-and-whole-stack",
-    "title": "the robot of login failed while a Safe Push of auth runs, which lands a part of it: no restart, the start waits",
+    "title": "the robot of login failed while a Safe Push of auth runs, which lands a part of it: no restart, it lands after auth (row 11′) or starts beside it",
     "spec": ["openspec/specs/branch/next-step/spec.md#the-table:2", "openspec/specs/branch/next-step/spec.md#the-table", "openspec/specs/cli/agent-cli/spec.md#brd-safe-push"],
     "given": {
       "commits": ["(auth) Add auth", "(auth/login) Add login"],
@@ -1202,13 +1230,13 @@
     },
     "expect": {
       "step": {
-        "row": "11",
-        "kind": "safePush",
-        "safePush": "ancestor"
+        "row": "11′",
+        "kind": "afterAncestor",
+        "safePush": null
       },
       "land": {
-        "blockers": ["ancestor"],
-        "confirmations": ["landsMoreThanRow"],
+        "blockers": [],
+        "confirmations": ["landsMoreThanRow", "keepsRobotRunning"],
         "start": "api",
         "lands": ["auth", "login"]
       }

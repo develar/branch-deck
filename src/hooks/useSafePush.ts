@@ -402,10 +402,10 @@ async function settleSafePush(branchName: string, request: Omit<SafePushRequest,
  * a Safe Push asked meanwhile; once another repository opened, it starts nothing and says so. `start` runs the plan, and
  * so does a confirm of what the press showed before (`shown`: Start Anyway, the confirmations its popover or toast
  * showed, which it accepts, `acceptedOf`); a refusal says why (the step's notice, the popover of the approvals it
- * misses, its toast); a choice, a confirm and a confirmation it didn't show open the popover. Resolves to whether its
- * robot started
+ * misses, its toast); a choice, a confirm and a confirmation it didn't show open the popover. `again`: a start the
+ * facts changed under (`runPlanned`), which asks no third time. Resolves to whether its robot started
  */
-async function settleStart(ask: SafePushAsk, request: SafePushRequest, land: Land, repositoryPath: string, shown: readonly Confirmation[] | null): Promise<boolean> {
+async function settleStart(ask: SafePushAsk, request: SafePushRequest, land: Land, repositoryPath: string, shown: readonly Confirmation[] | null, again = false): Promise<boolean> {
   const { branchName, mode } = ask
   const title = startFailureTitle(mode, formatReadinessSubject(branchName))
   setLandAsking(branchName, mode, repositoryPath)
@@ -433,7 +433,7 @@ async function settleStart(ask: SafePushAsk, request: SafePushRequest, land: Lan
   const decision = read.prompt
   const accepted = decision.kind === "confirm" && shown !== null && read.plan !== null ? acceptedOf(read.plan, shown) : null
   if (decision.kind === "start" || accepted !== null) {
-    return read.plan !== null && startShown(read.plan, accepted ?? read.plan.confirmations, repositoryPath)
+    return read.plan !== null && startShown(read.plan, accepted ?? read.plan.confirmations, repositoryPath, again)
   }
   if (decision.kind !== "refuse") {
     openSafePushPopover(ask)
@@ -681,8 +681,11 @@ export function startPlanned(plan: Plan, anyway?: StartAnyway, repositoryPath: s
   return anyway === undefined ? startShown(plan, plan.confirmations, repositoryPath) : startAnyway(plan, anyway, repositoryPath)
 }
 
-/** `startPlanned` of `plan` as planned, the user having accepted `accepted`, which hold every confirmation of it */
-async function startShown(plan: Plan, accepted: readonly Confirmation[], repositoryPath: string): Promise<boolean> {
+/**
+ * `startPlanned` of `plan` as planned, the user having accepted `accepted`, which hold every confirmation of it;
+ * `again`: the start decided again after the facts changed under it, which asks no third time
+ */
+async function startShown(plan: Plan, accepted: readonly Confirmation[], repositoryPath: string, again = false): Promise<boolean> {
   const { intent } = plan
   if (intent.kind !== "land") {
     return false
@@ -690,7 +693,7 @@ async function startShown(plan: Plan, accepted: readonly Confirmation[], reposit
   // "Checking…" until the session admits its operation, whose step the slot shows then
   const key = landKey(intent)
   setLandAsking(key, intent.mode === "dryRun" ? "dryRun" : "rebaseAutosquash", repositoryPath)
-  return runPlanned(plan, intent, accepted, repositoryPath).finally(() => setLandAsking(key, null, repositoryPath))
+  return runPlanned(plan, intent, accepted, repositoryPath, again).finally(() => setLandAsking(key, null, repositoryPath))
 }
 
 /**
@@ -732,8 +735,13 @@ export interface StartAnyway {
   readonly placement?: SafePushPlacement
 }
 
-/** `startShown` of the start `intent` of `planned`, `accepted` the confirmations the user accepted */
-async function runPlanned(planned: Plan, intent: Land, accepted: readonly Confirmation[], repositoryPath: string): Promise<boolean> {
+/**
+ * `startShown` of the start `intent` of `planned`, `accepted` the confirmations the user accepted. A robot start the
+ * facts changed under before its first effect (`plan_changed`: a robot that started since lands the same commits) is
+ * decided again as a press is, once (`again`): with nothing new to ask it starts, a confirmation it didn't show opens the
+ * popover, which asks it, and a refusal says why
+ */
+async function runPlanned(planned: Plan, intent: Land, accepted: readonly Confirmation[], repositoryPath: string, again: boolean): Promise<boolean> {
   const events = new Channel<OperationEvent>()
   let op: OperationId | null = null
   // a push into the target tells what it pushed at its end, then the update that follows it on the same channel
@@ -755,6 +763,11 @@ async function runPlanned(planned: Plan, intent: Land, accepted: readonly Confir
   if (result.status === "error") {
     // after the end of the push the error is of the update that follows it (or of the call itself, the IPC), which its
     // toast tells; before, a refusal
+    if (push === null && !again && result.error.code === "plan_changed" && isSelectedRepository(repositoryPath)) {
+      const key = landKey(intent)
+      const request = requestOf(intent)
+      return settleStart(askOf(key, request, startPlaceOf(key)?.placement ?? "row"), request, intent, repositoryPath, accepted, true)
+    }
     if (push?.failed(result.error) !== true) {
       tellStartRefusal(result.error, planned, repositoryPath)
     }

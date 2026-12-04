@@ -192,8 +192,14 @@ pub struct BranchLanding {
   /// the branch as it is now (`NextStepView::hold`)
   #[serde(skip)]
   pub hold: Option<HoldView>,
-  /// Why a Safe Push can't start (`land::start_refusal`)
+  /// Why a Safe Push can't start (`land::start_refusal`): a block, a robot on the last commit
   pub start: Option<Reason>,
+  /// The first running Safe Push of another subject that lands the same commits (`land::start_beside`): a Safe Push
+  /// starts beside it once the user keeps it running (`Confirmation::KeepsRobotRunning`); a push into the target or a
+  /// merge on GitHub waits for it
+  #[serde(default)]
+  #[cfg_attr(feature = "specta", specta(optional))]
+  pub beside: Option<Reason>,
   /// Why a Dry Run can't start: a robot on the last commit, else the hold of the push it makes
   pub dry_run: Option<Reason>,
   /// The running robot a Safe Push start replaces, by id: its own, on an older commit, which the push cancels first
@@ -225,6 +231,11 @@ pub struct StackLanding {
   pub hold: Option<Reason>,
   /// Why a Safe Push of the whole stack can't start (`land::start_refusal`)
   pub start: Option<Reason>,
+  /// The first running Safe Push of a branch of it (`land::start_beside`), which a Safe Push starts beside once the user
+  /// keeps it running
+  #[serde(default)]
+  #[cfg_attr(feature = "specta", specta(optional))]
+  pub beside: Option<Reason>,
   pub dry_run: Option<Reason>,
   /// The running robot of the whole stack a Safe Push start replaces, by id: on an older commit of its stack branch
   pub replaces: Option<String>,

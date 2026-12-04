@@ -72,13 +72,24 @@
       "step": {
         "row": "1",
         "kind": "settled",
-        "safePush": "descendant"
+        "safePush": null
       },
       "land": {
         "confirmations": ["landsMoreThanRow"],
         "start": "api",
         "lands": ["auth", "login"],
         "pushes": null
+      }
+    },
+    "asymmetry": {
+      "kind": "byDesign",
+      "why": "bd asks Patronus for the review only when the start waits for it, never for a Dry Run, so the step of --dry-run waits for it: openspec/specs/cli/agent-cli/spec.md#brd-safe-push"
+    },
+    "bd": {
+      "step": {
+        "row": "1",
+        "kind": "settled",
+        "safePush": "step"
       }
     }
   },
@@ -133,7 +144,7 @@
   {
     "id": "robot-of-a-branch-built-on-it-before-the-ancestor",
     "group": "landing",
-    "title": "a Safe Push of session, built on login, lands login, while one of auth lands a part of it: the reason names session first",
+    "title": "a Safe Push of session, built on login, lands login, while one of auth lands a part of it: the start asks to keep both running, session first",
     "spec": [
       "openspec/specs/branch/patronus/spec.md#starting-a-safe-push-or-a-dry-run",
       "openspec/specs/branch/next-step/spec.md#the-table",
@@ -157,12 +168,12 @@
       "step": {
         "row": "1",
         "kind": "settled",
-        "safePush": "descendant",
+        "safePush": null,
         "dryRun": "held"
       },
       "land": {
-        "blockers": ["descendant"],
-        "confirmations": ["landsMoreThanRow"],
+        "blockers": [],
+        "confirmations": ["landsMoreThanRow", "keepsRobotRunning", "keepsRobotRunning"],
         "start": "api",
         "lands": ["auth", "login"]
       }
@@ -543,12 +554,53 @@
       "step": {
         "row": "1",
         "kind": "settled",
-        "safePush": "descendant",
+        "safePush": null,
         "dryRun": "held"
       },
       "land": {
         "blockers": ["held"],
         "confirmations": ["landsMoreThanRow"],
+        "start": "api",
+        "lands": ["auth", "login"]
+      }
+    },
+    "asymmetry": {
+      "kind": "byDesign",
+      "why": "bd asks Patronus for the review only when the start waits for it, never for a Dry Run, so the step of --dry-run waits for it: openspec/specs/cli/agent-cli/spec.md#brd-safe-push"
+    },
+    "bd": {
+      "step": {
+        "row": "1",
+        "kind": "settled",
+        "safePush": "step",
+        "dryRun": "held"
+      }
+    }
+  },
+  {
+    "id": "safe-push-kept-beside-a-robot-of-a-branch-built-on-it",
+    "group": "landing",
+    "title": "a Safe Push of login while the Safe Push of session, built on it, runs, the user keeping that one running (--keep-running, the popover's line of it): it starts beside it and pushes login",
+    "spec": ["openspec/specs/branch/patronus/spec.md#starting-a-safe-push-or-a-dry-run", "openspec/specs/cli/agent-cli/spec.md#brd-safe-push"],
+    "given": {
+      "branch": "login",
+      "commits": ["(auth) Add auth", "(auth/login) Add login", "(login/session) Add session"],
+      "robot": {
+        "state": "running",
+        "on": "child:session"
+      },
+      "flags": ["keepRunning"]
+    },
+    "expect": {
+      "step": {
+        "row": "1",
+        "kind": "settled",
+        "safePush": null,
+        "dryRun": "held"
+      },
+      "land": {
+        "blockers": [],
+        "confirmations": ["landsMoreThanRow", "keepsRobotRunning"],
         "start": "api",
         "lands": ["auth", "login"]
       }
@@ -585,7 +637,7 @@
   {
     "id": "robot-of-the-whole-stack-and-of-a-branch-built-on-the-root",
     "group": "landing",
-    "title": "a Safe Push of the whole auth stack and one of login, built on auth, run at once: the branch robot holds auth before the whole stack's, and the reason names login",
+    "title": "a Safe Push of the whole auth stack and one of login, built on auth, run at once: the branch robot holds auth before the whole stack's, and a start of auth asks to keep login's running",
     "spec": [
       "openspec/specs/branch/patronus/spec.md#pushing-into-a-branch-whose-safe-push-runs",
       "openspec/specs/branch/whole-stack/spec.md",
@@ -608,12 +660,13 @@
       "step": {
         "row": "1",
         "kind": "settled",
-        "safePush": "descendant",
+        "safePush": null,
         "dryRun": "held"
       },
       "land": {
-        "blockers": ["descendant"],
-        "start": "api"
+        "blockers": [],
+        "start": "api",
+        "confirmations": ["keepsRobotRunning"]
       }
     }
   },

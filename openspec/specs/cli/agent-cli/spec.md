@@ -4949,10 +4949,10 @@ with `robot_running` ("the start would run beside it") unless `--cancel-running`
 
 ### Requirement: `brd safe-push`: A Safe Push starts beside a running one of another subject when told
 
-A running Safe Push of another subject that lands the same commits (the whole stack, a branch built on the branch, a
-branch it is built on) MUST refuse a Safe Push start with `robot_running` unless `--keep-running`, which the refusal
-offers as a step that needs the approval. With it the start MUST cancel nothing and MUST push the branches that robot
-only lands, never the branch a robot runs on. A robot on the last commit MUST still refuse.
+A running Safe Push of another subject that lands the same commits is a confirmation of the plan
+(`keepsRobotRunning`): without `--keep-running` the start MUST be refused with `robot_running`, after the blockers of
+the plan, offering it as a step that needs the approval. With it the start MUST cancel nothing and push the branches
+that robot only lands, never the branch a robot runs on. It goes with `--cancel-running`; `brd land` takes it too.
 
 #### Scenario: A branch beside the Safe Push of its whole stack
 - **GIVEN** a Safe Push of the whole stack runs
@@ -4967,17 +4967,18 @@ only lands, never the branch a robot runs on. A robot on the last commit MUST st
   are pushed
 - **AND** `brd robot <branch>` names the new robot, `brd robot <root> --whole-stack` the robot of the whole stack
   [@test] crates/bd-remote/src/safe_push_test.rs (`a_safe_push_starts_beside_a_running_robot_of_the_whole_stack_only_when_told_to_keep_it_running`)
-  [@test] crates/domain-policy/src/land_test.rs (`a_safe_push_kept_beside_a_robot_that_lands_it_with_more_starts_and_pushes_what_that_robot_holds_by_its_span`)
+  [@test] crates/domain-policy/src/land_test.rs (`a_safe_push_beside_a_robot_that_lands_it_with_more_asks_to_keep_it_running_and_pushes_what_that_robot_holds_by_its_span`)
+  [@test] crates/bd-remote/src/scenario_test.rs (`the_landing_cases_answer_alike_in_the_app_and_bd`)
 
 #### Scenario: With --cancel-running or a Dry Run
 - **WHEN** `--keep-running` comes with `--cancel-running`, `--patronus-dry-run` or `--create-pull-request`
-- **THEN** it is `invalid_arguments`, exit 2
+- **THEN** with `--patronus-dry-run` or `--create-pull-request` it is `invalid_arguments`, exit 2; with `--cancel-running` it runs
   [@test] crates/bd-remote/src/safe_push_test.rs (`a_safe_push_starts_beside_a_running_robot_of_the_whole_stack_only_when_told_to_keep_it_running`)
 
 #### Scenario: A Dry Run keeps no robot running
 - **WHEN** a Dry Run with the allowance would push into what a running Safe Push lands
 - **THEN** it is refused as before (`held`)
-  [@test] crates/domain-policy/src/land_test.rs (`a_safe_push_kept_beside_a_robot_that_lands_it_with_more_starts_and_pushes_what_that_robot_holds_by_its_span`)
+  [@test] crates/domain-policy/src/land_test.rs (`a_safe_push_beside_a_robot_that_lands_it_with_more_asks_to_keep_it_running_and_pushes_what_that_robot_holds_by_its_span`)
 
 ### Requirement: `brd safe-push`: A Dry Run replaces no Safe Push
 

@@ -281,7 +281,7 @@ fn a_push_into_the_target_is_ready_and_a_refusal_of_its_gate_waits() {
   };
   assert_eq!(
     kind_and_label(&node(&push(RouteGate::Refused { reason: no_access.clone() }))),
-    (LandingNodeKind::Waiting, NodeLabel::StartWaits { reason: no_access })
+    (LandingNodeKind::Waiting, NodeLabel::StartWaits { reason: no_access, beside: false })
   );
   let waits = node(&push(RouteGate::Wait {
     fact: RouteFact::TargetRules,
@@ -330,7 +330,7 @@ fn a_merge_of_the_pull_request_is_ready_landing_a_fix_or_a_wait_by_what_holds_it
   };
   assert_eq!(
     kind_and_label(&node(&merging(RouteGate::Refused { reason: no_access.clone() }, Some(MergeStateStatus::Clean)))),
-    (LandingNodeKind::Waiting, NodeLabel::StartWaits { reason: no_access })
+    (LandingNodeKind::Waiting, NodeLabel::StartWaits { reason: no_access, beside: false })
   );
   let unknown = node(&merging(RouteGate::Open, Some(MergeStateStatus::Unknown)));
   assert_eq!((unknown.kind, unknown.pending), (LandingNodeKind::Waiting, true));

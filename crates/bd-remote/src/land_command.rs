@@ -100,6 +100,11 @@ pub struct LandArgs {
   /// (`generated_merged_by_words`: `regenerate` of `brd sync` names it), once the user agreed
   #[arg(long)]
   pub allow_generated_merged_by_words: bool,
+  /// With a robot of Patronus: start beside a running Safe Push of another subject that lands the same commits, and
+  /// keep that one running (`robot_running`), only once the user agreed: the one that merges second rebases onto the
+  /// first or fails
+  #[arg(long)]
+  pub keep_running: bool,
 }
 
 /// `brd land`
@@ -256,6 +261,7 @@ fn land_by_robot(context: &RepoContext, args: &LandArgs, environment: &Environme
     allow_missing: args.allow_missing,
     allow_unlanded: args.allow_unlanded,
     allow_generated_merged_by_words: args.allow_generated_merged_by_words,
+    keep_running: args.keep_running,
     ..SafePushArgs::default()
   };
   let output = safe_push(context, &safe_push_args, environment)?;

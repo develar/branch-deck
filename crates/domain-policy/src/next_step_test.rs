@@ -152,7 +152,10 @@ impl Fixture {
       problem: self.problem.as_deref(),
       commit_count: self.commit_count,
       blocked: self.blocked,
-      start: self.start.as_ref(),
+      // a running Safe Push of another subject that lands the same commits is the view's `beside`, as the view splits
+      // the reasons of the robots (`land::start_beside`)
+      start: self.start.as_ref().filter(|reason| !is_beside(reason)),
+      beside: self.start.as_ref().filter(|reason| is_beside(reason)),
       dry_run_start: self.dry_run_start.as_ref(),
       landing_part: self.landing_part,
       held: self.held,
@@ -343,7 +346,8 @@ pub(crate) fn landed_by_oauth() -> Landed {
 }
 
 /// Row 1: a sync, a failure, no commits, a block, a hold, parked, landed, a robot that runs or merged: nothing to start,
-/// the Status cell says why; Safe Push and Dry Run say the first reason of the subject
+/// the Status cell says why; Safe Push and Dry Run say the first reason of the subject, but of a hold by a robot that
+/// lands it with more the Safe Push starts beside it
 #[test]
 fn row_1_offers_nothing_while_the_status_cell_says_why_and_disables_both_starts() {
   let settled = |fixture: Fixture, blocker: Option<StepBlocker>| {
@@ -384,21 +388,27 @@ fn row_1_offers_nothing_while_the_status_cell_says_why_and_disables_both_starts(
     }),
     rule(blocked),
   );
-  // held by a Safe Push that lands it: its start says the robot
+  // held by a Safe Push that lands it with more: the Status cell says the hold, its Dry Run is refused, and its Safe
+  // Push starts beside that robot, held back by the rows past 1 only (here the approvals the readiness misses)
   let descendant = Reason::Descendant {
     branch: "auth".to_string(),
     by: robot_of("oauth", "r9"),
     mode: domain_types::patronus::PatronusPushMode::RebaseAutosquash,
     carried: None,
   };
-  settled(
-    Fixture::branch().with(|it| {
-      it.held = true;
-      it.start = Some(descendant.clone());
-      it.dry_run_start = Some(descendant.clone());
-    }),
-    rule(descendant),
-  );
+  let held = Fixture::branch().with(|it| {
+    it.held = true;
+    it.start = Some(descendant.clone());
+    it.dry_run_start = Some(descendant.clone());
+  });
+  assert_eq!(shape(&held.step()), (StepRow::One, StepKind::Settled, None, rule(descendant)));
+  let unapproved = held.with(|it| it.readiness = Some(answered(missing_approvals("IJPL Code Platform", Some(1)))));
+  let step = unapproved.step();
+  assert_eq!((step.kind, step.safe_push, step.needs_readiness), (StepKind::Settled, Some(StepBlocker::Step), true));
+  // its own robot runs too: the rows past 1 decide nothing
+  let running = unapproved.with(|it| it.robot = Some((robot_on_tip(PatronusRobotStatus::Running), None, None, false)));
+  let step = running.step();
+  assert_eq!((step.kind, step.safe_push, step.needs_readiness), (StepKind::Settled, None, false));
   let landed = Fixture::branch().with(|it| it.landed = Some(landed_by_oauth()));
   let reason = rule(Reason::Landed {
     branch: "auth".to_string(),
@@ -578,16 +588,29 @@ fn row_0_waits_for_a_fact_no_answer_told_yet_and_a_reason_of_the_subject_outrank
   waits(Fixture::branch().with(failed(None, true)), StepFact::RobotProblems, None);
   waits(Fixture::branch().with(|it| it.readiness = None), StepFact::Readiness, None);
   waits(Fixture::branch().with(|it| it.readiness = Some(loading())), StepFact::Readiness, None);
-  // a reason of the subject says more than "Checking…": a robot of a branch below, a sync
+  // a reason of the subject says more than "Checking…": a robot on its commit, a sync
+  let last = Reason::LastCommit {
+    robot_id: "r5".to_string(),
+    mode: domain_types::patronus::PatronusPushMode::RebaseAutosquash,
+  };
+  let on_commit = Fixture::branch().with(|it| {
+    it.listing = loading();
+    it.start = Some(last.clone());
+  });
+  assert_eq!(shape(&on_commit.step()), (StepRow::Eleven, StepKind::SafePush, rule(last), None), "a dry run may run");
+  // a robot that lands an ancestor refuses no Safe Push, which starts beside it: the rows past 1 wait as without it
   let ancestor = Reason::Ancestor {
     landing: robot_of("core", "r5"),
     mode: domain_types::patronus::PatronusPushMode::RebaseAutosquash,
   };
-  let below = Fixture::branch().with(|it| {
-    it.listing = loading();
-    it.start = Some(ancestor.clone());
-  });
-  assert_eq!(shape(&below.step()), (StepRow::Eleven, StepKind::SafePush, rule(ancestor), None), "a dry run may run");
+  waits(
+    Fixture::branch().with(|it| {
+      it.listing = loading();
+      it.start = Some(ancestor.clone());
+    }),
+    StepFact::PullRequests,
+    None,
+  );
   let syncing = Fixture::branch().with(|it| {
     it.robots_head = loading();
     it.syncing = true;
@@ -924,7 +947,8 @@ fn rows_2_and_3_restart_a_failed_robot_or_keep_the_pull_request_while_nobody_can
   assert_eq!(canceled.step().kind, restart);
   let cannot = Fixture::branch().with(failed(Some(false), false));
   assert_eq!((cannot.step().row, cannot.step().kind), (StepRow::Two, StepKind::SafePush));
-  // the robot of a branch below lands a part of it: no restart, its start waits for that robot
+  // the robot of a branch below lands a part of it: no restart, it lands after that robot (row 11′), or its Safe Push
+  // starts beside it
   let ancestor = Reason::Ancestor {
     landing: robot_of("core", "r5"),
     mode: domain_types::patronus::PatronusPushMode::RebaseAutosquash,
@@ -933,7 +957,18 @@ fn rows_2_and_3_restart_a_failed_robot_or_keep_the_pull_request_while_nobody_can
     it.landing_part = true;
     it.start = Some(ancestor.clone());
   });
-  assert_eq!(shape(&below.step()), (StepRow::Eleven, StepKind::SafePush, rule(ancestor), None));
+  let after = StepKind::AfterAncestor {
+    robot: robot_of("core", "r5"),
+    reason: ancestor.clone(),
+  };
+  assert_eq!(shape(&below.step()), (StepRow::ElevenPrime, after, None, None));
+  assert!(below.step().wait, "a wait: its status says it");
+  // a push into the target lands nothing beside it: it waits for that robot
+  let pushes = Fixture::pushing(RouteGate::Open).with(|it| {
+    it.landing_part = true;
+    it.start = Some(ancestor.clone());
+  });
+  assert_eq!((pushes.step().row, pushes.step().safe_push), (StepRow::Push, rule(ancestor)));
 
   // row 3: started from #7 into the target, approved since: the restart counts the approvals
   let from_seven = |fixture: &mut Fixture| {
@@ -1725,4 +1760,9 @@ fn a_subject_the_view_does_not_know_waits_for_the_view_or_shows_its_failure() {
   let logged_out = PatronusStanding::Answers(Some(StepFailure::NotLoggedIn));
   assert_eq!(logged_out.of_unknown(&FactState::Fresh), logged_out);
   assert_eq!(PatronusStanding::NotPatronus.of_unknown(&FactState::Fresh), PatronusStanding::NotPatronus);
+}
+
+/// A reason of a running Safe Push of another subject that lands the same commits (`land::start_beside`)
+const fn is_beside(reason: &Reason) -> bool {
+  matches!(reason, Reason::Descendant { .. } | Reason::Ancestor { .. })
 }

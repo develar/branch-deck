@@ -107,6 +107,11 @@ fn dry_run_while_a_safe_push_of_a_child_lands_the_branch() {
 }
 
 #[test_log::test]
+fn safe_push_kept_beside_a_robot_of_a_branch_built_on_it() {
+  super::assert_case("safe-push-kept-beside-a-robot-of-a-branch-built-on-it");
+}
+
+#[test_log::test]
 fn merged_robot_of_the_remote_branch_with_a_commit_added_since() {
   super::assert_case("merged-robot-of-the-remote-branch-with-a-commit-added-since");
 }

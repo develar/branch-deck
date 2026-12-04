@@ -131,10 +131,10 @@ other surface MUST disable "Safe Push" with (`safePushBlocker`, the `safe-push` 
   | # | State | Slot | Safe Push elsewhere |
   |---|---|---|---|
   | 0 | A fact the rows below decide on has no answer yet (`PendingFact`; [below](#facts-without-an-answer)): Patronus hasn't answered for the repository or its view of the robots it listed first isn't in, GitHub hasn't listed the pull requests, the check of what the branch needs to land is still running, Patronus hasn't told why the robot of the branch failed, the first answer of the readiness; never while a reason of row 1 or of the branch holds the start back, which it says instead. Or a read failed (`UnavailableFact`): the Safe Push CLI is not logged in, Patronus fails, Patronus didn't give why the robot failed | muted "Checking…" with its spinner, disabled, the fact on hover ("Waits for GitHub to list the pull requests"); after a failed read what helps: "Copy Login Command", "Refresh Patronus", or the restart disabled with the failure | disabled with the same words ("Waits for the answer of Patronus", "Waits for Patronus to check the approvals", "Run ./safePush.cmd once to log in to Patronus"); a Dry Run only while Patronus hasn't answered or can't be asked |
-  | 1 | Syncing, failed to sync, no commits, blocked, held by a Safe Push, parked or built on a parked branch, landed, a robot runs, merged (by the robot, by the merged Safe Push of a branch built on it or of the whole stack, or the pull request of these commits; all of it, no commit added since) | nothing; the Status cell says it ("Landed with oauth", "Parked with auth"), a running robot first with what else holds the branch beside it ([Branch Row](../branch-row/spec.md#status-cell)), as `brd status` does (`next_step.status`) | disabled: "Wait for the sync to finish", "Parked: Unpark it to push", "Built on parked auth: Unpark auth to push", "Holds parked auth: land the stack in pieces" (the whole stack), "Landed in origin/master", "Landed in master with oauth", "Merged by Patronus", "Pull request #7 is merged", … (a running robot of an older commit: enabled, the start replaces it) |
+  | 1 | Syncing, failed to sync, no commits, blocked, held by a Safe Push, parked or built on a parked branch, landed, a robot runs, merged (by the robot, by the merged Safe Push of a branch built on it or of the whole stack, or the pull request of these commits; all of it, no commit added since) | nothing; the Status cell says it ("Landed with oauth", "Parked with auth"), a running robot first with what else holds the branch beside it ([Branch Row](../branch-row/spec.md#status-cell)), as `brd status` does (`next_step.status`) | disabled: "Wait for the sync to finish", "Parked: Unpark it to push", "Built on parked auth: Unpark auth to push", "Holds parked auth: land the stack in pieces" (the whole stack), "Landed in origin/master", "Landed in master with oauth", "Merged by Patronus", "Pull request #7 is merged", … (a running robot of an older commit: enabled, the start replaces it; held only by the Safe Push of a branch built on it or of its whole stack: as the rows past 1 decide it, its popover asks to keep that robot running, [Patronus](../patronus/spec.md#starting-a-safe-push-or-a-dry-run)) |
   | 1′ | The build of what its Safe Push lands needs a commit of a branch outside it (`landingNeeds` of the repository view, [below](#what-the-safe-push-needs)), or the user declared that another branch lands first ([Declared Needs](../declared-needs/spec.md); before the waits of row 0) | "Needs stills-codec", "Needs docs", the first edge of the needs in one sentence on hover ([Landing Plan](../landing-plan/spec.md#rows)); a click runs the fix of the edge, "Stack lane-run on stills-codec", "Unstack ui from auth", "Restart stills-codec", "Group 1a2b3c4d into lane-run", "Safe Push Whole Stack"; while every edge waits for a running Safe Push a wait, "Lands after stills-codec" in the Status cell, nothing in the slot | enabled: its popover says why before the start, with the fix and Start Anyway (in its "⋯" while the start lands after) |
   | 1″ | Someone else pushed commits to its remote branch that it lacks (`othersBehind` of the remote status, [Outgoing](../../repository/outgoing/spec.md#remote-commits-of-others)): a push, also the one of a start or a restart, drops them | "Pick Remote Commits", the reason on hover ("The remote has 1 commit of someone else that auth doesn't: a push drops it"); a click opens the question of the push button, which lists the commits with the pick | enabled: its start asks before the push that drops them |
-  | 2 | A robot failed or was canceled, not for approvals, and no running Safe Push of a branch it is built on (of the whole stack: of a branch of it) lands a part of it; while one does, the failure of the earlier piece waits for it: the rows below decide, the Safe Push disabled with "A Safe Push of auth is running: wait until it merges" | "Restart Safe Push" (Safe Push… where Patronus can't restart it) | enabled |
+  | 2 | A robot failed or was canceled, not for approvals, and no running Safe Push of a branch it is built on (of the whole stack: of a branch of it) lands a part of it; while one does, the failure of the earlier piece waits for it: the rows below decide, row 11′ in place of row 11 | "Restart Safe Push" (Safe Push… where Patronus can't restart it) | enabled |
   | 3 | A robot failed for approvals, started from the open pull request into the target, readiness `approved` | "Restart Safe Push" | enabled |
   | 4 | removed: a stacked branch takes the rows of its own pull request into master, see below | — | — |
   | 5 | An open pull request into a virtual branch (`{prefix}/virtual/…`, `base` `virtual` of the open pull request the session reads, `domain_policy::pull_request::base_of`: of its parent, of another branch of the table, or of one that landed, was archived or deleted): every pull request of a virtual branch goes into the target | "Retarget #7 to master" ("Retarget #7" in the slot) | enabled: the start retargets #7 into master first, then starts from it, as `brd safe-push` (`PlannedEffect::Retarget` of `domain_policy::land::decide`) |
@@ -148,6 +148,7 @@ other surface MUST disable "Safe Push" with (`safePushBlocker`, the `safe-push` 
   | 8′ | `unknown`, `unavailable`, an open pull request into the target where a reviewer requested changes and wasn't asked again since (`changesRequestedBy`, bots left out) | a wait, as 8 | enabled: Patronus can't judge the approvals, the start checks them |
   | 10′ | `unknown`, `unavailable`, an open pull request into the target that waits for a requested reviewer (`readiness::waiting_reviewers`: asked and not approving since, bots left out) | a wait: the Status cell says "Awaiting review" ("Awaiting 2 reviews"), its hover "Waits for ikorennoy on #1078 · Patronus can't tell yet whether the approvals there count: the start checks them", and opens the pull request | enabled, as 8′ |
   | 11 | `approved`, `notRequired`; `unknown`, `unavailable` where GitHub tells no wait | "Safe Push" | enabled |
+  | 11′ | As 11, while a running Safe Push lands a part of what it lands (an ancestor, a side branch built on one; of a whole stack a branch of it; `landing.beside` of the view) | a wait, "Lands after auth" in the Status cell, its hover "A Safe Push of auth is running: wait until it merges, or Safe Push starts beside it", a click shows auth | enabled: its popover asks to keep that robot running |
 
   [@test] crates/bd-remote/src/scenario_test.rs (`the_next_step_row_cases_answer_alike_in_the_app_and_bd`, `the_cases_are_well_formed_and_name_every_row_of_the_next_step_table`)
   [@test] crates/domain-policy/src/next_step_test.rs (`every_row_with_every_fact_without_a_fresh_answer_never_answers_an_action_the_fresh_one_would_replace`)
@@ -163,6 +164,7 @@ other surface MUST disable "Safe Push" with (`safePushBlocker`, the `safe-push` 
 - **WHEN** the branch syncs, failed to sync, has no commits, is blocked, held, parked, landed, merged or its robot runs
 - **THEN** the slot offers nothing and the Status cell says why
 - **AND** both starts are disabled with the reason, but for a running robot of an older commit: its start is enabled and replaces it
+- **AND** a branch held only by the Safe Push of a branch built on it keeps its Safe Push as the rows past 1 decide it, its popover asking to keep that robot running
   [@test] crates/domain-policy/src/next_step_test.rs (`row_1_offers_nothing_while_the_status_cell_says_why_and_disables_both_starts`)
   [@test] src/presenters/next-step.test.ts (`row 1: offers nothing, every surface says the reason of the subject: a sync, a failure, no commits, parked, landed`)
   [@test] tests/e2e/next-step/next-step.spec.ts (`should offer nothing after a merge, and say so in the menu`)
@@ -228,6 +230,14 @@ other surface MUST disable "Safe Push" with (`safePushBlocker`, the `safe-push` 
   [@test] crates/domain-policy/src/next_step_test.rs (`rows_8_prime_and_10_prime_tell_the_wait_github_tells_while_patronus_cannot_judge`)
   [@test] src/presenters/next-step.test.ts (`rows 8′ and 10′: the wait GitHub tells while Patronus can't judge, the Safe Push enabled`)
   [@test] tests/e2e/next-step/next-step.spec.ts (`should wait for the reviewer GitHub asks while Patronus can't judge the approvals, keep Safe Push, and tell the approval`)
+
+#### Scenario: Row 11′ lands after the robot of an ancestor
+- **WHEN** row 11 would match while a running Safe Push lands a part of what the start lands
+- **THEN** the step is a wait, "Lands after auth", that shows auth
+- **AND** the Safe Push stays enabled, its popover asking to keep that robot running; a push into the target and a merge on GitHub wait for it
+  [@test] crates/domain-policy/src/next_step_test.rs (`rows_2_and_3_restart_a_failed_robot_or_keep_the_pull_request_while_nobody_can_tell`)
+  [@test] src/presenters/next-step.test.ts (`row 11′: lands after the running Safe Push of an ancestor, a wait that shows that branch, its Safe Push enabled to start beside it`)
+  [@test] tests/e2e/stacked-branches/stacked-branches.spec.ts (`should start beside the Safe Push of an ancestor once its popover warned`)
 
 #### Scenario: Row 11 is the Safe Push
 - **WHEN** the readiness is `approved` or `notRequired`, or `unknown` or `unavailable` where GitHub tells no wait
@@ -622,14 +632,14 @@ own draft, its own wait.
 
 The reasons of the ancestors of a stacked branch MUST come through the rows that hold them already: a parent that
 failed to build blocks it (row 1, `Blocked`), a Safe Push that lands the branch holds it (row 1), and a robot that
-lands an ancestor is the reason of its start (`landing.start` of the view, `domain_policy::land::start_refusal`).
+lands an ancestor is row 11′ (`landing.beside` of the view, `domain_policy::land::start_beside`).
 
 #### Scenario: A robot lands an ancestor
 - **WHEN** a robot runs that lands an ancestor of the branch
-- **THEN** every step's Safe Push is disabled with "A Safe Push of login is running: wait until it merges"
+- **THEN** the rows wait for their facts as without it, and row 11 is 11′, "Lands after login"; its Safe Push asks to keep that robot running
 - **AND** a dry run may run
   [@test] crates/domain-policy/src/next_step_test.rs (`row_0_waits_for_a_fact_no_answer_told_yet_and_a_reason_of_the_subject_outranks_it`)
-  [@test] tests/e2e/stacked-branches/stacked-branches.spec.ts (`should wait for the Safe Push of an ancestor, which lands its commits`)
+  [@test] tests/e2e/stacked-branches/stacked-branches.spec.ts (`should start beside the Safe Push of an ancestor once its popover warned`)
 
 #### Scenario: A parent that failed to build, a Safe Push that lands the branch
 - **WHEN** a parent failed to build, or a Safe Push that lands the branch runs
@@ -1404,7 +1414,7 @@ quiet "In #12" that opens it; the Safe Push of the branch itself still needs app
 #### Scenario: The popover of a piece of the stack
 - **WHEN** the user starts the Safe Push of a piece of the stack while #12 is open
 - **THEN** the popover says first "#12, the pull request of the whole air stack, is open: its approvals count only for the Safe Push of the whole stack, not for this Safe Push of deploy." (a confirm reason, `wholeStack`)
-  [@test] src/presenters/land.test.ts (`opens the popover for a key and for each confirmation of the decision: a stack, a profile, a running Safe Push it cancels, a review Patronus judges only at the start, a piece of a stack whose pull request is open`)
+  [@test] src/presenters/land.test.ts (`opens the popover for a key and for each confirmation of the decision: a stack, a profile, a running Safe Push it cancels, one of another subject it keeps running, a review Patronus judges only at the start, a piece of a stack whose pull request is open`)
 
 ### Requirement: The whole stack: The row of its root shows its step
 

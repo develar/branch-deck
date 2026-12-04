@@ -1131,8 +1131,14 @@ commit: UpstreamCommit | null } | { kind: "notIntegrated"; totalCommitCount: num
 
 /**  What the rules decide of a branch over its Patronus facts (`domain_policy::holds`, `domain_policy::land`) */
 export type BranchLanding = {
-	/**  Why a Safe Push can't start (`land::start_refusal`) */
+	/**  Why a Safe Push can't start (`land::start_refusal`): a block, a robot on the last commit */
 	start: Reason | null,
+	/**
+	 *  The first running Safe Push of another subject that lands the same commits (`land::start_beside`): a Safe Push
+	 *  starts beside it once the user keeps it running (`Confirmation::KeepsRobotRunning`); a push into the target or a
+	 *  merge on GitHub waits for it
+	 */
+	beside?: Reason | null,
 	/**  Why a Dry Run can't start: a robot on the last commit, else the hold of the push it makes */
 	dryRun: Reason | null,
 	/**  The running robot a Safe Push start replaces, by id: its own, on an older commit, which the push cancels first */
@@ -2052,6 +2058,13 @@ export type Confirmation =
 { kind: "nonDefaultProfile"; id: string } | 
 /**  It cancels the running Safe Push of an older commit it replaces (`LandingAllowances::cancel_running` in `bd`) */
 { kind: "cancelsRobot"; robotId: string } | 
+/**
+ *  It starts beside a running Safe Push of another subject that lands the same commits (`reason`: a
+ *  `Reason::Descendant`, a robot of a branch built on it or of its whole stack lands it with more, or a
+ *  `Reason::Ancestor`, a robot lands a part of it) and keeps that one running: the robot that merges second rebases
+ *  onto the first or fails (`LandingAllowances::keep_running` in `bd`)
+ */
+{ kind: "keepsRobotRunning"; reason: Reason } | 
 /**
  *  Patronus judges the approvals only when the robot starts: it doesn't evaluate the pull request, or GitHub didn't
  *  list the pull requests, so the start is not known
@@ -4821,8 +4834,9 @@ export type LandingAllowances = {
 	/**  Cancel the running Safe Push of an older commit the start replaces */
 	cancelRunning?: boolean,
 	/**
-	 *  Start a Safe Push beside a running Safe Push of another subject that lands the same commits (`Reason::Descendant`,
-	 *  `Reason::Ancestor`), and keep that one running: the robot that merges second rebases onto the first or fails
+	 *  Start a Safe Push beside a running Safe Push of another subject that lands the same commits, and keep that one
+	 *  running (`Confirmation::KeepsRobotRunning`, which the popover of the app asks): the robot that merges second
+	 *  rebases onto the first or fails
 	 */
 	keepRunning?: boolean,
 	/**
@@ -6011,8 +6025,11 @@ export type NodeLabel =
 { kind: "held" } | 
 /**  Its robot failed on it as it is; `problems` why Patronus didn't tell why */
 { kind: "robotFailed"; problems: string | null } | 
-/**  A start can't now (`reason`): it lands with a robot that lands a part of it, later */
-{ kind: "startWaits"; reason: Reason } | 
+/**
+ *  A start can't now (`reason`): it lands with a robot that lands a part of it, later; `beside` a Safe Push starts
+ *  beside that robot once the user keeps it running (`StepFacts::beside` on the robot's route)
+ */
+{ kind: "startWaits"; reason: Reason; beside?: boolean } | 
 /**  Patronus counts the approvals: a Safe Push of `lands` branches lands it */
 { kind: "ready"; lands: number } | 
 /**
@@ -10255,6 +10272,11 @@ export type StackIndependenceParams = {
 export type StackLanding = {
 	/**  Why a Safe Push of the whole stack can't start (`land::start_refusal`) */
 	start: Reason | null,
+	/**
+	 *  The first running Safe Push of a branch of it (`land::start_beside`), which a Safe Push starts beside once the user
+	 *  keeps it running
+	 */
+	beside?: Reason | null,
 	dryRun: Reason | null,
 	/**  The running robot of the whole stack a Safe Push start replaces, by id: on an older commit of its stack branch */
 	replaces: string | null,
@@ -10601,6 +10623,12 @@ export type StepKind =
 /**  Row 11: "Safe Push" (also row 2 where Patronus can't restart, row 3 approved outside the robot's pull request) */
 { kind: "safePush" } | 
 /**
+ *  Row 11′: a Safe Push could start, but the running robot `robot` lands a part of what it lands (`reason`, a
+ *  `Reason::Ancestor`): the start lands after it ("Lands after auth"), or starts beside it once the user keeps it
+ *  running (`Confirmation::KeepsRobotRunning`); its start is `NextStep::safe_push`
+ */
+{ kind: "afterAncestor"; robot: RobotOf; reason: Reason } | 
+/**
  *  The row `push` of a repository that lands by a push into the target: "Push to master", its copy pushed into
  *  `target` as a fast-forward (`NextStep::lands` the branches it lands); its start is `NextStep::safe_push`
  */
@@ -10645,6 +10673,11 @@ export type StepRetarget = {
  *  is off Patronus, which has no slot
  */
 export type StepRow = "noSlot" | "0" | "1" | "1′" | "1″" | "2" | "3" | "5" | "5′" | "6" | "7" | "8" | "9" | "10" | "8′" | "10′" | "11" | 
+/**
+ *  Row 11 while a running Safe Push lands a part of what its start lands (an ancestor; of a whole stack a branch of
+ *  it): "Lands after auth", the Safe Push starts beside it once the user keeps it running
+ */
+"11′" | 
 /**
  *  The row of a repository that lands by a push into the target (openspec/specs/branch/next-step/spec.md, "A push into the
  *  target"): "Push to master"

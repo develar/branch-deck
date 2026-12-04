@@ -13,6 +13,7 @@ import {
   getLandingNode,
   getMoreButton,
   getPushButton,
+  getRowWait,
   getStackChip,
   releaseTheSyncOfTheUnstack,
   unstackOauthFromMenuWaiting,
@@ -1698,30 +1699,41 @@ test.describe("Stacked branches", () => {
       await expect(popover.getByTestId("safe-push-from-pull-request")).toHaveText("Comments /patronus merge on #8: Patronus reports there and closes it once merged.")
     })
 
-    test("should wait for the Safe Push of an ancestor, which lands its commits", async ({ page, setupRepo, syncAndWaitForBranches }) => {
+    test("should start beside the Safe Push of an ancestor once its popover warned", async ({ page, setupRepo, syncAndWaitForBranches }) => {
       const repo = await setupRepo("stacked_branches", { patronus: availableRobots(robot("login", "login-robot")) })
       await syncAndWaitForBranches()
       await expect(findBranchRow(page, "login").getByTestId("patronus-chip")).toBeVisible()
-      const reason = "A Safe Push of login is running: wait until it merges"
+      const oauthRow = findBranchRow(page, "oauth")
 
-      await openContextMenu(page, findBranchRow(page, "oauth"))
-      const item = page.getByRole("menuitem", { name: /^Safe Push · 3/ })
-      await expect(item).toHaveAttribute("aria-disabled", "true")
-      await item.hover()
-      await expect(page.locator("[data-slot=tooltip-content][data-open]", { hasText: reason })).toBeVisible()
+      // a wait: oauth lands after the robot of login, which lands a part of it; the Status cell says so and shows login
+      await expect(oauthRow.getByTestId("next-step-slot")).toHaveAttribute("data-step", "landsAfter")
+      const wait = getRowWait(oauthRow)
+      await expect(wait).toHaveText("Lands after login")
+      await wait.hover()
+      await expect(page.getByTestId("step-wait-hover")).toContainText("A Safe Push of login is running: wait until it merges, or Safe Push starts beside it")
+      await page.mouse.move(0, 0)
+
+      // its Safe Push stays enabled: S opens the popover, which warns that it runs beside that robot
+      await openContextMenu(page, oauthRow)
+      await expect(page.getByRole("menuitem", { name: /^Safe Push · 3/ })).not.toHaveAttribute("aria-disabled", "true")
       await closeMenus(page)
+      const popover = await openSafePushWithKey(page, "oauth")
+      await expect(popover.getByTestId("safe-push-keeps")).toHaveText(
+        "Runs beside the Safe Push of login, which lands login too: the one that merges second rebases onto the first or fails.",
+      )
+      await expectEnterStarts(page)
+      await runAndWaitForAnswer(page, "execute", () => page.keyboard.press("Enter"))
+      await expectPatronusStarts(repo, [startRequest("oauth")])
+      // the robot of login keeps running and holds the push of login: oauth goes alone, its branch has their commits
+      expect((await repo.getPatronusLog()).cancels).toEqual([])
+      expect(await remotePushes(repo)).toEqual([["oauth"]])
+      await expect(page.locator("[data-slot=toast]", { hasText: "Safe Push started" })).toBeVisible()
+    })
 
-      // S says why the Safe Push waits, and opens nothing
-      const notice = page.locator("[data-slot=toast]", { hasText: "Safe Push of oauth" })
-      const refusal = notice.locator("[data-slot=toast-description]")
-      await findBranchRow(page, "oauth").focus()
-      await page.keyboard.press("s")
-      await expect(refusal).toHaveText(reason)
-      await expectClosed(safePushPopover(page))
-      // Base UI hides the close button from the accessibility tree
-      await notice.locator("[data-slot=toast-close]").click()
-      await expectClosed(notice)
-
+    test("should run a Dry Run beside the Safe Push of an ancestor, which pushes nothing into master", async ({ page, setupRepo, syncAndWaitForBranches }) => {
+      const repo = await setupRepo("stacked_branches", { patronus: availableRobots(robot("login", "login-robot")) })
+      await syncAndWaitForBranches()
+      await expect(findBranchRow(page, "login").getByTestId("patronus-chip")).toBeVisible()
       // a dry run pushes nothing into master: it runs, with what oauth is built on
       await openContextMenu(page, findBranchRow(page, "oauth"))
       await openSubmenu(page, "Patronus")
@@ -1729,6 +1741,7 @@ test.describe("Stacked branches", () => {
       const popover = await expectPopoverOf(page, "oauth", "Dry Run")
       await expect(popover).toHaveAttribute("data-mode", "dryRun")
       await expect(popover.getByTestId("safe-push-lands")).toHaveText("Checks oauth with auth and login, which it is built on: 3 branches · 3 commits.")
+      await expect(popover.getByTestId("safe-push-keeps")).toHaveCount(0)
       await runAndWaitForAnswer(page, "execute", () => page.keyboard.press("Enter"))
       await expectPatronusStarts(repo, [startRequest("oauth", { mode: "DRY_RUN" })])
       // the robot of login holds the pushes of auth and login: oauth goes alone, its branch has their commits
@@ -1736,10 +1749,40 @@ test.describe("Stacked branches", () => {
       await expect(page.locator("[data-slot=toast]", { hasText: "Dry Run started" })).toBeVisible()
 
       // the Dry Run Patronus started runs on the last commit of oauth: S names it now
+      const notice = page.locator("[data-slot=toast]", { hasText: "Safe Push of oauth" })
       await findBranchRow(page, "oauth").focus()
       await page.keyboard.press("s")
-      await expect(refusal).toHaveText("A Dry Run of the last commit is running")
+      await expect(notice.locator("[data-slot=toast-description]")).toHaveText("A Dry Run of the last commit is running")
       await expectClosed(safePushPopover(page))
+    })
+
+    test("should start a branch beside the Safe Push of a branch built on it once its popover warned", async ({ page, setupRepo, syncAndWaitForBranches }) => {
+      const repo = await setupRepo("stacked_branches", { patronus: availableRobots(robot("oauth", "oauth-robot")) })
+      await syncAndWaitForBranches()
+      await expect(findBranchRow(page, "oauth").getByTestId("patronus-chip")).toHaveAttribute("data-kind", "running")
+      const loginRow = findBranchRow(page, "login")
+      // held by the robot of oauth: the Status cell says it, the slot offers nothing, its push waits
+      await expect(loginRow.getByTestId("landing-span")).toHaveText("lands with oauth")
+      await expect(loginRow.getByTestId("next-step-slot")).toHaveAttribute("data-step", "none")
+      await expect(getPushButton(loginRow)).toHaveCount(0)
+
+      // S opens the popover, which warns that the start runs beside that robot
+      const popover = await openSafePushWithKey(page, "login")
+      await expect(popover.getByTestId("safe-push-keeps")).toHaveText(
+        "Runs beside the Safe Push of oauth, which lands 1 commit of login too: the one that merges second rebases onto the first or fails.",
+      )
+      // the facts change under the press once (a robot started meanwhile): the start is decided again, never an error
+      await routeCommandError(page, "execute", { code: "plan_changed", message: "The facts changed before the start" }, { times: 1, unlogged: "decided again" })
+      const executes = await recordCommand(page, "execute")
+      await expectEnterStarts(page)
+      await page.keyboard.press("Enter")
+      await expect(page.locator("[data-slot=toast]", { hasText: "Safe Push started" })).toBeVisible()
+      await expectPatronusStarts(repo, [startRequest("login")])
+      expect(executes).toHaveLength(2)
+      await expect(page.locator("[data-slot=toast]", { hasText: "Cannot start" })).toHaveCount(0)
+      // nothing canceled: the robot of oauth keeps running; the push takes auth and login, which it only lands
+      expect((await repo.getPatronusLog()).cancels).toEqual([])
+      expect(await remotePushes(repo)).toEqual([["auth", "login"]])
     })
 
     test("should say which branches a running Safe Push lands, and not start them on their own", async ({ page, setupRepo, syncAndWaitForBranches }) => {
@@ -1773,30 +1816,25 @@ test.describe("Stacked branches", () => {
       }
       await expect(findBranchRow(page, "docs").getByTestId("landing-lanes")).toHaveCount(0)
 
-      // a branch the Safe Push lands offers no push and no Safe Push of its own: the Status cell says why, the menu too
+      // a branch the Safe Push lands offers no push of its own and starts nothing by itself: the Status cell says why,
+      // the menu too; its Safe Push starts beside that robot only from its popover, which asks
       const loginRow = findBranchRow(page, "login")
       const reason = "A Safe Push of oauth is running: it lands 1 commit of login with it"
       await expect(loginRow.getByTestId("next-step-slot")).toHaveAttribute("data-step", "none")
       await expect(getPushButton(loginRow)).toHaveCount(0)
       await openContextMenu(page, loginRow)
-      for (const name of [/^Safe Push · 2/, /^Push Branch P$/]) {
-        const item = page.getByRole("menuitem", { name })
-        await expect(item).toHaveAttribute("aria-disabled", "true")
-        await item.hover()
-        // the description of the item before may still be fading out
-        await expect(openTooltip(page).filter({ hasText: "is running" }).last()).toHaveText(reason)
-      }
+      const push = page.getByRole("menuitem", { name: /^Push Branch P$/ })
+      await expect(push).toHaveAttribute("aria-disabled", "true")
+      await push.hover()
+      await expect(openTooltip(page).filter({ hasText: "is running" }).last()).toHaveText(reason)
+      await expect(page.getByRole("menuitem", { name: /^Safe Push · 2/ })).not.toHaveAttribute("aria-disabled", "true")
       await page.keyboard.press("Escape")
-      // S says it too, and opens nothing
-      await loginRow.focus()
-      await page.keyboard.press("s")
-      await expect(page.locator("[data-slot=toast]", { hasText: "Safe Push of login" }).locator("[data-slot=toast-description]")).toHaveText(reason)
-      await expectClosed(safePushPopover(page))
+      await expectClosed(page.getByRole("menu"))
       // a dry run pushes nothing into master, but its push of auth would go into what the Safe Push of oauth lands and
-      // fail it at the end: it waits too, and says why
+      // fail it at the end: it waits, and says why; the Safe Pushes of auth ask to start beside it
       await openContextMenu(page, findBranchRow(page, "auth"))
-      await expect(page.getByRole("menuitem", { name: /^Safe Push Whole Stack S/ })).toHaveAttribute("aria-disabled", "true")
-      await expect(page.getByRole("menuitem", { name: "Safe Push Root Only" })).toHaveAttribute("aria-disabled", "true")
+      await expect(page.getByRole("menuitem", { name: /^Safe Push Whole Stack S/ })).not.toHaveAttribute("aria-disabled", "true")
+      await expect(page.getByRole("menuitem", { name: "Safe Push Root Only" })).not.toHaveAttribute("aria-disabled", "true")
       await openSubmenu(page, "Patronus")
       const dryRun = page.getByRole("menuitem", { name: "Dry Run Root Only" })
       await expect(dryRun).toHaveAttribute("aria-disabled", "true")
@@ -1818,9 +1856,10 @@ test.describe("Stacked branches", () => {
       await page.keyboard.press("Escape")
       await expectClosed(page.getByRole("menu"))
       // docs is free: no "lands with", its own Safe Push enabled. Five branches make an island: its header shows the step
-      // of the whole stack, which the robot of oauth lands a part of, and the row of docs leaves its slot to it
+      // of the whole stack, which lands after the robot of oauth (it lands a part of it), and the row of docs leaves its
+      // slot to it
       await expect(docsRow.getByTestId("landing-span")).toHaveCount(0)
-      await expect(wholeStackSlotOf(page, "docs")).toHaveAttribute("data-step", "safePush")
+      await expect(wholeStackSlotOf(page, "docs")).toHaveAttribute("data-step", "landsAfter")
       await openContextMenu(page, docsRow)
       await expect(page.getByRole("menuitem", { name: "Safe Push Root Only" })).not.toHaveAttribute("aria-disabled", "true")
       await page.keyboard.press("Escape")
@@ -1837,7 +1876,7 @@ test.describe("Stacked branches", () => {
 
     test("should push a branch a restack placed below a running Safe Push by its key", async ({ page, setupRepo, syncAndWaitForBranches }) => {
       const { repo, docsRow } = await docsRestackedBelowRunningRobot(page, setupRepo, syncAndWaitForBranches)
-      await expect(wholeStackSlotOf(page, "docs")).toHaveAttribute("data-step", "safePush")
+      await expect(wholeStackSlotOf(page, "docs")).toHaveAttribute("data-step", "landsAfter")
       await docsRow.focus()
       await runAndWaitForAnswer(page, "execute", () => page.keyboard.press("p"))
       await expectPushedToast(page, "docs")

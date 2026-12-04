@@ -1556,7 +1556,7 @@ fn the_whole_stack_lands_in_one_robot_from_its_stack_branch() {
 /// A Safe Push of a branch beside a running robot of its whole stack, and of the whole stack beside a running robot of a
 /// branch of it, starts only with --keep-running, which the refusal names as a step the user approves: nothing is
 /// canceled, the push takes the branches the robot of the whole stack lands, and `brd robot` names each robot for its
-/// own subject. It is no flag of a Dry Run, and --cancel-running is the other way
+/// own subject. It is no flag of a Dry Run nor of a pull request it opens, and goes with --cancel-running
 #[test_log::test]
 fn a_safe_push_starts_beside_a_running_robot_of_the_whole_stack_only_when_told_to_keep_it_running() {
   let space = forking_stack();
@@ -1580,11 +1580,14 @@ fn a_safe_push_starts_beside_a_running_robot_of_the_whole_stack_only_when_told_t
     next_steps(&output["error"]),
     [(format!("{brd} robot auth --whole-stack"), false), (format!("{brd} safe-push login --keep-running"), true)]
   );
-  for flag in ["--cancel-running", "--patronus-dry-run", "--create-pull-request"] {
+  for flag in ["--patronus-dry-run", "--create-pull-request"] {
     let args = ["login", "--keep-running", flag];
     let (exit_code, output) = space.run(&args);
     assert_error(&output, exit_code, (2, "invalid_arguments"));
   }
+  // with --cancel-running it also cancels its own Safe Push of an older commit, as the popover of the app accepts both
+  let (exit_code, output) = space.run(&["login", "--keep-running", "--cancel-running", "--dry-run"]);
+  assert_eq!(exit_code, 0, "{output}");
 
   let (exit_code, output) = space.run(&["login", "--keep-running"]);
   assert_eq!(exit_code, 0, "{output}");

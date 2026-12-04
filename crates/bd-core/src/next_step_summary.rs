@@ -58,10 +58,11 @@ pub struct NextStepSummary {
   pub hosts_whole_stack: bool,
 }
 
-/// The running Safe Push a start lands after (`StepKind::AfterLanding`)
+/// The running Safe Push a start lands after (`StepKind::AfterLanding`, `StepKind::AfterAncestor`: a Safe Push starts
+/// beside it with `--keep-running` once the user agreed)
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct LandsAfter {
-  /// The branch its start needs, which the robot lands
+  /// The branch its start needs, or the ancestor (the root of the whole stack), which the robot lands
   pub branch: String,
   pub robot_id: String,
   /// Its own robot failed: the restart waits for that landing too
@@ -83,6 +84,11 @@ impl NextStepSummary {
           branch: needed.clone(),
           robot_id: robot.robot_id.clone(),
           restart: restart.is_some(),
+        }),
+        StepKind::AfterAncestor { robot, .. } => Some(LandsAfter {
+          branch: robot.branch.clone(),
+          robot_id: robot.robot_id.clone(),
+          restart: false,
         }),
         _ => None,
       },
@@ -165,6 +171,7 @@ const fn kind_name(kind: &StepKind) -> &'static str {
     StepKind::Unavailable { .. } => "unavailable",
     StepKind::NeedsBranch { .. } => "needs_branch",
     StepKind::AfterLanding { .. } => "after_landing",
+    StepKind::AfterAncestor { .. } => "after_ancestor",
     StepKind::WithStack { .. } => "with_stack",
     StepKind::PickRemoteCommits { .. } => "pick_remote_commits",
     StepKind::Restart { .. } => "restart",
@@ -233,6 +240,7 @@ fn pull_request_of(kind: &StepKind) -> Option<u32> {
     | StepKind::Unavailable { .. }
     | StepKind::NeedsBranch { .. }
     | StepKind::AfterLanding { .. }
+    | StepKind::AfterAncestor { .. }
     | StepKind::WithStack { .. }
     | StepKind::PickRemoteCommits { .. }
     | StepKind::Restart { .. }
@@ -303,6 +311,7 @@ fn step_words(kind: &StepKind, what: &str) -> String {
     | StepKind::Settled
     | StepKind::NeedsBranch { .. }
     | StepKind::AfterLanding { .. }
+    | StepKind::AfterAncestor { .. }
     | StepKind::WithStack { .. }
     | StepKind::Restart { .. }
     | StepKind::RobotPullRequest { .. }

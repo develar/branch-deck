@@ -147,7 +147,7 @@ fakes; both sides read that.
 | `stackPullRequest` | `true` | the open #12 of `{prefix}/stack/<root>` in the search |
 | `readiness` | `notRequired` · `approved` · `missing` · `unknown` · `unavailable` · `unlisted` · `space` · `notAsked` [`notRequired`] | the pre-check answer, see below |
 | `profile` | `{ chosen: <id>·none, lastRobot: lsc, skipsReview }` | the profile of the start (`--profile`); the last robot's options, which the list names too (`mergeProfile`) |
-| `flags` | `withoutApprovals` · `cancelRunning` · `createPullRequest` · `allowMissing` · `allowDangling` · `allowUnlanded` · `allowUnknownRules` · `withoutChecks` · `bypassRules` | the flags of `brd` of the same names, the choices of the popover (`Land`); `withoutChecks` and `bypassRules` the ones of `brd land` |
+| `flags` | `withoutApprovals` · `cancelRunning` · `keepRunning` · `createPullRequest` · `allowMissing` · `allowDangling` · `allowUnlanded` · `allowUnknownRules` · `withoutChecks` · `bypassRules` | the flags of `brd` of the same names, the choices of the popover (`Land`); `withoutChecks` and `bypassRules` the ones of `brd land` |
 | `route` | `push` | `branchdeck.landing push`: the repository lands by a push of the copy into the target, `brd land` its side |
 | `permission` | `read` · `write` | `remote.origin.pushurl` github.com/acme/monorepo, and the listing of the pull requests names `viewerPermission: READ` or `WRITE` |
 | `baselineAhead` | `true` | a commit of someone else on origin/master, fetched: HEAD lacks it, the copies are built on the fork point |

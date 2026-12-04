@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test"
 import type { Landed, Reason } from "@/lib/bindings"
 import { testRobot } from "@/lib/test-robot"
-import { formatLanded, formatLandedWhole, formatPushHoldReason, formatReason, formatStackHold, startCheck } from "@/presenters/reasons"
+import { describeKeptRobot, formatLanded, formatLandedWhole, formatPushHoldReason, formatReason, formatStackHold, startCheck } from "@/presenters/reasons"
 
 /** Every code Rust gives, with an example (`reason_catalog_test.rs` writes it) */
 const CATALOG = Object.values(import.meta.glob<Reason[]>("/crates/domain-policy/reasons.json", { eager: true, import: "default" }))[0]!
@@ -155,5 +155,26 @@ describe("formatLanded", () => {
     // a part of it landed: the commits after it are left to land
     expect(formatLandedWhole({ ...robots([of("oauth")]), after: ["o2"] })).toBeNull()
     expect(formatLandedWhole(undefined)).toBeNull()
+  })
+})
+
+describe("describeKeptRobot", () => {
+  it("says the start runs beside a robot that lands the same commits: what it lands of the subject, of a branch built on it or an ancestor", () => {
+    const descendant: Reason = {
+      code: "descendant",
+      branch: "auth",
+      by: { branch: "oauth", robotId: "r9", wholeStack: false },
+      mode: "rebaseAutosquash",
+      carried: { commits: ["a1", "a2"], amended: [] },
+    }
+    expect(describeKeptRobot(descendant, "auth")).toBe(
+      "Runs beside the Safe Push of oauth, which lands 2 commits of auth too: the one that merges second rebases onto the first or fails.",
+    )
+    const whole: Reason = { ...descendant, by: { branch: "auth", robotId: "w", wholeStack: true }, carried: null }
+    expect(describeKeptRobot(whole, "auth")).toBe(
+      "Runs beside the Safe Push of the whole auth stack, which lands auth too: the one that merges second rebases onto the first or fails.",
+    )
+    const ancestor: Reason = { code: "ancestor", landing: { branch: "core", robotId: "r5", wholeStack: false }, mode: "rebaseAutosquash" }
+    expect(describeKeptRobot(ancestor, "auth")).toBe("Runs beside the Safe Push of core, which lands core too: the one that merges second rebases onto the first or fails.")
   })
 })

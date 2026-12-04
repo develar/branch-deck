@@ -6,7 +6,7 @@
 //!
 //! - blockers, in this order: a Dry Run (a robot of Patronus, which no push runs), the refusal of the gate of the route
 //!   (`landing_route::route`), what the table alone refuses (`land::table_blocker`: not built, parked), what landed it
-//!   whole (a merged Safe Push, the fetched baseline, a push of this session), the robots of `land::start_refusal` (a
+//!   whole (a merged Safe Push, the fetched baseline, a push of this session), the robots of `land::start_or_beside` (a
 //!   robot on its commit, one that lands it or a part of it; a whole stack whose stack branch is no build of its
 //!   commits), what the landing gate refuses unless allowed, a conflict with the newest target;
 //! - waits: the facts of the gate (the permission, the rules of the target), the tip of the copy, the pull requests
@@ -46,7 +46,7 @@
 
 use crate::facts::RemoteBranch;
 use crate::github_stack::layers_below;
-use crate::land::{BranchStart, LandFacts, Start, SubjectFacts, branch_lands, conflict_blocker, drops, gate_blockers, more_than_row, stack_lands, start_refusal, table_blocker};
+use crate::land::{BranchStart, LandFacts, Start, SubjectFacts, branch_lands, conflict_blocker, drops, gate_blockers, more_than_row, stack_lands, start_or_beside, table_blocker};
 use crate::next_step::{Listing, changes_requested_by};
 use crate::pull_request::{merged_elsewhere, start_base};
 use domain_types::error::ErrorCode;
@@ -114,7 +114,7 @@ fn subject_part<'a>(facts: &LandFacts<'a>, land: &Land, decision: &mut LandDecis
       decision.blockers.extend(branch.landed.clone());
       decision
         .blockers
-        .extend(start_refusal(&Start::Branch(BranchStart { pushes: false, ..branch.start }), safe_push, facts.robots));
+        .extend(start_or_beside(&Start::Branch(BranchStart { pushes: false, ..branch.start }), safe_push, facts.robots));
       SubjectPart {
         lands: branch_lands(branch),
         tip: branch.tip,
@@ -125,7 +125,7 @@ fn subject_part<'a>(facts: &LandFacts<'a>, land: &Land, decision: &mut LandDecis
     }
     SubjectFacts::WholeStack(stack) => {
       decision.blockers.extend(stack.landed.clone());
-      decision.blockers.extend(start_refusal(&Start::WholeStack(stack.start), safe_push, facts.robots));
+      decision.blockers.extend(start_or_beside(&Start::WholeStack(stack.start), safe_push, facts.robots));
       let root = stack.start.stack.root.as_str();
       SubjectPart {
         lands: stack_lands(stack),

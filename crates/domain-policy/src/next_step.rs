@@ -7,10 +7,13 @@
 //!   landing needs, why the robot failed, the readiness): never a step a later answer turns into another. A reason of
 //!   the subject (a sync, a failure, a block, parked, landed, a robot of a branch below) outranks it, a known landing
 //!   need too. A read that failed is an answer, never "no": the step is what helps (`StepHelp`), the starts disabled.
-//! - Row 1 has nothing to start: the Status cell says why. Row 1′ needs a branch outside what the Safe Push lands. Row 1″
+//! - Row 1 has nothing to start: the Status cell says why; held only by the span hold of a robot a Safe Push starts
+//!   beside, its Safe Push asks to keep that robot running, held back by the rows past 1 only. Row 1′ needs a branch outside what the Safe Push lands. Row 1″
 //!   takes in the commits someone else pushed to the remote branch, which a push would drop. Rows
 //!   2 and 3 restart a failed robot; 5 and 5′ a pull request into another base; 6 a draft; 7 to 10 the approvals that
-//!   count are missing; 8′ and 10′ the wait GitHub tells while Patronus can't judge them; 11 "Safe Push".
+//!   count are missing; 8′ and 10′ the wait GitHub tells while Patronus can't judge them; 11 "Safe Push", 11′ "Lands
+//!   after auth" while a running robot lands an ancestor of it (the Safe Push starts beside it once the user keeps it
+//!   running).
 //! - A stale answer of the readiness keeps its step, its action waits for the new one (`stale_readiness`). The landing
 //!   needs of the tips before, which stand for a branch while those of new tips on the same baseline are computed
 //!   (`Needs::Known` under `Stale`), keep its very step, with no mark: the start waits for the fresh needs in its
@@ -241,10 +244,14 @@ pub struct StepFacts<'a> {
   pub commit_count: usize,
   /// A stacked branch whose parent failed to build
   pub blocked: bool,
-  /// Why a Safe Push can't start by the robots (`landing.start` of the view: a robot on its commit, one that lands it
-  /// or an ancestor of it), and a Dry Run
+  /// Why a Safe Push can't start by the robots (`landing.start` of the view: a block, a robot on its commit), and a Dry
+  /// Run
   pub start: Option<&'a Reason>,
   pub dry_run_start: Option<&'a Reason>,
+  /// The first running Safe Push of another subject that lands the same commits (`landing.beside` of the view: one that
+  /// lands it with more, one that lands an ancestor of it): a Safe Push starts beside it once the user keeps it running,
+  /// a push into the target and a merge on GitHub wait for it
+  pub beside: Option<&'a Reason>,
   /// A running Safe Push of another branch lands a part of it (an ancestor; of a whole stack a branch of it): the
   /// failure of its robot, of an earlier piece, waits for that robot
   pub landing_part: bool,
@@ -383,9 +390,11 @@ pub fn next_step(facts: &StepFacts<'_>) -> NextStep {
   let general = start_reason(facts, facts.start, landed.as_ref());
   let dry_run = start_reason(facts, facts.dry_run_start, landed.as_ref());
   let patronus = !matches!(facts.patronus, PatronusAnswer::NotPatronus);
+  // no robot starts beside a running one on a push into the target or a merge on GitHub: they wait for it
+  let waits = || start_reason(facts, facts.start.or(facts.beside), landed.as_ref());
   let mut step = match facts.route {
-    LandingRoute::Push { gate, .. } => push_step(facts, slot, gate, general, landed.as_ref()),
-    LandingRoute::PullRequest { merge } if merges_on_github(facts.route, patronus) => merge_step(facts, slot, merge, general, landed.as_ref()),
+    LandingRoute::Push { gate, .. } => push_step(facts, slot, gate, waits(), landed.as_ref()),
+    LandingRoute::PullRequest { merge } if merges_on_github(facts.route, patronus) => merge_step(facts, slot, merge, waits(), landed.as_ref()),
     LandingRoute::Patronus { .. } | LandingRoute::PullRequest { .. } => decide(facts, slot, general, dry_run, landed.as_ref()),
   };
   step.landed = landed;
@@ -544,6 +553,15 @@ pub(crate) fn problems_failed(robot: Option<StepRobot<'_>>) -> Option<StepFailur
   })
 }
 
+/// The facts of a subject that only the span hold of a robot a Safe Push starts beside holds (`StepFacts::beside`, one
+/// that lands it with more), with that hold lifted; `None` while anything else holds it, or a start is refused
+fn kept_hold_only<'a>(facts: &StepFacts<'a>, slot: Slot, landed: Option<&Landed>) -> Option<StepFacts<'a>> {
+  let free = StepFacts { held: false, ..*facts };
+  let answers = matches!(facts.patronus, PatronusAnswer::Answers { failure: None });
+  let kept = matches!(facts.beside, Some(Reason::Descendant { .. }));
+  (facts.held && kept && answers && facts.start.is_none() && slot != Slot::None && !holds_still(&free, slot, landed)).then_some(free)
+}
+
 /// Row 1: the subject has nothing to start now, and its Status cell says why
 const fn is_settled(facts: &StepFacts<'_>, slot: Slot, landed: Option<&Landed>) -> bool {
   !matches!(facts.patronus, PatronusAnswer::Answers { .. }) || matches!(slot, Slot::None) || holds_still(facts, slot, landed)
@@ -575,6 +593,18 @@ fn decide(facts: &StepFacts<'_>, slot: Slot, general: Option<StepBlocker>, dry_r
     PatronusAnswer::Answers { failure } => failure,
   };
   if is_settled(facts, slot, landed) {
+    // held only by the span hold of a robot a Safe Push keeps running beside it: the Status cell says the hold, the
+    // Safe Push asks to keep it running, held back by the rows past 1 only (the approvals, a draft, another base)
+    if let Some(free) = kept_hold_only(facts, slot, landed) {
+      let rows = decide(&free, slot, general.clone(), dry_run.clone(), landed);
+      return NextStep {
+        safe_push: rows.safe_push,
+        needs_readiness: rows.needs_readiness,
+        stale_readiness: rows.stale_readiness,
+        without_review: rows.without_review,
+        ..settled(general, dry_run)
+      };
+    }
     return settled(general, dry_run);
   }
   // Patronus answers with a failure: its robots are unknown, no start is decided on them
@@ -933,9 +963,20 @@ impl<'f, 'a> Rows<'f, 'a> {
     matches!(self.readiness, Some(ReviewReadiness::Unknown { .. } | ReviewReadiness::Unavailable { .. }))
   }
 
-  /// "Safe Push" of row 11 (row 2 where Patronus can't restart, row 3 approved outside the robot's pull request)
+  /// "Safe Push" of row 11 (row 2 where Patronus can't restart, row 3 approved outside the robot's pull request); row 11′
+  /// while a running robot lands an ancestor of it (`StepFacts::beside`): it lands after that robot, or starts beside it
   fn safe_push(&self, row: StepRow) -> NextStep {
-    self.step(row, StepKind::SafePush, false)
+    match self.facts.beside {
+      Some(reason @ Reason::Ancestor { landing, .. }) if row == StepRow::Eleven => self.step(
+        StepRow::ElevenPrime,
+        StepKind::AfterAncestor {
+          robot: landing.clone(),
+          reason: reason.clone(),
+        },
+        false,
+      ),
+      _ => self.step(row, StepKind::SafePush, false),
+    }
   }
 }
 

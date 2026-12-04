@@ -1979,7 +1979,8 @@ nothing, a Dry Run and `--dry-run` included: `parked` (exit 4) right after the s
   `robot_running` both ways: a Safe Push of a branch of the stack lands a part of it ("A Safe Push of login is
   running: wait until it merges"), and the Safe Push of the whole stack lands every branch of it, so a branch's start
   waits for it ("A Safe Push of the whole auth stack is running: it lands 1 commit of login with it (1a2b3c4d)").
-  Either refusal offers the same start with `--keep-running`, to run only once the user approved.
+  Either is the plan's confirmation `keepsRobotRunning` (the warning of the app's popover), refused after the other
+  refusals of the plan with the same start with `--keep-running` as its step, to run only once the user approved.
 
   ```json
   {"schema":2,…,"branch":"login","mode":"safe_push","target":"master","lands":["auth","login","session"],
@@ -2100,10 +2101,11 @@ nothing, a Dry Run and `--dry-run` included: `parked` (exit 4) right after the s
   of a running Safe Push is refused, `--cancel-running` or not; one without a push starts beside it.
   `--keep-running` starts a Safe Push beside a running Safe Push of another subject that lands the same commits (the
   whole stack, a branch built on it, a branch it is built on) and cancels nothing: both robots run, and the one that
-  merges second rebases onto the first or fails. The message names it and its `next_steps` has the start with it
-  (`needs_approval`). It pushes the branches that robot lands with more, as a push of them fails no robot, and never
+  merges second rebases onto the first or fails. Such a robot is a confirmation of the plan (`keepsRobotRunning`, which
+  the app's popover asks as a warning), refused without the flag after the blockers of the plan: the message names it
+  and its `next_steps` has the start with it (`needs_approval`). `brd land` takes `--keep-running` for its Safe Push. It pushes the branches that robot lands with more, as a push of them fails no robot, and never
   the branch a robot runs on. A robot on the last commit still refuses. It is no flag of a Dry Run or of
-  `--create-pull-request`, and `--cancel-running` is the other way. `brd robot <branch>` and `brd robot <root>
+  `--create-pull-request`; with `--cancel-running` it also cancels the start's own Safe Push of an older commit. `brd robot <branch>` and `brd robot <root>
   --whole-stack` then name each robot for its own subject.
 - `landed` (exit 4, the first of `refusals` with `--dry-run`): a merged Safe Push landed all of the branch ("Nothing was
   pushed or started: login merged into master with its Safe Push (<robot>): nothing of it is left to land"), or, with

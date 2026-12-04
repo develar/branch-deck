@@ -1952,41 +1952,44 @@ A start MUST NOT be possible for a blocked stacked branch, in the push button's 
 - **THEN** a start is not possible: "Blocked by auth: fix it first, then sync"
   [@test] crates/domain-policy/src/land_test.rs (`a_safe_push_waits_for_a_block_the_last_commit_a_robot_that_lands_it_then_one_that_lands_an_ancestor`)
 
-### Requirement: Starting a Safe Push or a Dry Run: A Safe Push waits for a robot that lands an ancestor
+### Requirement: Starting a Safe Push or a Dry Run: A Safe Push asks before it starts beside a robot that lands the same commits
 
-A Safe Push of a stacked branch MUST also wait while a robot that pushes into the target (not a dry run) runs on an
-ancestor (`getLandingAncestor`, the `landingAncestor` of the repository view): the branch carries the ancestor's
-commits, two robots would land them. It MUST wait also on a side branch built on an ancestor, which lands that ancestor.
-
-#### Scenario: A robot runs on an ancestor
-- **WHEN** a robot that pushes into the target runs on an ancestor of the branch
-- **THEN** its Safe Push waits: "A Safe Push of login is running: wait until it merges"
-  [@test] crates/repository-model/src/patronus_view_test.rs (`a_branch_waits_for_a_robot_that_lands_an_ancestor_not_for_a_dry_run`, `a_running_robot_at_its_tip_lands_the_branches_it_is_built_on`)
-  [@test] tests/e2e/stacked-branches/stacked-branches.spec.ts (`should wait for the Safe Push of an ancestor, which lands its commits`)
-
-#### Scenario: A side branch built on an ancestor
-- **WHEN** a robot runs on a branch built on an ancestor of a side branch, which lands that ancestor
-- **THEN** the side branch waits too: side-fix built on bazel waits for the Safe Push of runtime, built on bazel too
-  [@test] tests/e2e/stack-island/stack-island.spec.ts (`should say what the stack holds in the header, each state a way to its first branch`)
-
-### Requirement: Starting a Safe Push or a Dry Run: A Safe Push waits for a robot that lands its commits
-
-A Safe Push MUST wait while a robot that pushes runs on a branch built on it (`getLandingSpan`, the `span` of the view)
-whose commit has commits of the branch, which lands them; this reason comes before the ancestor's. A dry run MUST wait
-for neither this nor an ancestor's robot.
+A running robot of another subject that lands the same commits MUST refuse no Safe Push (`land::start_beside`): one of
+a branch built on it or of its whole stack, then one that lands an ancestor, each once. The plan MUST ask to keep each
+running (`Confirmation::KeepsRobotRunning`), a warning of the popover, its start enabled, nothing canceled. A start that
+opens a pull request, a restart, a push into the target and a merge on GitHub wait for it (`start_or_beside`).
 
 #### Scenario: A robot of a branch built on it lands its commits
 - **WHEN** a robot that pushes runs on a branch built on it whose commit has commits of the branch
-- **THEN** its Safe Push waits: "A Safe Push of oauth is running: it lands 1 commit of login with it", the reason
-  before the ancestor's (what a robot lands, [below](#pushing-into-a-branch-whose-safe-push-runs))
+- **THEN** its Safe Push is enabled, and its popover warns: "Runs beside the Safe Push of oauth, which lands 1 commit of login too: the one that merges second rebases onto the first or fails."
+- **AND** Enter starts it beside that robot, which keeps running
+  [@test] crates/domain-policy/src/land_test.rs (`a_safe_push_beside_a_robot_that_lands_it_with_more_asks_to_keep_it_running_and_pushes_what_that_robot_holds_by_its_span`)
   [@test] crates/repository-model/src/patronus_view_test.rs (`a_running_robot_at_its_tip_lands_the_branches_it_is_built_on`, `the_robot_of_the_whole_stack_lands_every_branch_of_it`)
+  [@test] src/presenters/reasons.test.ts (`says the start runs beside a robot that lands the same commits: what it lands of the subject, of a branch built on it or an ancestor`)
+  [@test] tests/e2e/stacked-branches/stacked-branches.spec.ts (`should start a branch beside the Safe Push of a branch built on it once its popover warned`)
+
+#### Scenario: A robot runs on an ancestor
+- **WHEN** a robot that pushes into the target runs on an ancestor of the branch, or on a side branch built on one
+- **THEN** its Safe Push is enabled and its popover warns that it runs beside that robot
+  [@test] crates/repository-model/src/patronus_view_test.rs (`a_branch_waits_for_a_robot_that_lands_an_ancestor_not_for_a_dry_run`)
   [@test] crates/domain-policy/src/land_test.rs (`a_safe_push_waits_for_a_block_the_last_commit_a_robot_that_lands_it_then_one_that_lands_an_ancestor`)
-  [@test] crates/repository-model/src/patronus_view_test.rs (`a_running_robot_at_its_tip_lands_the_branches_it_is_built_on`)
+  [@test] tests/e2e/stacked-branches/stacked-branches.spec.ts (`should start beside the Safe Push of an ancestor once its popover warned`)
+
+#### Scenario: A start that opens a pull request waits
+- **WHEN** a start that opens a pull request is asked while such a robot runs
+- **THEN** the robot refuses it
+  [@test] crates/domain-policy/src/land_test.rs (`a_safe_push_beside_a_robot_that_lands_it_with_more_asks_to_keep_it_running_and_pushes_what_that_robot_holds_by_its_span`)
 
 #### Scenario: A dry run waits for neither
 - **WHEN** a dry run is asked while such a robot runs
 - **THEN** it does not wait for it
   [@test] crates/bd-remote/src/safe_push_test.rs (`a_push_of_a_parent_restacked_below_a_running_safe_push_goes_on`)
+
+#### Scenario: A robot that started after the popover
+- **GIVEN** the popover of a Safe Push showed no such robot
+- **WHEN** one starts before the press runs, so the plan asks more than the press accepted (`plan_changed`)
+- **THEN** the start is decided again once: its popover opens with the warning, never an error toast
+  [@test] tests/e2e/stacked-branches/stacked-branches.spec.ts (`should start a branch beside the Safe Push of a branch built on it once its popover warned`)
 
 ### Requirement: Starting a Safe Push or a Dry Run: `brd safe-push` asks the same start rule
 
@@ -2119,7 +2122,7 @@ A start that can run MUST either start or confirm first, and MUST confirm only f
 - **WHEN** a start lands more than its row (a stacked branch), runs another profile than the default checks (the
   branch's own, the profile of its last robot, or one chosen), or cancels the Safe Push running on an older commit
 - **THEN** it confirms first
-  [@test] src/presenters/land.test.ts (`opens the popover for a key and for each confirmation of the decision: a stack, a profile, a running Safe Push it cancels, a review Patronus judges only at the start, a piece of a stack whose pull request is open`)
+  [@test] src/presenters/land.test.ts (`opens the popover for a key and for each confirmation of the decision: a stack, a profile, a running Safe Push it cancels, one of another subject it keeps running, a review Patronus judges only at the start, a piece of a stack whose pull request is open`)
 
 #### Scenario: Approvals nobody can judge before the start
 - **WHEN** Patronus can't judge the approvals before the start (`unknown`, GitHub doesn't list the pull requests) or
@@ -5776,12 +5779,14 @@ A branch's own robot MUST never be the robot of an ancestor it waits for: its Sa
 
 ### Requirement: Pushing into a branch whose Safe Push runs: A start says why it waits in a fixed order
 
-A start MUST say first that the branch is blocked, then that a robot runs on its last commit, then that a robot built
-on it lands it, then that a robot lands an ancestor (`domain_policy::land::start_refusal`, the view's `landing.start`).
+A start MUST say first that the branch is blocked, then that a robot runs on its last commit
+(`domain_policy::land::start_refusal`, the view's `landing.start`); a Safe Push then asks to keep running a robot built on
+it that lands it, then one that lands an ancestor, in that order (`start_beside`, the view's `landing.beside`), which a
+restart, a push into the target and a merge on GitHub wait for (`start_or_beside`).
 
 #### Scenario: The order of the refusals of a start
 - **WHEN** a Safe Push of the branch is started
-- **THEN** the start says the first of: the branch is blocked, a robot runs on its last commit, a robot built on it lands it, a robot lands an ancestor
+- **THEN** the start says the first of: the branch is blocked, a robot runs on its last commit; then it asks to keep running a robot built on it that lands it, then one that lands an ancestor
   [@test] crates/domain-policy/src/land_test.rs (`a_safe_push_waits_for_a_block_the_last_commit_a_robot_that_lands_it_then_one_that_lands_an_ancestor`)
 
 #### Scenario: Branches a running Safe Push lands

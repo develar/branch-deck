@@ -784,7 +784,8 @@ Refusals, nothing pushed:
   `brd land --allow-missing` only when the user says it is a false alarm. `unlanded_need`: as for `brd safe-push`; `brd land
   --allow-unlanded` only when the user says the declared order no longer holds. `generated_merged_by_words`: as for
   `brd safe-push`; `brd land --allow-generated-merged-by-words` only when the user says so. `parked`,
-  `robot_running`, `stack_not_built`: as for `brd safe-push`.
+  `robot_running`, `stack_not_built`: as for `brd safe-push`; a running Safe Push of another subject that lands the
+  same commits: `brd land --keep-running` starts beside it, only once the user approved.
 - `busy` (exit 3): another process lands into the same target; retry once it is done.
 - `no_pull_request` (exit 4): a merge needs an open pull request into the target: `brd safe-push <branch>
   --create-pull-request` opens one. `merge_blocked` (exit 4): approvals, required checks, changes requested or a

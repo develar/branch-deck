@@ -417,8 +417,9 @@ pub struct LandingAllowances {
   /// Cancel the running Safe Push of an older commit the start replaces
   #[serde(default)]
   pub cancel_running: bool,
-  /// Start a Safe Push beside a running Safe Push of another subject that lands the same commits (`Reason::Descendant`,
-  /// `Reason::Ancestor`), and keep that one running: the robot that merges second rebases onto the first or fails
+  /// Start a Safe Push beside a running Safe Push of another subject that lands the same commits, and keep that one
+  /// running (`Confirmation::KeepsRobotRunning`, which the popover of the app asks): the robot that merges second
+  /// rebases onto the first or fails
   #[serde(default)]
   pub keep_running: bool,
   /// Push into the target although the checks of CI did not pass on the commit, or changes are requested on its pull

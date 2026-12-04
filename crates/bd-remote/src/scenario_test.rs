@@ -456,6 +456,9 @@ struct GivenProfile {
 enum Flag {
   WithoutApprovals,
   CancelRunning,
+  /// `--keep-running`: a running Safe Push of another subject that lands the same commits, kept running beside the
+  /// start (the popover's line of it in the app)
+  KeepRunning,
   CreatePullRequest,
   AllowMissing,
   AllowDangling,
@@ -559,6 +562,7 @@ impl Given {
       without_approvals: self.has(Flag::WithoutApprovals),
       create_pull_request: self.has(Flag::CreatePullRequest),
       cancel_running: self.has(Flag::CancelRunning),
+      keep_running: self.has(Flag::KeepRunning),
       allow_dangling: self.has(Flag::AllowDangling),
       allow_missing: self.has(Flag::AllowMissing),
       allow_unlanded: self.has(Flag::AllowUnlanded),
@@ -578,6 +582,7 @@ impl Given {
       (args.without_approvals, "--without-approvals"),
       (args.create_pull_request, "--create-pull-request"),
       (args.cancel_running, "--cancel-running"),
+      (args.keep_running, "--keep-running"),
       (args.allow_dangling, "--allow-dangling"),
       (args.allow_missing, "--allow-missing"),
       (args.allow_unlanded, "--allow-unlanded"),
@@ -592,8 +597,8 @@ impl Given {
     line
   }
 
-  /// What the user accepts by the flags of the case, the same for both sides: the popover's Start Anyway and its line
-  /// of the robot it replaces are the flags of `bd`
+  /// What the user accepts by the flags of the case, the same for both sides: the popover's Start Anyway and its lines
+  /// of the robot it replaces and of the robots it keeps running are the flags of `bd`
   fn allowances(&self) -> LandingAllowances {
     LandingAllowances {
       allow_dangling: self.has(Flag::AllowDangling),
@@ -603,7 +608,7 @@ impl Given {
       allow_unknown_rules: self.has(Flag::AllowUnknownRules),
       allow_unknown_review: false,
       cancel_running: self.has(Flag::CancelRunning),
-      keep_running: false,
+      keep_running: self.has(Flag::KeepRunning),
       allow_without_checks: self.has(Flag::WithoutChecks),
       bypass_rules: self.has(Flag::BypassRules),
       allow_generated_merged_by_words: self.has(Flag::AllowGeneratedMergedByWords),
@@ -622,6 +627,7 @@ impl Given {
       allow_missing: self.has(Flag::AllowMissing),
       allow_unlanded: self.has(Flag::AllowUnlanded),
       allow_generated_merged_by_words: self.has(Flag::AllowGeneratedMergedByWords),
+      keep_running: self.has(Flag::KeepRunning),
     }
   }
 

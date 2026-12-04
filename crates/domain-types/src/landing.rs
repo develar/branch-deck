@@ -763,6 +763,11 @@ pub enum Confirmation {
   NonDefaultProfile { id: String },
   /// It cancels the running Safe Push of an older commit it replaces (`LandingAllowances::cancel_running` in `bd`)
   CancelsRobot { robot_id: String },
+  /// It starts beside a running Safe Push of another subject that lands the same commits (`reason`: a
+  /// `Reason::Descendant`, a robot of a branch built on it or of its whole stack lands it with more, or a
+  /// `Reason::Ancestor`, a robot lands a part of it) and keeps that one running: the robot that merges second rebases
+  /// onto the first or fails (`LandingAllowances::keep_running` in `bd`)
+  KeepsRobotRunning { reason: Reason },
   /// Patronus judges the approvals only when the robot starts: it doesn't evaluate the pull request, or GitHub didn't
   /// list the pull requests, so the start is not known
   ApprovalsJudgedAtStart,

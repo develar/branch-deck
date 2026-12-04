@@ -129,8 +129,8 @@ states are that toast, not new ones.
 - **"…"** (the ellipsis character, never "...") for progress ("Pushing…") and on every command that asks for input
   before it acts ("Unapply…", "Create Pull Request…", "Safe Push With Profile…"). An action that acts at once, or asks
   only to confirm what it has to say first, has none: "Safe Push" starts, or opens a popover only when it cancels a
-  running robot, lands more than its row or runs another profile (as macOS: the ellipsis means more input, not a
-  confirmation).
+  running robot, starts beside a running robot that lands the same commits, lands more than its row or runs another
+  profile (as macOS: the ellipsis means more input, not a confirmation).
 - **"canceled"**, "canceling" (US spelling), "Branch Deck".
 - **No exclamation marks**.
 - **"·" is the only separator** between parts of a line ("3 commits · created the remote branch"), also between the
@@ -187,7 +187,8 @@ indicator could cancel a robot but not restart it.
   action, which keeps its plain name ("Create Pull Request…", "Safe Push", "Restart Safe Push", "Request
   Review…"); its progress shows in the busy button ("Pushing 45%"). Never disable an action with "push first" or "sync
   and try again", and never narrate the step in a note. Only a consequence a person decides is said, and asked: a push
-  that drops someone's remote commits, one that dismisses approvals, a start that cancels a running robot. The row of
+  that drops someone's remote commits, one that dismisses approvals, a start that cancels a running robot or runs
+  beside one that lands the same commits (a warning in the popover, never an error that only an agent's flag passes). The row of
   an unpushed branch once offered a disabled "Create Pull Request…" ("Push first: a pull request needs the remote
   branch") beside its own push button.
 - **An unknown step is no action**: a wait for a fact that decides which action it is (the pull requests GitHub

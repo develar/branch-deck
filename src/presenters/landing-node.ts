@@ -108,7 +108,8 @@ function labelWords(label: NodeLabel, context: NodeContext): string {
         ? `Safe Push failed on ${subject} as it is: fix it, or Restart Safe Push`
         : `Safe Push failed on ${subject} as it is · ${formatProblemsFailure(label.problems)}`
     case "startWaits":
-      return formatReason(label.reason)
+      // a Safe Push starts beside the robot once the user keeps it running: its popover asks
+      return label.beside === true ? `${formatReason(label.reason)}, or Safe Push starts beside it` : formatReason(label.reason)
     case "ready":
       return `Ready to land: ${formatLands(label.lands)}`
     case "atStart": {

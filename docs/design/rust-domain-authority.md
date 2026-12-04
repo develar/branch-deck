@@ -517,7 +517,7 @@ facts](git-operations.md#session-facts)).
   (LandingRefusal)` с его `LandingFix`; движок вызывает `check_landing_gate`, не переписывая его.
 - `Outcome { op: OperationId, effects: Vec<EffectRecord { effect, status: Done | Failed(ApiError) | Unknown |
   Skipped }>, result, undo: Option<UndoToken>, version_after, stats { git processes by subcommand, http, ms } }`.
-- `Confirmation`: `LandsMoreThanRow{count}`, `CancelsRobot{id}`, `NonDefaultProfile`, `ApprovalsJudgedAtStart`,
+- `Confirmation`: `LandsMoreThanRow{count}`, `CancelsRobot{id}`, `KeepsRobotRunning{reason}`, `NonDefaultProfile`, `ApprovalsJudgedAtStart`,
   `StackPullRequestApprovalsDontCount{pr}`, `RetargetMayDismiss{pr}`, `ForcePushDrops{commits}`,
   `PushesFirst{branches}`, `RulesUnknown{pr}`. Правило «клавиша всегда подтверждает» остаётся в TS.
 
