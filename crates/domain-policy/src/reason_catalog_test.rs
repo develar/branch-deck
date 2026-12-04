@@ -102,6 +102,12 @@ fn examples() -> Vec<Reason> {
     Reason::LastCommit {
       robot_id: s("r"),
       mode: PatronusPushMode::DryRun,
+      canceling: false,
+    },
+    Reason::LastCommit {
+      robot_id: s("r"),
+      mode: PatronusPushMode::RebaseAutosquash,
+      canceling: true,
     },
     Reason::Descendant {
       branch: s("auth"),

@@ -112,7 +112,8 @@ fn a_safe_push_waits_for_a_block_the_last_commit_a_robot_that_lands_it_then_one_
     refusal(all),
     Some(Reason::LastCommit {
       robot_id: "last".to_string(),
-      mode: SAFE_PUSH
+      mode: SAFE_PUSH,
+      canceling: false,
     })
   );
   let all = BranchStart { last_commit: None, ..all };

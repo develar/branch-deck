@@ -19,7 +19,8 @@ use sync_core::push::not_synced_refusal;
 /// named by their ids, the robot of a hold by its URL (`robots`)
 pub fn start_refusal_text(refusal: &Reason, subject: &str, robots: &[PatronusRobot]) -> String {
   match refusal {
-    Reason::LastCommit { mode, .. } => format!("A {} of the last commit is running", push_mode_name(*mode)),
+    Reason::LastCommit { mode, canceling: false, .. } => format!("A {} of the last commit is running", push_mode_name(*mode)),
+    Reason::LastCommit { mode, canceling: true, .. } => format!("A {} of the last commit is still canceling", push_mode_name(*mode)),
     Reason::Descendant { by, mode, carried, .. } => format!(
       "A {} of {} is running: it lands {} with it{}",
       push_mode_name(*mode),

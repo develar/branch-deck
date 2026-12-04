@@ -12,6 +12,7 @@ describe("formatReason", () => {
       "Blocked by auth: fix it first, then sync",
       "Blocked: fix the parent branch first",
       "A Dry Run of the last commit is running",
+      "A Safe Push of the last commit is still canceling",
       "A Safe Push of oauth is running: it lands 2 commits of auth with it",
       "A Safe Push of the whole air stack is running: it lands auth with it",
       "A Safe Push of auth is running: wait until it merges",

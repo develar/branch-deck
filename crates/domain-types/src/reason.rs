@@ -21,8 +21,9 @@ use serde::{Deserialize, Serialize};
 pub enum Reason {
   /// The sync left the branch blocked: its build lacks the state of `by`, the branch it is built on (none known)
   Blocked { branch: String, by: Option<String> },
-  /// A robot runs on the commit the subject is at, or on its remote branch that has the same commits
-  LastCommit { robot_id: String, mode: PatronusPushMode },
+  /// A robot runs on the commit the subject is at, or on its remote branch that has the same commits; `canceling`: a
+  /// cancel was asked for, and Patronus has not stopped its checks yet
+  LastCommit { robot_id: String, mode: PatronusPushMode, canceling: bool },
   /// A running robot of a branch built on `branch`, or of its whole stack, lands it with more: `carried` the commits of
   /// it the robot's commit has, as its content told
   Descendant {

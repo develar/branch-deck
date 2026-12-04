@@ -122,7 +122,7 @@ type Words = { readonly [C in Reason["code"]]: (reason: Extract<Reason, { code: 
 
 const words = {
   blocked: ({ by }) => (by === null ? "Blocked: fix the parent branch first" : `Blocked by ${by}: fix it first, then sync`),
-  lastCommit: ({ mode }) => `A ${formatPushMode(mode)} of the last commit is running`,
+  lastCommit: ({ mode, canceling }) => `A ${formatPushMode(mode)} of the last commit is ${canceling ? "still canceling" : "running"}`,
   descendant: ({ branch, by, mode, carried }) => landingReason(branch, subjectOf(by), mode, carried?.commits.length),
   ancestor: ({ landing, mode }) => landingWait(subjectOf(landing), mode),
   landed: ({ by, own, target }) => landedWords(target, subjectOf(by), own),

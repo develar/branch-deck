@@ -5,17 +5,18 @@
 //! `repository_model::push_guard`). `reason_catalog_test` writes every code with an example to `reasons.json`,
 //! which the page's formatter is tested on.
 
-use domain_types::patronus::PatronusRobot;
+use domain_types::patronus::{PatronusRobot, PatronusRobotStatus};
 use domain_types::reason::Reason;
 use domain_types::repository_view::{HoldView, LandedByView, RobotOf, SpanView};
 use domain_types::stack::{BranchStack, StackBranchState, StackBranchUpdate};
 
-/// A robot runs on the commit the subject is at
+/// A robot runs on the commit the subject is at, or cancels
 #[must_use]
 pub fn last_commit(robot: &PatronusRobot) -> Reason {
   Reason::LastCommit {
     robot_id: robot.id.clone(),
     mode: robot.push_mode,
+    canceling: robot.status == PatronusRobotStatus::Canceling,
   }
 }
 

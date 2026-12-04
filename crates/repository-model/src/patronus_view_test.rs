@@ -138,6 +138,16 @@ fn last_commit(robot_id: &str) -> Reason {
   Reason::LastCommit {
     robot_id: robot_id.to_string(),
     mode: PatronusPushMode::RebaseAutosquash,
+    canceling: false,
+  }
+}
+
+/// A Safe Push of the robot `robot_id` on the last commit cancels
+fn canceling_last_commit(robot_id: &str) -> Reason {
+  Reason::LastCommit {
+    robot_id: robot_id.to_string(),
+    mode: PatronusPushMode::RebaseAutosquash,
+    canceling: true,
   }
 }
 
@@ -352,9 +362,12 @@ fn a_finished_robot_on_the_last_commit_blocks_no_start_a_canceling_one_still_doe
     let oauth = view.branches.get("oauth").cloned().unwrap_or_default();
     (oauth.landing.start, oauth.landing.dry_run)
   };
-  let waits = (Some(last_commit("r")), Some(last_commit("r")));
-  assert_eq!(start(PatronusRobotStatus::Running), waits);
-  assert_eq!(start(PatronusRobotStatus::Canceling), waits);
+  assert_eq!(start(PatronusRobotStatus::Running), (Some(last_commit("r")), Some(last_commit("r"))));
+  assert_eq!(
+    start(PatronusRobotStatus::Canceling),
+    (Some(canceling_last_commit("r")), Some(canceling_last_commit("r"))),
+    "the start says the robot still cancels"
+  );
   assert_eq!(start(PatronusRobotStatus::Failure), (None, None));
   assert_eq!(start(PatronusRobotStatus::Canceled), (None, None));
 
@@ -370,9 +383,11 @@ fn a_finished_robot_on_the_last_commit_blocks_no_start_a_canceling_one_still_doe
     let stack = view.stacks.get("auth").cloned().unwrap_or_default();
     (stack.landing.start, stack.landing.dry_run)
   };
-  let waits = (Some(last_commit("w")), Some(last_commit("w")));
-  assert_eq!(stack_start(PatronusRobotStatus::Running), waits);
-  assert_eq!(stack_start(PatronusRobotStatus::Canceling), waits);
+  assert_eq!(stack_start(PatronusRobotStatus::Running), (Some(last_commit("w")), Some(last_commit("w"))));
+  assert_eq!(
+    stack_start(PatronusRobotStatus::Canceling),
+    (Some(canceling_last_commit("w")), Some(canceling_last_commit("w")))
+  );
   assert_eq!(stack_start(PatronusRobotStatus::Failure), (None, None));
   assert_eq!(stack_start(PatronusRobotStatus::Canceled), (None, None));
 }
@@ -410,7 +425,8 @@ fn a_dry_run_lands_nothing() {
     oauth.landing.dry_run,
     Some(Reason::LastCommit {
       robot_id: "d".to_string(),
-      mode: PatronusPushMode::DryRun
+      mode: PatronusPushMode::DryRun,
+      canceling: false,
     })
   );
 }

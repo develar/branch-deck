@@ -12,7 +12,14 @@
   {
     "code": "lastCommit",
     "robotId": "r",
-    "mode": "dryRun"
+    "mode": "dryRun",
+    "canceling": false
+  },
+  {
+    "code": "lastCommit",
+    "robotId": "r",
+    "mode": "rebaseAutosquash",
+    "canceling": true
   },
   {
     "code": "descendant",
