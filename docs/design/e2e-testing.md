@@ -851,8 +851,11 @@ log of the fake). No test answers a remote write in the page: the registry test 
   repository as a command does, and `review_requests_of`, counted, which answers the fixture of the review requests),
   `get_new_pull_request` and `get_new_stack_pull_request` (the text of the real core, the viewer GitHub answers) and
   `search_github_users` are the app's bodies (`app_api::remote::pull_requests`) over the services of the test
-  repository, with the GitHub repository the real `resolve_github_repository` reads; the writes (closes, reviews,
-  `/patronus` comments) are intents of `execute`, on the same services.
+  repository, with the GitHub repository the real `resolve_github_repository` reads, kept as the app keeps it while
+  the config of the repository stays as it is (`RepositoryStateCache::github_repository`: a fixture that writes
+  `branchdeck.githubRepository` or the URL of `origin` has it read again; read on every read of a fact, it cost 9 of the
+  116 git processes of a test); the writes (closes, reviews, `/patronus` comments) are intents of `execute`, on the
+  same services.
 - **Sign-ins**: `sign_in` (its events as SSE messages of its channel, as `execute`), `cancel_sign_in`, `sign_out` and
   `get_auth_status` (the page's repository by `X-Repository-Id`; the app's body over `TestHost::sign_ins`, held and
   failed by `HeldAnswer::AuthStatus` in `TestHost::before_auth_status`) call the host's `SignIns` (`remote_facts::sign_in`,

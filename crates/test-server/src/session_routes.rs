@@ -50,7 +50,7 @@ use std::collections::HashSet;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
-use sync_core::github_repository::{GitHubRepository, resolve_github_repository};
+use sync_core::github_repository::GitHubRepository;
 use sync_core::patronus::PatronusRepository;
 use sync_core::sync::{IssueConfigSource, SyncOptions};
 use sync_utils::timestamp::unix_now;
@@ -616,10 +616,14 @@ impl ServiceHost for TestServices {
 
   fn github_repository<'a>(&'a self, key: &'a SessionKey) -> Read<'a, Result<Option<GitHubRepository>, ApiError>> {
     Box::pin(async move {
-      // the config of the test as its fixtures write it (`branchdeck.githubRepository`), read each time
-      let git = self.state()?.repository(&key.worktree)?.context.git.clone();
+      // as the app keeps it, while the config of the repository stays as it is (`RepositoryStateCache`): a fixture that
+      // writes `branchdeck.githubRepository` or the URL of `origin` changes the config, which is read again then. Read
+      // each time (two to three processes per read of a fact of the session), it cost 9 of the 116 git processes of a test
+      let state = self.state()?;
+      let git = state.repository(&key.worktree)?.context.git.clone();
+      let repository_state = state.repository_state.clone();
       let path = key.worktree.clone();
-      run_blocking(move || resolve_github_repository(&git, &path)).await
+      run_blocking(move || repository_state.github_repository(&git, &path)).await
     })
   }
 
