@@ -98,9 +98,11 @@ machine.
   process or system call takes real time (`nc`, the resolver, the process tests of the agent) does not pause it.
 - **A shell under SIGINT**: bash 3.2 of macOS can exit 130 without its `INT` trap when the SIGINT comes at the start
   of a foreground command (1 run in 300 under load, a plain `sh -c` too), and a command that the shell starts as the
-  SIGINT comes never sees it (the agent of `brd-host` sends it SIGINT again a second later). A test that needs the trap
-  waits in `wait` (`trap '…' INT; sleep 600 & echo ready; wait`), which the SIGINT ends at once; a test of the code
-  `130` alone needs no trap output.
+  SIGINT comes never sees it (the agent of `brd-host` sends it SIGINT again a second later, and once more when its
+  fork starts the program late). A test that needs the trap waits in `wait` (`trap '…' INT; sleep 600 & echo ready;
+  wait`), which the SIGINT ends at once; a test of the code `130` alone runs no trap at all and becomes its program
+  (`echo started; exec sleep 60`), which a SIGINT ends whenever it comes. `trap 'exit 130' INT; echo started; sleep
+  60` lost its SIGINT under a load of 150 (`bd-host::cli`): the fork for `sleep` took it as the trap before its `exec`.
 - **The end that a test asserts is the only one that can come**: a test that X ends Y (a kill at a timeout, a cancel,
   a close, a deletion beside a stream) makes Y unable to end by itself before the limit of the test, and asserts the
   outcome: a fake that sleeps two minutes against a limit of one (`HANG` of `crates/sync-utils/src/child_process_test.rs`,

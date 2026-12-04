@@ -25,6 +25,15 @@ const BD_HOST: &str = env!("CARGO_BIN_EXE_brd-host");
 /// The alias of the host file of the tests
 const ALIAS: &str = "local";
 
+/// A command that prints `started` and waits up to 60 s, which the SIGINT of a cancel ends with 130 whenever it comes:
+/// the shell sets no handler and becomes `sleep`, so the shell before its `exec` dies of the signal as `sleep` does.
+/// With a trap (`trap 'exit 130' INT; echo started; sleep 60`) the end hung on the SIGINT again of the agent to a
+/// process that never saw the first: under a load of 150 on 18 cores the fork of the shell for `sleep` took the SIGINT
+/// as the trap before its `exec` and ran `sleep` more than a second later, past the one look of the agent then, and the
+/// shell waited for `sleep` until the SIGKILL of the grace time (137). The agent now looks again each second, but a
+/// shell that forks `sleep` only after its first look still waits
+const WAITS_FOR_SIGINT: &str = "echo started; exec sleep 60";
+
 /// A temporary home with the identity of a client in the allow list of the agent, and a repository with one host slot
 struct World {
   home: tempfile::TempDir,
@@ -430,23 +439,15 @@ fn the_report_goes_to_its_descriptor_on_every_way_out() {
   assert_eq!(report_of(&path)["refusal"]["code"].as_str(), Some("usage"));
 }
 
-/// Starts `brd-host run` of a command that waits for SIGINT up to 60 s, and answers once its first line came. One `sleep`
-/// until the cancel, where a loop of short ones started a process every 50 ms: SIGINT reaches the group, so `sleep` dies
-/// of it and sh runs the trap. The trap makes the end of the command certain: without it, sh goes on when SIGINT comes
-/// while it reaps a child that has exited 0, as it takes the signal as handled by its child. A failed test leaves the
-/// command for at most 60 s
+/// Starts `brd-host run` of a command that waits for SIGINT up to 60 s, and answers once its first line came: the shell
+/// prints the line and becomes `sleep` (`WAITS_FOR_SIGINT`). A failed test leaves the command for at most 60 s
 fn start_a_run_that_waits(world: &World) -> Drained {
   start_a_run_that_waits_in(world, world.repo.path())
 }
 
 /// `start_a_run_that_waits` of the checkout `dir`
 fn start_a_run_that_waits_in(world: &World, dir: &Path) -> Drained {
-  let run = Drained::spawn(
-    world
-      .command()
-      .current_dir(dir)
-      .args(["run", ALIAS, "--head", "--", "/bin/sh", "-c", "trap 'exit 130' INT; echo started; sleep 60"]),
-  );
+  let run = Drained::spawn(world.command().current_dir(dir).args(["run", ALIAS, "--head", "--", "/bin/sh", "-c", WAITS_FOR_SIGINT]));
   assert_eq!(run.line().as_deref(), Some("started"), "serve: {}", world.serve_log());
   run
 }
@@ -671,8 +672,7 @@ fn a_return_of_a_lease_cancels_only_its_runs_without_an_end_and_a_silent_host_ho
 
 /// SIGTERM to a client counts as Ctrl+C: a tool that stops the client after its timeout cancels the run on the host,
 /// and the client follows the run to its end and leaves by the exit code of its command, rather than leave the run going
-/// for nobody. The command ends on the SIGINT of the cancel; the trap of the shell gives it the code 130, and so does the
-/// shell itself, where a SIGINT around the start of `sleep` makes bash 3.2 of macOS exit 130 without its trap
+/// for nobody. The command ends on the SIGINT of the cancel with the code 130 (`WAITS_FOR_SIGINT`)
 #[test]
 fn sigterm_to_the_client_cancels_the_run_on_the_host() {
   let world = World::new();
@@ -759,7 +759,7 @@ fn sigterm_ends_a_trim_or_an_upgrade_at_once_and_says_what_goes_on_on_the_host()
 fn runs_shows_who_holds_the_heavy_turn_and_who_waits_for_how_long() {
   let world = World::new();
   let _agent = world.serve();
-  let script = "trap 'exit 130' INT; echo started; sleep 60";
+  let script = WAITS_FOR_SIGINT;
   let mut holder = Drained::spawn(world.command().args(["run", ALIAS, "--head", "--heavy", "--", "/bin/sh", "-c", script]));
   assert_eq!(holder.line().as_deref(), Some("started"), "serve: {}", world.serve_log());
   let waiting = Drained::spawn(world.command().args(["run", ALIAS, "--head", "--heavy", "--", "true"]));

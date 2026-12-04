@@ -758,8 +758,10 @@ waits for it the same way, so a run of minutes takes one call and a longer one a
   for each `Start`. It lends the slot with its own pid, so the lend lasts as long as the process. It waits for the
   pack, checks out the commit, runs the prepare steps and the command, stages the outputs, writes `exit.json` and gives
   the slot back on every way out. A restart of `serve` does not stop it. A cancel sends SIGINT to the process group of
-  the command, SIGINT again a second later to each process of the group that started as it came, and SIGKILL after
-  120 s (decision 9). Its stderr is `supervisor.log` of the run, its stdout the log of `serve`. A client forgets a run
+  the command, SIGINT again a second later to each process of the group that started as it came, SIGINT again at that
+  look and at each look a second apart to each process that started a program after a SIGINT reached it (a fork of a
+  shell takes the SIGINT before its `exec` as the shell's trap, which the `exec` drops), and SIGKILL after 120 s
+  (decision 9). Its stderr is `supervisor.log` of the run, its stdout the log of `serve`. A client forgets a run
   once it ended and never reads `supervisor.log`, so the lines after `exit.json` (the give-back, a quarantine, the
   heavy turn, their failures) go to the log of the agent too, with the id of the run.
   launchd never rotates that log: a run adds its start line and a few lines of its give-back, and a flood from a host

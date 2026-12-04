@@ -55,8 +55,9 @@
 //!
 //! The `cancel` file of the run, or SIGINT, SIGTERM or SIGHUP, interrupts the run. Before the command starts, the run ends with the exit code 130 after the current step; a checkout and a scan of the slot run to
 //! their end, since the pool runs their git in process. After the command started, the command group gets SIGINT, 1 s
-//! later each process of the group that started as it came gets SIGINT again (`interrupt_newcomers`), and the group
-//! gets SIGKILL after the grace time. The progress lines go to `events.log` as stderr events with the prefix `brd-host: `,
+//! later each process of the group that started as it came gets SIGINT again, and so does, at that look and at each
+//! look a second apart, a process of the group that started a program after a SIGINT reached it (`interrupt_again`); the
+//! group gets SIGKILL after the grace time. The progress lines go to `events.log` as stderr events with the prefix `brd-host: `,
 //! each on a line of its own (`EventLog::write`). A prepare step writes both of its streams as stderr events, so the
 //! stdout of a run holds only the bytes of the stdout of its command
 
@@ -78,7 +79,7 @@ use lease_pool::host_history::SlotRecord;
 use lease_pool::host_runs::span;
 use lease_pool::host_slots::{Lend, LendAnswer, PinnedWait, Queued, SlotCheckout};
 use lease_pool::host_turn::TurnAnswer;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ffi::OsString;
 use std::fs::{self, File, Permissions};
 use std::io::{self, BufRead, BufReader, Read};
@@ -1076,22 +1077,24 @@ fn run_group(
           &format!("{SAY}the command ran for {}, the most of a run that is not heavy; SIGINT", span(limit)),
         );
       }
+      // the programs before the SIGINT: each of them got it, so a later program of the same process did not
+      let clock = start_clock();
+      let reached = if clock.is_some() { programs_of_group(group) } else { HashMap::new() };
       sys::signal_group(group, libc::SIGINT);
       interrupted = Some(Interrupted {
         at: Instant::now(),
-        clock: start_clock(),
-        repeated: false,
+        clock,
+        reached,
+        looks: 0,
         by,
       });
     }
     if let Some(interrupt) = interrupted.as_mut()
-      && !interrupt.repeated
-      && interrupt.at.elapsed() >= repeat
+      && let Some(clock) = interrupt.clock
+      && interrupt.at.elapsed() >= repeat * (interrupt.looks + 1)
     {
-      interrupt.repeated = true;
-      if let Some(clock) = interrupt.clock {
-        interrupt_newcomers(group, clock, log);
-      }
+      interrupt.looks += 1;
+      interrupt_again(group, clock, interrupt.looks == 1, &mut interrupt.reached, log);
     }
     if interrupted.as_ref().is_some_and(|interrupt| interrupt.at.elapsed() >= grace) {
       log.line(Stream::Stderr, &format!("{SAY}the command did not end {} ms after SIGINT; SIGKILL", grace.as_millis()));
@@ -1149,42 +1152,79 @@ struct Interrupted {
   /// without the rounding of the wall clock of a start on Linux; `None` where the system won't tell it: then no process
   /// gets the SIGINT again
   clock: Option<StartClock>,
-  /// The processes that started as it came got it again (`interrupt_newcomers`)
-  repeated: bool,
+  /// The program that each process of the group but the command ran when a SIGINT reached it, by its pid and start:
+  /// every process of the group just before the SIGINT, then each that got it again (`interrupt_again`)
+  reached: HashMap<(u32, u64), Vec<String>>,
+  /// The looks at the group since the SIGINT, one each `tuning::interrupt_repeat`
+  looks: u32,
   by: Interrupt,
 }
 
-/// Sends SIGINT again to each process of the command group `group` that started as or after the SIGINT of a cancel at
-/// `since`, but the command itself. A shell (`sh -c 'trap … INT; a; b'`) that gets the SIGINT between two commands
-/// runs the next one before its trap, and a process that it forked as the signal came resets the handlers that it had
-/// of the shell before its `exec`: neither process saw the SIGINT, the shell waits for it, and the run would end only
-/// at the SIGKILL of the grace time. Each such process gets one SIGINT, so it ends, and the shell runs its trap; a
-/// process that started a second or more before the SIGINT got it, and gets none again. A process that a trap started
-/// in the second after the SIGINT and that still runs gets one too. The line of the log names each
-fn interrupt_newcomers(group: u32, since: StartClock, log: &EventLog) {
+/// The program of each process of the command group `group` but the command itself, by its pid and start
+fn programs_of_group(group: u32) -> HashMap<(u32, u64), Vec<String>> {
+  let ProcessScan::Done { processes, .. } = ProcessScan::scan() else {
+    return HashMap::new();
+  };
+  processes
+    .into_iter()
+    .filter(|process| process.group == group && process.pid != group)
+    .filter_map(|process| Some(((process.pid, process.started?), process.argv)))
+    .collect()
+}
+
+/// Sends SIGINT again to each process of the command group `group` that never saw the SIGINT of a cancel at `since`,
+/// but the command itself, and notes the program that got it in `reached`. A shell (`sh -c 'trap … INT; a; b'`) that
+/// gets the SIGINT between two commands runs the next one before its trap, and a process that it forked as the signal
+/// came resets the handlers that it had of the shell before its `exec`: neither process saw the SIGINT, the shell waits
+/// for it, and the run would end only at the SIGKILL of the grace time. So at the `first` look, a second after the
+/// SIGINT, each process that started as or after it gets one, and a process that a trap started in that second and
+/// that still runs gets one too; a process that started a second or more before the SIGINT got it, and gets none
+/// again. At that look and at each look after it, a second apart, a process that runs another program than the one
+/// that a SIGINT reached gets one: a fork of a shell takes a SIGINT before its `exec` as the shell's own trap, which the
+/// `exec` drops, and on a loaded host a fork waits more than a second for its `exec` (the fork that the first look
+/// found still ran the program of the shell). The lines of the log name each
+fn interrupt_again(group: u32, since: StartClock, first: bool, reached: &mut HashMap<(u32, u64), Vec<String>>, log: &EventLog) {
   let ProcessScan::Done { processes, .. } = ProcessScan::scan() else {
     return;
   };
-  let again: Vec<String> = newcomers(&processes, group, since)
-    .into_iter()
-    .filter(|process| process.started.is_some_and(|started| interrupt(process.pid, started)))
-    .map(|process| format!("{} ({})", process.pid, process.command_line(80)))
-    .collect();
-  if !again.is_empty() {
-    log.line(
-      Stream::Stderr,
-      &format!("{SAY}SIGINT again to the processes that started as the SIGINT came: {}", again.join(", ")),
-    );
+  let (newcomers, new_programs) = to_interrupt_again(&processes, group, since, first, reached);
+  for (processes, why) in [(newcomers, "started as the SIGINT came"), (new_programs, "started a program after the SIGINT reached them")] {
+    let mut again = Vec::new();
+    for process in processes {
+      let Some(started) = process.started.filter(|started| interrupt(process.pid, *started)) else {
+        continue;
+      };
+      reached.insert((process.pid, started), process.argv.clone());
+      again.push(format!("{} ({})", process.pid, process.command_line(80)));
+    }
+    if !again.is_empty() {
+      log.line(Stream::Stderr, &format!("{SAY}SIGINT again to the processes that {why}: {}", again.join(", ")));
+    }
   }
 }
 
-/// The processes of the command group `group` that started a second before `since` or later, but its leader, the
-/// command itself
-fn newcomers(processes: &[ProcessInfo], group: u32, since: StartClock) -> Vec<&ProcessInfo> {
-  processes
-    .iter()
-    .filter(|process| is_newcomer(process.pid, process.group, process.started, group, since))
-    .collect()
+/// The processes of the command group `group` that `interrupt_again` interrupts: at the `first` look the newcomers
+/// (`is_newcomer`), and at each look a process whose program is another than the one that `reached` notes for it, but
+/// a newcomer of the same look
+fn to_interrupt_again<'a>(
+  processes: &'a [ProcessInfo],
+  group: u32,
+  since: StartClock,
+  first: bool,
+  reached: &HashMap<(u32, u64), Vec<String>>,
+) -> (Vec<&'a ProcessInfo>, Vec<&'a ProcessInfo>) {
+  let mut newcomers = Vec::new();
+  let mut new_programs = Vec::new();
+  for process in processes.iter().filter(|process| process.group == group && process.pid != group) {
+    if first && is_newcomer(process.pid, process.group, process.started, group, since) {
+      newcomers.push(process);
+    } else if let Some(started) = process.started
+      && reached.get(&(process.pid, started)).is_some_and(|program| *program != process.argv)
+    {
+      new_programs.push(process);
+    }
+  }
+  (newcomers, new_programs)
 }
 
 /// Whether the process `pid` of the group `of_group`, started at `started` (the unit of `since`), is a process of the

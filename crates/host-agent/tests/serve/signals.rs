@@ -1,8 +1,9 @@
 //! The signals of a run: a cancel sends SIGINT to the command group, SIGINT again a second later to the processes that
-//! started as it came, and SIGKILL after the grace time, the processes that a command leaves in its group get SIGTERM
+//! started as it came and at each look a second apart to a process that started a program after a SIGINT reached it,
+//! and SIGKILL after the grace time, the processes that a command leaves in its group get SIGTERM
 //! and SIGKILL, and a run whose supervisor is killed ends for a cancel and a follow
 
-use super::{World, eventually, process_alive, wait_for};
+use super::{Agent, World, eventually, process_alive, wait_for};
 use host_link::proto::{Reply, Request, RunSpec};
 use pretty_assertions::assert_eq;
 use std::fs;
@@ -54,17 +55,36 @@ fn a_process_that_started_as_the_sigint_came_gets_it_again_and_the_run_ends_with
   agent.start(world.spec("2-2", "trap 'sleep 60; echo trapped; exit 7' INT; sleep 600 & echo ready; wait"));
   agent.follow_until("2-2", "ready");
   assert!(matches!(agent.reply(&Request::Cancel { run: "2-2".to_owned() }), Reply::Done { .. }));
-  let followed = agent.follow("2-2");
-  assert_eq!(followed.end, Reply::Exit { code: 7 }, "{}", agent.dump("2-2"));
+  let again = trapped_after_the_sigint_again(&agent, "2-2", "started as the SIGINT came");
+  assert!(again.len() == 1 && again[0].contains("(sleep 60)"), "{again:?}");
+}
+
+/// A process of the group that got the SIGINT of a cancel and then started another program never saw it in that
+/// program: here the trap of an inner shell starts `sleep` in its own process, as a fork of a shell that got the SIGINT
+/// before its `exec` runs its program after it, which a loaded host delays past the first look. It gets SIGINT again at
+/// the next look, so the run ends long before the grace time and without SIGKILL
+#[test]
+fn a_process_that_started_a_program_after_the_sigint_reached_it_gets_it_again_and_the_run_ends_without_the_grace() {
+  let world = World::new(1, &[]);
+  let agent = world.serve();
+  agent.start(world.spec("2-3", &format!("trap 'echo trapped; exit 7' INT; sh -c 'trap \"exec sleep 600\" INT; echo ready; {LOOP}'")));
+  agent.follow_until("2-3", "ready");
+  // the inner shell started more than a second before the SIGINT, so it is no newcomer at the first look
+  std::thread::sleep(std::time::Duration::from_millis(1500));
+  assert!(matches!(agent.reply(&Request::Cancel { run: "2-3".to_owned() }), Reply::Done { .. }));
+  let again = trapped_after_the_sigint_again(&agent, "2-3", "started a program after the SIGINT reached them");
+  assert!(again.len() == 1 && again[0].ends_with("(sleep 600)"), "{again:?}");
+}
+
+/// Follows the cancelled run `run` to its end by the trap of its shell (`echo trapped; exit 7`) without SIGKILL, and
+/// answers the lines of its log that sent SIGINT again to the processes that `why`
+fn trapped_after_the_sigint_again(agent: &Agent<'_>, run: &str, why: &str) -> Vec<String> {
+  let followed = agent.follow(run);
+  assert_eq!(followed.end, Reply::Exit { code: 7 }, "{}", agent.dump(run));
   assert!(followed.has_line("trapped"), "{followed:?}");
-  let again: Vec<&str> = followed
-    .lines
-    .iter()
-    .map(|(_, line)| line.as_str())
-    .filter(|line| line.starts_with("brd-host: SIGINT again to the processes that started as the SIGINT came: "))
-    .collect();
-  assert!(again.len() == 1 && again[0].contains("(sleep 60)"), "{followed:?}");
   assert!(!followed.lines.iter().any(|(_, line)| line.contains("SIGKILL")), "{followed:?}");
+  let prefix = format!("brd-host: SIGINT again to the processes that {why}: ");
+  followed.lines.into_iter().map(|(_, line)| line).filter(|line| line.starts_with(&prefix)).collect()
 }
 
 #[test]

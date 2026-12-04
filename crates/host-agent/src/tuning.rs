@@ -5,8 +5,9 @@ use host_link::proto::{HEARTBEAT_SECONDS, PACK_STALL_SECONDS, PACK_WAIT_SECONDS,
 use std::path::PathBuf;
 use std::time::Duration;
 
-/// How long after the SIGINT of a cancel the processes of the command group that started as it came get it again
-/// (`supervise::interrupt_newcomers`): `BD_HOST_TEST_INTERRUPT_REPEAT_MS`, else 1 s
+/// How long after the SIGINT of a cancel the processes of the command group that started as it came get it again, and
+/// the time between the looks after it for a process that started a program since a SIGINT reached it
+/// (`supervise::interrupt_again`): `BD_HOST_TEST_INTERRUPT_REPEAT_MS`, else 1 s
 pub(crate) fn interrupt_repeat() -> Duration {
   from_env("BD_HOST_TEST_INTERRUPT_REPEAT_MS", Duration::from_secs(1))
 }

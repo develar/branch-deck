@@ -260,3 +260,49 @@ fn a_process_that_started_as_the_sigint_came_is_a_newcomer() {
   assert!(!is_newcomer(4005, 5000, Some(5035), group, since), "another group");
   assert!(!is_newcomer(4006, group, None, group, since), "a start that the system won't tell");
 }
+
+/// A process of the command group whose program is another than the one that a SIGINT reached gets it again, at each
+/// look: a fork of the shell that got the SIGINT before its `exec` and runs `sleep` now. A newcomer gets one at the
+/// first look alone, so a process that a trap started later gets none; a process that runs the program that got the
+/// SIGINT, the command itself and a process of another group get none
+#[test]
+fn a_process_that_started_a_program_after_the_sigint_reached_it_gets_it_again() {
+  let since = StartClock { now: 5005, per_second: 100 };
+  let group = 4000;
+  let script = ["/bin/sh", "-c", "trap 'exit 130' INT; echo started; sleep 60"];
+  let sleep = ["sleep", "60"];
+  let process = |pid: u32, of_group: u32, started: u64, argv: &[&str]| ProcessInfo {
+    pid,
+    parent: group,
+    group: of_group,
+    name: argv[0].to_owned(),
+    cwd: None,
+    argv: argv.iter().map(|arg| (*arg).to_owned()).collect(),
+    started: Some(started),
+    terminal: false,
+    session_leader: false,
+  };
+  let program = |argv: &[&str]| -> Vec<String> { argv.iter().map(|arg| (*arg).to_owned()).collect() };
+  // before the SIGINT: a fork of the shell that had not run `sleep` yet, a `sleep` that handles the SIGINT, and a
+  // process of another group
+  let reached = HashMap::from([((4001, 4000), program(&script)), ((4002, 4100), program(&sleep)), ((5001, 4000), program(&script))]);
+  let processes = [
+    process(group, group, 3000, &script),
+    process(4001, group, 4000, &sleep),
+    process(4002, group, 4100, &sleep),
+    process(4003, group, 5050, &script),
+    process(5001, 5000, 4000, &sleep),
+  ];
+  let pids = |(newcomers, new_programs): (Vec<&ProcessInfo>, Vec<&ProcessInfo>)| -> (Vec<u32>, Vec<u32>) {
+    (
+      newcomers.iter().map(|process| process.pid).collect(),
+      new_programs.iter().map(|process| process.pid).collect(),
+    )
+  };
+  assert_eq!(
+    pids(to_interrupt_again(&processes, group, since, true, &reached)),
+    (vec![4003], vec![4001]),
+    "the first look"
+  );
+  assert_eq!(pids(to_interrupt_again(&processes, group, since, false, &reached)), (vec![], vec![4001]), "a later look");
+}
