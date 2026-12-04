@@ -175,6 +175,10 @@ fn names_of(pattern: &str) -> Vec<&str> {
 
 /// Whether the `drop` of `name` starts at `index` of `text` (`drop(lock)`, `std::mem::drop(lock)`)
 fn drops(text: &str, index: usize, name: &str) -> bool {
+  // the first byte first: the scan of a binding's scope asks it at every byte
+  if text.as_bytes()[index] != b'd' {
+    return false;
+  }
   let Some(argument) = text[index..].strip_prefix("drop(") else { return false };
   !text[..index].bytes().next_back().is_some_and(|byte| is_word(byte) || byte == b'.')
     && argument.trim_start().strip_prefix(name).is_some_and(|after| after.trim_start().starts_with(')'))
@@ -263,20 +267,17 @@ fn block_values(text: &str) -> String {
   String::from_utf8(kept).expect("only whole statements are blanked")
 }
 
-/// Whether `value`, the initializer of a binding, calls one of `lockers` by its bare name with an argument: what the file
-/// types as a `Locker` (`operations::land_execute`: the closure of a start that takes the lock)
+/// Whether `value`, the `block_values` of the initializer of a binding, calls one of `lockers` by its bare name with an
+/// argument: what the file types as a `Locker` (`operations::land_execute`: the closure of a start that takes the lock)
 fn calls_locker(value: &str, lockers: &[&str]) -> bool {
-  let value = block_values(value);
-  let value = value.as_str();
   lockers
     .iter()
     .any(|name| calls(value, name, true, |before| !before.ends_with([':', '.'])).any(|at| has_argument(value, at)))
 }
 
-/// Whether `value` calls one of `takers`, closures that take a lock, by its bare name, with or without an argument
+/// Whether `value` (`block_values`) calls one of `takers`, closures that take a lock, by its bare name, with or without
+/// an argument
 fn calls_taker(value: &str, takers: &[&str]) -> bool {
-  let value = block_values(value);
-  let value = value.as_str();
   takers.iter().any(|name| calls(value, name, true, |before| !before.ends_with([':', '.'])).next().is_some())
 }
 
@@ -348,15 +349,15 @@ fn reaches_network(scope: &str, services: &[&str]) -> bool {
 
 /// The lines of `source` that bind the guard of an async mutex or read-write lock that lives across another `.await`
 fn guards_across_await(source: &Source) -> Vec<usize> {
-  let code = code_text(&source.text);
-  let all = bindings(&code);
+  let code = source.code();
+  let all = bindings(code);
   all
     .iter()
     .filter(|binding| {
       let value: String = code[binding.value.clone()].split_whitespace().collect();
-      ASYNC_GUARDS.iter().any(|guard| value.ends_with(guard)) && words(lifetime(&code, &all, binding), "await").next().is_some()
+      ASYNC_GUARDS.iter().any(|guard| value.ends_with(guard)) && words(lifetime(code, &all, binding), "await").next().is_some()
     })
-    .map(|binding| line_at(&code, binding.at))
+    .map(|binding| line_at(code, binding.at))
     .collect()
 }
 
@@ -371,24 +372,31 @@ fn locks_across_network(source: &Source) -> Vec<usize> {
 /// of a name a holder bound, to a variable bound before (`clones_lock = Some(lock)`), to the end of that variable's
 /// block or its release there (`drop(name)`, `drop(name.take())`, `name.take()`, `name = None`)
 fn locks_across(source: &Source, reaches: impl Fn(&str, &[&str]) -> bool) -> Vec<usize> {
-  let code = code_text(&source.text);
-  let all = bindings(&code);
-  let services = service_names(&code, &all);
-  let lockers = typed_names(&code, "Locker");
+  let code = source.code();
+  let all = bindings(code);
+  let services = service_names(code, &all);
+  let lockers = typed_names(code, "Locker");
   // the lock types and functions of every scanned source, with those of this one, which a case of a test declares
-  let types = lock_types_with(&code);
-  let own = functions_answering(&code, &types);
+  let types = lock_types_with(code);
+  let own = functions_answering(code, &types);
   let functions: Vec<&LockFunction> = lock_functions().iter().chain(&own).collect();
-  let parameters = lock_parameters(&code, &types);
+  let functions = by_name(&functions);
+  let parameters = lock_parameters(code, &types);
   // the closures that take a lock, called with or without an argument: a parameter that answers one, a binding whose
   // body takes one (`let take = || lock_file(…)`)
   let mut takers: Vec<&str> = parameters.iter().filter(|parameter| parameter.takes).map(|parameter| parameter.name).collect();
   for binding in &all {
-    if closure_body(&code[binding.value.clone()]).is_some_and(|body| calls_locker(body, &lockers) || calls_lock_function(body, &functions)) {
+    if closure_body(&code[binding.value.clone()]).is_some_and(|body| {
+      let values = block_values(body);
+      calls_locker(&values, &lockers) || calls_lock_function(&values, &functions)
+    }) {
       takers.extend(&binding.names);
     }
   }
-  let gives_lock = |value: &str| calls_locker(value, &lockers) || calls_taker(value, &takers) || calls_lock_function(value, &functions);
+  let gives_lock = |value: &str| {
+    let values = block_values(value);
+    calls_locker(&values, &lockers) || calls_taker(&values, &takers) || calls_lock_function(&values, &functions)
+  };
   let mut lines = Vec::new();
   let mut held: Vec<(&str, Range<usize>)> = Vec::new();
   for binding in &all {
@@ -398,32 +406,32 @@ fn locks_across(source: &Source, reaches: impl Fn(&str, &[&str]) -> bool) -> Vec
       continue;
     }
     held.extend(binding.names.iter().map(|name| (*name, binding.scope.clone())));
-    if reaches(lifetime(&code, &all, binding), &services) {
-      lines.push(line_at(&code, binding.at));
+    if reaches(lifetime(code, &all, binding), &services) {
+      lines.push(line_at(code, binding.at));
     }
   }
-  for block in conditional_bindings(&code) {
+  for block in conditional_bindings(code) {
     if !gives_lock(&code[block.value.clone()]) {
       continue;
     }
     held.extend(block.names.iter().map(|name| (*name, block.scope.clone())));
     if reaches(&code[block.scope.clone()], &services) {
-      lines.push(line_at(&code, block.at));
+      lines.push(line_at(code, block.at));
     }
   }
   for parameter in parameters.iter().filter(|parameter| !parameter.takes) {
     held.push((parameter.name, parameter.body.clone()));
     if reaches(&code[parameter.life.clone()], &services) {
-      lines.push(line_at(&code, parameter.at));
+      lines.push(line_at(code, parameter.at));
     }
   }
-  for assignment in assignments(&code, &all).into_iter().chain(field_assignments(&code)) {
+  for assignment in assignments(code, &all).into_iter().chain(field_assignments(code)) {
     let value = &code[assignment.value.clone()];
     let names_a_lock = held.iter().any(|(name, scope)| {
       scope.contains(&assignment.value.start) && (value.trim() == *name || value.trim().strip_prefix("Some(").and_then(|rest| rest.strip_suffix(')')).map(str::trim) == Some(name))
     });
     if (names_a_lock || gives_lock(value)) && reaches(&code[assignment.life.clone()], &services) {
-      lines.push(line_at(&code, assignment.at));
+      lines.push(line_at(code, assignment.at));
     }
   }
   lines.sort_unstable();
@@ -628,6 +636,17 @@ fn field_assignments(code: &str) -> Vec<Assignment> {
     {
       continue;
     }
+    // the left side back from the `=`: blanks, a path of words, blanks, then the statement's start; any other byte ends
+    // the ask, as it would make the path below no path (a byte of another character: asked in full)
+    let mut back = equals;
+    for wanted in [Side::Blank, Side::Path, Side::Blank] {
+      while back > 0 && wanted.takes(bytes[back - 1]) {
+        back -= 1;
+      }
+    }
+    if back > 0 && bytes[back - 1].is_ascii() && !matches!(bytes[back - 1], b';' | b'{' | b'}') {
+      continue;
+    }
     let start = code[..equals].rfind([';', '{', '}']).map_or(0, |at| at + 1);
     let target = code[start..equals].trim();
     let path = target.split('.').collect::<Vec<_>>();
@@ -649,6 +668,22 @@ fn field_assignments(code: &str) -> Vec<Assignment> {
     });
   }
   found
+}
+
+/// A part of the left side of an assignment, read backwards (`field_assignments`)
+#[derive(Clone, Copy)]
+enum Side {
+  Blank,
+  Path,
+}
+
+impl Side {
+  const fn takes(self, byte: u8) -> bool {
+    match self {
+      Self::Blank => byte.is_ascii_whitespace(),
+      Self::Path => is_word(byte) || byte == b'.',
+    }
+  }
 }
 
 /// An assignment to a variable a `let` bound before (`name = value;`): its value, and where the value it gives lives:
@@ -936,8 +971,7 @@ fn lock_types_of(known: Vec<String>, declarations: &[TypeDeclaration<'_>]) -> Ve
 fn lock_types() -> &'static [String] {
   static ALL: OnceLock<Vec<String>> = OnceLock::new();
   ALL.get_or_init(|| {
-    let codes: Vec<String> = production_sources().iter().map(|source| code_text(&source.text)).collect();
-    let declarations: Vec<TypeDeclaration<'_>> = codes.iter().flat_map(|code| type_declarations(code)).collect();
+    let declarations: Vec<TypeDeclaration<'_>> = production_sources().iter().flat_map(|source| type_declarations(source.code())).collect();
     lock_types_of(vec!["RepositoryLock".to_owned()], &declarations)
   })
 }
@@ -951,7 +985,7 @@ fn lock_types_with(code: &str) -> Vec<String> {
 fn lock_functions() -> &'static [LockFunction] {
   static ALL: OnceLock<Vec<LockFunction>> = OnceLock::new();
   ALL.get_or_init(|| {
-    let mut all: Vec<LockFunction> = production_sources().iter().flat_map(|source| lock_functions_of(&code_text(&source.text))).collect();
+    let mut all: Vec<LockFunction> = production_sources().iter().flat_map(|source| lock_functions_of(source.code())).collect();
     all.sort_by(|a, b| (&a.name, a.method).cmp(&(&b.name, b.method)));
     all.dedup_by(|a, b| {
       a.name == b.name && a.method == b.method && {
@@ -963,14 +997,39 @@ fn lock_functions() -> &'static [LockFunction] {
   })
 }
 
-/// Whether `value`, the initializer of a binding, calls one of `functions` as what it gives (`block_values`)
-fn calls_lock_function(value: &str, functions: &[&LockFunction]) -> bool {
-  let value = block_values(value);
-  let value = value.as_str();
-  functions.iter().any(|function| {
-    let mut found = calls(value, &function.name, true, |before| before.trim_end().ends_with('.') == function.method);
-    found.any(|at| !function.arguments || has_argument(value, at))
-  })
+/// The lock functions by their name, for `calls_lock_function`
+type FunctionsByName<'a> = HashMap<&'a str, Vec<&'a LockFunction>>;
+
+fn by_name<'a>(functions: &[&'a LockFunction]) -> FunctionsByName<'a> {
+  let mut by_name: FunctionsByName<'a> = HashMap::new();
+  for function in functions {
+    by_name.entry(function.name.as_str()).or_default().push(function);
+  }
+  by_name
+}
+
+/// Whether `value`, the `block_values` of the initializer of a binding, calls one of `functions` as what it gives: a
+/// name of one as a word of its own, then `(` or a turbofish (`calls` of each name, in one pass over the words of
+/// `value`), after a `.` for a method and never after one for a function, with an argument where the function takes one
+fn calls_lock_function(value: &str, functions: &FunctionsByName<'_>) -> bool {
+  let bytes = value.as_bytes();
+  let mut at = 0;
+  while at < bytes.len() {
+    if !is_word(bytes[at]) {
+      at += 1;
+      continue;
+    }
+    let end = at + bytes[at..].iter().take_while(|&&byte| is_word(byte)).count();
+    let called = value[end..].starts_with('(') || value[end..].starts_with("::<");
+    if called && let Some(named) = functions.get(&value[at..end]) {
+      let method = value[..at].trim_end().ends_with('.');
+      if named.iter().any(|function| function.method == method && (!function.arguments || has_argument(value, at))) {
+        return true;
+      }
+    }
+    at = end;
+  }
+  false
 }
 
 #[test]
@@ -997,7 +1056,12 @@ fn no_repository_lock_lives_across_the_network() {
 fn marked(cases: &[&str]) -> (Source, Vec<usize>) {
   let text = cases.join("\n");
   let hits = text.lines().enumerate().filter(|(_, line)| line.ends_with("// hit")).map(|(index, _)| index + 1).collect();
-  (Source { path: "x.rs".to_owned(), text }, hits)
+  let source = Source {
+    path: "x.rs".to_owned(),
+    text,
+    ..Source::default()
+  };
+  (source, hits)
 }
 
 #[test]
@@ -1413,10 +1477,7 @@ fn guard_functions() -> &'static HashMap<String, Vec<String>> {
   BY_CRATE.get_or_init(|| {
     let mut by_crate: HashMap<String, Vec<String>> = HashMap::new();
     for source in production_sources() {
-      by_crate
-        .entry(crate_of(&source.path).to_owned())
-        .or_default()
-        .extend(guard_functions_of(&code_text(&source.text)));
+      by_crate.entry(crate_of(&source.path).to_owned()).or_default().extend(guard_functions_of(source.code()));
     }
     by_crate
   })
@@ -1474,20 +1535,20 @@ fn uses_executor(scope: &str, executors: &[&str]) -> bool {
 /// The lines of `source` that hold the guard of a std mutex across git: a binding that lives across a use of an executor,
 /// or a guard handed to a call in a statement that uses one
 fn std_guards_across_git(source: &Source) -> Vec<usize> {
-  let code = code_text(&source.text);
-  let all = bindings(&code);
-  let executors = executor_names(&code, &all);
+  let code = source.code();
+  let all = bindings(code);
+  let executors = executor_names(code, &all);
   if executors.is_empty() {
     return Vec::new();
   }
   let mut guards = guard_functions().get(crate_of(&source.path)).cloned().unwrap_or_default();
   // the sources of a test of this scan are of no crate
-  guards.extend(guard_functions_of(&code));
+  guards.extend(guard_functions_of(code));
   let mut lines: Vec<usize> = all
     .iter()
     .filter(|binding| holds_std_guard(&code[binding.value.clone()], &guards) || binding.ty.as_ref().is_some_and(|ty| words(&code[ty.clone()], "MutexGuard").next().is_some()))
-    .filter(|binding| uses_executor(lifetime(&code, &all, binding), &executors))
-    .map(|binding| line_at(&code, binding.at))
+    .filter(|binding| uses_executor(lifetime(code, &all, binding), &executors))
+    .map(|binding| line_at(code, binding.at))
     .collect();
   for at in code.match_indices("&mut ").map(|(at, _)| at) {
     let argument = &code[at + "&mut ".len()..];
@@ -1498,7 +1559,7 @@ fn std_guards_across_git(source: &Source) -> Vec<usize> {
     let start = code[..at].rfind([';', '{', '}']).map_or(0, |start| start + 1);
     let statement_end = code[at..].find(';').map_or(code.len(), |end| at + end);
     if uses_executor(&code[start..statement_end], &executors) {
-      lines.push(line_at(&code, at));
+      lines.push(line_at(code, at));
     }
   }
   lines.sort_unstable();

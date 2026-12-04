@@ -56,6 +56,7 @@ fn the_scan_tells_a_call_of_std_fs_from_one_of_another_module() {
       "if is_dir { std::fs::remove_dir(path) } else { fs_retry::remove_file(path) }",
     ]
     .join("\n"),
+    ..Source::default()
   };
   assert_eq!(unretried_calls(&source), [1, 2, 7]);
 }

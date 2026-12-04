@@ -379,6 +379,7 @@ fn a_git_spawn_is_told_from_another_process() {
     git_spawn_lines(&Source {
       path: String::new(),
       text: text.to_string(),
+      ..Source::default()
     })
   };
   assert_eq!(lines("let a = Command::new(\"git\");\nlet b = std::process::Command::new(\n  &git_info.path,\n);"), [1, 2]);

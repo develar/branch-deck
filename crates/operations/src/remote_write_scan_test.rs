@@ -5,6 +5,7 @@
 //! scan of git-executor (`git_usage_scan_test.rs`) checks git: each file that may call a write is named with its reason
 //! and its exact number of calls, so a call elsewhere and a call gone both fail.
 
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -213,22 +214,29 @@ fn the_writes_of_the_remote_are_called_only_from_the_operations() {
   );
 }
 
-/// The 1-based lines of `text` (not comments) that call `call`
+/// The 1-based lines of `text` (not comments) that call `call`: one search of the whole text, each hit on its line (a
+/// call is on one line), where a search of each line cost a searcher per line and call, 1.8 s of the unoptimized build
 fn calls(text: &str, call: &str) -> Vec<usize> {
   let starts_word = !call.starts_with('.');
-  let mut lines = Vec::new();
-  for (index, line) in text.lines().enumerate() {
+  let mut lines: Vec<usize> = Vec::new();
+  // the line of the last hit: its number and where it starts
+  let (mut number, mut line_start, mut counted) = (1, 0, 0);
+  for (at, _) in text.match_indices(call) {
+    number += text[counted..at].matches('\n').count();
+    counted = at;
+    line_start = text[..at].rfind('\n').map_or(0, |newline| newline + 1).max(line_start);
+    if lines.last() == Some(&number) {
+      continue;
+    }
+    let line = &text[line_start..];
     if line.trim_start().starts_with("//") {
       continue;
     }
-    let found = line.match_indices(call).any(|(at, _)| {
-      let before = &line[..at];
-      // a function: not a part of a longer name, not a method of the same name
-      let in_word = before.chars().next_back().is_some_and(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.');
-      !starts_word || (!in_word && !before.trim_end().ends_with("fn"))
-    });
-    if found {
-      lines.push(index + 1);
+    let before = &text[line_start..at];
+    // a function: not a part of a longer name, not a method of the same name
+    let in_word = before.chars().next_back().is_some_and(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.');
+    if !starts_word || (!in_word && !before.trim_end().ends_with("fn")) {
+      lines.push(number);
     }
   }
   lines
@@ -253,7 +261,7 @@ pub(crate) fn production_sources() -> Vec<(String, String)> {
       (file, text)
     })
     .collect();
-  let test_modules: Vec<PathBuf> = texts.iter().flat_map(|(file, text)| test_module_files(file, text)).collect();
+  let test_modules: HashSet<PathBuf> = texts.iter().flat_map(|(file, text)| test_module_files(file, text)).collect();
   let sources: Vec<(String, String)> = texts
     .into_iter()
     .filter(|(file, _)| !test_modules.contains(file))
@@ -294,11 +302,15 @@ fn test_module_files(file: &Path, text: &str) -> Vec<PathBuf> {
     directory.join(stem)
   };
   let mut found = Vec::new();
-  let mut lines = text.lines().map(str::trim);
-  while let Some(line) = lines.next() {
-    if line != "#[cfg(test)]" {
+  // a search for the attribute, then the lines after its own: a trim of every line of the 870 files cost 0.2 s of the
+  // unoptimized build
+  for (at, _) in text.match_indices("#[cfg(test)]") {
+    let line_start = text[..at].rfind('\n').map_or(0, |newline| newline + 1);
+    let line_end = text[at..].find('\n').map_or(text.len(), |newline| at + newline);
+    if text[line_start..line_end].trim() != "#[cfg(test)]" {
       continue;
     }
+    let mut lines = text[line_end..].lines().map(str::trim).skip(1);
     let mut path = None;
     for next in lines.by_ref() {
       if let Some(value) = next.strip_prefix("#[path = \"").and_then(|rest| rest.strip_suffix("\"]")) {

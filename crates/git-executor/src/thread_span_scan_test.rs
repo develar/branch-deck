@@ -151,6 +151,7 @@ fn the_scan_reads_the_argument_of_a_spawn_past_strings_nested_calls_and_line_bre
       "respawn(worker);",
     ]
     .join("\n"),
+    ..Source::default()
   };
   assert_eq!(unspanned_spawns(&source), vec![2, 4, 10, 13, 14, 15, 16]);
 }

@@ -10,19 +10,29 @@
 use crate::process_stats::subcommand_index;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 /// Crates that only build fixture repositories for tests
 const EXEMPT_CRATES: [&str; 1] = ["test-utils"];
 
 /// A production source file
+#[derive(Default)]
 pub(crate) struct Source {
   /// The path from the workspace root, `/`-separated (`crates/git-ops/src/ref_transaction.rs`)
   pub(crate) path: String,
   /// The text without its inline test modules (`production_part`), on the lines of the file
   pub(crate) text: String,
+  /// `code_text` of `text`, made once at the first ask (`code`)
+  pub(crate) code: OnceLock<String>,
 }
 
 impl Source {
+  /// `code_text` of the text, made once: the rules of a scan that read the code of every source (the lock types and the
+  /// lock functions of `concurrency_scan_test.rs`, then the rule itself) share it
+  pub(crate) fn code(&self) -> &str {
+    self.code.get_or_init(|| code_text(&self.text))
+  }
+
   /// The lines that are not comments, with their 1-based numbers
   pub(crate) fn code_lines(&self) -> impl Iterator<Item = (usize, &str)> {
     self
@@ -43,7 +53,7 @@ pub(crate) struct Exemption {
 
 /// Fails when `find` hits a line outside `exemptions`, or an exempt file has another number of hits than its exemption
 pub(crate) fn check(rule: &str, instead: &str, exemptions: &[Exemption], find: impl Fn(&Source) -> Vec<usize>) {
-  check_sources(rule, instead, &production_sources(), exemptions, find);
+  check_sources(rule, instead, production_sources(), exemptions, find);
 }
 
 /// Fails when `find` hits a line outside `exemptions`, or an exempt file has another number of hits than its exemption
@@ -74,13 +84,23 @@ fn read_sources(workspace: &Path, files: &[PathBuf], text: impl Fn(String) -> St
     .map(|file| {
       let contents = fs::read_to_string(file).expect("readable source");
       let path = file.strip_prefix(workspace).unwrap_or(file).to_string_lossy().replace('\\', "/");
-      Source { path, text: text(contents) }
+      Source {
+        path,
+        text: text(contents),
+        ..Source::default()
+      }
     })
     .collect()
 }
 
-/// Every production source of the workspace
-pub(crate) fn production_sources() -> Vec<Source> {
+/// Every production source of the workspace, read once per test process: a test that asks for them more than once (a
+/// rule and the lock types and functions it knows of every source) reads and blanks each file once
+pub(crate) fn production_sources() -> &'static [Source] {
+  static SOURCES: OnceLock<Vec<Source>> = OnceLock::new();
+  SOURCES.get_or_init(read_production_sources)
+}
+
+fn read_production_sources() -> Vec<Source> {
   let workspace = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().expect("workspace directory");
   let mut files = Vec::new();
   collect_rust_files(&workspace.join("src-tauri/src"), &mut files, false);
@@ -190,6 +210,15 @@ pub(crate) fn code_text(text: &str) -> String {
   let mut code = Vec::with_capacity(bytes.len());
   let mut index = 0;
   while index < bytes.len() {
+    // the run of bytes up to the next one a literal or a comment can start with (`literal_end`), copied at once: the
+    // unoptimized build of the tests spent a second in the ask of every byte of the sources. Such a byte is ASCII, so
+    // never inside a multibyte character
+    let run = bytes[index..].iter().take_while(|&&byte| !starts_literal(byte)).count();
+    code.extend_from_slice(&bytes[index..index + run]);
+    index += run;
+    if index == bytes.len() {
+      break;
+    }
     // inside a multibyte character no literal starts (a lifetime before one ends at its quote)
     if let Some(end) = text.is_char_boundary(index).then(|| literal_end(text, index)).flatten() {
       code.extend(bytes[index..end].iter().map(|&byte| if byte == b'\n' { b'\n' } else { b' ' }));
@@ -347,6 +376,12 @@ fn elements(text: &str) -> Option<(Vec<&str>, usize)> {
     }
   }
   None
+}
+
+/// Whether a literal or a comment can start at `byte` (`literal_end`): a quote, a slash, or the `b` or `r` of a raw
+/// string
+const fn starts_literal(byte: u8) -> bool {
+  matches!(byte, b'"' | b'\'' | b'/' | b'b' | b'r')
 }
 
 /// The index after the string, raw string, char literal or comment that starts at `index` of `text` (the end of `text`

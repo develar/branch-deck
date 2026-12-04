@@ -173,7 +173,7 @@ fn only_the_named_files_move_head_with_the_files() {
       .map(|(_, line)| MOVE_FUNCTIONS.iter().map(|function| line.matches(function).count()).sum::<usize>())
       .sum();
     if uses > 0 {
-      found.push((source.path, uses));
+      found.push((source.path.clone(), uses));
     }
   }
   found.sort();

@@ -363,6 +363,30 @@ impl Source {
       .collect()
   }
 
+  /// The functions `range` of the text calls, each with how often (`calls_of` of every name at once): each identifier
+  /// followed by `(` that is not a method (`.name(`) nor the name of a declaration (`function name(`). One pass over
+  /// the range, where a `calls_of` per helper read it once per helper
+  fn called(&self, range: std::ops::Range<usize>) -> std::collections::BTreeMap<&str, usize> {
+    let (text, bytes) = (&self.text, self.text.as_bytes());
+    let mut called = std::collections::BTreeMap::new();
+    let mut at = range.start;
+    while at < range.end {
+      if !is_identifier_byte(bytes[at]) {
+        at += 1;
+        continue;
+      }
+      let end = at + bytes[at..range.end].iter().take_while(|byte| is_identifier_byte(**byte)).count();
+      let before = &text[..at];
+      let last = before.chars().next_back();
+      // the whole name, then `(` inside the range, as `calls_at` matches `name(`
+      if end < range.end && bytes[end] == b'(' && !is_identifier_char(last) && last != Some('.') && !before.trim_end().ends_with("function") {
+        *called.entry(&text[at..end]).or_insert(0) += 1;
+      }
+      at = end;
+    }
+    called
+  }
+
   fn whole(&self) -> std::ops::Range<usize> {
     0..self.text.len()
   }
@@ -373,6 +397,11 @@ type HelperAnswers = std::collections::BTreeMap<String, Vec<String>>;
 
 fn is_identifier_char(c: Option<char>) -> bool {
   c.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_' || c == '$')
+}
+
+/// `is_identifier_char` of a byte: an identifier is ASCII, so no byte of another character is one
+const fn is_identifier_byte(byte: u8) -> bool {
+  byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'$'
 }
 
 /// The content of the string literal `"…"` at the start of `text`
@@ -626,8 +655,9 @@ fn balanced_end(text: &str, open: usize) -> usize {
 }
 
 /// The commands every call of the helper `name` answers, with the ones of the helpers it calls, and an empty list for
-/// a function that answers nothing or for a name that no source declares; `visiting` refuses a cycle
-fn helper_answers(sources: &[Source], name: &str, visiting: &mut Vec<String>, memo: &mut HelperAnswers) -> Vec<String> {
+/// a function that answers nothing or for a name that no source declares; `helpers`: the names of every helper
+/// (`helper_names`); `visiting` refuses a cycle
+fn helper_answers(sources: &[Source], helpers: &BTreeSet<&str>, name: &str, visiting: &mut Vec<String>, memo: &mut HelperAnswers) -> Vec<String> {
   if name == "routeCommand" {
     // the primitive: its calls name their command themselves
     return Vec::new();
@@ -648,7 +678,7 @@ fn helper_answers(sources: &[Source], name: &str, visiting: &mut Vec<String>, me
     .iter()
     .map(|(source, declaration)| {
       let place = format!("{}:{}", source.file, line_of(&source.text, declaration.range.start));
-      (place, declaration_answers(sources, source, declaration, visiting, memo))
+      (place, declaration_answers(sources, helpers, source, declaration, visiting, memo))
     })
     .collect();
   visiting.pop();
@@ -661,15 +691,20 @@ fn helper_answers(sources: &[Source], name: &str, visiting: &mut Vec<String>, me
   answers
 }
 
-/// The commands a call of `declaration` answers: its own, and those of each helper it calls, per call
-fn declaration_answers(sources: &[Source], source: &Source, declaration: &Declaration, visiting: &mut Vec<String>, memo: &mut HelperAnswers) -> Vec<String> {
+/// The commands a call of `declaration` answers: its own, and those of each helper it calls (of `helpers`), per call
+fn declaration_answers(
+  sources: &[Source],
+  helpers: &BTreeSet<&str>,
+  source: &Source,
+  declaration: &Declaration,
+  visiting: &mut Vec<String>,
+  memo: &mut HelperAnswers,
+) -> Vec<String> {
   let body = declaration.body.clone();
   let mut answers = source.direct_commands(|at| body.contains(&at));
-  let callees: BTreeSet<&str> = helper_names(sources);
-  for callee in callees.into_iter().filter(|callee| *callee != declaration.name) {
-    let calls = source.calls_of(callee, body.clone(), false);
-    if calls > 0 {
-      let of_callee = helper_answers(sources, callee, visiting, memo);
+  for (callee, calls) in source.called(body) {
+    if callee != declaration.name && helpers.contains(callee) {
+      let of_callee = helper_answers(sources, helpers, callee, visiting, memo);
       answers.extend(of_callee.iter().cloned().cycle().take(of_callee.len() * calls));
     }
   }
@@ -697,9 +732,10 @@ fn page_answers_of(sources: &[Source]) -> std::collections::BTreeMap<String, usi
     }
   };
   let mut memo = HelperAnswers::new();
-  let answering: Vec<(&str, Vec<String>)> = helper_names(sources)
-    .into_iter()
-    .map(|name| (name, helper_answers(sources, name, &mut Vec::new(), &mut memo)))
+  let helpers = helper_names(sources);
+  let answering: Vec<(&str, Vec<String>)> = helpers
+    .iter()
+    .map(|&name| (name, helper_answers(sources, &helpers, name, &mut Vec::new(), &mut memo)))
     .filter(|(_, answers)| !answers.is_empty())
     .collect();
   for source in sources {
