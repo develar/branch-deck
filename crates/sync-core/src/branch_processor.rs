@@ -292,6 +292,8 @@ pub fn build_branch<P: ProgressReporter>(ctx: &BranchSyncContext<P>, job: Branch
   let mut pending_notes: Vec<MappingNote> = Vec::new();
   // one merge-tree and one fast-import process for all commits of the branch
   let chain = RefCell::new(CommitChain::new(git_executor, repository_path, *signing));
+  // the copies written, told once the chain flushed them (`ToldCopies`)
+  let mut told = ToldCopies::new(progress);
 
   // recreate each commit on top of the last one
   let total_commits_in_branch = commits.len();
@@ -347,7 +349,7 @@ pub fn build_branch<P: ProgressReporter>(ctx: &BranchSyncContext<P>, job: Branch
       &branch_name,
       &commit.id,
       &commits[current_commit_idx + 1..],
-      progress,
+      &mut told,
       &progress_info,
       owners,
     )? {
@@ -405,8 +407,9 @@ pub fn build_branch<P: ProgressReporter>(ctx: &BranchSyncContext<P>, job: Branch
       }
     }
   }
-  // the branches built on this one read its commits
+  // the branches built on this one read its commits, and so does whoever reads the copies told now
   chain.into_inner().finish()?;
+  told.tell();
   // a child copies its first commit onto the head; its date is the one computed here, also for a reused head
   tree_id_cache.insert_committer_timestamp(&last_commit_hash, committer_timestamp);
 
@@ -588,6 +591,38 @@ pub fn move_branch(git_executor: &GitCommandExecutor, repository_path: &str, ful
   }
 }
 
+/// The `CommitSynced` events of a branch, held until its `CommitChain` flushed the copies: a copy the writer answered is
+/// readable by other git processes only after the flush, and a copy told before it is a tip the session asks about at
+/// once (the review check of Patronus, the files of a commit), which `git` then calls a bad object. The progress of the
+/// row counts each copy at once (`CommitCopied`)
+struct ToldCopies<'a, P> {
+  progress: &'a P,
+  held: Vec<SyncEvent>,
+}
+
+impl<'a, P: ProgressReporter> ToldCopies<'a, P> {
+  const fn new(progress: &'a P) -> Self {
+    Self { progress, held: Vec::new() }
+  }
+
+  /// Sends an event of the branch at once
+  fn send(&self, event: SyncEvent) {
+    let _ = self.progress.send(event);
+  }
+
+  /// Holds the event of a copy until `tell`
+  fn hold(&mut self, event: SyncEvent) {
+    self.held.push(event);
+  }
+
+  /// Sends the copies held: call it only once the chain flushed them
+  fn tell(&mut self) {
+    for event in self.held.drain(..) {
+      let _ = self.progress.send(event);
+    }
+  }
+}
+
 #[instrument(
   skip(commit_params, remaining_commits, progress, progress_info, owners),
   fields(
@@ -602,10 +637,11 @@ fn process_single_commit<P: ProgressReporter>(
   branch_name: &str,
   original_hash: &str,
   remaining_commits: &[Commit],
-  progress: &P,
+  progress: &mut ToldCopies<'_, P>,
   progress_info: &git_ops::copy_commit::ProgressInfo<'_>,
   owners: &CommitOwners,
 ) -> Result<CommitProcessingResult> {
+  let chain = commit_params.chain;
   let result = create_or_update_commit(commit_params);
 
   match result {
@@ -615,8 +651,12 @@ fn process_single_commit<P: ProgressReporter>(
       note: mapping_info,
       resolved,
     }) => {
-      // Send success event with status
-      let _ = progress.send(SyncEvent::CommitSynced {
+      // the progress at once, the copy once the chain flushed it
+      progress.send(SyncEvent::CommitCopied {
+        branch_name: branch_name.to_string(),
+        commit_hash: original_hash.to_string(),
+      });
+      progress.hold(SyncEvent::CommitSynced {
         branch_name: branch_name.to_string(),
         commit_hash: original_hash.to_string(),
         new_hash: new_commit_hash.clone(),
@@ -633,8 +673,14 @@ fn process_single_commit<P: ProgressReporter>(
     }
     Err(CopyCommitError::BranchError(mut branch_error)) => {
       owners.refine(branch_name, &mut branch_error);
+      // the copies before the failed commit stay written (the conflict ref keeps the last one): told before the failure,
+      // once flushed
+      match chain.borrow_mut().flush() {
+        Ok(()) => progress.tell(),
+        Err(e) => warn!(branch = %branch_name, error = %e, "cannot end the commit writer before the failed commit"),
+      }
       // Send error event for this commit
-      let _ = progress.send(SyncEvent::CommitError {
+      progress.send(SyncEvent::CommitError {
         branch_name: branch_name.to_string(),
         commit_hash: original_hash.to_string(),
         error: branch_error.clone(),
@@ -644,7 +690,7 @@ fn process_single_commit<P: ProgressReporter>(
       let blocked_hashes: Vec<String> = remaining_commits.iter().map(|c| c.id.clone()).collect();
 
       if !blocked_hashes.is_empty() {
-        let _ = progress.send(SyncEvent::CommitsBlocked {
+        progress.send(SyncEvent::CommitsBlocked {
           branch_name: branch_name.to_string(),
           blocked_commit_hashes: blocked_hashes,
         });
@@ -656,7 +702,7 @@ fn process_single_commit<P: ProgressReporter>(
         BranchError::Generic(_) => (BranchSyncStatus::Error, BlockReason::Error),
       };
 
-      let _ = progress.send(SyncEvent::BranchStatusUpdate {
+      progress.send(SyncEvent::BranchStatusUpdate {
         branch_name: branch_name.to_string(),
         status,
         error: Some(branch_error),

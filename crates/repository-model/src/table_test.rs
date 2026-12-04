@@ -44,6 +44,14 @@ fn stack_grouping(roots: &[&str]) -> SyncEvent {
   grouping
 }
 
+/// The progress of a commit copied, whose copy is told later (`synced`)
+pub(crate) fn copied(branch: &str, commit: &str) -> SyncEvent {
+  SyncEvent::CommitCopied {
+    branch_name: branch.to_string(),
+    commit_hash: commit.to_string(),
+  }
+}
+
 pub(crate) fn synced(branch: &str, commit: &str, status: CommitSyncStatus) -> SyncEvent {
   SyncEvent::CommitSynced {
     branch_name: branch.to_string(),
@@ -76,6 +84,9 @@ pub(crate) fn remote_status(branch: &str, unpushed: &[&str]) -> RemoteStatusUpda
 pub(crate) fn sync_events(status: CommitSyncStatus, branch_status_of: BranchSyncStatus) -> Vec<SyncEvent> {
   let mut events = vec![grouping(vec![grouped("auth", &["a2", "a1"]), grouped("ui", &["u1"])])];
   for (branch, commit) in [("auth", "a1"), ("auth", "a2"), ("ui", "u1")] {
+    events.push(copied(branch, commit));
+  }
+  for (branch, commit) in [("auth", "a1"), ("auth", "a2"), ("ui", "u1")] {
     events.push(synced(branch, commit, status));
   }
   events.push(branch_status("auth", branch_status_of));
@@ -92,8 +103,8 @@ pub(crate) fn run_sync(state: &mut TableState, events: Vec<SyncEvent>) {
   state.finish_sync(Ok(()));
 }
 
-/// A grouping starts each branch `Syncing` in the order of the grouping; the events of its build count its progress,
-/// write what the sync made of each commit and end with its status
+/// A grouping starts each branch `Syncing` in the order of the grouping; the events of its build count its progress as
+/// each commit is copied, write what the sync made of each commit once its copy is told and end with its status
 #[test]
 fn the_events_of_a_sync_build_the_rows_of_the_table() {
   let mut state = TableState::new();
@@ -105,12 +116,19 @@ fn the_events_of_a_sync_build_the_rows_of_the_table() {
   let auth = state.branch("auth").unwrap();
   assert_eq!((auth.sync.status, auth.sync.processed_count, auth.commits.len()), (BranchStatus::Syncing, 0, 2));
 
-  state.apply(synced("auth", "a1", CommitSyncStatus::Created));
+  state.apply(copied("auth", "a1"));
   // a commit or a branch the table lacks changes nothing
+  state.apply(copied("auth", "unknown"));
+  state.apply(copied("gone", "a1"));
+  let auth = state.branch("auth").unwrap();
+  assert_eq!(auth.sync.processed_count, 1);
+  assert_eq!(auth.copies, [CommitSync::default(), CommitSync::default()], "no copy before it is told");
+
+  state.apply(synced("auth", "a1", CommitSyncStatus::Created));
   state.apply(synced("auth", "unknown", CommitSyncStatus::Created));
   state.apply(synced("gone", "a1", CommitSyncStatus::Created));
   let auth = state.branch("auth").unwrap();
-  assert_eq!(auth.sync.processed_count, 1);
+  assert_eq!(auth.sync.processed_count, 1, "a copy told is counted once, as it was copied");
   let copy = CommitSync {
     hash: Some("copy-a1".to_string()),
     status: Some(CommitSyncStatus::Created),
@@ -118,6 +136,7 @@ fn the_events_of_a_sync_build_the_rows_of_the_table() {
   };
   assert_eq!(auth.copies, [CommitSync::default(), copy]);
 
+  state.apply(copied("auth", "a2"));
   state.apply(synced("auth", "a2", CommitSyncStatus::Created));
   state.apply(branch_status("auth", BranchSyncStatus::Created));
   state.apply(SyncEvent::RemoteStatusUpdate(remote_status("auth", &[])));
@@ -147,6 +166,7 @@ fn a_quiet_resync_keeps_the_shown_state_and_a_changed_branch_starts_syncing() {
     (BranchStatus::Syncing, 0, &vec![CommitSync::default(); 2])
   );
   // the reused copies of the quiet resync don't count as progress: the row shows no progress
+  state.apply(copied("auth", "a1"));
   state.apply(synced("auth", "a1", CommitSyncStatus::Created));
   assert_eq!(state.branch("auth"), Some(&shown));
 

@@ -338,7 +338,12 @@ pub enum SyncEvent {
   /// Sent once right after `BranchesGrouped`, also empty, so the plan clears: the fixups of the commits ahead of the
   /// baseline and their targets, as a squash plans them (`history_rewrite::autosquash::plan_autosquash`)
   Fixups { plan: rewrite::AutosquashPlan },
-  /// Sent when a commit is successfully cherry-picked
+  /// Sent as a commit is copied, for the progress of its branch: its copy (`CommitSynced`) is told once other git
+  /// processes read it, after the writer of the branch ended
+  #[serde(rename_all = "camelCase")]
+  CommitCopied { branch_name: String, commit_hash: String },
+  /// Sent when a commit is successfully cherry-picked, once its copy is readable by other git processes: when the
+  /// branch is built, or before the commit that failed it
   #[serde(rename_all = "camelCase")]
   CommitSynced {
     branch_name: String,

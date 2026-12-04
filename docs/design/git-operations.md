@@ -3784,7 +3784,14 @@ branches and the tips from the report (`SyncOutput::report`), so a command that 
    object cache remembers the view: see `conflict_info` in "Object cache") and when
    the branch is built, before its head goes to the branches built on it. Its ref is reset before `done`, so the
    commits are on no ref until the sync's transaction moves the branch, as with `commit-tree`; a chain dropped on an
-   error still ends `fast-import` with `done`, which would otherwise leave a crash report in the git directory.
+   error still ends `fast-import` with `done`, which would otherwise leave a crash report in the git directory. So
+   the sync tells a copy (`CommitSynced`) only once the writer ended (`ToldCopies` of `branch_processor.rs`): the row
+   counts each commit in its progress as it is copied (`CommitCopied`), and takes the copies of a branch once it is
+   built, or before the commit that failed it. The session asks about the tip a row shows at once (the review check of Patronus runs a `git log` of it, a
+   window the files of a copy), and a copy told while it was still in the stream of `fast-import` was a bad object to
+   that `git log`: its readiness stayed unavailable through the end of the sync, whose tip was the same, and a Safe
+   Push queued behind the sync asked to confirm instead of starting
+   (`a_copy_is_told_once_another_git_process_reads_it`).
 
    **A conflicting branch keeps its copies before the conflict** (`crates/sync-core/src/conflict_chain.rs`). When
    commit k of a branch conflicts, the branch keeps its last good tip (an older build: the report names the branch in

@@ -513,6 +513,8 @@ impl TableState {
       }
       SyncEvent::UnassignedCommits { commits } => self.parts.sections.unassigned = commits,
       SyncEvent::Fixups { plan } => self.parts.sections.fixups = plan,
+      SyncEvent::CommitCopied { branch_name, commit_hash } => self.update_commit(&branch_name, &commit_hash, |branch, _| count_processed(&mut branch.sync)),
+      // told once the copy is readable (the sync's `ToldCopies`): the session asks about the tip a row shows at once
       SyncEvent::CommitSynced {
         branch_name,
         commit_hash,
@@ -520,7 +522,6 @@ impl TableState {
         status,
         resolved,
       } => self.update_commit(&branch_name, &commit_hash, |branch, index| {
-        count_processed(&mut branch.sync);
         let commit = &mut branch.copies[index];
         commit.hash = Some(new_hash);
         commit.status = Some(status);

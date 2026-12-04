@@ -3,7 +3,7 @@ use crate::commit_owners::CommitOwners;
 use crate::sync::{SyncOptions, sync_branches};
 use domain_types::commit::Commit;
 use domain_types::rewrite::{AutosquashScope, CommitReword, RewordText};
-use domain_types::{BranchError, BranchSyncStatus, CommitSyncStatus, SyncEvent};
+use domain_types::{BranchError, BranchSyncStatus, CommitSyncStatus, ProgressReporter, SyncEvent};
 use git_executor::git_command_executor::GitCommandExecutor;
 use git_ops::commit_list::get_commit_list;
 use git_ops::commit_signing::Signing;
@@ -19,6 +19,7 @@ use history_rewrite::reword::reword_core;
 use pretty_assertions::assert_eq;
 use std::collections::BTreeMap;
 use std::collections::HashMap;
+use std::sync::{Mutex, PoisonError};
 use test_utils::git_test_utils::{TestRepo, append_config};
 use test_utils::history::{HistoryCommit, one_file_each};
 use test_utils::sync_fixtures::TestReporter;
@@ -91,7 +92,7 @@ fn grouped_commits(test_repo: &TestRepo, branch: &str) -> Vec<Commit> {
 }
 
 /// The context of a sync of the `test` branches against `master`, with the virtual branches as they are now
-fn sync_context(test_repo: &TestRepo, progress: TestReporter) -> BranchSyncContext<TestReporter> {
+fn sync_context<P: ProgressReporter>(test_repo: &TestRepo, progress: P) -> BranchSyncContext<P> {
   BranchSyncContext {
     repository_path: repo_path(test_repo).to_string(),
     branch_prefix: "test".to_string(),
@@ -185,6 +186,41 @@ fn a_child_finished_before_its_parent_excludes_the_parent_by_the_head_it_was_bui
   let (unpushed, auth) = finish_login_first(&test_repo, &initial);
   assert_ne!(test_repo.rev_parse("test/virtual/auth").unwrap(), auth.head, "the parent's ref is stale");
   assert_eq!(unpushed, [test_repo.rev_parse("test/virtual/login").unwrap()]);
+}
+
+/// A progress that asks another git process for each copy it is told of, as it is told: whether the copy is readable then
+struct ReadableCopies {
+  repository: String,
+  told: Mutex<Vec<(String, bool)>>,
+}
+
+impl ProgressReporter for ReadableCopies {
+  fn send(&self, event: SyncEvent) -> anyhow::Result<()> {
+    if let SyncEvent::CommitSynced { new_hash, .. } = event {
+      let readable = GitCommandExecutor::new().cmd(&["cat-file", "-e", &new_hash], &self.repository).status()?.code == 0;
+      self.told.lock().unwrap_or_else(PoisonError::into_inner).push((new_hash, readable));
+    }
+    Ok(())
+  }
+}
+
+/// The copies of a branch are told once its chain wrote them: the session asks about a tip at once (the review check of
+/// Patronus reads its commits), and a copy still in the stream of `fast-import` is a bad object to every other process
+#[test]
+fn a_copy_is_told_once_another_git_process_reads_it() {
+  let (test_repo, [initial, _, _]) = TestRepo::with_commits(&one_file_each([INITIAL, LOGIN, LOGOUT]));
+  let progress = ReadableCopies {
+    repository: repo_path(&test_repo).to_string(),
+    told: Mutex::new(Vec::new()),
+  };
+  let context = sync_context(&test_repo, progress);
+  let BuildOutcome::Built(built) = build_branch(&context, job(&test_repo, "auth", &initial, false)).unwrap() else {
+    panic!("auth is built");
+  };
+
+  let told = context.progress.told.lock().unwrap().clone();
+  assert_eq!(told.iter().map(|(copy, _)| copy.as_str()).collect::<Vec<_>>(), built.built.ids, "every copy is told");
+  assert_eq!(told.iter().filter(|(_, readable)| !readable).count(), 0, "a copy told before it is readable: {told:?}");
 }
 
 /// The last status `progress` got for `branch`, with its error message

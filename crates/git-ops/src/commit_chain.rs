@@ -8,7 +8,8 @@
 //!   the message completed with a newline), so a commit copied again has the id it had.
 //!
 //! The commits of the writer are readable by other git processes only after `flush`. The chain flushes before a
-//! conflict is analysed and at `finish`, before the branch's head goes to the branches built on it. The writer's
+//! conflict is analysed and at `finish`, before the branch's head goes to the branches built on it; an id it answered
+//! goes nowhere another process reads it before then (the sync tells its copies after the flush, `ToldCopies`). The writer's
 //! commits stay on no ref: the sync's ref transaction makes them reachable, as it did the commits of `commit-tree`.
 //! Each chain writes on a temporary ref of its own (`unique_temp_ref`): the branches of a sync build in parallel, and
 //! the app's sync, `brd sync` and the trial builds of `brd check` run at the same time. A `checkpoint` (a resolve by
