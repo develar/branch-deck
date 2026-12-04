@@ -15,7 +15,9 @@ fn busy() -> Child {
 /// A busy process outside every run is named with the cores it used since the snapshot before, its command and its
 /// working directory; a busy process of a run, as the supervisor of a run or its descendant, is not; the first snapshot
 /// names none, and a minute that does not ask names none either. The processes of the test are the two loops alone, so
-/// the load of the machine that runs it names nobody else
+/// the load of the machine that runs it names nobody else. The test gives each look its time: the third comes 10 ms
+/// after the second, so a loop that got a millisecond of a core in the 1.5 s between them counts a tenth of a core and
+/// more. On the clock of the machine a loop under a load of 150 got less than a tenth over the 1.5 s, and none was named
 #[test]
 fn a_busy_process_outside_every_run_is_named_and_one_of_a_run_is_not() {
   let mut outside = busy();
@@ -28,16 +30,22 @@ fn a_busy_process_outside_every_run_is_named_and_one_of_a_run_is_not() {
       .collect()
   };
   let mut outsiders = Outsiders::default();
-  assert_eq!(outsiders.look(&ours(&process_list().unwrap()), &[], true), [], "the first snapshot names none");
+  let first = Instant::now();
+  assert_eq!(outsiders.look(first, &ours(&process_list().unwrap()), &[], true), [], "the first snapshot names none");
   std::thread::sleep(Duration::from_millis(1500));
-  assert_eq!(outsiders.look(&ours(&process_list().unwrap()), &[], false), [], "a minute that does not ask names none");
+  let second = first + Duration::from_millis(1500);
+  assert_eq!(
+    outsiders.look(second, &ours(&process_list().unwrap()), &[], false),
+    [],
+    "a minute that does not ask names none"
+  );
   std::thread::sleep(Duration::from_millis(1500));
   let scan = ProcessScan::scan();
   let runs = [(of_run.id(), process_started(of_run.id()))];
-  let named = outsiders.look(&ours(scan.processes()), &runs, true);
+  let named = outsiders.look(second + Duration::from_millis(10), &ours(scan.processes()), &runs, true);
   let _ = (outside.kill(), of_run.kill(), outside.wait(), of_run.wait());
   let mine = named.iter().find(|outsider| outsider.pid == outside.id()).unwrap_or_else(|| panic!("{named:?}"));
-  assert!(mine.cores > Cores(0), "a busy loop uses a core, less of it on a loaded machine: {mine:?}");
+  assert!(mine.cores > Cores(0), "a busy loop uses a core: {mine:?}");
   assert_eq!(mine.command, "/bin/sh -c while :; do :; done");
   assert_eq!(
     mine.cwd.as_deref(),

@@ -187,7 +187,7 @@ fn note(home: &Home, cores: u32, now_ms: u64, busy: Option<MinuteBusy>, outsider
   };
   // the supervisors every minute, so the snapshot before knows the processes of the runs that ended since
   let runs = run_processes(home, name);
-  minute.outsiders = outsiders.look(&processes, &runs, name);
+  minute.outsiders = outsiders.look(Instant::now(), &processes, &runs, name);
   match append(&history, &minute) {
     Ok(true) => Ok(()),
     Ok(false) => Err(Failure::Full(day_of(minute.at_ms))),

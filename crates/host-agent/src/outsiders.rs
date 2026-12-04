@@ -47,12 +47,12 @@ pub(crate) struct Outsiders {
 }
 
 impl Outsiders {
-  /// A new snapshot of `processes`, and, with `name` set, the processes that used the most cores since the snapshot
-  /// before, at most `OUTSIDERS`, each from a tenth of a core up, outside the processes of `runs` (each a process of a
-  /// run, its pid and start: a supervisor, a Bazel server of a lent slot) and their descendants. The first snapshot
-  /// names none
-  pub(crate) fn look(&mut self, processes: &[ProcessInfo], runs: &[(u32, Option<u64>)], name: bool) -> Vec<Outsider> {
-    let now = Instant::now();
+  /// A new snapshot of `processes` at `now`, and, with `name` set, the processes that used the most cores since the
+  /// snapshot before, at most `OUTSIDERS`, each from a tenth of a core up, outside the processes of `runs` (each a
+  /// process of a run, its pid and start: a supervisor, a Bazel server of a lent slot) and their descendants. The first
+  /// snapshot names none. The series passes the time of the scan; a test passes its own, so the cores of a process do
+  /// not depend on the share of a core that the load of the machine leaves it
+  pub(crate) fn look(&mut self, now: Instant, processes: &[ProcessInfo], runs: &[(u32, Option<u64>)], name: bool) -> Vec<Outsider> {
     let of_runs = descendants(processes, runs);
     let snapshot: Snapshot = processes
       .iter()
