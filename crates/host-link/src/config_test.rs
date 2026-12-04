@@ -288,6 +288,7 @@ fn the_host_table_of_this_repository_parses() {
     "e2e",
     "e2e-up",
     "e2e:webkit",
+    "e2e:affected",
     "test",
     "lint:backend",
     "fix:backend",
