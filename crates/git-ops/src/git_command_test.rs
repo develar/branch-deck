@@ -59,15 +59,21 @@ fn test_execute_command_lines_performance() {
 #[test]
 fn test_large_stdin_and_stdout_do_not_deadlock() {
   let repo = TestRepo::new();
-  let head = repo.create_commit("Commit", "file.txt", "content");
   let git_executor = GitCommandExecutor::new();
 
-  // Input and output are both far larger than a pipe buffer: stdin must be written while stdout is drained
-  let input = format!("{head}\n").repeat(50_000);
+  // Input and output are both far larger than a pipe buffer: stdin must be written while stdout is drained. The empty
+  // tree, which git knows without a look into the object store (a commit of the test was a loose object, its file
+  // opened and read once per line, 50,000 times), and `--buffer`, as `cat_file_batch` asks it: git writes its output
+  // in blocks, where it flushed every line. The test took 9.7 s of a run at load 190, nearly all of it in the kernel
+  let input = format!("{EMPTY_TREE}\n").repeat(50_000);
   let output = git_executor
-    .cmd(&["cat-file", "--batch-check"], repo.path().to_str().unwrap())
+    .cmd(&["cat-file", "--batch-check", "--buffer"], repo.path().to_str().unwrap())
     .stdin(input.as_bytes())
     .text()
     .unwrap();
   assert_eq!(output.lines().count(), 50_000);
+  assert_eq!(output.lines().next(), Some(format!("{EMPTY_TREE} tree 0").as_str()));
 }
+
+/// The id of the empty tree
+const EMPTY_TREE: &str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";

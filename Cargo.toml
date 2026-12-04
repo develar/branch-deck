@@ -241,6 +241,20 @@ opt-level = 1
 [profile.dev.package.sha2]
 opt-level = 3
 
+# The export of the TypeScript bindings (`bindings_test.rs` of src-tauri) validates every type's serde attributes
+# (`specta_serde::validate`): unoptimized, 1.08 s of CPU, at opt-level 3 0.18 s
+[profile.dev.package.specta]
+opt-level = 3
+
+[profile.dev.package.specta-serde]
+opt-level = 3
+
+[profile.dev.package.specta-typescript]
+opt-level = 3
+
+[profile.dev.package.tauri-specta]
+opt-level = 3
+
 [profile.release]
 codegen-units = 1 # Allows LLVM to perform better optimization
 lto = true # Enables link-time-optimizations

@@ -70,12 +70,17 @@ fn with_command_names(bindings: &str) -> String {
   named
 }
 
+/// `src/lib/bindings.ts`, the bindings the page imports
+fn committed_bindings() -> &'static Path {
+  Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../src/lib/bindings.ts"))
+}
+
 /// The committed `src/lib/bindings.ts` must be what the export writes, and the export must accept every type (a
 /// `skip_serializing_if` without a phased export panics). With `UPDATE_BINDINGS` set, the test writes the file instead:
 /// the export goes to a temporary file beside it, then a rename, so a failed export leaves the committed file whole
 #[test]
 fn the_bindings_are_what_the_export_writes() {
-  let committed_path = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../src/lib/bindings.ts"));
+  let committed_path = committed_bindings();
 
   if std::env::var_os("UPDATE_BINDINGS").is_some() {
     let exported = tempfile::Builder::new()
@@ -105,13 +110,12 @@ fn the_bindings_are_what_the_export_writes() {
 
 /// Every command of the bindings answers a `Result` (`typedError`): its failed call is its error answer, so no call of
 /// the page rejects and none needs a catch; a command that answered its value as it is rejected as its call failed (the
-/// IPC of the E2E bridge or the Air shim, a refusal of Tauri), an unhandled rejection wherever the page voided it
+/// IPC of the E2E bridge or the Air shim, a refusal of Tauri), an unhandled rejection wherever the page voided it. It
+/// reads the committed bindings: `the_bindings_are_what_the_export_writes` holds them to the export, so a second export
+/// would check the same text
 #[test]
 fn every_command_of_the_bindings_answers_a_result() {
-  let dir = tempfile::tempdir().unwrap();
-  let exported_path = dir.path().join("bindings.ts");
-  export_bindings(&exported_path);
-  let exported = std::fs::read_to_string(&exported_path).unwrap();
+  let exported = std::fs::read_to_string(committed_bindings()).unwrap();
   let start = exported.find("export const commands = {").expect("the bindings export their commands");
   let end = start + exported[start..].find("\n};").expect("the commands end");
   // an entry is one line, `\t<name>: (<arguments>) => <call>`, after its doc comment
