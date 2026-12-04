@@ -777,13 +777,16 @@ pub fn branch<'a>(output: &'a Value, name: &str) -> &'a Value {
     .unwrap_or_else(|| panic!("no {name} in {output}"))
 }
 
-/// HEAD, the refs, the local config, the index and the working tree status: what a read-only command must not change
+/// HEAD, the refs, the local config, the index and the working tree status: what a read-only command must not change.
+/// Three processes: HEAD's commit and its branch in one `rev-parse`, the local config and the index as their files
+/// (a write of either changes its file), where a check was five, and a test of every read-only command checks 49 times
 pub fn writable_state(repo: &TestRepo) -> (String, String, String, Vec<u8>, String) {
+  let dot_git = repo.path().join(".git");
   (
-    format!("{}{}", git(repo, &["symbolic-ref", "HEAD"]), git(repo, &["rev-parse", "HEAD"])),
+    git(repo, &["rev-parse", "HEAD", "--symbolic-full-name", "HEAD"]),
     git(repo, &["for-each-ref", "--format=%(refname) %(objectname)"]),
-    git(repo, &["config", "--local", "--list"]),
-    std::fs::read(repo.path().join(".git/index")).unwrap(),
+    std::fs::read_to_string(dot_git.join("config")).unwrap(),
+    std::fs::read(dot_git.join("index")).unwrap(),
     git(repo, &["status", "--porcelain=v1", "-z", "--untracked-files=all"]),
   )
 }

@@ -30,14 +30,20 @@ machine.
   env)` commits what a test staged itself.
 - **A history is two**: `TestRepo::with_history` (a new repository) and `commit_history` (on top of a branch) write
   any number of commits with one `git fast-import` and check HEAD out with one `read-tree` (`test_utils::history`):
-  the commits `add` and `commit` would write, the same ids at the same times. `with_commits` and `commits_on` take an
+  the commits `add` and `commit` would write, the same ids at the same times. Its objects stay in the pack of the
+  `fast-import` (`fastimport.unpackLimit=0`): below git's limit of 100 objects, which no fixture reaches, git started
+  an `unpack-objects` to write them loose, a third process of every history (the code under test keeps git's limit,
+  [Git Operations](../design/git-operations.md)). `with_commits` and `commits_on` take an
   array and give the ids back as one (`let (repo, [base, fix]) = TestRepo::with_commits(&[…])`), `one_file_each`
   writes the array of commits of one file each; a `HistoryCommit` is `by` another author and `deleting` paths, as a
   `git rm` before it. `RepoTemplate::build` writes a template so: its
   commits, its stores and `origin/master` in one stream; another ref at the root, as `main` of `setup_test_repos`, is a
-  `reset_to_root` of the stream, a ref at a later commit (a baseline moved between two commits) a `reset_at`. A test of
-  100 commits went 203 → 5 processes. A commit between two steps of a test (a peer's commit during a resolve session,
-  the commit after a sync) stays a commit.
+  `reset_to_root` of the stream, a ref at a later commit (a baseline moved between two commits) a `reset_at`. Its
+  remote (`add_bare_origin_at` of `test_utils::remote_git`) is an `init`, a `pack-objects` of what a push of
+  `origin/master` sends into the pack directory of the remote and an `update-ref` there: a push was six processes
+  (itself, `receive-pack`, the client's `pack-objects`, `unpack-objects`, the connectivity `rev-list` and its
+  `for-each-ref`), a template 12 → 6. A test of 100 commits went 203 → 5 processes. A commit between two steps of a
+  test (a peer's commit during a resolve session, the commit after a sync) stays a commit.
 - **A rename in case only is a tree in full**: under `core.ignoreCase` (macOS, Windows) `fast-import` takes a path of
   another case for the one of the parent, so `D dir/Foo.kt` and `M dir/foo.kt` keep the old name; such a commit starts
   with `deleteall` and lists every path (`repo_with_case_renames` of `crates/git-ops/src/worktree_update_test.rs`), or

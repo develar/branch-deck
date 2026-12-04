@@ -30,16 +30,35 @@ pub fn bare_origin(repo_path: &Path) -> PathBuf {
 
 /// Gives the repository at `repo_path` its remote, as a clone leaves it: a bare repository at [`BARE_ORIGIN`] whose
 /// `branch` is the commit of `refs/remotes/origin/<branch>`, and `origin` with the usual fetch refspec; its
-/// `post-receive` hook logs the pushes it takes after that ([`PUSH_LOG`]). Two processes, an `init` and a `push`
+/// `post-receive` hook logs the pushes it takes after that ([`PUSH_LOG`]). A `rev-parse` of the commit, then
+/// [`add_bare_origin_at`]
 ///
 /// # Errors
-/// When git cannot create the bare repository or push the branch into it
+/// When git cannot create the bare repository or write the branch into it
 pub fn add_bare_origin(repo_path: &Path, branch: &str) -> Result<()> {
+  let tip = run(
+    repo_path,
+    &["rev-parse", "--verify", "--end-of-options", &format!("refs/remotes/origin/{branch}^{{commit}}")],
+  )?;
+  add_bare_origin_at(repo_path, branch, tip.trim())
+}
+
+/// [`add_bare_origin`] of the commit `tip` of `refs/remotes/origin/<branch>`: three processes, an `init`, a
+/// `pack-objects` of what a push of `tip` sends to the empty remote (the objects `tip` reaches, written into the pack
+/// directory of the remote) and an `update-ref` of `branch` there. A `push` was six: itself, `receive-pack`, the
+/// `pack-objects` of the client, the `unpack-objects` of a small pack, the connectivity `rev-list` and a `for-each-ref`
+///
+/// # Errors
+/// When git cannot create the bare repository or write the branch into it
+pub fn add_bare_origin_at(repo_path: &Path, branch: &str, tip: &str) -> Result<()> {
   run(repo_path, &["init", "-q", "--bare", &format!("--initial-branch={branch}"), "--template=", BARE_ORIGIN])?;
   let bare = bare_origin(repo_path);
   disable_background_maintenance(&bare);
-  // by URL: no remote-tracking ref moves
-  run(repo_path, &["push", "-q", BARE_ORIGIN, &format!("refs/remotes/origin/{branch}:refs/heads/{branch}")])?;
+  let pack = bare.join("objects/pack/pack");
+  let pack = pack.to_str().context("a path of UTF-8")?;
+  run_with_input(repo_path, &["pack-objects", "--revs", "--quiet", pack], &format!("{tip}\n"))?;
+  // no remote-tracking ref moves, as a push by URL leaves them
+  run(&bare, &["update-ref", &format!("refs/heads/{branch}"), tip])?;
   // git runs the hook in the bare repository, after the refs moved: a refused push logs nothing. One write per push,
   // so two pushes at once don't interleave their lines
   receive_hook(
@@ -286,6 +305,22 @@ fn existing_origin(repo_path: &Path) -> Result<PathBuf> {
   let origin = bare_origin(repo_path);
   ensure!(origin.is_dir(), "the repository at {} has no remote of its own ({BARE_ORIGIN})", repo_path.display());
   Ok(origin)
+}
+
+/// `git <args>` in `dir` with `input` on its stdin: its stdout
+fn run_with_input(dir: &Path, args: &[&str], input: &str) -> Result<String> {
+  let mut child = git_command()
+    .args(args)
+    .current_dir(dir)
+    .stdin(Stdio::piped())
+    .stdout(Stdio::piped())
+    .stderr(Stdio::piped())
+    .spawn()
+    .with_context(|| format!("cannot start git {}", args.join(" ")))?;
+  child.stdin.take().context("piped stdin")?.write_all(input.as_bytes())?;
+  let output = child.wait_with_output()?;
+  ensure!(output.status.success(), "git {} failed: {}", args.join(" "), String::from_utf8_lossy(&output.stderr));
+  Ok(String::from_utf8(output.stdout)?)
 }
 
 /// `git <args>` in `dir`: its stdout

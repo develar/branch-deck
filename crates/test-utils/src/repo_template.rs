@@ -1,13 +1,13 @@
 use crate::git_test_utils::{NO_BACKGROUND_MAINTENANCE, append_config, git_command};
 use crate::history::{HistoryCommit, HistoryStream};
-use crate::remote_git::add_bare_origin;
+use crate::remote_git::add_bare_origin_at;
 use anyhow::Result;
 use std::fs;
 use std::path::Path;
 
 /// A builder for creating test repository templates
 pub struct RepoTemplate {
-  #[expect(dead_code, reason = "names the template where it is built, for the reader; nothing reads it")]
+  /// Names the template where it is built, and in the error of a template without a first commit
   name: String,
   branch_prefix: Option<String>,
   /// Other git config, e.g. `user.name`
@@ -147,10 +147,12 @@ impl RepoTemplate {
       lines.sort();
       history.root_commit(store_ref, message, file, &format!("{}\n", lines.join("\n")));
     }
-    history.write(output_path)?;
+    let ids = history.write(output_path)?;
 
-    // the remote a clone came from, its `master` at `origin/master`: a push reaches it, a fetch reads it
-    add_bare_origin(output_path, "master")
+    // the remote a clone came from, its `master` at `origin/master` (the first commit, `reset_to_root`): a push reaches
+    // it, a fetch reads it
+    let root = ids.iter().flatten().next().ok_or_else(|| anyhow::anyhow!("the template {} has no commit", self.name))?;
+    add_bare_origin_at(output_path, "master", root)
   }
 }
 

@@ -23,18 +23,21 @@ use pretty_assertions::assert_eq;
 use std::time::{Duration, Instant};
 use test_log::test;
 use test_utils::git_test_utils::TestRepo;
+use test_utils::history::one_file_each;
 use test_utils::sync_fixtures::TestReporter;
 use test_utils::wrapped_git::WrappedGit;
 
 /// Commits of `alpha` and `beta`, a fixup of the first one, their virtual branches built by a sync (an unapply checks
 /// the copies of beta before the lock), and an uncommitted change of `a2.txt`; returns `[a1, b1, a2, fixup]`
 fn repo() -> (TestRepo, [String; 4]) {
-  let repo = TestRepo::new();
-  repo.create_commit("Initial commit", "README.md", "readme\n");
-  let a1 = repo.create_commit("(alpha) A1", "a1.txt", "a1\n");
-  let b1 = repo.create_commit("(beta) B1", "b1.txt", "b1\n");
-  let a2 = repo.create_commit("(alpha) A2", "a2.txt", "a2\n");
-  let fixup = repo.create_commit("fixup! (alpha) A1", "a1.txt", "a1 fixed\n");
+  // one history: two processes, where a commit each was ten
+  let (repo, [_, a1, b1, a2, fixup]) = TestRepo::with_commits(&one_file_each([
+    ("Initial commit", "README.md", "readme\n"),
+    ("(alpha) A1", "a1.txt", "a1\n"),
+    ("(beta) B1", "b1.txt", "b1\n"),
+    ("(alpha) A2", "a2.txt", "a2\n"),
+    ("fixup! (alpha) A1", "a1.txt", "a1 fixed\n"),
+  ]));
   tokio::runtime::Runtime::new()
     .unwrap()
     .block_on(sync_branches(repo.git_executor(), &path(&repo), "test-user", TestReporter::new(), SyncOptions::default()))

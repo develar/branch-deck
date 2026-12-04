@@ -215,7 +215,10 @@ impl HistoryStream {
   }
 
   /// Writes the stream into the repository at `repo_path` (one `fast-import`), then the index and the working tree of
-  /// HEAD (one `read-tree -u --reset`); the ids of the commits of `commit`, `None` for one that changed nothing
+  /// HEAD (one `read-tree -u --reset`); the ids of the commits of `commit`, `None` for one that changed nothing. The
+  /// objects stay in the pack `fast-import` writes (`fastimport.unpackLimit=0`): below git's limit of 100 objects, the
+  /// size of every history of a fixture, `fast-import` started an `unpack-objects` to write them loose, a third process
+  /// of each history. The code under test keeps git's limit (docs/design/git-operations.md)
   ///
   /// # Errors
   /// When git refuses the stream or the checkout
@@ -223,7 +226,7 @@ impl HistoryStream {
     let marks_file = tempfile::NamedTempFile::new()?;
     let export = format!("--export-marks={}", marks_file.path().display());
     let mut child = git_command()
-      .args(["fast-import", "--quiet", "--done", "--date-format=raw", &export])
+      .args(["-c", "fastimport.unpackLimit=0", "fast-import", "--quiet", "--done", "--date-format=raw", &export])
       .current_dir(repo_path)
       .stdin(Stdio::piped())
       .stdout(Stdio::null())
