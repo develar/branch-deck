@@ -1409,3 +1409,65 @@ async fn a_branch_behind_the_fetched_baseline_is_not_on_an_older_base() {
   assert_eq!(status.action, PushAction::UpToDate, "the remote has the commits by content");
   assert!(!status.older_base, "the branch is behind the fetched baseline");
 }
+
+/// A branch the sync built without a remote branch takes no walk: its unpushed commits are the commits the sync built,
+/// and the user's are counted by author as a walk counts them. The status is the one the walk of a push outside the
+/// sync tells, a stacked branch without its parent's commits
+#[test(tokio::test)]
+async fn a_branch_the_sync_built_without_a_remote_branch_has_the_status_of_its_walk() {
+  let scenario = TestScenario::new();
+  scenario.setup_development_branch();
+  let mine = scenario.identity();
+  let theirs = "Other Author <other@example.com>";
+  scenario.local_repo.commits_on(
+    "refs/heads/development",
+    &[
+      HistoryCommit::new("(auth) Add the token", &[("auth.rs", "// token")]).by(&mine),
+      HistoryCommit::new("(auth) Check the token", &[("check.rs", "// check")]).by(theirs),
+      HistoryCommit::new("(auth/login) Add the form", &[("login.rs", "// form")]).by(&mine),
+    ],
+  );
+  let git = GitCommandExecutor::new().with_process_stats("sync");
+
+  let progress = TestReporter::new();
+  sync_branches(
+    &git,
+    scenario.local_repo.path().to_str().unwrap(),
+    "user",
+    progress.clone(),
+    options_with_strategy(DetectionStrategy::Rebase),
+  )
+  .await
+  .unwrap();
+  let events = progress.get_events();
+
+  assert_eq!(
+    git.process_stats().unwrap().by_command().get("rev-list"),
+    None,
+    "no walk of a branch without a remote branch"
+  );
+  let path = scenario.local_repo.path().to_str().unwrap();
+  let walked = |name: &str, parent: Option<StackParent<'_>>| {
+    compute_remote_status_for_branch(
+      &scenario.git_executor,
+      path,
+      "origin",
+      &format!("user/virtual/{name}"),
+      name,
+      Some(&scenario.user_email),
+      "origin/main",
+      parent,
+    )
+    .unwrap()
+  };
+  let auth = synced_status(&events, "auth");
+  assert_eq!((auth.unpushed_commits.len(), auth.my_unpushed_count, auth.remote_exists), (2, 1, false));
+  assert_eq!(auth, walked("auth", None));
+  let parent = StackParent {
+    base: "user/virtual/auth",
+    ancestors: AncestorCommits::ReadWhenNeeded,
+  };
+  let login = synced_status(&events, "login");
+  assert_eq!((login.unpushed_commits.len(), login.my_unpushed_count), (1, 1), "the parent's commits are not the child's");
+  assert_eq!(login, walked("login", Some(parent)));
+}

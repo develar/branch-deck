@@ -5,7 +5,7 @@
 
 use crate::commit_owners::CommitOwners;
 use crate::conflict_chain::{ChainMemo, ConflictChain, conflict_ref};
-use crate::remote_status::{AncestorCommits, RemoteStatusMemo, StackParent, compute_remote_status_for_branch};
+use crate::remote_status::{AncestorCommits, BuiltCommits, RemoteStatusMemo, StackParent, compute_remote_status_for_branch};
 use anyhow::Result;
 use domain_types::branch_names::to_final_branch_name;
 use domain_types::commit::{Commit, NoteResolution};
@@ -141,6 +141,9 @@ pub struct BuiltBranch {
   parent_head: Option<String>,
   /// The generated files the words merged in its copies, oldest first (`regenerate`)
   merges: Vec<CopyMerge>,
+  /// Its commits above what it is built on, oldest first, `head` the last: the unpushed commits of a branch without a
+  /// remote branch, so its remote status walks nothing (`RemoteStatusMemo::status_of_built`)
+  built: BuiltCommits,
 }
 
 impl BuiltBranch {
@@ -419,6 +422,10 @@ pub fn build_branch<P: ProgressReporter>(ctx: &BranchSyncContext<P>, job: Branch
     BranchSyncStatus::Unchanged
   };
 
+  let built = BuiltCommits {
+    ids: copies.into_iter().map(|(id, _)| id).collect(),
+    mine: count_mine(&commits, my_email.as_deref()),
+  };
   let parent_head = on_parent.then_some(base_commit);
   let stack_note = parent_head
     .as_ref()
@@ -435,7 +442,15 @@ pub fn build_branch<P: ProgressReporter>(ctx: &BranchSyncContext<P>, job: Branch
     my_email,
     parent_head,
     merges,
+    built,
   })))
+}
+
+/// How many of `commits` `my_email` authored, as the walk of a remote status counts them (`%ae`, case aside): a copy
+/// keeps the author of its original
+fn count_mine(commits: &[Commit], my_email: Option<&str>) -> u32 {
+  let Some(my_email) = my_email else { return 0 };
+  u32::try_from(commits.iter().filter(|commit| commit.author_email.eq_ignore_ascii_case(my_email)).count()).unwrap_or(u32::MAX)
 }
 
 /// The notes a branch leaves for the sync to write, and where its ref is after its finish
@@ -471,6 +486,7 @@ pub fn finish_branch<P: ProgressReporter>(ctx: &BranchSyncContext<P>, built: Bui
     my_email,
     parent_head,
     merges,
+    built,
   } = built;
   let git_executor = &ctx.git_executor;
   let repository_path = &ctx.repository_path;
@@ -514,7 +530,7 @@ pub fn finish_branch<P: ProgressReporter>(ctx: &BranchSyncContext<P>, built: Bui
   let remote_status = match &ctx.remote_statuses {
     // an unchanged branch whose remote and baseline did not move has the status of the previous sync, or of the object
     // cache
-    Some(statuses) => statuses.status(&full_branch_name, &branch_name, &head, my_email.as_deref(), parent),
+    Some(statuses) => statuses.status_of_built(&full_branch_name, &branch_name, &head, my_email.as_deref(), &built, parent),
     None => compute_remote_status_for_branch(
       git_executor,
       repository_path,

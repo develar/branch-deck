@@ -34,11 +34,12 @@ use domain_types::patronus::{
 };
 use domain_types::pull_request::{BranchRules, PullRequestAvailability, PullRequestsResult};
 use domain_types::session::{CachedModel, SyncReason};
+use domain_types::settings::GitBranchPrefix;
 use git_executor::git_command_executor::GitCommandExecutor;
 use object_cache::cache::ObjectCache;
 use patronus::service::PatronusService;
 use remote_facts::fact_sources::{FactSources, Read};
-use remote_facts::service_sources::{ServiceFactSources, ServiceHost};
+use remote_facts::service_sources::{ServiceFactSources, ServiceHost, target_with};
 use repository_model::branch_table::BranchTable;
 use repository_model::facts::Needs;
 use repository_model::moved_remote::{MovedRemoteAsk, fetch_in_session, skip_in_session};
@@ -50,6 +51,7 @@ use std::collections::HashSet;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
+use sync_core::config_snapshot::ConfigSnapshot;
 use sync_core::github_repository::GitHubRepository;
 use sync_core::patronus::PatronusRepository;
 use sync_core::sync::{IssueConfigSource, SyncOptions};
@@ -69,7 +71,11 @@ impl SessionEnvironment for TestSessionEnvironment {
   /// whose sync is the one held
   fn run_setup(&self, key: &SessionKey) -> anyhow::Result<RunSetup> {
     let state = self.state.upgrade().ok_or_else(|| anyhow::anyhow!("The test server stopped"))?;
-    let prefix = state.branch_prefix_now(&key.worktree)?;
+    // the config once for the run, as the app's run reads it: the prefix of its local config, and the sync takes it
+    let config = ConfigSnapshot::read(&self.git(key, &state.git_executor), &key.worktree)?;
+    let prefix = config.branch_prefix();
+    let local = if prefix.repository_scoped { prefix } else { GitBranchPrefix::default() };
+    let prefix = state.branch_prefix_of(&key.worktree, local)?;
     if prefix == key.prefix
       && let Some(host) = state.repository(&key.worktree).ok().and_then(|repository| repository.existing_remote())
     {
@@ -81,6 +87,7 @@ impl SessionEnvironment for TestSessionEnvironment {
         // `origin` is a path here: the fake Patronus says whether it knows the repository (the test seam of
         // `LandingRemote::patronus`)
         test_patronus: Some(space_of(&state, &key.worktree).ok().flatten().is_some()),
+        config: Some(config),
         lost_bindings: Some(&trial_check::lost_bindings::REPLAY_RULE),
         ..Default::default()
       },
@@ -140,7 +147,13 @@ impl SessionEnvironment for TestSessionEnvironment {
     if let Some(host) = host {
       tokio::runtime::Handle::current().block_on(host.pass_held(HeldAnswer::LandingNeeds));
     }
-    Ok(landing_needs_of(&state.git_executor, &ObjectCache::disabled(), &key.worktree, &key.prefix, landed)?)
+    Ok(landing_needs_of(
+      &self.git(key, &state.git_executor),
+      &ObjectCache::disabled(),
+      &key.worktree,
+      &key.prefix,
+      landed,
+    )?)
   }
 
   /// A test fails the view of the robots (`HeldAnswer::RepositoryView`) as it fails a read of the bridge
@@ -218,13 +231,14 @@ impl SessionEnvironment for TestSessionEnvironment {
   }
 
   /// The git of the test repository (`AppState::git_of`): a sync reads the `branchdeck.*` keys of its global config, as
-  /// Settings does, never the config of the machine that runs the tests
+  /// Settings does, never the config of the machine that runs the tests; with the git directories and the remotes the
+  /// server keeps, as the app's (`RepositoryStateCache::with_kept_facts`)
   fn git(&self, key: &SessionKey, git: &GitCommandExecutor) -> GitCommandExecutor {
-    self
-      .state
-      .upgrade()
-      .and_then(|state| state.repository(&key.worktree).ok().map(|repository| state.git_of(&repository.id)))
-      .unwrap_or_else(|| git.clone())
+    let Some(state) = self.state.upgrade() else {
+      return git.clone();
+    };
+    let test_git = state.repository(&key.worktree).ok().map(|repository| state.git_of(&repository.id));
+    state.repository_state.with_kept_facts(test_git.as_ref().unwrap_or(git), &key.worktree)
   }
 
   /// The plans the review windows of the repository asked, read ahead in the background as the app reads them
@@ -625,6 +639,19 @@ impl ServiceHost for TestServices {
       let path = key.worktree.clone();
       run_blocking(move || repository_state.github_repository(&git, &path)).await
     })
+  }
+
+  /// Of the upstream the server keeps while the config and `HEAD` stay as they are, as the app's (`RepositoryStateCache`)
+  fn target<'a>(&'a self, key: &'a SessionKey, baseline: &'a str) -> Read<'a, Result<String, ApiError>> {
+    let kept = self.state().and_then(|state| {
+      let git = state.repository(&key.worktree)?.context.git.clone();
+      Ok((git, state.repository_state.clone()))
+    });
+    let path = key.worktree.clone();
+    match kept {
+      Ok((git, repository_state)) => target_with(self, key, baseline, move |baseline, github| repository_state.target_branch(&git, &path, baseline, github)),
+      Err(error) => Box::pin(async move { Err(error) }),
+    }
   }
 
   fn object_cache<'a>(&'a self, _key: &'a SessionKey) -> Read<'a, ObjectCache> {

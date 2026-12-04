@@ -51,9 +51,18 @@ pub async fn resolve_branch_prefix(ctx: &AppContext, params: GetBranchPrefixPara
   .await
 }
 
-/// One `config --get-regexp` of the keys with their scopes, and the GitHub repository (`read_repository_config`)
+/// One `config --get-regexp` of the keys with their scopes, and the GitHub repository (`read_repository_config`), with
+/// the push URL of `origin` of the remotes the process keeps (`RepositoryStateCache::with_kept_facts`)
 #[instrument(skip(ctx))]
 pub async fn get_repository_config(ctx: &AppContext, params: GetRepositoryConfigParams) -> Result<RepositoryConfig, ApiError> {
-  let git = ctx.git.clone();
-  run_blocking(move || read_repository_config(&git, &params.repository_path)).await
+  let (git, repository_state) = (ctx.git.clone(), ctx.repository_state.clone());
+  run_blocking(move || {
+    let git = if params.repository_path.is_empty() {
+      git
+    } else {
+      repository_state.with_kept_facts(&git, &params.repository_path)
+    };
+    read_repository_config(&git, &params.repository_path)
+  })
+  .await
 }

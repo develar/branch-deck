@@ -16,7 +16,7 @@ use domain_types::review_request::{
   ClosedReviewsResult, LinkedAnswer, LinkedPullRequest, ReviewEntry, ReviewInvolvement, ReviewRequest, ReviewRequestsResult, ReviewSearch, ReviewsAnswer,
 };
 use git_ops::ownership::read_file_owners;
-use git_ops::revs::resolve_commit;
+use git_ops::revs::ref_tips;
 use github::fake_github::FakeAnswer;
 use github::fake_repository::{FakePull, reviewer_nodes};
 use patronus::client::PreMergeCheckResponse;
@@ -139,16 +139,31 @@ fn answer_for(git: &git_executor::git_command_executor::GitCommandExecutor, repo
   if let Some(answer) = pull_request.and_then(|number| answers.get(&format!("request:{number}"))) {
     return Ok(answer.clone());
   }
-  if !answers.is_empty() {
+  let target = body["targetBranch"].as_str().unwrap_or("master");
+  // the code owners of the target decide: its branch of origin, else the local one
+  let origin_target = format!("refs/remotes/origin/{target}");
+  let local_target = format!("refs/heads/{target}");
+  let branches: Vec<(String, &Value)> = if answers.is_empty() {
+    Vec::new()
+  } else {
     let prefix = crate::state::read_local_branch_prefix(git, repository_path)?.prefix;
-    for (key, answer) in answers.iter().filter(|(key, _)| !key.starts_with("request:")) {
-      let branch = key
-        .strip_prefix("stack:")
-        .map_or_else(|| format!("refs/heads/{prefix}/virtual/{key}"), |root| format!("refs/heads/{prefix}/stack/{root}"));
-      if resolve_commit(git, repository_path, &branch)?.as_deref() == Some(tip) {
-        return Ok(answer.clone());
-      }
-    }
+    answers
+      .iter()
+      .filter(|(key, _)| !key.starts_with("request:"))
+      .map(|(key, answer)| {
+        let branch = key
+          .strip_prefix("stack:")
+          .map_or_else(|| format!("refs/heads/{prefix}/virtual/{key}"), |root| format!("refs/heads/{prefix}/stack/{root}"));
+        (branch, answer)
+      })
+      .collect()
+  };
+  // the tips of the answered branches and of the target from one `for-each-ref`, not one `rev-parse` per ref
+  let mut names: Vec<&str> = branches.iter().map(|(branch, _)| branch.as_str()).collect();
+  names.extend([origin_target.as_str(), local_target.as_str()]);
+  let tips = ref_tips(git, repository_path, &names)?;
+  if let Some((_, answer)) = branches.iter().find(|(branch, _)| tips.get(branch).map(String::as_str) == Some(tip)) {
+    return Ok((*answer).clone());
   }
   let paths: Vec<String> = commits
     .iter()
@@ -157,12 +172,7 @@ fn answer_for(git: &git_executor::git_command_executor::GitCommandExecutor, repo
     .collect::<BTreeSet<_>>()
     .into_iter()
     .collect();
-  let target = body["targetBranch"].as_str().unwrap_or("master");
-  // the code owners of the target decide: its branch of origin, else the local one
-  let mut target_ref = format!("refs/remotes/origin/{target}");
-  if resolve_commit(git, repository_path, &target_ref)?.is_none() {
-    target_ref = format!("refs/heads/{target}");
-  }
+  let target_ref = if tips.contains_key(&origin_target) { origin_target } else { local_target };
   // as Patronus answers an ownership rule: one group per owner with the paths it owns
   let mut owners: BTreeMap<String, Vec<String>> = BTreeMap::new();
   for owner in read_file_owners(git, repository_path, &target_ref, &paths)? {

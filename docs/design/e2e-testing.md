@@ -782,7 +782,8 @@ log of the fake). No test answers a remote write in the page: the registry test 
   same `TestServices` and the host of the test repository (`TestHost` of `crates/test-server/src/host.rs`, the
   `AppHost` of its context): the list answers `notPatronus` while the repository is off Patronus and names the GitHub
   repository by the real `resolve_github_repository`; the start options need Space and the target branch of the
-  baseline (`required_target_branch`); the full failure of a robot has no `teamcity` CLI. A start, a restart and a cancel of a robot and a retarget
+  baseline (`required_target_branch`, of the upstream kept as the app keeps it while the config and `HEAD` stay as they
+  are, `RepositoryStateCache::target_branch`); the full failure of a robot has no `teamcity` CLI. A start, a restart and a cancel of a robot and a retarget
   are `execute` of the engine over the services of the test repository (`operations::engine::execute`, the start's
   landing gate without the object cache), their events on the stream of its channel; the held answers `start`,
   `restart` and `cancel` hold their `POST /robots`, `POST /robots/*/restart` and `PUT /robots/*/cancel` at the fake,

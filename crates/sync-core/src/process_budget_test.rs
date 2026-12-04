@@ -308,15 +308,7 @@ async fn a_sync_after_a_fold_below_a_branch_writes_only_the_folded_branch() {
     &git,
     &with_added_processes(
       &UNCHANGED_SYNC,
-      &[
-        ("fast-import", 2),
-        ("merge-tree", 2),
-        ("notes", 1),
-        ("rev-list", 1),
-        ("show-ref", 1),
-        ("update-ref", 1),
-        ("var", 1),
-      ],
+      &[("fast-import", 2), ("merge-tree", 2), ("notes", 1), ("show-ref", 1), ("update-ref", 1), ("var", 1)],
     ),
   );
 }
@@ -483,7 +475,7 @@ async fn a_first_sync_of_a_forking_stack() {
       ("merge-tree", 3),
       ("notes", 1),
       ("remote", 1),
-      ("rev-list", 4),
+      ("rev-list", 1),
       ("rev-parse", 1),
       ("show-ref", 2),
       ("symbolic-ref", 1),
@@ -654,7 +646,7 @@ async fn an_unchanged_sync_of_a_conflict_after_a_clean_commit() {
       ("merge-tree", 5),
       ("notes", 1),
       ("remote", 1),
-      ("rev-list", 4),
+      ("rev-list", 1),
       ("rev-parse", 1),
       ("show-ref", 1),
       ("symbolic-ref", 1),

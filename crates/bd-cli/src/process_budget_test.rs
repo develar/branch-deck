@@ -436,7 +436,8 @@ fn a_status_of_a_forking_stack() {
 /// (for the Space and the GitHub repository) from the remotes of the command, which the sync took (`remote -v`, one
 /// `remote` for both), and the GitHub repository from the sync's report (`SyncReport::github`: no Space settings of a
 /// remote off Patronus); besides the push only the size check of the files the push adds (`log` and `cat-file`; the limit
-/// is the sync's `config`). A dry run moves nothing, so it reads no witness of its plan: the tips and the leases are the
+/// is the sync's `config`; no remote status walk: the branches have no remote branch, their commits are the ones the
+/// sync built). A dry run moves nothing, so it reads no witness of its plan: the tips and the leases are the
 /// ones the plan was decided on
 #[test]
 fn a_push() {
@@ -471,7 +472,6 @@ fn a_push() {
       ("notes", 1),
       ("push", 1),
       ("remote", 1),
-      ("rev-list", 2),
       ("rev-parse", 1),
       ("show-ref", 1),
       ("symbolic-ref", 1),
@@ -2371,7 +2371,8 @@ fn a_land_by_a_push() {
   assert_processes(&context, &with_more(LAND_CHECK, &run));
 }
 
-/// What `brd land auth --dry-run` runs by a push (`a_land_check_by_a_push`): the sync, with the remotes of the command and
+/// What `brd land auth --dry-run` runs by a push (`a_land_check_by_a_push`): the sync (no walk for the status of auth,
+/// which has no remote branch: the commits it built are its unpushed ones), with the remotes of the command and
 /// their push URLs (`remote -v`), from which the push URL of `origin` for Space comes too, and the trial of the landing
 /// gate in the session of the sync's report (`log`, `cat-file`, and one `log` of the lost bindings); no Space settings of a remote off Patronus, no fetch, no
 /// check against the newest target: a push is its own
@@ -2384,7 +2385,6 @@ const LAND_CHECK: &[(&str, u32)] = &[
   ("merge-base", 1),
   ("notes", 1),
   ("remote", 1),
-  ("rev-list", 1),
   ("rev-parse", 1),
   ("show-ref", 1),
   ("symbolic-ref", 1),
@@ -2416,8 +2416,8 @@ fn a_safe_push_check_of_a_stacked_branch() {
 
 /// `brd safe-push auth --whole-stack --dry-run` of a stack that forks into form and side: what `a_safe_push_check` runs,
 /// with the sync of three stacked branches and their stack branch (one more `fast-import` and `update-ref` each for
-/// the second child and the stack branch, a remote status walk each, `rev-list`, and the notes of the stack,
-/// `show-ref`), and the review of the stack branch's commits; the stack, its stack branch and its remote status come
+/// the second child and the stack branch, and the notes of the stack, `show-ref`; a remote status walk, `rev-list`,
+/// only for the stack branch: the branches without a remote branch take the commits the sync built), and the review of the stack branch's commits; the stack, its stack branch and its remote status come
 /// from the sync's report, the text of its pull request from the descriptions the sync read: no trial build alone, no
 /// process of its own; the landing gate reads the names of the commits as `a_safe_push_check` does
 #[test]
@@ -2447,7 +2447,7 @@ fn a_safe_push_check_of_the_whole_stack() {
       ("merge-tree", 1),
       ("notes", 1),
       ("remote", 1),
-      ("rev-list", 4),
+      ("rev-list", 1),
       ("rev-parse", 1),
       ("show-ref", 2),
       ("symbolic-ref", 1),

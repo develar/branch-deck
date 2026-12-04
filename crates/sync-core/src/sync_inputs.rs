@@ -6,6 +6,7 @@
 use crate::issue_navigation::issue_navigation_config_path;
 use anyhow::{Result, anyhow};
 use git_executor::git_command_executor::GitCommandExecutor;
+use git_ops::revs::known_dirs;
 use git_ops::rewrite_guard::OPERATION_MARKERS;
 use history_rewrite::issue_groups::ISSUE_GROUPS_REF;
 use history_rewrite::needs::NEEDS_REF;
@@ -36,8 +37,9 @@ impl SyncInputs {
   }
 }
 
-/// The inputs of a sync of `branch_prefix`; two git processes and the stats of nine files, no object read, and a third
-/// process when HEAD's branch tracks another remote branch:
+/// The inputs of a sync of `branch_prefix`; two git processes and the stats of nine files, no object read, one process
+/// less when the executor knows the git directories (`git_ops::revs::with_repository_dirs`, the session's git of the app
+/// and the E2E server), and one more when HEAD's branch tracks another remote branch:
 /// - the local branches with the one HEAD is on (`%(HEAD)`): a commit, an amend, a switch, a rebase finished, but not
 ///   the virtual branches of the prefix, which the sync writes itself;
 /// - the `master` and `main` of every remote and the upstream of HEAD's branch (the baseline, moved by a fetch
@@ -52,8 +54,12 @@ impl SyncInputs {
 /// The working tree is not in it: the blocking paths of an update are read by the next sync.
 #[instrument(skip(git_executor))]
 pub fn read_sync_inputs(git_executor: &GitCommandExecutor, repository_path: &str, branch_prefix: &str) -> Result<SyncInputs> {
-  let dirs = git_executor.execute_command_lines(&["rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir"], repository_path)?;
-  let [git_dir, common_dir] = <[String; 2]>::try_from(dirs).map_err(|dirs| anyhow!("Unexpected rev-parse output: {dirs:?}"))?;
+  let [git_dir, common_dir] = if let Some(dirs) = known_dirs(git_executor, repository_path) {
+    [dirs.git_dir.clone(), dirs.git_common_dir.clone()]
+  } else {
+    let dirs = git_executor.execute_command_lines(&["rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir"], repository_path)?;
+    <[String; 2]>::try_from(dirs).map_err(|dirs| anyhow!("Unexpected rev-parse output: {dirs:?}"))?
+  };
   let own_branches = format!("--exclude=refs/heads/{branch_prefix}/");
   // the branches of the shown reviews move on every review push and are no input of a sync (`BranchKind::Review`)
   let review_branches = format!("--exclude=refs/remotes/*/{branch_prefix}/review/**");

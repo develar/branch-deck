@@ -582,6 +582,38 @@ struct CachedStatus {
   other_base: bool,
 }
 
+/// The commits a sync built for a branch above what it is built on (the base of the sync, or its parent's new head),
+/// oldest first, and how many of them the user authored (`StatusBranch::my_email`): the unpushed commits of a branch
+/// without a remote branch (`RemoteStatusMemo::status_of_built`)
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct BuiltCommits {
+  pub ids: Vec<String>,
+  pub mine: u32,
+}
+
+impl BuiltCommits {
+  /// The status of the branch without a remote branch: all of them unpushed, whether the sync built them or
+  /// `compute_listing` walked them
+  fn unpushed(&self) -> CachedStatus {
+    CachedStatus {
+      remote_tip: None,
+      unpushed_commits: self.ids.clone(),
+      my_unpushed_count: self.mine,
+      commits_behind: 0,
+      others_behind: 0,
+      dropped_commits: Vec::new(),
+      commits_amended: 0,
+      commits_restacked: 0,
+      commits_landed: 0,
+      landed_commits: Vec::new(),
+      commits_reworded: 0,
+      ancestor_commits_ahead: 0,
+      fast_forward: true,
+      other_base: false,
+    }
+  }
+}
+
 impl CachedStatus {
   fn into_update(self, branch_name: &str, last_push_time: u32) -> RemoteStatusUpdate {
     let mut status = RemoteStatusUpdate {
@@ -688,6 +720,25 @@ impl RemoteStatusMemo {
   /// Whether `local_ref` has a remote branch, as the sync read the remote tips
   pub fn has_remote(&self, local_ref: &str) -> bool {
     self.remote_tips.contains_key(local_ref)
+  }
+
+  /// `status` of a branch the sync just built at `built`: without a remote branch its unpushed commits are the commits
+  /// the sync built, so no walk runs (the walk of `^<baseline> ^<parent> <tip>` finds the same commits in the same order:
+  /// the copies of one chain, none reachable from the baseline); with one, the walks of `status`
+  pub fn status_of_built(
+    &self,
+    local_ref: &str,
+    branch_name: &str,
+    local: &str,
+    my_email: Option<&str>,
+    built: &BuiltCommits,
+    parent: Option<StackParent<'_>>,
+  ) -> Result<RemoteStatusUpdate> {
+    if self.remote_tips.contains_key(local_ref) || built.ids.last().map(String::as_str) != Some(local) {
+      return self.status(local_ref, branch_name, local, my_email, parent);
+    }
+    debug!(branch_name = %branch_name, "remote status of a branch without a remote branch, of the commits the sync built");
+    Ok(built.unpushed().into_update(branch_name, 0))
   }
 
   /// `compute_remote_status_for_branch` of the branch `local_ref` (`{prefix}/virtual/{name}`) at the commit `local`:
@@ -822,22 +873,13 @@ fn compute_listing(
     revs.extend(parent_exclusion.as_deref());
     revs.push(local);
     let walked = walk(git_executor, repository_path, &revs, my_email)?;
-    return Ok(CachedStatus {
-      remote_tip: None,
-      my_unpushed_count: walked.mine,
-      unpushed_commits: walked.commits,
-      commits_behind: 0,
-      others_behind: 0,
-      dropped_commits: Vec::new(),
-      commits_amended: 0,
-      commits_restacked: 0,
-      commits_landed: 0,
-      landed_commits: Vec::new(),
-      commits_reworded: 0,
-      ancestor_commits_ahead: 0,
-      fast_forward: true,
-      other_base: false,
-    });
+    return Ok(
+      BuiltCommits {
+        ids: walked.commits,
+        mine: walked.mine,
+      }
+      .unpushed(),
+    );
   };
 
   let ancestors = LazyAncestorKeys {

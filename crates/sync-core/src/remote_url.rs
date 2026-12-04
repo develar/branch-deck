@@ -1,11 +1,16 @@
 //! The host and the repository path of a git remote URL, for the services that live on the host (GitHub, Space).
 
+use crate::repo_facts::known_remotes;
 use git_executor::git_command_executor::GitCommandExecutor;
 
 /// The URL `origin` pushes to (the virtual branches are pushed to origin), `None` without that remote: one
-/// `remote get-url --push`, which applies `pushurl` and `pushInsteadOf`. Read it once per operation: the Space
-/// repository and the GitHub repository are both found by it
+/// `remote get-url --push`, which applies `pushurl` and `pushInsteadOf`, or none when the executor knows the remotes
+/// (`repo_facts::with_known_remotes`: the push URL `remote -v` names first is the same). Read it once per operation: the
+/// Space repository and the GitHub repository are both found by it
 pub fn origin_push_url(git_executor: &GitCommandExecutor, repository_path: &str) -> anyhow::Result<Option<String>> {
+  if let Some(remotes) = known_remotes(git_executor, repository_path) {
+    return Ok(remotes.push_url("origin").map(str::to_string));
+  }
   let (url, exit_code) = git_executor.execute_command_with_status(&["remote", "get-url", "--push", "origin"], repository_path)?;
   Ok((exit_code == 0).then_some(url))
 }

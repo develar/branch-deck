@@ -155,8 +155,14 @@ impl AppState {
   /// the commands after it (`BranchPrefixes::refresh`): what the run of its session checks its key against, as the app's
   /// run resolves it from the config it reads; blocking
   pub fn branch_prefix_now(&self, path: &str) -> anyhow::Result<String> {
-    let settings = self.repository(path).map_err(|unknown| anyhow::anyhow!(unknown.message))?.store.app();
     let local = read_local_branch_prefix(&self.git_executor, path)?;
+    self.branch_prefix_of(path, local)
+  }
+
+  /// `branch_prefix_now` with the prefix of the local config a read found now: the config snapshot of a sync, as the
+  /// app's run takes it from the config it reads (`app_api::app::services`, `run_setup`)
+  pub fn branch_prefix_of(&self, path: &str, local: GitBranchPrefix) -> anyhow::Result<String> {
+    let settings = self.repository(path).map_err(|unknown| anyhow::anyhow!(unknown.message))?.store.app();
     Ok(self.branch_prefixes.refresh(&settings, path, local).prefix)
   }
 }

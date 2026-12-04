@@ -1,8 +1,11 @@
 use crate::repository_state::RepositoryStateCache;
 use git_executor::git_command_executor::GitCommandExecutor;
 use git_ops::lease_slot::object_cache_dir;
+use git_ops::revs::known_dirs;
 use std::sync::Arc;
 use sync_core::github_repository::GitHubRepository;
+use sync_core::remote_url::origin_push_url;
+use sync_core::repo_facts::read_remotes;
 use tempfile::TempDir;
 
 /// The issue links of the `issue_links` template: Jira first, then two of GitHub
@@ -148,4 +151,53 @@ fn the_github_repository_is_kept_until_the_config_changes() {
     name: "mirror".to_string(),
   };
   assert_eq!(cache.github_repository(git, path).unwrap(), Some(mirror));
+}
+
+/// The git of a session carries the directories and the remotes the process keeps: its steps read neither, the second
+/// call runs no git, and a write of the config (a remote added in a terminal) has them read at the next call
+#[test]
+fn the_remotes_and_the_directories_are_kept_until_the_config_changes() {
+  let counted = Counted::new(RepositoryStateCache::new());
+  let (cache, git, path) = (&counted.cache, &counted.git, counted.path());
+  git.execute_command(&["remote", "add", "origin", "git@github.com:acme/widgets.git"], path).unwrap();
+
+  let kept = cache.with_kept_facts(git, path);
+  let read = counted.processes();
+  assert_eq!(read_remotes(&kept, path).unwrap().names, ["origin"]);
+  assert_eq!(origin_push_url(&kept, path).unwrap().as_deref(), Some("git@github.com:acme/widgets.git"));
+  assert!(known_dirs(&kept, path).is_some());
+  let kept = cache.with_kept_facts(git, path);
+  assert_eq!(read_remotes(&kept, path).unwrap().names, ["origin"]);
+  assert_eq!(counted.processes(), read, "the steps and the second call run no git");
+
+  git.execute_command(&["remote", "add", "github", "git@github.com:acme/mirror.git"], path).unwrap();
+  let added = counted.processes();
+  let kept = cache.with_kept_facts(git, path);
+  assert_eq!(read_remotes(&kept, path).unwrap().names, ["github", "origin"]);
+  assert_eq!(counted.processes(), added + 1, "one `remote -v` after the write of the config");
+}
+
+/// The target of a baseline is read once while the config and `HEAD` stay as they are: a switch of the branch (whose
+/// upstream the target is of) or a write of the config has it read again
+#[test]
+fn the_target_is_kept_until_the_config_or_head_changes() {
+  let counted = Counted::new(RepositoryStateCache::new());
+  let (cache, git, path) = (&counted.cache, &counted.git, counted.path());
+  git.execute_command(&["remote", "add", "origin", "git@github.com:acme/widgets.git"], path).unwrap();
+
+  assert_eq!(cache.target_branch(git, path, "origin/master", None).unwrap(), "master");
+  let read = counted.processes();
+  assert_eq!(cache.target_branch(git, path, "origin/master", None).unwrap(), "master");
+  assert_eq!(counted.processes(), read, "the second call runs no git");
+
+  git.execute_command(&["symbolic-ref", "HEAD", "refs/heads/release"], path).unwrap();
+  git.execute_command(&["config", "branch.release.remote", "origin"], path).unwrap();
+  git.execute_command(&["config", "branch.release.merge", "refs/heads/release/253"], path).unwrap();
+  let switched = counted.processes();
+  // the upstream of the checked out branch, read again: `origin/master` of the default refspec without a branch to list
+  assert_eq!(cache.target_branch(git, path, "origin/master", None).unwrap(), "master");
+  assert!(counted.processes() > switched, "a switch and a write of the config read the target again");
+
+  // a local baseline has no target, whatever is kept
+  cache.target_branch(git, path, "master", None).unwrap_err();
 }

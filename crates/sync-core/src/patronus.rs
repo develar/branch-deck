@@ -6,6 +6,7 @@ use crate::config_snapshot::ConfigSnapshot;
 use crate::github_repository::{GitHubRepository, parse_github_repository, read_space_mirror};
 use crate::push::PUSH_REMOTE;
 use crate::remote_url::{origin_push_url, parse_remote_url, split_owner_and_name};
+use crate::repo_facts::Remotes;
 use domain_types::landing_route::LandingSetting;
 use git_executor::git_command_executor::GitCommandExecutor;
 use git_ops::commit_files::read_commit_files_cached;
@@ -143,8 +144,14 @@ pub fn find_patronus_repository(git_executor: &GitCommandExecutor, repository_pa
 /// (`no_target_message`)
 pub fn required_target_branch(git_executor: &GitCommandExecutor, repository_path: &str, baseline_branch: &str, github: Option<&GitHubRepository>) -> anyhow::Result<String> {
   let (upstream, remotes) = resolve_baseline_upstream_with(git_executor, repository_path, baseline_branch)?;
-  let fetch_url = upstream.as_ref().and_then(|upstream| remotes.fetch_url(&upstream.remote));
-  target_branch_of(upstream.as_ref(), fetch_url, github).ok_or_else(|| anyhow::anyhow!(no_target_message(baseline_branch, github)))
+  required_target_of(upstream.as_ref(), &remotes, baseline_branch, github)
+}
+
+/// `required_target_branch` of the upstream of `baseline_branch` and the remotes a host read (`resolve_baseline_upstream_with`)
+/// and keeps (the app's `RepositoryStateCache::target_branch`): no process
+pub fn required_target_of(upstream: Option<&BaselineUpstream>, remotes: &Remotes, baseline_branch: &str, github: Option<&GitHubRepository>) -> anyhow::Result<String> {
+  let fetch_url = upstream.and_then(|upstream| remotes.fetch_url(&upstream.remote));
+  target_branch_of(upstream, fetch_url, github).ok_or_else(|| anyhow::anyhow!(no_target_message(baseline_branch, github)))
 }
 
 /// The branch the robots push into and a pull request goes into: the branch the baseline tracks on `origin`, or on the

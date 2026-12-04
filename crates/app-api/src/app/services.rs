@@ -49,7 +49,7 @@ use patronus::token::{TokenLookup, find_user_token};
 use remote_facts::cli_tool_releases::{refresh_releases, releases_file};
 use remote_facts::fact_sources::Read;
 use remote_facts::scheduler::Scheduler;
-use remote_facts::service_sources::{ServiceFactSources, ServiceHost};
+use remote_facts::service_sources::{ServiceFactSources, ServiceHost, target_with};
 use remote_facts::show_reviewers::CodeOwnersAccess;
 use remote_facts::sign_in::{SignInHost, SignIns};
 use remote_facts::youtrack_cli::handed_token_file;
@@ -187,7 +187,12 @@ impl<S: ContextSource> SessionEnvironment for AppEnvironment<S> {
   fn landing_needs(&self, key: &SessionKey, landed: &HashSet<String>) -> anyhow::Result<Needs> {
     let ctx = self.source.context();
     let cache = ctx.repository_state.object_cache(&ctx.git, &key.worktree);
-    Ok(landing_needs_of(&ctx.git, &cache, &key.worktree, &key.prefix, landed)?)
+    Ok(landing_needs_of(&self.git(key, &ctx.git), &cache, &key.worktree, &key.prefix, landed)?)
+  }
+
+  /// With the git directories and the remotes the process keeps (`RepositoryStateCache::with_kept_facts`)
+  fn git(&self, key: &SessionKey, git: &GitCommandExecutor) -> GitCommandExecutor {
+    self.source.context().repository_state.with_kept_facts(git, &key.worktree)
   }
 
   /// In the object cache of the repository, where the start of the app reads it without git (`warm_start`)
@@ -366,6 +371,13 @@ impl<S: ContextSource> ServiceHost for AppServices<S> {
     let ctx = self.context();
     let (git, repository_state, path) = (ctx.git.clone(), ctx.repository_state.clone(), key.worktree.clone());
     Box::pin(async move { run_blocking(move || repository_state.github_repository(&git, &path)).await })
+  }
+
+  /// Of the upstream the process keeps while the config and `HEAD` stay as they are (`RepositoryStateCache`)
+  fn target<'a>(&'a self, key: &'a SessionKey, baseline: &'a str) -> Read<'a, Result<String, ApiError>> {
+    let ctx = self.context();
+    let (git, repository_state, path) = (ctx.git.clone(), ctx.repository_state.clone(), key.worktree.clone());
+    target_with(self, key, baseline, move |baseline, github| repository_state.target_branch(&git, &path, baseline, github))
   }
 
   fn object_cache<'a>(&'a self, key: &'a SessionKey) -> Read<'a, ObjectCache> {

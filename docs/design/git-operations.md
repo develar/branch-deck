@@ -3701,7 +3701,12 @@ branch-deck/landed.json HEAD^{commit} <baseline>^{commit}`). Beside the landed s
 mark of the worktree once (`branch-deck/synced.d/`, a file per prefix, `sync_core::synced_mark`: "The first sync"), no process either. A caller that read HEAD's branch and the remotes for the
 same operation passes them (`SyncOptions::facts`, `CommandFacts`: `brd`, from `RepoContext::command_facts`): the guards
 take the branch instead of their `symbolic-ref` and the listing the remotes instead of its `remote -v`; the app's
-session passes none, and its sync reads both. HEAD's branch is passed only when no network call ran since it was read
+session passes none, and its sync reads the branch; the remotes and the directories come from the git of the session,
+which carries those the process keeps while the config stays as it is (`RepositoryStateCache::with_kept_facts`: the
+stats of `config` and `config.worktree`, one `remote -v` and one `rev-parse` only after a write of the config or on the
+first read; the remotes at most ten minutes, for the `url.<base>.insteadOf` of the global config), so its sync, the
+inputs of its syncs and its landing needs read neither (`read_remotes` and `origin_push_url` of a known path start no
+process, `repo_facts::with_known_remotes`). HEAD's branch is passed only when no network call ran since it was read
 (`RepoContext::over_network` forgets it after one, as a wait for the repository lock forgets every fact): a branch
 read before a fetch would let a sync run on a HEAD the user detached or switched meanwhile.
 The listing reads refs, never a commit (`LISTED_BRANCH_ATOMS`): no `%(contents:subject)`, no `--sort=-committerdate`,
@@ -4036,7 +4041,8 @@ none, its leaf is the whole stack. `crates/sync-core/src/stack_branch.rs`.
 Auto-sync on Focus syncs only when what a sync reads changed since the last sync (`read_sync_inputs`,
 `crates/sync-core/src/sync_inputs.rs`), so it is on by default: a focus of an unchanged repository costs two git
 processes and the stats of nine files, no object read (three processes when HEAD's branch tracks another remote branch than
-a `master` or `main`; `a_focus_with_unchanged_inputs_reads_only_the_fingerprint`). The session decides it, not the
+a `master` or `main`; `a_focus_with_unchanged_inputs_reads_only_the_fingerprint`); one, the `for-each-ref`, in the app and
+the E2E server, whose session git knows the directories (`RepositoryStateCache::with_kept_facts`). The session decides it, not the
 page: the main window tells the session its focus (`set_window_focus`), and Rust reads the setting
 (`SessionHost::syncs_on_focus`); with it off, a focus starts no process. Nor does a focus, or a stamp of `brd`, of a
 session that does not sync of itself (`Actor::syncs_itself`, an argument of `SyncScheduler::request`): its worktree was
@@ -6399,7 +6405,9 @@ the setting off or a session that is not open), `set_demand` tells what the wind
 run that serves it ended (`SyncAnswer`: the outcome and the version of the view after its last patch, which the window
 waits for, since the patch and the answer travel apart); a failure is the run's `ApiError`. The app's host
 (`GitSessionHost`) reads the git config for each sync (`ConfigSnapshot`, its git prefix kept for the commands after
-it and checked against the session's), takes the issue links and the object cache of `RepositoryStateCache`, and after a
+it and checked against the session's), takes the issue links and the object cache of `RepositoryStateCache`, runs the
+sync, the inputs and the landing needs with the git directories and the remotes it keeps by the stamp of the config
+(`RepositoryStateCache::with_kept_facts`, "What a sync reads once"), and after a
 successful run answers its table (`SyncedTable`: the report and `BranchTable::from_report` with the remote statuses and
 the landing report a `RemoteStatusCollector` kept). The session keeps that table as a fact (`FactStore::table`,
 `Loading` until a run succeeded, `Stale` with the error of a later run that failed; a deferred run changes nothing) with the memo of the
@@ -6616,7 +6624,9 @@ of the robots and the readiness ask about now, a refresh a window asks), decidin
 `domain_policy::refresh` (the constants of the page's stores before, by their names), reading through the host's
 `FactSources` (`remote_facts::service_sources::ServiceFactSources`, the one implementation, over the services and
 repositories each host resolves, `ServiceHost`: the app's `AppServices` over `PatronusState`, `GitHubState` and the
-`RepositoryStateCache` that names the GitHub repository, so a read runs no git; the E2E server's `TestFactSources`
+`RepositoryStateCache` that names the GitHub repository and keeps the upstream of the baseline, which the target of a
+read of the profiles or of the review readiness is of (`RepositoryStateCache::target_branch`, by the stamps of the
+config and of `HEAD`), so a read runs no git while they stay as they are; the E2E server's `TestFactSources`
 around it over the fakes of each test repository, which count and hold the reads,
 [E2E Testing](e2e-testing.md#remote-services)) and applying each answer through `FactsPort`
 (`begin`, then `apply_facts`). A list is in flight once per family and session (the readiness asks up to four subjects
@@ -6996,9 +7006,9 @@ history (`prepare_drop_commits`, `RewrittenHistory`) has no move of its own.
 | Sync notes for n created commits | n `notes add` | 1 `fast-import` per sync |
 | Existing virtual branches of a sync | 1 `show-ref` per branch | 1 `for-each-ref` per sync |
 | Update check inside a sync, p paths changed by the update | an index copy, a full `update-index --refresh` and a dry run: grows with the index | unchanged state: 2 `merge-base` and an `lstat` per path, the guards, the upstream and the commits from the sync's `RepoFacts`; new state: + `rev-list`, `replay`, `diff-tree`, `cat-file`, `hash-object` of the paths not seen yet |
-| The repository facts of a sync | the guards, the current branch, `remote`, the upstream and the baseline commit read again by the update check, the archive step and the detection, 15–17 processes | the directories (1 `rev-parse`, none under `brd`) + 1 `symbolic-ref` + `remote` + 1 `for-each-ref`; 1 `rev-parse` more for an upstream that is no `master` or `main` |
+| The repository facts of a sync | the guards, the current branch, `remote`, the upstream and the baseline commit read again by the update check, the archive step and the detection, 15–17 processes | the directories (1 `rev-parse`, none under `brd` and in the app's session, whose git carries them) + 1 `symbolic-ref` + `remote` (none in the app's session while its config stays as it is) + 1 `for-each-ref`; 1 `rev-parse` more for an upstream that is no `master` or `main` |
 | Conflict view | `ls-tree` + `cat-file` per revision, 1 `show` per missing commit | 1 `merge-tree` + 5: 1 `rev-list` (merge base and divergence), 2 `log`, 1 `cat-file` for all contents, 1 `diff-tree --stdin -p` for all patches; none, not even the merge, for a view the object cache remembers (`conflict_info`) |
-| Remote status of a branch in a sync | 1 `rev-parse` + 1–6 walks and checks | none when the branch, its remote and the baseline did not move since a status of this process; else none from the object cache for the same commits (`brd sync`), or 2 walks (the fast-forward from the walk of the remote commits), none when the remote branch is at the branch's tip, the remote tips read with the branches; 2 more to tell an amend from a rebased copy; 1 `reflog` per sync for the push times of all branches, read only when a status needs one |
+| Remote status of a branch in a sync | 1 `rev-parse` + 1–6 walks and checks | none for a branch without a remote branch: its unpushed commits are the commits the sync built (`RemoteStatusMemo::status_of_built`); none when the branch, its remote and the baseline did not move since a status of this process; else none from the object cache for the same commits (`brd sync`), or 2 walks (the fast-forward from the walk of the remote commits), none when the remote branch is at the branch's tip, the remote tips read with the branches; 2 more to tell an amend from a rebased copy; 1 `reflog` per sync for the push times of all branches, read only when a status needs one |
 | A round of `brd update --continue`, n commits left | a terminal `rebase --continue` per commit | about 18 processes (guards, reads, 2 `fast-import`, 1 `update-ref`, 5 for `blocked_paths`; the planned 9 not reached) + 1 `replay`, ⌈log₂ n⌉ more only for a new conflict |
 | File counts of an expanded branch of n commits | not shown | 1 `diff-tree --stdin` for the commits the object cache misses, none for a branch seen before |
 | Patches of a list of n commits, before their review | 1 `diff-tree -p` per commit at its first diff | 1 background `diff-tree --stdin -p` for the commits the patch store misses, none for a list seen before |

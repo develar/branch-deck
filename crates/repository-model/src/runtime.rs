@@ -1896,8 +1896,10 @@ pub trait SessionEnvironment: Send + Sync + 'static {
   /// the worktree holds `epoch`; nothing by default. Blocking
   fn hide_landed(&self, _key: &SessionKey, _epoch: &WorktreeEpoch, _landed_at: u64) {}
 
-  /// The git the session of `key` runs its syncs, its inputs and its Patronus view with: the host's `git` in the app;
-  /// the E2E server's carries the global config of the test repository (`GIT_CONFIG_GLOBAL`), as its commands do
+  /// The git the session of `key` runs its syncs, its inputs and its Patronus view with: the host's `git` by default; the
+  /// app's and the E2E server's carry the git directories and the remotes the process keeps by the stamp of the config
+  /// (`app_api::repository_state::RepositoryStateCache::with_kept_facts`), and the E2E server's the global config of the test
+  /// repository (`GIT_CONFIG_GLOBAL`), as its commands do. Blocking
   fn git(&self, _key: &SessionKey, git: &GitCommandExecutor) -> GitCommandExecutor {
     git.clone()
   }
@@ -1934,7 +1936,7 @@ impl<E: SessionEnvironment> SessionHost for GitSessionHost<E> {
   }
 
   fn run(&self, key: &SessionKey, opened: WorktreeEpoch, merged: Arc<dyn MergedPullRequests>, reporter: RunReporter) -> SyncRun {
-    let (git, environment, key) = (self.git_of(key), Arc::clone(&self.environment), key.clone());
+    let (base_git, environment, key) = (self.git.clone(), Arc::clone(&self.environment), key.clone());
     Box::pin(async move {
       // the lease the session opened under, the lease of its view (`lease_began`): the sync writes the files of the lease
       // (its mark, the landed state) only while the slot holds it, as a slot leased again before or during the run is a
@@ -1942,9 +1944,12 @@ impl<E: SessionEnvironment> SessionHost for GitSessionHost<E> {
       // lease already is synced by the session that opens anew for it
       let setup = {
         let (environment, key) = (Arc::clone(&environment), key.clone());
-        tokio::task::spawn_blocking(in_current_span(move || (environment.epoch(&key), environment.run_setup(&key)))).await
+        tokio::task::spawn_blocking(in_current_span(move || {
+          (environment.epoch(&key), environment.run_setup(&key), environment.git(&key, &base_git))
+        }))
+        .await
       };
-      let (now, setup) = setup.map_err(|error| ApiError::internal(format!("The sync preparation task failed: {error}")))?;
+      let (now, setup, git) = setup.map_err(|error| ApiError::internal(format!("The sync preparation task failed: {error}")))?;
       let Ok(began_under) = lease_began(opened, &now) else {
         return Ok(Ran::AnotherLease);
       };

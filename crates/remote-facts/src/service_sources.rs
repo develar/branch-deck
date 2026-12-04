@@ -91,18 +91,8 @@ pub trait ServiceHost: Send + Sync + 'static {
   /// the branches the host knows, unless the host knows it (`bd` from its sync). A start takes it from the table of the
   /// session instead (`BranchTable::target_branch`)
   fn target<'a>(&'a self, key: &'a SessionKey, baseline: &'a str) -> Read<'a, Result<String, ApiError>> {
-    let (git, path, baseline) = (self.git(), key.worktree.clone(), baseline.to_owned());
-    Box::pin(async move {
-      // without it a branch of origin is still the target
-      let github = self.github_repository(key).await.unwrap_or_else(|error| {
-        warn!(error = ?error, "the target is read without the GitHub repository of the branches: it can't be read");
-        None
-      });
-      match tokio::task::spawn_blocking(in_current_span(move || required_target_branch(&git, &path, &baseline, github.as_ref()))).await {
-        Ok(target) => target.map_err(|error| self.api_error(error)),
-        Err(error) => Err(ApiError::internal(format!("The target of the baseline failed: {error}"))),
-      }
-    })
+    let (git, path) = (self.git(), key.worktree.clone());
+    target_with(self, key, baseline, move |baseline, github| required_target_branch(&git, &path, baseline, github))
   }
 
   /// The object cache of the worktree of `key`, which keeps the answers of the review readiness
@@ -140,6 +130,29 @@ pub trait ServiceHost: Send + Sync + 'static {
   fn sign_ins(&self, _key: &SessionKey) -> Result<SignIns, ApiError> {
     Err(ApiError::new(ErrorCode::InvalidArguments, "No sign-ins here: the app signs in to its accounts"))
   }
+}
+
+/// `ServiceHost::target` of `baseline` for the session of `key`, its git read by `read` on the blocking pool with the
+/// GitHub repository of the branches the host knows: `required_target_branch` by default, the upstream a host keeps by
+/// the stamp of the config in the app and the E2E server (`RepositoryStateCache::target_branch` of app-api)
+pub fn target_with<'a, H: ServiceHost + ?Sized>(
+  host: &'a H,
+  key: &'a SessionKey,
+  baseline: &'a str,
+  read: impl FnOnce(&str, Option<&GitHubRepository>) -> anyhow::Result<String> + Send + 'static,
+) -> Read<'a, Result<String, ApiError>> {
+  let baseline = baseline.to_owned();
+  Box::pin(async move {
+    // without it a branch of origin is still the target
+    let github = host.github_repository(key).await.unwrap_or_else(|error| {
+      warn!(error = ?error, "the target is read without the GitHub repository of the branches: it can't be read");
+      None
+    });
+    match tokio::task::spawn_blocking(in_current_span(move || read(&baseline, github.as_ref()))).await {
+      Ok(target) => target.map_err(|error| host.api_error(error)),
+      Err(error) => Err(ApiError::internal(format!("The target of the baseline failed: {error}"))),
+    }
+  })
 }
 
 /// The reads of the facts over the services of `host`

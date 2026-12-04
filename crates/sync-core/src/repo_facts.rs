@@ -168,12 +168,49 @@ impl Remotes {
   }
 }
 
-/// The remotes of the repository and their push URLs: one `remote -v`
+/// The remotes of the repository and their push URLs: one `remote -v`, none when the executor knows them
+/// (`with_known_remotes`)
 ///
 /// # Errors
 /// git failing
 pub fn read_remotes(git_executor: &GitCommandExecutor, repo_path: &str) -> Result<Remotes> {
+  if let Some(remotes) = known_remotes(git_executor, repo_path) {
+    return Ok(remotes.clone());
+  }
+  read_remotes_now(git_executor, repo_path)
+}
+
+/// `read_remotes` by one `remote -v` now, whatever the executor knows: the read of a host that keeps them
+///
+/// # Errors
+/// git failing
+pub fn read_remotes_now(git_executor: &GitCommandExecutor, repo_path: &str) -> Result<Remotes> {
   Ok(parse_remotes(&git_executor.execute_command_lines(&["remote", "-v"], repo_path)?))
+}
+
+/// The remotes of the repository paths whose host keeps them while their config stays as it is
+/// (`with_known_remotes`): `(path, remotes)`
+#[derive(Clone, Default)]
+struct KnownRemotes(Vec<(String, Remotes)>);
+
+/// `git_executor` for the operations of a host that keeps the remotes of `repo_path` (the app's
+/// `RepositoryStateCache::with_kept_facts`, by the stamp of the config): `read_remotes` and `origin_push_url` of that path
+/// take them from the executor, where each would start a process. The remotes of the other paths it knows stay
+#[must_use]
+pub fn with_known_remotes(git_executor: &GitCommandExecutor, repo_path: &str, remotes: Remotes) -> GitCommandExecutor {
+  let mut known = git_executor.fact::<KnownRemotes>().cloned().unwrap_or_default();
+  known.0.retain(|(path, _)| path != repo_path);
+  known.0.push((repo_path.to_string(), remotes));
+  git_executor.with_fact(known)
+}
+
+/// The remotes of `repo_path` the executor knows (`with_known_remotes`)
+#[must_use]
+pub fn known_remotes<'a>(git_executor: &'a GitCommandExecutor, repo_path: &str) -> Option<&'a Remotes> {
+  git_executor
+    .fact::<KnownRemotes>()
+    .and_then(|known| known.0.iter().find(|(path, _)| path == repo_path))
+    .map(|(_, remotes)| remotes)
 }
 
 /// What a command read of the repository before its sync, which the sync takes instead of reading it again

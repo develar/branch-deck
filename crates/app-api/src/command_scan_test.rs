@@ -660,9 +660,9 @@ fn async_functions() -> Vec<AsyncFunction> {
 }
 
 /// The reads that block on their first call: the object cache (`rev-parse --git-common-dir`, then LMDB), and of
-/// `RepositoryStateCache` the git directories (a `rev-parse` on the first call for a repository) and the GitHub
-/// repository (up to 3 git processes)
-const BLOCKING_READS: [&str; 3] = ["object_cache(", "git_common_dir(", "github_repository("];
+/// `RepositoryStateCache` the git directories (a `rev-parse` on the first call for a repository), the GitHub
+/// repository (up to 3 git processes), the git with the kept remotes (`remote -v`) and the target of a baseline
+const BLOCKING_READS: [&str; 5] = ["object_cache(", "git_common_dir(", "github_repository(", "with_kept_facts(", ".target_branch(&"];
 
 /// Every async function of the crate, a helper of a body and a method too, makes the blocking reads in a blocking step
 /// (`run_blocking`, a `move ||` closure of a core) or through the services of its session

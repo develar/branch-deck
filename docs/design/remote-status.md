@@ -225,6 +225,12 @@ The remote status calculation uses git's cherry-pick algorithm for patch-equival
   commit map): `--format=%m%x00%H%x00%an%x00%ae%x00%at%x00%s`, the caller's options, then the revs between
   `--end-of-options` and `--`; the two walks of a pushed branch read the raw messages too
   (`walk_commits_with_messages`).
+- **A branch the sync built, without a remote branch**: no walk. Its unpushed commits are the copies the sync built
+  above what it is built on (the base of the sync, or its parent's new head), oldest first, and the user's those whose
+  author email matches, as a walk counts them (`BuiltCommits`, `RemoteStatusMemo::status_of_built`): the walk
+  `^baseline [^parent] <tip>` lists the same commits in the same order, the copies of one chain, none of them reachable
+  from the baseline. A sync of n new branches cost n `rev-list` before; a stack branch and a push
+  outside the sync walk as below.
 - **Commits ahead and mine**: one walk, `git rev-list --reverse --cherry-mark --left-right ^baseline
   origin/branch...local`; the lines of the remote side (`<`, and the `=` ones whose ids the walk of the commits behind
   lists) are set apart first: a `<` one with a `=` in the walk behind is a landed copy (Decision 10). Of the branch's

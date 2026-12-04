@@ -107,7 +107,6 @@ pub const FIRST_SYNC: &[(&str, u32)] = &[
   ("merge-tree", 2),
   ("notes", 1),
   ("remote", 1),
-  ("rev-list", 2),
   ("rev-parse", 1),
   ("show-ref", 1),
   ("symbolic-ref", 1),
