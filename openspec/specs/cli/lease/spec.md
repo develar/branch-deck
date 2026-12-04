@@ -3870,7 +3870,8 @@ than slots are idle. A repeat of a lend MUST get the same slot. A ticket of a go
 A lend that asks for a pin (`LendRequest::pin`) MUST take the slot pinned to its checkout and wait for it while it is
 lent, else take an idle slot and pin it. A lend without a pin of its own MUST take an idle unpinned slot first, else
 the idle pinned slot whose pin was used longest ago that no queued run of the pin waits for and that is not the pin of
-its checkout, and take that pin away. A run that waits for its pinned slot MUST wait for nobody's slot.
+its checkout, and take that pin away. A run that waits for its pinned slot MUST wait for nobody's slot, until the
+pin goes.
 
 #### Scenario: The gate of a lease and its next run
 - **WHEN** the gate of a lease holds its pinned slot and the next run of the lease asks for a slot
@@ -3894,6 +3895,12 @@ its checkout, and take that pin away. A run that waits for its pinned slot MUST 
   until a slot is given back, as `position` counts the run ahead as one that could take the same slots
 - **AND** two runs that wait take two idle pins in the order of the queue, as each comes free
   [@test] crates/bd-lease/src/host_slots_test.rs (`a_pinned_slot_yields_to_no_run_while_lent_or_to_a_run_of_its_own_lease`)
+
+#### Scenario: A pin that went while its run waited
+- **WHEN** a run waits for the slot of its pin and the pin is gone at its next ask (its lease ended)
+- **THEN** it leaves its wait (`pin_waits`): `Queued::pinned` is none, and it counts as a run ahead of the runs behind it
+- **AND** the slot given back goes to it first, and it pins it anew
+  [@test] crates/bd-lease/src/host_slots_test.rs (`a_run_whose_pin_went_while_it_waited_leaves_its_wait_and_counts_as_a_run_ahead`)
 
 ### Requirement: Host slots: A pin lives 6 hours after its last run or until its lease ends
 

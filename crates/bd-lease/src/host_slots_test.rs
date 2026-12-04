@@ -403,6 +403,35 @@ fn a_pin_lapses_six_hours_after_its_last_run_and_the_end_of_its_lease_unpins_it(
   );
 }
 
+/// A run that waits for the slot of its pin and finds the pin gone at its next ask (its lease ended) leaves its wait:
+/// it waits for a slot of the pool, names no pinned slot, and counts as a run ahead of the runs behind it, so the slot
+/// given back goes to it first and it pins it anew
+#[test_log::test]
+fn a_run_whose_pin_went_while_it_waited_leaves_its_wait_and_counts_as_a_run_ahead() {
+  let host = Host::filled(2);
+  let (fixture, context, params) = host.parts();
+  let gate = lent(pin_to(&params, "gate", "checkout-a"));
+  assert!(matches!(pin_to(&params, "focused", "checkout-a"), LendAnswer::Queued(queued) if queued.pinned.is_some()));
+  let other = lent(lend_to(&params, "o-1", Some("checkout-o")));
+  assert_eq!(unpin(&params, "checkout-a").unwrap(), Some(gate.n));
+
+  let LendAnswer::Queued(focused) = pin_to(&params, "focused", "checkout-a") else {
+    panic!("no slot is idle")
+  };
+  assert_eq!((focused.ahead, focused.pinned), (0, None), "a wait for a pin that went is over");
+  assert_eq!(table(fixture).pin_waits.len(), 0, "the run left its wait");
+  let LendAnswer::Queued(late) = lend_to(&params, "late", Some("checkout-d")) else {
+    panic!("no slot is idle")
+  };
+  assert_eq!(late.ahead, 1, "the run that waited for its pin now waits for a slot of the pool, ahead");
+
+  give_back(&context.git, &params, gate.n, "gate").unwrap();
+  assert!(matches!(lend_to(&params, "late", Some("checkout-d")), LendAnswer::Queued(queued) if queued.ahead == 1));
+  let again = lent(pin_to(&params, "focused", "checkout-a"));
+  assert_eq!((again.n, again.pinned), (gate.n, true), "it pins the slot anew");
+  give_back(&context.git, &params, other.n, "o-1").unwrap();
+}
+
 /// Moves the last run of the pin of slot `n` `ago_ms` into the past
 fn age_pin(fixture: &Fixture, n: u32, ago_ms: u64) {
   edit_table(fixture, |table| {

@@ -603,11 +603,13 @@ agent keeps a line of each ended run, and `brd-host stats` sums them on the host
   checkout, what the others took, and why they missed it. The slot was named only by the line `running in <slot> (slot
   <n>)` of the log, which a forget cuts. The lend knows most of it as it chooses (`host_slots::Lend`): `choice` is
   `affinity` for the idle slot whose last lend had the affinity, else `idle`, the one used longest ago, else `yielded`,
-  the idle slot of the pin of another lease used longest ago (with `yielded_idle_ms`, and `pinned` for a run that got
-  or kept a pin), and `waited`
-  says that the ticket of the run was in the queue of the slots before the call that lent, whatever kept it there (busy
-  slots, runs before it, a fill, an upgrade of git; the phase `slot` has the time); a lend after a wait chooses by the
-  same rule, so a waiting run can still get its own slot, and the two are kept apart.
+  the idle slot of the pin of another lease used longest ago (with `yielded_idle_ms`), and `waited` says that the
+  ticket of the run was in the queue of the slots before the call that lent, whatever kept it there (busy slots, runs
+  before it, a fill, an upgrade of git; the phase `slot` has the time); a lend after a wait chooses by the same rule, so
+  a waiting run can still get its own slot, and the two are kept apart. `pinned` says that the slot left the lend
+  pinned, so the records tell the pins apart with no field of their own: `affinity` + `pinned` is a run in the slot of
+  its pin, with `waited` one that waited for it (rarer, the first run of a pin that found the idle slot of its checkout
+  and pinned it anew), and `idle` or `yielded` + `pinned` a new pin.
   - **Cleaned**: a clean keeps the affinity of a slot, so the choice says nothing of its files: the clean after a run,
     the idle clean of `branchdeck.hostSlotIdleClean` and a relief empty the slot and leave `affinity` as it was, and a
     relief may also stop its Bazel servers and drop its output bases. So the lend also says `cleaned`: the slot has no
