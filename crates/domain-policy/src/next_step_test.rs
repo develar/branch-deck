@@ -592,6 +592,7 @@ fn row_0_waits_for_a_fact_no_answer_told_yet_and_a_reason_of_the_subject_outrank
   let last = Reason::LastCommit {
     robot_id: "r5".to_string(),
     mode: domain_types::patronus::PatronusPushMode::RebaseAutosquash,
+    canceling: false,
   };
   let on_commit = Fixture::branch().with(|it| {
     it.listing = loading();
