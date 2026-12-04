@@ -651,8 +651,15 @@ used to download and compile the main window's tree before its own page: 61 modu
   and navigated nowhere: 93,764 bytes of the eager part.
 - The main window's Create Pull Request dialog (`src/pages/IndexPage.tsx`) loads on first open and then stays mounted;
   Settings is a sub-window of its own (`/settings`).
-- The commit preview (`CommitList`) loads on first open too. It pulls in the file tree; the commit review and the
-  resizable panels load only in the review window.
+- The command palette keeps in the start of the main window only its ⌘K and the state of an open (`CommandPalette`);
+  its dialog (`CommandPaletteDialog`) is a chunk the first open loads, and then stays mounted. The chunk is 7.7 KB, and
+  the Combobox of Base UI it pulls in 48.6 KB more, which no other surface of the start uses. The first open waits for
+  the chunk with nothing shown and the focus where it was, then mounts the dialog closed and opens it (`flushSync`), so
+  it animates in as every later open and takes the focus into its search; a dialog that mounts open skips its enter
+  animation, and a `React.lazy` under `Suspense` would show it only after React's 300 ms throttle (above). It is not
+  preloaded when the window is idle: every start, and every E2E test, would load it all the same.
+- The commit preview (`CommitList`) loads on first open too. It pulls in the file tree; the commit review loads only in
+  the review window. The resizable panels are the main window's too, the divider of the Activity panel.
 - A sub-window is built hidden, on the canvas colour of the theme, and shows once its page settled the content of the
   latest open (`markWindowContentReady`: `WindowPage` on its render, a review once `DiffView` painted its first
   screen), at most 300 ms after the page committed its shell (`sub_window_drawn`, said by the first render of
@@ -786,7 +793,17 @@ read with `--dist`), 18.3 % less.
 
 `preloadInterFont` (`vite.config.ts`) adds a `<link rel="preload">` for the upright InterVariable face to the built
 `index.html`. Without it the browser finds the font only after the CSS applies, and a window paints first in the
-system font, then lays out again.
+system font, then lays out again. The preload names the URL the stylesheet asks for, its query too (`?v=4.1` of
+`inter-ui`), and the build fails when no stylesheet names the face. Until 2026-12-04 it named the file alone, another
+URL to the browser: every window downloaded the 352,240 bytes twice, and the text waited for the download of the
+stylesheet all the same.
+
+What the main window asks for until its Sync is enabled (E2E, `simple`, Chromium), before and after the dialog of the
+palette and the URL of the preload (2026-12-04): 76 requests of 2,797,463 bytes (71 scripts of 1,882,211, the
+stylesheet, InterVariable twice, JetBrains Mono) against 76 of 2,391,819 (72 scripts of 1,828,717: the Base UI code the
+Combobox shares with the Select of the repository selector went into two small chunks of its own). In two pairs of
+full `pnpm e2e` runs the navigation to an enabled Sync took p50 308 and 279 ms before, 244 and 265 ms after (p90 465
+and 429 against 377 and 400), and Playwright with its Chromium 1,696 and 1,714 CPU-s against 1,637 and 1,659.
 
 ### Checking what the compiler compiled
 
@@ -807,4 +824,5 @@ output); `Symbol.for("react.memo_cache_sentinel")` in a build with `build.minify
 - `src/stores/file-merges.ts`: `useFileMerges`, the merges of the shown conflicts
 - `src/stores/patronus.ts`: `useBranchRobot`, `useRowRobots`, the robot of a row from the view
 - `src/router.ts`, `src/App.tsx`, `src/pages/IndexPage.tsx`: the lazy main page and dialogs
+- `src/components/command-palette/CommandPalette.tsx`: the dialog of the palette, loaded at its first open
 - [Distributed Settings](distributed-settings.md): the persisted stores the selectors read

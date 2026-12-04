@@ -57,13 +57,23 @@ function preloadInterFont(): Plugin {
     transformIndexHtml: {
       order: "post",
       handler(_html, context) {
-        const font = Object.values(context.bundle ?? {}).find(
-          it => it.type === "asset" && /(^|\/)InterVariable-[\w-]+\.woff2$/.test(it.fileName) && !it.fileName.includes("Italic"),
-        )
+        const files = Object.values(context.bundle ?? {})
+        const font = files.find(it => it.type === "asset" && /(^|\/)InterVariable-[\w-]+\.woff2$/.test(it.fileName) && !it.fileName.includes("Italic"))
         if (font === undefined) {
           return []
         }
-        return [{ tag: "link", attrs: { rel: "preload", href: `/${font.fileName}`, as: "font", type: "font/woff2", crossorigin: true }, injectTo: "head" }]
+        // the URL the stylesheet names, with its query (`?v=4.1` of inter-ui): a preload of another URL is a second
+        // download of the 344 KB face, and the text waits for the one the stylesheet asked for
+        const reference = new RegExp(`url\\(["']?(/${font.fileName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}[^"')]*)`)
+        const href = files
+          .flatMap(it =>
+            it.type === "asset" && it.fileName.endsWith(".css") ? [reference.exec(typeof it.source === "string" ? it.source : new TextDecoder().decode(it.source))?.[1]] : [],
+          )
+          .find(it => it !== undefined)
+        if (href === undefined) {
+          throw new Error(`No stylesheet names ${font.fileName}: the preload of the font would be a download of its own`)
+        }
+        return [{ tag: "link", attrs: { rel: "preload", href, as: "font", type: "font/woff2", crossorigin: true }, injectTo: "head" }]
       },
     },
   }

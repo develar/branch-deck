@@ -282,3 +282,43 @@ test.describe("Command palette of a custom title bar", () => {
     await expect(page.locator("[data-slot=toast]", { hasText: "is up to date" })).toBeVisible()
   })
 })
+
+test.describe("Command palette at its first open", () => {
+  test(
+    "should load its dialog at the first Ctrl+K, not at the start, and open with the focus in the search, giving it back on Escape",
+    { tag: "@webkit" },
+    async ({ page, setupRepo, syncAndWaitForBranches }) => {
+      // the dialog is a chunk of its own, which the first open loads: held here until the key came
+      let release = () => {}
+      const released = new Promise<void>(resolve => (release = resolve))
+      let requests = 0
+      await page.route(/\/assets\/CommandPaletteDialog-[\w-]+\.js$/, async route => {
+        requests++
+        await released
+        await route.continue()
+      })
+      await useTitleBar(page, TITLE_BARS.gnome)
+      await setupRepo("issue_links")
+      await syncAndWaitForBranches()
+      const row = findBranchRow(page, "ABC-123")
+      await row.focus()
+      await expect(row).toBeFocused()
+      // the start with its first sync asked for no code of the dialog
+      expect(requests).toBe(0)
+
+      await page.keyboard.press("Control+KeyK")
+      // the window asked for the chunk, which has not come: no palette yet, the focus where it was
+      await expect.poll(() => requests).toBe(1)
+      await expect(palette(page)).toHaveCount(0)
+      await expect(row).toBeFocused()
+      release()
+      await expect(search(page)).toBeFocused()
+      // the actions of the branch whose row had the focus at the key
+      await expect(palette(page).getByRole("listbox").getByRole("group")).toHaveText([/^Views/, /^Activity/, /^Commands/, /^ABC-123/, /^Branches/])
+
+      await page.keyboard.press("Escape")
+      await expectClosed(palette(page))
+      await expect(row).toBeFocused()
+    },
+  )
+})
