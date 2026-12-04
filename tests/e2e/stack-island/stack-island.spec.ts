@@ -408,8 +408,8 @@ test.describe("Stack island", () => {
     await expect(safePush).toHaveText("Safe Push · 7")
     await safePush.hover()
     await expect(openTooltip(page)).toHaveText(lands)
-    // it lands more than a row: the click opens the popover
-    await safePush.click()
+    // it lands more than a row: the click opens the popover once its plan is read ("Checking…" until then)
+    await runAndWaitForAnswer(page, "prepare", () => safePush.click())
     await expectWholeStackPopoverAt(popover, headerSlot)
     await expect(popover.getByTestId("safe-push-lands")).toHaveText(`${lands}.`)
     // no branch of the stack is on the remote: none to stay as it is there
@@ -456,7 +456,8 @@ test.describe("Stack island", () => {
       "Review Whole Stack",
       "Collapse Stack",
     ])
-    await page.getByRole("menuitem", { name: "Safe Push Whole Stack" }).click()
+    // the item opens the popover once the plan of the whole stack is read, which takes seconds under load
+    await runAndWaitForAnswer(page, "prepare", () => page.getByRole("menuitem", { name: "Safe Push Whole Stack" }).click())
     await expectWholeStackPopoverAt(popover, headerSlot)
     await runAndWaitForAnswer(page, "execute", () => popoverStart(page).click())
     await expectPatronusStarts(repo, [safePushOfAir])
@@ -493,7 +494,7 @@ test.describe("Stack island", () => {
 
     // Dry Run Whole Stack: checks the whole stack, its popover at the header too
     await air.getByRole("button", { name: "More actions for the air stack" }).click()
-    await page.getByRole("menuitem", { name: "Dry Run Whole Stack" }).click()
+    await runAndWaitForAnswer(page, "prepare", () => page.getByRole("menuitem", { name: "Dry Run Whole Stack" }).click())
     await expect(popover).toHaveAttribute("aria-label", "Dry Run of the whole air stack")
     await expect(popover.getByTestId("safe-push-lands")).toHaveText("Checks 7 branches · 14 commits on master in one Dry Run: air, bazel, … side-fix and side-test.")
     await expectPopoverAtSlot(popover, headerSlot)
@@ -556,7 +557,7 @@ test.describe("Stack island", () => {
     await expectClosed(conflictTooltip)
     await menu.getByRole("menuitem", { name: "Safe Push Whole Stack" }).hover()
     await expect(conflictTooltip).toHaveText(conflict)
-    await menu.getByRole("menuitem", { name: "Safe Push deploy" }).click()
+    await runAndWaitForAnswer(page, "prepare", () => menu.getByRole("menuitem", { name: "Safe Push deploy" }).click())
     await expect(popover).toHaveAttribute("aria-label", "Safe Push of deploy")
     await expect(popover.getByTestId("safe-push-lands")).toHaveText("Lands deploy with air, bazel, bridge and runtime, which it is built on: 5 branches · 5 commits into master.")
     await expectPopoverAtSlot(popover, headerSlot)
@@ -568,7 +569,7 @@ test.describe("Stack island", () => {
     await page.keyboard.press("s")
     const notice = page.locator("[data-slot=toast]").filter({ hasText: "Safe Push of the whole air stack can't start" })
     await expect(notice).toContainText("the stack lands in pieces")
-    await notice.getByRole("button", { name: "Safe Push deploy" }).click()
+    await runAndWaitForAnswer(page, "prepare", () => notice.getByRole("button", { name: "Safe Push deploy" }).click())
     await expect(popover).toHaveAttribute("aria-label", "Safe Push of deploy")
     await expectPopoverAtSlot(popover, headerSlot)
     await runAndWaitForAnswer(page, "execute", () => popoverStart(page).click())
