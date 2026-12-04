@@ -1399,7 +1399,7 @@ overview said.
 - **WHEN** the stack has an island
 - **THEN** the header shows the step of the whole stack and the row of the root none, as it leaves Push with Children to the header, and S on the row opens the popover at the header
 - **AND** the row of the root keeps its own node and Status cell, which the header shows of the whole stack
-  [@test] tests/e2e/stack-island/stack-island.spec.ts (`should start the whole stack from the island's ⋯ and with S on its header and on its root's row, the popover at the header`)
+  [@test] tests/e2e/stack-island/stack-island.spec.ts (`should start the whole stack with S and Enter on the row of its root, the popover at the header`)
 
 #### Scenario: A stack that lands in pieces, a straight chain
 - **WHEN** the whole stack holds a parked branch, all of the root is in master, the repository is off Patronus (no step in the slot), or the stack is a straight chain
@@ -1423,7 +1423,7 @@ Push Whole Stack").
 #### Scenario: The header of an island
 - **WHEN** the user chooses the slot of the header, "Safe Push Whole Stack" or "Dry Run Whole Stack" of its "⋯", or presses S on the focused header or on the row of its root
 - **THEN** the popover opens at the header's slot
-  [@test] tests/e2e/stack-island/stack-island.spec.ts (`should land the whole stack in one Safe Push from the header, its popover at the header`, `should start the whole stack from the island's ⋯ and with S on its header and on its root's row, the popover at the header`, `should check the whole stack in a Dry Run from the island's ⋯, its popover at the header`)
+  [@test] tests/e2e/stack-island/stack-island.spec.ts (`should land the whole stack in one Safe Push from the header, its popover at the header`, `should start the whole stack from Safe Push Whole Stack of the island's ⋯, the popover at the header`, `should start the whole stack with S and Enter on the island's header, the popover at the header`, `should start the whole stack with S and Enter on the row of its root, the popover at the header`, `should check the whole stack in a Dry Run from the island's ⋯, its popover at the header`)
 
 #### Scenario: Whole Stack › of the root's menu of a small stack
 - **WHEN** the user chooses "Safe Push Whole Stack", which the root's menu of a small stack leads with, or "Dry Run Whole Stack" of its "Stack › Whole Stack"

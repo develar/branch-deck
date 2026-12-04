@@ -2027,7 +2027,7 @@ row has a push, its start is not refused (`landing.start`), no inline action run
 - **WHEN** the user presses S on the row of the root of a stack that forks
 - **THEN** the popover of the whole stack opens at the row, at the header of its island where it has one
   [@test] tests/e2e/stacked-branches/stacked-branches.spec.ts (`should start the whole stack from the slot and S of the root of a small stack that forks, as the landing overview says it, and the root alone from Safe Push Root Only`)
-  [@test] tests/e2e/stack-island/stack-island.spec.ts (`should start the whole stack from the island's ⋯ and with S on its header and on its root's row, the popover at the header`)
+  [@test] tests/e2e/stack-island/stack-island.spec.ts (`should start the whole stack with S and Enter on the row of its root, the popover at the header`)
 
 ### Requirement: Keyboard: D reviews the branch in its review window
 

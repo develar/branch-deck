@@ -30,6 +30,7 @@ import {
 import { pressAndExpectReviewOpened } from "../helpers/review-window-helpers"
 import { closeRefusal, expectDisabledItems, expectPopoverAtSlot, openSafePushWithKey, popoverStart, safePushPopover } from "../helpers/safe-push-helpers"
 import { closeMenus, openContextMenu, openSubmenu } from "../helpers/selection-helpers"
+import type { SetupRepoOptions } from "../helpers/setup-options"
 import { runAndWaitForAnswer, runAndWaitForSync, syncBranches } from "../helpers/sync-helpers"
 import type { TestRepositoryBuilder } from "../helpers/test-repository"
 import { routeCommandError, waitForStorePersistence, expectClosed, openTooltip, waitForStepFacts } from "../helpers/wait-helpers"
@@ -60,6 +61,24 @@ async function refuseIslandStarts(page: Page, repo: TestRepositoryBuilder): Prom
   allowErrorLog(page, /^Cannot start the (Safe Push|Dry Run) of .*: Patronus is restarting$/, "the refusal keeps a robot from holding the next start")
   const air = island(page, "air")
   return { air, headerSlot: air.getByTestId("stack-island-actions").getByTestId("next-step-slot"), popover: safePushPopover(page) }
+}
+
+/** The island of air synced, its starts refused (`refuseIslandStarts`) */
+async function islandWithRefusedStarts(
+  page: Page,
+  setupRepo: (template: string, options?: SetupRepoOptions) => Promise<TestRepositoryBuilder>,
+  syncAndWaitForBranches: () => Promise<void>,
+): Promise<{ repo: TestRepositoryBuilder; air: Locator; headerSlot: Locator; popover: Locator }> {
+  const repo = await setupRepo("stack_island", { patronus: availableRobots() })
+  await syncAndWaitForBranches()
+  return { repo, ...(await refuseIslandStarts(page, repo)) }
+}
+
+/** `press` starts the Safe Push of the whole air stack, which the fake Patronus refuses: one start asked, its refusal closed */
+async function startRefused(page: Page, repo: TestRepositoryBuilder, press: () => Promise<unknown>): Promise<void> {
+  await runAndWaitForAnswer(page, "execute", press)
+  await expectPatronusStarts(repo, [wholeStackStartRequest("air")])
+  await closeRefusal(page)
 }
 
 /** The branch rows of a table or an island, in display order */
@@ -434,17 +453,10 @@ test.describe("Stack island", () => {
     await closeRefusal(page)
   })
 
-  // a test of its own, as the next one: each start is seconds of push, gate and robot under load, and the starts of
-  // every surface of the header in one test ran past its timeout (docs/design/e2e-testing.md, "A test of many starts")
-  test("should start the whole stack from the island's ⋯ and with S on its header and on its root's row, the popover at the header", async ({
-    page,
-    setupRepo,
-    syncAndWaitForBranches,
-  }) => {
-    const repo = await setupRepo("stack_island", { patronus: availableRobots() })
-    await syncAndWaitForBranches()
-    const { air, headerSlot, popover } = await refuseIslandStarts(page, repo)
-    const safePushOfAir = wholeStackStartRequest("air")
+  // a start a test, as the next ones: each start is seconds of push, gate and robot under load, and the starts of every
+  // surface of the header in one test ran past its timeout (docs/design/e2e-testing.md, "A test of many starts")
+  test("should start the whole stack from Safe Push Whole Stack of the island's ⋯, the popover at the header", async ({ page, setupRepo, syncAndWaitForBranches }) => {
+    const { repo, air, headerSlot, popover } = await islandWithRefusedStarts(page, setupRepo, syncAndWaitForBranches)
 
     // expanded: "⋯" has the Safe Push and the Dry Run of the whole stack, and opens the same popover at the header
     await expect(air).toHaveAttribute("data-state", "open")
@@ -459,32 +471,37 @@ test.describe("Stack island", () => {
     // the item opens the popover once the plan of the whole stack is read, which takes seconds under load
     await runAndWaitForAnswer(page, "prepare", () => page.getByRole("menuitem", { name: "Safe Push Whole Stack" }).click())
     await expectWholeStackPopoverAt(popover, headerSlot)
-    await runAndWaitForAnswer(page, "execute", () => popoverStart(page).click())
-    await expectPatronusStarts(repo, [safePushOfAir])
+    await startRefused(page, repo, () => popoverStart(page).click())
     await expectClosed(popover)
-    await closeRefusal(page)
+    // the start pushed the stack branch alone
+    expect(await remotePushes(repo)).toEqual([["stack:air"]])
+  })
 
-    // S on the focused header: the same popover, Enter starts it
+  test("should start the whole stack with S and Enter on the island's header, the popover at the header", async ({ page, setupRepo, syncAndWaitForBranches }) => {
+    const { repo, air, headerSlot, popover } = await islandWithRefusedStarts(page, setupRepo, syncAndWaitForBranches)
+
+    // S asks for the step the facts give: none before they came
+    await waitForStepFacts(headerSlot)
+    await expect(headerSlot.getByTestId("safe-push-button")).toHaveText("Safe Push · 7")
     await air.getByRole("button", { name: /^air Stack · 7 branches/ }).focus()
     await page.keyboard.press("s")
     await expectWholeStackPopoverAt(popover, headerSlot)
-    await runAndWaitForAnswer(page, "execute", () => page.keyboard.press("Enter"))
-    await expectPatronusStarts(repo, [safePushOfAir, safePushOfAir])
-    await closeRefusal(page)
+    await startRefused(page, repo, () => page.keyboard.press("Enter"))
+  })
+
+  test("should start the whole stack with S and Enter on the row of its root, the popover at the header", async ({ page, setupRepo, syncAndWaitForBranches }) => {
+    const { repo, headerSlot, popover } = await islandWithRefusedStarts(page, setupRepo, syncAndWaitForBranches)
 
     // the root's row hosts the whole stack, whose step the header right above it shows: its slot leaves the step to the
     // header, as its push leaves Push with Children there; S on the row starts the whole stack, its popover at the header
     const root = findBranchRow(page, "air")
+    await waitForStepFacts(headerSlot)
     await expect(headerSlot.getByTestId("safe-push-button")).toHaveText("Safe Push · 7")
     await expect(root.getByTestId("safe-push-button")).toHaveCount(0)
     await root.focus()
     await page.keyboard.press("s")
     await expectWholeStackPopoverAt(popover, headerSlot)
-    await runAndWaitForAnswer(page, "execute", () => page.keyboard.press("Enter"))
-    await expectPatronusStarts(repo, [safePushOfAir, safePushOfAir, safePushOfAir])
-    await closeRefusal(page)
-    // the first start pushed the stack branch alone; the remote has it since, so the others pushed nothing
-    expect(await remotePushes(repo)).toEqual([["stack:air"]])
+    await startRefused(page, repo, () => page.keyboard.press("Enter"))
   })
 
   test("should check the whole stack in a Dry Run from the island's ⋯, its popover at the header", async ({ page, setupRepo, syncAndWaitForBranches }) => {
