@@ -620,7 +620,8 @@ impl SessionFacts {
   }
 
   /// A window gained the focus: the robots are listed when they are older than two minutes, the running ones polled at
-  /// once unless polled less than 50 s ago (`robots_poll_due`); a lost focus polls slower from now, but a cancel
+  /// once unless polled less than 50 s ago (`robots_poll_due`), else at the cadence counted from the last poll; a lost
+  /// focus polls slower from now, but a cancel
   fn focus(&mut self, focused: bool) {
     self.focused = Some(focused);
     if !focused {
@@ -636,17 +637,21 @@ impl SessionFacts {
     if robots_poll_due(self.now(), self.robots.last_poll_started, active, cancel) {
       self.poll();
     } else {
-      self.schedule_poll(true);
+      self.schedule_poll_from_last();
     }
   }
 
-  /// The windows of the session: the focus of one of them sets the cadence of the poll, the first demand only tells
-  /// it; offline no poll asks; the Reviews view that shows asks the rest of Reviews
+  /// The windows of the session: the focus of one of them sets the cadence of the poll (a focus counted from the last
+  /// poll), the first demand only tells it; offline no poll asks; the Reviews view that shows asks the rest of Reviews
   fn demand(&mut self, demand: &Demand) {
     self.online = Some(demand.online);
     if self.focused != Some(demand.focused) {
       self.focused = Some(demand.focused);
-      self.schedule_poll(true);
+      if demand.focused {
+        self.schedule_poll_from_last();
+      } else {
+        self.schedule_poll(true);
+      }
     }
     self.reviews_demanded(demand.reviews);
     self.closed_reviews_demanded(demand);
@@ -839,13 +844,27 @@ impl SessionFacts {
   /// saw start canceling)
   fn schedule_poll(&mut self, restart: bool) {
     let now = self.now();
+    self.arm_poll(now, now, restart);
+  }
+
+  /// Arms the timer of the poll by `robots_poll_at` from the start of the last poll, at once when that time passed: a
+  /// focus that comes back, again and again, keeps the minute of the poll instead of counting it anew
+  fn schedule_poll_from_last(&mut self) {
+    let now = self.now();
+    let after = self.robots.last_poll_started.unwrap_or(now);
+    self.arm_poll(now, after, true);
+  }
+
+  /// Arms the timer by `robots_poll_at` from `after`, never before `now`: `restart` replaces a pending one, else an
+  /// earlier one does (`schedule_poll`)
+  fn arm_poll(&mut self, now: Duration, after: Duration, restart: bool) {
     let robots = &mut self.robots;
     if robots.polling || !self.watched {
       robots.poll_at = None;
       return;
     }
     let (active, cancel) = robots.cadence();
-    let next = robots_poll_at(now, self.focused.unwrap_or(false), active, cancel);
+    let next = robots_poll_at(after, self.focused.unwrap_or(false), active, cancel).map(|at| at.max(now));
     let earlier = next.zip(robots.poll_at).is_some_and(|(next, armed)| next < armed);
     if next.is_none() || restart || robots.poll_at.is_none() || earlier {
       robots.poll_at = next;

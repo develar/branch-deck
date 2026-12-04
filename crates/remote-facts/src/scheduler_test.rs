@@ -913,6 +913,30 @@ async fn stops_on_blur_and_asks_at_once_on_focus() {
   assert_eq!(session.calls(), vec![]);
 }
 
+/// A blur and a focus soon after keep the minute of the poll: it is counted from the last poll, not from the focus
+#[tokio::test]
+async fn a_flapping_focus_does_not_push_the_poll_back() {
+  let session = Harness::watched().await;
+  session.send(focused(true)).await;
+  session.send(running(&["a"], true)).await;
+  session.calls();
+  session.advance(60).await;
+  assert_eq!(session.calls(), vec![poll(&["a"])]);
+  for _ in 0..4 {
+    session.advance(5).await;
+    session.send(SessionEventKind::Focus(false)).await;
+    session.advance(5).await;
+    session.send(SessionEventKind::Focus(true)).await;
+  }
+  session.send(focused(false)).await;
+  session.send(focused(true)).await;
+  assert_eq!(session.calls(), vec![], "the last poll is 40 s old");
+  session.advance(19).await;
+  assert_eq!(session.calls(), vec![]);
+  session.advance(1).await;
+  assert_eq!(session.calls(), vec![poll(&["a"])], "a minute after the last poll");
+}
+
 #[tokio::test]
 async fn polls_a_robot_that_pushes_every_five_minutes_while_the_window_is_not_focused_a_dry_run_not_at_all() {
   let session = Harness::watched().await;
