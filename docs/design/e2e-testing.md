@@ -1171,8 +1171,10 @@ Optimizations:
   of `src/` (without the unit tests), `public/`, `index.html` and the build config, with the content of the changed
   files, is kept in `dist/.e2e-build-inputs` (a build empties `dist/`, and the hash with it). Hashing every file of
   `src/` took 1.2–1.8 s on a loaded Mac, the git listing 40–80 ms; a build takes 2 s on a quiet Mac and tens of
-  seconds under load. Chromium is installed only when its executable is missing (`playwright install --dry-run`
-  answered "installed" for any state and cost 0.5 s twice per run)
+  seconds under load. The two builds, `dist/` and `dist-air/` (each its own `.e2e-build-inputs`), run side by side: one
+  after the other they took 18 s of a run after a change of the page, together 9 s (2026-12-04, load 50). Chromium is
+  installed only when its executable is missing (`playwright install --dry-run` answered "installed" for any state and
+  cost 0.5 s twice per run)
 - Parallel test execution with independent state
 - Element-based waiting instead of fixed timeouts (Oxlint refuses `waitForTimeout` in `tests/` and a `setTimeout` in
   a spec, a fixture or a helper, `vite.config.ts`)

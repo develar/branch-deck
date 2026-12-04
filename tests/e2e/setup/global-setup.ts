@@ -1,4 +1,4 @@
-import { execFileSync, execSync } from "child_process"
+import { exec, execFileSync, execSync } from "child_process"
 import { createHash } from "crypto"
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "fs"
 import { chromium } from "@playwright/test"
@@ -121,11 +121,26 @@ function readBuiltInputs(file: string): string | null {
   }
 }
 
+/** Runs `command` in this checkout, its output kept for a failure */
+function run(command: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    exec(command, { cwd: process.cwd(), maxBuffer: 64 * 1024 * 1024 }, (error, stdout, stderr) => {
+      if (error === null) {
+        resolve()
+      } else {
+        reject(Object.assign(error, { output: `${stdout}${stderr}` }))
+      }
+    })
+  })
+}
+
 /**
  * Builds the frontend into `dist/` unless it was built from the inputs as they are now: a run after a run without a
- * change of the page starts at once. Its output only when it fails
+ * change of the page starts at once. The two builds run side by side, each into its own directory: one after the other
+ * they took 18 s of a run after a change of the page, together 9 s (a Mac at load 50; 8 and 10 s alone). Their output
+ * only when one fails
  */
-function buildFrontend() {
+async function buildFrontend() {
   const started = Date.now()
   const inputs = buildInputsHash()
   const stale = BUILDS.filter(build => readBuiltInputs(build.builtInputs) !== inputs)
@@ -133,15 +148,18 @@ function buildFrontend() {
     console.log(`[Global Setup] Frontend is up to date (${Date.now() - started} ms)`)
     return
   }
-  for (const build of stale) {
-    try {
-      execSync(build.command, { stdio: "pipe", cwd: process.cwd() })
-    } catch (error) {
-      const { stdout, stderr } = error as { stdout?: Buffer; stderr?: Buffer }
-      console.error(`[Global Setup] Frontend build failed (${build.command}):\n${stdout?.toString() ?? ""}${stderr?.toString() ?? ""}`)
+  const results = await Promise.allSettled(
+    stale.map(async build => {
+      await run(build.command)
+      writeFileSync(build.builtInputs, inputs)
+    }),
+  )
+  for (const [index, result] of results.entries()) {
+    if (result.status === "rejected") {
+      const error = result.reason as Error & { output?: string }
+      console.error(`[Global Setup] Frontend build failed (${stale[index]!.command}):\n${error.output ?? error.message}`)
       throw error
     }
-    writeFileSync(build.builtInputs, inputs)
   }
   console.log(`[Global Setup] Built the frontend in ${((Date.now() - started) / 1000).toFixed(1)} s`)
 }
@@ -168,7 +186,7 @@ async function globalSetup(_config: FullConfig) {
 
   lockCheckout()
   ensureChromium()
-  buildFrontend()
+  await buildFrontend()
 
   // Verify the test server is running
   try {
