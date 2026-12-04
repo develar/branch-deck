@@ -107,6 +107,8 @@ describe("runRewriteIntent", () => {
   })
 
   it("shows whom a rewrite of the engine waits for and stops the wait by its operation", async () => {
+    // the surface that started it hears of the stop after its toast, and stays for the next press (`withRowProgress`)
+    let stopped = 0
     let proceed!: () => void
     engine.proceed = new Promise(resolve => {
       proceed = resolve
@@ -115,7 +117,16 @@ describe("runRewriteIntent", () => {
     engine.events = [{ kind: "step", op: "op-1", step }]
     // the session admitted it: the view has it, which every surface reads
     engine.operations = { "op-1": operation("op-1", UNSTACK, step) }
-    const run = runRewriteIntent(SPEC, UNSTACK)
+    const run = runRewriteIntent(
+      {
+        ...SPEC,
+        onStopped: () => {
+          expect(engine.toasts).toEqual(["Canceled unstacking oauth before it started"])
+          stopped += 1
+        },
+      },
+      UNSTACK,
+    )
     await vi.waitFor(() => expect(indicatorsStore.getState().runs.dialog?.op).toBe("op-1"))
     const shown = engine.operations["op-1"] as RunningOperation
     expect(operationBusyOf(shown)).toBe("Waiting for `brd pick --follow` (pid 4242, for 12 s)")
@@ -126,6 +137,7 @@ describe("runRewriteIntent", () => {
     expect(await run).toBeNull()
     expect(engine.toasts).toEqual(["Canceled unstacking oauth before it started"])
     expect(engine.errors).toEqual([])
+    expect(stopped).toBe(1)
   })
 
   it("says behind which rewrite of this window it waits in the queue of the session", async () => {
@@ -153,6 +165,12 @@ describe("runRewriteIntent", () => {
 
   it("tells a failure in the words of the rewrite and runs the Undo in the repository of its token", async () => {
     engine.error = { code: "undo_stale", message: "HEAD moved", details: null, retry: "no", operation_id: "op-1" }
+    // a failure is no stop: the surface that started it closes as after any failure
+    expect(await runRewriteIntent({ ...SPEC, onStopped: () => engine.calls.push("stopped") }, UNSTACK)).toBeNull()
+    expect(engine.calls).toEqual(["execute unstack in /repo"])
+    expect(engine.errors).toEqual(["Cannot unstack oauth"])
+    engine.calls.length = 0
+    engine.errors.length = 0
     expect(await undoRewrite("/first", { kind: "regroup", token: "a..b" }, "Undoing the move", "Cannot undo the move")).toBe(false)
     expect(engine.calls).toEqual(["execute undo in /first"])
     expect(engine.errors).toEqual(["Cannot undo the move"])

@@ -351,7 +351,7 @@ test.describe("Rewrites while another process holds the repository lock", () => 
  * for comes in `form` where it moves the button from under the pointer by nothing (`LockWaitNotice`, on the line of the
  * buttons before them, or below them; a line of its own above them moved them), a screen reader is told it (the live
  * region of `form`), and its Stop Waiting, which took the focus the press left on the button, stops the rewrite by Enter
- * and gives the focus back. The button keeps its box, or with `grows` (a spinner that came where it had no icon) at least
+ * and gives the focus back to the button of `form`, which stays: nothing changed. The button keeps its box, or with `grows` (a spinner that came where it had no icon) at least
  * the point the pointer pressed, its middle: which way it grows depends on the room of the line (a narrow window, an
  * input not at its widest)
  */
@@ -383,6 +383,9 @@ async function expectWaitBesideItsButton(page: Page, form: Locator, button: Loca
   await runAndWaitForAnswer(page, "execute", () => page.keyboard.press("Enter"))
   await expect(page.getByText(canceled)).toBeVisible()
   expect(cancels).toHaveLength(1)
+  // nothing changed: `form` stays for the next press, no exit of it under way (a popover that closed after the stop kept
+  // its button focused only until its exit ended, so a loaded machine failed this)
+  await animationsEnded(form)
   await expect(button).toBeFocused()
   await expect(status).toBeEmpty()
   // the focus went from Stop Waiting to the button at once, never through the page: a popover takes a focus on the page
@@ -490,7 +493,7 @@ test.describe("A wait for the lock beside the button that started it", () => {
   )
 
   test(
-    "should say whom a squash of fixups waits for on the line of its buttons, Squash under the pointer, and stop it",
+    "should say whom a squash of fixups waits for on the line of its buttons, Squash under the pointer, stop it, and squash on the next press",
     { tag: "@webkit" },
     async ({ page, setupRepo, syncAndWaitForBranches }) => {
       const repo = await setupRepo("fixups")
@@ -501,7 +504,44 @@ test.describe("A wait for the lock beside the button that started it", () => {
       const popover = page.getByTestId("squash-fixups-popover")
       await expectWaitBesideItsButton(page, popover, popover.getByTestId("squash-fixups-confirm"), "Canceled squashing the fixups before it started")
       await verifyCommitCount(auth, 3)
+      // the popover stayed with the keys on Squash: Enter squashes once the holder let go
       await repo.holdRepositoryLock(false)
+      await runAndWaitForAnswer(page, "execute", () => page.keyboard.press("Enter"))
+      await expect(page.getByText("Squashed 1 fixup")).toBeVisible()
+      await verifyCommitCount(auth, 2)
+    },
+  )
+
+  // the progress row of the confirmation takes its place as the unapply runs: Stop Waiting of its wait changed nothing,
+  // so the confirmation comes again, its Unapply Branch focused for the next press, as a drop or a squash keeps its form
+  test(
+    "should keep the confirmation of an unapply whose wait for the lock Stop Waiting stopped, the keys on Unapply Branch, and unapply on the next press",
+    { tag: "@webkit" },
+    async ({ page, setupRepo, syncAndWaitForBranches }) => {
+      const repo = await setup(page, setupRepo, syncAndWaitForBranches)
+      await repo.holdRepositoryLock(true)
+      const row = findBranchRow(page, ISSUE)
+      await getMoreButton(row).click()
+      await page.getByRole("menuitem", { name: "Unapply…" }).click()
+      const form = page.getByRole("dialog", { name: /^Unapply / })
+      const unapply = form.getByRole("button", { name: "Unapply Branch" })
+      await expect(unapply).toBeFocused()
+      const cancels = await recordCommand(page, "cancel_operation")
+      await page.keyboard.press("Enter")
+
+      await expect(form.getByTestId("lock-wait-status")).toHaveText(WAITING_FOR)
+      await expect(form.getByRole("button", { name: "Stop Waiting" })).toBeFocused()
+      await runAndWaitForAnswer(page, "execute", () => page.keyboard.press("Enter"))
+      await expect(page.getByText(/^Canceled unapplying .+ before it started$/)).toBeVisible()
+      expect(cancels).toHaveLength(1)
+      await animationsEnded(form)
+      await expect(unapply).toBeFocused()
+      await verifyCommitCount(row, 3)
+
+      await repo.holdRepositoryLock(false)
+      await runAndWaitForAnswer(page, "execute", () => page.keyboard.press("Enter"))
+      await expect(page.getByText(/^Unapplied /)).toBeVisible()
+      await expect(row).toHaveCount(0)
     },
   )
 

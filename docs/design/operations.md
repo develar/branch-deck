@@ -218,7 +218,8 @@ waits for nobody, and for an operation of another process), and every surface th
 and an inline form show it beside themselves, `LockWaitNotice` beside the text. It calls `cancel_operation` of the
 operation: the rewrite answers the code `canceled`, nothing changed, and says so in an info toast ("Canceled squashing
 2 commits before it started", `canceledBeforeStart`), never an error; the surface that started it stays (the squash
-dialog keeps its message). There a polite live region says whom it waits for once per holder
+dialog keeps its message, the popover of the squash of the fixups and every inline form stay: `onStopped` of
+`runRewriteIntent`, the `stopped` of `withRowProgress`). There a polite live region says whom it waits for once per holder
 (`presentLockWaitAnnouncement`, without the time), and Stop Waiting takes the focus the press left on the surface and
 gives it back as the wait ends ([Frontend Rules](../contributing/frontend.md)). A push and a Safe Push start,
 operations of the session too, say it in their step in the
@@ -257,7 +258,9 @@ update or a rewrite of `brd` that a sync read takes it back, since its token cou
 The inline forms run `withRowProgress` around their action, an operation that tells its outcome itself (rename,
 ungroup, park, amend, add issue reference, unapply, squash fixups, the deletes, the close of the stack's pull request):
 the form shows its progress row while it runs and closes once it is done, or comes back with its input after a
-failure where it has one.
+failure where it has one; after a wait for the lock that Stop Waiting stopped it comes back in every case, nothing
+changed, its submit focused for the next press (the action passes the `stopped` of `withRowProgress` as its
+`onStopped`).
 
 The family in the engine is `Intent::Rewrite` ([Rewrite in the engine](git-operations.md#rewrite-in-the-engine)):
 each holds `Resource::Head` (a delete only `Resource::Ref` of the branch it drops, a reapply that ref too), so a second

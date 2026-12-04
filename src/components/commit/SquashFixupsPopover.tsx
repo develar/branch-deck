@@ -24,7 +24,7 @@ export interface SquashFixupsPopoverProps {
  * target, which stay, as the plan of the table the window shows has them (the sync that grouped it planned them). The
  * squash plans them again on HEAD as it reads it and is refused if the branch moved past the table the request names.
  * The squash runs as an operation of the list started here (the popover stays open with its spinner meanwhile), then
- * closes it.
+ * closes it, done or failed; a wait for the repository lock that Stop Waiting stopped keeps it for the next press.
  */
 export function SquashFixupsPopover({ branch, onClose }: SquashFixupsPopoverProps) {
   const key = branch ?? UNASSIGNED_SOURCE
@@ -36,10 +36,19 @@ export function SquashFixupsPopover({ branch, onClose }: SquashFixupsPopoverProp
   const [confirmed, setConfirmed] = useState<ListFixups | null>(null)
   const fixups = confirmed ?? live
 
-  // closes the popover after a failure too: the plan it shows is stale
+  // closes the popover after a failure too: the plan it shows is stale. A wait for the repository lock the user stopped
+  // changed nothing: the popover stays, with the plan of the table again and Squash focused, so the next press squashes
   const squash = () => {
     setConfirmed(live)
-    void withRowProgress(key, () => squashFixups(getAutosquashScope(branch), { surface }))
+    void withRowProgress(key, stopped =>
+      squashFixups(getAutosquashScope(branch), {
+        surface,
+        onStopped: () => {
+          setConfirmed(null)
+          stopped()
+        },
+      }),
+    )
   }
   const description = describeSquashFixups(fixups.count)
   return (

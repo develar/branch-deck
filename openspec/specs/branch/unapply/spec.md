@@ -233,7 +233,8 @@ came, each on what the one before it left, and a second start of the same one jo
 
 The unapply, the reapply and their undo MUST run under the repository lock: while another process holds it (an agent's
 `brd pick --follow`, `brd`) or the app's own push, the app's wait as long as the holder lives, their surface saying
-whom for with Stop Waiting (`cancel_operation` of the operation), which ends the wait with nothing changed.
+whom for with Stop Waiting (`cancel_operation` of the operation), which ends the wait with nothing changed and keeps the
+confirmation of an unapply for the next press.
 
 #### Scenario: Another process holds the lock
 - **WHEN** another process holds the repository lock (an agent's `brd pick --follow`, `brd`), or the app's own push
@@ -247,6 +248,14 @@ whom for with Stop Waiting (`cancel_operation` of the operation), which ends the
 - **WHEN** the user chooses Stop Waiting (`cancel_operation` of the operation)
 - **THEN** the wait ends with nothing changed
   [@test] crates/sync-core/src/repository_lock_test.rs (`a_rewrite_of_the_app_ends_its_wait_when_stopped_and_refuses_an_unnamed_holder`)
+
+#### Scenario: Stop Waiting keeps the confirmation
+- **GIVEN** an unapply started from its confirmation waits for the lock, its progress row in place of the confirmation
+- **WHEN** the user stops the wait with Stop Waiting
+- **THEN** the confirmation comes again with Unapply Branch focused
+- **AND** Enter unapplies once the holder let go
+  [@test] tests/e2e/repository/repository-lock.spec.ts (`should keep the confirmation of an unapply whose wait for the lock Stop Waiting stopped, the keys on Unapply Branch, and unapply on the next press`)
+  [@test] src/stores/inline-row-action.test.ts (`keeps the form of a run whose wait for the repository lock the user stopped, and closes it after a failure or once done`)
 
 ### Requirement: Refusals: A holder no record names refuses the rewrite after 10 s
 

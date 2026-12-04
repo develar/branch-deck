@@ -171,14 +171,19 @@ function closeInlineOf(key: string): void {
  * `runRewriteIntent`: a toast with Undo or of what it did, an error toast; the close of a stack's pull request) and is
  * started from the form (`inlineSurface(key)`), so that the form shows its progress state while the session runs or
  * queues it. Resolves to the result of `fn`: true closes the form; false closes it too, or shows it again with its
- * input (`keepFormOnFailure`).
+ * input (`keepFormOnFailure`). A run whose wait for the repository lock the user stopped (`fn` called `stopped`, its
+ * `onStopped`) changed nothing: the form stays as it was, the focus back on the button that waited (`LockWaitNotice`),
+ * so the next press needs no Tab and no new open
  */
-export async function withRowProgress(key: string, fn: () => Promise<boolean>, options: RowProgressOptions = {}): Promise<boolean> {
+export async function withRowProgress(key: string, fn: (stopped: () => void) => Promise<boolean>, options: RowProgressOptions = {}): Promise<boolean> {
   let done = false
+  let wasStopped = false
   try {
-    done = await fn()
+    done = await fn(() => {
+      wasStopped = true
+    })
   } finally {
-    if (done || options.keepFormOnFailure !== true) {
+    if (done || (!wasStopped && options.keepFormOnFailure !== true)) {
       closeInlineOf(key)
     }
   }

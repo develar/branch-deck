@@ -15,13 +15,15 @@ export function squashFixupsSurface(list: string): string {
 export interface SquashFixupsOptions {
   /** The surface that started it and shows its spinner */
   surface?: string | null
+  /** The user stopped its wait for the repository lock: nothing changed (`RewriteRunSpec.onStopped`) */
+  onStopped?: () => void
 }
 
 /**
  * Squashes the fixups of `scope` into their targets, as the rewrite `squashFixups` of the engine (`runRewriteIntent`)
  * named on the table the window shows, in the repository of the press: the squash, the sync, then the toast with an
- * undo. Resolves after the sync, to false, after an error toast or the info toast of a stopped wait, if nothing was
- * squashed.
+ * undo. Resolves after the sync, to false, after an error toast or the info toast of a stopped wait (`onStopped`), if
+ * nothing was squashed.
  */
 export async function squashFixups(scope: AutosquashScope, options: SquashFixupsOptions = {}): Promise<boolean> {
   const repositoryPath = getSelectedRepositoryPath()
@@ -30,6 +32,7 @@ export async function squashFixups(scope: AutosquashScope, options: SquashFixups
       label: scope.type === "fixup" ? "Squashing the fixup" : "Squashing the fixups",
       surface: options.surface,
       repositoryPath,
+      onStopped: options.onStopped,
     },
     witnessed(repositoryPath, { rewrite: "squashFixups", scope }),
     "Cannot squash the fixups",

@@ -39,6 +39,11 @@ export interface RewriteRunSpec {
    * fix of what a start needs, which the fresh needs no longer ask for, opens the Safe Push popover); else an error toast
    */
   readonly onPlanChanged?: () => void
+  /**
+   * The user stopped its wait for the repository lock before it started (Stop Waiting, `canceled`): nothing changed, so
+   * the surface that started it stays for the next press (`withRowProgress`); after the info toast that says so
+   */
+  readonly onStopped?: () => void
 }
 
 /** What a rewrite that ran answered: its outcome, what its core did, and how it is undone (null: it has no undo) */
@@ -81,6 +86,9 @@ export async function runRewriteIntent(spec: RewriteRunSpec, rewrite: RewriteInt
       spec.onPlanChanged()
     } else {
       tellFailure(run.error, label, failureTitle ?? words.failure)
+      if (run.error.code === "canceled") {
+        spec.onStopped?.()
+      }
     }
     return null
   }

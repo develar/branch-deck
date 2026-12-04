@@ -9,6 +9,8 @@ import { getSelectedRepositoryPath } from "@/stores/repository"
 export interface UnapplyOptions {
   /** The surface that started it and shows its spinner (`inlineSurface` of the confirmation) */
   surface?: string | null
+  /** The user stopped its wait for the repository lock: nothing changed (`RewriteRunSpec.onStopped`) */
+  onStopped?: () => void
 }
 
 /**
@@ -30,7 +32,7 @@ export async function unapplyBranch(branch: Branch, options: UnapplyOptions = {}
     branchName: branch.name,
     originalCommitIds: branch.commits.map(commit => commit.originalHash),
   })
-  const spec = { surface: options.surface ?? null, repositoryPath }
+  const spec = { surface: options.surface ?? null, repositoryPath, onStopped: options.onStopped }
   const done = await runRewriteIntent(spec, rewrite)
   if (done?.result.rewrite !== "unapplied") {
     return false

@@ -29,7 +29,8 @@ export function InlineUnapplyConfirm({ branchName }: { branchName: string }) {
       onCancel={closeInline}
       onSubmit={() => {
         if (branch !== undefined) {
-          void withRowProgress(branchName, () => unapplyBranch(branch, { surface: inlineSurface(branchName) }))
+          // a stopped wait for the repository lock keeps the confirmation, Unapply Branch focused again
+          void withRowProgress(branchName, stopped => unapplyBranch(branch, { surface: inlineSurface(branchName), onStopped: stopped }))
         }
       }}
     >

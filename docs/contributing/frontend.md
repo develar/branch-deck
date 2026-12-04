@@ -229,7 +229,9 @@ and ignores the header. The lockfile holds the hash of each patch: a checkout ru
   (`presentLockWaitAnnouncement`), so once per holder; the visible notice, whose time grows every second, is hidden from
   it. Stop Waiting takes the focus as the wait shows, where the press left it on the pressed button, in its
   form, dialog or popover, or nowhere, and gives it back as the wait ends, else to the button that waited, before it
-  leaves the document (a layout effect: a popover closes on a focus that fell to the page); the pressed
+  leaves the document (a layout effect: a popover closes on a focus that fell to the page); the surface stays, as
+  nothing changed (a form that closed after the stop took the focus it gave back with it: `onStopped` of
+  `runRewriteIntent`, the `stopped` of `withRowProgress`); the pressed
   button stays focusable while it is busy (`focusableWhenDisabled`, `aria-busy`). `Button` dims a disabled button kept
   focusable (`focusableWhenDisabled`) unless it is busy, its spinner says that, so no caller dims by hand; and no control
   that is `aria-disabled="true"` takes a hover or a press, its own nor its caller's (the `hover` and `active` variants of
