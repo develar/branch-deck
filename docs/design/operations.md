@@ -36,6 +36,9 @@ view (`RepositoryView.operations`), so every window and every surface reads the 
   toast shows it on the "⋯" of the object's row;
 - **the whole action**: a rewrite ends once it asked the sync that shows its result, and its `execute` answers once
   that sync ended: its toast comes beside what it changed.
+- **the end before the answer**: an operation answers once the session sent the patch that took it out of the view
+  (`RunningGuard::finish` waits for the version of its end), so a window that hears a refusal shows no run of it any
+  more: a start pressed right after it is a new one, never dropped as the run the page still shows.
 
 Rust lays the operations over the actions of the view (`domain_policy::actions::with_operations`): the item of an
 intent that runs or waits is `Running` or `Queued`, a rewrite that can start `Waits` behind the newest holder of HEAD,

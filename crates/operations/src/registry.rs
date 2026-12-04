@@ -38,7 +38,7 @@ use remote_facts::fact_sources::Read;
 use remote_facts::scheduler::FactsPort;
 use remote_facts::service_sources::ServiceHost;
 use repository_model::facts::{AppliedFacts, FactResult, FactTicket, RobotsRead};
-use repository_model::session::{SessionHold, SessionKey, Sessions, Subscriber, SubscriberGone, SubscriptionId};
+use repository_model::session::{Applied, SessionHold, SessionKey, Sessions, Subscriber, SubscriberGone, SubscriptionId};
 use repository_model::table::{OperationPatch, TableState};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -1035,7 +1035,9 @@ impl RunningGuard {
   /// Ends the operation with `answer`, its outcome with what it cost (`OperationStats`): its caller hears the outcome,
   /// the requests that joined it get the answer, and the ones that waited behind it are admitted again; done once its
   /// record left the registry of its repository with its entry in the journal, so another process admits what it held
-  /// from then on. The answer as it ended
+  /// from then on, and once the session sent the patch that took it out of the view (`RepositoryView.operations`), so a
+  /// window that hears the answer shows no run of it any more: a press right after a refused start is a new start, never
+  /// one the page drops as the run it still shows. The answer as it ended
   pub async fn finish(mut self, answer: Answer) -> Answer {
     let stats = stats_of(&self.tally);
     let answer = answer.map(|outcome| Outcome { stats: stats.clone(), ..outcome });
@@ -1046,7 +1048,7 @@ impl RunningGuard {
         outcome: Box::new(outcome.clone()),
       });
     }
-    self.end(answer.clone());
+    let left_view = self.end(answer.clone());
     if let Some(entry) = self.entry.take() {
       let registry = entry.registry().clone();
       let ended = answer.clone();
@@ -1055,6 +1057,8 @@ impl RunningGuard {
       // a start whose answer was lost stays in the file, which its removal left as it was: the windows show it now
       self.watches.look(&registry);
     }
+    // the patch of the end went out with the version it answers: no version when the session closed first
+    let _ = left_view.version().await;
     answer
   }
 
@@ -1067,20 +1071,23 @@ impl RunningGuard {
     }
   }
 
-  fn end(&mut self, answer: Answer) {
+  /// The end of the operation in its session, whose `Applied` names the patch that takes it out of the view
+  fn end(&mut self, answer: Answer) -> Applied {
     self.ended = true;
     let (channels, id, fallback) = (Arc::clone(&self.channels), self.id.clone(), answer.clone());
     let applied = self.sessions.apply(&self.key, move |state| end(state, &channels, &id, answer));
     if !applied.is_sent() {
       end_without_session(&self.channels, &self.key, &self.id, fallback);
     }
+    applied
   }
 }
 
 impl Drop for RunningGuard {
   fn drop(&mut self) {
     if !self.ended {
-      self.end(Err(ApiError::internal(format!("The operation {} ended without an answer", self.id))));
+      // a drop answers no caller: nothing waits for its patch
+      drop(self.end(Err(ApiError::internal(format!("The operation {} ended without an answer", self.id)))));
     }
     // a dropped future, a panic: the record leaves with the entry of an operation that ended without an answer
     if let Some(entry) = self.entry.take() {

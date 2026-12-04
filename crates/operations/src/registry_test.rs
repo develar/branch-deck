@@ -7,11 +7,12 @@ use domain_types::operation::{OperationEvent, OperationId, OperationResult, Oper
 use domain_types::patronus::PatronusPushMode;
 use domain_types::pull_request::MergedPullRequests;
 use domain_types::repository_view::PatronusView;
+use domain_types::session::ViewPatch;
 use domain_types::worktree_epoch::WorktreeEpoch;
 use pretty_assertions::assert_eq;
 use repository_model::facts::{Needs, PatronusOf};
 use repository_model::patronus_view::ContentMemo;
-use repository_model::session::{OneClock, RunReporter, SessionHost, SessionKey, Sessions, SyncRun};
+use repository_model::session::{OneClock, RunReporter, SessionHost, SessionKey, Sessions, Subscriber, SubscriberGone, SyncRun};
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex, PoisonError};
 use sync_core::sync_inputs::SyncInputs;
@@ -274,6 +275,42 @@ async fn an_admitted_operation_is_in_the_view_until_it_ends() {
       OperationEvent::Done { outcome: Box::new(finished) },
     ]
   );
+}
+
+/// A window that records the operations each patch takes out of the view
+struct EndedOperations(Arc<Mutex<Vec<OperationId>>>);
+
+impl Subscriber for EndedOperations {
+  fn send(&self, patch: &ViewPatch) -> Result<(), SubscriberGone> {
+    self
+      .0
+      .lock()
+      .unwrap_or_else(PoisonError::into_inner)
+      .extend(patch.changes.removed_operations.iter().cloned());
+    Ok(())
+  }
+}
+
+/// The answer of an operation comes once the patch that took it out of the view went to the windows: a page that hears
+/// a refused start shows no run of it any more, so S pressed right after it opens the popover of a new start
+#[tokio::test]
+async fn an_operation_answers_once_the_patch_of_its_end_went_to_the_windows() {
+  let fixture = fixture();
+  let ended = Arc::new(Mutex::new(Vec::new()));
+  fixture
+    .sessions
+    .subscribe_from(&fixture.key, Box::new(EndedOperations(Arc::clone(&ended))), None)
+    .await
+    .expect("the session is open");
+  let heard = Arc::new(Heard::default());
+  let guard = running(fixture.admit(land("auth", PatronusPushMode::RebaseAutosquash), &heard).await);
+  let id = guard.id().clone();
+
+  let answer = guard.finish(Err(ApiError::internal("Patronus is restarting"))).await;
+  // read before anything else runs on this thread, the actor of the session among them
+  let ended = ended.lock().unwrap_or_else(PoisonError::into_inner).clone();
+  assert_eq!(answer.map_err(|error| error.message), Err("Patronus is restarting".to_string()));
+  assert_eq!(ended, vec![id], "the patch of the end went out before the answer");
 }
 
 /// A second request of the same intent runs nothing of its own: it joins the first and answers its answer, and so does
