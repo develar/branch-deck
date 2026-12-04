@@ -1,5 +1,24 @@
 # Changelog
 
+## [1.39.0](https://github.com/develar/branch-deck/compare/v1.38.1...v1.39.0) (2026-12-04)
+
+
+### Features
+
+* **bd:** a Safe Push starts beside a running Safe Push that lands the same commits once its popover warned, never an error ([1160b4d](https://github.com/develar/branch-deck/commit/1160b4d69fd22b1875e9dab1007c4f3a313f083f))
+* **brd-host:** a low run yields to the runs of other groups, at most 8 times, and the history keeps the priority of a run ([701acc0](https://github.com/develar/branch-deck/commit/701acc07824347017d0e55720c60504959d9c22c))
+* **brd-host:** a pin of a lease is a preference: a run of another checkout that finds no idle unpinned slot takes the idle pin used longest ago, unless a run of the pin waits for it ([c28f011](https://github.com/develar/branch-deck/commit/c28f011de3baddfc17f64ae54e97580ddb7c6571))
+
+
+### Bug Fixes
+
+* **bd:** a focus whose poll is not due arms it a minute after the last poll, so a focus that comes and goes never pushes the poll back ([8ae3897](https://github.com/develar/branch-deck/commit/8ae38979fb8e6c54c8f358853073bd7337d4c776))
+* **bd:** a robot the session saw start canceling is polled every five seconds for three minutes, focused or not ([ca2605d](https://github.com/develar/branch-deck/commit/ca2605deff7523913ba0f3bc9689a0dd611d8f37))
+* **bd:** a start refused for a robot that cancels on the last commit says "A Safe Push of the last commit is still canceling" ([8cd6ee1](https://github.com/develar/branch-deck/commit/8cd6ee1750e59a0846ccacb30aa97b67e9b7984d))
+* **bd:** the test of a robot on the last commit names whether it cancels, and FRAME_SCHEMA 35 for the beside reason and row 11′ a frame holds ([1c3c848](https://github.com/develar/branch-deck/commit/1c3c84849a0459672422b5850d9109430a43edf1))
+* **brd-host:** `brd-host slots` says the host keeps at most N slots and a fill adds none past it, and a run whose pin went while it waited leaves its wait, named in the spec and a test ([0d785c7](https://github.com/develar/branch-deck/commit/0d785c7bc31963844f35ae55ad916bfac2bea404))
+* **brd-host:** the series of the heavy turn drops the dry backfill, which found 9 starts in a week, and `serve` is no outsider by the CPU time of the runs it reaps ([f582c27](https://github.com/develar/branch-deck/commit/f582c2768f0069ea4d0b705c34bfc87a2f0cece5))
+
 ## [1.38.1](https://github.com/develar/branch-deck/compare/v1.38.0...v1.38.1) (2026-12-03)
 
 
