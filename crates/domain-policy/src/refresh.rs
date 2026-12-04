@@ -33,6 +33,12 @@ pub const ROBOTS_POLL_INTERVAL: Duration = MINUTE;
 pub const ROBOTS_BACKGROUND_POLL_INTERVAL: Duration = Duration::from_mins(5);
 /// A focus polls the running robots at once if the last poll started at least this long ago
 pub const ROBOTS_MIN_POLL_GAP: Duration = Duration::from_secs(50);
+/// A robot the session saw start canceling is polled this often, a window focused or not: Patronus stops its checks
+/// within a minute or so, and the user waits for it to start the commit again
+pub const ROBOTS_CANCELING_POLL_INTERVAL: Duration = Duration::from_secs(5);
+/// For this long after the session saw a robot start canceling; then a robot that stays canceling is polled as a
+/// running one
+pub const ROBOTS_CANCELING_WINDOW: Duration = Duration::from_mins(3);
 /// An incremental list starts this long before the previous list started, so a robot started meanwhile is not missed
 pub const ROBOTS_LIST_OVERLAP: Duration = Duration::from_secs(120);
 /// The details of a running robot are asked again this often while a surface demands them: the backend caches them
@@ -191,13 +197,34 @@ pub struct ActiveRobots {
   pub any: bool,
   /// One that runs pushes (not a dry run)
   pub pushing: bool,
+  /// One cancels
+  pub canceling: bool,
 }
 
-/// When the next poll asks, after `after` (the end of the last list or poll, a change of the focus): a minute later
-/// while a window is focused and a robot runs; five minutes later while none is focused and a robot that pushes runs,
-/// so its merge is told without the window (a dry run waits for the focus); `None` = no poll
-pub fn robots_poll_at(after: Duration, focused: bool, active: ActiveRobots) -> Option<Duration> {
-  if focused {
+/// What the session knows of the cancels it polls, apart from the robots: when it saw one start
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CancelWatch {
+  /// When the session last saw a robot start canceling (`canceling_seen_at`); `None` while none cancels
+  pub seen_at: Option<Duration>,
+  /// The last poll got no answer of Patronus: a failing Patronus is asked by the cadence of the running robots
+  pub poll_failed: bool,
+}
+
+/// While a robot cancels, the session saw it start less than `ROBOTS_CANCELING_WINDOW` before `at`, and the last poll
+/// was answered, the poll asks every `ROBOTS_CANCELING_POLL_INTERVAL`
+fn polls_cancel(at: Duration, active: ActiveRobots, cancel: CancelWatch) -> bool {
+  active.canceling && !cancel.poll_failed && cancel.seen_at.is_some_and(|seen| at < seen + ROBOTS_CANCELING_WINDOW)
+}
+
+/// When the next poll asks, after `after` (the end of the last list or poll, a change of the focus): five seconds later
+/// while a robot cancels that the session saw start less than three minutes before, focused or not, a dry run too
+/// (`polls_cancel`); else a minute later while a window is focused and a robot runs; five minutes later while none is
+/// focused and a robot that pushes runs, so its merge is told without the window (a dry run waits for the focus);
+/// `None` = no poll
+pub fn robots_poll_at(after: Duration, focused: bool, active: ActiveRobots, cancel: CancelWatch) -> Option<Duration> {
+  if polls_cancel(after, active, cancel) {
+    Some(after + ROBOTS_CANCELING_POLL_INTERVAL)
+  } else if focused {
     active.any.then(|| after + ROBOTS_POLL_INTERVAL)
   } else {
     active.pushing.then(|| after + ROBOTS_BACKGROUND_POLL_INTERVAL)
@@ -205,9 +232,35 @@ pub fn robots_poll_at(after: Duration, focused: bool, active: ActiveRobots) -> O
 }
 
 /// A poll asks, by the timer of `robots_poll_at` or on a focus, while a robot runs and the last poll started at least
-/// `ROBOTS_MIN_POLL_GAP` ago
-pub fn robots_poll_due(now: Duration, last_poll_started: Option<Duration>, active: ActiveRobots) -> bool {
-  active.any && elapsed(now, last_poll_started) >= ROBOTS_MIN_POLL_GAP
+/// `ROBOTS_MIN_POLL_GAP` ago; `ROBOTS_CANCELING_POLL_INTERVAL` ago while that poll asked about a cancel
+/// (`polls_cancel` at its start: the timer it armed in the window polls also just after it)
+pub fn robots_poll_due(now: Duration, last_poll_started: Option<Duration>, active: ActiveRobots, cancel: CancelWatch) -> bool {
+  let gap = if polls_cancel(last_poll_started.unwrap_or(now), active, cancel) {
+    ROBOTS_CANCELING_POLL_INTERVAL
+  } else {
+    ROBOTS_MIN_POLL_GAP
+  };
+  active.any && elapsed(now, last_poll_started) >= gap
+}
+
+/// When the session saw a robot start canceling, by the canceling robots of the digest it had (`before`) and of the one
+/// it has now (`after`): now, when one is new; never, when none cancels; else as it was (`seen_at`). A second cancel
+/// starts the window of the fast poll again
+pub fn canceling_seen_at(seen_at: Option<Duration>, before: &[&str], after: &[&str], now: Duration) -> Option<Duration> {
+  if after.is_empty() {
+    None
+  } else if after.iter().any(|id| !before.contains(id)) {
+    Some(now)
+  } else {
+    seen_at
+  }
+}
+
+/// After an answer of a list or a poll, the running robots not known failing are asked whether they will fail when one
+/// of them was not asked before (`asks_new`), else at most every `ROBOTS_MIN_POLL_GAP`: the poll of a cancel answers
+/// every five seconds, and a failure is no news that soon
+pub fn robots_failing_read_due(now: Duration, last_read_started: Option<Duration>, asks_new: bool) -> bool {
+  asks_new || elapsed(now, last_read_started) >= ROBOTS_MIN_POLL_GAP
 }
 
 /// After an answer of a list or a poll, a running robot not known failing yet is asked whether a failed required check

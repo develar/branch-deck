@@ -1321,11 +1321,23 @@ pub struct ProblemsRead {
 impl RobotsDigest {
   /// The running robots as the refresh rules count them
   #[must_use]
-  pub const fn active_robots(&self) -> ActiveRobots {
+  pub fn active_robots(&self) -> ActiveRobots {
     ActiveRobots {
       any: !self.active.is_empty(),
       pushing: self.pushing,
+      canceling: !self.canceling().is_empty(),
     }
+  }
+
+  /// The ids of the robots that cancel
+  #[must_use]
+  pub fn canceling(&self) -> Vec<&str> {
+    self
+      .active
+      .iter()
+      .filter(|robot| robot.status == PatronusRobotStatus::Canceling)
+      .map(|robot| robot.id.as_str())
+      .collect()
   }
 }
 

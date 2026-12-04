@@ -523,6 +523,21 @@ fn running_digest(ids: &[&str], pushing: bool) -> RobotsDigest {
   }
 }
 
+/// The robots the poll asks about with their status, `pushing` when one of them is no dry run
+fn robots_digest(robots: &[(&str, PatronusRobotStatus)], pushing: bool) -> RobotsDigest {
+  RobotsDigest {
+    active: robots
+      .iter()
+      .map(|(id, status)| KnownRobotStatus {
+        id: (*id).to_owned(),
+        status: *status,
+      })
+      .collect(),
+    pushing,
+    ..RobotsDigest::default()
+  }
+}
+
 fn names(ids: &[&str]) -> Vec<String> {
   ids.iter().map(|id| (*id).to_owned()).collect()
 }
@@ -923,6 +938,107 @@ async fn polls_nothing_without_running_robots() {
   assert_eq!(session.calls(), vec![since(3720)], "the focus lists, and polls nothing");
 }
 
+/// The cancel of the app writes the canceling robot into the session: the minute the timer waits for gives way to a
+/// poll five seconds later, then every five seconds, without the focus and of a dry run too, for three minutes after
+/// the session saw the cancel start; then the robot is polled as a running one
+#[tokio::test]
+async fn polls_a_canceling_robot_every_five_seconds_focused_or_not_for_three_minutes() {
+  use PatronusRobotStatus::Canceling;
+  let session = Harness::watched().await;
+  session.send(focused(true)).await;
+  session.send(running(&["dry"], false)).await;
+  session.calls();
+  session.advance(20).await;
+  session.send(told(robots_digest(&[("dry", Canceling)], false))).await;
+  session.advance(4).await;
+  assert_eq!(session.calls(), vec![]);
+  session.advance(1).await;
+  assert_eq!(session.calls(), vec![poll(&["dry"])]);
+  // 25 s after the cancel started: the focus goes, the polls go on until the end of the window, the poll at its end
+  // included
+  session.send(SessionEventKind::Focus(false)).await;
+  for _ in 0..35 {
+    session.advance(5).await;
+    assert_eq!(session.calls(), vec![poll(&["dry"])]);
+  }
+  session.advance(3600).await;
+  assert_eq!(session.calls(), vec![], "after the window, a dry run without the focus waits for it");
+}
+
+/// A second cancel starts the window again; once no robot cancels, the running ones are polled at their cadence
+#[tokio::test]
+async fn a_second_cancel_extends_the_window_and_a_finished_cancel_ends_it() {
+  use PatronusRobotStatus::{Canceling, Running};
+  let session = Harness::watched().await;
+  session.send(focused(false)).await;
+  session.send(told(robots_digest(&[("a", Canceling), ("b", Running)], true))).await;
+  session.calls();
+  session.advance(150).await;
+  assert_eq!(session.calls(), vec![poll(&["a", "b"])]);
+  session.send(told(robots_digest(&[("a", Canceling), ("b", Canceling)], true))).await;
+  session.advance(100).await;
+  assert_eq!(session.calls(), vec![poll(&["a", "b"])]);
+  session.advance(5).await;
+  assert_eq!(
+    session.calls(),
+    vec![poll(&["a", "b"])],
+    "past three minutes of the first cancel, within those of the second"
+  );
+  // both cancels ended, `c` runs and pushes: every five minutes without the focus
+  session.send(told(robots_digest(&[("c", Running)], true))).await;
+  session.advance(5).await;
+  assert_eq!(session.calls(), vec![], "the timer of the cancel polls nothing");
+  session.advance(299).await;
+  assert_eq!(session.calls(), vec![]);
+  session.advance(1).await;
+  assert_eq!(session.calls(), vec![poll(&["c"])]);
+}
+
+/// The polls of a cancel ask the running robots asked before whether they will fail at most every 50 s
+#[tokio::test]
+async fn fast_polls_ask_whether_the_running_robots_fail_at_most_every_fifty_seconds() {
+  use PatronusRobotStatus::{Canceling, Running};
+  let session = Harness::watched().await;
+  session.send(focused(true)).await;
+  session
+    .send(told(RobotsDigest {
+      unknown_failing: names(&["b"]),
+      ..robots_digest(&[("a", Canceling), ("b", Running)], true)
+    }))
+    .await;
+  session.calls();
+  session.advance(5).await;
+  assert_eq!(session.calls(), vec![poll(&["a", "b"]), Call::Failing(names(&["b"]))]);
+  for _ in 0..9 {
+    session.advance(5).await;
+    assert_eq!(session.calls(), vec![poll(&["a", "b"])]);
+  }
+  session.advance(5).await;
+  assert_eq!(session.calls(), vec![poll(&["a", "b"]), Call::Failing(names(&["b"]))]);
+}
+
+/// A poll Patronus didn't answer asks the next one at the cadence of the running robots, an answered one at that of
+/// the cancel again
+#[tokio::test]
+async fn an_unanswered_poll_of_a_cancel_falls_back_to_the_cadence_of_the_running_robots() {
+  let session = Harness::watched().await;
+  session.send(focused(true)).await;
+  session.send(told(robots_digest(&[("a", PatronusRobotStatus::Canceling)], true))).await;
+  session.calls();
+  session.answer(PatronusRobotsResult::from(PatronusAvailability::Error {
+    message: "Patronus answered 500".to_owned(),
+  }));
+  session.advance(5).await;
+  assert_eq!(session.calls(), vec![poll(&["a"])]);
+  session.answer(PatronusRobotsResult::from(PatronusAvailability::Available));
+  session.advance(59).await;
+  assert_eq!(session.calls(), vec![]);
+  session.advance(1).await;
+  assert_eq!(session.calls(), vec![poll(&["a"])]);
+  session.advance(5).await;
+  assert_eq!(session.calls(), vec![poll(&["a"])]);
+}
+
 /// After each answer of a list or a poll, the running robots the session doesn't know failing are asked, in one read; a
 /// sync end or a focus whose list the rules hold back asks nothing (C5), each poll still asks
 #[tokio::test]
@@ -936,9 +1052,9 @@ async fn asks_after_an_answer_only_sync_ends_and_focus_events_the_list_gate_refu
   session.send(focused(true)).await;
   session.send(committed()).await;
   assert_eq!(session.calls(), vec![full(true), Call::Failing(names(&["a"]))]);
-  // the first focus polls the running robot at once
+  // the first focus polls the running robot at once; the list asked it whether it fails a moment ago
   session.send(SessionEventKind::Focus(true)).await;
-  assert_eq!(session.calls(), vec![poll(&["a"]), Call::Failing(names(&["a"]))]);
+  assert_eq!(session.calls(), vec![poll(&["a"])]);
   for _ in 0..3 {
     session.send(committed()).await;
     session.send(SessionEventKind::Focus(true)).await;

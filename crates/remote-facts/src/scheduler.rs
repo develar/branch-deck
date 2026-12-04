@@ -14,11 +14,13 @@
 //!   minutes at most, a focus when the robots are older than two minutes, the refresh button always (the full window),
 //!   a start that needs its robot (`AfterWrite`); one list in flight, the refresh button and a start ask once more
 //!   after it; a repository off Patronus only by the refresh button;
-//! - a poll of the running robots of the table and the watched ones (`robots_poll_at`): every minute while a window is
-//!   focused, every five minutes while none is and a robot that pushes runs; a focus polls at once unless the last poll
-//!   is less than 50 s old;
+//! - a poll of the running robots of the table and the watched ones (`robots_poll_at`): every five seconds for three
+//!   minutes after the session saw a robot start canceling, focused or not, while Patronus answers the poll; else every
+//!   minute while a window is focused, every five minutes while none is and a robot that pushes runs; a focus polls at
+//!   once unless the last poll is less than 50 s old (5 s while it polls a cancel); an earlier poll the rules ask
+//!   replaces a later one the timer waits for;
 //! - after each answer of a list or a poll: whether the running robots not known failing will fail (one read, one at a
-//!   time), and the problems of the failed robots of the table not known yet (one read per robot, side by side; a read
+//!   time; for the robots asked before at most every 50 s, `robots_failing_read_due`), and the problems of the failed robots of the table not known yet (one read per robot, side by side; a read
 //!   that failed again only after the next answer, `robot_problems_due`); a change of the table asks the problems of a
 //!   failed robot it matched anew, never the failing ones: a sync end or a focus whose list the rules hold back asks
 //!   nothing of Patronus.
@@ -59,7 +61,8 @@ use crate::fact_sources::{FactSources, Read};
 use auth::AuthSchedule;
 use details::DetailsSchedule;
 use domain_policy::refresh::{
-  FactTiming, ListWindow, RefreshReason, ServiceState, robot_problems_due, robots_list_due, robots_list_follows_up, robots_list_window, robots_poll_at, robots_poll_due,
+  ActiveRobots, CancelWatch, FactTiming, ListWindow, RefreshReason, ServiceState, canceling_seen_at, robot_problems_due, robots_failing_read_due, robots_list_due,
+  robots_list_follows_up, robots_list_window, robots_poll_at, robots_poll_due,
 };
 use domain_types::patronus::{PatronusAvailability, PatronusRobotStatus, RobotsAsk};
 use domain_types::pull_request::PullRequestAvailability;
@@ -377,10 +380,40 @@ struct RobotsSchedule {
   digest_version: Option<Version>,
   polling: bool,
   last_poll_started: Option<Duration>,
+  /// When the session saw a robot of the digest start canceling, and whether the last poll got no answer
+  cancel: CancelWatch,
+  /// When the last read whether the running robots will fail started, and the robots it asked
+  failing_read: Option<(Duration, BTreeSet<String>)>,
   /// When the timer polls next
   poll_at: Option<Duration>,
   /// The reads of what the session asks about its robots in flight
   reading: BTreeSet<RobotRead>,
+}
+
+impl RobotsSchedule {
+  /// What the poll asks about from now (`digest` as of the view at `version`), and when the session saw a robot of it
+  /// start canceling (`canceling_seen_at`)
+  fn set_digest(&mut self, digest: RobotsDigest, version: Version, now: Duration) {
+    self.cancel.seen_at = canceling_seen_at(self.cancel.seen_at, &self.digest.canceling(), &digest.canceling(), now);
+    self.digest = digest;
+    self.digest_version = Some(version);
+  }
+
+  /// What the rules of the poll ask about: the running robots of the digest and the cancels the session saw
+  fn cadence(&self) -> (ActiveRobots, CancelWatch) {
+    (self.digest.active_robots(), self.cancel)
+  }
+
+  /// Whether the running robots not known failing are asked now (`robots_failing_read_due`): one the last read didn't
+  /// ask always
+  fn failing_read_due(&self, now: Duration) -> bool {
+    let (started, asked) = match &self.failing_read {
+      Some((started, asked)) => (Some(*started), Some(asked)),
+      None => (None, None),
+    };
+    let asks_new = self.digest.unknown_failing.iter().any(|id| asked.is_none_or(|asked| !asked.contains(id)));
+    robots_failing_read_due(now, started, asks_new)
+  }
 }
 
 /// The facts of one session as its task asks them
@@ -495,6 +528,7 @@ impl SessionFacts {
       } => self.listed(started, sources, answer, applied),
       Input::Polled { answered, applied } => {
         self.robots.polling = false;
+        self.robots.cancel.poll_failed = !answered;
         if let Some(applied) = applied.filter(|_| answered) {
           self.answered(applied);
         }
@@ -549,8 +583,8 @@ impl SessionFacts {
       SessionEventKind::PushEnded { heads } => self.pull_requests_pushed(heads),
       SessionEventKind::PullRequestWritten => self.ask_pull_requests(RefreshReason::Push, None),
       SessionEventKind::Robots { digest, version } => {
-        self.robots.digest = digest;
-        self.robots.digest_version = Some(version);
+        let now = self.now();
+        self.robots.set_digest(digest, version, now);
         self.schedule_poll(false);
         // a change of the table that matched a failed robot anew asks why it failed
         self.read_robot_facts(false);
@@ -586,7 +620,7 @@ impl SessionFacts {
   }
 
   /// A window gained the focus: the robots are listed when they are older than two minutes, the running ones polled at
-  /// once unless polled less than 50 s ago; a lost focus polls slower from now
+  /// once unless polled less than 50 s ago (`robots_poll_due`); a lost focus polls slower from now, but a cancel
   fn focus(&mut self, focused: bool) {
     self.focused = Some(focused);
     if !focused {
@@ -598,7 +632,8 @@ impl SessionFacts {
     self.review_requests_focused();
     self.ask_auth(RefreshReason::Focus, None);
     self.robots.poll_at = None;
-    if robots_poll_due(self.now(), self.robots.last_poll_started, self.robots.digest.active_robots()) {
+    let (active, cancel) = self.robots.cadence();
+    if robots_poll_due(self.now(), self.robots.last_poll_started, active, cancel) {
       self.poll();
     } else {
       self.schedule_poll(true);
@@ -732,10 +767,10 @@ impl SessionFacts {
   /// unless the session told a newer one meanwhile (a window let go of the details of a robot while the answer was
   /// applied), and the facts of the robots it brought are read
   fn answered(&mut self, applied: AppliedFacts) {
+    let now = self.now();
     let robots = &mut self.robots;
     if robots.digest_version.is_none_or(|told| applied.version.seq > told.seq) {
-      robots.digest = applied.robots;
-      robots.digest_version = Some(applied.version);
+      robots.set_digest(applied.robots, applied.version, now);
     }
     self.read_robot_facts(true);
     self.read_details();
@@ -747,9 +782,11 @@ impl SessionFacts {
     if !self.watched {
       return;
     }
-    let robots = &self.robots;
-    if after_answer && !robots.reading.contains(&RobotRead::Failing) && !robots.digest.unknown_failing.is_empty() {
+    let now = self.now();
+    let robots = &mut self.robots;
+    if after_answer && !robots.reading.contains(&RobotRead::Failing) && !robots.digest.unknown_failing.is_empty() && robots.failing_read_due(now) {
       let ids = robots.digest.unknown_failing.clone();
+      robots.failing_read = Some((now, ids.iter().cloned().collect()));
       self.read(RobotRead::Failing, move |scheduler, key| {
         Box::pin(async move { FactResult::Failing(scheduler.sources.failing(key, ids).await) })
       });
@@ -798,7 +835,8 @@ impl SessionFacts {
   }
 
   /// Arms the timer of the poll by `robots_poll_at`, from now: `restart` replaces a pending one, else it stays while the
-  /// rule still polls (a dry run left alone without the focus stops it)
+  /// rule still polls (a dry run left alone without the focus stops it) and asks no earlier poll (a robot the session
+  /// saw start canceling)
   fn schedule_poll(&mut self, restart: bool) {
     let now = self.now();
     let robots = &mut self.robots;
@@ -806,20 +844,24 @@ impl SessionFacts {
       robots.poll_at = None;
       return;
     }
-    let next = robots_poll_at(now, self.focused.unwrap_or(false), robots.digest.active_robots());
-    if next.is_none() || restart || robots.poll_at.is_none() {
+    let (active, cancel) = robots.cadence();
+    let next = robots_poll_at(now, self.focused.unwrap_or(false), active, cancel);
+    let earlier = next.zip(robots.poll_at).is_some_and(|(next, armed)| next < armed);
+    if next.is_none() || restart || robots.poll_at.is_none() || earlier {
       robots.poll_at = next;
     }
   }
 
-  /// Polls the running robots, unless one poll runs, none runs or the last poll is less than 50 s old
+  /// Polls the running robots, unless one poll runs, none runs or the last poll is less than 50 s old (5 s while it
+  /// polls a cancel)
   fn poll(&mut self) {
     let now = self.now();
     let robots = &self.robots;
     if robots.polling || !self.watched {
       return;
     }
-    if !robots_poll_due(now, robots.last_poll_started, robots.digest.active_robots()) {
+    let (active, cancel) = robots.cadence();
+    if !robots_poll_due(now, robots.last_poll_started, active, cancel) {
       self.schedule_poll(true);
       return;
     }

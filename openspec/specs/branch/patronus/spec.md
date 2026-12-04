@@ -172,8 +172,8 @@ newest commit, cancels a running one, and is offered no push of a branch a runni
 it would fail the robot; "Restart Safe Push" is the way through. It reads
 Patronus with the Space token of the Safe Push CLI and keeps the load on Patronus small: one list now and then, and a
 poll of the running robots, every minute while the window is focused, every five minutes in the background while a
-robot that pushes runs. When a robot merged a branch, a toast says so (an OS notification in the background) and
-offers to fetch the baseline, so the header shows that an update brings the branch in. When the branches are reviewed
+robot that pushes runs, every five seconds for a while after a cancel. When a robot merged a branch, a toast says so
+(an OS notification in the background) and offers to fetch the baseline, so the header shows that an update brings the branch in. When the branches are reviewed
 in GitHub pull requests (the committed Space settings mirror the repository to GitHub), a Safe Push of a
 branch with a pull request is the `/patronus merge` comment of it: Patronus counts the approvals of the pull request,
 reports in it and closes it once merged.
@@ -639,6 +639,32 @@ focus MUST poll at once, unless the last poll is less than 50 s old.
 - **AND** a dry run is not polled at all
   [@test] crates/remote-facts/src/scheduler_test.rs (`polls_a_robot_that_pushes_every_five_minutes_while_the_window_is_not_focused_a_dry_run_not_at_all`)
 
+### Requirement: Load on Patronus: A canceling robot is polled every five seconds
+
+A robot of the poll the session saw start canceling MUST be polled every five seconds, a window focused or not, a dry
+run too, for three minutes since (`ROBOTS_CANCELING_WINDOW`), while a window watches the session and Patronus answers
+the poll; then as a running one. An earlier poll MUST replace a later one the timer waits for.
+
+#### Scenario: A canceled robot
+- **WHEN** the user cancels a robot, or a list or a poll tells a robot canceling
+- **THEN** it is polled five seconds later and every five seconds after, without the focus and of a dry run too
+- **AND** three minutes after the session saw the cancel start it is polled as a running one
+  [@test] crates/domain-policy/src/refresh_test.rs (`a_canceling_robot_is_polled_every_five_seconds_focused_or_not_for_three_minutes_after_the_session_saw_it_start`)
+  [@test] crates/domain-policy/src/refresh_test.rs (`a_poll_of_a_cancel_is_due_five_seconds_after_the_last_one_started_in_the_window`)
+  [@test] crates/remote-facts/src/scheduler_test.rs (`polls_a_canceling_robot_every_five_seconds_focused_or_not_for_three_minutes`)
+
+#### Scenario: A second cancel and the end of the cancels
+- **WHEN** a second robot starts canceling, or a session opened again sees a robot that still cancels
+- **THEN** the three minutes start again
+- **AND** once none cancels, the running robots are polled at their cadence
+  [@test] crates/domain-policy/src/refresh_test.rs (`the_session_sees_a_cancel_start_when_a_canceling_robot_is_new_to_the_digest`)
+  [@test] crates/remote-facts/src/scheduler_test.rs (`a_second_cancel_extends_the_window_and_a_finished_cancel_ends_it`)
+
+#### Scenario: Patronus does not answer
+- **WHEN** a poll of a cancel gets no answer of Patronus
+- **THEN** the next poll asks at the cadence of the running robots, and an answered one at that of the cancel again
+  [@test] crates/remote-facts/src/scheduler_test.rs (`an_unanswered_poll_of_a_cancel_falls_back_to_the_cadence_of_the_running_robots`)
+
 ### Requirement: Load on Patronus: The session matches the polled robots to its table
 
 The session MUST match the robots to the tips of its table as the rows do (`domain_policy::robot_match`), a push of the
@@ -653,7 +679,9 @@ session included; a robot a start, a restart or a cancel answered MUST go into t
 
 After each list and each poll the session answers, the running robots (not a canceling one) of the branches, the whole
 stacks and the watched ones that are not known failing yet MUST be asked whether they will fail ([Failing](#failing)):
-`GET /robots/{id}/problems` of each, in parallel, in one read of the session, through the request policy below.
+`GET /robots/{id}/problems` of each, in parallel, in one read of the session, through the request policy below; when
+each of them was asked before, at most every 50 s (`robots_failing_read_due`): the polls of a cancel answer every five
+seconds.
 
 #### Scenario: A list or a poll answered
 - **WHEN** a list or a poll answers
@@ -664,6 +692,12 @@ stacks and the watched ones that are not known failing yet MUST be asked whether
 - **WHEN** the problems of a running robot say a required check failed
 - **THEN** the robot is failing
   [@test] crates/patronus/src/actions_test.rs (`a_running_robot_whose_required_check_failed_is_failing`)
+
+#### Scenario: The polls of a cancel
+- **WHEN** a canceling robot is polled every five seconds while another robot runs
+- **THEN** the running one is asked whether it will fail at most every 50 s
+  [@test] crates/domain-policy/src/refresh_test.rs (`the_running_robots_asked_before_are_asked_whether_they_will_fail_at_most_every_fifty_seconds`)
+  [@test] crates/remote-facts/src/scheduler_test.rs (`fast_polls_ask_whether_the_running_robots_fail_at_most_every_fifty_seconds`)
 
 ### Requirement: Load on Patronus: A robot known failing is not asked again
 
@@ -5132,7 +5166,8 @@ restarted since.
 
 ### Requirement: Restart and cancel: Cancel is offered for a running robot
 
-Cancel MUST be offered for a running robot; the robot is canceling until its checks stopped.
+Cancel MUST be offered for a running robot; the robot is canceling until its checks stopped, and polled every five
+seconds meanwhile ([A canceling robot is polled every five seconds](#requirement-load-on-patronus-a-canceling-robot-is-polled-every-five-seconds)).
 
 #### Scenario: A running robot is canceled
 - **WHEN** the user cancels a running robot

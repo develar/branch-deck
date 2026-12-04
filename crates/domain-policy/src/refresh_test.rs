@@ -1,9 +1,9 @@
 use crate::refresh::{
-  ActiveRobots, CLOSED_SHOWN_INTERVAL, DetailsRead, FactTiming, ListWindow, MOVED_REMOTE_RETRIES, MovedRemoteFetch, ProfilesRead, READINESS_PARALLEL, ReadState, ReadinessAsks,
-  ReadinessPriority, ReadinessRead, RefreshReason, ServiceState, auth_due, auth_follows_up, branch_rules_due, closed_shown_due, moved_remote_fetch_due, profiles_due,
-  pull_requests_due, pull_requests_follows_up, pull_requests_push_recheck_at, readiness_asks, readiness_due, readiness_priority, review_requests_due, review_requests_follows_up,
-  review_requests_poll_delay, reviews_shown_due, robot_details_due, robot_failing_due, robot_problems_due, robots_list_due, robots_list_follows_up, robots_list_window,
-  robots_poll_at, robots_poll_due,
+  ActiveRobots, CLOSED_SHOWN_INTERVAL, CancelWatch, DetailsRead, FactTiming, ListWindow, MOVED_REMOTE_RETRIES, MovedRemoteFetch, ProfilesRead, READINESS_PARALLEL, ReadState,
+  ReadinessAsks, ReadinessPriority, ReadinessRead, RefreshReason, ServiceState, auth_due, auth_follows_up, branch_rules_due, canceling_seen_at, closed_shown_due,
+  moved_remote_fetch_due, profiles_due, pull_requests_due, pull_requests_follows_up, pull_requests_push_recheck_at, readiness_asks, readiness_due, readiness_priority,
+  review_requests_due, review_requests_follows_up, review_requests_poll_delay, reviews_shown_due, robot_details_due, robot_failing_due, robot_problems_due,
+  robots_failing_read_due, robots_list_due, robots_list_follows_up, robots_list_window, robots_poll_at, robots_poll_due,
 };
 use domain_types::patronus::PatronusRobotStatus;
 use domain_types::pull_request::{PullRequestAvailability, TokenSource};
@@ -110,23 +110,110 @@ fn the_first_list_and_the_refresh_button_ask_the_full_window_the_others_since_tw
 #[test]
 fn the_running_robots_are_polled_every_minute_focused_and_every_five_minutes_unfocused_only_while_one_pushes() {
   let none = ActiveRobots::default();
-  let dry_run = ActiveRobots { any: true, pushing: false };
-  let pushing = ActiveRobots { any: true, pushing: true };
-  assert_eq!(robots_poll_at(NOW, true, pushing), Some(NOW + secs(60)));
-  assert_eq!(robots_poll_at(NOW, true, dry_run), Some(NOW + secs(60)));
-  assert_eq!(robots_poll_at(NOW, true, none), None);
-  assert_eq!(robots_poll_at(NOW, false, pushing), Some(NOW + secs(300)));
-  assert_eq!(robots_poll_at(NOW, false, dry_run), None, "a dry run waits for the focus");
-  assert_eq!(robots_poll_at(NOW, false, none), None);
+  let dry_run = ActiveRobots {
+    any: true,
+    ..ActiveRobots::default()
+  };
+  let pushing = ActiveRobots {
+    any: true,
+    pushing: true,
+    ..ActiveRobots::default()
+  };
+  let no_cancel = CancelWatch::default();
+  assert_eq!(robots_poll_at(NOW, true, pushing, no_cancel), Some(NOW + secs(60)));
+  assert_eq!(robots_poll_at(NOW, true, dry_run, no_cancel), Some(NOW + secs(60)));
+  assert_eq!(robots_poll_at(NOW, true, none, no_cancel), None);
+  assert_eq!(robots_poll_at(NOW, false, pushing, no_cancel), Some(NOW + secs(300)));
+  assert_eq!(robots_poll_at(NOW, false, dry_run, no_cancel), None, "a dry run waits for the focus");
+  assert_eq!(robots_poll_at(NOW, false, none, no_cancel), None);
 }
 
 #[test]
 fn a_focus_polls_at_once_unless_the_last_poll_is_less_than_fifty_seconds_old() {
-  let running = ActiveRobots { any: true, pushing: false };
-  assert!(robots_poll_due(NOW, None, running));
-  assert!(!robots_poll_due(NOW, Some(NOW.checked_sub(secs(49)).unwrap()), running));
-  assert!(robots_poll_due(NOW, Some(NOW.checked_sub(secs(50)).unwrap()), running));
-  assert!(!robots_poll_due(NOW, None, ActiveRobots::default()), "nothing runs: no poll");
+  let running = ActiveRobots {
+    any: true,
+    ..ActiveRobots::default()
+  };
+  let no_cancel = CancelWatch::default();
+  assert!(robots_poll_due(NOW, None, running, no_cancel));
+  assert!(!robots_poll_due(NOW, Some(NOW.checked_sub(secs(49)).unwrap()), running, no_cancel));
+  assert!(robots_poll_due(NOW, Some(NOW.checked_sub(secs(50)).unwrap()), running, no_cancel));
+  assert!(!robots_poll_due(NOW, None, ActiveRobots::default(), no_cancel), "nothing runs: no poll");
+}
+
+/// A dry run that cancels, the session saw it start canceling `seen` seconds before `NOW`
+fn canceling_dry_run(seen: u64) -> (ActiveRobots, CancelWatch) {
+  let active = ActiveRobots {
+    any: true,
+    pushing: false,
+    canceling: true,
+  };
+  let cancel = CancelWatch {
+    seen_at: Some(NOW.checked_sub(secs(seen)).unwrap()),
+    poll_failed: false,
+  };
+  (active, cancel)
+}
+
+#[test]
+fn a_canceling_robot_is_polled_every_five_seconds_focused_or_not_for_three_minutes_after_the_session_saw_it_start() {
+  let (active, cancel) = canceling_dry_run(0);
+  assert_eq!(robots_poll_at(NOW, true, active, cancel), Some(NOW + secs(5)));
+  assert_eq!(robots_poll_at(NOW, false, active, cancel), Some(NOW + secs(5)), "without the focus, a dry run too");
+  let (active, cancel) = canceling_dry_run(179);
+  assert_eq!(robots_poll_at(NOW, false, active, cancel), Some(NOW + secs(5)));
+  let (active, cancel) = canceling_dry_run(180);
+  assert_eq!(robots_poll_at(NOW, true, active, cancel), Some(NOW + secs(60)), "after the window, as a running robot");
+  assert_eq!(robots_poll_at(NOW, false, active, cancel), None);
+  let (active, mut cancel) = canceling_dry_run(0);
+  cancel.poll_failed = true;
+  assert_eq!(
+    robots_poll_at(NOW, true, active, cancel),
+    Some(NOW + secs(60)),
+    "a Patronus that fails is asked as for a running robot"
+  );
+  let (mut active, cancel) = canceling_dry_run(0);
+  active.canceling = false;
+  assert_eq!(robots_poll_at(NOW, true, active, cancel), Some(NOW + secs(60)), "none cancels any more");
+}
+
+#[test]
+fn a_poll_of_a_cancel_is_due_five_seconds_after_the_last_one_started_in_the_window() {
+  let (active, cancel) = canceling_dry_run(30);
+  assert!(!robots_poll_due(NOW, Some(NOW.checked_sub(secs(4)).unwrap()), active, cancel));
+  assert!(robots_poll_due(NOW, Some(NOW.checked_sub(secs(5)).unwrap()), active, cancel));
+  let (active, cancel) = canceling_dry_run(182);
+  assert!(
+    robots_poll_due(NOW, Some(NOW.checked_sub(secs(5)).unwrap()), active, cancel),
+    "the timer the last poll of the window armed polls just after it"
+  );
+  assert!(!robots_poll_due(NOW, Some(NOW.checked_sub(secs(1)).unwrap()), active, cancel));
+  let (active, cancel) = canceling_dry_run(240);
+  assert!(
+    !robots_poll_due(NOW, Some(NOW.checked_sub(secs(5)).unwrap()), active, cancel),
+    "after the window, 50 s apart"
+  );
+}
+
+#[test]
+fn the_session_sees_a_cancel_start_when_a_canceling_robot_is_new_to_the_digest() {
+  let seen = Some(secs(100));
+  assert_eq!(canceling_seen_at(None, &[], &["a"], NOW), Some(NOW));
+  assert_eq!(canceling_seen_at(seen, &["a"], &["a"], NOW), seen, "the same cancel");
+  assert_eq!(canceling_seen_at(seen, &["a"], &["a", "b"], NOW), Some(NOW), "a second cancel starts the window again");
+  assert_eq!(canceling_seen_at(seen, &["a", "b"], &["b"], NOW), seen, "one of two finished");
+  assert_eq!(canceling_seen_at(seen, &["a"], &[], NOW), None, "none cancels");
+}
+
+#[test]
+fn the_running_robots_asked_before_are_asked_whether_they_will_fail_at_most_every_fifty_seconds() {
+  assert!(robots_failing_read_due(NOW, None, false));
+  assert!(!robots_failing_read_due(NOW, Some(NOW.checked_sub(secs(5)).unwrap()), false));
+  assert!(robots_failing_read_due(NOW, Some(NOW.checked_sub(secs(50)).unwrap()), false));
+  assert!(
+    robots_failing_read_due(NOW, Some(NOW.checked_sub(secs(5)).unwrap()), true),
+    "a robot not asked before at once"
+  );
 }
 
 #[test]
