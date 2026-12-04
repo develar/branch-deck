@@ -9,6 +9,7 @@ import {
   groupWaits,
   joinQueue,
   loadAndFailures,
+  lowYieldsPlace,
   normalized,
   orderCheck,
   program,
@@ -61,6 +62,50 @@ test("a flat budget stops the passes of a run at n, a budget by depth at n times
   assert.equal(turnPlace(spent, "c", { mode: "depth", n: 4 }), 3, "a2 of round 2 is spent at 8 of 4 x 2")
   assert.equal(turnPlace(spent, "c", { mode: "depth", n: 8 }), 2, "a2 of round 2 may be passed 16 times")
   assert.equal(turnPlace(spent, "c", { mode: "depth", n: 2 }), 3)
+})
+
+const YIELDS = { ...FLAT, lowYields: { budget: 8 } }
+const low = (name, group, more = {}) => entry(name, group, { low: true, ...more })
+
+test("a normal run goes ahead of the low runs of other groups, never ahead of the head, a spent low run or what is before it", () => {
+  const queue = [entry("h", "h"), low("a0", "a"), low("a1", "a")]
+  assert.equal(joinQueue(queue, entry("b0", "b"), YIELDS), 1)
+  assert.equal(names(queue), "h b0 a0 a1")
+  assert.deepEqual(
+    queue.map(job => job.turnPasses),
+    [0, 0, 1, 1],
+    "each low run it went ahead of counts a pass",
+  )
+  assert.equal(lowYieldsPlace([low("a0", "a"), low("a1", "a")], entry("b", "b"), YIELDS), 1, "a low head stays the head")
+  assert.equal(lowYieldsPlace([entry("h", "h"), low("a0", "a", { turnPasses: 8 }), low("a1", "a")], entry("b", "b"), YIELDS), 2, "behind the spent low run, ahead of the next")
+  assert.equal(lowYieldsPlace([entry("h", "h"), entry("c0", "c"), low("a0", "a", { turnPasses: 8 }), low("a1", "a")], entry("b", "b"), YIELDS), 3)
+  assert.equal(
+    lowYieldsPlace([entry("h", "h"), low("a0", "a", { turnPasses: 8 }), low("a1", "a")], entry("b", "b"), { ...FLAT, lowYields: { budget: 16 } }),
+    1,
+    "a larger budget keeps it passable",
+  )
+  assert.equal(lowYieldsPlace([entry("h", "h"), low("b0", "b"), low("a0", "a")], entry("b1", "b"), YIELDS), 2, "never ahead of a low run of its own group")
+})
+
+test("a low run joins behind every run that is not low, and among the low runs by the turns of today", () => {
+  assert.equal(lowYieldsPlace([entry("h", "h"), entry("c0", "c"), low("a0", "a")], low("a1", "a"), YIELDS), 3)
+  assert.equal(lowYieldsPlace([entry("h", "h"), low("a0", "a"), low("a1", "a")], low("d0", "d"), YIELDS), 2, "ahead of the second round of another low group")
+  assert.equal(lowYieldsPlace([low("a0", "a")], low("a1", "a"), YIELDS), 1)
+})
+
+test("without low runs a run that yields takes its place of today, by hand and on the real queue", () => {
+  let seed = 7
+  const next = n => {
+    seed = (seed * 1103515245 + 12345) % 2147483648
+    return seed % n
+  }
+  for (let i = 0; i < 2000; i++) {
+    const queue = Array.from({ length: next(9) }, (_, k) => entry(`q${k}`, "abcd"[next(4)], { turnPasses: next(12) }))
+    const group = "abcde"[next(5)]
+    assert.equal(lowYieldsPlace(queue, entry("n", group), YIELDS), turnPlace(queue, group, FLAT.budget), names(queue))
+  }
+  const data = JSON.parse(readFileSync(TEST_TRACE, "utf8"))
+  assert.deepEqual(orderCheck(data, { ...RULES.today, lowYields: { budget: 8 } }), orderCheck(data, RULES.today))
 })
 
 test("a run that supersedes one of its group takes its place and its passes; a short run passes runs that are not short", () => {

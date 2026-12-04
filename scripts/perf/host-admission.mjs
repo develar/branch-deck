@@ -5,6 +5,7 @@
 //   pnpm perf:host-admission trace <history.jsonl>... [--days N] > trace.json   an anonymized trace of the history of a host
 //   pnpm perf:host-admission replay [trace.json] [--seeds N]   the waits of each rule (default: the trace of the tests),
 //                                                         the mean of N replays of perturbed work
+//   pnpm perf:host-admission replay-low [trace.json] [--seeds N]   the same for a low run that yields to other groups
 //   pnpm perf:host-admission chain <history.jsonl>...     how many runs without a measure each link of the chain covers
 //   pnpm perf:host-admission report <history.jsonl>... --series <turn-*.jsonl>... [--days 7] [--jobs-change <ISO time>]
 //                                                         the numbers of the heavy queue of the last days, of the raw files
@@ -182,8 +183,25 @@ export const RULES = {
   fifo: { ...TODAY, order: "fifo" },
 }
 
-/** The place of a new run of the turns of `group` in `queue`, as `host_turn::turn_place` gives it under `budget` */
-export function turnPlace(queue, group, budget) {
+/**
+ * The rules of a low run that yields to other groups (`lowYieldsPlace`), each with all the runs of the largest group
+ * low and with a random half of them: today, and the yields with a budget of 8, 16, 32 passes and none
+ */
+export const LOW_RULES = Object.fromEntries(
+  [1, 0.5].flatMap(share => {
+    const of = share < 1 ? ", half low" : ""
+    return [
+      [`today${of}`, { ...RULES.today, lowShare: share }],
+      ...[8, 16, 32, Infinity].map(budget => [`low yields ${budget === Infinity ? "unbounded" : budget}${of}`, { ...RULES.today, lowShare: share, lowYields: { budget } }]),
+    ]
+  }),
+)
+
+/**
+ * The place of a new run of the turns of `group` in `queue`, as `host_turn::turn_place` gives it under `budget`, with
+ * `isHead` the entry that no run passes (the head of the queue)
+ */
+export function turnPlace(queue, group, budget, isHead = (_, position) => position === 0) {
   const own = queue.filter(entry => entry.group === group).length
   const before = new Map()
   const rounds = []
@@ -193,12 +211,43 @@ export function turnPlace(queue, group, budget) {
     rounds.push(round)
     before.set(entry.group, round + 1)
     const limit = budget.mode === "depth" ? budget.n * Math.max(round, 1) : budget.n
-    if (position === 0 || entry.group === group || (entry.turnPasses ?? 0) >= limit) {
+    if (isHead(entry, position) || entry.group === group || (entry.turnPasses ?? 0) >= limit) {
       from = position + 1
     }
   })
   const at = rounds.slice(from).findIndex(round => round > own)
   return at < 0 ? queue.length : from + at
+}
+
+/**
+ * The place of a new run of the turns in `queue` when a run of the priority low yields to the runs of other groups
+ * (`rule.lowYields`, a model: brd-host orders by priority only inside a group). A normal run joins ahead of every
+ * waiting low run of another group that was passed less than `lowYields.budget` times, never ahead of the head, of a
+ * low run of its own group or of a spent one, nor of anything before those; among the runs that are not low it takes
+ * its place of today (`turnPlace` among them). A low run joins behind every run that is not low, and among the low runs
+ * by the turns of today. Without low runs the place is the one of today
+ */
+export function lowYieldsPlace(queue, job, rule) {
+  const head = queue[0]
+  const isHead = entry => entry === head
+  const view = queue.filter(entry => Boolean(entry.low) === Boolean(job.low))
+  const k = turnPlace(view, job.group, rule.budget, isHead)
+  const today = k < view.length ? queue.indexOf(view[k]) : queue.length
+  if (job.low) {
+    // behind the last run that is not low
+    const last = queue.findLastIndex(entry => !entry.low)
+    return Math.max(today, last + 1, queue.length ? 1 : 0)
+  }
+  // past the head, a low run of its group or a spent one, and a run that is not low of its group or spent by the turns
+  let floor = queue.length ? 1 : 0
+  queue.forEach((entry, position) => {
+    const limit = entry.low ? rule.lowYields.budget : rule.budget.n
+    if (entry.group === job.group || (entry.turnPasses ?? 0) >= limit) {
+      floor = Math.max(floor, position + 1)
+    }
+  })
+  const yielding = queue.findIndex((entry, position) => position >= floor && entry.low)
+  return Math.max(floor, Math.min(today, yielding < 0 ? queue.length : yielding))
 }
 
 /**
@@ -232,7 +281,7 @@ export function joinQueue(queue, job, rule, { replaced, headDrains = false, pass
       entry.shortPasses++
     }
   } else if (!replaced && rule.order === "turns") {
-    at = turnPlace(queue, job.group, rule.budget)
+    at = rule.lowYields ? lowYieldsPlace(queue, job, rule) : turnPlace(queue, job.group, rule.budget)
     job.passedList = queue.slice(at)
     for (const entry of job.passedList) {
       entry.turnPasses++
@@ -316,6 +365,7 @@ export function replay(data, rule, { seed = 0, spread = 0.1 } = {}) {
   })
   priors(jobs)
   const largest = largestGroup(jobs)
+  markLow(jobs, largest, rule.lowShare ?? 0, seed)
   const measured = job => {
     if (job.seen !== undefined && rule.chain === 1) {
       return job.seen
@@ -448,7 +498,33 @@ export function replay(data, rule, { seed = 0, spread = 0.1 } = {}) {
     stretchP90: Math.round(q(stretch, 0.9) * 100) / 100,
     largest: waitsOf(results.filter(r => r.job.group === largest)),
     rest: waitsOf(results.filter(r => r.job.group !== largest)),
+    low: lowWaitsOf(results.filter(r => r.job.low)),
     place: placesOf(results.map(r => [r.place, r.job.place])),
+  }
+}
+
+/**
+ * Marks the runs of the priority low, which the history does not keep: an assumption of the model, `share` of the
+ * runs of the group `largest` (all at 1, else a random part by `seed`), the other runs normal
+ */
+function markLow(jobs, largest, share, seed) {
+  const next01 = random(seed * 7919 + 17)
+  for (const job of jobs) {
+    job.low = share > 0 && job.group === largest && (share >= 1 || next01() < share)
+  }
+}
+
+/** The waits of the low runs: p50, p90 and the most of the ones that ran, in minutes, and the runs that waited past 2 h and 4 h */
+function lowWaitsOf(results) {
+  const ran = sortedOf(results.filter(r => r.ran).map(r => r.wait))
+  return {
+    runs: results.length,
+    ranP50Minutes: Math.round(q(ran, 0.5) / 60),
+    ranP90Minutes: Math.round(q(ran, 0.9) / 60),
+    ranMaxMinutes: Math.round((ran.at(-1) ?? 0) / 60),
+    over2h: results.filter(r => r.wait > 7200).length,
+    over4h: results.filter(r => r.wait > 14400).length,
+    neverRan: results.length - ran.length,
   }
 }
 
@@ -846,21 +922,28 @@ export function reportText(r) {
   return out.join("\n")
 }
 
+/** The replays of `rule` over seeds 1 to `seeds`, or the one unperturbed replay without seeds */
+const seeded = (data, rule, seeds) => (seeds ? Array.from({ length: seeds }, (_, i) => replay(data, rule, { seed: i + 1 })) : [replay(data, rule)])
+
+/** The mean of a value of the replays of a row, with the least and the most in brackets over several */
+function value(row, pick) {
+  const all = row.values.map(pick).filter(v => v != null)
+  if (all.length === 0) {
+    return "-"
+  }
+  const mean = Math.round(sum(all) / all.length)
+  return all.length > 1 ? `${mean} (${Math.min(...all)}-${Math.max(...all)})` : String(mean)
+}
+
 /**
  * The text of the replay of each rule of `rules` against the real waits of `data`: with `seeds` each value is the mean of
  * the replays of seeds 1 to `seeds`, with the least and the most in brackets
  */
 export function replayText(data, rules = RULES, { seeds = 0 } = {}) {
-  const runs = rule => (seeds ? Array.from({ length: seeds }, (_, i) => replay(data, rule, { seed: i + 1 })) : [replay(data, rule)])
-  const rows = [{ name: "real", values: [real(data)] }, ...Object.entries(rules).map(([name, rule]) => ({ name, values: runs(rule), check: orderCheck(data, rule) }))]
-  const value = (row, pick) => {
-    const all = row.values.map(pick).filter(v => v != null)
-    if (all.length === 0) {
-      return "-"
-    }
-    const mean = Math.round(sum(all) / all.length)
-    return all.length > 1 ? `${mean} (${Math.min(...all)}-${Math.max(...all)})` : String(mean)
-  }
+  const rows = [
+    { name: "real", values: [real(data)] },
+    ...Object.entries(rules).map(([name, rule]) => ({ name, values: seeded(data, rule, seeds), check: orderCheck(data, rule) })),
+  ]
   const lines = [`${data.jobs.length} heavy runs; the largest group has ${rows[0].values[0].largest.runs}${seeds ? `; the mean of ${seeds} seeds of ±10 % work (least-most)` : ""}`]
   lines.push(
     table(rows, [
@@ -882,6 +965,35 @@ export function replayText(data, rules = RULES, { seeds = 0 } = {}) {
   lines.push(
     "waits of the runs that ran in minutes; place: the share equal to the recorded queue.place and the mean absolute difference, of the open-loop replay (first seed) and of the real queue in the order of the rule",
   )
+  return lines.join("\n")
+}
+
+/**
+ * The text of the replays of the rules of a low run that yields (`LOW_RULES`): the waits of all runs, of the groups
+ * other than the largest, and of the low runs, with the mean of seeds 1 to `seeds` and the least and most in brackets
+ */
+export function lowYieldsText(data, rules = LOW_RULES, { seeds = 0 } = {}) {
+  const rows = Object.entries(rules).map(([name, rule]) => ({ name, values: seeded(data, rule, seeds) }))
+  const lines = [
+    `${data.jobs.length} heavy runs; assumed low (the history keeps no priority): all the runs of the largest group (${rows[0].values[0].largest.runs}), or a random half of them by seed; every other run normal${seeds ? `; the mean of ${seeds} seeds of ±10 % work (least-most)` : ""}`,
+  ]
+  lines.push(
+    table(rows, [
+      ["rule", row => row.name],
+      ["wait h", row => value(row, v => v.waitHours)],
+      ["rest ran p50", row => value(row, v => v.rest.ranP50Minutes)],
+      ["rest ran p90", row => value(row, v => v.rest.ranP90Minutes)],
+      ["rest never", row => value(row, v => v.rest.neverRan)],
+      ["low runs", row => value(row, v => v.low.runs)],
+      ["low ran p50", row => value(row, v => v.low.ranP50Minutes)],
+      ["low ran p90", row => value(row, v => v.low.ranP90Minutes)],
+      ["low ran max", row => value(row, v => v.low.ranMaxMinutes)],
+      ["low > 2 h", row => value(row, v => v.low.over2h)],
+      ["low > 4 h", row => value(row, v => v.low.over4h)],
+      ["low never", row => value(row, v => v.low.neverRan)],
+    ]),
+  )
+  lines.push("rest: the runs of the groups other than the largest; waits in minutes of the runs that ran; > 2 h and > 4 h: low runs, ran or not, that waited longer")
   return lines.join("\n")
 }
 
@@ -922,12 +1034,14 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     chain(readLines(files))
   } else if (command === "replay") {
     console.log(replayText(JSON.parse(readFileSync(files[0] ?? TEST_TRACE, "utf8")), RULES, { seeds: Number(options.seeds ?? 0) }))
+  } else if (command === "replay-low") {
+    console.log(lowYieldsText(JSON.parse(readFileSync(files[0] ?? TEST_TRACE, "utf8")), LOW_RULES, { seeds: Number(options.seeds ?? 0) }))
   } else if (command === "report") {
     const splitMs = Date.parse(options["jobs-change"] ?? "2026-12-02T06:30:00Z")
     console.log(reportText(report(readLines(files), readLines(series), { days: Number(options.days ?? 7), splitMs })))
   } else {
     console.error(
-      "usage: host-admission trace <history.jsonl>... [--days N] | replay [trace.json] [--seeds N] | chain <history.jsonl>... | report <history.jsonl>... --series <turn-*.jsonl>... [--days 7] [--jobs-change ISO]",
+      "usage: host-admission trace <history.jsonl>... [--days N] | replay [trace.json] [--seeds N] | replay-low [trace.json] [--seeds N] | chain <history.jsonl>... | report <history.jsonl>... --series <turn-*.jsonl>... [--days 7] [--jobs-change ISO]",
     )
     process.exit(2)
   }
