@@ -1,8 +1,10 @@
 // The Rust tests a change can break, and their run: the packages of the changed paths with the packages that depend
 // on them (`cargo metadata`), the readers of files outside their package (`.config/rust-test-inputs.json`), and the
-// whole workspace for a change of the build itself. No Rust input changed: no Rust tests. The run goes to a host by
-// its estimated cost (`.config/rust-test-weights.json`): a small one starts there at once, a larger one waits for the
-// heavy turn under a measure of its size. docs/contributing/checks.md#the-affected-tests says why each rule is so.
+// whole workspace for a change of the build itself. No Rust input changed: no Rust tests. It runs in two tiers: first
+// the checks of texts, sources and registries and the packages of the changed files, in seconds, then, once they
+// passed, the rest. Each run goes to a host by its estimated cost (`.config/rust-test-weights.json`): a small one
+// starts there at once, a larger one waits for the heavy turn under a measure of its size.
+// docs/contributing/checks.md#the-affected-tests says why each rule is so.
 // Run: `pnpm rust:affected [--base <rev>] [--print] [--here] [-- <nextest arguments>]`.
 import { execFileSync, spawnSync } from "node:child_process"
 import { existsSync, readFileSync, writeFileSync } from "node:fs"
@@ -147,6 +149,16 @@ export function pointedPaths(cases) {
   return paths
 }
 
+/** The packages whose own file `file` is: the package whose directory holds it and those that take it as a target */
+export function ownersOf(packages, file) {
+  const owners = packages.filter(it => it.targets.includes(file)).map(it => it.name)
+  const owner = packageOf(packages, file)
+  if (owner !== undefined) {
+    owners.push(owner.name)
+  }
+  return [...new Set(owners)]
+}
+
 /**
  * What the changed paths select. `context`: `{packages, inputs, changed, keyChanged(path, keys), pointed(glob)}`.
  * The answer: `{workspace: reason?, packages: Map<name, {whole, filters: Set, reasons: []}>}`
@@ -187,13 +199,9 @@ export function select(context) {
         names.forEach(name => add(name, testsOf(record, owner), reason))
       }
     }
-    const owners = packages.filter(it => it.targets.includes(file)).map(it => it.name)
-    const owner = packageOf(packages, file)
-    if (owner !== undefined) {
-      owners.push(owner.name)
-    }
+    const owners = ownersOf(packages, file)
     if (owners.length > 0) {
-      reach([...new Set(owners)], file)
+      reach(owners, file)
     } else if (records.length === 0 && !inputs.notRust.some(pattern => globMatches(pattern, file))) {
       return { workspace: `${file} is neither in a package nor in notRust of ${INPUTS}`, packages: new Map() }
     }
@@ -213,13 +221,169 @@ export function testsOf(record, owner) {
   if (record.tests !== undefined) {
     return record.tests
   }
-  const relative = record.reader.slice(owner.dir.length + 1)
-  const module = /^src\/(.+)\.rs$/.exec(relative)?.[1]?.replace(/\/mod$/, "")
+  const module = moduleOf(record.reader, owner)
   if (module !== undefined && module.endsWith("_test")) {
-    return `test(/^${module.replaceAll("/", "::")}::/)`
+    return `test(/^${module}::/)`
   }
-  const binary = /^tests\/([^/]+)\.rs$/.exec(relative)?.[1]
+  const binary = /^tests\/([^/]+)\.rs$/.exec(record.reader.slice(owner.dir.length + 1))?.[1]
   return binary === undefined ? undefined : `binary(=${binary})`
+}
+
+/** The path of the module of a source of the library of `owner` (`src/a/b.rs`, `src/a/b/mod.rs`: `a::b`), or undefined */
+function moduleOf(file, owner) {
+  return /^src\/(.+)\.rs$/
+    .exec(file.slice(owner.dir.length + 1))?.[1]
+    ?.replace(/\/mod$/, "")
+    .replaceAll("/", "::")
+}
+
+/**
+ * The tests of the first tier, by package (`Map<name, Set<filter>>`): the checks of texts, sources and registries, which
+ * start no git and take milliseconds each, so that a stale text fails in seconds and not after an hour of behaviour
+ * tests. They are the tests of each record of a reader outside its package (the scans of every source, a spec or a
+ * corpus a test compares; not a record with `dependents`, whose read is compiled in, nor one with `later`, which says
+ * why its tests are too slow for it), and each entry of `firstTier`, a check of texts inside its package: the tests of
+ * the module of its `file`, or those of it that `tests` names, without those `except` names (a slow test beside them)
+ */
+export function firstTierTests(inputs, packages) {
+  const tier = new Map()
+  const add = (name, filter) => tier.set(name, (tier.get(name) ?? new Set()).add(filter))
+  for (const record of inputs.readers) {
+    const owner = packageOf(packages, record.reader)
+    const filter = record.dependents || record.later !== undefined || owner === undefined ? undefined : testsOf(record, owner)
+    if (filter !== undefined) {
+      for (const name of record.packages ?? [owner.name]) {
+        add(name, filter)
+      }
+    }
+  }
+  for (const entry of inputs.firstTier ?? []) {
+    const owner = packageOf(packages, entry.file)
+    const module = owner === undefined ? undefined : moduleOf(entry.file, owner)
+    if (module !== undefined) {
+      const tests = entry.tests === undefined ? `test(/^${module}::/)` : `test(/^${module}::(${entry.tests.join("|")})$/)`
+      add(owner.name, entry.except === undefined ? tests : `(${tests} - test(/^${module}::(${entry.except.join("|")})$/))`)
+    }
+  }
+  return tier
+}
+
+/**
+ * The problems of the entries of `firstTier`: a file that is no module of a library, a test of `tests` or `except` it
+ * lacks, no why; and a `later` of a record that is not its why
+ */
+export function firstTierProblems({ inputs, packages, readText }) {
+  const problems = []
+  for (const entry of inputs.firstTier ?? []) {
+    const owner = packageOf(packages, entry.file)
+    let text
+    try {
+      text = readText(entry.file)
+    } catch {
+      text = undefined
+    }
+    if (text === undefined || owner === undefined || moduleOf(entry.file, owner) === undefined) {
+      problems.push(`${entry.file}: no module of a library`)
+      continue
+    }
+    for (const name of [...(entry.tests ?? []), ...(entry.except ?? [])]) {
+      if (!new RegExp(`\\bfn ${name}\\(`).test(text)) {
+        problems.push(`${entry.file}: no test ${name}`)
+      }
+    }
+    if (entry.why === undefined) {
+      problems.push(`${entry.file}: an entry says why`)
+    }
+  }
+  for (const record of inputs.readers) {
+    if (record.later !== undefined && typeof record.later !== "string") {
+      problems.push(`${record.reader}: later says why`)
+    }
+  }
+  return problems
+}
+
+/** A command as a line a shell reads: a word with a character the shell would read otherwise in single quotes */
+export function shellLine(command) {
+  return command.map(word => (/^[\w./=:@-]+$/.test(word) ? word : `'${word.replaceAll("'", "'\\''")}'`)).join(" ")
+}
+
+/**
+ * The command of the runs on a host: the one run, or both tiers in one shell, the rest only once the first passed, so
+ * that they wait once for the turn of the host, build once in one slot, and a `brd-host wait` follows both
+ */
+export function hostCommand(runs) {
+  if (runs.length === 1) {
+    return runs[0].command
+  }
+  return ["sh", "-c", runs.map(it => shellLine(it.command)).join(" && echo 'rust:affected: the first tier passed, the rest runs' >&2 && ")]
+}
+
+/** The options after `--` that take the run as it is, in one run: a filter of their own, a build without a run */
+const ONE_RUN_OPTIONS = new Set(["-E", "--filterset", "--filter-expr", "--no-run", "-R", "--rerun"])
+
+/**
+ * The runs of a selection, in order, each `{tier, command, seconds}`: `first`, the selected tests of the first tier
+ * (`firstTier`, `firstTierTests`) and every selected test of the packages whose own files changed (`owners`), and
+ * `rest`, the selected tests the first did not run, which starts only once the first passed. Either is left out when
+ * it has no test to run (a selection the first covers has no rest); `extra` goes to each. With an option of
+ * `ONE_RUN_OPTIONS` among `extra` the selection is one run, `all`, as `nextestCommand` builds it
+ */
+export function runsOf(selection, { packages, firstTier, owners, weights, extra = [] }) {
+  const total = selection.workspace !== undefined ? Object.values(weights).reduce((sum, it) => sum + it, 0) : estimate(selection, weights)
+  const command = nextestCommand(selection, extra)
+  if (command === undefined) {
+    return []
+  }
+  if (extra.some(arg => ONE_RUN_OPTIONS.has(arg.split("=")[0]))) {
+    return [{ tier: "all", command, seconds: total }]
+  }
+  const workspace = selection.workspace !== undefined
+  const whole = { whole: true, filters: new Set() }
+  const names = (workspace ? packages.map(it => it.name) : [...selection.packages.keys()]).sort(byText)
+  const group = filters => [...filters].sort(byText).join(" | ")
+  const firstTerms = []
+  const firstNames = []
+  const restTerms = []
+  let seconds = 0
+  for (const name of names) {
+    const entry = workspace ? whole : selection.packages.get(name)
+    const term = entry.whole ? `package(=${name})` : `(package(=${name}) & (${group(entry.filters)}))`
+    const cheap = firstTier.get(name)
+    const weight = weights[name] ?? UNKNOWN_SECONDS
+    if (owners.has(name)) {
+      firstNames.push(name)
+      firstTerms.push(term)
+      seconds += entry.whole ? weight : Math.min(weight, PART_SECONDS * entry.filters.size)
+      continue
+    }
+    // a part of a package that the first tier holds whole runs there alone, with no rest
+    const covered = cheap !== undefined && !entry.whole && [...entry.filters].every(filter => cheap.has(filter))
+    if (cheap !== undefined) {
+      firstNames.push(name)
+      firstTerms.push(covered ? term : `(${[`package(=${name})`, ...(entry.whole ? [] : [`(${group(entry.filters)})`]), `(${group(cheap)})`].join(" & ")})`)
+      seconds += Math.min(weight, PART_SECONDS * (covered ? entry.filters.size : cheap.size))
+    }
+    if (!covered) {
+      restTerms.push([name, term])
+    }
+  }
+  if (firstNames.length === 0) {
+    return [{ tier: "all", command, seconds: total }]
+  }
+  const noTests = extra.some(arg => arg.split("=")[0] === "--no-tests") ? [] : ["--no-tests=pass"]
+  const first = firstTerms.join(" | ")
+  const runs = [{ tier: "first", command: ["cargo", "nextest", "run", ...firstNames.flatMap(name => ["-p", name]), "-E", first, ...noTests, ...extra], seconds }]
+  if (workspace) {
+    runs.push({ tier: "rest", command: ["cargo", "nextest", "run", "--workspace", "-E", `not (${first})`, ...noTests, ...extra], seconds: Math.max(0, total - seconds) })
+  } else if (restTerms.length > 0) {
+    // `-p` alone runs every test of a whole package, so a filter of the rest names only the packages selected in part
+    const allWhole = restTerms.every(([name, term]) => term === `package(=${name})`)
+    const filter = allWhole ? `not (${first})` : `(${restTerms.map(([, term]) => term).join(" | ")}) - (${first})`
+    const rest = ["cargo", "nextest", "run", ...restTerms.flatMap(([name]) => ["-p", name]), "-E", filter]
+    runs.push({ tier: "rest", command: [...rest, ...noTests, ...extra], seconds: Math.max(0, total - seconds) })
+  }
+  return runs
 }
 
 function inputMatches(context, input, file) {
@@ -267,7 +431,8 @@ export function nextestCommand(selection, extra = []) {
  * a run of brd-host (`BD_HOST_RUN`); else the set `any`, or `studio` where there is no set. A small run takes no
  * measure, so the host starts it at once as it starts a light `-p` iteration; a larger one takes the measure of its
  * size, which makes it heavy (a later run of the same class supersedes a waiting one: the default base is cumulative,
- * an explicit one names its own class); the whole workspace keeps the measure of its own command
+ * an explicit one names its own class); the whole workspace takes the class `w`, as the filters of its tiers make its
+ * command another one with each change
  */
 export function route({ here, env, hostSet, seconds, workspace, explicitBase }) {
   if (here || env.CI || env.BD_HOST_RUN) {
@@ -277,10 +442,10 @@ export function route({ here, env, hostSet, seconds, workspace, explicitBase }) 
     return { where: "here", why: "brd-host is not set up" }
   }
   const target = hostSet ? "any" : "studio"
-  if (workspace || seconds <= LIGHT_SECONDS) {
+  if (!workspace && seconds <= LIGHT_SECONDS) {
     return { where: "host", target }
   }
-  const size = seconds <= MIDDLE_SECONDS ? "m" : "l"
+  const size = workspace ? "w" : seconds <= MIDDLE_SECONDS ? "m" : "l"
   return { where: "host", target, measureAs: `rust-affected-${size}${explicitBase ? "-base" : ""}` }
 }
 
@@ -463,7 +628,7 @@ function main() {
   const exists = checkout.exists
   const sources = checkout.files.filter(file => /^(crates|src-tauri)\//.test(file) && file.endsWith(".rs"))
   const undeclared = undeclaredReaders({ files: sources, readText: file => readFileSync(path.join(root, file), "utf8"), exists, packages, inputs })
-  const problems = recordProblems({ inputs, packages, exists })
+  const problems = [...recordProblems({ inputs, packages, exists }), ...firstTierProblems({ inputs, packages, readText: file => readFileSync(path.join(root, file), "utf8") })]
   const pointedCache = new Map()
   const context = {
     packages,
@@ -505,36 +670,56 @@ function main() {
     selection = select(context)
   }
   const weights = existsSync(path.join(root, WEIGHTS)) ? JSON.parse(readFileSync(path.join(root, WEIGHTS), "utf8")).packages : {}
-  const command = nextestCommand(selection, options.extra)
+  const owners = new Set(changed.flatMap(file => ownersOf(packages, file)))
+  const runs = runsOf(selection, { packages, firstTier: firstTierTests(inputs, packages), owners, weights, extra: options.extra })
   const since = `${changed.length} changed path(s) since ${base.slice(0, 12)}`
-  if (command === undefined) {
+  if (runs.length === 0) {
     say(`no Rust input changed (${since}): no Rust tests`)
     return 0
   }
-  const seconds = selection.workspace !== undefined ? Object.values(weights).reduce((sum, it) => sum + it, 0) : estimate(selection, weights)
+  const seconds = runs.reduce((sum, it) => sum + it.seconds, 0)
   let hostSet
   try {
     hostSet = execFileSync("brd-host", ["set", "any"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).startsWith("set any:")
   } catch (error) {
     hostSet = error.code === "ENOENT" ? undefined : false
   }
-  const where = route({ here: options.here, env: process.env, hostSet, seconds, workspace: selection.workspace !== undefined, explicitBase: options.base !== undefined })
   const scope = selection.workspace !== undefined ? "the whole workspace" : `${selection.packages.size} package(s)`
-  const machine = where.where === "here" ? `here${where.why ? ` (${where.why})` : ""}` : `brd-host ${where.target}${where.measureAs ? ` as ${where.measureAs}` : ", at once"}`
-  say(`${scope}, ~${Math.round(seconds)} s of tests, ${since} → ${machine}`)
+  say(`${scope}, ~${Math.round(seconds)} s of tests, ${since}`)
   if (selection.workspace !== undefined) {
     say(`  ${selection.workspace}`)
   }
   for (const [name, entry] of [...selection.packages].sort(([a], [b]) => byText(a, b))) {
     say(`  ${name}${entry.whole ? "" : ` (${[...entry.filters].join(" | ")})`} ← ${entry.reasons.join("; ")}`)
   }
-  const run = where.where === "here" ? command : ["brd-host", "run", where.target, "--max", "9m", ...(where.measureAs ? ["--measure-as", where.measureAs] : []), "--", ...command]
-  say(run.map(word => (/^[\w./=:@-]+$/.test(word) ? word : `'${word}'`)).join(" "))
+  const where = route({ here: options.here, env: process.env, hostSet, seconds, workspace: selection.workspace !== undefined, explicitBase: options.base !== undefined })
+  const label = { first: "the first tier: the checks of texts and the packages of the changed files", rest: "the rest, once the first tier passed", all: "one run" }
+  for (const it of runs) {
+    say(`${label[it.tier]}, ~${Math.round(it.seconds)} s of tests: ${shellLine(it.command)}`)
+  }
+  if (where.where === "host") {
+    const run = ["brd-host", "run", where.target, "--max", "9m", ...(where.measureAs ? ["--measure-as", where.measureAs] : []), "--", ...hostCommand(runs)]
+    say(`→ brd-host ${where.target}${where.measureAs ? ` as ${where.measureAs}` : ", at once"}${runs.length > 1 ? ", both tiers in one run" : ""}`)
+    say(shellLine(run))
+    // at 124 the run goes on: the last line of brd-host names the `brd-host wait` of it
+    return options.print ? 0 : (spawnSync(run[0], run.slice(1), { cwd: root, stdio: "inherit" }).status ?? 1)
+  }
+  say(`→ here${where.why ? ` (${where.why})` : ""}`)
   if (options.print) {
     return 0
   }
-  // at 124 the run goes on: the last line of brd-host names the `brd-host wait` of it
-  return spawnSync(run[0], run.slice(1), { cwd: root, stdio: "inherit" }).status ?? 1
+  for (const it of runs) {
+    const started = Date.now()
+    const status = spawnSync(it.command[0], it.command.slice(1), { cwd: root, stdio: "inherit" }).status ?? 1
+    const took = Math.round((Date.now() - started) / 1000)
+    if (it.tier === "first") {
+      say(status === 0 ? `the first tier passed in ${took} s, its build included` : `the first tier failed in ${took} s, its build included: the rest does not run`)
+    }
+    if (status !== 0) {
+      return status
+    }
+  }
+  return 0
 }
 
 if (import.meta.main) {

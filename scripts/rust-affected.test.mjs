@@ -8,13 +8,19 @@ import {
   checkoutExists,
   checkoutPaths,
   estimate,
+  firstTierProblems,
+  firstTierTests,
   globMatches,
+  hostCommand,
   nextestCommand,
   pointedPaths,
+  ownersOf,
   reachedBy,
   recordProblems,
   route,
+  runsOf,
   select,
+  shellLine,
   testsOf,
   undeclaredReaders,
   weightsOf,
@@ -80,7 +86,9 @@ const INPUTS = {
     { reader: "crates/core/build.rs", packages: ["core", "tool"], dependents: true, inputs: [{ path: "package.json", keys: ["version"] }], why: "the version" },
     { reader: "crates/git/src/spec_test.rs", inputs: ["docs/spec.md", { pointersOf: "crates/core/cases/*.json" }], why: "a spec" },
     { reader: "crates/cli/src/scan_test.rs", tests: "test(/_scan_test::/)", inputs: ["crates/**/*.rs"], why: "a scan" },
+    { reader: "crates/fixtures/src/repo_test.rs", later: "a repository per test", inputs: ["docs/repo.md"], why: "a slow reader" },
   ],
+  firstTier: [{ file: "crates/git/src/help_test.rs", tests: ["names_every_flag", "names_every_command"], why: "the help" }],
 }
 
 function selected(changed, { versionChanged = false, pointed = new Set() } = {}) {
@@ -190,13 +198,141 @@ test("the estimate sums the weights of whole packages and counts a part small", 
   assert.equal(estimate(selection, { fixtures: 30, git: 200, cli: 900 }), 240)
 })
 
+test("the first tier is the tests of each reader outside its package, but a compiled read or a later one, and the checks of texts it lists", () => {
+  const skill = { file: "crates/cli/src/skill_test.rs", except: ["runs_every_command"], why: "the skill" }
+  const tier = firstTierTests({ ...INPUTS, firstTier: [...INPUTS.firstTier, skill] }, PACKAGES)
+  assert.deepEqual(Object.fromEntries([...tier].map(([name, filters]) => [name, [...filters].sort(byText)])), {
+    git: ["test(/^help_test::(names_every_flag|names_every_command)$/)", "test(/^spec_test::/)"],
+    cli: ["(test(/^skill_test::/) - test(/^skill_test::(runs_every_command)$/))", "test(/_scan_test::/)"],
+  })
+})
+
+test("an entry of the first tier names a module of a library and the tests it has, and says why", () => {
+  const texts = { "crates/git/src/help_test.rs": "fn names_every_flag() {}\nfn names_every_command_and_more() {}", "crates/git/build.rs": "" }
+  const readText = file => {
+    if (texts[file] === undefined) {
+      throw new Error(`no ${file}`)
+    }
+    return texts[file]
+  }
+  const problems = firstTierProblems({
+    packages: PACKAGES,
+    readText,
+    inputs: {
+      readers: [{ reader: "crates/git/src/x_test.rs", later: true }],
+      firstTier: [
+        { file: "crates/git/src/help_test.rs", tests: ["names_every_flag", "names_every_command"], except: ["gone"] },
+        { file: "crates/git/src/gone_test.rs", why: "x" },
+        { file: "crates/git/build.rs", why: "x" },
+      ],
+    },
+  })
+  assert.deepEqual(problems, [
+    "crates/git/src/help_test.rs: no test names_every_command",
+    "crates/git/src/help_test.rs: no test gone",
+    "crates/git/src/help_test.rs: an entry says why",
+    "crates/git/src/gone_test.rs: no module of a library",
+    "crates/git/build.rs: no module of a library",
+    "crates/git/src/x_test.rs: later says why",
+  ])
+})
+
+test("the owners of a path are the package that holds it and those that take it as a target", () => {
+  assert.deepEqual(ownersOf(PACKAGES, "crates/core/build.rs").sort(byText), ["core", "tool"])
+  assert.deepEqual(ownersOf(PACKAGES, "crates/core/nested/src/lib.rs"), ["nested"])
+  assert.deepEqual(ownersOf(PACKAGES, "docs/x.md"), [])
+})
+
+function runs(changed, { extra = [], weights = {} } = {}) {
+  const selection = select({ packages: PACKAGES, inputs: INPUTS, changed, keyChanged: () => false, pointed: () => new Set() })
+  const owners = new Set(changed.flatMap(file => ownersOf(PACKAGES, file)))
+  return runsOf(selection, { packages: PACKAGES, firstTier: firstTierTests(INPUTS, PACKAGES), owners, weights, extra })
+}
+
+test("the first run is the checks of texts and the packages of the changed files, the rest runs what it did not", () => {
+  const [first, rest, ...more] = runs(["crates/core/src/lib.rs"], { extra: ["--no-fail-fast"], weights: { core: 5, git: 300, cli: 50 } })
+  assert.equal(more.length, 0)
+  assert.deepEqual(first, {
+    tier: "first",
+    command: [
+      "cargo",
+      "nextest",
+      "run",
+      "-p",
+      "cli",
+      "-p",
+      "core",
+      "-p",
+      "git",
+      "-E",
+      "(package(=cli) & (test(/_scan_test::/))) | package(=core) | (package(=git) & (test(/^help_test::(names_every_flag|names_every_command)$/) | test(/^spec_test::/)))",
+      "--no-tests=pass",
+      "--no-fail-fast",
+    ],
+    seconds: 5 + 10 + 20,
+  })
+  assert.deepEqual(rest, {
+    tier: "rest",
+    command: ["cargo", "nextest", "run", "-p", "app", "-p", "cli", "-p", "fixtures", "-p", "git", "-E", `not (${filterOf(first)})`, "--no-tests=pass", "--no-fail-fast"],
+    seconds: 5 + 300 + 50 + 60 * 2 - first.seconds,
+  })
+})
+
+const filterOf = run => run.command[run.command.indexOf("-E") + 1]
+
+test("a selection the first tier covers has no rest, a part of a package is the rest beside it, and a filter after -- is one run", () => {
+  assert.deepEqual(
+    runs(["docs/spec.md"]).map(it => it.tier),
+    ["first"],
+  )
+  const [first, rest] = runs(["crates/fixtures/src/lib.rs"])
+  assert.equal(
+    filterOf(first),
+    "(package(=cli) & (test(/_scan_test::/))) | package(=fixtures) | (package(=git) & (test(/^help_test::(names_every_flag|names_every_command)$/) | test(/^spec_test::/)))",
+  )
+  assert.deepEqual(rest.command.slice(0, 6), ["cargo", "nextest", "run", "-p", "git", "-E"])
+  assert.deepEqual(
+    runs(["docs/repo.md"]).map(it => it.tier),
+    ["all"],
+  )
+  const [spec, later] = runs(["docs/repo.md", "docs/spec.md"])
+  assert.deepEqual(spec.command.slice(3, 7), ["-p", "git", "-E", "(package(=git) & (test(/^spec_test::/)))"])
+  assert.deepEqual(later.command.slice(3, 7), ["-p", "fixtures", "-E", "((package(=fixtures) & (test(/^repo_test::/)))) - ((package(=git) & (test(/^spec_test::/))))"])
+  assert.deepEqual(
+    runs(["crates/core/src/lib.rs"], { extra: ["-E", "test(/x/)"] }).map(it => it.tier),
+    ["all"],
+  )
+  assert.deepEqual(
+    runs(["crates/core/src/lib.rs"], { extra: ["--no-run"] }).map(it => it.tier),
+    ["all"],
+  )
+  assert.deepEqual(runs(["docs/other.md"]), [])
+})
+
+test("on a host both tiers are one run of a shell, the rest only once the first passed", () => {
+  const two = runs(["crates/core/src/lib.rs"])
+  const [shell, flag, script] = hostCommand(two)
+  assert.deepEqual([shell, flag], ["sh", "-c"])
+  assert.equal(script, `${shellLine(two[0].command)} && echo 'rust:affected: the first tier passed, the rest runs' >&2 && ${shellLine(two[1].command)}`)
+  assert.equal(shellLine(["cargo", "-E", "test(/^a::(b|c)$/)", "it's"]), `cargo -E 'test(/^a::(b|c)$/)' 'it'\\''s'`)
+  const one = runs(["docs/spec.md"])
+  assert.deepEqual(hostCommand(one), one[0].command)
+})
+
+test("a change of the build runs the first tier over its packages and the rest as the whole workspace", () => {
+  const [first, rest] = runs(["Cargo.lock"])
+  assert.deepEqual(first.command.slice(0, 7), ["cargo", "nextest", "run", "-p", "cli", "-p", "git"])
+  assert.deepEqual(rest.command.slice(0, 5), ["cargo", "nextest", "run", "--workspace", "-E"])
+  assert.equal(rest.command[5], `not (${filterOf(first)})`)
+})
+
 test("a small run goes to the host at once, a larger one under the measure of its size, CI and a run of the host here", () => {
   const at = (seconds, more = {}) => route({ here: false, env: {}, hostSet: true, seconds, workspace: false, explicitBase: false, ...more })
   assert.deepEqual(at(LIGHT_SECONDS), { where: "host", target: "any" })
   assert.deepEqual(at(LIGHT_SECONDS + 1), { where: "host", target: "any", measureAs: "rust-affected-m" })
   assert.deepEqual(at(5000), { where: "host", target: "any", measureAs: "rust-affected-l" })
   assert.deepEqual(at(5000, { explicitBase: true }), { where: "host", target: "any", measureAs: "rust-affected-l-base" })
-  assert.deepEqual(at(5000, { workspace: true }), { where: "host", target: "any" })
+  assert.deepEqual(at(5, { workspace: true }), { where: "host", target: "any", measureAs: "rust-affected-w" })
   assert.deepEqual(at(5000, { hostSet: false }), { where: "host", target: "studio", measureAs: "rust-affected-l" })
   assert.deepEqual(at(5000, { env: { CI: "true" } }), { where: "here" })
   assert.deepEqual(at(5000, { env: { BD_HOST_RUN: "1-2" } }), { where: "here" })
@@ -300,4 +436,5 @@ test("the sources of this checkout read nothing outside their packages that .con
   const files = checkout.files.filter(file => /^(crates|src-tauri)\//.test(file) && file.endsWith(".rs"))
   assert.deepEqual(undeclaredReaders({ files, readText: file => readFileSync(path.join(root, file), "utf8"), exists, packages, inputs }), [])
   assert.deepEqual(recordProblems({ inputs, packages, exists }), [])
+  assert.deepEqual(firstTierProblems({ inputs, packages, readText: file => readFileSync(path.join(root, file), "utf8") }), [])
 })

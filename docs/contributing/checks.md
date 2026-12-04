@@ -101,17 +101,41 @@ reader that already reads a directory outside (`ROOT` of the scenario table), so
 gets its record in the same commit. A literal that is data and names an existing directory (`"out/../.."` of a check
 of a path) needs a record too, saying so.
 
-**The run** is `cargo nextest run -p <every selected package> [-E <filter>]`, the filter only for the packages selected
-in part, and the whole workspace as `cargo nextest run --workspace`. It goes to a host by its cost, the summed seconds
-of its tests by `.config/rust-test-weights.json` (`node scripts/rust-affected.mjs --weights <file>` writes it of the
-JUnit report or the log of a whole run on the Studio, a test that timed out not counted): up to 120 s it runs on
-`brd-host run any` at once, as a light `-p` iteration does; up to 1,200 s and past it under the measures
-`rust-affected-m` and `rust-affected-l` (`-base` with `--base`), which make it heavy and let a later run of the same
-class supersede a waiting one, as the default base is cumulative; the whole workspace under the measure of its own
-command. `--here` runs it on this machine, and so do CI and a run inside `brd-host`, where it needs `--base` (exit 2
-without: the master of a host slot is another one). `--print` prints the selection, its reasons and the command; the
-words after `--` go to nextest. There is no rerun: the slot of the next run may be another checkout's, whose `-R latest`
-record is not this run's. Exit 75 of the host is passed on, and nothing runs here.
+**The selection** is `cargo nextest run -p <every selected package> [-E <filter>]`, the filter only for the packages
+selected in part, and the whole workspace as `cargo nextest run --workspace`. It runs in two tiers, as twice in one
+session a run of 30 minutes failed at its 400th and its 1,300th test on a check that a run of seconds finds (a line
+that a case of `crates/domain-policy/cases/` anchors, a new flag missing from the help of `brd`):
+
+1. **The first tier** is the selected checks of texts, sources and registries, which start no git, and every selected
+   test of the packages whose own files changed. The checks are the tests of each record of the table (the scans of
+   every source, a spec, a corpus or a lockfile a test compares) but a `dependents` one, whose read is compiled in, and
+   one with `later`, which says why its tests wait for the rest (the scenario cases and the corpora, each on
+   repositories or a server), and the entries of `firstTier`, the checks of texts inside their package (the help of
+   `brd`, the register of the scenario cases, the catalogs and the command table the page reads): the tests of the
+   module of `file`, or those of it that `tests` names, without those of `except`. The guard checks that each entry
+   names a module and the tests it has and says why, and that `later` says why. On this Mac at a load of 170, the
+   first tier of a change of `domain-types` ran 220 tests in 11 s (27 s with nextest's start); the longest are the
+   scans of every source of `git-executor` (`concurrency_scan_test`, 10 s alone, 64 s beside the whole suite), then
+   the export of the bindings and the pins of the page answers of `test-server`.
+2. **The rest** runs only once the first passed: the selection without what the first ran, `-E 'not (<first>)'` with
+   the packages of the rest (a package selected in part: the selection `- (<first>)`), the packages the first ran whole
+   left out. A selection the first tier covers (a spec a reader compares) has no rest.
+
+An option after `--` that filters (`-E`, `-R`) or only builds (`--no-run`) keeps one run of the selection.
+
+**The run** goes to a host by its cost, the summed seconds of its tests by `.config/rust-test-weights.json`
+(`node scripts/rust-affected.mjs --weights <file>` writes it of the JUnit report or the log of a whole run on the
+Studio, a test that timed out not counted): up to 120 s it runs on `brd-host run any` at once, as a light `-p`
+iteration does; up to 1,200 s and past it under the measures `rust-affected-m` and `rust-affected-l` (`-base` with
+`--base`), which make it heavy and let a later run of the same class supersede a waiting one, as the default base is
+cumulative; the whole workspace under `rust-affected-w`, as the filters of its tiers make its command another one with
+each change. On a host both tiers are one run, `sh -c '<first> && <rest>'`: the selection is one check, as before,
+which waits once for the heavy turn, builds once in one slot and is followed by one `brd-host wait`; two runs would
+wait twice and might build in two slots, and a first tier that outlived `--max 9m` would leave the rest to the agent.
+`--here` runs the two one after the other on this machine, and so do CI and a run inside `brd-host`, where it needs
+`--base` (exit 2 without: the master of a host slot is another one). `--print` prints the selection, its reasons and
+the command of each tier; the words after `--` go to both. There is no rerun: the slot of the next run may be another
+checkout's, whose `-R latest` record is not this run's. Exit 75 of the host is passed on, and nothing runs here.
 
 What it does not cover: `master` that moved between the merge base and `brd lease pick` (another lease landed: the
 landing replays onto it untested, as before); `#[cfg(windows)]` code ([Platform Checks](platform-checks.md)); doc
@@ -195,7 +219,7 @@ pnpm build                # The frontend into dist/ (E2E global setup runs it wh
 pnpm install-app          # Unsigned release build of the .app, copied to /Applications (macOS)
 
 pnpm test                 # test:backend + test:unit + test:perf + test:scripts (Rust, Vitest, the scripts; not E2E)
-pnpm rust:affected        # The Rust tests the change reaches, on a host (#the-affected-tests); --print shows them
+pnpm rust:affected        # The Rust tests the change reaches, on a host, the checks of texts first (#the-affected-tests); --print shows them
 pnpm test:backend         # cargo nextest run --workspace
 brd-host run any -- cargo nextest run --workspace  # The same on the host where it ends first, on this working tree
 brd-host run any -- pnpm e2e  # The E2E suite there; --apply brings back what a command edits (pnpm e2e-up, pnpm fix:backend)

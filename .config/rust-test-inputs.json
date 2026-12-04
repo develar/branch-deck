@@ -1,5 +1,5 @@
 {
-  "$comment": "What the Rust tests read besides their packages, for scripts/rust-affected.mjs (docs/contributing/checks.md#the-affected-tests). workspace: a change of one of these paths builds every package, so it runs the whole suite. notRust: paths no Rust test reads but through a reader below. readers: each file that reads outside its package; dependents: the read is compiled in, or in library code other packages' tests call, so the packages that depend on it run too; tests: a nextest filter when not the reader's own tests (a reader file_test.rs runs the tests of its module, tests/x.rs its binary; \"all\" the whole package); through: a read that no Rust literal names, so the scan of the sources cannot see it.",
+  "$comment": "What the Rust tests read besides their packages, for scripts/rust-affected.mjs (docs/contributing/checks.md#the-affected-tests). workspace: a change of one of these paths builds every package, so it runs the whole suite. notRust: paths no Rust test reads but through a reader below. readers: each file that reads outside its package; dependents: the read is compiled in, or in library code other packages' tests call, so the packages that depend on it run too; tests: a nextest filter when not the reader's own tests (a reader file_test.rs runs the tests of its module, tests/x.rs its binary; \"all\" the whole package); through: a read that no Rust literal names, so the scan of the sources cannot see it; later: why the tests of a reader wait for the second tier. firstTier: the checks of texts and registries inside their package that run first beside the tests of the readers: the tests of the module of file, those of tests, without those of except.",
   "workspace": ["Cargo.toml", "Cargo.lock", ".cargo/**", ".config/nextest.toml", "rust-toolchain.toml", ".gitattributes", "crates/*/Cargo.toml", "src-tauri/Cargo.toml"],
   "notRust": [
     "docs/**",
@@ -37,6 +37,33 @@
     ".config/rust-test-inputs.json",
     ".config/rust-test-weights.json"
   ],
+  "firstTier": [
+    {
+      "file": "crates/bd-cli/src/agent_help_test.rs",
+      "except": ["read_only_commands_write_no_ref_config_index_or_working_tree"],
+      "why": "the help of brd and the skill name every command, option and refusal; the except runs the commands on repositories"
+    },
+    {
+      "file": "crates/bd-remote/src/scenario_test.rs",
+      "tests": ["the_case_tests_are_the_cases", "the_discrepancy_cases_name_every_id_as_the_register_does", "the_cases_are_well_formed_and_name_every_row_of_the_next_step_table"],
+      "why": "the register of the scenario cases: the tests of the cases, the discrepancies and the rows of the next-step table"
+    },
+    { "file": "crates/domain-policy/src/reason_catalog_test.rs", "why": "the catalog of reasons the page reads" },
+    { "file": "crates/domain-policy/src/action_catalog_test.rs", "why": "the catalog of actions and blockers the page reads" },
+    { "file": "crates/app-api/src/commands_json_test.rs", "why": "the table of commands the page mock reads" },
+    { "file": "crates/app-api/src/registry_test.rs", "why": "the registry of commands, their number pinned" },
+    {
+      "file": "crates/app-settings/src/service_test.rs",
+      "tests": ["every_field_of_the_state_of_a_repository_is_of_its_lease_or_of_its_windows"],
+      "why": "the fields of the page's entry of a repository, the read of its record that waits for later"
+    },
+    {
+      "file": "crates/test-server/src/repository_lifecycle_test.rs",
+      "tests": ["every_command_of_a_route_test_names_its_repository"],
+      "why": "a scan of the route tests of the e2e server"
+    },
+    { "file": "src-tauri/src/title_bar_test.rs", "why": "the capabilities of the windows and the rules of the title bar" }
+  ],
   "readers": [
     {
       "reader": "crates/bd-core/build.rs",
@@ -65,6 +92,7 @@
     },
     {
       "reader": "crates/app-settings/src/service_test.rs",
+      "later": "the tests of the service, a concurrent writer among them (18 s under load); the check of the page's entry is in firstTier",
       "inputs": ["src/stores/settings/repositoryState.ts"],
       "why": "the fields of the page's entry of a repository"
     },
@@ -75,6 +103,7 @@
     },
     {
       "reader": "crates/backend-host/src/corpus_test.rs",
+      "later": "each case of the corpus runs the backend on a repository",
       "inputs": ["docs/design/backend-protocol/corpus/*.ndjson"],
       "why": "the corpus of the backend protocol"
     },
@@ -121,6 +150,7 @@
     },
     {
       "reader": "crates/bd-remote/src/scenario_test.rs",
+      "later": "a test per case, each on repositories (bd-remote is the slowest package); the checks of the register are in firstTier",
       "inputs": ["docs/design/rust-domain-authority.md", "openspec/specs/branch/next-step/spec.md", { "pointersOf": "crates/domain-policy/cases/*.json" }],
       "why": "the register of discrepancies, the rows of the next-step table and the spec and today pointers of each case"
     },
@@ -131,6 +161,7 @@
     },
     {
       "reader": "crates/lease-pool/src/lease_clean_test.rs",
+      "later": "47 tests, each on a repository of its own",
       "inputs": [".branchdeck.toml"],
       "why": "the clean rules of this repository"
     },
@@ -183,6 +214,7 @@
     },
     {
       "reader": "crates/test-server/src/mcp_corpus_test.rs",
+      "later": "each case of the corpus runs the e2e server",
       "inputs": ["docs/design/ide-embedding/protocol/corpus/*.ndjson"],
       "why": "the corpus of the IDE contract"
     },
