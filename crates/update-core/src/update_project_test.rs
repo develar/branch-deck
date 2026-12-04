@@ -2020,7 +2020,10 @@ fn the_start_of_a_resolve_session_locks_only_the_witness_and_its_write() {
 fn a_regroup_during_the_first_conflict_search_of_a_resolve_session_is_done_and_the_session_opens_on_it() {
   let Setup { clone, .. } = fetched_conflict();
   // the first `replay` of the update (its check) waits until the test let it go
-  let wrapped = test_utils::wrapped_git::WrappedGit::new("*\" replay \"*) [ -f '{dir}/held' ] || { touch '{dir}/held'; until [ -f '{dir}/go' ]; do sleep 0.01; done; };;");
+  let wrapped = test_utils::wrapped_git::WrappedGit::new(&format!(
+    "*\" replay \"*) [ -f '{{dir}}/held' ] || {{ touch '{{dir}}/held'; {}; }};;",
+    test_utils::fake_executable::wait_for_file("'{dir}/go'")
+  ));
   let view = std::thread::scope(|scope| {
     let update = scope.spawn(|| start_a_session(wrapped.executor(), &clone));
     let started = std::time::Instant::now();

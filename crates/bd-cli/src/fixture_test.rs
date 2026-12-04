@@ -321,7 +321,8 @@ pub fn run_prefixed(environment: &Environment, args: &[&str]) -> (i32, Value) {
 #[cfg(unix)]
 pub fn beside_a_held_sync(repo: &TestRepo, during: impl FnOnce()) {
   // the first merge of the sync waits until the test lets it go
-  let wrapped = LockSpanGit::new(repo, "*\" merge-tree \"*) touch '{dir}/held'; while [ ! -f '{dir}/go' ]; do sleep 0.01; done;;");
+  let held_merge = format!("*\" merge-tree \"*) touch '{{dir}}/held'; {};;", test_utils::fake_executable::wait_for_file("'{dir}/go'"));
+  let wrapped = LockSpanGit::new(repo, &held_merge);
   let (held, go) = (wrapped.dir().join("held"), wrapped.dir().join("go"));
   std::thread::scope(|scope| {
     let sync = scope.spawn(|| wrapped.run(&["sync"]));

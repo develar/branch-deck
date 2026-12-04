@@ -3672,7 +3672,8 @@ pub(crate) fn held_environment(fixture: &Fixture, cwd: &Path, dir: &Path, patter
     dir,
     "git",
     &format!(
-      "case \" $* \" in {pattern}) if [ ! -f '{dir_text}/held' ]; then here=$(pwd); cd /; touch '{dir_text}/held'; while [ ! -f '{dir_text}/go' ]; do sleep 0.01; done; cd \"$here\"; fi;; esac\nexec git \"$@\""
+      "case \" $* \" in {pattern}) if [ ! -f '{dir_text}/held' ]; then here=$(pwd); cd /; touch '{dir_text}/held'; {wait}; cd \"$here\"; fi;; esac\nexec git \"$@\"",
+      wait = test_utils::fake_executable::wait_for_file(&format!("{dir_text}/go"))
     ),
   );
   let mut environment = fixture.environment(cwd);

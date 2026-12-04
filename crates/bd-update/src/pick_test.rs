@@ -426,10 +426,11 @@ fn counted(commands: &[String]) -> Vec<(String, usize)> {
 /// `during` gets the number of the round
 #[cfg(unix)]
 fn pick_held_in_its_replays(repo: &TestRepo, lane: &TestWorktree, rounds: usize, mut during: impl FnMut(usize)) -> (LockSpanGit, i32, Value) {
-  let wrapped = LockSpanGit::new(
-    repo,
-    "*\" replay \"*) if [ -f '{dir}/hold' ]; then rm '{dir}/hold'; touch '{dir}/held'; while [ ! -f '{dir}/go' ]; do sleep 0.01; done; rm '{dir}/go'; fi;;",
+  let held_replay = format!(
+    "*\" replay \"*) if [ -f '{{dir}}/hold' ]; then rm '{{dir}}/hold'; touch '{{dir}}/held'; {}; rm '{{dir}}/go'; fi;;",
+    test_utils::fake_executable::wait_for_file("'{dir}/go'")
   );
+  let wrapped = LockSpanGit::new(repo, &held_replay);
   let (hold, held, go) = (wrapped.dir().join("hold"), wrapped.dir().join("held"), wrapped.dir().join("go"));
   std::fs::write(&hold, "").unwrap();
   let (exit_code, output) = std::thread::scope(|scope| {

@@ -383,10 +383,11 @@ fn assert_only_the_move_under_the_lock(clone: &TestRepo) -> Vec<(bool, String)> 
 /// `brd update --no-fetch` in `clone` with its first replay held until `during` returned: between the check and the lock
 #[cfg(unix)]
 fn update_held_in_its_replay(clone: &TestRepo, during: impl FnOnce()) -> (LockSpanGit, i32, Value) {
-  let wrapped = LockSpanGit::new(
-    clone,
-    "*\" replay \"*) if [ ! -f '{dir}/held' ]; then touch '{dir}/held'; while [ ! -f '{dir}/go' ]; do sleep 0.01; done; fi;;",
+  let held_replay = format!(
+    "*\" replay \"*) if [ ! -f '{{dir}}/held' ]; then touch '{{dir}}/held'; {}; fi;;",
+    test_utils::fake_executable::wait_for_file("'{dir}/go'")
   );
+  let wrapped = LockSpanGit::new(clone, &held_replay);
   let (held, go) = (wrapped.dir().join("held"), wrapped.dir().join("go"));
   let (exit_code, output) = std::thread::scope(|scope| {
     let update = scope.spawn(|| wrapped.run(&["update", "--no-fetch"]));

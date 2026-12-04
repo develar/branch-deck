@@ -1,4 +1,4 @@
-use crate::fake_executable::fake_executable;
+use crate::fake_executable::{fake_executable, shell_path, wait_for_file};
 use std::io::{Read, Write};
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
@@ -76,4 +76,28 @@ fn a_killed_fake_leaves_no_process_that_holds_its_output() {
   });
   let rest = receiver.recv_timeout(Duration::from_mins(1)).expect("a process of the killed fake still holds its stdout");
   assert_eq!(rest, b"");
+}
+
+/// A fake held by `wait_for_file` goes on once its `go` exists, and ends once the directory of `go` is gone, as a test
+/// that failed before it wrote `go` removes its temporary directory: no held fake outlives its test
+#[test]
+fn a_held_fake_goes_on_at_its_go_and_ends_once_the_directory_of_its_go_is_gone() {
+  let dir = tempfile::tempdir().unwrap();
+  for let_go in [true, false] {
+    let marks = tempfile::tempdir().unwrap();
+    let (started, go) = (marks.path().join("started"), marks.path().join("go"));
+    let body = format!(": > {}\n{}\necho went on", shell_path(&started), wait_for_file(&shell_path(&go)));
+    let fake = fake_executable(dir.path(), "held", &body);
+    let child = Command::new(&fake).stdout(Stdio::piped()).spawn().unwrap();
+    while !started.exists() {
+      std::thread::sleep(Duration::from_millis(10));
+    }
+    if let_go {
+      std::fs::write(&go, "").unwrap();
+    } else {
+      drop(marks);
+    }
+    let output = child.wait_with_output().unwrap();
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "went on\n", "let go: {let_go}");
+  }
 }

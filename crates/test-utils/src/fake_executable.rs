@@ -49,6 +49,22 @@ pub fn shell_path(path: &Path) -> String {
   word
 }
 
+/// The sh loop of a fake that waits until the file `go` exists (a word of sh, as `shell_path` or `'{dir}/go'` of a
+/// wrapped git gives it), as a git, an upload-pack or an accio that a test holds: it also ends once the directory of
+/// `go` is gone, as the test that would write `go` failed and its temporary directory went with the unwind, and after
+/// ten minutes at most, past the limit of any test, when the test was killed and removed nothing. A held fake that
+/// waited for `go` alone looped on for as long as the machine ran after a failed test (an `accio index` of
+/// `file-diffs`, its temporary directory deleted)
+///
+/// # Panics
+/// When `go` names no directory
+#[must_use]
+pub fn wait_for_file(go: &str) -> String {
+  let unquoted = go.trim_matches('\'');
+  let (dir, _) = unquoted.rsplit_once('/').expect("a file in a directory");
+  format!("i=0; while [ ! -e '{unquoted}' ] && [ -d '{dir}' ] && [ $i -lt 60000 ]; do sleep 0.01; i=$((i + 1)); done")
+}
+
 fn windows_fake_executable(dir: &Path, name: &str, body: &str) -> PathBuf {
   let script = dir.join(format!("{name}.sh"));
   std::fs::write(&script, format!("#!{}\n{WINDOWS_ARGUMENTS}\n{body}\n", git_sh().display())).unwrap();

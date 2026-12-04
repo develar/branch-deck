@@ -604,9 +604,10 @@ fn stacked_space() -> Space {
 fn the_triple_unstack_of_the_app_and_bd_is_one_rewrite_journaled_once_by_each() {
   let space = stacked_space();
   // the first ref move of the app once armed, under the lock: held until the test lets it go
-  let git = test_utils::wrapped_git::WrappedGit::new(
-    "*\" update-ref \"*) if [ -f '{dir}/armed' ] && [ ! -f '{dir}/held' ]; then touch '{dir}/held'; until [ -f '{dir}/go' ]; do sleep 0.01; done; fi ;;",
-  );
+  let git = test_utils::wrapped_git::WrappedGit::new(&format!(
+    "*\" update-ref \"*) if [ -f '{{dir}}/armed' ] && [ ! -f '{{dir}}/held' ]; then touch '{{dir}}/held'; {}; fi ;;",
+    test_utils::fake_executable::wait_for_file("'{dir}/go'")
+  ));
   let bd = space.runtime.block_on(async {
     let mut app = App::open_with(&space, Some(git.executor())).await;
     let unstack = unstack_of_beta(&app).await;

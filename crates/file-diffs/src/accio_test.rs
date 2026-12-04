@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 use sync_utils::child_process::{ChildPriority, windowless_command_at};
 use test_log::test;
 use test_utils::env_vars::EnvVars;
-use test_utils::fake_executable::{fake_executable, shell_path};
+use test_utils::fake_executable::{fake_executable, shell_path, wait_for_file};
 use text_diff::model::RenameProof;
 use text_diff::model::WhitespacePolicy;
 
@@ -40,11 +40,7 @@ fn waits_for_a_slow_index_as_long_as_it_runs() {
   let (started, go) = (dir.path().join("started"), dir.path().join("go"));
   // accio answers only once the test lets it, as one on a loaded machine: no deadline cuts the query meanwhile
   let answer = r#"[{"hits":[{"file":"src/Base.kt","line":1,"kind":"function","name":"outsider"}]}]"#;
-  let accio = fake_accio(
-    dir.path(),
-    &started,
-    &format!("while [ ! -e {} ]; do sleep 0.05; done\nprintf '%s' '{answer}'", shell_path(&go)),
-  );
+  let accio = fake_accio(dir.path(), &started, &format!("{}\nprintf '%s' '{answer}'", wait_for_file(&shell_path(&go))));
   let canceled = || false;
   let search = accio.search(&canceled);
   let hits = std::thread::scope(|scope| {
@@ -182,18 +178,20 @@ fn an_index_format_mismatch_says_which_accio_version_to_run() {
 }
 
 /// A fake accio of `versions` whose `index` records its arguments and niceness in `dir` and waits for `go` there, and
-/// whose queries answer no index of `state`, exit 3
+/// whose queries answer no index of `state`, exit 3. The niceness comes whole under its name (`nice.part`, then a
+/// rename): a test that reads it once it exists read it empty, between the shell's creation of the file and the
+/// output of `ps` (9 runs in 120 beside 120 busy loops)
 fn fake_accio_of_stale_index(dir: &Path, versions: &str, state: &str) -> AccioCli {
   let at = |name: &str| shell_path(&dir.join(name));
   let unavailable =
     format!(r#"[{{"available":false,"state":"{state}","note":"the index of this repository does not open: archive has format 30, expected 32","target":"helper"}}]"#);
   let body = format!(
     "if [ \"$1\" = versions ]; then printf '%s' '{versions}'; exit 0; fi\n\
-     if [ \"$1\" = index ]; then echo \"$@\" >> {args}; ps -o nice= -p $$ > {nice}; while [ ! -e {go} ]; do sleep 0.01; done; exit 0; fi\n\
+     if [ \"$1\" = index ]; then echo \"$@\" >> {args}; ps -o nice= -p $$ > {nice}.part; mv {nice}.part {nice}; {wait}; exit 0; fi\n\
      printf '%s' '{unavailable}'\nexit 3",
     args = at("args"),
     nice = at("nice"),
-    go = at("go"),
+    wait = wait_for_file(&at("go")),
   );
   AccioCli::at(fake_executable(dir, "accio", &body))
 }

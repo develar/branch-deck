@@ -118,6 +118,12 @@ machine.
 - **No sleep to wait**: wait for the state (a file a fake writes, a channel, `held`/`go` marks of a wrapped git as in
   `update_held_in_its_replay`, the exit of a process by its pid and start, `process_scan::is_running`). A wait of the code under test is a value of the test's environment
   (`Environment::lock_timeout` of the brd tests is 200 ms, the app's 10 s).
+- **A held fake ends with its test**: a git, an upload-pack or an accio that waits for the `go` of its test waits in
+  `test_utils::fake_executable::wait_for_file`, which also ends once the directory of `go` is gone and after ten
+  minutes at most. A fake that waited for `go` alone looped on after a failed test that never wrote it, its temporary
+  directory deleted (an `accio index` of `file-diffs`). A file that a fake writes for the test to read once it exists
+  comes whole under its name (`> name.part; mv name.part name`): the shell creates the file of a redirection before
+  its command writes, and a test read the niceness of `ps` empty (9 runs in 120 under load).
 - **No silence is a state**: a test or a fixture that needs a session at rest asks it (`Sessions::quiet`: two asks in a
   row find nothing of the actor and no read of a fact in flight, and the actor handled nothing else between them;
   `Fixture::settled` of `crates/backend-host/src/corpus_test.rs`), never "500 ms without a patch": under `taskpolicy

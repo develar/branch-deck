@@ -3,7 +3,7 @@
 //! that a fetch is in flight, holding whatever it took before its transfer (the fetch lock of the baseline), while it
 //! starts another fetch beside it, in a thread or in another process, and counts the transfers that reached the remote.
 
-use crate::fake_executable::{fake_executable, shell_path};
+use crate::fake_executable::{fake_executable, shell_path, wait_for_file};
 use crate::git_test_utils::TestRepo;
 use std::fs;
 use tempfile::TempDir;
@@ -29,10 +29,10 @@ impl HeldUploadPack {
     let dir = tempfile::tempdir().unwrap();
     let mark = |name: &str| shell_path(&dir.path().join(name));
     let body = format!(
-      "echo run >> '{runs}'\nif [ ! -f '{held}' ]; then touch '{held}'; until [ -f '{go}' ]; do sleep 0.01; done; {first}; fi\n{SERVE}",
+      "echo run >> '{runs}'\nif [ ! -f '{held}' ]; then touch '{held}'; {wait}; {first}; fi\n{SERVE}",
       runs = mark("runs"),
       held = mark("held"),
-      go = mark("go"),
+      wait = wait_for_file(&mark("go")),
     );
     let upload_pack = fake_executable(dir.path(), "upload-pack", &body);
     repo.git(&["config", &format!("remote.{remote}.uploadpack"), &shell_path(&upload_pack)]);

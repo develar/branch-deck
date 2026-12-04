@@ -190,17 +190,13 @@ async fn an_answer_of_a_frame_is_read_by_the_views_and_asked_again_by_the_first_
 #[tokio::test]
 async fn the_memo_is_free_while_git_tells_the_content() {
   use git_executor::git_info::GitInfo;
-  use test_utils::fake_executable::{fake_executable, shell_path};
+  use test_utils::fake_executable::{fake_executable, shell_path, wait_for_file};
   let repo = repo();
   let (table, robots) = restacked_below_a_robot(&repo).await;
 
   let dir = tempfile::tempdir().unwrap();
   let (started, go) = (dir.path().join("started"), dir.path().join("go"));
-  let body = format!(
-    "touch '{}'\nwhile [ ! -f '{}' ]; do sleep 0.01; done\nexec git \"$@\"",
-    shell_path(&started),
-    shell_path(&go)
-  );
+  let body = format!("touch '{}'\n{}\nexec git \"$@\"", shell_path(&started), wait_for_file(&shell_path(&go)));
   let script = fake_executable(dir.path(), "git", &body);
   let git = GitCommandExecutor::with_info(GitInfo {
     version: GitCommandExecutor::new().get_info().unwrap().version.clone(),
