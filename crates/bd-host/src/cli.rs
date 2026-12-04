@@ -81,7 +81,8 @@ enum Command {
   /// Asks the host to interrupt a run, and returns when the host has the request. `follow` shows its end
   Cancel { alias: String, run: String },
   /// Gives a heavy run that waits in the queue of the host a priority inside its group: it moves ahead of or behind the
-  /// runs of its group, never ahead of a turn of another group
+  /// runs of its group, never ahead of a turn of another group; with low, the runs of other groups that join go ahead of
+  /// it, at most 8 times
   Prioritize {
     alias: String,
     run: String,
@@ -266,7 +267,8 @@ struct RunArgs {
   #[arg(long, value_name = "GROUP", env = "BRD_HOST_GROUP")]
   group: Option<String>,
   /// The priority of the run inside its group (default: the priority of the waiting run of this checkout that it
-  /// supersedes, else normal): it orders only the runs of its group, never ahead of a turn of another group
+  /// supersedes, else normal): it orders the runs of its group, never ahead of a turn of another group; a low run yields
+  /// to the runs of other groups, which go ahead of it at most 8 times
   #[arg(long, value_enum)]
   priority: Option<PriorityArg>,
   /// Run in another slot of the host, cold, rather than wait for the slot that this lease pinned: in a repository of

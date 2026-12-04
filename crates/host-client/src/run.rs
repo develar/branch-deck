@@ -103,8 +103,8 @@ pub struct RunRequest<'a> {
   /// The group of the run in the heavy queue (`--group`, `BRD_HOST_GROUP`): the queue takes turns between groups, so
   /// the agents of one orchestrator name one group for all their checkouts (`RunSpec::group`); `None`: its affinity
   pub group: Option<&'a str>,
-  /// The priority of the run inside its group (`--priority`, `RunSpec::priority`); `None`: the priority of the run it
-  /// supersedes, else normal
+  /// The priority of the run inside its group, a low one yielding to the runs of other groups (`--priority`,
+  /// `RunSpec::priority`); `None`: the priority of the run it supersedes, else normal
   pub priority: Option<Priority>,
   /// The lease of the checkout, as a pin names it (`the lease <holder>`), for a repository of `pin = true` in `[host]`
   /// (`RunSpec::pin`); `None` outside a lease and with `--no-pin`
@@ -1004,7 +1004,8 @@ impl Client<'_> {
   }
 
   /// Gives the run `run`, which waits in the heavy queue of the host, the priority `priority` inside its group
-  /// (`Request::Prioritize`): the message of the agent says where it moved. An agent without the feature `priority`
+  /// (`Request::Prioritize`), a low one yielding to the runs of other groups: the message of the agent says where it
+  /// moved. An agent without the feature `priority`
   /// refuses with `agent_failed` and the upgrade to run (`featured_host`)
   pub async fn prioritize(&self, alias: &str, run: &str, priority: Priority) -> Result<String, Refusal> {
     let request = Request::Prioritize { run: run.to_owned(), priority };

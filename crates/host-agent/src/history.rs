@@ -238,6 +238,8 @@ pub(crate) struct QueueWatch {
   /// The mark of the run in the queue (`passes.json`) at the last look that found one: whether it was short, and how
   /// often short runs passed it
   mark: lease_pool::host_turn::RunMark,
+  /// Its priority in the queue (`groups.json`) at the last look that found it waiting: `None` for normal
+  priority: Option<lease_pool::host_turn::Priority>,
   holders: u32,
   cores: u32,
   expected: Option<Cores>,
@@ -262,6 +264,7 @@ impl QueueWatch {
       waiting: table.as_ref().map_or(0, |table| count(table.queue.len())),
       place: None,
       mark: lease_pool::host_turn::RunMark::default(),
+      priority: None,
       holders: table.as_ref().map_or(0, |table| count(table.holders.len())),
       cores: of.cores,
       expected,
@@ -299,6 +302,8 @@ impl QueueWatch {
       if mark != lease_pool::host_turn::RunMark::default() {
         self.mark = mark;
       }
+      let priority = lease_pool::host_turn::read_groups(&self.dir).0.priority(&self.run);
+      self.priority = (priority != lease_pool::host_turn::Priority::Normal).then_some(priority);
     }
     self.clock.note(self.ms(now), found.map(|(_, spot)| spot));
   }
@@ -320,6 +325,7 @@ impl QueueWatch {
       drain_at_ms: self.drain_at,
       pending_ms: (self.need == NeedKind::Exclusive).then_some(self.clock.pending_ms),
       pending_at_ms: self.pending_at,
+      priority: self.priority,
     };
     if let Err(error) = run.write_queue(&record) {
       crate::log::supervisor(&format!("cannot write the queue of the run {}: {error}", self.run));

@@ -16,6 +16,7 @@ import {
   real,
   replay,
   report,
+  trace,
   turnPlace,
   widths,
 } from "./host-admission.mjs"
@@ -67,7 +68,7 @@ test("a flat budget stops the passes of a run at n, a budget by depth at n times
 const YIELDS = { ...FLAT, lowYields: { budget: 8 } }
 const low = (name, group, more = {}) => entry(name, group, { low: true, ...more })
 
-test("a normal run goes ahead of the low runs of other groups, never ahead of the head, a spent low run or what is before it", () => {
+test("a normal run steps back over the low runs of other groups directly before its place, never past the head, a spent low run, what is before it or a normal run", () => {
   const queue = [entry("h", "h"), low("a0", "a"), low("a1", "a")]
   assert.equal(joinQueue(queue, entry("b0", "b"), YIELDS), 1)
   assert.equal(names(queue), "h b0 a0 a1")
@@ -85,6 +86,11 @@ test("a normal run goes ahead of the low runs of other groups, never ahead of th
     "a larger budget keeps it passable",
   )
   assert.equal(lowYieldsPlace([entry("h", "h"), low("b0", "b"), low("a0", "a")], entry("b1", "b"), YIELDS), 2, "never ahead of a low run of its own group")
+  assert.equal(
+    lowYieldsPlace([entry("h", "h"), low("s", "a", { short: true }), entry("b0", "b"), entry("c0", "c")], entry("d0", "d"), YIELDS),
+    4,
+    "never ahead of a run that is not low behind a low run in the middle: d0 goes to the end",
+  )
 })
 
 test("a low run joins behind every run that is not low, and among the low runs by the turns of today", () => {
@@ -93,7 +99,7 @@ test("a low run joins behind every run that is not low, and among the low runs b
   assert.equal(lowYieldsPlace([low("a0", "a")], low("a1", "a"), YIELDS), 1)
 })
 
-test("without low runs a run that yields takes its place of today, by hand and on the real queue", () => {
+test("without low runs a run that is not low takes its place of today, by hand and on the real queue", () => {
   let seed = 7
   const next = n => {
     seed = (seed * 1103515245 + 12345) % 2147483648
@@ -106,6 +112,15 @@ test("without low runs a run that yields takes its place of today, by hand and o
   }
   const data = JSON.parse(readFileSync(TEST_TRACE, "utf8"))
   assert.deepEqual(orderCheck(data, { ...RULES.today, lowYields: { budget: 8 } }), orderCheck(data, RULES.today))
+})
+
+test("the trace keeps the priority that a heavy run waited with, and none for a line without one", () => {
+  const heavy = (run, queue) => ({ run, repo: "/r", affinity: "c", command: "x", command_key: "k", heavy: true, started_ms: 1000, exit: 0, phases: [], queue })
+  const { jobs } = trace([heavy("1", { place: 0, need: "cores", expected: 6, priority: "low" }), heavy("2", { place: 1, need: "cores", expected: 6 })])
+  assert.deepEqual(
+    jobs.map(job => job.priority),
+    ["low", undefined],
+  )
 })
 
 test("a run that supersedes one of its group takes its place and its passes; a short run passes runs that are not short", () => {

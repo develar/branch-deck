@@ -601,6 +601,41 @@ fn the_heavy_queue_takes_turns_between_the_groups_of_its_runs() {
   assert!(matches!(&refused, Reply::Refused { code, .. } if code == "bad_request"), "{refused:?}");
 }
 
+/// A run of the priority low yields to the runs of other groups (`RunSpec::priority`): a run of another checkout that
+/// comes later and would wait behind it by the turns goes ahead of it, never ahead of the head; the join and the line of
+/// the wait of the low run say that it yields
+#[test]
+fn a_low_heavy_run_yields_to_a_later_run_of_another_group() {
+  let world = World::new(3, &[]);
+  let agent = world.serve_with(&[("BD_HOST_TEST_CORES", "20")]);
+  let (gate, marks) = gate_and_marks(&world);
+  let of_group = |run: &str, checkout: &str, group: Option<&str>, low: bool| RunSpec {
+    affinity: format!("checkout-{checkout}"),
+    group: group.map(str::to_owned),
+    priority: low.then_some(host_link::proto::Priority::Low),
+    ..heavy(&world, run, &marks, &gate)
+  };
+  agent.start(of_group("21-1", "00000000000a", Some("session"), false));
+  eventually("the first heavy run holds the turn", || started(&marks) == ["21-1"]);
+  agent.start(of_group("21-2", "00000000000b", Some("accio"), true));
+  eventually("the low run of accio waits", || heavy_turn(&agent).1 == ["21-2"]);
+  agent.start(of_group("21-3", "00000000000c", Some("ae"), true));
+  eventually("the low run of ae waits", || heavy_turn(&agent).1.len() == 2);
+  agent.start(of_group("21-4", "00000000000d", None, false));
+  eventually("the later run waits", || heavy_turn(&agent).1.len() == 3);
+  assert_eq!(
+    heavy_turn(&agent),
+    (Some("21-1".to_owned()), ["21-2", "21-4", "21-3"].map(str::to_owned).to_vec()),
+    "ahead of the low run of ae, never ahead of the head"
+  );
+  assert!(events(&world, "21-3").contains("priority low: the runs of other groups that join go ahead of it, at most 8 times"));
+
+  fs::write(&gate, "").expect("the gate opens");
+  for run in ["21-1", "21-2", "21-3", "21-4"] {
+    assert_eq!(agent.follow(run).end, Reply::Exit { code: 0 }, "{}", agent.dump(run));
+  }
+}
+
 /// `serve` samples the busy cores of the whole host into `host.json` of the heavy turn every 2 s, for the admissions:
 /// the samples of the runs miss what no run counts
 #[cfg(any(target_os = "macos", target_os = "linux"))]

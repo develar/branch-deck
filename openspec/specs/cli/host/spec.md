@@ -780,7 +780,8 @@ client does not refuse, and a heavy run says so.
 
 `--priority high|normal|low` MUST name the priority of a run inside its group of the heavy queue, which its `Start`
 and `Estimate` MUST carry as `priority`; without it the run keeps the priority of the waiting run it supersedes, else
-normal. A named priority on an agent without the feature `priority` MUST refuse with `bad_config` before the start.
+normal. A low run MUST yield to the runs of other groups. A named priority on an agent without the feature `priority`
+MUST refuse with `bad_config` before the start.
 
 #### Scenario: A run of a priority
 - **WHEN** a run starts with `--priority high`
@@ -789,6 +790,13 @@ normal. A named priority on an agent without the feature `priority` MUST refuse 
   [@test] crates/bd-host/src/cli_test.rs (`a_run_takes_its_group_from_the_lease_and_names_its_priority`)
   [@test] crates/host-client/src/run_test.rs (`a_run_of_a_priority_names_it_in_the_start_and_an_agent_before_priorities_refuses_it`)
   [@test] crates/host-link/src/proto_test.rs (`the_priority_of_a_run_is_an_optional_field_of_a_start_and_an_estimate_and_prioritize_a_request`)
+
+#### Scenario: A run of the priority low
+- **WHEN** a heavy run starts with `--priority low`
+- **THEN** its join says `priority low: the runs of other groups that join go ahead of it, at most 8 times`, and
+  `brd-host runs` says `, priority low: yields to the runs of other groups` of it while it waits
+  [@test] crates/host-agent/src/turn_test.rs (`the_lines_name_a_priority_and_prioritize_says_where_the_run_moved`)
+  [@test] crates/host-agent/tests/serve/heavy.rs (`a_low_heavy_run_yields_to_a_later_run_of_another_group`)
 
 #### Scenario: An agent without the feature priority
 - **WHEN** a run of `--priority` starts on an agent whose hello has no feature `priority`
@@ -1387,7 +1395,8 @@ SIGKILL after 120 s, or no command when it has not started. It MUST return when 
 ### Requirement: follow, cancel, fetch, forget, runs: prioritize changes the priority of a waiting run
 
 `brd-host prioritize <host> <run> high|normal|low` MUST give a heavy run that waits in the queue of the host that
-priority inside its group and order the runs of its group again, as a join does, and say where it moved. A holder MUST
+priority inside its group and order the runs of its group again, as a join does, and say where it moved; a low one
+MUST yield from then on to the runs of other groups that join, and say so. A holder MUST
 change nothing, and a run that the turn does not name MUST refuse with `unknown_run`.
 
 #### Scenario: A waiting run
@@ -1396,6 +1405,13 @@ change nothing, and a run that the turn does not name MUST refuse with `unknown_
   command prints `run <run> waits with the priority high in its group: place <n> of the queue, was <m>, ahead of
   <runs>; the runs of other groups keep their turns`; its later looks keep the order
   [@test] crates/lease-pool/src/host_turn_test.rs (`prioritize_moves_a_queued_run_inside_its_group_and_leaves_a_holder_as_it_is`)
+  [@test] crates/host-agent/src/turn_test.rs (`the_lines_name_a_priority_and_prioritize_says_where_the_run_moved`)
+
+#### Scenario: A waiting run made low
+- **WHEN** `brd-host prioritize studio <run> low` names a run that waits
+- **THEN** it moves behind the runs of its group of a higher priority, and the command prints `run <run> waits with the
+  priority low in its group: place <n> of the queue, was <m>; it yields to the runs of other groups that join, at most
+  8 times`; the runs of other groups that join later go ahead of it, and a run made normal again no longer yields
   [@test] crates/host-agent/src/turn_test.rs (`the_lines_name_a_priority_and_prioritize_says_where_the_run_moved`)
 
 #### Scenario: A holder, an unknown run and an older agent
@@ -3027,10 +3043,10 @@ for 10 min.
 
 ### Requirement: serve: The heavy queue takes turns between the groups of its runs
 
-A new heavy run MUST NOT pass the head, a run of its own group, or a run that 8 runs of the turns are ahead of; behind
-the last of those it MUST join before the first run with more runs of its group ahead than its own group has
-waiting, else last. So the order is first come first inside a group, and exactly first come first with one waiting run
-per group. The turns MUST keep none of the short lane's state.
+A new heavy run MUST NOT pass the head, a run of its own group, or a run that 8 runs of the turns are ahead of, nor,
+when low, a run that is not low; behind the last of those it MUST join before the first run with more runs of its
+group ahead than its own group has waiting, else last. A run that is not low MUST then step back over the low runs of
+other groups directly before that place. The turns MUST keep none of the short lane's state.
 
 #### Scenario: A group of many runs and a later run of another group
 - **GIVEN** a group of many waiting heavy runs from checkouts of their own, such as the agents of one orchestrating
@@ -3059,6 +3075,7 @@ per group. The turns MUST keep none of the short lane's state.
 - **AND** a run of the turns that leaves the queue without the turn (a cancel, a start of `admit_now` refused `busy`,
   the end of its process, a write of the table that failed) counts none: the count is derived from `groups.json`,
   which names the runs that each run went ahead of and whether it took the turn
+- **AND** the runs that a low run yields to count in the same 8: a low run passed 8 times is passed by none
 - **AND** with the 4 passes of the short lane a run waits at most 12 runs longer than first come first; behind long
   runs that wait goes on while its client is in contact, and only a run that no client follows or waits for ends
   with `abandoned` after 2 h
@@ -3104,13 +3121,31 @@ per group. The turns MUST keep none of the short lane's state.
 - **THEN** after its turn places it, the runs of its group and its class (short, exclusive or neither) are ordered by
   priority over their own places, first come first within one priority, and the join says `by its priority, goes ahead
   of <n> run(s) of its group: <runs>`
-- **AND** the head keeps its place, the runs of other groups keep their turns, a long run never takes the place of a
-  short one, no pass of the turns or of the short lane counts, and the run keeps its own join
+- **AND** the head keeps its place, the runs of other groups keep their turns (a low run yields to them as they join,
+  below), a long run never takes the place of a short one, no pass of the turns or of the short lane counts, and the run keeps its own join
 - **AND** the priority is in `groups.json`; `brd-host runs` says `, priority <level> in its group` of a waiting run whose
   priority is not normal, and an estimate places a run by the same order
   [@test] crates/lease-pool/src/host_turn_test.rs (`a_high_run_goes_ahead_of_the_normal_runs_of_its_group_never_of_another_group_nor_the_head`, `the_priority_never_moves_a_long_run_into_the_place_of_a_short_one`)
   [@test] crates/lease-pool/src/host_estimate_test.rs (`an_estimate_places_a_run_by_its_priority_and_its_commit_as_the_queue_places_it`)
   [@test] crates/host-agent/src/turn_test.rs (`the_lines_name_a_priority_and_prioritize_says_where_the_run_moved`)
+
+#### Scenario: A low run yields to the runs of other groups
+- **GIVEN** runs of the priority low (`--priority low`, `brd-host prioritize`) of a group, such as every run of an
+  orchestrating session that gives way to the lanes of other sessions
+- **WHEN** a run of another group that is not low joins
+- **THEN** it goes ahead of the low runs of other groups that wait directly before its place by the turns, and names
+  each in `groups.json` as a run it went ahead of: one pass each
+- **AND** it never goes ahead of the head, of a run of its own group, of a run passed 8 times, nor of a run that is not
+  low behind a low run in the middle of the queue, such as one that a low short run went ahead of
+- **AND** a low run that joins goes behind every run that is not low, and the low runs of two groups take turns among
+  themselves; with no low run in the queue a run that is not low takes its place as before
+- **AND** a run that supersedes a low run of its group takes its place and its passes, and stays low unless it names
+  another priority; an estimate places a run of each priority as the join does; the history of a heavy run keeps the
+  priority it waited with (`queue.priority`, none for normal)
+  [@test] crates/lease-pool/src/host_turn_test.rs (`a_low_run_yields_to_the_runs_of_other_groups_at_most_eight_times`, `the_yield_of_low_runs_keeps_the_turns_and_the_budget_over_generated_queues`)
+  [@test] crates/lease-pool/src/host_estimate_test.rs (`the_estimate_places_a_run_where_the_join_puts_it_over_generated_queues`)
+  [@test] crates/host-agent/src/history_test.rs (`the_watch_of_a_heavy_run_writes_its_place_and_its_wait_in_the_queue`)
+  [@test] crates/host-agent/tests/serve/heavy.rs (`a_low_heavy_run_yields_to_a_later_run_of_another_group`)
 
 ### Requirement: serve: A heavy run without a measure takes the measure of its program or the cores the host assumes
 
@@ -4164,6 +4199,9 @@ Each code MUST be one variant of the refusal type of `host-link`, with its name 
   passed run waits up to 12 runs longer than first come first, which its client waits through: a waiting run ends only
   with `abandoned`, once no client was in contact for 2 h. No
   cap of holders or cores per group: the admission by cores decides.
+- A low run yields within the same budget of 8, so a group that runs everything at `low` waits behind up to 8 runs of
+  other groups per run, which behind runs of an hour is hours; and `order_by_priority` can move a spent run of a group
+  back behind a newcomer of a higher priority of that group, where it stays a floor for the other groups.
 
 ## References
 

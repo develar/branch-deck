@@ -274,8 +274,8 @@ while it ran, and `bt --lane fast` alone held a load of 77 to 122, as Bazel coun
   at the end, and passes every run from there to the end. So it goes ahead of the later runs of a group with more runs
   waiting, also when a short run waits at the end: a first rule kept every round-0 run, a short one included, and a
   short run that waited at the end, as one whose backlog had used up its short passes, then put every later run of
-  another group behind the whole backlog. With one waiting run per group every round is 0, and the queue is first
-  come first exactly as before, also for an agent that waits for each of its runs. Rounds stamped at the join, with the
+  another group behind the whole backlog. With one waiting run per group and no low run (below) every round is 0, and
+  the queue is first come first exactly as before, also for an agent that waits for each of its runs. Rounds stamped at the join, with the
   round each group was served at, were tried and not taken: with them a checkout whose run just took the turn waited
   behind every new checkout, and a head that could not start kept every new group ahead of every served one. The order
   still changes only at the join, in `turn.json` itself, so a supervisor of the build before admits its head right.
@@ -316,13 +316,32 @@ while it ran, and `bt --lane fast` alone held a load of 77 to 122, as Bazel coun
 - **A priority inside a group** (`brd-host run --priority high|normal|low`, `brd-host prioritize <host> <run>
   <level>`, `host_turn::order_by_priority`): an orchestrator marks the gate that unblocks its other agents. After its
   turn places a run, the runs of its group and its class (short, exclusive or neither) are ordered by priority over
-  their own places, first come first within one priority; `prioritize` does the same for a run that waits. So a
-  priority moves no run of another group, never moves the head, which the turns never pass either, and never puts a
+  their own places, first come first within one priority; `prioritize` does the same for a run that waits. So this
+  order moves no run of another group, never moves the head, which the turns never pass either, and never puts a
   long run in the place of a short one; it counts no pass, and a run keeps its own join, as a run of the turns does.
+  `high` and `normal` do nothing more; `low` also yields to the runs of other groups (next item).
   The order still changes only at a join and at a `prioritize`, so a supervisor of the build before admits right. The
   priority is in `groups.json`; a run that supersedes keeps the priority of the run it replaces unless it names one.
   `brd-host runs` names a priority that is not normal, and an explicit `--priority` on an agent without the feature
   `priority` refuses with `bad_config`, as it would be lost.
+- **A low run yields to the runs of other groups** (`host_turn::turn_place`, decision 19): a group that gives way to
+  the lanes of other sessions ran everything at `low`, which ordered nothing, as a group of one priority has no order.
+  A new run that is not low takes its place of today (the floors, the rounds and the count of its group over every
+  entry, unchanged), then steps back while the entry directly before that place is a low run of another group that is
+  not spent and stands at or behind the last floor; each run it steps over is named in its `passed` with the rest, one
+  pass each, so the budget of 8 bounds the yield and a low run passed 8 times is a floor. A new low run gets one more
+  floor, every entry that is not low: it joins behind all of them, and the low runs of several groups take turns among
+  themselves. The step back never crosses a run that is not low: a first rule put the new run ahead of the first low
+  run behind the floors, so behind a low short run that the short lane had put ahead of `B0` and `C0` it passed those
+  two as well (`[H, S(low), B0, C0]` + `D0` lands at the end now). With no low run in the queue a run that is not low
+  takes its place as before, and a low newcomer goes behind every run. A run that supersedes a low one of its group
+  keeps its place and its passes and stays low unless it names a priority; `prioritize` to `low` makes a waiting run
+  yield to the runs that join from then on. No field of the protocol changed: an older agent orders `low` inside the
+  group only. The join says `priority low: the runs of other groups that join go ahead of it, at most 8 times`,
+  `brd-host runs` says `, priority low: yields to the runs of other groups`, and the history keeps the priority a run
+  waited with (`queue.priority`, none for normal), which the replay of the rig reads. Known and not fixed here:
+  `order_by_priority` moves a spent run of a group back when a run of a higher priority of that group joins, at most
+  to the place of that newcomer, and there it is a floor for the other groups, as before.
 - **An exclusive run** (`brd-host run --exclusive`): a measurement such as the A/B pair of a fast lane needs a quiet
   host, and a run of the whole host gives none, as the runs that are not heavy go beside it. An exclusive run is heavy,
   is admitted only without a holder, with no run that is not heavy in its command (a run is in `light` of the turn for
@@ -548,7 +567,8 @@ agent keeps a line of each ended run, and `brd-host stats` sums them on the host
   Without the split a summary cannot tell a first-come queue from a wait for a quiet host. An exclusive run also names
   the part of the second in which it drained the host (`drain_ms`, from `head_drain` at each look), the part of the
   first in which it waited at the head for the holders before its drain (`pending_ms`), and when a look first found
-  each (`drain_at_ms`, `pending_at_ms`). The supervisor writes it
+  each (`drain_at_ms`, `pending_at_ms`). A run of a priority that is not normal names it (`priority`, from
+  `groups.json` at its last look while it waited), so a replay can tell the low runs that yielded. The supervisor writes it
   after the phase `heavy`, whatever its end; a watch of the wait reads the table without its lock at most once a
   second, at the stop check of each look, so it holds no look back and changes nothing of the turn. The file is the
   run's own and not a field of `turn.json`: a supervisor of an older build rewrites the table without the fields that
@@ -1002,7 +1022,7 @@ the `brd lease host …` and `brd host …` commands of brd were removed.
 
 15. **Decision**: The default group of a heavy run is the live session that holds the lease of its checkout, a priority
     orders only the runs of one group and class, and the gate of an amended head supersedes the waiting one
-    (2026-11-26).
+    (2026-11-26; decision 19 lets a low run yield to the runs of other groups).
     **Rationale**: A default that an agent must set is lost after a few rounds, so the group comes from what the lease
     already records. A priority across groups would undo the turns; one that admits rather than orders would break the
     supervisors of the build before, which admit the head. The re-gates after amends were the manual work of a night.
@@ -1030,6 +1050,25 @@ the `brd lease host …` and `brd host …` commands of brd were removed.
     Of 2 001 such runs in the Studio's history the longest ran 80 min. Rejected: no slot for a run that needs no
     checkout, as the agent cannot tell such a command from one that reads the tree; a bound by idle cores, as a run
     that waits for a lock or the network is idle and still wanted. A longer command is a heavy run.
+
+19. **Decision**: A run of the priority `low` yields to the runs of other groups that join, at most 8 times; this
+    amends decision 15, under which every priority ordered only its own group (2026-12-04).
+    **Rationale**: A group that gives way to the lanes of other sessions ran everything at `low`, and that ordered
+    nothing. `high` across groups stays rejected: every agent would set it, and the turns would be undone; `low` does
+    not inflate, as only the one who gives way sets it. The replay of the 1696 heavy runs of the Studio's week to
+    2026-12-03 (`pnpm perf:host-admission replay-low`, 5 seeds; the history kept no priority, so all 687 runs of the
+    largest group are assumed low): with the yield and the budget of 8 the runs of the other groups wait p50 22 min
+    against 28 and p90 101 against 132, and 169 of them never run against 203; the low group waits p50 53 against 44
+    and p90 177 against 139 at the same longest wait (297 min against 311), 14 of its runs past 4 h against 11; the
+    total wait falls 6 % (1393 h against 1476). A budget of 16 or more lets the other groups gain more (p90 92 to 60)
+    but leaves 47 to 78 low runs past 4 h and the longest wait at 7 to 10 h, so the yield keeps the budget of every
+    turn. The yield never crosses a run that is not low: the step back from the place of today stops at the first
+    entry that is not a low run of another group, so a run that waits behind a low run in the middle of the queue,
+    such as a low short run that the short lane put ahead, keeps its place. The meaning of `low` changed for a group
+    that set it only for the order of its own runs: those now let the runs of other groups go first too, which the
+    help and the skill say. Rejected: a priority across groups that admits rather than orders, for the reason of
+    decision 15; a share of the host by the use of each group, as it needs a journal of core-seconds that a killed
+    supervisor loses and a key that changes with time, so the estimate would no longer be the join.
 
 ## Alternatives Considered
 

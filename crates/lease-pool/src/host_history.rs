@@ -331,6 +331,10 @@ pub struct QueueRecord {
   /// When a look first found the run waiting so, in Unix milliseconds
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub pending_at_ms: Option<u64>,
+  /// The priority of the run in its group at its last look while it waited (`brd-host run --priority`), a low one
+  /// yielding to the runs of other groups; `None` for normal, and from a build before it
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub priority: Option<crate::host_turn::Priority>,
 }
 
 /// What a heavy run in the queue waits for at one look

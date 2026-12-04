@@ -240,7 +240,7 @@ fn estimate_then_join(params: &TurnParams<'_>, request: &TurnRequest<'_>) -> (Ve
     expectation: None,
     commit: "",
     measure_key: "",
-    priority: None,
+    priority: request.priority,
     repo: request.repo,
     affinity: request.affinity,
     command_key: request.command_key,
@@ -262,9 +262,10 @@ fn ahead_in(dir: &Path, run: &str) -> Option<Vec<String>> {
 }
 
 /// The estimate places a run where the join puts it, over generated queues: runs of groups and of checkouts without
-/// one, short runs, exclusive runs at the head, supersedes of a run of the same and of another group, runs that leave,
-/// and runs at their budget of passes, behind a holder of the whole host. Both read one rule (`host_turn::join_queue`),
-/// so no third copy of it can drift unnoticed
+/// one, of the priorities low (which yields to the runs of other groups) and high, short runs, exclusive runs at the
+/// head, supersedes of a run of the same and of another group, runs that leave, and runs at their budget of passes,
+/// behind a holder of the whole host. Both read one rule (`host_turn::join_queue`), so no third copy of it can drift
+/// unnoticed
 #[test]
 fn the_estimate_places_a_run_where_the_join_puts_it_over_generated_queues() {
   let dir = tempfile::tempdir().unwrap();
@@ -287,11 +288,17 @@ fn the_estimate_places_a_run_where_the_join_puts_it_over_generated_queues() {
   let request = |run: &'static str, draw: &mut Draw| {
     let command = usize::try_from(draw.below(2)).unwrap();
     let short = draw.below(5) == 0;
+    // a low run yields to the runs of other groups, a high one orders its group
+    let priority = match draw.below(4) {
+      0 => Some(crate::host_turn::Priority::Low),
+      1 => Some(crate::host_turn::Priority::High),
+      _ => None,
+    };
     TurnRequest {
       expectation: None,
       commit: "",
       measure_key: "",
-      priority: None,
+      priority,
       run,
       pid,
       process_started: started,

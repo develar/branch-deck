@@ -1780,6 +1780,173 @@ fn a_run_is_passed_by_the_turns_at_most_eight_times_whatever_the_count_of_groups
   assert_eq!(turn_passes(dir.path(), &big[1..]), [8, 8, 8]);
 }
 
+/// A queue of `(run, group, low, passes)` and its groups: `passes` runs of the turns of other groups that took the turn
+/// went ahead of the run
+fn yielding_queue(runs: &[(&str, &str, bool, u32)]) -> (Vec<TurnEntry>, QueueGroups) {
+  let queue = runs
+    .iter()
+    .map(|(run, ..)| TurnEntry {
+      ticket: Ticket {
+        run: (*run).to_owned(),
+        ..Ticket::default()
+      },
+      ..TurnEntry::default()
+    })
+    .collect();
+  let mut groups = QueueGroups::default();
+  for &(run, group, low, passes) in runs {
+    let mark = GroupMark {
+      group: group.to_owned(),
+      priority: low.then_some(Priority::Low),
+      ..GroupMark::default()
+    };
+    groups.runs.insert(run.to_owned(), mark);
+    for n in 0..passes {
+      let passer = GroupMark {
+        group: format!("passer-{n}"),
+        passed: vec![run.to_owned()],
+        took: true,
+        ..GroupMark::default()
+      };
+      groups.runs.insert(format!("passer-{run}-{n}"), passer);
+    }
+  }
+  (queue, groups)
+}
+
+/// The place of a new run of `group`, low or not, in the queue of `runs` ([`yielding_queue`])
+fn turn_at(runs: &[(&str, &str, bool, u32)], group: &str, low: bool) -> usize {
+  let (queue, groups) = yielding_queue(runs);
+  place(&queue, &QueueMarks::default(), None, false, Some((&groups, group, low)))
+}
+
+/// The place of a new run of `group` by the turns of the groups before the low runs yielded: the reference of the
+/// properties below, as `turn_place` was
+fn place_before_yields(queue: &[TurnEntry], groups: &QueueGroups, group: &str) -> usize {
+  let passes = groups.passes_in(queue);
+  let own = queue.iter().filter(|entry| groups.group_of(entry) == group).count();
+  let floor =
+    |(position, entry): (usize, &TurnEntry)| position == 0 || groups.group_of(entry) == group || passes.get(&entry.ticket.run).copied().unwrap_or_default() >= TURN_PASS_BUDGET;
+  let from = queue.iter().enumerate().rposition(floor).map_or(0, |at| at + 1);
+  let round_of = |position: usize| queue[..position].iter().filter(|entry| groups.group_of(entry) == groups.group_of(&queue[position])).count();
+  (from..queue.len()).find(|&position| round_of(position) > own).unwrap_or(queue.len())
+}
+
+/// A low run yields to the runs of other groups (`--priority low`): a run that is not low goes ahead of the low runs of
+/// other groups that wait directly before its place of today, never ahead of the head, a spent low run, a low run of its
+/// own group, nor a run that is not low behind a low run; a low run joins behind every run that is not low, and the low
+/// runs of two groups take turns among themselves
+#[test]
+fn a_low_run_yields_to_the_runs_of_other_groups_at_most_eight_times() {
+  let tail = [("x", "x", false, 0), ("a1", "a", true, 0), ("a2", "a", true, 0), ("a3", "a", true, 0)];
+  assert_eq!(turn_at(&tail, "b", false), 1, "ahead of the whole low tail of a, behind the head");
+  let (queue, groups) = yielding_queue(&tail);
+  assert_eq!(place_before_yields(&queue, &groups, "b"), 2, "today: behind the first run of a");
+
+  // a low short run that the short lane put ahead of b0 and c0 yields only to a run whose place is right behind it
+  let middle = [("h", "h", false, 0), ("s", "a", true, 0), ("b0", "b", false, 0), ("c0", "c", false, 0)];
+  assert_eq!(turn_at(&middle, "d", false), 4, "d0 goes to the end, behind b0 and c0");
+
+  let spent = [("x", "x", false, 0), ("a1", "a", true, 0), ("a2", "a", true, TURN_PASS_BUDGET), ("a3", "a", true, 0)];
+  assert_eq!(turn_at(&spent, "b", false), 3, "a spent low run and every run before it stay ahead");
+  assert_eq!(turn_at(&[("a1", "a", true, 0), ("a2", "a", true, 0)], "b", false), 1, "a low head stays the head");
+  let own = [("x", "x", false, 0), ("b1", "b", true, 0), ("a1", "a", true, 0)];
+  assert_eq!(turn_at(&own, "b", false), 2, "ahead of a1, never ahead of b1 of its own group");
+
+  let normal = [("x", "x", false, 0), ("b1", "b", false, 0), ("b2", "b", false, 0)];
+  assert_eq!(turn_at(&normal, "c", true), 3, "a low run goes behind every run that is not low, b2 of round 1 too");
+  assert_eq!(turn_at(&tail, "c", true), 2, "two low groups take turns: c1 goes ahead of a2");
+  assert_eq!(
+    turn_at(
+      &[("x", "x", false, 0), ("a1", "a", true, 0), ("c1", "c", true, 0), ("a2", "a", true, 0), ("a3", "a", true, 0)],
+      "c",
+      true
+    ),
+    4
+  );
+
+  // through the join: each run of another group that goes ahead counts a pass of the low runs, at most 8
+  let dir = tempfile::tempdir().unwrap();
+  let params = params(dir.path());
+  let command = command();
+  session_holds(&params, &command);
+  let low = |run| TurnRequest {
+    priority: Some(Priority::Low),
+    ..grouped(run, "accio", &command)
+  };
+  join_all(&params, &["x"], |run| grouped(run, "x", &command));
+  join_all(&params, &["a1", "a2"], low);
+  let joined = join(&params, &low("a3")).unwrap();
+  assert!(joined.low, "the join says that the run yields");
+  let others: Vec<String> = (0..9).map(|n| format!("o{n}")).collect();
+  let names: Vec<&str> = others.iter().map(String::as_str).collect();
+  join_all(&params, &names, |run| grouped(run, run, &command));
+  let mut expected = vec!["x"];
+  expected.extend(&names[..8]);
+  expected.extend(["a1", "a2", "a3", "o8"]);
+  assert_eq!(queue_of(dir.path()), expected, "the ninth run waits behind the low runs passed 8 times");
+  assert_eq!(turn_passes(dir.path(), &["a1", "a2", "a3"]), [TURN_PASS_BUDGET; 3]);
+  assert_eq!(read_groups(dir.path()).0.runs["o0"].passed, ["a1", "a2", "a3"], "the runs it stepped over are its passes");
+}
+
+/// Over generated queues of runs low or not: without a low run the place of a run that is not low is the one of today,
+/// and a low run goes to the end; the place of a run that
+/// is not low is at most its place of today, and every entry between the two is a low run of another group that may
+/// still be passed; and over a sequence of joins no run is passed more than 8 times by the turns
+#[test]
+fn the_yield_of_low_runs_keeps_the_turns_and_the_budget_over_generated_queues() {
+  let mut seed: u64 = 0x5eed;
+  let mut below = |n: u64| {
+    seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+    (seed >> 33) % n
+  };
+  let groups_of = ["a", "b", "c", "d"];
+  for case in 0..3000 {
+    let len = usize::try_from(below(9)).unwrap();
+    let names: Vec<String> = (0..len).map(|n| format!("q{n}")).collect();
+    let any_low = case % 3 != 0;
+    let runs: Vec<(&str, &str, bool, u32)> = names
+      .iter()
+      .map(|name| {
+        let group = groups_of[usize::try_from(below(4)).unwrap()];
+        let low = any_low && below(2) == 0;
+        let passes = u32::try_from(below(11)).unwrap();
+        (name.as_str(), group, low, passes)
+      })
+      .collect();
+    let (queue, groups) = yielding_queue(&runs);
+    let group = groups_of[usize::try_from(below(4)).unwrap()];
+    let today = place_before_yields(&queue, &groups, group);
+    let normal = place(&queue, &QueueMarks::default(), None, false, Some((&groups, group, false)));
+    if !any_low {
+      assert_eq!(normal, today, "no low run: {runs:?} + {group}");
+      let low = place(&queue, &QueueMarks::default(), None, false, Some((&groups, group, true)));
+      assert_eq!(low, queue.len(), "a low run goes behind every run that is not low: {runs:?} + low {group}");
+      continue;
+    }
+    assert!(normal <= today, "{runs:?} + {group}: {normal} against {today}");
+    for &(run, of, low, passes) in &runs[normal..today] {
+      assert!(low && of != group && passes < TURN_PASS_BUDGET && run != runs[0].0, "{run} of {runs:?} + {group}");
+    }
+  }
+
+  let dir = tempfile::tempdir().unwrap();
+  let params = params(dir.path());
+  let command = command();
+  session_holds(&params, &command);
+  let names: Vec<String> = (0..120).map(|n| format!("r{n}")).collect();
+  for name in &names {
+    let group = groups_of[usize::try_from(below(4)).unwrap()];
+    let request = TurnRequest {
+      priority: (below(2) == 0).then_some(Priority::Low),
+      ..grouped(name, group, &command)
+    };
+    assert!(matches!(take(&params, &request).unwrap(), TurnAnswer::Queued(_)), "{name}");
+    let passes = read_groups(dir.path()).0.passes_in(&read_live(dir.path()).unwrap().queue);
+    assert!(passes.values().all(|&passes| passes <= TURN_PASS_BUDGET), "{passes:?}");
+  }
+}
+
 /// The short lane keeps its rules beside the turns: the turns use none of its passes, so a short run still goes ahead
 /// of a backlog that eight other groups went ahead of; no run of the turns goes ahead of the head, a short run is passed
 /// by the turns as any run of its round, and a run that supersedes one of its group takes its place
@@ -1826,7 +1993,7 @@ fn the_short_lane_the_head_and_the_supersede_keep_their_rules_beside_the_turns()
     ..QueueGroups::default()
   };
   let mut marks = QueueMarks::default();
-  assert_eq!(place(&queue, &marks, None, false, Some((&groups, "other"))), 1, "behind the head only");
+  assert_eq!(place(&queue, &marks, None, false, Some((&groups, "other", false))), 1, "behind the head only");
   marks.runs.insert(
     "long".to_owned(),
     RunMark {
@@ -1834,8 +2001,12 @@ fn the_short_lane_the_head_and_the_supersede_keep_their_rules_beside_the_turns()
       ..RunMark::default()
     },
   );
-  assert_eq!(place(&queue, &marks, None, false, Some((&groups, "other"))), 1, "ahead of the short run of round 1");
-  assert_eq!(place(&queue[..1], &marks, None, false, Some((&groups, "other"))), 1, "behind the head of a higher round");
+  assert_eq!(place(&queue, &marks, None, false, Some((&groups, "other", false))), 1, "ahead of the short run of round 1");
+  assert_eq!(
+    place(&queue[..1], &marks, None, false, Some((&groups, "other", false))),
+    1,
+    "behind the head of a higher round"
+  );
 
   // a later run of the checkout and command of b1, of its group, takes its place and its passes
   join_all(&params, &["b1", "b2"], |run| grouped(run, "other", if run == "b1" { &nextest } else { &e2e }));

@@ -21,26 +21,30 @@
 //! group (`brd-host run --group`, `RunSpec::group`), else its group is its affinity ([`group_key`]), so the runs of one
 //! checkout are one group as before and an orchestrator names one group for the checkouts of all its agents. The round
 //! of a run of the queue is the count of the runs of its group before it. A new run may not pass the head (index 0), a
-//! run of its own group, or a run that [`TURN_PASS_BUDGET`] (8) runs of the turns got ahead of; behind the last of those
-//! it joins before the first run whose round is above the count of the waiting runs of its own group, else at the end,
-//! and passes every run from there to the end, a short run among them. So a group of many runs no longer keeps a later
-//! run of another group waiting for all of them, a short run at the end of the queue included, and with at most one
-//! waiting run of each group every round is 0 and the place is the end: without `--group`, where each checkout is a
-//! group, the queue is first come first exactly as before. At most 8 runs of the turns get ahead of a run, counting the
-//! ones that wait ahead of it and the ones that took the turn ahead of it, whatever the count of the groups and whether
-//! the head can start; with the short lane's 4 a run so waits at most 12 runs longer than first come first, which
-//! behind long runs can be past its 2 h and end with `heavy_timeout`. The turns keep none of the state of the short
-//! lane: `groups.json` beside the table ([`QueueGroups`], a file that no build before the groups reads or writes, of a
-//! schema of its own, and that no file of any build makes refuse, [`read_groups`]) names the group of each run, the
-//! runs it went ahead of, and whether it took the turn, and the count of the
-//! passes of a run is derived from it and the queue ([`QueueGroups::passes_in`]), never kept as a number. So a run that
-//! leaves without the turn, by a cancel, a start of `admit_now` refused `busy`, the end of its process or a write of the
-//! table that failed, counts no pass, and no order of the writes of the two files can count a pass for a run that is not
-//! in the queue. A run that `groups.json` does not name is of the group of its entry, so a rewrite of `turn.json` by an
-//! older build, which drops `group`, moves a run of `--group` to the group of its affinity at worst. A run that
-//! supersedes a run of its group takes its place with the passes made of it, so a run that an agent starts again is
-//! not passed 8 more times. The estimate of a start applies the same [`join_queue`] to a copy of the table and of its
-//! files, so it places a run as the join does.
+//! run of its own group, or a run that [`TURN_PASS_BUDGET`] (8) runs of the turns got ahead of; behind the last of
+//! those it joins before the first run whose round is above the count of the waiting runs of its own group, else at the
+//! end, and passes every run from there to the end, a short run among them. So a group of many runs no longer keeps a
+//! later run of another group waiting for all of them, a short run at the end of the queue included, and with at most
+//! one waiting run of each group and no low run every round is 0 and the place is the end: without `--group`, where
+//! each checkout is a group, the queue is first come first exactly as before. A run of the priority low (`brd-host run
+//! --priority low`) yields to the runs of other groups: a run that is not low steps back from that place over the low
+//! runs of other groups that wait directly before it, behind the last of the floors above, and a low run also does not
+//! pass a run that is not low, so it joins behind all of them and the low runs take turns among themselves. The budget
+//! bounds the yield as it bounds every turn: a low run passed 8 times is a floor. At most 8 runs of the turns get ahead
+//! of a run, counting the ones that wait ahead of it and the ones that took the turn ahead of it, whatever the count of
+//! the groups and whether the head can start; with the short lane's 4 a run so waits at most 12 runs longer than first
+//! come first, which behind long runs can be past its 2 h and end with `heavy_timeout`. The turns keep none of the
+//! state of the short lane: `groups.json` beside the table ([`QueueGroups`], a file that no build before the groups
+//! reads or writes, of a schema of its own, and that no file of any build makes refuse, [`read_groups`]) names the
+//! group of each run, the runs it went ahead of, and whether it took the turn, and the count of the passes of a run is
+//! derived from it and the queue ([`QueueGroups::passes_in`]), never kept as a number. So a run that leaves without the
+//! turn, by a cancel, a start of `admit_now` refused `busy`, the end of its process or a write of the table that
+//! failed, counts no pass, and no order of the writes of the two files can count a pass for a run that is not in the
+//! queue. A run that `groups.json` does not name is of the group of its entry, so a rewrite of `turn.json` by an older
+//! build, which drops `group`, moves a run of `--group` to the group of its affinity at worst. A run that supersedes a
+//! run of its group takes its place with the passes made of it, so a run that an agent starts again is not passed 8
+//! more times. The estimate of a start applies the same [`join_queue`] to a copy of the table and of its files, so it
+//! places a run as the join does.
 //!
 //! Inside those turns the order is first come first, but for short runs ([`place`]): a run whose command has a measure below
 //! the whole host, is not exclusive, and whose last passed runs took at most [`SHORT_WALL`] (2 min; the 80th percentile
@@ -149,8 +153,9 @@ const GROUPS_FILE: &str = "groups.json";
 const GROUPS_SCHEMA: u32 = 1;
 /// How many runs of the turns of the groups may be ahead of a run of the queue at most ([`turn_place`]), counting the
 /// ones that wait ahead of it and the ones that took the turn ahead of it, whatever the count of the groups and whether
-/// the head can start. With the short lane's [`PASS_BUDGET`] a run so waits at most 12 runs longer than first come
-/// first; behind long runs that can be past its 2 h of a heavy wait, and it ends with `heavy_timeout` then
+/// the head can start, also the runs that a low run yields to. With the short lane's [`PASS_BUDGET`] a run so waits at
+/// most 12 runs longer than first come first; behind long runs that can be past its 2 h of a heavy wait, and it ends
+/// with `heavy_timeout` then
 pub const TURN_PASS_BUDGET: u32 = 8;
 /// How long the new runs that are not heavy wait for an exclusive run that drains the host, from the start of the drain
 pub const DRAIN_BAR: Duration = Duration::from_mins(5);
@@ -732,6 +737,9 @@ pub struct Joined {
   pub notes: Vec<String>,
   /// The runs of its group that this run went ahead of by its priority ([`order_by_priority`])
   pub prioritized: Vec<TurnEntry>,
+  /// Its priority is low, its own or the one of the run it superseded: it yields to the runs of other groups that join
+  /// ([`turn_place`])
+  pub low: bool,
 }
 
 impl Joined {
@@ -745,6 +753,7 @@ impl Joined {
       passed: Vec::new(),
       prioritized: Vec::new(),
       notes: Vec::new(),
+      low: false,
     }
   }
 }
@@ -792,7 +801,8 @@ pub struct GroupMark {
   /// It took the turn: its passes count after it left the queue
   #[serde(default, skip_serializing_if = "is_false")]
   pub took: bool,
-  /// Its priority inside its group (`brd-host run --priority`, `brd-host prioritize`); `None`: normal. An optional field
+  /// Its priority inside its group (`brd-host run --priority`, `brd-host prioritize`), a low one yielding to the runs of
+  /// other groups ([`turn_place`]); `None`: normal. An optional field
   /// of the schema: a build before the priorities reads the file and drops it at its next write, and a value this build
   /// does not read is none, so it never makes the file start anew ([`lenient`])
   #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "lenient")]
@@ -941,8 +951,9 @@ pub fn group_key<'a>(group: Option<&'a str>, affinity: &'a str, run: &'a str) ->
     .unwrap_or(run)
 }
 
-/// The priority of a heavy run inside its group (`brd-host run --priority`, `brd-host prioritize`): it orders only the
-/// runs of its group, never a run of another group ([`order_by_priority`])
+/// The priority of a heavy run inside its group (`brd-host run --priority`, `brd-host prioritize`): it orders the runs of
+/// its group ([`order_by_priority`]); a high or normal one never moves a run of another group, and a low one yields to
+/// the runs of other groups that join, at most [`TURN_PASS_BUDGET`] times ([`turn_place`])
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Priority {
@@ -1018,10 +1029,10 @@ pub fn short_wall(exclusive: bool, expected: Option<Cores>, passed_wall: Option<
 
 /// The place of a new run in `queue`, whose runs `marks` marks, with `head_drain` the drain of an exclusive head
 /// ([`head_drain`]): a `short` run goes before the first entry from which every entry to the end can be passed
-/// ([`passable`]); a run of the group `turn` of `groups` takes its turn ([`turn_place`]); a run without a turn, one
-/// that takes the place of a run it supersedes, goes to the end. The entries from the place to the end are the runs it
+/// ([`passable`]); a run of the group of `turn` in `groups`, low or not, takes its turn ([`turn_place`]); a run without
+/// a turn, one that takes the place of a run it supersedes, goes to the end. The entries from the place to the end are the runs it
 /// passes. A pure function of the queue: an estimate of a start reads the same place
-fn place(queue: &[TurnEntry], marks: &QueueMarks, head_drain: Option<HeadDrain>, short: bool, turn: Option<(&QueueGroups, &str)>) -> usize {
+fn place(queue: &[TurnEntry], marks: &QueueMarks, head_drain: Option<HeadDrain>, short: bool, turn: Option<(&QueueGroups, &str, bool)>) -> usize {
   if short {
     let mut position = queue.len();
     while position > 0 && passable(&queue[position - 1], position - 1, marks, head_drain) {
@@ -1029,18 +1040,22 @@ fn place(queue: &[TurnEntry], marks: &QueueMarks, head_drain: Option<HeadDrain>,
     }
     return position;
   }
-  turn.map_or(queue.len(), |(groups, group)| turn_place(queue, groups, group))
+  turn.map_or(queue.len(), |(groups, group, low)| turn_place(queue, groups, group, low))
 }
 
-/// The place of a new run of `group` by the turns of the groups. The round of an entry is the count of the entries of its
-/// group before it. The run may not pass the head (index 0), an entry of its own group, or an entry that runs of the
-/// turns passed [`TURN_PASS_BUDGET`] times ([`QueueGroups::passes_in`]); behind the last of those it goes before the
-/// first entry of a round above the count of the waiting runs of its own group, else to the end, and passes every
-/// entry from there to the end, a short run among them. So a run of a group with fewer runs waiting goes ahead of the
-/// later runs of a group with more, also behind a short run that waits at the end; with at most one waiting run of
-/// each group every round is 0 and the place is the end: first come first
-fn turn_place(queue: &[TurnEntry], groups: &QueueGroups, group: &str) -> usize {
+/// The place of a new run of `group` by the turns of the groups, `low` whether its priority is low. The round of an
+/// entry is the count of the entries of its group before it. The run may not pass the head (index 0), an entry of its
+/// own group, or an entry that runs of the turns passed [`TURN_PASS_BUDGET`] times ([`QueueGroups::passes_in`]), nor,
+/// as a low run, an entry that is not low; behind the last of those it goes before the first entry of a round above the
+/// count of the waiting runs of its own group, else to the end, and passes every entry from there to the end, a short
+/// run among them. A run that is not low then steps back over the low runs that wait directly before that place behind
+/// the last of those floors ([`yields`]): a low run yields to the runs of other groups, at most 8 times. So a run of a
+/// group with fewer runs waiting goes ahead of the later runs of a group with more, also behind a short run that waits
+/// at the end; with at most one waiting run of each group and no low run every round is 0 and the place is the end:
+/// first come first
+fn turn_place(queue: &[TurnEntry], groups: &QueueGroups, group: &str, low: bool) -> usize {
   let passes = groups.passes_in(queue);
+  let spent = |entry: &TurnEntry| passes.get(&entry.ticket.run).is_some_and(|&passes| passes >= TURN_PASS_BUDGET);
   let own = queue.iter().filter(|entry| groups.group_of(entry) == group).count();
   let mut before: BTreeMap<&str, usize> = BTreeMap::new();
   let mut rounds = Vec::with_capacity(queue.len());
@@ -1050,12 +1065,21 @@ fn turn_place(queue: &[TurnEntry], groups: &QueueGroups, group: &str) -> usize {
     let round = before.entry(of).or_default();
     rounds.push(*round);
     *round += 1;
-    let spent = passes.get(&entry.ticket.run).is_some_and(|&passes| passes >= TURN_PASS_BUDGET);
-    if position == 0 || of == group || spent {
+    if position == 0 || of == group || spent(entry) || (low && !yields(groups, entry)) {
       from = position + 1;
     }
   }
-  rounds.iter().skip(from).position(|&round| round > own).map_or(queue.len(), |at| from + at)
+  let mut at = rounds.iter().skip(from).position(|&round| round > own).map_or(queue.len(), |at| from + at);
+  // behind `from` there is no head, no run of its own group and no spent run
+  while !low && at > from && yields(groups, &queue[at - 1]) && !spent(&queue[at - 1]) {
+    at -= 1;
+  }
+  at
+}
+
+/// Whether `entry` yields to the runs of other groups: its priority is low (`brd-host run --priority low`)
+fn yields(groups: &QueueGroups, entry: &TurnEntry) -> bool {
+  groups.priority(&entry.ticket.run) == Priority::Low
 }
 
 /// Whether a short run may go ahead of `entry` at `position` of the queue: an entry that is not short, passed fewer
@@ -1494,7 +1518,8 @@ fn enqueue(table: &mut HeavyTurn, params: &TurnParams<'_>, request: &TurnRequest
 /// applies to the files of the host and the estimate of a start to a copy, so both place a run alike. The runs of the
 /// queue of its checkout and command go to `superseded` with it as the later run (`joined.replaced`), and it takes the
 /// place of the first of them when it is of its group, with the most passes of them and the runs they went ahead of,
-/// else its turn ([`turn_place`]), and the passes of the replaced runs end with them; a short run goes ahead of the runs
+/// else its turn ([`turn_place`]) by its priority, its own or the one it inherits, low or not, and the passes of the
+/// replaced runs end with them; a short run goes ahead of the runs
 /// before that place that it may pass ([`place`]), counts a pass of each in `passes.json` and takes the earliest join of
 /// them (`joined.short`, `joined.passed`); a run of the turns names each run it goes ahead of in `groups.json` and keeps
 /// its own join; `joined.beside` gets the runs of its checkout with another command. Answers the place
@@ -1539,7 +1564,8 @@ pub fn join_queue(table: &mut HeavyTurn, files: &mut QueueFiles, (cores, drain_b
   };
   let short = short_wall(request.exclusive, request.expected, request.passed_wall, cores);
   let head = drain.head_drain(&table.queue, now, drain_bar);
-  let turn = (!takes_place).then_some((&*groups, mark.group.as_str()));
+  let low = mark.priority == Some(Priority::Low);
+  let turn = (!takes_place).then_some((&*groups, mark.group.as_str(), low));
   let position = place(&table.queue[..end], marks, head, short.is_some(), turn);
   let carried = replaced.iter().map(|entry| marks.of(&entry.ticket.run).passes).max().unwrap_or(0);
   // the bookkeeping of the short lane is of a short run only: a run of the turns names the runs it passes in groups.json
@@ -1568,6 +1594,7 @@ pub fn join_queue(table: &mut HeavyTurn, files: &mut QueueFiles, (cores, drain_b
   groups.runs.retain(|run, mark| in_queue(run) || (mark.took && mark.passed.iter().any(in_queue)));
   joined.replaced = replaced;
   joined.short = short;
+  joined.low = low;
   let entry = TurnEntry {
     ticket: Ticket {
       run: request.run.to_owned(),

@@ -86,7 +86,8 @@ pub mod feature {
   /// the field and queues first come first
   pub const GROUP: &str = "group";
   /// `RunSpec::priority`, `EstimateAsk::priority`, `Request::Prioritize` and the supersede of a waiting run of another
-  /// commit with the same measures (`RunSpec::commit`): a priority orders the runs of one group of the heavy queue
+  /// commit with the same measures (`RunSpec::commit`): a priority orders the runs of one group of the heavy queue, and
+  /// an agent of a later build lets a low run yield to the runs of other groups, with no new field
   pub const PRIORITY: &str = "priority";
   /// `Request::Withdraw`: the checkout of a heavy run that waits in the queue takes it out, and it ends with `withdrawn`
   pub const WITHDRAW: &str = "withdraw";
@@ -201,7 +202,8 @@ pub enum Request {
   /// without a lock, and nothing changes. Reply: `Reply::Estimate`. Feature `feature::ESTIMATE`
   Estimate(EstimateAsk),
   /// Gives a heavy run that waits in the queue of the host the priority `priority` inside its group, which orders the
-  /// runs of its group again (`lease_pool::host_turn::prioritize`); a holder changes nothing. Reply: `Reply::Done`, or
+  /// runs of its group again (`lease_pool::host_turn::prioritize`), and a low one yields from then on to the runs of
+  /// other groups that join; a holder changes nothing. Reply: `Reply::Done`, or
   /// `Reply::Refused` with `unknown_run` for a run that the turn does not name. Feature `feature::PRIORITY`
   Prioritize { run: String, priority: Priority },
   /// Takes a heavy run that waits in the queue of the host out of it, for the checkout `affinity` that started it
@@ -230,8 +232,9 @@ pub const WATCH_SECONDS: u64 = 5;
 /// The longest reason of `Request::Withdraw`, in characters
 pub const WITHDRAW_REASON_CHARS: usize = 300;
 
-/// The priority of a heavy run inside its group (`brd-host run --priority`, `brd-host prioritize`): it orders only the
-/// runs of its group in the heavy queue, never a run of another group
+/// The priority of a heavy run inside its group (`brd-host run --priority`, `brd-host prioritize`): it orders the runs of
+/// its group in the heavy queue; a high or normal one never moves a run of another group, and a low one yields to the
+/// runs of other groups that join, at most 8 times (`lease_pool::host_turn::turn_place`, an agent of a later build)
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Priority {
@@ -263,8 +266,8 @@ pub struct EstimateAsk {
   /// An older agent ignores it and estimates the place of the end, where it queues the run
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub group: Option<String>,
-  /// The priority of the run inside its group, as `RunSpec::priority` (feature `feature::PRIORITY`; an older agent
-  /// ignores it)
+  /// The priority of the run inside its group, a low one yielding to the runs of other groups, as `RunSpec::priority`
+  /// (feature `feature::PRIORITY`; an older agent ignores it)
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub priority: Option<Priority>,
 }
@@ -383,7 +386,8 @@ pub struct RunSpec {
   /// sends the session that holds the lease of the checkout when the user names none
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub group: Option<String>,
-  /// The priority of a heavy run inside its group (`brd-host run --priority`); `None` keeps the priority of the run it
+  /// The priority of a heavy run inside its group, a low one yielding to the runs of other groups (`brd-host run
+  /// --priority`); `None` keeps the priority of the run it
   /// supersedes, else normal (feature `feature::PRIORITY`; the client refuses a named priority on an older agent)
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub priority: Option<Priority>,

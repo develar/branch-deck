@@ -106,6 +106,7 @@ fn a_run_leaves_its_line_in_the_month_of_its_end_as_its_directory_goes() {
     drain_at_ms: None,
     pending_ms: None,
     pending_at_ms: None,
+    priority: None,
   };
   run.write_queue(&queue).expect("the queue");
   let slot = SlotRecord {
@@ -349,7 +350,7 @@ fn entry(run: &str) -> TurnEntry {
 }
 
 /// The watch of a heavy run counts the holders as it joins, finds its place at its first look in the queue, and writes
-/// what it needed, how long it waited behind the others, its class and how often short runs passed it
+/// what it needed, how long it waited behind the others, its class, how often short runs passed it and its priority
 #[test]
 fn the_watch_of_a_heavy_run_writes_its_place_and_its_wait_in_the_queue() {
   let dir = tempfile::tempdir().expect("a temporary home");
@@ -381,8 +382,12 @@ fn the_watch_of_a_heavy_run_writes_its_place_and_its_wait_in_the_queue() {
     .into(),
   };
   fs::write(home.heavy_dir().join("passes.json"), serde_json::to_vec(&marks).expect("JSON")).expect("the marks");
+  // it waits with the priority low, by the groups of the queue
+  let groups = serde_json::json!({ "schema": 1, "runs": { "1-9": { "group": "accio-80", "priority": "low" } } });
+  fs::write(home.heavy_dir().join("groups.json"), serde_json::to_vec(&groups).expect("JSON")).expect("the groups");
   watch.look();
   let queue = finished(&home, watch);
+  assert_eq!(queue.priority, Some(lease_pool::host_turn::Priority::Low));
   assert_eq!(
     (
       queue.place,

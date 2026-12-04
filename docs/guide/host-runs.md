@@ -260,8 +260,10 @@ export BRD_HOST_GROUP=typing-session    # or brd-host run studio --group typing-
 ```
 
 Inside a group, `--priority high` puts a gate that unblocks the others ahead of the runs of its group that wait, and
-`--priority low` behind them; `brd-host prioritize studio <run> high` changes it for a run that waits. A priority never
-moves a run ahead of a turn of another group. A gate of the same checkout on another commit with the same measures (the
+`--priority low` behind them; `brd-host prioritize studio <run> high` changes it for a run that waits. `high` never
+moves a run ahead of a turn of another group. `low` also gives way to other groups: a run of another group that joins
+goes ahead of the low runs that wait directly before its place, at most 8 times for each low run, so set `low` only to
+let others go first, never just to order your own runs. A gate of the same checkout on another commit with the same measures (the
 same `--measure-as`, else the same command) replaces the gate that waits, so a re-gate after an amend needs no cancel.
 The moment a review makes the head of a waiting gate stale, before the fix has a new head, withdraw the gate from the
 checkout that started it: `brd-host withdraw studio <run> --reason 'its head is stale'`. It leaves the queue and ends

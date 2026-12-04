@@ -18,8 +18,10 @@
 // takes the need that each run had at its join (its measure, the assumed cores of a run without one), the turns of the
 // groups with their budget of 8 (`host_turn::turn_place`), and no time limit of the wait. A run that never ran its
 // command leaves the queue when it really left, unless a rule admits it before; then it runs the median work of its
-// key. A run that superseded a waiting run of its group takes its place. The priority of a run inside its group is not
-// in the history, so no rule orders by it. The hours are a model: the rules are compared by their ranks.
+// key. A run that superseded a waiting run of its group takes its place. The order inside a group by priority is not
+// modelled; `replay-low` lets the low runs yield to the runs of other groups, low by the priority that the history
+// keeps since the builds with that rule, else by an assumption (all or half of the runs of the largest group). The
+// hours are a model: the rules are compared by their ranks.
 import { createHash } from "node:crypto"
 import { readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
@@ -121,6 +123,10 @@ export function trace(lines) {
     if (line.refused === "superseded") {
       job.superseded = true
     }
+    // the priority it waited with, of a build that records it (none: normal, or a build before it)
+    if (queue.priority != null) {
+      job.priority = queue.priority
+    }
     jobs.push(job)
   }
   jobs.sort((a, b) => a.arrive - b.arrive)
@@ -189,7 +195,7 @@ export const RULES = {
  */
 export const LOW_RULES = Object.fromEntries(
   [1, 0.5].flatMap(share => {
-    const of = share < 1 ? ", half low" : ""
+    const of = share < 1 ? ", half low (no order inside a group)" : ""
     return [
       [`today${of}`, { ...RULES.today, lowShare: share }],
       ...[8, 16, 32, Infinity].map(budget => [`low yields ${budget === Infinity ? "unbounded" : budget}${of}`, { ...RULES.today, lowShare: share, lowYields: { budget } }]),
@@ -220,34 +226,33 @@ export function turnPlace(queue, group, budget, isHead = (_, position) => positi
 }
 
 /**
- * The place of a new run of the turns in `queue` when a run of the priority low yields to the runs of other groups
- * (`rule.lowYields`, a model: brd-host orders by priority only inside a group). A normal run joins ahead of every
- * waiting low run of another group that was passed less than `lowYields.budget` times, never ahead of the head, of a
- * low run of its own group or of a spent one, nor of anything before those; among the runs that are not low it takes
- * its place of today (`turnPlace` among them). A low run joins behind every run that is not low, and among the low runs
- * by the turns of today. Without low runs the place is the one of today
+ * The place of a new run of the turns in `queue` when a run of the priority low yields to the runs of other groups, as
+ * `host_turn::turn_place` gives it (`rule.lowYields`): the place of today (the floors, the rounds and `own` over every
+ * entry), where a low run also does not pass a run that is not low; then a run that is not low steps back while the
+ * entry directly before its place is a low run that may still be passed (fewer passes than `lowYields.budget`) and is
+ * at or behind the last floor. So it never passes a run that is not low behind a low run in the middle of the queue.
+ * Without low runs a run that is not low takes the place of today, and a low run goes to the end
  */
 export function lowYieldsPlace(queue, job, rule) {
-  const head = queue[0]
-  const isHead = entry => entry === head
-  const view = queue.filter(entry => Boolean(entry.low) === Boolean(job.low))
-  const k = turnPlace(view, job.group, rule.budget, isHead)
-  const today = k < view.length ? queue.indexOf(view[k]) : queue.length
-  if (job.low) {
-    // behind the last run that is not low
-    const last = queue.findLastIndex(entry => !entry.low)
-    return Math.max(today, last + 1, queue.length ? 1 : 0)
-  }
-  // past the head, a low run of its group or a spent one, and a run that is not low of its group or spent by the turns
-  let floor = queue.length ? 1 : 0
+  const spent = entry => (entry.turnPasses ?? 0) >= (entry.low ? rule.lowYields.budget : rule.budget.n)
+  const own = queue.filter(entry => entry.group === job.group).length
+  const before = new Map()
+  const rounds = []
+  let from = 0
   queue.forEach((entry, position) => {
-    const limit = entry.low ? rule.lowYields.budget : rule.budget.n
-    if (entry.group === job.group || (entry.turnPasses ?? 0) >= limit) {
-      floor = Math.max(floor, position + 1)
+    const round = before.get(entry.group) ?? 0
+    rounds.push(round)
+    before.set(entry.group, round + 1)
+    if (position === 0 || entry.group === job.group || spent(entry) || (job.low && !entry.low)) {
+      from = position + 1
     }
   })
-  const yielding = queue.findIndex((entry, position) => position >= floor && entry.low)
-  return Math.max(floor, Math.min(today, yielding < 0 ? queue.length : yielding))
+  const first = rounds.slice(from).findIndex(round => round > own)
+  let at = first < 0 ? queue.length : from + first
+  while (!job.low && at > from && queue[at - 1].low && !spent(queue[at - 1])) {
+    at--
+  }
+  return at
 }
 
 /**
@@ -504,13 +509,15 @@ export function replay(data, rule, { seed = 0, spread = 0.1 } = {}) {
 }
 
 /**
- * Marks the runs of the priority low, which the history does not keep: an assumption of the model, `share` of the
- * runs of the group `largest` (all at 1, else a random part by `seed`), the other runs normal
+ * Marks the runs of the priority low: by the priority that the history keeps (`queue.priority`, from builds with the
+ * yield of low runs), else by an assumption of the model, `share` of the runs of the group `largest` (all at 1, else a
+ * random part by `seed`), the other runs normal
  */
 function markLow(jobs, largest, share, seed) {
   const next01 = random(seed * 7919 + 17)
   for (const job of jobs) {
-    job.low = share > 0 && job.group === largest && (share >= 1 || next01() < share)
+    const assumed = share > 0 && job.group === largest && (share >= 1 || next01() < share)
+    job.low = job.priority ? job.priority === "low" : assumed
   }
 }
 
@@ -975,7 +982,7 @@ export function replayText(data, rules = RULES, { seeds = 0 } = {}) {
 export function lowYieldsText(data, rules = LOW_RULES, { seeds = 0 } = {}) {
   const rows = Object.entries(rules).map(([name, rule]) => ({ name, values: seeded(data, rule, seeds) }))
   const lines = [
-    `${data.jobs.length} heavy runs; assumed low (the history keeps no priority): all the runs of the largest group (${rows[0].values[0].largest.runs}), or a random half of them by seed; every other run normal${seeds ? `; the mean of ${seeds} seeds of ±10 % work (least-most)` : ""}`,
+    `${data.jobs.length} heavy runs; low by the recorded priority, else assumed: all the runs of the largest group (${rows[0].values[0].largest.runs}), or a random half of them by seed ("half low": the order inside a group is not modelled); every other run normal${seeds ? `; the mean of ${seeds} seeds of ±10 % work (least-most)` : ""}`,
   ]
   lines.push(
     table(rows, [

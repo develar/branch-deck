@@ -68,7 +68,9 @@ a run"). Never a `timeout` wrapper, a run in the background with a poll of a mar
   default the session that holds the lease of the checkout, else the checkout (see "Heavy runs"). Never one per agent
   or per run, and never a lock of its own around `brd-host run`.
 - `--priority high|low` orders the run among the waiting runs of its group: `high` for a gate that unblocks other
-  agents. `brd-host prioritize <host> <run> <level>` changes it for a run that waits.
+  agents. `low` also yields to the runs of other groups: the ones that join go ahead of it, at most 8 times; set it
+  only to give way to others, never for the order of your own runs. `brd-host prioritize <host> <run> <level>` changes
+  it for a run that waits.
 - The run goes to the repository of the same name as this one on the host, beside the main repository of the host
   file. `--repo` names another one.
 - `--report-fd <n>` writes one JSON report of the run to the descriptor `n` on every way out. stdout then holds only
@@ -98,7 +100,7 @@ of their work ran), not their mean, so a gate that builds on 16 cores for minute
 peak of those 5 min, so the queue starts beside its quiet tail. The queue takes turns between groups (`--group`, else
 the session that holds the lease, else the checkout of a run) and is first come first inside one but for `--priority`,
 so the runs of an orchestrator's agents wait as one group and the runs of others go between them, at most 8 ahead of
-each run of the group, and a place that grows is no reason to cancel; a run of the checkout on another commit with the
+each run of the group (a `low` run lets them all go ahead, also at most 8), and a place that grows is no reason to cancel; a run of the checkout on another commit with the
 same measures replaces the waiting one, so a re-gate after an amend needs no cancel; a head of the queue that waited 15 min starts on a free
 turn whatever the load; a short run (its last passed runs took at most 2 min, a lint) joins ahead of the long runs,
 each of which it passes at most 4 times, so do not cancel a long run that a short one passed. The measures of a command do not depend on the paths of its `--fetch` directories, so give
@@ -283,7 +285,8 @@ command that follows the run.
 - `brd-host follow <host> <run>` follows a run from its first line. Ctrl+C, SIGTERM or SIGHUP leaves at once (130), and the
   run goes on, so stopping a follow in the background is safe.
 - `brd-host cancel <host> <run>` asks the host to interrupt a run. `follow` shows its end.
-- `brd-host prioritize <host> <run> high|normal|low` moves a heavy run that waits among the runs of its group.
+- `brd-host prioritize <host> <run> high|normal|low` moves a heavy run that waits among the runs of its group; with
+  `low` the runs of other groups that join from then on go ahead of it, at most 8 times.
 - `brd-host withdraw <host> <run> [--reason <why>]` takes a heavy run of this checkout that waits out of the queue: it
   ends with `withdrawn` and runs nothing. A run that took the turn refuses with `not_withdrawable`.
 - `brd-host cancel-unfinished [--max <duration>] [--json]` cancels each run of this checkout whose end it has not

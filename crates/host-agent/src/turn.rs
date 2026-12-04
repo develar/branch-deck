@@ -38,8 +38,8 @@ use host_link::refusal::{Code, Refusal};
 use lease_pool::host_cores::{Measure, MeasureKeys, MeasureOf};
 use lease_pool::host_runs::{NEVER_MEASURED, holds_text, passed_text, passes_text, run_of_repo, span, span_since, turn_line};
 use lease_pool::host_turn::{
-  Bar, Expectation, GroupMark, HeadDrain, Joined, LOAD_BOUND, LightEntry, Need, PASS_BUDGET, Prioritized, Priority, RECHECK, RunMark, TurnAnswer, TurnEntry, TurnParams, TurnQueue,
-  TurnRequest, UseNote, WithdrawAsk, Withdrawal, Withdrew, join, read_live, take_waiting, watch,
+  Bar, Expectation, GroupMark, HeadDrain, Joined, LOAD_BOUND, LightEntry, Need, PASS_BUDGET, Prioritized, Priority, RECHECK, RunMark, TURN_PASS_BUDGET, TurnAnswer, TurnEntry,
+  TurnParams, TurnQueue, TurnRequest, UseNote, WithdrawAsk, Withdrawal, Withdrew, join, read_live, take_waiting, watch,
 };
 use serde::Deserialize;
 use std::cell::{Cell, RefCell};
@@ -107,7 +107,8 @@ pub(crate) struct TurnRun<'a> {
   pub(crate) measure_as: Option<&'a str>,
   /// Its group in the heavy queue (`RunSpec::group`); `None`: its affinity
   pub(crate) group: Option<&'a str>,
-  /// Its priority inside its group (`RunSpec::priority`); `None`: the priority of the run it supersedes, else normal
+  /// Its priority inside its group, a low one yielding to the runs of other groups (`RunSpec::priority`); `None`: the
+  /// priority of the run it supersedes, else normal
   pub(crate) priority: Option<Priority>,
   /// The commit that it runs (`RunSpec::commit`): a later run of its checkout with another commit and the same key of
   /// its measures supersedes it
@@ -372,9 +373,9 @@ pub(crate) fn log_notes(run: &str, joined: &Joined, log: &mut dyn FnMut(&str, &s
 
 /// The lines of what the first ask of a run did to the queue at `now_ms`: each run of its checkout that it superseded
 /// (of the same command, or of another commit with the same measures), each other run of the checkout that waits, the
-/// runs that a short run went ahead of, the runs of its group that it went ahead of by its priority, and what a person
-/// should know of the files of the queue (`Joined::notes`: a `groups.json` of a later build or one that does not
-/// parse), which [`take`] writes into the log of the agent too
+/// runs that a short run went ahead of, the runs of its group that it went ahead of by its priority, that a low run
+/// yields to the runs of other groups, and what a person should know of the files of the queue (`Joined::notes`: a
+/// `groups.json` of a later build or one that does not parse), which [`take`] writes into the log of the agent too
 pub(crate) fn joined_lines(joined: &Joined, now_ms: u64) -> Vec<String> {
   let replaced = joined.replaced.iter().map(|entry| {
     format!(
@@ -409,8 +410,11 @@ pub(crate) fn joined_lines(joined: &Joined, now_ms: u64) -> Vec<String> {
     let passed: Vec<String> = joined.prioritized.iter().map(run_of_repo).collect();
     format!("by its priority, goes ahead of {} run(s) of its group: {}", passed.len(), passed.join(", "))
   });
+  let yields = joined
+    .low
+    .then(|| format!("priority low: the runs of other groups that join go ahead of it, at most {TURN_PASS_BUDGET} times"));
   let notes = joined.notes.iter().cloned();
-  replaced.chain(beside).chain(ahead).chain(prioritized).chain(notes).collect()
+  replaced.chain(beside).chain(ahead).chain(prioritized).chain(yields).chain(notes).collect()
 }
 
 /// The priority of the heavy turn of a priority of the protocol
@@ -423,8 +427,9 @@ pub(crate) const fn priority_of(priority: host_link::proto::Priority) -> Priorit
 }
 
 /// Gives the run `run`, which waits in the heavy queue of the host, the priority `priority` inside its group
-/// (`lease_pool::host_turn::prioritize`): `Reply::Done` says where it moved; a holder answers that its priority orders
-/// nothing, and a run that the turn does not name refuses with `unknown_run`
+/// (`lease_pool::host_turn::prioritize`): `Reply::Done` says where it moved, and for a low run that it yields to the runs
+/// of other groups that join from then on; a holder answers that its priority orders nothing, and a run that the turn
+/// does not name refuses with `unknown_run`
 pub(crate) fn prioritize(home: &Home, run: &str, priority: host_link::proto::Priority) -> Result<Reply, Refusal> {
   let priority = priority_of(priority);
   let prioritized = lease_pool::host_turn::prioritize(&params(&heavy_dir(home), 0), run, priority)
@@ -437,8 +442,13 @@ pub(crate) fn prioritize(home: &Home, run: &str, priority: host_link::proto::Pri
         let runs: Vec<String> = ahead_of.iter().map(run_of_repo).collect();
         format!(", ahead of {}", runs.join(", "))
       };
+      let others = if priority == Priority::Low {
+        format!("it yields to the runs of other groups that join, at most {TURN_PASS_BUDGET} times")
+      } else {
+        "the runs of other groups keep their turns".to_owned()
+      };
       format!(
-        "run {run} waits with the priority {priority} in its group: place {} of the queue, was {}{ahead}; the runs of other groups keep their turns",
+        "run {run} waits with the priority {priority} in its group: place {} of the queue, was {}{ahead}; {others}",
         to + 1,
         from + 1
       )
@@ -812,7 +822,10 @@ fn lines_at(table: &serde_json::Value, now_ms: u64) -> Result<Vec<String>, Refus
       .get(&waiting.ticket.run)
       .and_then(|mark| mark.priority)
       .filter(|&priority| priority != Priority::Normal)
-      .map_or_else(String::new, |priority| format!(", priority {priority} in its group"));
+      .map_or_else(String::new, |priority| match priority {
+        Priority::Low => ", priority low: yields to the runs of other groups".to_owned(),
+        _ => format!(", priority {priority} in its group"),
+      });
     lines.push(format!(
       "  run {} waits {} for {need}{passed}{priority}: {}",
       run_of_repo(waiting),

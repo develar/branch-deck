@@ -556,8 +556,9 @@ fn the_lines_of_the_heavy_turn_mark_a_short_run_and_the_runs_it_passed() {
   );
 }
 
-/// A priority that is not normal shows in the line of a waiting run; a run that went ahead of runs of its group by its
-/// priority says whom; `prioritize` answers where a waiting run moved, that a holder's priority orders nothing, and
+/// A priority that is not normal shows in the line of a waiting run, a low one as yielding to the runs of other groups;
+/// a run that went ahead of runs of its group by its priority says whom, and a low run that it yields; `prioritize`
+/// answers where a waiting run moved, for a low one that it yields, that a holder's priority orders nothing, and
 /// refuses a run that the turn does not name
 #[test]
 fn the_lines_name_a_priority_and_prioritize_says_where_the_run_moved() {
@@ -571,6 +572,12 @@ fn the_lines_name_a_priority_and_prioritize_says_where_the_run_moved() {
   assert_eq!(
     lines_at(&table, now).unwrap()[1],
     "  run 1790-05 of branch-deck waits 60 s for 9.0 (measured), priority high in its group: pnpm e2e"
+  );
+  let mut low = table;
+  low["groups"]["1790-05"]["priority"] = "low".into();
+  assert_eq!(
+    lines_at(&low, now).unwrap()[1],
+    "  run 1790-05 of branch-deck waits 60 s for 9.0 (measured), priority low: yields to the runs of other groups: pnpm e2e"
   );
   let ahead = TurnEntry {
     ticket: lease_pool::host_slots::Ticket {
@@ -588,8 +595,18 @@ fn the_lines_name_a_priority_and_prioritize_says_where_the_run_moved() {
     short: None,
     passed: Vec::new(),
     prioritized: vec![ahead],
+    low: false,
   };
   assert_eq!(joined_lines(&joined, now), ["by its priority, goes ahead of 1 run(s) of its group: 1790-04 of branch-deck"]);
+  let yields = Joined {
+    prioritized: Vec::new(),
+    low: true,
+    ..joined
+  };
+  assert_eq!(
+    joined_lines(&yields, now),
+    ["priority low: the runs of other groups that join go ahead of it, at most 8 times"]
+  );
 
   let dir = tempfile::tempdir().unwrap();
   let home = Home::new(dir.path().to_path_buf());
@@ -616,6 +633,12 @@ fn the_lines_name_a_priority_and_prioritize_says_where_the_run_moved() {
       message:
         "run s3 waits with the priority high in its group: place 2 of the queue, was 3, ahead of s2 of branch-deck in the group session; the runs of other groups keep their turns"
           .to_owned()
+    }
+  );
+  assert_eq!(
+    prioritize(&home, "s2", host_link::proto::Priority::Low).unwrap(),
+    Reply::Done {
+      message: "run s2 waits with the priority low in its group: place 3 of the queue, was 3; it yields to the runs of other groups that join, at most 8 times".to_owned()
     }
   );
   assert_eq!(
@@ -754,6 +777,7 @@ fn a_note_of_the_groups_of_the_queue_reaches_the_line_of_the_run_and_the_log_of_
     passed: Vec::new(),
     notes: vec!["groups.json has the schema 2 of a later build of brd-host".to_owned()],
     prioritized: Vec::new(),
+    low: false,
   };
   assert_eq!(joined_lines(&joined, 0), joined.notes, "the line of the run");
   let mut logged = Vec::new();

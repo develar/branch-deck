@@ -58,6 +58,7 @@ fn queue(place: u32, need: NeedKind, behind_ms: u64, load_ms: u64) -> QueueRecor
     drain_at_ms: None,
     pending_ms: None,
     pending_at_ms: None,
+    priority: None,
   }
 }
 
@@ -305,6 +306,7 @@ fn the_summary_gives_the_cost_of_each_exclusive_command() {
         drain_ms: drain.map(|(_, ms)| ms),
         // it waits for the holders from minute 1 to 7, before its drain
         pending_at_ms: drain.map(|_| started_ms + MIN),
+        priority: None,
         pending_ms: drain.map(|_| 6 * MIN),
         ..queue(0, NeedKind::Exclusive, 5 * MIN, 5 * MIN)
       },

@@ -60,7 +60,8 @@ yonder of the IntelliJ monorepo did these runs until 2026-10-28, when brd-host t
   timeouts. A command without a measure takes the measure of its program, else half of the Studio until it has one;
   one that measured all 20 cores runs alone; the queue takes turns between groups (`--group` or `BRD_HOST_GROUP`, else
   the session that holds the lease, else the checkout) and is first come first inside one but for `--priority
-  high|low` (`brd-host prioritize` for a waiting run), and no run of
+  high|low` (`brd-host prioritize` for a waiting run; a `low` run also lets the runs of other groups that join go
+  ahead of it, at most 8 times), and no run of
   the queue overtakes the head, which starts on a free turn after 15 min in the queue whatever the
   load of the runs that are not heavy. A short run (its last 3 to 5 passed runs took at most 2 min, as `pnpm
   lint:backend`) joins the queue ahead of the long ones, each of which it may pass at most 4 times: `brd-host runs
