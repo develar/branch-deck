@@ -1,7 +1,7 @@
 # Checks
 
 **Status:** Active  
-**Updated:** 2026-12-01  
+**Updated:** 2026-12-04  
 **Tags:** [tests, lint, nextest, e2e]
 
 ## Summary
@@ -120,6 +120,48 @@ builds every target of the workspace, so a selection is sound only beside it. On
 67d76488 the selection was the whole workspace for 19 (a lockfile or a manifest), nothing for 3, a light run for 17
 and on average 70 % of the summed seconds of the suite: `bd-*` depend on nearly every crate.
 
+## The affected E2E tests
+
+`pnpm e2e:affected` (`scripts/e2e-affected.mjs`, its selection `spec-links affected` of `crates/spec-links/src/affected.rs`,
+[its spec](../../openspec/specs/cli/e2e-affected/spec.md)) runs the E2E tests a change can reach, for an iteration: the
+whole `pnpm e2e` stays the check before landing. The change is every path that differs from the merge base of HEAD and
+`master` (its commits, the index, the working tree, the untracked files); `--base HEAD` takes only what is not
+committed, `--base <rev>` any other base: a lease whose commits changed the bindings or the test server selects the
+whole suite until the base is past them. It follows the links the repository keeps, and prints each path with what it
+reaches and why:
+
+1. **A target** of a spec (`targets:`) reaches the tests the test links of that spec name, by their titles, and
+   every test of a spec file whose leading `// @spec` header names it. A title of a template literal (`${…}`) runs its
+   whole file.
+2. **A file of the page or of the tests that no spec lists** reaches, through the imports of `src/` and `tests/e2e/`
+   (`@/` and relative), the nearest files that import it and a spec lists (the walk stops there: a module of a row
+   component reaches the specs of the component, not those of the page around it), and the spec files that import it.
+   **A file of a crate that no spec lists** reaches the specs that list a file of its package.
+3. **A spec file** runs itself; a snapshot or a data file the spec files of its directory; a spec its own tests.
+4. **The whole suite** for what every test runs: `playwright.config.ts`, `tests/e2e/setup/`, `tests/e2e/fixtures/`,
+   `crates/test-server/`, `crates/test-utils/`, the manifests and the lockfiles, `patches/`, the configs of Vite and
+   TypeScript, `index.html`, `src/main.tsx`, `src/router.ts`, `src/index.css`, `src/lib/bindings.ts`, and a file one of
+   them imports (a helper of the fixtures, a component of the router). A selection of most spec files stays one: it runs
+   only the linked titles of most of them (the files of `src/` of a feature that reach 56–92 of the 108 spec files ran
+   447–959 of the 1,383 tests).
+5. **No E2E test** for prose, a test of Vitest or of Rust, `src-tauri/` (the tests replace the shell), the scripts, a
+   target of a spec without E2E tests, and a file nothing imports. With nothing selected the command runs nothing and
+   exits 0: no smoke set, as the whole suite before landing is the check.
+
+The run is `playwright test <spec files> --grep <the whole files by their paths | the titles>` with every other
+argument (`--project`, `-x`, `--list`); `--print` prints the selection and the command only. A grep past 24,000
+characters (a Windows command line holds 32,767) runs the spec files whole. Measured on the 25 commits of master before
+1c3c84849 that touched `src/presenters` or `src/components`: as they landed, 21 select the whole suite (the bindings,
+the test server or a lockfile come with a feature), so the tool serves the iteration on the page (`--base HEAD`, or a
+base past the backend commits); their files of `src/` without the bindings selected the whole suite for 2
+(`src/index.css`) and 2–959 of the 1,383 tests for the others (median 580: the targets of `branch/branch-row`,
+`branch/patronus` and `src/model/store.ts` reach many spec files); a presenter of the review ran 62 tests of 9 spec files
+in 2.3 min against 8.3 for the suite. Of the 52 spec files those 23 commits changed, the selection held 50: a component
+of the popovers reaches the specs of its nearest importers, not `landing-overview.spec.ts`, and the commit of Take Out
+of Stack not the one-line change of `resize-loops.spec.ts`. What it does not see: a test that breaks through a spec that lists neither the changed
+file nor a file that imports it; behaviour that reaches the page through the backend from a crate whose files no spec
+lists.
+
 ## By Change
 
 | You changed | Run |
@@ -127,7 +169,7 @@ and on average 70 % of the summed seconds of the suite: `bd-*` depend on nearly 
 | Rust, or a file a Rust test reads | `pnpm lint:backend`, then `pnpm rust:affected` ([The affected tests](#the-affected-tests): the packages the change reaches on a host, no Rust tests without a Rust input; `-p <crate>` or `-E 'test(/…/)'` while iterating); a new cross-crate edge fails the architecture test (`crates/bd-cli/src/architecture_test.rs`: the rules of [Crates](../design/rust-domain-authority.md#crates-и-направление-зависимостей) on `cargo metadata`, an allowlist that only shrinks); a lock, an async mutex or a network call changed: `cargo nextest run -p git-executor -E 'test(/scan/)'` (the concurrency scan beside the git scans) |
 | a git operation | also its test in `process_budget_test.rs` and the scan tests (`worktree_safety_test.rs`, `git_usage_scan_test.rs`, `concurrency_scan_test.rs`: `cargo nextest run -p git-executor`); a core that takes the repository lock: its row of [Lock spans](../design/git-operations.md#lock-spans) and the test that pins its span (`test_utils::lock_span::LockSpan`, `bd_cli::fixture_test::LockSpanGit` for a `brd` command) |
 | a command of app-api (`crates/app-api/src/commands.rs`) or a type it passes | `src/lib/bindings.ts`: `UPDATE_BINDINGS=1 cargo nextest run -p branch-deck -E 'test(/the_bindings_are_what_the_export_writes/)'` writes it, headless, the commands in the order of the registry; `crates/app-api/commands.json`, the table of the page mock: `UPDATE_COMMANDS=1 cargo nextest run -p app-api -E 'test(/commands_json/)'`; without the variables the tests fail on a stale file; a new command raises `COMMAND_COUNT` (`registry_test.rs`) and needs no route or wrapper of its own |
-| frontend | `pnpm lint:frontend`, `pnpm test:unit`, `pnpm e2e`; `pnpm e2e-up` when the HTML changes, its snapshot diff reviewed like code; an E2E spec or helper changed: also `pnpm lint:e2e-pins` (`command_registry_test.rs`: no page answer of a write, the pinned page answers only go down; `pnpm e2e` doesn't run it) |
+| frontend | `pnpm lint:frontend`, `pnpm test:unit`, `pnpm e2e:affected` while iterating ([The affected E2E tests](#the-affected-e2e-tests)), `pnpm e2e` before landing; `pnpm e2e-up` when the HTML changes, its snapshot diff reviewed like code; an E2E spec or helper changed: also `pnpm lint:e2e-pins` (`command_registry_test.rs`: no page answer of a write, the pinned page answers only go down; `pnpm e2e` doesn't run it) |
 | code anywhere | `pnpm lint:cpd`: fix a clone with a helper, constant or fixture; `// jscpd:ignore-start` / `// jscpd:ignore-end` only for an intentional duplication, with the reason in the comment |
 | code anywhere | `pnpm lint:arch` (`scripts/lint-arch.mjs`): no branch on the words of an error, no `kind` of an error, a code in every `routeCommandError`, no polling timer in `src/stores` or `src/hooks` (`poll-timer`: a fact is the session's), no rule of the domain in the page (`rule-module`: a deleted rule module, an export of `src/lib` or `src/hooks` named `can…`, `needs…`, `allows…`, `…Blocker`, `…Decision`, `is…Blocked`; the rules are `domain-policy`'s, the page presents them), no read of the start (`startup-read`: a command of `src/main.tsx`, `src/router.ts`, `src/stores/repository.ts` but Browse, `resolveBranchPrefix` outside Settings, `syncBranches("open")`), the engine only through the intents (`intent-call`: `commands.execute` and `commands.cancelOperation` only in `src/model/intents.ts`, each `app(…)` command of `crates/app-api/src/commands.rs` from its one module of `APP_COMMAND_CALLERS`), no store read in a presenter (`presenter-state`: no `.getState()` in `src/presenters`, nor a value import of `@/stores/…` or `@/model/store`, whose getters read the store; the caller passes the part it selected), the key of the selected project before a run waits (`late-project-read`: no `getSelectedProject`, `getSelectedRepositoryPath`, `getFullBranchName` and the like after the first `await` of an async function), a store that names a branch forgets the rows of a view of another session (`row-store`: `onRowsForgotten` of `src/stores/view-rows.ts`), nothing of a table read on a guessed end of a run (`run-end-read`: `syncCount` only in its store, its projection and the counts of `ALLOWLIST`, a read the table changes keys on `commitsRevision`; `projection-read`: no command and no `void` call in a `function project…` of `src/model/store.ts`); an exception is an `ALLOWLIST` entry with its reason, only of a timer of the UI (`poll-timer`), a write a test polls (`e2e-remote-poll`), a store that only projects the view (`row-store`), a layout of a failed branch (`failed-read`) and a count of the runs the window saw end (`run-end-read`) |
 | a fact of the session (a family, `auth` of the sign-ins among them, its refresh rule, the scheduler, the demand) | `cargo nextest run -p domain-policy -p remote-facts -E 'test(/refresh|scheduler/)'` and `cargo nextest run -p repository-model -E 'test(/facts|session/)'`; `auth` also `cargo nextest run -p remote-facts -E 'test(/sign_in/)'` (the sign-ins its host reads); the e2e of the family moves the session's clock with `repo.advanceBackendClock(ms)` and asserts the counters of the fakes ([Session facts](../design/git-operations.md#session-facts)) |
@@ -159,10 +201,11 @@ brd-host run any -- cargo nextest run --workspace  # The same on the host where 
 brd-host run any -- pnpm e2e  # The E2E suite there; --apply brings back what a command edits (pnpm e2e-up, pnpm fix:backend)
 cargo nextest run -R latest  # Rerun what failed or did not run in the last run (record on in the user config)
 pnpm test:unit            # Vitest (`vp test run`; src/**/*.test.ts)
-pnpm test:scripts         # node --test of scripts/rust-affected.test.mjs, the guard of the Rust inputs among them
+pnpm test:scripts         # node --test of scripts/rust-affected.test.mjs (the guard of the Rust inputs among them) and scripts/e2e-affected.test.mjs
 pnpm test:perf            # node --test of scripts/perf/test-processes.test.mjs
 
 pnpm e2e                  # Playwright E2E tests (installs Chromium if needed; `pnpm setup:e2e` for every browser)
+pnpm e2e:affected         # The E2E tests the change reaches, while iterating (#the-affected-e2e-tests); --print shows them, --base HEAD only the uncommitted
 pnpm e2e-up               # E2E tests that rewrite the snapshots
 pnpm e2e:webkit           # The E2E tests tagged @webkit in WebKit (playwright.webkit.config.ts)
 DEBUG_E2E=1 pnpm e2e      # With the mock server's debug log and every page console line

@@ -1,7 +1,7 @@
 # Writing E2E Tests
 
 **Status:** Active  
-**Updated:** 2026-11-15  
+**Updated:** 2026-12-04  
 **Tags:** [e2e, playwright, tests]
 
 ## Summary
@@ -173,6 +173,12 @@ rules in one line each and links here.
   ([Remote services](../design/e2e-testing.md#remote-services)).
 - **Linked**: every requirement of a spec names its test (a test link with the exact test title, the link a line of its
   own); a renamed, split or deleted test updates its links in the same commit, which `pnpm lint:specs` checks.
+- **Run what the change reaches while iterating**: `pnpm e2e:affected` runs the tests the links of the specs reach from
+  the changed files (the titles of the test links of the specs that list them in `targets:`, the spec files whose `// @spec`
+  header names those specs, the spec files that import a changed helper), `pnpm e2e` the whole suite before landing
+  ([The affected E2E tests](checks.md#the-affected-e2e-tests)). The links are what selects a test: a new spec file
+  starts with the `// @spec` line of each spec it proves, and a test that no link names runs only when its file runs
+  whole.
 - **Snapshots**: `captureHtmlSnapshot` for structure; `pnpm e2e-up` rewrites them, and the diff is reviewed like code: a
   changed snapshot can hide a regression.
 

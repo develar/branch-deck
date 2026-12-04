@@ -15,6 +15,8 @@
 //! - `openspec validate --strict` passes for every spec and every change;
 //! - AGENTS.md keeps within its budget, which every session of every agent reads whole (Codex reads no more than 32 KiB).
 //!
+//! `affected` reads the same links the other way: the E2E spec files a change reaches (`pnpm e2e:affected`).
+//!
 //! A renamed, moved or deleted test or file fails here, not in a reader. Every path is one from the root with `/` on
 //! every platform, as the links, the targets and the `//!` headers name a file. A test link and a target may name a
 //! file of a crate of the git dependency psi-syntax, `psi-syntax:crates/<crate>/<path>`: the file of that crate at the
@@ -767,5 +769,9 @@ pub fn check_open_spec(root: &Path, validate: impl Fn(&Path, &[&str]) -> Result<
   problems
 }
 
+pub mod affected;
+
+#[cfg(test)]
+mod affected_test;
 #[cfg(test)]
 mod lib_test;

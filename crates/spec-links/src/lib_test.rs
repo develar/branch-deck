@@ -9,7 +9,7 @@ use test_utils::env_vars::EnvVars;
 use test_utils::git_test_utils::TestRepo;
 
 /// A repository of `files` (path → text) in a temporary directory, removed when it drops
-fn repository_of(files: &[(&str, &str)]) -> tempfile::TempDir {
+pub(crate) fn repository_of(files: &[(&str, &str)]) -> tempfile::TempDir {
   let root = tempfile::tempdir().expect("a temporary directory");
   for (path, text) in files {
     let file = root.path().join(path);
