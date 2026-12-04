@@ -161,17 +161,27 @@ pub(crate) fn checkout(repo: &Repository, run: &str, commit: &str) -> Result<Che
   checkout_slot(&repo.git, &repo.params(), run, commit).map_err(|error| pool_refusal(Code::CheckoutFailed, &error))
 }
 
-/// The slot of a lend for a line of the run: `slot 3 of idea-1: <path> (last used by this checkout 12 min ago)`
+/// The slot of a lend for a line of the run: `slot 3 of idea-1: <path> (last used by this checkout 12 min ago)`, and
+/// the pin of another lease that it took
 pub(crate) fn lent_line(lent: &Lend, repo: &Repository, now_ms: u64) -> String {
   let used = lent.last_used_by_affinity.map_or_else(
     || "new to this checkout".to_owned(),
     |ms| format!("last used by this checkout {} min ago", now_ms.saturating_sub(ms) / 60_000),
   );
   let pinned = if lent.pinned { ", pinned to this lease" } else { "" };
-  format!("slot {} of {}: {} ({used}{pinned})", lent.n, repo_name(repo), lent.path)
+  let yielded = lent.yielded.as_ref().map_or_else(String::new, |pin| {
+    format!(
+      ", the idle slot of the pin of {} ({}), idle {} min: no idle slot without a pin was left",
+      pin.by,
+      pin.affinity,
+      pin.idle_ms / 60_000
+    )
+  });
+  format!("slot {} of {}: {} ({used}{pinned}{yielded})", lent.n, repo_name(repo), lent.path)
 }
 
-/// `waiting for a host slot of idea-1: 4 of 4 lent (1792-81, …), 1 run(s) ahead`, and the slots in quarantine
+/// `waiting for a host slot of idea-1: 4 of 4 lent (1792-81, …), 1 run(s) ahead`, the slots in quarantine, and the idle
+/// pinned slots that the run could not take (`host_runs::held_text`)
 pub(crate) fn waiting_line(queued: &Queued, repo: &Repository) -> String {
   if let Some(pinned) = &queued.pinned {
     return lease_pool::host_runs::pinned_line(&repo_name(repo), pinned, lease_pool::host_slots::now_ms());
@@ -192,6 +202,7 @@ pub(crate) fn waiting_line(queued: &Queued, repo: &Repository) -> String {
     line.push_str(" in quarantine while these work in it: ");
     line.push_str(&processes.join(", "));
   }
+  line.push_str(&lease_pool::host_runs::held_text(&queued.held));
   if queued.slots == 0 {
     line.push_str("; the host prepares its slots");
   }

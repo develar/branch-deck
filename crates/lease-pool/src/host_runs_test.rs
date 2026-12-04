@@ -5,7 +5,7 @@ use pretty_assertions::assert_eq;
 use sync_utils::cores::Cores;
 
 #[test]
-fn the_queue_line_names_the_wait_the_runs_ahead_the_lent_slots_the_quarantine_and_an_upgrade_of_git() {
+fn the_queue_line_names_the_wait_the_runs_ahead_the_lent_slots_the_quarantine_an_upgrade_of_git_and_the_pins_it_cannot_take() {
   let queued = Queued {
     ahead: 2,
     slots: 4,
@@ -21,6 +21,7 @@ fn the_queue_line_names_the_wait_the_runs_ahead_the_lent_slots_the_quarantine_an
     )],
     git_upgrading: Some("brew upgrade git".to_owned()),
     pinned: None,
+    held: Vec::new(),
   };
   assert_eq!(
     queue_line("1792-81", &queued, Duration::from_secs(60)),
@@ -33,6 +34,7 @@ fn the_queue_line_names_the_wait_the_runs_ahead_the_lent_slots_the_quarantine_an
     quarantined: Vec::new(),
     git_upgrading: None,
     pinned: None,
+    held: Vec::new(),
   };
   assert_eq!(queue_line("r", &empty, Duration::ZERO), "run r waits 0 s: 0 runs ahead, 0 slots, lent to none");
   // a run of a pin waits for the slot of its pin alone, and says which run of its lease holds it and how long
@@ -41,11 +43,32 @@ fn the_queue_line_names_the_wait_the_runs_ahead_the_lent_slots_the_quarantine_an
       n: 3,
       holder: Some(("gate-1".to_owned(), crate::host_slots::now_ms() - 12 * 60_000)),
     }),
-    ..empty
+    ..empty.clone()
   };
   assert_eq!(
     queue_line("r", &pinned, Duration::from_secs(90)),
     "run r waits 90 s: waits for slot 3 of its repository, pinned to this lease, which its run gate-1 holds for 12 min: one series, one warm tree; `--no-pin` runs it in another slot, cold"
+  ); // every idle slot is pinned, and the run says why it takes none: a queued run of the pin waits for it, or it is the
+  // pin of the lease of this run, which asked for no pin
+  let held = Queued {
+    slots: 2,
+    held: vec![
+      crate::host_slots::HeldPin {
+        n: 1,
+        by: "the lease agent-b".to_owned(),
+        why: crate::host_slots::PinHold::Awaited { run: "1792-90".to_owned() },
+      },
+      crate::host_slots::HeldPin {
+        n: 2,
+        by: "the lease agent-a".to_owned(),
+        why: crate::host_slots::PinHold::OwnLease,
+      },
+    ],
+    ..empty
+  };
+  assert_eq!(
+    queue_line("r", &held, Duration::ZERO),
+    "run r waits 0 s: 0 runs ahead, 2 slots, lent to none; idle but pinned: slot 1 to the lease agent-b, whose queued run 1792-90 waits for it; slot 2 to the lease of this run, which asked for no pin"
   );
 }
 

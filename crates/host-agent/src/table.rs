@@ -159,7 +159,8 @@ pub fn sizes(table: &HostSlots) -> Vec<RuleSize> {
     .collect()
 }
 
-/// The lines of the table of the repository `repo` for a person: the count, the limit of the last shrink with its age
+/// The lines of the table of the repository `repo` for a person: the count, the most slots the host lends by the last
+/// shrink, with its age
 /// and the command that raises it, and the queue, then one line per
 /// slot with its state, `(abandoned)` for a slot of `abandoned` (as the machine of the table judged it, [`abandoned`]),
 /// its affinity, its last use and its path
@@ -169,7 +170,7 @@ pub fn lines(repo: &str, table: &HostSlots, abandoned: &[u32]) -> Vec<String> {
     let shrink = table
       .limit_at_ms
       .map_or_else(|| "a shrink".to_owned(), |at| format!("the shrink of {} ago", ago(now.saturating_sub(at))));
-    format!(", limit {limit} (kept by {shrink}; `brd-host slots --local -C {repo} --shrink N` on the host raises it)")
+    format!(", the host lends at most {limit} of them (kept by {shrink}; `brd-host slots --local -C {repo} --shrink N` on the host raises it)")
   });
   let queue = if table.queue.is_empty() {
     String::new()

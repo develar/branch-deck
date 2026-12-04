@@ -17,8 +17,8 @@ use git_ops::lease_slot::STATE_DIR;
 use lease_pool::host_refs::have;
 use lease_pool::host_slots::ReliefRule;
 use lease_pool::host_slots::{
-  Filled, HostPool, HostSlotRefusal, HostSlots, HostSlotsParams, HostState, KeepFreeOptions, Lend, LendAnswer, LendRequest, Queued, ReclaimAction, ShrinkOutcome, SlotCheckout,
-  SlotChoice, SlotMiss, changes_run, checkout, clean_idle_slots, clean_slot, fill, give_back, give_back_run, keep_free, lend, lend_waiting, read_host_slots, reclaim,
+  Filled, HeldPin, HostPool, HostSlotRefusal, HostSlots, HostSlotsParams, HostState, KeepFreeOptions, Lend, LendAnswer, LendRequest, PinHold, Queued, ReclaimAction, ShrinkOutcome,
+  SlotCheckout, SlotChoice, SlotMiss, changes_run, checkout, clean_idle_slots, clean_slot, fill, give_back, give_back_run, keep_free, lend, lend_waiting, read_host_slots, reclaim,
   relieve_across, relieve_host_slots, set_limit, shrink, snapshot_run, unpin,
 };
 #[cfg(unix)]
@@ -321,10 +321,11 @@ fn room_for_slots(fixture: &Fixture) {
 }
 
 /// The first run of a pin takes an idle slot and pins it; each later run of the pin waits for that slot alone, while
-/// the runs of other checkouts take the other slots and never the pinned one, even when it is the only idle slot; the
-/// waiting run says which run of its lease holds the slot, and gets it at its give-back, ahead of runs that waited longer
+/// the runs of other checkouts take the other slots, and not the pinned one while a run of its pin waits for it, even
+/// when it is the only idle slot; the waiting run says which run of its lease holds the slot, and gets it at its
+/// give-back, ahead of runs that waited longer
 #[test_log::test]
-fn a_pin_keeps_one_slot_for_the_runs_of_its_lease_and_no_other_checkout_takes_it() {
+fn a_pin_keeps_one_slot_for_the_runs_of_its_lease_that_wait_for_it() {
   let host = Host::filled(2);
   let (fixture, context, params) = host.parts();
 
@@ -345,34 +346,51 @@ fn a_pin_keeps_one_slot_for_the_runs_of_its_lease_and_no_other_checkout_takes_it
   give_back(&context.git, &params, gate.n, "gate").unwrap();
   assert!(matches!(lend_to(&params, "stranger", Some("checkout-c")), LendAnswer::Lent(lend) if lend.n == other.n));
   let LendAnswer::Queued(behind) = lend_to(&params, "late", Some("checkout-d")) else {
-    panic!("the idle pinned slot is no slot for another checkout")
+    panic!("the idle pinned slot that a queued run of its pin waits for is no slot for another checkout")
   };
   assert_eq!((behind.ahead, behind.pinned), (0, None), "the run of the pin waits for nobody's slot");
+  assert_eq!(
+    behind.held,
+    [HeldPin {
+      n: gate.n,
+      by: "the lease agent-a".to_owned(),
+      why: PinHold::Awaited { run: "focused".to_owned() },
+    }],
+    "the run says why it takes no idle slot"
+  );
   let again = lent(pin_to(&params, "focused", "checkout-a"));
   assert_eq!((again.n, again.pinned, again.choice), (gate.n, true, Some(SlotChoice::Affinity)));
   assert_eq!(table(fixture).pin_waits.len(), 0, "the run of the pin left its wait");
 }
 
-/// A pin lives 6 hours after its last run, then any run takes its slot; the end of its lease unpins it at once; a run
-/// without a pin of its lease, or one of a pin whose slot is gone, pins a slot anew
+/// A pin lives 6 hours after its last run, then it is none; while it lives, a run of another checkout that finds no
+/// idle unpinned slot takes its slot and the pin goes; the end of its lease unpins it at once; a run without a pin of
+/// its lease, or one of a pin whose slot is gone, pins a slot anew
 #[test_log::test]
 fn a_pin_lapses_six_hours_after_its_last_run_and_the_end_of_its_lease_unpins_it() {
   let host = Host::filled(1);
   let (fixture, context, params) = host.parts();
   let first = lent(pin_to(&params, "gate", "checkout-a"));
   give_back(&context.git, &params, first.n, "gate").unwrap();
-  assert!(
-    matches!(lend_to(&params, "stranger", Some("checkout-b")), LendAnswer::Queued(_)),
-    "a live pin keeps its slot"
+  let yielded = lent(lend_to(&params, "stranger", Some("checkout-b")));
+  assert_eq!(
+    (yielded.choice, yielded.pinned, yielded.yielded.map(|pin| pin.by)),
+    (Some(SlotChoice::Yielded), false, Some("the lease agent-a".to_owned())),
+    "a live pin yields its idle slot when no unpinned slot is idle"
   );
+  give_back(&context.git, &params, yielded.n, "stranger").unwrap();
+  assert_eq!(table(fixture).slots[0].pin, None, "the give-back of a run without a pin refreshes none");
+
+  let again = lent(pin_to(&params, "gate-1", "checkout-a"));
+  give_back(&context.git, &params, again.n, "gate-1").unwrap();
   edit_table(fixture, |table| {
     let last = table["slots"][0]["pin"]["last_ms"].as_u64().unwrap();
     table["slots"][0]["pin"]["last_ms"] = Value::from(last - 6 * 3_600_000);
   });
-  let taken = lent(lend_to(&params, "stranger", Some("checkout-b")));
-  assert!(!taken.pinned, "a lapsed pin is none");
+  let taken = lent(lend_to(&params, "stranger-1", Some("checkout-b")));
+  assert_eq!((taken.pinned, taken.choice, taken.yielded), (false, Some(SlotChoice::Idle), None), "a lapsed pin is none");
   assert_eq!(table(fixture).slots[0].pin, None, "the lend took the lapsed pin away");
-  give_back(&context.git, &params, taken.n, "stranger").unwrap();
+  give_back(&context.git, &params, taken.n, "stranger-1").unwrap();
 
   let pinned = lent(pin_to(&params, "gate-2", "checkout-a"));
   assert!(pinned.pinned);
@@ -380,9 +398,119 @@ fn a_pin_lapses_six_hours_after_its_last_run_and_the_end_of_its_lease_unpins_it(
   assert_eq!(unpin(&params, "checkout-a").unwrap(), Some(pinned.n));
   assert_eq!(unpin(&params, "checkout-a").unwrap(), None, "a second unpin finds none");
   assert!(
-    matches!(lend_to(&params, "stranger-2", Some("checkout-b")), LendAnswer::Lent(_)),
+    matches!(lend_to(&params, "stranger-2", Some("checkout-b")), LendAnswer::Lent(lend) if lend.choice != Some(SlotChoice::Yielded)),
     "the slot is the pool's again"
   );
+}
+
+/// Moves the last run of the pin of slot `n` `ago_ms` into the past
+fn age_pin(fixture: &Fixture, n: u32, ago_ms: u64) {
+  edit_table(fixture, |table| {
+    let slots = table["slots"].as_array_mut().unwrap();
+    let slot = slots.iter_mut().find(|slot| slot["n"] == n).unwrap();
+    let last = slot["pin"]["last_ms"].as_u64().unwrap();
+    slot["pin"]["last_ms"] = Value::from(last - ago_ms);
+  });
+}
+
+/// A pin is a preference: a run of another checkout takes an idle unpinned slot first, and with none left the idle
+/// pinned slot whose pin was used longest ago, which loses its pin. A pinning run pins it to its own lease, a run that
+/// pins nothing leaves it unpinned, and its give-back refreshes no pin; the next run of the lease that lost its pin
+/// takes another slot, cold, and pins it
+#[test_log::test]
+fn a_run_of_another_checkout_takes_the_idle_pin_used_longest_ago_once_no_unpinned_slot_is_idle() {
+  let host = Host::filled(3);
+  let (fixture, context, params) = host.parts();
+  let a = lent(pin_of(&params, "a-1", "checkout-a", "the lease agent-a"));
+  give_back(&context.git, &params, a.n, "a-1").unwrap();
+  let b = lent(pin_of(&params, "b-1", "checkout-b", "the lease agent-b"));
+  assert_ne!(b.n, a.n, "a pin of another lease is no idle unpinned slot");
+  give_back(&context.git, &params, b.n, "b-1").unwrap();
+  let unpinned = lent(lend_to(&params, "u-1", Some("checkout-u")));
+  assert_eq!((unpinned.choice, unpinned.yielded), (Some(SlotChoice::Idle), None), "an idle unpinned slot first");
+  assert!(unpinned.n != a.n && unpinned.n != b.n);
+  age_pin(fixture, a.n, 3_600_000);
+  age_pin(fixture, b.n, 60_000);
+
+  let c = lent(pin_of(&params, "c-1", "checkout-c", "the lease agent-c"));
+  assert_eq!((c.n, c.choice, c.pinned, c.missed), (a.n, Some(SlotChoice::Yielded), true, Some(SlotMiss::NoSlot)));
+  let taken = c.yielded.expect("the pin it took");
+  assert_eq!((taken.by.as_str(), taken.affinity.as_str()), ("the lease agent-a", "checkout-a"));
+  assert!(taken.idle_ms >= 3_600_000, "{taken:?}");
+  let pin = table(fixture).slots.iter().find(|slot| slot.n == a.n).and_then(|slot| slot.pin.clone()).expect("a pin");
+  assert_eq!(
+    (pin.affinity.as_str(), pin.by.as_str(), pin.since_ms),
+    ("checkout-c", "the lease agent-c", pin.last_ms),
+    "the pin of its own lease, not the old one refreshed"
+  );
+
+  let n = lent(lend_to(&params, "n-1", Some("checkout-n")));
+  assert_eq!((n.n, n.choice, n.pinned), (b.n, Some(SlotChoice::Yielded), false));
+  give_back(&context.git, &params, n.n, "n-1").unwrap();
+  assert_eq!(
+    table(fixture).slots.iter().find(|slot| slot.n == b.n).and_then(|slot| slot.pin.clone()),
+    None,
+    "a run that pins nothing leaves the slot unpinned, and its give-back refreshes no pin"
+  );
+
+  let cold = lent(pin_of(&params, "a-2", "checkout-a", "the lease agent-a"));
+  assert_eq!(
+    (cold.n, cold.choice, cold.pinned, cold.missed),
+    (b.n, Some(SlotChoice::Idle), true, Some(SlotMiss::NoSlot)),
+    "the lease that lost its pin pins another slot, cold"
+  );
+}
+
+/// A lent pinned slot never yields; nor does the pin of the lease of a run that asked for no pin, which says why it
+/// waits and, ahead in the queue, holds back the run behind it until a slot is given back; two waiting runs take two
+/// idle pins in the order of the queue
+#[test_log::test]
+fn a_pinned_slot_yields_to_no_run_while_lent_or_to_a_run_of_its_own_lease() {
+  let host = Host::filled(2);
+  let (_, context, params) = host.parts();
+  let a = lent(pin_of(&params, "a-1", "checkout-a", "the lease agent-a"));
+  let other = lent(lend_to(&params, "o-1", Some("checkout-o")));
+  let LendAnswer::Queued(waits) = lend_to(&params, "s-1", Some("checkout-s")) else {
+    panic!("a lent pinned slot never yields")
+  };
+  assert_eq!((waits.ahead, waits.held), (0, Vec::new()));
+  give_back_run(&context.git, &params, "s-1").unwrap();
+
+  give_back(&context.git, &params, a.n, "a-1").unwrap();
+  let LendAnswer::Queued(own) = lend_to(&params, "a-nopin", Some("checkout-a")) else {
+    panic!("a run of the lease without a pin runs in another slot than its pin")
+  };
+  assert_eq!(
+    own.held,
+    [HeldPin {
+      n: a.n,
+      by: "the lease agent-a".to_owned(),
+      why: PinHold::OwnLease,
+    }]
+  );
+  let LendAnswer::Queued(behind) = lend_to(&params, "t-1", Some("checkout-t")) else {
+    panic!("the run ahead counts as one that could take the idle pin")
+  };
+  assert_eq!(behind.ahead, 1, "held back by the run of the lease of the pin ahead of it");
+  give_back(&context.git, &params, other.n, "o-1").unwrap();
+  assert!(matches!(lend_to(&params, "a-nopin", Some("checkout-a")), LendAnswer::Lent(lend) if lend.n == other.n));
+  assert!(matches!(lend_to(&params, "t-1", Some("checkout-t")), LendAnswer::Lent(lend) if lend.n == a.n && lend.choice == Some(SlotChoice::Yielded)));
+  give_back(&context.git, &params, other.n, "a-nopin").unwrap();
+  give_back(&context.git, &params, a.n, "t-1").unwrap();
+
+  // two pins, both lent: two runs wait, and take the idle pins one after the other in the order of the queue
+  let x = lent(pin_of(&params, "x-1", "checkout-x", "the lease agent-x"));
+  let y = lent(pin_of(&params, "y-1", "checkout-y", "the lease agent-y"));
+  assert!(matches!(lend_to(&params, "r-1", Some("checkout-r")), LendAnswer::Queued(queued) if queued.ahead == 0));
+  assert!(matches!(lend_to(&params, "r-2", Some("checkout-r2")), LendAnswer::Queued(queued) if queued.ahead == 1));
+  give_back(&context.git, &params, x.n, "x-1").unwrap();
+  assert!(
+    matches!(lend_to(&params, "r-2", Some("checkout-r2")), LendAnswer::Queued(queued) if queued.ahead == 1),
+    "one idle pin, and a run ahead that takes it"
+  );
+  assert!(matches!(lend_to(&params, "r-1", Some("checkout-r")), LendAnswer::Lent(lend) if lend.n == x.n && lend.choice == Some(SlotChoice::Yielded)));
+  give_back(&context.git, &params, y.n, "y-1").unwrap();
+  assert!(matches!(lend_to(&params, "r-2", Some("checkout-r2")), LendAnswer::Lent(lend) if lend.n == y.n && lend.choice == Some(SlotChoice::Yielded)));
 }
 
 /// The idle clean never touches the slot of a live pin, and cleans it once the pin lapsed

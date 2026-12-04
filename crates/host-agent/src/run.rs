@@ -514,6 +514,7 @@ impl RunDir {
         waited: slot.waited,
         cleaned: slot.cleaned,
         missed: slot.missed.map(|missed| missed.name().to_owned()),
+        yielded_idle_ms: slot.yielded_idle_ms,
       }),
       repo: Some(home.expand(&spec.repo).display().to_string()),
       run: spec.run,

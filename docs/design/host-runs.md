@@ -121,15 +121,39 @@ slots per repository (`branchdeck.hostSlots`, 4 by default) as plain `ready` lea
   `branchdeck.hostSlotIdleClean` (6 hours by default): then the keeper applies the repository's clean rules. A process
   older than the lend quarantines the slot.
 - **A pin of a lease** (`[host] pin = true`, opt-in per repository; `RunSpec::pin`): the first run of a lease pins an
-  idle slot to its checkout, each later run of the lease waits for that slot alone and says which of its runs holds it,
-  and a run of another checkout never takes it, so a series keeps one warm tree for its edit-loop tests and its gate.
-  On the Studio, 7 days to 2026-12-01, 236 of 534 accio runs found the slot of their checkout taken by another one, and
-  only 47.8 % ran warm. A pin lives while its slot is lent and 6 h after its last run, and the end of its lease unpins
+  idle slot to its checkout, and each later run of the lease waits for that slot alone and says which of its runs holds
+  it, so a series keeps one warm tree for its edit-loop tests and its gate. On the Studio, 7 days to 2026-12-01, 236 of
+  534 accio runs found the slot of their checkout taken by another one, and only 47.8 % ran warm.
+- **A pin is a preference, not a reserve**: a run without a pin of its own takes an idle unpinned slot as before (the
+  one of its affinity, else the one used longest ago), and when none is left the idle pinned slot whose pin was used
+  longest ago (`SlotChoice::Yielded`), unless a queued run of that pin waits for it (`pin_waits`) or it is the pin of
+  the run's own checkout (a `--no-pin` run of the lease). The old pin goes before the run pins the slot, so a pinning run
+  pins it to its own lease and the give-back of a run that pins nothing refreshes no pin; a lent slot never yields. The
+  first rule, of 2026-12-01, let no run of another checkout take a pinned slot: the night of 2026-12-04 an accio smoke
+  of a checkout without a pin took the heavy turn, waited 1 h for a slot and ended `slot_timeout: … 0 of 8 lent (), 0
+  run(s) ahead`, all 8 accio slots idle under the pins of 8 other leases, and no heavy run was admitted while it held
+  the turn; the week to 2026-12-03 had 3 more (3 h of a held turn). A pin lives 6 h after its last run, and the accio
+  checkouts with a run in the last 6 h were 10 (p50), 18 (p90) and 21 (max) against 8 slots, above 8 in 93 of 168
+  hours; a fill could not add a slot (129 GiB free, it needed 220). So the pins are the warm trees of the leases used
+  most recently: with more live series than slots the one idle longest loses its tree, and its next run pins another
+  slot, cold. No minimal age of a pin before it yields: the gaps between the runs of one accio checkout have no
+  threshold (34 % within 5 min, 49 % within 20 min, 64 % within 1 h, 84 % within 6 h), and the order by the last run
+  keeps the most active series; `brd-host stats` gives the median idle time of the pins taken, and a median of minutes
+  would say that they thrash. Two costs are taken on purpose: a run of the pin that waits for the heavy turn or a
+  measurement has not asked for its slot yet, so its pin may yield meanwhile, as reserving it would bring back the wait
+  of 12-04, a holder of the turn waiting for a slot kept for a run that waits for the turn; and `position` counts the
+  runs ahead as if each could take the same slots, so a `--no-pin` run of the lease of the only idle pin, ahead in the
+  queue, holds back the run behind it until a slot is given back, as before. A waiting run names the idle pinned slots
+  it cannot take and why (`Queued::held`), so its line no longer says only `0 of 8 lent`.
+- **The turn comes before the lend, still**: one admission of the cores and the slot together was not built. In the
+  week to 2026-12-03 the heavy accio runs waited 3.6 h for a slot in 14 runs, 3 h of it the three `slot_timeout` that
+  the preference ends, the heavy idea-1 runs 0.1 h, and in the last 140 runs the only heavy run that waited a minute for
+  a slot was the timeout; the lend is a pure function of the table, which its unit tests cover. A pin lives while its slot is lent and 6 h after its last run, and the end of its lease unpins
   it (`cancel-unfinished`, `Request::Unpin`). The slot of a live pin is hot: the idle clean leaves it, and a relief
   takes it only below half of `branchdeck.leaseMinFree`. A fill keeps the live pins and one slot beside them, up to
   `branchdeck.hostSlotsMax` and never past the limit of a shrink, while the volume keeps `branchdeck.hostSlotReserve` (60 GiB) beside the minimum for each
-  new slot. `--no-pin` runs in another slot, cold. A run of a pin waits behind its own gate, as a focused test of a
-  newer commit in that tree would undo the warm state of the gate.
+  new slot. `--no-pin` runs in another slot, cold, never in the pin of its own lease. A run of a pin waits behind its
+  own gate, as a focused test of a newer commit in that tree would undo the warm state of the gate.
 - The keeper fills, cleans and shrinks the slots. Nothing on the client keeps or returns a slot.
 
 The lend table, the give-back, the clean and the shrink are in "Host slots" of
@@ -578,7 +602,9 @@ agent keeps a line of each ended run, and `brd-host stats` sums them on the host
   much of its build, so `branchdeck.hostSlots` needs, per command, the share of runs that got a warm slot of their
   checkout, what the others took, and why they missed it. The slot was named only by the line `running in <slot> (slot
   <n>)` of the log, which a forget cuts. The lend knows most of it as it chooses (`host_slots::Lend`): `choice` is
-  `affinity` for the idle slot whose last lend had the affinity, else `idle`, the one used longest ago, and `waited`
+  `affinity` for the idle slot whose last lend had the affinity, else `idle`, the one used longest ago, else `yielded`,
+  the idle slot of the pin of another lease used longest ago (with `yielded_idle_ms`, and `pinned` for a run that got
+  or kept a pin), and `waited`
   says that the ticket of the run was in the queue of the slots before the call that lent, whatever kept it there (busy
   slots, runs before it, a fill, an upgrade of git; the phase `slot` has the time); a lend after a wait chooses by the
   same rule, so a waiting run can still get its own slot, and the two are kept apart.

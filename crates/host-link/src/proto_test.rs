@@ -224,6 +224,7 @@ fn the_end_and_the_forget_of_a_run_info_are_optional_fields_within_the_schema() 
       waited: true,
       cleaned: true,
       missed: None,
+      yielded_idle_ms: None,
     }),
     ..superseded
   };

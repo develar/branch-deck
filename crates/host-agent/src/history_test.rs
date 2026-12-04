@@ -115,6 +115,8 @@ fn a_run_leaves_its_line_in_the_month_of_its_end_as_its_directory_goes() {
     waited: true,
     cleaned: false,
     missed: Some(SlotMiss::Lent),
+    pinned: false,
+    yielded_idle_ms: None,
   };
   run.write_slot(slot).expect("the slot");
   let output = "{\"stream\":\"stdout\",\"text\":\"ok\"}\n";

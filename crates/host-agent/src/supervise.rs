@@ -340,6 +340,8 @@ fn steps(context: &Context<'_>, stop: &dyn Fn() -> bool, held: &mut Held) -> Res
       waited: lent.waited,
       cleaned: lent.cleaned,
       missed: lent.missed,
+      pinned: lent.pinned,
+      yielded_idle_ms: lent.yielded.as_ref().map(|pin| pin.idle_ms),
     };
     if let Err(error) = run.write_slot(record) {
       supervisor(&format!("cannot write the slot of the run {}: {error}", spec.run));

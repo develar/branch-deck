@@ -247,9 +247,17 @@ pub struct SlotRecord {
   /// The files of the slot were cleaned since its last run gave it back (`host_slots::Lend::cleaned`)
   #[serde(default, skip_serializing_if = "is_false")]
   pub cleaned: bool,
-  /// Why the lend of `SlotChoice::Idle` found no idle slot of the affinity (`host_slots::Lend::missed`)
+  /// Why the lend of `SlotChoice::Idle` or `SlotChoice::Yielded` found no idle slot of the affinity
+  /// (`host_slots::Lend::missed`)
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub missed: Option<SlotMiss>,
+  /// The run got or kept a pin of its lease (`host_slots::Lend::pinned`); a supervisor before it writes none
+  #[serde(default, skip_serializing_if = "is_false")]
+  pub pinned: bool,
+  /// How long the pin of another lease that the lend took was idle (`SlotChoice::Yielded`,
+  /// `host_slots::YieldedPin::idle_ms`)
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub yielded_idle_ms: Option<u64>,
 }
 
 /// What a heavy run needs of the host, as the heavy turn counts it (`host_turn::Need`)
@@ -614,6 +622,12 @@ pub struct SlotStats {
   /// The others by why they missed the slot of their affinity
   #[serde(default)]
   pub misses: MissTotals,
+  /// Of the others, the runs that took the idle slot of a pin of another lease (`SlotChoice::Yielded`), and the median
+  /// time that pin was idle: below minutes, the pins take each other's trees
+  #[serde(default, skip_serializing_if = "is_zero")]
+  pub yielded: u32,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub yielded_idle_ms: Option<u64>,
   /// The [`TOP_SLOT_COMMANDS`] commands of the repository with the most runs, by their key
   #[serde(default, skip_serializing_if = "Vec::is_empty")]
   pub commands: Vec<SlotCommandStats>,
@@ -761,6 +775,12 @@ impl SlotStats {
     let mut line = format!("  slots of {}: {} run(s) with a slot: {}", self.repo, self.runs, parts.join(", "));
     if self.waited > 0 {
       let _ = write!(line, "; {} waited in the queue of the slots", self.waited);
+    }
+    if self.yielded > 0 {
+      let _ = write!(line, "; {} took the idle slot of a pin of another lease", self.yielded);
+      if let Some(idle) = self.yielded_idle_ms {
+        let _ = write!(line, ", idle p50 {}", hours(idle));
+      }
     }
     let mut lines = vec![line];
     for command in &self.commands {
@@ -959,6 +979,12 @@ fn slot_stats(lines: &[&HistoryLine]) -> Vec<SlotStats> {
         cleaned: count(runs.iter().filter(|(_, slot)| hit(slot) && slot.cleaned).count()),
         waited: count(runs.iter().filter(|(_, slot)| slot.waited).count()),
         misses,
+        yielded: count(runs.iter().filter(|(_, slot)| slot.choice == SlotChoice::Yielded).count()),
+        yielded_idle_ms: {
+          let mut idle: Vec<u64> = runs.iter().filter_map(|(_, slot)| slot.yielded_idle_ms).collect();
+          idle.sort_unstable();
+          nearest_rank(&idle, 50)
+        },
         commands,
         other_commands,
       }

@@ -521,6 +521,8 @@ fn slot(choice: SlotChoice) -> SlotRecord {
     waited: false,
     cleaned: false,
     missed: (choice == SlotChoice::Idle).then_some(SlotMiss::NoSlot),
+    pinned: false,
+    yielded_idle_ms: None,
   }
 }
 
@@ -709,6 +711,39 @@ fn the_summary_counts_per_repository_the_runs_that_got_the_slot_of_their_affinit
     "the slot of a line"
   );
   assert!(aggregate(&lines[15..], &[], NOV_24, NOV_24 + DAY, 1).slots.is_empty(), "no line names its slot");
+}
+
+/// The runs that took the idle slot of a pin of another lease count as yields of their repository, with the median time
+/// that the pins they took were idle, and the line says both; a yield is a miss of the slot of the affinity, by its cause
+#[test]
+fn the_summary_counts_the_runs_that_took_the_idle_slot_of_a_pin() {
+  let yielded = |idle_ms: u64| SlotRecord {
+    missed: Some(SlotMiss::NoSlot),
+    pinned: true,
+    yielded_idle_ms: Some(idle_ms),
+    ..slot(SlotChoice::Yielded)
+  };
+  let lines = [
+    lent("01", IDEA, BUILD, slot(SlotChoice::Affinity), MIN),
+    lent("02", IDEA, BUILD, yielded(40 * MIN), MIN),
+    lent("03", IDEA, BUILD, yielded(2 * MIN), MIN),
+    lent("04", IDEA, BUILD, yielded(3 * 60 * MIN), MIN),
+  ];
+  let report = aggregate(&lines, &[], NOV_24, NOV_24 + DAY, 1);
+  let slots = &report.slots[0];
+  assert_eq!((slots.yielded, slots.yielded_idle_ms, slots.misses.taken), (3, Some(40 * MIN), 3));
+  assert!(
+    report.lines("studio").contains(
+      &"  slots of /Users/u/idea-1: 4 run(s) with a slot: 1 warm on the slot of their checkout (25 %), 3 on another slot (3 whose slot another checkout took since); 3 took the idle slot of a pin of another lease, idle p50 40 min"
+        .to_owned()
+    ),
+    "{:#?}",
+    report.lines("studio")
+  );
+  assert_eq!(
+    serde_json::to_value(lines[1].slot).unwrap(),
+    serde_json::json!({"n": 1, "choice": "yielded", "missed": "no_slot", "pinned": true, "yielded_idle_ms": 40 * MIN})
+  );
 }
 
 /// The lends of a repository name its `TOP_SLOT_COMMANDS` commands with the most runs, and the rest in one entry

@@ -13,7 +13,7 @@ use std::time::Duration;
 use sync_utils::cores::Cores;
 
 /// The queue line of the run `run` that waited `waited` for a host slot: "run 1792-81 waits 60 s: 2 runs ahead, 4 slots,
-/// lent to run-a (1), run-b (2), 1 in quarantine"
+/// lent to run-a (1), run-b (2), 1 in quarantine", and the idle pinned slots it could not take ([`held_text`])
 pub fn queue_line(run: &str, queued: &Queued, waited: Duration) -> String {
   if let Some(pinned) = &queued.pinned {
     return format!(
@@ -32,12 +32,30 @@ pub fn queue_line(run: &str, queued: &Queued, waited: Duration) -> String {
     .as_ref()
     .map_or_else(String::new, |command| format!(", git is upgrading (`{command}`)"));
   format!(
-    "run {run} waits {} s: {} runs ahead, {} slots, lent to {}{quarantined}{upgrading}",
+    "run {run} waits {} s: {} runs ahead, {} slots, lent to {}{quarantined}{upgrading}{}",
     waited.as_secs(),
     queued.ahead,
     queued.slots,
-    if lent.is_empty() { "none".to_string() } else { lent.join(", ") }
+    if lent.is_empty() { "none".to_string() } else { lent.join(", ") },
+    held_text(&queued.held)
   )
+}
+
+/// The idle pinned slots that a queued run could not take, and why: "; idle but pinned: slot 3 to the lease agent-b,
+/// whose queued run 1792-81 waits for it; slot 5 to the lease of this run, which asked for no pin"; empty for none
+pub fn held_text(held: &[crate::host_slots::HeldPin]) -> String {
+  let held: Vec<String> = held
+    .iter()
+    .map(|pin| match &pin.why {
+      crate::host_slots::PinHold::Awaited { run } => format!("slot {} to {}, whose queued run {run} waits for it", pin.n, pin.by),
+      crate::host_slots::PinHold::OwnLease => format!("slot {} to the lease of this run, which asked for no pin", pin.n),
+    })
+    .collect();
+  if held.is_empty() {
+    String::new()
+  } else {
+    format!("; idle but pinned: {}", held.join("; "))
+  }
 }
 
 /// Why a run of a pin waits, at `now_ms`: `waits for slot 3 of accio, pinned to this lease, which its run 1792-81 holds

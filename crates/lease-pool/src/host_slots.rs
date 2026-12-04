@@ -22,10 +22,12 @@
 //! clean rules with keep 0, then their Bazel output bases, used longest ago first.
 //!
 //! A slot can be pinned to the checkout of a lease of a client (`Pin`, `LendRequest::pin`, `[host] pin = true` of the
-//! repository): the first run of the checkout that asks for a pin takes an idle unpinned slot and pins it, each later
-//! one waits for that slot alone, and a run of another checkout never takes it, so one series keeps one warm tree. A
-//! pin lives while its slot is lent and for [`PIN_TTL`] (6 hours) after its last run gave it back, or until its client
-//! unpins it at the end of its lease (`unpin`). A slot of a live pin is hot: the idle clean never touches it, and a
+//! repository): the first run of the checkout that asks for a pin takes an idle slot and pins it, and each later one
+//! waits for that slot alone, so one series keeps one warm tree. A pin is a preference, not a reserve: a run of another
+//! checkout that finds no idle unpinned slot takes the idle pinned slot whose pin was used longest ago, unless a queued
+//! run of the pin waits for it, and the pin goes (`SlotChoice::Yielded`). A pin lives while its slot is lent and for
+//! [`PIN_TTL`] (6 hours) after its last run gave it back, or until its client unpins it at the end of its lease
+//! (`unpin`). A slot of a live pin is hot: the idle clean never touches it, and a
 //! relief takes it only below half of `branchdeck.leaseMinFree`. A fill keeps one unpinned slot beside the pins, up to
 //! `branchdeck.hostSlotsMax`, while the volume keeps room for it (`fill`).
 
@@ -503,11 +505,24 @@ pub struct Lend {
   /// The files of the slot were cleaned since its last run gave it back (`clean_core`: the clean after a run, the idle
   /// clean, a relief, which may also drop its output bases and stop its Bazel servers): its ignored files are of no run
   pub cleaned: bool,
-  /// Why a lend of `SlotChoice::Idle` found no idle slot of the affinity, as the table shows it at the lend; `None` for
-  /// a hit and a repeat
+  /// Why a lend of `SlotChoice::Idle` or `SlotChoice::Yielded` found no idle slot of the affinity, as the table shows
+  /// it at the lend; `None` for a hit and a repeat
   pub missed: Option<SlotMiss>,
   /// The slot is pinned to the checkout of the run: by this lend, or by an earlier run of its pin
   pub pinned: bool,
+  /// The pin of another lease that this lend took (`SlotChoice::Yielded`); `None` for every other choice
+  pub yielded: Option<YieldedPin>,
+}
+
+/// The pin of another lease that a lend took, as no idle unpinned slot was left (`Lend::yielded`)
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct YieldedPin {
+  /// Who asked for it, as the client names its lease
+  pub by: String,
+  /// The affinity of its checkout
+  pub affinity: String,
+  /// How long its slot was idle: from the last run of the pin to the lend
+  pub idle_ms: u64,
 }
 
 /// Why a lend found no idle slot whose last lend had the affinity of the run. The table keeps only the last affinity of
@@ -542,6 +557,9 @@ pub enum SlotChoice {
   Affinity,
   /// Another idle slot, the one used longest ago: another affinity used it last, or no run did
   Idle,
+  /// No idle slot without a pin was left: the idle slot whose pin of another lease was used longest ago, which no queued
+  /// run of the pin waited for; the lend took the pin away
+  Yielded,
   /// A choice of a later build, so its line still counts
   #[serde(other)]
   Other,
@@ -565,6 +583,7 @@ impl SlotChoice {
     match self {
       Self::Affinity => "affinity",
       Self::Idle => "idle",
+      Self::Yielded => "yielded",
       Self::Other => "other",
     }
   }
@@ -585,6 +604,26 @@ pub struct Queued {
   pub git_upgrading: Option<String>,
   /// The slot of the pin of the run that it waits for, and the run that has it; `None` for a run without a pin
   pub pinned: Option<PinnedWait>,
+  /// The idle pinned slots that a run without a pin of its own could not take, and why
+  pub held: Vec<HeldPin>,
+}
+
+/// An idle pinned slot that a queued run could not take (`Queued::held`)
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HeldPin {
+  pub n: u32,
+  /// Who asked for the pin, as the client names its lease
+  pub by: String,
+  pub why: PinHold,
+}
+
+/// Why a run could not take an idle pinned slot
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PinHold {
+  /// A queued run of the pin waits for it
+  Awaited { run: String },
+  /// It is the pin of the lease of this run, which asked for no pin (`--no-pin`): it runs in another slot
+  OwnLease,
 }
 
 /// The slot of its pin that a queued run waits for (`Queued::pinned`)
@@ -599,8 +638,9 @@ pub struct PinnedWait {
 /// Lend a slot to the run of `request`, or put it in the queue. Under the lock of the table, without git: the tickets of
 /// gone processes leave the queue; a run that has a slot gets it again (a repeat is safe); the run's ticket joins the
 /// queue; a run gets an idle slot whose lease `leases.json` still holds as `ready` when fewer runs wait before it than
-/// there are such slots: the slot its affinity used last first, else the one used longest ago, and the lend says which
-/// (`Lend::choice`), whether its ticket waited in the queue before this call (`Lend::waited`) and whether a clean came
+/// there are such slots: the slot its affinity used last first, else the one used longest ago; a run without a pin of
+/// its own that finds no such slot takes the idle pinned slot whose pin was used longest ago, unless a queued run of the
+/// pin waits for it or it is the pin of its own checkout, and the pin goes. The lend says which (`Lend::choice`), whether its ticket waited in the queue before this call (`Lend::waited`) and whether a clean came
 /// since the last run of the slot (`Lend::cleaned`). An abandoned lend is not
 /// lent again: `reclaim` or a waiting lend (`lend_waiting`) gives it back first, since its run may have left processes
 /// and changes in it. While a live
@@ -638,6 +678,7 @@ pub fn lend(params: &HostSlotsParams<'_>, request: &LendRequest<'_>) -> Result<L
         cleaned: false,
         missed: None,
         pinned: slot.pin.is_some(),
+        yielded: None,
       }));
     }
     let now = now_ms();
@@ -664,29 +705,66 @@ pub fn lend(params: &HostSlotsParams<'_>, request: &LendRequest<'_>) -> Result<L
     let pinning = request.pin.zip(request.affinity);
     let own_pin = pinning.and_then(|(_, affinity)| table.slots.iter().position(|slot| slot.pin.as_ref().is_some_and(|pin| pin.affinity == affinity)));
     let is_ready = |slot: &HostSlot| slot.state == HostState::Idle && ready.contains(&slot.lease_id);
+    let mut held = Vec::new();
     let chosen = if let Some(index) = own_pin {
       // the slot of the pin, whatever waits before it, and no other
       table.pin_waits.insert(request.run.to_string(), table.slots[index].n);
       (git_upgrading.is_none() && is_ready(&table.slots[index])).then_some((index, SlotChoice::Affinity, None))
     } else {
-      // an idle slot that no live pin holds, in the order of the queue
+      // an idle slot that no live pin holds, in the order of the queue; else an idle pinned slot that no queued run of its
+      // pin waits for, of another checkout, the pin used longest ago first. A wait of the run for a pin that went is over
+      table.pin_waits.remove(request.run);
       let idle: Vec<usize> = (0..table.slots.len())
         .filter(|&index| is_ready(&table.slots[index]) && table.slots[index].pin.is_none())
         .collect();
-      (git_upgrading.is_none() && idle.len() > position).then(|| {
+      let mut yielding = Vec::new();
+      for (index, slot) in table.slots.iter().enumerate().filter(|(_, slot)| is_ready(slot)) {
+        let Some(pin) = &slot.pin else { continue };
+        let why = if let Some((run, _)) = table.pin_waits.iter().find(|(_, n)| **n == slot.n) {
+          PinHold::Awaited { run: run.clone() }
+        } else if request.affinity == Some(pin.affinity.as_str()) {
+          PinHold::OwnLease
+        } else {
+          yielding.push(index);
+          continue;
+        };
+        held.push(HeldPin {
+          n: slot.n,
+          by: pin.by.clone(),
+          why,
+        });
+      }
+      (git_upgrading.is_none() && idle.len() + yielding.len() > position).then(|| {
         let affine = |index: &&usize| request.affinity.is_some() && table.slots[**index].affinity.as_deref() == request.affinity;
-        match idle.iter().find(affine) {
-          Some(&index) => (index, SlotChoice::Affinity, None),
-          None => (
-            idle.iter().min_by_key(|&&index| table.slots[index].used).copied().unwrap_or(idle[0]),
-            SlotChoice::Idle,
-            Some(miss_of(&table.slots, request.affinity)),
-          ),
+        let missed = Some(miss_of(&table.slots, request.affinity));
+        if idle.len() > position {
+          match idle.iter().find(affine) {
+            Some(&index) => (index, SlotChoice::Affinity, None),
+            None => (
+              idle.iter().min_by_key(|&&index| table.slots[index].used).copied().unwrap_or(idle[0]),
+              SlotChoice::Idle,
+              missed,
+            ),
+          }
+        } else {
+          let last = |index: &usize| table.slots[*index].pin.as_ref().map_or(0, |pin| pin.last_ms);
+          (yielding.iter().copied().min_by_key(last).unwrap_or(yielding[0]), SlotChoice::Yielded, missed)
         }
       })
     };
     if let Some((index, choice, missed)) = chosen {
       let slot = &mut table.slots[index];
+      // the pin of another lease goes before this run pins its own: else a pinning run would refresh it, and the give-back
+      // of a run that pins nothing would too
+      let yielded = if choice == SlotChoice::Yielded {
+        slot.pin.take().map(|pin| YieldedPin {
+          idle_ms: now.saturating_sub(pin.last_ms),
+          by: pin.by,
+          affinity: pin.affinity,
+        })
+      } else {
+        None
+      };
       let last_used_by_affinity = slot.used.filter(|_| request.affinity.is_some() && slot.affinity.as_deref() == request.affinity);
       // a give-back sets `returned`, a clean takes it away; a give-back of a build before `returned` left none, and then
       // only a clean after the last lend counts (`cleaned_at` is in seconds, so one in the second of the lend counts)
@@ -722,6 +800,7 @@ pub fn lend(params: &HostSlotsParams<'_>, request: &LendRequest<'_>) -> Result<L
         cleaned,
         missed,
         pinned,
+        yielded,
       };
       table.queue.remove(at);
       table.pin_waits.remove(request.run);
@@ -759,6 +838,7 @@ pub fn lend(params: &HostSlotsParams<'_>, request: &LendRequest<'_>) -> Result<L
         .collect(),
       git_upgrading,
       pinned,
+      held,
     }))
   })
 }

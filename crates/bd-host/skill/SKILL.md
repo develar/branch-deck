@@ -311,8 +311,8 @@ command that follows the run.
 The host keeps a fixed set of warm slots per repository (`branchdeck.hostSlots` of its git config, 4 by default). Each
 run borrows one for that run only. A run gets the slot that its affinity used last, else the one used longest ago,
 else it waits in a queue with one line a minute; `brd-host runs --json` names the `repo` of each run and its `slot`
-(`n`, `choice` `affinity` or `idle`, `waited`, `cleaned` when a clean emptied it since, `missed` why an `idle` run
-missed the slot of its checkout). After an hour it refuses with `slot_timeout`. A host that keeps no slot for the repository (`branchdeck.hostSlots` 0, or a last `brd-host slots --local --shrink 0`) refuses the run at
+(`n`, `choice` `affinity`, `idle` or `yielded` (the idle slot of the pin of another lease), `waited`, `cleaned` when a
+clean emptied it since, `missed` why an `idle` or `yielded` run missed the slot of its checkout). After an hour it refuses with `slot_timeout`. A host that keeps no slot for the repository (`branchdeck.hostSlots` 0, or a last `brd-host slots --local --shrink 0`) refuses the run at
 once with `no_slots`, and a set does not choose it; the message names the command that raises the limit, which is the
 user's to run. At the end of each run
 the slot comes back: the processes of the run stop, and its changes go. The ignored files stay as the warm cache, until
@@ -320,11 +320,13 @@ the slot has been idle 6 hours (`branchdeck.hostSlotIdleClean`): then the keeper
 nothing keeps or returns a slot by hand.
 
 In a repository of `pin = true` in `[host]` (accio) each run of a lease pins one slot of the host to its checkout:
-every later run of the lease, the gate and each focused `cargo nextest -p X` alike, runs in that one warm tree, and no
-other checkout takes it. A run waits while another run of its lease, such as its gate, holds the slot, and says
+every later run of the lease, the gate and each focused `cargo nextest -p X` alike, runs in that one warm tree. The pin
+is a preference: a run of another checkout that finds no idle slot without a pin takes the idle pinned slot used
+longest ago, and the next run of that lease pins another slot, cold (its log says whose pin a run took). A run waits while another run of its lease, such as its gate, holds the slot, and says
 `waits for slot <n> of <repo>, pinned to this lease, which its run <run> holds for <time>`: that is the rule, one series
 in one tree, never a reason to cancel. `--no-pin` runs it in another slot, cold. The end of the lease unpins the slot,
-and a pin lapses 6 h after its last run. `brd-host slots <host>` names each pin. The agent does the lend and the git of the host in process, so the host needs
+and a pin lapses 6 h after its last run. `brd-host slots <host>` names each pin; a wait line names the idle pinned slots
+that the run cannot take and why. The agent does the lend and the git of the host in process, so the host needs
 no `brd` binary.
 
 ## Move commits, not trees

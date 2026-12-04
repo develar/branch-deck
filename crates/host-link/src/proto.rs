@@ -95,7 +95,7 @@ pub mod feature {
   /// connection of `Request::Runs` every 5 s
   pub const WATCH: &str = "watch";
   /// `RunSpec::pin` and `Request::Unpin`: a slot of the host pinned to the checkout of a lease, which its runs wait for
-  /// and no other checkout takes, and `pin` of `[host]`
+  /// and which a run of another checkout takes only when no idle slot without a pin is left, and `pin` of `[host]`
   pub const PIN: &str = "pin";
 }
 
@@ -393,8 +393,9 @@ pub struct RunSpec {
   pub priority: Option<Priority>,
   /// The pin of a slot to the checkout of the run, as the client names its lease (`the lease <holder>`): the run of a
   /// lease of a repository of `pin = true` in `[host]`, without `--no-pin`. The run takes the slot that its checkout
-  /// pinned, waiting for it while another run of the checkout has it, and a run of another checkout never takes it
-  /// (`lease_pool::host_slots::lend`; feature `feature::PIN`, which the client asks of the agent)
+  /// pinned, waiting for it while another run of the checkout has it; a run of another checkout takes it while it is idle
+  /// only when no idle slot without a pin is left, and the pin goes (`lease_pool::host_slots::lend`; feature
+  /// `feature::PIN`, which the client asks of the agent)
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub pin: Option<String>,
 }
@@ -630,7 +631,8 @@ pub struct RunSlot {
   pub n: u32,
   /// How the lend chose it among the idle slots, by name, so a choice of a later build reads too: `affinity`, the slot
   /// that the affinity of the run used last; `idle`, the one used longest ago, which another affinity used last or no
-  /// run did
+  /// run did; `yielded`, no idle slot without a pin was left, and the lend took the idle slot of the pin of another
+  /// lease used longest ago
   pub choice: String,
   /// The lend came after a wait in the queue of the slots, of any cause: busy slots, runs before it, a fill, an upgrade
   /// of git. It chose by the same rule then
@@ -640,10 +642,13 @@ pub struct RunSlot {
   /// no run
   #[serde(default, skip_serializing_if = "is_false")]
   pub cleaned: bool,
-  /// Why a lend of `idle` found no idle slot of the affinity, by name: `no_slot`, no slot had the affinity last;
-  /// `lent`, its slot was lent to another run of the same checkout; `unavailable`, its slot was not ready for a run
+  /// Why a lend of `idle` or `yielded` found no idle slot of the affinity, by name: `no_slot`, no slot had the affinity
+  /// last; `lent`, its slot was lent to another run of the same checkout; `unavailable`, its slot was not ready for a run
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub missed: Option<String>,
+  /// How long the pin that a lend of `yielded` took was idle, in milliseconds
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub yielded_idle_ms: Option<u64>,
 }
 
 /// The cores that the command of a run used: its CPU time over its wall time, and the most of one sample

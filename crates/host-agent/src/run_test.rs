@@ -159,6 +159,8 @@ fn a_forgotten_run_keeps_its_end_and_its_log_and_its_files_go() {
       waited: false,
       cleaned: false,
       missed: Some(lease_pool::host_slots::SlotMiss::NoSlot),
+      pinned: false,
+      yielded_idle_ms: None,
     })
     .expect("the slot");
   let log = EventLog::open(&run.events_path()).expect("opened");
@@ -189,7 +191,8 @@ fn a_forgotten_run_keeps_its_end_and_its_log_and_its_files_go() {
         choice: "idle".to_owned(),
         waited: false,
         cleaned: false,
-        missed: Some("no_slot".to_owned())
+        missed: Some("no_slot".to_owned()),
+        yielded_idle_ms: None,
       })
     )
   );

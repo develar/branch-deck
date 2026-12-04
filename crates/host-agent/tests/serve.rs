@@ -533,6 +533,7 @@ fn serve_answers_a_run_on_the_loopback_with_a_real_pool() {
     waited: false,
     cleaned: false,
     missed: None,
+    yielded_idle_ms: None,
   };
   assert_eq!(runs[0].slot, Some(at_once), "the slot of the last run of the checkout, idle again");
 }
@@ -747,6 +748,34 @@ fn the_runs_of_a_pin_wait_for_its_one_slot_and_another_checkout_takes_the_other(
   };
   assert_eq!(slot_of("6-2"), slot_of("6-1"), "the runs of the pin ran in one slot");
   assert_ne!(slot_of("6-3"), slot_of("6-1"));
+}
+
+/// A pin is a preference: on a host of one slot, a run of another checkout takes the idle slot of the pin of a lease
+/// that ended its run, says whose pin it took, and its record names the choice `yielded`
+#[test]
+fn a_run_of_another_checkout_takes_the_idle_slot_of_a_pin_and_says_so() {
+  let world = World::new(1, &[]);
+  let agent = world.serve();
+  agent.start(RunSpec {
+    pin: Some("the lease agent-a".to_owned()),
+    ..world.spec("7-1", "exit 0")
+  });
+  assert_eq!(agent.follow("7-1").end, Reply::Exit { code: 0 }, "{}", agent.dump("7-1"));
+  eventually("the slot is idle again", || agent.slots()["slots"][0]["state"]["kind"] == "idle");
+  assert!(agent.slots()["slots"][0]["pin"].is_object(), "the run of the lease pinned the slot");
+  agent.start(RunSpec {
+    affinity: "checkout-ba9876543210".to_owned(),
+    ..world.spec("7-2", "exit 0")
+  });
+  assert_eq!(agent.follow("7-2").end, Reply::Exit { code: 0 }, "{}", agent.dump("7-2"));
+  let said = events(&world, "7-2");
+  assert!(said.contains(", the idle slot of the pin of the lease agent-a ("), "{said}");
+  let Reply::Runs { runs, .. } = agent.reply(&Request::Runs { run: Some("7-2".to_owned()) }) else {
+    panic!("no runs");
+  };
+  let slot = runs[0].slot.as_ref().map(|slot| (slot.choice.as_str(), slot.yielded_idle_ms.is_some()));
+  assert_eq!(slot, Some(("yielded", true)));
+  assert!(agent.slots()["slots"][0]["pin"].is_null(), "the pin went with the slot");
 }
 
 #[test]
