@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.39.2](https://github.com/develar/branch-deck/compare/v1.39.1...v1.39.2) (2026-12-05)
+
+
+### Bug Fixes
+
+* **bd:** the frontmatter of the skill is YAML a strict parser reads, its description a quoted string ([5971074](https://github.com/develar/branch-deck/commit/5971074ba23081bbbbb23238075e4a5cf2ddc1c0)), closes [#287](https://github.com/develar/branch-deck/issues/287)
+
 ## [1.39.1](https://github.com/develar/branch-deck/compare/v1.39.0...v1.39.1) (2026-12-05)
 
 
