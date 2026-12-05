@@ -939,6 +939,24 @@ export function startStepBlocker(step: BranchNextStep, mode: "rebaseAutosquash" 
   return skipsApprovals ? step.subjectBlocker : step.safePushBlocker
 }
 
+/** How the step holds a start back (`startStepHold`): a refusal it says, or a fact it waits for */
+export interface StartStepHold {
+  /** Why the step refuses the start (`startStepBlocker`); null: it doesn't */
+  readonly refuses: string | null
+  /** What the step waits for before it decides ("Waits for the answer of Patronus"); null: it waits for nothing */
+  readonly waits: string | null
+}
+
+/**
+ * `startStepBlocker` split by what it is: a step that waits for a fact (row 0, `waitsFor`) with no reason of the subject
+ * and nothing running on the row holds the start back only until the fact came, a wait, never a refusal, as each fact
+ * without an answer is to the plan of the start; any other blocker refuses
+ */
+export function startStepHold(step: BranchNextStep, mode: "rebaseAutosquash" | "dryRun", skipsApprovals: boolean): StartStepHold {
+  const blocker = startStepBlocker(step, mode, skipsApprovals)
+  return blocker !== null && step.waitsFor !== null && step.subjectBlocker === null ? { refuses: null, waits: blocker } : { refuses: blocker, waits: null }
+}
+
 /** The step of a subject the view has none of yet (no row): no slot, nothing to say against a start, which decides itself */
 export const NO_NEXT_STEP: BranchNextStep = {
   kind: "hidden",

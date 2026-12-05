@@ -921,7 +921,8 @@ log of the fake). No test answers a remote write in the page: the registry test 
   answers meanwhile), `modules` (the modules of a review plan at its head and its base, `SymbolIndex::modules` of the
   fixture index, held the same way: the plan of git shows meanwhile), `hostDisks` (the
   reports of the hosts of `brd-host`, `TestHost::host_disks`: Disk Usage shows the progress of the walk of this Mac until
-  they answer), `sync` (a sync
+  they answer), `stackBranches` (the report of the stack branches a sync of a repository with a remote built, held in
+  the reporter of its session, `StackHoldingReporter`: the rows show meanwhile, the island without its stack branch), `sync` (a sync
   run of the session, held in `TestSessionEnvironment::run_setup` before it reads anything: the session's sync runs
   until the release, so a push that waits for it, `WaitingForSync`, is seen waiting; a page hold of the `sync` command
   never reaches the session; a path "during a sync" presses Sync held with `pressSyncHeld` and ends it with

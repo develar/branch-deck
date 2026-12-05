@@ -44,7 +44,7 @@ import type { LandPrompt } from "@/presenters/land"
 import { acceptedOf, presentLand, startRouteOf } from "@/presenters/land"
 import { formatLandingFix, landingFixOf } from "@/presenters/landing"
 import type { BranchNextStep } from "@/presenters/next-step"
-import { NO_NEXT_STEP, startStepBlocker } from "@/presenters/next-step"
+import { NO_NEXT_STEP, startStepHold } from "@/presenters/next-step"
 import type { FollowingUpdate, LandToast } from "@/presenters/outcome"
 import { describeFollowingUpdate, presentLandOutcome, presentLandRefusal, pushTargetOf } from "@/presenters/outcome"
 import {
@@ -61,7 +61,7 @@ import {
   useLandingRoute,
 } from "@/stores/branch-sync"
 import { requestReveal } from "@/stores/commit-move"
-import { askStartProfiles, getPatronusGitHubRepository, getPushHold, getRobot, getStackPushHold, isPatronusAvailable, patronusStore } from "@/stores/patronus"
+import { askStartProfiles, getPatronusGitHubRepository, getPushHold, getRobot, getStackPushHold, isNotPatronus, patronusStore } from "@/stores/patronus"
 import { askBranchRulesAgain, getPullRequest, getPullRequestListing, getStackPullRequest, pullRequestsStore } from "@/stores/pull-requests"
 import { getRepositorySwitchReason, getSelectedRepositoryPath, isSelectedRepository } from "@/stores/repository"
 import type { ReadinessEntry } from "@/stores/review-readiness"
@@ -324,8 +324,9 @@ export function readSafePush(branchName: string, request: Omit<SafePushRequest, 
   }
   const subject = root === null ? branchName : formatWholeStack(root)
   // a start that skips the approvals (`Plan.approvalsSkippedBy`) is held back by the reasons of the subject
-  // (`subjectBlocker`: a sync, a failure, the robots, …), never by the approvals it goes without, as the click decides it
-  const stepBlocker = startStepBlocker(step, mode, plan?.approvalsSkippedBy != null)
+  // (`subjectBlocker`: a sync, a failure, the robots, …), never by the approvals it goes without, as the click decides it;
+  // a step that waits for a fact is a wait of the start, not a refusal
+  const hold = startStepHold(step, mode, plan?.approvalsSkippedBy != null)
   const route = plan === null ? null : startRouteOf(plan)
   const profile = route?.kind === "api" ? route.profile : null
   const cancel = plan?.effects.find(effect => effect.kind === "cancelRobot")
@@ -345,7 +346,7 @@ export function readSafePush(branchName: string, request: Omit<SafePushRequest, 
     byPush,
     target: getReadinessTarget(),
     plan,
-    prompt: presentLand(plan, { subject, via: request.via, stepBlocker, withoutReview }),
+    prompt: presentLand(plan, { subject, via: request.via, stepBlocker: hold.refuses, stepWait: hold.waits, withoutReview }),
     profiles: plan?.alternatives ?? null,
     profile,
     fromPullRequest: route?.kind === "comment" ? { number: route.number, command: mode === "dryRun" ? "/patronus dry-run" : "/patronus merge" } : null,
@@ -550,9 +551,14 @@ function currentStepOf(branchName: string): BranchNextStep | undefined {
 /**
  * A start of a Safe Push or a Dry Run, asked from any surface: the slot of the row or of the island header, the branch
  * menu, S, the preview, the review window, a toast. What every surface knows refuses it first, as the step says it (an
- * `info` toast), a start another process runs on the row too ("`bd` (pid 4242) runs the Safe Push of auth…"). S opens the popover at once, which reads the facts as they load. A click waits for the facts, its
- * button busy ("Checking…"), and then starts at once when there is nothing to say (`presentLand` of Rust's plan), else opens
- * the popover at the slot of the branch (a hidden row revealed first), or says why it can't start.
+ * `info` toast), a start another process runs on the row too ("`bd` (pid 4242) runs the Safe Push of auth…"). S opens
+ * the popover at once, which reads the facts as they load. A click waits for the facts, its button busy ("Checking…"),
+ * and then starts at once when there is nothing to say (`presentLand` of Rust's plan), else opens the popover at the slot
+ * of the branch (a hidden row revealed first), or says why it can't start. A press is never dropped for a fact still to
+ * come: before the view has a step of the subject (a row or a whole stack a running sync shows), and while its step
+ * waits for a fact (row 0, "Checking…"), the step refuses nothing and Rust's plan decides, which carries the blockers
+ * itself, the press waiting for the step too; the press of the whole stack of an island whose stack branch the running
+ * sync hasn't reported yet waits for it (`placeOnceReported`).
  */
 export async function requestSafePush(branchName: string, request: SafePushRequest): Promise<void> {
   // the start is planned and run in the repository of the click: what it reads meanwhile decides on it, and it starts
@@ -560,8 +566,16 @@ export async function requestSafePush(branchName: string, request: SafePushReque
   const repositoryPath = getSelectedRepositoryPath()
   // the row of the start, the branch, the root for the whole stack: of an island at its header, of a small stack at the
   // root's row
-  const place = startPlaceOf(branchName, request.placement)
+  const place = startPlaceOf(branchName, request.placement) ?? (await placeOnceReported(branchName, request.placement, repositoryPath))
+  if (!isSelectedRepository(repositoryPath)) {
+    notifyError(
+      startFailureTitle(request.mode, formatReadinessSubject(branchName)),
+      getRepositorySwitchReason(repositoryPath) ?? `Another repository opened while the start in ${repositoryName(repositoryPath)} waited`,
+    )
+    return
+  }
   if (place === null) {
+    // no whole stack of the key once the sync reported its stacks: nothing to start
     return
   }
   if (place.subject !== branchName) {
@@ -574,9 +588,11 @@ export async function requestSafePush(branchName: string, request: SafePushReque
   const root = stackRootOfReadinessKey(branchName)
   const branch = getBranch(row)
   const run = getLandRun(branchName)
-  // a start of the row that runs shows in its slot: a second ask has nothing to add
-  // Patronus lands it, or a push of its copy into the target (which asks no Patronus)
-  if (branch === undefined || !(isPatronusAvailable() || landsByPush() || landsByMerge(branchName)) || (run !== null && run.by === null)) {
+  // no row to start (it went with a sync after the press); a start of the row that runs shows in its slot: a second ask
+  // has nothing to add; nothing lands the repository: Patronus answered it doesn't, and it lands by no push of its copy
+  // into the target and no merge of its pull request (which ask no Patronus). Patronus not answered yet holds nothing
+  // back: the plan of the start waits for it
+  if (branch === undefined || (isNotPatronus() && !landsByPush() && !landsByMerge(branchName)) || (run !== null && run.by === null)) {
     return
   }
   const { mode } = request
@@ -585,18 +601,19 @@ export async function requestSafePush(branchName: string, request: SafePushReque
     tellRefusal(branchName, mode, run.by.description, false)
     return
   }
+  // the step refuses at once, as every surface says it (the fast path); before the view has a step of the subject (a
+  // start right after a sync), and while the step waits for a fact, it refuses nothing: Rust's plan of the start
+  // decides, which carries the blockers itself, and the press goes on as every press does, S to the popover that reads
+  // the plan and the step as they load, a click waiting for them ("Checking…")
   const step = root === null ? getBranchNextStep(row) : getStackNextStep(root)?.step
-  if (step == null) {
-    return
-  }
   // a start that skips the approvals (Start Without Review, or the default start whose decision skips them: a profile
   // known to skip the review) is held back by the reasons of the subject on every row (`subjectBlocker`: a sync, a
   // failure, the robots, parked, landed, what runs on the row), never by the approvals it goes without, as its read
   // decides it
   const lands = getLands(branchName)
   const skipsApprovals = request.bypassReview === true || (isDefaultAsk(request) && lands?.safePush.approvalsSkippedBy != null)
-  const blocker = startStepBlocker(step, mode, skipsApprovals)
-  if (blocker !== null) {
+  const blocker = step == null ? null : startStepHold(step, mode, skipsApprovals).refuses
+  if (step != null && blocker !== null) {
     if (mode === "rebaseAutosquash" && step.notice !== null) {
       // a step that waits in the pull request (the approvals, a draft, another base) opens it from the notice
       tellNotice(branchName, step, step.notice, { ...request, placement })
@@ -618,6 +635,20 @@ export async function requestSafePush(branchName: string, request: SafePushReque
     return
   }
   await settleStart(ask, request, landOf(branchName, request), repositoryPath, null)
+}
+
+/**
+ * Where the start of the whole stack of a key shows, once the running sync reported its stack branch: the island of a
+ * stack shows from the first rows of a sync, whether it forks (its stack branch) or is a straight chain (its last
+ * branch) only once the sync built it, so a press meanwhile waits for it, never dropped; null once no sync runs and the
+ * key names no whole stack. Another repository opened ends the wait too, which the caller says
+ */
+async function placeOnceReported(key: string, placement: SafePushPlacement | undefined, repositoryPath: string): Promise<StartPlace | null> {
+  return askUntilSettled(
+    () => Promise.resolve(startPlaceOf(key, placement)),
+    found => found !== null || !branchSyncStore.getState().isSyncing || !isSelectedRepository(repositoryPath),
+    [branchSyncStore, repositorySettingsStore],
+  )
 }
 
 /** The row of a start that shows at its slot (`StartPlace`), revealed first where a collapsed stack or the filter hides it */

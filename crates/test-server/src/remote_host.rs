@@ -76,6 +76,7 @@ const fn patronus_route(answer: HeldAnswer) -> Option<(&'static str, &'static st
     | HeldAnswer::RequestReviewers
     | HeldAnswer::SubmitReview
     | HeldAnswer::Sync
+    | HeldAnswer::StackBranches
     | HeldAnswer::YouTrackConfig
     | HeldAnswer::HostDisks
     | HeldAnswer::StepTests
@@ -188,6 +189,10 @@ pub enum HeldAnswer {
   /// A sync run of the session of the repository (`TestSessionEnvironment::run_setup`, before it reads anything): the
   /// session's sync runs until the release, so what waits for it (a push, `WaitingForSync`) is seen waiting
   Sync,
+  /// The report of a stack branch by a sync of the session (each `SyncEvent::StackBranchUpdate`, `StackHoldingReporter`):
+  /// the sync waits there with its rows shown, the stacks of its islands not built yet (no whole stack, no step of it),
+  /// until the release
+  StackBranches,
   /// The configuration of the fake YouTrack (`GET /api/config`), which names its Hub: the sign-in in the browser asks
   /// it first, so the page is seen while that sign-in starts
   YouTrackConfig,
@@ -228,6 +233,7 @@ const fn github_route(answer: HeldAnswer) -> Option<(&'static str, &'static str)
     | HeldAnswer::CliTools
     | HeldAnswer::Push
     | HeldAnswer::Sync
+    | HeldAnswer::StackBranches
     | HeldAnswer::YouTrackConfig
     | HeldAnswer::HostDisks
     | HeldAnswer::StepTests
@@ -538,6 +544,7 @@ impl RemoteHost {
         | HeldAnswer::AuthStatus
         | HeldAnswer::CliTools
         | HeldAnswer::Sync
+        | HeldAnswer::StackBranches
         | HeldAnswer::HostDisks
         | HeldAnswer::StepTests
         | HeldAnswer::Modules

@@ -27,9 +27,9 @@ export function slotSafePush(page: Page, branchName: string): Locator {
 }
 
 /**
- * S on the row: the popover of its Safe Push, never a start by itself; resolves once its start took the focus (it can
- * start), so Enter starts the robot. Pressed once the facts of its step are in: before them S says what the step waits
- * for (`Checking…`)
+ * S on the row: the popover of its Safe Push, never a start by itself. Pressed once the facts of its step are in, so the
+ * popover it returns says what the start does as it stays, and Enter starts the robot at once; before them the popover
+ * waits for them (`expectSafePushWaitingOnS`)
  */
 export async function openSafePushWithKey(page: Page, branchName: string): Promise<Locator> {
   const row = findBranchRow(page, branchName)
@@ -40,6 +40,21 @@ export async function openSafePushWithKey(page: Page, branchName: string): Promi
   const popover = safePushPopover(page)
   await expect(popover).toBeVisible()
   return popover
+}
+
+/**
+ * S on the row while its step waits for a fact ("Checking…"): the popover of its Safe Push opens at once, saying what the
+ * start waits for (`what`), its start disabled, nothing started; Escape closes it
+ */
+export async function expectSafePushWaitingOnS(page: Page, branchName: string, what: string): Promise<void> {
+  await findBranchRow(page, branchName).focus()
+  await page.keyboard.press("s")
+  const status = safePushPopover(page).getByTestId("safe-push-status")
+  await expect(status).toHaveText(what)
+  await expect(status).toHaveAttribute("data-kind", "wait")
+  await expect(popoverStart(page)).toBeDisabled()
+  await page.keyboard.press("Escape")
+  await expectClosed(safePushPopover(page))
 }
 
 /** "Safe Push With Profile…" of the branch menu: the popover, its profile to choose; once the facts of its step are in */

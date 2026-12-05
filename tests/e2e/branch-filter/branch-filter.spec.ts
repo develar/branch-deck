@@ -9,7 +9,7 @@ import { landingRow, openLandingOverview } from "../helpers/review-status-helper
 import { popoverStart, safePushPopover, slotSafePush } from "../helpers/safe-push-helpers"
 import { runAndWaitForAnswer, runAndWaitForUpdate } from "../helpers/sync-helpers"
 import type { TestRepositoryBuilder } from "../helpers/test-repository"
-import { waitForStepFacts, expectClosed, openTooltip } from "../helpers/wait-helpers"
+import { expectClosed, openTooltip } from "../helpers/wait-helpers"
 
 // the `branch_filter` template: the stack core → api → web with cli forked off core, and seven branches on their own
 const ROW_ORDER = ["deps", "lint", "search", "IJPL-102", "IJPL-101", "ci", "docs", "core", "cli", "api", "web"]
@@ -385,10 +385,8 @@ test.describe("Branch filter", () => {
     await expect(page.locator("[data-slot=toast]", { hasText: "Safe Push of web" })).toHaveAttribute("data-type", "info")
     await expectClosed(safePushPopover(page))
 
-    // S never starts by itself: the popover, its start focused once it can run, which Enter presses; S of a step still
-    // checking says what it waits for, so the test presses it once the step is known, as the user can
-    await waitForStepFacts(findBranchRow(page, "lint").getByTestId("next-step-slot"))
-    await expect(findBranchRow(page, "lint").getByTestId("next-step-slot")).not.toHaveAttribute("data-step", "pending")
+    // S never starts by itself: the popover, its start focused once it can run (the facts of its step in), which Enter
+    // presses
     await focusRow(page, "lint")
     await page.keyboard.press("s")
     await expect(safePushPopover(page)).toBeVisible()

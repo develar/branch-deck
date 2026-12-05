@@ -831,11 +831,19 @@ export function usePatronusAvailable(): boolean {
   })
 }
 
-/** Non-hook variant of `usePatronusAvailable`, for menus built on open */
-export function isPatronusAvailable(): boolean {
+/**
+ * Patronus answered that it doesn't land the selected repository (its push remote is not on Space); false while it
+ * hasn't answered yet: a start asked meanwhile waits for it in its plan
+ */
+export function isNotPatronus(): boolean {
   const key = currentKey()
-  const status = key === null ? undefined : patronusStore.getState().repositories[key]?.availability?.status
-  return status !== undefined && status !== "notPatronus"
+  return key !== null && patronusStore.getState().repositories[key]?.availability?.status === "notPatronus"
+}
+
+/** `isNotPatronus` of a component */
+export function useNotPatronus(): boolean {
+  const key = useRepositoryKey()
+  return useStore(patronusStore, state => state.repositories[key]?.availability?.status === "notPatronus")
 }
 
 /**

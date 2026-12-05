@@ -988,7 +988,7 @@ branch, an operation on the row) MUST outrank it; so does a known landing need (
   [@test] src/presenters/next-step.test.ts (`row 0: words the fact a step waits for and a read that failed, with what helps: a login to copy, a refresh, a restart disabled`, `keeps a stale answer, its action waiting for the new one, and a start reads only a fresh one`)
   [@test] src/stores/patronus.test.ts (`waits for Patronus until the view of the robots it listed first is in, then never again for a change of them`, `takes a failure of Patronus as its answer, and a list of no robot as having its view`, `waits for why a failed robot failed until its problems come, and no longer once Patronus didn't give them`)
   [@test] src/stores/pull-requests.test.ts (`is loading until GitHub's first answer, which a failure is too: no pull request is known meanwhile`)
-  [@test] tests/e2e/next-step/facts-without-answer.spec.ts (`should wait with Checking… for the pull requests and the approvals, S and the menu saying why, then start the Safe Push they allow`)
+  [@test] tests/e2e/next-step/facts-without-answer.spec.ts (`should wait with Checking… for the pull requests and the approvals, the menu saying why and S opening the popover that waits, then start the Safe Push they allow`)
 
 #### Scenario: A start waits or confirms, never refuses
 - **WHEN** a start is decided while a fact has no answer
@@ -1020,7 +1020,7 @@ answers; where it doesn't know the repository none is shown (`PatronusStanding::
 - **WHEN** a fact the step reads has no answer yet
 - **THEN** the slot shows a muted "Checking…" with its spinner, its hover "Waits for GitHub to list the pull requests", "Waits for the answer of Patronus", "Checking what JIRA-456 needs to land…", "Waits for Patronus to tell why the Safe Push failed" or "Waits for Patronus to check the approvals"
 - **AND** "⋯", the footer of the preview and the title bar of the review window keep the starts disabled with the same words
-  [@test] tests/e2e/next-step/facts-without-answer.spec.ts (`should wait with Checking… for the pull requests and the approvals, S and the menu saying why, then start the Safe Push they allow`)
+  [@test] tests/e2e/next-step/facts-without-answer.spec.ts (`should wait with Checking… for the pull requests and the approvals, the menu saying why and S opening the popover that waits, then start the Safe Push they allow`)
   [@test] src/hooks/useBranchContextActions.test.ts (`says why a branch can't start a Safe Push in the words of its next step, and what runs on the row over it`, `offers Safe Push disabled until Patronus answers, and Create Pull Request… until GitHub lists the pull requests, as the review window does`)
   [@test] crates/domain-policy/src/actions_test.rs (`the_review_the_pull_request_actions_and_the_rarer_starts_follow_their_facts`)
 
@@ -1080,15 +1080,16 @@ shown item never leaves, so the item under a resting pointer stays.
 
 ### Requirement: Facts without an answer: S and the node of the row wait too
 
-While the step waits for a fact, S MUST say it in an `info` notice ("Safe Push of JIRA-456 waits for GitHub"), and the
-node of the row MUST wait too, the header counting no move of it
-([Landing Overview](../../repository/landing-overview/spec.md#indicator)).
+While the step waits for a fact, S MUST open the popover of the start, which waits in the words of the step ("Checking
+the code-owner review…") and starts once the answer allows it, and the node of the row MUST wait too, the header
+counting no move of it ([Landing Overview](../../repository/landing-overview/spec.md#indicator)).
 
 #### Scenario: S on a row that waits for GitHub
 - **WHEN** the user presses S on a row whose step waits for GitHub to list the pull requests
-- **THEN** an `info` notice says "Safe Push of JIRA-456 waits for GitHub"
+- **THEN** the popover opens, waiting in the words of the plan ("Checking the code-owner review…"), its start disabled,
+  and nothing starts
 - **AND** the node of the row waits, and the header counts no move of it
-  [@test] tests/e2e/next-step/facts-without-answer.spec.ts (`should wait with Checking… for the pull requests and the approvals, S and the menu saying why, then start the Safe Push they allow`)
+  [@test] tests/e2e/next-step/facts-without-answer.spec.ts (`should wait with Checking… for the pull requests and the approvals, the menu saying why and S opening the popover that waits, then start the Safe Push they allow`)
 
 ### Requirement: Facts without an answer: A Dry Run waits only for Patronus
 

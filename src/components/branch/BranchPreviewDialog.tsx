@@ -47,10 +47,11 @@ import { statusDotClassName } from "@/lib/ui-types"
 import { stackReadinessKey } from "@/lib/whole-stack"
 import { useRowPart } from "@/model/store"
 import { isActionEnabled } from "@/presenters/actions"
+import { startStepHold } from "@/presenters/next-step"
 import { presentPreviewStatus } from "@/presenters/row-status"
 import type { Branch, SyncedCommit } from "@/stores/branch-sync"
 import { useBranch, useBranchSyncField, useIsBranchPushing, useParkedState } from "@/stores/branch-sync"
-import { useBranchRobot, useLandedBy, usePatronusAvailable } from "@/stores/patronus"
+import { useBranchRobot, useLandedBy, useNotPatronus } from "@/stores/patronus"
 import { usePullRequest } from "@/stores/pull-requests"
 
 export interface BranchPreviewDialogProps {
@@ -93,18 +94,20 @@ export function BranchPreviewDialog({ names, name, onNameChange, onClose, render
   const canPush = branch !== undefined && isActionEnabled(actions, "push") && !isPushing && !processing
   const pullRequest = usePullRequest(currentName ?? "")
   const summary = branch === undefined ? null : getBranchSummary(branch.summary, branch.descriptionTitle)
-  const patronusAvailable = usePatronusAvailable()
   const reviewBlocker = branch === undefined ? null : reviewBlockerOf(branch, actions)
   const canReview = branch !== undefined && reviewBlocker === null
   // the step of the row's slot: of the whole stack the row of a root hosts
   const hostsWholeStack = useHostsWholeStack(currentName ?? "")
-  const ownBlocker = useBranchNextStep(hostsWholeStack ? "" : (currentName ?? ""))?.safePushBlocker ?? null
+  const ownStep = useBranchNextStep(hostsWholeStack ? "" : (currentName ?? ""))
   const stackStep = useStackNextStep(hostsWholeStack ? (currentName ?? "") : "")
-  const safePushBlocker = hostsWholeStack ? (stackStep?.step.safePushBlocker ?? null) : ownBlocker
-  // as the footer's "Safe Push" is shown (`SafePushButton`, where Patronus is, or Push to master where the repository
-  // lands by a push); disabled, S says why
+  const step = hostsWholeStack ? (stackStep?.step ?? null) : ownStep
+  // what the step refuses the start with (S says why, the preview stays); a step that waits for a fact refuses nothing,
+  // the popover of the start waits for it
+  const safePushRefusal = step === null ? null : startStepHold(step, "rebaseAutosquash", false).refuses
+  // S asks the start unless nothing lands the repository: Patronus answered it doesn't, and it lands by no push of the
+  // copy into the target (Patronus not answered yet: the start waits for it); disabled, S says why
   const landsByPush = useLandsByPush()
-  const offersSafePush = patronusAvailable || landsByPush
+  const offersSafePush = !useNotPatronus() || landsByPush
 
   const bodyRef = useRef<HTMLDivElement>(null)
   // the meta line of each commit shows its files
@@ -148,7 +151,7 @@ export function BranchPreviewDialog({ names, name, onNameChange, onClose, render
     } else if (event.code === "KeyS" && offersSafePush && branch !== undefined) {
       event.preventDefault()
       // the popover of the start is the row's: the preview closes first; disabled, S says why
-      if (safePushBlocker === null) {
+      if (safePushRefusal === null) {
         onClose()
       }
       void requestSafePush(hostsWholeStack ? stackReadinessKey(branch.name) : branch.name, { mode: "rebaseAutosquash", via: "key" })

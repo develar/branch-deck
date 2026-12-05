@@ -6,7 +6,7 @@ import { availableRobots, expectPatronusStarts, robot, startRequest, wholeStackS
 import { expectPushedToRemote, pushedBranches, remotePushes } from "../helpers/push-helpers"
 import { addRecentProject, switchRepository } from "../helpers/repository-switch-helpers"
 import { landingRow, openLandingOverview } from "../helpers/review-status-helpers"
-import { openSafePushWithKey, popoverStart, safePushPopover, slotSafePush, startAnyway, startAnywayFromMore } from "../helpers/safe-push-helpers"
+import { expectSafePushWaitingOnS, openSafePushWithKey, popoverStart, safePushPopover, slotSafePush, startAnyway, startAnywayFromMore } from "../helpers/safe-push-helpers"
 import { clickContextMenuItem, openContextMenu } from "../helpers/selection-helpers"
 import type { SetupRepoOptions } from "../helpers/setup-options"
 import { runAndWaitForAnswer, runAndWaitForSync, waitForSettledSession } from "../helpers/sync-helpers"
@@ -126,10 +126,8 @@ test.describe("Landing needs", () => {
     await button.hover()
     await expect(page.getByTestId("next-step-hover")).toHaveText("Checking what lane-run needs to land…")
     await expect(button).toHaveAccessibleDescription("Checking what lane-run needs to land…")
-    // S says it, no popover, no start whose gate the page could have told
-    await findBranchRow(page, "lane-run").focus()
-    await page.keyboard.press("s")
-    await expect(page.locator("[data-slot=toast]", { hasText: "Safe Push of lane-run waits for the check of what it needs" })).toBeVisible()
+    // S opens the popover, which waits for the answer: no start whose gate the page could have told
+    await expectSafePushWaitingOnS(page, "lane-run", "Checking what lane-run needs to land…")
     expect((await repo.getPatronusLog()).starts).toEqual([])
 
     // the answer: lane-run needs stills-codec, stills-codec needs nothing

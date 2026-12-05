@@ -271,10 +271,7 @@ async function openWholeStackPopoverWithPullRequest(
   }
   await syncAndWaitForBranches()
   await pushedBefore(page, repo, ["air", "bazel"])
-  // S once the step of the whole stack is known: before the answers it says what it waits for
-  const slot = island(page, "air").locator("[data-testid=next-step-slot][data-whole-stack=air]")
-  await waitForStepFacts(slot)
-  await expect(slot).not.toHaveAttribute("data-step", "pending")
+  // S right after the sync: the popover reads the answers as they come
   await island(page, "air")
     .getByRole("button", { name: /^air Stack · 7 branches/ })
     .focus()

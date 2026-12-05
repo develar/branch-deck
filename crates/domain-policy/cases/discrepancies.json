@@ -42,7 +42,7 @@
     "discrepancy": "D2",
     "closed": "s1-holes",
     "today": {
-      "app": ["src/hooks/useSafePush.ts#const stepBlocker = startStepBlocker(step, mode, plan?.approvalsSkippedBy != null)"],
+      "app": ["src/hooks/useSafePush.ts#const hold = startStepHold(step, mode, plan?.approvalsSkippedBy != null)"],
       "bd": ["crates/domain-policy/src/review.rs#} else if !from_pull_request && profile.is_some_and(|profile| profile.skips_review == Some(true)) {"]
     }
   },

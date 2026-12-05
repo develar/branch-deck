@@ -26,7 +26,7 @@ function decision(patch: Partial<Plan> = {}): Plan {
   }
 }
 
-const CLICK: LandAsk = { subject: "auth", via: "click", stepBlocker: null, withoutReview: false }
+const CLICK: LandAsk = { subject: "auth", via: "click", stepBlocker: null, stepWait: null, withoutReview: false }
 
 const MISSING: LandingRefusal = MISSING_STILLS
 
@@ -72,6 +72,15 @@ describe("presentLand", () => {
 
   it("refuses with the reason of the next step first, the reason every surface says", () => {
     expect(presentLand(decision(), { ...CLICK, stepBlocker: "Wait for the sync to finish" })).toEqual({ kind: "refuse", reason: "Wait for the sync to finish", offersPush: false })
+  })
+
+  it("waits for the fact the next step waits for after what Rust refuses or waits for, never refusing with it", () => {
+    const step = { ...CLICK, stepWait: "Waits for the answer of Patronus" }
+    expect(presentLand(decision(), step)).toEqual({ kind: "wait", what: "Waits for the answer of Patronus" })
+    expect(presentLand(decision(), { ...step, via: "key" })).toEqual({ kind: "wait", what: "Waits for the answer of Patronus" })
+    // the plan's own wait and refusal first
+    expect(presentLand(decision({ waits: [{ fact: { kind: "profiles" }, failed: null }] }), step)).toEqual({ kind: "wait", what: "Asking Patronus for the merge profiles…" })
+    expect(presentLand(decision({ blockers: [{ code: "draft", number: 7 }] }), step)).toMatchObject({ kind: "refuse", opens: "pullRequest" })
   })
 
   it("waits for the facts Rust waits for, each saying what it waits for, and refuses with why a read failed", () => {

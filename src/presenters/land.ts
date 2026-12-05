@@ -1,8 +1,8 @@
 // The page's side of the plan of a start Rust makes (`Plan`, the answer of `prepare`: the decision of
 // `domain_policy::land::decide` over the facts of the session): what a click does and what the popover of a start says,
-// in the page's words. It decides nothing: the next step's reason still comes first, a key always opens the popover,
-// and the only blocker the popover lifts is the one an allowance of the start names, a refusal of the landing gate
-// (Start Anyway).
+// in the page's words. It decides nothing: the next step's reason still comes first (a fact it waits for is a wait), a
+// key always opens the popover, and the only blocker the popover lifts is the one an allowance of the start names, a
+// refusal of the landing gate (Start Anyway).
 import type { Confirmation, FactWait, Plan, Reason, StartRoute } from "@/lib/bindings"
 import { sameJson } from "@/lib/record"
 import { formatReason } from "@/presenters/reasons"
@@ -71,6 +71,11 @@ export interface LandAsk {
   readonly via: "click" | "key"
   /** The reason of the next step of the branch that holds the start back (the page's next step); null: none */
   readonly stepBlocker: string | null
+  /**
+   * What the next step waits for before it decides (`startStepHold`: "Waits for the answer of Patronus"): the start
+   * waits for it too, after what Rust refuses or waits for; null: none
+   */
+  readonly stepWait: string | null
   /** A Safe Push without review was asked and applies (the approvals missing or not known yet): it needs a profile that skips the review */
   readonly withoutReview: boolean
 }
@@ -179,8 +184,9 @@ function opensOf(reason: Reason): "pullRequest" | "robot" | "review" | undefined
 /**
  * What a start of `ask` does by its `plan` (null: Rust has none yet, while it is asked and before the Patronus view):
  * the next step's reason first; a fact whose read failed refuses with why; then the first blocker of the plan, but a
- * refusal of the landing gate, which the popover offers to start anyway; then a fact without an answer, a wait; a start
- * without review still without its profile, the choice; then the lines the popover says first, else the start
+ * refusal of the landing gate, which the popover offers to start anyway; then a fact without an answer, a wait, of the
+ * plan, then of the next step; a start without review still without its profile, the choice; then the lines the
+ * popover says first, else the start
  */
 export function presentLand(plan: Plan | null, ask: LandAsk): LandPrompt {
   if (ask.stepBlocker !== null) {
@@ -201,6 +207,9 @@ export function presentLand(plan: Plan | null, ask: LandAsk): LandPrompt {
   const wait = WAIT_ORDER.flatMap(kind => plan.waits.filter(it => it.fact.kind === kind))[0]
   if (wait !== undefined) {
     return { kind: "wait", what: waitWords(wait, ask.subject) }
+  }
+  if (ask.stepWait !== null) {
+    return { kind: "wait", what: ask.stepWait }
   }
   const route = startRouteOf(plan)
   if (ask.withoutReview && route?.kind === "api" && route.profile === null) {

@@ -8,7 +8,7 @@ import { clearClipboard, readClipboard } from "../helpers/clipboard-helpers"
 import { APPROVED_BY_CODE_OWNER, AWAITING_CODE_OWNER, availableRobots, failedFastTests, robot, unavailableRobots } from "../helpers/patronus-helpers"
 import { availablePullRequests, createPullRequestDialog, gitHubRequests, pullRequest, reviewer, unavailablePullRequests } from "../helpers/pull-request-helpers"
 import { hoverStatusChip, landingRow, openLandingOverview } from "../helpers/review-status-helpers"
-import { openSafePushWithKey, popoverStart, safePushPopover, slotSafePush } from "../helpers/safe-push-helpers"
+import { expectSafePushWaitingOnS, openSafePushWithKey, popoverStart, safePushPopover, slotSafePush } from "../helpers/safe-push-helpers"
 import { openSubmenu } from "../helpers/selection-helpers"
 import { oneCommitUnpushedRemote, pushedRemote, runAndWaitForAnswer } from "../helpers/sync-helpers"
 import type { HeldAnswer, TestRepositoryBuilder } from "../helpers/test-repository"
@@ -139,7 +139,7 @@ async function checkApprovalsAgain(page: Page, branch = BRANCH): Promise<void> {
   await expectClosed(page.getByRole("menu"))
 }
 
-/** S on the row says what the step waits for, as an `info` notice: no popover, no start */
+/** S on the row says why the step refuses the start, as an `info` notice: no popover, no start */
 async function expectNoticeOnS(page: Page, title: string, description: string): Promise<void> {
   await findBranchRow(page, BRANCH).focus()
   await page.keyboard.press("s")
@@ -150,7 +150,7 @@ async function expectNoticeOnS(page: Page, title: string, description: string): 
 }
 
 test.describe("Next step before the answers", () => {
-  test("should wait with Checking… for the pull requests and the approvals, S and the menu saying why, then start the Safe Push they allow", async ({
+  test("should wait with Checking… for the pull requests and the approvals, the menu saying why and S opening the popover that waits, then start the Safe Push they allow", async ({
     page,
     setupRepo,
     syncAndWaitForBranches,
@@ -163,7 +163,7 @@ test.describe("Next step before the answers", () => {
     await expectChecking(page, "Waits for GitHub to list the pull requests")
     await expect(findBranchRow(page, BRANCH).getByTestId("pull-request-chip")).toHaveCount(0)
     await expectMenuSafePushDisabled(page, "Waits for GitHub to list the pull requests")
-    await expectNoticeOnS(page, `Safe Push of ${BRANCH} waits for GitHub`, "Waits for GitHub to list the pull requests")
+    await expectSafePushWaitingOnS(page, BRANCH, "Checking the code-owner review…")
 
     // GitHub answered: the pull request is there, Patronus is asked whether its approvals count
     await repo.holdRemoteAnswers({ release: ["pullRequests"] })

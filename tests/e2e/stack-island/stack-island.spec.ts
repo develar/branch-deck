@@ -81,6 +81,18 @@ async function startRefused(page: Page, repo: TestRepositoryBuilder, press: () =
   await closeRefusal(page)
 }
 
+/**
+ * Presses Sync and holds the sync where it reports the stack branches (`stackBranches`): its rows and islands show, no
+ * island has a whole stack yet, and no row or island a step, its table not committed
+ */
+async function syncHeldAtTheStackBranch(page: Page, repo: TestRepositoryBuilder): Promise<void> {
+  await repo.holdRemoteAnswers({ hold: ["stackBranches"] })
+  const syncButton = page.getByTestId("sync-button")
+  await expect(syncButton).toBeEnabled({ timeout: 0 })
+  await syncButton.click()
+  await repo.arrival("stackBranches")
+}
+
 /** The branch rows of a table or an island, in display order */
 async function rowNames(scope: Locator): Promise<string[]> {
   return scope.getByTestId("branch-row").evaluateAll(rows => rows.map(row => row.getAttribute("data-branch-name") ?? ""))
@@ -480,9 +492,7 @@ test.describe("Stack island", () => {
   test("should start the whole stack with S and Enter on the island's header, the popover at the header", async ({ page, setupRepo, syncAndWaitForBranches }) => {
     const { repo, air, headerSlot, popover } = await islandWithRefusedStarts(page, setupRepo, syncAndWaitForBranches)
 
-    // S asks for the step the facts give: none before they came
-    await waitForStepFacts(headerSlot)
-    await expect(headerSlot.getByTestId("safe-push-button")).toHaveText("Safe Push · 7")
+    // S right after the sync: its popover reads the facts of the start as they come, its start enabled once they did
     await air.getByRole("button", { name: /^air Stack · 7 branches/ }).focus()
     await page.keyboard.press("s")
     await expectWholeStackPopoverAt(popover, headerSlot)
@@ -495,13 +505,53 @@ test.describe("Stack island", () => {
     // the root's row hosts the whole stack, whose step the header right above it shows: its slot leaves the step to the
     // header, as its push leaves Push with Children there; S on the row starts the whole stack, its popover at the header
     const root = findBranchRow(page, "air")
-    await waitForStepFacts(headerSlot)
     await expect(headerSlot.getByTestId("safe-push-button")).toHaveText("Safe Push · 7")
     await expect(root.getByTestId("safe-push-button")).toHaveCount(0)
     await root.focus()
     await page.keyboard.press("s")
     await expectWholeStackPopoverAt(popover, headerSlot)
     await startRefused(page, repo, () => page.keyboard.press("Enter"))
+  })
+
+  test("should open the popover of S pressed on the island's header before the sync built its stack branch, and start the whole stack from it", async ({ page, setupRepo }) => {
+    const repo = await setupRepo("stack_island", { patronus: availableRobots() })
+    const { air, headerSlot, popover } = await refuseIslandStarts(page, repo)
+    // the island has no whole stack yet, its header no step
+    await syncHeldAtTheStackBranch(page, repo)
+    const header = air.getByRole("button", { name: /^air Stack · 7 branches/ })
+    await expect(header).toBeVisible()
+    await expect(headerSlot).toHaveCount(0)
+
+    // S waits for the stack branch, never dropped: its popover opens at the header once the sync reported it, its plan
+    // read as it loads, and Enter starts the whole stack
+    await header.focus()
+    await page.keyboard.press("s")
+    await repo.holdRemoteAnswers({ release: ["stackBranches"] })
+    await expectWholeStackPopoverAt(popover, headerSlot)
+    await startRefused(page, repo, () => page.keyboard.press("Enter"))
+  })
+
+  test("should open the popover of S pressed on a row before the first sync gave its step, and start its Safe Push from it", async ({ page, setupRepo }) => {
+    const repo = await setupRepo("stack_island", { patronus: availableRobots() })
+    const { popover } = await refuseIslandStarts(page, repo)
+    // the rows of the first sync show before it committed its table: no row has a step yet
+    await syncHeldAtTheStackBranch(page, repo)
+    const docs = findBranchRow(page, "docs")
+    const slot = docs.getByTestId("next-step-slot")
+    await expect(docs).toBeVisible()
+    await expect(slot).toHaveCount(0)
+
+    // S asks the start all the same: its popover opens at the slot once the row has it, its plan read as it loads, and
+    // Enter starts the Safe Push
+    await docs.focus()
+    await page.keyboard.press("s")
+    await repo.holdRemoteAnswers({ release: ["stackBranches"] })
+    await expect(popover).toHaveAttribute("aria-label", "Safe Push of docs")
+    await expect(popover.getByTestId("safe-push-start")).toBeEnabled()
+    await expectPopoverAtSlot(popover, slot)
+    await runAndWaitForAnswer(page, "execute", () => page.keyboard.press("Enter"))
+    await expectPatronusStarts(repo, [startRequest("docs")])
+    await closeRefusal(page)
   })
 
   test("should check the whole stack in a Dry Run from the island's ⋯, its popover at the header", async ({ page, setupRepo, syncAndWaitForBranches }) => {

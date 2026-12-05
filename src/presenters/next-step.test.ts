@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vite-plus/test"
 import type { LandingRefusal, Reason, StepBlocker } from "@/lib/bindings"
 import { FROM_MENU } from "@/lib/menu"
-import { presentNextStep, startStepBlocker } from "@/presenters/next-step"
+import { presentNextStep, startStepBlocker, startStepHold } from "@/presenters/next-step"
 import { DECLARED_DOCS } from "@/test-support/landing-refusal"
 import { missingGroup, testActions, testContext, testEdge, testStep } from "@/test-support/next-step"
 
@@ -501,6 +501,25 @@ describe("the step's blocker of a start", () => {
     ])
     // a start without review is held back as the menu item of it says
     expect(startStepBlocker(steps[1]!, "rebaseAutosquash", true)).toBe(steps[1]!.withoutReview?.blocker)
+  })
+
+  it("is a wait while the step waits for a fact with nothing of the subject over it, a refusal otherwise", () => {
+    const syncing: StepBlocker = { code: "syncing" }
+    const patronus = presentNextStep(testStep({ kind: "pending", fact: "patronus" }, { safePush: OWN, dryRun: OWN }), testContext())
+    expect(startStepHold(patronus, "rebaseAutosquash", false)).toEqual({ refuses: null, waits: "Waits for the answer of Patronus" })
+    // a Dry Run waits for Patronus too, a start without review for nothing of the step
+    expect(startStepHold(patronus, "dryRun", false)).toEqual({ refuses: null, waits: "Waits for the answer of Patronus" })
+    expect(startStepHold(patronus, "rebaseAutosquash", true)).toEqual({ refuses: null, waits: null })
+    const needs = presentNextStep(testStep({ kind: "pending", fact: "landingNeeds" }, { safePush: OWN }), testContext())
+    expect(startStepHold(needs, "rebaseAutosquash", false)).toEqual({ refuses: null, waits: "Checking what auth needs to land…" })
+    // a reason of the subject, or what runs on the row, refuses whatever the step waits for
+    const synced = presentNextStep(testStep({ kind: "pending", fact: "pullRequests" }, { safePush: syncing, dryRun: syncing }), testContext())
+    expect(startStepHold(synced, "rebaseAutosquash", false)).toEqual({ refuses: "Wait for the sync to finish", waits: null })
+    const running = presentNextStep(testStep({ kind: "pending", fact: "pullRequests" }, { safePush: OWN }), testContext({ busy: { id: "", label: "Starting the Safe Push" } }))
+    expect(startStepHold(running, "rebaseAutosquash", false)).toEqual({ refuses: "Starting the Safe Push…", waits: null })
+    // a step of an answer refuses with its reason
+    const draft = presentNextStep(testStep({ kind: "draft", number: 7 }, { safePush: OWN }), testContext())
+    expect(startStepHold(draft, "rebaseAutosquash", false)).toEqual({ refuses: "#7 is a draft: Patronus merges it once it is ready for review", waits: null })
   })
 })
 

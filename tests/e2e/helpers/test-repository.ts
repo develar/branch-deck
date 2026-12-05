@@ -34,7 +34,8 @@ export type PatronusCommandReply = { readonly status: "pending" } | { readonly s
  * profiles of the target, the view of the robots, the status of the sign-ins (the read of the sessions and of
  * Settings), the tools of Settings, a push to the remote of the repository (which has its pack then, and moves no ref until the release), the
  * creation of a pull request and a review request on GitHub, a sync run of the session (it runs until the release,
- * what waits for it is seen waiting), the configuration of the YouTrack that names its Hub (a sign-in in the browser
+ * what waits for it is seen waiting), the report of a stack branch by a sync (its rows show, its islands with no stack
+ * branch and no step of the whole stack, until the release), the configuration of the YouTrack that names its Hub (a sign-in in the browser
  * asks it first), the reports of the hosts of `brd-host` (Disk Usage shows the progress of this Mac until they answer),
  * the tests of the steps of a review plan (the index of the fixture: the plan shows its other answers until the release),
  * the modules of a review plan at its head and its base (the plan of git shows until the release), the read ahead of the waiting requests (its search of the index below the app: the rows say "Checking…" until the release)
@@ -60,6 +61,7 @@ export type HeldAnswer =
   | "requestReviewers"
   | "submitReview"
   | "sync"
+  | "stackBranches"
   | "youTrackConfig"
   | "hostDisks"
   | "stepTests"

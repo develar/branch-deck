@@ -27,7 +27,6 @@ use app_settings::projects::synced_before;
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use domain_types::ProgressReporter;
 use domain_types::error::ApiError;
 use domain_types::patronus::{
   BranchReviewReadiness, KnownRobotStatus, PatronusAvailability, PatronusProblem, PatronusRobotDetails, PatronusRobotsResult, PatronusStartOptions, ReviewReadinessBranch,
@@ -35,6 +34,7 @@ use domain_types::patronus::{
 use domain_types::pull_request::{BranchRules, PullRequestAvailability, PullRequestsResult};
 use domain_types::session::{CachedModel, SyncReason};
 use domain_types::settings::GitBranchPrefix;
+use domain_types::{ProgressReporter, SyncEvent};
 use git_executor::git_command_executor::GitCommandExecutor;
 use object_cache::cache::ObjectCache;
 use patronus::service::PatronusService;
@@ -57,6 +57,23 @@ use sync_core::patronus::PatronusRepository;
 use sync_core::sync::{IssueConfigSource, SyncOptions};
 use sync_utils::timestamp::unix_now;
 use trial_check::landing_gate::landing_needs_of;
+
+/// The reporter of a run whose reports of the stack branches wait while a test holds them (`HeldAnswer::StackBranches`):
+/// the rows of the sync are shown meanwhile, its islands without a stack branch. Blocking, on the thread of the sync
+struct StackHoldingReporter {
+  inner: Arc<dyn ProgressReporter>,
+  host: Arc<RemoteHost>,
+  runtime: tokio::runtime::Handle,
+}
+
+impl ProgressReporter for StackHoldingReporter {
+  fn send(&self, event: SyncEvent) -> anyhow::Result<()> {
+    if matches!(event, SyncEvent::StackBranchUpdate(_)) {
+      self.runtime.block_on(self.host.pass_held(HeldAnswer::StackBranches));
+    }
+    self.inner.send(event)
+  }
+}
 
 /// What the syncs of the server's sessions take: the issue links read by the sync, the prefix of the local config read
 /// now, and the settings of the test repository for the focus
@@ -100,10 +117,12 @@ impl SessionEnvironment for TestSessionEnvironment {
   }
 
   /// The overrides a test set for the next sync of the repository, taken by this run (`sync_overrides`); those of every
-  /// sync stay for the next run
+  /// sync stay for the next run. Its reports of the stack branches wait while a test holds them
+  /// (`HeldAnswer::StackBranches`, `StackHoldingReporter`)
   fn reporter(&self, key: &SessionKey, reporter: Arc<dyn ProgressReporter>) -> Arc<dyn ProgressReporter> {
-    let overrides = self.state.upgrade().and_then(|state| {
-      let repository = state.repository(&key.worktree).ok()?;
+    let state = self.state.upgrade();
+    let repository = state.as_ref().and_then(|state| state.repository(&key.worktree).ok());
+    let overrides = repository.as_ref().and_then(|repository| {
       let mut set = repository.sync_overrides.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
       if set.as_ref().is_some_and(|overrides| overrides.every) {
         set.clone()
@@ -111,9 +130,13 @@ impl SessionEnvironment for TestSessionEnvironment {
         set.take()
       }
     });
-    match overrides {
+    let reporter = match overrides {
       Some(overrides) => Arc::new(OverridingReporter { inner: reporter, overrides }),
       None => reporter,
+    };
+    match (repository.and_then(|repository| repository.existing_remote()), tokio::runtime::Handle::try_current()) {
+      (Some(host), Ok(runtime)) => Arc::new(StackHoldingReporter { inner: reporter, host, runtime }),
+      _ => reporter,
     }
   }
 
