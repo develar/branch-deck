@@ -2438,9 +2438,10 @@ How an agent learns that brd exists. `brd install`, or Help → Install Agent CL
   keeps the rules an agent must not miss before it reads any help (approval, no reorder, `brd pick`, `error.code`,
   parked, unapply). It ends with the recipe of a review by `brd review-plan` (see its section). The workflow and the
   fields stay in the binary, so the skill can't fall out of date with it; it names only the fields its rules and the
-  recipe act on. Its `allowed-tools` is `Bash(<brd>:*)`: while the skill is active, Claude Code
-  runs every brd command without a permission prompt, also `brd group`, which rewrites the checked out branch, and
-  `brd push`. The approval of a push or a Safe Push is the rule of the skill's body, not a prompt;
+  recipe act on. Its frontmatter is YAML that a strict parser reads (Pi's `yaml` package skipped a plain `description`
+  with `: `, #287): `description` and `allowed-tools` are double-quoted strings. Its `allowed-tools` is `Bash(<brd>:*)`:
+  while the skill is active, Claude Code runs every brd command without a permission prompt, also `brd group`, which
+  rewrites the checked out branch, and `brd push`. The approval of a push or a Safe Push is the rule of the skill's body, not a prompt;
 - the `PermissionRequest` hook of Unattended Mode in the user settings of Claude Code as the mode has it (see `brd
   unattended`): an install while the mode is off removes the hook an earlier install wrote, one while it is on writes it
   anew for this brd, deciding by the mode in the settings file of the app under the lock of a switch

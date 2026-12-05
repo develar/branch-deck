@@ -110,18 +110,19 @@ fn a_refresh_replaces_only_an_unedited_copy_of_another_build() {
   assert_eq!(text(&dir, "SKILL.md"), "my own words");
 }
 
-/// The frontmatter that an agent harness reads: the name of the directory and a description on one line within the
-/// budget of 160 bytes
+/// The frontmatter that an agent harness reads, as YAML that a strict parser reads (#287): the name of the directory
+/// and a description within the budget of 160 bytes, both strings
 #[test]
 fn the_skill_names_itself_bd_host_with_a_short_description() {
   let skill = SKILL.replace("\r\n", "\n");
-  let frontmatter = skill
+  let block = skill
     .strip_prefix("---\n")
     .and_then(|rest| rest.split_once("\n---\n"))
-    .map(|(frontmatter, _)| frontmatter)
+    .map(|(block, _)| block)
     .expect("a frontmatter");
-  let field = |name: &str| frontmatter.lines().find_map(|line| line.strip_prefix(name)?.strip_prefix(": ")).unwrap_or_default();
-  assert_eq!(field("name"), "brd-host");
-  let description = field("description");
+  let fields: BTreeMap<String, String> = serde_saphyr::from_str(block).unwrap_or_else(|error| panic!("the frontmatter is no YAML: {error}\n{block}"));
+  assert_eq!(fields.keys().map(String::as_str).collect::<Vec<_>>(), ["description", "name"]);
+  assert_eq!(fields["name"], "brd-host");
+  let description = &fields["description"];
   assert!(!description.is_empty() && description.len() <= 160, "{} bytes: {description}", description.len());
 }

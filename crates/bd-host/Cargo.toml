@@ -44,6 +44,8 @@ tempfile.workspace = true
 # a repository of a process test
 test-utils = { path = "../test-utils" }
 git-ops = { path = "../git-ops" }
+# the frontmatter of the skill parsed as YAML, as a strict harness reads it
+serde-saphyr.workspace = true
 
 [build-dependencies]
 serde_json.workspace = true

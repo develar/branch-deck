@@ -989,6 +989,16 @@ leave agents alone, and off when they are back (`brd unattended off`, the mark i
   `absent`, nothing is denied: turn the mode on again.
 ";
 
+/// The description of the skill: when an agent loads it, first of all before the first edit or commit
+const SKILL_DESCRIPTION: &str = "Use before the first edit or commit in a Git repository: `brd workspace` of Branch Deck says whether to \
+work in a leased worktree of your own and how to write the commit subject. Also use to group, split or stack the \
+commits of a branch into virtual branches and pull requests, to stack selected branches together with `brd stack-together`, \
+to sync or push them, to fold fixup commits, to change \
+the message of a commit or move a hunk into another commit, to drop a commit that must not land, to update or rebase a branch onto master or main and \
+resolve its conflicts, to land the commits of a worktree onto a shared branch, to lease or return a worktree, to start \
+a Patronus Safe Push or Dry Run or find out why one failed, to review a commit, a branch or a range, to ask code \
+owners to review a pull request, or when the user mentions Branch Deck.";
+
 /// The skill `brd install` writes and `brd help skill` prints (`SKILL.md`, the Agent Skills format of Claude Code, Codex
 /// and others), naming brd by `command`, its full path. It says when to use brd, what `brd workspace` asks, the rules an
 /// agent must not miss before it reads any help, where the workflow is, and how to review a change by the plan of
@@ -997,21 +1007,17 @@ leave agents alone, and off when they are back (`brd unattended off`, the mark i
 /// `agent_help_test.rs` checks against its schema); the rest lives in the binary, so it can't
 /// fall out of date: `brd help agent` is the workflow, `brd <command> --help` the outputs and refusals. `allowed-tools` (Claude Code) lets the agent
 /// run every brd command without a permission prompt while the skill is active, also the ones that rewrite the branch or
-/// push: a push still waits for the user, by the rule of the body
+/// push: a push still waits for the user, by the rule of the body. The values of the frontmatter are double-quoted YAML
+/// strings: a plain scalar with `: `, as the description has, is a nested mapping to a strict parser, which skips the
+/// skill (#287)
 pub fn skill_text(command: &str) -> String {
+  let description = yaml_quoted(SKILL_DESCRIPTION);
   let allowed_tools = yaml_quoted(&format!("Bash({command}:*)"));
   format!(
     "\
 ---
 name: branch-deck
-description: Use before the first edit or commit in a Git repository: `brd workspace` of Branch Deck says whether to \
-work in a leased worktree of your own and how to write the commit subject. Also use to group, split or stack the \
-commits of a branch into virtual branches and pull requests, to stack selected branches together with `brd stack-together`, \
-to sync or push them, to fold fixup commits, to change \
-the message of a commit or move a hunk into another commit, to drop a commit that must not land, to update or rebase a branch onto master or main and \
-resolve its conflicts, to land the commits of a worktree onto a shared branch, to lease or return a worktree, to start \
-a Patronus Safe Push or Dry Run or find out why one failed, to review a commit, a branch or a range, to ask code \
-owners to review a pull request, or when the user mentions Branch Deck.
+description: {description}
 allowed-tools: {allowed_tools}
 ---
 

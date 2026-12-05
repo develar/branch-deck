@@ -4104,6 +4104,16 @@ from the files that the binary carries: `SKILL.md` (`crates/bd-host/skill/SKILL.
   build, and the marker `.brd-host-skill.sha256` with the SHA-256 of each file
   [@test] crates/bd-host/src/skill_test.rs (`skill_install_replaces_a_copy_of_another_build_and_keeps_local_edits`)
 
+### Requirement: version, schema, skill: The frontmatter of the skill is YAML
+
+The frontmatter of `SKILL.md` MUST be YAML that a strict parser reads: `name: brd-host` and a description of 160
+bytes at most, both strings.
+
+#### Scenario: The frontmatter of the skill
+- **WHEN** a harness parses the frontmatter of `SKILL.md` as YAML
+- **THEN** it reads `name` as `brd-host` and a `description` of 160 bytes at most, both strings
+  [@test] crates/bd-host/src/skill_test.rs (`the_skill_names_itself_bd_host_with_a_short_description`)
+
 ### Requirement: version, schema, skill: An install keeps a copy with local edits
 
 A copy whose files differ from the marker has local edits: an install MUST refuse with `skill_edited` (exit 255), and

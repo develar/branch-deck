@@ -78,8 +78,9 @@ github = { path = "../github", features = ["fake"] }
 # the plan of a commit shown alone, which the app reads and `bd` does not (`process_budget_test`)
 review-plan = { path = "../review-plan" }
 test-utils = { path = "../test-utils" }
-# the app file of the IDE read as the IDE reads it, beside the example of the contract (`install_test`)
-serde-saphyr = "2.2.0"
+# the app file of the IDE read as the IDE reads it, beside the example of the contract (`install_test`), and the
+# frontmatter of the skill as a strict harness reads it (`agent_help_test`)
+serde-saphyr.workspace = true
 pretty_assertions.workspace = true
 tempfile.workspace = true
 test-log.workspace = true

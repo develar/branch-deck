@@ -435,14 +435,31 @@ fn the_skill_allows_every_brd_command_as_named() {
   assert!(skill_text("brd").contains("\nallowed-tools: \"Bash(brd:*)\"\n---\n"));
   assert!(skill_text("'/Apps/Branch #Deck.app/brd' cli").contains("\nallowed-tools: \"Bash('/Apps/Branch #Deck.app/brd' cli:*)\"\n"));
   assert!(skill_text(r#"& 'C:\Apps\a\"b\brd.exe'"#).contains(r#"allowed-tools: "Bash(& 'C:\\Apps\\a\\\"b\\brd.exe':*)""#));
+  for command in ["brd", "'/Apps/Branch #Deck.app/brd' cli", r#"& 'C:\Apps\a\"b\brd.exe'"#] {
+    assert_eq!(frontmatter(&skill_text(command))["allowed-tools"], format!("Bash({command}:*)"), "{command}");
+  }
 }
 
-/// The description says when to load the skill, first of all before the first edit, within the 1024 characters of the
-/// Agent Skills format, where an agent truncates or refuses a longer one
+/// The frontmatter of a skill as a harness that parses it as YAML reads it, every value a string; text that is no
+/// YAML, such as a plain scalar with `: `, fails here
+fn frontmatter(skill: &str) -> BTreeMap<String, String> {
+  let block = skill
+    .strip_prefix("---\n")
+    .and_then(|rest| rest.split_once("\n---\n"))
+    .map(|(block, _)| block)
+    .expect("a frontmatter");
+  serde_saphyr::from_str(block).unwrap_or_else(|error| panic!("the frontmatter is no YAML: {error}\n{block}"))
+}
+
+/// The frontmatter is YAML that a strict parser reads (#287): the name, the description and the allowed tools as
+/// strings. The description says when to load the skill, first of all before the first edit, within the 1024
+/// characters of the Agent Skills format, where an agent truncates or refuses a longer one
 #[test]
-fn the_skill_description_starts_with_the_first_edit_and_fits_the_limit() {
-  let skill = skill_text("brd");
-  let description = skill.lines().find_map(|line| line.strip_prefix("description: ")).unwrap();
+fn the_skill_frontmatter_is_yaml_and_its_description_starts_with_the_first_edit_and_fits_the_limit() {
+  let fields = frontmatter(&skill_text("brd"));
+  assert_eq!(fields.keys().map(String::as_str).collect::<Vec<_>>(), ["allowed-tools", "description", "name"]);
+  assert_eq!(fields["name"], "branch-deck");
+  let description = &fields["description"];
   assert!(
     description.starts_with("Use before the first edit or commit in a Git repository: `brd workspace`"),
     "{description}"
@@ -662,7 +679,7 @@ fn review_plan_values(schema: &serde_json::Value, name: &str) -> Vec<String> {
 #[test]
 fn the_skill_reviews_by_the_reading_and_the_units_of_the_plan_and_passes_only_the_mechanical_ones() {
   let skill = skill_text("brd");
-  let description = skill.lines().find_map(|line| line.strip_prefix("description: ")).unwrap();
+  let description = &frontmatter(&skill)["description"];
   assert!(description.contains("to review a commit, a branch or a range"), "{description}");
   let start = skill
     .find("To review a commit, a branch or a range, run `brd review-plan <branch | base..head>` (`<commit>^..<commit>` for one\ncommit)")
