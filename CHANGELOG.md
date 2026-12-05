@@ -1,5 +1,32 @@
 # Changelog
 
+## [1.39.1](https://github.com/develar/branch-deck/compare/v1.39.0...v1.39.1) (2026-12-05)
+
+
+### Bug Fixes
+
+* **app:** a Safe Push asked before the facts of its next step goes to the plan instead of doing nothing ([d68ffe4](https://github.com/develar/branch-deck/commit/d68ffe419b5edea44aafc93ea6f75a4492a76c08))
+* **app:** the popover of a start says its status on a line of its own, a refusal of the step alone with its way out, and holds its Dry Run as the step does ([c2ddd04](https://github.com/develar/branch-deck/commit/c2ddd04d8cb8b629b93507ff387f63ad0d345da8))
+* **app:** the popover of a start that waits says the words of its step, and Escape or a press outside every control ends a click that waits ([510abb4](https://github.com/develar/branch-deck/commit/510abb4fbe538f7f0ceb38c1fd96f7b287fe3c3f))
+* **bd:** a sync pairs with the merged pull requests of a listing that came before its update check asked them ([d5890b5](https://github.com/develar/branch-deck/commit/d5890b5f9be144a4d39e3b34c3aa9fd35cc8b514))
+* **bd:** a sync tells a copy once its fast-import ended, so the review check of a tip never reads a bad object ([4675603](https://github.com/develar/branch-deck/commit/4675603238419201ea8cc478d075ae5647d45861))
+* **bd:** an operation answers once the patch of its end went to the windows, so S right after a refused start opens its popover ([15e314e](https://github.com/develar/branch-deck/commit/15e314eb38bb7d6e3e25f9a047571b8ec9159a2f))
+* **brd-host:** a process that starts a program after the SIGINT of a cancel reached it gets SIGINT again, at each look a second apart ([7ed5681](https://github.com/develar/branch-deck/commit/7ed568175c893c4402305ef57e59ff86cf50e1ba))
+* **e2e:** an update's toast is waited for beside its answer, and its count of syncs once its run ended in the window ([03268ff](https://github.com/develar/branch-deck/commit/03268ff83d942eb5d5333d41a322ecab2b5e01a7))
+* **e2e:** the stack island tests wait for the plan a click of a start reads before they look for its popover ([cb23c2e](https://github.com/develar/branch-deck/commit/cb23c2ea2cd9d97bee7cef000044f02b506e7555))
+* **e2e:** the starts of the whole stack from the island's ⋯, S on its header and S on its root's row are a test each ([ff366f0](https://github.com/develar/branch-deck/commit/ff366f0584f78ca21a32a62b517f9a0394d4a492))
+* **test:** the host table test names e2e:affected a heavy script, as its pnpm e2e* pattern runs it ([344fe32](https://github.com/develar/branch-deck/commit/344fe3294607e8d8138695d237a02b29dbd27bd3))
+* **test:** the outsiders test gives each look its time, so the cores of its busy loop do not depend on the load ([9389a8c](https://github.com/develar/branch-deck/commit/9389a8c25465e25c875d5826f1794fe6713abab5))
+* **test:** the stale-index test of accio reads the niceness whole, and no held fake outlives its test ([d1242b1](https://github.com/develar/branch-deck/commit/d1242b1ba7141210c074f2c6b255cb6c51279e47))
+
+
+### Performance Improvements
+
+* **app:** the command palette loads its dialog at its first open, and the font preload names the URL of the stylesheet ([ae585c4](https://github.com/develar/branch-deck/commit/ae585c4c6a680ea69fe8f896aa108334f1a3c8cf))
+* **test:** a history keeps its pack, a template's remote is one pack-objects, fixtures read files instead of git ([00713cb](https://github.com/develar/branch-deck/commit/00713cbbd4bf200e23f5e4b257df9059d6f0933a))
+* **test:** the large-stdin test asks for the empty tree with --buffer, the bindings are exported once at opt-level 3 ([c37b7b2](https://github.com/develar/branch-deck/commit/c37b7b24d9e60b9657493f701e90f4eb0e3a8984))
+* **test:** the source scans read the workspace once a process and search each text in one pass ([b8b7fbc](https://github.com/develar/branch-deck/commit/b8b7fbcaaba7f5646345eec89f8c3f08ee0f33f2))
+
 ## [1.39.0](https://github.com/develar/branch-deck/compare/v1.38.1...v1.39.0) (2026-12-04)
 
 
