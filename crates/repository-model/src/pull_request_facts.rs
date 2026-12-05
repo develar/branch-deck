@@ -28,7 +28,7 @@ use domain_types::pull_request::{
 };
 use domain_types::session::{FactState, PullRequestsView};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 /// GitHub's search lists a new pull request only after a while: one the app created is kept this long meanwhile
@@ -125,41 +125,56 @@ pub struct PullRequestsFact {
   merged: Option<KnownMergedPullRequests>,
 }
 
-/// The merged pull requests a sync of the session pairs with (`PullRequestsFact::merged` as the run began), with whether
-/// its update check asked them: a listing with others then asks a sync, so the header decides on the facts a click
-/// decides on
+/// The merged pull requests a sync of the session pairs with: those of the listing as the run began, then of every
+/// listing until its update check asks them (`PullRequestsFact::merged`), so a listing that comes while the run replays
+/// is the one its check pairs with; once asked, they stay for the run, and a listing with others asks a sync
+/// (`listed`), so the header decides on the facts a click decides on
 #[derive(Debug, Default)]
 pub struct SessionMergedPullRequests {
+  state: Mutex<MergedAsked>,
+}
+
+#[derive(Debug, Default)]
+struct MergedAsked {
   known: Option<KnownMergedPullRequests>,
-  asked: AtomicBool,
+  asked: bool,
 }
 
 impl SessionMergedPullRequests {
   #[must_use]
   pub const fn new(known: Option<KnownMergedPullRequests>) -> Self {
     Self {
-      known,
-      asked: AtomicBool::new(false),
+      state: Mutex::new(MergedAsked { known, asked: false }),
     }
   }
 
-  /// Whether a check asked them
-  #[must_use]
-  pub fn asked(&self) -> bool {
-    self.asked.load(Ordering::Relaxed)
+  /// A listing came with `known`: a check that has not asked yet asks these; whether a check asked others, whose
+  /// pairing a sync checks again
+  pub fn listed(&self, known: Option<&KnownMergedPullRequests>) -> bool {
+    let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+    let revision = known.map(|known| known.revision);
+    if state.known.as_ref().map(|known| known.revision) == revision {
+      return false;
+    }
+    if state.asked {
+      return true;
+    }
+    state.known = known.cloned();
+    false
   }
 
   /// The revision of the pull requests it answers; `None` without a listing
   #[must_use]
   pub fn revision(&self) -> Option<u64> {
-    self.known.as_ref().map(|known| known.revision)
+    self.state.lock().unwrap_or_else(PoisonError::into_inner).known.as_ref().map(|known| known.revision)
   }
 }
 
 impl MergedPullRequests for SessionMergedPullRequests {
   fn merged_since(&self, _since: u32) -> Option<KnownMergedPullRequests> {
-    self.asked.store(true, Ordering::Relaxed);
-    self.known.clone()
+    let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+    state.asked = true;
+    state.known.clone()
   }
 }
 

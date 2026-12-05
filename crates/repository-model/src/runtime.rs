@@ -508,8 +508,8 @@ struct Actor {
   held: Option<HeldEnd>,
   /// The check or the run in flight keeps the session alive
   in_flight: Option<Busy>,
-  /// The merged pull requests the last run began with (`SyncOptions::merged_pull_requests`), and whether its update
-  /// check asked them (`sync_for_merged`)
+  /// The merged pull requests of the last run (`SyncOptions::merged_pull_requests`), and whether its update check asked
+  /// them (`sync_for_merged`)
   run_merged: Option<Arc<SessionMergedPullRequests>>,
   /// The messages handled so far (`Sessions::quiet`)
   handled: u64,
@@ -1218,15 +1218,17 @@ impl Actor {
 
   /// A listing of the pull requests whose merged ones differ from those the update check of the last run asked (after a
   /// conflict, `landed_by_pull_request`): the check pairs with others now, so a sync checks again, as after a fetch
-  /// (`SyncReason::AfterRewrite`), and the header shows what a click on Update would do. A check that asked nothing,
-  /// e.g. a clean one, syncs nothing; the run it starts asks with the new ones, and a later listing with these asks no more
+  /// (`SyncReason::AfterRewrite`), and the header shows what a click on Update would do. A run whose check has not asked
+  /// yet asks these (`SessionMergedPullRequests::listed`): a listing that came while it replayed syncs nothing more. A
+  /// check that asked nothing, e.g. a clean one, syncs nothing; the run it starts asks with the new ones, and a later
+  /// listing with these asks no more
   fn sync_for_merged(&mut self) {
-    let revision = self.facts.pull_requests.merged().map(|known| known.revision);
-    let Some(merged) = self.run_merged.as_ref().filter(|merged| merged.asked() && merged.revision() != revision) else {
+    let known = self.facts.pull_requests.merged();
+    let Some(merged) = self.run_merged.as_ref().filter(|merged| merged.listed(known)) else {
       return;
     };
-    debug!(worktree = %self.key.worktree, was = ?merged.revision(), now = ?revision, "the merged pull requests the update check asked changed: a sync checks again");
-    self.run_merged = Some(Arc::new(SessionMergedPullRequests::new(self.facts.pull_requests.merged().cloned())));
+    debug!(worktree = %self.key.worktree, was = ?merged.revision(), now = ?known.map(|known| known.revision), "the merged pull requests the update check asked changed: a sync checks again");
+    self.run_merged = Some(Arc::new(SessionMergedPullRequests::new(known.cloned())));
     self.request_sync(SyncReason::AfterRewrite, Waiter::unheard(&self.life));
   }
 
@@ -1621,7 +1623,7 @@ impl Actor {
     self.facts.table.started(self.life.now());
     self.flush();
     let (host, key, opened) = (Arc::clone(&self.host), self.key.clone(), self.life.opened_epoch());
-    // the merged pull requests of the listing as the run begins, which the update check of the run may ask
+    // the merged pull requests of the listing as the run begins, and of the listings until its update check asks them
     let merged = Arc::new(SessionMergedPullRequests::new(self.facts.pull_requests.merged().cloned()));
     self.run_merged = Some(Arc::clone(&merged));
     tokio::spawn(

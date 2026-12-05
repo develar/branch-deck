@@ -83,7 +83,9 @@ struct ScriptedHost {
   /// Each run asks the merged pull requests of the session, as a check that conflicts does, and records the revision
   /// they answered
   asks_merged: Mutex<bool>,
-  merged_asked: Mutex<Vec<Option<u64>>>,
+  /// The check of each run asks them as its script ends, after its gate, as a check after a replay that took a while
+  asks_merged_late: Mutex<bool>,
+  merged_asked: Arc<Mutex<Vec<Option<u64>>>>,
   inputs: Mutex<Option<SyncInputs>>,
   runs: Mutex<u32>,
   checks: Mutex<u32>,
@@ -239,11 +241,14 @@ impl SessionHost for ScriptedHost {
 
   fn run(&self, _key: &SessionKey, _opened: WorktreeEpoch, merged: Arc<dyn MergedPullRequests>, reporter: RunReporter) -> SyncRun {
     *self.runs.lock().unwrap() += 1;
-    if *self.asks_merged.lock().unwrap() {
+    let late = *self.asks_merged_late.lock().unwrap();
+    let asks = *self.asks_merged.lock().unwrap();
+    if asks && !late {
       // as the update check of a sync whose replay conflicts asks them
       let revision = merged.merged_since(0).map(|known| known.revision);
       self.merged_asked.lock().unwrap().push(revision);
     }
+    let merged_asked = Arc::clone(&self.merged_asked);
     let script = self
       .scripts
       .lock()
@@ -262,6 +267,10 @@ impl SessionHost for ScriptedHost {
       }
       if let Some(gate) = script.gate {
         gate.notified().await;
+      }
+      if asks && late {
+        let revision = merged.merged_since(0).map(|known| known.revision);
+        merged_asked.lock().unwrap().push(revision);
       }
       let table = script.table;
       script.result.map(|report| Ran::Synced(Box::new(SyncedTable { report, table })))
@@ -3771,4 +3780,31 @@ async fn a_listing_with_other_merged_pull_requests_syncs_again_when_the_last_che
   sessions.apply_facts(&key, ticket, FactResult::PullRequests(merged_listing())).await.unwrap();
   let answer = sessions.sync(&key, SyncReason::Open).wait().await.unwrap();
   assert_eq!((host.runs(), answer.outcome), (1, SyncOutcome::Unchanged));
+}
+
+/// A listing that comes while a run replays, before its update check asked the merged pull requests, is the one that
+/// check pairs with: the header shows what a click on Update would do after that one run, with no sync more
+#[tokio::test]
+async fn a_listing_during_a_run_before_its_check_asked_is_the_one_its_check_pairs_with() {
+  let host = Arc::new(ScriptedHost::default());
+  host.set_inputs(1);
+  let (sessions, _clock) = scripted(&host);
+  let (key, _window) = synced_window(&sessions, &host, "/repo", auth_built()).await;
+  *host.asks_merged.lock().unwrap() = true;
+  *host.asks_merged_late.lock().unwrap() = true;
+
+  let gate = Arc::new(Notify::new());
+  host.push_gated(auth_built(), Ok(report(false, &[])), Some(Arc::clone(&gate)));
+  let sync = sessions.sync(&key, SyncReason::Manual);
+  // the run began with no merged pull requests listed; the listing comes before its check asks
+  let ticket = sessions.begin(&key).await.unwrap();
+  sessions.apply_facts(&key, ticket, FactResult::PullRequests(merged_listing())).await.unwrap();
+  gate.notify_one();
+  sync.wait().await.unwrap();
+  let revision = KnownMergedPullRequests::new(merged_listing().merged_pull_requests).revision;
+  assert_eq!((host.runs(), host.merged_asked.lock().unwrap().clone()), (2, vec![Some(revision)]));
+
+  // the check asked the listing there is: an open runs nothing
+  let answer = sessions.sync(&key, SyncReason::Open).wait().await.unwrap();
+  assert_eq!((host.runs(), answer.outcome), (2, SyncOutcome::Unchanged));
 }

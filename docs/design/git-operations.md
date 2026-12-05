@@ -1774,7 +1774,9 @@ Details:
   of the noreply address of the user, whose lines no set sums to or whose author the pairing never reads. Only when a
   local commit is left that nothing took, the caller's merged pull requests are asked once, since the oldest author time
   of those (`MergedPullRequests::merged_since`, `LandedLookup::WithPullRequests`; no IO in the check, and before the
-  lock): the app the listing of its session (the 50 most recently updated pull requests of the user), `brd update` and
+  lock): the app the listing of its session (the 50 most recently updated pull requests of the user; a sync those of the
+  last listing until its check asks them, `SessionMergedPullRequests`, so a listing that came while it replayed is the
+  one it pairs with, and a listing with others after the check asked syncs again), `brd update` and
   its `--dry-run` one search of GitHub of the user's pull requests merged since a day before that time
   (`bd_core::merged_pull_requests`, `remote_facts::merged_pull_requests`; once per command, none inside a runtime, whose
   block on the runtime of the command would panic), so the two may find other pull requests; signed out or a failure
