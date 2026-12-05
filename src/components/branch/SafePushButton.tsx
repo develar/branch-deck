@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from "react"
+import { useEffect, useLayoutEffect, useRef } from "react"
 import type { ReactNode } from "react"
 import { cn } from "cn"
 import { CircleHelpIcon, ShieldCheckIcon } from "lucide-react"
@@ -22,7 +22,7 @@ import { getStartActionItems } from "@/presenters/actions"
 import { presentOperationBusy } from "@/presenters/operations"
 import type { Branch } from "@/stores/branch-sync"
 import type { SafePushPlacement } from "@/stores/safe-push"
-import { useLandProgress, useLandRun } from "@/stores/safe-push"
+import { cancelLandAsking, useLandProgress, useLandRun } from "@/stores/safe-push"
 
 export interface SafePushButtonProps {
   /** The branch whose next step it starts, by its name */
@@ -68,6 +68,9 @@ const STEP_CHANGE_GUARD_MS = 700
 
 /** The actions of a start (its cancel, those of a start whose answer was lost), whose words name an operation while one of them runs */
 const START_ACTIONS: readonly ActionId[] = ["cancel-start", "open-unknown-start", "forget-start"]
+
+/** A press of one of these keeps a click that waits for its plan: a control, whose action is its own */
+const CONTROLS = "button, a[href], input, select, textarea, [role=button], [role=combobox], [role=option], [role=menuitem], [role=link], [role=tab], [role=checkbox], [role=switch]"
 
 /**
  * "Safe Push" ("Safe Push · 3" for a stacked branch; "Push to master · 3" where the repository lands by a push of the
@@ -146,6 +149,31 @@ export function SafePushButton({
   const buttonRef = useRef<HTMLButtonElement | null>(null)
   const restWidth = useRef<number | null>(null)
   const busy = starting !== null
+  // a click that waits for the plan of its start ("Checking…") ends on Escape or a press outside every control (another
+  // row, an empty place): the user went on to something else, and nothing starts behind it. A press of another control
+  // is an action of its own beside it (the start of another branch, the switch of the repository, which the start says)
+  const waitsForPlan = starting?.waitsForPlan === true
+  useEffect(() => {
+    if (!waitsForPlan) {
+      return
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        cancelLandAsking(key)
+      }
+    }
+    const onPointerDown = (event: PointerEvent) => {
+      if (!(event.target instanceof Element && event.target.closest(CONTROLS) !== null)) {
+        cancelLandAsking(key)
+      }
+    }
+    document.addEventListener("keydown", onKeyDown, true)
+    document.addEventListener("pointerdown", onPointerDown, true)
+    return () => {
+      document.removeEventListener("keydown", onKeyDown, true)
+      document.removeEventListener("pointerdown", onPointerDown, true)
+    }
+  }, [waitsForPlan, key])
   // compact: the width at rest holds while a start runs, so a click moves no column ("Safe Push · 3" is wider than
   // "Checking…", the minimum covers "Safe Push", narrower than "Checking…")
   useLayoutEffect(() => {

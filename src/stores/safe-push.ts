@@ -95,6 +95,17 @@ export interface LandRun {
    * those of a start whose answer was lost); null while the click waits for its plan
    */
   readonly operation: RunningOperation | null
+  /** A click that waits for the plan of its start, which nothing ran yet of: Escape or a press elsewhere ends it (`cancelLandAsking`) */
+  readonly waitsForPlan: boolean
+}
+
+/** A click on a start that waits for its plan, then for the session to admit its operation (`beginLandAsking`) */
+interface LandAsking {
+  readonly mode: SafePushMode
+  /** Of this click: its end and its cancel touch only it, never a click after it on the same start */
+  readonly id: number
+  /** Still waiting for its plan: nothing of the start ran, a cancel ends it */
+  readonly waitsForPlan: boolean
 }
 
 export interface SafePushState {
@@ -103,7 +114,7 @@ export interface SafePushState {
    * By `askingKey` of the repository and the subject: a click that waits for the plan of its start, which a switch of
    * the repository keeps to its own
    */
-  readonly asking: Readonly<Record<string, SafePushMode>>
+  readonly asking: Readonly<Record<string, LandAsking>>
   /** By operation: how far the push of a start this window runs is, as its channel tells it */
   readonly progress: Readonly<Record<OperationId, TransferProgress>>
 }
@@ -162,7 +173,7 @@ function pushedBranches(operation: RunningOperation): string[] {
 }
 
 /** The start of `key` as the operation of the view and the click have it */
-function landRunOf(operation: RunningOperation | undefined, asking: SafePushMode | undefined): LandRun | null {
+function landRunOf(operation: RunningOperation | undefined, asking: LandAsking | undefined): LandRun | null {
   if (operation !== undefined && operation.intent.kind === "land") {
     const mode = operation.intent.mode === "dryRun" ? "dryRun" : "rebaseAutosquash"
     return {
@@ -173,9 +184,12 @@ function landRunOf(operation: RunningOperation | undefined, asking: SafePushMode
       pushes: pushedBranches(operation),
       by: presentOtherProcess(operation),
       operation,
+      waitsForPlan: false,
     }
   }
-  return asking === undefined ? null : { mode: asking, step: "checking", waitingFor: null, queued: null, pushes: [], by: null, operation: null }
+  return asking === undefined
+    ? null
+    : { mode: asking.mode, step: "checking", waitingFor: null, queued: null, pushes: [], by: null, operation: null, waitsForPlan: asking.waitsForPlan }
 }
 
 /** The start of the subject `key` that runs in the selected repository */
@@ -209,15 +223,38 @@ export function closeSafePushPopover(branchName?: string): void {
   }
 }
 
-/** Marks the click on the start of `key` in `repositoryPath` that waits for its plan; null when the wait ended */
-export function setLandAsking(key: string, mode: SafePushMode | null, repositoryPath: string): void {
+let lastAskingId = 0
+
+/**
+ * Marks a click on the start of `key` in `repositoryPath` that waits: for its plan (`waitsForPlan`), which a cancel ends,
+ * or for the session to admit the operation it started; its id ends it (`endLandAsking`)
+ */
+export function beginLandAsking(key: string, mode: SafePushMode, repositoryPath: string, waitsForPlan: boolean): number {
+  const id = ++lastAskingId
+  safePushStore.setState(state => ({ asking: { ...state.asking, [askingKey(repositoryPath, key)]: { mode, id, waitsForPlan } } }))
+  return id
+}
+
+/** Ends the click `id` on the start of `key`, never one after it */
+export function endLandAsking(key: string, repositoryPath: string, id: number): void {
   const asked = askingKey(repositoryPath, key)
   safePushStore.setState(state => {
     const { [asked]: current, ...rest } = state.asking
-    if (mode === null) {
-      return current === undefined ? state : { asking: rest }
-    }
-    return current === mode ? state : { asking: { ...rest, [asked]: mode } }
+    return current?.id === id ? { asking: rest } : state
+  })
+}
+
+/** Whether the click `id` on the start of `key` still waits: neither ended nor cancelled, nor forgotten with the rows */
+export function isLandAsking(key: string, repositoryPath: string, id: number): boolean {
+  return safePushStore.getState().asking[askingKey(repositoryPath, key)]?.id === id
+}
+
+/** Cancels the click on the start of `key` that waits for its plan (Escape, a press elsewhere): it starts nothing */
+export function cancelLandAsking(key: string, repositoryPath: string = getSelectedRepositoryPath()): void {
+  const asked = askingKey(repositoryPath, key)
+  safePushStore.setState(state => {
+    const { [asked]: current, ...rest } = state.asking
+    return current?.waitsForPlan === true ? { asking: rest } : state
   })
 }
 

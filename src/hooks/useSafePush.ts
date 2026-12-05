@@ -67,7 +67,7 @@ import { getRepositorySwitchReason, getSelectedRepositoryPath, isSelectedReposit
 import type { ReadinessEntry } from "@/stores/review-readiness"
 import { getReadinessTarget, getReviewReadiness, reviewReadinessStore } from "@/stores/review-readiness"
 import type { SafePushAsk, SafePushMode, SafePushPlacement, StartPlace } from "@/stores/safe-push"
-import { getLandRun, openSafePushPopover, safePushStore, setLandAsking, setLandProgress, startPlaceOf } from "@/stores/safe-push"
+import { beginLandAsking, endLandAsking, getLandRun, isLandAsking, openSafePushPopover, safePushStore, setLandProgress, startPlaceOf } from "@/stores/safe-push"
 import { repositorySettingsStore } from "@/stores/settings/repositorySettings"
 import { getShownBranchTableOrder } from "@/stores/stack-collapse"
 import { runUpdateProjectOf, tellFollowingUpdate } from "@/stores/update-project"
@@ -363,8 +363,11 @@ export function readSafePush(branchName: string, request: Omit<SafePushRequest, 
   }
 }
 
-/** A press settled (`settleSafePush`): its read (null: the view has no subject of it), or ended by another repository */
-type Settled = { readonly kind: "read"; readonly read: SafePushRead | null } | { readonly kind: "switched" }
+/**
+ * A press settled (`settleSafePush`): its read (null: the view has no subject of it), or ended by another repository, or
+ * cancelled by the user (Escape, a press elsewhere)
+ */
+type Settled = { readonly kind: "read"; readonly read: SafePushRead | null } | { readonly kind: "switched" } | { readonly kind: "cancelled" }
 
 /**
  * The start `land` of a press, planned again on every change until its plan waits for nothing (`prepare`): the session
@@ -373,9 +376,9 @@ type Settled = { readonly kind: "read"; readonly read: SafePushRead | null } | {
  * them then. A fact may come while the plan is asked, its patch ahead of the plan that still waits for it:
  * `askUntilSettled` asks again then. It is planned in `repositoryPath`, the repository of the press, and read over the
  * table the window shows: once another repository opens, the wait ends (`switched`), also when the first one shows
- * again before the end, which the press says
+ * again before the end, which the press says; once the user cancelled it (`cancelled`), it ends too
  */
-async function settleSafePush(branchName: string, request: Omit<SafePushRequest, "placement">, land: Land, repositoryPath: string): Promise<Settled> {
+async function settleSafePush(branchName: string, request: Omit<SafePushRequest, "placement">, land: Land, repositoryPath: string, cancelled: () => boolean): Promise<Settled> {
   // the recent projects, whose first one is the selected repository
   let switched = !isSelectedRepository(repositoryPath)
   const unsubscribe = repositorySettingsStore.subscribe(() => {
@@ -386,11 +389,11 @@ async function settleSafePush(branchName: string, request: Omit<SafePushRequest,
     await Promise.all([askStartProfiles(), askBranchRulesAgain()])
     return await askUntilSettled<Settled>(
       async () => {
-        const plan = switched ? null : await prepareLand(repositoryPath, land)
-        return switched ? { kind: "switched" } : { kind: "read", read: readSafePush(branchName, request, plan) }
+        const plan = switched || cancelled() ? null : await prepareLand(repositoryPath, land)
+        return switched ? { kind: "switched" } : cancelled() ? { kind: "cancelled" } : { kind: "read", read: readSafePush(branchName, request, plan) }
       },
-      settled => settled.kind === "switched" || settled.read === null || settled.read.prompt.kind !== "wait",
-      [repositorySettingsStore, branchSyncStore, reviewReadinessStore, pullRequestsStore, patronusStore],
+      settled => settled.kind !== "read" || settled.read === null || settled.read.prompt.kind !== "wait",
+      [repositorySettingsStore, branchSyncStore, reviewReadinessStore, pullRequestsStore, patronusStore, safePushStore],
     )
   } finally {
     unsubscribe()
@@ -400,7 +403,8 @@ async function settleSafePush(branchName: string, request: Omit<SafePushRequest,
 /**
  * A press of the start `land` (`ask.branchName`, as `request` asked it) settled (`settleSafePush`) and decided as every
  * press is, in `repositoryPath`, the repository of the press: its button says "Checking…" while it waits, the review of
- * a Safe Push asked meanwhile; once another repository opened, it starts nothing and says so. `start` runs the plan, and
+ * a Safe Push asked meanwhile; once another repository opened, it starts nothing and says so; cancelled by the user
+ * (Escape, a press elsewhere: `cancelLandAsking`), it starts nothing and says nothing. `start` runs the plan, and
  * so does a confirm of what the press showed before (`shown`: Start Anyway, the confirmations its popover or toast
  * showed, which it accepts, `acceptedOf`); a refusal says why (the step's notice, the popover of the approvals it
  * misses, its toast); a choice, a confirm and a confirmation it didn't show open the popover. `again`: a start the
@@ -409,22 +413,26 @@ async function settleSafePush(branchName: string, request: Omit<SafePushRequest,
 async function settleStart(ask: SafePushAsk, request: SafePushRequest, land: Land, repositoryPath: string, shown: readonly Confirmation[] | null, again = false): Promise<boolean> {
   const { branchName, mode } = ask
   const title = startFailureTitle(mode, formatReadinessSubject(branchName))
-  setLandAsking(branchName, mode, repositoryPath)
+  const asking = beginLandAsking(branchName, mode, repositoryPath, true)
   const release = mode === "rebaseAutosquash" ? demandReviewReadiness(branchName) : () => {}
   let settled: Settled
   try {
-    settled = await settleSafePush(branchName, request, land, repositoryPath)
+    settled = await settleSafePush(branchName, request, land, repositoryPath, () => !isLandAsking(branchName, repositoryPath, asking))
   } catch (error) {
     notifyError(title, error)
     return false
   } finally {
     release()
-    setLandAsking(branchName, null, repositoryPath)
+    endLandAsking(branchName, repositoryPath, asking)
   }
   // the plan was read in the session of the repository of the press, over its table: another one decides nothing here,
-  // nor the first one shown again, whose table the press didn't wait on
-  if (settled.kind === "switched") {
+  // nor the first one shown again, whose table the press didn't wait on (its rows forgotten end the wait as a cancel)
+  if (settled.kind === "switched" || (settled.kind === "cancelled" && !isSelectedRepository(repositoryPath))) {
     notifyError(title, getRepositorySwitchReason(repositoryPath) ?? `Another repository opened while the start in ${repositoryName(repositoryPath)} waited`)
+    return false
+  }
+  // the user cancelled the wait (Escape, a press elsewhere): nothing starts, nothing to say
+  if (settled.kind === "cancelled") {
     return false
   }
   const { read } = settled
@@ -723,8 +731,8 @@ async function startShown(plan: Plan, accepted: readonly Confirmation[], reposit
   }
   // "Checking…" until the session admits its operation, whose step the slot shows then
   const key = landKey(intent)
-  setLandAsking(key, intent.mode === "dryRun" ? "dryRun" : "rebaseAutosquash", repositoryPath)
-  return runPlanned(plan, intent, accepted, repositoryPath, again).finally(() => setLandAsking(key, null, repositoryPath))
+  const asking = beginLandAsking(key, intent.mode === "dryRun" ? "dryRun" : "rebaseAutosquash", repositoryPath, false)
+  return runPlanned(plan, intent, accepted, repositoryPath, again).finally(() => endLandAsking(key, repositoryPath, asking))
 }
 
 /**

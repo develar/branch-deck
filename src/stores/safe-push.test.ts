@@ -1,11 +1,14 @@
 // @spec openspec/specs/branch/next-step/spec.md
+// @spec openspec/specs/branch/patronus/spec.md
 // Where a start shows (`startPlaceOf`): its popover and its progress, at the slot of a row or at the header of an island;
-// every press of a start, the popover of a fix of what it needs too, opens there
+// every press of a start, the popover of a fix of what it needs too, opens there; a click that waits for its plan, which
+// Escape or a press elsewhere cancels
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import { stackReadinessKey } from "@/lib/whole-stack"
 import type { Branch, StackBranch } from "@/stores/branch-sync"
 import { branchSyncStore } from "@/stores/branch-sync"
-import { startPlaceOf } from "@/stores/safe-push"
+import { getSelectedRepositoryPath } from "@/stores/repository"
+import { beginLandAsking, cancelLandAsking, endLandAsking, getLandRun, isLandAsking, safePushStore, startPlaceOf } from "@/stores/safe-push"
 import { placed, testBranch } from "@/stores/test-branch"
 
 vi.mock("@/stores/repository", () => import("@/test-support/selected-repository-mock"))
@@ -69,5 +72,32 @@ describe("where a start shows", () => {
     expect(startPlaceOf(stackReadinessKey("w1"))).toEqual({ subject: "w2", row: "w2", placement: "row" })
     // a root that heads no stack has no whole stack to start
     expect(startPlaceOf(stackReadinessKey("docs"))).toBeNull()
+  })
+})
+
+describe("a click that waits", () => {
+  beforeEach(() => {
+    safePushStore.setState({ ask: null, asking: {}, progress: {} })
+  })
+
+  it("shows checking while it waits for its plan, which a cancel ends, never the click after it nor a start the session admits", () => {
+    const repositoryPath = getSelectedRepositoryPath()
+    const first = beginLandAsking("auth", "rebaseAutosquash", repositoryPath, true)
+    expect(getLandRun("auth")).toMatchObject({ step: "checking", operation: null, waitsForPlan: true })
+    cancelLandAsking("auth")
+    expect({ run: getLandRun("auth"), asking: isLandAsking("auth", repositoryPath, first) }).toEqual({ run: null, asking: false })
+
+    // the end of a cancelled click leaves the click after it
+    const second = beginLandAsking("auth", "rebaseAutosquash", repositoryPath, true)
+    endLandAsking("auth", repositoryPath, first)
+    expect(isLandAsking("auth", repositoryPath, second)).toBe(true)
+    endLandAsking("auth", repositoryPath, second)
+    expect(getLandRun("auth")).toBeNull()
+
+    // a start whose plan is read waits for the session to admit it: no cancel stops it
+    const started = beginLandAsking("auth", "dryRun", repositoryPath, false)
+    cancelLandAsking("auth")
+    expect(getLandRun("auth")).toMatchObject({ mode: "dryRun", step: "checking", waitsForPlan: false })
+    expect(isLandAsking("auth", repositoryPath, started)).toBe(true)
   })
 })

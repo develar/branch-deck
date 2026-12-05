@@ -73,7 +73,7 @@ export interface LandAsk {
   readonly stepBlocker: string | null
   /**
    * What the next step waits for before it decides (`startStepHold`: "Waits for the answer of Patronus"): the start
-   * waits for it too, after what Rust refuses or waits for; null: none
+   * waits for it too, in these words of the step, after what Rust refuses and before its own waits; null: none
    */
   readonly stepWait: string | null
   /** A Safe Push without review was asked and applies (the approvals missing or not known yet): it needs a profile that skips the review */
@@ -184,8 +184,8 @@ function opensOf(reason: Reason): "pullRequest" | "robot" | "review" | undefined
 /**
  * What a start of `ask` does by its `plan` (null: Rust has none yet, while it is asked and before the Patronus view):
  * the next step's reason first; a fact whose read failed refuses with why; then the first blocker of the plan, but a
- * refusal of the landing gate, which the popover offers to start anyway; then a fact without an answer, a wait, of the
- * plan, then of the next step; a start without review still without its profile, the choice; then the lines the
+ * refusal of the landing gate, which the popover offers to start anyway; then a fact without an answer, a wait: the one
+ * the next step waits for in its words (as its slot says it, before the plan too), then the plan's; a start without review still without its profile, the choice; then the lines the
  * popover says first, else the start
  */
 export function presentLand(plan: Plan | null, ask: LandAsk): LandPrompt {
@@ -193,7 +193,7 @@ export function presentLand(plan: Plan | null, ask: LandAsk): LandPrompt {
     return { kind: "refuse", reason: ask.stepBlocker, offersPush: false }
   }
   if (plan === null) {
-    return { kind: "wait", what: `Reading ${ask.subject}…` }
+    return { kind: "wait", what: ask.stepWait ?? `Reading ${ask.subject}…` }
   }
   const failed = plan.waits.find(wait => wait.failed !== null)
   if (failed?.failed != null) {
@@ -204,12 +204,13 @@ export function presentLand(plan: Plan | null, ask: LandAsk): LandPrompt {
     const opens = opensOf(blocker)
     return { kind: "refuse", reason: formatReason(blocker), offersPush: blocker.code === "dismissesApprovals", ...(opens !== undefined && { opens }) }
   }
+  // the wait the slot of the row says too, in the words of its step, before the plan's own
+  if (ask.stepWait !== null) {
+    return { kind: "wait", what: ask.stepWait }
+  }
   const wait = WAIT_ORDER.flatMap(kind => plan.waits.filter(it => it.fact.kind === kind))[0]
   if (wait !== undefined) {
     return { kind: "wait", what: waitWords(wait, ask.subject) }
-  }
-  if (ask.stepWait !== null) {
-    return { kind: "wait", what: ask.stepWait }
   }
   const route = startRouteOf(plan)
   if (ask.withoutReview && route?.kind === "api" && route.profile === null) {

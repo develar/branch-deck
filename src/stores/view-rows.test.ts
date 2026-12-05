@@ -5,7 +5,7 @@ import { describe, expect, it } from "vite-plus/test"
 import { createPullRequestDialogStore, openCreatePullRequestDialog } from "@/stores/create-pull-request-dialog"
 import { pushConfirmStore, requestPushConfirm } from "@/stores/push-confirm"
 import { requestReviewPopoverStore, setRequestReviewOpen } from "@/stores/request-review-popover"
-import { openSafePushPopover, safePushStore, setLandAsking } from "@/stores/safe-push"
+import { beginLandAsking, openSafePushPopover, safePushStore } from "@/stores/safe-push"
 import { forgetRows } from "@/stores/view-rows"
 
 describe("the stores of the rows of a view", () => {
@@ -27,7 +27,7 @@ describe("the stores of the rows of a view", () => {
 
   it("close the popover of a start and forget the clicks that wait for the plan of one", () => {
     openSafePushPopover({ branchName: "auth", mode: "rebaseAutosquash", placement: "row" })
-    setLandAsking("auth", "rebaseAutosquash", "/repo")
+    beginLandAsking("auth", "rebaseAutosquash", "/repo", true)
     expect(safePushStore.getState().ask?.branchName).toBe("auth")
     expect(Object.keys(safePushStore.getState().asking)).toHaveLength(1)
     forgetRows()

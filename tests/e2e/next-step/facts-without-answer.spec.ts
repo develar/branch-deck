@@ -163,7 +163,7 @@ test.describe("Next step before the answers", () => {
     await expectChecking(page, "Waits for GitHub to list the pull requests")
     await expect(findBranchRow(page, BRANCH).getByTestId("pull-request-chip")).toHaveCount(0)
     await expectMenuSafePushDisabled(page, "Waits for GitHub to list the pull requests")
-    await expectSafePushWaitingOnS(page, BRANCH, "Checking the code-owner review…")
+    await expectSafePushWaitingOnS(page, BRANCH, "Waits for GitHub to list the pull requests")
 
     // GitHub answered: the pull request is there, Patronus is asked whether its approvals count
     await repo.holdRemoteAnswers({ release: ["pullRequests"] })
@@ -184,6 +184,65 @@ test.describe("Next step before the answers", () => {
     expect(await gitHubRequests(repo, "POST", "issues", 1078, "comments")).toEqual([])
     await slotSafePush(page, BRANCH).click()
     await expect.poll(() => gitHubRequests(repo, "POST", "issues", 1078, "comments")).toEqual([{ body: "/patronus merge --keep-source-branch" }])
+  })
+
+  test(
+    "should open the popover of S while the step waits for Patronus, focused and waiting in the words of the step, then focus its start once Patronus answers and start with Enter",
+    { tag: "@webkit" },
+    async ({ page, setupRepo, syncAndWaitForBranches }) => {
+      const repo = await setupHeld(setupRepo, APPROVED_BY_CODE_OWNER, [APPROVED], ["robots"])
+      await syncAndWaitForBranches()
+      await expectHeld(repo, "robots")
+      await expectChecking(page, "Waits for the answer of Patronus")
+
+      // S opens the popover, which takes the focus and waits as the step does; Enter starts nothing yet
+      await findBranchRow(page, BRANCH).focus()
+      await page.keyboard.press("s")
+      const popover = safePushPopover(page)
+      const status = popover.getByTestId("safe-push-status")
+      await expect(status).toHaveText("Waits for the answer of Patronus")
+      await expect(status).toHaveAttribute("data-kind", "wait")
+      // once: the option of a review after landing, disabled with the same reason, doesn't repeat it
+      await expect(popover.getByText("Waits for the answer of Patronus", { exact: true })).toHaveCount(1)
+      await expect(popoverStart(page)).toBeDisabled()
+      await expect(popover).toBeFocused()
+      await page.keyboard.press("Enter")
+
+      // Patronus answered: the start is enabled in place and takes the focus, Enter starts it once
+      await repo.holdRemoteAnswers({ release: ["robots"] })
+      await expect(status).toHaveCount(0)
+      await expect(popoverStart(page)).toBeEnabled()
+      await expect(popoverStart(page)).toBeFocused()
+      expect(await gitHubRequests(repo, "POST", "issues", 1078, "comments")).toEqual([])
+      await page.keyboard.press("Enter")
+      await expect.poll(() => gitHubRequests(repo, "POST", "issues", 1078, "comments")).toEqual([{ body: "/patronus merge --keep-source-branch" }])
+    },
+  )
+
+  test("should end the wait of the popover of S with why Patronus failed once its answer fails, as the step says it, never Checking…", async ({
+    page,
+    setupRepo,
+    syncAndWaitForBranches,
+  }) => {
+    const repo = await setupHeld(setupRepo, APPROVED_BY_CODE_OWNER, [APPROVED], ["robots"])
+    await syncAndWaitForBranches()
+    await expectHeld(repo, "robots")
+    await findBranchRow(page, BRANCH).focus()
+    await page.keyboard.press("s")
+    const status = safePushPopover(page).getByTestId("safe-push-status")
+    await expect(status).toHaveText("Waits for the answer of Patronus")
+
+    // Patronus fails: the popover refuses with its failure in place, the step offers its refresh
+    await repo.holdRemoteAnswers({ fail: ["robots"], release: ["robots"] })
+    await expect(slot(page).getByTestId("next-step")).toHaveText("Refresh Patronus")
+    await expect(status).toHaveAttribute("data-kind", "refuse")
+    await expect(status).toHaveText(/^Patronus: \S/)
+    await expect(popoverStart(page)).toBeDisabled()
+    await page.keyboard.press("Escape")
+    await expectClosed(safePushPopover(page))
+    // the reason the popover said is the step's, which "⋯" says too
+    await expectMenuSafePushDisabled(page, /^Patronus: \S/)
+    expect(await gitHubRequests(repo, "POST", "issues", 1078, "comments")).toEqual([])
   })
 
   test("should never offer Create Pull Request… before GitHub lists the pull requests, say a failed listing, and keep the last listing through a failed refresh", async ({

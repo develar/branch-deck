@@ -206,7 +206,7 @@ export const ALLOWLIST = [
   {
     file: "tests/e2e/next-step/facts-without-answer.spec.ts",
     rule: "e2e-remote-poll",
-    count: 1,
+    count: 2,
     reason:
       "a start from a pull request comments, then reads the reply of the bot on the clock of the session, which only the test moves: the start answers after that, never by the comment",
   },

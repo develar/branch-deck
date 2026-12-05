@@ -74,13 +74,20 @@ describe("presentLand", () => {
     expect(presentLand(decision(), { ...CLICK, stepBlocker: "Wait for the sync to finish" })).toEqual({ kind: "refuse", reason: "Wait for the sync to finish", offersPush: false })
   })
 
-  it("waits for the fact the next step waits for after what Rust refuses or waits for, never refusing with it", () => {
+  it("waits for the fact the next step waits for in its words after what Rust refuses, before its own waits, never refusing with it", () => {
     const step = { ...CLICK, stepWait: "Waits for the answer of Patronus" }
-    expect(presentLand(decision(), step)).toEqual({ kind: "wait", what: "Waits for the answer of Patronus" })
-    expect(presentLand(decision(), { ...step, via: "key" })).toEqual({ kind: "wait", what: "Waits for the answer of Patronus" })
-    // the plan's own wait and refusal first
-    expect(presentLand(decision({ waits: [{ fact: { kind: "profiles" }, failed: null }] }), step)).toEqual({ kind: "wait", what: "Asking Patronus for the merge profiles…" })
+    const waits = { kind: "wait", what: "Waits for the answer of Patronus" }
+    expect(presentLand(decision(), step)).toEqual(waits)
+    expect(presentLand(decision(), { ...step, via: "key" })).toEqual(waits)
+    // no plan yet (it waits for the Patronus view), or a wait of its own: the words of the step, which its slot says too
+    expect(presentLand(null, step)).toEqual(waits)
+    expect(presentLand(decision({ waits: [{ fact: { kind: "profiles" }, failed: null }] }), step)).toEqual(waits)
+    // what the plan refuses, a failed read too, first
     expect(presentLand(decision({ blockers: [{ code: "draft", number: 7 }] }), step)).toMatchObject({ kind: "refuse", opens: "pullRequest" })
+    expect(presentLand(decision({ waits: [{ fact: { kind: "profiles" }, failed: internalError("Patronus is down") }] }), step)).toMatchObject({
+      kind: "refuse",
+      reason: "Patronus is down",
+    })
   })
 
   it("waits for the facts Rust waits for, each saying what it waits for, and refuses with why a read failed", () => {

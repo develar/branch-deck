@@ -259,6 +259,34 @@ test.describe("Landing needs", () => {
     await expectPatronusStarts(repo, [startRequest("stills-codec")])
   })
 
+  test("should start nothing after Escape or a press elsewhere ended a click of the slot that waits for the fresh needs of a new tip, and start once from a click after them", async ({
+    page,
+    setupRepo,
+    syncAndWaitForBranches,
+  }) => {
+    const repo = await setupNeeds(page, setupRepo, syncAndWaitForBranches)
+    await holdNeedsOfNewTip(page, repo)
+    const button = slotSafePush(page, "stills-codec")
+    // Escape ends the wait of the click: the button is at rest again
+    await button.click()
+    await expect(button).toHaveText("Checking…")
+    await page.keyboard.press("Escape")
+    await expect(button).toHaveText("Safe Push")
+    await expect(button).not.toHaveAttribute("aria-busy")
+    // and so does a press on another row
+    await button.click()
+    await expect(button).toHaveText("Checking…")
+    await findBranchRow(page, "lane-run").click()
+    await expect(button).toHaveText("Safe Push")
+    // the needs come: neither ended click starts, the click after them starts once
+    await repo.holdRemoteAnswers({ release: ["landingNeeds"] })
+    await expect(page.getByTestId("sync-button")).not.toHaveAttribute("data-landing-needs")
+    expect((await repo.getPatronusLog()).starts).toEqual([])
+    await runAndWaitForAnswer(page, "execute", () => button.click())
+    await expect(page.locator("[data-slot=toast]", { hasText: "Safe Push started" })).toBeVisible()
+    await expectPatronusStarts(repo, [startRequest("stills-codec")])
+  })
+
   test("should start nothing when another repository opens while a click of the slot waits for the fresh needs of a new tip, and say why", async ({
     page,
     setupRepo,

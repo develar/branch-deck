@@ -1080,14 +1080,14 @@ shown item never leaves, so the item under a resting pointer stays.
 
 ### Requirement: Facts without an answer: S and the node of the row wait too
 
-While the step waits for a fact, S MUST open the popover of the start, which waits in the words of the step ("Checking
-the code-owner review…") and starts once the answer allows it, and the node of the row MUST wait too, the header
-counting no move of it ([Landing Overview](../../repository/landing-overview/spec.md#indicator)).
+While the step waits for a fact, S MUST open the popover of the start, which waits in the words of the step ("Waits
+for GitHub to list the pull requests") and starts once the answer allows it, and the node of the row MUST wait too, the
+header counting no move of it ([Landing Overview](../../repository/landing-overview/spec.md#indicator)).
 
 #### Scenario: S on a row that waits for GitHub
 - **WHEN** the user presses S on a row whose step waits for GitHub to list the pull requests
-- **THEN** the popover opens, waiting in the words of the plan ("Checking the code-owner review…"), its start disabled,
-  and nothing starts
+- **THEN** the popover opens, waiting in the words of the step ("Waits for GitHub to list the pull requests"), its start
+  disabled, and nothing starts
 - **AND** the node of the row waits, and the header counts no move of it
   [@test] tests/e2e/next-step/facts-without-answer.spec.ts (`should wait with Checking… for the pull requests and the approvals, the menu saying why and S opening the popover that waits, then start the Safe Push they allow`)
 

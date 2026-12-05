@@ -298,7 +298,9 @@ export function SafePushPopover({ ask, anchor }: { ask: SafePushAsk; anchor: Ref
         {landing?.alone != null && read !== null && <AloneOption alone={landing.alone} disabled={busy !== null} onUnstack={unstack} onMove={moveHere} />}
         {/* a review after landing reviews one branch: no whole stack beside it */}
         {wholeStackItem !== undefined && wholeStackRoot !== null && !show && <WholeStackOption root={wholeStackRoot} item={wholeStackItem} mode={mode} onSelect={close} />}
-        {mode === "rebaseAutosquash" && !show && !byPush && root === null && ask.bypassReview !== true && <ShowOption ask={ask} />}
+        {mode === "rebaseAutosquash" && !show && !byPush && root === null && ask.bypassReview !== true && (
+          <ShowOption ask={ask} said={decision.kind === "wait" ? decision.what : decision.kind === "refuse" ? decision.reason : null} />
+        )}
         {independence.state.status === "loading" && (
           <p className="flex items-center gap-2 text-muted-foreground" data-testid="safe-push-alone-checking">
             <Spinner className="size-4" />
@@ -996,9 +998,10 @@ function MarkedLine({ branchName }: { branchName: string }) {
 /**
  * "Review after landing: Safe Push and Request Review…" in the popover of a Safe Push of a branch: the same start with a
  * review after landing, its reviewers picked in the popover it opens at the same slot; disabled, it says why under it,
- * as the menus do (the item of the branch menu, `getSafePushRequestReviewItem`)
+ * as the menus do (the item of the branch menu, `getSafePushRequestReviewItem`), unless the status of the start beside
+ * the buttons says the same (`said`: the wait of the step, a refusal), once
  */
-function ShowOption({ ask }: { ask: SafePushAsk }) {
+function ShowOption({ ask, said }: { ask: SafePushAsk; said: string | null }) {
   const { branchName } = ask
   const actions = useRowPart(branchName, "actions")
   const step = useBranchNextStep(branchName)
@@ -1028,7 +1031,7 @@ function ShowOption({ ask }: { ask: SafePushAsk }) {
           {item.label}
         </Button>
       </p>
-      {disabled && item.description !== undefined && <Line testId="safe-push-show-option-reason">{item.description}</Line>}
+      {disabled && item.description !== undefined && item.description !== said && <Line testId="safe-push-show-option-reason">{item.description}</Line>}
     </div>
   )
 }
