@@ -424,6 +424,18 @@ function retargetItem(step: NextStep, context: StepContext, number: number, base
   }
 }
 
+/** The ids of the items of `helpItem` */
+const HELP_IDS: ReadonlySet<string> = new Set(["copy-safe-push-login", "refresh-patronus"])
+
+/**
+ * What helps the step out of a read that failed (row 0: Copy Login Command, Refresh Patronus), which the popover of a
+ * start it refuses offers beside the refusal; null for any other step
+ */
+export function failureHelpOf(step: BranchNextStep): MenuItem | null {
+  const id = step.item?.id
+  return step.item !== null && id !== undefined && HELP_IDS.has(id) ? step.item : null
+}
+
 /** What helps after a read failed: Copy Command of the login of the Safe Push CLI, else Refresh */
 function helpItem(help: Extract<StepKind, { kind: "unavailable" }>["help"], reason: string, actions: NextStepActions): MenuItem | null {
   if (help === null) {

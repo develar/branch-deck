@@ -8,7 +8,15 @@ import { clearClipboard, readClipboard } from "../helpers/clipboard-helpers"
 import { APPROVED_BY_CODE_OWNER, AWAITING_CODE_OWNER, availableRobots, failedFastTests, robot, unavailableRobots } from "../helpers/patronus-helpers"
 import { availablePullRequests, createPullRequestDialog, gitHubRequests, pullRequest, reviewer, unavailablePullRequests } from "../helpers/pull-request-helpers"
 import { hoverStatusChip, landingRow, openLandingOverview } from "../helpers/review-status-helpers"
-import { expectSafePushWaitingOnS, openSafePushWithKey, popoverStart, safePushPopover, slotSafePush } from "../helpers/safe-push-helpers"
+import {
+  expectSafePushWaitingOnS,
+  expectStatusAboveOneRowOfButtons,
+  openSafePushWithKey,
+  popoverDryRun,
+  popoverStart,
+  safePushPopover,
+  slotSafePush,
+} from "../helpers/safe-push-helpers"
 import { openSubmenu } from "../helpers/selection-helpers"
 import { oneCommitUnpushedRemote, pushedRemote, runAndWaitForAnswer } from "../helpers/sync-helpers"
 import type { HeldAnswer, TestRepositoryBuilder } from "../helpers/test-repository"
@@ -163,7 +171,8 @@ test.describe("Next step before the answers", () => {
     await expectChecking(page, "Waits for GitHub to list the pull requests")
     await expect(findBranchRow(page, BRANCH).getByTestId("pull-request-chip")).toHaveCount(0)
     await expectMenuSafePushDisabled(page, "Waits for GitHub to list the pull requests")
-    await expectSafePushWaitingOnS(page, BRANCH, "Waits for GitHub to list the pull requests")
+    // a Dry Run needs no pull request: it stays enabled
+    await expectSafePushWaitingOnS(page, BRANCH, "Waits for GitHub to list the pull requests", "enabled")
 
     // GitHub answered: the pull request is there, Patronus is asked whether its approvals count
     await repo.holdRemoteAnswers({ release: ["pullRequests"] })
@@ -204,6 +213,9 @@ test.describe("Next step before the answers", () => {
       await expect(status).toHaveAttribute("data-kind", "wait")
       // once: the option of a review after landing, disabled with the same reason, doesn't repeat it
       await expect(popover.getByText("Waits for the answer of Patronus", { exact: true })).toHaveCount(1)
+      // the status on its own line, the buttons in one row; Patronus runs a Dry Run too: it waits as well
+      await expectStatusAboveOneRowOfButtons(page)
+      await expect(popoverDryRun(page)).toBeDisabled()
       await expect(popoverStart(page)).toBeDisabled()
       await expect(popover).toBeFocused()
       await page.keyboard.press("Enter")
@@ -213,13 +225,14 @@ test.describe("Next step before the answers", () => {
       await expect(status).toHaveCount(0)
       await expect(popoverStart(page)).toBeEnabled()
       await expect(popoverStart(page)).toBeFocused()
+      await expect(popoverDryRun(page)).toBeEnabled()
       expect(await gitHubRequests(repo, "POST", "issues", 1078, "comments")).toEqual([])
       await page.keyboard.press("Enter")
       await expect.poll(() => gitHubRequests(repo, "POST", "issues", 1078, "comments")).toEqual([{ body: "/patronus merge --keep-source-branch" }])
     },
   )
 
-  test("should end the wait of the popover of S with why Patronus failed once its answer fails, as the step says it, never Checking…", async ({
+  test("should end the wait of the popover of S with why Patronus failed once its answer fails, as the step says it alone with its Refresh Patronus, never Checking…", async ({
     page,
     setupRepo,
     syncAndWaitForBranches,
@@ -238,11 +251,21 @@ test.describe("Next step before the answers", () => {
     await expect(status).toHaveAttribute("data-kind", "refuse")
     await expect(status).toHaveText(/^Patronus: \S/)
     await expect(popoverStart(page)).toBeDisabled()
-    await page.keyboard.press("Escape")
-    await expectClosed(safePushPopover(page))
-    // the reason the popover said is the step's, which "⋯" says too
-    await expectMenuSafePushDisabled(page, /^Patronus: \S/)
+    await expect(popoverDryRun(page)).toBeDisabled()
+    await expectStatusAboveOneRowOfButtons(page)
+    // one thing said: no line of how the start would go ("the robot checks the approvals when it starts")
+    const popover = safePushPopover(page)
+    await expect(popover.getByTestId("safe-push-review")).toHaveCount(0)
     expect(await gitHubRequests(repo, "POST", "issues", 1078, "comments")).toEqual([])
+
+    // its way out, Refresh Patronus beside the refusal as in the slot: Patronus answers now, and the popover follows
+    await repo.holdRemoteAnswers({ release: ["robots"] })
+    await popover.getByTestId("safe-push-step-help").click()
+    await expect(status).toHaveCount(0)
+    await expect(popoverStart(page)).toBeEnabled()
+    await expect(popover.getByTestId("safe-push-review")).toHaveText("Approved by Ilya Korennoy for IJPL Code Platform.")
+    await page.keyboard.press("Escape")
+    await expectClosed(popover)
   })
 
   test("should never offer Create Pull Request… before GitHub lists the pull requests, say a failed listing, and keep the last listing through a failed refresh", async ({

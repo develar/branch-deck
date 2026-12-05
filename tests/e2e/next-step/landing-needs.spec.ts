@@ -127,7 +127,7 @@ test.describe("Landing needs", () => {
     await expect(page.getByTestId("next-step-hover")).toHaveText("Checking what lane-run needs to land…")
     await expect(button).toHaveAccessibleDescription("Checking what lane-run needs to land…")
     // S opens the popover, which waits for the answer: no start whose gate the page could have told
-    await expectSafePushWaitingOnS(page, "lane-run", "Checking what lane-run needs to land…")
+    await expectSafePushWaitingOnS(page, "lane-run", "Checking what lane-run needs to land…", "enabled")
     expect((await repo.getPatronusLog()).starts).toEqual([])
 
     // the answer: lane-run needs stills-codec, stills-codec needs nothing

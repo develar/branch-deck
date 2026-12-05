@@ -25,6 +25,7 @@ import type {
 import { commands } from "@/lib/bindings"
 import { commandFailure, notifyError } from "@/lib/errors"
 import { closeEventToasts, showEventToast, toastKeys } from "@/lib/event-toast"
+import type { MenuItem } from "@/lib/menu"
 import { FROM_MENU } from "@/lib/menu"
 import { formatMergeLabel, mergeOf } from "@/lib/merge-pull-request"
 import { formatPushMode, openRobot } from "@/lib/patronus"
@@ -44,7 +45,7 @@ import type { LandPrompt } from "@/presenters/land"
 import { acceptedOf, presentLand, startRouteOf } from "@/presenters/land"
 import { formatLandingFix, landingFixOf } from "@/presenters/landing"
 import type { BranchNextStep } from "@/presenters/next-step"
-import { NO_NEXT_STEP, startStepHold } from "@/presenters/next-step"
+import { NO_NEXT_STEP, failureHelpOf, startStepBlocker, startStepHold } from "@/presenters/next-step"
 import type { FollowingUpdate, LandToast } from "@/presenters/outcome"
 import { describeFollowingUpdate, presentLandOutcome, presentLandRefusal, pushTargetOf } from "@/presenters/outcome"
 import {
@@ -147,6 +148,15 @@ export interface SafePushRead {
   readonly plan: Plan | null
   /** What the click and the popover do with it (`presentLand`) */
   readonly prompt: LandPrompt
+  /**
+   * The step refuses the start (`startStepHold`): the prompt is its refusal, and the lines of the plan that tell how the
+   * start would go are moot
+   */
+  readonly stepRefuses: boolean
+  /** What helps the step out of the read that failed (Refresh Patronus, Copy Login Command), offered beside its refusal */
+  readonly stepHelp: MenuItem | null
+  /** Why the step holds a Dry Run of the subject back, a fact it waits for too (Patronus); null when it doesn't */
+  readonly dryRunBlocker: string | null
   /** The profiles the start offers (`Plan.alternatives`); null while the plan is asked */
   readonly profiles: LandProfiles | null
   /** The profile it runs with; null: the default checks, or a comment on a pull request */
@@ -347,6 +357,9 @@ export function readSafePush(branchName: string, request: Omit<SafePushRequest, 
     target: getReadinessTarget(),
     plan,
     prompt: presentLand(plan, { subject, via: request.via, stepBlocker: hold.refuses, stepWait: hold.waits, withoutReview }),
+    stepRefuses: hold.refuses !== null,
+    stepHelp: hold.refuses === null ? null : failureHelpOf(step),
+    dryRunBlocker: startStepBlocker(step, "dryRun", false),
     profiles: plan?.alternatives ?? null,
     profile,
     fromPullRequest: route?.kind === "comment" ? { number: route.number, command: mode === "dryRun" ? "/patronus dry-run" : "/patronus merge" } : null,

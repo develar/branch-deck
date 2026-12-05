@@ -44,17 +44,37 @@ export async function openSafePushWithKey(page: Page, branchName: string): Promi
 
 /**
  * S on the row while its step waits for a fact ("Checking…"): the popover of its Safe Push opens at once, saying what the
- * start waits for (`what`), its start disabled, nothing started; Escape closes it
+ * start waits for (`what`) on a line of its own above its buttons, its start disabled, its Dry Run as `dryRun` (held
+ * back only by a fact a Dry Run needs too), nothing started; Escape closes it
  */
-export async function expectSafePushWaitingOnS(page: Page, branchName: string, what: string): Promise<void> {
+export async function expectSafePushWaitingOnS(page: Page, branchName: string, what: string, dryRun: "enabled" | "disabled"): Promise<void> {
   await findBranchRow(page, branchName).focus()
   await page.keyboard.press("s")
   const status = safePushPopover(page).getByTestId("safe-push-status")
   await expect(status).toHaveText(what)
   await expect(status).toHaveAttribute("data-kind", "wait")
   await expect(popoverStart(page)).toBeDisabled()
+  await expect(popoverDryRun(page)).toBeEnabled({ enabled: dryRun === "enabled" })
+  await expectStatusAboveOneRowOfButtons(page)
   await page.keyboard.press("Escape")
   await expectClosed(safePushPopover(page))
+}
+
+/** Dry Run of the popover of a Safe Push */
+export function popoverDryRun(page: Page): Locator {
+  return safePushPopover(page).getByTestId("safe-push-dry-run")
+}
+
+/**
+ * The status of the popover (a wait, a refusal) is a line of its own above its buttons, which stand in one row: Dry Run,
+ * Cancel and the start at one height
+ */
+export async function expectStatusAboveOneRowOfButtons(page: Page): Promise<void> {
+  const status = await safePushPopover(page).getByTestId("safe-push-status").boundingBox()
+  const buttons = await Promise.all([popoverDryRun(page), safePushPopover(page).getByRole("button", { name: "Cancel" }), popoverStart(page)].map(button => button.boundingBox()))
+  const [dryRun, cancel, start] = buttons.map(box => box!)
+  expect(status!.y + status!.height).toBeLessThanOrEqual(start!.y)
+  expect({ dryRun: dryRun!.y, cancel: cancel!.y }).toEqual({ dryRun: start!.y, cancel: start!.y })
 }
 
 /** "Safe Push With Profile…" of the branch menu: the popover, its profile to choose; once the facts of its step are in */

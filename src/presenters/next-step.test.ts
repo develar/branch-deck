@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vite-plus/test"
 import type { LandingRefusal, Reason, StepBlocker } from "@/lib/bindings"
 import { FROM_MENU } from "@/lib/menu"
-import { presentNextStep, startStepBlocker, startStepHold } from "@/presenters/next-step"
+import { failureHelpOf, presentNextStep, startStepBlocker, startStepHold } from "@/presenters/next-step"
 import { DECLARED_DOCS } from "@/test-support/landing-refusal"
 import { missingGroup, testActions, testContext, testEdge, testStep } from "@/test-support/next-step"
 
@@ -520,6 +520,22 @@ describe("the step's blocker of a start", () => {
     // a step of an answer refuses with its reason
     const draft = presentNextStep(testStep({ kind: "draft", number: 7 }, { safePush: OWN }), testContext())
     expect(startStepHold(draft, "rebaseAutosquash", false)).toEqual({ refuses: "#7 is a draft: Patronus merges it once it is ready for review", waits: null })
+  })
+
+  it("offers the help of a read that failed beside the refusal of a start, nothing of another step", () => {
+    const failed = (help: "copyLoginCommand" | "refreshPatronus" | null) =>
+      presentNextStep(
+        testStep({ kind: "unavailable", failure: { kind: "patronusError", message: "502" }, help, robotId: null }, { safePush: OWN, dryRun: OWN }),
+        testContext({ actions: testActions([]) }),
+      )
+    const refresh = failed("refreshPatronus")
+    // the failure refuses the start, never a wait of it
+    expect(startStepHold(refresh, "rebaseAutosquash", false)).toEqual({ refuses: "Patronus: 502", waits: null })
+    expect(failureHelpOf(refresh)).toMatchObject({ id: "refresh-patronus", label: "Refresh Patronus" })
+    expect(failureHelpOf(failed("copyLoginCommand"))).toMatchObject({ id: "copy-safe-push-login" })
+    // no help: the disabled start is no way out; nor is the action of another step
+    expect(failureHelpOf(failed(null))).toBeNull()
+    expect(failureHelpOf(presentNextStep(testStep({ kind: "draft", number: 7 }, { safePush: OWN }), testContext()))).toBeNull()
   })
 })
 

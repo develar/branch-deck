@@ -21,6 +21,7 @@ import { Spinner } from "@/components/ui/spinner"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { PriceLine } from "@/components/landing/PriceLine"
 import { DropdownMenuItems } from "@/components/shared/DropdownMenuItems"
+import { MenuItemButton } from "@/components/shared/MenuItemButton"
 import { MoreActionsMenu } from "@/components/shared/MoreActionsMenu"
 import { ReviewerPicker } from "@/components/shared/ReviewerPicker"
 import { getSafePushRequestReviewItem } from "@/hooks/useBranchContextActions"
@@ -309,12 +310,7 @@ export function SafePushPopover({ ask, anchor }: { ask: SafePushAsk; anchor: Ref
         )}
         <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
           <Status read={read} busy={busy} placement={ask.placement} onPiece={close} />
-          {mode === "rebaseAutosquash" && !byPush && !show && (
-            <Button size="xs" variant="ghost" onClick={dryRun} data-testid="safe-push-dry-run">
-              <FlaskConicalIcon data-icon="inline-start" />
-              Dry Run
-            </Button>
-          )}
+          {mode === "rebaseAutosquash" && !byPush && !show && <DryRunButton blocker={read?.dryRunBlocker ?? null} onClick={dryRun} />}
           <Button size="xs" variant="ghost" onClick={close}>
             Cancel
           </Button>
@@ -519,7 +515,8 @@ function Lines({
 }) {
   const { fromPullRequest, profiles, plan } = read
   const branchProfile = profiles?.offered.find(profile => profile.id === profiles.default) ?? null
-  const confirmations = plan?.confirmations ?? []
+  // what the start would ask to accept is moot while the step refuses it: the popover says the refusal alone
+  const confirmations = read.stepRefuses ? [] : (plan?.confirmations ?? [])
   // the push dismisses approvals of the pull request: the ones Patronus counts refuse the start, others it confirms
   const dismisses = confirmations.find(confirmation => confirmation.kind === "dismissesApprovals") ?? plan?.blockers.find(reason => reason.code === "dismissesApprovals")
   const rulesUnknown = confirmations.find(confirmation => confirmation.kind === "rulesUnknown")
@@ -558,7 +555,7 @@ function Lines({
         <ProfileField read={read} profiles={profiles} onChange={onProfile} />
       )}
       <ReviewLine read={read} pullRequest={pullRequest} show={show} />
-      {read.replaces !== null && (
+      {read.replaces !== null && !read.stepRefuses && (
         <Line tone="warning" testId="safe-push-replaces">
           {formatReplacedRobot(read.mode, read.subject, read.replaces)}
         </Line>
@@ -840,6 +837,10 @@ function ReviewLine({ read, pullRequest, show }: { read: SafePushRead; pullReque
           )
         case "unknown":
         case "unavailable":
+          // a confirmation of the start ("the robot checks the approvals when it starts"), moot while the step refuses it
+          if (read.stepRefuses) {
+            return null
+          }
           return (
             <Line tone="info" testId="safe-push-review">
               {formatUnknown(readiness, pullRequest)}
@@ -883,13 +884,38 @@ function ReviewChanges({ branchName, requirement }: { branchName: string; requir
   )
 }
 
-/** What the start waits for, why it can't start (the push alone where it helps), or nothing: left of the buttons */
+/**
+ * Dry Run of the popover of a Safe Push: disabled while the step holds a Dry Run back too (`dryRunBlocker`: the answer of
+ * Patronus, which runs it; never the approvals or the pull requests), its hover saying why, as the menus do
+ */
+function DryRunButton({ blocker, onClick }: { blocker: string | null; onClick: () => void }) {
+  const button = (
+    <Button size="xs" variant="ghost" onClick={onClick} disabled={blocker !== null} focusableWhenDisabled data-testid="safe-push-dry-run">
+      <FlaskConicalIcon data-icon="inline-start" />
+      Dry Run
+    </Button>
+  )
+  return blocker === null ? (
+    button
+  ) : (
+    <Tooltip>
+      <TooltipTrigger render={button} />
+      <TooltipContent>{blocker}</TooltipContent>
+    </Tooltip>
+  )
+}
+
+/**
+ * What the start waits for, why it can't start (the push alone, the help of the step after a read failed, where they
+ * help), or nothing: a line of its own above the buttons
+ */
 function Status({ read, busy, placement, onPiece }: { read: SafePushRead | null; busy: string | null; placement: SafePushPlacement; onPiece: () => void }) {
   const decision = read?.prompt ?? null
   // an operation on the branch: the unstack or the move started here ("Unstacking auth…"), or one started before
+  // each state on a line of its own above the buttons, which stay in one row
   if (busy !== null) {
     return (
-      <p className="mr-auto flex items-center gap-2 text-muted-foreground" data-testid="safe-push-status" aria-busy>
+      <p className="flex basis-full items-center gap-2 text-muted-foreground" data-testid="safe-push-status" aria-busy>
         <Spinner className="size-4" />
         {`${busy}…`}
       </p>
@@ -897,15 +923,15 @@ function Status({ read, busy, placement, onPiece }: { read: SafePushRead | null;
   }
   if (decision === null || decision.kind === "wait") {
     return (
-      <p className="mr-auto flex items-center gap-2 text-muted-foreground" data-testid="safe-push-status" data-kind="wait">
-        <Spinner className="size-4" />
+      <p className="flex basis-full items-start gap-2 text-muted-foreground" data-testid="safe-push-status" data-kind="wait">
+        <Spinner className="mt-0.5 size-4 shrink-0" />
         {decision?.what ?? "Reading the branch…"}
       </p>
     )
   }
   if (decision.kind === "refuse" || decision.kind === "choose") {
     return (
-      <div className="mr-auto flex min-w-0 basis-full flex-col gap-1.5">
+      <div className="flex min-w-0 basis-full flex-col gap-1.5">
         <p
           className={cn("flex items-start gap-1.5", decision.kind === "refuse" ? "text-warning" : "text-muted-foreground")}
           data-testid="safe-push-status"
@@ -915,6 +941,8 @@ function Status({ read, busy, placement, onPiece }: { read: SafePushRead | null;
           {decision.reason}
         </p>
         {decision.kind === "refuse" && decision.offersPush && read !== null && <PushAlone branchName={read.branchName} />}
+        {/* the way out of the read that failed, as the slot of the row offers it: the popover follows its answer */}
+        {decision.kind === "refuse" && read?.stepHelp != null && <MenuItemButton item={read.stepHelp} variant="outline" className="w-fit" data-testid="safe-push-step-help" />}
         {decision.kind === "refuse" && read?.wholeStack?.piece != null && (
           <LandInPieces piece={read.wholeStack.piece} mode={read.mode} pushInto={read.byPush ? read.target : null} placement={placement} onSelect={onPiece} />
         )}
