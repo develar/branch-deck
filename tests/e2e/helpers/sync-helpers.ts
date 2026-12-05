@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test"
+import type { Locator, Page } from "@playwright/test"
 import type { Version } from "../../../src/lib/bindings"
 import { expect } from "../fixtures/base-test"
 import { findBranchRow } from "./branch-helpers"
@@ -223,11 +223,15 @@ export async function runAndWaitForAnswer(page: Page, command: string, action: (
 
 /**
  * Presses Update Project with `press` (its button, the menu item, the palette) and waits for the answer of the update
- * (`execute` of the intent `updateProject`), which comes after the fetch of the baseline and brings its toast and the
- * state of the button; an applied update answers once the sync the session asked after it ended
+ * (`execute` of the intent `updateProject`), which comes after the fetch of the baseline and brings the state of the
+ * button; an applied update answers once the sync the session asked after it ended. `toast`: what the update shows as
+ * it ends, before that sync (the toast of an applied update), waited for beside the answer: a toast without an action
+ * stays 5 s, and the sync after it takes longer under load, so a look at it after the answer may come too late
  */
-export async function runAndWaitForUpdate(page: Page, press: () => Promise<unknown>): Promise<void> {
-  await runAndWaitForAnswer(page, "execute", press)
+export async function runAndWaitForUpdate(page: Page, press: () => Promise<unknown>, toast?: Locator): Promise<void> {
+  const answered = nextAnswer(page, "execute")
+  await press()
+  await Promise.all([answered, toast === undefined ? undefined : expect(toast).toBeVisible({ timeout: 0 })])
 }
 
 /**

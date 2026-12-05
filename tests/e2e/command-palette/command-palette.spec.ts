@@ -272,8 +272,7 @@ test.describe("Command palette of a custom title bar", () => {
 
     await page.keyboard.press("Control+KeyK")
     await expect(search(page)).toBeFocused()
-    await runAndWaitForUpdate(page, () => runByKeyboard(page, "update", "Update Project"))
-    await expect(page.getByText("Updated master: rebased 1 commit onto origin/master")).toBeVisible()
+    await runAndWaitForUpdate(page, () => runByKeyboard(page, "update", "Update Project"), page.getByText("Updated master: rebased 1 commit onto origin/master"))
 
     await openMainMenuView(page)
     await page.getByRole("menuitem", { name: /Command Palette…/ }).click()

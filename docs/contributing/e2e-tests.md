@@ -246,7 +246,12 @@ rules in one line each and links here.
   clock is no `expect.poll` of 5 s either: the answers it waits for take seconds each under load. Likewise a toast or a
   row after an operation is checked once it answered (`runAndWaitForAnswer(page, "execute", …)` before
   `expectPushedToast`; two moves queued behind the lock, each with its sync, 3 to 8 s under load: both answers,
-  `releaseTheTwoMoves` of move-commits.spec.ts), or once the state its sync shows is there (`releaseTheSyncOfTheUnstack`), and the facts of the
+  `releaseTheTwoMoves` of move-commits.spec.ts), or once the state its sync shows is there (`releaseTheSyncOfTheUnstack`),
+  but a toast that comes before the answer is waited for beside it: the toast of an applied update shows as the update
+  ends, and its answer only after the sync it asked, which takes longer than the 5 s of the toast under load
+  (`runAndWaitForUpdate(page, press, toast)`, 2 of 40 runs of `update-project.spec.ts:231`). The answer of an
+  operation is no patch of the window either: the patch of the end of its sync may come after it, so a count of the
+  syncs waits for the run to end in the window (the Update button no longer `aria-busy`) or polls, and the facts of the
   steps are waited for as long as the test lets them take (`waitForStepFacts`). The landing needs of tips a sync moved
   say no wait on a slot (each step keeps the needs before while they are computed): `waitForStepFacts` waits for them
   too (`waitForFreshNeeds`, `data-landing-needs` of Sync), so no test reads a step of stale needs; a test of the stale

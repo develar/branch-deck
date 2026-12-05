@@ -94,9 +94,8 @@ test.describe("Landed commits", () => {
     await setupRepo("landed_upstream")
     await syncAndWaitForBranches()
 
-    await runAndWaitForUpdate(page, () => updateButton(page).click())
-    await expect(page.getByText("2 branches landed in origin/master")).toBeVisible()
-    await expect(page.getByText("feature-auth and search · rebased 2 commits")).toBeVisible()
+    const toast = page.locator("[data-slot=toast]", { hasText: "2 branches landed in origin/master" })
+    await runAndWaitForUpdate(page, () => updateButton(page).click(), toast.filter({ hasText: "feature-auth and search · rebased 2 commits" }))
 
     // the report is the backend's: a sync keeps it, as the user saw the island for less than 10 s (a sync after that
     // hides it, see tests/e2e/activity/activity.spec.ts)

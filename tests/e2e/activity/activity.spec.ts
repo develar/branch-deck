@@ -383,8 +383,7 @@ test.describe("Activity of updates", () => {
     await page.setViewportSize(MIN_WINDOW)
     await setupRepo("behind_upstream")
     await syncAndWaitForBranches()
-    await runAndWaitForUpdate(page, () => page.getByTestId("update-project-button").click())
-    await expect(page.getByText("Updated master: rebased 1 commit onto origin/master")).toBeVisible()
+    await runAndWaitForUpdate(page, () => page.getByTestId("update-project-button").click(), page.getByText("Updated master: rebased 1 commit onto origin/master"))
 
     const header = await page.getByTestId("configuration-header").boundingBox()
     const button = await activityButton(page).boundingBox()
@@ -405,8 +404,7 @@ test.describe("Activity of updates", () => {
     await useTitleBar(page, TITLE_BARS.gnome)
     await setupRepo("behind_upstream")
     await syncAndWaitForBranches()
-    await runAndWaitForUpdate(page, () => page.getByTestId("update-project-button").click())
-    await expect(page.getByText("Updated master: rebased 1 commit onto origin/master")).toBeVisible()
+    await runAndWaitForUpdate(page, () => page.getByTestId("update-project-button").click(), page.getByText("Updated master: rebased 1 commit onto origin/master"))
 
     await openMainMenuView(page)
     await page.getByRole("menuitem", { name: "Activity" }).click()

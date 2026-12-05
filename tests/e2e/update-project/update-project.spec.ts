@@ -6,7 +6,7 @@ import { findBranchRow, getMoreButton, verifyCommitCount } from "../helpers/bran
 import { readClipboard } from "../helpers/clipboard-helpers"
 import { boxOf, getDockCalls } from "../helpers/header-helpers"
 import { dropAt, startDrag } from "../helpers/selection-helpers"
-import { emitTauriEvent, finishedSyncCount, nextAnswer, pressSyncHeld, pressUpdateUntilStep, runAndWaitForSync, runAndWaitForUpdate, viewEpoch } from "../helpers/sync-helpers"
+import { emitTauriEvent, finishedSyncCount, pressSyncHeld, pressUpdateUntilStep, runAndWaitForSync, runAndWaitForUpdate, viewEpoch } from "../helpers/sync-helpers"
 import type { TestRepositoryBuilder } from "../helpers/test-repository"
 import { animationsEnded, holdIntent, recordCommand, recordRewrites, routeCommandError, expectClosed, openTooltip } from "../helpers/wait-helpers"
 
@@ -52,8 +52,7 @@ async function expectParkWaiting(page: Page, text: string | RegExp): Promise<voi
 
 /** The agent releases the repository lock: the update and the park waiting in the session both run, none refused */
 async function expectUpdatedAndParked(page: Page, repo: TestRepositoryBuilder): Promise<void> {
-  await runAndWaitForUpdate(page, () => repo.holdRepositoryLock(false))
-  await expect(page.getByText("Updated master: rebased 1 commit onto origin/master")).toBeVisible()
+  await runAndWaitForUpdate(page, () => repo.holdRepositoryLock(false), page.getByText("Updated master: rebased 1 commit onto origin/master"))
   await expect(page.locator("[data-slot=toast]", { hasText: "Parked feature-auth" })).toBeVisible()
   await expect(page.getByText(/^Cannot /)).toHaveCount(0)
 }
@@ -67,8 +66,7 @@ test.describe("Update Project", () => {
     await expect(button).toHaveText("Update")
     await expectTooltip(page, "Rebases cleanly onto origin/master")
 
-    await runAndWaitForUpdate(page, () => button.click())
-    await expect(page.getByText("Updated master: rebased 1 commit onto origin/master")).toBeVisible()
+    await runAndWaitForUpdate(page, () => button.click(), page.getByText("Updated master: rebased 1 commit onto origin/master"))
     await expect(button).toHaveAttribute("data-status", "upToDate")
     await expectTooltip(page, /Up to date with origin\/master.*Fetched just now/)
     await verifyCommitCount(findBranchRow(page, "feature-auth"), 1)
@@ -82,9 +80,8 @@ test.describe("Update Project", () => {
     await expect(button).toHaveAttribute("data-status", "clean")
     await expectTooltip(page, "Rebases onto origin/master, resolving 1 conflict by words")
 
-    await runAndWaitForUpdate(page, () => button.click())
-    await expect(page.getByText("Updated master: rebased 2 commits onto origin/master")).toBeVisible()
-    await expect(page.getByText("Resolved 1 conflict by words in “(feature-auth) Capitalize line 2”")).toBeVisible()
+    const updated = page.locator("[data-slot=toast]", { hasText: "Updated master: rebased 2 commits onto origin/master" })
+    await runAndWaitForUpdate(page, () => button.click(), updated.filter({ hasText: "Resolved 1 conflict by words in “(feature-auth) Capitalize line 2”" }))
     await expect(button).toHaveAttribute("data-status", "upToDate")
   })
 
@@ -191,8 +188,7 @@ test.describe("Update Project", () => {
     await expect(page.getByTestId("update-progress")).toHaveAttribute("data-step", "fetch")
 
     // the update checks and applies once its fetch went, on what the park left
-    await runAndWaitForUpdate(page, () => repo.holdFetchLock(false))
-    await expect(page.getByText("Updated master: rebased 1 commit onto origin/master")).toBeVisible()
+    await runAndWaitForUpdate(page, () => repo.holdFetchLock(false), page.getByText("Updated master: rebased 1 commit onto origin/master"))
     expect(executions.map(call => (call.intent as { kind: string }).kind)).toEqual(["updateProject", "rewrite"])
   })
 
@@ -236,14 +232,14 @@ test.describe("Update Project", () => {
 
     // Update during the sync goes to the session at once, never refused; it answers with the sync it asked, after the
     // held one
-    const answered = nextAnswer(page, "execute")
     await updateButton(page).click()
     await expect.poll(() => executions.length).toBe(1)
-    await expect(page.getByText("Updated master: rebased 1 commit onto origin/master")).toHaveCount(0)
+    const updated = page.getByText("Updated master: rebased 1 commit onto origin/master")
+    await expect(updated).toHaveCount(0)
 
-    await repo.holdRemoteAnswers({ release: ["sync"] })
-    await answered
-    await expect(page.getByText("Updated master: rebased 1 commit onto origin/master")).toBeVisible()
+    await runAndWaitForUpdate(page, () => repo.holdRemoteAnswers({ release: ["sync"] }), updated)
+    // the run of the update ends once the window shows what the sync it asked built: its answer may come before that patch
+    await expect(updateButton(page)).not.toHaveAttribute("aria-busy")
     await expect(updateButton(page)).toHaveAttribute("data-status", "upToDate")
     await verifyCommitCount(findBranchRow(page, "feature-auth"), 1)
     expect(await finishedSyncCount(page)).toBe(syncs + 2)
@@ -308,8 +304,7 @@ test.describe("Update Project", () => {
   test("should end the progress at the result when there is nothing to apply, its sync on Sync", async ({ page, setupRepo, syncAndWaitForBranches }) => {
     const repo = await setupRepo("behind_upstream")
     await syncAndWaitForBranches()
-    await runAndWaitForUpdate(page, () => updateButton(page).click())
-    await expect(page.getByText("Updated master: rebased 1 commit onto origin/master")).toBeVisible()
+    await runAndWaitForUpdate(page, () => updateButton(page).click(), page.getByText("Updated master: rebased 1 commit onto origin/master"))
     await expect(updateButton(page)).toHaveText("Update")
 
     // up to date now: the tooltip still lists every step, the check decides what runs
@@ -342,8 +337,7 @@ test.describe("Update Project", () => {
     await expect(line.getByTestId("update-state-icon")).toBeVisible()
     await expect(line.getByTestId("update-state-icon")).not.toHaveAttribute("data-landing")
 
-    await runAndWaitForUpdate(page, () => line.getByTestId("update-state-line-button").click())
-    await expect(page.getByText("Updated master: rebased 1 commit onto origin/master")).toBeVisible()
+    await runAndWaitForUpdate(page, () => line.getByTestId("update-state-line-button").click(), page.getByText("Updated master: rebased 1 commit onto origin/master"))
   })
 
   test("should name the holder of the repository lock and retry the update without a fetch", async ({ page, setupRepo, syncAndWaitForBranches }) => {
@@ -368,8 +362,7 @@ test.describe("Update Project", () => {
     await expect(toast).toContainText("`brd push auth` (pid 4242) has held the repository for 40 s")
     await expect(toast).not.toContainText("branch-deck.lock")
 
-    await runAndWaitForUpdate(page, () => toast.getByRole("button", { name: "Retry Without Fetch" }).click())
-    await expect(page.getByText("Updated master: rebased 1 commit onto origin/master")).toBeVisible()
+    await runAndWaitForUpdate(page, () => toast.getByRole("button", { name: "Retry Without Fetch" }).click(), page.getByText("Updated master: rebased 1 commit onto origin/master"))
     // the update checks and applies against the baseline the last fetch got
     // each names the epoch of the view it was asked on
     const epoch = Number(await viewEpoch(page))
@@ -394,8 +387,7 @@ test.describe("Update Project", () => {
   test("should run from the Update Project menu item", async ({ page, setupRepo, syncAndWaitForBranches }) => {
     await setupRepo("behind_upstream")
     await syncAndWaitForBranches()
-    await runAndWaitForUpdate(page, () => emitTauriEvent(page, "update_project"))
-    await expect(page.getByText("Updated master: rebased 1 commit onto origin/master")).toBeVisible()
+    await runAndWaitForUpdate(page, () => emitTauriEvent(page, "update_project"), page.getByText("Updated master: rebased 1 commit onto origin/master"))
   })
 
   test("should explain a conflict and copy a prompt for an agent", async ({ page, setupRepo, syncAndWaitForBranches }) => {
@@ -498,10 +490,9 @@ test.describe("Update Project", () => {
     await expect(dialog).toContainText("When a name resolves another way, Update Anyway updates and keeps it as it is.")
 
     // the update without a fetch, onto the baseline the dialog shows, with the names kept
-    await runAndWaitForUpdate(page, () => dialog.getByRole("button", { name: "Update Anyway" }).click())
-    await expectClosed(dialog)
     const toast = page.locator("[data-slot=toast]", { hasText: "Updated master: rebased 2 commits onto origin/master" })
-    await expect(toast).toContainText("Kept backend and rethrow unbound")
+    await runAndWaitForUpdate(page, () => dialog.getByRole("button", { name: "Update Anyway" }).click(), toast.filter({ hasText: "Kept backend and rethrow unbound" }))
+    await expectClosed(dialog)
     // HEAD moved onto the baseline
     expect(await repo.revision("HEAD")).not.toBe(head)
     expect(await repo.revision("HEAD~2")).toBe(await repo.revision("origin/master"))
