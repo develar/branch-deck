@@ -115,15 +115,15 @@ function timeLayouts({ kind, count }: { kind: LayoutKind; count: number }): numb
     status.style.display = "inline-block"
     status.style.width = "8rem"
   }
-  void document.body.offsetHeight
+  document.body.offsetHeight
   const start = performance.now()
   for (let index = 0; index < count; index++) {
     if (kind === "relayout") {
       view.style.width = index % 2 === 0 ? "90%" : ""
-      void view.offsetWidth
+      view.offsetWidth
     } else {
       status.textContent = index % 2 === 0 ? "pushing 4%" : "pushing 45%"
-      void status.getBoundingClientRect().width
+      status.getBoundingClientRect().width
     }
   }
   const mean = (performance.now() - start) / count

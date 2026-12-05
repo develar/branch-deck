@@ -12,13 +12,13 @@ moka.workspace = true
 reqwest = { workspace = true, features = ["form"] }
 serde.workspace = true
 serde_json.workspace = true
-sha2 = "0.11.1"
+sha2 = "0.11.3"
 domain-types = { path = "../domain-types" }
 sync-utils = { path = "../sync-utils" }
 test-utils = { path = "../test-utils", features = ["http"], optional = true }
 tokio = { workspace = true, features = ["time", "io-util"] }
 tracing.workspace = true
-url = "2.5.8"
+url = "2.5.9"
 
 [features]
 # the in-process YouTrack of the tests (`fake_youtrack`), for the tests of other crates

@@ -22,7 +22,7 @@ tracing.workspace = true
 # the self-signed certificate of each end (`tls`)
 rcgen.workspace = true
 # the fingerprint of a certificate and the build id of a binary (`digest`, `identity`)
-sha2 = "0.11.1"
+sha2 = "0.11.3"
 # the messages of the protocol (`proto`)
 serde.workspace = true
 serde_json.workspace = true

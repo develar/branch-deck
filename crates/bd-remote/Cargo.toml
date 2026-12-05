@@ -30,7 +30,7 @@ clap = { version = "4.6", features = ["derive"] }
 jiff = { workspace = true, features = ["tz-system"] }
 schemars.workspace = true
 serde.workspace = true
-sha2 = "0.11.1"
+sha2 = "0.11.3"
 tokio.workspace = true
 tracing.workspace = true
 
