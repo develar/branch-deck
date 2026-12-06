@@ -27,7 +27,7 @@ use git_executor::git_command_executor::GitCommandExecutor;
 use git_ops::pick::{FollowState, PickRefusal, PickState, PresentBy};
 use git_ops::revs::{RepositoryDirs, current_branch, short_id};
 use history_rewrite::repository_lock::{LockWait, RewriteOptions};
-use lease_pool::check_record::{CheckState, NAMED_PATHS, TreeCheck, check_tree};
+use lease_pool::check_record::{CheckState, NAMED_PATHS, TreeCheck, check_tree, newest_repository_record};
 use lease_pool::lease_clean::{PickCheck, read_pick_check};
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -447,7 +447,9 @@ fn gate(context: &RepoContext, from: &PickFrom, args: &PickArgs, home: Option<&H
 }
 
 /// `unchecked_tree`: the pick from the worktree of `dir` lands nothing, as no green build or test recorded its tree; the
-/// message names the command of the path the agent took, `brd lease pick` in a lease, else `brd pick --from`
+/// message names the command of the path the agent took, `brd lease pick` in a lease, else `brd pick --from`. With a
+/// record of the worktree, `next_steps` runs its check again in `dir`, then the pick; without one, the message names the
+/// newest record of another worktree of the repository, the check tool that records a run
 fn unchecked_tree(context: &RepoContext, dir: &str, check: &TreeCheck, args: &PickArgs, lease: bool) -> CliError {
   let (command, again) = if lease {
     ("brd lease pick", format!("{} lease pick", context.bd_in(dir)))
@@ -474,12 +476,31 @@ fn unchecked_tree(context: &RepoContext, dir: &str, check: &TreeCheck, args: &Pi
       }
       None => message.push('.'),
     }
+  } else if let Some(other) = newest_repository_record(&context.git_common_dir) {
+    let _ = write!(
+      message,
+      " No check ran in this worktree; the last green run of the check tool in another worktree of this repository was `{}`: run that tool on what this change touches.",
+      other.describe()
+    );
   }
   let _ = write!(
     message,
     " Run the build and the tests on this tree, then `{again}` again. To land without a check: `{again} --allow-unchecked '<reason>'`."
   );
-  CliError::new(ErrorCode::UncheckedTree, message)
+  let mut error = CliError::new(ErrorCode::UncheckedTree, message);
+  if let Some(record) = &check.record {
+    let words = [&record.tool, &record.command]
+      .into_iter()
+      .filter(|word| !word.is_empty())
+      .chain(&record.patterns)
+      .map(|word| shell_word(word))
+      .chain(record.host.iter().flat_map(|host| ["--host".to_string(), shell_word(host)]))
+      .collect::<Vec<_>>()
+      .join(" ");
+    error.push_next_step(NextStep::new(format!("cd {} && {words}", shell_word(dir)), false));
+    error.push_next_step(NextStep::new(again, false));
+  }
+  error
 }
 
 /// The check of a worktree's tree as `brd pick` and `brd lease pick` print it

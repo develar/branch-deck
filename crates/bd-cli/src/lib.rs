@@ -26,7 +26,7 @@ use bd_core::sync_command::sync;
 use bd_core::version::{VERSION, version};
 use bd_lease::lease_command::{
   LeaseAdoptOutput, LeaseArgs, LeaseCommand, LeaseContext, LeasePickArgs, lease_adopt, lease_clean, lease_get, lease_home, lease_reclaim, lease_return, lease_status,
-  rebind_holder_of_command, refuse_drop_of_home_commits, refuse_reclaimed, refuse_update_in_lease, reword_home_ref,
+  lease_status_brief, rebind_holder_of_command, refuse_drop_of_home_commits, refuse_reclaimed, refuse_update_in_lease, reword_home_ref,
 };
 use bd_lease::workspace_command::workspace;
 use bd_remote::land_command::{LandArgs, land};
@@ -707,6 +707,11 @@ fn dispatch(cli: &Cli, environment: &Environment, out: &mut Out<'_>, common_dir:
       command: LeaseCommand::Return(args),
     }) => lease_context(args.workspace.as_deref())
       .and_then(|context| lease_return(&context, args))
+      .and_then(|output| printed(out, &output)),
+    Command::Lease(LeaseArgs {
+      command: LeaseCommand::Status(args),
+    }) if args.brief => lease_context(None)
+      .and_then(|context| lease_status_brief(&context, environment, args))
       .and_then(|output| printed(out, &output)),
     Command::Lease(LeaseArgs {
       command: LeaseCommand::Status(args),

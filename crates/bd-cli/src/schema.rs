@@ -7,7 +7,7 @@ use bd_core::output::SchemaVersion;
 use bd_core::sync_command::SyncOutput;
 use bd_core::version::VersionOutput;
 use bd_lease::disk_command::LeaseDiskOutput;
-use bd_lease::lease_command::{LeaseAdoptOutput, LeaseCleanOutput, LeaseGetOutput, LeaseReclaimOutput, LeaseReturnOutput, LeaseStatusOutput};
+use bd_lease::lease_command::{LeaseAdoptOutput, LeaseCleanOutput, LeaseGetOutput, LeaseReclaimOutput, LeaseReturnOutput, LeaseStatusBrief, LeaseStatusOutput};
 use bd_lease::notes_command::LeaseNotesOutput;
 use bd_lease::trim_command::LeaseTrimOutput;
 use bd_lease::workspace_command::WorkspaceOutput;
@@ -46,7 +46,7 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
 /// The outputs of each command, by their names in `brd schema --all`: `rewrite` is the output of group, rename, restack,
-/// unstack, take-out, stack-together and reword, `commits_brief` and `status_brief` the outputs of `--brief`, `update_status` and `update_abort`
+/// unstack, take-out, stack-together and reword, `commits_brief`, `status_brief` and `lease_status_brief` the outputs of `--brief`, `update_status` and `update_abort`
 /// those of `brd update --status` and `--abort`, `lease_get` … `lease_reclaim` those of `brd lease <command>`. `error` is
 /// what any command prints when it fails
 pub const COMMAND_OUTPUTS: &[(&str, &[&str])] = &[
@@ -64,6 +64,7 @@ pub const COMMAND_OUTPUTS: &[(&str, &[&str])] = &[
       "lease_pick",
       "lease_return",
       "lease_status",
+      "lease_status_brief",
       "lease_adopt",
       "lease_clean",
       "lease_reclaim",
@@ -196,6 +197,7 @@ pub fn every_output() -> BTreeMap<String, Schema> {
     ("lease_pick".to_string(), schema_for!(LeasePickOutput)),
     ("lease_return".to_string(), schema_for!(LeaseReturnOutput)),
     ("lease_status".to_string(), schema_for!(LeaseStatusOutput)),
+    ("lease_status_brief".to_string(), schema_for!(LeaseStatusBrief)),
     ("move_hunk".to_string(), schema_for!(MoveHunkOutput)),
     ("land".to_string(), schema_for!(LandOutput)),
     ("mark_reviewed".to_string(), schema_for!(MarkReviewedOutput)),

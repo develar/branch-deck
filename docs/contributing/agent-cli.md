@@ -1314,7 +1314,7 @@ branch prefix. The state is `$GIT_COMMON_DIR/branch-deck/leases.json`, under the
   process of another session in the slot it ends nothing. A repeat joins: a return
   retried while the first still runs waits for it, and a return that another return of the lease overtook changes
   nothing; both answer `joined: true`, with empty lists and no `landed_check` when they checked nothing.
-- `brd lease status [--processes]` (alias `brd lease list`) lists the slots from the state alone: `state` `free`, `preparing`, `ready`,
+- `brd lease status [--processes | --brief] [--holder <name>]` (alias `brd lease list`) lists the slots from the state alone: `state` `free`, `preparing`, `ready`,
   `templating` (a get clones it into a new slot), `returning` (its return runs), `cleaning` (`brd lease clean` cleans
   it), `abandoned` (the get, the return or the clean of it died) or `unfinished` (its add never finished: the next get
   that adds a slot removes it), `dirty`, `missing`, `lease` (`holder_pid`,
@@ -1323,7 +1323,9 @@ branch prefix. The state is `$GIT_COMMON_DIR/branch-deck/leases.json`, under the
   another session in its slot, its Bazel servers left out, and the work a check found; `taking_over` while a get
   checks one), `reclaimed` (the lease a takeover or a reclaim took from its dead holder), `free_bytes`,
   `trash_bytes`; no `git status`, and one scan of the processes only when a lease has a gone holder. `--processes`
-  adds the processes in each slot.
+  adds the processes in each slot. `--brief` (`lease_status_brief`) prints one flat object per slot: `slot`, `state`,
+  `path` and of its lease `holder`, `branch`, `lease_id`, `holder_alive`, so an agent reads it whole instead of a
+  script that guesses the nesting. `--holder <name>` keeps only the slots of the leases of that holder, in both forms.
 - `brd lease reclaim --idle [--dry-run] [--keep <n>] [--age <duration>]` returns every idle lease of the pool whose
   work landed, as a takeover would (`reclaimed`, with `landed`, `stopped_servers`, `cleaned`, and `preserved` for quiet
   local changes, a dry run naming where they would go), keeps the ones with

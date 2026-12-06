@@ -606,6 +606,19 @@ fn the_skill_lands_by_the_route_of_the_repository_and_a_pick_is_local() {
   }
 }
 
+/// The skill says that stdout holds only the JSON and stderr the progress, so an agent parses stdout alone: a pipe of
+/// `2>&1` into a parser reads the steps of a get as JSON and fails
+#[test]
+fn the_skill_says_to_parse_stdout_alone() {
+  let skill = skill_text("brd");
+  for words in [
+    "Every command prints one JSON object on stdout, with the `operation_id` of its run; its progress and logs go to\n  stderr.",
+    "Parse stdout alone, never `2>&1` into a parser.",
+  ] {
+    assert!(skill.contains(words), "{words}: {skill}");
+  }
+}
+
 /// The repository form of a subject follows the `(branch) ` prefix, also with the rule off, from the agent instructions
 /// of the repository or its `git log`; the push drops the prefix, and a pick refuses what `[commit] check` rejects. A new
 /// branch is `(name)`, never a stack on the baseline. `brd help worktrees` says the same for `(branch)`, `(parent/leaf)`

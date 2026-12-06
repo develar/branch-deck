@@ -1473,7 +1473,8 @@ fn a_return_refuses_only_the_commit_that_the_source_branch_lacks() {
   assert!(output["error"]["message"].as_str().unwrap().contains("detached HEAD"), "{output}");
 }
 
-/// A coordinator returns the lease of another session by its id from the shared checkout, without `--workspace`
+/// A coordinator returns the lease of another session by its id from the shared checkout, without `--workspace`; a
+/// second return of the same id is `no_lease` that names the lease, not the checkout it ran in
 #[test_log::test]
 fn a_return_by_lease_id_from_another_checkout_returns_the_slot_of_the_lease() {
   let fixture = Fixture::new();
@@ -1483,6 +1484,14 @@ fn a_return_by_lease_id_from_another_checkout_returns_the_slot_of_the_lease() {
   assert_eq!(exit_code, 0, "{output}");
   assert_eq!((&output["lease_id"], &output["repository"]), (&got["lease_id"], &got["path"]), "{output}");
   assert_eq!(states(&fixture.status())[0].1, "free");
+
+  let (exit_code, output) = fixture.run(&["lease", "return", "--lease-id", lease_id]);
+  assert_error(&output, exit_code, (2, "no_lease"));
+  let message = output["error"]["message"].as_str().unwrap();
+  assert!(
+    message.contains(&format!("No slot of this repository's pool holds the lease {lease_id}: it was returned already")),
+    "{output}"
+  );
 }
 
 /// A fast-forward pick of the slot's commit that rolled back left the commit in the reflog of master, and its rollback
@@ -3530,6 +3539,48 @@ fn the_status_reads_the_state_without_a_git_status() {
   // `lease list`, which agents call, is the status
   let (exit_code, listed) = fixture.run(&["lease", "list"]);
   assert_eq!((exit_code, &listed["slots"]), (0, &fixture.status()["slots"]), "{listed}");
+}
+
+/// `brd lease status --brief` prints one flat object per slot, a lease's `holder`, `branch`, `lease_id` and
+/// `holder_alive` beside the slot's `slot`, `state` and `path`; `--holder` keeps only the slots of that holder, in both
+/// forms
+#[test_log::test]
+fn the_brief_status_is_one_flat_object_per_slot_and_holder_keeps_the_slots_of_a_holder() {
+  let fixture = Fixture::new();
+  let got = fixture.get(&["--holder", "lane-1", "-b", "lane-branch"]);
+  let leased = path_of(&got);
+  let other = path_of(&fixture.get(&["--holder", "lane-2"]));
+  let free = path_of(&fixture.get(&[]));
+  fixture.give_back(&free);
+  let full = fixture.status();
+  let full_of = |path: &str| full["slots"].as_array().unwrap().iter().find(|slot| slot["path"] == path).unwrap().clone();
+  let slot_of = |path: &str| full_of(path)["slot"].clone();
+
+  let (exit_code, brief) = fixture.run(&["lease", "status", "--brief"]);
+  assert_eq!(exit_code, 0, "{brief}");
+  let slots = brief["slots"].as_array().unwrap();
+  assert_eq!(slots.len(), 3, "{brief}");
+  let of = |path: &str| slots.iter().find(|slot| slot["path"] == path).unwrap().clone();
+  let mut leased_brief = of(&leased);
+  let alive = leased_brief.as_object_mut().unwrap().remove("holder_alive");
+  assert_eq!(alive.as_ref(), full_of(&leased)["lease"].get("holder_alive"), "{brief}");
+  assert_eq!(
+    leased_brief,
+    json!({ "slot": slot_of(&leased), "state": "ready", "path": leased, "holder": "lane-1", "branch": "lane-branch", "lease_id": got["lease_id"] }),
+    "{brief}"
+  );
+  assert_eq!(of(&free), json!({ "slot": slot_of(&free), "state": "free", "path": free }), "{brief}");
+  crate::takeover_test::assert_matches_schema(&fixture, "lease_status_brief", &brief);
+
+  let (exit_code, mine) = fixture.run(&["lease", "status", "--brief", "--holder", "lane-1"]);
+  assert_eq!(exit_code, 0, "{mine}");
+  let paths: Vec<&Value> = mine["slots"].as_array().unwrap().iter().map(|slot| &slot["path"]).collect();
+  assert_eq!(paths, [&json!(leased)], "{mine}");
+  let (_, full_of_holder) = fixture.run(&["lease", "status", "--holder", "lane-2"]);
+  let paths: Vec<&Value> = full_of_holder["slots"].as_array().unwrap().iter().map(|slot| &slot["path"]).collect();
+  assert_eq!(paths, [&json!(other)], "{full_of_holder}");
+  let (exit_code, none) = fixture.run(&["lease", "status", "--brief", "--holder", "nobody"]);
+  assert_eq!((exit_code, &none["slots"]), (0, &json!([])), "{none}");
 }
 
 /// `brd lease return --holder <name>` from the shared checkout returns the one lease of that holder; a holder of

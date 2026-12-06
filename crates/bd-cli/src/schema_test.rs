@@ -34,6 +34,7 @@ fn schema_lists_every_output() {
       "lease_reclaim",
       "lease_return",
       "lease_status",
+      "lease_status_brief",
       "lease_trim",
       "mark_reviewed",
       "move_hunk",

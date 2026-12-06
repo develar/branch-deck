@@ -352,8 +352,9 @@ checkout; the rewrites it may run are a `brd reword` and a `brd drop` of its own
      pass their tests, or at once when nothing is unlanded.
    - `unchecked_tree` (exit 4), of `brd lease pick` and `brd pick` alike: the repository sets `pick_requires_check` in
      `.branchdeck.toml`, and no green build or test recorded the tree of your HEAD (the check tool writes
-     `bd-checks.jsonl`; a raw build writes nothing); run the build and the tests on this tree, then pick again. A pick
-     that lands nothing only follows, and needs no record. A pick of revisions (`brd pick <rev>`) names no worktree
+     `bd-checks.jsonl`; a raw build writes nothing); run the build and the tests on this tree, then pick again
+     (`next_steps` runs the last check of the worktree again; without one the message names the check tool of another
+     worktree). A pick that lands nothing only follows, and needs no record. A pick of revisions (`brd pick <rev>`) names no worktree
      whose records brd could read: pick from the worktree that built them. `--dry-run` shows `check` (`ok`,
      `carried_over`, `stale`, `missing`). After an update of the lease that applied without a conflict the check need
      not run again: a green record of the tree before it carries over (`carried_over`, with `untested_master_commits`);
@@ -439,6 +440,8 @@ checkout; the rewrites it may run are a `brd reword` and a `brd drop` of its own
    the user, never kill it. --confirm-preserved discards the changes and gives up the
    commits, only when the user said so. `brd lease status` lists the slots and their leases from the pool state
    (--processes adds the processes in each; `holder_alive`, `idle` with `idle_with_work` or `busy`, `reclaimed`, `free_bytes`; `brd lease list` is the same).
+   `brd lease status --brief` is one flat object per slot (`slot`, `state`, `path`, `holder`, `branch`, `lease_id`,
+   `holder_alive`) to read whole, no script needed; `--holder <name>` keeps only the slots of that holder.
    `busy`: the holder process of the lease is gone, but a process of another session works in its slot (`processes`):
    the session of the lease lives as another process, a resumed one: never return that lease. A resumed session
    becomes the holder of its lease again with `brd workspace` or a command that writes the worktree or its branch,
@@ -1090,8 +1093,8 @@ command prints and what each of its refusals asks.
 - Run brd in the repository, or pass `-C <repo>`.
 - Land the commits of your lease with `brd lease pick`, of another worktree with `brd pick`, never with
   `git cherry-pick`, which leaves `CHERRY_PICK_HEAD`.
-- Every command prints one JSON object on stdout, with the `operation_id` of its run. Branch on `error.code` and the
-  exit code, never on the message;
+- Every command prints one JSON object on stdout, with the `operation_id` of its run; its progress and logs go to
+  stderr. Parse stdout alone, never `2>&1` into a parser. Branch on `error.code` and the exit code, never on the message;
   `brd schema <command>` prints the JSON Schema of its output, `brd version` the version of brd and git.
 - Never reorder, squash or split commits on your own, except folding fixup!, squash! and amend! commits of a branch not
   pushed yet with `brd fold`. A change to a pushed branch (an open pull request) is a `(branch) fixup! <subject>` commit,

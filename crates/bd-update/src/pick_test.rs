@@ -922,11 +922,24 @@ fn a_pick_from_a_worktree_lands_only_a_tree_that_a_green_check_recorded() {
   let (repo, lane, lane_head) = gated_repo();
   let home = repo.head();
 
-  let (exit_code, output) = run_in(&repo, &["pick", "--from", &lane.path, "--follow"]);
-  assert_error(&output, exit_code, (4, "unchecked_tree"));
-  let message = output["error"]["message"].as_str().unwrap();
+  // the message of the refusal of a pick with --follow, which has no next step without a record of the worktree
+  let refused = || {
+    let (exit_code, output) = run_in(&repo, &["pick", "--from", &lane.path, "--follow"]);
+    assert_error(&output, exit_code, (4, "unchecked_tree"));
+    assert_eq!(next_steps(&output["error"]), Vec::new(), "{output}");
+    output["error"]["message"].as_str().unwrap().to_string()
+  };
+  let message = refused();
   assert!(
     message.starts_with("brd pick: no green build or test ran") && message.contains(" --follow --allow-unchecked '<reason>'`"),
+    "{message}"
+  );
+  assert!(!message.contains("another worktree"), "{message}");
+  // a record of another worktree of the repository names the check tool, not a command to run here
+  bd_cli::fixture_test::record_check(repo.path_str(), &repo.git(&["rev-parse", "HEAD^{tree}"]), 0);
+  let message = refused();
+  assert!(
+    message.contains("No check ran in this worktree; the last green run of the check tool in another worktree of this repository was `bt build //plugins/air/...`"),
     "{message}"
   );
   let (exit_code, dry) = run_in(&repo, &["pick", "--from", &lane.path, "--dry-run"]);

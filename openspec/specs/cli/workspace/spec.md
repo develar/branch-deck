@@ -619,6 +619,16 @@ stash).
 - **THEN** it never runs `git stash`, since every worktree of the pool shares one stash
   [@test] crates/bd-cli/src/agent_help_test.rs (`the_skill_opens_the_pull_request_only_where_the_rule_says_and_keeps_pushed_history`)
 
+### Requirement: The skill says to parse stdout alone
+
+The skill MUST say that every command prints its JSON on stdout and its progress and logs on stderr, so an agent
+parses stdout alone and never pipes `2>&1` into a parser.
+
+#### Scenario: A script reads the answer
+- **WHEN** an agent pipes the answer of a command into a parser
+- **THEN** it pipes stdout alone, never `2>&1`
+  [@test] crates/bd-cli/src/agent_help_test.rs (`the_skill_says_to_parse_stdout_alone`)
+
 ### Requirement: A change to a pushed branch is a fixup commit
 
 The skill MUST carry the rules of a pushed branch: a change to a pushed branch (an open pull request) is a

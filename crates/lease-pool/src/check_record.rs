@@ -87,6 +87,22 @@ pub fn read_check_records(git_dir: &Path) -> Result<Vec<CheckRecord>> {
   read_parsed(&git_dir.join(CHECKS_FILE), |text| Ok(parse_check_records(text))).map(Option::unwrap_or_default)
 }
 
+/// The newest green record of any worktree of the repository whose common git dir is `git_common_dir`: of the main
+/// checkout and of each linked worktree (`worktrees/<name>/`), which names the check tool of the repository and how it
+/// ran; none when no worktree has one. Only files are read, no git
+pub fn newest_repository_record(git_common_dir: &Path) -> Option<CheckRecord> {
+  let linked = std::fs::read_dir(git_common_dir.join("worktrees"))
+    .into_iter()
+    .flatten()
+    .flatten()
+    .map(|entry| entry.path());
+  std::iter::once(git_common_dir.to_path_buf())
+    .chain(linked)
+    .filter_map(|git_dir| read_check_records(&git_dir).ok())
+    .flatten()
+    .max_by_key(|record| record.at)
+}
+
 /// Whether a green run recorded the tree of HEAD
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CheckState {

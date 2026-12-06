@@ -171,8 +171,15 @@ pub struct LeaseReturnArgs {
 #[derive(Debug, Default, clap::Args)]
 pub struct LeaseStatusArgs {
   /// Also list the processes in each slot
-  #[arg(long)]
+  #[arg(long, conflicts_with = "brief")]
   pub processes: bool,
+  /// A compact view: per slot only `slot`, `state`, `path` and of its lease `holder`, `branch`, `lease_id` and
+  /// `holder_alive`, small enough to read whole
+  #[arg(long)]
+  pub brief: bool,
+  /// Only the slots leased to this holder (`--holder` of its get)
+  #[arg(long, value_name = "LABEL")]
+  pub holder: Option<String>,
 }
 
 /// The parameters of one call that change the clean rules of `.branchdeck.toml` without an edit of the file
@@ -1505,6 +1512,59 @@ pub struct LeaseOutput {
   pub pruned_at: Option<u64>,
 }
 
+/// `brd lease status --brief`: a slot of `brd lease status` cut down to what names it and its lease
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct LeaseStatusBrief {
+  pub schema: SchemaVersion,
+  pub repository: String,
+  /// In the order they joined the pool; with --holder only the slots of its leases
+  pub slots: Vec<BriefSlot>,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct BriefSlot {
+  /// As in `brd lease status`
+  pub slot: String,
+  /// As in `brd lease status`
+  pub state: SlotState,
+  pub path: String,
+  /// The holder of the lease; omitted for a slot without one
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub holder: Option<String>,
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub branch: Option<String>,
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub lease_id: Option<String>,
+  /// As in `brd lease status`
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub holder_alive: Option<bool>,
+}
+
+/// `brd lease status --brief`: `brd lease status` with one flat object per slot
+pub fn lease_status_brief(context: &LeaseContext, environment: &Environment, args: &LeaseStatusArgs) -> Result<LeaseStatusBrief, CliError> {
+  let full = lease_status(context, environment, args)?;
+  Ok(LeaseStatusBrief {
+    schema: SchemaVersion,
+    repository: full.repository,
+    slots: full
+      .slots
+      .into_iter()
+      .map(|slot| {
+        let lease = slot.lease;
+        BriefSlot {
+          slot: slot.slot,
+          state: slot.state,
+          path: slot.path,
+          holder: lease.as_ref().map(|lease| lease.holder.clone()),
+          branch: lease.as_ref().and_then(|lease| lease.branch.clone()),
+          holder_alive: lease.as_ref().and_then(|lease| lease.holder_alive),
+          lease_id: lease.map(|lease| lease.lease_id),
+        }
+      })
+      .collect(),
+  })
+}
+
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct TakingOverOutput {
   pub lease_id: String,
@@ -1517,7 +1577,10 @@ pub fn lease_status(context: &LeaseContext, environment: &Environment, args: &Le
   let pool = lease_config(&context.git, &context.dirs.top_level)
     .ok()
     .and_then(|config| pool_dir(&config, &context.dirs.top_level, Path::new(&canonical_path(git_common_dir)), environment.home.as_deref()).ok());
-  let (slots, process_scan) = lease_status_core(git_common_dir, if args.processes { StatusScan::All } else { StatusScan::Idle }).map_err(lease_error)?;
+  let (mut slots, process_scan) = lease_status_core(git_common_dir, if args.processes { StatusScan::All } else { StatusScan::Idle }).map_err(lease_error)?;
+  if let Some(holder) = &args.holder {
+    slots.retain(|status| status.slot.lease.as_ref().is_some_and(|lease| &lease.holder == holder));
+  }
   let trash_bytes = Pool::new(Path::new(&canonical_path(git_common_dir))).trash_bytes();
   let notes_roots = Pool::new(Path::new(&canonical_path(git_common_dir))).notes_roots(pool.as_deref(), environment.home.as_deref());
   Ok(LeaseStatusOutput {
@@ -1909,7 +1972,7 @@ pub(crate) fn lease_error(error: anyhow::Error) -> CliError {
 
 pub(crate) fn refusal_error(refusal: &LeaseRefusal) -> CliError {
   let code = match refusal {
-    LeaseRefusal::NoLease(_) | LeaseRefusal::Preparing { .. } => ErrorCode::NoLease,
+    LeaseRefusal::NoLease(_) | LeaseRefusal::NoLeaseOfId(_) | LeaseRefusal::Preparing { .. } => ErrorCode::NoLease,
     LeaseRefusal::LeaseMismatch { .. } => ErrorCode::LeaseMismatch,
     LeaseRefusal::SlotBusy { .. } | LeaseRefusal::ServersRunning { .. } | LeaseRefusal::Returning { .. } => ErrorCode::SlotBusy,
     LeaseRefusal::UnlandedCommits { .. } => ErrorCode::UnlandedCommits,

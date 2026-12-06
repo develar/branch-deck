@@ -904,6 +904,11 @@ fn idle_leases(store: &LeaseStore) -> Vec<IdleLease> {
 pub enum LeaseRefusal {
   #[error("{0} holds no lease of this repository's pool")]
   NoLease(String),
+  /// `brd lease return --lease-id` from a checkout that holds another lease or none, and no slot of the pool holds it
+  #[error(
+    "No slot of this repository's pool holds the lease {0}: it was returned already, or it is no lease of this pool; `brd lease status` lists the leases, `brd lease notes --lease-id {0}` the notes a returned one left"
+  )]
+  NoLeaseOfId(String),
   #[error("The slot {path} is being prepared or cloned by the process {pid}")]
   Preparing { path: String, pid: u32 },
   #[error("The lease of {path} is being returned by the process {pid}")]
@@ -3995,10 +4000,8 @@ enum ReturnAs<'a> {
 fn return_lease(git_executor: &GitCommandExecutor, params: &LeaseReturnParams<'_>, returning_as: ReturnAs<'_>) -> Result<LeaseReturned> {
   let mut path = canonical_path(Path::new(&params.workspace.top_level));
   let pool = Pool::new(Path::new(&canonical_path(Path::new(&params.workspace.git_common_dir))));
-  if let (true, Some(lease_id)) = (params.find_by_lease_id, params.lease_id)
-    && let Some(slot) = slot_of_lease(&pool, &path, lease_id)?
-  {
-    path = slot;
+  if let (true, Some(lease_id)) = (params.find_by_lease_id, params.lease_id) {
+    path = slot_of_lease(&pool, &path, lease_id)?.ok_or_else(|| LeaseRefusal::NoLeaseOfId(lease_id.to_string()))?;
   }
   // the slot with the lease of the return this one waited for
   let mut waited_for: Option<Slot> = None;
@@ -4158,12 +4161,12 @@ impl<'a> HolderProcesses<'a> {
   }
 }
 
-/// The slot that holds the lease `lease_id`, unless the slot of `path` does (or no slot does): the pool is only read
+/// The slot that holds the lease `lease_id`, `path` first; `None` when no slot does: the pool is only read
 fn slot_of_lease(pool: &Pool, path: &str, lease_id: &str) -> Result<Option<String>> {
   let store = pool.read()?;
   let holds = |slot: &Slot| slot.lease.as_ref().is_some_and(|lease| lease.id == lease_id);
   if store.slots.iter().any(|slot| slot.path == path && holds(slot)) {
-    return Ok(None);
+    return Ok(Some(path.to_string()));
   }
   Ok(store.slots.iter().find(|slot| holds(slot)).map(|slot| slot.path.clone()))
 }
