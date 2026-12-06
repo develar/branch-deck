@@ -102,14 +102,20 @@ impl std::fmt::Display for DropUndoToken {
 /// move (`branch-deck: drop`). A dry run stops before the lock and drops what it wrote. Refused, with nothing changed:
 /// `DropSelectionRefused`, `DropRefused` (a later commit depends on a dropped one, would become empty, or the root),
 /// `MoveBlocked` (local changes on a path the drop writes), `HeadMoved` (another HEAD than `options` expects)
-#[instrument(skip(git_executor, options), fields(repo = %params.repository_path, count = params.commit_ids.len()))]
 pub fn drop_commits_core(git_executor: &GitCommandExecutor, params: &DropCommitsParams, options: &RewriteOptions) -> Result<DropCommitsResult> {
+  drop_commits_on(git_executor, params, options, None)
+}
+
+/// `drop_commits_core`; with `lease_home` (`brd drop` in a lease of the pool, `CommitsAhead::read_for`), the commits
+/// ahead of the branch the lease lands on, on a detached HEAD too, which moves itself with its files and stays detached
+#[instrument(skip(git_executor, options), fields(repo = %params.repository_path, count = params.commit_ids.len()))]
+pub fn drop_commits_on(git_executor: &GitCommandExecutor, params: &DropCommitsParams, options: &RewriteOptions, lease_home: Option<&str>) -> Result<DropCommitsResult> {
   let repo = params.repository_path.as_str();
   // the guards, the lock and the mark take the directories read here
   let git_executor = &with_dirs_of(git_executor, repo)?;
   let configured_signing = commit_signing(git_executor, repo)?;
   let signing = if params.dry_run { Signing::Off } else { configured_signing };
-  let prepare = || prepare_drop(git_executor, params, options, signing);
+  let prepare = || prepare_drop(git_executor, params, options, lease_home, signing);
   if params.dry_run {
     let prepared = prepare()?;
     prepared.prepared.discard(git_executor, repo);
@@ -150,14 +156,15 @@ fn result_of(prepared: &PreparedDrop, new_head: &str, undo_token: Option<String>
   }
 }
 
-/// Everything a drop reads and computes before the lock: the commits it names among the commits ahead of the baseline,
-/// the checked drop (its notes written, unless a dry run), the branches the next sync builds anew and those it empties
-fn prepare_drop(git_executor: &GitCommandExecutor, params: &DropCommitsParams, options: &RewriteOptions, signing: Signing) -> Result<PreparedDrop> {
+/// Everything a drop reads and computes before the lock: the commits it names among the commits ahead of the baseline
+/// (of `lease_home`, when given), the checked drop (its notes written, unless a dry run), the branches the next sync
+/// builds anew and those it empties
+fn prepare_drop(git_executor: &GitCommandExecutor, params: &DropCommitsParams, options: &RewriteOptions, lease_home: Option<&str>, signing: Signing) -> Result<PreparedDrop> {
   let repo = params.repository_path.as_str();
   if params.commit_ids.is_empty() {
     return Err(DropSelectionRefused::NoCommit.into());
   }
-  let ahead = CommitsAhead::read(git_executor, repo)?.commits;
+  let ahead = CommitsAhead::read_for(git_executor, repo, lease_home)?.commits;
   // the newest commit ahead is HEAD
   if let Some(head) = ahead.last() {
     options.ensure_head(git_executor, repo, &head.id)?;
@@ -173,7 +180,7 @@ fn prepare_drop(git_executor: &GitCommandExecutor, params: &DropCommitsParams, o
   let grouping = read_grouping_inputs(git_executor, repo)?;
   // oldest first, as `CommitsAhead` lists them
   let ids: Vec<String> = ahead.iter().filter(|commit| resolved.full.contains(&commit.id)).map(|commit| commit.id.clone()).collect();
-  let plan = check_drop(git_executor, repo, &ids, DropKind::Drop, signing)?;
+  let plan = check_drop(git_executor, repo, &ids, DropKind::Drop, signing, lease_home.is_some())?;
   if let Err(e) = options.ensure_head(git_executor, repo, plan.head()) {
     plan.discard(git_executor, repo);
     return Err(e.into());

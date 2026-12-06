@@ -227,7 +227,7 @@ fn prepare_checked(git_executor: &GitCommandExecutor, repo: &str, request: &Unap
   let tip = built_tip(git_executor, repo, &request.virtual_name, &ahead.baseline, &commits)?;
 
   // fails on conflicts and on local changes on the paths the drop writes, before anything changes
-  let plan = check_drop(git_executor, repo, &ids, DropKind::Unapply, signing)?;
+  let plan = check_drop(git_executor, repo, &ids, DropKind::Unapply, signing, false)?;
   let named = options
     .ensure_head(git_executor, repo, plan.head())
     .map_err(anyhow::Error::new)

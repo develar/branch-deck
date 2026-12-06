@@ -2,7 +2,8 @@
 //! good, as the app's Drop Commit does (openspec/specs/commit/drop/spec.md). The core (`history_rewrite::drop_commits`) computes the
 //! drop and the dry run of its files before the repository lock, then takes the lock for the witness and the move
 //! through the guarded working-tree update; local changes on the paths it writes change nothing. Recorded in the
-//! operations registry of the repository before the lock (`bd_core::operation_record`), unless a dry run
+//! operations registry of the repository before the lock (`bd_core::operation_record`), unless a dry run. In a lease of
+//! the pool, of the commits its home branch lacks, on its detached HEAD too
 
 use crate::update_command::{core_error, undo_core_error};
 use bd_core::context::RepoContext;
@@ -12,7 +13,7 @@ use bd_core::output::SchemaVersion;
 use domain_types::error::ErrorCode;
 use domain_types::rewrite::{DropCommitsResult, RewriteIntent, UndoneDrop};
 use git_ops::unapply::DropRefused;
-use history_rewrite::drop_commits::{DropCommitsParams, DropSelectionRefused, DropUndoToken, drop_commits_core, undo_drop_core};
+use history_rewrite::drop_commits::{DropCommitsParams, DropSelectionRefused, DropUndoToken, drop_commits_on, undo_drop_core};
 use history_rewrite::repository_lock::{LockWait, RewriteOptions};
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -64,18 +65,20 @@ pub struct DroppedOutput {
   pub branch: Option<String>,
 }
 
-pub fn drop_commits(context: &RepoContext, args: &DropArgs) -> Result<DropOutput, CliError> {
+/// `brd drop`; `lease_home` in a lease of the pool (`bd_lease::lease_command::lease_home_ref`): the commits ahead of that
+/// branch, on a detached HEAD too
+pub fn drop_commits(context: &RepoContext, args: &DropArgs, lease_home: Option<&str>) -> Result<DropOutput, CliError> {
   let intent = RewriteIntent::Drop {
     commit_ids: args.commits.clone(),
     witness: bd_core::operation_record::asked_on(args.expect_head.as_deref()),
   };
   recorded_unless(context, args.dry_run, &domain_types::operation::Intent::Rewrite(Box::new(intent)), || {
-    dropped(context, args)
+    dropped(context, args, lease_home)
   })
 }
 
 /// `drop_commits`, recorded unless a dry run
-fn dropped(context: &RepoContext, args: &DropArgs) -> Result<DropOutput, CliError> {
+fn dropped(context: &RepoContext, args: &DropArgs, lease_home: Option<&str>) -> Result<DropOutput, CliError> {
   let options = RewriteOptions {
     expect_head: args.expect_head.clone(),
     lock_wait: LockWait::Bounded(context.lock_timeout),
@@ -86,7 +89,7 @@ fn dropped(context: &RepoContext, args: &DropArgs) -> Result<DropOutput, CliErro
     commit_ids: args.commits.clone(),
     dry_run: args.dry_run,
   };
-  let result = drop_commits_core(&context.git, &params, &options).map_err(drop_error)?;
+  let result = drop_commits_on(&context.git, &params, &options, lease_home).map_err(drop_error)?;
   Ok(drop_output(context, args.dry_run, result))
 }
 

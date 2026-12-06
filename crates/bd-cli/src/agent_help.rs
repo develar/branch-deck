@@ -256,7 +256,10 @@ brd help worktrees: several sessions on one branch. Each session commits in a wo
 worktree, often a detached HEAD, sharing the git dir); its work counts once it is on the shared branch of the shared
 checkout. One owner rewrites that branch: `brd update`, `brd fold`, `brd group`, `brd rename`, `brd reword`. Every other
 session only adds commits to it, with `brd pick`, never with `git cherry-pick`, a rebase or a reset in the shared
-checkout; the rewrites it may run are a `brd reword` and a `brd drop` of its own landed commit (step 4).
+checkout; the rewrites it may run are a `brd reword` and a `brd drop` of its own landed commit (step 4). In its own
+lease, the commits that the shared branch lacks are its own to rewrite before the pick, on its detached HEAD too,
+which stays detached, and without a sync there (a sync needs a branch): with `brd fold`, `brd squash`, `brd drop` and
+`brd reword`, never with an amend, a rebase or a reset of git.
 
 0. Lease your worktree when `brd workspace` says `lease.on` (`branchdeck.agentLease`, on by default; its `next` is the
    command): `brd lease get --holder <your name>` in the shared checkout (or -C <shared checkout>). It
@@ -912,7 +915,8 @@ the marker starts the subject or follows its `(prefix)` (`(b) fixup! X` names `(
 that cancel their target take it out of the history with them (`dropped: true`,
 no `new_id`; --dry-run says it too). A fold whose fixup conflicts with a commit in between or after it
 (`squash_conflict`, `commits`, `paths`) or that would leave a later commit empty (`squash_empty`) folds nothing: tell
-the user.
+the user. In a lease it folds the fixups among the commits that its home branch lacks, on its detached HEAD too; a
+fixup of a commit already landed there is an orphan.
 ";
 
 /// `brd drop --help`: the commits out of HEAD for good
@@ -932,6 +936,7 @@ that is pushed or under a robot (`brd status`): ask the user first.
   `not_ahead_of_baseline`: the commit landed; a revert of it is the user's to decide. `drop_in_home` (exit 4, in a
   lease): the pick landed the commit on the shared branch; run its `next_steps`: the drop there, then `brd lease pick`.
   All change nothing.
+- In a lease it drops the commits that its home branch lacks, on its detached HEAD too, the files following.
 ";
 
 /// `brd squash --help`: the squash the user asked for
@@ -950,6 +955,8 @@ branch of `<into>`, else `invalid_arguments` (move them first with `brd group`).
 - `squash_conflict` (exit 4): a squashed commit and a commit in between or after it change the same lines (`commits`,
   `paths`); `squash_empty` (exit 4): the commits cancel each other (a squash gives one commit: `brd drop` them), or a
   later commit would become empty. Both change nothing: tell the user, never squash another way.
+- In a lease it squashes the commits that its home branch lacks, on its detached HEAD too; `brd squash --sync` there
+  is `detached_head` (a sync needs a branch), refused before the squash.
 ";
 
 /// `brd reword --help`: the change of a message
@@ -1103,7 +1110,9 @@ command prints and what each of its refusals asks.
   must not land leaves with `brd drop <commit>...` after its --dry-run, never with `git revert`, which lands both into
   master (a commit and its revert: drop both); a commit of another session or of the user only when the user asks.
   `brd update` drops a commit it proves landed, and `--landed` drops one after the user's yes.
-  Move a change between commits only with `brd move-hunk`, change a message only with `brd reword`. Never push, start a Safe
+  Move a change between commits only with `brd move-hunk`, change a message only with `brd reword`. In a lease these
+  rewrite its own unlanded commits on its detached HEAD too, never an amend, a rebase or a reset of git.
+  Never push, start a Safe
   Push or create pull requests before the user approved them, except the push and the pull request of
   `pull_request.on`; an `error.next_steps` entry with `needs_approval` waits
   for that approval too.

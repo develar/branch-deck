@@ -42,9 +42,17 @@ pub enum SquashMessage {
 /// Prepare squashing every group, with ids on the first-parent line of `history` (HEAD). The new commits are written,
 /// the branch is not moved: `PreparedRewrite::apply` does it. Refused, with nothing changed, if a group conflicts with
 /// the commits in between, leaves no changes (unless its `IfEmpty::Drop` leaves it out) or empties a later commit, or if
-/// the rewrite would change HEAD's tree.
+/// the rewrite would change HEAD's tree. `detached`: a detached HEAD is the target, in a lease of the pool
+/// (`prepare_plan`)
 #[instrument(skip(git_executor, history))]
-pub fn prepare_squash(git_executor: &GitCommandExecutor, repo_path: &str, history: &History, groups: &[SquashGroup], signing: Signing) -> Result<PreparedRewrite, CopyCommitError> {
+pub fn prepare_squash(
+  git_executor: &GitCommandExecutor,
+  repo_path: &str,
+  history: &History,
+  groups: &[SquashGroup],
+  signing: Signing,
+  detached: bool,
+) -> Result<PreparedRewrite, CopyCommitError> {
   if groups.is_empty() {
     return Err(CopyCommitError::Other(anyhow!("No commits to squash")));
   }
@@ -95,7 +103,7 @@ pub fn prepare_squash(git_executor: &GitCommandExecutor, repo_path: &str, histor
     );
   }
 
-  prepare_plan(git_executor, repo_path, history, &plan, signing)
+  prepare_plan(git_executor, repo_path, history, &plan, signing, detached)
 }
 
 /// Undo a rewrite that kept HEAD's tree (a squash, a reword or a regroup): move the checked out branch from
@@ -169,7 +177,7 @@ pub fn check_restore(git_executor: &GitCommandExecutor, repo_path: &str, expecte
   if let Some(id) = [expected_head, previous_head].into_iter().find(|id| !is_object_id(id)) {
     return Err(refusal(format!("{id:?} is not a full commit id")));
   }
-  // a detached HEAD moves back too: only a reword in a lease of the pool moves one (`History::check_rewrite_of`), and
+  // a detached HEAD moves back too: only a rewrite in a lease of the pool moves one (`History::check_rewrite_of`), and
   // the check of `expected_head` holds for it as for a branch
   let target = check_rewrite_range(git_executor, repo_path, &[previous_head], true).map_err(|e| refusal(format!("{e:#}")))?;
   if target.head != expected_head {

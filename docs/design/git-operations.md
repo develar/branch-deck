@@ -944,12 +944,19 @@ plan's prefixes apply; a message equal to the old one after the cleanup changes 
 commit as a plan would, with step 4's check, and the fixups of a target whose prefix changes follow it. The mapping
 note of a commit whose text (not only its prefix) changed is not carried: its copy must be rebuilt with the message.
 
-In a lease of the pool, `brd reword` passes the home branch of the lease (`RegroupOptions::lease_home`,
-`reword_home_ref` of `bd-lease`, which reads the lease file and runs no git). The snapshot then lists the commits
-ahead of that ref with one `log`, and looks for no baseline (`Snapshot::read_for`). A detached HEAD is the branch
-`HEAD` (`revs::DETACHED`) of the snapshot, the witness and the `RewriteTarget`, so the move is `option no-deref` of
-`HEAD` with compare-and-swap (`RewriteTarget::add_move`), and HEAD stays detached. The undo of a rewrite
-(`check_restore`) moves a detached HEAD back the same way.
+In a lease of the pool, `brd reword`, `brd fold`, `brd squash` and `brd drop` pass the home branch of the lease
+(`RegroupOptions::lease_home`, or a `lease_home` parameter of `squash_fixup_commits_on`, `select_squash` and
+`drop_commits_on`; `lease_home_ref` of `bd-lease`, which reads the lease file and runs no git). The commits ahead of
+that ref come from one `log`, with no baseline to look for (`CommitsAhead::read_for`, which `Snapshot::read_for` and
+`FoldRange::read_for` read), also in a lease on a branch (`-b`): a commit a pick landed is not ahead, a fixup of it an
+orphan. A detached HEAD is the branch `HEAD` (`revs::DETACHED`) of the snapshot, the witness and the `RewriteTarget`:
+only a caller with a home branch passes `detached` (`History::check_rewrite_of`, `prepare_squash`, `prepare_plan`,
+`check_drop`), so the move is `option no-deref` of `HEAD` with compare-and-swap (`RewriteTarget::add_move` of
+`PreparedRewrite::apply`; the guarded move of a drop, `HeadRef::Detached`), and HEAD stays detached. The undo of a
+rewrite (`check_restore`) and of a drop (`check_drop_undo`, which reads the reflog of `HEAD`) move a detached HEAD back
+the same way. The app's cores pass no home branch: a detached HEAD stays `DetachedHead` there and outside a lease.
+`--sync` of `brd reword` and `brd squash` on a detached lease is `detached_head` before the rewrite: a sync needs a
+branch.
 
 The app's edit of a message (the rewrite `Reword` of the engine, `reword_request_core` in `reword.rs`) is the same
 reword: whole messages by full id, the `RegroupOptions` of every rewrite of the app (the HEAD of its witness expected,

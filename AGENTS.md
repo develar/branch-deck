@@ -215,7 +215,7 @@ Hard rules of the git the app and `brd` run. Each rule in full, with its excepti
   fetch never wait for it.
 - **Operations registry**: only `operations::registry_file` touches `operations.json` and `operations.lock`, only
   `operations::journal` the journal; a start whose answer was lost is `Unknown`, never sent again.
-- **Guards** (`History::check_rewrite`): no rebase/merge/cherry-pick in progress, HEAD not detached (but `brd reword`
+- **Guards** (`History::check_rewrite`): no rebase/merge/cherry-pick in progress, HEAD not detached (but a brd rewrite
   in a lease, an undo), no merges in range; a sync under the first two is `SyncDeferred`, a sync or update on
   `{prefix}/…` `managed_branch`.
 - **Metadata**: rewrites keep authors (and message-only committers); strip old signatures, sign branch rewrites per

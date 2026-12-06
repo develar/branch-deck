@@ -2,9 +2,10 @@
 //! does (`history_rewrite::squash`, openspec/specs/commit/squash/spec.md), recorded in the operations registry as the same
 //! intent (`RewriteIntent::Squash`); its core takes the repository lock after it computed the squash, for the witness
 //! of HEAD and the move only. One rewrite that keeps HEAD's tree, so the index and the working tree stay as they are;
-//! `brd undo` takes it back. `--dry-run` builds the squash and drops it, so a conflict shows before the user approves
+//! `brd undo` takes it back. `--dry-run` builds the squash and drops it, so a conflict shows before the user approves.
+//! In a lease of the pool, of the commits its home branch lacks, on its detached HEAD too
 
-use crate::rewrite::{after_rewrite_exit_code, sync_after_rewrite};
+use crate::rewrite::{after_rewrite_exit_code, sync_after_rewrite, sync_in_detached_lease};
 use bd_core::context::RepoContext;
 use bd_core::error::{CliError, ErrorBody};
 use bd_core::operation_record::{asked_on, recorded_unless};
@@ -14,12 +15,12 @@ use bd_core::text_input::read_text;
 use domain_types::error::ErrorCode;
 use domain_types::operation::Intent;
 use domain_types::rewrite::RewriteIntent;
-use git_ops::revs::{DetachedHead, current_branch};
+use git_ops::revs::{DETACHED, DetachedHead, current_branch};
 use git_ops::rewrite_guard::{HeadMoved, ensure_no_operation_in_progress};
 use git_ops::rewrite_plan::refused_in;
 use history_rewrite::regroup::UndoToken;
 use history_rewrite::repository_lock::{LockWait, RepositoryLocked, RewriteOptions};
-use history_rewrite::squash::{SquashCommitsParams, SquashSelection, SquashSelectionRefused, SquashText, check_squash_commits_core, select_squash, squash_commits_core};
+use history_rewrite::squash::{SquashCommitsParams, SquashSelection, SquashSelectionRefused, SquashText, check_squash_commits_on, select_squash, squash_commits_on};
 use schemars::JsonSchema;
 use serde::Serialize;
 use std::path::PathBuf;
@@ -96,15 +97,21 @@ impl SquashOutput {
   }
 }
 
-pub fn squash(context: &RepoContext, args: &SquashArgs) -> Result<SquashOutput, CliError> {
-  ensure_guards(context)?;
+/// `brd squash`; `lease_home` in a lease of the pool (`bd_lease::lease_command::lease_home_ref`): the commits ahead of
+/// that branch, on a detached HEAD too, where `--sync` is refused before anything is written
+pub fn squash(context: &RepoContext, args: &SquashArgs, lease_home: Option<&str>) -> Result<SquashOutput, CliError> {
+  let detached = lease_home.is_some();
+  let branch = ensure_guards(context, detached)?;
+  if args.sync && branch == DETACHED {
+    return Err(sync_in_detached_lease(context));
+  }
   let text = match (&args.subject, &args.message, &args.message_file) {
     (Some(subject), _, _) => SquashText::Subject(subject.clone()),
     (_, Some(message), _) => SquashText::Message(message.clone()),
     (_, _, Some(path)) => SquashText::Message(read_text(path, "the message")?),
     (None, None, None) => SquashText::Target,
   };
-  let selection = select_squash(&context.git, &context.repository, &args.into, &args.commits, &text).map_err(|e| match e.downcast_ref::<SquashSelectionRefused>() {
+  let selection = select_squash(&context.git, &context.repository, &args.into, &args.commits, &text, lease_home).map_err(|e| match e.downcast_ref::<SquashSelectionRefused>() {
     Some(refused) => CliError {
       commits: refused.commits().to_vec(),
       ..CliError::new(refused.code(), refused.to_string())
@@ -122,7 +129,7 @@ pub fn squash(context: &RepoContext, args: &SquashArgs) -> Result<SquashOutput, 
     held_lock: None,
   };
   if args.dry_run {
-    let head = check_squash_commits_core(&context.git, &params, &options).map_err(squash_error)?;
+    let head = check_squash_commits_on(&context.git, &params, &options, detached).map_err(squash_error)?;
     return Ok(squash_output(context, &selection, (&head, &head), None));
   }
 
@@ -132,7 +139,7 @@ pub fn squash(context: &RepoContext, args: &SquashArgs) -> Result<SquashOutput, 
     witness: asked_on(args.expect_head.as_deref()),
   };
   let mut output = recorded_unless(context, false, &Intent::Rewrite(Box::new(intent)), || {
-    let result = squash_commits_core(&context.git, &params, &options).map_err(squash_error)?;
+    let result = squash_commits_on(&context.git, &params, &options, detached).map_err(squash_error)?;
     Ok(squash_output(context, &selection, (&result.previous_head, &result.new_head), Some(&result.new_commit_id)))
   })?;
   if args.sync {
@@ -141,11 +148,15 @@ pub fn squash(context: &RepoContext, args: &SquashArgs) -> Result<SquashOutput, 
   Ok(output)
 }
 
-/// The guards of a rewrite of the checked out branch, with their codes, before the commits are read
-fn ensure_guards(context: &RepoContext) -> Result<(), CliError> {
+/// The guards of a rewrite of the checked out branch (also of `brd fold`), with their codes, before the commits are
+/// read; returns the branch. With `detached` (in a lease of the pool), a detached HEAD is the branch [`DETACHED`]
+pub(crate) fn ensure_guards(context: &RepoContext, detached: bool) -> Result<String, CliError> {
   ensure_no_operation_in_progress(&context.git, &context.repository).map_err(|e| CliError::new(ErrorCode::OperationInProgress, format!("{e:#}")))?;
-  current_branch(&context.git, &context.repository)?.ok_or_else(|| CliError::new(ErrorCode::DetachedHead, DetachedHead.to_string()))?;
-  Ok(())
+  match current_branch(&context.git, &context.repository)? {
+    Some(branch) => Ok(branch),
+    None if detached => Ok(DETACHED.to_string()),
+    None => Err(CliError::new(ErrorCode::DetachedHead, DetachedHead.to_string())),
+  }
 }
 
 /// The code of an error of a squash (also of `brd fold`) or of its trial: the refusal of the history with the commits and

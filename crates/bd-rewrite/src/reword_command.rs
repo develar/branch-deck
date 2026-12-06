@@ -3,13 +3,14 @@
 //! --sync, the sync, `--expect-head`, the undo token, `--dry-run`. In a lease of the pool, of the commits its home
 //! branch lacks, on its detached HEAD too
 
-use crate::rewrite::{RewriteArgs, RewriteOutput, rewrite};
+use crate::rewrite::{RewriteArgs, RewriteOutput, rewrite, sync_in_detached_lease};
 use bd_core::context::RepoContext;
 use bd_core::error::CliError;
 use bd_core::operation_record::asked_on;
 use bd_core::text_input::read_text;
 use domain_types::error::ErrorCode;
 use domain_types::rewrite::{CommitReword, RewordText, RewriteIntent};
+use git_ops::revs::current_branch;
 use history_rewrite::regroup::RegroupOptions;
 use history_rewrite::reword::reword_core;
 use serde::Deserialize;
@@ -86,8 +87,11 @@ pub fn parse_reword_plan(text: &str) -> Result<Vec<CommitReword>, CliError> {
 }
 
 /// `brd reword`; `lease_home` in a lease of the pool (`RegroupOptions::lease_home`): the commits ahead of that branch,
-/// on a detached HEAD too
+/// on a detached HEAD too, where `--sync` is refused before anything is written
 pub fn reword(context: &RepoContext, args: &RewordArgs, lease_home: Option<String>) -> Result<RewriteOutput, CliError> {
+  if args.rewrite.sync && lease_home.is_some() && current_branch(&context.git, &context.repository)?.is_none() {
+    return Err(sync_in_detached_lease(context));
+  }
   let rewords = match (&args.plan, &args.commit) {
     (Some(plan), _) => parse_reword_plan(&read_text(plan, "the plan")?)?,
     (None, Some(commit)) => {

@@ -10,6 +10,7 @@ use crate::copy_commit::CopyCommitError;
 use crate::lfs::WorktreeMove;
 use crate::paths::changed_paths;
 use crate::ref_transaction::RefTransaction;
+use crate::revs::DETACHED;
 use crate::rewrite_plan::{RefusalKind, RewrittenHistory, prepare_drop_commits, refused_in};
 use crate::update_branch::{
   DROP, FileMove, HeadRef, MAX_BLOCKED_PATHS, MoveOperation, UNAPPLY, UndoCheck, UpdateUndo, apply_move_undo_with, blocking_paths, check_move_undo, check_update_guards,
@@ -76,13 +77,14 @@ impl DropKind {
 #[derive(Debug)]
 pub struct DropPlan {
   kind: DropKind,
+  /// What HEAD is on: its branch, or [`DETACHED`] in a lease of the pool
   branch: String,
   prepared: RewrittenHistory,
   files_change: bool,
 }
 
 impl DropPlan {
-  /// The checked out branch
+  /// The checked out branch; [`DETACHED`] for the detached HEAD of a lease of the pool
   pub fn branch(&self) -> &str {
     &self.branch
   }
@@ -108,7 +110,7 @@ impl DropPlan {
       worktree: worktree.to_string(),
       from: self.head().to_string(),
       to: self.new_head().to_string(),
-      branch: Some(self.branch.clone()),
+      branch: HeadRef::of(&self.branch).branch().map(str::to_string),
     })
   }
 
@@ -128,11 +130,17 @@ impl DropPlan {
 /// no merge in the range), the drop replayed on objects (a later commit that depends on a dropped one or would become
 /// empty refuses it, `DropRefused`), then the dry run of the files on a copy of the index. Local changes on a path the
 /// drop changes refuse it with `MoveBlocked`, staged or not; work on other paths stays as it is. Nothing is changed but
-/// git objects
+/// git objects. `detached` (a `brd drop` in a lease of the pool, never an unapply): a detached HEAD is what moves,
+/// [`DETACHED`], instead of the refusal `DetachedHead`
 #[instrument(skip(git_executor))]
-pub fn check_drop(git_executor: &GitCommandExecutor, repo_path: &str, commit_ids: &[String], kind: DropKind, signing: Signing) -> Result<DropPlan> {
-  let branch = check_update_guards(git_executor, repo_path)?;
-  let prepared = prepare_drop_commits(git_executor, repo_path, commit_ids, signing).map_err(|e| match e {
+pub fn check_drop(git_executor: &GitCommandExecutor, repo_path: &str, commit_ids: &[String], kind: DropKind, signing: Signing, detached: bool) -> Result<DropPlan> {
+  let branch = if detached {
+    HeadRef::read(git_executor, repo_path)?.name().to_string()
+  } else {
+    check_update_guards(git_executor, repo_path)?
+  };
+  let detached = branch == DETACHED;
+  let prepared = prepare_drop_commits(git_executor, repo_path, commit_ids, signing, detached).map_err(|e| match e {
     CopyCommitError::Other(e) => match refused_in(&e) {
       Some(refused) if refused.kind == RefusalKind::Empty => anyhow::Error::new(DropRefused(emptied_message(kind, &branch))),
       _ => e,
@@ -191,7 +199,7 @@ fn move_files(git_executor: &GitCommandExecutor, repo_path: &str, plan: &DropPla
     git_executor,
     repo_path,
     &FileMove {
-      head_ref: &HeadRef::Branch(plan.branch.clone()),
+      head_ref: &HeadRef::of(&plan.branch),
       head: plan.head(),
       new_head: plan.new_head(),
       files_change: plan.files_change,
@@ -206,11 +214,16 @@ fn move_files(git_executor: &GitCommandExecutor, repo_path: &str, plan: &DropPla
 }
 
 /// Check the undo of a drop of `kind` that moved the checked out branch from `previous_head` to `new_head`: the last
-/// entry of its reflog must be that move, as for the undo of an update (`update_branch::check_update_undo`)
+/// entry of its reflog must be that move, as for the undo of an update (`update_branch::check_update_undo`). The undo of
+/// a `DropKind::Drop` moves a detached HEAD back too: only a drop in a lease of the pool moves one (`check_drop`), and
+/// the reflog of HEAD must name it
 #[instrument(skip(git_executor))]
 pub fn check_drop_undo(git_executor: &GitCommandExecutor, repo_path: &str, kind: DropKind, previous_head: &str, new_head: &str) -> Result<UndoCheck> {
-  let branch = check_update_guards(git_executor, repo_path)?;
-  check_move_undo(git_executor, repo_path, kind.operation(), &HeadRef::Branch(branch), previous_head, new_head)
+  let head_ref = match kind {
+    DropKind::Drop => HeadRef::read(git_executor, repo_path)?,
+    DropKind::Unapply => HeadRef::Branch(check_update_guards(git_executor, repo_path)?),
+  };
+  check_move_undo(git_executor, repo_path, kind.operation(), &head_ref, previous_head, new_head)
 }
 
 /// Move HEAD back as checked by `check_drop_undo` for `DropKind::Drop`, the files following. Refused while local

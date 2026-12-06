@@ -2,9 +2,10 @@
 //! (`history_rewrite::autosquash`, openspec/specs/commit/fixups/spec.md), recorded in the operations registry; its core takes the
 //! repository lock after it computed the squash, for the witness of HEAD and the move only, and folds the fixups of HEAD
 //! as it finds it there unless `--expect-head` names one. One rewrite that keeps HEAD's tree, so the index and the
-//! working tree stay as they are; `brd undo` takes it back
+//! working tree stay as they are; `brd undo` takes it back. In a lease of the pool, the fixups among the commits its
+//! home branch lacks, on its detached HEAD too
 
-use crate::squash_command::{head_undo_token, squash_error};
+use crate::squash_command::{ensure_guards, head_undo_token, squash_error};
 use bd_core::context::RepoContext;
 use bd_core::error::CliError;
 use bd_core::operation_record::{asked_on, recorded_unless};
@@ -12,8 +13,7 @@ use bd_core::output::SchemaVersion;
 use domain_types::error::ErrorCode;
 use domain_types::operation::Intent;
 use domain_types::rewrite::{AutosquashScope, RewriteIntent};
-use git_ops::revs::{DetachedHead, current_branch};
-use git_ops::rewrite_guard::{HeadMoved, ensure_no_operation_in_progress};
+use git_ops::rewrite_guard::HeadMoved;
 use history_rewrite::autosquash::{FoldRange, NothingToSquash, SquashFixupsParams, check_fold, squash_fixup_commits_on};
 use history_rewrite::repository_lock::{LockWait, RewriteOptions, ensure_expected_head};
 use schemars::JsonSchema;
@@ -67,19 +67,21 @@ pub struct FoldedTarget {
   pub fixups: Vec<String>,
 }
 
-pub fn fold(context: &RepoContext, args: &FoldArgs) -> Result<FoldOutput, CliError> {
+/// `brd fold`; `lease_home` in a lease of the pool (`bd_lease::lease_command::lease_home_ref`): the fixups among the
+/// commits ahead of that branch, on a detached HEAD too
+pub fn fold(context: &RepoContext, args: &FoldArgs, lease_home: Option<&str>) -> Result<FoldOutput, CliError> {
   let intent = RewriteIntent::SquashFixups {
     scope: args.branch.clone().map_or(AutosquashScope::All, AutosquashScope::Branch),
     witness: asked_on(args.expect_head.as_deref()),
   };
-  recorded_unless(context, args.dry_run, &Intent::Rewrite(Box::new(intent)), || folded(context, args))
+  recorded_unless(context, args.dry_run, &Intent::Rewrite(Box::new(intent)), || folded(context, args, lease_home))
 }
 
 /// `fold`, recorded unless a dry run. The plan of the command answers a dry run and nothing to fold; a fold hands the
 /// range it read to its core and prints what the core folded, on HEAD as the core found it
-fn folded(context: &RepoContext, args: &FoldArgs) -> Result<FoldOutput, CliError> {
-  let current_branch = ensure_guards(context)?;
-  let range = FoldRange::read(&context.git, &context.repository)?;
+fn folded(context: &RepoContext, args: &FoldArgs, lease_home: Option<&str>) -> Result<FoldOutput, CliError> {
+  let current_branch = ensure_guards(context, lease_home.is_some())?;
+  let range = FoldRange::read_for(&context.git, &context.repository, lease_home)?;
   let plan = range.plan();
   let head = range.head().to_string();
   if let Some(branch) = args.branch.as_ref().filter(|branch| !range.branches().contains(*branch)) {
@@ -125,7 +127,7 @@ fn folded(context: &RepoContext, args: &FoldArgs) -> Result<FoldOutput, CliError
   };
   if args.dry_run {
     // the fold built and dropped: it says which targets their fixups cancel
-    let dropped = check_fold(&context.git, &params, &options, Some(range)).map_err(squash_error)?;
+    let dropped = check_fold(&context.git, &params, &options, Some(range), lease_home).map_err(squash_error)?;
     let groups: Vec<Folded<'_>> = groups
       .into_iter()
       .map(|group| Folded {
@@ -135,7 +137,7 @@ fn folded(context: &RepoContext, args: &FoldArgs) -> Result<FoldOutput, CliError
       .collect();
     return Ok(fold_output(context, true, (&head, &head), &groups, &orphans));
   }
-  let result = match squash_fixup_commits_on(&context.git, &params, &options, Some(range)) {
+  let result = match squash_fixup_commits_on(&context.git, &params, &options, Some(range), lease_home) {
     Ok(result) => result,
     // another process folded them on the HEAD the core read: nothing to fold there, no rewrite
     Err(error) => {
@@ -169,12 +171,6 @@ struct Folded<'a> {
   new_id: Option<&'a str>,
   dropped: bool,
   fixups: Vec<&'a str>,
-}
-
-/// The guards of a rewrite of the checked out branch, with their codes, before the plan is read; returns the branch
-fn ensure_guards(context: &RepoContext) -> Result<String, CliError> {
-  ensure_no_operation_in_progress(&context.git, &context.repository).map_err(|e| CliError::new(ErrorCode::OperationInProgress, format!("{e:#}")))?;
-  current_branch(&context.git, &context.repository)?.ok_or_else(|| CliError::new(ErrorCode::DetachedHead, DetachedHead.to_string()))
 }
 
 fn head_moved(moved: &HeadMoved) -> CliError {

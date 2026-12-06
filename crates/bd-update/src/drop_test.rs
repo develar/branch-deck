@@ -104,3 +104,14 @@ fn drop_outputs_match_the_schema() {
   let (_, undo) = run_in(&repo, &["undo", output["undo_token"].as_str().unwrap()]);
   assert_covered(&schema["outputs"]["undo"], &schema["outputs"]["undo"], &undo, "undo of a drop");
 }
+
+/// Outside a lease of the pool a detached HEAD is no branch to drop from: `detached_head`, nothing moved
+#[test_log::test]
+fn drop_on_a_detached_head_outside_a_lease_is_refused() {
+  let (repo, commits) = repo();
+  git(&repo, &["checkout", "-q", "--detach"]);
+  let head = repo.head();
+  let (exit_code, output) = run_in(&repo, &["drop", &commits[0]]);
+  assert_error(&output, exit_code, (4, "detached_head"));
+  assert_eq!(repo.head(), head);
+}

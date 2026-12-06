@@ -1,5 +1,5 @@
 use crate::repository_lock::{LockWait, RewriteOptions};
-use crate::squash::{RestoreBranchHeadParams, SquashCommitsParams, restore_branch_head_core, squash_commits_core};
+use crate::squash::{RestoreBranchHeadParams, SquashCommitsParams, restore_branch_head_core, squash_commits_core, squash_commits_on};
 // only the lock-span test, which is unix only as `test_utils::lock_span`
 #[cfg(unix)]
 use crate::test_commit::write_mapping_notes;
@@ -169,4 +169,35 @@ fn a_squash_locks_only_the_witness_and_the_write() {
   restore_branch_head_core(span.executor(), &undo, LockWait::default()).unwrap();
   assert_eq!(test_repo.head(), result.previous_head);
   assert_eq!(span.commands_under_the_lock(), ["for-each-ref", "update-ref"], "{:#?}", span.commands());
+}
+
+/// In a lease of the pool (`detached`) the squash moves the detached HEAD with compare-and-swap, which stays detached, and
+/// leaves the branch it was cut from; the undo moves it back. Outside a lease a detached HEAD is refused, nothing moved
+#[test]
+fn a_squash_in_a_lease_moves_its_detached_head() {
+  let (test_repo, a, b) = repo_with_two_commits();
+  test_repo.git(&["checkout", "-q", "--detach"]);
+  let params = SquashCommitsParams {
+    repository_path: repo_path(&test_repo),
+    commit_ids: vec![a, b.clone()],
+    message: "Add a and b".to_string(),
+  };
+
+  let error = squash_commits_core(test_repo.git_executor(), &params, &RewriteOptions::default()).unwrap_err();
+  assert!(format!("{error:#}").contains("detached"), "{error:#}");
+  assert_eq!(test_repo.head(), b);
+
+  let result = squash_commits_on(test_repo.git_executor(), &params, &RewriteOptions::default(), true).unwrap();
+  assert_eq!(subjects(&test_repo), "Add a and b\nInitial");
+  assert_eq!(test_repo.git(&["rev-parse", "--abbrev-ref", "HEAD"]), "HEAD", "HEAD stays detached");
+  assert_eq!(test_repo.git(&["rev-parse", "master"]), b, "the branch HEAD was cut from stays");
+
+  let undo = RestoreBranchHeadParams {
+    repository_path: repo_path(&test_repo),
+    expected_head: result.new_head,
+    previous_head: b.clone(),
+  };
+  restore_branch_head_core(test_repo.git_executor(), &undo, LockWait::default()).unwrap();
+  assert_eq!(test_repo.head(), b);
+  assert_eq!(test_repo.git(&["rev-parse", "--abbrev-ref", "HEAD"]), "HEAD", "HEAD stays detached");
 }

@@ -1,6 +1,8 @@
-use crate::autosquash::{FoldRange, NothingToSquash, SquashFixupsParams, build_fixup_message, check_fold, plan_autosquash, squash_fixup_commits_core};
+use crate::autosquash::{FoldRange, NothingToSquash, SquashFixupsParams, build_fixup_message, check_fold, plan_autosquash, squash_fixup_commits_core, squash_fixup_commits_on};
 use crate::commit_grouper::GroupingInputs;
+use crate::repository_lock::LockWait;
 use crate::repository_lock::RewriteOptions;
+use crate::squash::{RestoreBranchHeadParams, restore_branch_head_core};
 use crate::test_commit::commit;
 // only the lock-span test, which is unix only as `test_utils::lock_span`
 #[cfg(unix)]
@@ -293,7 +295,7 @@ fn a_target_its_fixups_cancel_leaves_the_history_with_them() {
     repository_path: repo_path(&test_repo),
     scope: AutosquashScope::All,
   };
-  let dropped = check_fold(test_repo.git_executor(), &params, &RewriteOptions::default(), None).unwrap();
+  let dropped = check_fold(test_repo.git_executor(), &params, &RewriteOptions::default(), None, None).unwrap();
   assert_eq!(dropped, std::slice::from_ref(&cancelled));
   // the check moves nothing and leaves no temporary ref
   assert_eq!(test_repo.head(), head);
@@ -396,6 +398,51 @@ fn squashes_only_the_fixups_of_one_branch_or_one_fixup() {
   assert_eq!((nothing.head.as_str(), orphans), (head.as_str(), vec!["fixup! (c) Gone"]));
   let error = squash_fixups(&test_repo, &head, AutosquashScope::Unassigned).expect_err("no unassigned fixups");
   assert_eq!(format!("{error:#}"), "No fixup commits to squash");
+}
+
+/// Whether HEAD names no branch
+fn is_detached(test_repo: &TestRepo) -> bool {
+  test_repo.git(&["rev-parse", "--abbrev-ref", "HEAD"]) == "HEAD"
+}
+
+/// In a lease (`lease_home`) the fold reads the fixups among the commits its home branch lacks and moves the detached
+/// HEAD with compare-and-swap, HEAD's tree kept: the home branch and the branch HEAD was cut from stay, a fixup of a
+/// commit the home branch has is an orphan, and the undo moves the detached HEAD back
+#[test]
+fn a_fold_in_a_lease_moves_its_detached_head() {
+  let test_repo = TestRepo::new();
+  test_repo.create_commit("Initial", "README.md", "readme");
+  let landed = test_repo.create_commit("(a) Landed", "landed.txt", "landed");
+  test_repo.git(&["branch", "home"]);
+  test_repo.create_commit("(a) Add a", "a.txt", "a");
+  let orphan = test_repo.create_commit("fixup! (a) Landed", "landed.txt", "landed fixed");
+  test_repo.create_commit("fixup! (a) Add a", "a.txt", "a fixed");
+  test_repo.git(&["checkout", "-q", "--detach"]);
+  let (head, tree) = (test_repo.head(), test_repo.git(&["rev-parse", "HEAD^{tree}"]));
+  let params = SquashFixupsParams {
+    repository_path: repo_path(&test_repo),
+    scope: AutosquashScope::All,
+  };
+
+  let result = squash_fixup_commits_on(test_repo.git_executor(), &params, &RewriteOptions::default(), None, Some("refs/heads/home")).unwrap();
+
+  assert_eq!(test_repo.log(&["--format=%s"]).unwrap().trim_end(), "fixup! (a) Landed\n(a) Add a\n(a) Landed\nInitial");
+  assert!(is_detached(&test_repo), "HEAD stays detached");
+  assert_eq!((result.previous_head.as_str(), result.new_head.as_str()), (head.as_str(), test_repo.head().as_str()));
+  assert_eq!(test_repo.git(&["rev-parse", "HEAD^{tree}"]), tree);
+  assert_eq!(test_repo.git(&["rev-parse", "home"]), landed, "the home branch stays");
+  assert_eq!(test_repo.git(&["rev-parse", "master"]), head, "the branch HEAD was cut from stays");
+  let orphans: Vec<&str> = result.orphans.iter().map(|orphan| orphan.commit_id.as_str()).collect();
+  assert_eq!(orphans, [orphan.as_str()], "its target is on the home branch");
+
+  let undo = RestoreBranchHeadParams {
+    repository_path: repo_path(&test_repo),
+    expected_head: result.new_head,
+    previous_head: head.clone(),
+  };
+  restore_branch_head_core(test_repo.git_executor(), &undo, LockWait::default()).unwrap();
+  assert_eq!(test_repo.head(), head);
+  assert!(is_detached(&test_repo), "HEAD stays detached");
 }
 
 #[test]

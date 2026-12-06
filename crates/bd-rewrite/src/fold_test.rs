@@ -250,3 +250,16 @@ fn a_head_moved_after_the_plan_of_the_fold_is_folded_as_its_core_finds_it() {
   assert_eq!(git(&repo, &["log", "-1", "--format=%s"]), "(gamma) G1");
   assert_eq!(git(&repo, &["rev-parse", "HEAD~1"]), head, "nothing folded");
 }
+
+/// Outside a lease of the pool a detached HEAD is no branch to fold on: `detached_head`, nothing moved, a dry run too
+#[test_log::test]
+fn fold_on_a_detached_head_outside_a_lease_is_refused() {
+  let (repo, _) = repo_with_fixups();
+  git(&repo, &["checkout", "-q", "--detach"]);
+  let head = repo.head();
+  for extra in [&[][..], &["--dry-run"]] {
+    let (exit_code, output) = run_in(&repo, &[&["fold"], extra].concat());
+    assert_error(&output, exit_code, (4, "detached_head"));
+  }
+  assert_eq!(repo.head(), head);
+}

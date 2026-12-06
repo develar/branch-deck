@@ -25,8 +25,8 @@ use bd_core::progress::{CommandSteps, lock_wait_of};
 use bd_core::sync_command::sync;
 use bd_core::version::{VERSION, version};
 use bd_lease::lease_command::{
-  LeaseAdoptOutput, LeaseArgs, LeaseCommand, LeaseContext, LeasePickArgs, lease_adopt, lease_clean, lease_get, lease_home, lease_reclaim, lease_return, lease_status,
-  lease_status_brief, rebind_holder_of_command, refuse_drop_of_home_commits, refuse_reclaimed, refuse_update_in_lease, reword_home_ref,
+  LeaseAdoptOutput, LeaseArgs, LeaseCommand, LeaseContext, LeasePickArgs, lease_adopt, lease_clean, lease_get, lease_home, lease_home_ref, lease_reclaim, lease_return,
+  lease_status, lease_status_brief, rebind_holder_of_command, refuse_drop_of_home_commits, refuse_reclaimed, refuse_update_in_lease,
 };
 use bd_lease::workspace_command::workspace;
 use bd_remote::land_command::{LandArgs, land};
@@ -675,7 +675,7 @@ fn dispatch(cli: &Cli, environment: &Environment, out: &mut Out<'_>, common_dir:
     Command::StackTogether(args) => print_summary(out, context().and_then(|context| stack_together(&context, args)), RewriteOutput::exit_code),
     Command::Reword(args) => {
       let run = |context: RepoContext| {
-        let lease_home = reword_home_ref(&context.git_common_dir, &context.repository)?;
+        let lease_home = lease_home_ref(&context.git_common_dir, &context.repository)?;
         reword(&context, args, lease_home)
       };
       print_summary(out, context().and_then(run), RewriteOutput::exit_code)
@@ -691,8 +691,20 @@ fn dispatch(cli: &Cli, environment: &Environment, out: &mut Out<'_>, common_dir:
       };
       print_summary(out, context().and_then(run), UpdateCommandOutput::exit_code)
     }
-    Command::Fold(args) => context().and_then(|context| fold(&context, args)).and_then(|output| printed(out, &output)),
-    Command::Squash(args) => print_summary(out, context().and_then(|context| squash(&context, args)), SquashOutput::exit_code),
+    Command::Fold(args) => {
+      let run = |context: RepoContext| {
+        let lease_home = lease_home_ref(&context.git_common_dir, &context.repository)?;
+        fold(&context, args, lease_home.as_deref())
+      };
+      context().and_then(run).and_then(|output| printed(out, &output))
+    }
+    Command::Squash(args) => {
+      let run = |context: RepoContext| {
+        let lease_home = lease_home_ref(&context.git_common_dir, &context.repository)?;
+        squash(&context, args, lease_home.as_deref())
+      };
+      print_summary(out, context().and_then(run), SquashOutput::exit_code)
+    }
     Command::Lease(LeaseArgs { command: LeaseCommand::Get(args) }) => lease_context(None)
       .and_then(|context| lease_get(&context, environment, args))
       .and_then(|output| printed(out, &output)),
@@ -787,7 +799,8 @@ fn dispatch(cli: &Cli, environment: &Environment, out: &mut Out<'_>, common_dir:
     Command::Drop(args) => {
       let run = |context: RepoContext| {
         refuse_drop_of_home_commits(&context, &args.commits)?;
-        drop_commits(&context, args)
+        let lease_home = lease_home_ref(&context.git_common_dir, &context.repository)?;
+        drop_commits(&context, args, lease_home.as_deref())
       };
       context().and_then(run).and_then(|output| printed(out, &output))
     }

@@ -928,6 +928,8 @@ move.
   `head_moved`, `locked`, `operation_in_progress`; all change nothing.
 - In a lease, a commit its home branch has (the pick landed it) is `drop_in_home` (exit 4) with two `next_steps`:
   `brd -C <checkout> drop <commit>`, then `brd -C <lease> lease pick`, which lands nothing and moves the lease past it.
+  The commits it lacks are the ones it drops, on the detached HEAD of the lease too, which moves with its files and
+  stays detached; the undo moves it back.
 - `brd undo <undo_token>` brings the commits and their files back (`undo_stale` once the branch moved on); a repeated
   undo exits 0 with `already_undone: true`.
 
@@ -972,7 +974,8 @@ A new message for commits ahead of the baseline, as a regroup (`history_rewrite:
 - The commit is an id that `brd status` printed (abbreviated or full); a revision such as `HEAD~1` is
   `invalid_arguments`, a commit on the baseline or unknown `not_ahead_of_baseline`.
 - In a lease, the commits that its home branch lacks are the ones it rewords, on the detached HEAD of the lease too,
-  which stays detached; a commit the pick landed is `not_ahead_of_baseline`.
+  which stays detached; a commit the pick landed is `not_ahead_of_baseline`. `--sync` on a detached lease is
+  `detached_head` before the rewrite, with the next step `brd lease pick` (a sync needs a branch).
 - Every tree stays, so the index and the working tree do; the older commits keep their ids, the later ones are
   recreated with their author and committer, and their mapping notes follow them. The note of a commit whose text
   changed is dropped: the next sync copies it anew, with the new message, so the branch needs a push
@@ -1394,6 +1397,8 @@ tree stay as they are.
 - `--expect-head` refuses with `head_moved` unless HEAD is still that commit; the fold also checks that the planned
   commits and the history it rewrites end at the planned head, and moves the branch only from it (compare-and-swap).
 - `brd undo <undo_token>` restores the previous head.
+- In a lease, the fixups among the commits that its home branch lacks are folded, on the detached HEAD of the lease too,
+  which stays detached; a fixup of a commit the pick landed is an orphan.
 - Fixups that cancel their target (the target as they leave it has no changes) take it out of the history with them,
   HEAD's tree kept: its entry says `"dropped": true` and has no `new_id`. `--dry-run` builds the fold and drops it, so
   it says `dropped` too.
@@ -1426,6 +1431,9 @@ are.
   branch; `squash_conflict` (exit 4, `commits`, `paths`), `squash_empty` (exit 4: the commits cancel each other, or a
   later commit would become empty; a squash gives one commit, so commits that cancel each other are dropped instead);
   `head_moved`, `locked`, `operation_in_progress`.
+- In a lease, the commits that its home branch lacks are the ones it squashes, on the detached HEAD of the lease too,
+  which stays detached; a commit the pick landed is `not_ahead_of_baseline`, and `--sync` on a detached lease is
+  `detached_head` before the squash.
 - `brd undo <undo_token>` restores the previous head.
 
 ### `brd move-hunk <from> <to> <path> [--block <id>]… [--expect-head <id>] [--dry-run | --sync]`

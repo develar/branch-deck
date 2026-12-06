@@ -151,7 +151,12 @@ pub struct FoldRange {
 
 impl FoldRange {
   pub fn read(git_executor: &GitCommandExecutor, repository_path: &str) -> Result<Self> {
-    let CommitsAhead { commits, .. } = CommitsAhead::read(git_executor, repository_path)?;
+    Self::read_for(git_executor, repository_path, None)
+  }
+
+  /// `read`; with `lease_home` (`CommitsAhead::read_for`), the commits ahead of the branch a lease of the pool lands on
+  pub fn read_for(git_executor: &GitCommandExecutor, repository_path: &str, lease_home: Option<&str>) -> Result<Self> {
+    let CommitsAhead { commits, .. } = CommitsAhead::read_for(git_executor, repository_path, lease_home)?;
     let head = git_executor.execute_command(&["rev-parse", "HEAD"], repository_path)?.trim().to_string();
     let grouping = read_grouping_inputs(git_executor, repository_path)?;
     Ok(Self { head, commits, grouping })
@@ -183,19 +188,27 @@ impl FoldRange {
 /// nothing to squash is `NothingToSquash`. The plan, the new commits and the mapping notes the replayed commits carry
 /// come before the repository lock; under it only the witness of HEAD and the compare-and-swap move of the branch (`RewriteOptions::lock_prepared`)
 pub fn squash_fixup_commits_core(git_executor: &GitCommandExecutor, params: &SquashFixupsParams, options: &RewriteOptions) -> Result<SquashFixupsResult> {
-  squash_fixup_commits_on(git_executor, params, options, None)
+  squash_fixup_commits_on(git_executor, params, options, None, None)
 }
 
 /// `squash_fixup_commits_core` whose first plan is made of `range` when the caller read it already (`brd fold`, which
-/// answers a dry run from it); a plan computed again because HEAD moved reads the range anew
+/// answers a dry run from it); a plan computed again because HEAD moved reads the range anew. With `lease_home`, in a
+/// lease of the pool (`CommitsAhead::read_for`): the fixups among the commits ahead of that branch, on a detached HEAD
+/// too, which moves itself and stays detached
 #[instrument(skip(git_executor, options, range))]
-pub fn squash_fixup_commits_on(git_executor: &GitCommandExecutor, params: &SquashFixupsParams, options: &RewriteOptions, range: Option<FoldRange>) -> Result<SquashFixupsResult> {
+pub fn squash_fixup_commits_on(
+  git_executor: &GitCommandExecutor,
+  params: &SquashFixupsParams,
+  options: &RewriteOptions,
+  range: Option<FoldRange>,
+  lease_home: Option<&str>,
+) -> Result<SquashFixupsResult> {
   let repo_path = &params.repository_path;
   // the guards and the lock take the directories read here
   let git_executor = &with_dirs_of(git_executor, repo_path)?;
   let signing = commit_signing(git_executor, repo_path)?;
-  let first = prepare_fold(git_executor, params, options, range, signing).map(|fold| fold.ready(git_executor, repo_path));
-  let prepare = || prepare_fold(git_executor, params, options, None, signing).map(|fold| fold.ready(git_executor, repo_path));
+  let first = prepare_fold(git_executor, params, options, range, lease_home, signing).map(|fold| fold.ready(git_executor, repo_path));
+  let prepare = || prepare_fold(git_executor, params, options, None, lease_home, signing).map(|fold| fold.ready(git_executor, repo_path));
   let (prepared, _lock) = options.lock_prepared(git_executor, repo_path, first, prepare)?;
   let PreparedFold { rewrite, groups, orphans } = prepared;
   rewrite.apply(git_executor, repo_path, RefTransaction::new(), "squash fixups")?;
@@ -242,13 +255,20 @@ impl PreparedFold {
 }
 
 /// The targets of `params` whose fixups cancel them, so that the fold leaves them out of the history with their
-/// fixups, oldest first: the fold computed on HEAD as `range` read it (or as it reads it) and dropped, for a dry run.
-/// Nothing is written but git objects and the temporary refs of the fold, deleted again; no lock, no mapping note
+/// fixups, oldest first: the fold computed on HEAD as `range` read it (or as it reads it) and dropped, for a dry run;
+/// `lease_home` as for `squash_fixup_commits_on`. Nothing is written but git objects and the temporary refs of the fold,
+/// deleted again; no lock, no mapping note
 #[instrument(skip(git_executor, options, range))]
-pub fn check_fold(git_executor: &GitCommandExecutor, params: &SquashFixupsParams, options: &RewriteOptions, range: Option<FoldRange>) -> Result<Vec<String>> {
+pub fn check_fold(
+  git_executor: &GitCommandExecutor,
+  params: &SquashFixupsParams,
+  options: &RewriteOptions,
+  range: Option<FoldRange>,
+  lease_home: Option<&str>,
+) -> Result<Vec<String>> {
   let repo_path = &params.repository_path;
   let git_executor = &with_dirs_of(git_executor, repo_path)?;
-  let fold = prepare_fold(git_executor, params, options, range, Signing::Off)?;
+  let fold = prepare_fold(git_executor, params, options, range, lease_home, Signing::Off)?;
   let dropped = fold
     .groups
     .iter()
@@ -269,13 +289,21 @@ impl Prepared for PreparedFold {
   }
 }
 
-/// The plan of `params` on HEAD as it reads it (or as `range` read it), the one `options` expects, and the squashed
-/// commits written on temporary refs (`prepare_squash`), not `ready` yet: the branch is not moved
-fn prepare_fold(git_executor: &GitCommandExecutor, params: &SquashFixupsParams, options: &RewriteOptions, range: Option<FoldRange>, signing: Signing) -> Result<PreparedFold> {
+/// The plan of `params` on HEAD as it reads it (or as `range` read it; ahead of `lease_home`, when given), the one
+/// `options` expects, and the squashed commits written on temporary refs (`prepare_squash`), not `ready` yet: the
+/// branch is not moved
+fn prepare_fold(
+  git_executor: &GitCommandExecutor,
+  params: &SquashFixupsParams,
+  options: &RewriteOptions,
+  range: Option<FoldRange>,
+  lease_home: Option<&str>,
+  signing: Signing,
+) -> Result<PreparedFold> {
   let repo_path = &params.repository_path;
   let FoldRange { head, commits, grouping } = match range {
     Some(range) => range,
-    None => FoldRange::read(git_executor, repo_path)?,
+    None => FoldRange::read_for(git_executor, repo_path, lease_home)?,
   };
   options.ensure_head(git_executor, repo_path, &head)?;
   // three reads, each of which must end at that HEAD: a commit between them would give a plan for one head and a
@@ -334,7 +362,7 @@ fn prepare_fold(git_executor: &GitCommandExecutor, params: &SquashFixupsParams, 
   }
 
   // `ready` before the lock: the carried mapping notes are written there; a dry run does not
-  let rewrite = prepare_squash(git_executor, repo_path, &history, &squash_groups, signing)?;
+  let rewrite = prepare_squash(git_executor, repo_path, &history, &squash_groups, signing, lease_home.is_some())?;
   Ok(PreparedFold { rewrite, groups, orphans })
 }
 

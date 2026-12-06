@@ -1608,6 +1608,90 @@ fn a_session_rewords_its_unlanded_commit_in_the_detached_lease() {
   assert_eq!(returned.get("given_up"), None, "{returned}");
 }
 
+/// A session folds its own fixup in the lease before the pick: `brd fold` moves the detached HEAD of the lease, which
+/// stays detached, `brd undo` moves it back, and the pick lands the one folded commit
+#[test_log::test]
+fn a_session_folds_its_unlanded_fixup_in_the_detached_lease() {
+  let fixture = Fixture::new();
+  let path = path_of(&fixture.get(&[]));
+  let landed = fixture.repo.head();
+  commit_in(&path, "(lane) Add a", "lane-a.txt");
+  let fixup = commit_content(&path, "fixup! (lane) Add a", "lane-a.txt", "fixed\n");
+  let run = |args: &[&str]| fixture.run_in(Path::new(&path), &[&["--prefix", PREFIX], args].concat());
+  let detached = || slot_git(&path, &["rev-parse", "--abbrev-ref", "HEAD"]) == "HEAD";
+
+  let (exit_code, folded) = run(&["fold"]);
+  assert_eq!((exit_code, folded["folded"].as_array().map(Vec::len)), (0, Some(1)), "{folded}");
+  assert_eq!(slot_git(&path, &["log", "--format=%s", &format!("{landed}..HEAD")]), "(lane) Add a");
+  assert!(detached(), "the lease stays detached");
+  assert_eq!(fixture.repo.head(), landed, "the home branch stays");
+
+  let (exit_code, undone) = run(&["undo", folded["undo_token"].as_str().unwrap()]);
+  assert_eq!(exit_code, 0, "{undone}");
+  assert_eq!(slot_git(&path, &["rev-parse", "HEAD"]), fixup);
+  assert!(detached(), "the lease stays detached");
+
+  let (exit_code, folded) = run(&["fold"]);
+  assert_eq!(exit_code, 0, "{folded}");
+  let (exit_code, picked) = run(&["lease", "pick"]);
+  assert_eq!(exit_code, 0, "{picked}");
+  assert_eq!(git(&fixture.repo, &["log", "--format=%s", &format!("{landed}..HEAD")]), "(lane) Add a");
+  assert_eq!(std::fs::read_to_string(fixture.repo.path().join("lane-a.txt")).unwrap(), "fixed\n");
+  let returned = fixture.give_back(&path);
+  assert_eq!(returned.get("given_up"), None, "{returned}");
+}
+
+/// A session squashes and drops its own commits in the lease before the pick: both move the detached HEAD of the lease,
+/// which stays detached, the drop with its files and its undo; a commit the home branch has is `not_ahead_of_baseline`,
+/// and `--sync` is refused before anything is written, since a sync needs HEAD on a branch
+#[test_log::test]
+fn a_session_squashes_and_drops_its_unlanded_commits_in_the_detached_lease() {
+  let fixture = Fixture::new();
+  let path = path_of(&fixture.get(&[]));
+  let landed = fixture.repo.head();
+  let a = commit_in(&path, "(lane) Add a", "lane-a.txt");
+  let b = commit_in(&path, "(lane) Add b", "lane-b.txt");
+  let c = commit_in(&path, "(lane) Add c", "lane-c.txt");
+  let run = |args: &[&str]| fixture.run_in(Path::new(&path), &[&["--prefix", PREFIX], args].concat());
+  let detached = || slot_git(&path, &["rev-parse", "--abbrev-ref", "HEAD"]) == "HEAD";
+  let subjects = || slot_git(&path, &["log", "--format=%s", &format!("{landed}..HEAD")]);
+
+  let (exit_code, refused) = run(&["squash", &a, &b, "--sync"]);
+  assert_error(&refused, exit_code, (4, "detached_head"));
+  assert!(refused["error"]["next_steps"][0]["command"].as_str().unwrap().ends_with("lease pick"), "{refused}");
+  let (exit_code, refused) = run(&["reword", &a, "--subject", "(lane) Add a2", "--sync"]);
+  assert_error(&refused, exit_code, (4, "detached_head"));
+  let (exit_code, refused) = run(&["squash", &landed, &a]);
+  assert_error(&refused, exit_code, (2, "not_ahead_of_baseline"));
+  assert_eq!(slot_git(&path, &["rev-parse", "HEAD"]), c, "nothing changed");
+
+  let (exit_code, squashed) = run(&["squash", &a, &b, "--subject", "(lane) Add a and b"]);
+  assert_eq!(exit_code, 0, "{squashed}");
+  assert_eq!(subjects(), "(lane) Add c\n(lane) Add a and b");
+  assert!(detached(), "the lease stays detached");
+
+  let c = slot_git(&path, &["rev-parse", "HEAD"]);
+  let (exit_code, dropped) = run(&["drop", &c]);
+  assert_eq!(exit_code, 0, "{dropped}");
+  assert_eq!(subjects(), "(lane) Add a and b");
+  assert!(!Path::new(&path).join("lane-c.txt").exists());
+  assert!(detached(), "the lease stays detached");
+  let (exit_code, undone) = run(&["undo", dropped["undo_token"].as_str().unwrap()]);
+  assert_eq!(exit_code, 0, "{undone}");
+  assert_eq!(slot_git(&path, &["rev-parse", "HEAD"]), c);
+  assert!(Path::new(&path).join("lane-c.txt").exists());
+  assert!(detached(), "the lease stays detached");
+  let (exit_code, dropped) = run(&["drop", &c]);
+  assert_eq!(exit_code, 0, "{dropped}");
+  assert_eq!(fixture.repo.head(), landed, "the home branch stays");
+
+  let (exit_code, picked) = run(&["lease", "pick"]);
+  assert_eq!(exit_code, 0, "{picked}");
+  assert_eq!(git(&fixture.repo, &["log", "--format=%s", &format!("{landed}..HEAD")]), "(lane) Add a and b");
+  let returned = fixture.give_back(&path);
+  assert_eq!(returned.get("given_up"), None, "{returned}");
+}
+
 /// A worktree that did not follow its pick still has its own commit: after a reword of the copy on the shared branch,
 /// a pick finds it present by its patch, never an empty commit, and the return passes by content
 #[test_log::test]

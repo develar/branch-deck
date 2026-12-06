@@ -73,7 +73,7 @@ pub fn prepare_amend(
   }
 
   let position = history.position(&original_commit_id)?;
-  let target = check_target(git_executor, repo_path, history, position)?;
+  let target = check_target(git_executor, repo_path, history, position, false)?;
 
   // HEAD with the working-tree versions of the files: the tree HEAD has after the amend
   let head_tree = &history.commit(0).tree;

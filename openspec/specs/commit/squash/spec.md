@@ -154,9 +154,11 @@ that moved meanwhile.
   [@test] crates/git-ops/src/rewrite_plan_test.rs (`squash_refuses_kept_commit_that_becomes_empty`)
 
 #### Scenario: A state no rewrite runs in
-- **WHEN** a rebase, merge, cherry-pick or revert is in progress, HEAD is detached, or the range contains a merge commit
+- **WHEN** a rebase, merge, cherry-pick or revert is in progress, HEAD is detached (but for `brd squash` in a lease of
+  the pool, [Agent CLI](../../cli/agent-cli/spec.md)), or the range contains a merge commit
 - **THEN** the squash is refused and nothing changes
   [@test] crates/git-ops/src/squash_commits_test.rs (`refuses_a_range_with_merges`)
+  [@test] crates/history-rewrite/src/squash_test.rs (`a_squash_in_a_lease_moves_its_detached_head`)
 
 #### Scenario: The branch moved meanwhile
 - **WHEN** the branch moved meanwhile

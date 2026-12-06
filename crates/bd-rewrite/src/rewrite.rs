@@ -13,6 +13,7 @@ use bd_core::operation_record::{asked_on, recorded_unless};
 use bd_core::output::SchemaVersion;
 use bd_core::sync_command::{SyncOutput, sync};
 use bd_core::text_input::read_text;
+use domain_types::error::ErrorCode;
 use domain_types::operation::Intent;
 use domain_types::rewrite::RewriteIntent;
 use git_ops::branch_description::Description;
@@ -184,6 +185,17 @@ pub fn sync_after_rewrite(context: &RepoContext) -> (Option<SyncOutput>, Option<
     Ok(sync) => (Some(sync), None),
     Err(error) => (None, Some(error.to_output().error)),
   }
+}
+
+/// `--sync` of a rewrite on the detached HEAD of a lease, refused before the rewrite: a sync needs HEAD on a branch,
+/// and the virtual branches of the lease's commits are built in its home checkout once `brd lease pick` lands them
+pub(crate) fn sync_in_detached_lease(context: &RepoContext) -> CliError {
+  CliError::new(
+    ErrorCode::DetachedHead,
+    "--sync needs HEAD on a branch, and this lease is detached: run the command again without --sync; `brd lease pick` lands the commits, \
+     and the sync of the home checkout builds their virtual branches",
+  )
+  .with_next_step(format!("{} lease pick", context.bd), false)
 }
 
 #[derive(Debug, Serialize, JsonSchema)]

@@ -23,7 +23,7 @@ fn squash_plan(repo: &TestRepo, target: &str, folded: &[&str], message: &str) ->
 }
 
 fn prepare(repo: &TestRepo, history: &History, plan: &RewritePlan) -> Result<PreparedRewrite, CopyCommitError> {
-  Ok(prepare_plan(repo.git_executor(), repo_path(repo), history, plan, crate::commit_signing::Signing::Off)?.ready(repo.git_executor(), repo_path(repo)))
+  Ok(prepare_plan(repo.git_executor(), repo_path(repo), history, plan, crate::commit_signing::Signing::Off, false)?.ready(repo.git_executor(), repo_path(repo)))
 }
 
 fn squash(repo: &TestRepo, target: &str, folded: &[&str], message: &str) -> Result<()> {

@@ -1,4 +1,4 @@
-use crate::drop_commits::{DropCommitsParams, DropSelectionRefused, DropUndoToken, drop_commits_core, undo_drop_core};
+use crate::drop_commits::{DropCommitsParams, DropSelectionRefused, DropUndoToken, drop_commits_core, drop_commits_on, undo_drop_core};
 use crate::repository_lock::{LockWait, RewriteOptions};
 use anyhow::Result;
 use domain_types::rewrite::{DropCommitsResult, RemovedCommit, UndoneDrop};
@@ -139,6 +139,40 @@ fn a_drop_refuses_commits_that_are_not_ahead_and_another_head() {
   };
   let error = drop_commits_core(repo.git_executor(), &params(&repo, &[&a], false), &options).unwrap_err();
   assert!(error.downcast_ref::<HeadMoved>().is_some(), "{error:#}");
+}
+
+/// In a lease of the pool (`lease_home`) the drop reads the commits its home branch lacks and moves the detached HEAD
+/// with its files, which stays detached; a commit the home branch has is not ahead; the undo brings the commit and its
+/// file back on the detached HEAD
+#[test]
+fn a_drop_in_a_lease_moves_its_detached_head_with_its_files() -> Result<()> {
+  let (repo, [a, b, _]) = repo_with_branches();
+  repo.git(&["branch", "home", &a]);
+  repo.git(&["checkout", "-q", "--detach"]);
+  let head = repo.head();
+  let in_lease = |commits: &[&str]| drop_commits_on(repo.git_executor(), &params(&repo, commits, false), &RewriteOptions::default(), Some("refs/heads/home"));
+
+  let error = in_lease(&[&a]).unwrap_err();
+  assert_eq!(error.downcast_ref::<DropSelectionRefused>(), Some(&DropSelectionRefused::NotAhead(vec![a.clone()])));
+  assert_eq!(repo.head(), head);
+
+  let result = in_lease(&[&b])?;
+  assert_eq!(subjects(&repo), "(auth) Add c\n(auth) Add a\nInitial commit");
+  assert!(!repo.path().join("b.txt").exists());
+  assert_eq!(repo.git(&["status", "--porcelain"]), "");
+  assert_eq!(repo.git(&["rev-parse", "--abbrev-ref", "HEAD"]), "HEAD", "HEAD stays detached");
+  assert_eq!(
+    (repo.git(&["rev-parse", "home"]), repo.git(&["rev-parse", "master"])),
+    (a, head.clone()),
+    "the branches stay"
+  );
+
+  let token = DropUndoToken::parse(result.undo_token.as_deref().unwrap()).expect("a drop token");
+  let undone = undo_drop_core(repo.git_executor(), repo.path_str(), &token, LockWait::default())?;
+  assert_eq!((undone, repo.head()), (UndoneDrop { already_undone: false }, head));
+  assert!(repo.path().join("b.txt").exists());
+  assert_eq!(repo.git(&["rev-parse", "--abbrev-ref", "HEAD"]), "HEAD", "HEAD stays detached");
+  Ok(())
 }
 
 #[test]

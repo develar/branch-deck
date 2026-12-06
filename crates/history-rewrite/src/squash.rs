@@ -46,8 +46,14 @@ pub struct RestoreBranchHeadParams {
 /// One history rewrite that keeps HEAD's tree, so the index and the working tree are not touched. The history, the
 /// merges, the new commits and the mapping notes the replayed commits carry come before the repository lock; under it
 /// only the witness of HEAD and the compare-and-swap move of the branch (`RewriteOptions::lock_prepared`). The next sync rebuilds the virtual branches.
-#[instrument(skip(git_executor, params, options), fields(count = params.commit_ids.len()))]
 pub fn squash_commits_core(git_executor: &GitCommandExecutor, params: &SquashCommitsParams, options: &RewriteOptions) -> Result<SquashCommitsResult> {
+  squash_commits_on(git_executor, params, options, false)
+}
+
+/// `squash_commits_core`; with `detached` (`brd squash` in a lease of the pool), a detached HEAD is the target, which
+/// moves itself and stays detached
+#[instrument(skip(git_executor, params, options), fields(count = params.commit_ids.len()))]
+pub fn squash_commits_on(git_executor: &GitCommandExecutor, params: &SquashCommitsParams, options: &RewriteOptions, detached: bool) -> Result<SquashCommitsResult> {
   let message = checked_message(params)?;
   let repo_path = &params.repository_path;
   // the guards and the lock take the directories read here
@@ -55,7 +61,7 @@ pub fn squash_commits_core(git_executor: &GitCommandExecutor, params: &SquashCom
   let signing = commit_signing(git_executor, repo_path)?;
   // ready before the lock: the carried mapping notes are written there
   let prepare = || -> Result<PreparedSquash> {
-    let PreparedSquash { rewrite, target } = prepare_squash_commits(git_executor, params, &message, options, signing)?;
+    let PreparedSquash { rewrite, target } = prepare_squash_commits(git_executor, params, &message, options, signing, detached)?;
     Ok(PreparedSquash {
       rewrite: rewrite.ready(git_executor, repo_path),
       target,
@@ -79,12 +85,17 @@ pub fn squash_commits_core(git_executor: &GitCommandExecutor, params: &SquashCom
 /// The trial of `squash_commits_core`: the same history, merges and new commits, then dropped, with no lock and no move.
 /// Refused as the squash would be (`RewriteRefused`, `HeadMoved` on another HEAD than `options` expects); answers the
 /// HEAD it was made on
-#[instrument(skip(git_executor, params, options), fields(count = params.commit_ids.len()))]
 pub fn check_squash_commits_core(git_executor: &GitCommandExecutor, params: &SquashCommitsParams, options: &RewriteOptions) -> Result<String> {
+  check_squash_commits_on(git_executor, params, options, false)
+}
+
+/// `check_squash_commits_core`; `detached` as for `squash_commits_on`
+#[instrument(skip(git_executor, params, options), fields(count = params.commit_ids.len()))]
+pub fn check_squash_commits_on(git_executor: &GitCommandExecutor, params: &SquashCommitsParams, options: &RewriteOptions, detached: bool) -> Result<String> {
   let message = checked_message(params)?;
   let repo_path = &params.repository_path;
   let git_executor = &with_dirs_of(git_executor, repo_path)?;
-  let prepared = prepare_squash_commits(git_executor, params, &message, options, Signing::Off)?;
+  let prepared = prepare_squash_commits(git_executor, params, &message, options, Signing::Off, detached)?;
   prepared.rewrite.discard(git_executor, repo_path);
   Ok(prepared.rewrite.old_head().to_string())
 }
@@ -174,13 +185,14 @@ impl SquashSelectionRefused {
 /// The squash `brd squash <into> <commit>…` asks for: the commits ahead of the baseline and their grouping, read once
 /// (`CommitsAhead`, the stores), with no lock; the squash itself reads its history again (`squash_commits_core`). The
 /// folded commits must be in the branch of `into`, and the message must keep the squashed commit there: a squash never
-/// moves work between branches
+/// moves work between branches. With `lease_home` (`CommitsAhead::read_for`), in a lease of the pool, the commits are
+/// those ahead of the branch it lands on: a commit that branch has is not ahead
 ///
 /// # Errors
 /// `SquashSelectionRefused`, and the errors of the reads
 #[instrument(skip(git_executor, text))]
-pub fn select_squash(git_executor: &GitCommandExecutor, repo_path: &str, into: &str, commits: &[String], text: &SquashText) -> Result<SquashSelection> {
-  let ahead = CommitsAhead::read(git_executor, repo_path)?.commits;
+pub fn select_squash(git_executor: &GitCommandExecutor, repo_path: &str, into: &str, commits: &[String], text: &SquashText, lease_home: Option<&str>) -> Result<SquashSelection> {
+  let ahead = CommitsAhead::read_for(git_executor, repo_path, lease_home)?.commits;
   let grouping = read_grouping_inputs(git_executor, repo_path)?;
   let candidates: Vec<&str> = ahead.iter().map(|commit| commit.id.as_str()).collect();
   let asked: Vec<String> = std::iter::once(into.to_string()).chain(commits.iter().cloned()).collect();
@@ -268,8 +280,15 @@ impl Prepared for PreparedSquash {
 }
 
 /// The history down to the oldest commit of `params`, on the HEAD `options` expects, and the squashed commits written on
-/// temporary refs (`prepare_squash`): the branch is not moved
-fn prepare_squash_commits(git_executor: &GitCommandExecutor, params: &SquashCommitsParams, message: &str, options: &RewriteOptions, signing: Signing) -> Result<PreparedSquash> {
+/// temporary refs (`prepare_squash`; `detached`: of a detached HEAD): the branch is not moved
+fn prepare_squash_commits(
+  git_executor: &GitCommandExecutor,
+  params: &SquashCommitsParams,
+  message: &str,
+  options: &RewriteOptions,
+  signing: Signing,
+  detached: bool,
+) -> Result<PreparedSquash> {
   let repo_path = &params.repository_path;
   let ids: Vec<&str> = params.commit_ids.iter().map(String::as_str).collect();
   let history = History::read_to_with_notes(git_executor, repo_path, &ids)?;
@@ -286,7 +305,7 @@ fn prepare_squash_commits(git_executor: &GitCommandExecutor, params: &SquashComm
     // a squash gives one commit with the user's message: commits that cancel each other are dropped instead
     if_empty: IfEmpty::Refuse,
   };
-  let rewrite = prepare_squash(git_executor, repo_path, &history, &[group], signing)?;
+  let rewrite = prepare_squash(git_executor, repo_path, &history, &[group], signing, detached)?;
   Ok(PreparedSquash { rewrite, target })
 }
 

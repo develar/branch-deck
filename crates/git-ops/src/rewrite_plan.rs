@@ -212,7 +212,8 @@ impl PreparedRewrite {
   #[instrument(skip(self, git_executor, transaction), fields(new_head = %self.history.new_head))]
   pub fn apply(&self, git_executor: &GitCommandExecutor, repo_path: &str, mut transaction: RefTransaction, operation: &str) -> Result<(), CopyCommitError> {
     let history = &self.history;
-    transaction.update(&history.target.full_ref(), &history.new_head, Some(&history.target.head));
+    // with compare-and-swap; a detached HEAD moves itself and stays detached
+    history.target.add_move(&mut transaction, &history.new_head);
     for written in &history.written {
       written.delete_temp_refs(&mut transaction);
     }
@@ -243,11 +244,18 @@ fn delete_temp_refs(git_executor: &GitCommandExecutor, repo_path: &str, written:
   });
 }
 
-/// The guards of a rewrite of the commits of `history` from `oldest_position` up to HEAD (`History::check_rewrite`),
-/// and HEAD still the tip the history was read from: another one is `HeadMoved`, kept for a downcast
-pub(crate) fn check_target(git_executor: &GitCommandExecutor, repo_path: &str, history: &History, oldest_position: usize) -> Result<RewriteTarget, CopyCommitError> {
+/// The guards of a rewrite of the commits of `history` from `oldest_position` up to HEAD (`History::check_rewrite_of`;
+/// `detached`: a detached HEAD is the target, in a lease of the pool), and HEAD still the tip the history was read from:
+/// another one is `HeadMoved`, kept for a downcast
+pub(crate) fn check_target(
+  git_executor: &GitCommandExecutor,
+  repo_path: &str,
+  history: &History,
+  oldest_position: usize,
+  detached: bool,
+) -> Result<RewriteTarget, CopyCommitError> {
   history
-    .check_rewrite(git_executor, repo_path, oldest_position)
+    .check_rewrite_of(git_executor, repo_path, oldest_position, detached)
     .map_err(|e| if e.is::<HeadMoved>() { CopyCommitError::Other(e) } else { refusal(format!("{e:#}")) })
 }
 
@@ -307,30 +315,38 @@ enum Role<'a> {
 /// tree, so neither the files nor the index follow it. The new commits are written and the kept ones replayed, oldest
 /// first; the branch is not moved, `PreparedRewrite::apply` does it. A plan whose HEAD would get another tree is
 /// refused as `RewriteRefused` of `RefusalKind::Conflict`; a refusal (conflict, empty result, failed check) leaves no
-/// temporary refs.
+/// temporary refs. With `detached`, a detached HEAD is the target instead of a refusal (a lease of the pool): it moves
+/// itself and stays detached
 #[instrument(skip(git_executor, history, plan))]
-pub fn prepare_plan(git_executor: &GitCommandExecutor, repo_path: &str, history: &History, plan: &RewritePlan, signing: Signing) -> Result<PreparedRewrite, CopyCommitError> {
+pub fn prepare_plan(
+  git_executor: &GitCommandExecutor,
+  repo_path: &str,
+  history: &History,
+  plan: &RewritePlan,
+  signing: Signing,
+  detached: bool,
+) -> Result<PreparedRewrite, CopyCommitError> {
   Ok(PreparedRewrite {
-    history: write_plan(git_executor, repo_path, history, plan, HeadTree::Kept, signing)?,
+    history: write_plan(git_executor, repo_path, history, plan, (HeadTree::Kept, detached), signing)?,
     index_update: IndexUpdate::Unchanged,
   })
 }
 
 /// Write the new history of `plan` (`prepare_plan`), whose HEAD keeps its tree or, with `HeadTree::Changes`, may get
-/// another one
+/// another one; `detached` lets a detached HEAD be the target (`check_target`)
 fn write_plan(
   git_executor: &GitCommandExecutor,
   repo_path: &str,
   history: &History,
   plan: &RewritePlan,
-  head_tree: HeadTree,
+  (head_tree, detached): (HeadTree, bool),
   signing: Signing,
 ) -> Result<RewrittenHistory, CopyCommitError> {
   let roles = plan_roles(history, plan)?;
   let Some((&oldest_position, _)) = roles.last_key_value() else {
     return Err(CopyCommitError::Other(anyhow!("Nothing to rewrite")));
   };
-  let target = check_target(git_executor, repo_path, history, oldest_position)?;
+  let target = check_target(git_executor, repo_path, history, oldest_position, detached)?;
 
   let mut writer = PlanWriter {
     git_executor,
@@ -742,9 +758,16 @@ impl PlanWriter<'_> {
 /// Prepare dropping `commit_ids_to_drop` from the checked out branch: their descendants are replayed onto the
 /// remaining history, the ones whose trees stay keeping their mapping notes. A later commit that would become empty
 /// (`git replay` leaves it out) refuses it as `RewriteRefused` of `RefusalKind::Empty`. The branch is not moved: the
-/// guarded move of `unapply` does it, the files following
+/// guarded move of `unapply` does it, the files following. `detached`: a detached HEAD is the target, as for
+/// `prepare_plan`
 #[instrument(skip(git_executor))]
-pub fn prepare_drop_commits(git_executor: &GitCommandExecutor, repo_path: &str, commit_ids_to_drop: &[String], signing: Signing) -> Result<RewrittenHistory, CopyCommitError> {
+pub fn prepare_drop_commits(
+  git_executor: &GitCommandExecutor,
+  repo_path: &str,
+  commit_ids_to_drop: &[String],
+  signing: Signing,
+  detached: bool,
+) -> Result<RewrittenHistory, CopyCommitError> {
   if commit_ids_to_drop.is_empty() {
     return Err(CopyCommitError::Other(anyhow!("No commits specified to drop")));
   }
@@ -755,5 +778,5 @@ pub fn prepare_drop_commits(git_executor: &GitCommandExecutor, repo_path: &str, 
   for id in commit_ids_to_drop {
     plan.steps.insert(history.position(id)?, PlanStep::Drop);
   }
-  write_plan(git_executor, repo_path, &history, &plan, HeadTree::Changes, signing)
+  write_plan(git_executor, repo_path, &history, &plan, (HeadTree::Changes, detached), signing)
 }

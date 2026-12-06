@@ -31,7 +31,17 @@ impl CommitsAhead {
   /// The baseline (`remote`, then the upstream with `rev-parse` or the candidates with `for-each-ref`) and one `log` of
   /// the commits ahead of it
   pub fn read(git_executor: &GitCommandExecutor, repository_path: &str) -> Result<Self> {
-    let baseline = detect_baseline_branch(git_executor, repository_path)?;
+    Self::read_for(git_executor, repository_path, None)
+  }
+
+  /// `read`; with `lease_home`, the full ref of the branch a lease of the pool lands on (`RegroupOptions::lease_home`),
+  /// the commits ahead of that ref instead, from one `log` with no baseline to look for: what the lease has and its home
+  /// lacks
+  pub fn read_for(git_executor: &GitCommandExecutor, repository_path: &str, lease_home: Option<&str>) -> Result<Self> {
+    let baseline = match lease_home {
+      Some(home) => home.to_string(),
+      None => detect_baseline_branch(git_executor, repository_path)?,
+    };
     let commits = get_commit_list(git_executor, repository_path, &baseline)?;
     Ok(Self { baseline, commits })
   }
@@ -64,16 +74,7 @@ impl Snapshot {
   /// `read`; with `lease_home` (`RegroupOptions::lease_home`), the commits ahead of that ref instead of the baseline,
   /// and a detached HEAD is the branch [`DETACHED`] instead of `DetachedHead`
   pub fn read_for(git_executor: &GitCommandExecutor, repository_path: &str, lease_home: Option<&str>) -> Result<Self, RegroupError> {
-    let commits_ahead = |_: &str, _: &str| {
-      let ahead = match lease_home {
-        Some(home) => CommitsAhead {
-          baseline: home.to_string(),
-          commits: get_commit_list(git_executor, repository_path, home)?,
-        },
-        None => CommitsAhead::read(git_executor, repository_path)?,
-      };
-      Ok((ahead, ()))
-    };
+    let commits_ahead = |_: &str, _: &str| Ok((CommitsAhead::read_for(git_executor, repository_path, lease_home)?, ()));
     let (snapshot, ()) = Self::read_guarded(git_executor, repository_path, lease_home.is_some(), commits_ahead)?;
     Ok(snapshot)
   }

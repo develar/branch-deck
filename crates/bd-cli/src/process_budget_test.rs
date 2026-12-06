@@ -38,6 +38,7 @@ use bd_rewrite::review_plan_command::{ReviewPlanArgs, ReviewPlanOutput, review_p
 use bd_rewrite::reword_command::{RewordArgs, reword};
 use bd_rewrite::rewrite::{GroupArgs, RestackArgs, RewriteArgs, StackTogetherArgs, TakeOutArgs, UnstackArgs, group, restack, stack_together, take_out, unstack};
 use bd_rewrite::squash_command::{SquashArgs, squash};
+use bd_update::drop_command::{DropArgs, drop_commits};
 use bd_update::pick_command::{PickArgs, PickOutput, pick};
 use domain_types::{ProgressReporter, SyncEvent};
 use git_executor::git_command_executor::GitCommandExecutor;
@@ -588,7 +589,7 @@ fn a_fold() {
     expect_head: None,
     dry_run: false,
   };
-  let output = fold(&context, &args).unwrap();
+  let output = fold(&context, &args, None).unwrap();
   assert_eq!(output.folded.len(), 1);
   assert_processes(
     &context,
@@ -609,6 +610,91 @@ fn a_fold() {
   );
 }
 
+/// The processes of a squash on the detached HEAD of a lease (`a_squash_in_a_lease`), and of a fold with the
+/// `rev-parse` of HEAD that its range reads: the commits ahead of the home branch (one `log`), the history with its
+/// notes, the merges and the replay, one `fast-import`, the witness under the lock and the move of HEAD itself
+fn squash_in_a_lease(rev_parse: u32) -> [(&'static str, u32); 11] {
+  [
+    ("cat-file", 2),
+    ("config", 1),
+    ("fast-import", 1),
+    ("for-each-ref", 1),
+    ("log", 3),
+    ("merge-tree", 1),
+    ("replay", 1),
+    ("rev-parse", rev_parse),
+    ("symbolic-ref", 1),
+    ("update-ref", 1),
+    ("var", 1),
+  ]
+}
+
+/// `brd fold` in a lease of the pool, on its detached HEAD: the commits ahead of its home branch come from one `log` of
+/// that ref, with no baseline to look for (`remote`, `@{u}`, `for-each-ref`: three fewer than `a_fold`), and the move of
+/// HEAD itself is the one ref transaction
+#[test]
+fn a_fold_in_a_lease() {
+  let (repo, ids) = repo_with_subjects(&[("README.md", "readme\n")], &["Landed", "(auth) Add a", "(ui) Add b", "fixup! (auth) Add a"]);
+  repo.git(&["branch", "home", &ids[0]]);
+  repo.git(&["checkout", "-q", "--detach"]);
+  let context = context(&repo);
+  let output = fold(&context, &FoldArgs::default(), Some("refs/heads/home")).unwrap();
+  assert_eq!(output.folded.len(), 1);
+  assert_processes(&context, &squash_in_a_lease(3));
+}
+
+/// `brd squash` in a lease of the pool, on its detached HEAD: the commits ahead of its home branch from one `log` of that
+/// ref, no baseline to look for, and the move of HEAD itself
+#[test]
+fn a_squash_in_a_lease() {
+  let (repo, ids) = repo_with_subjects(&[("README.md", "readme\n")], &["Landed", "(auth) Add a", "(ui) Add b", "(auth) Fix a"]);
+  repo.git(&["branch", "home", &ids[0]]);
+  repo.git(&["checkout", "-q", "--detach"]);
+  let context = context(&repo);
+  let args = SquashArgs {
+    into: ids[1].clone(),
+    commits: vec![ids[3].clone()],
+    ..SquashArgs::default()
+  };
+  let output = squash(&context, &args, Some("refs/heads/home")).unwrap();
+  assert_eq!(output.rebuilt_branches, ["auth", "ui"]);
+  assert_processes(&context, &squash_in_a_lease(2));
+}
+
+/// `brd drop` in a lease of the pool, on its detached HEAD: the commits ahead of its home branch from one `log` of that
+/// ref, no baseline to look for, then the drop, whose files follow the move of HEAD itself (the guarded move: the mark of
+/// the pending files and its delete, `read-tree` and `update-index` of the dry run and of the move)
+#[test]
+fn a_drop_in_a_lease() {
+  let (repo, ids) = repo_with_subjects(&[("README.md", "readme\n")], &["Landed", "(auth) Add a", "(ui) Add b"]);
+  repo.git(&["branch", "home", &ids[0]]);
+  repo.git(&["checkout", "-q", "--detach"]);
+  let context = context(&repo);
+  let args = DropArgs {
+    commits: vec![ids[1].clone()],
+    expect_head: None,
+    dry_run: false,
+  };
+  let output = drop_commits(&context, &args, Some("refs/heads/home")).unwrap();
+  assert_eq!(output.dropped.len(), 1);
+  assert_processes(
+    &context,
+    &[
+      ("cat-file", 1),
+      ("config", 1),
+      ("diff-tree", 1),
+      ("for-each-ref", 1),
+      ("log", 3),
+      ("read-tree", 2),
+      ("replay", 1),
+      ("rev-parse", 2),
+      ("symbolic-ref", 2),
+      ("update-index", 2),
+      ("update-ref", 2),
+    ],
+  );
+}
+
 /// `brd squash` after a sync: the guards, the commits ahead and their grouping (the selection), then the squash, which
 /// reads its history with the mapping notes and writes the notes of the commit after the squashed ones (`notes get-ref`
 /// and one `fast-import`) before the move, under the lock with the witness of HEAD
@@ -622,7 +708,7 @@ fn a_squash() {
     commits: vec![ids[2].clone()],
     ..SquashArgs::default()
   };
-  let output = squash(&context, &args).unwrap();
+  let output = squash(&context, &args, None).unwrap();
   assert_eq!(output.rebuilt_branches, ["auth", "ui"]);
   assert_processes(
     &context,

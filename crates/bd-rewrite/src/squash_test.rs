@@ -173,3 +173,14 @@ fn squash_and_its_dry_run_are_refused_during_a_cherry_pick() {
     run_in(&repo, &[&["squash", short_id(&ids[0]), short_id(&ids[2])][..], extra].concat())
   });
 }
+
+/// Outside a lease of the pool a detached HEAD is no branch to squash on: `detached_head`, nothing moved
+#[test_log::test]
+fn squash_on_a_detached_head_outside_a_lease_is_refused() {
+  let (repo, ids) = repo_with_lenses();
+  git(&repo, &["checkout", "-q", "--detach"]);
+  let head = repo.head();
+  let (exit_code, output) = run_in(&repo, &["squash", &ids[0], &ids[2]]);
+  assert_error(&output, exit_code, (4, "detached_head"));
+  assert_eq!(repo.head(), head);
+}
