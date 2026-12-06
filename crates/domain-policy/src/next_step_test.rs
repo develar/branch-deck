@@ -1221,6 +1221,13 @@ fn a_stale_readiness_keeps_its_step_and_its_action_waits_for_the_new_answer() {
     });
   });
   assert_eq!((failed.step().row, failed.step().stale_readiness), (StepRow::Eleven, false));
+  // a stale answer the rows don't read (GitHub signed out: nothing asks it) holds nothing back
+  let unread = stale(ReviewReadiness::Approved { groups: Vec::new() }).with(|it| it.listing = signed_out());
+  let step = unread.step();
+  assert_eq!(
+    (step.row, step.needs_readiness, step.stale_readiness, step.safe_push),
+    (StepRow::Eleven, false, false, None)
+  );
 }
 
 /// A repository off Patronus has no slot, and keeps the reasons of the subject for every surface

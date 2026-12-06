@@ -928,7 +928,8 @@ impl<'f, 'a> Rows<'f, 'a> {
       dry_run,
       open: facts.pull_request.filter(|it| asks && it.pull_request.state == PullRequestState::Open),
       readiness: answer.as_ref().filter(|_| asks).map(|(readiness, _)| readiness.clone()),
-      stale: answer.is_some_and(|(_, stale)| stale),
+      // an answer the rows don't read holds nothing back: nothing asks it (`wanted` reads `needs_readiness`)
+      stale: asks && answer.is_some_and(|(_, stale)| stale),
       asks,
     }
   }
