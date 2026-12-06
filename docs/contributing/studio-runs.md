@@ -122,6 +122,11 @@ yonder of the IntelliJ monorepo did these runs until 2026-10-28, when brd-host t
   `brd-host runs` or of the output of a background wait, or a `brd-host follow` loop. Until 2026-12-06 the rule was
   the foreground wait only: in 14 days the agents of this Mac ran some 4 000 waits of 9 min (about 416 h of blocked
   turns), 113 `until … 124` loops of their own and 154 polls of `brd-host runs | grep finished`.
+- **A bound of the queue**: `brd-host run any --max 9m --max-queue 30m -- <command>` refuses at once with
+  `long_queue` (75), nothing started, when every member that may take the run would start it later than 30 min by
+  its estimate (10 min counted for each run ahead of an unknown length): the answer comes now, not as `heavy_timeout`
+  after 2 h in the queue, which 149 heavy runs of agents met in the 14 days before 2026-12-06. Never run a heavy check
+  here after it: run it again later.
 - **One heavy run is one check**: `cargo nextest run --workspace`, `pnpm lint:backend`, `pnpm e2e` and each side of an
   A/B comparison are runs of their own, each with `--heavy` when `[host]` does not name it. A bundle (`zsh -c 'pnpm
   test:unit && for i in 1 2 3 4; do pnpm e2e …; done && pnpm e2e:webkit && …'`) held the turn for 1 h 19 min on

@@ -62,7 +62,7 @@ use crate::record::{RunEnd, RunFiles, RunLock, RunRecord};
 use crate::{Client, short};
 use git_ops::host_client::{FARTHEST, Scan};
 use host_link::heavy::{is_group_name, is_measure_class, script_in};
-use host_link::proto::{PackTarget, Phase, Priority, Reply, Request, RunInfo, RunSpec, Stream, feature};
+use host_link::proto::{EstimateAsk, PackTarget, Phase, Priority, Reply, Request, RunInfo, RunSpec, Stream, feature};
 use host_link::refusal::{Code, Exit, Reached, Refusal};
 use std::fmt::Write as _;
 use std::fs::File;
@@ -178,6 +178,10 @@ pub struct RunOptions {
   /// Admit the run at once or refuse it with `busy` (`RunSpec::admit_now`): the start on a member of a set that takes
   /// runs only at once (`crate::choose`)
   pub admit_now: bool,
+  /// Refuse the run before its start with `long_queue` when the estimate of the host says that it would start later
+  /// than this (`--max-queue`, `crate::choose`): an agent learns at once what a wait of hours in the heavy queue would
+  /// tell it at its end
+  pub max_queue: Option<Duration>,
 }
 
 /// The runs that an agent keeps, and the heavy turn of its host
@@ -342,6 +346,20 @@ impl Client<'_> {
       config.heavy_reason(request.command, &|path| script_in(checkout.root(), path))
     });
     let needs = config.needs_features();
+    if let Some(max) = options.max_queue {
+      let ask = EstimateAsk {
+        repo: repo.clone(),
+        affinity: request.affinity.to_owned(),
+        commit: commit.clone(),
+        command: request.command.to_vec(),
+        fetch: request.fetch.to_vec(),
+        heavy: heavy.is_some(),
+        measure_as: request.measure_as.map(str::to_owned),
+        group: request.group.map(str::to_owned),
+        priority: request.priority,
+      };
+      self.check_queue(&mut host, &ask, max).await.map_err(|refusal| before(refusal, &facts))?;
+    }
     let outputs = if options.outputs { config.outputs } else { Vec::new() };
     let record = RunRecord {
       commit: commit.clone(),

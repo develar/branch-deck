@@ -34,7 +34,7 @@ of this machine instead of the checkout of the session, and no pack travels.
 brd-host run <host> [--head] [--fetch <dir>]... [--apply] [--no-outputs] [--heavy] [--exclusive]
                [--measure-as <class>] [--group <group>] [--priority high|normal|low] [--nice <0-19>] [--repo <path>]
                [--affinity <key>] [--no-pin]
-               [--max <duration>] [--report-fd <n>] -- <command> <args>
+               [--max <duration>] [--max-queue <duration>] [--report-fd <n>] -- <command> <args>
 ```
 
 An agent starts every run that can take minutes as `brd-host run <host> --max 9m -- <command>`, in the foreground: a
@@ -56,6 +56,12 @@ background wait, a `brd-host follow` loop, or `brd-host runs | grep`.
   the summary of a wait. Past it the call exits 124 and the run goes on, without a cancel. It never leaves before the
   pack reached the host, and the fetch after the end takes its own time, so 9m leaves a minute to the 10 min of a tool
   call. Ctrl+C cancels the run as without it.
+
+- `--max-queue <duration>` refuses the run at once with `long_queue` (75), nothing started, when the estimate of the
+  host says that it would start later than that, 10 min counted for each run ahead of an unknown length, such as
+  `brd-host run studio --max 9m --max-queue 30m -- pnpm e2e`. Use it when a check that waits for hours is worth less
+  to you than knowing now: rather than a wait that ends with `heavy_timeout` after 2 h. To a set it skips the members
+  past the bound. A host without estimates takes the run as without it, with a line.
 
 - `brd-host` ships the working tree as it is: HEAD plus the tracked and untracked changes that git does not ignore, as
   one commit. Your index, files and refs stay as they are. Ignored files stay local, and the host has its own.
@@ -257,6 +263,7 @@ then. Read it before you guess why heavy runs wait; an agent without the feature
 | 75 with `heavy_timeout` | An agent before `abandoned`: other heavy runs held the heavy turn for 2 hours. | Never locally: `brd-host runs <host>`, then run it again later. |
 | 75 with `superseded` | A later run of your checkout and command took its place before it started: nothing ran. | Never run it again: `brd-host wait <host> <later run>`, for the later run that the message names. |
 | 75 with `withdrawn` | Its checkout withdrew it from the heavy queue before it started: nothing ran. | Never run it again; gate the new head when it exists. |
+| 75 with `long_queue` | `--max-queue`: the estimate of the host, of every member of a set, starts the run later than the bound: nothing was started. | Run it again later, or through a set of hosts; a heavy check never as a plain command here. |
 | 75 with `busy` | Every member of the set that it tried took runs only at once and had no room: nothing ran anywhere. A single `busy` line is no end: the set goes on to its next member by itself. | Run it to the set again later; never as a plain command here. |
 | 124 with `still_running` | `brd-host wait` or `run --max` passed its `--max`; the run goes on, and nothing was cancelled. | `brd-host wait <host> <run> --max 4h` in the background, else `brd-host wait <host> <run>` again. A command that itself exits 124 has no `still_running` line. |
 | 130 | Ctrl+C before the command, or a second Ctrl+C. | Before the command, nothing ran. After a second Ctrl+C, the run goes on: `brd-host follow <host> <run>` shows its end. |
@@ -403,6 +410,7 @@ A refusal says `brd-host: <code>: <message>` on stderr. Give the message to the 
 | `superseded` | A later heavy run of the same checkout and command, or of another commit with the same measures (the gate of an amended head), replaced it while it waited: nothing ran. Exit 75, but never run it again: wait for the later run that the message names. |
 | `withdrawn` | Its checkout withdrew it while it waited (`brd-host withdraw`): nothing ran. Exit 75, but never run it again: the message names who withdrew it and why. |
 | `not_withdrawable` | The withdraw changed nothing: the run holds the turn, ran, ended, is not heavy, or another checkout started it. The run goes on. |
+| `long_queue` | `--max-queue`: the host, every member of a set, would start the run later than the bound: nothing was started. Exit 75, but a heavy check never locally: run it again later. |
 | `busy` | A member of a set that takes runs only at once had no room: nothing ran there, and the run went to the next member. |
 | `local_changes` | `--head` with uncommitted or untracked changes. Commit first, or run without `--head`. |
 | `git_failed` | A local git call failed: the snapshot, the candidates or the pack. Exit 75: run locally. |

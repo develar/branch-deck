@@ -511,3 +511,75 @@ async fn a_run_that_every_member_refuses_with_busy_ends_with_the_refusal_of_the_
   );
   assert_eq!((starts(&hosts.others[0].requests()), starts(&hosts.setup.agent.requests())), (vec![true], vec![true]));
 }
+
+/// `--max-queue` to one host: an estimate that starts the run later than the bound, 10 min counted for each run of an
+/// unknown length before it, refuses it with `long_queue` (75) before its start; one within the bound starts it, and so
+/// does an agent without estimates, with a line
+#[tokio::test(start_paused = true)]
+async fn max_queue_refuses_a_run_that_its_host_would_start_later_and_starts_one_within_it() {
+  let hour = Some(Duration::from_hours(1));
+  let run_alone = async |studio: Member, hello: Hello, max_queue| {
+    let setup = Setup::with_hello(hello, script(studio));
+    let said = Said::default();
+    let say = |line: &str| said.push(line);
+    let processes = FakeProcesses::default();
+    let client = setup.client(&processes, &say, &calm);
+    let command = command();
+    let options = RunOptions {
+      heavy: true,
+      max_queue,
+      ..RunOptions::default()
+    };
+    let ran = client.run(ALIAS, &request_of(setup.repo.path(), &command), options).await;
+    (ran, starts(&setup.agent.requests()), said.lines())
+  };
+
+  let (ran, started, _) = run_alone(member(Some(estimate(50, 2, Some(4))), false), estimating(), hour).await;
+  let failure = ran.expect_err("a queue past the bound");
+  assert_eq!((failure.refusal.code, failure.exit.code(), started), (Code::LongQueue, 75, Vec::<bool>::new()));
+  assert_eq!(
+    failure.refusal.message,
+    "studio would start the run later than --max-queue 1h00m00s (studio starts in ~50 min after 2 runs of an unknown length; 10 min counted for each run ahead of an unknown length): nothing was started. `brd-host runs studio` names the runs ahead; run it again later, or through a set of hosts"
+  );
+
+  let (ran, started, _) = run_alone(member(Some(estimate(30, 3, Some(4))), false), estimating(), hour).await;
+  assert_eq!((ran.expect("a start within the bound").code, started), (0, vec![false]));
+
+  let (ran, started, said) = run_alone(member(None, false), Hello::default(), hour).await;
+  assert_eq!((ran.expect("a start without an estimate").code, started), (0, vec![false]));
+  assert!(
+    said.contains(&"brd-host: --max-queue: the agent on studio predates estimates, so the run goes into its queue without the bound (`brd-host upgrade studio`)".to_owned()),
+    "{said:#?}"
+  );
+}
+
+/// `--max-queue` to a set: a member whose estimate starts the run later than the bound takes none, the run goes to the
+/// next one; when every member that may take it is so, the run refuses with `long_queue` and nothing starts anywhere
+#[tokio::test(start_paused = true)]
+async fn max_queue_to_a_set_skips_the_members_past_it_and_refuses_when_none_is_left() {
+  let options = RunOptions {
+    max_queue: Some(Duration::from_mins(30)),
+    ..RunOptions::default()
+  };
+  let set = hosts(
+    member(Some(estimate(5, 0, Some(4))), false),
+    vec![("local", true, estimating(), member(Some(estimate(40, 0, Some(1))), false))],
+  );
+  let ((alias, ran), _) = run_on(&set, options).await;
+  assert_eq!((alias.as_str(), ran.expect("the run").code), ("studio", 0), "local starts it past the bound");
+
+  let set = hosts(
+    member(Some(estimate(50, 0, Some(4))), false),
+    vec![("local", true, estimating(), member(Some(estimate(40, 0, Some(1))), false))],
+  );
+  let ((_, ran), said) = run_on(&set, options).await;
+  let failure = ran.expect_err("every member past the bound");
+  assert_eq!((failure.refusal.code, failure.exit.code()), (Code::LongQueue, 75));
+  assert!(
+    failure.refusal.message.starts_with("every member of the set any that may take it would start the run later than --max-queue 30m00s ("),
+    "{}",
+    failure.refusal.message
+  );
+  assert!(said[0].ends_with("; no member may take it"), "{said:#?}");
+  assert_eq!((starts(&set.others[0].requests()), starts(&set.setup.agent.requests())), (vec![], vec![]));
+}

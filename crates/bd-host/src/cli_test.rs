@@ -33,6 +33,7 @@ fn the_command_line_of_bt_gives_niceness_0_and_no_outputs() {
       exclusive: false,
       max: None,
       admit_now: false,
+      max_queue: None,
     }
   );
   assert_eq!(
@@ -47,10 +48,16 @@ fn the_command_line_of_bt_gives_niceness_0_and_no_outputs() {
       exclusive: false,
       max: None,
       admit_now: false,
+      max_queue: None,
     }
   );
   assert!(options_of(&["brd-host", "run", "studio", "--heavy", "--", "make"]).heavy, "--heavy");
   assert!(options_of(&["brd-host", "run", "studio", "--exclusive", "--", "make"]).exclusive, "--exclusive");
+  assert_eq!(
+    options_of(&["brd-host", "run", "studio", "--max-queue", "30m", "--", "make"]).max_queue,
+    Some(Duration::from_mins(30)),
+    "--max-queue takes a duration as --max does"
+  );
 }
 
 /// `--measure-as <class>` names the class of the measures of a run, which the client sends with it; it takes a value

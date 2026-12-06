@@ -862,6 +862,13 @@ it at the start; the run never moves after that.
   `--measure-as`; a member whose agent lacks `measure_as` has no estimate of such a run), so a new command
   (the scripts of a measurement of accio) stays on the Studio, and what a laptop may take is what ran there once. A
   wall that a member does not know is the longest that another member knows; a member without an estimate ranks last.
+- **A bound of the queue.** `run --max-queue <duration>` asks the estimate of one host before its start too, and
+  refuses with `long_queue` (75) when its start, with the 10 min of the rank for each run of an unknown length, is
+  past the bound; to a set the members past it leave the rank, and the start on the member asks no estimate again. In
+  the 14 days before 2026-12-06, 149 heavy runs of agents ended with `heavy_timeout` after 2 h in the queue of the
+  Studio, while the estimate of the same queue was there at their start. The estimate stays a hint: a run that the
+  bound let in waits in the queue as any other, and no withdraw follows a queue that grows after the start. An agent
+  without the feature `estimate` takes the run as without the bound, with a line, so the protocol is unchanged.
 - **A laptop keeps no queue.** A member of `idle_only` gets the start with `RunSpec::admit_now`: its supervisor takes
   the heavy turn in one look under the lock of the table, or a run that is not heavy finds no measurement, and writes
   `admitted`; else its run ends with `busy` before its lend, its ticket out of the queue at once. The start answers

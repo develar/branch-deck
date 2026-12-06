@@ -476,8 +476,8 @@ checkout.
 ### Requirement: run: The command line of run
 
 `brd-host run` MUST take the alias of a host or the name of a set of hosts, the options of its synopsis and, after `--`, the command with its
-arguments. `--fetch` MUST be repeatable, `--nice` MUST take 0 to 19, and `--max` a duration as `brd-host wait` takes
-it.
+arguments. `--fetch` MUST be repeatable, `--nice` MUST take 0 to 19, and `--max` and `--max-queue` a duration as `brd-host
+wait` takes it.
 
 #### Scenario: The synopsis of run
 - **WHEN** a caller runs `brd-host run`
@@ -486,7 +486,7 @@ it.
 ```sh
 brd-host run <alias|set> [--head] [--apply] [--fetch <dir>]... [--no-outputs] [--heavy] [--exclusive]
                   [--measure-as <class>] [--group <group>] [--nice <0-19>] [--repo <path>] [--affinity <key>]
-                  [--max <duration>] [--report-fd <n>] -- <command> <args>
+                  [--max <duration>] [--max-queue <duration>] [--report-fd <n>] -- <command> <args>
 ```
 
 ### Requirement: run: The working tree ships as one commit
@@ -874,6 +874,28 @@ and drop the base sync, and the run goes on. It MUST NOT leave before the pack r
 - **WHEN** the user presses Ctrl+C during a run with `--max`
 - **THEN** the run is cancelled on the host and the call waits for its end, as without `--max`; a second Ctrl+C leaves
   with 130
+
+### Requirement: run: --max-queue refuses a run that would start later than the bound
+
+With `--max-queue <duration>` a run MUST ask the host for its estimate (`Request::Estimate`, 3 s) before its start and
+refuse with `long_queue` (75), nothing started, when the run would start later than the bound, 10 min counted for each
+run ahead of an unknown length. A run to a set MUST skip each member whose estimate is so, and refuse when none is left.
+A host without an estimate MUST take the run as without the bound, with a line.
+
+#### Scenario: A host that would start the run later
+- **WHEN** a run with `--max-queue 1h` goes to a host whose estimate starts it in 50 min after 2 runs of an unknown length
+- **THEN** the run refuses with `long_queue` (75) before its start, and the message names the estimate and `brd-host
+  runs <alias>`
+- **AND** an estimate within the bound starts the run, and an agent without the feature `estimate` starts it with
+  `brd-host: --max-queue: the agent on <alias> predates estimates, so the run goes into its queue without the bound`
+  [@test] crates/host-client/src/choose_test.rs (`max_queue_refuses_a_run_that_its_host_would_start_later_and_starts_one_within_it`)
+  [@test] crates/bd-host/src/cli_test.rs (`the_command_line_of_bt_gives_niceness_0_and_no_outputs`)
+
+#### Scenario: A set whose members would start the run later
+- **WHEN** a run with `--max-queue` goes to a set
+- **THEN** a member whose estimate starts it later takes no run, and the run goes to the next member by the rank
+- **AND** when every member that may take it is so, the run refuses with `long_queue` (75) and nothing starts anywhere
+  [@test] crates/host-client/src/choose_test.rs (`max_queue_to_a_set_skips_the_members_past_it_and_refuses_when_none_is_left`)
 
 ### Requirement: run: A second Ctrl+C stops the follow at once
 
@@ -4213,6 +4235,7 @@ Each code MUST be one variant of the refusal type of `host-link`, with its name 
 | `not_withdrawable` | 255 | A withdraw of a run that does not wait in the heavy queue: it holds the turn, its command ran or runs, it ended, it is not heavy, or another checkout started it. Nothing changed, and the run goes on; the message says which. |
 | `light_timeout` | 255 | The command of a run that is not heavy ran for 2 hours, the most such a run holds a slot of the host: the agent interrupted it and gave the slot back. A longer command is a heavy run (`--heavy`, or a pattern of `heavy` in `[host]`), which takes the heavy turn and has no such limit. |
 | `busy` | 75 | A member of a set that takes runs only at once (`idle_only`) had no room for the run now: nothing ran, and the client goes to the next member. |
+| `long_queue` | 75 | `run --max-queue`: the estimate of the host, of every member of a set, says that the run would start later than the bound, 10 min counted for each run ahead of an unknown length: nothing was started. Run it again later or through a set of hosts; a heavy one never as a plain command where the client runs. |
 | `still_running` | 124 | The run goes on past `--max` of `wait` or `run --max`, or another brd-host of the checkout finishes it; nothing was cancelled. The next `brd-host wait <alias> <run>` waits again. |
 | `lease_failed` | 75 | The lend failed. The message has the error of the pool. |
 | `old_git` | 75 | The git of the host is below the floor of Branch Deck, and Homebrew cannot upgrade it. The message is the hint of Branch Deck. |

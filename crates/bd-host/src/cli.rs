@@ -295,6 +295,11 @@ struct RunArgs {
   /// the run, and past it the call exits 124 and the run goes on
   #[arg(long, value_name = "DURATION", value_parser = parse_max)]
   max: Option<Duration>,
+  /// Refuse the run at once with `long_queue` (75), nothing started, when the estimate of the host, of each member of a
+  /// set, says that it would start later than this, such as `30m`: rather than a wait of hours in the heavy queue. A host
+  /// that gives no estimate takes the run into its queue as without it
+  #[arg(long, value_name = "DURATION", value_parser = parse_max)]
+  max_queue: Option<Duration>,
   /// The command and its arguments, after `--`
   #[arg(last = true, required = true)]
   command: Vec<String>,
@@ -580,6 +585,7 @@ const fn run_options(args: &RunArgs) -> RunOptions {
     exclusive: args.exclusive,
     max: args.max,
     admit_now: false,
+    max_queue: args.max_queue,
   }
 }
 

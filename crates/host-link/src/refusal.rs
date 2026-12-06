@@ -110,6 +110,7 @@ pub enum Code {
   NotWithdrawable,
   LightTimeout,
   Busy,
+  LongQueue,
   StillRunning,
   LeaseFailed,
   OldGit,
@@ -133,7 +134,7 @@ pub enum Code {
 
 impl Code {
   /// Every code, in the order of the table of the spec
-  pub const ALL: [Self; 48] = [
+  pub const ALL: [Self; 49] = [
     Self::Usage,
     Self::Interrupted,
     Self::Config,
@@ -163,6 +164,7 @@ impl Code {
     Self::NotWithdrawable,
     Self::LightTimeout,
     Self::Busy,
+    Self::LongQueue,
     Self::StillRunning,
     Self::LeaseFailed,
     Self::OldGit,
@@ -299,6 +301,11 @@ impl Code {
         "busy",
         ExitRule::Always(Exit::NotRun),
         "A member of a set that takes runs only at once (`idle_only`) had no room for the run now: nothing ran, and the client goes to the next member.",
+      ),
+      Self::LongQueue => (
+        "long_queue",
+        ExitRule::Always(Exit::NotRun),
+        "`run --max-queue`: the estimate of the host, of every member of a set, says that the run would start later than the bound, 10 min counted for each run ahead of an unknown length: nothing was started. Run it again later or through a set of hosts; a heavy one never as a plain command where the client runs.",
       ),
       Self::StillRunning => (
         "still_running",

@@ -831,6 +831,7 @@ const APPLY: RunOptions = RunOptions {
   exclusive: false,
   max: None,
   admit_now: false,
+  max_queue: None,
 };
 
 /// The patch of the changes of a command applies to the files of the working tree, not to the index, and stays in the

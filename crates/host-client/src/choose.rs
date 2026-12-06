@@ -88,10 +88,50 @@ pub fn rank(candidates: &[Candidate], heavy: bool) -> Vec<usize> {
 
 /// The rank of an estimate: when the run would end there, `longest` for a wall that the member does not know
 fn rank_ms(estimate: &Estimate, longest: u64) -> u64 {
+  start_ms(estimate).saturating_add(estimate.expected_wall_ms.unwrap_or(longest))
+}
+
+/// When the run would start by an estimate: its start, and 10 min for each run of an unknown length before it, as the
+/// rank counts them
+fn start_ms(estimate: &Estimate) -> u64 {
   estimate
     .start_in_ms
     .saturating_add(u64::from(estimate.unknown_ahead).saturating_mul(UNKNOWN_RUN_MS))
-    .saturating_add(estimate.expected_wall_ms.unwrap_or(longest))
+}
+
+/// Whether an estimate starts the run later than `max` of `--max-queue`
+fn starts_later(estimate: &Estimate, max: Duration) -> bool {
+  u128::from(start_ms(estimate)) > max.as_millis()
+}
+
+/// The start of an estimate in the words of the plan: `starts now`, `starts in ~12 min after 2 runs of an unknown length`
+fn start_text(estimate: &Estimate) -> String {
+  let starts = if estimate.start_in_ms == 0 {
+    "starts now".to_owned()
+  } else {
+    format!("starts in {}", about(estimate.start_in_ms))
+  };
+  let unknown = match estimate.unknown_ahead {
+    0 => String::new(),
+    1 => " after a run of an unknown length".to_owned(),
+    count => format!(" after {count} runs of an unknown length"),
+  };
+  format!("{starts}{unknown}")
+}
+
+/// The refusal `long_queue` of `--max-queue` `max`: `late` names each host whose estimate starts the run later, with
+/// its words, and `what` the host or the set
+fn long_queue(what: &str, late: &[(&str, &Estimate)], max: Duration) -> Refusal {
+  let told: Vec<String> = late.iter().map(|(alias, estimate)| format!("{alias} {}", start_text(estimate))).collect();
+  let first = late.first().map_or("<host>", |(alias, _)| *alias);
+  Refusal::new(
+    Code::LongQueue,
+    format!(
+      "{what} would start the run later than --max-queue {} ({}; 10 min counted for each run ahead of an unknown length): nothing was started. `brd-host runs {first}` names the runs ahead; run it again later, or through a set of hosts",
+      crate::phases::duration_text(u64::try_from(max.as_millis()).unwrap_or(u64::MAX)),
+      told.join("; ")
+    ),
+  )
 }
 
 /// The line of the plan: what each member told, then the member chosen: `brd-host: studio: starts in ~12 min, runs ~4
@@ -105,21 +145,11 @@ pub fn plan_line(candidates: &[Candidate], heavy: bool, chosen: Option<usize>) -
       }
       Answer::Estimate(_) if !candidate.eligible(position, heavy) => "no measure of this command there, so a heavy run does not go there".to_owned(),
       Answer::Estimate(estimate) => {
-        let starts = if estimate.start_in_ms == 0 {
-          "starts now".to_owned()
-        } else {
-          format!("starts in {}", about(estimate.start_in_ms))
-        };
-        let unknown = match estimate.unknown_ahead {
-          0 => String::new(),
-          1 => " after a run of an unknown length".to_owned(),
-          count => format!(" after {count} runs of an unknown length"),
-        };
         let runs = estimate
           .expected_wall_ms
           .map_or_else(|| "no measure of this command".to_owned(), |wall| format!("runs {}", about(wall)));
         let busy = if candidate.idle_only { ", only at once" } else { "" };
-        format!("{starts}{unknown}, {runs}{busy}")
+        format!("{}, {runs}{busy}", start_text(estimate))
       }
       Answer::Predates => format!("no estimate: its agent predates them (`brd-host upgrade {}`)", candidate.alias),
       Answer::Missing(why) => format!("no estimate: {why}"),
@@ -147,6 +177,30 @@ fn about(ms: u64) -> String {
 }
 
 impl Client<'_> {
+  /// `--max-queue` of a run to one host: its estimate (`Request::Estimate`, within 3 s) of the run of `ask` in its
+  /// repository refuses with `long_queue` a run that would start later than `max`. A host without an estimate says so
+  /// in one line, and the run goes into its queue as without the bound
+  pub(crate) async fn check_queue(&self, host: &mut Host, ask: &EstimateAsk, max: Duration) -> Result<(), Refusal> {
+    let alias = host.alias().to_owned();
+    let answer = timeout(ESTIMATE_WAIT, self.estimate_on(host, ask, std::slice::from_ref(&ask.repo)))
+      .await
+      .unwrap_or_else(|_| Answer::Missing(format!("no answer in {} s", ESTIMATE_WAIT.as_secs())));
+    match answer {
+      Answer::Estimate(estimate) if starts_later(&estimate, max) => Err(long_queue(&alias, &[(&alias, &estimate)], max)),
+      Answer::Estimate(_) => Ok(()),
+      Answer::Predates => {
+        (self.say)(&format!(
+          "brd-host: --max-queue: the agent on {alias} predates estimates, so the run goes into its queue without the bound (`brd-host upgrade {alias}`)"
+        ));
+        Ok(())
+      }
+      Answer::Missing(why) => {
+        (self.say)(&format!("brd-host: --max-queue: no estimate of {alias} ({why}), so the run goes into its queue without the bound"));
+        Ok(())
+      }
+    }
+  }
+
   /// The alias of the host of the run `run` for the name `name` of a command line (`wait`, `cancel`, `follow`, `fetch`,
   /// `forget`): `name` itself when it has a host file, else the member of the set `name` that `<run>.host` of the
   /// checkout of `dir` names (`crate::record`). A set without that file refuses with `usage` and names the members
@@ -196,8 +250,25 @@ impl Client<'_> {
       Err(refusal) => return before(refusal),
     };
     let candidates = self.estimates(set, &ask, request, options).await;
-    let order = rank(&candidates, heavy);
+    let mut order = rank(&candidates, heavy);
+    // `--max-queue`: a member whose estimate starts the run later takes none; one without an estimate as before
+    let late: Vec<(&str, &Estimate)> = options.max_queue.map_or_else(Vec::new, |max| {
+      order
+        .iter()
+        .filter_map(|&position| Some((candidates[position].alias.as_str(), candidates[position].estimate()?)))
+        .filter(|(_, estimate)| starts_later(estimate, max))
+        .collect()
+    });
+    order.retain(|&position| !late.iter().any(|(alias, _)| *alias == candidates[position].alias));
     (self.say)(&plan_line(&candidates, heavy, order.first().copied()));
+    if let Some(max) = options.max_queue
+      && order.is_empty()
+      && !late.is_empty()
+    {
+      return before(long_queue(&format!("every member of the set {} that may take it", set.name), &late, max));
+    }
+    // the estimates of the set decided the bound of the queue: the start on the member asks none again
+    let options = RunOptions { max_queue: None, ..options };
     // the refusals of the members that answered `busy`, in the order of the tries
     let mut refused: Vec<(usize, RunFailure)> = Vec::new();
     for (step, &position) in order.iter().enumerate() {
