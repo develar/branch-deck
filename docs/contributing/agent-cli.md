@@ -147,7 +147,7 @@ these rules:
   below). The schemas are generated from the Rust
   types with `schemars`, and `schema_test.rs` checks the real outputs against them.
 - Read only: `status`, `commits`, `suggest`, `check`, `robot`, `robot-stats`, `schema`, `version`, `update --dry-run`, `update --status`,
-  `lease status`, `workspace`, `pick --dry-run`, `fold --dry-run`, `squash --dry-run`, `drop --dry-run`, `unapply --dry-run`, `reapply --dry-run`, `move-hunk --dry-run` and `reword --dry-run` write no ref, config, index or working tree. They write at most git objects (the trial sync of `check` and
+  `lease status`, `workspace`, `pick --dry-run`, `fold --dry-run`, `fixup --dry-run`, `squash --dry-run`, `drop --dry-run`, `unapply --dry-run`, `reapply --dry-run`, `move-hunk --dry-run` and `reword --dry-run` write no ref, config, index or working tree. They write at most git objects (the trial sync of `check` and
   `suggest`, the replay of `update --dry-run` and `pick --dry-run`, the merged trees of `move-hunk --dry-run`, the
   squashed commit of `squash --dry-run`) and the object cache (none with `--no-cache`). `brd --help` and
   `brd help agent` print the same line (`READ_ONLY` in `agent_help.rs`), and `agent_help_test.rs` checks the refs, the
@@ -971,8 +971,9 @@ A new message for commits ahead of the baseline, as a regroup (`history_rewrite:
   `invalid_plan`.
 - `--plan` rewords several commits in one rewrite: `{"rewrites": [{"commit": "<id>", "subject": "…"}, {"commit":
   "<id>", "message": "…"}]}`, each entry with exactly one of the two.
-- The commit is an id that `brd status` printed (abbreviated or full); a revision such as `HEAD~1` is
-  `invalid_arguments`, a commit on the baseline or unknown `not_ahead_of_baseline`.
+- The commit is an id that `brd status` printed (abbreviated or full) or a revision such as `HEAD~1`, resolved once
+  before the rewrite (one `rev-parse`); a revision that names no commit is `invalid_arguments`, a commit on the baseline
+  or unknown `not_ahead_of_baseline`.
 - In a lease, the commits that its home branch lacks are the ones it rewords, on the detached HEAD of the lease too,
   which stays detached; a commit the pick landed is `not_ahead_of_baseline`. `--sync` on a detached lease is
   `detached_head` before the rewrite, with the next step `brd lease pick` (a sync needs a branch).
@@ -1394,7 +1395,8 @@ tree stay as they are.
 - Without `--expect-head` it folds the fixups of HEAD as the squash finds it, also after another process moved HEAD
   since brd read the plan (a rewrite of the app, a commit): `folded`, `orphans` and `previous_head` are what the squash
   folded there, the commit of the other process kept; a HEAD without fixups there is nothing to fold.
-- `--expect-head` refuses with `head_moved` unless HEAD is still that commit; the fold also checks that the planned
+- `--expect-head` (an id or a revision such as `HEAD`) refuses with `head_moved` unless HEAD is still that commit; the
+  fold also checks that the planned
   commits and the history it rewrites end at the planned head, and moves the branch only from it (compare-and-swap).
 - `brd undo <undo_token>` restores the previous head.
 - In a lease, the fixups among the commits that its home branch lacks are folded, on the detached HEAD of the lease too,
@@ -1404,6 +1406,29 @@ tree stay as they are.
   it says `dropped` too.
 - A fixup that conflicts with a commit between it and its target or after it is `squash_conflict` (exit 4, `commits`,
   `paths`), one that leaves a later commit empty `squash_empty`; nothing is folded.
+
+### `brd fixup <commit> [--fold] [--expect-head <id>] [--dry-run]`
+
+Commits what the index stages, on HEAD, as the fixup of an older commit ahead of the baseline (`history_rewrite::fixup`,
+the contract [Squash Fixups](../../openspec/specs/commit/fixups/spec.md)): `(prefix) fixup! <subject>` with the
+`(prefix)` of the target, so `brd fold` folds it there and the grouping keeps it in that branch. The index and the
+working tree stay; no hook runs.
+
+```json
+{"schema":2,…,"dry_run":false,"commit":"4d5e6f7a","subject":"(auth) fixup! Add login","target":"1b2c3d4e",
+ "target_subject":"(auth) Add login","previous_head":"77e01aa4","new_head":"4d5e6f7a"}
+```
+
+- `<commit>` and `--expect-head` are an id `brd status` printed or a revision (`HEAD~1`), resolved once. A fixup named
+  is its final target; a target whose subject an older commit has is named by its id.
+- `--fold` folds the fixup into its target at once (`fold`, the output of `brd fold`, with the `undo_token` that takes
+  the fold back to the fixup commit; `new_head` is the folded HEAD). A fold that conflicts leaves the fixup commit:
+  `after_error` (`squash_conflict`, `squash_empty`) and its exit code.
+- `--dry-run` writes the commit and drops it: nothing but git objects; no `commit`.
+- Refused with nothing changed: `invalid_arguments` (nothing staged, a revision that names no commit, an orphan fixup
+  named), `not_ahead_of_baseline`, `head_moved`, `locked`, `operation_in_progress`, `detached_head` outside a lease.
+- In a lease, the target is among the commits that its home branch lacks, and the commit moves the detached HEAD of
+  the lease, which stays detached.
 
 ### `brd squash <into> <commit>… [--subject <s> | --message <m> | --message-file <f>] [--expect-head <id>] [--dry-run | --sync]`
 

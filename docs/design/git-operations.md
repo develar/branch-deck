@@ -315,6 +315,7 @@ taken and deletes it before the release), then runs the real git.
 | The drop of the lines of integrated branches in a sync (`drop_store_lines`, only while the lock is free; the stack parents, the parked branches and the declared needs in one drop) | `cat-file` (the stores), `var`, `fast-import`, `update-ref`, one of each | `a_drop_of_store_lines_locks_only_its_read_and_its_write` (`regroup_test.rs`) |
 | Squash and its undo (`squash_commits_core`, `restore_branch_head_core`; the carried mapping notes before the lock) | `for-each-ref`, `update-ref` | `a_squash_locks_only_the_witness_and_the_write` (`crates/history-rewrite/src/squash_test.rs`) |
 | Fold, `brd fold` (`squash_fixup_commits_core`; the carried mapping notes before the lock) | `for-each-ref`, `update-ref` | `a_fold_locks_only_the_witness_and_the_write` (`crates/history-rewrite/src/autosquash_test.rs`) |
+| `brd fixup` (`fixup_commit_core`; the tree of the index and the commit before the lock) | `for-each-ref`, `update-ref` | `a_fixup_locks_only_the_witness_and_the_write` (`crates/history-rewrite/src/fixup_test.rs`) |
 | Amend (`amend_uncommitted_to_branch_core`) | `for-each-ref`, `update-index`, `update-ref` | `an_amend_and_an_issue_reference_lock_only_the_witness_and_the_write` (`crates/sync-core/src/repository_lock_test.rs`) |
 | Add issue reference (`add_issue_reference_to_commits_core`) | `for-each-ref`, `update-ref` | the same test |
 | `brd move-hunk` (`move_hunk_core`) | `for-each-ref`, `update-ref` | `a_move_hunk_locks_only_the_witness_and_the_write` (`crates/bd-rewrite/src/move_hunk_test.rs`) |
@@ -1461,6 +1462,33 @@ them) is nothing to fold too.
 Code: `crates/history-rewrite/src/autosquash.rs`, `crates/git-ops/src/autosquash_targets.rs` (the target of each
 fixup), `crates/sync-utils/src/commit_subject.rs` (`autosquash_subject`, `parse_subject`), `crates/history-rewrite/src/commit_grouper.rs`
 (`GroupingInputs::branch_of`), `crates/sync-core/src/sync.rs` (`plan_fixups`).
+
+#### Fixup commits
+
+`brd fixup <commit>` commits what the index stages, on HEAD, as the fixup of a commit ahead of the baseline, so an
+agent never needs `git commit --fixup`, an amend or `rebase --autosquash` (which does not see a `(prefix) fixup!`).
+`select_fixup` (`crates/history-rewrite/src/fixup.rs`) finds the target among the commits ahead (one `log`; in a lease
+of the commits its home branch lacks, `CommitsAhead::read_for`), its final target when the commit named is a fixup
+(`fixup_targets`), and names it as `brd fold` resolves it: `(prefix) fixup! <rest>` with the `(prefix)` of the target,
+or `fixup! <subject>` without one, so the grouping keeps the fixup in the target's branch; by its id (`(prefix) fixup!
+<short id>`) when the subject would name an older commit of the same subject. `git_ops::index_commit` writes the
+commit without `git commit` and without a write of the index: one `write-tree` on a copy of the index in a private
+directory of the git dir (`worktree_snapshot::IndexCopy`: `write-tree` writes the cache tree into the index it reads),
+the author and the committer from `git var`, one `fast-import` of the commit on a temporary ref (signed as
+`commit.gpgsign` says), all before the repository lock; under it the witness of HEAD and one ref transaction that moves
+HEAD with compare-and-swap (`RewriteTarget::add_move`: a detached HEAD of a lease moves itself) and deletes the
+temporary ref. The index stays as it is: what it stages is in HEAD now. An index that stages nothing (its tree is
+HEAD's) is `NothingStaged`, a worktree without an index too (git would read an empty one); no hook runs, as for every
+commit Branch Deck writes. The commit is no rewrite: it is not recorded in the operations registry. `--fold` then folds
+that one fixup as `brd fold` does (`AutosquashScope::Fixup`, HEAD expected at the fixup, recorded as its fold); a fold
+that conflicts leaves the fixup commit and answers as `after_error`.
+
+A commit of `brd reword`, `brd fixup` and the `--expect-head` of `brd fold` and `brd fixup` may be a revision (`HEAD`,
+`HEAD~1`, a branch): `RepoContext::commit_id` resolves it once, before the command reads anything else, with one
+`rev-parse` (`revs::resolve_commit`); an id `brd status` printed (hex digits) runs no process, the command resolving it
+among the commits it reads.
+
+Code: `crates/git-ops/src/index_commit.rs`, `crates/history-rewrite/src/fixup.rs`, `crates/bd-rewrite/src/fixup_command.rs`.
 
 #### Move a hunk
 

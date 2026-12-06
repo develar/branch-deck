@@ -141,9 +141,10 @@ fn reword_of_a_commit_not_ahead_of_the_baseline_is_refused() {
     let (exit_code, output) = run_in(&repo, &["reword", commit, "--subject", "Nothing"]);
     assert_error(&output, exit_code, (2, "not_ahead_of_baseline"));
   }
-  // a revision is no commit id: it would name another commit after any rewrite
-  let (exit_code, output) = run_in(&repo, &["reword", "HEAD~1", "--subject", "(feat) Second"]);
+  // a revision that names no commit
+  let (exit_code, output) = run_in(&repo, &["reword", "no-such-revision", "--subject", "(feat) Second"]);
   assert_error(&output, exit_code, (2, "invalid_arguments"));
+  assert_eq!(output["error"]["commits"], json!(["no-such-revision"]));
   // a commit takes exactly one of the texts
   let (exit_code, output) = run_in(&repo, &["reword", &ids[1], "--subject", "A", "--message", "B"]);
   assert_error(&output, exit_code, (2, "invalid_arguments"));
@@ -242,4 +243,13 @@ fn a_message_equal_after_cleanup_rewrites_nothing() {
   assert_eq!(exit_code, 0, "{output}");
   assert_eq!((&output["rewritten"], output.get("undo_token")), (&json!(0), None));
   assert_eq!(repo.head(), head);
+}
+
+/// A revision names the commit it names before the rewrite: `HEAD~1` is the second of three commits
+#[test_log::test]
+fn reword_takes_a_revision() {
+  let (repo, _) = repo_with_three();
+  let (exit_code, output) = run_in(&repo, &["reword", "HEAD~1", "--subject", "(feat) Add the second part"]);
+  assert_eq!(exit_code, 0, "{output}");
+  assert_eq!(subjects(&repo), "(feat) Add the third part\n(feat) Add the second part\n(feat) Add the first part");
 }

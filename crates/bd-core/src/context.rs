@@ -10,7 +10,7 @@ use file_diffs::service::FileDiffs;
 use git_executor::git_command_executor::GitCommandExecutor;
 use git_executor::git_info::GitInfo;
 use git_ops::lease_slot::object_cache_dir;
-use git_ops::revs::{current_branch, repository_dirs_listing, with_listed_refs, with_repository_dirs};
+use git_ops::revs::{current_branch, repository_dirs_listing, resolve_commit, with_listed_refs, with_repository_dirs};
 use git_ops::update_resolve::SESSION_REF_GLOB;
 use github::client::GITHUB_API_URL;
 use github::token::TokenSources;
@@ -452,6 +452,26 @@ impl RepoContext {
   pub fn operations_registry(&self) -> ProcessRegistry {
     let registry = ProcessRegistry::of(&self.git_common_dir);
     if self.cache_config.sync_commits { registry } else { registry.unflushed() }
+  }
+
+  /// The commit `commit` names as a command takes it: an id `brd status` printed (hex digits, abbreviated or full) as it
+  /// is, with no process, the command resolving it among the commits it reads; a revision (`HEAD`, `HEAD~1`, a branch)
+  /// its full id, from one `rev-parse` (`git_ops::revs::resolve_commit`). A revision that names no commit is
+  /// `invalid_arguments`
+  ///
+  /// # Errors
+  /// `invalid_arguments`, and a failure of git
+  pub fn commit_id(&self, commit: &str) -> Result<String, CliError> {
+    if !commit.is_empty() && commit.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+      return Ok(commit.to_string());
+    }
+    resolve_commit(&self.git, &self.repository, commit)?.ok_or_else(|| CliError {
+      commits: vec![commit.to_string()],
+      ..CliError::new(
+        ErrorCode::InvalidArguments,
+        format!("{commit:?} names no commit: give an id `brd status` printed or a revision such as HEAD~1"),
+      )
+    })
   }
 
   /// `ids` are all the commit ids the output names

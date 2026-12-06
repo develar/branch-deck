@@ -135,6 +135,11 @@ fn fold_is_refused_on_another_head_or_while_the_lock_is_held() {
   let head = repo.head();
   let (exit_code, output) = run_in(&repo, &["fold", "--expect-head", short_id(&ids[1])]);
   assert_eq!((exit_code, &output["error"]["code"]), (3, &json!("head_moved")), "{output}");
+  // a revision is the HEAD it names now: `HEAD~1` is not HEAD, `HEAD` is (`--dry-run`: nothing folded)
+  let (exit_code, output) = run_in(&repo, &["fold", "--expect-head", "HEAD~1"]);
+  assert_eq!((exit_code, &output["error"]["code"]), (3, &json!("head_moved")), "{output}");
+  let (exit_code, output) = run_in(&repo, &["fold", "--expect-head", "HEAD", "--dry-run"]);
+  assert_eq!(exit_code, 0, "{output}");
 
   let held = hold_the_lock(&repo);
   let (exit_code, output) = run_in(&repo, &["fold"]);

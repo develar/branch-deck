@@ -54,6 +54,7 @@
 //! - `replay`: `git replay` of a range and `merge-tree` of three trees, objects only
 //! - `reword_commits`: new messages for many commits, one `fast-import`
 //! - `amend_operations`: uncommitted changes into a commit, also an older one
+//! - `index_commit`: what the index stages, committed on HEAD without a write of the index (`brd fixup`)
 //! - `squash_commits`: commits into older ones, and the undo of a rewrite (`restore_branch_head`)
 //! - `move_hunk`: the change of a file from one commit into another (`brd move-hunk`)
 //!
@@ -124,6 +125,7 @@ pub mod history;
 #[cfg(unix)]
 pub mod host_client;
 pub mod host_objects;
+pub mod index_commit;
 pub mod index_lock;
 pub mod landed_by_lines;
 pub mod landed_by_pull_request;

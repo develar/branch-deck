@@ -22,6 +22,7 @@ fn schema_lists_every_output() {
       "describe",
       "drop",
       "error",
+      "fixup",
       "fold",
       "install",
       "land",

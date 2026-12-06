@@ -20,8 +20,8 @@ use std::path::PathBuf;
 #[derive(Debug, clap::Args)]
 #[command(group(clap::ArgGroup::new("text").args(["message", "message_file", "subject"]).multiple(false)))]
 pub struct RewordArgs {
-  /// The commit ahead of the baseline, by the id `brd status` printed (abbreviated or full); in a lease, a commit that
-  /// its home branch lacks, on its detached HEAD too
+  /// The commit ahead of the baseline, by the id `brd status` printed (abbreviated or full) or a revision (`HEAD`,
+  /// `HEAD~1`); in a lease, a commit that its home branch lacks, on its detached HEAD too
   #[arg(required_unless_present = "plan", requires = "text", conflicts_with = "plan")]
   pub commit: Option<String>,
   /// The whole new message, the `(prefix)` of its subject included
@@ -107,20 +107,16 @@ pub fn reword(context: &RepoContext, args: &RewordArgs, lease_home: Option<Strin
     // clap requires a commit without a plan
     (None, None) => return Err(CliError::new(ErrorCode::InvalidArguments, "Give a commit or --plan")),
   };
-  let not_ids: Vec<String> = rewords
-    .iter()
-    .filter(|reword| reword.commit.is_empty() || !reword.commit.bytes().all(|byte| byte.is_ascii_hexdigit()))
-    .map(|reword| reword.commit.clone())
-    .collect();
-  if !not_ids.is_empty() {
-    return Err(CliError {
-      commits: not_ids.clone(),
-      ..CliError::new(
-        ErrorCode::InvalidArguments,
-        format!("Not commit ids: {} (give the ids `brd status` printed, not a revision such as HEAD~1)", not_ids.join(", ")),
-      )
-    });
-  }
+  // a revision names the commit it names now, before the rewrite gives the later commits new ids
+  let rewords = rewords
+    .into_iter()
+    .map(|reword| {
+      Ok(CommitReword {
+        commit: context.commit_id(&reword.commit)?,
+        ..reword
+      })
+    })
+    .collect::<Result<Vec<_>, CliError>>()?;
   let intent = RewriteIntent::Reword {
     rewords: rewords.clone(),
     witness: asked_on(args.rewrite.expect_head.as_deref()),

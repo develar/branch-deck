@@ -25,6 +25,7 @@ use bd_rewrite::check_command::CheckOutput;
 use bd_rewrite::commits::{CommitsBrief, CommitsOutput};
 use bd_rewrite::companion_command::CompanionOutput;
 use bd_rewrite::describe::DescribeOutput;
+use bd_rewrite::fixup_command::FixupOutput;
 use bd_rewrite::fold_command::FoldOutput;
 use bd_rewrite::mark_reviewed_command::MarkReviewedOutput;
 use bd_rewrite::move_hunk_command::MoveHunkOutput;
@@ -54,6 +55,7 @@ pub const COMMAND_OUTPUTS: &[(&str, &[&str])] = &[
   ("commits", &["commits", "commits_brief"]),
   ("describe", &["describe"]),
   ("drop", &["drop"]),
+  ("fixup", &["fixup"]),
   ("fold", &["fold"]),
   ("group", &["rewrite"]),
   ("install", &["install"]),
@@ -185,6 +187,7 @@ pub fn every_output() -> BTreeMap<String, Schema> {
     ("commits_brief".to_string(), schema_for!(CommitsBrief)),
     ("describe".to_string(), schema_for!(DescribeOutput)),
     ("error".to_string(), schema_for!(ErrorOutput)),
+    ("fixup".to_string(), schema_for!(FixupOutput)),
     ("fold".to_string(), schema_for!(FoldOutput)),
     ("install".to_string(), schema_for!(InstallOutput)),
     ("lease_adopt".to_string(), schema_for!(LeaseAdoptOutput)),

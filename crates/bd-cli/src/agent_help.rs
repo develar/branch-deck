@@ -2,12 +2,12 @@
 macro_rules! read_only {
   () => {
     "Read only: `brd status`, `brd plan`, `brd commits`, `brd suggest`, `brd check`, `brd robot`, `brd robot-stats`, `brd schema`,
-`brd version`, `brd describe <branch>` without a setter, `brd update --status` without
+`brd version`, `brd describe <branch>` with no setter, `brd update --status` without
 --materialize, `brd lease status`, `brd workspace`, and
 `brd group`, `brd rename`, `brd restack`, `brd unstack`, `brd take-out`, `brd stack-together`, `brd update` (also --continue),
-`brd pick`, `brd fold`,
+`brd pick`, `brd fold`, `brd fixup`,
 `brd drop`, `brd unapply`, `brd reapply`, `brd move-hunk` and `brd reword` with --dry-run
-write no ref, config, index or working tree: at most git objects (a trial sync, a replay, a move) and the
+write no ref, config, index or working tree: at most git objects (a trial, a replay, a move) and the
 object cache (none with --no-cache); `brd check --build` runs its command in a temporary copy of each tree.
 `brd push --dry-run`, `brd safe-push --dry-run` and `brd request-review --dry-run` sync first."
   };
@@ -31,7 +31,7 @@ Branch Deck groups commits ahead of the baseline by `(name)`, else issue group, 
 in `(parent/leaf)` or `refs/branch-deck/stack-parents` with `(leaf)`; the leaf names the branch.
 
 Rules
-- Ask the user first, and run only what the user approved: a push (`brd push`, also --force, --rebased,
+- Ask the user first and run only what they approved: a push (`brd push`, also --force, --rebased,
   --restart-running), a Safe Push or a Dry Run (`brd safe-push`, also --cancel-running, --without-approvals, --allow-dangling,
   --allow-missing and --create-pull-request), `brd request-review`, a `gh pr create` that brd prints, `brd park`,
   `brd unpark`, `brd unapply`, `brd reapply`, and any change of a commit that another session made, a `brd reword` of its
@@ -90,8 +90,8 @@ Global options: -C <repo>, --prefix <p> (else `branchdeck.branchPrefix` of the g
 ",
   read_only!(),
   "
-`brd schema <command>` prints the JSON Schema of the outputs of a command (every `state` with its values), `brd schema`
-the index of the commands, `brd version` the version of brd and git.
+`brd schema <command>` prints the JSON Schema of its outputs (every `state` with its values), `brd schema` the index of
+commands, `brd version` the version of brd and git.
 
 Workflow: the commits into pull requests
 1. Look. `brd suggest` prints a plan checked by a trial sync (exit 1: edit the plan): quote the `why` of a cluster to
@@ -126,8 +126,8 @@ Other tasks
 - Several sessions on one branch: `brd lease get` leases a worktree, `brd lease pick` in it lands its commits where it
   was cut from, `brd lease return` gives it back; `brd pick --from <worktree> --follow` (or `brd pick <rev>`,
   `<a>..<b>`, --remote; --expect-head, --dry-run: `brd pick --help`), never `git cherry-pick` (`brd help worktrees`).
-- Squash: `brd fold --help` (fixups), `brd squash --help` (what the user names). Your commit that must not land:
-  `brd drop --help`, never `git revert`.
+- Squash: `brd fold --help` (fixups, `brd fixup --help`), `brd squash --help` (what the user names). Your commit that
+  must not land: `brd drop --help`, never `git revert`.
 - A message to change: `brd reword <commit> --subject '<subject>'`, its `(prefix)` kept; never an empty `amend!` commit
   or plumbing for it (`brd reword --help`).
 - A change in the wrong commit: `brd move-hunk <from> <to> <path>` (`brd move-hunk --help`).
@@ -919,6 +919,21 @@ the user. In a lease it folds the fixups among the commits that its home branch 
 fixup of a commit already landed there is an orphan.
 ";
 
+/// `brd fixup --help`: the fixup commit of what the index stages
+pub const FIXUP_HELP: &str = "\
+`brd fixup <commit>` (--fold, --expect-head, --dry-run) commits what the index stages, on HEAD, as the fixup of an older
+commit ahead of the baseline: `(prefix) fixup! <subject>`, the `(prefix)` of the target, so `brd fold` folds it there
+and the grouping keeps it in that branch (by its id when an older commit has the same subject; a fixup named is its
+final target). `<commit>` is an id or a revision (`HEAD~1`). The index and the working tree stay:
+stage only the change of that commit (`git add <path>`), the rest stays unstaged. No hook runs.
+- `brd fixup --fold` folds it into its target at once, as `brd fold` folds this one fixup: `fold` is that output, its `undo_token`
+  takes the fold back to the fixup commit. A fold that conflicts (`squash_conflict`, `squash_empty`) leaves the fixup
+  commit and says so in `after_error` with its exit code: tell the user.
+- Prints `commit`, `subject`, `target`, `previous_head` and `new_head`; --dry-run writes nothing but git objects.
+- `invalid_arguments` (exit 2): nothing staged, a revision that names no commit, a fixup without a target named;
+  `not_ahead_of_baseline`: the target landed. In a lease: a commit its home branch lacks, on its detached HEAD too.
+";
+
 /// `brd drop --help`: the commits out of HEAD for good
 pub const DROP_HELP: &str = "\
 `brd drop <commit>...` takes commits ahead of the baseline out of the checked out branch with their files, as the app's
@@ -961,7 +976,8 @@ branch of `<into>`, else `invalid_arguments` (move them first with `brd group`).
 
 /// `brd reword --help`: the change of a message
 pub const REWORD_HELP: &str = "\
-A message to change (a subject too long, a typo): `brd reword <commit> --subject '<subject>'` (the body stays),
+A message to change (a subject too long, a typo): `brd reword <commit> --subject '<subject>'` (the body stays; the
+commit an id or a revision such as `HEAD~1`, resolved once),
 --message '<message>' or --message-file <file> (`-` for stdin), or several commits in one rewrite with --plan <file>
 (`-` for stdin) of {\"rewrites\": [{\"commit\": \"<id>\", \"subject\": \"...\"}]} (or `message` for the whole
 message); --expect-head, --allow-append, --dry-run, --sync, --map as for `brd group`. The subject is the whole line:
@@ -1104,7 +1120,8 @@ command prints and what each of its refusals asks.
   stderr. Parse stdout alone, never `2>&1` into a parser. Branch on `error.code` and the exit code, never on the message;
   `brd schema <command>` prints the JSON Schema of its output, `brd version` the version of brd and git.
 - Never reorder, squash or split commits on your own, except folding fixup!, squash! and amend! commits of a branch not
-  pushed yet with `brd fold`. A change to a pushed branch (an open pull request) is a `(branch) fixup! <subject>` commit,
+  pushed yet with `brd fold`. A change for an older commit is `brd fixup <commit>` of what you staged (`--fold` folds it
+  into a branch not pushed yet). A change to a pushed branch (an open pull request) is a `(branch) fixup! <subject>` commit,
   folded only when the user asks; when it breaks a promise of the pull request's description, fix that with
   `gh pr edit`. Squash the commits the user asked to squash with `brd squash`, after showing its --dry-run. A commit of yours that
   must not land leaves with `brd drop <commit>...` after its --dry-run, never with `git revert`, which lands both into

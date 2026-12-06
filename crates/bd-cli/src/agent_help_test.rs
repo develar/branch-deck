@@ -410,6 +410,7 @@ fn read_only_commands_write_no_ref_config_index_or_working_tree() {
     &["rename", "a", "renamed", "--dry-run"],
     &["describe", "a"],
     &["fold", "--dry-run"],
+    &["fixup", &change, "--dry-run"],
     &["drop", &change, "--dry-run"],
     &["move-hunk", &change, &first, "shared.txt", "--dry-run"],
     &["reword", &change, "--subject", "ABC-1 Change the shared file", "--dry-run"],

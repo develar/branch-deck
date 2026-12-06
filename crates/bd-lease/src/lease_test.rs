@@ -1633,12 +1633,8 @@ fn a_session_folds_its_unlanded_fixup_in_the_detached_lease() {
 
   let (exit_code, folded) = run(&["fold"]);
   assert_eq!(exit_code, 0, "{folded}");
-  let (exit_code, picked) = run(&["lease", "pick"]);
-  assert_eq!(exit_code, 0, "{picked}");
-  assert_eq!(git(&fixture.repo, &["log", "--format=%s", &format!("{landed}..HEAD")]), "(lane) Add a");
+  assert_picked_and_returned(&fixture, &path, &landed, "(lane) Add a");
   assert_eq!(std::fs::read_to_string(fixture.repo.path().join("lane-a.txt")).unwrap(), "fixed\n");
-  let returned = fixture.give_back(&path);
-  assert_eq!(returned.get("given_up"), None, "{returned}");
 }
 
 /// A session squashes and drops its own commits in the lease before the pick: both move the detached HEAD of the lease,
@@ -1685,10 +1681,39 @@ fn a_session_squashes_and_drops_its_unlanded_commits_in_the_detached_lease() {
   assert_eq!(exit_code, 0, "{dropped}");
   assert_eq!(fixture.repo.head(), landed, "the home branch stays");
 
-  let (exit_code, picked) = run(&["lease", "pick"]);
+  assert_picked_and_returned(&fixture, &path, &landed, "(lane) Add a and b");
+}
+
+/// A session fixes its own commit in the lease before the pick: `brd fixup HEAD~1 --fold` commits the staged change and
+/// folds it into that commit on the detached HEAD of the lease, which stays detached; the pick lands the one commit
+#[test_log::test]
+fn a_session_fixes_its_unlanded_commit_with_brd_fixup_in_the_detached_lease() {
+  let fixture = Fixture::new();
+  let path = path_of(&fixture.get(&[]));
+  let landed = fixture.repo.head();
+  commit_in(&path, "(lane) Add a", "lane-a.txt");
+  commit_in(&path, "(lane) Add b", "lane-b.txt");
+  std::fs::write(Path::new(&path).join("lane-a.txt"), "fixed\n").unwrap();
+  slot_git(&path, &["add", "lane-a.txt"]);
+
+  let (exit_code, fixed) = fixture.run_in(Path::new(&path), &["--prefix", PREFIX, "fixup", "HEAD~1", "--fold"]);
+  assert_eq!((exit_code, &fixed["subject"]), (0, &json!("(lane) fixup! Add a")), "{fixed}");
+  assert_eq!(slot_git(&path, &["log", "--format=%s", &format!("{landed}..HEAD")]), "(lane) Add b\n(lane) Add a");
+  assert_eq!(slot_git(&path, &["rev-parse", "--abbrev-ref", "HEAD"]), "HEAD", "the lease stays detached");
+  let (exit_code, refused) = fixture.run_in(Path::new(&path), &["--prefix", PREFIX, "fixup", &landed]);
+  assert_error(&refused, exit_code, (2, "not_ahead_of_baseline"));
+
+  assert_picked_and_returned(&fixture, &path, &landed, "(lane) Add b\n(lane) Add a");
+  assert_eq!(std::fs::read_to_string(fixture.repo.path().join("lane-a.txt")).unwrap(), "fixed\n");
+}
+
+/// `brd lease pick` in the slot at `path` lands `subjects` (newest first) on the home branch, which was at `landed`,
+/// then the lease goes back with nothing given up
+fn assert_picked_and_returned(fixture: &Fixture, path: &str, landed: &str, subjects: &str) {
+  let (exit_code, picked) = fixture.run_in(Path::new(path), &["--prefix", PREFIX, "lease", "pick"]);
   assert_eq!(exit_code, 0, "{picked}");
-  assert_eq!(git(&fixture.repo, &["log", "--format=%s", &format!("{landed}..HEAD")]), "(lane) Add a and b");
-  let returned = fixture.give_back(&path);
+  assert_eq!(git(&fixture.repo, &["log", "--format=%s", &format!("{landed}..HEAD")]), subjects);
+  let returned = fixture.give_back(path);
   assert_eq!(returned.get("given_up"), None, "{returned}");
 }
 

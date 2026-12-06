@@ -30,12 +30,14 @@
 //! - `squash`: commits into the oldest of them, and the undo
 //! - `drop_commits`: commits ahead of the baseline out of HEAD for good, the files following, and the undo
 //! - `autosquash`: the `fixup!`, `squash!` and `amend!` commits into their targets (`brd fold`)
+//! - `fixup`: what the index stages, committed as the fixup of a commit ahead of the baseline (`brd fixup`)
 
 pub mod autosquash;
 pub mod baseline;
 pub mod commit_grouper;
 pub mod commit_ids;
 pub mod drop_commits;
+pub mod fixup;
 mod fixup_targets;
 pub mod issue_groups;
 pub mod move_commits;

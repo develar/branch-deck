@@ -12,7 +12,7 @@ use bd_core::operation_record::{asked_on, recorded_unless};
 use bd_core::output::SchemaVersion;
 use domain_types::error::ErrorCode;
 use domain_types::operation::Intent;
-use domain_types::rewrite::{AutosquashScope, RewriteIntent};
+use domain_types::rewrite::{AutosquashScope, RewriteIntent, SquashFixupsResult};
 use git_ops::rewrite_guard::HeadMoved;
 use history_rewrite::autosquash::{FoldRange, NothingToSquash, SquashFixupsParams, check_fold, squash_fixup_commits_on};
 use history_rewrite::repository_lock::{LockWait, RewriteOptions, ensure_expected_head};
@@ -24,7 +24,7 @@ pub struct FoldArgs {
   /// Only the fixups whose target is in this branch
   #[arg(long)]
   pub branch: Option<String>,
-  /// Fold only if HEAD is still this commit (the `head` that `brd status` printed)
+  /// Fold only if HEAD is still this commit (the `head` that `brd status` printed, or a revision such as `HEAD`)
   #[arg(long, value_name = "ID")]
   pub expect_head: Option<String>,
   /// Print what would be folded: the fold is built and dropped (`dropped` targets too); no ref moves
@@ -70,16 +70,18 @@ pub struct FoldedTarget {
 /// `brd fold`; `lease_home` in a lease of the pool (`bd_lease::lease_command::lease_home_ref`): the fixups among the
 /// commits ahead of that branch, on a detached HEAD too
 pub fn fold(context: &RepoContext, args: &FoldArgs, lease_home: Option<&str>) -> Result<FoldOutput, CliError> {
+  // a revision names the HEAD it names now, in the record too
+  let expect_head = args.expect_head.as_deref().map(|head| context.commit_id(head)).transpose()?;
   let intent = RewriteIntent::SquashFixups {
     scope: args.branch.clone().map_or(AutosquashScope::All, AutosquashScope::Branch),
-    witness: asked_on(args.expect_head.as_deref()),
+    witness: asked_on(expect_head.as_deref()),
   };
-  recorded_unless(context, args.dry_run, &Intent::Rewrite(Box::new(intent)), || folded(context, args, lease_home))
+  recorded_unless(context, args.dry_run, &Intent::Rewrite(Box::new(intent)), || folded(context, args, expect_head, lease_home))
 }
 
 /// `fold`, recorded unless a dry run. The plan of the command answers a dry run and nothing to fold; a fold hands the
 /// range it read to its core and prints what the core folded, on HEAD as the core found it
-fn folded(context: &RepoContext, args: &FoldArgs, lease_home: Option<&str>) -> Result<FoldOutput, CliError> {
+fn folded(context: &RepoContext, args: &FoldArgs, expect_head: Option<String>, lease_home: Option<&str>) -> Result<FoldOutput, CliError> {
   let current_branch = ensure_guards(context, lease_home.is_some())?;
   let range = FoldRange::read_for(&context.git, &context.repository, lease_home)?;
   let plan = range.plan();
@@ -92,7 +94,7 @@ fn folded(context: &RepoContext, args: &FoldArgs, lease_home: Option<&str>) -> R
   }
   // also a dry run is refused on another HEAD; the core checks it again, and once more under the lock when HEAD moved
   // before it took the lock
-  ensure_expected_head(args.expect_head.as_deref(), &head, || current_branch).map_err(|moved| head_moved(&moved))?;
+  ensure_expected_head(expect_head.as_deref(), &head, || current_branch).map_err(|moved| head_moved(&moved))?;
   let in_scope = |branch: &Option<String>| args.branch.as_ref().is_none_or(|name| branch.as_ref() == Some(name));
   let groups: Vec<Folded<'_>> = plan
     .groups
@@ -121,7 +123,7 @@ fn folded(context: &RepoContext, args: &FoldArgs, lease_home: Option<&str>) -> R
     scope: args.branch.clone().map_or(AutosquashScope::All, AutosquashScope::Branch),
   };
   let options = RewriteOptions {
-    expect_head: args.expect_head.clone(),
+    expect_head,
     lock_wait: LockWait::Bounded(context.lock_timeout),
     held_lock: None,
   };
@@ -148,6 +150,11 @@ fn folded(context: &RepoContext, args: &FoldArgs, lease_home: Option<&str>) -> R
       return Ok(fold_output(context, false, (&nothing.head, &nothing.head), &[], &orphans));
     }
   };
+  Ok(folded_output(context, &result))
+}
+
+/// The output of a fold that its core answered (`squash_fixup_commits_on`): what it folded on HEAD as it found it
+pub(crate) fn folded_output(context: &RepoContext, result: &SquashFixupsResult) -> FoldOutput {
   let folded: Vec<Folded<'_>> = result
     .squashed
     .iter()
@@ -160,7 +167,7 @@ fn folded(context: &RepoContext, args: &FoldArgs, lease_home: Option<&str>) -> R
     })
     .collect();
   let orphans: Vec<&str> = result.orphans.iter().map(|orphan| orphan.commit_id.as_str()).collect();
-  Ok(fold_output(context, false, (&result.previous_head, &result.new_head), &folded, &orphans))
+  fold_output(context, false, (&result.previous_head, &result.new_head), &folded, &orphans)
 }
 
 /// A target and the fixups folded into it, oldest first, as the plan of the command or the core names them; `new_id`

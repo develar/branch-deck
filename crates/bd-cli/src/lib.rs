@@ -9,8 +9,9 @@ pub mod schema;
 pub mod unattended;
 
 use crate::agent_help::{
-  AGENT_HELP, CHECK_HELP, CLOSE_REVIEW_HELP, COMPANION_HELP, DROP_HELP, FOLD_HELP, GROUP_HELP, LAND_HELP, MOVE_HUNK_HELP, NEED_HELP, PICK_HELP, PLAN_HELP, PUSH_HELP, READ_ONLY,
-  REQUEST_REVIEW_HELP, REWORD_HELP, ROBOT_HELP, ROBOT_STATS_HELP, SAFE_PUSH_HELP, SQUASH_HELP, STATUS_HELP, SUGGEST_HELP, UNATTENDED_HELP, UPDATE_HELP, WORKTREES_HELP, skill_text,
+  AGENT_HELP, CHECK_HELP, CLOSE_REVIEW_HELP, COMPANION_HELP, DROP_HELP, FIXUP_HELP, FOLD_HELP, GROUP_HELP, LAND_HELP, MOVE_HUNK_HELP, NEED_HELP, PICK_HELP, PLAN_HELP, PUSH_HELP,
+  READ_ONLY, REQUEST_REVIEW_HELP, REWORD_HELP, ROBOT_HELP, ROBOT_STATS_HELP, SAFE_PUSH_HELP, SQUASH_HELP, STATUS_HELP, SUGGEST_HELP, UNATTENDED_HELP, UPDATE_HELP, WORKTREES_HELP,
+  skill_text,
 };
 use crate::flag_names::{renamed_in, unknown_argument};
 use crate::install::{InstallArgs, install};
@@ -43,6 +44,7 @@ use bd_rewrite::check_command::{CheckArgs, check};
 use bd_rewrite::commits::{CommitsArgs, commits, commits_brief};
 use bd_rewrite::companion_command::{CompanionArgs, CompanionCommand, companion};
 use bd_rewrite::describe::{DescribeArgs, describe};
+use bd_rewrite::fixup_command::{FixupArgs, FixupOutput, fixup};
 use bd_rewrite::fold_command::{FoldArgs, fold};
 use bd_rewrite::mark_reviewed_command::{MarkReviewedArgs, mark_reviewed};
 use bd_rewrite::mark_stats::mark_stats;
@@ -179,6 +181,9 @@ enum Command {
   /// Fold the `fixup!`, `squash!` and `amend!` commits into their targets, keeping HEAD's tree
   #[command(after_help = "Outputs and refusals: `brd fold --help`", after_long_help = FOLD_HELP)]
   Fold(FoldArgs),
+  /// Commit what the index stages as the fixup of an older commit, `(prefix) fixup! <subject>`; --fold folds it at once
+  #[command(after_help = "Outputs and refusals: `brd fixup --help`", after_long_help = FIXUP_HELP)]
+  Fixup(FixupArgs),
   /// Squash the commits the user asked to squash into the oldest of them, keeping HEAD's tree
   #[command(after_help = "Outputs and refusals: `brd squash --help`", after_long_help = SQUASH_HELP)]
   Squash(SquashArgs),
@@ -698,6 +703,14 @@ fn dispatch(cli: &Cli, environment: &Environment, out: &mut Out<'_>, common_dir:
       };
       context().and_then(run).and_then(|output| printed(out, &output))
     }
+    // a fold after the commit that fails changes only the exit code, as the sync after a squash
+    Command::Fixup(args) => {
+      let run = |context: RepoContext| {
+        let lease_home = lease_home_ref(&context.git_common_dir, &context.repository)?;
+        fixup(&context, args, lease_home.as_deref())
+      };
+      print_summary(out, context().and_then(run), FixupOutput::exit_code)
+    }
     Command::Squash(args) => {
       let run = |context: RepoContext| {
         let lease_home = lease_home_ref(&context.git_common_dir, &context.repository)?;
@@ -878,6 +891,7 @@ const fn reads_only(command: &Command) -> bool {
     | Command::StackTogether(StackTogetherArgs { rewrite, .. })
     | Command::Reword(RewordArgs { rewrite, .. }) => rewrite.dry_run,
     Command::Fold(args) => args.dry_run,
+    Command::Fixup(args) => args.dry_run,
     Command::Squash(args) => args.dry_run,
     Command::Drop(args) => args.dry_run,
     Command::MoveHunk(args) => args.dry_run,

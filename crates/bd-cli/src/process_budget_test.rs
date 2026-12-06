@@ -30,6 +30,7 @@ use bd_remote::status::{StatusArgs, status};
 use bd_rewrite::check_command::{CheckArgs, check};
 use bd_rewrite::commits::commits;
 // jscpd:ignore-end
+use bd_rewrite::fixup_command::{FixupArgs, fixup};
 use bd_rewrite::fold_command::{FoldArgs, fold};
 use bd_rewrite::mark_reviewed_command::{MarkReviewedArgs, mark_reviewed};
 use bd_rewrite::mark_stats::mark_stats;
@@ -691,6 +692,38 @@ fn a_drop_in_a_lease() {
       ("symbolic-ref", 2),
       ("update-index", 2),
       ("update-ref", 2),
+    ],
+  );
+}
+
+/// `brd fixup` of a staged change: the guards, the commits ahead (the baseline, one `log`), the tree of a copy of the
+/// index (`write-tree`), the author and the committer (`var`), one `fast-import` of the commit, then under the lock the
+/// witness of HEAD and one ref transaction
+#[test]
+fn a_fixup() {
+  let (repo, ids) = repo_with_subjects(&[("README.md", "readme\n")], &["(auth) Add a", "(ui) Add b"]);
+  write(&repo, "a.txt", "a fixed\n");
+  repo.git(&["add", "a.txt"]);
+  let context = context(&repo);
+  let args = FixupArgs {
+    target: ids[0].clone(),
+    ..FixupArgs::default()
+  };
+  let output = fixup(&context, &args, None).unwrap();
+  assert_eq!(output.subject, "(auth) fixup! Add a");
+  assert_processes(
+    &context,
+    &[
+      ("config", 1),
+      ("fast-import", 1),
+      ("for-each-ref", 2), // the baseline; the witness of HEAD under the lock
+      ("log", 1),
+      ("remote", 1),
+      ("rev-parse", 3),
+      ("symbolic-ref", 1),
+      ("update-ref", 1),
+      ("var", 2), // the author and the committer
+      ("write-tree", 1),
     ],
   );
 }

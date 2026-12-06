@@ -13,6 +13,7 @@ use anyhow::{Context, Result};
 use domain_types::error::{AGENT_CLI_NAME, HolderTool, LockHolderInfo};
 use git_executor::git_command_executor::GitCommandExecutor;
 use git_ops::copy_commit::CopyCommitError;
+use git_ops::index_commit::PreparedIndexCommit;
 use git_ops::lfs::{WorktreeMove, prefetch_lfs_objects};
 use git_ops::revs::{checked_out_branch, git_common_dir, head_and_tips, with_dirs_of};
 use git_ops::reword_commits::PreparedReword;
@@ -924,7 +925,7 @@ pub const CHECKS_WITHOUT_THE_LOCK: usize = 2;
 /// for git's lock itself (`INDEX_LOCK_WAIT`)
 const INDEX_TURNS: usize = 3;
 
-prepared_on_head!(PreparedRewrite, PreparedReword);
+prepared_on_head!(PreparedRewrite, PreparedReword, PreparedIndexCommit);
 
 impl Prepared for CheckedRestore {
   /// HEAD at the head the restore moves back from, on its branch
