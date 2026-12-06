@@ -1980,7 +1980,11 @@ pub(crate) fn refusal_error(refusal: &LeaseRefusal) -> CliError {
     LeaseRefusal::DirtyWorktree { .. } | LeaseRefusal::DirtyCandidate { .. } => ErrorCode::DirtyWorktree,
     LeaseRefusal::ResolveInProgress { .. } => ErrorCode::ResolveInProgress,
     LeaseRefusal::BranchExists(_) => ErrorCode::BranchExists,
-    LeaseRefusal::InvalidBranch(_) | LeaseRefusal::InvalidSize { .. } | LeaseRefusal::ReservedHolder(_) => ErrorCode::InvalidArguments,
+    LeaseRefusal::InvalidBranch(_)
+    | LeaseRefusal::InvalidSize { .. }
+    | LeaseRefusal::ReservedHolder(_)
+    | LeaseRefusal::InvalidNotesHolder(_)
+    | LeaseRefusal::NotesOfAnother { .. } => ErrorCode::InvalidArguments,
     LeaseRefusal::LowDiskSpace { .. } => ErrorCode::LowDiskSpace,
     LeaseRefusal::NotASlot { .. } => ErrorCode::NotASlot,
     LeaseRefusal::InPool(_) => ErrorCode::SlotInPool,

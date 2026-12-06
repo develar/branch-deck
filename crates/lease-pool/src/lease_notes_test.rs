@@ -1,8 +1,9 @@
+use crate::lease::LeaseRefusal;
 use crate::lease::canonical_path;
 use crate::lease::{Lease, LeaseState, LeaseStore, Slot};
 use crate::lease_notes::{
-  NOTES_LINK, NOTES_MARKER, NotesRoots, all_notes, close_notes, expire_notes, expire_pool_notes, expires_at, new_notes_root, note_files, notes_dir, now_seconds, open_notes,
-  read_notes, record_path, seam, slot_notes_root,
+  NOTES_LINK, NOTES_MARKER, NotesRoots, all_notes, close_notes, expire_notes, expire_pool_notes, expires_at, is_holder_notes, new_notes_root, note_files, notes_dir, now_seconds,
+  open_holder_notes, open_notes, read_notes, record_path, seam, slot_notes_root,
 };
 use git_executor::git_command_executor::GitCommandExecutor;
 use git_ops::lease_slot::{STATE_DIR, legacy_notes_root};
@@ -463,4 +464,132 @@ fn the_expiry_deletes_nothing_beside_the_notes_in_the_pool_directory() {
   assert_eq!(expired.len(), 1, "{expired:?}");
   assert!(pool_dir.join("1/repo/kept.txt").exists() && pool_dir.join("probe.log").exists());
   assert!(pool.root.is_dir(), "the root stays");
+}
+
+/// `brd notes --holder lead`: the notes of a holder without a lease, made once in the root, `holder-lead` with its record
+/// and no link anywhere, then found again by each run, which moves `touched_at`; `all` lists them with the leases
+#[test]
+fn the_notes_of_a_holder_are_made_once_and_found_again() {
+  let pool = Pool::new();
+  let (notes, made) = open_holder_notes(&pool.roots(), &pool.root, &pool.git_common_dir, "lead", 100).unwrap();
+  assert!(made);
+  assert_eq!(notes.dir, PathBuf::from(canonical_path(&notes_dir(&pool.root, "holder-lead"))));
+  assert!(notes.dir.is_dir() && is_holder_notes(&notes.record));
+  assert_eq!(
+    (notes.record.holder.as_str(), notes.record.slot.as_str(), notes.record.leased_at, notes.record.touched_at),
+    ("lead", "", 100, Some(100))
+  );
+  assert_eq!(notes.record.repository, Some(canonical_path(&pool.git_common_dir)));
+  assert!(pool.notes_local().symlink_metadata().is_err(), "no link in a checkout");
+  assert!(!pool.git_common_dir.join("info/exclude").exists(), "nothing in info/exclude");
+  write(&notes.dir.join("brief.md"), "brief\n");
+
+  let (again, made) = open_holder_notes(&pool.roots(), &pool.root, &pool.git_common_dir, "lead", 200).unwrap();
+  assert!(!made);
+  assert_eq!(again.dir, notes.dir);
+  assert_eq!((again.record.leased_at, again.record.touched_at), (100, Some(200)));
+  assert_eq!(read_notes(&pool.root, "holder-lead").unwrap().record.touched_at, Some(200));
+  assert_eq!(std::fs::read_to_string(again.dir.join("brief.md")).unwrap(), "brief\n");
+  assert_eq!(pool.roots().all().iter().map(|notes| notes.record.lease_id.as_str()).collect::<Vec<_>>(), ["holder-lead"]);
+}
+
+/// The record of the notes of a holder has no `slot`, which every brd before requires: such a brd reads no record of
+/// them, so it neither lists nor expires them by the time of their first run; a record of a lease it still reads
+#[test]
+fn a_brd_before_reads_no_record_of_the_notes_of_a_holder() {
+  /// The fields a brd before requires of a record
+  #[derive(serde::Deserialize)]
+  #[expect(dead_code, reason = "only whether the record parses matters")]
+  struct OldRecord {
+    lease_id: String,
+    holder: String,
+    slot: String,
+    leased_at: u64,
+    linked: bool,
+  }
+  let pool = Pool::new();
+  open_holder_notes(&pool.roots(), &pool.root, &pool.git_common_dir, "lead", 100).unwrap();
+  let lease = Pool::lease("lane");
+  pool.open(&lease);
+  let holder_record: serde_json::Value = serde_json::from_slice(&std::fs::read(record_path(&pool.root, "holder-lead")).unwrap()).unwrap();
+  assert_eq!(holder_record.get("slot"), None, "{holder_record}");
+  assert!(serde_json::from_value::<OldRecord>(holder_record).is_err());
+  serde_json::from_slice::<OldRecord>(&std::fs::read(record_path(&pool.root, &lease.id)).unwrap()).expect("a record of a lease parses");
+  assert_eq!(unrecorded(&pool), Vec::<String>::new(), "the directory has its record beside it");
+}
+
+/// A holder names notes only with a plain name: no path (`/`, `..`), no flag, no capital (one spelling where the file
+/// system ignores case), at most 64 characters; nothing is made for another
+#[test]
+fn a_holder_name_that_is_no_plain_name_makes_no_notes() {
+  let pool = Pool::new();
+  for holder in ["", "../up", "a/b", ".", "..", "-flag", "Lead", "lead.", "two words", "brd-host/1", &"a".repeat(65)] {
+    let error = open_holder_notes(&pool.roots(), &pool.root, &pool.git_common_dir, holder, 100).unwrap_err();
+    assert!(
+      matches!(error.downcast_ref::<LeaseRefusal>(), Some(LeaseRefusal::InvalidNotesHolder(name)) if name == holder),
+      "{holder:?}: {error:#}"
+    );
+  }
+  for holder in ["lead", "lane-1", "a", "ijai-7834.lead_2", &"a".repeat(64)] {
+    assert!(open_holder_notes(&pool.roots(), &pool.root, &pool.git_common_dir, holder, 100).is_ok(), "{holder:?}");
+  }
+  assert_eq!(unrecorded(&pool), Vec::<String>::new());
+  assert_eq!(pool.roots().all().len(), 5);
+}
+
+/// Notes of that holder of another repository, in a root that two share (`branchdeck.leasePool`), are refused and kept
+/// as they are; the other repository finds its own
+#[test]
+fn the_notes_of_a_holder_of_another_repository_are_refused() {
+  let pool = Pool::new();
+  let other = pool.dir.path().join("other/.git");
+  std::fs::create_dir_all(&other).unwrap();
+  let (theirs, _) = open_holder_notes(&NotesRoots::at(&pool.root), &pool.root, &other, "lead", 100).unwrap();
+  let error = open_holder_notes(&pool.roots(), &pool.root, &pool.git_common_dir, "lead", 200).unwrap_err();
+  assert!(
+    matches!(error.downcast_ref::<LeaseRefusal>(), Some(LeaseRefusal::NotesOfAnother { holder, .. }) if holder == "lead"),
+    "{error:#}"
+  );
+  assert_eq!(read_notes(&pool.root, "holder-lead").unwrap().record, theirs.record, "the record of the other stays");
+  assert!(!open_holder_notes(&NotesRoots::at(&pool.root), &pool.root, &other, "lead", 300).unwrap().1);
+}
+
+/// The notes of a holder expire `keep` after their last use: the later of their last `brd notes` and of the newest
+/// write in them, so a lead that writes without running `brd notes` again keeps them; never with `keep` 0, and a plan
+/// deletes nothing
+#[test]
+fn the_notes_of_a_holder_expire_after_their_last_use() {
+  let pool = Pool::new();
+  let t0 = now_seconds();
+  let (notes, _) = open_holder_notes(&pool.roots(), &pool.root, &pool.git_common_dir, "lead", t0).unwrap();
+  let keep = Duration::from_hours(24);
+  let at = |seconds: u64| std::time::UNIX_EPOCH + Duration::from_secs(seconds);
+  assert_eq!(expires_at(&notes.record, &HashSet::new(), keep), Some(t0 + DAY), "from the last run at the earliest");
+  // a write a day and a half later, deep in the notes
+  let log = notes.dir.join("lane-1/gate.log");
+  write(&log, "green\n");
+  test_utils::git_test_utils::set_modified(&log, at(t0 + DAY + DAY / 2));
+
+  assert!(expire_notes(&pool.roots(), &HashSet::new(), keep, t0 + 2 * DAY, false).is_empty(), "the write holds them");
+  assert!(expire_notes(&pool.roots(), &HashSet::new(), Duration::ZERO, t0 + 30 * DAY, false).is_empty(), "keep 0");
+  let planned = expire_notes(&pool.roots(), &HashSet::new(), keep, t0 + 3 * DAY, true);
+  assert_eq!(
+    planned
+      .iter()
+      .map(|notes| (notes.lease_id.as_str(), notes.holder.as_deref(), notes.returned_at))
+      .collect::<Vec<_>>(),
+    [("holder-lead", Some("lead"), t0 + DAY + DAY / 2)]
+  );
+  assert!(notes.dir.is_dir(), "a plan deletes nothing");
+
+  // a run of `brd notes` holds them as a write does
+  open_holder_notes(&pool.roots(), &pool.root, &pool.git_common_dir, "lead", t0 + 3 * DAY).unwrap();
+  assert!(
+    expire_notes(&pool.roots(), &HashSet::new(), keep, t0 + 3 * DAY + DAY / 2, false).is_empty(),
+    "the run holds them"
+  );
+  let expired = expire_notes(&pool.roots(), &HashSet::new(), keep, t0 + 4 * DAY, false);
+  assert_eq!(expired.len(), 1, "{expired:?}");
+  assert_eq!((expired[0].returned_at, &expired[0].error), (t0 + 3 * DAY, &None));
+  assert!(!notes.dir.exists() && read_notes(&pool.root, "holder-lead").is_none());
 }

@@ -3018,6 +3018,25 @@ the notes of their own (a record without it by its slot): two repositories may s
 state of one names none of the held leases of the other. `brd lease disk`
 counts them (`notes_bytes`), `brd lease status` names them for each lease.
 
+**The notes of a holder without a lease** (`lease_notes::open_holder_notes`, `brd notes --holder`): a lead that
+coordinates its lanes from the shared checkout, or an investigation, has no lease, so no notes of one; on 2026-12-06
+such sessions of the monorepo kept 36 GB in `notes.local/` of the shared checkout, where Bazel loaded the copies of
+trees with build files (`bazel query //...` failed) and a session deleted a lead's briefs with its own. Their notes are
+in the same root as those of the leases, `holder-<name>/` and its record `holder-<name>.json`, made by the first
+`brd notes --holder` and found by each later one from any checkout of the pool (`NotesRoots::find`), which moves
+`touched_at`. The name is plain (1 to 64 lowercase letters, digits, `.`, `_`, `-`, a letter or a digit at both ends):
+one directory, no flag, one spelling where the file system ignores case. `find` reads every repository's records, so
+one of another repository of a shared pool directory is refused (`NotesOfAnother`), never written over. No link: a
+link in the shared checkout is in the workspace of Bazel, which follows it, and every checkout of the pool finds the
+path itself; nothing goes into `info/exclude`. The record has no `slot` (`skip_serializing_if` empty), which every brd
+before requires: such a brd reads no record of them and, seeing the record beside the directory, does not take it for
+one without a record either, so it never expires them `leaseNotesKeep` after their first run. They expire
+`leaseNotesKeep` after their last use, the later of `touched_at` and the newest modification inside: a lead writes
+into them without a `brd notes` each time. The expiry walks only the notes whose `touched_at` is past the keep
+(`newest_modified`), links not followed, and stops at the first entry newer than the keep, so notes in use are never
+walked whole; `returned_at` of `expired_notes` is that last use. `brd lease notes` lists them in `holder_notes`, as
+they have no slot and no lease to hold; the status of the pool names none, as they are no lease.
+
 **The epoch of a worktree** (`lease_pool::epoch::worktree_epoch`, `domain_types::worktree_epoch::WorktreeEpoch`): the
 path stays too, and the app keeps what it records of a worktree by its path. The epoch is `Lease` with the id of the
 lease the slot holds now (`returned <n>` of a free slot, by the number of its last return, and

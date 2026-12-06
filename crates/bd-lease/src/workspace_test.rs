@@ -12,6 +12,14 @@ fn workspace_in(fixture: &Fixture, cwd: &Path) -> Value {
   output
 }
 
+/// A worktree of the repository outside the pool, detached, in a directory of its own that lives as long as the first
+fn linked_worktree(fixture: &Fixture) -> (tempfile::TempDir, std::path::PathBuf) {
+  let linked = tempfile::tempdir().unwrap();
+  let linked_path = linked.path().join("linked");
+  git(&fixture.repo, &["worktree", "add", "-q", "--detach", linked_path.to_str().unwrap()]);
+  (linked, linked_path)
+}
+
 fn display(path: &Path) -> String {
   canonical(path).to_string_lossy().into_owned()
 }
@@ -77,6 +85,29 @@ fn by_default_the_agent_leases_a_worktree_picks_its_commits_and_returns_it() {
   );
   // the shared checkout names the lease too: a session that lost its path finds it by its holder
   assert_eq!(workspace_in(&fixture, fixture.repo.path())["active_leases"], output["active_leases"]);
+}
+
+/// `notes` names the command whose `path` is where the notes of the session go: in a lease `brd -C <slot> notes`, the
+/// notes of the lease; in the shared checkout and in a worktree of its own `brd notes --holder <your name>`; no field
+/// without a working tree
+#[test_log::test]
+fn workspace_names_where_the_notes_go() {
+  let fixture = Fixture::new();
+  let shared = display(fixture.repo.path());
+  assert_eq!(
+    workspace_in(&fixture, fixture.repo.path())["notes"],
+    json!(format!("brd notes --holder <your name> -C {}", shell_word(&shared)))
+  );
+  let slot = path_of(&fixture.get(&["--holder", "lane-1"]));
+  assert_eq!(workspace_in(&fixture, Path::new(&slot))["notes"], json!(format!("brd -C {} notes", shell_word(&slot))));
+
+  let (_linked, linked_path) = linked_worktree(&fixture);
+  assert_eq!(
+    workspace_in(&fixture, &linked_path)["notes"],
+    json!(format!("brd notes --holder <your name> -C {}", shell_word(&display(&linked_path))))
+  );
+  let nowhere = tempfile::tempdir().unwrap();
+  assert_eq!(workspace_in(&fixture, nowhere.path()).get("notes"), None);
 }
 
 /// `branchdeck.agentLease false` and `branchdeck.agentSubjectBranch false` in the global config turn both rules off
@@ -157,9 +188,7 @@ fn the_push_route_turns_the_pull_request_rule_off_and_a_global_push_route_does_n
 #[test_log::test]
 fn a_worktree_of_its_own_needs_no_lease_and_no_working_tree_is_an_answer() {
   let fixture = Fixture::new();
-  let linked = tempfile::tempdir().unwrap();
-  let linked_path = linked.path().join("linked");
-  git(&fixture.repo, &["worktree", "add", "-q", "--detach", linked_path.to_str().unwrap()]);
+  let (_linked, linked_path) = linked_worktree(&fixture);
 
   let output = workspace_in(&fixture, &linked_path);
   assert_eq!(

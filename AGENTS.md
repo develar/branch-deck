@@ -80,7 +80,7 @@ Parallel work runs in a worktree of the `brd lease` pool (`~/.branch-deck/pool/<
   worktrees would overwrite each other's units. The return applies the clean rules of `.branchdeck.toml`.
 - **Disk**: `low_disk_space` (less free than `branchdeck.leaseMinFree`): tell the user, never pass `--min-free 0`.
 - **E2E**: the mock server listens on 3030 in every checkout; when another holds it, `E2E_PORT=3031 pnpm e2e`.
-- **Notes**: logs go to `notes.local`; they outlive the return in `brd lease notes`.
+- **Notes**: `path` of `brd notes` (no lease: `--holder <name>`), not the main checkout.
 - **Release**: `brd lease return` refuses local changes, a commit that `master` lacks, or a process inside;
   `--confirm-preserved` discards them, so pass it only when they are preserved elsewhere. `brd lease status` lists the
   pool; a worktree of the old Treehouse pool goes back with `treehouse return <path>`.

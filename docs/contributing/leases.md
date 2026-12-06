@@ -75,7 +75,10 @@ Parallel work runs in a worktree of the `brd lease` pool (`~/.branch-deck/pool/<
   removes the link and keeps the notes, so the next holder of the slot starts with empty notes, and a reviewer or the
   lead finds them with `brd lease notes --lease-id <id>` or `--holder <name>` (`--list` lists the files); nothing
   needs copying to `/tmp`. The notes of a returned lease expire after `branchdeck.leaseNotesKeep` (14 days) through
-  `brd lease trim` and the keeper of a host. Notes that a brd before kept in `.git/branch-deck/notes` stay there until
+  `brd lease trim` and the keeper of a host. A session without a lease (a lead in the main checkout, an
+  investigation) takes `brd notes --holder <name>`: notes of that holder in the same directory, which its lanes may
+  write into, found again from any checkout and expiring 14 days after their last use; never a directory of notes in
+  the main checkout, which Bazel and a clean see. Notes that a brd before kept in `.git/branch-deck/notes` stay there until
   they expire; `brd lease notes` names them where they are. The notes may be on another volume than the slot (an
   adopted worktree on another disk): the moves copy there, so nothing changes for the agent.
 - **Release**: `brd lease return --workspace <path>` refuses local changes, a commit that no branch holds and that

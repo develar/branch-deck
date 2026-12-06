@@ -40,6 +40,7 @@ fn schema_lists_every_output() {
       "mark_reviewed",
       "move_hunk",
       "need",
+      "notes",
       "operation_forget",
       "park",
       "pick",

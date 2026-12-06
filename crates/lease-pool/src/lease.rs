@@ -988,6 +988,13 @@ pub enum LeaseRefusal {
   HostSlot { path: String, n: u32 },
   #[error("The holder {0:?} is reserved: the host slots of `brd-host` are `{HOST_HOLDER_PREFIX}<n>`")]
   ReservedHolder(String),
+  /// `brd notes --holder` with a name that is no plain name (`lease_notes::holder_notes_id`)
+  #[error("The holder {0:?} can't name notes: 1 to 64 lowercase letters, digits, `.`, `_` or `-`, a letter or a digit first and last")]
+  InvalidNotesHolder(String),
+  /// `brd notes --holder` whose notes of that name are of another repository that shares the pool directory
+  /// (`branchdeck.leasePool`)
+  #[error("The notes {path} of the holder {holder:?} are of another repository of the pool directory; choose another name")]
+  NotesOfAnother { holder: String, path: String },
   #[error("{}", describe_reclaimed(.path, .reclaimed, *.in_progress))]
   LeaseReclaimed {
     path: String,

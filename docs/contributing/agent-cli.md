@@ -187,7 +187,7 @@ Every command brd prints for a worktree (a step, `next`, the `push` of `brd sync
 with one `-C` and carries the global options of the command line that change what it acts on, `--prefix`
 (`bd_core::bd_command::GlobalFlags`, which `in_worktree` takes, so no builder leaves it out): run as printed, it acts on
 the branches the command that printed it did. `--full-ids`, `--no-cache` and `-v` change only how a command reads and
-prints, and a command of the lease pool that acts on no branch (`lease get`, `return`, `notes`) takes none.
+prints, and a command of the lease pool that acts on no branch (`lease get`, `return`, `notes`, `brd notes`) takes none.
 
 A step with `needs_approval` pushes, rewrites, updates or cancels or restarts a robot: run it only once the user
 approved it. One without it only reads (`brd robot`, `brd sync`, `brd safe-push <branch> --dry-run`). The field is
@@ -1377,6 +1377,33 @@ branch prefix. The state is `$GIT_COMMON_DIR/branch-deck/leases.json`, under the
   minimum prunes the leased slots first (`shrunk.leased`, each with its `holder`; `shrunk.building` for one in which
   cargo builds), then cleans the free slots (`shrunk.slots`).
 - `processes_checked: false`: the platform has no process scan (Windows), and nothing was refused for a process.
+
+### `brd notes [--holder <label>]`
+
+Where the notes, logs, patches and briefs of a session go (`lease_pool::lease_notes::open_holder_notes`, "Notes" of
+[brd lease](../../openspec/specs/cli/lease/spec.md)): `path`, outside every checkout, ignored by git. In a lease without
+`--holder`: the notes of the lease, which `notes.local` links to. `--holder <label>` (needed outside a lease): the notes
+of that holder, a session without a lease such as a lead in the shared checkout, made once in `notes` of the pool
+directory (`holder-<label>/` and its record `holder-<label>.json`) and found again from the shared checkout or any
+lease of the pool, so its lanes may write there too; no link, nothing in a checkout or in `info/exclude`.
+
+```json
+{"schema":2,"repository":"/Users/me/idea-1","holder":"lead",
+ "path":"/Users/me/.branch-deck/pool/idea-1-3f2a9c01/notes/holder-lead",
+ "made":true,"keep_seconds":1209600,"expires_at":1797779000,"operation_id":"01K…"}
+```
+
+- `made`: this run made them; false: they were there. `lease_id`: the lease, for its notes.
+- `expires_at`: the earliest a trim or the keeper of a host deletes them: `keep_seconds` (`branchdeck.leaseNotesKeep`,
+  14 days) after the last `brd notes --holder` or write in `path`, whichever is later; omitted while a lease is held
+  and with `0`.
+- The label is 1 to 64 lowercase letters, digits, `.`, `_` or `-`, a letter or a digit first and last; another is
+  `invalid_arguments`, as is `brd notes` outside a lease without `--holder`, notes of that label of another repository
+  of a shared pool directory (`branchdeck.leasePool`), and a pool directory that is unknown (no home and no
+  `branchdeck.leasePool`).
+- `brd lease notes --holder <label>` (and `--lease-id holder-<label>`) lists them in `holder_notes` [{`holder`, `id`,
+  `path`, `made_at`, `touched_at`, `expires_at`, `bytes`, with `--list` `files`}], apart from `notes` of the leases;
+  `brd lease trim` names them in `expired_notes` with `lease_id: "holder-<label>"`.
 
 ### `brd fold [--branch <b>] [--expect-head <id>] [--dry-run]`
 

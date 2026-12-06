@@ -34,7 +34,8 @@
 //! - `idle_changes`: the quiet local changes of an idle lease, which a get or a reclaim preserves as patches in its
 //!   notes before it takes the slot
 //! - `lease_notes`: the notes of a lease (`brd lease notes`): a directory of its own beside the state, which
-//!   `notes.local` of its worktree links to and which outlives the return until it expires
+//!   `notes.local` of its worktree links to and which outlives the return until it expires; and those of a holder
+//!   without a lease (`brd notes --holder`), which expire after their last use
 //! - `epoch`: the epoch of a worktree, the lease its slot holds now: a record of the worktree by its path under
 //!   another epoch is of another lease (`worktree_epoch`)
 //! - `check_record`: the green builds and tests a check tool recorded in the git dir of a worktree, by tree, which

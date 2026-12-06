@@ -293,7 +293,11 @@ which stays detached, and without a sync there (a sync needs a branch): with `br
    that git ignores: logs, probes and patches go there, and they outlive the return, which removes the link (the next
    holder of the slot starts with empty notes). `brd lease notes` names the notes of your lease, --lease-id <id> or --holder <name> those
    of another, held or returned, --list their files; the notes of a returned lease expire after
-   `branchdeck.leaseNotesKeep` (14 days).
+   `branchdeck.leaseNotesKeep` (14 days). Without a lease (a lead in the shared checkout, an investigation),
+   `brd notes --holder <name>` makes the notes of that holder once in the pool directory and names them (`path`) from
+   the shared checkout or any lease, so its lanes may write there too; no link, nothing in a checkout. They expire
+   `branchdeck.leaseNotesKeep` after their last `brd notes` or write, and `brd lease notes --holder <name>` lists them
+   (`holder_notes`). `brd notes` in a lease names the notes of the lease.
 
 1. When `brd workspace` says `subject_branch.on` (`branchdeck.agentSubjectBranch`, on by default), write the prefix
    when you commit, never later; off, write the subject as the repository does, and the owner groups the commits
@@ -1071,12 +1075,14 @@ wins over it:
   (`brd lease return --lease-id <lease_id>` when nothing is left to land). Never `git rebase` or
   `git merge` into the shared checkout, and never `brd update` in a lease. Return only your own lease, never one of
   `active_leases` that another session holds. A lease lacks the `local_changes` of the shared checkout: when the task
-  needs them, ask the user. Your own files ignored by git and kept by your harness in the shared checkout (a plan,
-  notes) are not `local_changes`; editing them there is allowed: read and update them at the path where the harness
-  wrote them, never copy them into the lease or commit them. Never `git stash` in a lease: every worktree of the pool
-  shares one stash.
+  needs them, ask the user. The plan your harness keeps in the shared checkout, ignored by git, is not
+  `local_changes`: update it there at its path, never copy it into the lease or commit it.
+  Never `git stash` in a lease: every worktree of the pool shares one stash.
 - `lease.on` false (`reason` says why, when it is set): work where you are; stage only the paths you changed, never
   `git add -A` or `git add .`.
+- Notes, logs, patches and briefs go into the `path` of `brd notes` (in a lease that is `notes.local`, which outlives
+  the return); without a lease `brd notes --holder <your name>` (lowercase, the name of your gets), which your lanes
+  may write into too. Never a directory of notes in the shared checkout, never /tmp.
 - `subject_branch.on`: start each commit subject with `(branch) `, a readable name of a few words, never an issue id as
   the name; reuse a branch of `brd status --brief` that fits; a new branch is `(name)`; `(parent/leaf)` only on top of
   an existing virtual branch, never the baseline (`baseline_parent`). Then, also off (no prefix), write the subject as

@@ -48,8 +48,8 @@ pub struct PoolReport {
   pub checkout_bases: Vec<BaseReport>,
   #[serde(default, skip_serializing_if = "is_zero")]
   pub trash_bytes: u64,
-  /// What the notes of its leases hold (`brd lease notes`); a trim deletes those of returned leases past
-  /// `branchdeck.leaseNotesKeep`
+  /// What the notes of its leases and of the holders without a lease hold (`brd lease notes`, `brd notes`); a trim
+  /// deletes those of returned leases and of holders unused past `branchdeck.leaseNotesKeep`
   #[serde(default, skip_serializing_if = "is_zero")]
   pub notes_bytes: u64,
 }

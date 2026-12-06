@@ -8,7 +8,7 @@ use bd_core::sync_command::SyncOutput;
 use bd_core::version::VersionOutput;
 use bd_lease::disk_command::LeaseDiskOutput;
 use bd_lease::lease_command::{LeaseAdoptOutput, LeaseCleanOutput, LeaseGetOutput, LeaseReclaimOutput, LeaseReturnOutput, LeaseStatusBrief, LeaseStatusOutput};
-use bd_lease::notes_command::LeaseNotesOutput;
+use bd_lease::notes_command::{LeaseNotesOutput, NotesCommandOutput};
 use bd_lease::trim_command::LeaseTrimOutput;
 use bd_lease::workspace_command::WorkspaceOutput;
 use bd_remote::land_command::LandOutput;
@@ -80,6 +80,7 @@ pub const COMMAND_OUTPUTS: &[(&str, &[&str])] = &[
   ("land", &["land"]),
   ("mark-reviewed", &["mark_reviewed"]),
   ("need", &["need"]),
+  ("notes", &["notes"]),
   ("companion", &["companion"]),
   ("park", &["park"]),
   ("pick", &["pick"]),
@@ -196,6 +197,7 @@ pub fn every_output() -> BTreeMap<String, Schema> {
     ("lease_trim".to_string(), schema_for!(LeaseTrimOutput)),
     ("lease_disk".to_string(), schema_for!(LeaseDiskOutput)),
     ("lease_notes".to_string(), schema_for!(LeaseNotesOutput)),
+    ("notes".to_string(), schema_for!(NotesCommandOutput)),
     ("lease_get".to_string(), schema_for!(LeaseGetOutput)),
     ("lease_pick".to_string(), schema_for!(LeasePickOutput)),
     ("lease_return".to_string(), schema_for!(LeaseReturnOutput)),

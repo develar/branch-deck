@@ -61,6 +61,11 @@ pub struct WorkspaceOutput {
   pub active_leases: Vec<ActiveLeaseOutput>,
   /// What to run next, in order; empty: work where you are
   pub next: Vec<String>,
+  /// The command whose `path` is where your notes, logs, patches and briefs go, never a directory of the shared
+  /// checkout nor /tmp: in a lease with notes `brd -C <path> notes` (`notes.local` links there, and they outlive the
+  /// return), else `brd notes --holder <your name>`; omitted without a working tree
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub notes: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
@@ -156,14 +161,17 @@ fn workspace_output(answer: AgentWorkspace, flags: &GlobalFlags) -> WorkspaceOut
 
   let top_level = answer.top_level.clone().unwrap_or_default();
   let this_lease = answer.this_lease.as_ref();
+  // a lease with notes has their link in its worktree (`lease_notes`)
+  let lease_notes = this_lease.is_some() && Path::new(&top_level).join(NOTES_LINK).symlink_metadata().is_ok();
   let next = match kind {
     WorkspaceKindOutput::Main if lease.on => vec![format!("brd lease get --holder <your name> -C {}", shell_word(&top_level))],
-    WorkspaceKindOutput::Lease => this_lease.map_or_else(Vec::new, |lease| {
-      // a lease with notes has their link in its worktree (`lease_notes`)
-      let notes = Path::new(&top_level).join(NOTES_LINK).symlink_metadata().is_ok();
-      lease_next(&top_level, &lease.home, &lease.lease_id, pull_request.on, notes, flags)
-    }),
+    WorkspaceKindOutput::Lease => this_lease.map_or_else(Vec::new, |lease| lease_next(&top_level, &lease.home, &lease.lease_id, pull_request.on, lease_notes, flags)),
     _ => Vec::new(),
+  };
+  let notes = match kind {
+    WorkspaceKindOutput::None => None,
+    _ if lease_notes => Some(format!("brd -C {} notes", shell_word(&top_level))),
+    _ => Some(format!("brd notes --holder <your name> -C {}", shell_word(&top_level))),
   };
   WorkspaceOutput {
     schema: SchemaVersion,
@@ -181,6 +189,7 @@ fn workspace_output(answer: AgentWorkspace, flags: &GlobalFlags) -> WorkspaceOut
     local_changes: answer.local_changes,
     active_leases: answer.active_leases.into_iter().map(active_lease).collect(),
     next,
+    notes,
   }
 }
 

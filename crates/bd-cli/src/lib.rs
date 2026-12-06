@@ -178,6 +178,14 @@ enum Command {
   /// `branchdeck.agentSubjectBranch` (on by default): start each subject with `(branch)`; `branchdeck.agentPullRequest`
   /// (off by default): push the branch after the pick and open its pull request without asking. `next` names what to run
   Workspace,
+  /// Where the notes, logs, patches and briefs of this session go: `path`, outside every checkout, ignored by git
+  ///
+  /// In a lease: its notes, which `notes.local` links to and which outlive the return. Without a lease (a lead in the
+  /// shared checkout, an investigation): `--holder <your name>` makes the notes of that holder once in the pool
+  /// directory and finds them again from the shared checkout or any lease, so its lanes may write there too; they stay
+  /// `branchdeck.leaseNotesKeep` (14 days) after the last `brd notes` or write in them, and `brd lease notes --holder`
+  /// lists them. Never a directory of notes in the shared checkout, never /tmp
+  Notes(bd_lease::notes_command::NotesArgs),
   /// Fold the `fixup!`, `squash!` and `amend!` commits into their targets, keeping HEAD's tree
   #[command(after_help = "Outputs and refusals: `brd fold --help`", after_long_help = FOLD_HELP)]
   Fold(FoldArgs),
@@ -818,6 +826,9 @@ fn dispatch(cli: &Cli, environment: &Environment, out: &mut Out<'_>, common_dir:
       context().and_then(run).and_then(|output| printed(out, &output))
     }
     Command::Workspace => workspace(environment, options.repo, &GlobalFlags::of(options.prefix)).and_then(|output| printed(out, &output)),
+    Command::Notes(args) => lease_context(None)
+      .and_then(|context| bd_lease::notes_command::notes(&context, environment, args))
+      .and_then(|output| printed(out, &output)),
     Command::Schema(args) => schema(args).and_then(|output| printed(out, &output)),
     Command::Version => printed(out, &version(environment)),
     Command::Install(args) => install(environment, args).and_then(|output| printed(out, &output)),
@@ -872,6 +883,8 @@ const fn reads_only(command: &Command) -> bool {
     | Command::Schema(_)
     | Command::Version
     | Command::Workspace
+    // it writes only the notes of the holder, outside every checkout: no ref, config, index or working tree
+    | Command::Notes(_)
     | Command::Install(_)
     | Command::Unattended(_)
     | Command::Hook(_)
@@ -919,7 +932,8 @@ fn reclaim_guard(command: &Command) -> Option<(bool, Option<&str>)> {
   match command {
     Command::Lease(LeaseArgs {
       command: LeaseCommand::Status(_) | LeaseCommand::Notes(_),
-    }) => None,
+    })
+    | Command::Notes(_) => None,
     Command::Lease(LeaseArgs {
       command: LeaseCommand::Return(args),
     }) => Some((true, args.lease_id.as_deref())),
@@ -936,7 +950,7 @@ const fn rebinds_holder(command: &Command) -> bool {
       command: LeaseCommand::Return(args),
     }) => args.lease_id.is_none() && args.holder.is_none(),
     Command::Lease(LeaseArgs { command: LeaseCommand::Pick(_) }) => true,
-    Command::Lease(_) => false,
+    Command::Lease(_) | Command::Notes(_) => false,
     _ => true,
   }
 }

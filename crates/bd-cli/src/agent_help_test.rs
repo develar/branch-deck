@@ -387,6 +387,11 @@ fn read_only_commands_write_no_ref_config_index_or_working_tree() {
   write(&repo, "untracked.txt", "untracked\n");
   let plan = tempfile::NamedTempFile::new().unwrap();
   std::fs::write(plan.path(), serde_json::json!({ "branches": { "b": [change] } }).to_string()).unwrap();
+  // a pool directory for the notes of a holder (`brd notes`), which write only there
+  let pool_dir = tempfile::tempdir().unwrap();
+  repo.set_config("branchdeck.leasePool", pool_dir.path().to_str().unwrap()).unwrap();
+  let exclude = repo.path().join(".git/info/exclude");
+  let exclude_before = std::fs::read_to_string(&exclude).ok();
 
   let before = writable_state(&repo);
   let cache = object_cache_dir(&repo.path().join(".git"));
@@ -416,6 +421,7 @@ fn read_only_commands_write_no_ref_config_index_or_working_tree() {
     &["reword", &change, "--subject", "ABC-1 Change the shared file", "--dry-run"],
     &["lease", "status"],
     &["workspace"],
+    &["notes", "--holder", "probe"],
   ];
   // with --no-cache first: no cache appears either
   for no_cache in [true, false] {
@@ -428,6 +434,8 @@ fn read_only_commands_write_no_ref_config_index_or_working_tree() {
     }
   }
   assert!(cache.exists(), "without --no-cache the cache is used");
+  assert_eq!(std::fs::read_to_string(&exclude).ok(), exclude_before, "the notes of a holder add nothing to info/exclude");
+  assert!(pool_dir.path().join("notes/holder-probe").is_dir(), "the notes are in the pool directory");
 }
 
 /// The command of `allowed-tools` is a YAML string, also when its shell quoting holds ` #`, a quote or a backslash
@@ -552,9 +560,23 @@ fn the_skill_opens_the_pull_request_only_where_the_rule_says_and_keeps_pushed_hi
 fn the_skill_keeps_the_agents_plan_in_the_shared_checkout() {
   let skill = skill_text("brd");
   assert!(skill.contains(
-    "Your own files ignored by git and kept by your harness in the shared checkout (a plan,\n  notes) are not `local_changes`; editing them there is allowed: read and update them at the path where the harness\n  wrote them, never copy them into the lease or commit them."
+    "The plan your harness keeps in the shared checkout, ignored by git, is not\n  `local_changes`: update it there at its path, never copy it into the lease or commit it."
   ));
   assert!(skill.contains("Its plan is `.junie/plans/<name>.md` of the shared\n  checkout: update its statuses there, by that absolute path, not in `path`."));
+}
+
+/// The skill says where the notes of a session go: `brd notes`, in a lease its notes, without one those of a holder its
+/// lanes share; never a directory of notes in the shared checkout nor /tmp, which no rule of the plan above allows
+#[test]
+fn the_skill_says_where_the_notes_of_a_session_go() {
+  let skill = skill_text("brd");
+  assert!(
+    skill.contains(
+      "- Notes, logs, patches and briefs go into the `path` of `brd notes` (in a lease that is `notes.local`, which outlives\n  the return); without a lease `brd notes --holder <your name>` (lowercase, the name of your gets), which your lanes\n  may write into too. Never a directory of notes in the shared checkout, never /tmp."
+    ),
+    "{skill}"
+  );
+  assert!(!skill.contains("(a plan,\n  notes)"), "{skill}");
 }
 
 /// Below the commit subject and its settings the skill says how to write the body a review reads

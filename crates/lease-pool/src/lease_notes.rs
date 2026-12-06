@@ -32,12 +32,18 @@
 //! them): `brd lease trim` and the keeper of a host delete them, in every place, never those of a lease the pool holds,
 //! and nothing where the state of the pool can't be read. A directory without a record (a get that stopped before it
 //! wrote one) expires by its modification time.
+//!
+//! A session without a lease (a lead in the shared checkout, an investigation) has notes of its holder
+//! (`open_holder_notes`, `brd notes --holder`): `holder-<name>/` and its record in the same root, made once and found by
+//! each later run from any checkout of the pool, with no link, as a link in the shared checkout is in the workspace of a
+//! build tool that follows it (Bazel). Their record has no `slot`, so no brd before reads it, and they expire `keep`
+//! after their last use: their last `brd notes` (`touched_at`) or the newest write in them (`newest_modified`).
 
 use crate::idle_changes::Preserved;
-use crate::lease::{Lease, LeaseStore, Pool, canonical_path, pool_dir};
+use crate::lease::{Lease, LeaseRefusal, LeaseStore, Pool, canonical_path, pool_dir};
 use crate::lease_clean::parse_age;
 use crate::trim::main_worktree;
-use anyhow::Result;
+use anyhow::{Result, bail};
 use git_executor::git_command_executor::GitCommandExecutor;
 use git_ops::lease_slot::{LEASE_NOTES_DIR, LeaseConfig, NOTES_LINK, lease_config, legacy_notes_root};
 use serde::{Deserialize, Serialize};
@@ -55,12 +61,17 @@ pub const DEFAULT_NOTES_KEEP: Duration = Duration::from_hours(14 * 24);
 /// The line of `info/exclude` that keeps the notes out of git
 const EXCLUDE_LINE: &str = "/notes.local";
 
-/// The record of the notes of one lease, `<lease id>.json` beside their directory
+/// The record of the notes of one lease, `<lease id>.json` beside their directory; of the notes of a holder without a
+/// lease (`open_holder_notes`), `holder-<name>.json`
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NotesRecord {
+  /// The id of the lease; `holder-<name>` for the notes of a holder (`is_holder_notes`)
   pub lease_id: String,
   pub holder: String,
-  /// The slot the lease held, its top level
+  /// The slot the lease held, its top level; empty, and left out, for the notes of a holder: every brd before requires
+  /// it, so none reads such a record, and none expires the notes `branchdeck.leaseNotesKeep` after their first run
+  /// whatever their use since
+  #[serde(default, skip_serializing_if = "String::is_empty")]
   pub slot: String,
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub branch: Option<String>,
@@ -83,6 +94,38 @@ pub struct NotesRecord {
   /// Unix seconds of that preserve: the notes expire after it too, so a reclaim killed before its return keeps them
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub preserved_at: Option<u64>,
+  /// Unix seconds of the last `brd notes` of the holder, for the notes of a holder; they expire after it and after the
+  /// last write in them (`expire_place`)
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub touched_at: Option<u64>,
+}
+
+/// The prefix of the id of the notes of a holder without a lease (`holder_notes_id`)
+pub const HOLDER_NOTES_PREFIX: &str = "holder-";
+
+/// The longest name of a holder that names notes
+const HOLDER_NAME_MAX: usize = 64;
+
+/// Whether `record` is of the notes of a holder without a lease, by its id: the id of a lease is a uuid or `left-<uuid>`
+pub fn is_holder_notes(record: &NotesRecord) -> bool {
+  record.lease_id.starts_with(HOLDER_NOTES_PREFIX)
+}
+
+/// The id of the notes of `holder`, `holder-<holder>`: a plain name of 1 to 64 lowercase ASCII letters, digits, `.`, `_`
+/// or `-`, a letter or a digit first and last, so it is one directory (no `/`, `..`), no flag, never a name Windows
+/// trims, and one spelling on a file system that ignores case
+pub fn holder_notes_id(holder: &str) -> Result<String, LeaseRefusal> {
+  let plain = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit();
+  let valid = !holder.is_empty()
+    && holder.len() <= HOLDER_NAME_MAX
+    && holder.chars().all(|c| plain(c) || matches!(c, '.' | '_' | '-'))
+    && holder.chars().next().is_some_and(plain)
+    && holder.chars().last().is_some_and(plain);
+  if valid {
+    Ok(format!("{HOLDER_NOTES_PREFIX}{holder}"))
+  } else {
+    Err(LeaseRefusal::InvalidNotesHolder(holder.to_string()))
+  }
 }
 
 /// The notes of one lease
@@ -295,9 +338,60 @@ fn make_notes(root: &Path, slot: &Path, git_common_dir: &Path, lease: &Lease, di
     repository: Some(canonical_path(git_common_dir)),
     preserved: None,
     preserved_at: None,
+    touched_at: None,
   };
   write_record(root, &record)?;
   Ok(LeaseNotes { dir: dir.to_path_buf(), record })
+}
+
+/// The notes of `holder`, a session without a lease (`brd notes`): found in the first place of `roots` that has their
+/// record, else made in `root` (`notes` of the pool directory of the config), with whether they were made; their
+/// `touched_at` is `now` either way. No link and nothing in a checkout or in `info/exclude`: the session reads and
+/// writes them at their path. Notes of that id of another repository (a root that `branchdeck.leasePool` shares) are
+/// refused, never written over
+pub fn open_holder_notes(roots: &NotesRoots, root: &Path, git_common_dir: &Path, holder: &str, now: u64) -> Result<(LeaseNotes, bool)> {
+  let id = holder_notes_id(holder)?;
+  let repository = canonical_path(git_common_dir);
+  if let Some(found) = roots.find(&id) {
+    if found.record.repository.as_deref() != Some(repository.as_str()) {
+      bail!(LeaseRefusal::NotesOfAnother {
+        holder: holder.to_string(),
+        path: display_path(&found.dir),
+      });
+    }
+    let record = NotesRecord {
+      touched_at: Some(now),
+      ..found.record
+    };
+    std::fs::create_dir_all(&found.dir)?;
+    write_record(found.dir.parent().unwrap_or(root), &record)?;
+    return Ok((LeaseNotes { dir: found.dir, record }, false));
+  }
+  let dir = notes_dir(root, &id);
+  std::fs::create_dir_all(&dir)?;
+  mark_root(root)?;
+  let record = NotesRecord {
+    lease_id: id,
+    holder: holder.to_string(),
+    slot: String::new(),
+    branch: None,
+    leased_at: now,
+    returned_at: None,
+    linked: false,
+    repository: Some(repository),
+    preserved: None,
+    preserved_at: None,
+    touched_at: Some(now),
+  };
+  write_record(root, &record)?;
+  // canonical, as a later run finds them (`NotesRoots`): each run names one path
+  Ok((
+    LeaseNotes {
+      dir: PathBuf::from(canonical_path(&dir)),
+      record,
+    },
+    true,
+  ))
 }
 
 /// `NOTES_MARKER` in `root`, once: the root is one Branch Deck made
@@ -401,6 +495,7 @@ fn set_aside(root: &Path, slot: &Path, git_common_dir: &Path, link: &Path) -> st
       repository: Some(canonical_path(git_common_dir)),
       preserved: None,
       preserved_at: None,
+      touched_at: None,
     },
   )?;
   move_path(link, &dir).inspect_err(|_| {
@@ -465,8 +560,8 @@ pub struct ExpiredNotes {
   pub lease_id: String,
   /// `None`: a directory without a record
   pub holder: Option<String>,
-  /// Unix seconds of the return, of the get of a lease that left the pool without one, or the modification time of a
-  /// directory without a record
+  /// Unix seconds of the return, of the get of a lease that left the pool without one, of the last use of the notes of a
+  /// holder (its last `brd notes` or write in them), or the modification time of a directory without a record
   pub returned_at: u64,
   /// The bytes on disk of its directory
   pub bytes: u64,
@@ -475,13 +570,42 @@ pub struct ExpiredNotes {
 }
 
 /// When the notes of a lease expire: `keep` after its return, and not before `keep` after the preserve of its changes
-/// (`preserved_at`); `None` while `held` names it, and for `keep` 0
+/// (`preserved_at`); `None` while `held` names it, and for `keep` 0. The notes of a holder: `keep` after its last
+/// `brd notes` at the earliest, and later where a write in them is newer (`expire_place`)
 pub fn expires_at(record: &NotesRecord, held: &HashSet<String>, keep: Duration) -> Option<u64> {
   if keep.is_zero() || held.contains(&record.lease_id) {
     return None;
   }
-  let from = record.returned_at.unwrap_or(record.leased_at).max(record.preserved_at.unwrap_or(0));
+  // a lease has no `touched_at`, the notes of a holder no `returned_at`
+  let from = record.returned_at.or(record.touched_at).unwrap_or(record.leased_at).max(record.preserved_at.unwrap_or(0));
   Some(from.saturating_add(keep.as_secs()))
+}
+
+/// The newest modification time, Unix seconds, of `dir` and of what is below it, links not followed; the walk stops at
+/// the first entry newer than `stop_after`, whose time it returns: the notes of a holder in use are not walked whole
+fn newest_modified(dir: &Path, stop_after: u64) -> u64 {
+  let seconds = |metadata: &std::fs::Metadata| {
+    metadata
+      .modified()
+      .ok()
+      .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+      .map_or(0, |since| since.as_secs())
+  };
+  let mut newest = 0;
+  let mut pending = vec![dir.to_path_buf()];
+  while let Some(current) = pending.pop() {
+    let Ok(metadata) = current.symlink_metadata() else { continue };
+    newest = newest.max(seconds(&metadata));
+    if newest > stop_after {
+      return newest;
+    }
+    if metadata.is_dir()
+      && let Ok(entries) = std::fs::read_dir(&current)
+    {
+      pending.extend(entries.flatten().map(|entry| entry.path()));
+    }
+  }
+  newest
 }
 
 /// How long the notes of a returned lease stay: `branchdeck.leaseNotesKeep` of `config` (`0` for ever), else
@@ -535,16 +659,25 @@ fn expire_place(root: &Path, git_common_dir: Option<&str>, held: &HashSet<String
   let recorded = all_notes(root)
     .into_iter()
     .filter(|notes| of_repository(&notes.record, git_common_dir) && expires_at(&notes.record, held, keep).is_some_and(|at| at <= now))
-    .map(|notes| {
+    .filter_map(|notes| {
+      let mut used_at = notes.record.returned_at.unwrap_or(notes.record.leased_at);
+      if is_holder_notes(&notes.record) {
+        // a holder writes into its notes without a `brd notes` each time: a write newer than the keep holds them
+        let since = now.saturating_sub(keep.as_secs());
+        used_at = notes.record.touched_at.unwrap_or(notes.record.leased_at).max(newest_modified(&notes.dir, since));
+        if used_at > since {
+          return None;
+        }
+      }
       let bytes = fs_walk::tree_size(&notes.dir);
       let error = (!plan).then(|| remove_notes(root, &notes)).and_then(Result::err).map(|error| error.to_string());
-      ExpiredNotes {
-        lease_id: notes.record.lease_id.clone(),
-        holder: Some(notes.record.holder.clone()),
-        returned_at: notes.record.returned_at.unwrap_or(notes.record.leased_at),
+      Some(ExpiredNotes {
+        lease_id: notes.record.lease_id,
+        holder: Some(notes.record.holder),
+        returned_at: used_at,
         bytes,
         error,
-      }
+      })
     });
   let unrecorded = unrecorded_dirs(root)
     .into_iter()

@@ -2,7 +2,7 @@
 //! of the lease in the pool directory, which outlives the return and expires after `branchdeck.leaseNotesKeep`
 
 use crate::lease_test::{Fixture, path_of, slot_path};
-use bd_cli::fixture_test::canonical;
+use bd_cli::fixture_test::{assert_covered, assert_error, canonical};
 use pretty_assertions::assert_eq;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -178,7 +178,12 @@ fn a_directory_of_notes_is_no_local_change_with_every_untracked_file_shown() {
 fn the_disk_report_counts_the_notes_of_the_pool() {
   let fixture = Fixture::new();
   let got = fixture.get(&["--holder", "lane-1"]);
-  std::fs::write(notes_of(&got).join("big.log"), vec![7u8; 64 * 1024]).unwrap();
+  assert_disk_counts(&fixture, &notes_of(&got));
+}
+
+/// 64 KiB written into the notes `dir`, which `notes_bytes` of `brd lease disk` counts
+fn assert_disk_counts(fixture: &Fixture, dir: &Path) {
+  std::fs::write(dir.join("big.log"), vec![7u8; 64 * 1024]).unwrap();
   let (exit_code, output) = fixture.run(&["lease", "disk", "--fresh"]);
   assert_eq!(exit_code, 0, "{output}");
   assert!(output["pools"][0]["notes_bytes"].as_u64().unwrap() >= 64 * 1024, "{output}");
@@ -243,4 +248,147 @@ fn a_trim_of_every_slot_keeps_the_notes_in_the_pool_directory() {
   );
   let listed = notes(&fixture, fixture.repo.path(), &["--holder", "lane-1"]);
   assert_eq!(listed.len(), 1, "{listed:?}");
+}
+
+/// `brd notes --holder <name>`, which must succeed
+fn holder_notes(fixture: &Fixture, cwd: &Path, holder: &str) -> Value {
+  let (exit_code, output) = fixture.run_in(cwd, &["notes", "--holder", holder]);
+  assert_eq!(exit_code, 0, "{output}");
+  output
+}
+
+/// A lead in the shared checkout has no lease: `brd notes --holder lead` makes its notes once in the pool directory,
+/// beside those of the leases, with no link and nothing in the checkout, and a lane in its lease finds the same notes
+/// to write its report into; `brd lease notes --holder lead` lists them with their files apart from the notes of the
+/// leases, and `--lease-id holder-lead` finds them. Without `--holder` outside a lease there is no notes to name
+#[test_log::test]
+fn a_session_without_a_lease_gets_notes_of_its_holder_that_its_lanes_share() {
+  let fixture = Fixture::new();
+  let status_before = bd_cli::fixture_test::git(&fixture.repo, &["status", "--porcelain", "--untracked-files=all", "--ignored"]);
+  let made = holder_notes(&fixture, fixture.repo.path(), "lead");
+  let path = PathBuf::from(made["path"].as_str().unwrap());
+  let pool = canonical(fixture.home.path()).join(".branch-deck/pool");
+  assert!(path.starts_with(&pool) && path.ends_with("notes/holder-lead"), "{made}");
+  assert_eq!((&made["holder"], &made["made"], &made["lease_id"]), (&json!("lead"), &json!(true), &Value::Null), "{made}");
+  assert_eq!(made["keep_seconds"], json!(14 * DAY));
+  assert!(made["expires_at"].as_u64().is_some(), "{made}");
+  assert!(path.is_dir());
+  std::fs::write(path.join("brief.md"), "brief\n").unwrap();
+  assert_eq!(
+    bd_cli::fixture_test::git(&fixture.repo, &["status", "--porcelain", "--untracked-files=all", "--ignored"]),
+    status_before,
+    "nothing in the shared checkout"
+  );
+  assert!(!fixture.repo.path().join("notes.local").exists(), "no link in the shared checkout");
+
+  let lane = fixture.get(&["--holder", "lane-1"]);
+  let found = holder_notes(&fixture, Path::new(&path_of(&lane)), "lead");
+  assert_eq!((&found["path"], &found["made"]), (&json!(path.to_string_lossy()), &json!(false)), "{found}");
+  std::fs::write(path.join("lane-1.md"), "report\n").unwrap();
+
+  let (exit_code, listed) = fixture.run(&["lease", "notes", "--holder", "lead", "--list"]);
+  assert_eq!(exit_code, 0, "{listed}");
+  assert_eq!(listed["notes"], json!([]), "{listed}");
+  let own = &listed["holder_notes"][0];
+  assert_eq!(
+    (&own["holder"], &own["id"], &own["path"], &own["files"]),
+    (
+      &json!("lead"),
+      &json!("holder-lead"),
+      &json!(path.to_string_lossy()),
+      &json!([{ "path": "brief.md", "bytes": 6 }, { "path": "lane-1.md", "bytes": 7 }])
+    ),
+    "{listed}"
+  );
+  assert!(own["touched_at"].as_u64().unwrap() >= own["made_at"].as_u64().unwrap(), "{listed}");
+  let (_, by_id) = fixture.run(&["lease", "notes", "--lease-id", "holder-lead"]);
+  assert_eq!(by_id["holder_notes"][0]["path"], json!(path.to_string_lossy()), "{by_id}");
+  let (_, every) = fixture.run(&["lease", "notes"]);
+  assert_eq!(
+    (every["notes"].as_array().map(Vec::len), every["holder_notes"].as_array().map(Vec::len)),
+    (Some(1), Some(1)),
+    "{every}"
+  );
+
+  let (exit_code, refused) = fixture.run(&["notes"]);
+  assert_error(&refused, exit_code, (2, "invalid_arguments"));
+  assert!(refused["error"]["message"].as_str().unwrap().contains("brd notes --holder <your name>"), "{refused}");
+
+  let (_, schema) = fixture.run(&["schema", "--all"]);
+  let outputs = &schema["outputs"];
+  assert_covered(&outputs["notes"], &outputs["notes"], &made, "notes");
+  assert_covered(&outputs["lease_notes"], &outputs["lease_notes"], &listed, "lease_notes");
+}
+
+/// `brd notes` in a lease, without `--holder`, names the notes of the lease, which `notes.local` links to
+#[test_log::test]
+fn brd_notes_in_a_lease_names_the_notes_of_the_lease() {
+  let fixture = Fixture::new();
+  let got = fixture.get(&["--holder", "lane-1"]);
+  let (exit_code, own) = fixture.run_in(Path::new(&path_of(&got)), &["notes"]);
+  assert_eq!(exit_code, 0, "{own}");
+  assert_eq!(
+    (&own["path"], &own["lease_id"], &own["holder"], &own["made"], &own["expires_at"]),
+    (&json!(notes_of(&got).to_string_lossy()), &got["lease_id"], &json!("lane-1"), &json!(false), &Value::Null),
+    "{own}"
+  );
+}
+
+/// `brd notes --holder` takes a plain name only, nothing that names another directory or another spelling, and makes
+/// nothing for one that is not
+#[test_log::test]
+fn brd_notes_refuses_a_holder_that_is_no_plain_name() {
+  let fixture = Fixture::new();
+  for holder in ["../up", "Lead", "two words"] {
+    let (exit_code, refused) = fixture.run(&["notes", "--holder", holder]);
+    assert_error(&refused, exit_code, (2, "invalid_arguments"));
+  }
+  let (_, listed) = fixture.run(&["lease", "notes"]);
+  assert_eq!(listed.get("holder_notes"), None, "{listed}");
+}
+
+/// The notes of a holder expire `branchdeck.leaseNotesKeep` after their last use, the last `brd notes` or write in
+/// them, through `brd lease trim`; `--plan` only names them
+#[test_log::test]
+fn the_notes_of_a_holder_expire_through_the_trim_after_their_last_use() {
+  let fixture = Fixture::new();
+  let made = holder_notes(&fixture, fixture.repo.path(), "lead");
+  let path = PathBuf::from(made["path"].as_str().unwrap());
+  std::fs::write(path.join("old.log"), "old\n").unwrap();
+  let trim = |args: &[&str]| {
+    let (exit_code, output) = fixture.run(&[&["lease", "trim"][..], args].concat());
+    assert_eq!(exit_code, 0, "{output}");
+    output["pools"][0]["expired_notes"].clone()
+  };
+  assert_eq!(trim(&[]), Value::Null, "in use");
+
+  // run and written 15 days ago
+  let record_file = path.with_file_name("holder-lead.json");
+  let mut record: Value = serde_json::from_slice(&std::fs::read(&record_file).unwrap()).unwrap();
+  let used_at = record["touched_at"].as_u64().unwrap() - 15 * DAY;
+  record["touched_at"] = json!(used_at);
+  record["leased_at"] = json!(used_at);
+  std::fs::write(&record_file, serde_json::to_vec(&record).unwrap()).unwrap();
+  let then = std::time::UNIX_EPOCH + std::time::Duration::from_secs(used_at);
+  test_utils::git_test_utils::set_modified(&path.join("old.log"), then);
+  test_utils::git_test_utils::set_modified(&path, then);
+
+  let planned = trim(&["--plan"]);
+  assert_eq!(
+    (&planned[0]["lease_id"], &planned[0]["holder"], &planned[0]["returned_at"]),
+    (&json!("holder-lead"), &json!("lead"), &json!(used_at)),
+    "{planned}"
+  );
+  assert!(path.is_dir(), "a plan deletes nothing");
+  let expired = trim(&[]);
+  assert_eq!(expired.as_array().map(Vec::len), Some(1), "{expired}");
+  assert!(!path.exists() && !record_file.exists());
+}
+
+/// `brd lease disk` counts the notes of a holder with those of the leases
+#[test_log::test]
+fn the_disk_report_counts_the_notes_of_a_holder() {
+  let fixture = Fixture::new();
+  let made = holder_notes(&fixture, fixture.repo.path(), "lead");
+  assert_disk_counts(&fixture, Path::new(made["path"].as_str().unwrap()));
 }
