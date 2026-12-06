@@ -206,8 +206,8 @@ pub struct UpdateOutput {
   /// Why the user decides, one entry per decision
   #[serde(default, skip_serializing_if = "Vec::is_empty")]
   pub reasons: Vec<AskReason>,
-  /// After an update of a lease onto its home branch (`brd lease pick`): `brd lease pick`, which lands the commits once
-  /// they build and pass their tests
+  /// After an update of a lease onto its home branch (`brd lease pick`, `brd lease follow`): `brd lease pick`, which
+  /// lands the commits once they build and pass their tests
   #[serde(default, skip_serializing_if = "Vec::is_empty")]
   pub next: Vec<String>,
 }
@@ -792,7 +792,7 @@ fn update_or_resolve(context: &RepoContext, options: UpdateOptions<'_>, dir: Opt
 }
 
 /// The update of the lease of `context` onto `branch`, its home, without a fetch: what `brd lease pick` runs after its
-/// pick conflicted. A conflict opens a resolve session in the lease (`brd update --continue` goes on there); a replay
+/// pick conflicted, and `brd lease follow` alone. A conflict opens a resolve session in the lease (`brd update --continue` goes on there); a replay
 /// that applies (its commits dropped as present, or the words resolved the conflict) moves the lease onto the tip of
 /// the branch. It waits for the
 /// repository lock as the pick does: while its holder lives, up to what is left of the bound of `steps`

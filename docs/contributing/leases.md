@@ -24,8 +24,10 @@ and links here; the commands are [brd lease](../../openspec/specs/cli/lease/spec
    then land it on `master` of the main checkout with `brd -C <path> lease pick` (a brd without it: `brd pick --from
    <path> --follow -C <main checkout>`): the commit goes onto `master` as it is then, the lease follows; a conflict
    lands nothing and comes back to you (`conflict.next`), also when the update of the lease resolved it by words: build
-   and test the merged files, then pick again. Never `git rebase` or `git merge` for it, never `brd update`
-   in the lease.
+   and test the merged files, then pick again. To bring the commits of the lease onto the tip of `master` without
+   landing them, `brd -C <path> lease follow`: the update of the lease onto `master` that a conflict of the pick runs,
+   its conflict a resolve session in the lease (`brd update --continue`, `--abort`). Never `git rebase` or
+   `git merge` for it, never `brd update` in the lease (`lease_follows_home`, whose `next_steps` is the follow).
 6. **Release**: stop the processes you started in the lease (the e2e mock server, `cargo watch`), then
    `brd -C <path> lease pick --return`, which lands the last commit without moving the lease and returns it in the same
    call (`brd lease return --workspace <path>` when everything landed already); a run on the Studio keeps nothing there.
@@ -96,8 +98,9 @@ Parallel work runs in a worktree of the `brd lease` pool (`~/.branch-deck/pool/<
 How agents commit to this repository; "Git Operations" below is about the git the app runs.
 - **Linear history, no merge commits**: not of master, not of an integration branch, not of an agent worktree branch.
 - An agent lands the commits of its lease with `brd lease pick` (Session Workflow, step 5), never with
-  `git cherry-pick`, which leaves `CHERRY_PICK_HEAD`. By hand, bring a branch up to date with `git rebase <target>`
-  and integrate it with `git merge --ff-only <branch>`. Rebasing your own branch in your worktree is fine: the
+  `git cherry-pick`, which leaves `CHERRY_PICK_HEAD`, and brings it onto the tip of `master` without landing with
+  `brd lease follow`, never a `git rebase`. By hand, outside a lease, bring a branch up to date with
+  `git rebase <target>` and integrate it with `git merge --ff-only <branch>`. Rebasing your own branch in your worktree is fine: the
   "never write to the working tree" rule is about the app's code.
 - `.githooks/` enforces it (`pre-merge-commit`, and `pre-commit` while `MERGE_HEAD` exists). Enable it once per clone,
   every worktree shares the setting: `git config core.hooksPath .githooks && git config merge.ff only`; with it

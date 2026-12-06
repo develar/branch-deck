@@ -47,8 +47,13 @@ pub enum LeaseCommand {
   Get(LeaseGetArgs),
   /// Land the commits of this lease on the branch of the checkout it was leased from, the lease following onto the new
   /// tip: `brd pick --from <lease> --follow` run in that checkout. Nothing to land: the lease only follows. With
-  /// --return the lease does not follow and is returned once its commits landed: the end of a session
+  /// --return the lease does not follow and is returned once its commits landed: the end of a session. To bring
+  /// unlanded commits onto the tip without landing them: `brd lease follow`
   Pick(LeasePickArgs),
+  /// Move this lease onto the tip of the branch it was leased from without landing anything: its commits that the branch
+  /// lacks are replayed onto the tip, as `brd update` replays them onto the baseline, without a fetch. A conflict opens
+  /// a resolve session in the lease (`brd update --continue`, `--abort`), as the conflict of `brd lease pick` does
+  Follow(LeaseFollowArgs),
   /// Give the lease of a worktree back; refused while it has unlanded commits, local changes or a process in it
   Return(LeaseReturnArgs),
   /// Every slot of the pool and its lease, from the state alone. Read only
@@ -109,6 +114,14 @@ pub struct LeaseGetArgs {
   /// `branchdeck.leaseMinFree`, else no check
   #[arg(long, value_name = "SIZE")]
   pub min_free: Option<String>,
+}
+
+#[derive(Debug, Default, clap::Args)]
+pub struct LeaseFollowArgs {
+  /// How long the update waits in all for the repository lock while another process holds it (540 by default, below
+  /// the 600 s of a Bash call): stderr names the holder at once and every 10 s; past it the answer is `locked`
+  #[arg(long, value_name = "SECS")]
+  pub lock_wait: Option<u64>,
 }
 
 #[derive(Debug, Default, clap::Args)]
@@ -528,24 +541,37 @@ fn session_lease_at(git_common_dir: &Path, top_level: &str) -> Result<Option<Lea
 
 /// `brd update` in the worktree at `top_level`: refused in a lease of the pool (`lease_follows_home`), which follows the
 /// branch it was cut from, not the baseline: an update onto the baseline would move it past that branch, and its pick
-/// would refuse it (`source_on_newer_baseline`). A host slot of `bd-host` is no session's lease; the command it names
-/// carries the global options of the command line (`RepoContext::bd`)
+/// would refuse it (`source_on_newer_baseline`). With a home branch, `next_steps` is `brd lease follow`, the update of
+/// the lease onto that branch without landing. A host slot of `bd-host` is no session's lease; the commands it names
+/// carry the global options of the command line (`RepoContext::bd`)
 pub fn refuse_update_in_lease(context: &RepoContext) -> Result<(), CliError> {
   let top_level = context.repository.as_str();
-  let Some(lease) = session_lease_at(&context.git_common_dir, top_level)? else {
+  let Some(home) = session_lease_at(&context.git_common_dir, top_level)?.map(|lease| lease.home()) else {
     return Ok(());
   };
-  let home = lease.home();
-  let branch = home.branch.as_deref().unwrap_or("its branch");
-  Err(CliError::new(
-    ErrorCode::LeaseFollowsHome,
-    format!(
-      "{top_level} is a lease: it follows {branch} of {checkout}, not the baseline. `{lease} lease pick` lands its commits on {branch} and moves \
-       it onto the tip; {branch} itself is updated in {checkout} by its owner: ask the user",
-      checkout = home.checkout,
-      lease = context.bd,
-    ),
-  ))
+  let Some(branch) = home.branch.as_deref() else {
+    return Err(CliError::new(
+      ErrorCode::LeaseFollowsHome,
+      format!(
+        "{top_level} is a lease cut from a detached HEAD of {checkout}: there is no branch it follows, and the baseline is not one. Ask the user",
+        checkout = home.checkout,
+      ),
+    ));
+  };
+  let follow = format!("{} lease follow", context.bd);
+  Err(
+    CliError::new(
+      ErrorCode::LeaseFollowsHome,
+      format!(
+        "{top_level} is a lease: it follows {branch} of {checkout}, not the baseline. `{follow}` moves it onto the tip of {branch} without \
+         landing anything (a conflict opens a resolve session here), `{lease} lease pick` lands its commits on {branch} and moves it onto the \
+         tip; {branch} itself is updated in {checkout} by its owner: ask the user",
+        checkout = home.checkout,
+        lease = context.bd,
+      ),
+    )
+    .with_next_step(follow, false),
+  )
 }
 
 /// `brd reword`, `fold`, `squash` and `drop` in the worktree at `top_level`: in a lease of the pool, the full ref of the

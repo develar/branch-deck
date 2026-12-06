@@ -221,7 +221,14 @@ fn an_update_in_a_lease_is_refused_and_its_session_is_closed_with_abort() {
   let (fixture, path) = conflicting_lease();
   let (exit_code, output) = fixture.run_in(Path::new(&path), &["--prefix", PREFIX, "update"]);
   assert_error(&output, exit_code, (4, "lease_follows_home"));
-  assert!(output["error"]["message"].as_str().unwrap().contains("lease pick"), "{output}");
+  let message = output["error"]["message"].as_str().unwrap();
+  assert!(message.contains("lease pick") && message.contains("lease follow"), "{output}");
+  // the follow without landing is the next step, in the lease, with the `--prefix` of the command line
+  assert_eq!(
+    output["error"]["next_steps"],
+    json!([{ "command": format!("{CLI_NAME} -C {} --prefix {PREFIX} lease follow", lease_word(&path)), "needs_approval": false }]),
+    "{output}"
+  );
   // a dry run reads only: not the lease refuses it, the check of the baseline does, as on any detached HEAD
   let (exit_code, output) = fixture.run_in(Path::new(&path), &["--prefix", PREFIX, "update", "--dry-run"]);
   assert_error(&output, exit_code, (4, "detached_head"));
@@ -238,6 +245,85 @@ fn an_update_in_a_lease_is_refused_and_its_session_is_closed_with_abort() {
   // the session is gone: the return refuses only the commit that did not land
   let (exit_code, refused) = fixture.run_in(Path::new(&path), &["lease", "return"]);
   assert_error(&refused, exit_code, (4, "unlanded_commits"));
+}
+
+/// `brd lease follow` in the slot at `path`
+fn lease_follow(fixture: &Fixture, path: &str) -> (i32, Value) {
+  fixture.run_in(Path::new(path), &["--prefix", PREFIX, "lease", "follow"])
+}
+
+/// `brd lease follow` moves the lease onto the tip of its home branch and lands nothing: the unlanded commit of the
+/// lease is replayed onto what another session landed, the home branch stays where it was; a follow with nothing new is
+/// `up_to_date`, and a lease with nothing of its own fast-forwards. A branch of the lease (`-b`) moves the same way. Then
+/// `brd lease pick` lands the replayed commit
+#[test_log::test]
+fn a_lease_follow_moves_the_lease_onto_the_tip_and_lands_nothing() {
+  let fixture = Fixture::new();
+  let path = path_of(&fixture.get(&["-b", "lane"]));
+  commit_in(&path, "(lane) Add a", "lane-a.txt");
+  let peer = fixture.repo.create_commit("(peer) Add p", "p.txt", "p\n");
+
+  let (exit_code, output) = lease_follow(&fixture, &path);
+  assert_eq!(
+    (exit_code, &output["state"], &output["upstream"], &output["branch"], output["replayed"].as_u64()),
+    (0, &json!("rebase"), &json!("master"), &json!("lane"), Some(1)),
+    "{output}"
+  );
+  assert_eq!(fixture.repo.head(), peer, "nothing landed");
+  assert_eq!(slot_git(&path, &["rev-parse", "HEAD~1"]), peer, "the lease is on the tip of master");
+  assert_eq!(slot_git(&path, &["log", "-1", "--format=%s"]), "(lane) Add a");
+  assert_eq!(slot_git(&path, &["symbolic-ref", "--short", "HEAD"]), "lane", "the branch of the lease moved");
+  assert!(Path::new(&path).join("p.txt").exists(), "the files follow");
+  assert_eq!(
+    output["next"],
+    json!([format!("{CLI_NAME} -C {} --prefix {PREFIX} lease pick", lease_word(&path))]),
+    "{output}"
+  );
+  let (_, schema) = fixture.run(&["schema", "--all"]);
+  assert_covered(&schema["outputs"]["lease_follow"], &schema["outputs"]["lease_follow"], &output, "lease_follow");
+
+  let (exit_code, output) = lease_follow(&fixture, &path);
+  assert_eq!((exit_code, &output["state"]), (0, &json!("up_to_date")), "{output}");
+
+  let (exit_code, output) = lease_pick(&fixture, &path, &[]);
+  assert_eq!((exit_code, &output["state"]), (0, &json!("picked")), "{output}");
+  assert_landed_on(&fixture, "(lane) Add a", &peer);
+
+  let tip = fixture.repo.create_commit("(peer) Add q", "q.txt", "q\n");
+  let (exit_code, output) = lease_follow(&fixture, &path);
+  assert_eq!((exit_code, &output["state"]), (0, &json!("fast_forward")), "{output}");
+  assert_eq!(slot_git(&path, &["rev-parse", "HEAD"]), tip);
+  fixture.give_back(&path);
+}
+
+/// A follow whose commit conflicts with the tip of the home branch lands nothing and opens a resolve session in the
+/// lease, as the conflict of `brd lease pick` does: the lease stays until `brd update --continue` finishes it, whose
+/// `next` is `brd lease pick`; while it is open a follow is `resolve_in_progress`. Home never moves. Outside a lease
+/// the follow is `no_lease`
+#[test_log::test]
+fn a_lease_follow_that_conflicts_opens_a_resolve_session_in_the_lease() {
+  let (fixture, path) = conflicting_lease();
+  let (home, lease) = (fixture.repo.head(), slot_git(&path, &["rev-parse", "HEAD"]));
+
+  let (exit_code, output) = lease_follow(&fixture, &path);
+  assert_eq!((exit_code, &output["state"], &output["upstream"]), (1, &json!("conflict"), &json!("master")), "{output}");
+  assert_eq!((fixture.repo.head(), slot_git(&path, &["rev-parse", "HEAD"])), (home.clone(), lease), "nothing moved");
+  let (exit_code, refused) = lease_follow(&fixture, &path);
+  assert_error(&refused, exit_code, (4, "resolve_in_progress"));
+
+  std::fs::write(edit_of(&output, "b.txt"), "peer and lane\n").unwrap();
+  let (exit_code, done) = fixture.run_in(Path::new(&path), &["--prefix", PREFIX, "update", "--continue", "--round", "1"]);
+  assert_eq!((exit_code, &done["state"]), (0, &json!("rebase")), "{done}");
+  assert_eq!(
+    done["next"],
+    json!([format!("{CLI_NAME} -C {} --prefix {PREFIX} lease pick", shell_word(done["repository"].as_str().unwrap()))]),
+    "{done}"
+  );
+  assert_eq!(slot_git(&path, &["rev-parse", "HEAD~1"]), home, "the lease is on the tip of master");
+  assert_eq!(fixture.repo.head(), home, "nothing landed");
+
+  let (exit_code, output) = fixture.run(&["--prefix", PREFIX, "lease", "follow"]);
+  assert_error(&output, exit_code, (2, "no_lease"));
 }
 
 /// Outside a leased slot there is no home: the shared checkout itself refuses

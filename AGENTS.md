@@ -60,9 +60,9 @@ Hard rules in one place; the linked section says why and what instead.
    links and the docs it contradicts.
 4. **Verify** by the table in [Verification](#verification).
 5. **Commit** in the lease, a conventional subject as in `git log` (`feat(bd): …`, `fix(e2e): …`),
-   then land it on `master` of the main checkout with `brd -C <path> lease pick`: the commit goes onto `master` as it
-   is then, the lease follows; a conflict lands nothing and comes back to you (`conflict.next`). Never `git rebase` or
-   `git merge` for it, never `brd update` in the lease.
+   then land it on `master` of the main checkout with `brd -C <path> lease pick`: onto `master` as it is then, the
+   lease follows; a conflict lands nothing and comes back to you (`conflict.next`). To follow only: `brd lease follow`,
+   never `git rebase`, `git merge` or `brd update`.
 6. **Release**: stop the processes you started in the lease (the e2e mock server, `cargo watch`), then
    `brd -C <path> lease pick --return`.
 

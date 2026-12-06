@@ -1275,8 +1275,17 @@ branch prefix. The state is `$GIT_COMMON_DIR/branch-deck/leases.json`, under the
   exit code of its code. A conflict or a refusal of the pick keeps the lease as without `--return`. `source_head` is the
   HEAD the pick read, where the slot is freed: the undo token has no `+follow`, so `brd undo` moves only the branch
   back, and `source_head` holds the commits then. `--dry-run` with `--return` is `invalid_arguments`.
+- `brd lease follow [--lock-wait <secs>]` inside the lease moves it onto the tip of `home.branch` and lands nothing:
+  the update of the lease that a conflict of `brd lease pick` runs (its commits that the branch lacks replayed onto the
+  tip, the ones it has dropped as present, no fetch), printed as `brd update` prints it (`state` `up_to_date`,
+  `fast_forward`, `rebase` or `conflict`; `next` the `brd lease pick` that lands the commits once they build and pass
+  their tests). The output is `lease_follow`. A conflict (exit 1) opens a resolve session in the lease, as the conflict
+  of a pick does: `brd update --continue` finishes it, `brd update --abort` closes it, and while it is open the follow
+  is `resolve_in_progress` (exit 4). The home checkout is only read; the update holds the repository lock only for its
+  witness and the move. It is what an agent runs instead of a `git rebase` onto the branch. Refused: `no_lease` (exit 2), `no_home_branch` (exit 4).
 - In a lease `brd update` onto the baseline is `lease_follows_home` (exit 4): the lease follows its home branch, and the
-  owner of the shared checkout updates that; `--dry-run` and the steps of a session go on. Refused with nothing changed: `home_branch_switched` (exit 4; another branch is checked out there now:
+  owner of the shared checkout updates that; `error.next_steps` is `brd -C <lease> lease follow`, the update onto the
+  home branch without landing. `--dry-run` and the steps of a session go on. Refused with nothing changed: `home_branch_switched` (exit 4; another branch is checked out there now:
   ask the user), `no_home_branch` (exit 4; cut from a detached HEAD), `no_lease` (exit 2; not inside a lease), and the
   refusals of `brd pick`.
 - `brd lease return [--workspace <dir>] [--lease-id <id> | --holder <name>] [--confirm-preserved] [--stop-own]` frees the slot of `--workspace`, `-C`

@@ -322,7 +322,11 @@ which stays detached, and without a sync there (a sync needs a branch): with `br
    commits onto the branch in memory, under the repository lock that every worktree shares, so no fold or update runs
    halfway through it; the files follow, and --follow moves your worktree onto the new tip (its local changes on
    other paths stay). With nothing to land, `brd lease pick` only moves your lease onto the tip (`up_to_date`,
-   `followed.state: moved`): the commits of the other sessions. When `brd workspace` says `pull_request.on`
+   `followed.state: moved`): the commits of the other sessions. To bring unlanded commits onto the tip without landing
+   them (a newer `home.branch` to build on, its conflict to resolve before the pick), run
+   `brd -C <your lease> lease follow`, never `git rebase`: the update of the lease that a conflict of the pick runs,
+   printed as `brd update` prints it, its conflict a resolve session in the lease (`brd help update`); nothing lands.
+   It waits for the repository lock as the pick does (`brd lease follow --lock-wait <secs>`). When `brd workspace` says `pull_request.on`
    (`branchdeck.agentPullRequest`, off by default), the landing goes on without asking: the push of `next`
    (`brd push <branch>` with -C <home.checkout>) and the `gh pr create` it prints for a branch without a pull request;
    off with a `reason` (the Push route), the pick is the landing: no push, no pull request.
@@ -348,7 +352,8 @@ which stays detached, and without a sync there (a sync needs a branch): with `br
    - `uncommitted_overlap` (exit 4): local files of the named worktree sit on paths the pick writes; ask the user.
      `range_unknown` or `source_on_newer_baseline` (exit 4): name the commits (`brd pick <first>^..<last>`), or ask the
      owner to update the branch first. In a lease `brd update` onto the baseline is `lease_follows_home` (exit 4): it
-     would move the lease past its branch; `brd lease pick` brings it onto the tip, the owner updates the branch.
+     would move the lease past its branch; `brd lease follow` (its `next_steps`) brings it onto the tip without
+     landing, `brd lease pick` lands its commits and brings it there, the owner updates the branch.
    - `brd lease pick`: `home_branch_switched` (exit 4): the shared checkout has another branch checked out than at the
      get, nothing landed; ask the user, and pick again once the branch is back (`brd workspace` shows
      `home.switched_to`). `no_home_branch` (exit 4): the lease was cut from a detached HEAD, no branch is named; ask
@@ -1072,8 +1077,9 @@ wins over it:
   the build, once your commits pass their tests, or at once when nothing is unlanded. A pick that lands nothing needs
   no green check.
   Once the task is done, `brd -C <path> lease pick --return` lands what is left and returns the lease in one call
-  (`brd lease return --lease-id <lease_id>` when nothing is left to land). Never `git rebase` or
-  `git merge` into the shared checkout, and never `brd update` in a lease. Return only your own lease, never one of
+  (`brd lease return --lease-id <lease_id>` when nothing is left to land). To bring unlanded commits onto the tip
+  without landing them: `brd -C <path> lease follow`, not a `git rebase`. Never `git rebase` or `git merge` into the
+  shared checkout, and never `brd update` in a lease. Return only your own lease, never one of
   `active_leases` that another session holds. A lease lacks the `local_changes` of the shared checkout: when the task
   needs them, ask the user. The plan your harness keeps in the shared checkout, ignored by git, is not
   `local_changes`: update it there at its path, never copy it into the lease or commit it.

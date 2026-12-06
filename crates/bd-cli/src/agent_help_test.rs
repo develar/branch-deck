@@ -500,6 +500,11 @@ fn the_skill_keeps_the_agent_to_its_lease_also_when_brd_fails_and_in_a_sandbox()
   let rule_end = rule_start + 2 + skill[rule_start + 2..].find("\n- ").unwrap();
   let rule = &skill[rule_start..rule_end];
   assert!(rule.contains("`brd -C <path> lease pick`"), "{rule}");
+  // the follow without landing, in place of a `git rebase` in the lease
+  assert!(
+    rule.contains("To bring unlanded commits onto the tip\n  without landing them: `brd -C <path> lease follow`"),
+    "{rule}"
+  );
   // a long session runs `brd workspace` in its lease again, so it learns that its builds use an old build config
   assert!(
     rule.contains(

@@ -464,15 +464,16 @@ The skill's body MUST say to run `brd workspace` first and follow it, the user's
 ### Requirement: With the lease the skill keeps the agent in its path and lands at once
 
 With the lease, the skill MUST say to work only in its `path`, land each commit that builds and passes its tests at once
-with `brd lease pick`, never by a `git rebase` or `git merge` into the shared checkout and never with `brd update` in
-the lease, return only its own lease and ask the user when the task needs the `local_changes`; and to run
-`brd workspace` in the lease when the session resumes and before a full build or test run.
+with `brd lease pick`, follow the tip without landing with `brd lease follow`, never `git rebase` or `git merge` into
+the shared checkout nor `brd update` in the lease, return only its own lease and ask the user when the task needs the
+`local_changes`; and to run `brd workspace` in the lease when the session resumes and before a full build or test run.
 
 #### Scenario: The rule of the lease
 - **GIVEN** the lease on
 - **WHEN** the agent reads the skill
 - **THEN** it works only in its `path` and lands each commit that builds and passes its tests at once with
   `brd lease pick`
+- **AND** it brings unlanded commits onto the tip without landing them with `brd -C <path> lease follow`
 - **AND** never by a `git rebase` or `git merge` into the shared checkout, never with `brd update` in the lease
 - **AND** it returns only its own lease and asks the user when the task needs the `local_changes`
 - **AND** it runs `brd workspace` in the lease when the session resumes and before a full build or test run, and when

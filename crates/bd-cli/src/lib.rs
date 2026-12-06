@@ -26,8 +26,8 @@ use bd_core::progress::{CommandSteps, lock_wait_of};
 use bd_core::sync_command::sync;
 use bd_core::version::{VERSION, version};
 use bd_lease::lease_command::{
-  LeaseAdoptOutput, LeaseArgs, LeaseCommand, LeaseContext, LeasePickArgs, lease_adopt, lease_clean, lease_get, lease_home, lease_home_ref, lease_reclaim, lease_return,
-  lease_status, lease_status_brief, rebind_holder_of_command, refuse_drop_of_home_commits, refuse_reclaimed, refuse_update_in_lease,
+  LeaseAdoptOutput, LeaseArgs, LeaseCommand, LeaseContext, LeaseFollowArgs, LeasePickArgs, lease_adopt, lease_clean, lease_get, lease_home, lease_home_ref, lease_reclaim,
+  lease_return, lease_status, lease_status_brief, rebind_holder_of_command, refuse_drop_of_home_commits, refuse_reclaimed, refuse_update_in_lease,
 };
 use bd_lease::workspace_command::workspace;
 use bd_remote::land_command::{LandArgs, land};
@@ -494,17 +494,7 @@ fn lease_pick_reporting(
   steps: &CommandSteps<'_>,
 ) -> Result<LeasePickOutput, CliError> {
   let (checkout, branch) = lease_home(lease)?;
-  let in_dir = |dir: &str| {
-    RepoContext::resolve(
-      environment,
-      &RepoOptions {
-        repo: Some(std::path::Path::new(dir)),
-        prefix: options.prefix,
-        full_ids: options.full_ids,
-        no_cache: options.no_cache,
-      },
-    )
-  };
+  let in_dir = |dir: &str| context_in(environment, options, dir);
   let home = in_dir(&checkout)?;
   let pick = lease_pick_in(&home, &lease.dirs, branch.clone(), None, environment, args, steps)?;
   if pick.state != PickOutcome::Conflict || args.dry_run {
@@ -543,6 +533,33 @@ fn lease_pick_reporting(
   }
   let pick = lease_pick_in(&home, &lease.dirs, branch, check, environment, args, steps)?;
   Ok(returned_after(lease, pick, Some(update), args, steps))
+}
+
+/// The context of `brd` in the checkout `dir`, with the options of the command line but its `-C`
+fn context_in(environment: &Environment, options: &RepoOptions<'_>, dir: &str) -> Result<RepoContext, CliError> {
+  RepoContext::resolve(
+    environment,
+    &RepoOptions {
+      repo: Some(std::path::Path::new(dir)),
+      prefix: options.prefix,
+      full_ids: options.full_ids,
+      no_cache: options.no_cache,
+    },
+  )
+}
+
+/// `brd lease follow`: the update of the lease onto the tip of the branch it was cut from, without a fetch and without
+/// landing anything, what `brd lease pick` runs after its pick conflicted (`update_lease_onto`): its commits that the
+/// branch lacks replayed onto the tip, the ones it has dropped as present. A conflict opens a resolve session in the
+/// lease, which `brd update --continue` finishes and `--abort` closes. Nothing is written to the home checkout, whose
+/// branch is only read; the lease comes from the state of the pool (`lease_home`: `no_lease`, `no_home_branch`,
+/// `resolve_in_progress`). The update reads and replays before the repository lock and holds it only for its witness
+/// and the move, waiting for it while its holder lives, up to `--lock-wait`; each step goes to stderr as it starts
+fn lease_follow(lease: &LeaseContext, environment: &Environment, options: &RepoOptions<'_>, args: &LeaseFollowArgs) -> Result<UpdateOutput, CliError> {
+  let (_, branch) = lease_home(lease)?;
+  let steps = CommandSteps::new("brd lease follow", lock_wait_of(args.lock_wait), lease.lock_timeout);
+  steps.tell(&format_args!("updating the lease onto {branch}"));
+  update_lease_onto(&context_in(environment, options, &lease.dirs.top_level)?, &branch, &steps)
 }
 
 /// How many resolved files `next` names; `update.verify.paths` lists them all
@@ -735,6 +752,13 @@ fn dispatch(cli: &Cli, environment: &Environment, out: &mut Out<'_>, common_dir:
       out,
       lease_context(None).and_then(|lease| lease_pick(&lease, environment, &options, args)),
       LeasePickOutput::exit_code,
+    ),
+    Command::Lease(LeaseArgs {
+      command: LeaseCommand::Follow(args),
+    }) => print_summary(
+      out,
+      lease_context(None).and_then(|lease| lease_follow(&lease, environment, &options, args)),
+      UpdateOutput::exit_code,
     ),
     Command::Lease(LeaseArgs {
       command: LeaseCommand::Return(args),
@@ -949,7 +973,9 @@ const fn rebinds_holder(command: &Command) -> bool {
     Command::Lease(LeaseArgs {
       command: LeaseCommand::Return(args),
     }) => args.lease_id.is_none() && args.holder.is_none(),
-    Command::Lease(LeaseArgs { command: LeaseCommand::Pick(_) }) => true,
+    Command::Lease(LeaseArgs {
+      command: LeaseCommand::Pick(_) | LeaseCommand::Follow(_),
+    }) => true,
     Command::Lease(_) | Command::Notes(_) => false,
     _ => true,
   }

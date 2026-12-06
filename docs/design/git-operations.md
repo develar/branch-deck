@@ -324,7 +324,7 @@ taken and deletes it before the release), then runs the real git.
 | Reapply and its undo (`reapply_branch_core`, `undo_reapply_core`) | the same five | `a_reapply_and_its_undo_lock_only_the_witness_and_the_move` (`crates/sync-core/src/reapply_branch_test.rs`) |
 | Update Project of the app (`update_project_core`, after its fetch) | `read-tree`, `rev-parse`, `symbolic-ref`, `update-index`, `update-ref` (the witness, the local changes, the move; one `update-index`, the refresh the dry run and the move share) | `the_lock_of_the_apps_update_spans_only_the_witness_the_local_changes_and_the_move` (`crates/update-core/src/update_project_test.rs`) |
 | The merged pull requests of an update's check (`MergedPullRequests::merged_since`, asked after a conflict; a network request of `brd update`) | nothing: the check asks them before the lock, the concurrency scan cannot see a call through a trait | `the_merged_pull_requests_are_asked_without_the_repository_lock` (`crates/update-core/src/landed_test.rs`) |
-| `brd update` (`update_and_resolve`, an update that applies) | the same five | `the_check_of_an_update_runs_before_the_lock` (`crates/bd-update/src/update_test.rs`) |
+| `brd update` (`update_and_resolve`, an update that applies; onto the home branch of a lease too: `brd lease follow`, the update after a conflict of `brd lease pick`) | the same five | `the_check_of_an_update_runs_before_the_lock` (`crates/bd-update/src/update_test.rs`) |
 | Undo of an update (`undo_update_core`) | `for-each-ref`, `read-tree`, `symbolic-ref`, `update-index`, `update-ref` | `the_undo_of_an_update_locks_only_the_witness_and_the_move` (`update_project_test.rs`) |
 | The start of a resolve session (`prepare_session_start`, `PreparedStart::start`) | `fast-import`, `log`, `rev-parse`, `symbolic-ref`, `update-ref` (the mark and the witness, the state with the session ref, the copies) | `the_start_of_a_resolve_session_locks_only_the_witness_and_its_write` (`update_project_test.rs`) |
 | `brd update --continue` (`continue_resolve`; a `--dry-run` takes no lock) | `cat-file`, `config`, `diff-tree`, `fast-import`, `read-tree`, `replay`, `rev-parse`, `symbolic-ref`, `update-index`, `update-ref`: the whole round and the finish, an exception (below) | `a_continue_of_a_resolve_session_holds_the_lock_for_its_round_and_its_finish`, `the_landed_report_of_a_finished_session_runs_after_the_lock` (`crates/bd-update/src/resolve_test.rs`) |
@@ -1969,8 +1969,8 @@ Code: `crates/git-ops/src/update_branch.rs` (check, apply, the undo check, and t
 `crates/git-ops/src/worktree_update.rs` (the exempt `read-tree -u`), `crates/sync-core/src/baseline.rs` (upstream, fetch, the check inside
 sync), `crates/update-core/src/update_project.rs` (lock, update, undo), `crates/bd-update/src/update_command.rs` (`brd update`, `brd undo update:`).
 
-**Onto a local branch** (`UpdateOptions::onto`, only `brd lease pick` after its pick conflicted): the lease is
-updated onto the branch it was cut from, `refs/heads/<home>` in place of the tracking ref (`UpstreamRef::local`).
+**Onto a local branch** (`UpdateOptions::onto`: `brd lease follow`, and `brd lease pick` after its pick conflicted,
+both through `update_lease_onto`): the lease is updated onto the branch it was cut from, `refs/heads/<home>` in place of the tracking ref (`UpstreamRef::local`).
 Step 1 and step 2 are skipped (a `show-ref --verify` that the branch exists instead), step 0 accepts a detached
 HEAD, which the check names `HEAD` (`HeadRef::of`, git refuses a branch of that name) and step 9 moves with
 `option no-deref`, as the follow of a pick does. Step 4 reads the fork point with `branch_fork_point`, the fork point
@@ -1978,7 +1978,8 @@ of `brd pick`, which sees through a pick that rolled back or was undone in the b
 written, at the apply or at the finish of a session (`SessionState::local_upstream`): what the local branch has did
 not reach the baseline by this update. `brd undo update:` of a detached HEAD checks the reflog of `HEAD`. In a lease a
 plain `brd update` is refused (`lease_follows_home`): onto a baseline newer than the home branch it would make the
-next pick refuse the lease (`source_on_newer_baseline`). A `brd lease return` refuses while the slot's session ref
+next pick refuse the lease (`source_on_newer_baseline`); its `next_steps` is `brd lease follow`, which lands nothing
+and writes nothing in the home checkout: the way to bring unlanded commits onto the tip without a `git rebase`. A `brd lease return` refuses while the slot's session ref
 exists (one `show-ref`), because the next lease of the slot, the same worktree id, would find it.
 
 #### Resolve session

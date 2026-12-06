@@ -2002,16 +2002,7 @@ fn a_lease_pick_that_conflicts() {
       ("symbolic-ref", 2),
     ],
   );
-  let lease = RepoContext::resolve(
-    &environment,
-    &RepoOptions {
-      repo: Some(lane),
-      prefix: Some(PREFIX),
-      full_ids: false,
-      no_cache: false,
-    },
-  )
-  .unwrap();
+  let lease = lane_context(&environment, lane);
   let steps = CommandSteps::new("brd lease pick", DEFAULT_LOCK_WAIT, lease.lock_timeout);
   let update = bd_update::update_command::update_lease_onto(&lease, "master", &steps).unwrap();
   assert_eq!(update.state, bd_update::update_command::UpdateOutcome::Conflict);
@@ -2036,6 +2027,56 @@ fn a_lease_pick_that_conflicts() {
       ("symbolic-ref", 2),
       ("update-ref", 1),
       ("var", 2),
+    ],
+  );
+}
+
+/// The context of brd in the lease at `lane`, with the prefix of the fixtures
+fn lane_context(environment: &bd_core::context::Environment, lane: &std::path::Path) -> RepoContext {
+  RepoContext::resolve(
+    environment,
+    &RepoOptions {
+      repo: Some(lane),
+      prefix: Some(PREFIX),
+      full_ids: false,
+      no_cache: false,
+    },
+  )
+  .unwrap()
+}
+
+/// `brd lease follow` of a lease with two commits that master lacks, onto one commit master got since the get: the lease
+/// from the state of the pool and whether its resolve session is open (`lease_home`: one `rev-parse`, one `show-ref`),
+/// then the update of the lease onto `refs/heads/master` that the conflict of `brd lease pick` runs
+/// (`update_lease_onto`), which replays both commits cleanly and moves the detached HEAD with its files
+#[test]
+fn a_lease_follow() {
+  let (repo, _home, environment, got) = lease_with_two_commits();
+  let lane = std::path::Path::new(&got.path);
+  let lease = LeaseContext::resolve(&environment, Some(lane)).unwrap();
+  let (_, branch) = bd_lease::lease_command::lease_home(&lease).unwrap();
+  assert_git_processes(&lease.git, &[("rev-parse", 1), ("show-ref", 1)]);
+  let lease = lane_context(&environment, lane);
+  let steps = CommandSteps::new("brd lease follow", DEFAULT_LOCK_WAIT, lease.lock_timeout);
+  let update = bd_update::update_command::update_lease_onto(&lease, &branch, &steps).unwrap();
+  assert_eq!((update.state, update.replayed), (bd_update::update_command::UpdateOutcome::Rebase, Some(2)));
+  assert!(repo.head().starts_with(&update.upstream_head), "onto the tip of master, which did not move");
+  assert_processes(
+    &lease,
+    &[
+      ("cat-file", 1),
+      ("config", 2),
+      ("diff-tree", 4),
+      ("log", 2),
+      ("merge-base", 3),
+      ("read-tree", 2),
+      ("replay", 1),
+      ("rev-list", 3),
+      ("rev-parse", 4),
+      ("show-ref", 1),
+      ("symbolic-ref", 3),
+      ("update-index", 1),
+      ("update-ref", 2),
     ],
   );
 }

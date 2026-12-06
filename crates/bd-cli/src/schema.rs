@@ -64,6 +64,7 @@ pub const COMMAND_OUTPUTS: &[(&str, &[&str])] = &[
     &[
       "lease_get",
       "lease_pick",
+      "lease_follow",
       "lease_return",
       "lease_status",
       "lease_status_brief",
@@ -200,6 +201,7 @@ pub fn every_output() -> BTreeMap<String, Schema> {
     ("notes".to_string(), schema_for!(NotesCommandOutput)),
     ("lease_get".to_string(), schema_for!(LeaseGetOutput)),
     ("lease_pick".to_string(), schema_for!(LeasePickOutput)),
+    ("lease_follow".to_string(), schema_for!(UpdateOutput)),
     ("lease_return".to_string(), schema_for!(LeaseReturnOutput)),
     ("lease_status".to_string(), schema_for!(LeaseStatusOutput)),
     ("lease_status_brief".to_string(), schema_for!(LeaseStatusBrief)),
