@@ -172,6 +172,40 @@ fn a_needed_subject_is_unavailable_while_patronus_does_not_answer_for_the_reposi
   assert_eq!((state_of(&fact, "auth"), fact.digest().subjects.len()), (FactState::Loading, 1));
 }
 
+/// An answer kept while Patronus doesn't answer for the repository is `Stale` with why; once Patronus answers again
+/// the answer of the same ask is `Fresh`, as the scheduler, which has it, asks nothing; one whose ask moved meanwhile
+/// (a new review) is `Stale` and asked with the new inputs
+#[test]
+fn an_answer_kept_through_an_outage_of_patronus_is_fresh_again_and_one_of_an_ask_that_moved_is_asked() {
+  let mut fact = ReadinessFact::default();
+  let (state, demand) = (table(), shows(&["auth"]));
+  let unreachable = RobotsHead {
+    availability: PatronusAvailability::Error {
+      message: "Patronus is not reachable".to_owned(),
+    },
+    ..available()
+  };
+  fact.update(&state, &pull_requests(vec![]), Some(&available()), &demand, "user", &shown(&demand));
+  let asked = subject(&fact, "auth").clone();
+  assert!(fact.answer(at(2), answer(&asked, missing())).0);
+  fact.update(&state, &pull_requests(vec![]), Some(&unreachable), &demand, "user", &shown(&demand));
+  let reason = ApiError::new(ErrorCode::PatronusError, "Patronus is not reachable");
+  assert_eq!((state_of(&fact, "auth"), fact.digest().subjects.len()), (FactState::Stale { reason: Some(reason) }, 0));
+  fact.update(&state, &pull_requests(vec![]), Some(&available()), &demand, "user", &shown(&demand));
+  assert_eq!(state_of(&fact, "auth"), FactState::Fresh);
+  assert_eq!(subject(&fact, "auth").inputs, asked.inputs, "the scheduler has the answer of these inputs");
+
+  fact.update(&state, &pull_requests(vec![]), Some(&unreachable), &demand, "user", &shown(&demand));
+  let reviewed = pull_requests(vec![Reviewer {
+    login: "ikorennoy".to_owned(),
+    state: ReviewerState::Approved,
+    requested: false,
+  }]);
+  fact.update(&state, &reviewed, Some(&available()), &demand, "user", &shown(&demand));
+  assert_eq!(state_of(&fact, "auth"), FactState::Stale { reason: None });
+  assert_ne!(subject(&fact, "auth").inputs, asked.inputs, "the new review is asked");
+}
+
 /// A new review is new inputs: the answer is `Stale` in the update that saw it, and asked again while shown; a hidden
 /// subject is asked again only when its last answer waits for approvals at the same tip and start (the hidden ones
 /// last), never for another tip

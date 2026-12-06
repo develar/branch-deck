@@ -46,6 +46,7 @@ use std::collections::hash_map::DefaultHasher;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::hash::{Hash, Hasher};
 use std::mem::discriminant;
+use tracing::info;
 
 /// A subject whose readiness the scheduler asks now
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -256,6 +257,8 @@ impl ReadinessFact {
         Some(PatronusAvailability::Available) => {
           if std::mem::take(&mut record.blocked) {
             record.fact.asked_again();
+            // fresh again with the answer kept of the same ask; else stale until the answer of the new one
+            info!(subject = key, state = ?record.fact.fact().state, "Patronus answers for the repository again");
           }
           // a review of the pull request of someone else comes with the listing of the review requests
           awaiting |= awaits && request_of_readiness_key(&key).is_none();

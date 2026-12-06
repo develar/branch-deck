@@ -265,10 +265,13 @@ impl<T> FactRecord<T> {
     }
   }
 
-  /// The fact is read again after a failure: `Loading` without a value, the value `Stale` of being read
+  /// The service answers again after a failure (`fail`): `Loading` without a value; the value `Fresh` again when it is
+  /// of the inputs the fact is of now, as `expect` decides, since the scheduler asks only new inputs and has the answer
+  /// of these; else `Stale` until the answer of the new ones
   pub fn asked_again(&mut self) {
     match self.fact.state {
       FactState::Unavailable { .. } => self.fact.state = FactState::Loading,
+      FactState::Stale { reason: Some(_) } if self.inputs == self.expected => self.fact.state = FactState::Fresh,
       FactState::Stale { reason: Some(_) } => self.fact.state = FactState::Stale { reason: None },
       _ => {}
     }

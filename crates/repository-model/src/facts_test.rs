@@ -111,6 +111,32 @@ fn a_value_of_other_inputs_is_stale_until_an_answer_of_the_new_ones() {
   assert_eq!(failed.fact().state, FactState::Loading, "no answer of the new inputs yet");
 }
 
+/// A read the session couldn't make (`fail`) keeps the answer `Stale` with why; once the service answers again
+/// (`asked_again`) the answer of the inputs the fact is of now is `Fresh` again, since nothing asks it again, and an
+/// answer of other inputs, which moved meanwhile, is `Stale` until the answer of the new ones; without an answer it loads
+#[test]
+fn a_service_that_answers_again_makes_the_answer_of_the_same_inputs_fresh_and_of_other_inputs_stale() {
+  let mut fact = FactRecord::loading();
+  fact.expect(7);
+  fact.answer(at(1, 7, 1), Ok("of 7"));
+  fact.fail(failure());
+  assert_eq!(fact.fact().state, FactState::Stale { reason: Some(failure()) });
+  fact.asked_again();
+  assert_eq!((fact.value(), &fact.fact().state), (Some(&"of 7"), &FactState::Fresh));
+
+  fact.fail(failure());
+  fact.expect(8);
+  assert_eq!(fact.fact().state, FactState::Stale { reason: Some(failure()) }, "why it is stale stays the failure");
+  fact.asked_again();
+  assert_eq!(fact.fact().state, FactState::Stale { reason: None });
+
+  let mut unanswered = FactRecord::<&str>::loading();
+  unanswered.fail(failure());
+  assert_eq!(unanswered.fact().state, FactState::Unavailable { reason: failure() });
+  unanswered.asked_again();
+  assert_eq!(unanswered.fact().state, FactState::Loading);
+}
+
 /// A fact nothing asks for is `Unknown` until a request of it starts; the timing says when the last request started and
 /// when the answer kept came
 #[test]
