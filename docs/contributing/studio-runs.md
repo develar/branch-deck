@@ -1,7 +1,7 @@
 # Runs on the Mac Studio and This Mac (`brd-host run any`)
 
 **Status:** Active  
-**Updated:** 2026-11-26  
+**Updated:** 2026-12-06  
 **Tags:** [tests, e2e, nextest, studio, brd-host, host-set]
 
 ## Summary
@@ -111,11 +111,17 @@ yonder of the IntelliJ monorepo did these runs until 2026-10-28, when brd-host t
   a command on `local` (`brd-host run local -- <command>`) only while this Mac is quiet, with no agent sessions: a run
   beside more load than `branchdeck.hostCores` leaves room for adds no measure, and its log says `this run adds no
   measure of its command: …`.
-- **Long runs**: start a run that can take minutes as `brd-host run any --max 9m -- <command>`
-  and, while it exits 124 (`still_running`), `brd-host wait any <run>`: each call says only the changes of the state
-  of the run and ends before the 10 min of a tool call, the run goes on past it, and the end gives a summary with the
-  path of the log of the whole output. SIGTERM and SIGHUP of `brd-host run` cancel the run there, as Ctrl+C does, so
-  never a `timeout` wrapper, a run in the background with a marker file, or a `brd-host follow` loop.
+- **Long runs**: start a run that can take minutes as `brd-host run any --max 9m -- <command>` in the foreground: a
+  refusal and a short command end in that call. On 124 (`still_running`) the run goes on, and a harness that runs a
+  command in the background and wakes the agent at its exit (Claude Code `run_in_background`) starts one `brd-host wait
+  any <run> --max 4h` in the background and goes on with other work: the wait says only the changes of the state of
+  the run, then a summary with the path of the log of the whole output, and exits with the exit code of the command,
+  which wakes the agent. A harness without background commands runs `brd-host wait any <run>` in the foreground (9 min
+  by default, under the 10 min of a tool call) while it exits 124. SIGTERM and SIGHUP of `brd-host run` cancel the run
+  there, as Ctrl+C does, so never a `timeout` wrapper, a `brd-host run` in the background, a poll of a marker file, of
+  `brd-host runs` or of the output of a background wait, or a `brd-host follow` loop. Until 2026-12-06 the rule was
+  the foreground wait only: in 14 days the agents of this Mac ran some 4 000 waits of 9 min (about 416 h of blocked
+  turns), 113 `until … 124` loops of their own and 154 polls of `brd-host runs | grep finished`.
 - **One heavy run is one check**: `cargo nextest run --workspace`, `pnpm lint:backend`, `pnpm e2e` and each side of an
   A/B comparison are runs of their own, each with `--heavy` when `[host]` does not name it. A bundle (`zsh -c 'pnpm
   test:unit && for i in 1 2 3 4; do pnpm e2e …; done && pnpm e2e:webkit && …'`) held the turn for 1 h 19 min on

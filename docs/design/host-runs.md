@@ -749,6 +749,15 @@ waits for it the same way, so a run of minutes takes one call and a longer one a
 - **124 only for a host that answered**: past `--max` a wait exits 124 (`still_running`) and the run goes on. A host
   that answered no poll in the whole call is `timed_out` (255), so a host that is down never keeps an agent waiting
   call after call, and nothing is kept between the calls.
+- **One wait in the background**: the bound serves a harness whose tool ends a call; a harness that runs a command in
+  the background and wakes the agent at its exit (Claude Code `run_in_background`) needs none, and one `brd-host wait
+  <alias> <run> --max 4h` there replaces the loop of calls. Until 2026-12-06 the skill asked for the loop in the
+  foreground: in 14 days some 4 000 waits of 9 min held about 416 h of turns of the agents, beside 113 `until … 124`
+  loops and 154 polls of `brd-host runs | grep finished` that the agents wrote themselves. The wait is the same
+  command in both places: it reads no stdin and needs no terminal, its lines come only at a change of state (a few in an
+  hour of a queue), and its end is the summary and the exit of the command, which is what the harness hands back at the
+  wake-up. A wait that its harness stops (SIGTERM, SIGHUP) leaves 130 and the run goes on, as in the foreground. A wait
+  of several runs in one call was not taken: two background waits cost nothing more, and each keeps one exit code.
 
 ### The process model
 

@@ -96,9 +96,9 @@ finish with a full run. More: [Checks](docs/contributing/checks.md).
 a wall-clock limit an assertion depends on.
 
 **Heavy runs go to a host**: `cargo nextest run --workspace`, `pnpm e2e`, `pnpm lint:backend` run as
-`brd-host run any --max 9m -- <command>` (no set `any`: `studio`) from the lease, `brd-host wait` on 124; exit 75 but
-`heavy_timeout`, `superseded` or `busy`: run it here ([Studio Runs](docs/contributing/studio-runs.md): the wait,
-`--apply`). **One heavy run, one check**: an A/B loop or `zsh -c 'a && b'` holds it an hour.
+`brd-host run any --max 9m -- <command>` (no set `any`: `studio`) from the lease, on 124 a background `brd-host wait
+--max 4h`; 75 but `heavy_timeout`, `superseded` or `busy`: run it here ([Studio Runs](docs/contributing/studio-runs.md)).
+**One heavy run, one check**: an A/B loop or `zsh -c 'a && b'` holds it an hour.
 
 Homebrew `cargo` before rustup in `PATH`: prefix `PATH=$HOME/.cargo/bin:$PATH`.
 

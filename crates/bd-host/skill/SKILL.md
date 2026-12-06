@@ -37,10 +37,19 @@ brd-host run <host> [--head] [--fetch <dir>]... [--apply] [--no-outputs] [--heav
                [--max <duration>] [--report-fd <n>] -- <command> <args>
 ```
 
-An agent starts every run that can take minutes as `brd-host run <host> --max 9m -- <command>`, in the foreground, and
-while it exits 124 (`still_running`) runs `brd-host wait <host> <run>` with the run id of its first line (see "Wait for
-a run"). Never a `timeout` wrapper, a run in the background with a poll of a marker file, a `brd-host follow` loop, or
-`brd-host runs | grep`.
+An agent starts every run that can take minutes as `brd-host run <host> --max 9m -- <command>`, in the foreground: a
+refusal (75) and a short command end in that call. When it exits 124 (`still_running`) the run goes on, and the agent
+waits for it with the run id of the first line (see "Wait for a run"):
+
+- **A harness that runs a command in the background and wakes the agent at its exit** (Claude Code
+  `run_in_background`): one `brd-host wait <host> <run> --max 4h` in the background, and other work meanwhile. Its
+  output, the states and then the summary, and its exit, the exit code of the command, come with the wake-up.
+- **Any other harness**: `brd-host wait <host> <run>` in the foreground, 9 min by default under the 10 min of a tool
+  call, again while it exits 124.
+
+Never a `timeout` wrapper, a `brd-host run` in the background (its SIGTERM or SIGHUP cancels the run), a loop of
+foreground waits beside a harness that has background commands, a poll of a marker file or of the output of a
+background wait, a `brd-host follow` loop, or `brd-host runs | grep`.
 
 - `--max <duration>` waits for the end at most this long from the start of the call, as `brd-host wait` does: it says
   only each change of the state of the run, puts the output into the log of the run instead of stdout, and ends with
@@ -173,9 +182,10 @@ that started it. Do not wait for the next gate to supersede it: until then it ma
 for nothing. It leaves the queue and ends with `withdrawn` (exit 75): nothing of it ran, never run it again. A run that
 took the turn refuses with `not_withdrawable` and runs to its end; leave it.
 
-A heavy run can wait long for its turn, so start it with `--max 9m` and wait for it with `brd-host wait <host> <run>`,
-rather than in a call that a tool kills at its timeout: SIGTERM and SIGHUP cancel the run on the host as Ctrl+C does;
-SIGKILL leaves it going: `brd-host cancel <host> <run>` then.
+A heavy run can wait for hours for its turn, so start it with `--max 9m` and wait for it with one `brd-host wait <host>
+<run> --max 4h` in the background (else foreground waits of 9 min), rather than in a call that a tool kills at its
+timeout: SIGTERM and SIGHUP cancel the run on the host as Ctrl+C does; SIGKILL leaves it going: `brd-host cancel <host>
+<run>` then.
 
 `bt --host <host> <the usual bt args>` runs a test of the IntelliJ monorepo the same way. It ships the working tree,
 HEAD plus the local changes as one commit, as `brd-host run` does. The new run directories of `out/bt-runs` come back.
@@ -248,7 +258,7 @@ then. Read it before you guess why heavy runs wait; an agent without the feature
 | 75 with `superseded` | A later run of your checkout and command took its place before it started: nothing ran. | Never run it again: `brd-host wait <host> <later run>`, for the later run that the message names. |
 | 75 with `withdrawn` | Its checkout withdrew it from the heavy queue before it started: nothing ran. | Never run it again; gate the new head when it exists. |
 | 75 with `busy` | Every member of the set that it tried took runs only at once and had no room: nothing ran anywhere. A single `busy` line is no end: the set goes on to its next member by itself. | Run it to the set again later; never as a plain command here. |
-| 124 with `still_running` | `brd-host wait` or `run --max` passed its `--max`; the run goes on, and nothing was cancelled. | `brd-host wait <host> <run>` again. A command that itself exits 124 has no `still_running` line. |
+| 124 with `still_running` | `brd-host wait` or `run --max` passed its `--max`; the run goes on, and nothing was cancelled. | `brd-host wait <host> <run> --max 4h` in the background, else `brd-host wait <host> <run>` again. A command that itself exits 124 has no `still_running` line. |
 | 130 | Ctrl+C before the command, or a second Ctrl+C. | Before the command, nothing ran. After a second Ctrl+C, the run goes on: `brd-host follow <host> <run>` shows its end. |
 | 255 with `light_timeout` | The command of a run that is not heavy ran for 2 hours: the host interrupted it and gave its slot back. | Run it again with `--heavy` only if it needs that long. |
 | 255 with `unknown_run` | The run started and is gone on the host. Whether its command ran is unknown. | Never rerun it locally on your own. Tell the user. |
@@ -260,7 +270,8 @@ then. Read it before you guess why heavy runs wait; an agent without the feature
 ## Wait for a run
 
 `brd-host wait <host> <run> [--max <duration>]` waits for the end of a run in one call of at most `--max` (9 min by
-default, `90s`, `9m`, `1h30m`), under the timeout of your tool. Run it in the checkout of the run.
+default, `90s`, `9m`, `1h30m`, up to `24h`): under the timeout of your tool in the foreground, or `4h` as one command in
+the background. Run it in the checkout of the run.
 
 - While it waits it says only one line per change of the state of the run, with the time: `brd-host: 14:02:11 run <run>
   waits for the heavy turn of studio, 1 run ahead: …`, `… checks out its commit and prepares on studio`, `… runs its
@@ -275,6 +286,11 @@ default, `90s`, `9m`, `1h30m`), under the timeout of your tool. Run it in the ch
 - A `wait` after the end answers again at once from what the first one wrote. While the `run` of the run still goes on
   in the background, that process finishes it, and a `wait` says `still_running` until it did.
 - Ctrl+C, SIGTERM or SIGHUP leaves a wait (130), and the run goes on.
+- In the background a wait needs no terminal and reads no stdin: it says the same lines, one per change of the state,
+  a few in an hour of a queue, then the summary, and exits with the exit code of the command, which is when the
+  harness wakes the agent. Read its output only then. One background wait per run is enough: a second one of the same
+  checkout only waits for the first to finish the run. A background wait that its harness stopped (130) leaves the
+  run going: start another one.
 
 ## A lost link, follow and cancel
 

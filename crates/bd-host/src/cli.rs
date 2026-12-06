@@ -73,8 +73,9 @@ enum Command {
   Wait {
     alias: String,
     run: String,
-    /// How long to wait for the end of the run, such as `90s`, `9m` or `1h` (default 9m): under the limit of a call of
-    /// the tool of an agent. The fetch after the end is not part of it
+    /// How long to wait for the end of the run, such as `90s`, `9m` or `4h` (default 9m): under the limit of a call of
+    /// the tool of an agent, or a long one for a wait in the background, which says the same lines and ends with the exit
+    /// of the command. The fetch after the end is not part of it
     #[arg(long, value_name = "DURATION", value_parser = parse_max)]
     max: Option<Duration>,
   },

@@ -1115,6 +1115,63 @@ fn run_max_leaves_a_run_going_and_a_wait_ends_it() {
   assert!(text(&waited.stderr).contains("\nstarted\n"), "{}", text(&waited.stderr));
 }
 
+/// `brd-host wait <alias> <run> --max 4h` as a harness runs it in the background: no stdin, no terminal, its stdout
+/// and stderr into one file. A SIGHUP of the harness leaves it with 130 and the run goes on; the next one says only the
+/// state of the run while it waits, then the summary, and exits with the exit code of the command
+#[test]
+fn a_wait_in_the_background_says_only_its_states_and_its_summary_and_exits_with_the_command() {
+  let world = World::new();
+  let _agent = world.serve();
+  // the start in the foreground leaves the run going past its --max, as an agent's first call does
+  let mut held = start_a_held_run(&world, &["--head", "--max", "1s"], "echo started", "echo done; exit 4");
+  assert_eq!(held.client.wait().expect("the run of the client").code(), Some(124), "serve: {}", world.serve_log());
+  let listed: Value = serde_json::from_slice(&world.bd_host(&["runs", ALIAS, "--json"]).stdout).expect("JSON");
+  let id = listed["runs"][0]["run"].as_str().expect("the run").to_owned();
+  let in_background = |name: &str| {
+    let path = world.home.path().join(name);
+    let file = fs::File::create(&path).expect("the output file");
+    let child = world
+      .command()
+      .args(["wait", ALIAS, &id, "--max", "4h"])
+      .stdout(file.try_clone().expect("the file again"))
+      .stderr(file)
+      .spawn()
+      .expect("a wait");
+    (child, path)
+  };
+  let running = format!(" run {id} runs its command on {ALIAS}\n");
+
+  let (mut first, said) = in_background("wait-1.txt");
+  wait_until("the state of the run", || fs::read_to_string(&said).unwrap_or_default().contains(&running));
+  assert!(Command::new("kill").args(["-HUP", &first.id().to_string()]).status().expect("kill").success());
+  assert_eq!(first.wait().expect("the wait ended").code(), Some(130), "{}", fs::read_to_string(&said).unwrap_or_default());
+  assert!(
+    fs::read_to_string(&said)
+      .unwrap_or_default()
+      .contains(&format!("brd-host: interrupted: Ctrl+C, SIGTERM or SIGHUP left the wait of the run {id}")),
+    "{}",
+    fs::read_to_string(&said).unwrap_or_default()
+  );
+  let listed: Value = serde_json::from_slice(&world.bd_host(&["runs", ALIAS, "--json"]).stdout).expect("JSON");
+  assert_eq!(listed["runs"][0]["exit"], Value::Null, "the run goes on: {listed}");
+
+  let (mut second, said) = in_background("wait-2.txt");
+  wait_until("the state of the run", || fs::read_to_string(&said).unwrap_or_default().contains(&running));
+  fs::remove_file(&held.hold).expect("the hold goes");
+  assert_eq!(second.wait().expect("the wait ended").code(), Some(4), "serve: {}", world.serve_log());
+  let said = fs::read_to_string(&said).expect("the output");
+  let (states, summary) = said
+    .split_once(&format!("brd-host: run {id} on {ALIAS} exited with 4 after "))
+    .unwrap_or_else(|| panic!("the summary: {said}"));
+  for line in states.lines() {
+    assert!(
+      line.starts_with("brd-host: ") && line.contains(&format!(" run {id} ")),
+      "before the summary only the states of the run: {line:?} of {said}"
+    );
+  }
+  assert!(summary.contains("brd-host: the output of the run: ") && summary.contains("\nstarted\ndone\n"), "{said}");
+}
+
 /// A set of hosts: `set` writes it, prints it, and refuses the alias of a host file as its name; a run to its name says
 /// its plan, goes to the member that ranks first and names it in its report; a wait to the name of the set goes to the
 /// member that took the run by `<run>.host` of the checkout; `--exclusive` names one host and refuses with a set

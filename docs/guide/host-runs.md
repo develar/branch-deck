@@ -333,7 +333,8 @@ instead of the terminal. `brd-host wait studio <run> [--max 9m]`, in the checkou
 output into `<git dir>/branch-deck/host/runs/<run>.log` (in a lease of Branch Deck `notes.local/brd-host/<run>.log`,
 in the pool directory), and ends with a summary and the last 30 lines of the output.
 Past `--max` it exits 124 and the run goes on; the next `wait` goes on waiting. A `wait` after the end answers again
-from what the first one wrote.
+from what the first one wrote. A coding agent whose harness runs a command in the background and wakes it at its exit
+starts one `brd-host wait studio <run> --max 4h` there instead of a wait of 9 min after another.
 
 ## The slots
 

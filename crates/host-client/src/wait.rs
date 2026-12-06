@@ -18,7 +18,11 @@
 //!    byte, before the forget cuts the log on the host; the files that the record asks for; the changes applied; the
 //!    end file; the forget. A checkout without the record of the run takes no file and forgets nothing.
 //!
-//! Ctrl+C, SIGTERM or SIGHUP leaves a wait with 130, and the run goes on
+//! Ctrl+C, SIGTERM or SIGHUP leaves a wait with 130, and the run goes on.
+//!
+//! A wait needs no terminal: it reads no stdin and says a line only at each change of the state of its run, so an agent
+//! whose harness runs a command in the background and wakes it at its exit waits once, with a long `--max` such as 4h,
+//! and gets the summary and the exit of the command at that exit
 
 use crate::fetch::Local;
 use crate::git::Checkout;
@@ -209,7 +213,7 @@ impl Client<'_> {
           (Some(state), None) => Refusal::new(
             Code::StillRunning,
             format!(
-              "the run {run} goes on on {alias} after a wait of {waited}, and {}; nothing was cancelled: `brd-host wait {alias} {run}` waits again",
+              "the run {run} goes on on {alias} after a wait of {waited}, and {}; nothing was cancelled: `brd-host wait {alias} {run}` waits again, best once with `--max 4h` as a command in the background where the harness of the agent runs one",
               state.doing()
             ),
           ),

@@ -1704,7 +1704,8 @@ file MUST refuse with `usage` and name its members.
 
 `brd-host wait <alias> <run> [--max <duration>]` MUST wait for the end of a run of the host for at most `--max`, 9 min
 by default, under the 10 min after which the tool of an agent ends a call. It MUST run in the checkout of the run, whose
-record says which files come back, and its stdout MUST stay empty.
+record says which files come back, and its stdout MUST stay empty. A wait in the background with a long `--max`, such
+as `4h`, MUST behave the same without a terminal or stdin.
 
 #### Scenario: The synopsis of wait
 - **WHEN** a caller runs `brd-host wait`
@@ -1716,6 +1717,14 @@ record says which files come back, and its stdout MUST stay empty.
 ```sh
 brd-host wait <alias> <run> [--max <duration>]
 ```
+
+#### Scenario: A wait in the background
+- **WHEN** a harness runs `brd-host wait <alias> <run> --max 4h` in the background, without stdin and with its stdout
+  and stderr in one file, and the run ends within it
+- **THEN** the file holds only the lines of the states of the run before the summary, and the wait exits with the exit
+  code of the command
+- **AND** a SIGHUP of the harness before the end leaves the wait with 130, and the run goes on
+  [@test] crates/bd-host/tests/cli.rs (`a_wait_in_the_background_says_only_its_states_and_its_summary_and_exits_with_the_command`)
 
 ### Requirement: wait: wait says each state of the run as it changes
 
