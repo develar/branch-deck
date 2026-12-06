@@ -203,3 +203,18 @@ fn the_first_look_comes_before_the_watcher_so_a_write_while_it_starts_is_a_chang
   started.unwrap();
   assert_eq!(fingerprints.look(), 0b1, "the write while the watcher started");
 }
+
+/// A watcher whose directory went before it started (the deletion of a repository's app data ahead of a watch thread that
+/// a loaded machine started late) is refused by the system and is no warning; the refusal of a directory that is there
+/// is one
+#[test]
+fn a_watcher_whose_directory_went_before_it_started_is_no_warning() {
+  let dir = tempfile::tempdir().unwrap();
+  let gone = dir.path().join("gone");
+  assert!(
+    crate::dir_watch::start_watcher(&gone, |_: notify::Result<Event>| {}).is_err(),
+    "the system watches no missing directory"
+  );
+  assert!(!crate::dir_watch::refusal_is_warning(&gone));
+  assert!(crate::dir_watch::refusal_is_warning(dir.path()));
+}

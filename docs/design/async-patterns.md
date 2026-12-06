@@ -243,7 +243,10 @@ watches):
    opened a settings writer took 17 to 113 s, and a window that followed a prefix waited more than 20 s: the move of
    its channel stopped the watch of the session it left and started the one of the new session under the lock of the
    watches. A `dir_watch::Watch` starts its watcher on a thread of its own and stops it there once dropped; as an
-   event is a hint, a watcher that starts late loses nothing that the looks do not find.
+   event is a hint, a watcher that starts late loses nothing that the looks do not find. A watch dropped before its
+   thread ran starts none, and a watcher whose directory went before it started (the app data of a repository the
+   test server deleted, ahead of a thread a load of 100 started late) is a debug line, not a warning: nothing is there
+   to watch.
 
 A test of a watch says which path it tests: the guarantee with a watch that tells nothing (`WatchConfig { events:
 false }`, looks every 50 ms), the reaction to an event with events it gives itself (no look, no event of the system),

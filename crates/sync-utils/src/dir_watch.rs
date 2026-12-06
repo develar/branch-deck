@@ -29,7 +29,7 @@ use notify::{Event, EventHandler, EventKind, RecommendedWatcher, RecursiveMode, 
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
-use tracing::warn;
+use tracing::{debug, warn};
 
 /// How often a waiter on a watch looks again without an event. A look of the operations registry with its stamp and
 /// journal that reads the registry too (a read of `operations.json` with three records, then two stats; since
@@ -178,7 +178,9 @@ pub struct Watch {
 
 /// The non-recursive watch of `dir`, which gives each event to `handler`. The directory is made when missing before this
 /// returns; the watcher starts on the thread of the watch, and a watch that the system refused is logged there and
-/// drops `handler` (a channel it sends to ends), which the looks of the waiter stand in for. For a waiter that reads
+/// drops `handler` (a channel it sends to ends), which the looks of the waiter stand in for. A watch dropped before its
+/// thread ran starts no watcher, and one whose directory went before its watcher started (the deletion of what it
+/// watched, ahead of a thread that a loaded machine started late) is no warning (`refusal_is_warning`). For a waiter that reads
 /// what it watches at each look (`TableWake` reads its table): one that compares the stat of files has its
 /// `Fingerprints` only from `watch_from`, which takes them before it starts the watcher
 pub fn watch(dir: &Path, handler: impl EventHandler) -> Watch {
@@ -189,13 +191,20 @@ pub fn watch(dir: &Path, handler: impl EventHandler) -> Watch {
   let (stop, stopped) = std::sync::mpsc::channel::<()>();
   let watched = dir.to_path_buf();
   let started = std::thread::Builder::new().name("dir-watch".to_owned()).spawn(in_current_span(move || {
+    // the watch ended before this thread ran: nothing to start, and its directory may be gone with it
+    if matches!(stopped.try_recv(), Err(std::sync::mpsc::TryRecvError::Disconnected)) {
+      return;
+    }
     match start_watcher(&watched, handler) {
       // the end of the watch: its sender went
       Ok(watcher) => {
         let _ = stopped.recv();
         drop(watcher);
       }
-      Err(error) => warn!(dir = %watched.display(), %error, "cannot watch the directory: the looks of its waiter stand in for the events"),
+      Err(error) if refusal_is_warning(&watched) => {
+        warn!(dir = %watched.display(), %error, "cannot watch the directory: the looks of its waiter stand in for the events");
+      }
+      Err(error) => debug!(dir = %watched.display(), %error, "the directory to watch went before its watcher started"),
     }
   }));
   match started {
@@ -207,8 +216,14 @@ pub fn watch(dir: &Path, handler: impl EventHandler) -> Watch {
   }
 }
 
+/// Whether the refusal of a watcher of `dir` is a warning: not when the directory is gone, which nothing can watch and
+/// whose waiter the looks serve as before, as the deletion of a repository's files ahead of a late watcher thread
+pub(crate) fn refusal_is_warning(dir: &Path) -> bool {
+  dir.symlink_metadata().is_ok()
+}
+
 /// The watcher of the system on `dir`, started on this thread, which waits for the daemon of the system
-fn start_watcher(dir: &Path, handler: impl EventHandler) -> notify::Result<RecommendedWatcher> {
+pub(crate) fn start_watcher(dir: &Path, handler: impl EventHandler) -> notify::Result<RecommendedWatcher> {
   let mut watcher = notify::recommended_watcher(handler)?;
   watcher.watch(dir, RecursiveMode::NonRecursive)?;
   Ok(watcher)
