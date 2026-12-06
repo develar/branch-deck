@@ -103,6 +103,9 @@ machine.
   wait`), which the SIGINT ends at once; a test of the code `130` alone runs no trap at all and becomes its program
   (`echo started; exec sleep 60`), which a SIGINT ends whenever it comes. `trap 'exit 130' INT; echo started; sleep
   60` lost its SIGINT under a load of 150 (`bd-host::cli`): the fork for `sleep` took it as the trap before its `exec`.
+  A trap never `exec`s the program a test waits on: bash 3.2 may run a trap with SIGINT blocked, the program keeps the
+  mask through the `exec`, and no SIGINT ever reaches it (`trap "exec sleep 600" INT`: 3 runs in 50 under a load of
+  140, ended only by the SIGKILL of the grace time); the trap notes the SIGINT and the loop `exec`s after it.
 - **The end that a test asserts is the only one that can come**: a test that X ends Y (a kill at a timeout, a cancel,
   a close, a deletion beside a stream) makes Y unable to end by itself before the limit of the test, and asserts the
   outcome: a fake that sleeps two minutes against a limit of one (`HANG` of `crates/sync-utils/src/child_process_test.rs`,

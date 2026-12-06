@@ -60,14 +60,19 @@ fn a_process_that_started_as_the_sigint_came_gets_it_again_and_the_run_ends_with
 }
 
 /// A process of the group that got the SIGINT of a cancel and then started another program never saw it in that
-/// program: here the trap of an inner shell starts `sleep` in its own process, as a fork of a shell that got the SIGINT
-/// before its `exec` runs its program after it, which a loaded host delays past the first look. It gets SIGINT again at
-/// the next look, so the run ends long before the grace time and without SIGKILL
+/// program: here an inner shell whose trap notes the SIGINT starts `sleep` in its own process, as a fork of a shell
+/// that got the SIGINT before its `exec` runs its program after it, which a loaded host delays past the first look. It
+/// gets SIGINT again at the next look, so the run ends long before the grace time and without SIGKILL. The `exec` runs
+/// after the trap: bash 3.2 of macOS may run a trap with SIGINT blocked, and a program that the trap `exec`s keeps that
+/// mask, so no SIGINT ever reaches it (3 of 50 under a load of 140 on 18 cores) and only the SIGKILL ends it
 #[test]
 fn a_process_that_started_a_program_after_the_sigint_reached_it_gets_it_again_and_the_run_ends_without_the_grace() {
   let world = World::new(1, &[]);
   let agent = world.serve();
-  agent.start(world.spec("2-3", &format!("trap 'echo trapped; exit 7' INT; sh -c 'trap \"exec sleep 600\" INT; echo ready; {LOOP}'")));
+  agent.start(world.spec(
+    "2-3",
+    "trap 'echo trapped; exit 7' INT; sh -c 'trap \"got=1\" INT; echo ready; i=0; while [ $i -lt 600 ]; do [ -n \"$got\" ] && exec sleep 600; sleep 0.1; i=$((i + 1)); done'",
+  ));
   agent.follow_until("2-3", "ready");
   // the inner shell started more than a second before the SIGINT, so it is no newcomer at the first look
   std::thread::sleep(std::time::Duration::from_millis(1500));
