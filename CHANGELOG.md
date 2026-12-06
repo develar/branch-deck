@@ -1,5 +1,27 @@
 # Changelog
 
+## [1.40.0](https://github.com/develar/branch-deck/compare/v1.39.1...v1.40.0) (2026-12-06)
+
+
+### Features
+
+* **bd-host:** a run id alone names its host and its checkout, and status is runs ([6218c73](https://github.com/develar/branch-deck/commit/6218c73041bf71c24c683bd78022058953afb235))
+* **bd-host:** an agent waits for a long run with one brd-host wait in the background ([2dfd8a6](https://github.com/develar/branch-deck/commit/2dfd8a6a80a1e4c0920a04131870c575fc5d03f9))
+* **bd-host:** run --max-queue refuses at once a run that its host would start later than the bound ([4d3c1f0](https://github.com/develar/branch-deck/commit/4d3c1f0bfa4706ade526915239aa8f10e830a467))
+* **brd:** brd fixup commits the staged change as the fixup of an older commit, and brd takes a revision ([8bd8aba](https://github.com/develar/branch-deck/commit/8bd8abaf07c289a1a28578a88cd9429e6f26d7ad))
+* **brd:** brd fold, squash and drop rewrite the unlanded commits of a lease on its detached HEAD ([bf3e58b](https://github.com/develar/branch-deck/commit/bf3e58b850950420f251bb26368e42fbbb5c9459))
+* **brd:** brd notes names where the notes of a session go, those of its lease or of a holder without one ([0c6e075](https://github.com/develar/branch-deck/commit/0c6e0758f6ec8da5d330b73f76cb581528b4d2fc))
+
+
+### Bug Fixes
+
+* **bd:** the frontmatter of the skill is YAML a strict parser reads, its description a quoted string ([5971074](https://github.com/develar/branch-deck/commit/5971074ba23081bbbbb23238075e4a5cf2ddc1c0)), closes [#287](https://github.com/develar/branch-deck/issues/287)
+* **brd-host:** the test of a program started after the SIGINT execs it after the trap, as bash 3.2 may run a trap with SIGINT blocked ([df853eb](https://github.com/develar/branch-deck/commit/df853eb03c5333846e5e82d47acf941ea1e7e894))
+* **brd:** a return of a gone lease id names the lease, unchecked_tree runs the last check again, lease status --brief, and the skill says to parse stdout alone ([ecce49c](https://github.com/develar/branch-deck/commit/ecce49c3cc274a41a4d394e9e309afa784eb46f7))
+* **next-step:** a stale readiness the rows don't read holds no action back, since nothing asks it ([18c3d12](https://github.com/develar/branch-deck/commit/18c3d127c2c41948fd14bea1617cb1822434b5ab))
+* **next-step:** once Patronus answers again, a readiness kept of the same ask is fresh, so its Safe Push no longer waits for an ask nobody makes ([626b1d0](https://github.com/develar/branch-deck/commit/626b1d0e6eb0949d7cec963e9d2551d3bb693e35))
+* **sync-utils:** a watcher whose directory went before its thread started it is no warning, and a dropped watch starts none ([2a0a0f3](https://github.com/develar/branch-deck/commit/2a0a0f3fb09f412413d4f35a2c2dc8536f0f5598))
+
 ## [1.39.1](https://github.com/develar/branch-deck/compare/v1.39.0...v1.39.1) (2026-12-05)
 
 
