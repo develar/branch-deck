@@ -420,6 +420,7 @@ and the patch of a run MUST go to `notes.local/brd-host/` instead, in the pool d
 | Client | `~/.config/brd-host/hosts/<alias>.json` | `{"alias", "fingerprint", "port", "hostname", "addresses", "repo"}` |
 | Client | `~/.config/brd-host/sets/<name>.json` | A set of hosts (`brd-host set`): `{"name", "members": [{"alias", "idle_only"}]}`, `idle_only` left out when false |
 | Client | `~/.config/brd-host/bases/<alias>/<affinity>` | The commit of the base of this affinity on that host after the last base sync |
+| Client | `~/.config/brd-host/runs/<run>.json` | Where a run went: `{"alias", "checkout"}`, the host that took it and the root of the checkout that started it, written before its start and kept 7 days |
 | Agent | `~/.config/brd-host/agent/identity.crt`, `identity.key` | The certificate and the key of the agent |
 | Agent | `~/.config/brd-host/agent/clients` | The allow list: one `<64 hex> <name>` line per client |
 | Agent | `~/.cache/brd-host/runs/<run>/` | `spec.json`, `events.log`, `exit.json` (the end, its phases, `lost` and `cancelled`), `supervisor.log`, `outputs/`, `changes.patch`, `queue.json` (the place and the wait of a heavy run in the queue of the heavy turn), `slot.json` (the slot of the run and how its lend chose it), `pack.json` and `fetched.json` (the bytes of its packs and of its fetches), `admitted` (a run of `admit_now` that its supervisor admitted) |
@@ -1594,10 +1595,10 @@ forget or the hourly cleanup.
 
 ### Requirement: follow, cancel, fetch, forget, runs: runs lists the runs that the agent keeps
 
-`brd-host runs <alias> [--json]` MUST list the runs that the agent keeps, the finished and forgotten ones too, each
+`brd-host runs [<alias>] [--json]`, also `brd-host status`, MUST list the runs that the agent keeps, the finished and forgotten ones too, each
 with its state, its start, its affinity, commit, command and the steps of 0.1 s or more, and for a finished run its
 exit and how long it took, or the refusal that ended it, then the heavy turn of the host. An agent without the feature
-`heavy` has no heavy turn to list.
+`heavy` has no heavy turn to list. Without an alias it MUST list every host of the client, each after a line `<alias>:`.
 
 #### Scenario: The runs of a host
 - **WHEN** `brd-host runs <alias>` runs while a run goes on
@@ -1665,6 +1666,13 @@ exit and how long it took, or the refusal that ended it, then the heavy turn of 
   [@test] crates/lease-pool/src/host_turn_test.rs (`a_run_of_a_class_names_its_class_on_its_entry`, `the_queue_takes_turns_between_groups_and_each_group_keeps_its_order`)
   [@test] crates/host-agent/tests/serve/heavy.rs (`the_heavy_queue_takes_turns_between_the_groups_of_its_runs`)
 
+#### Scenario: runs without an alias
+- **WHEN** `brd-host runs` or `brd-host status` runs without an alias
+- **THEN** it lists the runs of every host of the client, each host after a line `<alias>:`, and with `--json` one
+  object `{"schema", "hosts": [{"alias", "report": {"runs", "heavy"}}]}`, a host that did not answer with its `refusal`
+  [@test] crates/bd-host/tests/cli.rs (`a_run_id_alone_finds_its_host_and_its_checkout_from_anywhere`)
+  [@test] crates/bd-host/src/cli_test.rs (`a_run_names_its_host_without_an_alias_and_status_is_runs`)
+
 ### Requirement: follow, cancel, fetch, forget, runs: runs names the repository and the slot of each run
 
 `RunInfo` of `brd-host runs --json` MUST name the repository of the run with `~/` expanded, as the history line and
@@ -1722,11 +1730,33 @@ file MUST refuse with `usage` and name its members.
   [@test] crates/host-client/src/choose_test.rs (`a_busy_member_that_takes_runs_only_at_once_sends_the_run_to_the_next_one`)
   [@test] crates/bd-host/tests/cli.rs (`a_run_to_a_set_of_hosts_says_its_plan_and_a_wait_to_the_set_goes_to_its_member`)
 
+### Requirement: follow, cancel, fetch, forget, runs: A run id names its host and its checkout
+
+`wait`, `follow`, `cancel`, `withdraw`, `fetch` and `forget` MUST take the run without an alias: the host that
+`<run>.host` of its checkout names, else `runs/<run>.json` of the client, else the one host of the client, else
+`usage`. They MUST act in the checkout of the run when the working directory does not know it. A host without a run
+MUST refuse with `usage`.
+
+#### Scenario: A wait from outside the checkout of the run
+- **WHEN** `brd-host wait <run>` runs in a directory outside every checkout after a run of this client
+- **THEN** it says `brd-host: the run <run> is of the checkout <root>, so this wait finishes it there`, waits on the
+  host of the run, finishes the run in that checkout and exits with the exit code of its command
+- **AND** `brd-host follow <alias>` without a run refuses with `usage` (2): `<alias> is a host, not a run: …; the runs
+  of this checkout without an end: <run> on <alias>`
+  [@test] crates/bd-host/tests/cli.rs (`a_run_id_alone_finds_its_host_and_its_checkout_from_anywhere`)
+
+#### Scenario: A run without an alias and without a note
+- **WHEN** a run without an alias is named neither by its checkout nor by the client
+- **THEN** the one host file of the client is its host, and with several the command refuses with `usage` and names
+  them: `neither this checkout nor this client knows the host of the run <run>: name it, `brd-host <command> <alias>
+  <run>` with one of …`
+  [@test] crates/host-client/src/choose_test.rs (`a_run_without_an_alias_goes_to_its_noted_host_else_the_one_host`)
+
 ### Requirement: wait: The command line of wait
 
-`brd-host wait <alias> <run> [--max <duration>]` MUST wait for the end of a run of the host for at most `--max`, 9 min
-by default, under the 10 min after which the tool of an agent ends a call. It MUST run in the checkout of the run, whose
-record says which files come back, and its stdout MUST stay empty. A wait in the background with a long `--max`, such
+`brd-host wait [<alias>] <run> [--max <duration>]` MUST wait for the end of a run of the host for at most `--max`, 9 min
+by default, under the 10 min after which the tool of an agent ends a call. It MUST finish the run in the checkout that
+started it, whose record says which files come back, and its stdout MUST stay empty. A wait in the background with a long `--max`, such
 as `4h`, MUST behave the same without a terminal or stdin.
 
 #### Scenario: The synopsis of wait
@@ -1737,7 +1767,7 @@ as `4h`, MUST behave the same without a terminal or stdin.
   [@test] crates/bd-host/src/cli_test.rs (`max_takes_seconds_minutes_and_hours_and_refuses_the_rest`)
 
 ```sh
-brd-host wait <alias> <run> [--max <duration>]
+brd-host wait [<alias>] <run> [--max <duration>]
 ```
 
 #### Scenario: A wait in the background

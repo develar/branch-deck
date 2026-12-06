@@ -26,7 +26,7 @@ use std::time::Duration;
 use tokio::time::{Instant, sleep};
 
 /// How long the records and the patches stay in the git directory of a checkout
-const KEEP: Duration = Duration::from_hours(7 * 24);
+pub(crate) const KEEP: Duration = Duration::from_hours(7 * 24);
 
 /// What the client asked of a run
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

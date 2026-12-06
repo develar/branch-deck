@@ -320,7 +320,9 @@ heavy runs went first, a long `slot` that every slot was busy, a long `prepare` 
 | 255 | The link broke after the start, or a fetch failed. | The run goes on: `brd-host follow studio <run>`. |
 
 The first Ctrl+C cancels the run on the host and shows the output to its end. `brd-host follow`, `wait`, `cancel`,
-`fetch` and `forget` take the run id. The host keeps an ended run for 24 h.
+`fetch` and `forget` take the run id, with or without the host: `brd-host wait <run>` finds the host and the checkout
+of a run of this Mac from any directory. `brd-host status` is `brd-host runs`, which without a host lists every host.
+The host keeps an ended run for 24 h.
 
 A return of a lease of Branch Deck cancels each run of the lease that has no end, on its host, before it frees the
 slot: no client follows the run after the return. `brd lease return` names these runs in `cancelled_runs`, and a run of

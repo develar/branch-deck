@@ -28,6 +28,7 @@ use host_link::heavy::script_in;
 use host_link::proto::{Estimate, EstimateAsk, Reply, Request, feature, is_run_id};
 use host_link::refusal::{Code, Reached, Refusal};
 use std::fmt::Write as _;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 use tokio::time::timeout;
 
@@ -36,6 +37,15 @@ pub(crate) const ESTIMATE_WAIT: Duration = Duration::from_secs(3);
 
 /// What a run of an unknown length before the run weighs in the rank
 const UNKNOWN_RUN_MS: u64 = 10 * 60 * 1000;
+
+/// The host and the checkout of a run of a command line (`Client::place_of_run`)
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RunPlace {
+  /// The alias of the host file of the host that took the run
+  pub alias: String,
+  /// The root of the checkout whose records finish the run; `None` outside a checkout, or when the caller asked for none
+  pub checkout: Option<PathBuf>,
+}
 
 /// What a member of a set told of a run
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -94,9 +104,7 @@ fn rank_ms(estimate: &Estimate, longest: u64) -> u64 {
 /// When the run would start by an estimate: its start, and 10 min for each run of an unknown length before it, as the
 /// rank counts them
 fn start_ms(estimate: &Estimate) -> u64 {
-  estimate
-    .start_in_ms
-    .saturating_add(u64::from(estimate.unknown_ahead).saturating_mul(UNKNOWN_RUN_MS))
+  estimate.start_in_ms.saturating_add(u64::from(estimate.unknown_ahead).saturating_mul(UNKNOWN_RUN_MS))
 }
 
 /// Whether an estimate starts the run later than `max` of `--max-queue`
@@ -195,7 +203,9 @@ impl Client<'_> {
         Ok(())
       }
       Answer::Missing(why) => {
-        (self.say)(&format!("brd-host: --max-queue: no estimate of {alias} ({why}), so the run goes into its queue without the bound"));
+        (self.say)(&format!(
+          "brd-host: --max-queue: no estimate of {alias} ({why}), so the run goes into its queue without the bound"
+        ));
         Ok(())
       }
     }
@@ -204,28 +214,86 @@ impl Client<'_> {
   /// The alias of the host of the run `run` for the name `name` of a command line (`wait`, `cancel`, `follow`, `fetch`,
   /// `forget`): `name` itself when it has a host file, else the member of the set `name` that `<run>.host` of the
   /// checkout of `dir` names (`crate::record`). A set without that file refuses with `usage` and names the members
-  pub fn host_of_run(&self, name: &str, run: &str, dir: Option<&std::path::Path>) -> Result<String, Refusal> {
-    let Some(set) = self.config.set_of(name)? else {
-      return Ok(name.to_owned());
-    };
+  pub fn host_of_run(&self, name: &str, run: &str, dir: Option<&Path>) -> Result<String, Refusal> {
+    Ok(self.place_of_run(Some(name), run, dir, "wait", false)?.alias)
+  }
+
+  /// The host and the checkout of the run `run` of `brd-host <command> [<name>] <run>` in the working directory `dir`
+  /// (openspec/specs/cli/host/spec.md, "The host and the checkout of a run"):
+  ///
+  /// - **The checkout**, with `checkout` or a set: the checkout of `dir` when it has the record or the host of the run,
+  ///   else the one that `runs/<run>.json` of the client names when that one has them (`RunOrigin`), else the checkout
+  ///   of `dir`; `None` outside one.
+  /// - **The host**: a host file of `name`; for a set the member that the checkout names, else the client; without
+  ///   `name` the host that the checkout names, else the client, else the one host file of the client. Else `usage`,
+  ///   naming the hosts. A `run` that names a host or a set, without `name`, is a command line without its run: `usage`,
+  ///   naming the runs of the checkout without an end
+  pub fn place_of_run(&self, name: Option<&str>, run: &str, dir: Option<&Path>, command: &str, checkout: bool) -> Result<RunPlace, Refusal> {
+    let set = name.map(|name| self.config.set_of(name)).transpose()?.flatten();
+    if name.is_some() && set.is_none() && !checkout {
+      return Ok(RunPlace {
+        alias: name.unwrap_or_default().to_owned(),
+        checkout: None,
+      });
+    }
+    let here = dir.and_then(|dir| Checkout::open(&self.git, dir).ok());
+    let files_of = |checkout: &Checkout| RunFiles::existing(&checkout.runs_dir());
+    if name.is_none() && (self.config.host_path(run).exists() || self.config.set_of(run)?.is_some()) {
+      let unfinished = here.as_ref().and_then(files_of).and_then(|files| files.unfinished().ok()).unwrap_or_default();
+      let runs: Vec<String> = unfinished.iter().map(|(run, alias)| format!("{run} on {alias}")).collect();
+      let known = if runs.is_empty() {
+        format!("this checkout waits for the end of no run: `brd-host runs {run}` lists the runs of the host")
+      } else {
+        format!("the runs of this checkout without an end: {}", runs.join(", "))
+      };
+      return Err(Refusal::new(
+        Code::Usage,
+        format!("{run} is a host, not a run: `brd-host {command} {run} <run>`, or `brd-host {command} <run>`; {known}"),
+      ));
+    }
     if !is_run_id(run) {
       return Err(Refusal::new(Code::Usage, format!("{run:?} cannot name a run")));
     }
-    let host = match dir {
-      Some(dir) => RunFiles::of(&Checkout::open(&self.git, dir)?)?.read_host(run)?,
-      None => None,
+    let origin = self.config.run_origin(run);
+    let knows = |checkout: &Checkout| files_of(checkout).is_some_and(|files| matches!(files.read(run), Ok(Some(_))) || matches!(files.read_host(run), Ok(Some(_))));
+    let of_origin = || {
+      let path = &origin.as_ref()?.checkout;
+      Checkout::open(&self.git, path).ok().filter(|checkout| knows(checkout))
     };
-    host.ok_or_else(|| {
-      let members: Vec<&str> = set.members.iter().map(|member| member.alias.as_str()).collect();
-      Refusal::new(
-        Code::Usage,
+    let checkout = match here {
+      Some(here) if knows(&here) => Some(here),
+      here => of_origin().or(here),
+    };
+    let named = checkout.as_ref().and_then(files_of).and_then(|files| files.read_host(run).ok().flatten());
+    let root = checkout.as_ref().map(|checkout| checkout.root().to_path_buf());
+    let alias = match (name, &set) {
+      (Some(name), None) => Some(name.to_owned()),
+      (Some(_), Some(set)) => named
+        .or_else(|| origin.as_ref().map(|origin| origin.alias.clone()))
+        .filter(|alias| set.members.iter().any(|member| member.alias == *alias)),
+      (None, _) => named.or_else(|| origin.as_ref().map(|origin| origin.alias.clone())).or_else(|| {
+        let aliases = self.config.aliases();
+        (aliases.len() == 1).then(|| aliases[0].clone())
+      }),
+    };
+    if let Some(alias) = alias {
+      return Ok(RunPlace { alias, checkout: root });
+    }
+    let message = match (name, set) {
+      (Some(name), Some(set)) => {
+        let members: Vec<&str> = set.members.iter().map(|member| member.alias.as_str()).collect();
         format!(
-          "{name} is a set of hosts ({}), and this checkout names no host of the run {run}: name its host, such as `brd-host wait {} {run}`",
+          "{name} is a set of hosts ({}), and this checkout names no host of the run {run}: name its host, such as `brd-host {command} {} {run}`",
           members.join(", "),
           members[0]
-        ),
-      )
-    })
+        )
+      }
+      _ => format!(
+        "neither this checkout nor this client knows the host of the run {run}: name it, `brd-host {command} <alias> {run}` with one of {}",
+        self.config.aliases().join(", ")
+      ),
+    };
+    Err(Refusal::new(Code::Usage, message))
   }
 
   /// Runs a command of the checkout on the member of `set` that ranks first by the estimates of its members, and on the

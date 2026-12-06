@@ -199,6 +199,8 @@ HEAD plus the local changes as one commit, as `brd-host run` does. The new run d
 ### The lines of a run
 
 - `brd-host: run <run> of <commit> on <host>` comes first. Keep the run id: `wait`, `follow`, `cancel` and `fetch` need it.
+  It is enough alone: `brd-host wait <run>` finds the host and the checkout of a run that this client started, from
+  any directory (see "The run id alone").
 - `brd-host: running in <slot> (slot <n>): load …, nice …, … open files, git <version>, …` comes right before the
   command.
 - `brd-host: phases: …` comes at the end. Read it before you guess where the time went.
@@ -278,7 +280,8 @@ then. Read it before you guess why heavy runs wait; an agent without the feature
 
 `brd-host wait <host> <run> [--max <duration>]` waits for the end of a run in one call of at most `--max` (9 min by
 default, `90s`, `9m`, `1h30m`, up to `24h`): under the timeout of your tool in the foreground, or `4h` as one command in
-the background. Run it in the checkout of the run.
+the background. It finishes the run in the checkout that started it, whatever the working directory, and says so
+when that is another one.
 
 - While it waits it says only one line per change of the state of the run, with the time: `brd-host: 14:02:11 run <run>
   waits for the heavy turn of studio, 1 run ahead: …`, `… checks out its commit and prepares on studio`, `… runs its
@@ -327,7 +330,16 @@ command that follows the run.
   run that nobody forgot with its files for a day.
 - `brd-host runs <host>` lists the runs that go on and the finished ones: `finished, exit N, started <time>, took
   <duration>`. `brd-host follow <host> <run>` of a finished run shows what the host keeps of its log and exits with its
-  exit code.
+  exit code. `brd-host runs` without a host, or `brd-host status`, lists every host, each after a line `<host>:`.
+
+### The run id alone
+
+`wait`, `follow`, `cancel`, `withdraw`, `fetch` and `forget` take `[<host>] <run>`: without the host, the run names
+it, by `<run>.host` of its checkout, else by `~/.config/brd-host/runs/<run>.json`, which `run` writes before each
+start (kept 7 days), else the one host of the client; with several hosts and no note, `usage` names them. `wait`,
+`withdraw` and `fetch` act in the checkout that started the run when the working directory is another checkout, such
+as the main checkout a shell went back to, or none. `brd-host follow <host>` without a run refuses with `usage` and
+names the runs of the checkout without an end.
 
 ## The host slots
 

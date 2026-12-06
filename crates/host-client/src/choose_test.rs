@@ -253,7 +253,7 @@ fn command() -> Vec<String> {
 const AFFINITY: &str = "checkout-0123456789ab";
 
 /// The request of a run of `command` from `checkout`
-fn request_of<'a>(checkout: &'a std::path::Path, command: &'a [String]) -> RunRequest<'a> {
+fn request_of<'a>(checkout: &'a Path, command: &'a [String]) -> RunRequest<'a> {
   RunRequest {
     checkout,
     repo: None,
@@ -273,7 +273,7 @@ async fn run_on(hosts: &Hosts, options: RunOptions) -> ((String, Result<RunOutco
 }
 
 /// `run_on` to `set` from the checkout `checkout`
-async fn run_in(hosts: &Hosts, set: &HostSet, checkout: &std::path::Path, options: RunOptions) -> ((String, Result<RunOutcome, RunFailure>), Vec<String>) {
+async fn run_in(hosts: &Hosts, set: &HostSet, checkout: &Path, options: RunOptions) -> ((String, Result<RunOutcome, RunFailure>), Vec<String>) {
   let said = Said::default();
   let say = |line: &str| said.push(line);
   let processes = FakeProcesses::default();
@@ -576,10 +576,58 @@ async fn max_queue_to_a_set_skips_the_members_past_it_and_refuses_when_none_is_l
   let failure = ran.expect_err("every member past the bound");
   assert_eq!((failure.refusal.code, failure.exit.code()), (Code::LongQueue, 75));
   assert!(
-    failure.refusal.message.starts_with("every member of the set any that may take it would start the run later than --max-queue 30m00s ("),
+    failure
+      .refusal
+      .message
+      .starts_with("every member of the set any that may take it would start the run later than --max-queue 30m00s ("),
     "{}",
     failure.refusal.message
   );
   assert!(said[0].ends_with("; no member may take it"), "{said:#?}");
   assert_eq!((starts(&set.others[0].requests()), starts(&set.setup.agent.requests())), (vec![], vec![]));
+}
+
+/// A run without an alias goes to the host that its checkout names, else the one that the client noted, else the one
+/// host of the client; with two hosts and no note it refuses with `usage` and names them. The note names the checkout
+/// of the run too, which a working directory outside it gets
+#[tokio::test(start_paused = true)]
+async fn a_run_without_an_alias_goes_to_its_noted_host_else_the_one_host() {
+  let hosts = hosts(member(Some(estimate(0, 0, Some(4))), false), Vec::new());
+  let processes = FakeProcesses::default();
+  let client = hosts.setup.client(&processes, &|_| {}, &calm);
+  let repo = hosts.setup.repo.path();
+  let place = |run: &str, dir: Option<&Path>| client.place_of_run(None, run, dir, "wait", true);
+  assert_eq!(place("1-2", Some(repo)).map(|place| place.alias), Ok(ALIAS.to_owned()), "the one host of the client");
+
+  let other = FakeAgent::start_on(
+    Arc::clone(&hosts.setup.agent.net),
+    &hosts.setup.config.identity().expect("the identity"),
+    estimating(),
+    Arc::new(script(member(None, false))),
+  );
+  hosts.setup.config.write_host(&host_file_of("local", &other, vec![other.address])).expect("a host file");
+  let refused = place("1-2", Some(repo)).expect_err("two hosts and no note");
+  assert_eq!(refused.code, Code::Usage);
+  assert_eq!(
+    refused.message,
+    "neither this checkout nor this client knows the host of the run 1-2: name it, `brd-host wait <alias> 1-2` with one of local, studio"
+  );
+
+  let origin = crate::config::RunOrigin {
+    alias: "local".to_owned(),
+    checkout: repo.to_path_buf(),
+  };
+  hosts.setup.config.write_run("1-3", &origin).expect("the note");
+  RunFiles::of(&Checkout::open(&client.git, repo).expect("the checkout"))
+    .expect("the files")
+    .write_host("1-3", "local")
+    .expect("the host");
+  let outside = tempfile::tempdir().expect("a directory");
+  let placed = place("1-3", Some(outside.path())).expect("the place of the run");
+  let root = Checkout::open(&client.git, repo).expect("the checkout").root().to_path_buf();
+  assert_eq!((placed.alias.as_str(), placed.checkout), ("local", Some(root)));
+  let any = client
+    .place_of_run(Some("any"), "1-3", Some(outside.path()), "wait", false)
+    .expect_err("local is no member of any");
+  assert_eq!(any.code, Code::Usage);
 }

@@ -1,6 +1,8 @@
 //! The files of the client in its directory, `~/.config/brd-host/` by default (openspec/specs/cli/host/spec.md, "The files"): the
 //! identity of the client, one host file per alias in `hosts/<alias>.json`, one set of hosts per name in
-//! `sets/<name>.json` (`brd-host set`), and the last base of each affinity in `bases/<alias>/<affinity>`. Each directory has the mode 0700 and each file 0600, written whole through a rename
+//! `sets/<name>.json` (`brd-host set`), the last base of each affinity in `bases/<alias>/<affinity>`, and where each run
+//! of the last 7 days went in `runs/<run>.json` (`RunOrigin`), by which `wait`, `follow` and the others find the host
+//! and the checkout of a run from its id alone. Each directory has the mode 0700 and each file 0600, written whole through a rename
 //! (`sync_utils::private_file`), so a reader never sees a part
 
 use crate::setup_hint;
@@ -49,6 +51,14 @@ pub struct SetMember {
   /// person works on, which keeps no queue (`RunSpec::admit_now`)
   #[serde(default, skip_serializing_if = "std::ops::Not::not")]
   pub idle_only: bool,
+}
+
+/// Where a run of this client went, `runs/<run>.json`: the alias of the host that took it, the member of a set too, and
+/// the root of the checkout that started it, whose records finish it
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunOrigin {
+  pub alias: String,
+  pub checkout: PathBuf,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -195,6 +205,42 @@ impl Config {
       return Ok(None);
     }
     self.read_set(name)
+  }
+
+  fn run_path(&self, run: &str) -> PathBuf {
+    self.dir.join("runs").join(format!("{run}.json"))
+  }
+
+  /// Notes where the run `run` went, before its start; the notes older than 7 days go first
+  pub fn write_run(&self, run: &str, origin: &RunOrigin) -> Result<(), Refusal> {
+    if !is_run_id(run) {
+      return Err(Refusal::new(Code::Usage, format!("{run:?} cannot name a run")));
+    }
+    let dir = self.dir.join("runs");
+    for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+      let old = entry
+        .metadata()
+        .and_then(|metadata| metadata.modified())
+        .ok()
+        .and_then(|modified| modified.elapsed().ok())
+        .is_some_and(|age| age >= crate::record::KEEP);
+      if old {
+        let _ = sync_utils::fs_retry::remove_file(entry.path());
+      }
+    }
+    let path = self.run_path(run);
+    let mut text = serde_json::to_string_pretty(origin).map_err(|error| Refusal::new(Code::Config, format!("cannot write {}: {error}", path.display())))?;
+    text.push('\n');
+    write_private(&path, &text)
+  }
+
+  /// Where the run `run` went, or `None` when this client noted nothing of it, or nothing that it can read
+  pub fn run_origin(&self, run: &str) -> Option<RunOrigin> {
+    if !is_run_id(run) {
+      return None;
+    }
+    let origin: RunOrigin = serde_json::from_str(&std::fs::read_to_string(self.run_path(run)).ok()?).ok()?;
+    check_alias(&origin.alias).is_ok().then_some(origin)
   }
 
   /// The file of the base that the last base sync of `affinity` sent to the host of `alias`

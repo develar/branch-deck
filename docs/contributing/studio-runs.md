@@ -33,8 +33,10 @@ brd-host run any --fetch notes.local -- zsh -c 'mkdir -p notes.local; cargo next
 brd-host run studio --exclusive -- <measurement>            # a measurement names its host: a set takes no --exclusive
 ```
 
-The rest of this page says `studio` where a fact is of the Studio (its 20 cores, its disk); `runs`, `slots`, `stats`
-and `disk` name one host, `wait`, `cancel`, `follow`, `fetch` and `forget` take `any` too and go to the member that took the run.
+The rest of this page says `studio` where a fact is of the Studio (its 20 cores, its disk); `slots` names one host,
+`runs` (also `status`), `stats` and `disk` without a host ask every host, and `wait`, `cancel`, `follow`, `withdraw`,
+`fetch` and `forget` take `any` too and go to the member that took the run, or the run id alone: `brd-host wait <run>`
+finds the host and the checkout of the run from any directory, also from the main checkout that a shell went back to.
 
 yonder of the IntelliJ monorepo did these runs until 2026-10-28, when brd-host took them over and yonderd was retired.
 

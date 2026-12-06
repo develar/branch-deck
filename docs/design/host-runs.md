@@ -749,6 +749,16 @@ waits for it the same way, so a run of minutes takes one call and a longer one a
 - **124 only for a host that answered**: past `--max` a wait exits 124 (`still_running`) and the run goes on. A host
   that answered no poll in the whole call is `timed_out` (255), so a host that is down never keeps an agent waiting
   call after call, and nothing is kept between the calls.
+- **The run id alone**: `run` notes where each run went, `~/.config/brd-host/runs/<run>.json` of the client (its
+  host and the root of its checkout, 7 days), beside `<run>.host` of the checkout, so `wait <run>` needs neither the
+  alias nor the working directory: a shell of a subagent goes back to the main checkout between calls, and a wait
+  there found no record of the run of its lease and fetched nothing. The checkout of the working directory comes
+  first when it knows the run, so a note never sends a wait to another checkout that a later lease reused; a note
+  counts only when the checkout that it names still has the record or the host of the run. In the 14 days before
+  2026-12-06 agents also typed `brd-host status` (9 times, clap suggested `stats`), `runs` without an alias (23) and
+  `follow <alias>` without a run (5): `status` is `runs`, `runs` without an alias lists every host, and one word that
+  names a host refuses with the runs of the checkout without an end. The note is the client's only, so the protocol
+  is unchanged.
 - **One wait in the background**: the bound serves a harness whose tool ends a call; a harness that runs a command in
   the background and wakes the agent at its exit (Claude Code `run_in_background`) needs none, and one `brd-host wait
   <alias> <run> --max 4h` there replaces the loop of calls. Until 2026-12-06 the skill asked for the loop in the

@@ -143,8 +143,36 @@ fn max_takes_seconds_minutes_and_hours_and_refuses_the_rest() {
   else {
     panic!("not a wait");
   };
-  assert_eq!((alias.as_str(), run.as_str(), max), ("studio", "1-2", Some(Duration::from_mins(5))));
+  assert_eq!((alias.as_deref(), run.as_str(), max), (Some("studio"), "1-2", Some(Duration::from_mins(5))));
   Cli::try_parse_from(["brd-host", "wait", "studio", "1-2", "--max", "10x"]).expect_err("no duration");
+}
+
+/// The alias of `wait`, `follow`, `cancel`, `withdraw`, `fetch` and `forget` may go: one word is the run. `runs` takes
+/// no alias, and `status` is `runs`
+#[test]
+fn a_run_names_its_host_without_an_alias_and_status_is_runs() {
+  let parsed = |argv: &[&str]| Cli::try_parse_from(argv).map(|cli| cli.command);
+  for command in ["wait", "follow", "cancel", "withdraw", "fetch", "forget"] {
+    let (alias, run) = match parsed(&["brd-host", command, "1-2"]).unwrap_or_else(|error| panic!("{command}: {error}")) {
+      Command::Wait { alias, run, .. }
+      | Command::Follow { alias, run }
+      | Command::Cancel { alias, run }
+      | Command::Withdraw { alias, run, .. }
+      | Command::Fetch { alias, run, .. }
+      | Command::Forget { alias, run } => (alias, run),
+      other => panic!("{command}: {other:?}"),
+    };
+    assert_eq!((alias, run.as_str()), (None, "1-2"), "{command}");
+    assert!(parsed(&["brd-host", command]).is_err(), "{command} needs a run");
+  }
+  assert!(matches!(parsed(&["brd-host", "wait", "1-2", "--max", "4h"]), Ok(Command::Wait { alias: None, .. })));
+  for argv in [&["brd-host", "runs"][..], &["brd-host", "status"]] {
+    assert!(matches!(parsed(argv), Ok(Command::Runs { alias: None, json: false })), "{argv:?}");
+  }
+  assert!(matches!(
+    parsed(&["brd-host", "status", "studio", "--json"]),
+    Ok(Command::Runs { alias: Some(_), json: true })
+  ));
 }
 
 /// `cancel-unfinished` says one line per run, the cancelled ones first, and one line when the checkout has no such run;

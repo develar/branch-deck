@@ -66,12 +66,22 @@ enum Command {
   /// host did not run it. Ctrl+C cancels the run on the host
   Run(RunArgs),
   /// Follows the output of a run from its first line. Ctrl+C leaves, and the run goes on
-  Follow { alias: String, run: String },
+  #[command(allow_missing_positional = true)]
+  Follow {
+    /// The alias of the host or the name of a set; without it the host that the checkout of the run, or this client,
+    /// noted for the run, or the one host of the client
+    alias: Option<String>,
+    run: String,
+  },
   /// Waits for the end of a run for at most `--max`, saying only each change of its state, then finishes it as `run`
   /// does and says its summary. Exits with the exit code of the command, or 124 when the run goes on past `--max`: the
-  /// next `wait` waits again. Ctrl+C leaves, and the run goes on
+  /// next `wait` waits again. Ctrl+C leaves, and the run goes on. It finishes the run in the checkout that started it,
+  /// whatever the working directory
+  #[command(allow_missing_positional = true)]
   Wait {
-    alias: String,
+    /// The alias of the host or the name of a set; without it the host that the checkout of the run, or this client,
+    /// noted for the run, or the one host of the client
+    alias: Option<String>,
     run: String,
     /// How long to wait for the end of the run, such as `90s`, `9m` or `4h` (default 9m): under the limit of a call of
     /// the tool of an agent, or a long one for a wait in the background, which says the same lines and ends with the exit
@@ -80,7 +90,13 @@ enum Command {
     max: Option<Duration>,
   },
   /// Asks the host to interrupt a run, and returns when the host has the request. `follow` shows its end
-  Cancel { alias: String, run: String },
+  #[command(allow_missing_positional = true)]
+  Cancel {
+    /// The alias of the host or the name of a set; without it the host that the checkout of the run, or this client,
+    /// noted for the run, or the one host of the client
+    alias: Option<String>,
+    run: String,
+  },
   /// Gives a heavy run that waits in the queue of the host a priority inside its group: it moves ahead of or behind the
   /// runs of its group, never ahead of a turn of another group; with low, the runs of other groups that join go ahead of
   /// it, at most 8 times
@@ -93,8 +109,11 @@ enum Command {
   /// Takes a heavy run of this checkout that waits in the queue of the host out of it, before it takes the turn: it ends
   /// with `withdrawn`, the reason in its message, and nothing of it runs. Withdraw a gate the moment its head turns
   /// stale. A run that holds the turn or ran, or of another checkout, refuses with `not_withdrawable` and goes on
+  #[command(allow_missing_positional = true)]
   Withdraw {
-    alias: String,
+    /// The alias of the host or the name of a set; without it the host that the checkout of the run, or this client,
+    /// noted for the run, or the one host of the client
+    alias: Option<String>,
     run: String,
     /// Why, one line that the end of the run names, such as `its head is stale: a fix follows`
     #[arg(long, value_name = "TEXT")]
@@ -115,9 +134,12 @@ enum Command {
     #[arg(long)]
     json: bool,
   },
-  /// Copies the files of a run whose fetch failed into this checkout, by the run record of the checkout
+  /// Copies the files of a run whose fetch failed into the checkout of the run, by its run record
+  #[command(allow_missing_positional = true)]
   Fetch {
-    alias: String,
+    /// The alias of the host or the name of a set; without it the host that the checkout of the run, or this client,
+    /// noted for the run, or the one host of the client
+    alias: Option<String>,
     run: String,
     /// A directory relative to the slot root whose staged files come. Repeatable; it replaces the directories of the
     /// run record
@@ -125,10 +147,19 @@ enum Command {
     fetch: Vec<String>,
   },
   /// Removes the files of an ended run on the host, which keeps its end and the tail of its log
-  Forget { alias: String, run: String },
-  /// Lists the runs that the agent keeps, the finished ones too, each with the steps of the host that took 0.1 s or more
+  #[command(allow_missing_positional = true)]
+  Forget {
+    /// The alias of the host or the name of a set; without it the host that the checkout of the run, or this client,
+    /// noted for the run, or the one host of the client
+    alias: Option<String>,
+    run: String,
+  },
+  /// Lists the runs that the agent keeps, the finished ones too, each with the steps of the host that took 0.1 s or more,
+  /// then the heavy turn of the host
+  #[command(visible_alias = "status")]
   Runs {
-    alias: String,
+    /// The alias of the host file; without it every host of the client
+    alias: Option<String>,
     #[arg(long)]
     json: bool,
   },
@@ -507,7 +538,7 @@ where
   };
   match cli.command {
     Command::Run(args) => run_command(&args, &out),
-    Command::Wait { alias, run, max } => wait_command(&alias, &run, max.unwrap_or(DEFAULT_MAX), &out),
+    Command::Wait { alias, run, max } => wait_command(alias.as_deref(), &run, max.unwrap_or(DEFAULT_MAX), &out),
     Command::Agent(command) => match host_agent::command::execute(command, VERSION, &mut std::io::stdout()) {
       Ok(()) => 0,
       Err(refusal) => {
@@ -673,27 +704,35 @@ fn run_command(args: &RunArgs, out: &Out) -> u8 {
   write_report(&report)
 }
 
-/// `brd-host wait`: the summary and the refusal on the stderr, and the exit of the run or of the wait
-fn wait_command(alias: &str, run: &str, max: Duration, out: &Out) -> u8 {
+/// `brd-host wait`: the summary and the refusal on the stderr, and the exit of the run or of the wait. The run finishes
+/// in its checkout (`Client::place_of_run`), which a line names when it is not the one of the working directory
+fn wait_command(alias: Option<&str>, run: &str, max: Duration, out: &Out) -> u8 {
   let output = |stream: Stream, bytes: &[u8]| out.output(stream, bytes);
-  let client =
-    checkout_root(&std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))).and_then(|checkout| Ok((checkout, client_with_git(&output, &say, unhashed_build())?)));
-  let (checkout, client) = match client {
-    Ok(found) => found,
+  let here = working_checkout();
+  let placed = client_with_git(&output, &say, unhashed_build()).and_then(|client| {
+    let place = client.place_of_run(alias, run, here.as_deref(), "wait", true)?;
+    let checkout = place.checkout.clone().ok_or_else(|| {
+      Refusal::new(
+        Code::Usage,
+        format!("the run {run} is of no checkout that this working directory or this client knows: run `brd-host wait` in the checkout that started it"),
+      )
+    })?;
+    Ok((client, place.alias, checkout))
+  });
+  let (client, alias, checkout) = match placed {
+    Ok(placed) => placed,
     Err(refusal) => {
       refuse(&refusal);
       return request_exit(&refusal).code();
     }
   };
+  if here.as_deref() != Some(checkout.as_path()) {
+    say(&format!(
+      "brd-host: the run {run} is of the checkout {}, so this wait finishes it there",
+      checkout.display()
+    ));
+  }
   install_interrupt("Ctrl+C ends this process, and the run goes on on the host");
-  // the name of a set: the member that took the run, by `<run>.host` of the checkout
-  let alias = match client.host_of_run(alias, run, Some(&checkout)) {
-    Ok(alias) => alias,
-    Err(refusal) => {
-      refuse(&refusal);
-      return request_exit(&refusal).code();
-    }
-  };
   let waited = match block_on(client.wait(&WaitRequest {
     checkout: &checkout,
     alias: &alias,
@@ -758,7 +797,7 @@ fn execute(command: Command, out: &Out) -> Result<u8, Refusal> {
     Command::Follow { alias, run } => {
       install_interrupt("Ctrl+C ends this process, and the run goes on on the host");
       let client = client(&output, &say)?;
-      let alias = client.host_of_run(&alias, &run, working_checkout().as_deref())?;
+      let alias = client.place_of_run(alias.as_deref(), &run, working_checkout().as_deref(), "follow", false)?.alias;
       let followed = block_on(client.follow_run(&alias, &run))??;
       if !followed.phases.is_empty() {
         say(&phases_line(&followed.phases));
@@ -767,7 +806,7 @@ fn execute(command: Command, out: &Out) -> Result<u8, Refusal> {
     }
     Command::Cancel { alias, run } => {
       let client = client(&output, &say)?;
-      let alias = client.host_of_run(&alias, &run, working_checkout().as_deref())?;
+      let alias = client.place_of_run(alias.as_deref(), &run, working_checkout().as_deref(), "cancel", false)?.alias;
       out.line(&block_on(client.cancel(&alias, &run))??);
       Ok(0)
     }
@@ -783,9 +822,8 @@ fn execute(command: Command, out: &Out) -> Result<u8, Refusal> {
       reason,
       affinity: named,
     } => {
-      let checkout = checkout_root(&std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")))?;
       let client = client(&output, &say)?;
-      let alias = client.host_of_run(&alias, &run, Some(&checkout))?;
+      let (alias, checkout) = run_and_checkout(&client, alias.as_deref(), &run, "withdraw")?;
       let affinity = named.unwrap_or_else(|| affinity(&checkout));
       out.line(&block_on(client.withdraw(&alias, &run, &affinity, reason.as_deref()))??);
       Ok(0)
@@ -807,20 +845,19 @@ fn execute(command: Command, out: &Out) -> Result<u8, Refusal> {
       Ok(if answer.not_cancelled.is_empty() { 0 } else { Exit::Refused.code() })
     }
     Command::Fetch { alias, run, fetch } => {
-      let checkout = checkout_root(&std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")))?;
       let client = client_with_git(&output, &say, unhashed_build())?;
-      let alias = client.host_of_run(&alias, &run, Some(&checkout))?;
+      let (alias, checkout) = run_and_checkout(&client, alias.as_deref(), &run, "fetch")?;
       let fetched = block_on(client.fetch(&alias, &run, &checkout, &fetch))??;
       out.line(&format!("copied {} files of the run {run} into {}", fetched.len(), checkout.display()));
       Ok(0)
     }
     Command::Forget { alias, run } => {
       let client = client(&output, &say)?;
-      let alias = client.host_of_run(&alias, &run, working_checkout().as_deref())?;
+      let alias = client.place_of_run(alias.as_deref(), &run, working_checkout().as_deref(), "forget", false)?.alias;
       out.line(&block_on(client.forget(&alias, &run))??);
       Ok(0)
     }
-    Command::Runs { alias, json } => {
+    Command::Runs { alias: Some(alias), json } => {
       let host = block_on(client(&output, &say)?.runs(&alias))??;
       if json {
         out.json(&RunsOutput {
@@ -829,22 +866,27 @@ fn execute(command: Command, out: &Out) -> Result<u8, Refusal> {
           runs: &host.runs,
           heavy: host.heavy.as_ref(),
         });
-        return Ok(0);
-      }
-      if host.runs.is_empty() {
-        out.line(&format!("no runs on {alias}"));
-      }
-      for line in run_lines(&host.runs, &alias) {
-        out.line(&line);
-      }
-      match &host.heavy {
-        Some(heavy) => host_agent::turn::lines(heavy)?.iter().for_each(|line| out.line(line)),
-        None => out.line(&format!(
-          "the agent on {alias} names no heavy turn: it predates heavy runs (`brd-host upgrade {alias}` sends this build), or its log says why it cannot read it"
-        )),
+      } else {
+        runs_lines(&host.runs, host.heavy.as_ref(), &alias)?.iter().for_each(|line| out.line(line));
       }
       Ok(0)
     }
+    // every host one after the other, each named before its runs
+    Command::Runs { alias: None, json } => each_host(
+      None,
+      json,
+      out,
+      &async |client: &Client<'_>, alias: &str| {
+        let host = client.runs(alias).await?;
+        Ok(serde_json::json!({ "runs": host.runs, "heavy": host.heavy }))
+      },
+      |report, alias| {
+        let runs: Vec<RunInfo> = serde_json::from_value(report["runs"].clone())?;
+        let heavy = Some(&report["heavy"]).filter(|heavy| !heavy.is_null());
+        let lines = runs_lines(&runs, heavy, alias).map_err(serde::de::Error::custom)?;
+        Ok(std::iter::once(format!("{alias}:")).chain(lines).collect())
+      },
+    ),
     Command::Hello { alias, json } => hello(&alias, json, out),
     Command::Set { name, aliases, idle_only, json } => set(&name, &aliases, &idle_only, json, out),
     Command::Slots(args) => slots(&args, out),
@@ -987,6 +1029,34 @@ fn set(name: &str, aliases: &[String], idle_only: &[String], json: bool, out: &O
 /// The checkout of the working directory, for the `<run>.host` of a request to the name of a set; `None` outside one
 fn working_checkout() -> Option<PathBuf> {
   checkout_root(&std::env::current_dir().ok()?).ok()
+}
+
+/// The host and the checkout of a run for a command that acts in its checkout (`withdraw`, `fetch`): the checkout that
+/// started it, else the one of the working directory (`Client::place_of_run`); neither refuses with `usage`
+fn run_and_checkout(client: &Client<'_>, alias: Option<&str>, run: &str, command: &str) -> Result<(String, PathBuf), Refusal> {
+  let place = client.place_of_run(alias, run, working_checkout().as_deref(), command, true)?;
+  let checkout = place.checkout.ok_or_else(|| {
+    Refusal::new(
+      Code::Usage,
+      format!("the run {run} is of no checkout that this working directory or this client knows: run `brd-host {command}` in the checkout that started it"),
+    )
+  })?;
+  Ok((place.alias, checkout))
+}
+
+/// The lines of `brd-host runs` of one host: its runs, then its heavy turn
+fn runs_lines(runs: &[RunInfo], heavy: Option<&serde_json::Value>, alias: &str) -> Result<Vec<String>, Refusal> {
+  let mut lines = run_lines(runs, alias);
+  if runs.is_empty() {
+    lines.insert(0, format!("no runs on {alias}"));
+  }
+  match heavy {
+    Some(heavy) => lines.extend(host_agent::turn::lines(heavy)?),
+    None => lines.push(format!(
+      "the agent on {alias} names no heavy turn: it predates heavy runs (`brd-host upgrade {alias}` sends this build), or its log says why it cannot read it"
+    )),
+  }
+  Ok(lines)
 }
 
 /// `brd-host hello`

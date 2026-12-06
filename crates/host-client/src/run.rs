@@ -399,6 +399,14 @@ impl Client<'_> {
     }
     // the host of the run, by which a wait, a cancel or a fetch to the name of a set goes to it
     files.write_host(&run, alias).map_err(|refusal| before(refusal, &facts))?;
+    // and of the client, by which a wait from another directory finds the host and the checkout of the run
+    let origin = crate::config::RunOrigin {
+      alias: alias.to_owned(),
+      checkout: checkout.root().to_path_buf(),
+    };
+    if let Err(refusal) = self.config.write_run(&run, &origin) {
+      (self.say)(&format!("brd-host: {refusal}; a wait of the run finds it only in this checkout"));
+    }
     facts.run = Some(run.clone());
     // A start whose reply did not come is cancelled, and the checkout of the run waits for a pack that never comes
     self.start(&mut host, spec, &needs).await.map_err(|refusal| before(refusal, &facts))?;

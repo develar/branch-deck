@@ -1172,6 +1172,53 @@ fn a_wait_in_the_background_says_only_its_states_and_its_summary_and_exits_with_
   assert!(summary.contains("brd-host: the output of the run: ") && summary.contains("\nstarted\ndone\n"), "{said}");
 }
 
+/// A run named by its id alone: a wait from a directory outside every checkout finds the host and the checkout of the
+/// run by the note of the client and finishes the run there; a follow of a host without its run names the runs of the
+/// checkout without an end; `runs` without an alias lists every host, and `status` is `runs`
+#[test]
+fn a_run_id_alone_finds_its_host_and_its_checkout_from_anywhere() {
+  let world = World::new();
+  let _agent = world.serve();
+  let mut held = start_a_held_run(&world, &["--head", "--max", "1s"], "echo started", "exit 5");
+  assert_eq!(held.client.wait().expect("the run of the client").code(), Some(124), "serve: {}", world.serve_log());
+  let listed: Value = serde_json::from_slice(&world.bd_host(&["runs", ALIAS, "--json"]).stdout).expect("JSON");
+  let id = listed["runs"][0]["run"].as_str().expect("the run").to_owned();
+
+  let no_run = world.bd_host(&["follow", ALIAS]);
+  assert_eq!(no_run.status.code(), Some(2), "{}", text(&no_run.stderr));
+  assert!(
+    text(&no_run.stderr).contains(&format!(
+      "brd-host: usage: {ALIAS} is a host, not a run: `brd-host follow {ALIAS} <run>`, or `brd-host follow <run>`; the runs of this checkout without an end: {id} on {ALIAS}"
+    )),
+    "{}",
+    text(&no_run.stderr)
+  );
+  for runs in [&["runs"][..], &["status"]] {
+    let listed = world.bd_host(runs);
+    assert_eq!(listed.status.code(), Some(0), "{}", text(&listed.stderr));
+    assert!(text(&listed.stdout).starts_with(&format!("{ALIAS}:\n{id}  running, started ")), "{}", text(&listed.stdout));
+  }
+
+  let outside = tempfile::tempdir().expect("a directory");
+  fs::remove_file(&held.hold).expect("the hold goes");
+  let waited = world.command().current_dir(outside.path()).args(["wait", &id]).output().expect("a wait");
+  let said = text(&waited.stderr);
+  assert_eq!(waited.status.code(), Some(5), "{said}\nserve: {}", world.serve_log());
+  let root = fs::canonicalize(world.repo.path()).expect("the checkout");
+  assert!(
+    said.starts_with(&format!("brd-host: the run {id} is of the checkout {}, so this wait finishes it there\n", root.display())),
+    "{said}"
+  );
+  assert!(said.contains(&format!("brd-host: run {id} on {ALIAS} exited with 5 after ")), "{said}");
+  let followed = world.command().current_dir(outside.path()).args(["follow", &id]).output().expect("a follow");
+  assert_eq!(
+    (followed.status.code(), text(&followed.stdout)),
+    (Some(5), "started\n".to_owned()),
+    "{}",
+    text(&followed.stderr)
+  );
+}
+
 /// A set of hosts: `set` writes it, prints it, and refuses the alias of a host file as its name; a run to its name says
 /// its plan, goes to the member that ranks first and names it in its report; a wait to the name of the set goes to the
 /// member that took the run by `<run>.host` of the checkout; `--exclusive` names one host and refuses with a set

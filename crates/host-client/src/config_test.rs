@@ -160,3 +160,28 @@ fn a_set_of_hosts_names_its_members_and_never_an_alias() {
   std::fs::write(config.set_path("broken"), "{\"name\": \"other\", \"members\": []}").unwrap();
   assert_eq!(config.read_set("broken").unwrap_err().code, Code::BadHostFile);
 }
+
+/// Where a run went reads back by its id, a note that cannot be read is none, and a note older than 7 days goes at the
+/// next write
+#[test]
+fn the_origin_of_a_run_reads_back_and_an_old_one_goes() {
+  let dir = tempfile::tempdir().unwrap();
+  let config = Config::new(dir.path().join("brd-host"));
+  let origin = RunOrigin {
+    alias: "studio".to_owned(),
+    checkout: PathBuf::from("/tmp/checkout"),
+  };
+  config.write_run("1-2", &origin).unwrap();
+  assert_eq!(config.run_origin("1-2"), Some(origin.clone()));
+  assert_eq!((config.run_origin("1-3"), config.run_origin("../x")), (None, None));
+  std::fs::write(config.dir().join("runs/1-4.json"), "{").unwrap();
+  assert_eq!(config.run_origin("1-4"), None, "a note that is no JSON");
+  assert_eq!(config.write_run("../x", &origin).unwrap_err().code, Code::Usage);
+
+  let old = std::fs::File::options().write(true).open(config.dir().join("runs/1-2.json")).unwrap();
+  old
+    .set_modified(std::time::SystemTime::now() - crate::record::KEEP - std::time::Duration::from_secs(60))
+    .unwrap();
+  config.write_run("1-5", &origin).unwrap();
+  assert_eq!((config.run_origin("1-2"), config.run_origin("1-5")), (None, Some(origin)));
+}
