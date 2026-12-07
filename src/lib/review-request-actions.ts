@@ -3,9 +3,9 @@ import type { ActionId, ActionState, ReviewRequest, ReviewStackApproval } from "
 import { copyText } from "@/lib/clipboard"
 import { formatShortHash } from "@/lib/hash"
 import type { MenuItem, MenuItemGroups } from "@/lib/menu"
-import { formatApproveStack } from "@/lib/review-requests"
+import { FORMAL_APPROVAL_COMMENT, formatApproveStack } from "@/lib/review-requests"
 import { joinNames } from "@/lib/text"
-import { findAction, formatActionBlocker, presentAction } from "@/presenters/actions"
+import { ACTION_LOOKS, findAction, formatActionBlocker, presentAction } from "@/presenters/actions"
 import type { OperationWords } from "@/presenters/operations"
 import type { ReviewAction } from "@/stores/review-requests"
 
@@ -16,8 +16,8 @@ import type { ReviewAction } from "@/stores/review-requests"
  */
 
 /**
- * Where the actions show: the row menu opens the review window for a write (approving needs the commit the user saw);
- * the window is the review
+ * Where the actions show: the row menu opens the review window for a write (approving needs the commit the user saw),
+ * but Formal Approve, which approves the head GitHub shows at once; the window is the review
  */
 export type ReviewActionSurface = "rowMenu" | "window"
 
@@ -55,6 +55,8 @@ export interface ReviewRequestActionContext {
   readonly approvalScope?: string | null
   readonly onReview: () => void
   readonly onApprove: () => void
+  /** Formal Approve: an approval with `FORMAL_APPROVAL_COMMENT` at once; absent where it is not offered (the approval of a layer) */
+  readonly onFormalApprove?: () => void
   readonly onSafePush: () => void
   readonly onRequestChanges: () => void
   readonly onOpenPullRequest: () => void
@@ -72,6 +74,11 @@ export interface ReviewRequestActions {
    * (`review-stack:<top>`, Approve N Pull Requests alone)
    */
   readonly approve: MenuItem | null
+  /**
+   * Formal Approve, of the row menu and "⋯" of the window: absent where Rust doesn't offer it, and in the row menu while
+   * the session has no actions of the pull request (its write runs at once, on no decision of Rust)
+   */
+  readonly formalApprove: MenuItem | null
   /** The user approved the commit the review shows: Approve is done, Safe Push… is the next step */
   readonly approved: boolean
   /** What the approval counts for, in the description of Approve and the confirmation of Approve and Safe Push; never a blocker */
@@ -108,7 +115,8 @@ function refusal(actions: readonly ActionState[] | undefined, id: ActionId, requ
  * The actions of `request`. In the review window a write runs on the commit the user reviewed and is disabled with the
  * reason until there is one; the keys are the review's (A, R, M, O, D), and an approved commit shows "Approved". In
  * the row menu a write opens the review window for it ("…"), which fetches the pull request first, and shows no keys
- * but Enter and O. What Rust refuses (an own pull request, the base Patronus doesn't merge into) is disabled everywhere
+ * but Enter and O; Formal Approve alone runs at once there, on the head GitHub shows, and waits while a write of the
+ * pull request runs. What Rust refuses (an own pull request, the base Patronus doesn't merge into) is disabled everywhere
  */
 export function getReviewRequestActions(request: ReviewRequest, context: ReviewRequestActionContext, surface: ReviewActionSurface): ReviewRequestActions {
   const inReview = surface === "window"
@@ -140,6 +148,22 @@ export function getReviewRequestActions(request: ReviewRequest, context: ReviewR
         onSelect: context.onApprove,
       }
 
+  // the row writes at once only on an action Rust decided: none while the session has no actions of the pull request
+  const formalOffered = inReview ? offers("formal-approve") : findAction(actions, "formal-approve") !== undefined
+  let formalApprove: MenuItem | null = null
+  if (formalOffered && context.onFormalApprove !== undefined) {
+    const refused = (inReview ? writeBlocked : busy !== undefined ? "Wait for GitHub to answer" : null) ?? refusal(actions, "formal-approve", request, words)
+    const hash = shownCommit === null ? null : formatShortHash(shownCommit)
+    const does = hash === null ? undefined : `Approves ${hash} at once, with the comment "${FORMAL_APPROVAL_COMMENT}"`
+    formalApprove = {
+      id: "formal-approve",
+      ...ACTION_LOOKS["formal-approve"],
+      disabled: refused !== null || approved,
+      description: approved ? `You approved ${formatShortHash(approvedCommit)}` : (refused ?? does),
+      onSelect: context.onFormalApprove,
+    }
+  }
+
   let safePush: MenuItem | null = null
   if (findAction(actions, "safe-push-pull-request") !== undefined) {
     const blocked = writeBlocked ?? refusal(actions, "safe-push-pull-request", request, words)
@@ -161,6 +185,7 @@ export function getReviewRequestActions(request: ReviewRequest, context: ReviewR
   return {
     review: { id: "review", label: "Review", icon: UserCheckIcon, kbds: inReview ? ["d"] : ["enter"], onSelect: context.onReview },
     approve,
+    formalApprove,
     approved,
     approvalScope,
     safePush,
@@ -186,7 +211,7 @@ export function getReviewRequestActions(request: ReviewRequest, context: ReviewR
 
 /** The actions of a row in the groups of its menu: review it, write to it, open it, copy */
 export function reviewRequestMenu(actions: ReviewRequestActions): MenuItemGroups {
-  const writes = [actions.approve, actions.safePush, actions.requestChanges].filter(it => it !== null)
+  const writes = [actions.approve, actions.formalApprove, actions.safePush, actions.requestChanges].filter(it => it !== null)
   const open = [actions.openPullRequest, ...(actions.showBranch === null ? [] : [actions.showBranch])]
   const groups: MenuItem[][] = [[actions.review], writes, open, [actions.copyLink, actions.copyBranchName]]
   if (actions.removeFromReviews !== null) {

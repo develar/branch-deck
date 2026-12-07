@@ -57,6 +57,7 @@
     "open-robot-pull-request",
     "review",
     "approve",
+    "formal-approve",
     "safe-push-pull-request",
     "request-changes",
     "approve-stack",

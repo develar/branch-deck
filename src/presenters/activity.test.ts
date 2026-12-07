@@ -1,6 +1,7 @@
 // @spec openspec/specs/repository/activity/spec.md
 import { describe, expect, it, vi } from "vite-plus/test"
 import type { ApiError, EffectRecord, Intent, JournalEntry, OperationResult, PageEntry, PatronusRobot, PullRequest, RemoteStatusUpdate } from "@/lib/bindings"
+import { FORMAL_APPROVAL_COMMENT } from "@/lib/review-requests"
 import { presentActivity } from "@/presenters/activity"
 import { fakeRemoteStatus } from "@/test-support/fake-sessions"
 
@@ -176,6 +177,11 @@ describe("presentActivity", () => {
       ["Closed pull request #12", "auth landed", { type: "pullRequest", url: "https://github.com/acme/app/pull/12" }],
       ["Approved #7", undefined, { type: "pullRequest", url: "https://github.com/acme/app/pull/7" }],
     ])
+    // a formal approval says so: it is no review of the changes
+    const formal = operation("op4", { kind: "submitReview", number: 7, verdict: "approve", commit: "h", body: FORMAL_APPROVAL_COMMENT, thenLand: false }, [review], {
+      endedAt: 104,
+    })
+    expect(said([formal]).map(it => it.title)).toEqual(["Formally approved #7"])
   })
 
   it("says each close of a landing without a robot by its comment, which no toast says", () => {

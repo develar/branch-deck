@@ -1037,13 +1037,13 @@ A click MUST review the pull request in the review window ([Review window](#revi
 ### Requirement: Card: The menu of a row holds the actions of the review
 
 The right-click, the context menu key and Shift+F10 MUST open the menu, the actions of the review
-(`getReviewRequestActions`): Review (↵), Approve…, Request Changes…, Open Pull Request (O), Copy Pull Request Link,
+(`getReviewRequestActions`): Review (↵), Approve…, Formal Approve, Request Changes…, Open Pull Request (O), Copy Pull Request Link,
 Copy Branch Name (copies without a toast). A key MUST open that menu alone
 ([A menu key opens one menu](../../commit/symbol-navigation/spec.md#requirement-a-menu-key-opens-one-menu)).
 
 #### Scenario: The menu from the mouse and the keyboard
 - **WHEN** the user right-clicks a row, or presses the context menu key or Shift+F10 on it
-- **THEN** the menu opens with Review (↵), Approve…, Request Changes…, Open Pull Request (O), Copy Pull Request Link and Copy Branch Name
+- **THEN** the menu opens with Review (↵), Approve…, Formal Approve, Request Changes…, Open Pull Request (O), Copy Pull Request Link and Copy Branch Name
   [@test] tests/e2e/review-requests/review-requests.spec.ts (`should open a pull request on GitHub from its button, a ⌘-click and its menu`, `should move with the arrows, review with Enter and open the menu from the keyboard`)
 
 #### Scenario: The release of the context menu key
@@ -1056,7 +1056,8 @@ Copy Branch Name (copies without a toast). A key MUST open that menu alone
 
 A write MUST open the review window for it, since a review is on the commit the user saw: Request Changes… with its
 comment form, Approve and Safe Push… with its confirmation, Approve… with the focus on Approve once the pull request
-is fetched.
+is fetched. Formal Approve alone MUST run at once, on the head GitHub shows
+([Formal Approve of a row](#requirement-reviews-formal-approve-of-a-row-runs-at-once-on-the-head-github-shows)).
 
 #### Scenario: Request Changes… of the menu
 - **WHEN** the user chooses Request Changes… in the menu of a row
@@ -2181,6 +2182,54 @@ in the repository the requests were read from; anything but an object id MUST be
 - **WHEN** the review names no object id
 - **THEN** it is refused
   [@test] crates/remote-facts/src/pull_request_writes_test.rs (`refuses_a_review_without_a_commit_id_or_a_request_for_changes_without_a_comment`)
+
+### Requirement: Reviews: Formal Approve approves at once, with the comment of a formal approval
+
+Formal Approve (`formal-approve`) MUST be offered where Rust offers Approve, with its blockers (closed, own, the head
+approved, a frame nobody checked), and approve with no review of the changes asked first: one `POST
+repos/<owner>/<name>/pulls/<n>/reviews` with `{"event": "APPROVE", "commit_id": <id>, "body": "Formally approved. If a
+review or discussion is needed, contact me in Slack."}` (`SubmitReview` with that body). Its toast and its Activity
+entry MUST say "Formally approved #123".
+
+#### Scenario: Offered and refused as Rust decides
+- **WHEN** Rust doesn't offer it, or refuses it (own, closed, the head approved, a frame nobody checked)
+- **THEN** it is absent, or disabled with the reason
+  [@test] src/lib/review-request-actions.test.ts (`offers Formal Approve where Rust offers it, at once from the row on the head GitHub shows, disabled as Rust refuses it and while a write runs`)
+
+#### Scenario: The approval with its comment
+- **WHEN** the user formally approves
+- **THEN** one `POST` approves the commit with the comment of a formal approval, and the toast says "Formally approved #7"
+  [@test] crates/remote-facts/src/pull_request_writes_test.rs (`an_approval_posts_its_comment`)
+  [@test] src/stores/review-requests.test.ts (`formally approves with the comment of a formal approval, and says so`)
+
+#### Scenario: Activity says it is formal
+- **WHEN** Activity records a review with the comment of a formal approval
+- **THEN** it says "Formally approved #7"
+  [@test] src/presenters/activity.test.ts (`says the close the user asked and a review, not the closes of a merged robot`)
+
+### Requirement: Reviews: Formal Approve of a row runs at once on the head GitHub shows
+
+In the menu of a row (Your Turn, Reviews) Formal Approve MUST approve the head GitHub shows at once, without the review
+window, and only on the actions Rust decided of the pull request (none while the session has none of it); while a
+write of the pull request runs it MUST be disabled with "Wait for GitHub to answer". Its description MUST say what it
+posts on which commit ("Approves 01234567 at once, with the comment …").
+
+#### Scenario: Formal Approve of the row menu
+- **WHEN** the user chooses Formal Approve in the menu of a row
+- **THEN** one `POST` approves the head GitHub shows with the comment, and no review window opens
+- **AND** the toast says "Formally approved #101", and the request leaves the card
+  [@test] tests/e2e/review-requests/review-requests.spec.ts (`should formally approve from the row menu at once, with the comment of a formal approval`)
+  [@test] src/lib/review-request-actions.test.ts (`offers Formal Approve where Rust offers it, at once from the row on the head GitHub shows, disabled as Rust refuses it and while a write runs`)
+
+### Requirement: Reviews: Formal Approve of the review window is an item of "⋯"
+
+In the review window Formal Approve MUST be an item of "⋯" on the commit the window shows, disabled as Approve is
+(no commit yet, a write that runs, the commit approved); while it runs, Approve shows the spinner.
+
+#### Scenario: Formal Approve of the review window
+- **WHEN** the user chooses Formal Approve in "⋯" of the review window
+- **THEN** the commit the window shows is approved with the comment, Approve says "Approved", and Formal Approve is disabled
+  [@test] tests/e2e/review-requests/review-requests.spec.ts (`should formally approve the commit the review shows from its "⋯"`)
 
 ### Requirement: Reviews: Request Changes… opens a form whose comment is required
 

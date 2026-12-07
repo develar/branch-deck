@@ -48,6 +48,7 @@ export function reviewRequestActionContext(actions: readonly ActionState[], patc
     busy: undefined,
     onReview: () => {},
     onApprove: () => {},
+    onFormalApprove: () => {},
     onSafePush: () => {},
     onRequestChanges: () => {},
     onOpenPullRequest: () => {},

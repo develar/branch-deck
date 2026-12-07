@@ -1,6 +1,7 @@
 // @spec openspec/specs/repository/review-requests/spec.md
 import { describe, expect, it, vi } from "vite-plus/test"
 import type { ActionBlocker, ActionId, ActionState, ReviewStackApproval } from "@/lib/bindings"
+import { FROM_MENU } from "@/lib/menu"
 import type { ReviewRequestActionContext } from "@/lib/review-request-actions"
 import { getReviewRequestActions, getStackApprovalItem, reviewRequestMenu } from "@/lib/review-request-actions"
 import { REVIEWED_COMMIT as HEAD, reviewRequest, reviewRequestActionContext } from "@/test-support/review-request"
@@ -92,6 +93,49 @@ describe("getReviewRequestActions", () => {
     expect([row.approve?.description, row.approvalScope]).toEqual([undefined, null])
     const approved = getReviewRequestActions(reviewRequest(7), context({ approvalScope: scope, actions: rust(["approve", { code: "approved", commit: HEAD }]) }), "window")
     expect([approved.approved, approved.approve?.description, approved.approvalScope]).toEqual([true, "You approved 01234567", null])
+  })
+
+  it("offers Formal Approve where Rust offers it, at once from the row on the head GitHub shows, disabled as Rust refuses it and while a write runs", () => {
+    const formal = [...OFFERED, ...rust("formal-approve")]
+    const onFormalApprove = vi.fn()
+    const row = getReviewRequestActions(reviewRequest(7, { headRefOid: "a".repeat(40) }), context({ actions: formal, onFormalApprove }), "rowMenu")
+    expect(labels(reviewRequestMenu(row))[1]).toEqual(["Approve…", "Formal Approve", "Request Changes…"])
+    // no "…": it approves at once, and says what it posts on which commit
+    expect([row.formalApprove?.id, row.formalApprove?.disabled, row.formalApprove?.kbds, row.formalApprove?.description]).toEqual([
+      "formal-approve",
+      false,
+      undefined,
+      'Approves aaaaaaaa at once, with the comment "Formally approved. If a review or discussion is needed, contact me in Slack."',
+    ])
+    row.formalApprove?.onSelect(FROM_MENU)
+    expect(onFormalApprove).toHaveBeenCalledOnce()
+
+    // the window approves the commit it shows
+    const window = getReviewRequestActions(reviewRequest(7), context({ actions: formal }), "window")
+    expect(window.formalApprove?.description).toContain("Approves 01234567 at once")
+    const fetching = getReviewRequestActions(reviewRequest(7), context({ actions: formal, reviewedCommit: { id: null, reason: "Wait until #7 is fetched" } }), "window")
+    expect([fetching.formalApprove?.disabled, fetching.formalApprove?.description]).toEqual([true, "Wait until #7 is fetched"])
+
+    // a write of the pull request runs: the row waits for it too
+    const busy = getReviewRequestActions(reviewRequest(7), context({ actions: formal, busy: "approve" }), "rowMenu")
+    expect([busy.formalApprove?.disabled, busy.formalApprove?.description]).toEqual([true, "Wait for GitHub to answer"])
+
+    // approved on the head, an own pull request, a frame nobody checked: as Rust says
+    const approved = getReviewRequestActions(
+      reviewRequest(7, { headRefOid: HEAD }),
+      context({ actions: rust(["approve", { code: "approved", commit: HEAD }], ["formal-approve", { code: "approved", commit: HEAD }]) }),
+      "rowMenu",
+    )
+    expect([approved.formalApprove?.disabled, approved.formalApprove?.description]).toEqual([true, "You approved 01234567"])
+    const mine = getReviewRequestActions(reviewRequest(7), context({ actions: rust("approve", ["formal-approve", { code: "ownPullRequest" }]) }), "rowMenu")
+    expect([mine.formalApprove?.disabled, mine.formalApprove?.description]).toEqual([true, "Your own pull request: GitHub takes no review of its author"])
+    const cached = getReviewRequestActions(reviewRequest(7), context({ actions: rust("approve", ["formal-approve", { code: "cached" }]) }), "rowMenu")
+    expect(cached.formalApprove?.disabled).toBe(true)
+
+    // the row writes only on a decision of Rust: none while the session has no actions of the pull request, nor where Rust offers none
+    expect(getReviewRequestActions(reviewRequest(7), context({ actions: undefined }), "rowMenu").formalApprove).toBeNull()
+    expect(getReviewRequestActions(reviewRequest(7), context(), "rowMenu").formalApprove).toBeNull()
+    expect(getReviewRequestActions(reviewRequest(7), context({ actions: rust("approve-stack") }), "window").formalApprove).toBeNull()
   })
 
   it("offers Show Branch of an own pull request and Remove from Reviews of a link where Rust offers them", () => {

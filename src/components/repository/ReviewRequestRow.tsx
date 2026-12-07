@@ -36,7 +36,7 @@ import { formatOwnShownHint } from "@/presenters/shown"
 import { useBranchSync } from "@/stores/branch-sync"
 import { requestReveal } from "@/stores/commit-move"
 import type { ReviewAction } from "@/stores/review-requests"
-import { openRequestOnGitHub, openReviewRequest, useRequestReading, useReviewAction, useStackReading } from "@/stores/review-requests"
+import { formalApprove, openRequestOnGitHub, openReviewRequest, useRequestReading, useReviewAction, useStackReading } from "@/stores/review-requests"
 
 /**
  * The muted meta after the title of a row, in its `MetaPlace`: cut at its end, and hidden whole where the place has
@@ -89,8 +89,9 @@ function usePullRequestActions(number: number): readonly ActionState[] | undefin
 
 /**
  * The menu of a row, the right-click and the context menu key: the actions of the pull request, as the header of its
- * review has them (Review, Approve…, Approve and Safe Push… where Patronus merges, Request Changes…, Open Pull Request,
- * the copy actions; Show Branch of an own one, Remove from Reviews of a link); a write opens the review window for it
+ * review has them (Review, Approve…, Formal Approve, Approve and Safe Push… where Patronus merges, Request Changes…, Open
+ * Pull Request, the copy actions; Show Branch of an own one, Remove from Reviews of a link); a write opens the review
+ * window for it, but Formal Approve, which approves the head GitHub shows at once
  */
 function requestMenu(
   request: ReviewRequest,
@@ -110,6 +111,7 @@ function requestMenu(
       busy,
       onReview: () => openReviewRequest(repositoryPath, request.number, undefined, source),
       onApprove: () => openReviewRequest(repositoryPath, request.number, "approve", source),
+      onFormalApprove: () => void formalApprove(repositoryPath, request, request.headRefOid),
       onSafePush: () => openReviewRequest(repositoryPath, request.number, "safePush", source),
       onRequestChanges: () => openReviewRequest(repositoryPath, request.number, "requestChanges", source),
       onOpenPullRequest: () => openRequestOnGitHub(request),

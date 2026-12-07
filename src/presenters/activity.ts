@@ -170,8 +170,11 @@ function effectSaid(record: EffectRecord, entry: JournalEntry, github: GitHubRep
       const reason = effect.comment.replace(/^Closed in Branch Deck: /, "").replace(/\.$/, "")
       return [{ kind: "review", title: `Closed pull request #${effect.number}`, description: reason, details: linked(effect.number) }]
     }
-    case "submitReview":
-      return [{ kind: "review", title: describeReview(effect.verdict, effect.number), details: linked(effect.number) }]
+    case "submitReview": {
+      // a formal approval says so: it is no review of the changes
+      const body = entry.intent.kind === "submitReview" ? entry.intent.body : null
+      return [{ kind: "review", title: describeReview(effect.verdict, effect.number, body), details: linked(effect.number) }]
+    }
     default:
       return []
   }

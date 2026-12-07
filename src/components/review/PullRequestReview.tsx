@@ -104,6 +104,8 @@ export interface PullRequestReviewHost {
   readonly close: () => void
   readonly openOnGitHub: () => void
   readonly approve: (commitId: string) => Promise<boolean>
+  /** Formal Approve of "⋯": the approval with the comment of a formal approval */
+  readonly formalApprove: (commitId: string) => Promise<boolean>
   readonly requestChanges: (commitId: string, body: string) => Promise<boolean>
   readonly startSafePush: (commitId: string) => Promise<boolean>
   /** The fetch of what the window reviews (the window starts it): of the pull request, of a stack */
@@ -399,6 +401,11 @@ export function PullRequestReview({ host, bodyRef, back }: PullRequestReviewProp
       onApprove: () => {
         if (reviewedCommit.id !== null) {
           void host.approve(reviewedCommit.id)
+        }
+      },
+      onFormalApprove: () => {
+        if (reviewedCommit.id !== null) {
+          void host.formalApprove(reviewedCommit.id)
         }
       },
       onSafePush: () => setConfirmingSafePush(true),

@@ -3,11 +3,13 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import type { Intent, News, OperationEvent, PullRequestAvailability, ReviewRequest, RunningOperation } from "@/lib/bindings"
 import { resetEventToasts, toastKeys } from "@/lib/event-toast"
 import { resetOsNotification, setWindowFocus } from "@/lib/os-notification"
+import { FORMAL_APPROVAL_COMMENT } from "@/lib/review-requests"
 import {
   applyReviewRequestsFacts,
   tellReviewRequestNews,
   approveAndSafePush,
   connectReviewWindow,
+  formalApprove,
   getReviewBusy,
   openRequestOnGitHub,
   openReviewRequest,
@@ -332,6 +334,14 @@ describe("reviews", () => {
     listed(available(request(8)))
     expect(entry().requests.map(it => it.number)).toEqual([8])
     expect(reviewWindow.opens).toEqual([{ number: 7, index: 0, intent: null }])
+  })
+
+  it("formally approves with the comment of a formal approval, and says so", async () => {
+    listed(available(request(7)))
+    expect(await formalApprove("/repo", request(7), HEAD)).toBe(true)
+    expect(gh.reviews).toEqual([{ repositoryPath: "/repo", kind: "submitReview", number: 7, verdict: "approve", commit: HEAD, body: FORMAL_APPROVAL_COMMENT, thenLand: false }])
+    expect(toasts.map(it => [it.title, it.actionProps?.children])).toEqual([["Formally approved #7", "Open Pull Request"]])
+    expect(entry().reviewed[7]).toEqual({ event: "approve", commitId: HEAD })
   })
 
   it("requests changes with the comment, and says why GitHub refused", async () => {

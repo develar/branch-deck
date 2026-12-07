@@ -627,6 +627,8 @@ export type ActionId = "safe-push" | "safe-push-with-profile" | "dry-run" | "che
 "close-stack-pull-request" | "review-whole-stack" | "restart-robot" | "push-and-restart-robot" | "cancel-robot" | "copy-robot-prompt" | "copy-robot-full-prompt" | 
 /**  Opens the New Session tab of Air with the prompt (openspec/specs/branch/start-in-air/spec.md) */
 "start-robot-in-air" | "open-robot" | "open-robot-pull-request" | "review" | "approve" | 
+/**  An approval at once, with the fixed comment of a formal approval: no review of the changes asked first */
+"formal-approve" | 
 /**  Approve and Safe Push, or the Safe Push alone after an approval of the head */
 "safe-push-pull-request" | "request-changes" | 
 /**

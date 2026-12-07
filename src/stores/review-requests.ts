@@ -24,7 +24,7 @@ import type { ReviewFeedback, ReviewSource } from "@/lib/pull-request-review"
 import { reviewToastActionLabel } from "@/lib/pull-request-review"
 import type { ReviewIntent, StackReviewIntent } from "@/lib/review-request-actions"
 import { approvedCommitOf } from "@/lib/review-request-actions"
-import { describeNewRequests, describeReview, mergeReviewRequests, reviewRequestKey } from "@/lib/review-requests"
+import { FORMAL_APPROVAL_COMMENT, describeNewRequests, describeReview, mergeReviewRequests, reviewRequestKey } from "@/lib/review-requests"
 import { showRepository } from "@/lib/show-repository"
 import { joinNames } from "@/lib/text"
 import { runFailure, runIntent } from "@/model/intents"
@@ -426,8 +426,17 @@ export async function submitReview(
     feedback.error(reviewFailure(event, request.number), failure)
     return false
   }
-  tellReviewed(repositoryPath, request, event, commitId, feedback)
+  tellReviewed(repositoryPath, request, event, commitId, feedback, body)
   return true
+}
+
+/**
+ * Formal Approve: approves `commitId` at once with `FORMAL_APPROVAL_COMMENT` (`submitReview`), no review of the changes
+ * asked first; the row approves the head GitHub shows, the review window the commit it shows. Its toast and Activity
+ * say "Formally approved #123".
+ */
+export function formalApprove(repositoryPath: string, request: ReviewRequest, commitId: string, feedback: ReviewFeedback = mainReviewFeedback(request)): Promise<boolean> {
+  return submitReview(repositoryPath, request, "approve", commitId, FORMAL_APPROVAL_COMMENT, feedback)
 }
 
 /** A layer of a stack as the review window shows it: its pull request and the head the window fetched */
@@ -501,9 +510,9 @@ function tellStackApproved(repositoryPath: string, top: number, approved: readon
 }
 
 /** The review of the user is in: the next state of the toast of the request, before the request it closes leaves */
-function tellReviewed(repositoryPath: string, request: ReviewRequest, event: PullRequestReviewEvent, commitId: string, feedback: ReviewFeedback): void {
+function tellReviewed(repositoryPath: string, request: ReviewRequest, event: PullRequestReviewEvent, commitId: string, feedback: ReviewFeedback, body: string | null = null): void {
   const { number } = request
-  const title = describeReview(event, number)
+  const title = describeReview(event, number, body)
   feedback.toast({ key: toastKeys.review(repositoryPath, number), title, description: request.title, target: { kind: "pullRequest", url: request.url } })
   markRead(repositoryPath, request)
   update(repositoryPath, entry => ({ reviewed: { ...entry.reviewed, [number]: { event, commitId } } }))

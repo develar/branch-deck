@@ -256,7 +256,16 @@ export function formatRequestMeta(request: ReviewRequest): string {
   return parts.join(" · ")
 }
 
-/** A review of the user, as its toast and its Activity entry say it: "Approved #123", "Requested changes on #123" */
-export function describeReview(event: PullRequestReviewEvent, number: number): string {
-  return event === "approve" ? `Approved #${number}` : `Requested changes on #${number}`
+/** The comment of Formal Approve: an approval of the head at once, no review of the changes asked first */
+export const FORMAL_APPROVAL_COMMENT = "Formally approved. If a review or discussion is needed, contact me in Slack."
+
+/**
+ * A review of the user, as its toast and its Activity entry say it: "Approved #123", "Formally approved #123" (an
+ * approval with `FORMAL_APPROVAL_COMMENT`), "Requested changes on #123"
+ */
+export function describeReview(event: PullRequestReviewEvent, number: number, body: string | null = null): string {
+  if (event === "requestChanges") {
+    return `Requested changes on #${number}`
+  }
+  return body === FORMAL_APPROVAL_COMMENT ? `Formally approved #${number}` : `Approved #${number}`
 }

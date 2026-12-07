@@ -244,6 +244,7 @@ fn the_action_catalog_names_every_id_once() {
       | ActionId::OpenRobotPullRequest
       | ActionId::Review
       | ActionId::Approve
+      | ActionId::FormalApprove
       | ActionId::SafePushPullRequest
       | ActionId::RequestChanges
       | ActionId::ApproveStack

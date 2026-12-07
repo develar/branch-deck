@@ -378,7 +378,7 @@ pub fn on_cached_frame<'a>(table: bool, facts: impl IntoIterator<Item = &'a Fact
 /// The actions that write the remote: a push, a start (a robot's, a push into the target, a merge of the pull request
 /// and its auto-merge), a restart or a cancel of a robot, a pull request, its base and its close, a review request, a
 /// review
-const REMOTE: [ActionId; 31] = [
+const REMOTE: [ActionId; 32] = [
   ActionId::SafePush,
   ActionId::SafePushWithProfile,
   ActionId::DryRun,
@@ -407,6 +407,7 @@ const REMOTE: [ActionId; 31] = [
   ActionId::PushAndRestartRobot,
   ActionId::CancelRobot,
   ActionId::Approve,
+  ActionId::FormalApprove,
   ActionId::SafePushPullRequest,
   ActionId::RequestChanges,
   ActionId::ApproveStack,
@@ -921,7 +922,7 @@ pub struct PullRequestFacts<'a> {
 }
 
 /// The actions of a pull request to review, one list for its row, its menu and the header of its review window:
-/// Review, Approve (done once the user approved its head), the Safe Push Patronus makes of it into the target, Request
+/// Review, Approve and Formal Approve (both done once the user approved its head), the Safe Push Patronus makes of it into the target, Request
 /// Changes, Open Pull Request, then Show Branch of an own one of the table and Remove from Reviews of a linked one. GitHub
 /// takes no review of the author. A pull request into another base (a layer of a stack) is offered no Safe Push: Patronus
 /// refuses a base no protected group names before the start; its Approve stays and counts once it goes into the target
@@ -946,7 +947,13 @@ pub fn review_actions(facts: &PullRequestFacts<'_>) -> Vec<ActionState> {
     .approved
     .filter(|commit| *commit == facts.head)
     .map(|commit| ActionBlocker::Approved { commit: commit.to_owned() });
-  let mut actions = vec![state(ActionId::Review, None), state(ActionId::Approve, own.clone().or(approved))];
+  // Formal Approve is an approval too: refused as Approve is
+  let approve = own.clone().or(approved);
+  let mut actions = vec![
+    state(ActionId::Review, None),
+    state(ActionId::Approve, approve.clone()),
+    state(ActionId::FormalApprove, approve),
+  ];
   let safe_push = match facts.target {
     Target::NoPatronus => None,
     Target::Pending => Some(Some(ActionBlocker::Pending { fact: StepFact::Patronus })),

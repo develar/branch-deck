@@ -30,7 +30,7 @@ import {
   useReviewFetch,
 } from "@/stores/review-fetch"
 import type { ReviewAction, SubmittedReview } from "@/stores/review-requests"
-import { approveStack, getReviewBusy, isApprovingStack, reviewRequestsStore, submitReview } from "@/stores/review-requests"
+import { approveStack, formalApprove, getReviewBusy, isApprovingStack, reviewRequestsStore, submitReview } from "@/stores/review-requests"
 import { reviewRowsOf, reviewsStore } from "@/stores/reviews"
 import type { ReviewRows } from "@/stores/reviews"
 
@@ -292,8 +292,8 @@ function useWindowStart(bodyRef: RefObject<HTMLDivElement | null>): void {
 
 /**
  * What the window shows and writes of `request`: the actions and reviewer groups Rust decides of it, what runs for it
- * and what the user submitted here until the session says it, and its writes (Approve, Request Changes, the Safe Push,
- * which the main window runs)
+ * and what the user submitted here until the session says it, and its writes (Approve, Formal Approve, Request Changes,
+ * the Safe Push, which the main window runs)
  */
 function useRequestWrites(repositoryPath: string, request: ReviewRequest) {
   const number = request.number
@@ -338,6 +338,7 @@ function useRequestWrites(repositoryPath: string, request: ReviewRequest) {
       openPullRequestUrl(request.url)
     },
     approve: (commitId: string) => review("approve", commitId, null),
+    formalApprove: (commitId: string) => run("approve", () => formalApprove(repositoryPath, request, commitId, WINDOW_REVIEW_FEEDBACK), { event: "approve", commitId }),
     requestChanges: (commitId: string, body: string) => review("requestChanges", commitId, body),
     // Patronus answers the comment of the Safe Push in the main window, which watches the robot
     startSafePush: (commitId: string) =>

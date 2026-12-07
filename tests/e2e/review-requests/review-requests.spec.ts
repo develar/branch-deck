@@ -94,6 +94,9 @@ async function setupSafePush(page: Page, setupRepo: SetupRepo, syncAndWaitForBra
   return repo
 }
 
+/** The comment of Formal Approve, as GitHub gets it */
+const FORMAL_APPROVAL_COMMENT = "Formally approved. If a review or discussion is needed, contact me in Slack."
+
 /** Approve and Safe Push of the pull request `number` on `head`, as a window asks for it (`Intent::SubmitReview`) */
 function approveAndLand(number: number, head: string) {
   return { kind: "submitReview", number, verdict: "approve", commit: head, body: null, thenLand: true }
@@ -220,7 +223,15 @@ test.describe("Your Turn card", () => {
     // the actions of the header of its review: a write opens the review for it
     // no Patronus in the repository: no Approve and Safe Push…
     // Chromium of the tests runs as on Windows: Enter by its word
-    await expect(menu.getByRole("menuitem")).toHaveText(["ReviewEnter", "Approve…", "Request Changes…", "Open Pull RequestO", "Copy Pull Request Link", "Copy Branch Name"])
+    await expect(menu.getByRole("menuitem")).toHaveText([
+      "ReviewEnter",
+      "Approve…",
+      "Formal Approve",
+      "Request Changes…",
+      "Open Pull RequestO",
+      "Copy Pull Request Link",
+      "Copy Branch Name",
+    ])
     await page.keyboard.press("Escape")
     // the menu gives the focus back as it unmounts, after its exit
     await expectClosed(menu)
@@ -887,6 +898,42 @@ test.describe("Review window", () => {
     await review.getByTestId("review-dialog-body").focus()
     await reviewPage.keyboard.press("ArrowDown")
     await expect(review.getByRole("heading", { name: "Add OAuth login" })).toBeVisible()
+  })
+
+  test("should formally approve from the row menu at once, with the comment of a formal approval", async ({ page, setupRepo, syncAndWaitForBranches }) => {
+    const head = "c".repeat(40)
+    const repo = await setupRequests(page, setupRepo, syncAndWaitForBranches, { ...OLD, headRefOid: head }, RECENT)
+    await getReviewRow(page, 101).click({ button: "right" })
+    const formal = page.getByRole("menuitem", { name: "Formal Approve" })
+    await expect(formal).toBeEnabled()
+    await repo.setReviewRequests(availableReviewRequests([RECENT]))
+    await runAndWaitForAnswer(page, "execute", () => formal.click())
+    await expect(reviewToast(page, "Formally approved #101")).toBeVisible()
+    // the head GitHub shows, approved with the comment
+    expect(await gitHubRequests(repo, "POST", "pulls", 101, "reviews")).toEqual([{ event: "APPROVE", commit_id: head, body: FORMAL_APPROVAL_COMMENT }])
+    // at once: the toast is in, and no review window opened for it
+    expect(await getOpenedSubWindows(page)).toEqual([])
+    // GitHub is asked at once: the approved request leaves the card
+    await expect(getReviewRow(page, 101)).toHaveCount(0)
+  })
+
+  test("should formally approve the commit the review shows from its \"⋯\"", async ({ page, setupRepo, syncAndWaitForBranches }) => {
+    const repo = await setupRequests(page, setupRepo, syncAndWaitForBranches, OLD, RECENT)
+    const { window: reviewPage, review, fetched } = await openRequestReview(page, 101)
+    await fetched
+    await expect(review.getByTestId("review-commit").first()).toBeVisible()
+    await review.getByTestId("review-dialog-more").click()
+    const formal = reviewPage.getByRole("menuitem", { name: "Formal Approve" })
+    await expect(formal).toBeEnabled()
+    await runAndWaitForAnswer(reviewPage, "execute", () => formal.click())
+    await expect(reviewToast(reviewPage, "Formally approved #101")).toBeVisible()
+    expect(await gitHubRequests(repo, "POST", "pulls", 101, "reviews")).toEqual([
+      { event: "APPROVE", commit_id: expect.stringMatching(/^[0-9a-f]{40}$/), body: FORMAL_APPROVAL_COMMENT },
+    ])
+    // done: "Approved", and Formal Approve of "⋯" says so
+    await expect(review.getByTestId("review-approve")).toHaveText("Approved")
+    await review.getByTestId("review-dialog-more").click()
+    await expect(reviewPage.getByRole("menuitem", { name: "Formal Approve" })).toBeDisabled()
   })
 
   test("should keep the window while a write runs, and tell its result in the window, which runs it", async ({ page, setupRepo, syncAndWaitForBranches }) => {

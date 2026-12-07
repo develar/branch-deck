@@ -1218,7 +1218,7 @@ fn pull_request_to_review() -> crate::actions::PullRequestFacts<'static> {
 #[test]
 fn a_merged_or_closed_pull_request_is_read_only_its_decisions_and_its_safe_push_disabled_for_it() {
   use crate::actions::{PullRequestFacts, review_actions};
-  use ActionId::{Approve, RemoveFromReviews, RequestChanges, Review, SafePushPullRequest};
+  use ActionId::{Approve, FormalApprove, RemoveFromReviews, RequestChanges, Review, SafePushPullRequest};
   let facts = pull_request_to_review();
   let merged = ActionBlocker::PullRequestClosed { number: 101, merged: true };
   assert_eq!(
@@ -1229,6 +1229,7 @@ fn a_merged_or_closed_pull_request_is_read_only_its_decisions_and_its_safe_push_
     vec![
       (Review, None),
       (Approve, Some(merged.clone())),
+      (FormalApprove, Some(merged.clone())),
       (SafePushPullRequest, Some(merged.clone())),
       (RequestChanges, Some(merged)),
       (OpenPullRequest, None)
@@ -1248,13 +1249,14 @@ fn a_merged_or_closed_pull_request_is_read_only_its_decisions_and_its_safe_push_
 #[test]
 fn a_pull_request_to_review_offers_the_review_the_decisions_and_its_safe_push_into_the_target() {
   use crate::actions::{Target, review_actions};
-  use ActionId::{Approve, RemoveFromReviews, RequestChanges, Review, SafePushPullRequest, ShowBranch};
+  use ActionId::{Approve, FormalApprove, RemoveFromReviews, RequestChanges, Review, SafePushPullRequest, ShowBranch};
   let facts = pull_request_to_review();
   assert_eq!(
     table(&review_actions(&facts)),
     vec![
       (Review, None),
       (Approve, None),
+      (FormalApprove, None),
       (SafePushPullRequest, None),
       (RequestChanges, None),
       (OpenPullRequest, None)
@@ -1273,6 +1275,7 @@ fn a_pull_request_to_review_offers_the_review_the_decisions_and_its_safe_push_in
     vec![
       (Review, None),
       (Approve, Some(ActionBlocker::OwnPullRequest)),
+      (FormalApprove, Some(ActionBlocker::OwnPullRequest)),
       (SafePushPullRequest, Some(ActionBlocker::OwnPullRequest)),
       (RequestChanges, Some(ActionBlocker::OwnPullRequest)),
       (OpenPullRequest, None),
@@ -1290,14 +1293,16 @@ fn a_pull_request_to_review_offers_the_review_the_decisions_and_its_safe_push_in
 #[test]
 fn an_approval_of_the_head_is_done_and_the_safe_push_waits_for_the_target_patronus_pushes_into() {
   use crate::actions::{PullRequestFacts, Target, review_actions};
-  use ActionId::{Approve, SafePushPullRequest};
+  use ActionId::{Approve, FormalApprove, SafePushPullRequest};
   let facts = pull_request_to_review();
   let approved = review_actions(&PullRequestFacts { approved: Some("head"), ..facts });
   assert_eq!(reason_of(&approved, Approve), Some(ActionBlocker::Approved { commit: "head".to_owned() }));
+  assert_eq!(reason_of(&approved, FormalApprove), Some(ActionBlocker::Approved { commit: "head".to_owned() }));
   assert_eq!(reason_of(&approved, SafePushPullRequest), None);
   // an approval of an older commit approves nothing of the head
   let older = review_actions(&PullRequestFacts { approved: Some("older"), ..facts });
   assert_eq!(reason_of(&older, Approve), None);
+  assert_eq!(reason_of(&older, FormalApprove), None);
   let safe_push = |target| reason_of(&review_actions(&PullRequestFacts { target, ..facts }), SafePushPullRequest);
   // Patronus knows the repository and hasn't answered: the Safe Push stands, waiting for it
   assert_eq!(safe_push(Target::Pending), Some(ActionBlocker::Pending { fact: StepFact::Patronus }));
@@ -1995,7 +2000,7 @@ fn a_whole_stack_off_the_robot_offers_the_push_or_the_merge_of_its_stack_branch_
 #[test]
 fn on_a_frame_nobody_checked_every_remote_action_waits_for_the_first_sync_and_the_rest_stays() {
   use crate::actions::review_actions;
-  use ActionId::{Approve, RequestChanges, Review, SafePushPullRequest};
+  use ActionId::{Approve, FormalApprove, RequestChanges, Review, SafePushPullRequest};
   use domain_types::pull_request::MergeMethod;
   let cached = Some(ActionBlocker::Cached);
   let writes = [
@@ -2024,6 +2029,7 @@ fn on_a_frame_nobody_checked_every_remote_action_waits_for_the_first_sync_and_th
     PushAndRestartRobot,
     CancelRobot,
     Approve,
+    FormalApprove,
     SafePushPullRequest,
     RequestChanges,
   ];

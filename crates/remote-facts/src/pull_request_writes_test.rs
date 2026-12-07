@@ -87,6 +87,21 @@ async fn approves_the_commit_the_user_reviewed() {
   );
 }
 
+/// Formal Approve: the approval of the head with the comment of a formal approval
+#[test(tokio::test)]
+async fn an_approval_posts_its_comment() {
+  let (fake, github) = start_fake_service("t").await;
+  fake.answer("POST", "/repos/acme/monorepo/pulls/830/reviews", FakeAnswer::ok(json!({"id": 1})));
+  let comment = "Formally approved. If a review or discussion is needed, contact me in Slack.";
+  submit_pull_request_review(&github, ".", &repository(), 830, PullRequestReviewEvent::Approve, HEAD, Some(comment))
+    .await
+    .unwrap();
+  assert_eq!(
+    fake.requests_to("POST", "/repos/acme/monorepo/pulls/830/reviews")[0].json(),
+    json!({"event": "APPROVE", "commit_id": HEAD, "body": comment})
+  );
+}
+
 #[test(tokio::test)]
 async fn a_request_for_changes_posts_its_comment() {
   let (fake, github) = start_fake_service("t").await;

@@ -117,6 +117,8 @@ pub enum ActionId {
   // a pull request to review (Your Turn, Reviews and the review window)
   Review,
   Approve,
+  /// An approval at once, with the fixed comment of a formal approval: no review of the changes asked first
+  FormalApprove,
   /// Approve and Safe Push, or the Safe Push alone after an approval of the head
   SafePushPullRequest,
   RequestChanges,
@@ -138,7 +140,7 @@ pub enum ActionId {
 
 impl ActionId {
   /// Every id, in the order of the enum: the catalog the page's presenter is tested on
-  pub const ALL: [Self; 65] = [
+  pub const ALL: [Self; 66] = [
     Self::SafePush,
     Self::SafePushWithProfile,
     Self::DryRun,
@@ -196,6 +198,7 @@ impl ActionId {
     Self::OpenRobotPullRequest,
     Self::Review,
     Self::Approve,
+    Self::FormalApprove,
     Self::SafePushPullRequest,
     Self::RequestChanges,
     Self::ApproveStack,

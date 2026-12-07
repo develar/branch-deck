@@ -68,7 +68,11 @@ export function ReviewNavigation({
  * decisions at the end of the title bar
  */
 export function ReviewToolbarActions({ request, actions, approveStack = null }: Pick<ReviewToolbarProps, "request" | "actions" | "approveStack">) {
-  const groups = [...(approveStack === null ? [] : [[approveStack]]), [actions.copyLink, actions.copyBranchName]]
+  const groups = [
+    ...(approveStack === null ? [] : [[approveStack]]),
+    ...(actions.formalApprove === null ? [] : [[actions.formalApprove]]),
+    [actions.copyLink, actions.copyBranchName],
+  ]
   return (
     <>
       <MenuItemAction item={actions.openPullRequest} label="GitHub" data-testid="review-open-pull-request" />
