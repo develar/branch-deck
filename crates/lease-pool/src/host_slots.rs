@@ -37,8 +37,8 @@ use crate::host_cancel::HostCancel;
 use crate::host_git::{FoundGit, GitPlan, min_version, plan_of, run_brew};
 use crate::host_refs::delete_run_ref;
 use crate::lease::{
-  BusyProcess, CleanTarget, GetStep, LeaseGetParams, LeaseRefusal, LeaseReturnParams, LeaseReturned, LeaseState, Pool, ReliefRound, Relieved, ServerStop, canonical_path,
-  get_host_slot, move_reused_slot, relieve_core, return_host_slot, slot_servers, stop_servers,
+  BusyProcess, CleanTarget, GetStep, LeaseGetParams, LeaseRefusal, LeaseReturnParams, LeaseReturned, LeaseState, PROOF_DEADLINE, Pool, ReliefRound, Relieved, ServerStop,
+  canonical_path, get_host_slot, move_reused_slot, relieve_core, return_host_slot, slot_servers, stop_servers,
 };
 use crate::lease_clean::{
   CleanMode, CleanOverrides, Cleaned, ParsedRule, RETURN_CARGO_LOCK_WAIT, TrackedPaths, Trash, apply_clean_rules, apply_tracked_rules, parse_age, read_clean_rules,
@@ -2075,6 +2075,7 @@ pub fn keep_free(git_executor: &GitCommandExecutor, params: &HostSlotsParams<'_>
       space: options.space,
       cached_build: options.cached_build,
       queue: QueueTiming::default(),
+      proof_deadline: PROOF_DEADLINE,
     },
     round,
     !options.skip_ahead,
@@ -2473,6 +2474,7 @@ fn fill_one(
       space: None,
       cached_build: None,
       queue: QueueTiming::default(),
+      proof_deadline: PROOF_DEADLINE,
     },
   );
   let got = match got {

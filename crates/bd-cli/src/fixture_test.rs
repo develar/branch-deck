@@ -34,6 +34,9 @@ pub fn environment(cwd: &Path) -> Environment {
     git_config_global: Some(std::path::PathBuf::from(EMPTY_GLOBAL_CONFIG)),
     lock_timeout: std::time::Duration::from_millis(200),
     server_stop_timeout: std::time::Duration::from_secs(30),
+    // no replay of the file events of a slot runs out of it: a proof that a loaded run refused as late would run the
+    // `status` it skips
+    proof_deadline: std::time::Duration::from_mins(10),
     home: None,
     executable: None,
     appimage: None,

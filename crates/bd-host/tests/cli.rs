@@ -581,6 +581,8 @@ fn a_return_of_a_lease_cancels_only_its_runs_without_an_end_and_a_silent_host_ho
       space: None,
       cached_build: None,
       queue: QueueTiming::default(),
+      // no replay of the file events of a slot runs out of it
+      proof_deadline: Duration::from_mins(10),
     },
   )
   .expect("a lease");

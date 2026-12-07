@@ -55,6 +55,9 @@ pub struct Environment {
   pub lock_timeout: Duration,
   /// How long `brd lease return` waits for the Bazel servers of a slot to exit
   pub server_stop_timeout: Duration,
+  /// How long `brd lease get` replays the file events of a free slot since its return before it runs the `status`
+  /// instead (`lease_pool::lease::PROOF_DEADLINE`)
+  pub proof_deadline: Duration,
   /// The home directory `brd install` writes into
   pub home: Option<PathBuf>,
   /// The running binary, which `brd install` links to
@@ -101,6 +104,7 @@ impl Environment {
       git_config_global: None,
       lock_timeout: DEFAULT_LOCK_TIMEOUT,
       server_stop_timeout: Duration::from_secs(30),
+      proof_deadline: lease_pool::lease::PROOF_DEADLINE,
       home: std::env::home_dir(),
       executable: std::env::current_exe().ok(),
       appimage: std::env::var_os("APPIMAGE").filter(|path| !path.is_empty()).map(PathBuf::from),

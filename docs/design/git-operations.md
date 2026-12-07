@@ -2762,7 +2762,7 @@ nothing but LFS puts the content back after a checkout of the blobs.
    get stops them itself. A rebind of the holder (below) reads only the list of the processes, without their working
    directories and arguments, and only for a gone holder of its own slot.
 2. Without the lock: one `status --porcelain=v1 -z` of that slot, in the untracked mode below, which may write the
-   slot's index (below). A dirty slot is freed again,
+   slot's index (below), unless the proof of its return holds (Clean proof, below). A dirty slot is freed again,
    marked dirty and skipped, and the next one is reserved. The verdict is kept with its proof (`DirtyCheck`, no git:
    the `SlotMark`, the first 100 dirty paths and the count of the rest, the stat of up to 8 of them, of the top-level
    `.gitignore` and of `info/exclude`; the check of an idle lease keeps its paths so too, and a state of an older brd is
@@ -2876,6 +2876,36 @@ same tree takes several minutes.
    no change: one `status` per add when nothing untracked is left. The template's changes, staged files, untracked
    files and nested repositories never reach the lease; its ignored files stay as the warm cache. The seed runs as for
    any get, so the return removes the seeded files also when the source template carried them.
+
+Clean proof: the `status` of a free slot of idea-1 (1.46 million index entries) took 1.4 to 1.5 s on the Studio at a
+load of 20 on 20 cores and 2.4 to 5 s on a Mac at 50 to 90, about 80 % of it the untracked phase, which walks 319
+thousand cached directories. Nearly every get reuses a free slot, and its return found it clean already. So on macOS
+that return records a proof (`CleanProof` in `Slot::clean_proof`): the mark of the event log of the volume
+(`fs_walk::changes::mark`), taken before its `status`, so that `status` sees every write before the mark and the
+replay of the get every write after it; the `SlotMark`; the stat of the index after the `status`, which may write it,
+and of `info/exclude` and of the global ignore file of git (`core.excludesFile` of the one config read of the return,
+else `$XDG_CONFIG_HOME/git/ignore`, else `~/.config/git/ignore`) before it, as they lie outside the slot and no event
+of the slot names them; and the paths the
+return changes itself that git ignores. Those are the paths of its clean rules, the seeded paths and `notes.local`,
+asked in one `check-ignore` before the return removes them (a gone path is a file to `check-ignore`): `<path>/` when
+git ignores the path both as it is and as a directory, `<path>` for a symlink, asked alone, as a path under a symlink
+fails the whole `check-ignore`. `check-ignore` names no directory that holds a tracked file. A return that found
+changes, a host slot (no mark before its `status`) and an index written between the `status` and the end of the
+return record none. The reserve of the get takes the proof out of the state, so a leased slot has none, and a clean
+drops it. Outside the pool lock the get replays the events under the slot since the mark (`changed_until_now`) and
+reads on after the history until the event of a cookie it writes in `.cookies` of the pool directory, on the volume
+of the slots and outside each: the log names the events of one stream in the order of their ids, so a write that
+returned before the get comes before the cookie, also when the log had not shown it as the history ended (the cookie
+of the fsmonitor of git works so). The `status` is skipped only when no event falls outside the ignored paths, no
+`.gitignore` outside an ignored tree changed (git reads none inside one), no subtree was lost or mounted, and the
+`SlotMark`, the index, `info/exclude` and the global ignore file hold; every refusal of the history, no cookie by
+`PROOF_DEADLINE` (2 s) and a platform without the log run the `status` as before. A replay takes the time of every
+event of the log since the mark, not of those under the slot: on a Mac at a load of 30 to 38, with about 10 million
+events a day, 0.02 to 0.35 s from 1 h back, 0.37 to 1.26 s from 1 d, 1.2 to 2.5 s from 3 d, 2.3 to 4.7 s from 7 d and
+8.6 to 11.4 s from 15.7 d, where the `status` of the slot took 3.6 to 5 s. So a mark more than `PROOF_MAX_EVENTS` (15
+million events) behind the log is refused before any replay, and the get runs the `status` at once rather than after
+the deadline. The proof does not cover a change of the config itself, such as `status.showUntrackedFiles`: the config
+file of the repository changes too often for its stat to prove anything.
 
 Return: one process scan, then `log HEAD --not --branches --tags --remotes <leased commit>` (not `--all`, which holds
 the HEAD of every worktree; the leased commit keeps out what the slot started with, which a rewrite of master may have
@@ -7130,7 +7160,7 @@ the whole stack, 2026-10-18; ** with the whole stack in the app, 2026-10-18) and
 | `brd fold` | `a_fold` | 36 | 30 |
 | `brd pick --from --follow` (2026-10-18; the grouping before the move, 2026-10-19; the check before the lock, its witness under it, 2026-10-23) | `a_pick` | 54 | 66 |
 | `brd pick --dry-run` of a fast-forward into a branch the target has: the dependency check (2026-10-19) | `a_pick_into_a_branch_the_target_has` | 28 | 28 |
-| `brd lease get` of a free slot, then `brd lease return` (2026-10-19) | `a_lease_get_and_return` | 5, 4 | 5, 4 |
+| `brd lease get` of a free slot, then `brd lease return` (2026-10-19; on macOS the get without its `status` and the return with a `check-ignore` since 2026-12-07) | `a_lease_get_and_return` | 5, 4 | 4, 7 (macOS); 5, 6 |
 | `brd status` (the push URL of `origin` for `landed_by` since 2026-10-18) | `a_status` * | 10 | 8 |
 | `brd status` of a stack that forks | `a_status_of_a_forking_stack` ‡ | 7 | 8 |
 | `brd robot`, `brd request-review --push --dry-run` (its sync since 2026-10-26: whether the remote lacks the branch, D5), `brd group --dry-run` | `a_robot`, `a_request_review_check`, `a_group_dry_run_with_a_description` * | 8, 11, 11 | 8, 14, 11 |

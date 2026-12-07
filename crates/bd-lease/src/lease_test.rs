@@ -1,6 +1,6 @@
 #[cfg(unix)]
 use crate::clones_lock_test::wait_for_the_slot;
-use crate::clones_lock_test::{get_with_steps, kinds, new_slot_steps, printed};
+use crate::clones_lock_test::{get_with_steps, kinds, new_slot_steps, printed, reused_check};
 use crate::lease_command::{LeaseContext, LeaseStatusArgs, lease_get_output, lease_status};
 use crate::takeover_test::mark_synced_in;
 use bd_cli::fixture_test::assert_covered;
@@ -2392,6 +2392,7 @@ impl ShrinkFixture {
         space: Some(space),
         cached_build: None,
         queue: context.queue,
+        proof_deadline: context.proof_deadline,
       },
     )
   }
@@ -3972,7 +3973,7 @@ fn a_running_return_reserves_the_slot_against_a_get() {
   assert_eq!(exit_code, 0, "{output}");
   assert_eq!(output["detached_branch"], json!("feature"));
   assert_eq!((&got.path, got.reused), (&path, true));
-  assert_eq!(kinds(&steps), ["reserve", "reserve adding", "wait for slot", "reserve adding", "status", "checkout"]);
+  assert_eq!(kinds(&steps), ["reserve", "reserve adding", "wait for slot", "reserve adding", reused_check(), "checkout"]);
   assert_eq!(states(&fixture.status()), [(slot_path(&path), "ready".to_string())]);
 }
 

@@ -9,6 +9,7 @@ fn slot(name: &str, returned: Option<u64>, returned_at: Option<u64>) -> Slot {
     path: format!("/pool/{name}"),
     dirty: false,
     dirty_check: None,
+    clean_proof: None,
     returned,
     returned_at,
     lease: None,

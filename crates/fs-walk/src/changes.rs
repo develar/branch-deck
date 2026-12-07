@@ -6,6 +6,10 @@
 //!
 //! The new mark of a measure is taken before the replay starts and kept only after its walk: a write that the log has
 //! not shown yet has a later id than that mark, so the next replay names it, and no marker event is needed.
+//!
+//! A reader that must see every write up to now (`changed_until_now`, the proof of a clean free slot of the lease pool)
+//! reads on after the history until the event of a cookie file that it writes outside the roots: the log names the
+//! events of one stream in the order of their ids, so a write that returned before the cookie comes before it.
 
 #[cfg(any(target_os = "macos", test))]
 use std::collections::HashMap;
@@ -69,6 +73,12 @@ pub fn mark(path: &Path) -> Option<Mark> {
   platform::mark(path)
 }
 
+/// The id of the current event of the event log of the machine, which counts the events of every volume; `None` unless
+/// the platform has `FSEvents`. How far a mark lies behind it tells how long its replay takes
+pub fn current_event_id() -> Option<u64> {
+  platform::current_event_id()
+}
+
 /// What the history names under the roots of a query
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Change {
@@ -82,7 +92,17 @@ pub enum Change {
 /// the history names them (a path may come more than once, and a path of a query that is refused later may come before
 /// its refusal); the answer of each query. The replays of all queries end by `deadline`
 pub fn changed_since(queries: &[HistoryQuery], deadline: Duration, on_change: &mut dyn FnMut(usize, &Path, Change)) -> Vec<Result<(), HistoryRefusal>> {
-  platform::changed_since(queries, deadline, on_change)
+  platform::changed_since(queries, None, deadline, on_change)
+}
+
+/// `changed_since` up to now: each replay also reads the live events after its history, until the event of a cookie
+/// file that it writes into `cookie_dir` once its streams run. `cookie_dir` is a directory on the volume of the roots,
+/// outside them, created when it is missing; the cookie is deleted after the replay. A write that returned before the
+/// call has an event before the cookie, so the replay names it, also when the log had not shown it yet as the history
+/// ended. A replay without its cookie by `deadline` refuses its queries as `Late`, a cookie that cannot be written as
+/// `Unavailable`, a `cookie_dir` of another volume than a mark as `OtherDevice`
+pub fn changed_until_now(queries: &[HistoryQuery], cookie_dir: &Path, deadline: Duration, on_change: &mut dyn FnMut(usize, &Path, Change)) -> Vec<Result<(), HistoryRefusal>> {
+  platform::changed_since(queries, Some(cookie_dir), deadline, on_change)
 }
 
 /// The queries of one replay with their canonical roots: it gives each event to the queries it belongs to. A replay of
@@ -210,6 +230,7 @@ mod platform {
   use std::os::unix::fs::MetadataExt;
   use std::path::{Path, PathBuf};
   use std::ptr;
+  use std::sync::atomic::{AtomicU64, Ordering};
   use std::time::{Duration, Instant};
 
   type CFStringRef = *const c_void;
@@ -230,6 +251,8 @@ mod platform {
   /// Marks further apart than this many events replay apart: the replay from the oldest would make every query of the
   /// stream wait for a history that the others do not need
   const MARK_GAP: u64 = 20_000_000;
+  /// The cookies this process wrote, for a name no other replay of it takes
+  static COOKIES: AtomicU64 = AtomicU64::new(0);
 
   #[repr(C)]
   struct FSEventStreamContext {
@@ -258,6 +281,9 @@ mod platform {
     /// How long after the start the history was done
     done_in: Option<Duration>,
     started_at: Instant,
+    /// The cookie of a replay up to now (`changed_until_now`), canonical, and whether its event came
+    cookie: Option<PathBuf>,
+    synced: bool,
   }
 
   /// A query to replay: its index, its canonical roots, the paths to watch for them and its mark
@@ -299,16 +325,33 @@ mod platform {
     fn CFRunLoopRunInMode(mode: CFStringRef, seconds: f64, return_after_source_handled: u8) -> i32;
   }
 
+  #[expect(clippy::unnecessary_wraps, reason = "the same signature as on the platforms without FSEvents, which have no id")]
+  pub(super) fn current_event_id() -> Option<u64> {
+    Some(unsafe { FSEventsGetCurrentEventId() })
+  }
+
   pub(super) fn mark(path: &Path) -> Option<Mark> {
     let device = std::fs::metadata(path).ok()?.dev();
     let event_id = unsafe { FSEventsGetCurrentEventId() };
     Some(Mark { event_id, device })
   }
 
-  pub(super) fn changed_since(queries: &[HistoryQuery], deadline: Duration, on_change: &mut dyn FnMut(usize, &Path, Change)) -> Vec<Result<(), HistoryRefusal>> {
+  pub(super) fn changed_since(
+    queries: &[HistoryQuery],
+    cookie_dir: Option<&Path>,
+    deadline: Duration,
+    on_change: &mut dyn FnMut(usize, &Path, Change),
+  ) -> Vec<Result<(), HistoryRefusal>> {
     let until = Instant::now() + deadline;
     let current_id = unsafe { FSEventsGetCurrentEventId() };
     let mut answers: Vec<Result<(), HistoryRefusal>> = vec![Ok(()); queries.len()];
+    // the cookie dir of a replay up to now, canonical, with its volume; `Err` when it cannot be made
+    let cookie_dir = cookie_dir.map(|dir| {
+      std::fs::create_dir_all(dir)
+        .and_then(|()| std::fs::canonicalize(dir))
+        .and_then(|dir| std::fs::metadata(&dir).map(|metadata| (dir, metadata.dev())))
+        .map_err(|error| tracing::debug!(dir = %dir.display(), %error, "cannot make the cookie dir of a replay"))
+    });
     let mut replays: Vec<Replay> = Vec::new();
     for (index, query) in queries.iter().enumerate() {
       let mark = query.mark;
@@ -328,8 +371,15 @@ mod platform {
       };
       if watch.iter().any(|path| std::fs::metadata(path).map_or(true, |metadata| metadata.dev() != mark.device)) {
         answers[index] = Err(HistoryRefusal::OtherDevice);
-      } else if mark.event_id < current_id && !roots.is_empty() {
-        replays.push(Replay { index, roots, watch, mark });
+        continue;
+      }
+      match &cookie_dir {
+        Some(Err(())) => answers[index] = Err(HistoryRefusal::Unavailable),
+        Some(Ok((_, device))) if *device != mark.device => answers[index] = Err(HistoryRefusal::OtherDevice),
+        // up to now, a replay runs from a mark of this very event too: a write the log has not shown yet has no id
+        Some(Ok(_)) if !roots.is_empty() => replays.push(Replay { index, roots, watch, mark }),
+        None if mark.event_id < current_id && !roots.is_empty() => replays.push(Replay { index, roots, watch, mark }),
+        _ => {}
       }
     }
     replays.sort_by_key(|replay| (replay.mark.device, replay.mark.event_id));
@@ -340,12 +390,13 @@ mod platform {
         _ => groups.push(vec![replay]),
       }
     }
+    let cookie_dir = cookie_dir.and_then(Result::ok).map(|(dir, _)| dir);
     let on_change = RefCell::new(on_change);
     let streams: Vec<(Vec<PathBuf>, u64, Router)> = groups
       .into_iter()
       .map(|group| {
         let since = group[0].mark.event_id;
-        let mut watch: Vec<PathBuf> = group.iter().flat_map(|replay| replay.watch.iter().cloned()).collect();
+        let mut watch: Vec<PathBuf> = group.iter().flat_map(|replay| replay.watch.iter().cloned()).chain(cookie_dir.clone()).collect();
         watch.sort();
         watch.dedup();
         (
@@ -355,7 +406,8 @@ mod platform {
         )
       })
       .collect();
-    for (index, refusal) in replay(streams, until, &on_change) {
+    let cookie = cookie_dir.map(|dir| dir.join(format!(".cookie-{}-{}", std::process::id(), COOKIES.fetch_add(1, Ordering::Relaxed))));
+    for (index, refusal) in replay(streams, until, cookie.as_deref(), &on_change) {
       if let Some(refusal) = refusal {
         answers[index] = Err(refusal);
       }
@@ -364,8 +416,9 @@ mod platform {
   }
 
   /// A stream over its paths from its mark, all on the run loop of this thread at once, until each history is done or
-  /// `until`: each query of their routers by its index, with its refusal
-  fn replay(streams: Vec<(Vec<PathBuf>, u64, Router)>, until: Instant, on_change: &RefCell<OnChange<'_>>) -> Vec<(usize, Option<HistoryRefusal>)> {
+  /// `until`: each query of their routers by its index, with its refusal. With `cookie`, a file in a path that every
+  /// stream watches, each stream also reads on after its history until the event of that file, written once they all run
+  fn replay(streams: Vec<(Vec<PathBuf>, u64, Router)>, until: Instant, cookie: Option<&Path>, on_change: &RefCell<OnChange<'_>>) -> Vec<(usize, Option<HistoryRefusal>)> {
     let started_at = Instant::now();
     let mut datas: Vec<Box<EventData<'_, '_>>> = Vec::new();
     let mut running: Vec<(FSEventStreamRef, PathsArray, bool)> = Vec::new();
@@ -384,6 +437,8 @@ mod platform {
         watch: watch.len(),
         done_in: None,
         started_at,
+        cookie: cookie.map(Path::to_path_buf),
+        synced: false,
       });
       let mut context = FSEventStreamContext {
         version: 0,
@@ -406,10 +461,22 @@ mod platform {
       running.push((stream, paths, started));
       datas.push(data);
     }
-    // the histories come in batches, a source of the loop each: run it in short steps until every `HistoryDone` or the
-    // deadline, as the replay of accio does
-    while datas.iter().zip(&running).any(|(data, (_, _, started))| *started && !data.router.done) && Instant::now() < until {
+    // the cookie once every stream runs: its event comes after the event of every write that returned before it
+    let cookie_written = cookie.is_none_or(|cookie| {
+      std::fs::File::create(cookie)
+        .inspect_err(|error| tracing::debug!(cookie = %cookie.display(), %error, "cannot write the cookie of a replay"))
+        .is_ok()
+    });
+    let waits = |data: &EventData<'_, '_>| !data.router.done || (data.cookie.is_some() && !data.synced);
+    // the histories come in batches, a source of the loop each: run it in short steps until every `HistoryDone` (and
+    // the event of the cookie) or the deadline, as the replay of accio does
+    while cookie_written && datas.iter().zip(&running).any(|(data, (_, _, started))| *started && waits(data)) && Instant::now() < until {
       unsafe { CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.01, 1) };
+    }
+    if let Some(cookie) = cookie.filter(|_| cookie_written)
+      && let Err(error) = sync_utils::fs_retry::remove_file(cookie)
+    {
+      tracing::debug!(cookie = %cookie.display(), %error, "cannot delete the cookie of a replay");
     }
     let current = unsafe { FSEventsGetCurrentEventId() };
     for (data, (stream, paths, started)) in datas.into_iter().zip(running) {
@@ -422,11 +489,11 @@ mod platform {
       }
       paths.release();
       let indexes = data.router.indexes();
-      if !started {
+      if !started || !cookie_written {
         answers.extend(indexes.into_iter().map(|index| (index, Some(HistoryRefusal::Unavailable))));
         continue;
       }
-      let late = !data.router.done;
+      let late = waits(&data);
       tracing::debug!(
         since = data.since,
         reached = data.router.reached,
@@ -434,6 +501,7 @@ mod platform {
         events = data.router.events,
         watch = data.watch,
         done_ms = data.done_in.map(|done| done.as_millis()),
+        synced = data.synced,
         late,
         "the replay of the history"
       );
@@ -533,6 +601,9 @@ mod platform {
         rescan: flag & (MUST_SCAN_SUBDIRS | MOUNT | UNMOUNT | ROOT_CHANGED) != 0,
         lost: flag & EVENT_IDS_WRAPPED != 0 || (flag & (USER_DROPPED | KERNEL_DROPPED) != 0 && flag & MUST_SCAN_SUBDIRS == 0),
       };
+      if data.cookie.as_ref().is_some_and(|cookie| *cookie == path) {
+        data.synced = true;
+      }
       data.router.event(&path, id, flags, &mut *data.on_change.borrow_mut());
       if flags.history_done && data.done_in.is_none() {
         data.done_in = Some(data.started_at.elapsed());
@@ -552,7 +623,17 @@ mod platform {
     None
   }
 
-  pub(super) fn changed_since(queries: &[HistoryQuery], _deadline: Duration, _on_change: &mut dyn FnMut(usize, &Path, Change)) -> Vec<Result<(), HistoryRefusal>> {
+  #[expect(clippy::missing_const_for_fn, reason = "the same signature as the FSEvents reader of macOS, which is no const fn")]
+  pub(super) fn current_event_id() -> Option<u64> {
+    None
+  }
+
+  pub(super) fn changed_since(
+    queries: &[HistoryQuery],
+    _cookie_dir: Option<&Path>,
+    _deadline: Duration,
+    _on_change: &mut dyn FnMut(usize, &Path, Change),
+  ) -> Vec<Result<(), HistoryRefusal>> {
     vec![Err(HistoryRefusal::Unavailable); queries.len()]
   }
 }

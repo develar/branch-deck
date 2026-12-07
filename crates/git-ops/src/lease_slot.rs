@@ -898,6 +898,9 @@ pub struct LeaseConfig {
   pub workers: CheckoutWorkers,
   /// From `status.showUntrackedFiles`
   pub untracked: UntrackedFiles,
+  /// `core.excludesFile`, `~` expanded: the global ignore file of git, which a return records for the proof of its clean
+  /// slot (`lease_pool::lease::CleanProof`)
+  pub excludes_file: Option<String>,
   /// `branchdeck.leaseMinFree`, as written (`200G`): the free space a get needs on the volume of the pool
   pub min_free: Option<String>,
   /// `branchdeck.leaseMaintenance`: a return starts git's maintenance once the slot is free
@@ -983,7 +986,7 @@ pub fn lease_config(git_executor: &GitCommandExecutor, repository: &str) -> Resu
         "--show-scope",
         "--get-regexp",
         &format!(
-          r"^(branchdeck\.leasepool|branchdeck\.leaseminfree|branchdeck\.leasemaxslots|branchdeck\.leasemaintenance|branchdeck\.hostslots|branchdeck\.hostslotmaxsize|branchdeck\.hostslotidleclean|branchdeck\.hostslotsmax|branchdeck\.hostslotreserve|branchdeck\.hostcores|branchdeck\.hostunmeasuredcores|branchdeck\.hostjobs|branchdeck\.hostramdisk|branchdeck\.hostobjectcachemaxsize|branchdeck\.leasenoteskeep|branchdeck\.leaseidlechangesafter|branchdeck\.leasepreservemax|branchdeck\.agentpullrequest|branchdeck\.landing|checkout\.workers|status\.showuntrackedfiles|core\.filemode|core\.symlinks|{LFS_KEYS})$"
+          r"^(branchdeck\.leasepool|branchdeck\.leaseminfree|branchdeck\.leasemaxslots|branchdeck\.leasemaintenance|branchdeck\.hostslots|branchdeck\.hostslotmaxsize|branchdeck\.hostslotidleclean|branchdeck\.hostslotsmax|branchdeck\.hostslotreserve|branchdeck\.hostcores|branchdeck\.hostunmeasuredcores|branchdeck\.hostjobs|branchdeck\.hostramdisk|branchdeck\.hostobjectcachemaxsize|branchdeck\.leasenoteskeep|branchdeck\.leaseidlechangesafter|branchdeck\.leasepreservemax|branchdeck\.agentpullrequest|branchdeck\.landing|checkout\.workers|status\.showuntrackedfiles|core\.excludesfile|core\.filemode|core\.symlinks|{LFS_KEYS})$"
         ),
       ],
       repository,
@@ -1023,6 +1026,8 @@ pub fn lease_config(git_executor: &GitCommandExecutor, repository: &str) -> Resu
       "checkout.workers" => config.workers.configured = true,
       // the last value wins, as in git
       "status.showuntrackedfiles" => config.untracked = if value == "all" { UntrackedFiles::All } else { UntrackedFiles::Normal },
+      // the last value wins, `~` expanded (`--type=path`)
+      "core.excludesfile" => config.excludes_file = Some(value.to_string()).filter(|value| !value.is_empty()),
       "core.filemode" => config.no_file_mode = parse_git_bool(line.split_once(' ').map(|(_, value)| value)) == Some(false),
       "core.symlinks" => config.no_symlinks = parse_git_bool(line.split_once(' ').map(|(_, value)| value)) == Some(false),
       _ => {

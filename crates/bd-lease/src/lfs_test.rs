@@ -4,7 +4,7 @@
 //! a lock is held while its holder record (`<lock>.holder`) exists, written before the file lock counts as taken and
 //! deleted before the release
 
-use crate::clones_lock_test::kinds;
+use crate::clones_lock_test::{kinds, reused_check};
 use crate::lease_command::{LeaseContext, LeaseGetArgs, LeaseGetOutput, lease_get_reporting};
 use crate::lease_test::{Fixture, path_of};
 use bd_cli::fixture_test::git;
@@ -146,7 +146,7 @@ fn a_new_slot_gets_the_content_of_its_lfs_files_after_the_clones_lock() {
   let reused = serde_json::to_value(reused.unwrap()).unwrap();
   assert_eq!((path_of(&reused), &reused["reused"]), (slot, &json!(true)), "{reused}");
   assert_eq!(pool.log(), ["pull", "smudge"]);
-  assert_eq!(steps, ["reserve", "status", "checkout"]);
+  assert_eq!(steps, ["reserve", reused_check(), "checkout"]);
 }
 
 /// A new slot whose `git lfs pull` failed has the pointers of its files of Git LFS still, which a later move by the diff

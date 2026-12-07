@@ -258,6 +258,9 @@ pub struct LeaseContext {
   pub server_stop_timeout: Duration,
   /// The heartbeat of a get that waits in the queue of the pool, and the age of a stale one
   pub queue: QueueTiming,
+  /// How long a get replays the file events of a free slot since its return before it runs the `status` instead
+  /// (`LeaseGetParams::proof_deadline`)
+  pub proof_deadline: Duration,
   /// The `brd-host` beside the running binary, which an end of a lease runs for the runs of brd-host that the lease
   /// leaves (`lease_pool::host_cancel`)
   pub host_cancel: HostCancel,
@@ -283,6 +286,7 @@ impl LeaseContext {
       lock_timeout: environment.lock_timeout,
       server_stop_timeout: environment.server_stop_timeout,
       queue: QueueTiming::default(),
+      proof_deadline: environment.proof_deadline,
       host_cancel: HostCancel::of_binary(environment.executable.as_deref()),
       flags: GlobalFlags::default(),
     })
@@ -1016,6 +1020,7 @@ pub fn lease_get_reporting(context: &LeaseContext, environment: &Environment, ar
     space: None,
     cached_build: Some(&pool_disk::cached_build_bytes),
     queue: context.queue,
+    proof_deadline: context.proof_deadline,
   };
   let got = lease_get_core(&context.git, &params).map_err(lease_error)?;
   let mut output = lease_get_output(context, &got)?;

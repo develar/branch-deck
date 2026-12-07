@@ -86,6 +86,32 @@ fn assert_git_processes(git: &GitCommandExecutor, expected: &[(&str, u32)]) {
   assert_eq!(counted, expected);
 }
 
+/// The processes `expected` of a `brd lease return` that found its slot clean, by subcommand: on macOS one more
+/// `check-ignore` of what the return changes itself, for the proof of the clean slot (`CleanProof`)
+fn of_a_clean_return(expected: &[(&'static str, u32)]) -> Vec<(&'static str, u32)> {
+  let mut processes = expected.to_vec();
+  if cfg!(target_os = "macos") {
+    processes.push(("check-ignore", 1));
+    processes.sort_unstable();
+  }
+  processes
+}
+
+/// The processes `expected` of a get that reuses a free slot its return proved clean, by subcommand: on macOS without
+/// one `status`, which the replay of the file events since the return spares (`CleanProof`)
+fn of_a_proven_get(expected: &[(&'static str, u32)]) -> Vec<(&'static str, u32)> {
+  let mut processes = expected.to_vec();
+  if cfg!(target_os = "macos") {
+    for process in &mut processes {
+      if process.0 == "status" {
+        process.1 -= 1;
+      }
+    }
+    processes.retain(|process| process.1 > 0);
+  }
+  processes
+}
+
 /// Three commits of two branches, each adding its own file `f<n>.txt`
 fn repo_with_branches() -> TestRepo {
   let (repo, _) = repo_with_subjects(&[("README.md", "readme\n")], &["(auth) Add a", "(ui) Add b", "(auth) Add c"]);
@@ -1428,7 +1454,10 @@ fn a_lease_return_that_stops_a_command_of_the_holder() {
   )
   .unwrap();
   assert_eq!(returned.stopped_processes.len(), 1, "{returned:?}");
-  assert_git_processes(&context.git, &[("config", 2), ("log", 2), ("rev-parse", 2), ("show-ref", 2), ("status", 2)]);
+  assert_git_processes(
+    &context.git,
+    &of_a_clean_return(&[("config", 2), ("log", 2), ("rev-parse", 2), ("show-ref", 2), ("status", 2)]),
+  );
 }
 
 /// `count` slots of the pool of `environment`, each leased beside the others, then returned
@@ -1441,23 +1470,60 @@ fn free_slots(environment: &bd_core::context::Environment, count: usize) -> Vec<
   slots
 }
 
-/// `brd lease get` of a free slot and its `brd lease return`: the repository, the source HEAD and the pool config, one
-/// `status` and the HEAD of the slot, which is at the source HEAD already, so no move; the return reads whether a resolve session of the slot is open, the
-/// unlanded commits, the untracked mode of the config, the `status` and HEAD. No `status` of another slot, no full checkout
+/// `brd lease get` of a free slot and its `brd lease return`: the repository, the source HEAD and the pool config and
+/// the HEAD of the slot, which is at the source HEAD already, so no move. On macOS the get runs no `status`: the file
+/// events since the return prove the slot clean (`CleanProof`); elsewhere one `status`. The return reads whether a
+/// resolve session of the slot is open, the unlanded commits, the untracked mode of the config, the `status` and HEAD,
+/// on macOS also what git ignores of what it changes itself (one `check-ignore`). No `status` of another slot, no full
+/// checkout
 #[test]
 fn a_lease_get_and_return() {
+  let reused = get_after_a_return(|_| {});
+  assert_git_processes(&reused.context.git, &of_a_proven_get(&[("config", 1), ("rev-parse", 3), ("status", 1)]));
+  let context = LeaseContext::resolve(&reused.environment, Some(&reused.slot)).unwrap();
+  lease_return(&context, &LeaseReturnArgs::default()).unwrap();
+  assert_git_processes(
+    &context.git,
+    &of_a_clean_return(&[("config", 1), ("log", 1), ("rev-parse", 2), ("show-ref", 1), ("status", 1)]),
+  );
+}
+
+/// `brd lease get` of a free slot whose tracked file was written since its return with the same content: the get of
+/// `a_lease_get_and_return` with the one `status` that the event of the write no longer spares on macOS either; the
+/// `status` finds the slot clean, and the get reuses it
+#[test]
+fn a_lease_get_of_a_slot_written_since_its_return() {
+  let reused = get_after_a_return(|slot| std::fs::write(slot.join("README.md"), "readme\n").unwrap());
+  assert_git_processes(&reused.context.git, &[("config", 1), ("rev-parse", 3), ("status", 1)]);
+}
+
+/// A get that reused a free slot (`get_after_a_return`), with what lives as long as the slot
+struct ReusedSlot {
+  _repo: TestRepo,
+  _home: tempfile::TempDir,
+  environment: bd_core::context::Environment,
+  slot: std::path::PathBuf,
+  /// The context of the get, whose executor counted its processes
+  context: LeaseContext,
+}
+
+/// A slot of a new pool of `repo_with_branches` leased and returned, `change` of it, then a get that reuses it
+fn get_after_a_return(change: impl FnOnce(&std::path::Path)) -> ReusedSlot {
   let repo = repo_with_branches();
-  let (_home, environment) = lease_environment(&repo);
+  let (home, environment) = lease_environment(&repo);
   let slot = leased_slot(&environment);
   lease_return(&LeaseContext::resolve(&environment, Some(&slot)).unwrap(), &LeaseReturnArgs::default()).unwrap();
-
+  change(&slot);
   let context = LeaseContext::resolve(&environment, None).unwrap();
   let got = lease_get(&context, &environment, &LeaseGetArgs::default()).unwrap();
   assert!(got.reused, "{got:?}");
-  assert_git_processes(&context.git, &[("config", 1), ("rev-parse", 3), ("status", 1)]);
-  let context = LeaseContext::resolve(&environment, Some(&slot)).unwrap();
-  lease_return(&context, &LeaseReturnArgs::default()).unwrap();
-  assert_git_processes(&context.git, &[("config", 1), ("log", 1), ("rev-parse", 2), ("show-ref", 1), ("status", 1)]);
+  ReusedSlot {
+    _repo: repo,
+    _home: home,
+    environment,
+    slot,
+    context,
+  }
 }
 
 /// `brd lease return` of a commit that landed on master with a conflict resolution (the twin of `brd update`): the return
@@ -1484,7 +1550,7 @@ fn a_lease_return_whose_commit_landed_by_the_ladder() {
   assert_eq!(returned.landed.len(), 1, "{returned:?}");
   assert_git_processes(
     &context.git,
-    &[
+    &of_a_clean_return(&[
       ("config", 1),
       ("diff-tree", 4),
       ("for-each-ref", 1),
@@ -1499,7 +1565,7 @@ fn a_lease_return_whose_commit_landed_by_the_ladder() {
       ("show-ref", 2),
       ("status", 1),
       ("symbolic-ref", 1),
-    ],
+    ]),
   );
 }
 
@@ -1654,6 +1720,7 @@ fn get_on(context: &LeaseContext, environment: &bd_core::context::Environment, s
       space: Some(space),
       cached_build: None,
       queue: context.queue,
+      proof_deadline: context.proof_deadline,
     },
   )
 }
@@ -1736,7 +1803,8 @@ fn a_lease_trim() {
 }
 
 /// A get below the minimum free space that shrinks and evicts, in a pool of three free slots with the clean rule
-/// `cargo target`: the processes of a get of a free slot (`config` 1, `rev-parse` 3, `status` 1), one `config` of the
+/// `cargo target`: the processes of a get of a free slot (`config` 1, `rev-parse` 3, `status` 1 but on macOS, where the
+/// proof of its return spares it), one `config` of the
 /// limit of the pool for the trim, which deletes nothing, one `ls-files` of the rules of each slot the shrink cleans
 /// (three: nothing lifts the volume), one `config` of the limit of the pool the eviction deletes from, for its report,
 /// and one `worktree remove` of the one slot it deletes, as the volume has the minimum after it; nothing per kept slot
@@ -1761,7 +1829,10 @@ fn a_lease_get_that_shrinks_and_evicts() {
   let got = get_on(&context, &environment, &space).unwrap();
   assert_eq!(got.shrunk.as_ref().map(|shrunk| shrunk.slots.len()), Some(3), "{got:?}");
   assert_eq!(got.evicted.as_ref().map(lease_pool::trim::Trimmed::removed_slots), Some(1), "{got:?}");
-  assert_git_processes(&context.git, &[("config", 3), ("ls-files", 3), ("rev-parse", 3), ("status", 1), ("worktree", 1)]);
+  assert_git_processes(
+    &context.git,
+    &of_a_proven_get(&[("config", 3), ("ls-files", 3), ("rev-parse", 3), ("status", 1), ("worktree", 1)]),
+  );
 }
 
 /// `brd lease clean --leased` of two leased slots with the clean rule `cargo target`: the `rev-parse` of its context and
@@ -1813,7 +1884,7 @@ fn a_lease_return_that_starts_the_maintenance() {
   assert!(returned.maintenance_started, "{returned:?}");
   assert_git_processes(
     &context.git,
-    &[("config", 1), ("log", 1), ("maintenance", 1), ("rev-parse", 2), ("show-ref", 1), ("status", 1)],
+    &of_a_clean_return(&[("config", 1), ("log", 1), ("maintenance", 1), ("rev-parse", 2), ("show-ref", 1), ("status", 1)]),
   );
 }
 
@@ -1860,7 +1931,7 @@ fn the_host_slots_lend_give_back_and_shrink() {
   };
 
   let git = host(&|git, params| assert!(fill(git, params, None).unwrap()[0].reused));
-  assert_git_processes(&git, &[("config", 2), ("rev-parse", 3), ("status", 1)]);
+  assert_git_processes(&git, &of_a_proven_get(&[("config", 2), ("rev-parse", 3), ("status", 1)]));
   let git = host(&|_, params| assert!(matches!(lend(params, &request).unwrap(), LendAnswer::Lent(_))));
   assert_git_processes(&git, &[("rev-parse", 1)]);
   let commit = repo.create_commit("Run commit", "run.txt", "run\n");
@@ -2218,7 +2289,10 @@ fn a_lease_pick_that_returns() {
   assert_eq!(returned.landed.len(), 2, "{returned:?}");
   // the directories, the resolve session, the unlanded commits and whether the home branch exists, the untracked mode
   // of the config, the `status` and HEAD
-  assert_git_processes(&lease.git, &[("config", 1), ("log", 1), ("rev-parse", 2), ("show-ref", 2), ("status", 1)]);
+  assert_git_processes(
+    &lease.git,
+    &of_a_clean_return(&[("config", 1), ("log", 1), ("rev-parse", 2), ("show-ref", 2), ("status", 1)]),
+  );
 }
 
 /// `brd lease get` of a new slot by an APFS clone of the source (macOS): the repository, the source HEAD and the pool

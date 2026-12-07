@@ -90,6 +90,7 @@ fn free_slot(path: &Path, returned: u64) -> Slot {
     path: path.to_string_lossy().into_owned(),
     dirty: false,
     dirty_check: None,
+    clean_proof: None,
     returned: Some(returned),
     returned_at: Some(1),
     lease: None,

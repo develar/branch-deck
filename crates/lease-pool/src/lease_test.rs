@@ -318,6 +318,7 @@ fn a_commit_during_the_check_stops_the_takeover() {
       path: path.clone(),
       dirty: false,
       dirty_check: None,
+      clean_proof: None,
       returned: None,
       returned_at: None,
       lease: Some(get.clone()),
@@ -383,6 +384,7 @@ fn returned_slot(root: &Path, n: u64, returned: Option<u64>, returned_at: Option
     path: path.to_string_lossy().into_owned(),
     dirty: false,
     dirty_check: None,
+    clean_proof: None,
     returned,
     returned_at,
     lease: None,
@@ -683,6 +685,7 @@ fn the_prune_of_a_leased_slot_whose_lease_changed_prunes_nothing() {
         path: path.clone(),
         dirty: false,
         dirty_check: None,
+        clean_proof: None,
         returned: None,
         returned_at: None,
         lease: Some(current.clone()),
@@ -736,6 +739,7 @@ fn the_live_holder_of_a_slot_is_the_session_of_its_lease_while_it_lives() {
             path: canonical_path(&worktree),
             dirty: false,
             dirty_check: None,
+            clean_proof: None,
             returned: None,
             returned_at: None,
             lease: Some(lease.clone()),
@@ -755,4 +759,76 @@ fn the_live_holder_of_a_slot_is_the_session_of_its_lease_while_it_lives() {
   let other = root.join("elsewhere");
   std::fs::create_dir_all(&other).unwrap();
   assert_eq!(live_holder_of(&other).unwrap(), None, "a directory of no checkout");
+}
+
+/// The refusal of each event of the replay of a proof whose return left `out/dev-run/` (a tree) and `notes.local` (a
+/// path alone) ignored: an event in the tree refuses nothing, a `.gitignore` in it neither (git reads none in an
+/// ignored directory); the link itself refuses nothing, a path under it does; a `.gitignore` elsewhere, the slot itself
+/// and a lost subtree refuse
+#[test]
+fn an_event_refuses_the_proof_unless_the_return_left_its_path_ignored() {
+  use crate::lease::{CleanProof, FileStat, ProofRefusal};
+  use fs_walk::changes::Change;
+  let proof = CleanProof {
+    event_id: 1,
+    device: 1,
+    mark: SlotMark::default(),
+    index: FileStat::default(),
+    exclude: FileStat::default(),
+    global_excludes: None,
+    ignored: vec!["out/dev-run/".to_string(), "notes.local".to_string()],
+  };
+  let root = Path::new(if cfg!(windows) { "C:\\pool\\1\\repo" } else { "/pool/1/repo" });
+  let refusal = |path: &str, change: Change| proof.refusal_of(root, &root.join(path), change);
+  let changed = |path: &str| Some(ProofRefusal::Changed(path.to_string()));
+  assert_eq!(
+    [
+      refusal("out/dev-run", Change::Path),
+      refusal("out/dev-run/log.txt", Change::Path),
+      refusal("out/dev-run/sub/.gitignore", Change::Path),
+      refusal("notes.local", Change::Path),
+      refusal("notes.local/a.md", Change::Path),
+      refusal("out/dev-runs", Change::Path),
+      refusal("out", Change::Path),
+      refusal("src/.gitignore", Change::Path),
+      refusal("", Change::Path),
+      refusal("out/dev-run/sub", Change::Subtree),
+    ],
+    [
+      None,
+      None,
+      None,
+      None,
+      changed("notes.local/a.md"),
+      changed("out/dev-runs"),
+      changed("out"),
+      Some(ProofRefusal::IgnoreFile("src/.gitignore".to_string())),
+      changed("."),
+      Some(ProofRefusal::Lost("out/dev-run/sub".to_string())),
+    ]
+  );
+}
+
+/// What a return names of the paths it changes that git ignores, from one `check-ignore`: a directory ignored as it is
+/// and as a directory with all below it (`out/dev-run/`), a symlink as the path alone; not a gone path that only a
+/// pattern of directories ignores, nor a directory that holds a tracked file, nor what git does not ignore. A path under
+/// a symlink, which would fail the whole `check-ignore`, and one that leaves the slot are never asked
+#[cfg(unix)]
+#[test]
+fn a_return_names_what_git_ignores_of_what_it_changes() {
+  use crate::lease::ignored_by_return;
+  use git_executor::git_command_executor::GitCommandExecutor;
+  let repo = test_utils::git_test_utils::TestRepo::new();
+  repo.create_commit_with_files("Add the ignore rules", &[(".gitignore", "/out/\n/build/\n/notes.local\n/held/\n"), ("kept.txt", "kept\n")]);
+  let root = repo.path();
+  std::fs::create_dir_all(root.join("out/dev-run")).unwrap();
+  std::fs::create_dir_all(root.join("held")).unwrap();
+  std::fs::write(root.join("held/tracked.txt"), "tracked\n").unwrap();
+  repo.git(&["add", "--force", "held/tracked.txt"]);
+  std::os::unix::fs::symlink(std::env::temp_dir(), root.join("notes.local")).unwrap();
+  std::os::unix::fs::symlink(root.join("out"), root.join("link")).unwrap();
+  let candidates = ["out/dev-run", "build", "held", "notes.local", "link/dev-run", "../out", "kept.txt"].map(str::to_string);
+
+  let ignored = ignored_by_return(&GitCommandExecutor::new(), repo.path_str(), &candidates).unwrap();
+  assert_eq!(ignored, ["out/dev-run/", "notes.local"]);
 }

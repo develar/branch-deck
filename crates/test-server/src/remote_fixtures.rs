@@ -1037,6 +1037,7 @@ pub async fn journal_agent_operation(
           path: slot.clone(),
           dirty: false,
           dirty_check: None,
+          clean_proof: None,
           returned: None,
           returned_at: None,
           lease: None,

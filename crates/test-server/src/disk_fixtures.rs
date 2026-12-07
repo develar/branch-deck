@@ -158,6 +158,7 @@ fn get_slot(git: &GitCommandExecutor, dirs: &RepositoryDirs, home: Option<&std::
       space: None,
       cached_build: None,
       queue: QueueTiming::default(),
+      proof_deadline: lease_pool::lease::PROOF_DEADLINE,
     },
   )?;
   let lease_id = got.slot.lease.as_ref().map_or_else(String::new, |lease| lease.id.clone());

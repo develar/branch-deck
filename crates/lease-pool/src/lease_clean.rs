@@ -91,7 +91,8 @@ impl CleanRule {
     }
   }
 
-  const fn path(&self) -> &str {
+  /// The path of the rule, relative to the checkout
+  pub(crate) const fn path(&self) -> &str {
     match self {
       Self::Cargo { dir, .. } => dir.as_str(),
       Self::Delete { path, .. } => path.as_str(),

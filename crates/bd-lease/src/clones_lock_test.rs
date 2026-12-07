@@ -73,6 +73,7 @@ pub(crate) fn kinds(steps: &Mutex<Vec<GetStep>>) -> Vec<&'static str> {
       GetStep::SweepCloneLeftovers { .. } => "sweep",
       GetStep::RemoveUnfinished { .. } => "remove unfinished",
       GetStep::StopServers { .. } => "stop servers",
+      GetStep::ProveClean { .. } => "prove clean",
       GetStep::Status { .. } => "status",
       GetStep::Clone { .. } => "clone",
       GetStep::Refresh { .. } => "refresh",
@@ -90,6 +91,12 @@ pub(crate) fn kinds(steps: &Mutex<Vec<GetStep>>) -> Vec<&'static str> {
 }
 
 /// The steps that add a new slot, after its reserve: on macOS an APFS clone of a template, its index refreshed, the
+/// The step that checks a free slot that its return proved clean: the replay of its file events on macOS
+/// (`CleanProof`), the `status` elsewhere, where no event log is
+pub(crate) const fn reused_check() -> &'static str {
+  if cfg!(target_os = "macos") { "prove clean" } else { "status" }
+}
+
 /// checkout of the diff and the status of the clone; elsewhere a registration and a full checkout
 pub(crate) fn new_slot_steps() -> &'static [&'static str] {
   if cfg!(target_os = "macos") {
@@ -230,7 +237,7 @@ fn a_slot_freed_while_a_get_waits_for_the_clones_lock_ends_the_wait() {
   let second = printed(&fixture, &beside.second.unwrap());
   assert_eq!((path_of(&second), &second["reused"]), (leased.clone(), &json!(true)), "{second}");
   assert!(second["waited_for_clone_ms"].is_u64(), "{second}");
-  assert_eq!(kinds(&steps), ["reserve", "wait", "reserve", "status", "checkout"]);
+  assert_eq!(kinds(&steps), ["reserve", "wait", "reserve", reused_check(), "checkout"]);
   let mut expected = vec![(leased, "ready".to_string()), (path_of(&beside.first.1), "ready".to_string())];
   let mut actual = states(&fixture.status());
   expected.sort();
@@ -419,7 +426,7 @@ fn the_steps_of_a_get_arrive_in_order() {
   steps.lock().unwrap().clear();
   let reused = printed(&fixture, &get_with_steps(&fixture, "second", &steps).unwrap());
   assert_eq!((path_of(&reused), &reused["reused"]), (path, &json!(true)), "{reused}");
-  assert_eq!(kinds(&steps), ["reserve", "status", "checkout", "seed"]);
+  assert_eq!(kinds(&steps), ["reserve", reused_check(), "checkout", "seed"]);
 }
 
 /// A get that takes the clones lock moves into the trash what gets killed during their clone left: a number directory
@@ -703,7 +710,7 @@ fn a_slot_freed_while_the_head_adds_goes_to_the_next_waiting_get_at_once() {
   let mut gets = queued.gets.into_iter();
   let next = printed(&fixture, &gets.next().unwrap().unwrap());
   assert_eq!((path_of(&next), &next["reused"]), (leased.clone(), &json!(true)), "{next}");
-  assert_eq!(kinds(&steps[0]), ["reserve", "wait", "reserve", "status", "checkout"]);
+  assert_eq!(kinds(&steps[0]), ["reserve", "wait", "reserve", reused_check(), "checkout"]);
   let after = printed(&fixture, &gets.next().unwrap().unwrap());
   assert_eq!(after["reused"], json!(false), "{after}");
   assert_ne!(path_of(&after), leased);
@@ -767,7 +774,7 @@ fn a_new_get_does_not_pass_a_get_that_waits() {
     printed(&fixture, &get.join().unwrap().unwrap())
   });
   assert_eq!((path_of(&got), &got["reused"]), (free, &json!(true)), "{got}");
-  assert_eq!(kinds(&steps), ["reserve", "wait behind", "reserve", "status", "checkout"]);
+  assert_eq!(kinds(&steps), ["reserve", "wait behind", "reserve", reused_check(), "checkout"]);
   let left: Vec<String> = queue_of(&fixture).into_iter().map(|ticket| ticket.holder).collect();
   assert_eq!(left, ["waiting-agent"]);
 }
@@ -793,7 +800,7 @@ fn the_ticket_of_a_killed_get_and_a_stale_one_are_passed_over() {
   let steps = Mutex::new(Vec::new());
   let got = printed(&fixture, &get_with_steps(&fixture, "new", &steps).unwrap());
   assert_eq!((path_of(&got), &got["reused"]), (free, &json!(true)), "{got}");
-  assert_eq!(kinds(&steps), ["reserve", "status", "checkout"]);
+  assert_eq!(kinds(&steps), ["reserve", reused_check(), "checkout"]);
   let left: Vec<String> = queue_of(&fixture).into_iter().map(|ticket| ticket.id).collect();
   assert_eq!(left, ["stale"]);
 }

@@ -10,6 +10,8 @@ pub mod trim_command;
 pub mod workspace_command;
 
 #[cfg(test)]
+mod clean_proof_test;
+#[cfg(test)]
 mod clones_lock_test;
 #[cfg(all(test, unix))]
 mod host_git_test;

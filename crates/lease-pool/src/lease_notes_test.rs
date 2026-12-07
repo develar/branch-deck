@@ -60,6 +60,7 @@ fn store_of(slot: &Path, lease: Option<&Lease>) -> LeaseStore {
       path: slot.to_string_lossy().into_owned(),
       dirty: false,
       dirty_check: None,
+      clean_proof: None,
       returned: None,
       returned_at: None,
       lease: lease.cloned(),

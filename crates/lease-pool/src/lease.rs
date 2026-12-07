@@ -34,6 +34,7 @@ use crate::slot_config::{Declared, ProcessRule, SlotConfig};
 use crate::state_file::StateFile;
 use crate::trim::{EvictParams, RemovedSlot, TrimParams, Trimmed, evict_core, machine_pools, remove_unfinished_slots, trim_core};
 use anyhow::{Context, Result, anyhow, bail};
+use fs_walk::changes::{Change, HistoryQuery, HistoryRefusal, Mark, changed_until_now};
 use git_executor::git_command_executor::GitCommandExecutor;
 use git_ops::lease_slot::{
   AgentLanding, CheckoutWorkers, LeaseConfig, LfsFiles, NOTES_LINK, SlotMove, UnlandedCommit, UntrackedFiles, attach_new_branch, checkout_slot, clean_cloned_slot,
@@ -121,6 +122,10 @@ pub struct Slot {
   /// The `status` that found it dirty, while `dirty`: a later get skips the slot without another while it holds
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub dirty_check: Option<DirtyCheck>,
+  /// What proves the free slot clean since its return, which found it clean: the get that reserves it takes it and runs
+  /// no `status` while it holds; none while the slot is leased
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub clean_proof: Option<CleanProof>,
   /// The number of its last return in the pool, higher for a later one, below every other free slot for a reclaim
   /// (`stamp_reclaimed`): the order of the free slots of one pool. A get takes the highest first, the trim the lowest
   #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -485,7 +490,8 @@ impl From<DirtyCheckRecord> for DirtyCheck {
   }
 }
 
-/// A dirty path of a `DirtyCheck`, relative to the slot, with its stat
+/// A path of a proof with its stat: a dirty path of a `DirtyCheck`, relative to the slot; the global ignore file of a
+/// `CleanProof`, absolute
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProofPath {
   pub path: String,
@@ -589,6 +595,229 @@ fn index_stat(slot: &Path) -> FileStat {
 fn ignore_stats(slot: &Path) -> Vec<FileStat> {
   let exclude = linked_worktree(slot).map_or_else(FileStat::default, |worktree| FileStat::of(&worktree.git_common_dir.join("info").join("exclude")));
   vec![FileStat::of(&slot.join(".gitignore")), exclude]
+}
+
+/// The stat of `info/exclude` of the repository of the slot at `slot`, in the common dir
+fn exclude_stat(slot: &Path) -> FileStat {
+  linked_worktree(slot).map_or_else(FileStat::default, |worktree| FileStat::of(&worktree.git_common_dir.join("info").join("exclude")))
+}
+
+/// How long a get replays the file events of a free slot since its return (`CleanProof::verdict`) before it runs the
+/// `status` instead: longer than the replay of a mark `PROOF_MAX_EVENTS` back, shorter than the `status` it spares
+pub const PROOF_DEADLINE: Duration = Duration::from_secs(2);
+
+/// How many events of the log the mark of a proof may lie behind the get (`CleanProof::verdict`): the replay of an
+/// older mark would run past `PROOF_DEADLINE`, so the get runs the `status` at once. A replay takes the time of the
+/// events of the whole log since the mark, not of those under the slot. On a Mac at a load of 30 to 38, with about 10
+/// million events a day, a replay over a slot of 1.46 million index entries took 0.02 to 0.35 s from 1 h back (0.4
+/// million events), 0.37 to 1.26 s from 1 d (10 million), 1.2 to 2.5 s from 3 d (30 million), 2.3 to 4.7 s from 7 d
+/// (71 million) and 8.6 to 11.4 s from 15.7 d (160 million); the `status` of that slot took 3.6 to 5 s
+pub const PROOF_MAX_EVENTS: u64 = 15_000_000;
+
+/// The directory in the pool directory where the replay of a get writes its cookie (`fs_walk::changes::changed_until_now`):
+/// on the volume of the slots, outside every slot
+const COOKIE_DIR: &str = ".cookies";
+
+/// What proves a free slot clean since its return, without a `status` (`Slot::clean_proof`): the `status` of a free slot
+/// of idea-1 took 1.4 to 5 s on a loaded machine, and nearly every get reuses a free slot. A return whose `status` found
+/// nothing writes it; the get that reserves the slot takes it out of the state and skips the `status` only when the
+/// proof holds (`verdict`)
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CleanProof {
+  /// The position of the event log of the volume of the slot (`fs_walk::changes::Mark`), taken before the `status` of
+  /// the return: that `status` saw each write before it, and the replay of the get names each write after it
+  pub event_id: u64,
+  pub device: u64,
+  /// The slot after the return, no git: a commit, a reset or a checkout without a lease changes it
+  pub mark: SlotMark,
+  /// The index of the slot after the `status` of the return, which may write it: a `git add` changes no file of the slot
+  pub index: FileStat,
+  /// `info/exclude` of the repository before the `status` of the return: it lies outside the slot, so no event of the
+  /// slot names its change
+  pub exclude: FileStat,
+  /// The global ignore file of git as the config of the return named it (`global_excludes_path`), absolute, with its
+  /// stat before the `status` of the return, as `exclude`; `None` without a home directory
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub global_excludes: Option<ProofPath>,
+  /// The paths the return changed itself that git ignores (`ignored_by_return`), relative, `/`-separated: `target/`
+  /// stands for the path and everything under it, `notes.local` for the path alone. A change of the slot is an event
+  /// under none of them
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub ignored: Vec<String>,
+}
+
+/// Why a `CleanProof` does not hold: the get runs the `status`
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ProofRefusal {
+  /// The event log gave no whole history of the slot up to now (`HistoryRefusal`)
+  History(HistoryRefusal),
+  /// A path outside `CleanProof::ignored` changed, relative to the slot (`.` for the slot itself)
+  Changed(String),
+  /// A `.gitignore` changed that no ignored directory holds
+  IgnoreFile(String),
+  /// The log lost the events under the path, or a volume was mounted there
+  Lost(String),
+  /// HEAD or its reflog moved
+  Moved,
+  /// The index of the slot changed
+  Index,
+  /// `info/exclude` of the repository changed
+  Exclude,
+  /// The global ignore file of git changed
+  GlobalExcludes,
+  /// The mark lies more than `PROOF_MAX_EVENTS` behind the log: its replay would run past the deadline
+  TooOld,
+}
+
+impl fmt::Display for ProofRefusal {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    match self {
+      Self::History(refusal) => write!(f, "the event log refused the history: {refusal:?}"),
+      Self::Changed(path) => write!(f, "{path} changed"),
+      Self::IgnoreFile(path) => write!(f, "the ignore file {path} changed"),
+      Self::Lost(path) => write!(f, "the event log lost the events under {path}"),
+      Self::Moved => f.write_str("HEAD moved"),
+      Self::Index => f.write_str("the index changed"),
+      Self::Exclude => f.write_str("info/exclude changed"),
+      Self::GlobalExcludes => f.write_str("the global excludes file changed"),
+      Self::TooOld => f.write_str("the mark is too old to replay"),
+    }
+  }
+}
+
+/// What a return reads of the slot `slot` before its `status`, for its `CleanProof`: the mark of the event log,
+/// `info/exclude` and the global ignore file that `config` names. `None` where the system keeps no event log
+fn proof_start(slot: &Path, config: &LeaseConfig) -> Option<(Mark, FileStat, Option<ProofPath>)> {
+  let global_excludes = global_excludes_path(slot, config).map(|path| ProofPath {
+    stat: FileStat::of(&path),
+    path: display_path(&path),
+  });
+  fs_walk::changes::mark(slot).map(|mark| (mark, exclude_stat(slot), global_excludes))
+}
+
+/// The global ignore file of git for the slot `slot` by `config`, as git finds it: `core.excludesFile` (a relative one
+/// from the slot), else `$XDG_CONFIG_HOME/git/ignore`, else `~/.config/git/ignore`; `None` without a home directory
+fn global_excludes_path(slot: &Path, config: &LeaseConfig) -> Option<PathBuf> {
+  if let Some(file) = &config.excludes_file {
+    return Some(slot.join(file));
+  }
+  let config_home = std::env::var_os("XDG_CONFIG_HOME")
+    .filter(|dir| !dir.is_empty())
+    .map(PathBuf::from)
+    .or_else(|| std::env::home_dir().map(|home| home.join(".config")))?;
+  Some(config_home.join("git").join("ignore"))
+}
+
+impl CleanProof {
+  /// Whether the free slot `slot` is as clean as its return left it, no git: no event of the log since `event_id`, up
+  /// to its cookie in `cookie_dir` (`changed_until_now`, `deadline`), names a change outside `ignored` or an ignore file,
+  /// and the slot, its index, `info/exclude` and the global ignore file did not move. The stats are read after the
+  /// replay, so a write before its end counts too. A mark more than `PROOF_MAX_EVENTS` behind the log is refused
+  /// before any replay
+  pub fn verdict(&self, slot: &Path, cookie_dir: &Path, deadline: Duration) -> Result<(), ProofRefusal> {
+    if let Some(behind) = fs_walk::changes::current_event_id().map(|current| current.saturating_sub(self.event_id))
+      && behind > PROOF_MAX_EVENTS
+    {
+      debug!(slot = %slot.display(), behind, "the mark of the proof is too old to replay");
+      return Err(ProofRefusal::TooOld);
+    }
+    let root = fs_walk::changes::canonical_path(slot).unwrap_or_else(|| slot.to_path_buf());
+    let query = HistoryQuery {
+      roots: vec![slot.to_path_buf()],
+      mark: Mark {
+        event_id: self.event_id,
+        device: self.device,
+      },
+    };
+    let mut refused = None;
+    let answers = changed_until_now(&[query], cookie_dir, deadline, &mut |_, path, change| {
+      if refused.is_none() {
+        refused = self.refusal_of(&root, path, change);
+      }
+    });
+    if let Some(Err(refusal)) = answers.first() {
+      return Err(ProofRefusal::History(*refusal));
+    }
+    if let Some(refused) = refused {
+      return Err(refused);
+    }
+    if SlotMark::of(slot) != self.mark {
+      return Err(ProofRefusal::Moved);
+    }
+    if index_stat(slot) != self.index {
+      return Err(ProofRefusal::Index);
+    }
+    if exclude_stat(slot) != self.exclude {
+      return Err(ProofRefusal::Exclude);
+    }
+    if let Some(excludes) = &self.global_excludes
+      && FileStat::of(Path::new(&excludes.path)) != excludes.stat
+    {
+      return Err(ProofRefusal::GlobalExcludes);
+    }
+    Ok(())
+  }
+
+  /// The refusal of the event `change` of `path` under the slot `root` (canonical): none for a path that `ignored`
+  /// covers, but a `.gitignore` that it covers as a path, not inside a directory (git reads an ignored `.gitignore`,
+  /// never one in an ignored directory)
+  fn refusal_of(&self, root: &Path, path: &Path, change: Change) -> Option<ProofRefusal> {
+    let relative = path.strip_prefix(root).map_or_else(
+      |_| display_path(path),
+      |relative| relative.components().map(|part| part.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/"),
+    );
+    let relative = if relative.is_empty() { ".".to_string() } else { relative };
+    if change == Change::Subtree {
+      return Some(ProofRefusal::Lost(relative));
+    }
+    let inside = self.ignored.iter().any(|ignored| ignored.ends_with('/') && relative.starts_with(ignored.as_str()));
+    if inside {
+      return None;
+    }
+    if Path::new(&relative).file_name().is_some_and(|name| name == ".gitignore") {
+      return Some(ProofRefusal::IgnoreFile(relative));
+    }
+    let covered = self.ignored.iter().any(|ignored| ignored.trim_end_matches('/') == relative);
+    (!covered).then_some(ProofRefusal::Changed(relative))
+  }
+}
+
+/// The paths of `candidates` (relative to the slot `slot`, `/`-separated: what the return changes itself) that git
+/// ignores there, as `CleanProof::ignored` names them: `<path>/` when git ignores the path both as it is and as a
+/// directory, so whatever comes there and below is ignored; `<path>` when only as it is (a symlink, asked so alone).
+/// One `check-ignore` (`ignored_paths`), which names no path that holds a tracked file. A path under a symlink, which
+/// fails the whole `check-ignore`, is never asked
+fn ignored_by_return(git_executor: &GitCommandExecutor, slot: &str, candidates: &[String]) -> Result<Vec<String>> {
+  let root = Path::new(slot);
+  let mut asked = Vec::new();
+  for candidate in candidates {
+    if !is_relative_path(candidate) || asked.contains(candidate) {
+      continue;
+    }
+    let under_link = Path::new(candidate)
+      .ancestors()
+      .skip(1)
+      .filter(|parent| !parent.as_os_str().is_empty())
+      .any(|parent| root.join(parent).symlink_metadata().is_ok_and(|metadata| metadata.file_type().is_symlink()));
+    if under_link {
+      continue;
+    }
+    asked.push(candidate.clone());
+    if !root.join(candidate).symlink_metadata().is_ok_and(|metadata| metadata.file_type().is_symlink()) {
+      asked.push(format!("{candidate}/"));
+    }
+  }
+  let found: HashSet<String> = ignored_paths(git_executor, slot, &asked)?.into_iter().collect();
+  Ok(
+    asked
+      .iter()
+      .filter(|path| !path.ends_with('/') && found.contains(*path))
+      .map(|path| {
+        let tree = format!("{path}/");
+        if found.contains(&tree) { tree } else { path.clone() }
+      })
+      .collect(),
+  )
 }
 
 /// A commit of a lease that its home branch lacks
@@ -1344,6 +1573,9 @@ pub struct LeaseGetParams<'a> {
   pub cached_build: Option<&'a CachedBuild<'a>>,
   /// The heartbeat of the get while it waits in the queue (`get_queue`), and the age of a stale one
   pub queue: QueueTiming,
+  /// How long the get replays the file events of a free slot since its return (`CleanProof`) before it runs the
+  /// `status` instead: `PROOF_DEADLINE`; a test gives one that no run reaches
+  pub proof_deadline: Duration,
 }
 
 impl LeaseGetParams<'_> {
@@ -1409,6 +1641,9 @@ pub enum GetStep {
   RemoveUnfinished { slots: Vec<String> },
   /// The Bazel servers of the reserved free slot are asked to exit
   StopServers { slot: String, servers: usize },
+  /// The replay of the file events of a reserved free slot since its return (`CleanProof::verdict`): the `Status` step
+  /// follows only when its proof does not hold
+  ProveClean { slot: String },
   /// The `status` of the slot: of a reserved free slot, or of the clean of a clone after its checkout
   /// (`clean_cloned_slot`), which looks for the untracked files and the local changes at once
   Status { slot: String },
@@ -1480,6 +1715,7 @@ impl fmt::Display for GetStep {
         )
       }
       Self::StopServers { slot, servers } => write!(f, "stopping {servers} Bazel server(s) of {slot}"),
+      Self::ProveClean { slot } => write!(f, "looking for file events in {slot} since its clean return"),
       Self::Status { slot } => write!(f, "looking for local changes in {slot}"),
       Self::Clone { template, slot } => write!(f, "cloning {template} into {slot}"),
       Self::Refresh { slot } => write!(f, "refreshing the index of {slot}"),
@@ -1589,8 +1825,14 @@ pub struct LeaseGot {
 
 /// The slot a get reserved under the pool lock
 enum Reserved {
-  /// With the Bazel servers of the slot, the only processes in it: the get stops them before the checkout
-  Free { path: String, name: String, servers: Vec<ProcessInfo> },
+  /// With the Bazel servers of the slot, the only processes in it: the get stops them before the checkout. `proof`: what
+  /// proves the slot clean since its return, taken out of the state by the reserve
+  Free {
+    path: String,
+    name: String,
+    servers: Vec<ProcessInfo>,
+    proof: Option<CleanProof>,
+  },
   /// An idle lease, which the get takes over once its work landed (`check_idle`); `old` is that lease, which the
   /// `preparing` one of the get keeps as `taking_over` meanwhile, and `servers` the Bazel servers of the slot
   TakeOver {
@@ -1822,15 +2064,27 @@ fn get_lease(git_executor: &GitCommandExecutor, params: &LeaseGetParams<'_>, tak
         wait_while_freeing(&pool, &path, &lease_id, &mut |store| place.keep(store))?;
         continue;
       }
-      Reserved::Free { path, name, servers } => {
+      Reserved::Free { path, name, servers, proof } => {
         // a get that holds the clones lock keeps it across the check: a busy or a dirty slot leaves it the next reserve
         // under the lock, where it adds a slot without another wait
         if let Some(busy) = stop_reserved_servers(&pool, params, (&name, &path), (&lease.id, None), &servers, &mut stopped_servers) {
           skipped.push(busy);
           continue;
         }
-        report(GetStep::Status { slot: path.clone() });
-        let changes = slot_changes(git_executor, &path, config.untracked).map_err(|error| give_back(&pool, params.lock_timeout, &path, &lease.id, false, error))?;
+        // outside the pool lock: the replay takes up to its deadline
+        let proven = proof.is_some_and(|proof| {
+          report(GetStep::ProveClean { slot: path.clone() });
+          proof
+            .verdict(Path::new(&path), &pool_dir.join(COOKIE_DIR), params.proof_deadline)
+            .inspect_err(|refusal| debug!(slot = %path, %refusal, "the proof of the return does not hold; the status runs"))
+            .is_ok()
+        });
+        let changes = if proven {
+          Vec::new()
+        } else {
+          report(GetStep::Status { slot: path.clone() });
+          slot_changes(git_executor, &path, config.untracked).map_err(|error| give_back(&pool, params.lock_timeout, &path, &lease.id, false, error))?
+        };
         if !changes.is_empty() {
           debug!(slot = %path, changes = changes.len(), "skipping a dirty slot");
           // the slot is the get's still: nothing writes the paths before their stat is read
@@ -2974,12 +3228,13 @@ fn reserve(
         continue;
       };
       slot.lease = Some(lease.clone());
-      // the record of a takeover lasts until the free slot is leased again
+      // the record of a takeover lasts until the free slot is leased again, the proof of its return until its next get
       slot.reclaimed = None;
       return Reserved::Free {
         path: slot.path.clone(),
         name: slot.name.clone(),
         servers,
+        proof: slot.clean_proof.take(),
       };
     }
   }
@@ -3009,6 +3264,7 @@ fn reserve(
     path: display_path(&path),
     dirty: false,
     dirty_check: None,
+    clean_proof: None,
     returned: None,
     returned_at: None,
     lease: Some(lease.clone()),
@@ -4324,15 +4580,19 @@ fn return_once(
     });
   }
   let read_config;
-  let (config, changes) = match returning_as {
+  let (config, changes, proving) = match returning_as {
     ReturnAs::Hand => {
       read_config = lease_config(git_executor, &path)?;
+      // the mark before the `status`: the replay of the next get names every write after it (`CleanProof`)
+      let start = proof_start(Path::new(&path), &read_config);
       let changes = slot_changes(git_executor, &path, read_config.untracked)?;
-      (&read_config, changes)
+      (&read_config, changes, start.map(|start| (start, index_stat(Path::new(&path)))))
     }
-    // the shrink discarded the changes of the slot it checked
-    ReturnAs::HostSlot { config, .. } => (config, Vec::new()),
+    // the shrink discarded the changes of the slot it checked, with no mark before: the slot gets no proof
+    ReturnAs::HostSlot { config, .. } => (config, Vec::new(), None),
   };
+  // a return that found changes proves nothing
+  let proving = proving.filter(|_| changes.is_empty());
   if !changes.is_empty() && !params.confirm_preserved {
     bail!(LeaseRefusal::DirtyWorktree { path, paths: changes });
   }
@@ -4391,6 +4651,12 @@ fn return_once(
     }
     ReturnAs::HostSlot { trash, .. } => (trash, false),
   };
+  // what the return changes itself that git ignores, asked while it is there: `check-ignore` takes a gone path for a file
+  let ignored = proving.as_ref().and_then(|_| {
+    ignored_by_return(git_executor, &path, &return_candidates(&lease, &path, params.clean))
+      .inspect_err(|error| warn!(slot = %path, error = %format!("{error:#}"), "cannot tell what git ignores of the return; the next get runs the status"))
+      .ok()
+  });
   let returned = finish_return(
     git_executor,
     &path,
@@ -4427,6 +4693,18 @@ fn return_once(
       return Err(error);
     }
   };
+  // a write of the index since the `status` (a `git add` beside the return) leaves no proof
+  let proof = proving.zip(ignored).and_then(|(((mark, exclude, global_excludes), index), ignored)| {
+    (index_stat(Path::new(&path)) == index).then(|| CleanProof {
+      event_id: mark.event_id,
+      device: mark.device,
+      mark: SlotMark::of(Path::new(&path)),
+      index,
+      exclude,
+      global_excludes,
+      ignored,
+    })
+  });
   pool.update(params.lock_timeout, |store| {
     let index = leased_index(store, &path, &lease.id).ok_or_else(|| anyhow!("The lease of {path} changed while it was returned"))?;
     stamp_returned(store, index, now());
@@ -4434,6 +4712,7 @@ fn return_once(
     slot.lease = None;
     slot.dirty = false;
     slot.dirty_check = None;
+    slot.clean_proof = proof;
     Ok(())
   })?;
   // the slot is free. With `maintenance.auto` false no commit in a slot starts git's maintenance, whose repack held a
@@ -4586,6 +4865,20 @@ fn finish_return(
     notes,
     host_runs,
   })
+}
+
+/// What the return of `lease` of the slot `path` changes itself, relative to the slot: the paths of the clean rules it
+/// applies with `clean` (`finish_return`), the seeded paths and the link of the notes
+fn return_candidates(lease: &Lease, path: &str, clean: Option<CleanOverrides>) -> Vec<String> {
+  // the overrides change no path
+  let rules = clean.and_then(|_| read_clean_rules(lease_rules_dir(lease, path)).ok()).unwrap_or_default();
+  rules
+    .iter()
+    .filter_map(|rule| rule.as_ref().ok())
+    .map(|rule| rule.path().to_string())
+    .chain(lease.seeded.iter().cloned())
+    .chain([NOTES_LINK.to_string()])
+    .collect()
 }
 
 /// The checkout whose `.branchdeck.toml` holds the clean rules of `lease` of the slot `path`: the source the lease
@@ -5301,6 +5594,8 @@ fn mark_for_clean(pool: &Pool, timeout: Duration, path: &str, marker: &Lease) ->
       return Ok(Some(lease.holder.clone()));
     }
     slot.lease = Some(marker.clone());
+    // the clean changes the slot under its marker
+    slot.clean_proof = None;
     Ok(None)
   })
 }
@@ -5802,6 +6097,7 @@ const fn free_slot(name: String, path: String) -> Slot {
     path,
     dirty: false,
     dirty_check: None,
+    clean_proof: None,
     returned: None,
     returned_at: None,
     lease: None,
