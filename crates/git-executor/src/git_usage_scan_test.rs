@@ -3,7 +3,6 @@
 //! with its reason and exact number of hits, so a new hit and a stale exemption both fail.
 
 use crate::source_scan_test::{Arg, ArgList, Exemption, Source, argument_lists, check, line_at, production_sources, skip_trivia};
-use std::path::Path;
 
 /// The lines of the argument lists of `source` that `test` selects
 fn list_lines(source: &Source, test: impl Fn(&ArgList<'_>) -> bool) -> Vec<usize> {
@@ -93,7 +92,7 @@ const BD_CRATES: &str = "crates/bd-";
 fn bd_and_the_app_run_no_git_of_their_own() {
   // a brd crate the scan doesn't read would escape the rule
   let sources = production_sources();
-  let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+  let crates = std::path::PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap_or_else(|| env!("CARGO_MANIFEST_DIR").into())).join("..");
   for entry in std::fs::read_dir(crates).expect("crates directory").flatten() {
     let prefix = format!("crates/{}/", entry.file_name().to_string_lossy());
     if prefix.starts_with(BD_CRATES) {

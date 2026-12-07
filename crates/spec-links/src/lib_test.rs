@@ -235,7 +235,9 @@ fn workspace_on_spec_syntax(commit: &str) -> tempfile::TempDir {
 /// The revision of spec-syntax this workspace pins, whose checkout cargo fetched to build spec-links
 #[test]
 fn cargo_metadata_answers_the_checkout_cargo_fetched_of_psi_syntax_at_the_revision_cargo_lock_pins() {
-  let lock = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../Cargo.lock")).expect("Cargo.lock");
+  let lock =
+    std::fs::read_to_string(std::path::PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap_or_else(|| env!("CARGO_MANIFEST_DIR").into())).join("../../Cargo.lock"))
+      .expect("Cargo.lock");
   let commit = lock
     .split("[[package]]")
     .find(|package| package.contains("\nname = \"spec-syntax\"\n"))

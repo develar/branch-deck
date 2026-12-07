@@ -700,7 +700,8 @@ pub fn openspec_validate(root: &Path, args: &[&str]) -> Result<Value, String> {
   let windows = cfg!(windows);
   // the root of this repository, two directories above the crate, by its components: cmd.exe, which runs a `.cmd`,
   // reads no `/` and no `..` of a path
-  let repository = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(2).unwrap_or_else(|| Path::new("."));
+  let manifest = PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap_or_else(|| env!("CARGO_MANIFEST_DIR").into()));
+  let repository = manifest.ancestors().nth(2).unwrap_or_else(|| Path::new("."));
   let binary = repository.join("node_modules").join(".bin").join(if windows { "openspec.cmd" } else { "openspec" });
   let output = windowless_command(&binary)
     .arg("validate")

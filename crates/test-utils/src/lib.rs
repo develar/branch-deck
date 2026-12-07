@@ -28,6 +28,8 @@ pub mod time_shape;
 pub mod wrapped_git;
 
 #[cfg(test)]
+mod compiled_paths_test;
+#[cfg(test)]
 mod fake_executable_test;
 #[cfg(test)]
 mod git_command_test;

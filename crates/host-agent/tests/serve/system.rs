@@ -132,7 +132,7 @@ fn a_run_asked_below_the_niceness_of_the_agent_runs_at_the_agents_and_says_so() 
   // test at 20 (the top on macOS) keeps its agent there
   let agent_nice = u8::try_from(own_niceness().clamp(0, 14) + 5).expect("5 to 19");
   let expected = own_niceness().max(i8::try_from(agent_nice).expect("at most 19")).to_string();
-  let mut command = Command::new(AGENT_BINARY);
+  let mut command = Command::new(&*AGENT_BINARY);
   sync_utils::child_process::set_niceness(&mut command, agent_nice);
   let agent = world.serve_command(command, 0, &[], &[]);
   for (run, nice) in [("3-1", Some(agent_nice - 5)), ("3-2", None)] {

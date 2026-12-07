@@ -9,7 +9,7 @@ use pretty_assertions::assert_eq;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::mpsc;
 use std::thread::JoinHandle;
 use tempfile::TempDir;
@@ -182,7 +182,9 @@ impl FakeIde {
 /// The steps of each connection of the fixture `name`; with `sends`, of a client that sends only those requests
 /// (`FakeIde::replay_only`)
 fn read_fixture(name: &str, sends: Option<&[(&str, &[&str])]>) -> Vec<Vec<Step>> {
-  let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures").join(name);
+  let path = PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap_or_else(|| env!("CARGO_MANIFEST_DIR").into()))
+    .join("fixtures")
+    .join(name);
   let text = std::fs::read_to_string(&path).unwrap();
   let mut clients: Vec<String> = Vec::new();
   let mut connections: Vec<Vec<Step>> = Vec::new();

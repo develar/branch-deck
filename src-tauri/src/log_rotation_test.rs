@@ -7,7 +7,8 @@ use crate::LOG_PLUGIN_VERSION;
 /// one, correct the comment and move `LOG_PLUGIN_VERSION`
 #[test]
 fn the_log_retention_comment_describes_the_plugin_version_the_lockfile_pins() {
-  let lockfile = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../Cargo.lock")).unwrap();
+  let lockfile =
+    std::fs::read_to_string(std::path::PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap_or_else(|| env!("CARGO_MANIFEST_DIR").into())).join("../Cargo.lock")).unwrap();
   let versions: Vec<&str> = lockfile
     .split("\n[[package]]\n")
     .filter(|package| package.contains("name = \"tauri-plugin-log\"\n"))

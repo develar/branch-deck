@@ -54,8 +54,13 @@ use std::time::{Duration, Instant};
 use sync_utils::process_scan::{self, process_started};
 use test_utils::git_test_utils::{TestRepo, append_config, git_command};
 
-/// The agent binary of the process tests
-const AGENT_BINARY: &str = env!("CARGO_BIN_EXE_host-agent-test");
+/// The agent binary of the process tests: nextest's of the run, which it remaps for a build run elsewhere, else cargo's of
+/// the build
+static AGENT_BINARY: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+  std::env::var("NEXTEST_BIN_EXE_host-agent-test")
+    .or_else(|_| std::env::var("NEXTEST_BIN_EXE_host_agent_test"))
+    .unwrap_or_else(|_| env!("CARGO_BIN_EXE_host-agent-test").to_owned())
+});
 
 /// The deadline of each connect and read of the test client
 const DEADLINE: Duration = Duration::from_secs(60);
@@ -114,7 +119,7 @@ impl World {
   /// Starts `serve` on a loopback port with more environment, such as a duration of `tuning.rs` or a fake of
   /// `PROCESS_TEST_ENV`
   fn serve_with(&self, env: &[(&str, &str)]) -> Agent<'_> {
-    self.serve_program(Path::new(AGENT_BINARY), 0, &[], env)
+    self.serve_program(Path::new(&*AGENT_BINARY), 0, &[], env)
   }
 
   /// Starts `serve` of `program` on the loopback `port` (0: a free one) with the `serve` options `args` and more

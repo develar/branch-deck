@@ -43,10 +43,15 @@ fn rust_files(directory: &Path, files: &mut Vec<PathBuf>) {
   }
 }
 
+/// The directory of this crate: of the run, which nextest remaps for a build run elsewhere, else of the build
+fn crate_dir() -> PathBuf {
+  PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap_or_else(|| env!("CARGO_MANIFEST_DIR").into()))
+}
+
 /// The workspace as an ancestor of the crate, not canonical: the sources walked from the crate's own directory have it
 /// as their prefix (a canonical path on Windows is verbatim, `\\?\C:\…`, which none of them starts with)
 fn workspace() -> PathBuf {
-  Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(2).expect("workspace directory").to_path_buf()
+  crate_dir().ancestors().nth(2).expect("workspace directory").to_path_buf()
 }
 
 /// Splits `text` at the commas outside brackets
@@ -207,7 +212,7 @@ fn registry_entries(text: &str) -> Vec<(String, String, String)> {
 /// The body of the entry `name`: the function at `body` (`reads::commits::get_commit_files`) of this crate
 fn registry_body(name: &str, body: &str) -> Command {
   let (module, function) = body.rsplit_once("::").expect("a body in a module");
-  let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("src").join(module.replace("::", "/"));
+  let source = crate_dir().join("src").join(module.replace("::", "/"));
   let file = [source.with_extension("rs"), source.join("mod.rs")]
     .into_iter()
     .find(|file| file.is_file())
@@ -225,7 +230,7 @@ fn registry_body(name: &str, body: &str) -> Command {
 
 /// The bodies of the registry, checked against the compiled list: no entry escapes the scan
 fn registry_bodies() -> Vec<Command> {
-  let text = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/commands.rs")).expect("commands.rs");
+  let text = fs::read_to_string(crate_dir().join("src/commands.rs")).expect("commands.rs");
   let entries = registry_entries(&text);
   let names: Vec<&str> = entries.iter().map(|(name, _, _)| name.as_str()).collect();
   let compiled: Vec<&str> = COMMANDS.iter().map(|command| command.name).collect();
@@ -529,7 +534,7 @@ fn a_command_that_acts_on_the_windows_or_the_desktop_is_no_read() {
 #[test]
 fn the_key_of_a_session_is_built_only_by_the_context() {
   let mut files = Vec::new();
-  rust_files(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut files);
+  rust_files(&crate_dir().join("src"), &mut files);
   let mut builders = Vec::new();
   for path in &files {
     let text = fs::read_to_string(path).expect("readable source");
@@ -635,7 +640,7 @@ fn is_async_function(line: &str) -> bool {
 /// signature
 fn async_functions() -> Vec<AsyncFunction> {
   let mut files = Vec::new();
-  rust_files(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut files);
+  rust_files(&crate_dir().join("src"), &mut files);
   let mut functions = Vec::new();
   for file in &files {
     let text = fs::read_to_string(file).expect("readable source");

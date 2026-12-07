@@ -424,7 +424,11 @@ fn read_yaml(text: &str) -> Value {
 
 #[test]
 fn the_ide_app_file_is_the_example_of_the_contract_with_the_command_of_this_binary() {
-  let example = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/design/ide-embedding/protocol/examples/branch-deck.yaml")).unwrap();
+  let example = std::fs::read_to_string(
+    PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap_or_else(|| env!("CARGO_MANIFEST_DIR").into()))
+      .join("../../docs/design/ide-embedding/protocol/examples/branch-deck.yaml"),
+  )
+  .unwrap();
   let mut expected = read_yaml(&example);
   let command = "/Applications/BranchDeck.app/Contents/MacOS/branch-deck";
   // the example names `ide` for each OS: the file of this binary has its command and the same arguments

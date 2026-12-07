@@ -25,7 +25,11 @@ fn each_file_of_the_build_is_a_resource() {
 /// The views are those of the app file of the contract, each with its page
 #[test]
 fn the_views_are_the_views_of_the_app_file() {
-  let example = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/design/ide-embedding/protocol/examples/branch-deck.yaml")).unwrap();
+  let example = std::fs::read_to_string(
+    std::path::PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap_or_else(|| env!("CARGO_MANIFEST_DIR").into()))
+      .join("../../docs/design/ide-embedding/protocol/examples/branch-deck.yaml"),
+  )
+  .unwrap();
   let resources: Vec<&str> = example
     .split("resource: ui://branch-deck/")
     .skip(1)

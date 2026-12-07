@@ -246,7 +246,11 @@ fn calls(text: &str, call: &str) -> Vec<usize> {
 /// `src-tauri` and of every crate but `test-utils`, without test files (`*_test.rs`, `tests/`), the modules a file
 /// declares under `#[cfg(test)]` (`mod push_fixture;`) and its inline test modules
 pub(crate) fn production_sources() -> Vec<(String, String)> {
-  let workspace = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().expect("workspace directory");
+  let workspace = PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap_or_else(|| env!("CARGO_MANIFEST_DIR").into()))
+    .ancestors()
+    .nth(2)
+    .expect("workspace directory")
+    .to_path_buf();
   let mut files = Vec::new();
   rust_files(&workspace.join("src-tauri/src"), &mut files);
   for entry in fs::read_dir(workspace.join("crates")).expect("crates directory").flatten() {

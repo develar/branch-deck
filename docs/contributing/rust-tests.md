@@ -317,6 +317,19 @@ through `brd-host` unless said):
 | `ProcessScan::scan()` of `brd lease` walks every process of a loaded machine | 23–24 ms a scan alone and in a full run; 339 scans in bd-lease (8.1 s of its 253 s), 468 in a full run (10.9 s) | no: the scan does not grow with the load. bd-lease takes 2.4 s a test against 2.3 s in `s0a`: its time is its 69 new tests | none |
 | A priority binary costs the kernel more per test than in `s0a`, or git runs slower in it | each binary alone under `/usr/bin/time -l`, `s0a` (load 30–43) against this tree (load 12–22 beside the `pnpm lint:backend` of another checkout; again at 32–40 beside a full run of another, the same numbers): bd-remote 21.7 → 46.7 s wall, sys 230 → 395 s, involuntary context switches 0.65 M → 5.6 M, page reclaims 7.8 M → 15.2 M; bd-update 22.5 → 25.0 s, sys 224 → 250 s; bd-rewrite 13.2 → 13.6 s, 113 → 110 s; bd-lease 6.5 → 13.3 s, 57 → 127 s. Traced alone, git per process: bd-update 14.8 → 21.4 ms, bd-rewrite 17.0 → 27.2 ms; the same subcommand `rev-parse` 4.8 → 7.3, `cat-file` 9.0 → 11.0, `update-ref` 32 → 33, `commit` 46 → 52 ms, while `config` 1,074 → 281 and `version` 570 → 0 processes left and `fast-import` of bd-rewrite 317 → 506 processes, 52 → 93 ms (longer streams) | no: the mean per process is the mix (the cheap processes went, the streams that replaced them stay), a subcommand alone costs about what it cost. bd-remote doubles with its processes (10,150 → 19,037) and the threads of the table (above); bd-lease with its tests. Debug logging costs nothing: the five with `RUST_LOG=off` 100.0 s against 100.4 s, sys 917 against 963 s | none of its own: s17-3 and s17-4 lower the processes |
 
+## Paths of the checkout
+
+A test reads the paths of its checkout and its binaries from the environment of the run:
+`std::env::var_os("CARGO_MANIFEST_DIR").unwrap_or_else(|| env!("CARGO_MANIFEST_DIR").into())`, and
+`NEXTEST_BIN_EXE_<name>` before `env!("CARGO_BIN_EXE_<name>")`. Cargo and nextest set both for every run. nextest
+remaps them when a build of one checkout runs in another (`--workspace-remap`, `--target-dir-remap`). In that case a
+compiled `env!` would read the files of the build, or nothing. On 2026-12-07, 199 of 1622 tests of a moved build
+failed that way. A compiled path stays only where the compiler reads it: `build.rs` and
+`include_str!`/`include_bytes!`. A file of `test-utils` itself is found from the workspace of the run
+(`TestRepo::enable_ssh_signing`), since the `CARGO_MANIFEST_DIR` of the run is the crate under test.
+`code_reads_the_paths_of_the_checkout_from_the_run` (`crates/test-utils/src/compiled_paths_test.rs`) holds every
+`.rs` file to this rule.
+
 ## Temporary files on a RAM disk (macOS)
 
 The repositories of the tests live in the temporary directory, and their files cost on the APFS of the disk: with

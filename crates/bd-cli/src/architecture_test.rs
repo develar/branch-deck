@@ -17,7 +17,6 @@
 
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
-use std::path::Path;
 use std::process::Command;
 
 /// The app (`src-tauri`): nothing depends on it, and only it depends on Tauri
@@ -315,7 +314,7 @@ type Graph = BTreeMap<String, Package>;
 
 /// The graph of the workspace that `cargo metadata` reports, run by the cargo that runs the tests
 fn workspace_graph() -> Graph {
-  let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../Cargo.toml");
+  let manifest = std::path::PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap_or_else(|| env!("CARGO_MANIFEST_DIR").into())).join("../../Cargo.toml");
   let cargo = std::env::var_os("CARGO").unwrap_or_else(|| env!("CARGO").into());
   let output = Command::new(cargo)
     .args(["metadata", "--format-version", "1", "--no-deps", "--offline", "--manifest-path"])

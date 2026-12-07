@@ -15,7 +15,10 @@ use text_diff::model::WhitespacePolicy;
 /// `src/lib/diff/islands-themes.ts`, in their order after the default foreground
 #[test]
 fn roles_match_the_view() {
-  let themes = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../src/lib/diff/islands-themes.ts")).unwrap();
+  let themes = std::fs::read_to_string(
+    std::path::PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap_or_else(|| env!("CARGO_MANIFEST_DIR").into())).join("../../src/lib/diff/islands-themes.ts"),
+  )
+  .unwrap();
   let list = themes
     .split("export const SYNTAX_ROLES = [")
     .nth(1)

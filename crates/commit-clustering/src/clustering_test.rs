@@ -739,8 +739,8 @@ fn anonymize_keeps_the_clustering_and_no_name() {
 /// must find most of the pairs there (recall)
 #[test]
 fn golden_monorepo_branch() {
-  let path = concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/suggest/monorepo.json");
-  let golden: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{path}: {e}"))).unwrap();
+  let path = std::path::PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap_or_else(|| env!("CARGO_MANIFEST_DIR").into())).join("testdata/suggest/monorepo.json");
+  let golden: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))).unwrap();
   let input: ClusterInput = serde_json::from_value(golden["input"].clone()).unwrap();
   let expected: Vec<Vec<usize>> = serde_json::from_value(golden["expected"].clone()).unwrap();
   let apart: Vec<[usize; 2]> = serde_json::from_value(golden["apart"].clone()).unwrap();

@@ -1,7 +1,7 @@
 use serde_json::Value;
 
 fn capability(name: &str) -> Value {
-  let path = format!("{}/capabilities/{name}.json", env!("CARGO_MANIFEST_DIR"));
+  let path = std::path::PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap_or_else(|| env!("CARGO_MANIFEST_DIR").into())).join(format!("capabilities/{name}.json"));
   serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap()
 }
 

@@ -9,14 +9,15 @@ use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Command, Stdio};
 
-const BRD: &str = env!("CARGO_BIN_EXE_brd");
+/// The binary under test: nextest's of the run, which it remaps for a build run elsewhere, else cargo's of the build
+static BRD: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| std::env::var("NEXTEST_BIN_EXE_brd").unwrap_or_else(|_| env!("CARGO_BIN_EXE_brd").to_owned()));
 
 /// The first answer of `brd mcp` is on its stdout, and the end of its stdin ends it with 0. The app data directory is in
 /// the temporary home; neither the start nor `initialize` reads a secret, so the keychain stays untouched
 #[test]
 fn brd_mcp_answers_initialize_on_its_stdout_and_ends_with_its_stdin() {
   let home = tempfile::tempdir().expect("a temporary home");
-  let mut child = Command::new(BRD)
+  let mut child = Command::new(&*BRD)
     .arg("mcp")
     // the backend of the bridge's process: a test starts no app
     .env("BRANCH_DECK_IDE_BACKEND", "in-process")

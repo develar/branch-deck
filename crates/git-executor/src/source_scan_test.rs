@@ -100,8 +100,16 @@ pub(crate) fn production_sources() -> &'static [Source] {
   SOURCES.get_or_init(read_production_sources)
 }
 
+/// The workspace of the run: two directories above this crate, which nextest remaps for a build run elsewhere
+fn workspace() -> PathBuf {
+  PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap_or_else(|| env!("CARGO_MANIFEST_DIR").into()))
+    .join("../..")
+    .canonicalize()
+    .expect("workspace directory")
+}
+
 fn read_production_sources() -> Vec<Source> {
-  let workspace = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().expect("workspace directory");
+  let workspace = workspace();
   let mut files = Vec::new();
   collect_rust_files(&workspace.join("src-tauri/src"), &mut files, false);
   for entry in fs::read_dir(workspace.join("crates")).expect("crates directory").flatten() {
@@ -116,7 +124,7 @@ fn read_production_sources() -> Vec<Source> {
 
 /// Every Rust source under `crates/*/src`, including tests, for rules that guard user-visible source text
 pub(crate) fn all_crate_sources() -> Vec<Source> {
-  let workspace = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().expect("workspace directory");
+  let workspace = workspace();
   let mut files = Vec::new();
   for entry in fs::read_dir(workspace.join("crates")).expect("crates directory").flatten() {
     collect_rust_files(&entry.path().join("src"), &mut files, true);

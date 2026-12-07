@@ -1699,7 +1699,7 @@ fn answer(case: &Case) -> Vec<String> {
 }
 
 fn cases() -> Vec<Case> {
-  let directory = concat!(env!("CARGO_MANIFEST_DIR"), "/../domain-policy/cases");
+  let directory = manifest_dir().join("../domain-policy/cases");
   let mut files: Vec<_> = std::fs::read_dir(directory)
     .unwrap()
     .map(|entry| entry.unwrap().path())
@@ -1793,7 +1793,7 @@ mod the_discrepancy_cases_name_every_id_as_the_register_does {
 #[test_log::test]
 fn the_case_tests_are_the_cases() {
   let cases = cases();
-  let directory = concat!(env!("CARGO_MANIFEST_DIR"), "/src/scenario_cases");
+  let directory = manifest_dir().join("src/scenario_cases");
   let source = include_str!("scenario_test.rs");
   let update = std::env::var_os("UPDATE_SCENARIO_CASES").is_some();
   let mut stale = Vec::new();
@@ -1802,7 +1802,7 @@ fn the_case_tests_are_the_cases() {
     let include = format!("mod {module} {{\n  include!(\"scenario_cases/{file}\");\n}}");
     assert!(source.contains(&include), "the module of the group {group} includes its tests: {include}");
     let text = case_tests(&cases, group);
-    let path = format!("{directory}/{file}");
+    let path = directory.join(&file);
     if update {
       std::fs::write(&path, &text).unwrap();
     } else if std::fs::read_to_string(&path).ok().as_deref() != Some(text.as_str()) {
@@ -1815,7 +1815,16 @@ fn the_case_tests_are_the_cases() {
   );
 }
 
-const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+/// The directory of this crate: of the run (`CARGO_MANIFEST_DIR`, which nextest remaps for a build run elsewhere), else of
+/// the build
+fn manifest_dir() -> std::path::PathBuf {
+  std::path::PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap_or_else(|| env!("CARGO_MANIFEST_DIR").into()))
+}
+
+/// The workspace directory
+fn root() -> std::path::PathBuf {
+  manifest_dir().join("../..")
+}
 
 /// Where a pointer of `today` goes wrong: `path#text` without the text in the file, `path:line#text` without the text
 /// on that line; a bare `path:line` says nothing of what is there and goes stale with any edit above it
@@ -1827,7 +1836,7 @@ fn broken_pointer(pointer: &str) -> Option<String> {
     Some((path, line)) if line.chars().all(|c| c.is_ascii_digit()) => (path, Some(line.parse::<usize>().unwrap_or(0))),
     _ => (place, None),
   };
-  let Ok(text) = std::fs::read_to_string(format!("{ROOT}/{path}")) else {
+  let Ok(text) = std::fs::read_to_string(root().join(path)) else {
     return Some(format!("{pointer}: no file {path}"));
   };
   match line {
@@ -1853,7 +1862,7 @@ fn heading_slug(heading: &str) -> String {
 /// `#the-table:<row>`
 fn broken_spec(spec: &str) -> Option<String> {
   let (path, anchor) = spec.split_once('#').map_or((spec, None), |(path, anchor)| (path, Some(anchor)));
-  let Ok(text) = std::fs::read_to_string(format!("{ROOT}/{path}")) else {
+  let Ok(text) = std::fs::read_to_string(root().join(path)) else {
     return Some(format!("{spec}: no file {path}"));
   };
   let anchor = anchor?;
@@ -1975,7 +1984,7 @@ fn numbered_items(text: &str) -> Vec<String> {
 /// строки D», and a row that leaves the rule to the owner («владелец») has a numbered item of «Решения, которые
 /// подтверждает владелец» naming the id; the row of a closed entry says «закрыт», and its stage is a heading of the doc
 fn design_doc_failures(registry: &[&Case]) -> Vec<String> {
-  let doc = std::fs::read_to_string(format!("{ROOT}/docs/design/rust-domain-authority.md")).unwrap();
+  let doc = std::fs::read_to_string(root().join("docs/design/rust-domain-authority.md")).unwrap();
   let register = section(&doc, "### Реестр расхождений");
   let decisions = numbered_items(section(&doc, "## Решения, которые подтверждает владелец"));
   let mut failures = Vec::new();
@@ -2017,7 +2026,7 @@ fn the_discrepancy_cases_name_every_id_as_the_register_does() {
 /// The rows of the tables of `openspec/specs/branch/next-step/spec.md` (`  | <row> | ` from the requirement "The table: …" on;
 /// a removed row is none)
 fn next_step_rows() -> Vec<String> {
-  let text = std::fs::read_to_string(format!("{ROOT}/openspec/specs/branch/next-step/spec.md")).unwrap();
+  let text = std::fs::read_to_string(root().join("openspec/specs/branch/next-step/spec.md")).unwrap();
   let table = &text[text
     .find("\n### Requirement: The table: ")
     .expect("openspec/specs/branch/next-step/spec.md has a requirement The table: …")..];

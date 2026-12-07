@@ -5,7 +5,10 @@ use std::collections::BTreeSet;
 /// The rows of the table of the refusal codes of openspec/specs/cli/host/spec.md (the requirement "Refusal codes: Each code
 /// has one name and one exit"): the code, the exit and the words
 fn spec_rows() -> Vec<(String, String, String)> {
-  let spec = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../openspec/specs/cli/host/spec.md")).expect("the spec of brd-host");
+  let spec = std::fs::read_to_string(
+    std::path::PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap_or_else(|| env!("CARGO_MANIFEST_DIR").into())).join("../../openspec/specs/cli/host/spec.md"),
+  )
+  .expect("the spec of brd-host");
   let section = &spec[spec
     .find("### Requirement: Refusal codes: Each code has one name and one exit")
     .expect("the requirement of the codes")..];

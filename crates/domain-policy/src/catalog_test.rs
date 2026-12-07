@@ -2,12 +2,11 @@
 //! set, compared by value otherwise, so a stale catalog fails
 
 use serde::Serialize;
-use std::path::Path;
 
 /// Writes `value` to the catalog `file` of the crate while `variable` is set, else asserts the committed one is it;
 /// `filter` the test filter that writes it, for the message
 pub(crate) fn assert_catalog(file: &str, variable: &str, filter: &str, value: &impl Serialize) {
-  let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(file);
+  let path = std::path::PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap_or_else(|| env!("CARGO_MANIFEST_DIR").into())).join(file);
   if std::env::var_os(variable).is_some() {
     let mut written = serde_json::to_string_pretty(value).expect("the catalog serializes");
     written.push('\n');

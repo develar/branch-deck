@@ -20,7 +20,12 @@ use std::thread;
 use std::time::{Duration, Instant};
 use test_utils::git_test_utils::{TestRepo, append_config};
 
-const BD_HOST: &str = env!("CARGO_BIN_EXE_brd-host");
+/// The binary under test: nextest's of the run, which it remaps for a build run elsewhere, else cargo's of the build
+static BD_HOST: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+  std::env::var("NEXTEST_BIN_EXE_brd-host")
+    .or_else(|_| std::env::var("NEXTEST_BIN_EXE_brd_host"))
+    .unwrap_or_else(|_| env!("CARGO_BIN_EXE_brd-host").to_owned())
+});
 
 /// The alias of the host file of the tests
 const ALIAS: &str = "local";
@@ -63,7 +68,7 @@ impl World {
 
   /// `brd-host` with the environment of the tests, in the repository
   fn command(&self) -> Command {
-    self.command_of(BD_HOST)
+    self.command_of(&BD_HOST)
   }
 
   /// `program` with the environment of the tests, in the repository
@@ -195,7 +200,7 @@ fn run_with_report(world: &World, dir: &Path, report: &Path, args: &[&str]) -> O
     .current_dir(dir)
     .arg("-c")
     .arg(r#"report="$1"; shift; exec "$0" "$@" 3>"$report""#)
-    .arg(BD_HOST)
+    .arg(&*BD_HOST)
     .arg(report)
     .args(args)
     .output()
@@ -637,7 +642,7 @@ fn a_return_of_a_lease_cancels_only_its_runs_without_an_end_and_a_silent_host_ho
       server_timeout: Duration::from_secs(5),
       bazel: None,
       host_cancel: &HostCancel {
-        program: Some(PathBuf::from(BD_HOST)),
+        program: Some(PathBuf::from(&*BD_HOST)),
         max: Duration::from_secs(1),
       },
       clean: None,
@@ -972,7 +977,7 @@ fn setup_local_makes_this_machine_its_own_host_on_the_loopback_and_a_run_goes_th
   // the client of this machine, which `brd install` links to the bundle of the app
   let client_link = world.home.path().join(".local/bin/brd-host");
   fs::create_dir_all(client_link.parent().expect("a parent")).expect("the bin directory");
-  std::os::unix::fs::symlink(BD_HOST, &client_link).expect("the link of brd install");
+  std::os::unix::fs::symlink(&*BD_HOST, &client_link).expect("the link of brd install");
 
   let ran = world.bd_host(&[
     "setup",
@@ -989,13 +994,13 @@ fn setup_local_makes_this_machine_its_own_host_on_the_loopback_and_a_run_goes_th
   let (stdout, stderr) = (text(&ran.stdout), text(&ran.stderr));
   assert_eq!(ran.status.code(), Some(0), "{stdout}{stderr}\nserve: {}", world.serve_log());
   let binary = world.home.path().join(".local/share/brd-host/agent/brd-host");
-  assert!(stdout.starts_with(&format!("copied {BD_HOST} to {}\n", binary.display())), "{stdout}");
+  assert!(stdout.starts_with(&format!("copied {} to {}\n", *BD_HOST, binary.display())), "{stdout}");
   assert!(stdout.contains(&format!("answers on 127.0.0.1:{port} (")), "{stdout}");
   assert!(
     !fs::symlink_metadata(&binary).expect("the binary").file_type().is_symlink(),
     "launchd runs a copy of its own"
   );
-  assert_eq!(fs::read_link(&client_link).ok(), Some(PathBuf::from(BD_HOST)), "the client of the PATH stays the link");
+  assert_eq!(fs::read_link(&client_link).ok(), Some(PathBuf::from(&*BD_HOST)), "the client of the PATH stays the link");
 
   let host_file: Value = serde_json::from_str(&fs::read_to_string(world.home.path().join(".config/brd-host/hosts/local.json")).expect("the host file")).expect("JSON");
   assert_eq!(

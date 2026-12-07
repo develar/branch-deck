@@ -210,7 +210,7 @@ async fn deleting_a_repository_releases_the_lock_its_test_held_before_the_direct
 fn every_command_of_a_route_test_names_its_repository() {
   // the URL of a command and the header of the repository, in parts, so this scan does not find itself
   let by_hand = [concat!("}", "/invoke/"), concat!("REPOSITORY_", "ID_HEADER")];
-  let sources = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+  let sources = std::path::PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap_or_else(|| env!("CARGO_MANIFEST_DIR").into())).join("src");
   let mut built_by_hand = Vec::new();
   for entry in std::fs::read_dir(&sources).unwrap() {
     let path = entry.unwrap().path();

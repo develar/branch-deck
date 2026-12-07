@@ -71,8 +71,8 @@ fn with_command_names(bindings: &str) -> String {
 }
 
 /// `src/lib/bindings.ts`, the bindings the page imports
-fn committed_bindings() -> &'static Path {
-  Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../src/lib/bindings.ts"))
+fn committed_bindings() -> std::path::PathBuf {
+  std::path::PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap_or_else(|| env!("CARGO_MANIFEST_DIR").into())).join("../src/lib/bindings.ts")
 }
 
 /// The committed `src/lib/bindings.ts` must be what the export writes, and the export must accept every type (a
@@ -90,10 +90,10 @@ fn the_bindings_are_what_the_export_writes() {
       .unwrap();
     export_bindings(exported.path());
     // a temporary file is private (0600); the bindings keep the mode they have
-    if let Ok(metadata) = std::fs::metadata(committed_path) {
+    if let Ok(metadata) = std::fs::metadata(&committed_path) {
       std::fs::set_permissions(exported.path(), metadata.permissions()).unwrap();
     }
-    exported.persist(committed_path).unwrap();
+    exported.persist(&committed_path).unwrap();
     return;
   }
 

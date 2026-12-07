@@ -8,7 +8,7 @@ use std::path::Path;
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
-  let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+  let root = std::path::PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap_or_else(|| env!("CARGO_MANIFEST_DIR").into())).join("../..");
   if std::env::args().nth(1).as_deref() == Some("affected") {
     return affected(&root);
   }

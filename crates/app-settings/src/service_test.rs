@@ -549,7 +549,7 @@ fn the_moved_values_of_a_settings_file_of_before_are_saved_without_a_change() {
 /// The fields of the entry of `repositoryState` the page reads (`RepositoryStateEntrySchema` of
 /// src/stores/settings/repositoryState.ts), each a top-level key of its `z.object`
 fn fields_of_the_page_entry() -> Vec<String> {
-  let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../src/stores/settings/repositoryState.ts");
+  let path = PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap_or_else(|| env!("CARGO_MANIFEST_DIR").into())).join("../../src/stores/settings/repositoryState.ts");
   let source = std::fs::read_to_string(&path).unwrap();
   let start = source.find("const RepositoryStateEntrySchema = z.object({").expect("the schema of an entry");
   let body = &source[start..];

@@ -8,7 +8,6 @@ use crate::commands::COMMANDS;
 use crate::registry::{CommandClass, CommandKind, CommandSpec};
 use pretty_assertions::assert_eq;
 use serde::Serialize;
-use std::path::Path;
 
 /// A command as the page mock sends it
 #[derive(Serialize)]
@@ -56,7 +55,7 @@ fn table() -> Vec<PageCommand> {
 
 #[test]
 fn the_commands_json_of_the_page_mock_is_the_registry() {
-  let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("commands.json");
+  let path = std::path::PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap_or_else(|| env!("CARGO_MANIFEST_DIR").into())).join("commands.json");
   if std::env::var_os("UPDATE_COMMANDS").is_some() {
     let mut written = serde_json::to_string_pretty(&table()).expect("the table serializes");
     written.push('\n');

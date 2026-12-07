@@ -37,7 +37,7 @@ fn fixtures_ignore_the_repository_of_the_environment() {
   assert_eq!(String::from_utf8(subjects.stdout).unwrap(), "first\n");
 }
 
-fn collect_rust_files(dir: &Path, files: &mut Vec<PathBuf>) {
+pub(crate) fn collect_rust_files(dir: &Path, files: &mut Vec<PathBuf>) {
   for entry in fs::read_dir(dir).unwrap().flatten() {
     let path = entry.path();
     if path.is_dir() {
@@ -53,7 +53,8 @@ fn collect_rust_files(dir: &Path, files: &mut Vec<PathBuf>) {
 /// Test code spawns git through `git_command` (or `GitCommandExecutor`), so an inherited `GIT_DIR` can't redirect it
 #[test]
 fn test_code_spawns_git_only_through_git_command() {
-  let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().parent().unwrap();
+  let manifest = PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap_or_else(|| env!("CARGO_MANIFEST_DIR").into()));
+  let root = manifest.parent().unwrap().parent().unwrap();
   let mut files = Vec::new();
   for dir in ["crates", "src-tauri/src"] {
     collect_rust_files(&root.join(dir), &mut files);

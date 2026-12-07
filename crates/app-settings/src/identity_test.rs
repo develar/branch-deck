@@ -24,6 +24,9 @@ fn the_identifier_is_the_one_of_the_configuration_under_the_overlay_of_tauri_bui
 
 #[test]
 fn the_compiled_identifier_is_the_one_of_tauri_conf_json() {
-  let config = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../src-tauri/tauri.conf.json")).unwrap();
+  let config = std::fs::read_to_string(
+    std::path::PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap_or_else(|| env!("CARGO_MANIFEST_DIR").into())).join("../../src-tauri/tauri.conf.json"),
+  )
+  .unwrap();
   assert_eq!(identifier_of(&config, option_env!("TAURI_CONFIG")).as_deref(), Some(APP_IDENTIFIER));
 }

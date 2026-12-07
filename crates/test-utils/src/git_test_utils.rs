@@ -381,7 +381,17 @@ impl TestRepo {
 
   /// Configure the fixture repository to sign commits with the test-only SSH key
   pub fn enable_ssh_signing(&self) {
-    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/commit-signing");
+    // this crate in the checkout of the run: the `CARGO_MANIFEST_DIR` of the run is the crate under test (nextest remaps it
+    // for a build run elsewhere), so this crate is in its workspace; without it, this crate as it was built
+    let fixtures = std::env::var_os("CARGO_MANIFEST_DIR")
+      .and_then(|dir| {
+        Path::new(&dir)
+          .ancestors()
+          .find(|dir| dir.join("Cargo.lock").is_file())
+          .map(|root| root.join("crates/test-utils"))
+      })
+      .unwrap_or_else(|| env!("CARGO_MANIFEST_DIR").into())
+      .join("fixtures/commit-signing");
     let key = self.ssh_signing_key.get_or_init(|| {
       let mut key = tempfile::NamedTempFile::new_in(self.path()).unwrap();
       key.write_all(SSH_TEST_PRIVATE_KEY).unwrap();

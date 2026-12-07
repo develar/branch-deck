@@ -62,7 +62,10 @@ fn rust_files(dir: &Path, files: &mut Vec<PathBuf>) {
 #[test]
 fn the_words_of_a_whole_stack_come_only_from_subject_words() {
   // one wording of "the whole auth stack" in brd and the app: a sentence embeds `Subject::words`, never the format
-  let workspace = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap();
+  let workspace = PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap_or_else(|| env!("CARGO_MANIFEST_DIR").into()))
+    .join("../..")
+    .canonicalize()
+    .unwrap();
   let mut files = Vec::new();
   rust_files(&workspace.join("crates"), &mut files);
   rust_files(&workspace.join("src-tauri/src"), &mut files);

@@ -45,7 +45,7 @@ impl Launched {
       .and_then(|listener| listener.local_addr())
       .expect("a free port")
       .port();
-    let output = Command::new(AGENT_BINARY)
+    let output = Command::new(&*AGENT_BINARY)
       .env("HOME", world.home.path())
       .env("FAKE_LAUNCHCTL_DIR", &launchctl_dir)
       .args(["setup", "--agent", "--client", &world.client.fingerprint().to_string(), "--name", "test"])

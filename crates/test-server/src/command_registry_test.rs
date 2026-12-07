@@ -16,7 +16,6 @@ use crate::test_support::{command_of_no_repository, start_test_server};
 use app_api::commands::COMMANDS;
 use app_api::registry::{CommandClass, CommandKind};
 use std::collections::BTreeSet;
-use std::path::Path;
 
 /// The read commands that E2E tests still answer in the page, with the number of answers in `tests/e2e` (a call of a
 /// helper that answers counts as its answers): a state that neither the fixtures of the fakes nor the templates make
@@ -25,7 +24,9 @@ use std::path::Path;
 const ROUTED_IN_PAGE: &[(&str, usize)] = &[("agent_cli_status", 2), ("get_repository_config", 3)];
 
 fn read_workspace_file(path: &str) -> String {
-  let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").join(path);
+  let file = std::path::PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap_or_else(|| env!("CARGO_MANIFEST_DIR").into()))
+    .join("../..")
+    .join(path);
   std::fs::read_to_string(&file).unwrap_or_else(|e| panic!("Cannot read {}: {e}", file.display()))
 }
 
@@ -147,7 +148,7 @@ async fn the_server_routes_every_command_of_the_registry() {
 /// which would answer a command beside the registry
 #[test]
 fn no_source_of_the_server_routes_a_command_beside_the_registry() {
-  let sources = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+  let sources = std::path::PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap_or_else(|| env!("CARGO_MANIFEST_DIR").into())).join("src");
   let route = concat!("\"", "/invoke/");
   let mut routed = Vec::new();
   for entry in std::fs::read_dir(&sources).unwrap() {
@@ -220,7 +221,7 @@ fn the_page_plugin_parser_reads_every_entry_form_it_knows_and_refuses_another() 
 
 /// The TypeScript files under `tests/e2e`, by their path relative to the workspace
 fn e2e_sources() -> Vec<(String, String)> {
-  let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+  let root = std::path::PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap_or_else(|| env!("CARGO_MANIFEST_DIR").into())).join("../..");
   let mut sources = Vec::new();
   let mut directories = vec![root.join("tests/e2e")];
   while let Some(directory) = directories.pop() {
