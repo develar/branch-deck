@@ -2677,7 +2677,10 @@ nothing but LFS puts the content back after a checkout of the blobs.
    Bazel output bases outside it (`<output_user_root>/<md5 of the workspace>`, one per workspace, which no clean rule
    reaches): on 2026-11-02 they held 380 GB for 12 slots of idea-1. `brd lease trim`, the trim of the app and
    `brd-host trim` keep `branchdeck.leaseMaxSlots` (10) slots of each pool and delete the free ones past it, the ones a get would take last first, each under the
-   `cleaning` marker: its Bazel servers stopped, its `<pool>/<n>` directory renamed into the trash, its admin directory
+   `cleaning` marker. A free slot marked dirty and a named one never returned stay, as the eviction keeps them (below),
+   and so does a directory at the path of a slot that is no linked worktree of the pool's repository (its `.git` and
+   admin directory, no git process), or, for a slot whose add never finished, one with a `.git`: two repositories can
+   reach one path, and a person can make a checkout where a slot was. A slot that goes: its Bazel servers stopped, its `<pool>/<n>` directory renamed into the trash, its admin directory
    dropped by `git worktree remove --force` once the directory is gone (`lease_slot::forget_slot`: with the directory
    there git would delete the files itself), its entry dropped, its output bases renamed into the trash. A return
    deletes the `bazel-*` links of a slot, so the output user roots come from the links of the source checkouts and of

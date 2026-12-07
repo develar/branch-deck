@@ -3676,7 +3676,7 @@ fn swap_git_link(path: &Path, cloning: &Path) -> Result<()> {
 }
 
 /// Whether `dir` is the top level of a linked worktree whose common dir is `git_common_dir` (canonical)
-fn is_worktree_of(dir: &Path, git_common_dir: &Path) -> bool {
+pub(crate) fn is_worktree_of(dir: &Path, git_common_dir: &Path) -> bool {
   linked_worktree(dir).is_some_and(|worktree| display_path(&worktree.git_common_dir) == display_path(git_common_dir))
 }
 

@@ -176,6 +176,45 @@ fn a_free_slot_with_a_process_in_it_stays_and_the_next_one_goes() {
   assert_eq!(states(&trim.fixture.status()), [(first.clone(), "free".to_string())]);
 }
 
+/// A trim keeps a free slot marked dirty, whose changes made without a lease may be their only copy, and a named one
+/// never returned, such as a worktree that `brd lease adopt` kept where it was, as the eviction keeps them: past a limit
+/// of none only the third slot goes, and the pool stays past its limit
+#[test_log::test]
+fn a_trim_keeps_a_dirty_free_slot_and_one_never_returned() {
+  let trim = TrimFixture::new();
+  let fixture = &trim.fixture;
+  let mut state: Value = serde_json::from_str(&std::fs::read_to_string(fixture.state_file()).unwrap()).unwrap();
+  let slots = state["slots"].as_array_mut().unwrap();
+  slots[0]["dirty"] = Value::Bool(true);
+  let adopted = slots[1].as_object_mut().unwrap();
+  adopted.remove("returned");
+  adopted.remove("returned_at");
+  std::fs::write(fixture.state_file(), state.to_string()).unwrap();
+  let [first, second, third] = &trim.slots;
+  let output = trim.trim(&["--max", "0"]);
+  assert_eq!(TrimFixture::named(&output, "removed"), std::slice::from_ref(third), "{output}");
+  for kept in [first, second] {
+    assert!(Path::new(kept).is_dir(), "{kept}");
+  }
+  assert_eq!(states(&fixture.status()).len(), 2);
+}
+
+/// A free slot whose directory is no linked worktree of its repository, its `.git` naming no admin directory of it,
+/// stays as it is with what is in it: what is at the path of the slot now is not the slot
+#[test_log::test]
+fn a_free_slot_that_is_no_worktree_of_its_repository_stays() {
+  let trim = TrimFixture::new();
+  let [first, second, third] = &trim.slots;
+  let elsewhere = trim.fixture.home.path().join("elsewhere");
+  std::fs::create_dir_all(&elsewhere).unwrap();
+  std::fs::write(Path::new(first).join(".git"), format!("gitdir: {}\n", elsewhere.display())).unwrap();
+  std::fs::write(Path::new(first).join("work.txt"), "a person's work").unwrap();
+  let output = trim.trim(&["--max", "0"]);
+  assert_eq!(TrimFixture::named(&output, "removed"), [second.clone(), third.clone()], "{output}");
+  assert_eq!(std::fs::read_to_string(Path::new(first).join("work.txt")).unwrap(), "a person's work");
+  assert_eq!(states(&trim.fixture.status()), [(first.clone(), "free".to_string())]);
+}
+
 /// A free slot with only a server that `[slot] servers` declares, or a daemon that `[slot] ignore` declares, in it goes:
 /// the trim stops the server as it stops a Bazel server, and leaves the daemon unsignalled
 #[cfg(unix)]

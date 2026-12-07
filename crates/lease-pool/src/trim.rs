@@ -18,8 +18,8 @@
 use crate::bazel_servers::child_dirs;
 use crate::free_space::{AvailableBytes, Volume};
 use crate::lease::{
-  Lease, LeaseState, LeaseStore, Pool, ServerStop, SkipReason, SkippedSlot, Slot, busy_processes, canonical_path, is_unfinished, release_marker, settle_abandoned, slot_servers,
-  stop_servers,
+  Lease, LeaseState, LeaseStore, Pool, ServerStop, SkipReason, SkippedSlot, Slot, busy_processes, canonical_path, is_unfinished, is_worktree_of, release_marker, settle_abandoned,
+  slot_servers, stop_servers,
 };
 use crate::lease_clean::{Trash, remove_measured, remove_measured_until};
 use crate::lease_notes::{DEFAULT_NOTES_KEEP, ExpiredNotes, NotesRoots, config_pool_dir, expire_notes, held_leases, notes_keep};
@@ -584,8 +584,12 @@ struct SlotRemoval<'a> {
 impl SlotRemoval<'_> {
   /// Remove the free `slot` under the `cleaning` marker: its Bazel servers stopped, its directory and its output bases
   /// moved into the trash, its admin directory dropped, its entry dropped from the state. Without `apply` it only says
-  /// what would go
+  /// what would go. Only a directory of the pool's repository goes (`is_own_slot`); another stays as it is
   fn remove(&self, git_executor: &GitCommandExecutor, slot: &Slot) -> Removal {
+    if !is_own_slot(slot, self.git_common_dir) {
+      warn!(slot = %slot.path, "a free slot that is not a linked worktree of its repository stays");
+      return Removal::Passed;
+    }
     let busy = |processes| {
       Box::new(SkippedSlot {
         name: slot.name.clone(),
@@ -673,13 +677,28 @@ pub(crate) fn trash_bases(trash: &Trash, bases: &[&OutputBase], reports: &mut [R
   moved
 }
 
+/// Whether the directory at the path of `slot` is that slot, a directory of the repository of `git_common_dir`: a linked
+/// worktree of it, its `.git` and its admin directory naming each other (`is_worktree_of`), or, for a slot whose add
+/// never finished, a directory with no `.git` yet. What else is at the path, such as a worktree of another repository
+/// or a checkout a person made there after the slot went, is not the slot
+fn is_own_slot(slot: &Slot, git_common_dir: &Path) -> bool {
+  let path = Path::new(&slot.path);
+  is_worktree_of(path, git_common_dir) || (is_unfinished(slot) && path.join(".git").symlink_metadata().is_err())
+}
+
 /// The slots of a pool as a trim counts them (`present`: a lease, or a directory that is there) and its free slots in
-/// the order the trim deletes them: the last a get would take first, the never returned ones in reverse order of
-/// joining, then the ones returned longest ago (`reserve` takes the one returned last first, the never returned ones
-/// last). The disk report marks the first of them past the limit by it too (`pool_disk`)
+/// the order the trim deletes them: the last a get would take first, the ones whose add never finished in reverse order
+/// of joining, then the ones returned longest ago (`reserve` takes the one returned last first). A free slot marked
+/// dirty and a named one never returned stay, as the eviction keeps them: the changes of a dirty one, made without a
+/// lease, may be their only copy, and a never returned one can be a worktree that `brd lease adopt` kept where it was.
+/// The disk report marks the first of them past the limit by it too (`pool_disk`)
 pub fn trim_order(slots: &[Slot]) -> (Vec<&Slot>, Vec<&Slot>) {
   let present: Vec<&Slot> = slots.iter().filter(|slot| slot.lease.is_some() || Path::new(&slot.path).is_dir()).collect();
-  let mut free: Vec<&Slot> = present.iter().copied().filter(|slot| slot.lease.is_none() && Path::new(&slot.path).is_dir()).collect();
+  let mut free: Vec<&Slot> = present
+    .iter()
+    .copied()
+    .filter(|slot| slot.lease.is_none() && Path::new(&slot.path).is_dir() && !slot.dirty && (slot.returned.is_some() || is_unfinished(slot)))
+    .collect();
   free.reverse();
   free.sort_by_key(|slot| slot.returned);
   (present, free)
