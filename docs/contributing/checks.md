@@ -136,7 +136,8 @@ wait twice and might build in two slots, and a first tier that outlived `--max 9
 `--base` (exit 2 without: the master of a host slot is another one). `--print` prints the selection, its reasons and
 the command of each tier; the words after `--` go to both.
 
-**`--build here`** (`BD_RUST_AFFECTED_BUILD=here`; `host`, the default, builds in the host slot as above) builds a run of
+**`--build here`** (`BD_RUST_AFFECTED_BUILD=here`, which `env` of `.claude/settings.json` sets for the sessions of
+Claude Code since 2026-12-07; `host`, the default, builds in the host slot as above) builds a run of
 the middle or the large size on this machine and sends its binaries ([Host Runs →
 Artifacts](../design/host-runs.md#artifacts)): `brd-host snapshot` names the tree first, `cargo nextest list
 --list-type binaries-only` builds both tiers at once, and `brd-host run --artifacts <target>/rust-affected.manifest.json

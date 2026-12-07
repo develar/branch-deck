@@ -1,4 +1,7 @@
 {
+  "env": {
+    "BD_RUST_AFFECTED_BUILD": "here"
+  },
   "worktree": {
     "bgIsolation": "none"
   }
