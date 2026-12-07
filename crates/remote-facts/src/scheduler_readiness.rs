@@ -71,6 +71,7 @@ impl ReadinessSchedule {
 impl SessionFacts {
   /// The session tells what it asks the readiness of now
   pub(super) fn readiness_told(&mut self, digest: ReadinessDigest) {
+    self.armed_told(digest.armed);
     let readiness = &mut self.readiness;
     readiness.digest = digest;
     let digest = &readiness.digest;

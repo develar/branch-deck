@@ -72,6 +72,10 @@ pub struct ReadinessDigest {
   /// The last answer of one of them waits for approvals in the pull request it starts from: each poll of the review
   /// requests lists the pull requests too, whose new reviews ask its readiness again (the approval is news)
   pub awaits_approval: bool,
+  /// An open pull request of the session is marked Safe Push When Approved (`PullRequest::armed`, set by the session,
+  /// not by the readiness): the pull requests are listed every `refresh::ARMED_POLL_INTERVAL`, whose new approval of
+  /// its head starts the Safe Push
+  pub armed: bool,
 }
 
 /// The answer of the readiness of a subject, with the ask it answers
@@ -82,6 +86,12 @@ pub struct ReadinessAnswer {
 }
 
 impl ReadinessDigest {
+  /// No subject, no wait for an approval, no mark: whatever its baseline, the scheduler asks nothing of it
+  #[must_use]
+  pub const fn asks_nothing(&self) -> bool {
+    self.subjects.is_empty() && !self.awaits_approval && !self.armed
+  }
+
   /// The answers of one read of all its subjects: each its answer in their order, or the failure of the read
   #[must_use]
   pub fn answers(self, result: Result<Vec<BranchReviewReadiness>, ApiError>) -> Vec<ReadinessAnswer> {
@@ -281,6 +291,7 @@ impl ReadinessFact {
       baseline,
       subjects,
       awaits_approval: awaiting,
+      armed: false,
     };
   }
 

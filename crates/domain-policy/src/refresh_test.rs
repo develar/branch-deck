@@ -1,9 +1,9 @@
 use crate::refresh::{
-  ActiveRobots, CLOSED_SHOWN_INTERVAL, CancelWatch, DetailsRead, FactTiming, ListWindow, MOVED_REMOTE_RETRIES, MovedRemoteFetch, ProfilesRead, READINESS_PARALLEL, ReadState,
-  ReadinessAsks, ReadinessPriority, ReadinessRead, RefreshReason, ServiceState, auth_due, auth_follows_up, branch_rules_due, canceling_seen_at, closed_shown_due,
-  moved_remote_fetch_due, profiles_due, pull_requests_due, pull_requests_follows_up, pull_requests_push_recheck_at, readiness_asks, readiness_due, readiness_priority,
-  review_requests_due, review_requests_follows_up, review_requests_poll_delay, reviews_shown_due, robot_details_due, robot_failing_due, robot_problems_due,
-  robots_failing_read_due, robots_list_due, robots_list_follows_up, robots_list_window, robots_poll_at, robots_poll_due,
+  ARMED_MIN_POLL_GAP, ActiveRobots, CLOSED_SHOWN_INTERVAL, CancelWatch, DetailsRead, FactTiming, ListWindow, MOVED_REMOTE_RETRIES, MovedRemoteFetch, ProfilesRead,
+  READINESS_PARALLEL, ReadState, ReadinessAsks, ReadinessPriority, ReadinessRead, RefreshReason, ServiceState, armed_list_due, auth_due, auth_follows_up, branch_rules_due,
+  canceling_seen_at, closed_shown_due, moved_remote_fetch_due, profiles_due, pull_requests_due, pull_requests_follows_up, pull_requests_push_recheck_at, readiness_asks,
+  readiness_due, readiness_priority, review_requests_due, review_requests_follows_up, review_requests_poll_delay, reviews_shown_due, robot_details_due, robot_failing_due,
+  robot_problems_due, robots_failing_read_due, robots_list_due, robots_list_follows_up, robots_list_window, robots_poll_at, robots_poll_due,
 };
 use domain_types::patronus::PatronusRobotStatus;
 use domain_types::pull_request::{PullRequestAvailability, TokenSource};
@@ -293,6 +293,21 @@ fn the_pull_requests_off_github_and_before_the_retry_of_a_rate_limit_are_asked_o
     assert!(pull_requests_due(Manual, NOW, FactTiming::default(), service), "{service:?}");
   }
   assert!(pull_requests_due(Push, NOW, FactTiming::default(), rate_limited_for(0)), "the retry time came");
+}
+
+#[test]
+fn the_timer_of_a_marked_pull_request_lists_the_pull_requests_fifty_seconds_after_the_last_list_on_github_only() {
+  let cases = [
+    (None, ON_SERVICE, true),
+    (Some(ARMED_MIN_POLL_GAP.as_secs() - 1), ON_SERVICE, false),
+    (Some(ARMED_MIN_POLL_GAP.as_secs()), ON_SERVICE, true),
+    (None, OFF_SERVICE, false),
+    (None, rate_limited_for(1), false),
+    (None, rate_limited_for(0), true),
+  ];
+  for (started, service, due) in cases {
+    assert_eq!(armed_list_due(NOW, ago(started, started), service), due, "{started:?}, {service:?}");
+  }
 }
 
 #[test]

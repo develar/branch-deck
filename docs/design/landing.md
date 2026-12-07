@@ -304,7 +304,8 @@ Approved takes the wait off ([Patronus](../../openspec/specs/branch/patronus/spe
   whose approval of the head is newer than the last Safe Push of their subject (`operations::armed`), as a start by the
   approval (`Land::by_approval`), and runs one whose plan asks nothing of the user, as a click does. Each approval starts
   once in a process; the robot it started makes it old. A robot that failed for approvals Patronus didn't count waits
-  for the next approval.
+  for the next approval. While a pull request is marked, the pull requests are listed a minute after the last list
+  (`refresh::armed_list_due`), not by the five-minute poll of the review requests: a review bot approves within minutes.
   - *Rationale:* Patronus judges the approvals at the start; until its pre-check judges a pull request, the new approval
   of the head is the only sign Branch Deck has.
 - **A bot that asks for a person.** A review bot is a bot that reviewed a pull request of the listing; its newest comment

@@ -48,6 +48,11 @@ pub const RUNNING_DETAILS_REFRESH: Duration = Duration::from_secs(61);
 pub const START_OPTIONS_TTL: Duration = MINUTE;
 /// A sync asks for the pull requests at most this often; a push and the refresh button always
 pub const PULL_REQUESTS_MIN_REFRESH_GAP: Duration = MINUTE;
+/// While an open pull request of the session is marked Safe Push When Approved, its pull requests are listed this
+/// often, a window focused or not: a review bot approves within minutes, and its approval starts the Safe Push
+pub const ARMED_POLL_INTERVAL: Duration = MINUTE;
+/// The timer of a mark lists nothing closer than this to the last list: a sync, a push or a focus listed meanwhile
+pub const ARMED_MIN_POLL_GAP: Duration = Duration::from_secs(50);
 /// GitHub may show the old head for a moment after a push: one more look after this
 pub const PUSH_RECHECK_DELAY: Duration = Duration::from_secs(5);
 /// A list of the pull requests asks the user's closed shown reviews too at the open of the session and then at most
@@ -323,6 +328,12 @@ pub fn pull_requests_due(reason: RefreshReason, now: Duration, list: FactTiming,
     RefreshReason::Focus => focus_due(now, list),
     RefreshReason::Poll | RefreshReason::Demand => false,
   }
+}
+
+/// The timer of a pull request marked Safe Push When Approved lists the pull requests (`ARMED_POLL_INTERVAL`): not
+/// under GitHub's rate limit nor off GitHub, and not within `ARMED_MIN_POLL_GAP` of the last list
+pub fn armed_list_due(now: Duration, list: FactTiming, service: ServiceState) -> bool {
+  !refused_by_service(RefreshReason::Poll, now, service) && elapsed(now, list.started_at) >= ARMED_MIN_POLL_GAP
 }
 
 /// A push and the refresh button during a list ask once more after it

@@ -3,8 +3,8 @@
 
 use super::{InFlight, Input, Reply, SessionFacts};
 use domain_policy::refresh::{
-  FactTiming, ProfilesRead, ReadState, RefreshReason, ServiceState, branch_rules_due, closed_shown_due, merge_state_computing, profiles_due, pull_requests_due,
-  pull_requests_follows_up, pull_requests_push_recheck_at,
+  ARMED_POLL_INTERVAL, FactTiming, ProfilesRead, ReadState, RefreshReason, ServiceState, armed_list_due, branch_rules_due, closed_shown_due, merge_state_computing, profiles_due,
+  pull_requests_due, pull_requests_follows_up, pull_requests_push_recheck_at,
 };
 use domain_types::pull_request::PullRequestAvailability;
 use domain_types::session::{FactRefreshReason, Version};
@@ -40,6 +40,10 @@ struct PullRequestsSchedule {
   recheck_at: Option<Duration>,
   /// When the last list that answered the closed shown reviews started (`closed_shown_due`)
   closed_asked_at: Option<Duration>,
+  /// An open pull request of the session is marked Safe Push When Approved, as the digest of the readiness said last
+  armed: bool,
+  /// When the timer of the mark lists the pull requests next (`ARMED_POLL_INTERVAL` after the last list)
+  armed_poll_at: Option<Duration>,
 }
 
 #[derive(Default)]
@@ -82,9 +86,10 @@ pub(super) struct PullRequestsListed {
 }
 
 impl GitHubSchedule {
-  /// When the list that looks again after a push starts
-  pub(super) const fn timer(&self) -> Option<Duration> {
-    self.pull_requests.recheck_at
+  /// When the list that looks again after a push starts, or the list of a marked pull request
+  pub(super) fn timer(&self) -> Option<Duration> {
+    let schedule = &self.pull_requests;
+    [schedule.recheck_at, schedule.armed_poll_at].into_iter().flatten().min()
   }
 }
 
@@ -141,6 +146,59 @@ impl SessionFacts {
       return;
     }
     self.start_pull_requests(reply.into_iter().collect(), false);
+  }
+
+  /// The timers of the pull requests whose time came: the look again after a push, the list of a marked pull request
+  pub(super) fn github_timers(&mut self) {
+    let now = self.now();
+    if self.github.pull_requests.recheck_at.is_some_and(|at| at <= now) {
+      self.recheck_pull_requests();
+    }
+    if self.github.pull_requests.armed_poll_at.is_some_and(|at| at <= now) {
+      self.poll_armed();
+    }
+  }
+
+  /// The digest said whether an open pull request of the session is marked Safe Push When Approved: while one is, the
+  /// pull requests are listed every `ARMED_POLL_INTERVAL`, a window focused or not
+  pub(super) fn armed_told(&mut self, armed: bool) {
+    if self.github.pull_requests.armed != armed {
+      self.github.pull_requests.armed = armed;
+      self.schedule_armed();
+    }
+  }
+
+  /// The timer of the mark from the last list: `ARMED_POLL_INTERVAL` after its answer, at once when never; none while
+  /// no window watches the session, off GitHub or without a mark
+  pub(super) fn schedule_armed(&mut self) {
+    let now = self.now();
+    let watched = self.watched;
+    let schedule = &mut self.github.pull_requests;
+    schedule.armed_poll_at = (schedule.armed && watched && !schedule.off_service).then(|| schedule.list.answered_at.map_or(now, |at| (at + ARMED_POLL_INTERVAL).max(now)));
+  }
+
+  /// The timer of the mark: it lists the pull requests, whose new approval starts the Safe Push (`armed_list_due`);
+  /// the list in flight answers it, and offline or under the rate limit the next interval asks again
+  fn poll_armed(&mut self) {
+    let now = self.now();
+    let online = self.online();
+    let schedule = &mut self.github.pull_requests;
+    schedule.armed_poll_at = None;
+    if schedule.in_flight.listing {
+      // its end schedules the next
+      return;
+    }
+    let service = ServiceState {
+      off_service: schedule.off_service,
+      retry_at: schedule.retry_at,
+    };
+    if online && armed_list_due(now, schedule.list, service) {
+      self.start_pull_requests(Vec::new(), false);
+    } else {
+      self.schedule_armed();
+      let schedule = &mut self.github.pull_requests;
+      schedule.armed_poll_at = schedule.armed_poll_at.map(|at| at.max(now + ARMED_POLL_INTERVAL));
+    }
   }
 
   /// The list that looks again after a push: once, as a push asks
@@ -226,6 +284,7 @@ impl SessionFacts {
     if let Some(at) = pull_requests_push_recheck_at(now, !listed.shows_old_head) {
       schedule.recheck_at = Some(at);
     }
+    self.schedule_armed();
     if listed.availability.is_some() && self.watched {
       self.read_rules(&listed.rule_bases, RefreshReason::Sync);
     }
@@ -377,6 +436,7 @@ impl SessionFacts {
   /// No window shows the session: the look again after a push waits for none
   pub(super) const fn github_unwatched(&mut self) {
     self.github.pull_requests.recheck_at = None;
+    self.github.pull_requests.armed_poll_at = None;
   }
 }
 

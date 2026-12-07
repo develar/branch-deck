@@ -1475,6 +1475,7 @@ fn readiness_told(subjects: Vec<ReadinessSubject>) -> SessionEventKind {
     baseline: "origin/master".to_owned(),
     subjects,
     awaits_approval: false,
+    armed: false,
   })
 }
 
@@ -1825,6 +1826,7 @@ async fn a_poll_lists_the_pull_requests_while_a_subject_waits_for_approvals() {
       baseline: "origin/master".to_owned(),
       subjects: Vec::new(),
       awaits_approval,
+      armed: false,
     })
   };
   session.send(digest(true)).await;
@@ -1834,6 +1836,42 @@ async fn a_poll_lists_the_pull_requests_while_a_subject_waits_for_approvals() {
   session.send(digest(false)).await;
   session.advance(300).await;
   assert_eq!((session.review_request_calls().len(), session.github_calls()), (1, vec![]));
+}
+
+/// While an open pull request is marked Safe Push When Approved the pull requests are listed every minute, a window
+/// focused or not, from the last list: a write that listed meanwhile moves the timer, the unwatched session and the
+/// session without a mark list nothing by it
+#[tokio::test]
+async fn a_marked_pull_request_has_the_pull_requests_listed_every_minute_from_the_last_list() {
+  let session = Harness::watched().await;
+  let digest = |armed| {
+    SessionEventKind::Readiness(ReadinessDigest {
+      baseline: "origin/master".to_owned(),
+      subjects: Vec::new(),
+      awaits_approval: false,
+      armed,
+    })
+  };
+  session.github_calls();
+  session.send(digest(true)).await;
+  assert_eq!(session.github_calls(), vec![], "the first sync listed them just now");
+  session.advance(60).await;
+  assert_eq!(session.github_calls(), vec![GitHubCall::PullRequests]);
+  session.advance(30).await;
+  session.send(SessionEventKind::PullRequestWritten).await;
+  assert_eq!(session.github_calls(), vec![GitHubCall::PullRequests], "a write of a pull request lists them at once");
+  session.advance(30).await;
+  assert_eq!(session.github_calls(), vec![], "a minute after the write's list, not after the timer's");
+  session.advance(30).await;
+  assert_eq!(session.github_calls(), vec![GitHubCall::PullRequests]);
+  session.send(SessionEventKind::Watched(false)).await;
+  session.advance(120).await;
+  assert_eq!(session.github_calls(), vec![], "no window, no subscriber: none");
+  session.send(SessionEventKind::Watched(true)).await;
+  session.github_calls();
+  session.send(digest(false)).await;
+  session.advance(120).await;
+  assert_eq!(session.github_calls(), vec![], "no mark: none");
 }
 
 /// The Reviews view that shows reads the rest of Reviews with the review requests at once, unless it was read less than

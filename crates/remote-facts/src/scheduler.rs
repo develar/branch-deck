@@ -30,8 +30,10 @@
 //!   older than two minutes, a push of the app that pushed (`PushEnded`) and a write of a pull request that the next
 //!   step reads (`PullRequestWritten`) always, the refresh button always; a push or the refresh button during a list asks
 //!   once more after it; off GitHub only the refresh button, after the rate limit nothing before its `retry_at` but the
-//!   refresh button; never a timer, but one: when the list after a push still shows another head of a pushed branch,
-//!   one more list five seconds later on the clock (`pull_requests_push_recheck_at`), which asks no further one;
+//!   refresh button; never a timer, but two: when the list after a push still shows another head of a pushed branch,
+//!   one more list five seconds later on the clock (`pull_requests_push_recheck_at`), which asks no further one; and
+//!   while an open pull request is marked Safe Push When Approved (`ReadinessDigest::armed`), a list a minute after the
+//!   last one, focused or not (`armed_list_due`), whose new approval starts its Safe Push;
 //! - after each list, the rules of the bases of the open pull requests someone approved not read yet (one read per
 //!   base, once per session); those GitHub didn't give again when a start or a form asks them (`refresh_facts
 //!   { branchRules, afterWrite }`) or by the refresh button;
@@ -504,7 +506,7 @@ impl SessionFacts {
       self.read_details();
     }
     if self.github.timer().is_some_and(|at| at <= now) {
-      self.recheck_pull_requests();
+      self.github_timers();
     }
     if self.review_requests.timer().is_some_and(|at| at <= now) {
       self.poll_review_requests();
@@ -558,6 +560,7 @@ impl SessionFacts {
           return;
         }
         self.review_requests_watched();
+        self.schedule_armed();
         // a window that opens the session needs the sign-ins now: they need no table
         self.ask_auth(RefreshReason::Demand, None);
         if self.table_committed {
