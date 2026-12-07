@@ -98,4 +98,26 @@ test.describe("Safe Push When Approved", () => {
     // the wait is gone: the Safe Push of row 7″ marks it again
     await expect(slotSafePush(page, BRANCH)).toBeEnabled()
   })
+
+  test("should turn the wait into Request Review… once the review bot asks for a person, and tell it in a toast with its verdict", async ({
+    page,
+    setupRepo,
+    syncAndWaitForBranches,
+  }) => {
+    // the bot reviewed the pull request before, so the listing knows it as a review bot
+    const bot = reviewer("intellij-air-bot[bot]", "commented")
+    const marked = pullRequest(BRANCH, 1078, { armed: "own", reviewers: [bot] })
+    const repo = await setup(page, setupRepo, syncAndWaitForBranches, { groups: "IJPL Code Platform", pullRequests: [marked] })
+    const row = findBranchRow(page, BRANCH)
+    await expect(getRowWait(row)).toHaveText("Starts once IJPL Code Platform approves")
+    // the bot answers: a person must read it
+    const verdict = { login: "intellij-air-bot[bot]", url: "https://github.com/acme/monorepo/pull/1078#issuecomment-1", at: 1704189700 }
+    await repo.setPullRequests(availablePullRequests({ ...marked, botVerdict: verdict }))
+    const toast = page.locator("[data-slot=toast]", { hasText: "intellij-air-bot[bot] asks for a person to read #1078" })
+    await moveClockUntil(repo, 300_000, () => toast.isVisible(), { focus: page })
+    await expect(toast.getByRole("button", { name: "Open Verdict" })).toBeVisible()
+    // row 9″: Request Review…, the user's move; the mark stays
+    await expect(row.getByTestId("next-step-slot")).toHaveAttribute("data-step", "requestReview")
+    await expect(row.getByTestId("next-step-slot").getByRole("button", { name: "Request Review…" })).toBeVisible()
+  })
 })

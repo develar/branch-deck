@@ -433,6 +433,15 @@ describe("the words of the next step", () => {
     expect(starting.wait?.label).toBe("Starting Safe Push")
   })
 
+  it("row 9″: Request Review… names the review bot that asks for a person, and that the mark still starts the Safe Push", () => {
+    const asked = presentNextStep(
+      testStep({ kind: "personAsked", number: 7, by: "intellij-air-bot", url: "https://github.com/acme/monorepo/pull/7#c1", groups: ["Air Plugin"], armed: true }),
+      testContext(),
+    )
+    expect(asked.kind).toBe("requestReview")
+    expect(asked.item?.description).toMatch(/^intellij-air-bot asks for a person to read #7: the Safe Push starts by itself once Air Plugin approves\./)
+  })
+
   it("row 11: Safe Push by the branches it lands, and what Patronus checks while GitHub lists no pull request", () => {
     const lone = presentNextStep(testStep({ kind: "safePush" }), testContext())
     expect(lone.item).toMatchObject({ id: "safe-push", label: "Safe Push", kbds: ["s"], disabled: false, description: "Lands auth into master once the checks pass" })

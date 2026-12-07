@@ -183,6 +183,7 @@ const fn kind_name(kind: &StepKind) -> &'static str {
     StepKind::CreatePullRequest { .. } => "create_pull_request",
     StepKind::ChangesRequested { .. } => "changes_requested",
     StepKind::RequestReview { .. } => "request_review",
+    StepKind::PersonAsked { .. } => "person_asked",
     StepKind::Awaiting { .. } => "awaiting",
     StepKind::ChangesRequestedUnjudged { .. } => "changes_requested_unjudged",
     StepKind::AwaitingUnjudged { .. } => "awaiting_unjudged",
@@ -229,6 +230,7 @@ fn pull_request_of(kind: &StepKind) -> Option<u32> {
     | StepKind::Draft { number }
     | StepKind::ChangesRequested { number, .. }
     | StepKind::RequestReview { number, .. }
+    | StepKind::PersonAsked { number, .. }
     | StepKind::Awaiting { number, .. }
     | StepKind::ChangesRequestedUnjudged { number, .. }
     | StepKind::AwaitingUnjudged { number, .. }
@@ -310,6 +312,9 @@ fn step_words(kind: &StepKind, what: &str) -> String {
     }
     StepKind::UpdateProject { upstream } => format!("{upstream} has new commits: `brd update` builds the copy of {what} anew on them before its push"),
     StepKind::AutoMerging { number, .. } => format!("GitHub merges #{number} once its checks pass"),
+    StepKind::PersonAsked { number, by, url, .. } => {
+      format!("The review bot {by} asks for a person to read #{number} ({url}): `brd request-review` asks the code owners")
+    }
     StepKind::StartsWhenApproved { number, .. } => {
       format!("#{number} is marked Safe Push When Approved: the Branch Deck app starts the Safe Push once a new approval of its head arrives")
     }

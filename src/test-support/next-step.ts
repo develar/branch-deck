@@ -29,6 +29,7 @@ const ROWS: Readonly<Record<StepKind["kind"], StepRow>> = {
   changesRequestedUnjudged: "8′",
   awaitingUnjudged: "10′",
   safePushWhenApproved: "7″",
+  personAsked: "9″",
   startsWhenApproved: "10″",
   safePush: "11",
   afterAncestor: "11′",

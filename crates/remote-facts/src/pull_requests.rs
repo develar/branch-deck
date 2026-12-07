@@ -9,13 +9,13 @@ use anyhow::Result;
 use domain_policy::shown::{has_shown_prefix, listed_title, shown_review};
 use domain_types::branch_names::{BranchKind, reviewed_branch, strip_branch_namespace};
 use domain_types::pull_request::{
-  ArmScope, ChecksState, ChecksSummary, ClosedShownReview, MergeMethod, MergeMethods, MergeStateStatus, MergedPullRequest, PullRequest, PullRequestAvailability,
+  ArmScope, BotVerdict, ChecksState, ChecksSummary, ClosedShownReview, MergeMethod, MergeMethods, MergeStateStatus, MergedPullRequest, PullRequest, PullRequestAvailability,
   PullRequestStackEntry, PullRequestState, PullRequestsResult, ReviewDecision, Reviewer, ReviewerState, ShownReview, ViewerPermission,
 };
 use github::client::{GitHubError, GraphQlResponse};
 use github::service::{GitHubFailure, GitHubService, RequestKind};
 use serde::Deserialize;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use sync_core::github_repository::GitHubRepository;
 use sync_utils::issue_pattern::issue_lead;
 use sync_utils::list_cut::kept;
@@ -49,12 +49,13 @@ fragment ListedPull on PullRequest {
       $stack,
       "
   headRepositoryOwner { login }
-  commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { nodes {
+  commits(last: 1) { nodes { commit { committedDate statusCheckRollup { contexts(first: 100) { nodes {
     __typename
     ... on CheckRun { name status conclusion }
     ... on StatusContext { context state }
   } } } } } }
-  latestReviews(first: 100) { nodes { author { login } state commit { oid } submittedAt } }
+  latestReviews(first: 100) { nodes { author { __typename login } state commit { oid } submittedAt } }
+  comments(last: 10) { nodes { author { __typename login } url createdAt } }
   body
   reviewRequests(first: 100) { nodes { requestedReviewer {
     __typename
@@ -379,6 +380,10 @@ pub(crate) struct GhPullRequest {
   updated_at: Option<String>,
   commits: Option<Nodes<GhCommitNode>>,
   latest_reviews: Option<Nodes<GhReview>>,
+  /// The last comments, of which those of a review bot ask for a person (`bot_verdict`); absent of a query that doesn't
+  /// ask them
+  #[serde(default)]
+  comments: Option<Nodes<GhListedComment>>,
   review_requests: Option<Nodes<GhReviewRequestNode>>,
   labels: Option<Nodes<GhLabel>>,
   /// `CLEAN`, `BLOCKED`, …; absent of a query that doesn't ask it
@@ -494,6 +499,18 @@ struct GhCommitNode {
 #[serde(rename_all = "camelCase")]
 struct GhCommit {
   status_check_rollup: Option<GhRollup>,
+  /// When the head was committed, which a copy of the sync makes when it is pushed: a comment before it is of another head
+  #[serde(default)]
+  committed_date: Option<String>,
+}
+
+/// A comment of the pull request, as the listing reads it
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct GhListedComment {
+  author: Option<GhLogin>,
+  url: Option<String>,
+  created_at: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -509,6 +526,16 @@ pub(crate) struct GhLabel {
 #[derive(Debug, Deserialize)]
 pub(crate) struct GhLogin {
   pub(crate) login: Option<String>,
+  /// `User`, `Bot`, …; absent of a query that doesn't ask it
+  #[serde(default, rename = "__typename")]
+  pub(crate) kind: Option<String>,
+}
+
+impl GhLogin {
+  /// A GitHub App or a bot account, as GraphQL types it
+  fn is_bot(&self) -> bool {
+    self.kind.as_deref() == Some("Bot")
+  }
 }
 
 #[derive(Debug, Deserialize)]
@@ -607,6 +634,7 @@ pub(crate) fn merged_pull_request(gh: &GhPullRequest) -> Option<MergedPullReques
 /// merged one with its merge commit is kept besides, before that pick, of any branch: an update pairs the squash of a
 /// pull request by it (`MergedPullRequest`)
 fn to_pull_requests(nodes: Vec<GhPullRequest>, branch_prefix: &str, owner: &str) -> ListedPullRequests {
+  let bots = review_bots(&nodes);
   let mut branches: BTreeMap<String, PullRequest> = BTreeMap::new();
   let mut stacks: BTreeMap<String, PullRequest> = BTreeMap::new();
   let mut merged: Vec<MergedPullRequest> = Vec::new();
@@ -622,7 +650,7 @@ fn to_pull_requests(nodes: Vec<GhPullRequest>, branch_prefix: &str, owner: &str)
     } else {
       continue;
     };
-    let Some(pull_request) = to_pull_request(gh) else {
+    let Some(pull_request) = to_pull_request(gh, &bots) else {
       continue;
     };
     if result.get(&name).is_none_or(|existing| preference(&pull_request) > preference(existing)) {
@@ -652,7 +680,7 @@ fn to_shown_reviews(nodes: Vec<GhPullRequest>, branch_prefix: &str, owner: &str)
       Asked::Null | Asked::Value(_) => GhRef::tip(gh.base_ref.value()).is_none(),
     };
     let prefix_missing = !has_shown_prefix(&gh.title);
-    let Some(pull_request) = to_pull_request(gh).filter(|pull_request| pull_request.state == PullRequestState::Open) else {
+    let Some(pull_request) = to_pull_request(gh, &BTreeSet::new()).filter(|pull_request| pull_request.state == PullRequestState::Open) else {
       continue;
     };
     if reviews.get(&branch).is_none_or(|existing| pull_request.updated_at > existing.pull_request.updated_at) {
@@ -701,7 +729,35 @@ const fn preference(pull_request: &PullRequest) -> (u8, u32) {
   (state, pull_request.updated_at)
 }
 
-fn to_pull_request(gh: GhPullRequest) -> Option<PullRequest> {
+/// The review bots of a listing: the bots that reviewed one of its pull requests (a review of any state)
+fn review_bots(nodes: &[GhPullRequest]) -> BTreeSet<String> {
+  nodes
+    .iter()
+    .flat_map(|gh| gh.latest_reviews.as_ref().map_or(&[][..], |reviews| reviews.nodes.as_slice()))
+    .filter_map(|review| review.author.as_ref().filter(|author| author.is_bot())?.login.clone())
+    .collect()
+}
+
+/// The newest comment of a review bot of the listing (`bots`) after the head (`head_at`) and the newest approval
+/// (`approved_at`): the bot answered without approving, it asks for a person
+fn bot_verdict(comments: &[GhListedComment], bots: &BTreeSet<String>, head_at: Option<u32>, approved_at: Option<u32>) -> Option<BotVerdict> {
+  let after = head_at.max(approved_at).unwrap_or(0);
+  comments
+    .iter()
+    .filter_map(|comment| {
+      let author = comment.author.as_ref().filter(|author| author.is_bot())?;
+      let login = author.login.clone().filter(|login| bots.contains(login))?;
+      let at = comment.created_at.as_deref().and_then(parse_rfc3339_timestamp).filter(|at| *at > after)?;
+      Some(BotVerdict {
+        login,
+        url: comment.url.clone()?,
+        at,
+      })
+    })
+    .max_by_key(|verdict| verdict.at)
+}
+
+fn to_pull_request(gh: GhPullRequest, bots: &BTreeSet<String>) -> Option<PullRequest> {
   let labels = Nodes::into_nodes(gh.labels);
   let merged_by_patronus = || labels.iter().any(|label| label.name.as_deref().is_some_and(|name| name.eq_ignore_ascii_case(MERGED_LABEL)));
   let state = match gh.state.as_str() {
@@ -711,15 +767,21 @@ fn to_pull_request(gh: GhPullRequest) -> Option<PullRequest> {
     _ => PullRequestState::Open,
   };
   let review_decision = parse_review_decision(gh.review_decision.as_deref());
-  let checks: Vec<GhCheck> = Nodes::into_nodes(gh.commits)
+  let head_commits: Vec<GhCommit> = Nodes::into_nodes(gh.commits).into_iter().filter_map(|node| node.commit).collect();
+  let head_at = head_commits
+    .iter()
+    .filter_map(|commit| commit.committed_date.as_deref().and_then(parse_rfc3339_timestamp))
+    .max();
+  let checks: Vec<GhCheck> = head_commits
     .into_iter()
-    .filter_map(|node| node.commit?.status_check_rollup?.contexts)
+    .filter_map(|commit| commit.status_check_rollup?.contexts)
     .flat_map(|contexts| contexts.nodes)
     .collect();
   let requests = Nodes::into_nodes(gh.review_requests).into_iter().filter_map(|node| node.requested_reviewer).collect();
   let author = gh.author.and_then(|author| author.login);
   let reviews = Nodes::into_nodes(gh.latest_reviews);
   let approved_at = approved_at(&reviews, &gh.head_ref_oid, author.as_deref());
+  let bot_verdict = bot_verdict(&Nodes::into_nodes(gh.comments), bots, head_at, approved_at);
   // of a shown review without its prefix, which its badge says
   let title = listed_title(&gh.title, &gh.base_ref_name).to_owned();
   Some(PullRequest {
@@ -753,6 +815,7 @@ fn to_pull_request(gh: GhPullRequest) -> Option<PullRequest> {
     }),
     armed: gh.body.as_deref().and_then(ArmScope::of_body),
     approved_at,
+    bot_verdict,
   })
 }
 

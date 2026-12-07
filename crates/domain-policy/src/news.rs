@@ -80,6 +80,46 @@ pub fn auto_merged(known: &PullRequestsView, listed: &PullRequestsResult) -> Vec
       })
       .collect()
   };
+  of_both(known, listed, of)
+}
+
+/// The open pull requests of `listed`, a listing, whose review bot asks for a person in a comment the listing before
+/// (`known`) didn't name (`PullRequest::bot_verdict`), each with its subject (a branch, `stack:<root>`); the first
+/// listing of a session tells none
+#[must_use]
+pub fn person_asked(known: &PullRequestsView, listed: &PullRequestsResult) -> Vec<NewsEvent> {
+  if known.head.value.is_none() {
+    return Vec::new();
+  }
+  let of = |known: &BTreeMap<String, PullRequest>, listed: &BTreeMap<String, PullRequest>, key: &dyn Fn(&str) -> String| -> Vec<NewsEvent> {
+    listed
+      .iter()
+      .filter(|(_, pull_request)| pull_request.state == PullRequestState::Open)
+      .filter_map(|(name, pull_request)| {
+        let verdict = pull_request.bot_verdict.as_ref()?;
+        let told = known
+          .get(name.as_str())
+          .and_then(|known| known.bot_verdict.as_ref())
+          .is_some_and(|known| known.url == verdict.url);
+        (!told).then(|| NewsEvent::PersonAsked {
+          number: pull_request.number,
+          subject: key(name),
+          by: verdict.login.clone(),
+          url: verdict.url.clone(),
+        })
+      })
+      .collect()
+  };
+  of_both(known, listed, of)
+}
+
+/// The news `of` tells of the pull requests of the branches (keyed by the branch), then of the whole stacks (keyed
+/// `stack:<root>`), each against what the listing before had of them
+fn of_both(
+  known: &PullRequestsView,
+  listed: &PullRequestsResult,
+  of: impl Fn(&BTreeMap<String, PullRequest>, &BTreeMap<String, PullRequest>, &dyn Fn(&str) -> String) -> Vec<NewsEvent>,
+) -> Vec<NewsEvent> {
   let mut news = of(&known.pull_requests, &listed.pull_requests, &|name| name.to_owned());
   news.extend(of(&known.stack_pull_requests, &listed.stack_pull_requests, &|root| stack_readiness_key(root)));
   news

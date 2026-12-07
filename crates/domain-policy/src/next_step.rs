@@ -999,8 +999,9 @@ impl Rows<'_, '_> {
           };
         }
         Chip::NeedsReview => {
-          // the mark of its pull request starts it again once a new approval of its head arrives
-          if let Some(step) = self.armed() {
+          // a review bot asks for a person; else the mark of its pull request starts it again once a new approval of
+          // its head arrives
+          if let Some(step) = self.person_asked().or_else(|| self.armed()) {
             return step;
           }
           if self.unanswered() {
@@ -1054,7 +1055,7 @@ impl Rows<'_, '_> {
       // row 10″: marked Safe Push When Approved, the wait for a new approval of its head; changes requested stay the
       // user's fix
       if changes_requested_by(open.pull_request).is_empty()
-        && let Some(step) = self.armed()
+        && let Some(step) = self.person_asked().or_else(|| self.armed())
       {
         return step;
       }
@@ -1118,10 +1119,26 @@ impl Rows<'_, '_> {
       .map(|robot| robot.start_time)
   }
 
+  /// Row 9″: a review bot asks for a person to read the open pull request (`PullRequest::bot_verdict`) while Patronus
+  /// doesn't say the approvals are there: Request Review…, the start stays possible (Patronus judges it); `None` without
+  /// a verdict
+  fn person_asked(&self) -> Option<NextStep> {
+    let open = self.open?;
+    let verdict = open.pull_request.bot_verdict.as_ref().filter(|_| !self.approved())?;
+    let kind = StepKind::PersonAsked {
+      number: open.pull_request.number,
+      by: verdict.login.clone(),
+      url: verdict.url.clone(),
+      groups: self.missing_names().unwrap_or_default(),
+      armed: open.pull_request.armed.is_some(),
+    };
+    Some(self.judged(self.step(StepRow::NineDoublePrime, kind, false)))
+  }
+
   /// Row 10″ of a pull request marked Safe Push When Approved, the wait for a new approval of its head; `None` of
   /// one without the mark. The start stays the user's too, the approval starts it by itself
   fn armed(&self) -> Option<NextStep> {
-    let open = self.open?;
+    let open = self.open.filter(|_| !self.approved())?;
     open.pull_request.armed?;
     let kind = StepKind::StartsWhenApproved {
       number: open.pull_request.number,
@@ -1147,10 +1164,11 @@ impl Rows<'_, '_> {
 
   /// Rows 7 to 10: the approvals that count are missing, where they can come from
   fn missing(&self, groups: &[MissingReviewGroup], reason: MissingApprovalsReason) -> NextStep {
-    if let Some(step) = self
-      .arms(self.open.map(|open| open.pull_request))
-      .filter(|_| groups.iter().all(|group| group.changes_requested_by.is_empty()))
-    {
+    let no_changes_requested = groups.iter().all(|group| group.changes_requested_by.is_empty());
+    if let Some(step) = self.person_asked().filter(|_| no_changes_requested) {
+      return step;
+    }
+    if let Some(step) = self.arms(self.open.map(|open| open.pull_request)).filter(|_| no_changes_requested) {
       return step;
     }
     let Some(open) = self.open else {

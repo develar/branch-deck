@@ -109,6 +109,10 @@ pub enum StepRow {
   Eight,
   #[serde(rename = "9")]
   Nine,
+  /// A review bot asks for a person to read the open pull request (`PullRequest::bot_verdict`): Request Review…, the
+  /// mark Safe Push When Approved kept
+  #[serde(rename = "9″")]
+  NineDoublePrime,
   #[serde(rename = "10")]
   Ten,
   #[serde(rename = "8′")]
@@ -166,6 +170,7 @@ impl StepRow {
       Self::SevenDoublePrime => "7″",
       Self::Eight => "8",
       Self::Nine => "9",
+      Self::NineDoublePrime => "9″",
       Self::Ten => "10",
       Self::EightPrime => "8′",
       Self::TenPrime => "10′",
@@ -261,6 +266,16 @@ pub enum StepKind {
   RequestReview { number: u32, groups: Vec<MissingReviewGroup>, no_eligible: bool },
   /// Row 10: someone of every missing group is asked: the wait (`groups` with whom the pull request asks)
   Awaiting { number: u32, groups: Vec<MissingReviewGroup> },
+  /// Row 9″: the review bot `by` asks for a person to read the open pull request `number` in its comment `url`:
+  /// Request Review…; `groups` the groups whose approval is missing as Patronus names them (empty while it doesn't say);
+  /// `armed` its mark Safe Push When Approved, which the approval of that person starts
+  PersonAsked {
+    number: u32,
+    by: String,
+    url: String,
+    groups: Vec<String>,
+    armed: bool,
+  },
   /// Row 8′: Patronus can't judge the approvals, and `by` requested changes on `number` (bots left out)
   ChangesRequestedUnjudged { number: u32, by: Vec<String> },
   /// Row 10′: Patronus can't judge the approvals, and `number` waits for `reviewers` (bots left out)
@@ -333,6 +348,7 @@ impl StepKind {
       | Self::Retarget { .. }
       | Self::LinkStack { .. }
       | Self::RequestReview { .. }
+      | Self::PersonAsked { .. }
       | Self::SafePush
       | Self::SafePushWhenApproved { .. }
       | Self::PushToBaseline { .. }

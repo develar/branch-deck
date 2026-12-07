@@ -622,6 +622,22 @@ function requestReview(kind: Extract<StepKind, { kind: "requestReview" }>, conte
   return { kind: "requestReview", item, own: reason, notice }
 }
 
+/**
+ * Row 9″: a review bot asks for a person to read the pull request: Request Review…, the bot named; of a pull request
+ * marked Safe Push When Approved, that the approval of the person starts it
+ */
+function personAsked(kind: Extract<StepKind, { kind: "personAsked" }>, context: StepContext): Shown {
+  const reason = `${kind.by} asks for a person to read #${kind.number}`
+  const then = kind.armed ? `: the Safe Push starts by itself once ${formatApprovingGroups(kind.groups)} ${approves(kind.groups)}` : ""
+  const request = context.actions.requestReview ?? { id: "request-review", label: "Request Review…", icon: UserPlusIcon, onSelect: () => {} }
+  const item: MenuItem = request.disabled === true ? request : { ...request, description: `${reason}${then}. ${request.description ?? ""}`.trim() }
+  const notice = {
+    title: `${kind.by} asks for a person to read #${kind.number}`,
+    description: kind.armed ? `Safe Push of ${context.subject} starts once approved` : formatApprovingGroups(kind.groups),
+  }
+  return { kind: "requestReview", item, own: reason, notice }
+}
+
 /** Row merge″: what holds the merge of the pull request back, its reason the blocker of the step; a fix in red */
 function mergeHeld(step: NextStep, number: number, context: StepContext): Shown {
   const reason = step.safePush?.code === "rule" ? step.safePush.reason : null
@@ -797,6 +813,8 @@ function show(step: NextStep, context: StepContext, general: string | null): Sho
     }
     case "requestReview":
       return requestReview(kind, context)
+    case "personAsked":
+      return personAsked(kind, context)
     case "awaiting":
       return awaiting(kind, context)
     case "changesRequestedUnjudged": {

@@ -71,6 +71,24 @@ pub struct PullRequest {
   #[serde(default, skip_serializing_if = "Option::is_none")]
   #[cfg_attr(feature = "specta", specta(optional))]
   pub approved_at: Option<u32>,
+  /// A review bot of the repository (a bot that reviews the pull requests of the listing) commented on it after its head
+  /// and its newest approval without approving: it asks for a person to read it; absent otherwise
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  #[cfg_attr(feature = "specta", specta(optional))]
+  pub bot_verdict: Option<BotVerdict>,
+}
+
+/// The comment of a review bot that asks for a person to read a pull request (`PullRequest::bot_verdict`)
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct BotVerdict {
+  /// The login of the bot, as GitHub names it
+  pub login: String,
+  /// The comment on GitHub
+  pub url: String,
+  /// When it commented, Unix seconds
+  pub at: u32,
 }
 
 /// Whose approvals start an armed Safe Push (`PullRequest::armed`, `Land::when_approved`)

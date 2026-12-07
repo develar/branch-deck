@@ -920,6 +920,9 @@ pub enum NewsEvent {
   /// the session knew enabled on it open (`domain_policy::news::auto_merged`): no update follows by itself, the page
   /// offers Update Project
   AutoMerged { number: u32, subject: String, into: String },
+  /// A review bot asks for a person to read the open pull request `number` of `subject` (a branch, `stack:<root>`), in
+  /// its comment `url` (`domain_policy::news::person_asked`): told once per comment
+  PersonAsked { number: u32, subject: String, by: String, url: String },
   /// The Safe Push of `branch` merged while its shown review `number` is a draft (`domain_policy::shown::shown_news`):
   /// the app opens it (`Intent::OpenShownReview`), its head on what the robot landed, its reviewers asked
   ShownReviewLanded { branch: String, number: u32 },

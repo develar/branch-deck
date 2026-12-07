@@ -1,8 +1,10 @@
 // Safe Push When Approved (openspec/specs/branch/patronus/spec.md#safe-push-when-approved): the pull request of a branch
 // marked so that the app starts its Safe Push once a new approval of its head arrives (`domain_policy::armed`, Rust's).
 // The page only words it and runs its cancel; Rust decides when it marks and when it starts.
+import type { News } from "@/lib/bindings"
 import { notifyError } from "@/lib/errors"
 import { showEventToast, toastKeys } from "@/lib/event-toast"
+import { openPullRequestUrl } from "@/lib/pull-request"
 import { formatReadinessSubject } from "@/lib/whole-stack"
 import { failedEffects, runFailure, runIntent } from "@/model/intents"
 
@@ -33,4 +35,26 @@ export async function cancelSafePushWhenApproved(repositoryPath: string, number:
       description: `An approval starts no Safe Push of ${formatReadinessSubject(subject)} by itself`,
     }),
   })
+}
+
+/**
+ * The news of the session of `repositoryPath` that a review bot asks for a person to read a pull request
+ * (`NewsEvent::PersonAsked`): "intellij-air-bot asks for a person to read #124", Open Verdict; once per comment
+ */
+export function tellPersonAskedNews(repositoryPath: string, news: readonly News[]): void {
+  for (const { event } of news) {
+    if (event.kind !== "personAsked") {
+      continue
+    }
+    const { by, number, url, subject } = event
+    showEventToast({
+      key: toastKeys.autoMerge(repositoryPath, number),
+      render: () => ({
+        type: "warning",
+        title: `${by} asks for a person to read #${number}`,
+        description: `Request Review… of ${formatReadinessSubject(subject)} asks the code owners`,
+        action: { label: "Open Verdict", onClick: () => openPullRequestUrl(url) },
+      }),
+    })
+  }
 }

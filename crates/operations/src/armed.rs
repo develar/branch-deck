@@ -27,9 +27,9 @@ use domain_policy::armed::{Fire, accepted_confirmations, approval_is_new, fire_p
 use domain_types::error::{ApiError, ErrorCode};
 use domain_types::landing::{Land, PlannedEffect, ProfileChoice, Subject};
 use domain_types::operation::{EffectRecord, EffectStatus, Intent, OperationResult, OperationStep, Plan, PullRequestField, Resource};
-use domain_types::patronus::{LandingAllowances, PatronusPushMode};
+use domain_types::patronus::{LandingAllowances, PatronusPushMode, ReviewReadiness};
 use domain_types::pull_request::{ArmScope, PullRequest, PullRequestState};
-use domain_types::session::PullRequestsView;
+use domain_types::session::{FactState, PullRequestsView};
 use remote_facts::pull_request_writes::mark_when_approved;
 use remote_facts::service_sources::ServiceHost;
 use repository_model::facts::FactStore;
@@ -142,14 +142,18 @@ pub(crate) fn due_starts(state: &TableState, facts: &FactStore) -> Vec<Due> {
   let robots = &facts.robots.view().robots;
   let due = |subject: Subject, pull_request: &PullRequest, last: Option<u32>| -> Option<Due> {
     let scope = pull_request.armed.filter(|_| pull_request.state == PullRequestState::Open && !pull_request.is_draft)?;
-    if !approval_is_new(pull_request, last) {
-      return None;
-    }
-    let requirement = facts
+    let readiness = facts
       .readiness
       .fact(&subject.key())
-      .and_then(|fact| fact.value.as_ref())
-      .and_then(|answer| answer.requirement.as_ref());
+      .filter(|fact| fact.state == FactState::Fresh)
+      .and_then(|fact| fact.value.as_ref());
+    // a new approval of the head arrived since the last Safe Push, or Patronus says the approvals are there before any
+    // Safe Push of the subject (a robot that failed since restarts by no answer of the readiness)
+    let approved = last.is_none() && readiness.is_some_and(|answer| matches!(answer.readiness, ReviewReadiness::Approved { .. } | ReviewReadiness::NotRequired));
+    if !approved && !approval_is_new(pull_request, last) {
+      return None;
+    }
+    let requirement = readiness.and_then(|answer| answer.requirement.as_ref());
     let missing = missing_groups(requirement);
     if !scope_holds(scope, missing.as_deref(), auto_groups).is_empty() {
       debug!(subject = subject.key(), "the mark of the user's groups holds: the change needs another group too");
@@ -157,7 +161,7 @@ pub(crate) fn due_starts(state: &TableState, facts: &FactStore) -> Vec<Due> {
     }
     Some(Due {
       subject,
-      approved_at: pull_request.approved_at?,
+      approved_at: pull_request.approved_at.unwrap_or_default(),
     })
   };
   let branches = pull_requests.pull_requests.iter().filter_map(|(name, pull_request)| {

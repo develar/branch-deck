@@ -1094,6 +1094,16 @@ export type BodyHunk = {
 	removed: BodyBlocks,
 };
 
+/**  The comment of a review bot that asks for a person to read a pull request (`PullRequest::bot_verdict`) */
+export type BotVerdict = {
+	/**  The login of the bot, as GitHub names it */
+	login: string,
+	/**  The comment on GitHub */
+	url: string,
+	/**  When it commented, Unix seconds */
+	at: number,
+};
+
 /**  The parts of one branch that changed */
 export type BranchChange = {
 	head?: BranchHead | null,
@@ -5917,6 +5927,11 @@ landed: string[] } |
  */
 { kind: "autoMerged"; number: number; subject: string; into: string } | 
 /**
+ *  A review bot asks for a person to read the open pull request `number` of `subject` (a branch, `stack:<root>`), in
+ *  its comment `url` (`domain_policy::news::person_asked`): told once per comment
+ */
+{ kind: "personAsked"; number: number; subject: string; by: string; url: string } | 
+/**
  *  The Safe Push of `branch` merged while its shown review `number` is a draft (`domain_policy::shown::shown_news`):
  *  the app opens it (`Intent::OpenShownReview`), its head on what the robot landed, its reviewers asked
  */
@@ -7180,6 +7195,11 @@ export type PullRequest = {
 	 *  dismisses an approval of an older head, a review of another commit counts for nothing; absent without one
 	 */
 	approvedAt?: number | null,
+	/**
+	 *  A review bot of the repository (a bot that reviews the pull requests of the listing) commented on it after its head
+	 *  and its newest approval without approving: it asks for a person to read it; absent otherwise
+	 */
+	botVerdict?: BotVerdict | null,
 };
 
 /**  Whether pull requests can be listed for the repository */
@@ -10677,6 +10697,12 @@ export type StepKind =
 { kind: "requestReview"; number: number; groups: MissingReviewGroup[]; noEligible: boolean } | 
 /**  Row 10: someone of every missing group is asked: the wait (`groups` with whom the pull request asks) */
 { kind: "awaiting"; number: number; groups: MissingReviewGroup[] } | 
+/**
+ *  Row 9″: the review bot `by` asks for a person to read the open pull request `number` in its comment `url`:
+ *  Request Review…; `groups` the groups whose approval is missing as Patronus names them (empty while it doesn't say);
+ *  `armed` its mark Safe Push When Approved, which the approval of that person starts
+ */
+{ kind: "personAsked"; number: number; by: string; url: string; groups: string[]; armed: boolean } | 
 /**  Row 8′: Patronus can't judge the approvals, and `by` requested changes on `number` (bots left out) */
 { kind: "changesRequestedUnjudged"; number: number; by: string[] } | 
 /**  Row 10′: Patronus can't judge the approvals, and `number` waits for `reviewers` (bots left out) */
@@ -10751,7 +10777,12 @@ export type StepRow = "noSlot" | "0" | "1" | "1′" | "1″" | "2" | "3" | "5" |
  *  (`branchdeck.autoSafePushGroups`) and no new approval of the head arrived: "Safe Push" opens the pull request (or
  *  takes the open one) and starts once it is approved (Safe Push When Approved)
  */
-"7″" | "8" | "9" | "10" | "8′" | "10′" | 
+"7″" | "8" | "9" | 
+/**
+ *  A review bot asks for a person to read the open pull request (`PullRequest::bot_verdict`): Request Review…, the
+ *  mark Safe Push When Approved kept
+ */
+"9″" | "10" | "8′" | "10′" | 
 /**
  *  The open pull request is marked Safe Push When Approved: the wait for a new approval of its head, which starts the
  *  Safe Push by itself

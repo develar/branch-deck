@@ -514,6 +514,7 @@ fn to_pull_request(gh: GhCreatedPullRequest, requested: Vec<String>) -> PullRequ
     stack: None,
     armed: gh.body.as_deref().and_then(arm_of),
     approved_at: None,
+    bot_verdict: None,
   }
 }
 

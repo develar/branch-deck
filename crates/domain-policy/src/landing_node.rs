@@ -278,7 +278,8 @@ fn of_step(facts: &NodeFacts<'_>, decided: Option<&NextStep>) -> LandingNode {
     | StepKind::PickRemoteCommits { .. }
     | StepKind::UpdateProject { .. }
     | StepKind::RobotPullRequest { .. }
-    | StepKind::RequestReview { .. } => LandingNodeKind::YourStep,
+    | StepKind::RequestReview { .. }
+    | StepKind::PersonAsked { .. } => LandingNodeKind::YourStep,
     // "In #12": its approvals count in the pull request of the whole stack, whose step is in the island header
     StepKind::CreatePullRequest { stack, .. } => {
       if stack.is_some() {

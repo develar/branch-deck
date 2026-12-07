@@ -671,7 +671,8 @@ impl FactStore {
         // settled as the session keeps them, so an unchanged listing changes nothing
         let robots: Vec<&PatronusRobot> = self.robots.view().robots.values().collect();
         settle_shown(&mut result.shown_reviews, &robots);
-        let merged = news::auto_merged(self.pull_requests.view(), &result);
+        let mut merged = news::auto_merged(self.pull_requests.view(), &result);
+        merged.extend(news::person_asked(self.pull_requests.view(), &result));
         let changed = self.pull_requests.answer(observation, result);
         // an answer older than the last one changes nothing, and tells nothing
         for news in merged.into_iter().filter(|_| changed) {

@@ -66,6 +66,7 @@ pub fn pull_request(branch: &str, number: u32) -> PullRequest {
     stack: None,
     armed: None,
     approved_at: None,
+    bot_verdict: None,
   }
 }
 

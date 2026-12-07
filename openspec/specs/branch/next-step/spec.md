@@ -808,6 +808,18 @@ Air Plugin approves"), in place of rows 7, 9, 10 and 10′. Changes requested st
   [@test] crates/domain-policy/src/next_step_test.rs (`row_7_double_prime_safe_push_when_approved_for_the_groups_the_user_named`)
   [@test] src/presenters/next-step.test.ts (`row 7″: Safe Push opens or marks the pull request and starts once the groups the user named approve; 10″ is the wait for it`)
 
+### Requirement: The table: Row 9″ asks the person a review bot asks for
+
+An open pull request whose review bot asks for a person (`PullRequest::bot_verdict`) MUST make the step row 9″, Request
+Review… naming the bot ("intellij-air-bot asks for a person to read #7"), the user's move, while Patronus doesn't say
+the approvals are there; the start stays possible. Changes requested stay row 8′.
+
+#### Scenario: The bot asked
+- **WHEN** the review bot asks for a person to read the marked pull request
+- **THEN** the step is row 9″, Request Review…, Safe Push enabled
+  [@test] crates/domain-policy/src/next_step_test.rs (`row_9_double_prime_a_review_bot_asks_for_a_person`)
+  [@test] src/presenters/next-step.test.ts (`row 9″: Request Review… names the review bot that asks for a person, and that the mark still starts the Safe Push`)
+
 ### Requirement: The table: Row 10″ waits for a new approval of a marked pull request
 
 A marked open pull request MUST make the step row 10″, a wait of the Status cell ("Starts once Air Plugin approves",

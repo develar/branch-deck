@@ -397,6 +397,7 @@ fn review_request_pull(request: &ReviewRequest) -> FakePull {
       stack: None,
       armed: None,
       approved_at: None,
+      bot_verdict: None,
     },
     body: request.body.clone(),
     comments: Vec::new(),

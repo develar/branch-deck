@@ -1901,14 +1901,60 @@ fn row_10_double_prime_a_marked_pull_request_waits_for_a_new_approval_of_its_hea
   });
   assert!(matches!(approved_again.step().kind, StepKind::StartsWhenApproved { approved: true, .. }));
   // changes requested: the fix is the user's
-  let changes = armed.with(|it| {
-    if let Some((pull_request, _)) = &mut it.pull_request {
-      pull_request.reviewers = vec![Reviewer {
-        login: "lead".to_string(),
-        state: ReviewerState::ChangesRequested,
-        requested: false,
-      }];
-    }
-  });
+  let changes = armed.with(changes_requested);
   assert_eq!(changes.step().row, StepRow::EightPrime);
+}
+
+/// Row 9″: a review bot asks for a person to read the open pull request: Request Review…, the user's move, the mark
+/// kept and the start possible; changes requested stay row 8′, an approval Patronus counts row 11
+#[test]
+fn row_9_double_prime_a_review_bot_asks_for_a_person() {
+  let verdict = domain_types::pull_request::BotVerdict {
+    login: "air-bot".to_string(),
+    url: "https://github.com/acme/monorepo/pull/7#c1".to_string(),
+    at: 5,
+  };
+  let mut asked = pull_request("auth", 7);
+  asked.armed = Some(domain_types::pull_request::ArmScope::Own);
+  asked.bot_verdict = Some(verdict.clone());
+  let fixture = Fixture::branch().with(|it| {
+    it.pull_request = Some((asked.clone(), Some(PullRequestBase::Target)));
+    it.readiness = Some(unjudged_requiring(&["Air Plugin"]));
+  });
+  let step = fixture.step();
+  assert_eq!(
+    (step.row, step.kind.clone(), step.safe_push, step.wait),
+    (
+      StepRow::NineDoublePrime,
+      StepKind::PersonAsked {
+        number: 7,
+        by: "air-bot".to_string(),
+        url: verdict.url,
+        groups: vec!["Air Plugin".to_string()],
+        armed: true
+      },
+      None,
+      false
+    )
+  );
+  // Patronus says approved: the Safe Push
+  let approved = fixture.clone().with(|it| it.readiness = Some(answered(ReviewReadiness::NotRequired)));
+  assert_eq!(approved.step().row, StepRow::Eleven);
+  // missing approvals of an evaluated answer: still the person the bot asks for
+  let missing = fixture.clone().with(|it| it.readiness = Some(answered(missing_approvals("Air Plugin", Some(1)))));
+  assert_eq!(missing.step().row, StepRow::NineDoublePrime);
+  // changes requested: the fix is the user's
+  let changes = fixture.with(changes_requested);
+  assert_eq!(changes.step().row, StepRow::EightPrime);
+}
+
+/// Its open pull request: the lead requested changes
+fn changes_requested(it: &mut Fixture) {
+  if let Some((pull_request, _)) = &mut it.pull_request {
+    pull_request.reviewers = vec![Reviewer {
+      login: "lead".to_string(),
+      state: ReviewerState::ChangesRequested,
+      requested: false,
+    }];
+  }
 }

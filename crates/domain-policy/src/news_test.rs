@@ -287,3 +287,38 @@ fn an_answer_after_the_value_of_the_cached_frame_is_no_news() {
     assert_eq!(tells_after(&before), tells, "{before:?}");
   }
 }
+
+/// The comment of a review bot that asks for a person is news once: a listing that names the same comment tells
+/// nothing, a new comment tells again, and the first listing of a session tells none
+#[test]
+fn a_review_bot_that_asks_for_a_person_is_news_once_per_comment() {
+  use crate::news::person_asked;
+  use domain_types::fixtures::{listed_pull_requests, pull_request};
+  use domain_types::pull_request::{BotVerdict, PullRequestAvailability, PullRequestsResult};
+  use domain_types::session::PullRequestsView;
+  let verdict = |url: &str| BotVerdict {
+    login: "air-bot".to_string(),
+    url: url.to_string(),
+    at: 5,
+  };
+  let with = |verdict: Option<BotVerdict>| {
+    let mut auth = pull_request("auth", 7);
+    auth.bot_verdict = verdict;
+    auth
+  };
+  let mut listed = PullRequestsResult::unavailable(PullRequestAvailability::NotGitHub);
+  listed.pull_requests.insert("auth".to_string(), with(Some(verdict("c1"))));
+  let known = |verdict| listed_pull_requests([("auth".to_string(), with(verdict))]);
+  assert_eq!(
+    person_asked(&known(None), &listed),
+    [NewsEvent::PersonAsked {
+      number: 7,
+      subject: "auth".to_string(),
+      by: "air-bot".to_string(),
+      url: "c1".to_string()
+    }]
+  );
+  assert!(person_asked(&known(Some(verdict("c1"))), &listed).is_empty(), "the same comment");
+  assert_eq!(person_asked(&known(Some(verdict("c0"))), &listed).len(), 1, "a new comment");
+  assert!(person_asked(&PullRequestsView::default(), &listed).is_empty(), "the first listing");
+}

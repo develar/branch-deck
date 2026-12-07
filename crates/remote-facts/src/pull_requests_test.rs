@@ -732,3 +732,25 @@ fn the_mark_of_the_body_and_the_newest_approval_of_the_head_are_read() {
   assert_eq!((pull_requests["x"].armed, pull_requests["x"].approved_at), (Some(ArmScope::Own), Some(1_767_226_200)));
   assert_eq!((pull_requests["y"].armed, pull_requests["y"].approved_at), (None, None));
 }
+
+/// A review bot is a bot that reviewed a pull request of the listing; its newest comment after the head and the newest
+/// approval asks for a person; a bot that never reviews (the bot of Patronus) or a comment before the head asks nothing
+#[test]
+fn a_comment_of_a_review_bot_after_the_head_and_the_approvals_asks_for_a_person() {
+  let mut asked = node(7, "p/virtual/x", "OPEN", "2026-01-01T00:00:00Z");
+  asked["commits"] = serde_json::json!({"nodes": [{"commit": {"committedDate": "2026-01-01T00:05:00Z"}}]});
+  asked["comments"] = serde_json::json!({"nodes": [
+    {"author": {"__typename": "Bot", "login": "air-bot"}, "url": "https://github.com/o/r/pull/7#c1", "createdAt": "2026-01-01T00:01:00Z"},
+    {"author": {"__typename": "Bot", "login": "patronus"}, "url": "https://github.com/o/r/pull/7#c2", "createdAt": "2026-01-01T00:20:00Z"},
+    {"author": {"__typename": "Bot", "login": "air-bot"}, "url": "https://github.com/o/r/pull/7#c3", "createdAt": "2026-01-01T00:10:00Z"},
+    {"author": {"__typename": "User", "login": "alice"}, "url": "https://github.com/o/r/pull/7#c4", "createdAt": "2026-01-01T00:30:00Z"},
+  ]});
+  // the bot reviewed another pull request of the listing
+  let mut reviewed = node(8, "p/virtual/y", "OPEN", "2026-01-01T00:00:00Z");
+  reviewed["latestReviews"] = serde_json::json!({"nodes": [{"author": {"__typename": "Bot", "login": "air-bot"}, "state": "COMMENTED"}]});
+  let json = serde_json::json!({"search": {"nodes": [asked, reviewed]}}).to_string();
+  let pull_requests = parse_pull_requests(json.as_bytes(), "p", "o").unwrap();
+  let verdict = pull_requests["x"].bot_verdict.clone().unwrap();
+  assert_eq!((verdict.login.as_str(), verdict.url.as_str()), ("air-bot", "https://github.com/o/r/pull/7#c3"));
+  assert_eq!(pull_requests["y"].bot_verdict, None);
+}

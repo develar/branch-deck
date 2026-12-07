@@ -155,6 +155,7 @@ fn bob_pull(repository: &FakeGitHubRepository) {
         stack: None,
         armed: None,
         approved_at: None,
+        bot_verdict: None,
       },
       body: String::new(),
       comments: Vec::new(),

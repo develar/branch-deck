@@ -429,6 +429,7 @@ impl FakeGitHubRepository {
         stack: None,
         armed: body["body"].as_str().and_then(ArmScope::of_body),
         approved_at: None,
+        bot_verdict: None,
       },
       body: body["body"].as_str().unwrap_or_default().to_string(),
       comments: Vec::new(),
@@ -1159,6 +1160,10 @@ fn search_node(owner: &str, pull_request: &PullRequest) -> Value {
     "stackEntry": pull_request.stack.as_ref().map(|stack| json!({"position": stack.position})),
     "commits": {"nodes": [{"commit": {"statusCheckRollup": pull_request.checks.as_ref().map(|checks| json!({"contexts": {"nodes": check_runs(checks)}}))}}]},
     "latestReviews": {"nodes": reviews},
+    // the comment of a review bot that asks for a person, as the fixture names it
+    "comments": {"nodes": pull_request.bot_verdict.as_ref().map(|verdict| {
+      json!({"author": {"__typename": "Bot", "login": verdict.login}, "url": verdict.url, "createdAt": format_utc_timestamp(verdict.at)})
+    }).into_iter().collect::<Vec<_>>()},
     "reviewRequests": {"nodes": requests},
     "labels": {"nodes": []},
   })
@@ -1177,7 +1182,9 @@ pub fn reviewer_nodes(reviewers: &[Reviewer]) -> (Vec<Value>, Vec<Value>) {
         ReviewerState::Commented => "COMMENTED",
         ReviewerState::Requested => return None,
       };
-      Some(json!({"author": {"login": reviewer.login}, "state": state}))
+      // a login of a GitHub App (`…[bot]`) is a bot of GraphQL
+      let kind = if reviewer.login.ends_with("[bot]") { "Bot" } else { "User" };
+      Some(json!({"author": {"__typename": kind, "login": reviewer.login}, "state": state}))
     })
     .collect();
   let requests = reviewers
