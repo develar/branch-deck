@@ -1,5 +1,28 @@
 # Changelog
 
+## [1.41.0](https://github.com/develar/branch-deck/compare/v1.40.0...v1.41.0) (2026-12-07)
+
+
+### Features
+
+* **brd-host:** a run of prebuilt artifacts: the host keeps them as objects by SHA-256 and the command finds them in BD_HOST_ARTIFACTS ([385b35f](https://github.com/develar/branch-deck/commit/385b35f588e510838b60c09e53b36e12ca3aceb6))
+* **brd:** `brd lease follow` moves a lease onto the tip of its home branch without landing ([1817702](https://github.com/develar/branch-deck/commit/1817702ce6cf9aa755af6ca10a88f72295712c27))
+* **landing:** Safe Push All of Your move marks the pull request of every unit that waits for the user's groups, told in one toast ([299693b](https://github.com/develar/branch-deck/commit/299693ba0aa6722137a866839dd3fd7debb967f6))
+* **lease:** a get reuses a free slot proven clean since its return without a status ([e20ea31](https://github.com/develar/branch-deck/commit/e20ea3152d14b1fe40fd0c4b306c34a57b7ffab0))
+* **lease:** a return leaves its trash to a sweeper process at the lowest priority and answers before the delete ([7bb7f08](https://github.com/develar/branch-deck/commit/7bb7f08763ccf016d77dfafe5562f08c43ed7416))
+* **rust-affected:** `--build here` builds a middle or large run on this machine and sends its binaries, so the host only runs the tests ([03ed035](https://github.com/develar/branch-deck/commit/03ed0352e97cd53bd52ac16f8657a1141f62f280))
+* **safe-push:** a marked pull request is listed every minute, a window focused or not ([682836f](https://github.com/develar/branch-deck/commit/682836f194a5816b3907d84339361fa801a5766e))
+* **safe-push:** a marked pull request keeps its session watched with the window closed, and the whole stack marks the pull request of its stack branch ([1644243](https://github.com/develar/branch-deck/commit/1644243320b033b93cb75ac58410afefb7251851))
+* **safe-push:** a review bot that asks for a person to read a pull request turns its wait into Request Review…, told once in a toast with Open Verdict ([6197abd](https://github.com/develar/branch-deck/commit/6197abd2d23d940b12a1b820f401047551937e1c))
+* **safe-push:** Safe Push When Approved marks the pull request for the groups the user named, and the app starts it from its comment once a new approval of its head arrives ([bc39ebd](https://github.com/develar/branch-deck/commit/bc39ebdc8e7b39777a0b6f6af6ef270bcbdfc93f))
+* **safe-push:** the start by an approval is told in a toast that names whose approval it was, and a start held for commits the approval didn't see asks for their push ([65b08d7](https://github.com/develar/branch-deck/commit/65b08d731027909cf6affd585a9545850a981c11))
+
+
+### Bug Fixes
+
+* **brd-host:** a wait for a run of an artifact set says that it waits for its files, and an upgrade waits for an upload of an object that goes on ([c64572e](https://github.com/develar/branch-deck/commit/c64572e17e4a12d41fa642fb31b12ca00550cd93))
+* **lease:** a trim keeps a dirty free slot and one never returned, and moves only a directory of its repository ([9c658ca](https://github.com/develar/branch-deck/commit/9c658ca3dfcefa68cc8350836b90b052a4558c8b))
+
 ## [1.40.0](https://github.com/develar/branch-deck/compare/v1.39.1...v1.40.0) (2026-12-06)
 
 
