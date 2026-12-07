@@ -12,7 +12,9 @@
 //!   module, a type of the same package in the same module, or an override in a subtype whose supertype resolves. A
 //!   call of a function of the same package without an import, or a member of an unknown receiver, is no evidence:
 //!   Kotlin's implicit receivers and extensions decide those, which only a compiler sees. A Rust method call on a
-//!   value is evidence only through a new arity of the method that it needs (`method_on_value`).
+//!   parameter or a `let` of a type is evidence by that type, which resolves to the receiver of the method's `impl`
+//!   (`resolve_rust`), also across crates and for a method the range adds; on a value of no known type it is evidence
+//!   only through a new arity of the method that it needs (`method_on_value`).
 //! - **An import is a name too.** The name a private import of the range binds (a Rust `use`, a TypeScript import, a
 //!   Kotlin alias) is needed beside the declaration it names, by a bare use (`Path`, also of `Path::new`), where the
 //!   import reaches: its file, and in Rust its module and the modules below (`use super::*`). It is no alternative to the
@@ -73,7 +75,8 @@ pub enum Evidence {
   /// A call of a member of the supertype in a subclass, by a bare name, `this` or `super` (`inherited`)
   Inherited,
   /// A use of a member on a receiver of its type: a local, a parameter or a property of that type, or the receiver of
-  /// an extension function around a bare call (`through_receiver`)
+  /// an extension function around a bare call (`through_receiver`); a Rust method call on a parameter or a `let` of
+  /// the type of the method's `impl` (`resolve_rust`)
   Receiver,
   /// The later commit removes a declaration whose uses the earlier one removed
   RemovesAfter,
@@ -1635,12 +1638,13 @@ fn is_rust_function(site: &Site<'_>) -> bool {
   site.ctx.language == Language::Rust && site.declaration.kind == DeclKind::Function
 }
 
-/// `MethodArity` for a Rust method call on a value (`runner.world.apps.connect(a, b)`, `call` with `method`) of the
-/// method `site`, which the use sees from a file of its own crate: the only evidence of a Rust member on a value, as the
-/// summary knows no type of the value. It holds only for a step of the method whose form before rejected the call
-/// (`resolve_use`), so a method the range adds, or a call every form accepts, is no edge
+/// `MethodArity` for a Rust method call on a value of no known type (`runner.world.apps.connect(a, b)`, `call` with
+/// `method`) of the method `site`, which the use sees from a file of its own crate: the summary knows no type of the
+/// value. It holds only for a step of the method whose form before rejected the call (`resolve_use`), so a method the
+/// range adds, or a call every form accepts, is no edge. A receiver with a type (`receiver_type`) is judged by its type
+/// alone (`resolve_rust`)
 fn method_on_value(use_site: &UseSite<'_>, reference: &Reference, call: CallArguments<'_>, site: &Site<'_>) -> Option<Evidence> {
-  let method_call = reference.role == Role::Call && call.is_some_and(|call| call.method);
+  let method_call = reference.role == Role::Call && reference.receiver_type.is_none() && call.is_some_and(|call| call.method);
   let same_crate = use_site.crate_root.is_some() && use_site.crate_root == site.ctx.crate_root;
   (method_call
     && use_site.language == Language::Rust
@@ -2811,26 +2815,39 @@ fn resolve_rust(input: &SymbolInput, use_site: &UseSite<'_>, reference: &Referen
       let qualifier = qualifier?;
       (!qualifier.is_empty() && is_item(qualifier)).then_some(Evidence::Qualified)
     }
-    // `Type::new()`, `Type { field }` and `Type::method(&x)`: the type resolves to the owner, the struct or the receiver
-    // of the impl; an instance member on a value (`x.field`, `self.method()`) or through `Self` has no type to resolve
-    MemberKind::Static | MemberKind::Instance => {
-      let owner = site.containers.last()?;
-      let (last, path) = qualifier?.split_last()?;
-      if last != owner {
-        return None;
-      }
-      if path.is_empty() {
-        let imported = summary.imports.iter().zip(&use_site.import_paths).any(|(import, import_path)| {
-          matches!(import.target, ImportTarget::Name(imported) if summary.name(imported) == owner)
-            && rust_path(input, use_site, import_path).is_some_and(|(root, module)| root == site.ctx.crate_root && module == item_module)
-        });
-        return (imported || (same_crate && use_site.namespace == item_module)).then_some(Evidence::Qualified);
-      }
-      rust_path(input, use_site, path)
-        .is_some_and(|(root, module)| root == site.ctx.crate_root && module == item_module)
-        .then_some(Evidence::Qualified)
+    // a method call on a parameter or a `let` of a type (`parts.part("status")` of `parts: &crate_a::table::Table`):
+    // the type resolves to the receiver of the impl, as the qualifier of `Type::method(&x)` does
+    MemberKind::Instance if qualifier.is_some_and(<[String]>::is_empty) && reference.role == Role::Call && reference.receiver_type.is_some() => {
+      let receiver = names(summary, reference.receiver_type.as_deref()?);
+      rust_type_is_owner(input, use_site, site, &receiver, &item_module, same_crate).then_some(Evidence::Receiver)
     }
+    // `Type::new()`, `Type { field }` and `Type::method(&x)`: the type resolves to the owner, the struct or the receiver
+    // of the impl; an instance member on a value of no known type (`x.field`, `self.method()`) or through `Self` has no
+    // type to resolve
+    MemberKind::Static | MemberKind::Instance => rust_type_is_owner(input, use_site, site, qualifier?, &item_module, same_crate).then_some(Evidence::Qualified),
   }
+}
+
+/// Whether `path`, a Rust type as the file of `use_site` writes it, is the owner of the member `site` (the struct, the
+/// enum or the receiver of the impl, in `item_module` of its crate): its last name is the owner's, and the names before
+/// it resolve to that module (`rust_path`), or a bare name is the owner that the file imports or that the use's own
+/// module declares
+fn rust_type_is_owner(input: &SymbolInput, use_site: &UseSite<'_>, site: &Site<'_>, path: &[String], item_module: &[String], same_crate: bool) -> bool {
+  let summary = use_site.summary;
+  let (Some(owner), Some((last, path))) = (site.containers.last(), path.split_last()) else {
+    return false;
+  };
+  if last != owner {
+    return false;
+  }
+  if path.is_empty() {
+    let imported = summary.imports.iter().zip(&use_site.import_paths).any(|(import, import_path)| {
+      matches!(import.target, ImportTarget::Name(imported) if summary.name(imported) == owner)
+        && rust_path(input, use_site, import_path).is_some_and(|(root, module)| root == site.ctx.crate_root && module == item_module)
+    });
+    return imported || (same_crate && use_site.namespace == item_module);
+  }
+  rust_path(input, use_site, path).is_some_and(|(root, module)| root == site.ctx.crate_root && module == item_module)
 }
 
 /// Whether the Rust use `reference` sees the item `site` by its reach, by psi-syntax's one rule of Rust's visibility

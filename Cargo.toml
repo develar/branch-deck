@@ -100,13 +100,13 @@ axum = "0.8.9"
 # against it): a change of one of them is a commit of accio, then the mirror, then this revision, which makes the
 # stored diffs and summaries again (docs/contributing/rust-rules.md#the-crates-of-psi-syntax). The parsers come through
 # `code-symbols` and `code-tokens`, each with every language (its default features)
-bazel-build = { git = "https://github.com/develar/psi-syntax", rev = "c104610f4c0af9a08c15957837c2c6847a1512e3" }
-code-symbols = { git = "https://github.com/develar/psi-syntax", rev = "c104610f4c0af9a08c15957837c2c6847a1512e3" }
-code-tokens = { git = "https://github.com/develar/psi-syntax", rev = "c104610f4c0af9a08c15957837c2c6847a1512e3" }
-diff-marks = { git = "https://github.com/develar/psi-syntax", rev = "c104610f4c0af9a08c15957837c2c6847a1512e3" }
-js-syntax = { git = "https://github.com/develar/psi-syntax", rev = "c104610f4c0af9a08c15957837c2c6847a1512e3" }
-line-diff = { git = "https://github.com/develar/psi-syntax", rev = "c104610f4c0af9a08c15957837c2c6847a1512e3" }
-spec-syntax = { git = "https://github.com/develar/psi-syntax", rev = "c104610f4c0af9a08c15957837c2c6847a1512e3" }
+bazel-build = { git = "https://github.com/develar/psi-syntax", rev = "14beed53acc163ff10059beb83cf2c4b29199274" }
+code-symbols = { git = "https://github.com/develar/psi-syntax", rev = "14beed53acc163ff10059beb83cf2c4b29199274" }
+code-tokens = { git = "https://github.com/develar/psi-syntax", rev = "14beed53acc163ff10059beb83cf2c4b29199274" }
+diff-marks = { git = "https://github.com/develar/psi-syntax", rev = "14beed53acc163ff10059beb83cf2c4b29199274" }
+js-syntax = { git = "https://github.com/develar/psi-syntax", rev = "14beed53acc163ff10059beb83cf2c4b29199274" }
+line-diff = { git = "https://github.com/develar/psi-syntax", rev = "14beed53acc163ff10059beb83cf2c4b29199274" }
+spec-syntax = { git = "https://github.com/develar/psi-syntax", rev = "14beed53acc163ff10059beb83cf2c4b29199274" }
 # The LMDB environment of the object cache, shared with accio (decision 2026-11-09-lmdb-env-in-psi-syntax of accio), at
 # a revision of its own: it moves apart from the one above, which keys the cached summaries, so a fix of the
 # environment makes no summary again

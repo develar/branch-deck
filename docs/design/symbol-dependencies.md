@@ -582,7 +582,7 @@ flowchart TD
     (`Manifest { stills }`, `let Manifest { stills, .. } = …`, the shorthand qualified by the struct too) and
     `Type::method(&x)`, the path of the type resolved through the imports and the crates. A member on a value
     (`manifest.stills`, `self.stills`) and one through `Self` resolve nowhere, but a method call on a value through the
-    step of its arity (decision 31).
+    step of its arity (decision 31), and one on a parameter or a `let` of a type through that type (decision 32).
     **Rationale**: the same commit of `avl-guest` builds `Manifest { …, stills: Stills { encoding }, … }`, and the
     summary had `Manifest.stills` since fields are declared, but `resolve_rust` resolved no instance member: the field
     another commit added to `Manifest` was no edge. A struct expression, a struct pattern and a path call name the type
@@ -963,6 +963,27 @@ flowchart TD
     [@test] crates/trial-check/src/symbol_dependencies_test.rs (`a_rust_method_call_on_a_value_that_only_a_new_arity_takes_is_an_edge`, `a_rust_method_call_on_a_value_that_both_forms_accept_is_no_edge`, `a_rust_path_call_that_only_a_new_arity_takes_is_an_edge`)
     [@test] crates/bd-rewrite/src/check_test.rs (`a_rust_method_call_that_only_another_branchs_arity_takes_is_a_missing_declaration`)
 
+32. **Decision**: a Rust method call whose receiver is the whole name of a parameter or of a `let` with a type has
+    that type in the summary (`Reference::receiver_type` of psi-syntax's `code-symbols`): the path as written, without
+    `&`, `&mut`, a lifetime and the type arguments. The path resolves to the receiver of the method's `impl` as the
+    qualifier of `Type::method(&x)` does (`rust_type_is_owner`): its last name is the receiver, and the names before it
+    resolve through the crates of the workspace and the `use` bindings of the file to the module of the impl; a bare
+    name is the receiver that the file imports, or that the use's own module declares. Such a call is an edge,
+    `Receiver`, also from another crate and for a method the range adds, where the method's reach lets the use see it
+    (a `pub(crate)` method is not visible from another crate). `method_on_value` (decision 31) judges only a call on a
+    value of no known type. The summary gives no type for `impl Trait`, `dyn Trait`, a slice, a tuple, a path with
+    `Self`, a primitive, a type parameter, a local item or `use`, a part of a pattern, a name that a later binding
+    without a type hides, and a field (`self.x`).
+    **Rationale**: a branch called `parts.part("status")` on a parameter `parts: &crate_a::table::Table` in one crate,
+    and a commit of another branch added `impl Table { pub fn part(…) }` to another crate. `brd plan` showed no edge,
+    git merged cleanly, `brd check` let the first branch go alone, and the build failed with E0599 (no method named
+    `part`): `method_arity` needs the same crate and a new arity of a method that exists before, and the summary knew
+    no type of a Rust value. The type that the code writes on a parameter is the evidence that the JVM languages use
+    already (`through_receiver`). Limits: an impl in another module than its type resolves to its own module; a type
+    that a `type` alias or a `use … as` names under another name and a receiver through `Self` are no edge.
+    [@test] crates/trial-check/src/symbol_dependencies_test.rs (`a_rust_method_call_on_a_typed_parameter_of_another_crate_is_an_edge`, `a_rust_method_call_on_a_receiver_of_another_type_is_no_edge`, `a_rust_pub_crate_method_on_a_typed_parameter_of_another_crate_is_no_edge`)
+    [@test] crates/bd-rewrite/src/check_test.rs (`a_rust_method_call_on_a_typed_parameter_of_a_method_another_branch_adds_is_a_missing_declaration`)
+
 
 ### Implementation Notes
 
@@ -1006,7 +1027,8 @@ flowchart TD
   files of `ts_targets`: a relative specifier from its directory, any other by `Aliases::candidates` of each
   configuration of the nearest directory with one, the targets of the pattern with the longest prefix, then the
   specifier under `baseUrl`), what a use needs
-  (`resolve_use`; a Rust member, static or instance, through its owner type in `resolve_rust`, decision 18), the entries of a member key and their origins (`member_entries` by `same_entry` and `same_form`,
+  (`resolve_use`; a Rust member, static or instance, through its owner type in `resolve_rust`, decision 18, and a method
+  call on a typed receiver by `rust_type_is_owner`, decision 32), the entries of a member key and their origins (`member_entries` by `same_entry` and `same_form`,
   `steps_of` and `lineage`, the older forms judged by `older_form` with `Site.older`, those of a function only for a use
   that tells its overloads apart), the keys only present or absent (`KeyState::present`, which follow their files by
   `kept_entries` and `follow_entries`, with `Entry::file` where the parser can't read them), the constructors of a type

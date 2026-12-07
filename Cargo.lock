@@ -243,7 +243,7 @@ dependencies = [
  "objc2-foundation",
  "parking_lot",
  "percent-encoding",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
  "wl-clipboard-rs",
  "x11rb",
 ]
@@ -640,7 +640,7 @@ checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
 [[package]]
 name = "bazel-build"
 version = "0.1.0"
-source = "git+https://github.com/develar/psi-syntax?rev=c104610f4c0af9a08c15957837c2c6847a1512e3#c104610f4c0af9a08c15957837c2c6847a1512e3"
+source = "git+https://github.com/develar/psi-syntax?rev=14beed53acc163ff10059beb83cf2c4b29199274#14beed53acc163ff10059beb83cf2c4b29199274"
 dependencies = [
  "starlark-syntax",
 ]
@@ -1446,7 +1446,7 @@ dependencies = [
 [[package]]
 name = "code-symbols"
 version = "0.1.0"
-source = "git+https://github.com/develar/psi-syntax?rev=c104610f4c0af9a08c15957837c2c6847a1512e3#c104610f4c0af9a08c15957837c2c6847a1512e3"
+source = "git+https://github.com/develar/psi-syntax?rev=14beed53acc163ff10059beb83cf2c4b29199274#14beed53acc163ff10059beb83cf2c4b29199274"
 dependencies = [
  "code-tokens",
  "csharp-syntax",
@@ -1465,7 +1465,7 @@ dependencies = [
 [[package]]
 name = "code-tokens"
 version = "0.1.0"
-source = "git+https://github.com/develar/psi-syntax?rev=c104610f4c0af9a08c15957837c2c6847a1512e3#c104610f4c0af9a08c15957837c2c6847a1512e3"
+source = "git+https://github.com/develar/psi-syntax?rev=14beed53acc163ff10059beb83cf2c4b29199274#14beed53acc163ff10059beb83cf2c4b29199274"
 dependencies = [
  "csharp-syntax",
  "java-syntax",
@@ -1813,7 +1813,7 @@ dependencies = [
 [[package]]
 name = "csharp-syntax"
 version = "0.1.0"
-source = "git+https://github.com/develar/psi-syntax?rev=c104610f4c0af9a08c15957837c2c6847a1512e3#c104610f4c0af9a08c15957837c2c6847a1512e3"
+source = "git+https://github.com/develar/psi-syntax?rev=14beed53acc163ff10059beb83cf2c4b29199274#14beed53acc163ff10059beb83cf2c4b29199274"
 dependencies = [
  "psi-builder",
 ]
@@ -2019,7 +2019,7 @@ checksum = "56254986775e3233ffa9c4d7d3faaf6d36a2c09d30b20687e9f88bc8bafc16c8"
 [[package]]
 name = "diff-marks"
 version = "0.1.0"
-source = "git+https://github.com/develar/psi-syntax?rev=c104610f4c0af9a08c15957837c2c6847a1512e3#c104610f4c0af9a08c15957837c2c6847a1512e3"
+source = "git+https://github.com/develar/psi-syntax?rev=14beed53acc163ff10059beb83cf2c4b29199274#14beed53acc163ff10059beb83cf2c4b29199274"
 dependencies = [
  "code-tokens",
  "line-diff",
@@ -2357,7 +2357,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -2889,7 +2889,7 @@ dependencies = [
  "gobject-sys",
  "libc",
  "system-deps 9.0.1",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -3805,7 +3805,7 @@ checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
 [[package]]
 name = "java-syntax"
 version = "0.1.0"
-source = "git+https://github.com/develar/psi-syntax?rev=c104610f4c0af9a08c15957837c2c6847a1512e3#c104610f4c0af9a08c15957837c2c6847a1512e3"
+source = "git+https://github.com/develar/psi-syntax?rev=14beed53acc163ff10059beb83cf2c4b29199274#14beed53acc163ff10059beb83cf2c4b29199274"
 dependencies = [
  "psi-builder",
 ]
@@ -4030,7 +4030,7 @@ checksum = "a037eddb7d28de1d0fc42411f501b53b75838d313908078d6698d064f3029b24"
 [[package]]
 name = "js-syntax"
 version = "0.1.0"
-source = "git+https://github.com/develar/psi-syntax?rev=c104610f4c0af9a08c15957837c2c6847a1512e3#c104610f4c0af9a08c15957837c2c6847a1512e3"
+source = "git+https://github.com/develar/psi-syntax?rev=14beed53acc163ff10059beb83cf2c4b29199274#14beed53acc163ff10059beb83cf2c4b29199274"
 dependencies = [
  "memchr",
  "oxc_allocator",
@@ -4083,7 +4083,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cde48f36530cbd91b65f050101e6c056d6eb743cea2a8f0f19beef69c6742ff8"
 dependencies = [
  "scopeguard",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -4099,7 +4099,7 @@ dependencies = [
 [[package]]
 name = "kotlin-syntax"
 version = "0.1.0"
-source = "git+https://github.com/develar/psi-syntax?rev=c104610f4c0af9a08c15957837c2c6847a1512e3#c104610f4c0af9a08c15957837c2c6847a1512e3"
+source = "git+https://github.com/develar/psi-syntax?rev=14beed53acc163ff10059beb83cf2c4b29199274#14beed53acc163ff10059beb83cf2c4b29199274"
 dependencies = [
  "psi-builder",
 ]
@@ -4214,7 +4214,7 @@ dependencies = [
 [[package]]
 name = "line-diff"
 version = "0.1.0"
-source = "git+https://github.com/develar/psi-syntax?rev=c104610f4c0af9a08c15957837c2c6847a1512e3#c104610f4c0af9a08c15957837c2c6847a1512e3"
+source = "git+https://github.com/develar/psi-syntax?rev=14beed53acc163ff10059beb83cf2c4b29199274#14beed53acc163ff10059beb83cf2c4b29199274"
 dependencies = [
  "fixedbitset",
  "icu_properties",
@@ -4659,7 +4659,7 @@ version = "0.50.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7957b9740744892f114936ab4a57b3f487491bbeafaf8083688b16841a4240e5"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -5773,7 +5773,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1ad9c5423459fa2f729b8d9235fab810aa29628b171467744fc86d21460ad70d"
 dependencies = [
  "anyhow",
- "itertools 0.15.0",
+ "itertools 0.13.0",
  "proc-macro2",
  "quote",
  "syn 2.0.119",
@@ -5791,7 +5791,7 @@ dependencies = [
 [[package]]
 name = "psi-builder"
 version = "0.1.0"
-source = "git+https://github.com/develar/psi-syntax?rev=c104610f4c0af9a08c15957837c2c6847a1512e3#c104610f4c0af9a08c15957837c2c6847a1512e3"
+source = "git+https://github.com/develar/psi-syntax?rev=14beed53acc163ff10059beb83cf2c4b29199274#14beed53acc163ff10059beb83cf2c4b29199274"
 
 [[package]]
 name = "pxfm"
@@ -5802,11 +5802,12 @@ checksum = "d55d956fa96f5ec02be2e13af0e20391a5aa83d6a074e3ad368959d0fab299ea"
 [[package]]
 name = "python-syntax"
 version = "0.1.0"
-source = "git+https://github.com/develar/psi-syntax?rev=c104610f4c0af9a08c15957837c2c6847a1512e3#c104610f4c0af9a08c15957837c2c6847a1512e3"
+source = "git+https://github.com/develar/psi-syntax?rev=14beed53acc163ff10059beb83cf2c4b29199274#14beed53acc163ff10059beb83cf2c4b29199274"
 dependencies = [
  "psi-builder",
  "ruff_python_ast",
  "ruff_python_parser",
+ "ruff_python_stdlib",
  "ruff_text_size",
 ]
 
@@ -5888,7 +5889,7 @@ dependencies = [
  "once_cell",
  "socket2",
  "tracing",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -6433,6 +6434,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "ruff_python_stdlib"
+version = "0.0.22"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6a11a6056032b87ab0780d65e30fc8f275800117320698baf94484e1dca1c55a"
+dependencies = [
+ "bitflags",
+ "unicode-ident",
+]
+
+[[package]]
 name = "ruff_python_trivia"
 version = "0.0.22"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6489,7 +6500,7 @@ dependencies = [
 [[package]]
 name = "rust-syntax"
 version = "0.1.0"
-source = "git+https://github.com/develar/psi-syntax?rev=c104610f4c0af9a08c15957837c2c6847a1512e3#c104610f4c0af9a08c15957837c2c6847a1512e3"
+source = "git+https://github.com/develar/psi-syntax?rev=14beed53acc163ff10059beb83cf2c4b29199274#14beed53acc163ff10059beb83cf2c4b29199274"
 dependencies = [
  "memchr",
  "psi-builder",
@@ -6546,7 +6557,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -6604,7 +6615,7 @@ dependencies = [
  "security-framework",
  "security-framework-sys",
  "webpki-root-certs",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -7176,7 +7187,7 @@ dependencies = [
 [[package]]
 name = "spec-syntax"
 version = "0.1.0"
-source = "git+https://github.com/develar/psi-syntax?rev=c104610f4c0af9a08c15957837c2c6847a1512e3#c104610f4c0af9a08c15957837c2c6847a1512e3"
+source = "git+https://github.com/develar/psi-syntax?rev=14beed53acc163ff10059beb83cf2c4b29199274#14beed53acc163ff10059beb83cf2c4b29199274"
 
 [[package]]
 name = "specta"
@@ -7238,7 +7249,7 @@ checksum = "6ce2be8dc25455e1f91df71bfa12ad37d7af1092ae736f3a6cd0e37bc7810596"
 [[package]]
 name = "starlark-syntax"
 version = "0.1.0"
-source = "git+https://github.com/develar/psi-syntax?rev=c104610f4c0af9a08c15957837c2c6847a1512e3#c104610f4c0af9a08c15957837c2c6847a1512e3"
+source = "git+https://github.com/develar/psi-syntax?rev=14beed53acc163ff10059beb83cf2c4b29199274#14beed53acc163ff10059beb83cf2c4b29199274"
 dependencies = [
  "psi-builder",
 ]
@@ -8022,10 +8033,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.3",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -9256,7 +9267,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.48.0",
 ]
 
 [[package]]
@@ -9671,7 +9682,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7d6f32a0ff4a9f6f01231eb2059cc85479330739333e0e58cadf03b6af2cca10"
 dependencies = [
  "cfg-if",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]

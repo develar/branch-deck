@@ -860,6 +860,62 @@ fn a_rust_path_call_that_only_a_new_arity_takes_is_an_edge() {
   );
 }
 
+/// `src/table.rs` of the crate `crate-a` with `Table`, whose `impl` holds `methods`, and `Other`, which has a
+/// `part` of its own
+fn table_with(methods: &str) -> String {
+  format!(
+    "pub struct Table;\n\nimpl Table {{\n  pub fn rows(&self) -> u8 {{\n    1\n  }}\n{methods}}}\n\npub struct Other;\n\nimpl Other {{\n  pub fn part(&self, name: &str) -> u8 {{\n    0\n  }}\n}}\n"
+  )
+}
+
+const TABLE: &str = "crate-a/src/table.rs";
+const WAITS: &str = "crate-b/src/waits.rs";
+
+/// The edges of a range over the crates `crate-a` and `crate-b`: the first commit gives `Table` the methods
+/// `methods`, the second writes `waits` of `crate-b` as `uses`
+fn over_the_table(methods: &str, uses: &str) -> Vec<Edge> {
+  let mut range = Range::default();
+  range
+    .baseline(&[("crate-a/src/lib.rs", "pub mod table;\n"), (TABLE, &table_with("")), ("crate-b/src/lib.rs", "mod waits;\n")])
+    .commit(&[(TABLE, Some(&table_with(methods)))])
+    .commit(&[(WAITS, Some(uses))]);
+  let cargo = [file("Cargo.toml")];
+  edges(&range.graph(&[("crate-a", &cargo), ("crate-b", &cargo)], &[("crate-a", "crate_a"), ("crate-b", "crate_b")], &[]))
+}
+
+const PART: &str = "  pub fn part(&self, name: &str) -> Option<u8> {\n    None\n  }\n";
+
+/// A method call on a parameter of a type of another crate (`parts.part("status")` of `parts:
+/// &crate_a::table::Table`) of a method that the range adds needs the commit that adds it: without it rustc
+/// fails with E0599. The path of the type resolves to the receiver of the method's `impl`, as written or through a
+/// `use`, also on a `let` with a type
+#[test]
+fn a_rust_method_call_on_a_typed_parameter_of_another_crate_is_an_edge() {
+  let by_path = "pub(crate) fn status(parts: &crate_a::table::Table, needed: bool) -> bool {\n  let shown = parts.part(\"status\");\n  needed && shown.is_some()\n}\n";
+  assert_eq!(over_the_table(PART, by_path), [(1, 0, vec![link("part", Evidence::Receiver)])]);
+  let by_use = "use crate_a::table::Table;\n\nfn status(state: Table) -> bool {\n  let parts: &Table = &state;\n  parts.part(\"status\").is_some()\n}\n";
+  assert_eq!(over_the_table(PART, by_use), [(1, 0, vec![link("part", Evidence::Receiver)])]);
+}
+
+/// A method call on a parameter of another type is no edge to a method of the name that the range adds to
+/// `Table`, and neither is a call on a name that a later binding without a type hides
+#[test]
+fn a_rust_method_call_on_a_receiver_of_another_type_is_no_edge() {
+  let other = "use crate_a::table::Other;\n\nfn status(parts: &Other) -> u8 {\n  parts.part(\"status\")\n}\n";
+  assert_eq!(over_the_table(PART, other), []);
+  let elsewhere = "fn status(parts: &crate_a::other::Table) -> bool {\n  parts.part(\"status\").is_some()\n}\n";
+  assert_eq!(over_the_table(PART, elsewhere), [], "a type of the name in another module");
+  let hidden = "fn status(parts: &crate_a::table::Table) -> bool {\n  let parts = parts.rows();\n  parts.part(\"status\").is_some()\n}\n";
+  assert_eq!(over_the_table(PART, hidden), []);
+}
+
+/// A `pub(crate)` method is not visible from another crate: a call on a parameter of its type there is no edge
+#[test]
+fn a_rust_pub_crate_method_on_a_typed_parameter_of_another_crate_is_no_edge() {
+  let uses = "fn status(parts: &crate_a::table::Table) -> bool {\n  parts.part(\"status\").is_some()\n}\n";
+  assert_eq!(over_the_table(&PART.replace("pub fn", "pub(crate) fn"), uses), []);
+}
+
 /// `src/socket.rs` of the crate `air-page` of develar/branch-deck#251 before the range: `TOO_BIG` and `POLICY`
 /// private, `CLOSE_LINGER` public
 const SOCKET: &str = "pub const CLOSE_LINGER: u64 = 1;\n\nconst TOO_BIG: u16 = 1009;\n\nconst POLICY: u16 = 1008;\n";

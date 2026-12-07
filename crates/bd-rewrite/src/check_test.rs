@@ -893,6 +893,54 @@ fn a_rust_method_call_that_only_another_branchs_arity_takes_is_a_missing_declara
   );
 }
 
+/// `src/table.rs` of the crate `crate-a` with `Table`, whose `impl` holds `methods`
+fn host_table(methods: &str) -> String {
+  format!("pub struct Table;\n\nimpl Table {{\n  pub fn rows(&self) -> u8 {{\n    1\n  }}\n{methods}}}\n")
+}
+
+/// `lazy` calls a method on a parameter of a type of the crate `crate-a` that `typed` adds to the type: rustc fails
+/// with E0599 on `lazy` alone (no method named `part`), so the call is a missing declaration of the commit that adds
+/// the method
+#[test_log::test]
+fn a_rust_method_call_on_a_typed_parameter_of_a_method_another_branch_adds_is_a_missing_declaration() {
+  let host = "crate-a";
+  let ide = "crate-b";
+  let table = format!("{host}/src/table.rs");
+  let waits = format!("{ide}/src/waits.rs");
+  let repo = repo_with_baseline(&[
+    (&format!("{host}/Cargo.toml"), "[package]\nname = \"crate-a\"\n"),
+    (&format!("{host}/src/lib.rs"), "pub mod table;\n"),
+    (&table, &host_table("")),
+    (&format!("{ide}/Cargo.toml"), "[package]\nname = \"crate-b\"\n"),
+    (&format!("{ide}/src/lib.rs"), "mod waits;\n"),
+  ]);
+  let part = "  pub fn part(&self, name: &str) -> Option<u8> {\n    None\n  }\n";
+  let declares = commit_file(&repo, "(typed) Read the table ops", &table, &host_table(part), 1_700_000_100);
+  let uses = commit_file(
+    &repo,
+    "(lazy) Show the status",
+    &waits,
+    "pub(crate) fn status(parts: &crate_a::table::Table, needed: bool) -> bool {\n  let shown = parts.part(\"status\");\n  needed && shown.is_some()\n}\n",
+    1_700_000_200,
+  );
+
+  let output = check_missing(&repo, "lazy");
+  assert_eq!(
+    output["missing_declarations"],
+    json!([{
+      "branch": "lazy",
+      "identifier": "part",
+      "file": waits,
+      "line": 2,
+      "used_by": short_id(&uses),
+      "declared_by": short_id(&declares),
+      "change_file": table,
+      "declared_in": "typed",
+      "evidence": "receiver",
+    }])
+  );
+}
+
 /// `flow` imports a function that `util` adds: git builds both, and the check names the name `flow` misses, which fails
 /// `flow` and `ok` (`missing_declaration`, exit 1); `--allow-missing` keeps the result and exits 0. With the symbols on
 /// report only it says nothing
