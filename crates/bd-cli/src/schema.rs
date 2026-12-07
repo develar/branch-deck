@@ -114,8 +114,9 @@ pub const COMMAND_OUTPUTS: &[(&str, &[&str])] = &[
 ];
 
 /// The commands without a JSON output of their own: `brd schema` prints these schemas or the index, `brd help` text,
-/// `brd mcp` the messages of its protocol with an IDE, `brd hook` the answer of a hook of Claude Code
-pub const WITHOUT_OUTPUT: &[&str] = &["help", "schema", "mcp", "hook"];
+/// `brd mcp` the messages of its protocol with an IDE, `brd hook` the answer of a hook of Claude Code, `brd sweep-trash`
+/// nothing
+pub const WITHOUT_OUTPUT: &[&str] = &["help", "schema", "mcp", "hook", "sweep-trash"];
 
 #[derive(Debug, clap::Args)]
 pub struct SchemaArgs {

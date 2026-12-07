@@ -65,10 +65,11 @@ use bd_update::unapply_command::{ReapplyArgs, UnapplyArgs, reapply, unapply};
 use bd_update::undo_command::{UndoArgs, undo};
 use bd_update::update_command::{UpdateArgs, UpdateCommandOutput, UpdateOutcome, UpdateOutput, update, update_lease_onto};
 use clap::error::ErrorKind;
-use clap::{ArgAction, ArgMatches, CommandFactory, FromArgMatches, Parser, Subcommand};
+use clap::{ArgAction, ArgMatches, Args, CommandFactory, FromArgMatches, Parser, Subcommand};
 use domain_types::error::ErrorCode;
 use git_ops::revs::RepositoryDirs;
 use lease_pool::check_record::TreeCheck;
+use lease_pool::trash_sweep::{SWEEP_TRASH, sweep_trash};
 use operations::registry_watch::touch_stamp;
 use serde::Serialize;
 use std::cell::RefCell;
@@ -335,6 +336,10 @@ enum Command {
   /// window, or one of its own; the stdout carries only the protocol, the end of the stdin ends it
   #[command(hide = true)]
   Mcp,
+  /// Delete the trash of gone runs under a trash directory of the lease pool, at the lowest priority: the process that a
+  /// return starts and does not wait for (`lease_pool::trash_sweep`), no agent's. It prints nothing
+  #[command(hide = true, name = SWEEP_TRASH)]
+  SweepTrash(SweepTrashArgs),
   /// `brd help agent`, `brd help update`, `brd help worktrees`, `brd help skill`, `brd help <command>`, or the usage
   ///
   /// `agent`: the agent workflow; `update`: the update and its resolve session; `worktrees`: sessions in worktrees of
@@ -349,6 +354,13 @@ pub fn run(args: impl Iterator<Item = OsString>) -> i32 {
   // the hook of Claude Code before each of its permission prompts: no environment of a command, no log, no keychain
   if args.len() == 2 && args[0] == "hook" && args[1] == "permission-request" {
     return run_permission_request(bd_core::context::app_data_dir().as_deref(), &mut std::io::stdin().lock(), &mut std::io::stdout().lock());
+  }
+  // the sweeper of a trash that a return started: no environment of a command, no log, no keychain, no output
+  if args.first().is_some_and(|arg| arg == SWEEP_TRASH)
+    && let Ok(matches) = SweepTrashArgs::augment_args(clap::Command::default().name(SWEEP_TRASH)).try_get_matches_from(&args)
+    && let Ok(sweep) = SweepTrashArgs::from_arg_matches(&matches)
+  {
+    return sweep_trash_command(&sweep);
   }
   // the tokens of the app's sign-ins, where the app keeps them (`run_with` of the tests leaves the keychain alone)
   sync_utils::secret_store::enable_keychain();
@@ -370,6 +382,23 @@ pub fn run(args: impl Iterator<Item = OsString>) -> i32 {
   }
   init_logging(invocation.cli.verbose, "off");
   execute_operation(&invocation, &environment, out)
+}
+
+/// `brd sweep-trash`
+#[derive(Debug, clap::Args)]
+struct SweepTrashArgs {
+  /// The trash directory, `$GIT_COMMON_DIR/branch-deck/trash`
+  root: PathBuf,
+  /// `branchdeck.leaseMinFree` of the repository, in bytes: below one and a half of it on the volume the sweeper no
+  /// longer throttles its disk I/O; 0 for none
+  #[arg(long = "min-free", default_value_t = 0)]
+  min_free: u64,
+}
+
+/// `brd sweep-trash <root> [--min-free <bytes>]` (`lease_pool::trash_sweep::sweep_trash`): 0 once the trash is swept or
+/// another sweeper holds it, 1 when its lock cannot be taken. Nobody reads its output
+fn sweep_trash_command(args: &SweepTrashArgs) -> i32 {
+  i32::from(sweep_trash(&args.root, args.min_free).is_err())
 }
 
 /// `run` with an injected environment and output, for tests
@@ -861,6 +890,7 @@ fn dispatch(cli: &Cli, environment: &Environment, out: &mut Out<'_>, common_dir:
     Command::Hook(HookArgs {
       command: HookCommand::PermissionRequest,
     }) => Ok(run_permission_request(environment.app_data.as_deref(), &mut std::io::stdin().lock(), out)),
+    Command::SweepTrash(args) => Ok(sweep_trash_command(args)),
     // `run` serves it before any output: a run of a test has no stdin of an IDE
     Command::Mcp => Err(CliError::new(
       ErrorCode::InvalidArguments,
@@ -913,6 +943,8 @@ const fn reads_only(command: &Command) -> bool {
     | Command::Unattended(_)
     | Command::Hook(_)
     | Command::Mcp
+    // it deletes only the trash of the pool, outside every checkout
+    | Command::SweepTrash(_)
     | Command::Help { .. }
     | Command::Lease(LeaseArgs {
       command: LeaseCommand::Status(_) | LeaseCommand::Disk(_) | LeaseCommand::Notes(_),

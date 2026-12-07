@@ -2,7 +2,7 @@
 //! (openspec/specs/cli/lease/spec.md). The core (`lease_pool::lease`) keeps the state in `$GIT_COMMON_DIR/branch-deck/leases.json`
 //! under a pool lock of its own; a lease needs no branch prefix, so these commands resolve only git and the repository
 
-use bd_core::bd_command::{CLI_NAME, GlobalFlags, in_worktree, shell_word};
+use bd_core::bd_command::{CLI_NAME, GlobalFlags, app_binary, cli_subcommand, in_worktree, shell_word};
 use bd_core::context::{Environment, RepoContext, counted_git};
 use bd_core::error::{CliError, ErrorExtra, NextStep, ProcessKind, ProcessOutput};
 use bd_core::output::SchemaVersion;
@@ -25,6 +25,7 @@ use lease_pool::lease::{
   lease_adopt_core, lease_clean_core, lease_get_core, lease_reclaim_core, lease_return_core, lease_status_core, pool_dir, ready_slot_at, rebind_before_write, reclaimed_refusal,
 };
 use lease_pool::lease_clean::{CleanOverrides, Cleaned, RETURN_CARGO_LOCK_WAIT, parse_age};
+use lease_pool::trash_sweep::TrashSweeper;
 use schemars::JsonSchema;
 use serde::Serialize;
 use std::cell::RefCell;
@@ -267,6 +268,9 @@ pub struct LeaseContext {
   /// The global options of the command line that the commands it names carry (`bd_core::bd_command::GlobalFlags`);
   /// none until `with_flags`
   pub flags: GlobalFlags,
+  /// The `brd` of the running binary, which a return starts to delete its trash after it answers
+  /// (`lease_pool::trash_sweep`); none where the binary is unknown (a test), and the return deletes the trash itself
+  pub trash_sweeper: TrashSweeper,
 }
 
 impl LeaseContext {
@@ -289,6 +293,7 @@ impl LeaseContext {
       proof_deadline: environment.proof_deadline,
       host_cancel: HostCancel::of_binary(environment.executable.as_deref()),
       flags: GlobalFlags::default(),
+      trash_sweeper: trash_sweeper(environment),
     })
   }
 
@@ -298,6 +303,15 @@ impl LeaseContext {
     self.flags = flags;
     self
   }
+}
+
+/// The sweeper of the trash that the binary of `environment` runs: `brd sweep-trash`, the app binary with `cli` on macOS
+/// and Linux; none where the binary is unknown
+fn trash_sweeper(environment: &Environment) -> TrashSweeper {
+  app_binary(environment).map_or(TrashSweeper::NONE, |program| {
+    let subcommand = cli_subcommand(&program);
+    TrashSweeper::of(program, subcommand)
+  })
 }
 
 /// `brd lease get`
@@ -1174,6 +1188,11 @@ pub struct LeaseReturnOutput {
   /// What the trash kept: paths a clean rule moved there that could not be deleted once the worktree was free
   #[serde(default, skip_serializing_if = "Vec::is_empty")]
   pub trash_left: Vec<String>,
+  /// The pid of the process that deletes the trash after the return, at the lowest priority (`brd sweep-trash`): the
+  /// `freed_bytes` of `cleaned` then count only what the return deleted in the worktree itself; omitted when the
+  /// return deleted the trash before it answered
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub trash_sweeper: Option<u32>,
   /// The branch of the source that `content` checked
   #[serde(skip_serializing_if = "Option::is_none")]
   pub landed_branch: Option<String>,
@@ -1367,6 +1386,7 @@ pub fn lease_return_after_pick(context: &LeaseContext, args: &LeaseReturnArgs, p
     lock_timeout: context.lock_timeout,
     cargo_lock_wait: RETURN_CARGO_LOCK_WAIT,
     picked,
+    trash_sweeper: &context.trash_sweeper,
   };
   let returned = lease_return_core(&context.git, &params).map_err(lease_error)?;
   let lease = returned
@@ -1409,6 +1429,7 @@ pub fn lease_return_after_pick(context: &LeaseContext, args: &LeaseReturnArgs, p
     maintenance: returned.maintenance.clone(),
     maintenance_started: returned.maintenance_started,
     trash_left: returned.trash_left.clone(),
+    trash_sweeper: returned.trash_sweeper,
     landed_branch: match &returned.landed_check {
       Some(LandedCheck::Content { branch }) => Some(branch.clone()),
       Some(LandedCheck::Reachability { .. }) | None => None,

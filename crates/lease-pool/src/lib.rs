@@ -52,6 +52,8 @@
 //!   that a return, a get, a reclaim and a trim stop as they stop the Bazel servers, and the daemons that keep no slot busy
 //! - `shrink`: the free slots of the pools of the machine that a get below the minimum free space deep-cleans, in the
 //!   order it takes them
+//! - `trash_sweep`: the sweeper of the trash of a pool, a process of its own that deletes what a return left in the
+//!   trash, so the return does not wait for the delete
 //! - `trim`: the delete of the free slots past `branchdeck.leaseMaxSlots` of each pool of the machine, with their output
 //!   bases, and of the output bases of gone workspaces, once the free space is low (a get) or on demand (`brd lease trim`),
 //!   and below the limit once the shrink left the free space low (`evict_core`)
@@ -84,6 +86,7 @@ pub mod output_bases;
 pub mod shrink;
 pub mod slot_config;
 pub mod state_file;
+pub mod trash_sweep;
 pub mod trim;
 
 #[cfg(test)]

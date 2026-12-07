@@ -461,8 +461,8 @@ which stays detached, and without a sync there (a sync needs a branch): with `br
    a shell that owns a terminal (a tab, a pane of tmux).
    The return applies the clean rules of
    `.branchdeck.toml` (`cleaned`: stale cargo units, build output, test artifacts; a `delete` moves its paths into the
-   trash and deletes them once the slot is free; `clean_error` when the file does not parse, the return still
-   succeeds); the notes of the lease are no path of the worktree, so no rule deletes them:
+   trash, which a process of its own deletes after the answer (`trash_sweeper`, its pid); `clean_error` when the file
+   does not parse, the return still succeeds); the notes of the lease are no path of the worktree, so no rule deletes them:
    `brd lease return --no-clean` applies none, and `brd lease return --keep <n> --age <duration>` changes every cargo
    rule for this call. `brd lease clean` applies the rules now (--free: the free slots; --leased: only the cargo rules of the leased slots,
    under the locks of cargo, the lease kept (`leased_by`); --host: the idle host slots; --dry-run only reports; --keep,

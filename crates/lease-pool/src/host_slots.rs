@@ -48,6 +48,7 @@ use crate::output_bases::OutputBase;
 use crate::shrink::{CachedBuild, DEEP};
 use crate::slot_config::SlotConfig;
 use crate::state_file::StateFile;
+use crate::trash_sweep::TrashSweeper;
 use crate::trim::{Machine, RemovedBase, TrimParams, Trimmed, remove_all, trash_bases, trim_core};
 use anyhow::{Result, bail};
 use git_executor::git_command_executor::GitCommandExecutor;
@@ -2689,6 +2690,8 @@ fn return_slot(git_executor: &GitCommandExecutor, params: &HostSlotsParams<'_>, 
       lock_timeout: params.lock_timeout,
       cargo_lock_wait: RETURN_CARGO_LOCK_WAIT,
       picked: &[],
+      // a host slot deletes the trash of the shrink itself, once its last slot is back
+      trash_sweeper: &TrashSweeper::NONE,
     },
     &config,
     trash,

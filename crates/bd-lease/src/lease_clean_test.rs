@@ -4,6 +4,8 @@ use bd_cli::fixture_test::assert_covered;
 use bd_cli::fixture_test::assert_error;
 #[cfg(unix)]
 use bd_cli::fixture_test::git;
+#[cfg(unix)]
+use bd_cli::fixture_test::run_json;
 use pretty_assertions::assert_eq;
 #[cfg(unix)]
 use serde_json::Value;
@@ -111,6 +113,7 @@ fn a_return_that_meets_a_held_cargo_lock_frees_the_slot_and_names_it() {
       lock_timeout: context.lock_timeout,
       cargo_lock_wait: std::time::Duration::from_millis(100),
       picked: &[],
+      trash_sweeper: &context.trash_sweeper,
     },
   )
   .unwrap();
@@ -334,7 +337,7 @@ fn a_slot_that_clean_cleans_is_reserved_against_a_get() {
   let environment = held_environment(&fixture, fixture.repo.path(), dir.path(), "*\" ls-files \"*");
   let steps = std::sync::Mutex::new(Vec::new());
   let (got, (exit_code, output)) = std::thread::scope(|scope| {
-    let clean = scope.spawn(|| bd_cli::fixture_test::run_json(&environment, &["lease", "clean", "--free"]));
+    let clean = scope.spawn(|| run_json(&environment, &["lease", "clean", "--free"]));
     while !dir.path().join("held").exists() && !clean.is_finished() {
       std::thread::yield_now();
     }
@@ -410,6 +413,109 @@ fn a_return_deletes_through_the_trash_and_what_a_gone_run_left_there() {
   assert!(!Path::new(&path).join("tests/results").exists());
   assert_eq!(std::fs::read_dir(&trash).unwrap().count(), 0, "the trash is empty");
   assert_eq!((returned.get("trash_left"), fixture.status().get("trash_bytes")), (None, None));
+}
+
+/// A return of a brd whose binary it knows leaves its trash to `brd sweep-trash` (`lease_pool::trash_sweep`): it moves
+/// what its rules remove into the trash, answers with the pid of the sweeper before any delete of it, and the sweep then
+/// deletes the trash of the return. The fake brd here deletes nothing, so what the trash still holds after the return
+/// is what the return did not delete
+#[cfg(unix)]
+#[test_log::test]
+fn a_return_leaves_its_trash_to_a_sweeper_and_answers_before_the_delete() {
+  let fixture = Fixture::new();
+  commit_rules(&fixture, RULES);
+  let path = path_of(&fixture.get(&[]));
+  file(Path::new(&path), "tests/results/trace.zip", 16384);
+  let bin = tempfile::tempdir().unwrap();
+  let mut environment = fixture.environment(Path::new(&path));
+  environment.executable = Some(test_utils::fake_executable::fake_executable(bin.path(), "brd", "exit 0"));
+
+  let (exit_code, returned) = run_json(&environment, &["lease", "return"]);
+
+  assert_eq!(exit_code, 0, "{returned}");
+  assert!(returned["trash_sweeper"].as_u64().is_some(), "{returned}");
+  assert!(!Path::new(&path).join("tests/results").exists());
+  let trash = fixture.repo.path().join(".git").join(git_ops::lease_slot::STATE_DIR).join("trash");
+  let left: Vec<_> = std::fs::read_dir(&trash).unwrap().flatten().map(|entry| entry.path()).collect();
+  assert!(
+    left.len() == 1 && left[0].file_name().unwrap().to_string_lossy().starts_with("left-") && left[0].join("0/trace.zip").is_file(),
+    "{left:?}"
+  );
+  let exit_code = bd_cli::run_with(
+    ["sweep-trash".into(), trash.clone().into_os_string()],
+    &fixture.environment(fixture.repo.path()),
+    &mut Vec::new(),
+  );
+  assert_eq!(exit_code, 0);
+  assert_eq!(std::fs::read_dir(&trash).unwrap().count(), 0, "the sweep deleted the trash of the return");
+}
+
+/// A get below the minimum free space whose volume a sweeper frees waits for that sweeper, and reclaims, trims, shrinks
+/// or evicts nothing: the space of the trash comes back without a cold slot. The test is the sweeper here: it holds the
+/// lock of the trash and a directory under the name of its live run, and deletes both once the get says it waits
+#[test_log::test]
+fn a_get_below_the_minimum_waits_for_the_sweeper_before_any_other_relief() {
+  use lease_pool::lease::GetStep;
+  const GIB: u64 = 1 << 30;
+  let fixture = Fixture::new();
+  let trash = fixture.repo.path().join(".git").join(git_ops::lease_slot::STATE_DIR).join("trash");
+  let pid = std::process::id();
+  let claimed = trash.join(format!("{pid}-{}-claimed", sync_utils::process_scan::process_started(pid).unwrap_or(0)));
+  file(&claimed, "0/trace.zip", 8192);
+  let lock = std::fs::OpenOptions::new()
+    .create(true)
+    .truncate(false)
+    .write(true)
+    .open(lease_pool::trash_sweep::lock_path(&trash))
+    .unwrap();
+  lock.try_lock().unwrap();
+  let sweeper = std::sync::Mutex::new(Some(lock));
+  // the volume has its minimum once the claimed trash is gone
+  let space = |_: &Path| {
+    Some(lease_pool::free_space::VolumeSpace {
+      available: if claimed.exists() { GIB } else { 200 * GIB },
+      total: 1000 * GIB,
+    })
+  };
+  let steps = std::sync::Mutex::new(Vec::new());
+  let progress = |step: GetStep| {
+    if step == GetStep::WaitForSweeper {
+      std::fs::remove_dir_all(&claimed).unwrap();
+      sweeper.lock().unwrap().take();
+    }
+    steps.lock().unwrap().push(step);
+  };
+  let environment = fixture.environment(fixture.repo.path());
+  let context = crate::lease_command::LeaseContext::resolve(&environment, None).unwrap();
+
+  let got = lease_pool::lease::lease_get_core(
+    &context.git,
+    &lease_pool::lease::LeaseGetParams {
+      source: &context.dirs,
+      home: environment.home.as_deref(),
+      holder: Some("low".to_string()),
+      branch: None,
+      min_free: Some(100 * GIB),
+      server_timeout: context.server_stop_timeout,
+      bazel: None,
+      host_cancel: &lease_pool::host_cancel::HostCancel::NONE,
+      lock_timeout: context.lock_timeout,
+      progress: Some(&progress),
+      space: Some(&space),
+      cached_build: None,
+      queue: context.queue,
+      proof_deadline: context.proof_deadline,
+    },
+  );
+
+  got.unwrap();
+  let kinds = crate::clones_lock_test::kinds(&steps);
+  assert!(kinds.contains(&"wait for sweeper"), "{kinds:?}");
+  assert!(!kinds.iter().any(|kind| ["reclaim", "trim", "shrink", "evict"].contains(kind)), "{kinds:?}");
+  assert_eq!(
+    GetStep::WaitForSweeper.to_string(),
+    "waiting for the sweeper of the trash: the free space is below the minimum"
+  );
 }
 
 /// A git that works in what a rule deletes (the shell of an agent left in a returned slot): macOS and Linux see it and

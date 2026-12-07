@@ -65,6 +65,7 @@ pub(crate) fn kinds(steps: &Mutex<Vec<GetStep>>) -> Vec<&'static str> {
       GetStep::WaitBehind(_) => "wait behind",
       GetStep::WaitForSlot { .. } => "wait for slot",
       GetStep::DeleteTrash => "delete trash",
+      GetStep::WaitForSweeper => "wait for sweeper",
       GetStep::Reclaim => "reclaim",
       GetStep::Trim => "trim",
       GetStep::Shrink => "shrink",

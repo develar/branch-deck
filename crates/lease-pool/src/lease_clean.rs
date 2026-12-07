@@ -37,6 +37,7 @@
 //! The objects go in place, never through the trash, when the caller empties its trash (`Cleaned::deferred`): a return
 //! once the slot is free, the prune of a leased slot while the lease holds.
 
+use crate::trash_sweep::TrashSweeper;
 use anyhow::{Result, anyhow, bail};
 use git_executor::git_command_executor::GitCommandExecutor;
 use git_ops::lease_slot::tracked_under;
@@ -1101,11 +1102,9 @@ pub struct Trash {
 impl Trash {
   /// The trash of this process under `root`, made on the first move
   pub fn new(root: &Path) -> Self {
-    let pid = std::process::id();
-    let started = process_started(pid).unwrap_or(0);
     Self {
       root: root.to_path_buf(),
-      dir: root.join(format!("{pid}-{started}-{}", uuid::Uuid::new_v4())),
+      dir: root.join(run_name()),
       next: AtomicUsize::new(0),
       adopted: Mutex::default(),
       #[cfg(test)]
@@ -1175,19 +1174,9 @@ impl Trash {
           }
         }
       }
-      for path in std::mem::take(&mut rule.deferred) {
-        match remove_counted(&path, stop, &mut seen) {
-          Ok(Removed { freed, complete }) => {
-            rule.freed_bytes += freed;
-            if !complete {
-              self.abandon();
-              return (left, false);
-            }
-          }
-          Err(error) => {
-            rule.error.get_or_insert_with(|| format!("cannot delete {}: {error}", path.display()));
-          }
-        }
+      if !delete_deferred(rule, stop, &mut seen) {
+        self.abandon();
+        return (left, false);
       }
     }
     let adopted = std::mem::take(&mut *self.adopted.lock().unwrap_or_else(PoisonError::into_inner));
@@ -1204,6 +1193,37 @@ impl Trash {
     (left, true)
   }
 
+  /// `empty`, which leaves the trash of this run and the trash of the gone runs to a sweeper process that the caller
+  /// does not wait for (`TrashSweeper`): it names the trash of this run a left one (`abandon`), starts the sweeper, and
+  /// deletes in place only what the rules defer (`Cleaned::deferred`, in the checkout), counting their bytes. The pid of
+  /// the sweeper, and nothing kept: what the sweeper deletes no rule counts. `min_free` is the minimum free space of the
+  /// volume, which the sweeper gets (`trash_sweep::sweep_trash`). With no trash to sweep, no sweeper, or one that cannot
+  /// start, it empties the trash itself (`empty`): the paths it kept, and no pid
+  pub(crate) fn empty_by(&self, cleaned: &mut [Cleaned], (sweeper, min_free): (&TrashSweeper, u64)) -> (Vec<String>, Option<u32>) {
+    let own = self.dir.symlink_metadata().is_ok();
+    if !sweeper.is_set() || !(own || holds_gone_runs(&self.root)) {
+      return (self.empty(cleaned), None);
+    }
+    if own {
+      self.abandon();
+    }
+    let pid = match sweeper.start(&self.root, min_free) {
+      Ok(pid) => pid,
+      Err(error) => {
+        warn!(trash = %self.root.display(), error = %error, "cannot start the sweeper of the trash; the return deletes it itself");
+        self.unabandon();
+        return (self.empty(cleaned), None);
+      }
+    };
+    self.adopted.lock().unwrap_or_else(PoisonError::into_inner).clear();
+    let mut seen = 0;
+    for rule in cleaned.iter_mut() {
+      rule.trashed.clear();
+      delete_deferred(rule, &|| false, &mut seen);
+    }
+    (Vec::new(), Some(pid))
+  }
+
   /// Leave what is in the trash of this run to the sweep of any run (`sweep`, `holds_gone_runs`), as if this run were
   /// gone: its directory is renamed `left-…`, an instant move. A delete that stopped once the volume had its minimum
   /// leaves the rest there, which the next get below the minimum deletes first, outside the lock of the shrink
@@ -1218,43 +1238,160 @@ impl Trash {
     }
   }
 
+  /// Take the trash of this run back from the sweep (`abandon`) when its sweeper could not start. A sweep of another run
+  /// that took it meanwhile deletes it, and the paths of the rules are then gone, which a delete counts as nothing
+  fn unabandon(&self) {
+    if let Some(name) = self.dir.file_name() {
+      let left = self.root.join(format!("{LEFT_PREFIX}{}", name.to_string_lossy()));
+      if let Err(error) = fs_retry::rename(&left, &self.dir)
+        && error.kind() != std::io::ErrorKind::NotFound
+      {
+        warn!(trash = %left.display(), error = %error, "cannot take back the trash that its sweeper did not take");
+      }
+    }
+  }
+
   /// Delete the trash directories of runs whose process is gone (killed by a timeout before it emptied its trash, or a
-  /// get whose takeover left its trash for later)
+  /// get whose takeover left its trash for later), each claimed first (`claim`)
   pub(crate) fn sweep(&self) {
-    let Ok(entries) = std::fs::read_dir(&self.root) else { return };
-    for entry in entries.flatten() {
-      if entry.path() == self.dir || !of_gone_run(&entry.file_name().to_string_lossy()) {
-        continue;
+    sweep_pass(&self.root, &self.dir, &mut HashSet::new(), &|| {});
+  }
+}
+
+/// One pass of a sweep of the trash under `root` (`Trash::sweep`), which leaves `own`, the trash of this run, alone, and
+/// the directories named in `stuck`. Each directory of a gone run is claimed first (`claim`), so two sweeps never delete
+/// one directory side by side; what it could not delete goes back to the sweep of any run (`leave`). `stuck` gets the
+/// names of the directories of gone runs that it could not claim or delete. Its delete asks `tick` once a `STOP_EVERY`
+/// of entries, and never stops for it (`remove_measured_until`). Whether it claimed one
+fn sweep_pass(root: &Path, own: &Path, stuck: &mut HashSet<std::ffi::OsString>, tick: &dyn Fn()) -> bool {
+  let mut claimed_any = false;
+  let Ok(entries) = std::fs::read_dir(root) else { return false };
+  for entry in entries.flatten() {
+    if entry.path() == own || stuck.contains(&entry.file_name()) || !of_gone_run(&entry.file_name().to_string_lossy()) {
+      continue;
+    }
+    let Some(claimed) = claim(root, &entry.path(), stuck) else { continue };
+    claimed_any = true;
+    match remove_measured_until(&claimed, &|| {
+      tick();
+      false
+    }) {
+      Ok(Removed { freed, .. }) => debug!(trash = %claimed.display(), freed, "deleted the trash of a run that is gone"),
+      Err(error) => {
+        warn!(trash = %claimed.display(), error = %error, "cannot delete the trash of a run that is gone");
+        stuck.extend(leave(root, &claimed));
       }
-      match remove_measured(&entry.path()) {
-        Ok(freed) => debug!(trash = %entry.path().display(), freed, "deleted the trash of a run that is gone"),
-        Err(error) => warn!(trash = %entry.path().display(), error = %error, "cannot delete the trash of a run that is gone"),
-      }
+    }
+  }
+  claimed_any
+}
+
+/// Claim the trash directory `path` of a gone run under `root` for this run: a rename to a name of this run
+/// (`run_name`), so no other sweep takes it while this one deletes it, and the death of this run leaves it to the next.
+/// `None` when another sweep claimed it first, or when it cannot be renamed: then its name goes into `stuck`
+fn claim(root: &Path, path: &Path, stuck: &mut HashSet<std::ffi::OsString>) -> Option<PathBuf> {
+  let claimed = root.join(run_name());
+  match fs_retry::rename(path, &claimed) {
+    Ok(()) => Some(claimed),
+    Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+    Err(error) => {
+      warn!(trash = %path.display(), error = %error, "cannot claim the trash of a run that is gone");
+      stuck.extend(path.file_name().map(std::ffi::OsStr::to_os_string));
+      None
     }
   }
 }
 
+/// Give the claimed trash directory `claimed` under `root` back to the sweep of any run (`left-…`), as `Trash::abandon`
+/// does: a long run (the keeper of brd-host) would hold it under its own name for as long as it lives. Its new name
+fn leave(root: &Path, claimed: &Path) -> Option<std::ffi::OsString> {
+  let name = format!("{LEFT_PREFIX}{}", claimed.file_name()?.to_string_lossy());
+  match fs_retry::rename(claimed, root.join(&name)) {
+    Ok(()) => Some(name.into()),
+    Err(error) => {
+      warn!(trash = %claimed.display(), error = %error, "cannot give back the trash that the sweep did not delete");
+      None
+    }
+  }
+}
+
+/// The name of a trash directory of this run: `<pid>-<start>-<uuid>`, a new one on each call, so the directory that a
+/// run moves into and the ones it claims never meet (`of_gone_run`)
+fn run_name() -> String {
+  let pid = std::process::id();
+  let started = process_started(pid).unwrap_or(0);
+  format!("{pid}-{started}-{}", uuid::Uuid::new_v4())
+}
+
+/// Delete in place what `rule` defers (`Cleaned::deferred`), counting their bytes, and stop once `stop` holds: the
+/// rest stays in place for the next clean. One count of entries (`seen`) serves every deferred path of a run. Whether
+/// it deleted all
+fn delete_deferred(rule: &mut Cleaned, stop: &dyn Fn() -> bool, seen: &mut u32) -> bool {
+  for path in std::mem::take(&mut rule.deferred) {
+    match remove_counted(&path, stop, seen) {
+      Ok(Removed { freed, complete }) => {
+        rule.freed_bytes += freed;
+        if !complete {
+          return false;
+        }
+      }
+      Err(error) => {
+        rule.error.get_or_insert_with(|| format!("cannot delete {}: {error}", path.display()));
+      }
+    }
+  }
+  true
+}
+
 /// Delete the trash directories under `root` of runs that are gone or left their trash (`of_gone_run`), as
-/// `Trash::sweep` does, but stop once `stop` holds (`remove_measured_until`): the rest stays for a later sweep. The bytes
-/// it freed, and whether it deleted all
+/// `Trash::sweep` does, each claimed first (`claim`), but stop once `stop` holds (`remove_measured_until`): the rest
+/// goes back to a later sweep (`leave`). The bytes it freed, and whether it deleted all
 pub(crate) fn sweep_gone_until(root: &Path, stop: &dyn Fn() -> bool) -> (u64, bool) {
   let Ok(entries) = std::fs::read_dir(root) else { return (0, true) };
   let mut freed = 0;
+  let mut stuck = HashSet::new();
   for entry in entries.flatten() {
-    if !of_gone_run(&entry.file_name().to_string_lossy()) {
+    if stuck.contains(&entry.file_name()) || !of_gone_run(&entry.file_name().to_string_lossy()) {
       continue;
     }
-    match remove_measured_until(&entry.path(), stop) {
+    let Some(claimed) = claim(root, &entry.path(), &mut stuck) else { continue };
+    match remove_measured_until(&claimed, stop) {
       Ok(Removed { freed: bytes, complete }) => {
         freed += bytes;
         if !complete {
+          leave(root, &claimed);
           return (freed, false);
         }
       }
-      Err(error) => warn!(trash = %entry.path().display(), error = %error, "cannot delete the trash of a run that is gone"),
+      Err(error) => {
+        warn!(trash = %claimed.display(), error = %error, "cannot delete the trash of a run that is gone");
+        // the read of the directory may list it again under its new name
+        stuck.extend(leave(root, &claimed));
+      }
     }
   }
   (freed, true)
+}
+
+/// Sweep the trash under `root` until it holds no directory of a gone run that this run can delete
+/// (`trash_sweep::sweep_trash`): one pass after the other while a pass claimed one, each pass past the directories that
+/// an earlier one could not claim or delete, `tick` asked as `sweep_pass` asks it. The names of those directories
+pub(crate) fn sweep_all(root: &Path, tick: &dyn Fn()) -> HashSet<std::ffi::OsString> {
+  let own = root.join(run_name());
+  let mut stuck = HashSet::new();
+  while sweep_pass(root, &own, &mut stuck, tick) {}
+  stuck
+}
+
+/// The names of the directories under `root` of runs that are gone or left their trash (`of_gone_run`)
+pub(crate) fn gone_runs(root: &Path) -> HashSet<std::ffi::OsString> {
+  std::fs::read_dir(root).map_or_default(|entries| {
+    entries
+      .flatten()
+      .map(|entry| entry.file_name())
+      .filter(|name| of_gone_run(&name.to_string_lossy()))
+      .collect()
+  })
 }
 
 /// Whether the trash under `root` holds a directory of a run whose process is gone, which `Trash::sweep` deletes: a

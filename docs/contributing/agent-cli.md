@@ -1366,7 +1366,9 @@ branch prefix. The state is `$GIT_COMMON_DIR/branch-deck/leases.json`, under the
   checkout before it frees the slot: a `delete` moves its paths into the trash (`$GIT_COMMON_DIR/branch-deck/trash`),
   but deletes a link (a junction of Windows too) in place as the link, a `cargo` rule each stale unit as a whole, and
   they are deleted and counted once the slot is free: `cleaned`
-  [{`rule`, `freed_bytes`, `ms`, `error`}], `trash_left`. What a process keeps (on Windows: works in it, has a file of
+  [{`rule`, `freed_bytes`, `ms`, `error`}], `trash_left`. The return of `brd` leaves that delete to `brd sweep-trash`,
+  a process at the lowest priority that it does not wait for (`trash_sweeper`, its pid); `freed_bytes` then counts
+  only what the return deleted in the slot. What a process keeps (on Windows: works in it, has a file of
   it open) stays whole, and the rule's `error` names the path and says that a process holds it; the next clean deletes
   it once it is free. A rule with an unsafe path (out of the slot, `.git`, tracked, a symlink on its way, a `delete` of
   a cargo rule's dir without `except`, a second `delete` of a path) is skipped with its `error`;

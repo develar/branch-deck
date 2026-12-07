@@ -651,6 +651,7 @@ fn a_return_of_a_lease_cancels_only_its_runs_without_an_end_and_a_silent_host_ho
       lock_timeout: Duration::from_secs(10),
       cargo_lock_wait: Duration::ZERO,
       picked: &[],
+      trash_sweeper: &lease_pool::trash_sweep::TrashSweeper::NONE,
     },
   )
   .expect("the return");

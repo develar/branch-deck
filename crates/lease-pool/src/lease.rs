@@ -32,6 +32,7 @@ use crate::lease_notes::{LeaseNotes, NotesRoots, close_notes, new_notes_root, op
 use crate::shrink::{CachedBuild, ShrinkParams, Shrunk, lock_pressure, shrink_core};
 use crate::slot_config::{Declared, ProcessRule, SlotConfig};
 use crate::state_file::StateFile;
+use crate::trash_sweep::{SWEEPER_WAIT, TrashSweeper, sweeping, wait_for_sweepers};
 use crate::trim::{EvictParams, RemovedSlot, TrimParams, Trimmed, evict_core, machine_pools, remove_unfinished_slots, trim_core};
 use anyhow::{Context, Result, anyhow, bail};
 use fs_walk::changes::{Change, HistoryQuery, HistoryRefusal, Mark, changed_until_now};
@@ -1607,6 +1608,10 @@ pub enum GetStep {
   WaitForSlot { slot: String, pid: u32, clean: bool },
   /// Below the minimum free space: the trash of the runs that are gone is deleted, without the clones lock
   DeleteTrash,
+  /// Below the minimum free space, after the trash: a sweeper deletes a trash on the volume of the get
+  /// (`trash_sweep`), and the get waits for it up to `SWEEPER_WAIT`, or until the volume has the minimum, without the
+  /// clones lock
+  WaitForSweeper,
   /// Below the minimum free space, after the trash, while a pool of the machine holds an idle lease on the volume of
   /// the get: the idle leases whose work landed are returned (`lease_reclaim_core`), without the clones lock
   Reclaim,
@@ -1684,6 +1689,7 @@ impl fmt::Display for GetStep {
         if *clean { "clean" } else { "return" }
       ),
       Self::DeleteTrash => f.write_str("deleting the trash of runs that are gone: the free space is below the minimum"),
+      Self::WaitForSweeper => f.write_str("waiting for the sweeper of the trash: the free space is below the minimum"),
       Self::Reclaim => f.write_str("returning the idle leases whose work landed, in every pool of this machine: the free space is below the minimum"),
       Self::Trim => {
         f.write_str("deleting the Bazel output bases of gone workspaces and the expired notes of the pools of this machine: the free space is below the minimum")
@@ -2463,6 +2469,10 @@ enum FreeSpace {
   /// there, which only a later return or clean deletes): the get deletes it (`delete_trash`), never under the clones
   /// lock, and measures again
   Trash,
+  /// Below the minimum after the trash, and a sweeper deletes a trash on the volume (`trash_sweep::sweeping`): the get
+  /// waits for it once (`wait_for_sweepers`), never under the clones lock, and measures again. The keeper ends its
+  /// relief there, and its next round measures again
+  Sweeper,
   /// Below the minimum after the trash, and the get reclaimed no idle lease yet: the idle leases of every pool of the
   /// machine whose work landed are returned (`reclaim_for_get`), never under the clones lock, and the get measures
   /// again. A reclaim deletes no slot, so it runs for a minimum past the size of the volume too
@@ -2490,6 +2500,8 @@ struct Relief {
   keeper: bool,
   /// The get deleted the trash since its last wait for the clones lock
   swept: bool,
+  /// The get waited for the sweepers of the trash on its volume (`FreeSpace::Sweeper`)
+  waited_for_sweeper: bool,
   /// The idle leases it returned; `Some` once the reclaim ran
   reclaimed: Option<Vec<ReclaimedLease>>,
   trimmed: Option<Trimmed>,
@@ -2511,6 +2523,8 @@ impl Relief {
     loop {
       match free_space(params, pool, pool_dir, min_free, self)? {
         FreeSpace::Enough(available) => return Ok(available),
+        // the sweeper frees the volume: a later round of the keeper measures again, and takes no slot meanwhile
+        FreeSpace::Sweeper if self.keeper => return Ok(params.available(pool_dir)),
         low => self.relieve(git_executor, params, pool, (pool_dir, min_free), &low, report),
       }
     }
@@ -2532,6 +2546,12 @@ impl Relief {
       FreeSpace::Trash => {
         delete_trash(pool, report);
         self.swept = true;
+      }
+      FreeSpace::Sweeper => {
+        report(GetStep::WaitForSweeper);
+        let enough = || params.available(pool_dir).is_some_and(|available| available >= min_free);
+        wait_for_sweepers(&volume_trashes(params, pool, pool_dir), &enough, SWEEPER_WAIT);
+        self.waited_for_sweeper = true;
       }
       FreeSpace::Reclaim => {
         let full_checks = (!self.keeper).then_some(IDLE_CHECKS_PER_GET);
@@ -2730,7 +2750,8 @@ fn prune_ahead(git_executor: &GitCommandExecutor, params: &LeaseGetParams<'_>, p
   let available = |path: &Path| params.available(path);
   let enough = || available(pool_dir).is_some_and(|free| free >= threshold);
   let trash_freed = delete_left_trash(params, pool_dir, &enough);
-  if enough() {
+  // a sweeper frees the volume (`trash_sweep`): the next round measures again, and no slot goes cold meanwhile
+  if enough() || volume_trashes(params, pool, pool_dir).iter().any(|trash| sweeping(trash)) {
     return Some((trash_freed, None));
   }
   let shrunk = shrink_core(
@@ -2767,6 +2788,20 @@ fn delete_left_trash(params: &LeaseGetParams<'_>, pool_dir: &Path, enough: &dyn 
     }
   }
   freed
+}
+
+/// The trash directories of the pools of the machine on the volume of `pool_dir` (`trim::machine_pools`), that of `pool`
+/// first, which a sweeper may free (`trash_sweep`)
+fn volume_trashes(params: &LeaseGetParams<'_>, pool: &Pool, pool_dir: &Path) -> Vec<PathBuf> {
+  let volume = Volume::of(pool_dir);
+  let mut trashes = vec![pool.trash_dir()];
+  for machine_pool in machine_pools(params.source, params.home) {
+    let trash = Pool::new(&machine_pool.git_common_dir).trash_dir();
+    if volume.holds(&trash) && !trashes.contains(&trash) {
+      trashes.push(trash);
+    }
+  }
+  trashes
 }
 
 /// The turn of a get at the shrink and the eviction of the machine (`pressure_turn`)
@@ -2823,6 +2858,9 @@ fn free_space(params: &LeaseGetParams<'_>, pool: &Pool, pool_dir: &Path, min_fre
   };
   if !relief.swept && holds_gone_runs(&pool.trash_dir()) {
     return Ok(FreeSpace::Trash);
+  }
+  if !relief.waited_for_sweeper && volume_trashes(params, pool, pool_dir).iter().any(|trash| sweeping(trash)) {
+    return Ok(FreeSpace::Sweeper);
   }
   let Some(reclaimed) = &relief.reclaimed else {
     return Ok(FreeSpace::Reclaim);
@@ -4180,6 +4218,9 @@ pub struct LeaseReturnParams<'a> {
   /// them there in the same process just before: they are landed by that pick (`landed_work`), and no proof runs for
   /// them. Empty for any other return
   pub picked: &'a [String],
+  /// How a return by hand leaves its trash to a sweeper process (`trash_sweep`); `TrashSweeper::NONE` deletes it before
+  /// the return answers
+  pub trash_sweeper: &'a TrashSweeper,
 }
 
 /// What a return did
@@ -4209,6 +4250,8 @@ pub struct LeaseReturned {
   pub maintenance_started: bool,
   /// What the trash kept: a path that could not be deleted once the slot was free
   pub trash_left: Vec<String>,
+  /// The pid of the sweeper that deletes the trash after the return (`trash_sweep`); `None`: the return deleted it
+  pub trash_sweeper: Option<u32>,
   /// The seeded paths removed
   pub removed: Vec<String>,
   /// The branch the slot was on; it stays
@@ -4461,6 +4504,7 @@ const fn joined_return(slot: Slot, landed_check: Option<LandedCheck>, process_sc
     maintenance: Vec::new(),
     maintenance_started: false,
     trash_left: Vec::new(),
+    trash_sweeper: None,
     removed: Vec::new(),
     detached_branch: None,
     cleaned: Vec::new(),
@@ -4722,7 +4766,14 @@ fn return_once(
     && start_deferred_maintenance(git_executor, &params.workspace.git_common_dir)
       .inspect_err(|error| warn!(error = %format!("{error:#}"), "cannot start git's maintenance after the return"))
       .is_ok();
-  let trash_left = if deletes_trash { trash.empty(&mut cleaned) } else { Vec::new() };
+  // the sweeper deletes the trash after the answer: only what the rules defer in the slot goes before it
+  let (trash_left, trash_sweeper) = if deletes_trash {
+    // a minimum that does not parse is none here: the get names it
+    let min_free = config.min_free.as_deref().and_then(|value| parse_size(value).ok()).unwrap_or(0);
+    trash.empty_by(&mut cleaned, (params.trash_sweeper, min_free))
+  } else {
+    (Vec::new(), None)
+  };
   Ok(ReturnStep::Done(Box::new(LeaseReturned {
     slot,
     discarded: changes,
@@ -4735,6 +4786,7 @@ fn return_once(
     maintenance,
     maintenance_started,
     trash_left,
+    trash_sweeper,
     removed,
     detached_branch,
     cleaned,

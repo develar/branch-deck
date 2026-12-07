@@ -3435,7 +3435,31 @@ return. A `delete` moves its paths into the trash, a rename into `$GIT_COMMON_DI
 time>-<uuid>/`, a `cargo` rule each stale unit as a whole, the return its seeded paths, and the trash is deleted once
 the slot is free, counting its bytes in the same walk: the first return of a slot cloned from the idea-1 main checkout
 deleted 760,000 files, longer than the tool call of an agent, and the lease must not stay `returning` meanwhile. The
-next return or clean deletes the trash of a run whose process is gone. A link (a symlink, a junction of Windows such
+next return or clean deletes the trash of a run whose process is gone.
+
+A return of `brd` does not wait for that delete either (`lease_pool::trash_sweep`). It renames the trash of its run
+`left-…` and starts `brd sweep-trash <root>`, a hidden command, and answers with its pid (`trash_sweeper`). The
+sweeper runs in a process group of its own, at nice 19, with its input and output null. Its working directory is the
+temporary directory, so no process scan of a slot sees it. The `freed_bytes` of the rules then count only what the
+return deleted in the slot itself (`Cleaned::deferred`). A branch-deck return that freed more than 20 GB took 26.6 s
+at the median, against 3.5 s for one that freed less than 100 MB; in a fixture with 20,000 files in the trash the
+return takes about 0.1 s instead of 1.4 to 1.9 s. On macOS the sweeper throttles its disk I/O (`setiopolicy_np`,
+`IOPOL_THROTTLE`), so it takes only the I/O that no other process asks for. The return gives it
+`branchdeck.leaseMinFree`. Below 1.5 times of it, where the keeper prunes ahead, the sweeper takes its full I/O again
+(`IOPOL_DEFAULT`), at a look once every 256 entries. A get below the minimum that finds a sweeper on its volume waits
+for it before it reclaims, trims, shrinks or evicts (`GetStep::WaitForSweeper`): up to 2 minutes, or until the volume
+has the minimum. The eviction of a free slot costs a clone of about 40 s later. The keeper ends its relief and its
+prune ahead there, and its next round measures again. One sweeper sweeps a trash at a time, by
+the lock `<root>.lock` beside it. It sweeps until no directory of a gone run that it can delete is left, releases the
+lock and looks once more, so the trash of a return that found the lock held goes too. Every sweep claims a directory
+by a rename to a name of its own run before it deletes it (`lease_clean::claim`): the sweeper, `Trash::sweep` of a
+return or a clean, and `sweep_gone_until` of a get and of the keeper. What a sweep does not delete goes back as
+`left-…`. So two sweeps never delete one directory side by side, and a long run (the keeper) never keeps one under its
+own name. A sweeper that cannot start, and a return without a known binary (a test, the E2E server), delete the trash
+before the answer. A get below the minimum free space, the shrink, the prune, `brd lease clean` and `brd lease
+reclaim` keep their own delete, as they need the space at once.
+
+A link (a symlink, a junction of Windows such
 as Bazel's `out/bazel-*`) never goes into the trash: its delete costs no more than its move, and a junction moved there
 stayed, since `DeleteFileW` refuses a directory link with the "Access is denied" of a holder (issue #159). It is
 deleted in place as the link (`fs_retry::remove_entry`, `remove_dir` for a directory link of Windows) once every other
