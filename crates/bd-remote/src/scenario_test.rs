@@ -649,6 +649,8 @@ impl Given {
       allow: self.allowances(),
       anyway: None,
       request_review: None,
+      when_approved: None,
+      by_approval: false,
     }
   }
 }

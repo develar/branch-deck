@@ -11,6 +11,9 @@
 //! - `approval_landing`: what an approval of a pull request to review counts for where Patronus merges
 //!   (`approval_landing`): the Safe Push of that pull request alone, into the target; one into another base, a layer of a
 //!   stack, once its base is the target
+//! - `armed`: Safe Push When Approved: the mark of the body of a pull request whose new approval starts its Safe Push
+//!   (`arm_mark`, `with_arm`, `arm_of`), whether Safe Push arms by itself for the groups the user named
+//!   (`arms_by_default`), when a start of it is due (`approval_is_new`) and whether its plan lets it start (`fire`)
 //! - `attention`: the robot that needs the user, the failed robot of a branch or a whole stack as it is that nothing else
 //!   holds (`branch_attention`, `stack_attention`), which the landing overview, Attention and the Dock badge count
 //! - `author_claim`: what the author says a pull request is, by a label or the conventional type of its title, from a
@@ -110,6 +113,7 @@
 pub mod actions;
 pub mod admission;
 pub mod approval_landing;
+pub mod armed;
 pub mod attention;
 pub mod author_claim;
 pub mod declared_needs;

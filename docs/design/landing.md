@@ -283,6 +283,34 @@ may dismiss approvals. The push description says it before ("Retargets #8 to mas
 approvals."), the push toast and Activity name each retarget after ("Retargeted #8 to master" / "login · it went into
 auth"), and `brd` lists them as `retargeted` with `approved_by`, for the agent to tell the user.
 
+### Safe Push when approved
+
+Where a team turns off self-approval, every change needs an approval in its pull request, which a review bot gives
+within minutes or a person once the bot asks for one. Patronus judges the approvals once, at the start of the robot
+of the pull request's `/patronus merge` comment, so the user waited and came back for each start. Safe Push When
+Approved takes the wait off ([Patronus](../../openspec/specs/branch/patronus/spec.md#requirement-safe-push-when-approved-safe-push-marks-the-pull-request-for-the-groups-the-user-named)):
+
+- **One press.** Where every group whose approval Patronus names missing is one the user named
+  (`branchdeck.autoSafePushGroups`, Settings → Landing), Safe Push pushes, opens the pull request (or takes the open
+  one) and marks it instead of a start (`domain_policy::land::decide`, row 7″); the row waits (row 10″). Another
+  team's approval stays the user's call: rows 7 to 10, and "⋯ › Patronus › Safe Push When Approved" marks it anyway.
+  - *Rationale:* the groups are the user's word, never detected: the pre-check of Patronus names the groups but not
+    the GitHub logins of their members, and Branch Deck doesn't know the user's Space name.
+- **The mark is in the pull request.** Its body starts with a line the reviewers read and an HTML comment with the
+  scope (`domain_policy::armed`): `brd`, another clone and the app after a restart read it from the listing; Cancel
+  takes it out.
+  - *Rationale:* a store of its own would be a second truth, as for a review after landing.
+- **The approval starts it.** After each answer of the facts the session of the app decides the marked pull requests
+  whose approval of the head is newer than the last Safe Push of their subject (`operations::armed`), as a start by the
+  approval (`Land::by_approval`), and runs one whose plan asks nothing of the user, as a click does. Each approval starts
+  once in a process; the robot it started makes it old. A robot that failed for approvals Patronus didn't count waits
+  for the next approval.
+  - *Rationale:* Patronus judges the approvals at the start; until its pre-check judges a pull request, the new approval
+  of the head is the only sign Branch Deck has.
+- **No push at the start.** The start by an approval pushes no branch that is only on an older baseline: the push would
+  dismiss the approval it starts on, and the robot rebases anyway. New commits the approval didn't see wait for the
+  user's push, and a robot it would cancel or start beside leaves the start to the user's press.
+
 ### Show: a review after landing
 
 The monorepo works by ship/show/ask: ship lands without a review (`brd safe-push`), ask is the review before landing in

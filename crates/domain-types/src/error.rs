@@ -705,6 +705,7 @@ pub enum OperationKind {
   RequestReview,
   ClosePullRequest,
   DisableAutoMerge,
+  DisarmPullRequest,
   CloseLandedPullRequests,
   OpenShownReview,
   ExtendShownReview,

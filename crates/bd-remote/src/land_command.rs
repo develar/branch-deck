@@ -394,6 +394,8 @@ fn land_directly(context: &RepoContext, args: &LandArgs, environment: &Environme
     },
     anyway: None,
     request_review: None,
+    when_approved: None,
+    by_approval: false,
   };
   // the plan of the app's start over what was read: the rules of the target it waits for are read next, then it is
   // decided again

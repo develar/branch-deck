@@ -157,6 +157,7 @@ const EMPTY_CONFIG: RepositoryConfig = {
   githubRepository: { value: null, scope: null, localSet: false, invalid: null, fallbackValue: null, fallbackScope: null },
   branchPrefix: { value: null, scope: null, localSet: false, invalid: null, fallbackValue: null, fallbackScope: null },
   pushSizeLimit: { value: null, scope: null, localSet: false, invalid: null, fallbackValue: null, fallbackScope: null },
+  autoSafePushGroups: { value: null, scope: null, localSet: false, invalid: null, fallbackValue: null, fallbackScope: null },
   resolveByWords: { value: true, scope: null, localSet: false, invalid: null, fallbackValue: true, fallbackScope: null },
   landing: { value: null, scope: null, localSet: false, invalid: null, fallbackValue: null, fallbackScope: null },
   agentLease: { value: true, scope: null, localSet: false, invalid: null, fallbackValue: true, fallbackScope: null },

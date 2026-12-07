@@ -268,6 +268,8 @@ function landSaid(entry: JournalEntry, told: boolean): Said[] {
       return [{ kind: "patronus", title: toast.title, description: toast.description, details: { type: "robot", url: toast.robot.url } }]
     case "commented":
       return [{ kind: "patronus", title: toast.title, description: toast.description, details: { type: "pullRequest", url: toast.url } }]
+    case "armed":
+      return [{ kind: "patronus", title: toast.title, description: toast.description }]
     case "unknown":
       return [
         {
@@ -339,6 +341,8 @@ function failureTitle(intent: Intent, subject: string): string {
       return `Cannot close pull request #${intent.number}`
     case "disableAutoMerge":
       return `Cannot cancel the auto-merge of #${intent.number}`
+    case "disarmPullRequest":
+      return `Cannot cancel Safe Push When Approved of #${intent.number}`
     case "closeLandedPullRequests":
       return intent.landing.by === "robot" ? "Cannot close the pull requests of the merged robot" : "Cannot close the pull requests that landed"
     case "openShownReview":

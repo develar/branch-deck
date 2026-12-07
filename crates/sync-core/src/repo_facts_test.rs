@@ -277,6 +277,7 @@ fn the_landing_remote_is_read_with_the_facts_of_a_sync() {
       push_repository: Some("acme/app".to_string()),
       target: Some("master".to_string()),
       remote: Some("origin".to_string()),
+      auto_safe_push_groups: Vec::new(),
     }
   );
   repo.git(&["config", "--unset", "branchdeck.landing"]);

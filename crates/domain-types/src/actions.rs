@@ -40,6 +40,11 @@ pub enum ActionId {
   MergePullRequest,
   /// The auto-merge of its pull request disabled (`Intent::DisableAutoMerge`)
   CancelAutoMerge,
+  /// Its pull request opened (or the open one taken) and marked, so a new approval of its head starts the Safe Push
+  /// (`Land::when_approved`): the step of the groups the user named, else the opt-in of "⋯"
+  SafePushWhenApproved,
+  /// The mark Safe Push When Approved off its pull request (`Intent::DisarmPullRequest`)
+  CancelSafePushWhenApproved,
   // its review
   ReviewChanges,
   OpenPullRequest,
@@ -133,7 +138,7 @@ pub enum ActionId {
 
 impl ActionId {
   /// Every id, in the order of the enum: the catalog the page's presenter is tested on
-  pub const ALL: [Self; 63] = [
+  pub const ALL: [Self; 65] = [
     Self::SafePush,
     Self::SafePushWithProfile,
     Self::DryRun,
@@ -146,6 +151,8 @@ impl ActionId {
     Self::PushToBaseline,
     Self::MergePullRequest,
     Self::CancelAutoMerge,
+    Self::SafePushWhenApproved,
+    Self::CancelSafePushWhenApproved,
     Self::ReviewChanges,
     Self::OpenPullRequest,
     Self::RequestReview,

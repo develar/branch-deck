@@ -1314,11 +1314,18 @@ impl Actor {
     if !self.events.is_taken() || self.subscribers.is_empty() {
       return;
     }
-    // nothing asked before is nothing asked now, whatever the baseline
-    let readiness = self.facts.readiness.digest();
-    if *readiness != self.told_readiness && !(readiness.subjects.is_empty() && self.told_readiness.subjects.is_empty()) {
+    // nothing asked before is nothing asked now, whatever the baseline; an open pull request marked Safe Push When
+    // Approved waits for its approval too, so each poll of the review requests lists the pull requests for it
+    let mut readiness = self.facts.readiness.digest().clone();
+    let pull_requests = self.facts.pull_requests.view();
+    readiness.awaits_approval |= pull_requests
+      .pull_requests
+      .values()
+      .chain(pull_requests.stack_pull_requests.values())
+      .any(|pull_request| pull_request.state == domain_types::pull_request::PullRequestState::Open && pull_request.armed.is_some());
+    if readiness != self.told_readiness && !(readiness.subjects.is_empty() && self.told_readiness.subjects.is_empty() && !readiness.awaits_approval) {
       self.told_readiness = readiness.clone();
-      self.events.emit(&self.key, SessionEventKind::Readiness(readiness.clone()));
+      self.events.emit(&self.key, SessionEventKind::Readiness(readiness));
     }
     let version = self.version();
     let demand = &self.told_demand;

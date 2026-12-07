@@ -622,8 +622,9 @@ fn the_approvals_count_in_the_pull_request_it_opens_and_the_safe_push_starts_fro
   let (exit_code, output) = safe_push(&environment, &["auth"]);
   assert_error(&output, exit_code, (4, "approvals_missing"));
   assert_safe_push_error_mentions(&output, &format!("`{create}` pushes the branch and opens it"));
-  // it pushes the branch: the user's to approve
-  assert_eq!(next_steps(&output["error"]), [(create, true)]);
+  // it pushes the branch: the user's to approve; Safe Push When Approved opens it too, and the app starts it
+  let when_approved = format!("{} safe-push auth --when-approved", bd_in(&space.repo));
+  assert_eq!(next_steps(&output["error"]), [(create, true), (when_approved, true)]);
 
   let output = create_pull_request(&environment);
   assert_eq!(
@@ -643,7 +644,12 @@ fn the_approvals_count_in_the_pull_request_it_opens_and_the_safe_push_starts_fro
   let (exit_code, output) = safe_push(&environment, &["auth"]);
   assert_error(&output, exit_code, (4, "approvals_missing"));
   assert_safe_push_error_mentions(&output, "pull request #7");
-  assert_eq!(next_steps(&output["error"]), [], "the approvals come in the open pull request");
+  // the approvals come in the open pull request: marked Safe Push When Approved, the app starts it once they did
+  assert_eq!(
+    next_steps(&output["error"]),
+    [(format!("{} safe-push auth --when-approved", bd_in(&space.repo)), true)],
+    "the approvals come in the open pull request"
+  );
 
   // a Patronus that doesn't evaluate the pull request can't tell whether alice counts: the robot decides
   list_pull_requests(&github, &[pull_request_json(&["alice"])]);
@@ -2004,4 +2010,31 @@ fn a_lost_binding_refuses_the_safe_push_unless_allowed() {
   assert!(refusal_codes(&output).contains(&json!("lost_binding")), "{output}");
   let (_, output) = space.run(&["drop", "--dry-run", "--allow-dangling"]);
   assert!(!refusal_codes(&output).contains(&json!("lost_binding")), "{output}");
+}
+
+/// `--when-approved` while the approvals are missing pushes the branch and opens its pull request with the mark Safe Push
+/// When Approved, and starts no robot: the app starts it once approved; the output says the mark
+#[test_log::test]
+fn when_approved_opens_the_pull_request_with_the_mark_and_starts_no_robot() {
+  let (space, github, environment) = needs_review_on_github();
+  let (exit_code, output) = safe_push(&environment, &["auth", "--when-approved"]);
+  assert_eq!(exit_code, 0, "{output}");
+  assert_eq!(
+    (
+      output["pull_request"]["number"].clone(),
+      output["armed"]["scope"].clone(),
+      output["robot"].clone(),
+      output["started_via"].clone()
+    ),
+    (json!(7), json!("any"), Value::Null, Value::Null)
+  );
+  assert_eq!(space.fake.starts.lock().unwrap().len(), 0);
+  let created = github.requests_to("POST", "/repos/acme/monorepo/pulls")[0].json();
+  let body = created["body"].as_str().unwrap_or_default();
+  assert_eq!(
+    domain_types::pull_request::ArmScope::of_body(body),
+    Some(domain_types::pull_request::ArmScope::Any),
+    "{body}"
+  );
+  assert!(github.requests_to("POST", "/repos/acme/monorepo/issues/7/comments").is_empty(), "no comment starts it");
 }

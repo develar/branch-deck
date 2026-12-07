@@ -114,6 +114,7 @@ impl World {
       landing: self.landing.as_deref(),
       landing_pending: false,
       target_conflict: self.conflict.as_deref().map(|files| TargetConflictFact { commit: "c1", files }),
+      auto_groups: &[],
     };
     decide(&facts, land)
   }
@@ -361,6 +362,7 @@ fn a_whole_stack_pushes_its_stack_branch_only_once_the_sync_built_it() {
       landing: Some(&[]),
       landing_pending: false,
       target_conflict: None,
+      auto_groups: &[],
     };
     let mut land = land(PatronusPushMode::RebaseAutosquash);
     land.subject = Subject::whole_stack("auth");

@@ -23,8 +23,8 @@ use domain_types::branch_names::{BranchKind, baseline_on_remote, strip_branch_na
 use domain_types::error::{ApiError, ErrorCode};
 use domain_types::patronus::PatronusRobot;
 use domain_types::pull_request::{
-  ClosedShownReview, KnownMergedPullRequests, MergeMethod, MergedPullRequests, PullRequest, PullRequestAvailability, PullRequestBase, PullRequestState, PullRequestsResult,
-  Reviewer, ReviewerState, ShownReview,
+  ArmScope, ClosedShownReview, KnownMergedPullRequests, MergeMethod, MergedPullRequests, PullRequest, PullRequestAvailability, PullRequestBase, PullRequestState,
+  PullRequestsResult, Reviewer, ReviewerState, ShownReview,
 };
 use domain_types::session::{FactState, PullRequestsView};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -67,6 +67,11 @@ pub enum PullRequestWrite {
   AutoMerge {
     number: u32,
     method: Option<MergeMethod>,
+  },
+  /// Its body was marked Safe Push When Approved with `scope`, or the mark taken out (`None`)
+  Armed {
+    number: u32,
+    scope: Option<ArmScope>,
   },
   /// The shown review of `branch` as an open left it, or gone (`None`: closed)
   Shown {
@@ -344,7 +349,8 @@ impl PullRequestsFact {
       | PullRequestWrite::Closed { number }
       | PullRequestWrite::ReviewersRequested { number, .. }
       | PullRequestWrite::Merged { number }
-      | PullRequestWrite::AutoMerge { number, .. } => self.subject_of(*number),
+      | PullRequestWrite::AutoMerge { number, .. }
+      | PullRequestWrite::Armed { number, .. } => self.subject_of(*number),
       PullRequestWrite::Shown { .. } => None,
     };
     let Some(subject) = subject else {
@@ -384,6 +390,11 @@ impl PullRequestsFact {
       PullRequestWrite::AutoMerge { method, .. } => {
         if let Some(pull_request) = map.get_mut(&name) {
           pull_request.auto_merge = method;
+        }
+      }
+      PullRequestWrite::Armed { scope, .. } => {
+        if let Some(pull_request) = map.get_mut(&name) {
+          pull_request.armed = scope;
         }
       }
       PullRequestWrite::Shown { .. } => {}

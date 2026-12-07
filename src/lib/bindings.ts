@@ -566,7 +566,14 @@ export type ActionId = "safe-push" | "safe-push-with-profile" | "dry-run" | "che
  */
 "merge-pull-request" | 
 /**  The auto-merge of its pull request disabled (`Intent::DisableAutoMerge`) */
-"cancel-auto-merge" | "review-changes" | "open-pull-request" | "request-review" | "retarget-pull-request" | 
+"cancel-auto-merge" | 
+/**
+ *  Its pull request opened (or the open one taken) and marked, so a new approval of its head starts the Safe Push
+ *  (`Land::when_approved`): the step of the groups the user named, else the opt-in of "⋯"
+ */
+"safe-push-when-approved" | 
+/**  The mark Safe Push When Approved off its pull request (`Intent::DisarmPullRequest`) */
+"cancel-safe-push-when-approved" | "review-changes" | "open-pull-request" | "request-review" | "retarget-pull-request" | 
 /**
  *  The stack of GitHub of a layer linked as its chain is (`Intent::LinkStack`): an old pull request into the target
  *  joins it, one outside it is linked
@@ -946,6 +953,16 @@ export type ArchivedSection = {
 	 */
 	unchecked: string[],
 };
+
+/**  Whose approvals start an armed Safe Push (`PullRequest::armed`, `Land::when_approved`) */
+export type ArmScope = 
+/**
+ *  Only while every group whose approval is missing is one the user named (`branchdeck.autoSafePushGroups`): a change
+ *  that grows into the files of another team holds it
+ */
+"own" | 
+/**  Whoever the approvals are missing of: the user opted in for this pull request (⋯ › Safe Push When Approved) */
+"any";
 
 /**  The sign-ins of the app's accounts and where their tokens come from */
 export type AuthStatus = {
@@ -4334,6 +4351,11 @@ export type Intent =
  */
 ({ kind: "disableAutoMerge"; number: number }) & { allowUnapproved?: never; body?: never; bottom?: never; branch?: never; comment?: never; commit?: never; epoch?: never; expected?: never; fetch?: never; keep?: never; key?: never; landing?: never; layers?: never; op?: never; pushFirst?: never; reviewers?: never; robotId?: never; source?: never; state?: never; subject?: never; thenLand?: never; top?: never; verdict?: never } | 
 /**
+ *  The mark Safe Push When Approved leaves the open pull request `number` (Cancel Safe Push When Approved): its
+ *  approval starts nothing by itself any more
+ */
+({ kind: "disarmPullRequest"; number: number }) & { allowUnapproved?: never; body?: never; bottom?: never; branch?: never; comment?: never; commit?: never; epoch?: never; expected?: never; fetch?: never; keep?: never; key?: never; landing?: never; layers?: never; op?: never; pushFirst?: never; reviewers?: never; robotId?: never; source?: never; state?: never; subject?: never; thenLand?: never; top?: never; verdict?: never } | 
+/**
  *  The draft shown review of `branch` is opened once the Safe Push that landed the branch merged
  *  (`operations::shown`): its head goes to the commit the robot landed (its base to the fork point of it), it is marked
  *  ready for review, and the reviewers its text records are asked. `reviewers`, those the user adds (Request Review…
@@ -4604,6 +4626,18 @@ export type Land = {
 	 *  landing"): its draft is opened before the start, and its reviewers are asked once the robot merged
 	 */
 	requestReview?: ShowRequest | null,
+	/**
+	 *  Safe Push When Approved: instead of the start, the work is pushed, the pull request of the subject opened (or the
+	 *  open one taken) and marked with `scope`, so the app starts the Safe Push once a new approval of its head arrives
+	 *  (`domain_policy::armed`); approved already, it starts now
+	 */
+	whenApproved?: ArmScope | null,
+	/**
+	 *  The start of an armed Safe Push by the approval of its pull request (`operations::armed`): it lands the pull
+	 *  request as it was approved, so no push of a remote branch that is on an older baseline (a push dismisses the
+	 *  approval, and the robot rebases anyway)
+	 */
+	byApproval?: boolean,
 };
 
 /**  What a start does and what stands in its way, as `domain_policy::land::decide` answers it over the facts it has */
@@ -5102,6 +5136,11 @@ export type LandingRemote = {
 	 *  for a local baseline
 	 */
 	remote?: string | null,
+	/**
+	 *  `branchdeck.autoSafePushGroups`: the code-owner groups whose approval starts a Safe Push by itself (Safe Push When
+	 *  Approved), as the user named them; empty by default, so nothing starts by itself
+	 */
+	autoSafePushGroups?: string[],
 };
 
 /**  The route of a repository into master, each with its gate (`domain_policy::landing_route::route`) */
@@ -6139,7 +6178,7 @@ export type OperationHolder = {
 export type OperationId = string;
 
 /**  What an operation does, by the family of its intent (`Intent`), for the words of its holder */
-export type OperationKind = "safe_push" | "dry_run" | "push" | "restart_robot" | "cancel_robot" | "retarget" | "create_pull_request" | "link_stack" | "request_review" | "close_pull_request" | "disable_auto_merge" | "close_landed_pull_requests" | "open_shown_review" | "extend_shown_review" | "close_shown_review" | "delete_closed_shown_review" | "mark_shown_review" | "submit_review" | "approve_stack" | "set_issue_state" | "forget_start" | "rewrite" | "fetch_baseline" | "update_project" | "dismiss_landed" | "fetch_review" | "pick";
+export type OperationKind = "safe_push" | "dry_run" | "push" | "restart_robot" | "cancel_robot" | "retarget" | "create_pull_request" | "link_stack" | "request_review" | "close_pull_request" | "disable_auto_merge" | "disarm_pull_request" | "close_landed_pull_requests" | "open_shown_review" | "extend_shown_review" | "close_shown_review" | "delete_closed_shown_review" | "mark_shown_review" | "submit_review" | "approve_stack" | "set_issue_state" | "forget_start" | "rewrite" | "fetch_baseline" | "update_project" | "dismiss_landed" | "fetch_review" | "pick";
 
 /**  What an operation answered besides the status of each effect, by its family (the contract's `Outcome.result`) */
 export type OperationResult = 
@@ -6881,6 +6920,13 @@ export type PlannedEffect =
 /**  The auto-merge of the open pull request `number` is disabled (`Intent::DisableAutoMerge`) */
 { kind: "disableAutoMerge"; number: number } | 
 /**
+ *  The pull request of the subject (`number`, else the one `CreatePullRequest` opened) is marked Safe Push When
+ *  Approved with `scope` (`Land::when_approved`): the mark of its body (`domain_policy::armed::with_arm`)
+ */
+{ kind: "armPullRequest"; number?: number | null; scope: ArmScope } | 
+/**  The mark Safe Push When Approved leaves the body of the open pull request `number` (`Intent::DisarmPullRequest`) */
+{ kind: "disarmPullRequest"; number: number } | 
+/**
  *  The branches of the shown review of `branch` go to `tip` and to its fork point on the target in one atomic push
  *  (`{prefix}/review/<branch>/head` and `/base`), each leased on what the remote has (`sync_core::review_head`)
  */
@@ -7123,6 +7169,17 @@ export type PullRequest = {
 	 *  where GitHub's schema has no stacks ([Stacks of GitHub](../../../docs/design/github-stacks.md))
 	 */
 	stack?: PullRequestStackEntry | null,
+	/**
+	 *  Safe Push When Approved: its body holds the mark of an armed start (`domain_policy::armed::arm_mark`), so a new
+	 *  approval of its head starts the Safe Push (openspec/specs/branch/patronus/spec.md, "Safe Push When Approved");
+	 *  absent of one without it, and of a pull request of someone else
+	 */
+	armed?: ArmScope | null,
+	/**
+	 *  When the newest approval of its head by someone other than its author was submitted, Unix seconds: GitHub
+	 *  dismisses an approval of an older head, a review of another commit counts for nothing; absent without one
+	 */
+	approvedAt?: number | null,
 };
 
 /**  Whether pull requests can be listed for the repository */
@@ -7182,7 +7239,9 @@ export type PullRequestField = "base" | "reviewers" |
 /**  A review of the user */
 "review" | 
 /**  Its auto-merge: enabled or disabled */
-"autoMerge";
+"autoMerge" | 
+/**  The mark Safe Push When Approved of its body */
+"mark";
 
 /**  What a review of the user says */
 export type PullRequestReviewEvent = "approve" | 
@@ -8130,6 +8189,8 @@ export type RepositoryConfig = {
 	branchPrefix: ConfigSetting<string | null>,
 	/**  `branchdeck.pushSizeLimit` as written (`50M`, `0`, `off`); unset is `DEFAULT_PUSH_SIZE_LIMIT` (Settings → Landing) */
 	pushSizeLimit: ConfigSetting<string | null>,
+	/**  `branchdeck.autoSafePushGroups` as written, the groups comma-separated; unset is none (Settings → Landing) */
+	autoSafePushGroups: ConfigSetting<string | null>,
 	/**  `branchdeck.resolveByWords`, on by default */
 	resolveByWords: ConfigSetting<boolean>,
 	/**
@@ -8174,7 +8235,7 @@ export type RepositoryConfig = {
 };
 
 /**  A write of one key to the local config; `None` unsets it there (the global value or the default applies again) */
-export type RepositoryConfigChange = { key: "symbols"; value?: SymbolMode | null } | { key: "githubRepository"; value?: string | null } | { key: "branchPrefix"; value?: string | null } | { key: "pushSizeLimit"; value?: string | null } | { key: "resolveByWords"; value?: boolean | null } | { key: "landing"; value?: LandingSetting | null } | { key: "agentLease"; value?: boolean | null } | { key: "agentSubjectBranch"; value?: boolean | null } | { key: "agentPullRequest"; value?: boolean | null } | { key: "reviewExperimental"; value?: boolean | null };
+export type RepositoryConfigChange = { key: "symbols"; value?: SymbolMode | null } | { key: "githubRepository"; value?: string | null } | { key: "branchPrefix"; value?: string | null } | { key: "pushSizeLimit"; value?: string | null } | { key: "autoSafePushGroups"; value?: string | null } | { key: "resolveByWords"; value?: boolean | null } | { key: "landing"; value?: LandingSetting | null } | { key: "agentLease"; value?: boolean | null } | { key: "agentSubjectBranch"; value?: boolean | null } | { key: "agentPullRequest"; value?: boolean | null } | { key: "reviewExperimental"; value?: boolean | null };
 
 /**  The journal of the repository of one or more recent projects (the worktrees of one repository share it) */
 export type RepositoryJournal = {
@@ -10623,6 +10684,18 @@ export type StepKind =
 /**  Row 11: "Safe Push" (also row 2 where Patronus can't restart, row 3 approved outside the robot's pull request) */
 { kind: "safePush" } | 
 /**
+ *  Row 7″: "Safe Push" pushes the work, opens the pull request (`number` the open one, else `None`: it opens one) and
+ *  marks it, so a new approval of its head starts the Safe Push; `groups` the groups whose approval is missing, all of
+ *  them the user's (`branchdeck.autoSafePushGroups`)
+ */
+{ kind: "safePushWhenApproved"; number: number | null; groups: string[] } | 
+/**
+ *  Row 10″: the open pull request `number` is marked Safe Push When Approved: the Safe Push starts by itself once a new
+ *  approval of its head arrives; `groups` the groups whose approval is missing as Patronus named them (empty while it
+ *  doesn't say); `approved` a new approval arrived, the start runs or waits for what holds it
+ */
+{ kind: "startsWhenApproved"; number: number; groups: string[]; approved: boolean } | 
+/**
  *  Row 11′: a Safe Push could start, but the running robot `robot` lands a part of what it lands (`reason`, a
  *  `Reason::Ancestor`): the start lands after it ("Lands after auth"), or starts beside it once the user keeps it
  *  running (`Confirmation::KeepsRobotRunning`); its start is `NextStep::safe_push`
@@ -10672,7 +10745,18 @@ export type StepRetarget = {
  *  The row of the table that decided the step (openspec/specs/branch/next-step/spec.md, "The table"); `NoSlot` a repository that
  *  is off Patronus, which has no slot
  */
-export type StepRow = "noSlot" | "0" | "1" | "1′" | "1″" | "2" | "3" | "5" | "5′" | "6" | "7" | "8" | "9" | "10" | "8′" | "10′" | "11" | 
+export type StepRow = "noSlot" | "0" | "1" | "1′" | "1″" | "2" | "3" | "5" | "5′" | "6" | "7" | 
+/**
+ *  Rows 7, 10′ and 11 where every group whose approval is missing is one the user named
+ *  (`branchdeck.autoSafePushGroups`) and no new approval of the head arrived: "Safe Push" opens the pull request (or
+ *  takes the open one) and starts once it is approved (Safe Push When Approved)
+ */
+"7″" | "8" | "9" | "10" | "8′" | "10′" | 
+/**
+ *  The open pull request is marked Safe Push When Approved: the wait for a new approval of its head, which starts the
+ *  Safe Push by itself
+ */
+"10″" | "11" | 
 /**
  *  Row 11 while a running Safe Push lands a part of what its start lands (an ancestor; of a whole stack a branch of
  *  it): "Lands after auth", the Safe Push starts beside it once the user keeps it running

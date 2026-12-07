@@ -232,6 +232,10 @@ pub struct LandingRequest {
   /// `owner/name`: `origin` pushes to `git@github.com:<owner/name>.git`, every push reaching the remote all the same
   #[serde(default)]
   git_hub: Option<String>,
+  /// `branchdeck.autoSafePushGroups` of the repository's own config, when given: the groups whose approval starts a Safe
+  /// Push by itself
+  #[serde(default)]
+  auto_safe_push_groups: Option<String>,
 }
 
 /// Names the route of the repository as `git config --local` in a terminal does: no command of the app knows of it until
@@ -248,6 +252,9 @@ pub async fn set_landing(Path(id): Path<String>, State(state): State<Arc<AppStat
     }
     if let Some(repository) = &request.git_hub {
       push_to_github(&path, repository)?;
+    }
+    if let Some(groups) = &request.auto_safe_push_groups {
+      drop(git.execute_command(&["config", "--local", "branchdeck.autoSafePushGroups", groups], dir)?);
     }
     Ok(())
   })

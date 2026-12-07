@@ -39,6 +39,7 @@
 //! merged into another branch than the target, `MergedIntoBranch`), 5 and 5′ a pull request into another base,
 //! `merge` "Merge #7" or "Auto-Merge #7", `merge′` its auto-merge enabled, `merge″` what holds the merge back.
 
+use crate::armed::{approval_is_new, arms_by_default, missing_groups};
 use crate::facts::RemoteBranch;
 use crate::github_stack::layers_below;
 use crate::holds::{is_active, is_pushing};
@@ -292,6 +293,8 @@ pub struct StepFacts<'a> {
   /// Of a branch of a stack that forks whose root's row hosts its whole stack: that unit, whose edges the row of its
   /// root shows (`StepKind::WithStack`); `None` otherwise
   pub unit: Option<StackUnit<'a>>,
+  /// The code-owner groups whose approval starts a Safe Push by itself (`branchdeck.autoSafePushGroups`): row 7″
+  pub auto_groups: &'a [String],
 }
 
 /// The whole stack a branch of it lands inside, one unit of the landing plan whose root's row hosts it
@@ -996,6 +999,10 @@ impl Rows<'_, '_> {
           };
         }
         Chip::NeedsReview => {
+          // the mark of its pull request starts it again once a new approval of its head arrives
+          if let Some(step) = self.armed() {
+            return step;
+          }
           if self.unanswered() {
             return pending(StepFact::Readiness, self.general.clone(), self.dry_run.clone());
           }
@@ -1044,6 +1051,20 @@ impl Rows<'_, '_> {
       if open.pull_request.is_draft {
         return self.step(StepRow::Six, StepKind::Draft { number }, true);
       }
+      // row 10″: marked Safe Push When Approved, the wait for a new approval of its head; changes requested stay the
+      // user's fix
+      if changes_requested_by(open.pull_request).is_empty()
+        && let Some(step) = self.armed()
+      {
+        return step;
+      }
+      // row 7″: Patronus can't judge the approvals, every missing group is the user's, nobody approved the head since
+      // the last Safe Push: Safe Push marks the pull request
+      if self.unjudged()
+        && let Some(step) = self.arms(Some(open.pull_request))
+      {
+        return step;
+      }
       // rows 8′ and 10′: Patronus can't judge the approvals, GitHub tells what the pull request waits for; the start
       // stays possible, it checks them
       if self.unjudged()
@@ -1078,8 +1099,60 @@ impl Rows<'_, '_> {
     (!reviewers.is_empty()).then(|| self.step(StepRow::TenPrime, StepKind::AwaitingUnjudged { number, reviewers }, false))
   }
 
+  /// The groups whose approval is missing as the answer of Patronus names them, of a `missing` answer its groups
+  fn missing_names(&self) -> Option<Vec<String>> {
+    if let Some(ReviewReadiness::Missing { groups, .. }) = &self.readiness {
+      return Some(groups.iter().map(|group| group.name.clone()).collect());
+    }
+    let requirement = self.facts.readiness.and_then(|fact| fact.value.as_ref()).and_then(|answer| answer.requirement.as_ref());
+    missing_groups(requirement)
+  }
+
+  /// When the last Safe Push of the subject started, of the robot its row shows
+  fn last_safe_push(&self) -> Option<u32> {
+    self
+      .facts
+      .robot
+      .map(|robot| robot.robot)
+      .filter(|robot| robot.push_mode != PatronusPushMode::DryRun)
+      .map(|robot| robot.start_time)
+  }
+
+  /// Row 10″ of a pull request marked Safe Push When Approved, the wait for a new approval of its head; `None` of
+  /// one without the mark. The start stays the user's too, the approval starts it by itself
+  fn armed(&self) -> Option<NextStep> {
+    let open = self.open?;
+    open.pull_request.armed?;
+    let kind = StepKind::StartsWhenApproved {
+      number: open.pull_request.number,
+      groups: self.missing_names().unwrap_or_default(),
+      approved: approval_is_new(open.pull_request, self.last_safe_push()),
+    };
+    Some(self.judged(self.step(StepRow::TenDoublePrime, kind, false)))
+  }
+
+  /// Row 7″: every group whose approval is missing is one the user named, and no approval of the head since the last
+  /// Safe Push: Safe Push marks the pull request (`open`, else the one it opens); `None` otherwise
+  fn arms(&self, open: Option<&PullRequest>) -> Option<NextStep> {
+    let groups = self.missing_names()?;
+    if !arms_by_default(Some(&groups), self.facts.auto_groups) || open.is_some_and(|open| approval_is_new(open, self.last_safe_push())) {
+      return None;
+    }
+    let kind = StepKind::SafePushWhenApproved {
+      number: open.map(|open| open.number),
+      groups,
+    };
+    Some(self.judged(self.step(StepRow::SevenDoublePrime, kind, false)))
+  }
+
   /// Rows 7 to 10: the approvals that count are missing, where they can come from
   fn missing(&self, groups: &[MissingReviewGroup], reason: MissingApprovalsReason) -> NextStep {
+    if let Some(step) = self
+      .arms(self.open.map(|open| open.pull_request))
+      .filter(|_| groups.iter().all(|group| group.changes_requested_by.is_empty()))
+    {
+      return step;
+    }
     let Some(open) = self.open else {
       // row 7: a start through the API counts no approval; the pull request of the whole stack collects the approvals
       // of its own Safe Push only

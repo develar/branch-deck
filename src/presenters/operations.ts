@@ -66,6 +66,8 @@ function runningWords(intent: Intent, resources: readonly Resource[] = []): read
       return [`Closing #${intent.number}`, `a close of #${intent.number}`]
     case "disableAutoMerge":
       return [`Canceling the auto-merge of #${intent.number}`, `a cancel of the auto-merge of #${intent.number}`]
+    case "disarmPullRequest":
+      return [`Canceling Safe Push When Approved of #${intent.number}`, `a cancel of Safe Push When Approved of #${intent.number}`]
     case "closeLandedPullRequests":
       return intent.landing.by === "robot"
         ? [`Closing the pull requests robot ${intent.landing.robotId} landed`, `the close of the pull requests robot ${intent.landing.robotId} landed`]

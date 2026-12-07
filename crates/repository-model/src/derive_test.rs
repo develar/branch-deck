@@ -698,6 +698,8 @@ fn the_view_decides_the_default_starts_of_each_branch_and_a_read_answers_another
     allow: LandingAllowances::default(),
     anyway: None,
     request_review: None,
+    when_approved: None,
+    by_approval: false,
   };
   let (decision, profiles) = land_decision(&sources, &land).unwrap();
   assert_eq!(decision.start_route(), Some(&StartRoute::Api { profile: None }));

@@ -179,6 +179,7 @@ fn asked(intent: &Intent) -> (String, &'static str) {
     Intent::RequestReview { subject, .. } => (format!("the review request of {}", subject.words()), "request the review again"),
     Intent::ClosePullRequest { number, .. } => (format!("the close of pull request #{number}"), "close it again"),
     Intent::DisableAutoMerge { number } => (format!("the cancel of the auto-merge of pull request #{number}"), "cancel it again"),
+    Intent::DisarmPullRequest { number } => (format!("the cancel of Safe Push When Approved of pull request #{number}"), "cancel it again"),
     Intent::CloseLandedPullRequests { .. } => ("the closes of the landed pull requests".to_string(), "close them again"),
     Intent::OpenShownReview { branch, .. } => (format!("the open of the shown review of {branch}"), "open it again"),
     Intent::ExtendShownReview { branch } => (format!("the extend of the shown review of {branch}"), "extend it again"),

@@ -11,6 +11,7 @@ use crate::pull_request_text::{AncestorText, CommitText, PullRequestTextInput, i
 use crate::pull_request_writes::{request_reviews, unique_logins};
 use crate::pull_requests::{GitHubWriteError, visible_data};
 use anyhow::{Result, anyhow, bail};
+use domain_policy::armed::arm_of;
 use domain_policy::shown::listed_title;
 use domain_types::pull_request::{CreatedPullRequest, GitHubUser, NewPullRequest, PullRequest, PullRequestState, Reviewer, ReviewerState};
 use git_executor::git_command_executor::GitCommandExecutor;
@@ -511,6 +512,8 @@ fn to_pull_request(gh: GhCreatedPullRequest, requested: Vec<String>) -> PullRequ
     merge_state: None,
     auto_merge: None,
     stack: None,
+    armed: gh.body.as_deref().and_then(arm_of),
+    approved_at: None,
   }
 }
 
@@ -575,6 +578,9 @@ struct GhCreatedPullRequest {
   #[serde(default)]
   requested_reviewers: Vec<GhUserLogin>,
   user: Option<GhUserLogin>,
+  /// Its text, whose mark says Safe Push When Approved (`domain_policy::armed::arm_of`)
+  #[serde(default)]
+  body: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]

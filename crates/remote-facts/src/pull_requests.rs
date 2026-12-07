@@ -9,8 +9,8 @@ use anyhow::Result;
 use domain_policy::shown::{has_shown_prefix, listed_title, shown_review};
 use domain_types::branch_names::{BranchKind, reviewed_branch, strip_branch_namespace};
 use domain_types::pull_request::{
-  ChecksState, ChecksSummary, ClosedShownReview, MergeMethod, MergeMethods, MergeStateStatus, MergedPullRequest, PullRequest, PullRequestAvailability, PullRequestStackEntry,
-  PullRequestState, PullRequestsResult, ReviewDecision, Reviewer, ReviewerState, ShownReview, ViewerPermission,
+  ArmScope, ChecksState, ChecksSummary, ClosedShownReview, MergeMethod, MergeMethods, MergeStateStatus, MergedPullRequest, PullRequest, PullRequestAvailability,
+  PullRequestStackEntry, PullRequestState, PullRequestsResult, ReviewDecision, Reviewer, ReviewerState, ShownReview, ViewerPermission,
 };
 use github::client::{GitHubError, GraphQlResponse};
 use github::service::{GitHubFailure, GitHubService, RequestKind};
@@ -54,7 +54,8 @@ fragment ListedPull on PullRequest {
     ... on CheckRun { name status conclusion }
     ... on StatusContext { context state }
   } } } } } }
-  latestReviews(first: 100) { nodes { author { login } state } }
+  latestReviews(first: 100) { nodes { author { login } state commit { oid } submittedAt } }
+  body
   reviewRequests(first: 100) { nodes { requestedReviewer {
     __typename
     ... on User { login }
@@ -387,7 +388,8 @@ pub(crate) struct GhPullRequest {
   /// Null outside a stack of GitHub; absent of a query that doesn't ask it
   stack: Option<GhStack>,
   stack_entry: Option<GhStackEntry>,
-  /// Of a shown review only (the `shown` search): the record of the reviewers it asks
+  /// Its text: of a shown review the record of the reviewers it asks, of a pull request of the user the mark Safe Push
+  /// When Approved (`domain_policy::armed`)
   #[serde(default)]
   body: Option<String>,
   /// Of a shown review: the branch its base names, null when the remote lacks it; `Unasked` of an answer that doesn't
@@ -529,6 +531,12 @@ enum GhCheck {
 pub(crate) struct GhReview {
   author: Option<GhLogin>,
   state: Option<String>,
+  /// The commit it reviewed; absent of a query that doesn't ask it
+  #[serde(default)]
+  commit: Option<GhTarget>,
+  /// When it was submitted (RFC 3339); absent of a query that doesn't ask it
+  #[serde(default, rename = "submittedAt")]
+  submitted_at: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -709,6 +717,9 @@ fn to_pull_request(gh: GhPullRequest) -> Option<PullRequest> {
     .flat_map(|contexts| contexts.nodes)
     .collect();
   let requests = Nodes::into_nodes(gh.review_requests).into_iter().filter_map(|node| node.requested_reviewer).collect();
+  let author = gh.author.and_then(|author| author.login);
+  let reviews = Nodes::into_nodes(gh.latest_reviews);
+  let approved_at = approved_at(&reviews, &gh.head_ref_oid, author.as_deref());
   // of a shown review without its prefix, which its badge says
   let title = listed_title(&gh.title, &gh.base_ref_name).to_owned();
   Some(PullRequest {
@@ -725,8 +736,8 @@ fn to_pull_request(gh: GhPullRequest) -> Option<PullRequest> {
     checks: summarize_checks(&checks),
     updated_at: gh.updated_at.as_deref().and_then(parse_rfc3339_timestamp).unwrap_or(0),
     closed_at: gh.closed_at.as_deref().and_then(parse_rfc3339_timestamp),
-    reviewers: collect_reviewers(Nodes::into_nodes(gh.latest_reviews), requests),
-    author: gh.author.and_then(|author| author.login),
+    reviewers: collect_reviewers(reviews, requests),
+    author,
     merge_state: gh.merge_state_status.as_deref().and_then(MergeStateStatus::parse),
     // an auto-merge of a method this version doesn't know merges all the same: a rebase is what it shows
     auto_merge: gh
@@ -740,7 +751,25 @@ fn to_pull_request(gh: GhPullRequest) -> Option<PullRequest> {
         position: entry.position?,
       })
     }),
+    armed: gh.body.as_deref().and_then(ArmScope::of_body),
+    approved_at,
   })
+}
+
+/// When the newest approval of the commit `head` by someone other than `author` was submitted, of the latest review of
+/// each reviewer (`latestReviews`): a review of another commit, which GitHub didn't dismiss, approved what the pull
+/// request no longer shows
+fn approved_at(reviews: &[GhReview], head: &str, author: Option<&str>) -> Option<u32> {
+  reviews
+    .iter()
+    .filter(|review| review.state.as_deref() == Some("APPROVED"))
+    .filter(|review| review.commit.as_ref().and_then(|commit| commit.oid.as_deref()) == Some(head))
+    .filter(|review| {
+      let login = review.author.as_ref().and_then(|author| author.login.as_deref());
+      login.is_some_and(|login| author.is_none_or(|author| !author.eq_ignore_ascii_case(login)))
+    })
+    .filter_map(|review| review.submitted_at.as_deref().and_then(parse_rfc3339_timestamp))
+    .max()
 }
 
 /// GitHub's `reviewDecision`; None for none or an empty one

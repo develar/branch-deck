@@ -10,13 +10,14 @@
 //! (`pulls/<n>/merge-async`), in the REST API version that has them (`STACKS_API_VERSION`,
 //! docs/design/github-stacks.md). The other writes are the
 //! `/patronus` comment (`patronus_command.rs`), the records in the body of a shown review and the comment of a fix it
-//! can't take (`record_shown_review`, `comment_once`), whose merge of a reviewed pull request checks its head first
+//! can't take (`record_shown_review`, `comment_once`), the mark Safe Push When Approved of a body (`mark_when_approved`), whose merge of a reviewed pull request checks its head first
 //! (`read_pull_request_head`), and a new pull request (`pull_request_create.rs`).
 
 use crate::pull_requests::{GitHubWriteError, visible_data};
+use domain_policy::armed::with_arm;
 use domain_policy::shown::{has_shown_prefix, shown_title, with_record};
 
-use domain_types::pull_request::{AsyncMerge, AsyncMergeStatus, MergeMethod, PullRequestReviewEvent, PullRequestStack, RefusedReviewer, RequestedReviewers};
+use domain_types::pull_request::{ArmScope, AsyncMerge, AsyncMergeStatus, MergeMethod, PullRequestReviewEvent, PullRequestStack, RefusedReviewer, RequestedReviewers};
 use git_ops::revs::is_object_id;
 use github::client::{GitHubClient, GitHubError, STACKS_API_VERSION, WriteMethod};
 use github::service::{GitHubService, RequestKind};
@@ -79,21 +80,37 @@ pub async fn record_shown_review(
   landed: &[String],
   reviewed_in: Option<u32>,
 ) -> Result<bool, GitHubWriteError> {
+  rewrite_text(github, repository_path, repository, number, |pull_request| {
+    let body = pull_request.body.clone().unwrap_or_default();
+    let recorded = with_record(&body, reviewers, landed, reviewed_in);
+    let mut write = serde_json::Map::new();
+    if recorded != body {
+      write.insert("body".to_owned(), recorded.into());
+    }
+    if let Some(title) = pull_request.title.as_deref().filter(|title| !has_shown_prefix(title)) {
+      write.insert("title".to_owned(), shown_title(title).into());
+    }
+    write
+  })
+  .await
+}
+
+/// The text of pull request `number` as `rewrite` changes what GitHub has now: one `GET pulls/<n>`, then one `PATCH` of
+/// the fields it returns, only when it returns any; whether it wrote
+async fn rewrite_text(
+  github: &GitHubService,
+  repository_path: &str,
+  repository: &GitHubRepository,
+  number: u32,
+  rewrite: impl Fn(&GhPullRequestBody) -> serde_json::Map<String, serde_json::Value> + Send + Sync,
+) -> Result<bool, GitHubWriteError> {
   let number_segment = number.to_string();
   let path = ["repos", repository.owner.as_str(), repository.name.as_str(), "pulls", number_segment.as_str()];
-  let path = &path;
+  let (path, rewrite) = (&path, &rewrite);
   github
     .ask(repository_path, &repository.full_name(), RequestKind::Single, |client, token| async move {
       let pull_request: GhPullRequestBody = client.get(&token, path, &[]).await?;
-      let body = pull_request.body.unwrap_or_default();
-      let recorded = with_record(&body, reviewers, landed, reviewed_in);
-      let mut write = serde_json::Map::new();
-      if recorded != body {
-        write.insert("body".to_owned(), recorded.into());
-      }
-      if let Some(title) = pull_request.title.filter(|title| !has_shown_prefix(title)) {
-        write.insert("title".to_owned(), shown_title(&title).into());
-      }
+      let write = rewrite(&pull_request);
       if write.is_empty() {
         return Ok(false);
       }
@@ -102,6 +119,29 @@ pub async fn record_shown_review(
     })
     .await
     .map_err(GitHubWriteError::from)
+}
+
+/// The mark Safe Push When Approved of the body of pull request `number` is `scope` (`None`: taken out), the rest of its
+/// text as GitHub has it now (`domain_policy::armed::with_arm`): one `GET pulls/<n>`, then one `PATCH` of the body only
+/// when it changes; whether it changed
+#[instrument(skip(github))]
+pub async fn mark_when_approved(
+  github: &GitHubService,
+  repository_path: &str,
+  repository: &GitHubRepository,
+  number: u32,
+  scope: Option<ArmScope>,
+) -> Result<bool, GitHubWriteError> {
+  rewrite_text(github, repository_path, repository, number, |pull_request| {
+    let body = pull_request.body.clone().unwrap_or_default();
+    let marked = with_arm(&body, scope);
+    let mut write = serde_json::Map::new();
+    if marked != body {
+      write.insert("body".to_owned(), marked.into());
+    }
+    write
+  })
+  .await
 }
 
 /// The text of a pull request of the REST API

@@ -61,6 +61,8 @@ pub(crate) struct Fixture {
   pub edges: Vec<LandingEdge>,
   /// The whole stack it lands inside, whose root's row hosts it: its root and its edges
   pub unit: Option<(String, Vec<LandingEdge>)>,
+  /// `branchdeck.autoSafePushGroups`
+  pub auto_groups: Vec<String>,
 }
 
 pub(crate) fn fresh<T>(value: T) -> Fact<T> {
@@ -134,6 +136,7 @@ impl Fixture {
       merge_methods: None,
       edges: Vec::new(),
       unit: None,
+      auto_groups: Vec::new(),
     }
   }
 
@@ -192,6 +195,7 @@ impl Fixture {
       lands: self.lands,
       listed: None,
       unit: self.unit.as_ref().map(|(root, edges)| StackUnit { root, edges }),
+      auto_groups: &self.auto_groups,
     }
   }
 
@@ -1773,4 +1777,138 @@ fn a_subject_the_view_does_not_know_waits_for_the_view_or_shows_its_failure() {
 /// A reason of a running Safe Push of another subject that lands the same commits (`land::start_beside`)
 const fn is_beside(reason: &Reason) -> bool {
   matches!(reason, Reason::Descendant { .. } | Reason::Ancestor { .. })
+}
+
+/// The answer of Patronus about the pull request of auth that it can't judge: approvals of `groups` are required
+fn unjudged_requiring(groups: &[&str]) -> Fact<SubjectReadiness> {
+  fresh(SubjectReadiness {
+    ask: ReviewReadinessBranch::starting_from("auth".to_string(), None, "t1".to_string(), None),
+    requirement: Some(domain_types::patronus::PatronusReviewRequirement {
+      required: true,
+      merge_request: None,
+      groups: groups
+        .iter()
+        .map(|name| domain_types::patronus::PatronusReviewerGroup {
+          name: (*name).to_string(),
+          reviewers: Vec::new(),
+          paths: Vec::new(),
+          branch_wide: false,
+          required_approvals: None,
+          collected_approvals: None,
+          approved: None,
+          self_approval_allowed: None,
+        })
+        .collect(),
+      skipped: false,
+    }),
+    readiness: ReviewReadiness::Unknown {
+      reason: UnknownReadinessReason::ApprovalsNotEvaluated,
+    },
+  })
+}
+
+/// Row 7″: where every missing group is one the user named (`branchdeck.autoSafePushGroups`), Safe Push marks the pull
+/// request (the one it opens, or the open one Patronus can't judge) instead of row 7 or 10′; a group the user didn't name,
+/// none named, or a new approval of the head since the last Safe Push leaves the rows as they were
+#[test]
+fn row_7_double_prime_safe_push_when_approved_for_the_groups_the_user_named() {
+  let air = || vec!["Air Plugin".to_string()];
+  let missing = Fixture::branch().with(|it| {
+    it.readiness = Some(answered(missing_approvals("Air Plugin", Some(1))));
+    it.auto_groups = air();
+  });
+  let step = missing.step();
+  assert_eq!(
+    (step.row, step.kind, step.safe_push, step.wait),
+    (
+      StepRow::SevenDoublePrime,
+      StepKind::SafePushWhenApproved {
+        number: None,
+        groups: vec!["Air Plugin".to_string()]
+      },
+      None,
+      false
+    )
+  );
+  // another team's approval is the user's call: row 7
+  assert_eq!(missing.clone().with(|it| it.auto_groups = Vec::new()).step().row, StepRow::Seven);
+  assert_eq!(
+    missing
+      .with(|it| it.readiness = Some(answered(missing_approvals("IJPL Code Platform", Some(1)))))
+      .step()
+      .row,
+    StepRow::Seven
+  );
+  // the open pull request Patronus can't judge is marked
+  let open = Fixture::branch().with(|it| {
+    it.pull_request = Some((pull_request("auth", 7), Some(PullRequestBase::Target)));
+    it.readiness = Some(unjudged_requiring(&["Air Plugin"]));
+    it.auto_groups = air();
+  });
+  assert_eq!(
+    open.step().kind,
+    StepKind::SafePushWhenApproved {
+      number: Some(7),
+      groups: vec!["Air Plugin".to_string()]
+    }
+  );
+  // approved since the last Safe Push: the Safe Push starts now
+  let approved = open.clone().with(|it| {
+    if let Some((pull_request, _)) = &mut it.pull_request {
+      pull_request.approved_at = Some(5);
+    }
+  });
+  assert_eq!(approved.step().row, StepRow::Eleven);
+  // Patronus requires another group too: rows as before
+  assert_ne!(
+    open.with(|it| it.readiness = Some(unjudged_requiring(&["Air Plugin", "IJPL Code Platform"]))).step().row,
+    StepRow::SevenDoublePrime
+  );
+}
+
+/// Row 10″: a pull request marked Safe Push When Approved waits for a new approval of its head, a state of the Status
+/// cell; a robot that failed for approvals waits for it too; changes requested stay the user's fix; the start stays
+/// possible
+#[test]
+fn row_10_double_prime_a_marked_pull_request_waits_for_a_new_approval_of_its_head() {
+  let mut marked = pull_request("auth", 7);
+  marked.armed = Some(domain_types::pull_request::ArmScope::Own);
+  let armed = Fixture::branch().with(|it| {
+    it.pull_request = Some((marked.clone(), Some(PullRequestBase::Target)));
+    it.readiness = Some(unjudged_requiring(&["Air Plugin"]));
+  });
+  let step = armed.step();
+  assert_eq!(
+    (step.row, step.kind.clone(), step.safe_push, step.wait),
+    (
+      StepRow::TenDoublePrime,
+      StepKind::StartsWhenApproved {
+        number: 7,
+        groups: vec!["Air Plugin".to_string()],
+        approved: false
+      },
+      None,
+      true
+    )
+  );
+  // a robot that failed for approvals Patronus didn't count waits for the next approval
+  let failed_for_review = armed.clone().with(failed(Some(true), true));
+  assert_eq!(failed_for_review.step().row, StepRow::TenDoublePrime);
+  let approved_again = failed_for_review.with(|it| {
+    if let Some((pull_request, _)) = &mut it.pull_request {
+      pull_request.approved_at = Some(5);
+    }
+  });
+  assert!(matches!(approved_again.step().kind, StepKind::StartsWhenApproved { approved: true, .. }));
+  // changes requested: the fix is the user's
+  let changes = armed.with(|it| {
+    if let Some((pull_request, _)) = &mut it.pull_request {
+      pull_request.reviewers = vec![Reviewer {
+        login: "lead".to_string(),
+        state: ReviewerState::ChangesRequested,
+        requested: false,
+      }];
+    }
+  });
+  assert_eq!(changes.step().row, StepRow::EightPrime);
 }

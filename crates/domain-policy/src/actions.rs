@@ -167,6 +167,20 @@ pub fn branch_actions(facts: &BranchFacts<'_>) -> Vec<ActionState> {
   if let Some(without_review) = step.without_review.as_ref().filter(|_| !facts.push_route) {
     offer(ActionId::SafePushWithoutReview, without_review.blocker.as_ref().map(of_step));
   }
+  // Safe Push When Approved: the opt-in of another team's approval where the step waits for it, and its cancel
+  let patronus_route = !facts.push_route && !facts.merge_route && !matches!(facts.patronus, PatronusAnswer::NotPatronus);
+  let armed = facts
+    .pull_request
+    .is_some_and(|pull_request| pull_request.state == PullRequestState::Open && pull_request.armed.is_some());
+  if patronus_route && facts.repository && !armed && arms_on_request(&step.kind) {
+    offer(
+      ActionId::SafePushWhenApproved,
+      step.safe_push.as_ref().filter(|blocker| !matches!(blocker, StepBlocker::Step)).map(of_step),
+    );
+  }
+  if armed {
+    offer(ActionId::CancelSafePushWhenApproved, None);
+  }
   // a review after landing opens with a Safe Push of Patronus, as a pull request of GitHub
   let shows = !facts.push_route && !facts.merge_route && !matches!(facts.patronus, PatronusAnswer::NotPatronus) && facts.repository;
   if shows {
@@ -378,7 +392,7 @@ pub fn on_cached_frame<'a>(table: bool, facts: impl IntoIterator<Item = &'a Fact
 /// The actions that write the remote: a push, a start (a robot's, a push into the target, a merge of the pull request
 /// and its auto-merge), a restart or a cancel of a robot, a pull request, its base and its close, a review request, a
 /// review
-const REMOTE: [ActionId; 29] = [
+const REMOTE: [ActionId; 31] = [
   ActionId::SafePush,
   ActionId::SafePushWithProfile,
   ActionId::DryRun,
@@ -389,6 +403,8 @@ const REMOTE: [ActionId; 29] = [
   ActionId::PushToBaseline,
   ActionId::MergePullRequest,
   ActionId::CancelAutoMerge,
+  ActionId::SafePushWhenApproved,
+  ActionId::CancelSafePushWhenApproved,
   ActionId::RequestReview,
   ActionId::RetargetPullRequest,
   ActionId::CreatePullRequest,
@@ -628,6 +644,15 @@ pub struct StackFacts<'a> {
   pub merge_route: bool,
   /// Its remote actions read a frame nobody checked yet (`on_cached_frame`)
   pub cached: bool,
+}
+
+/// A step that waits for approvals another team gives, which Safe Push When Approved may wait for instead of the user
+/// (the opt-in of "⋯"): no pull request yet, the requests of the reviewers, the wait for them
+const fn arms_on_request(kind: &StepKind) -> bool {
+  matches!(
+    kind,
+    StepKind::CreatePullRequest { stack: None, .. } | StepKind::RequestReview { .. } | StepKind::Awaiting { .. } | StepKind::AwaitingUnjudged { .. }
+  )
 }
 
 /// The merge of the pull request of a subject on the merge route, and Cancel Auto-Merge while its auto-merge is enabled
@@ -1038,6 +1063,7 @@ fn needs(id: ActionId, of: Of<'_>) -> Vec<Resource> {
     (Of::Branch { pushes, .. }, ActionId::Push | ActionId::PushWithChildren) => pushes.map(|name| Resource::Ref { name: name.to_owned() }).into_iter().collect(),
     (Of::Branch { pull_request, .. }, ActionId::RetargetPullRequest) => field(pull_request, PullRequestField::Base),
     (Of::Branch { pull_request, .. } | Of::WholeStack { pull_request, .. }, ActionId::CancelAutoMerge) => field(pull_request, PullRequestField::AutoMerge),
+    (Of::Branch { pull_request, .. }, ActionId::CancelSafePushWhenApproved) => field(pull_request, PullRequestField::Mark),
     (Of::Branch { pull_request, .. } | Of::WholeStack { pull_request, .. }, ActionId::RequestReview) => field(pull_request, PullRequestField::Reviewers),
     (Of::WholeStack { pull_request, .. }, ActionId::CloseStackPullRequest) => field(pull_request, PullRequestField::State),
     (Of::Robot { id: robot }, ActionId::RestartRobot | ActionId::PushAndRestartRobot | ActionId::CancelRobot) => vec![Resource::Robot { id: robot.to_owned() }],
@@ -1057,7 +1083,10 @@ fn is_own(id: ActionId, of: Of<'_>, intent: &Intent) -> bool {
       (ActionId::DryRun, Intent::Land(land)) => land.mode == PatronusPushMode::DryRun && is_branch(&land.subject, name),
       (ActionId::Push, Intent::Push(push)) => is_branch(&push.subject, name) && matches!(push.scope, PushScope::Alone | PushScope::WithAncestors | PushScope::UpTo { .. }),
       (ActionId::PushWithChildren, Intent::Push(push)) => is_branch(&push.subject, name) && push.scope == PushScope::WithChildren,
-      (ActionId::RetargetPullRequest, Intent::Retarget { number }) | (ActionId::CancelAutoMerge, Intent::DisableAutoMerge { number }) => pull_request == Some(*number),
+      (ActionId::RetargetPullRequest, Intent::Retarget { number })
+      | (ActionId::CancelAutoMerge, Intent::DisableAutoMerge { number })
+      | (ActionId::CancelSafePushWhenApproved, Intent::DisarmPullRequest { number }) => pull_request == Some(*number),
+      (ActionId::SafePushWhenApproved, Intent::Land(land)) => land.when_approved.is_some() && is_branch(&land.subject, name),
       (ActionId::RequestReview, Intent::RequestReview { subject, .. }) => is_branch(subject, name),
       (ActionId::CreatePullRequest, Intent::CreatePullRequest(create)) => is_branch(&create.subject, name),
       (ActionId::LinkGithubStack, Intent::LinkStack { branch }) => branch == name,

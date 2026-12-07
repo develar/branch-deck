@@ -60,7 +60,74 @@ pub struct PullRequest {
   #[serde(default, skip_serializing_if = "Option::is_none")]
   #[cfg_attr(feature = "specta", specta(optional))]
   pub stack: Option<PullRequestStackEntry>,
+  /// Safe Push When Approved: its body holds the mark of an armed start (`domain_policy::armed::arm_mark`), so a new
+  /// approval of its head starts the Safe Push (openspec/specs/branch/patronus/spec.md, "Safe Push When Approved");
+  /// absent of one without it, and of a pull request of someone else
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  #[cfg_attr(feature = "specta", specta(optional))]
+  pub armed: Option<ArmScope>,
+  /// When the newest approval of its head by someone other than its author was submitted, Unix seconds: GitHub
+  /// dismisses an approval of an older head, a review of another commit counts for nothing; absent without one
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  #[cfg_attr(feature = "specta", specta(optional))]
+  pub approved_at: Option<u32>,
 }
+
+/// Whose approvals start an armed Safe Push (`PullRequest::armed`, `Land::when_approved`)
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub enum ArmScope {
+  /// Only while every group whose approval is missing is one the user named (`branchdeck.autoSafePushGroups`): a change
+  /// that grows into the files of another team holds it
+  Own,
+  /// Whoever the approvals are missing of: the user opted in for this pull request (⋯ › Safe Push When Approved)
+  Any,
+}
+
+impl ArmScope {
+  /// The word of the mark in the body of the pull request
+  #[must_use]
+  pub const fn word(self) -> &'static str {
+    match self {
+      Self::Own => "own",
+      Self::Any => "any",
+    }
+  }
+
+  /// The scope a word of the mark names; `None` for another word
+  #[must_use]
+  pub fn of_word(word: &str) -> Option<Self> {
+    match word {
+      "own" => Some(Self::Own),
+      "any" => Some(Self::Any),
+      _ => None,
+    }
+  }
+
+  /// The mark of the scope: the line the reviewers read, then the HTML comment Branch Deck reads
+  #[must_use]
+  pub fn mark(self) -> String {
+    format!("{ARM_LINE}\n{ARM_MARK} scope={} -->", self.word())
+  }
+
+  /// The scope the mark of `body` names; `None` without a mark, or of a mark of another word
+  #[must_use]
+  pub fn of_body(body: &str) -> Option<Self> {
+    let start = body.find(ARM_MARK)? + ARM_MARK.len();
+    let rest = &body[start..];
+    let end = rest.find("-->")?;
+    rest[..end]
+      .split(';')
+      .find_map(|part| part.trim().strip_prefix("scope=").and_then(|word| Self::of_word(word.trim())))
+  }
+}
+
+/// The start of the mark Safe Push When Approved in the body of a pull request, an HTML comment GitHub doesn't show
+pub const ARM_MARK: &str = "<!-- branch-deck: safe-push when approved;";
+
+/// The line of the mark Safe Push When Approved the reviewers read
+pub const ARM_LINE: &str = "Branch Deck starts Safe Push once this is approved.";
 
 /// A write that brings a stack of GitHub in line with the chain of its branches
 /// (`domain_policy::github_stack::stack_writes`), in the order GitHub requires: the unstacks, the retargets (GitHub refuses

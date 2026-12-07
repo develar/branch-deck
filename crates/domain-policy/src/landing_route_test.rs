@@ -23,6 +23,7 @@ fn on_github(setting: Option<LandingSetting>) -> LandingRemote {
     push_repository: Some(REPOSITORY.to_owned()),
     target: Some("master".to_owned()),
     remote: Some("origin".to_owned()),
+    auto_safe_push_groups: Vec::new(),
   }
 }
 
@@ -37,6 +38,7 @@ fn monorepo(setting: Option<LandingSetting>) -> LandingRemote {
     push_repository: None,
     target: Some("master".to_owned()),
     remote: Some("origin".to_owned()),
+    auto_safe_push_groups: Vec::new(),
   }
 }
 

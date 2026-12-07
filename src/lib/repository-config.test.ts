@@ -189,6 +189,7 @@ describe("newer", () => {
     githubRepository: text(null),
     branchPrefix: text(prefix),
     pushSizeLimit: text(null),
+    autoSafePushGroups: text(null),
     resolveByWords: setting({ value: resolveByWords, scope: "local", localSet: true }),
     landing: { value: null, scope: null, localSet: false, invalid: null, fallbackValue: null, fallbackScope: null },
     agentLease: setting({}),

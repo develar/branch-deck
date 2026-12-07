@@ -266,7 +266,7 @@ fn of_step(facts: &NodeFacts<'_>, decided: Option<&NextStep>) -> LandingNode {
     }),
   };
   let kind = match &step.kind {
-    StepKind::SafePush | StepKind::AfterAncestor { .. } | StepKind::Restart { .. } => return ready(facts),
+    StepKind::SafePush | StepKind::SafePushWhenApproved { .. } | StepKind::AfterAncestor { .. } | StepKind::Restart { .. } => return ready(facts),
     StepKind::PushToBaseline { .. } | StepKind::MergePullRequest { .. } => return push_ready(facts, step),
     StepKind::AutoMerging { .. } => LandingNodeKind::Landing,
     StepKind::MergeHeld { .. } => merge_held(&step),
@@ -293,6 +293,7 @@ fn of_step(facts: &NodeFacts<'_>, decided: Option<&NextStep>) -> LandingNode {
     | StepKind::AwaitingUnjudged { .. }
     | StepKind::AfterLanding { .. }
     | StepKind::WithStack { .. }
+    | StepKind::StartsWhenApproved { .. }
     | StepKind::Settled
     | StepKind::Hidden => LandingNodeKind::Waiting,
     // nobody knows yet whether it can land: never a node that a later answer turns into another

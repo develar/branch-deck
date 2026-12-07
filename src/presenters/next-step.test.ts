@@ -416,6 +416,23 @@ describe("the words of the next step", () => {
     expect(changes).toMatchObject({ kind: "changesRequested", tone: "destructive", safePushBlocker: null })
   })
 
+  it("row 7″: Safe Push opens or marks the pull request and starts once the groups the user named approve; 10″ is the wait for it", () => {
+    const opens = presentNextStep(testStep({ kind: "safePushWhenApproved", number: null, groups: ["Air Plugin"] }), testContext())
+    expect(opens.item).toMatchObject({
+      id: "safe-push",
+      label: "Safe Push",
+      disabled: false,
+      description: "Opens a pull request: the Safe Push starts by itself once Air Plugin approves",
+    })
+    const marks = presentNextStep(testStep({ kind: "safePushWhenApproved", number: 7, groups: ["Air Plugin", "Air Release"] }), testContext())
+    expect(marks.item?.description).toBe("Marks #7: the Safe Push starts by itself once Air Plugin and Air Release approve")
+    const waits = presentNextStep(testStep({ kind: "startsWhenApproved", number: 7, groups: ["Air Plugin"], approved: false }, { wait: true }), testContext())
+    expect(waits).toMatchObject({ kind: "awaiting", tone: "quiet", safePushBlocker: null })
+    expect(waits.wait?.label).toBe("Starts once Air Plugin approves")
+    const starting = presentNextStep(testStep({ kind: "startsWhenApproved", number: 7, groups: [], approved: true }, { wait: true }), testContext())
+    expect(starting.wait?.label).toBe("Starting Safe Push")
+  })
+
   it("row 11: Safe Push by the branches it lands, and what Patronus checks while GitHub lists no pull request", () => {
     const lone = presentNextStep(testStep({ kind: "safePush" }), testContext())
     expect(lone.item).toMatchObject({ id: "safe-push", label: "Safe Push", kbds: ["s"], disabled: false, description: "Lands auth into master once the checks pass" })

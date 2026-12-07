@@ -49,6 +49,7 @@ use crate::registry_file::{PendingStart, RecordHandle};
 use crate::robot_start::{ApiStart, CommentStart, Commented, NoRobot, RobotWait, follow_start_comment, patronus_failure, post_start_comment, start_through_api};
 use crate::shown::{ShownText, shown_pull_request};
 use crate::witness::{Witness, check, plan_changed, read_refs};
+use domain_policy::armed::with_arm;
 use domain_policy::github_stack::stack_writes;
 use domain_policy::holds::is_active;
 use domain_types::RemoteStatusUpdate;
@@ -60,7 +61,7 @@ use domain_types::operation::{
   StartComment, StartNote,
 };
 use domain_types::patronus::{PatronusCommandSubject, PatronusMergeRequest, PatronusPushMode, PatronusRobot};
-use domain_types::pull_request::{AsyncMergeStatus, CreatedPullRequest, MergeMethod, RequestedReviewers};
+use domain_types::pull_request::{ArmScope, AsyncMergeStatus, CreatedPullRequest, MergeMethod, RequestedReviewers};
 use domain_types::pull_request::{PullRequest, PullRequestState, StackWrite};
 use domain_types::reason::Reason;
 use domain_types::repository_view::HoldKind;
@@ -74,7 +75,8 @@ use patronus::service::PatronusService;
 use remote_facts::fact_sources::Read;
 use remote_facts::pull_request_create::{CreatePullRequestParams, MIRROR_WAIT, create_pull_request, wait_for_branch};
 use remote_facts::pull_request_writes::{
-  MergeWhen, MergeWrite, add_to_stack, create_stack, merge_async, merge_async_status, merge_pull_request, record_shown_review, request_pull_request_reviewers, unstack,
+  MergeWhen, MergeWrite, add_to_stack, create_stack, mark_when_approved, merge_async, merge_async_status, merge_pull_request, record_shown_review, request_pull_request_reviewers,
+  unstack,
 };
 use remote_facts::pull_requests::GitHubWriteError;
 use remote_facts::pull_requests::failure_message;
@@ -999,9 +1001,11 @@ impl<'a> Run<'a> {
           PlannedEffect::PushReview { branch, tip } => self.push_review(branch, tip).await,
           PlannedEffect::CreateShownReview { branch, reviewers, .. } => self.create_shown_review(branch, reviewers).await,
           PlannedEffect::RecordShown { number, reviewers, landed, .. } => self.record_shown(*number, reviewers, landed).await,
+          PlannedEffect::ArmPullRequest { number, scope } => self.arm(*number, *scope).await,
           // a close, a review, the state of an issue and a forget are operations of their own, never a step of a start
           PlannedEffect::ClosePullRequest { .. }
           | PlannedEffect::DisableAutoMerge { .. }
+          | PlannedEffect::DisarmPullRequest { .. }
           | PlannedEffect::SubmitReview { .. }
           | PlannedEffect::SetIssueState { .. }
           | PlannedEffect::ForgetStart { .. }
@@ -1694,6 +1698,17 @@ impl Run<'_> {
         reviewers: create.reviewers.clone(),
         assign_self: create.assign_self,
       },
+      // Safe Push When Approved: the host's text (`brd`'s flags), else of the commits of the subject against the target,
+      // as a layer's is (the app asks nothing: no dialog); nobody asked, the review bot reads it unasked
+      Intent::Land(_) if self.planned.plan.effects.iter().any(|effect| matches!(effect, PlannedEffect::ArmPullRequest { .. })) => {
+        match self.host.pull_request_text(self.pushed.as_ref()).await {
+          Ok(text) => text,
+          Err(_) => match self.armed_text().await {
+            Ok(text) => text,
+            Err(error) => return self.fail(error),
+          },
+        }
+      }
       _ => match self.host.pull_request_text(self.pushed.as_ref()).await {
         Ok(text) => text,
         Err(error) => return self.fail(error),
@@ -1703,6 +1718,18 @@ impl Run<'_> {
       base: base.map_or(text.base, str::to_owned),
       ..text
     };
+    // the mark of Safe Push When Approved goes into the text it opens with (`ArmPullRequest` of no number)
+    let mark = self.planned.plan.effects.iter().find_map(|effect| match effect {
+      PlannedEffect::ArmPullRequest { number: None, scope } => Some(*scope),
+      _ => None,
+    });
+    let text = match mark {
+      Some(scope) => PullRequestText {
+        body: with_arm(&text.body, Some(scope)),
+        ..text
+      },
+      None => text,
+    };
     let branch = self.planned.plan_subject_name().to_string();
     match self.open_pull_request(branch, text).await {
       Ok(created) => {
@@ -1710,6 +1737,46 @@ impl Run<'_> {
         EffectStatus::Done
       }
       Err(status) => status,
+    }
+  }
+
+  /// The text of the pull request Safe Push When Approved opens in the app: of the commits of the subject against the
+  /// target (`StartHost::layer_text`), assigned to the user, nobody asked
+  async fn armed_text(&self) -> Result<PullRequestText, ApiError> {
+    let head = self.planned.source_ref.trim_start_matches("refs/heads/").to_string();
+    let base = self.services.target.clone();
+    let (title, body) = self.host.layer_text(&self.services.repository_path, &head, &base).await?;
+    Ok(PullRequestText {
+      head,
+      base,
+      title,
+      body,
+      reviewers: Vec::new(),
+      assign_self: true,
+    })
+  }
+
+  /// The pull request of the subject (`number`, else the one the run opened, whose text has the mark already) is marked
+  /// Safe Push When Approved with `scope`: its body written, the mark into the session at once
+  async fn arm(&mut self, number: Option<u32>, scope: ArmScope) -> EffectStatus {
+    let Some(number) = number else {
+      return if self.created.is_some() {
+        EffectStatus::Done
+      } else {
+        self.fail(ApiError::internal("Safe Push When Approved marks no pull request: none was opened"))
+      };
+    };
+    let (github, repository) = match self.before_write().await {
+      Ok(github) => github,
+      Err(status) => return status,
+    };
+    match mark_when_approved(&github, &self.services.repository_path, &repository, number, Some(scope)).await {
+      Ok(_) => {
+        let write = PullRequestWrite::Armed { number, scope: Some(scope) };
+        self.version = self.host.write_pull_request(write).await.or(self.version);
+        EffectStatus::Done
+      }
+      Err(error) => self.fail(crate::robot_start::github_failure(error)),
     }
   }
 

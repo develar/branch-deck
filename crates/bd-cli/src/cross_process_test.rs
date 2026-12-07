@@ -11,9 +11,9 @@ use crate::remote_fixture_test::Space;
 use bd_core::context::{Environment, RepoContext, RepoOptions};
 use bd_core::services::{BdServices, github_service, patronus_service, session_key};
 use domain_types::error::{ApiError, ErrorCode, ErrorDetails, HolderTool, OperationKind};
-use domain_types::landing::{Land, ProfileChoice, Subject};
+use domain_types::landing::Subject;
 use domain_types::operation::{Intent, OperationStep, Origin, Push, PushScope, RunningOperation};
-use domain_types::patronus::{LandingAllowances, PatronusPushMode};
+use domain_types::patronus::PatronusPushMode;
 use domain_types::rewrite::RewriteIntent;
 use domain_types::session::{Demand, FactFamily, FactRefreshReason, SyncReason, ViewPatch};
 use git_executor::git_command_executor::GitCommandExecutor;
@@ -295,16 +295,7 @@ impl App {
 
 /// The Safe Push of `branch` as the slot of its row starts it
 fn safe_push_of(branch: &str) -> Intent {
-  Intent::Land(Land {
-    subject: Subject::branch(branch),
-    mode: PatronusPushMode::RebaseAutosquash,
-    profile: ProfileChoice::Default,
-    without_approvals: false,
-    create_pull_request: false,
-    allow: LandingAllowances::default(),
-    anyway: None,
-    request_review: None,
-  })
+  domain_types::fixtures::land_intent(branch, PatronusPushMode::RebaseAutosquash)
 }
 
 /// The push of `branch` alone, as its push button pushes it

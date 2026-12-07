@@ -24,6 +24,7 @@ import { pushFromButton, pushWithChildren } from "@/lib/push-run"
 import { describePushToBaseline, formatPushToBaselineLabel } from "@/lib/push-to-baseline"
 import { openBranchReviewWindow } from "@/lib/review-window"
 import { getRobotActionItemsNow } from "@/lib/robot-items"
+import { cancelSafePushWhenApproved } from "@/lib/safe-push-when-approved"
 import { formatPushWithChildrenLabel, formatTakeOutChildren, stackOnFixes, stackProblemOf } from "@/lib/stack"
 import { joinNames } from "@/lib/text"
 import { describeRootOnly, describeStackBranchAlong, formatRootOnlyLabel } from "@/lib/whole-stack"
@@ -166,6 +167,13 @@ export function getBranchContextMenuItems(branch: Branch, setExpanded: (name: st
     pullRequest === undefined
       ? null
       : branchItem(branch, "cancel-auto-merge", { onSelect: () => void cancelAutoMerge(getSelectedRepositoryPath(), pullRequest.number, branch.name) }),
+    // its pull request is marked Safe Push When Approved: its cancel, while Rust offers it
+    pullRequest === undefined
+      ? null
+      : branchItem(branch, "cancel-safe-push-when-approved", {
+          description: `An approval of #${pullRequest.number} starts no Safe Push by itself any more`,
+          onSelect: () => void cancelSafePushWhenApproved(getSelectedRepositoryPath(), pullRequest.number, branch.name),
+        }),
   )
   // a listed robot keeps its actions while Patronus doesn't answer for a new start
   landingActions.push(...robotActions, ...present(getPatronusMenuItem(branch, nextStep, hosts)), ...getPushMenuItems(branch))
@@ -394,6 +402,11 @@ function getPatronusMenuItem(branch: Branch, nextStep: BranchNextStep, rootOnly:
       nextStep.safePushBlocker,
     ),
     getSafePushWithoutReviewItem(branch, nextStep),
+    // the opt-in of another team's approval: the app starts the Safe Push once a new approval arrives, whoever gives it
+    branchItem(branch, "safe-push-when-approved", {
+      description: "Opens the pull request (or marks the open one): the Safe Push starts by itself once its approvals arrive",
+      onSelect: () => void requestSafePush(branch.name, { mode: "rebaseAutosquash", via: "click", whenApproved: true }),
+    }),
     getSafePushRequestReviewItem(branch, nextStep),
     getMarkShownReviewItem(branch),
     withStepReason(

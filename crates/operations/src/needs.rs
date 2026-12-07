@@ -81,7 +81,12 @@ pub fn needs(intent: &Intent) -> Vec<FactNeed> {
     // a close of a review closed on GitHub deletes its branches
     Intent::CloseShownReview { .. } => vec![FactNeed::Robots(RobotsOf::Table), FactNeed::PullRequests, FactNeed::ClosedShownReviews],
     Intent::DeleteClosedShownReview { .. } => vec![FactNeed::PullRequests, FactNeed::ClosedShownReviews],
-    Intent::Retarget { .. } | Intent::CreatePullRequest(_) | Intent::LinkStack { .. } | Intent::ClosePullRequest { .. } | Intent::DisableAutoMerge { .. } => {
+    Intent::Retarget { .. }
+    | Intent::CreatePullRequest(_)
+    | Intent::LinkStack { .. }
+    | Intent::ClosePullRequest { .. }
+    | Intent::DisableAutoMerge { .. }
+    | Intent::DisarmPullRequest { .. } => {
       vec![FactNeed::PullRequests]
     }
     Intent::SubmitReview { .. }

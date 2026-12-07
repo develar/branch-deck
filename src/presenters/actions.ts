@@ -18,6 +18,7 @@ import {
   CirclePauseIcon,
   CirclePlayIcon,
   CircleSlashIcon,
+  ClockIcon,
   ClipboardCopyIcon,
   ClipboardListIcon,
   CombineIcon,
@@ -101,6 +102,8 @@ export const ACTION_LOOKS = {
   // its label names the pull request ("Merge #7", "Auto-Merge #7"), each surface by the facts
   "merge-pull-request": { label: "Merge", icon: GitMergeIcon, kbds: ["s"] },
   "cancel-auto-merge": { label: "Cancel Auto-Merge", icon: CircleSlashIcon },
+  "safe-push-when-approved": { label: "Safe Push When Approved", icon: ClockIcon },
+  "cancel-safe-push-when-approved": { label: "Cancel Safe Push When Approved", icon: CircleSlashIcon },
   "review-changes": { label: "Review Changes", icon: FileDiffIcon, kbds: ["d"] },
   "open-pull-request": { label: "Open Pull Request", icon: GitPullRequestIcon, kbds: ["o"] },
   "request-review": { label: "Request Review…", icon: UserPlusIcon },

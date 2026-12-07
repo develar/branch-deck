@@ -6,7 +6,7 @@ import { SettingsSection } from "@/components/settings/SettingRow"
 import { useConfigDraft } from "@/hooks/useConfigDraft"
 import type { ScopedConfig } from "@/hooks/useScopedConfig"
 import { useSettingsScope } from "@/hooks/useSettingsScope"
-import type { LandingDefault, LandingSetting, RepositoryConfig } from "@/lib/bindings"
+import type { ConfigSetting, LandingDefault, LandingSetting, RepositoryConfig } from "@/lib/bindings"
 import {
   DEFAULT_PUSH_SIZE_LIMIT,
   LANDING_ROUTES,
@@ -61,6 +61,12 @@ export function LandingPage() {
           )}
           <SettingsSection title="Push" description="A push of the app or brd that adds more files is refused before it is sent">
             <PushSizeLimitRow config={config} scoped={scoped} />
+          </SettingsSection>
+          <SettingsSection
+            title="Safe Push When Approved"
+            description="Whose approval starts a Safe Push by itself: Safe Push opens the pull request, and the app starts it once they approve"
+          >
+            <AutoSafePushGroupsRow config={config} scoped={scoped} />
           </SettingsSection>
         </>
       )}
@@ -154,18 +160,8 @@ function GitHubRepositoryRow({ config, scoped }: { config: RepositoryConfig | nu
  * A write syncs nothing: a push reads the limit as it starts
  */
 function PushSizeLimitRow({ config, scoped }: { config: RepositoryConfig | null; scoped: ScopedConfig }) {
-  const { scope, path } = useSettingsScope()
   const setting = config?.pushSizeLimit ?? null
-  const every = setting === null ? null : everyRepositoryValue(setting).value
-  const shown = setting === null ? "" : scope === "all" ? (every ?? "") : setting.localSet ? (setting.value ?? "") : ""
-  const draft = useConfigDraft({
-    path,
-    shown,
-    normalize: typing => typing.trim(),
-    invalidReason: value => (isValidPushSizeLimit(value) ? null : invalidPushSizeLimitReason(value)),
-    write: value => scoped.write({ key: "pushSizeLimit", value }),
-    notSaved: scoped.notSaved("pushSizeLimit", "landing"),
-  })
+  const { scope, every, draft } = useEveryRepositoryText(setting, scoped, "pushSizeLimit", value => (isValidPushSizeLimit(value) ? null : invalidPushSizeLimitReason(value)))
   return (
     <ScopedConfigRow<string | null>
       configKey="pushSizeLimit"
@@ -188,4 +184,60 @@ function PushSizeLimitRow({ config, scoped }: { config: RepositoryConfig | null;
       )}
     />
   )
+}
+
+/**
+ * "Start by itself once approved by" (`branchdeck.autoSafePushGroups`, openspec/specs/branch/patronus/spec.md#safe-push-when-approved):
+ * the code-owner groups whose approval starts a Safe Push by itself, comma-separated as Patronus names them; empty, the
+ * default, starts nothing by itself. A write syncs nothing: the next step reads it with the next sync
+ */
+function AutoSafePushGroupsRow({ config, scoped }: { config: RepositoryConfig | null; scoped: ScopedConfig }) {
+  const setting = config?.autoSafePushGroups ?? null
+  const { scope, every, draft } = useEveryRepositoryText(setting, scoped, "autoSafePushGroups", () => null)
+  return (
+    <ScopedConfigRow<string | null>
+      configKey="autoSafePushGroups"
+      label="Start by itself once approved by"
+      description="Code-owner groups, comma-separated, such as Air Plugin; another team's approval stays your call"
+      setting={setting}
+      words={{ valueText: value => value ?? "Nobody: every Safe Push waits for you" }}
+      busy={scoped.writing}
+      onReset={() => void scoped.write({ key: "autoSafePushGroups", value: null })}
+      error={draft.error}
+      control={({ fieldDisabled }) => (
+        <ConfigTextField
+          draft={draft}
+          label="Start by itself once approved by"
+          placeholder={scope === "all" ? "Air Plugin" : (every ?? "Air Plugin")}
+          disabled={fieldDisabled}
+          focusKey="autoSafePushGroups"
+          className="w-64"
+        />
+      )}
+    />
+  )
+}
+
+/**
+ * The draft of a text of every repository that one may override (`setting` of `key` on Settings → Landing): on All
+ * repositories the global value, on a repository its own; with the value of every repository and the scope shown
+ */
+function useEveryRepositoryText(
+  setting: ConfigSetting<string | null> | null,
+  scoped: ScopedConfig,
+  key: "pushSizeLimit" | "autoSafePushGroups",
+  invalidReason: (value: string) => string | null,
+) {
+  const { scope, path } = useSettingsScope()
+  const every = setting === null ? null : everyRepositoryValue(setting).value
+  const shown = setting === null ? "" : scope === "all" ? (every ?? "") : setting.localSet ? (setting.value ?? "") : ""
+  const draft = useConfigDraft({
+    path,
+    shown,
+    normalize: typing => typing.trim(),
+    invalidReason,
+    write: value => scoped.write({ key, value }),
+    notSaved: scoped.notSaved(key, "landing"),
+  })
+  return { scope, every, draft }
 }

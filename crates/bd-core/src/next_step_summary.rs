@@ -187,6 +187,8 @@ const fn kind_name(kind: &StepKind) -> &'static str {
     StepKind::ChangesRequestedUnjudged { .. } => "changes_requested_unjudged",
     StepKind::AwaitingUnjudged { .. } => "awaiting_unjudged",
     StepKind::SafePush => "safe_push",
+    StepKind::SafePushWhenApproved { .. } => "safe_push_when_approved",
+    StepKind::StartsWhenApproved { .. } => "starts_when_approved",
     StepKind::PushToBaseline { .. } => "push_to_baseline",
     StepKind::UpdateProject { .. } => "update_project",
     StepKind::OpenPullRequest => "open_pull_request",
@@ -220,7 +222,7 @@ const fn waits_for(kind: &StepKind) -> Option<StepFact> {
 
 fn pull_request_of(kind: &StepKind) -> Option<u32> {
   match kind {
-    StepKind::RobotPullRequest { number } => *number,
+    StepKind::RobotPullRequest { number } | StepKind::SafePushWhenApproved { number, .. } => *number,
     StepKind::Retarget { number, .. }
     | StepKind::LinkStack { number }
     | StepKind::OtherBase { number, .. }
@@ -232,7 +234,8 @@ fn pull_request_of(kind: &StepKind) -> Option<u32> {
     | StepKind::AwaitingUnjudged { number, .. }
     | StepKind::MergePullRequest { number, .. }
     | StepKind::AutoMerging { number, .. }
-    | StepKind::MergeHeld { number } => Some(*number),
+    | StepKind::MergeHeld { number }
+    | StepKind::StartsWhenApproved { number, .. } => Some(*number),
     StepKind::CreatePullRequest { stack, .. } => stack.as_ref().map(|stack| stack.number),
     StepKind::Hidden
     | StepKind::Settled
@@ -307,6 +310,13 @@ fn step_words(kind: &StepKind, what: &str) -> String {
     }
     StepKind::UpdateProject { upstream } => format!("{upstream} has new commits: `brd update` builds the copy of {what} anew on them before its push"),
     StepKind::AutoMerging { number, .. } => format!("GitHub merges #{number} once its checks pass"),
+    StepKind::StartsWhenApproved { number, .. } => {
+      format!("#{number} is marked Safe Push When Approved: the Branch Deck app starts the Safe Push once a new approval of its head arrives")
+    }
+    StepKind::SafePushWhenApproved { groups, .. } => format!(
+      "Code owners must approve in a pull request: {}; `brd safe-push --when-approved {what}` opens it, and the Branch Deck app starts the Safe Push once approved",
+      groups.join(", ")
+    ),
     StepKind::Hidden
     | StepKind::Settled
     | StepKind::NeedsBranch { .. }

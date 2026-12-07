@@ -29,7 +29,7 @@ use crate::registry::{Admitted, Ahead, Answer, OperationRequest, Registry, Runni
 use crate::rewrite::{RewriteHost, execute_rewrite, prepare_rewrite, rewrite_request};
 use crate::run_frame::{self, SyncWait, wait_for_facts};
 use crate::witness::{Witness, check, plan_changed};
-use crate::{auto_merge, close, forget, issue, land, pull_request, push, review, review_fetch, robot, shown, update};
+use crate::{armed, auto_merge, close, forget, issue, land, pull_request, push, review, review_fetch, robot, shown, update};
 use domain_policy::land_direct::update_after;
 use domain_types::branch_names::{to_final_branch_name, to_stack_branch_name};
 use domain_types::error::{ApiError, ErrorCode};
@@ -115,6 +115,7 @@ pub async fn prepare(sessions: &Sessions, key: &SessionKey, intent: Intent) -> R
     }
     Intent::ClosePullRequest { .. } | Intent::CloseLandedPullRequests { .. } => Ok(close::prepare_close(sessions, key, &intent).await),
     Intent::DisableAutoMerge { number } => Ok(auto_merge::prepare_disable(sessions, key, number).await),
+    Intent::DisarmPullRequest { number } => Ok(armed::prepare_disarm(sessions, key, number).await),
     Intent::OpenShownReview { .. }
     | Intent::ExtendShownReview { .. }
     | Intent::CloseShownReview { .. }
@@ -156,6 +157,7 @@ pub async fn execute(registry: &Registry, key: &SessionKey, intent: Intent, acce
     }
     intent @ (Intent::ClosePullRequest { .. } | Intent::CloseLandedPullRequests { .. }) => close::execute_close(registry, key, intent, accepted, services, events).await,
     Intent::DisableAutoMerge { number } => auto_merge::execute_disable(registry, key, number, accepted, services, events).await,
+    Intent::DisarmPullRequest { number } => armed::execute_disarm(registry, key, number, accepted, services, events).await,
     intent @ (Intent::OpenShownReview { .. }
     | Intent::ExtendShownReview { .. }
     | Intent::CloseShownReview { .. }
@@ -190,6 +192,7 @@ const fn frame_reads(intent: &Intent) -> Option<FrameReads> {
     | Intent::RequestReview { .. }
     | Intent::ClosePullRequest { .. }
     | Intent::DisableAutoMerge { .. }
+    | Intent::DisarmPullRequest { .. }
     | Intent::OpenShownReview { .. }
     | Intent::ExtendShownReview { .. }
     | Intent::CloseShownReview { .. }
@@ -543,6 +546,7 @@ pub fn request_of(prefix: &str, planned: &Planned) -> OperationRequest {
     intent @ (Intent::CreatePullRequest(_) | Intent::RequestReview { .. } | Intent::LinkStack { .. }) => pull_request::pull_request_request(intent, Some(planned)),
     intent @ (Intent::ClosePullRequest { .. } | Intent::CloseLandedPullRequests { .. }) => close::close_request(intent, Some(plan)),
     Intent::DisableAutoMerge { number } => auto_merge::disable_request(*number),
+    Intent::DisarmPullRequest { number } => armed::disarm_request(*number),
     // the intents of a review after landing, the mark first
     intent @ (Intent::MarkShownReview { .. }
     | Intent::OpenShownReview { .. }

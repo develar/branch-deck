@@ -2,8 +2,8 @@ use crate::pull_requests::{
   CLOSED_SHOWN_DAYS, PULL_REQUESTS_QUERY, PULL_REQUESTS_QUERY_WITHOUT_STACKS, PULL_REQUESTS_QUERY_WITHOUT_TEAMS, closed_shown_search, list_pull_requests, parse_pull_requests,
 };
 use domain_types::pull_request::{
-  ChecksState, ChecksSummary, ClosedShownReview, MergedPullRequest, PullRequestAvailability, PullRequestStackEntry, PullRequestState, PullRequestsResult, ReviewDecision, Reviewer,
-  ReviewerState, TokenSource, ViewerPermission,
+  ArmScope, ChecksState, ChecksSummary, ClosedShownReview, MergedPullRequest, PullRequestAvailability, PullRequestStackEntry, PullRequestState, PullRequestsResult, ReviewDecision,
+  Reviewer, ReviewerState, TokenSource, ViewerPermission,
 };
 use git_executor::git_command_executor::GitCommandExecutor;
 use github::fake_github::{FakeAnswer, FakeRequest, start_fake_service};
@@ -710,4 +710,25 @@ async fn a_schema_without_stacks_is_asked_again_without_them() {
     ]
   );
   assert!(!PULL_REQUESTS_QUERY_WITHOUT_STACKS.contains("stack") && PULL_REQUESTS_QUERY_WITHOUT_STACKS.contains("... on Team { slug }"));
+}
+
+/// The mark Safe Push When Approved of the body is read with its scope, and the newest approval of the head by someone
+/// other than the author is when it was submitted: an approval of an older commit, or by the author, counts for nothing
+#[test]
+fn the_mark_of_the_body_and_the_newest_approval_of_the_head_are_read() {
+  let head = "1111111111111111111111111111111111111111";
+  let mut marked = node(7, "p/virtual/x", "OPEN", "2026-01-01T00:00:00Z");
+  marked["author"] = serde_json::json!({"login": "me"});
+  marked["body"] = serde_json::json!(domain_policy::armed::with_arm("Fixes x.", Some(ArmScope::Own)));
+  marked["latestReviews"] = serde_json::json!({"nodes": [
+    {"author": {"login": "intellij-air-bot[bot]"}, "state": "APPROVED", "commit": {"oid": head}, "submittedAt": "2026-01-01T00:10:00Z"},
+    {"author": {"login": "alice"}, "state": "APPROVED", "commit": {"oid": "0000000000000000000000000000000000000000"}, "submittedAt": "2026-01-01T00:20:00Z"},
+    {"author": {"login": "me"}, "state": "APPROVED", "commit": {"oid": head}, "submittedAt": "2026-01-01T00:30:00Z"},
+    {"author": {"login": "bob"}, "state": "COMMENTED", "commit": {"oid": head}, "submittedAt": "2026-01-01T00:40:00Z"},
+  ]});
+  let plain = node(8, "p/virtual/y", "OPEN", "2026-01-01T00:00:00Z");
+  let json = serde_json::json!({"search": {"nodes": [marked, plain]}}).to_string();
+  let pull_requests = parse_pull_requests(json.as_bytes(), "p", "o").unwrap();
+  assert_eq!((pull_requests["x"].armed, pull_requests["x"].approved_at), (Some(ArmScope::Own), Some(1_767_226_200)));
+  assert_eq!((pull_requests["y"].armed, pull_requests["y"].approved_at), (None, None));
 }

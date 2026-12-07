@@ -313,6 +313,21 @@ fn the_push_size_limit_is_a_size_or_off_as_written() {
   assert_eq!(config.push_size_limit.invalid.as_deref(), Some("lots is not a size such as 50M or 1G, nor 0 or off"));
 }
 
+/// `branchdeck.autoSafePushGroups` is written as one line of the groups, each trimmed, an empty list unsets it; the
+/// config snapshot of an operation reads the groups back
+#[test]
+fn the_groups_whose_approval_starts_a_safe_push_are_one_line_and_the_snapshot_reads_them() {
+  let test_repo = TestRepo::new();
+  let (git, path) = (test_repo.git_executor(), test_repo.path_str());
+  let config = set_repository_config(git, path, &RepositoryConfigChange::AutoSafePushGroups(Some(" Air Plugin ,, Air Release ".to_string()))).unwrap();
+  assert_eq!(config.auto_safe_push_groups.value.as_deref(), Some("Air Plugin, Air Release"));
+  let snapshot = crate::config_snapshot::ConfigSnapshot::read(git, path).unwrap();
+  assert_eq!(snapshot.auto_safe_push_groups(), ["Air Plugin", "Air Release"]);
+  let config = set_repository_config(git, path, &RepositoryConfigChange::AutoSafePushGroups(Some(" , ".to_string()))).unwrap();
+  assert_eq!(config.auto_safe_push_groups.value, None);
+  assert_eq!(crate::config_snapshot::ConfigSnapshot::read(git, path).unwrap().auto_safe_push_groups(), [] as [String; 0]);
+}
+
 #[test]
 fn a_linked_worktree_writes_the_common_config() {
   let test_repo = TestRepo::new();

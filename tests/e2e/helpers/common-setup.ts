@@ -68,7 +68,8 @@ export async function setupTestRepository(page: Page, templateName: string, opti
     await repoBuilder.setRebaseInProgress(true)
   }
   if (parsedOptions.landing !== undefined) {
-    await repoBuilder.setLanding(parsedOptions.landing.setting, parsedOptions.landing.gitHub === undefined ? {} : { gitHub: parsedOptions.landing.gitHub })
+    const { gitHub, autoSafePushGroups } = parsedOptions.landing
+    await repoBuilder.setLanding(parsedOptions.landing.setting, { ...(gitHub !== undefined && { gitHub }), ...(autoSafePushGroups !== undefined && { autoSafePushGroups }) })
   }
   if (parsedOptions.syncOverrides !== undefined) {
     await repoBuilder.setSyncOverrides(parsedOptions.syncOverrides)

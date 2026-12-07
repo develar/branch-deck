@@ -439,8 +439,8 @@ export class TestRepositoryBuilder {
    * `origin` pushes to that GitHub repository by its URL while every push still reaches the remote, so the gate of a
    * push into the target reads the facts of the fake GitHub (permission, rules)
    */
-  async setLanding(setting: "patronus" | "push" | "pull-request" | null, { gitHub }: { gitHub?: string } = {}): Promise<void> {
-    await this.setFixture("landing", { setting, ...(gitHub !== undefined && { gitHub }) })
+  async setLanding(setting: "patronus" | "push" | "pull-request" | null, { gitHub, autoSafePushGroups }: { gitHub?: string; autoSafePushGroups?: string } = {}): Promise<void> {
+    await this.setFixture("landing", { setting, ...(gitHub !== undefined && { gitHub }), ...(autoSafePushGroups !== undefined && { autoSafePushGroups }) })
   }
 
   /** `branchdeck.landing` of the repository's own config as git keeps it (`push`, `pull-request`), null unset */

@@ -100,6 +100,11 @@ pub enum StepRow {
   Six,
   #[serde(rename = "7")]
   Seven,
+  /// Rows 7, 10′ and 11 where every group whose approval is missing is one the user named
+  /// (`branchdeck.autoSafePushGroups`) and no new approval of the head arrived: "Safe Push" opens the pull request (or
+  /// takes the open one) and starts once it is approved (Safe Push When Approved)
+  #[serde(rename = "7″")]
+  SevenDoublePrime,
   #[serde(rename = "8")]
   Eight,
   #[serde(rename = "9")]
@@ -110,6 +115,10 @@ pub enum StepRow {
   EightPrime,
   #[serde(rename = "10′")]
   TenPrime,
+  /// The open pull request is marked Safe Push When Approved: the wait for a new approval of its head, which starts the
+  /// Safe Push by itself
+  #[serde(rename = "10″")]
+  TenDoublePrime,
   #[serde(rename = "11")]
   Eleven,
   /// Row 11 while a running Safe Push lands a part of what its start lands (an ancestor; of a whole stack a branch of
@@ -154,11 +163,13 @@ impl StepRow {
       Self::FivePrime => "5′",
       Self::Six => "6",
       Self::Seven => "7",
+      Self::SevenDoublePrime => "7″",
       Self::Eight => "8",
       Self::Nine => "9",
       Self::Ten => "10",
       Self::EightPrime => "8′",
       Self::TenPrime => "10′",
+      Self::TenDoublePrime => "10″",
       Self::Eleven => "11",
       Self::ElevenPrime => "11′",
       Self::Push => "push",
@@ -256,6 +267,14 @@ pub enum StepKind {
   AwaitingUnjudged { number: u32, reviewers: Vec<String> },
   /// Row 11: "Safe Push" (also row 2 where Patronus can't restart, row 3 approved outside the robot's pull request)
   SafePush,
+  /// Row 7″: "Safe Push" pushes the work, opens the pull request (`number` the open one, else `None`: it opens one) and
+  /// marks it, so a new approval of its head starts the Safe Push; `groups` the groups whose approval is missing, all of
+  /// them the user's (`branchdeck.autoSafePushGroups`)
+  SafePushWhenApproved { number: Option<u32>, groups: Vec<String> },
+  /// Row 10″: the open pull request `number` is marked Safe Push When Approved: the Safe Push starts by itself once a new
+  /// approval of its head arrives; `groups` the groups whose approval is missing as Patronus named them (empty while it
+  /// doesn't say); `approved` a new approval arrived, the start runs or waits for what holds it
+  StartsWhenApproved { number: u32, groups: Vec<String>, approved: bool },
   /// Row 11′: a Safe Push could start, but the running robot `robot` lands a part of what it lands (`reason`, a
   /// `Reason::Ancestor`): the start lands after it ("Lands after auth"), or starts beside it once the user keeps it
   /// running (`Confirmation::KeepsRobotRunning`); its start is `NextStep::safe_push`
@@ -300,7 +319,8 @@ impl StepKind {
       | Self::MergeHeld { .. }
       | Self::AfterLanding { .. }
       | Self::AfterAncestor { .. }
-      | Self::WithStack { .. } => true,
+      | Self::WithStack { .. }
+      | Self::StartsWhenApproved { .. } => true,
       Self::CreatePullRequest { stack, .. } => stack.is_some(),
       Self::RobotPullRequest { number } => number.is_some(),
       Self::Hidden
@@ -314,6 +334,7 @@ impl StepKind {
       | Self::LinkStack { .. }
       | Self::RequestReview { .. }
       | Self::SafePush
+      | Self::SafePushWhenApproved { .. }
       | Self::PushToBaseline { .. }
       | Self::UpdateProject { .. }
       | Self::OpenPullRequest

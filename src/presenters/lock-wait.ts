@@ -46,6 +46,7 @@ const KIND_WORDS: Record<OperationKind, string> = {
   request_review: "review request",
   close_pull_request: "close of a pull request",
   disable_auto_merge: "cancel of an auto-merge",
+  disarm_pull_request: "cancel of a Safe Push when approved",
   close_landed_pull_requests: "close of the pull requests a robot landed",
   open_shown_review: "open of a review after landing",
   extend_shown_review: "fix of a review after landing",

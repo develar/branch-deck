@@ -115,6 +115,8 @@ pub struct Registry {
   watches: Watches,
   /// The reconciles after a list that run, one per registry file (`reconcile_after_robots`)
   reconciling: Arc<Mutex<Reconciling>>,
+  /// The approvals whose Safe Push this process started (`armed::start_due`): each starts once
+  fired: crate::armed::Fired,
 }
 
 /// By the directory of a registry file, the reconcile after a list that runs for it, with the lists that came meanwhile
@@ -329,6 +331,7 @@ impl Registry {
       files,
       channels: Arc::new(Mutex::new(HashMap::new())),
       reconciling: Arc::new(Mutex::new(HashMap::new())),
+      fired: crate::armed::Fired::default(),
     }
   }
 
@@ -562,8 +565,9 @@ impl Registry {
 }
 
 /// The registry is the port the scheduler of the facts applies its answers through (`Sessions::apply_facts`): after a list
-/// of the robots of a session, the starts whose answer was lost of its prefix are settled (`reconcile_after_robots`), on
-/// a task of their own, so the scheduler never waits for them
+/// of the robots of a session, the starts whose answer was lost of its prefix are settled (`reconcile_after_robots`), and
+/// after every answer the Safe Pushes a new approval of a marked pull request makes due start (`armed::start_due`), each
+/// on a task of its own, so the scheduler never waits for them; both over the services lost starts are settled with
 impl FactsPort for Registry {
   fn begin<'a>(&'a self, key: &'a SessionKey) -> Read<'a, Option<FactTicket>> {
     Box::pin(self.sessions.begin(key))
@@ -576,6 +580,12 @@ impl FactsPort for Registry {
       if let Some(listed) = listed {
         let (registry, key) = (self.clone(), key.clone());
         tokio::spawn(async move { registry.reconcile_after_robots(&key, &listed).await }.in_current_span());
+      }
+      if applied.is_some()
+        && let Some(host) = self.files.settle.clone()
+      {
+        let (registry, key) = (self.clone(), key.clone());
+        tokio::spawn(async move { crate::armed::start_due(&registry, &key, &*host, &registry.fired).await }.in_current_span());
       }
       applied
     })

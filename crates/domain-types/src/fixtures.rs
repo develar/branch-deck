@@ -64,6 +64,8 @@ pub fn pull_request(branch: &str, number: u32) -> PullRequest {
     merge_state: None,
     auto_merge: None,
     stack: None,
+    armed: None,
+    approved_at: None,
   }
 }
 
@@ -376,8 +378,8 @@ pub fn push_intent(branch: &str) -> crate::operation::Intent {
 }
 
 /// A start of a robot of `mode` on the branch `branch`, with the default profile and nothing allowed
-pub fn land_intent(branch: &str, mode: PatronusPushMode) -> crate::operation::Intent {
-  crate::operation::Intent::Land(crate::landing::Land {
+pub fn land(branch: &str, mode: PatronusPushMode) -> crate::landing::Land {
+  crate::landing::Land {
     subject: crate::landing::Subject::branch(branch),
     mode,
     profile: crate::landing::ProfileChoice::Default,
@@ -386,7 +388,38 @@ pub fn land_intent(branch: &str, mode: PatronusPushMode) -> crate::operation::In
     allow: crate::patronus::LandingAllowances::default(),
     anyway: None,
     request_review: None,
-  })
+    when_approved: None,
+    by_approval: false,
+  }
+}
+
+/// `land` as the intent of its operation
+pub fn land_intent(branch: &str, mode: PatronusPushMode) -> crate::operation::Intent {
+  crate::operation::Intent::Land(land(branch, mode))
+}
+
+/// The listing of a session of `acme/monorepo` with the pull request #7 of auth changed by `change`
+pub fn listed_auth(change: impl FnOnce(&mut PullRequest)) -> crate::session::PullRequestsView {
+  let mut auth = pull_request("auth", 7);
+  change(&mut auth);
+  listed_pull_requests([("auth".to_string(), auth)])
+}
+
+/// The listing of a session of `acme/monorepo` with these pull requests of the branches, answered
+pub fn listed_pull_requests(pull_requests: impl IntoIterator<Item = (String, PullRequest)>) -> crate::session::PullRequestsView {
+  crate::session::PullRequestsView {
+    head: crate::session::Fact {
+      value: Some(crate::pull_request::PullRequestAvailability::Available {
+        owner: "acme".to_string(),
+        name: "monorepo".to_string(),
+      }),
+      state: crate::session::FactState::Fresh,
+      seq: 1,
+      observed_at: 1,
+    },
+    pull_requests: pull_requests.into_iter().collect(),
+    ..crate::session::PullRequestsView::default()
+  }
 }
 
 /// The grouping of a sync of `branches` on `origin/master` (`SyncEvent::BranchesGrouped`): no

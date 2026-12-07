@@ -11,6 +11,16 @@ use serde::{Deserialize, Serialize};
 /// The git config key of the route (`patronus`, `push`, `pull-request`)
 pub const LANDING_CONFIG_KEY: &str = "branchdeck.landing";
 
+/// The code-owner groups whose approval starts a Safe Push by itself (Safe Push When Approved), comma-separated as the
+/// user names them ("Air Plugin, Air Plugin Release Team"); unset or empty: none
+pub const AUTO_SAFE_PUSH_GROUPS_CONFIG_KEY: &str = "branchdeck.autoSafePushGroups";
+
+/// The groups of a value of `branchdeck.autoSafePushGroups`, trimmed, the empty ones left out
+#[must_use]
+pub fn auto_safe_push_groups(value: &str) -> Vec<String> {
+  value.split(',').map(str::trim).filter(|group| !group.is_empty()).map(str::to_string).collect()
+}
+
 /// Why the pull request of a coding agent's commit does not apply under the Push route (`branchdeck.agentPullRequest`,
 /// `LandingSetting::agent_pull_request_off`)
 pub const AGENT_PULL_REQUEST_OFF_UNDER_PUSH: &str = "The route into master is Push (branchdeck.landing): the work lands without a pull request";
@@ -117,6 +127,11 @@ pub struct LandingRemote {
   /// for a local baseline
   #[serde(default)]
   pub remote: Option<String>,
+  /// `branchdeck.autoSafePushGroups`: the code-owner groups whose approval starts a Safe Push by itself (Safe Push When
+  /// Approved), as the user named them; empty by default, so nothing starts by itself
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  #[cfg_attr(feature = "specta", specta(optional))]
+  pub auto_safe_push_groups: Vec<String>,
 }
 
 /// The GitHub repository the branches end up in, as git names it without a request (`sync_core::github_repository`):

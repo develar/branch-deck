@@ -53,6 +53,7 @@
 //! robots of part 1 (`start_refusal`), what the landing gate refuses unless allowed (`gate_blockers`) and a conflict with
 //! the newest target (`conflict_blocker`).
 
+use crate::armed;
 use crate::facts::{RemoteBranch, Robots};
 use crate::holds::is_active;
 use crate::pull_request::{RulesAnswer, base_of, dismisses_approvals, start_base, starts_from};
@@ -66,7 +67,7 @@ use domain_types::landing_route::{LandingRemote, LandingRoute, RouteGate};
 use domain_types::patronus::{
   LandingAllowances, PatronusAvailability, PatronusProfile, PatronusPushMode, PatronusRobot, PatronusRobotProfile, PatronusStartOptions, ReviewReadiness,
 };
-use domain_types::pull_request::{BranchRules, PullRequest, PullRequestBase, PullRequestState, ReviewerState};
+use domain_types::pull_request::{ArmScope, BranchRules, PullRequest, PullRequestBase, PullRequestState, ReviewerState};
 use domain_types::reason::Reason;
 use domain_types::repository_view::{HoldKind, HoldView, RobotOf, SpanView};
 use domain_types::session::{Fact, FactState, Parked, ParkedMember, PullRequestsView, RobotsView, SubjectReadiness};
@@ -327,6 +328,9 @@ pub struct LandFacts<'a> {
   pub landing_pending: bool,
   /// A conflict the check against the newest target found; `None` without one, or when nothing checked
   pub target_conflict: Option<TargetConflictFact<'a>>,
+  /// The code-owner groups whose approval starts a Safe Push by itself (`branchdeck.autoSafePushGroups`): a Safe Push
+  /// whose every missing group is one of them marks its pull request instead (`domain_policy::armed`)
+  pub auto_groups: &'a [String],
 }
 
 /// The profile allows the mode: one that lists none allows every mode
@@ -508,6 +512,22 @@ pub fn decide(facts: &LandFacts<'_>, land: &Land) -> LandDecision {
 fn decide_robot(facts: &LandFacts<'_>, land: &Land, gate: Option<&RouteGate>) -> LandDecision {
   let mut decision = LandDecision::default();
   let safe_push = land.mode != PatronusPushMode::DryRun;
+  // Safe Push When Approved: unless Patronus says the approvals are there, the start opens the pull request (or takes
+  // the open one) and marks it instead, as `create_pull_request` opens it (`domain_policy::armed`)
+  let arming = land
+    .when_approved
+    .or_else(|| arms_by_default_now(facts, land))
+    .filter(|_| safe_push && !approved_now(facts));
+  let marked;
+  let land = if arming.is_some() {
+    marked = Land {
+      create_pull_request: true,
+      ..land.clone()
+    };
+    &marked
+  } else {
+    land
+  };
   if let Some(RouteGate::Refused { reason }) = gate {
     decision.blockers.push(reason.clone());
   }
@@ -580,7 +600,12 @@ fn decide_robot(facts: &LandFacts<'_>, land: &Land, gate: Option<&RouteGate>) ->
     confirmations.push(Confirmation::CancelsRobot { robot_id: robot_id.to_string() });
   }
   confirmations.extend(part.kept.iter().map(|reason| Confirmation::KeepsRobotRunning { reason: reason.clone() }));
-  confirmations.extend(review);
+  // a mark starts nothing: the approvals Patronus judges at a start are judged at the start the approval makes
+  confirmations.extend(
+    review
+      .into_iter()
+      .filter(|confirmation| arming.is_none() || !matches!(confirmation, Confirmation::ApprovalsJudgedAtStart | Confirmation::ReviewUnknown { .. })),
+  );
   confirmations.extend(rules_part(facts, land, &part, start_pull_request, &mut decision));
   if missing && skipped == Some(ApprovalsSkip::WithoutApprovals) {
     confirmations.push(Confirmation::WithoutApprovals);
@@ -646,6 +671,12 @@ fn decide_robot(facts: &LandFacts<'_>, land: &Land, gate: Option<&RouteGate>) ->
     if found.is_none() {
       decision.effects.push(PlannedEffect::CreatePullRequest { base: None });
     }
+    if let Some(scope) = arming {
+      decision.effects.push(PlannedEffect::ArmPullRequest {
+        number: decision.pull_request,
+        scope,
+      });
+    }
   } else {
     decision.pull_request = start_pull_request.map(|pull_request| pull_request.number);
     let route = match start_pull_request {
@@ -656,6 +687,52 @@ fn decide_robot(facts: &LandFacts<'_>, land: &Land, gate: Option<&RouteGate>) ->
   }
   decision.lands = part.lands;
   decision
+}
+
+/// The press of Safe Push marks the pull request of its subject by itself (`ArmScope::Own`, row 7″): every group whose
+/// approval Patronus names missing is one the user named, its open pull request is not marked already (a press then
+/// starts now) and has no approval of its head since the last Safe Push of the subject (it starts now, Patronus
+/// judges it); never a start without approvals, one that opens the pull request or asks a review after landing
+fn arms_by_default_now(facts: &LandFacts<'_>, land: &Land) -> Option<ArmScope> {
+  if land.by_approval || land.without_approvals || land.create_pull_request || land.request_review.is_some() {
+    return None;
+  }
+  let requirement = facts.readiness.and_then(|fact| fact.value.as_ref()).and_then(|answer| answer.requirement.as_ref());
+  let missing = match facts.readiness.and_then(|fact| fact.value.as_ref()).map(|answer| &answer.readiness) {
+    Some(ReviewReadiness::Missing { groups, .. }) => Some(groups.iter().map(|group| group.name.clone()).collect()),
+    _ => armed::missing_groups(requirement),
+  };
+  if !armed::arms_by_default(missing.as_deref(), facts.auto_groups) {
+    return None;
+  }
+  let (name, robots): (&str, Vec<&PatronusRobot>) = match &facts.subject {
+    SubjectFacts::Branch(branch) => (
+      branch.start.name,
+      facts.robots.all().filter(|robot| robot.branch_name.as_deref() == Some(branch.start.name)).collect(),
+    ),
+    SubjectFacts::WholeStack(stack) => {
+      let root = stack.start.stack.root.as_str();
+      (root, facts.robots.all().filter(|robot| robot.stack_root.as_deref() == Some(root)).collect())
+    }
+  };
+  let open = match &facts.subject {
+    SubjectFacts::Branch(_) => facts.pull_requests.pull_requests.get(name),
+    SubjectFacts::WholeStack(_) => facts.pull_requests.stack_pull_requests.get(name),
+  }
+  .filter(|pull_request| pull_request.state == PullRequestState::Open);
+  let last = armed::last_safe_push(robots);
+  if open.is_some_and(|pull_request| pull_request.armed.is_some() || armed::approval_is_new(pull_request, last)) {
+    return None;
+  }
+  Some(ArmScope::Own)
+}
+
+/// Patronus said the approvals of the subject are there, or that it needs none: a Safe Push When Approved starts now
+fn approved_now(facts: &LandFacts<'_>) -> bool {
+  facts
+    .readiness
+    .and_then(|fact| fact.value.as_ref().filter(|_| fact.state == FactState::Fresh))
+    .is_some_and(|answer| matches!(answer.readiness, ReviewReadiness::Approved { .. } | ReviewReadiness::NotRequired))
 }
 
 /// The branches of `lands` with the commit each is at, as `subject` has them, in their order; one without a tip is left out
@@ -783,7 +860,8 @@ fn branch_part<'a>(facts: &LandFacts<'a>, land: &Land, branch: &BranchSubject<'a
   let started = start_push(
     name,
     own.and_then(|own| own.remote),
-    kept(false, false, hold_of(branch.start.hold), replaces, false) == Some(Kept::Held),
+    // the start of an armed Safe Push lands the pull request as it was approved: no push for an older baseline alone
+    land.by_approval || kept(false, false, hold_of(branch.start.hold), replaces, false) == Some(Kept::Held),
     ancestors.iter().rev().map(|step| StartAncestor {
       name: step.name,
       kept: kept(false, step.landed_whole || step.in_baseline, hold_of(step.hold), replaces, step.not_built),

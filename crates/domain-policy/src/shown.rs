@@ -451,6 +451,8 @@ pub fn mark_land(branch: &str, reviewers: &[String]) -> Land {
     allow: LandingAllowances::default(),
     anyway: None,
     request_review: Some(ShowRequest { reviewers: reviewers.to_vec() }),
+    when_approved: None,
+    by_approval: false,
   }
 }
 

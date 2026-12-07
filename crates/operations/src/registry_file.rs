@@ -719,6 +719,7 @@ const fn kind_words(kind: OperationKind) -> &'static str {
     OperationKind::RequestReview => "review request",
     OperationKind::ClosePullRequest => "close of a pull request",
     OperationKind::DisableAutoMerge => "cancel of an auto-merge",
+    OperationKind::DisarmPullRequest => "cancel of a Safe Push when approved",
     OperationKind::CloseLandedPullRequests => "close of the pull requests a robot landed",
     OperationKind::OpenShownReview => "open of a shown review",
     OperationKind::ExtendShownReview => "extend of a shown review",

@@ -58,6 +58,10 @@ export function useRepositoryConfigChanges(): void {
       case "pushSizeLimit":
         // a push reads it as it starts: nothing to sync
         break
+      case "autoSafePushGroups":
+        // the sync reads it with the route into master: the steps of the rows follow it (Safe Push When Approved)
+        resync()
+        break
       case "agentLease":
       case "agentSubjectBranch":
       case "agentPullRequest":

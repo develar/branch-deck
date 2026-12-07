@@ -2176,6 +2176,7 @@ fn remote_of(patronus_host: bool, github: LocalGitHub, push_repository: Option<&
     push_repository: push_repository.map(str::to_owned),
     target: Some("master".to_owned()),
     remote: Some("origin".to_owned()),
+    auto_safe_push_groups: Vec::new(),
   }
 }
 

@@ -12,6 +12,8 @@
     "push-to-baseline",
     "merge-pull-request",
     "cancel-auto-merge",
+    "safe-push-when-approved",
+    "cancel-safe-push-when-approved",
     "review-changes",
     "open-pull-request",
     "request-review",

@@ -20,6 +20,7 @@ export const CONFIG_KEYS: Record<RepositoryConfigKey, string> = {
   githubRepository: "branchdeck.githubRepository",
   branchPrefix: "branchdeck.branchPrefix",
   pushSizeLimit: "branchdeck.pushSizeLimit",
+  autoSafePushGroups: "branchdeck.autoSafePushGroups",
   resolveByWords: "branchdeck.resolveByWords",
   landing: "branchdeck.landing",
   agentLease: "branchdeck.agentLease",
@@ -252,6 +253,8 @@ function changedObject(key: RepositoryConfigKey, subject: string): string {
       return `the branch prefix of ${subject}`
     case "pushSizeLimit":
       return `the push size limit of ${subject}`
+    case "autoSafePushGroups":
+      return `whose approvals start a Safe Push of ${subject}`
     case "resolveByWords":
       return `how ${subject} resolves conflicts by words`
     case "landing":

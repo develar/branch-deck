@@ -201,6 +201,8 @@ fn the_action_catalog_names_every_id_once() {
       | ActionId::PushToBaseline
       | ActionId::MergePullRequest
       | ActionId::CancelAutoMerge
+      | ActionId::SafePushWhenApproved
+      | ActionId::CancelSafePushWhenApproved
       | ActionId::ReviewChanges
       | ActionId::OpenPullRequest
       | ActionId::RequestReview

@@ -2611,6 +2611,7 @@ async fn a_push_route_reads_the_rules_of_the_target() {
     push_repository: Some("acme/monorepo".to_owned()),
     target: Some("main".to_owned()),
     remote: Some("origin".to_owned()),
+    auto_safe_push_groups: Vec::new(),
   };
   if let SyncEvent::BranchesGrouped { landing: read, .. } = &mut events[0] {
     **read = landing.clone();

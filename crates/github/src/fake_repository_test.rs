@@ -153,6 +153,8 @@ fn bob_pull(repository: &FakeGitHubRepository) {
         merge_state: None,
         auto_merge: None,
         stack: None,
+        armed: None,
+        approved_at: None,
       },
       body: String::new(),
       comments: Vec::new(),

@@ -2003,7 +2003,7 @@ requests of the branches it pushes whose base is a virtual branch to the baselin
   what a push would retarget and GitHub is only asked. Without a GitHub repository of the branches or a token, GitHub
   is not asked.
 
-### `brd safe-push <branch> [--whole-stack] [--patronus-dry-run] [--profile P] [--dry-run] [--without-approvals] [--create-pull-request [--reviewer LOGIN]… [--no-assign]] [--cancel-running | --keep-running] [--force] [--allow-dangling] [--allow-missing] [--allow-unknown-rules] [--allow-unknown-review] [--allow-generated-merged-by-words]`
+### `brd safe-push <branch> [--whole-stack] [--patronus-dry-run] [--profile P] [--dry-run] [--without-approvals] [--create-pull-request [--reviewer LOGIN]… [--no-assign]] [--when-approved] [--cancel-running | --keep-running] [--force] [--allow-dangling] [--allow-missing] [--allow-unknown-rules] [--allow-unknown-review] [--allow-generated-merged-by-words]`
 
 Starts a Patronus robot on the virtual branch, as the Safe Push of the app ([Patronus](../../openspec/specs/branch/patronus/spec.md)):
 a Safe Push (Patronus rebases the branch onto the target, runs the checks and pushes it into the target when they
@@ -2085,6 +2085,12 @@ nothing, a Dry Run and `--dry-run` included: `parked` (exit 4) right after the s
   out branch, `error.paths` the files, and the message names the commits of the target after the base of the branch
   that change them (hash, author, subject). The fix is `brd update`, which resolves it locally (a resolve session); then
   the agent starts again. `--create-pull-request` starts no robot and checks nothing.
+- `--when-approved` (Safe Push When Approved, [Patronus](../../openspec/specs/branch/patronus/spec.md#requirement-safe-push-when-approved-safe-push-marks-the-pull-request-for-the-groups-the-user-named)):
+  while the approvals are missing, the branch is pushed and its pull request opened (or the open one taken) with the
+  mark of its body, and no robot starts; `armed` says so, and the Branch Deck app with the repository open starts the
+  Safe Push from the comment of the pull request once a new approval of its head arrives. A Safe Push of a branch whose
+  every missing group is one of `branchdeck.autoSafePushGroups` marks it the same way without the flag. Approved
+  already, it starts now.
 
   ```json
   "target_check":{"result":"conflict","target_tip":"faebba53","fetched":true,

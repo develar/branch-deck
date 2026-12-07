@@ -3,9 +3,9 @@ use crate::http_budget_test::{TIP, counted, failed_robot, session, table};
 use crate::land::{LandHost, one_shot_plan, prepare, prepare_one_shot};
 use crate::needs::needs;
 use domain_types::fixtures::land_intent;
-use domain_types::landing::{Land, LandFact, PlannedEffect, ProfileChoice, StartRoute, Subject};
+use domain_types::landing::{Land, LandFact, PlannedEffect, StartRoute};
 use domain_types::operation::{Intent, Plan};
-use domain_types::patronus::{LandingAllowances, PatronusPushMode};
+use domain_types::patronus::PatronusPushMode;
 use domain_types::session::LandedSection;
 use git_executor::git_command_executor::GitCommandExecutor;
 use pretty_assertions::assert_eq;
@@ -15,16 +15,7 @@ use repository_model::session::SessionKey;
 use std::collections::BTreeMap;
 
 fn safe_push(subject: &str) -> Land {
-  Land {
-    subject: Subject::branch(subject),
-    mode: PatronusPushMode::RebaseAutosquash,
-    profile: ProfileChoice::Default,
-    without_approvals: false,
-    create_pull_request: false,
-    allow: LandingAllowances::default(),
-    anyway: None,
-    request_review: None,
-  }
+  domain_types::fixtures::land(subject, PatronusPushMode::RebaseAutosquash)
 }
 
 fn host<'a>(table: &'a BranchTable, baseline: &'a LandedSection) -> LandHost<'a> {

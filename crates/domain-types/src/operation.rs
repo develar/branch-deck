@@ -62,6 +62,9 @@ pub enum Intent {
   /// The auto-merge of the open pull request `number` is disabled (Cancel Auto-Merge): GitHub merges it no more by
   /// itself
   DisableAutoMerge { number: u32 },
+  /// The mark Safe Push When Approved leaves the open pull request `number` (Cancel Safe Push When Approved): its
+  /// approval starts nothing by itself any more
+  DisarmPullRequest { number: u32 },
   /// The draft shown review of `branch` is opened once the Safe Push that landed the branch merged
   /// (`operations::shown`): its head goes to the commit the robot landed (its base to the fork point of it), it is marked
   /// ready for review, and the reviewers its text records are asked. `reviewers`, those the user adds (Request Review…
@@ -179,6 +182,7 @@ impl Intent {
       Self::RequestReview { .. } => OperationKind::RequestReview,
       Self::ClosePullRequest { .. } => OperationKind::ClosePullRequest,
       Self::DisableAutoMerge { .. } => OperationKind::DisableAutoMerge,
+      Self::DisarmPullRequest { .. } => OperationKind::DisarmPullRequest,
       Self::CloseLandedPullRequests { .. } => OperationKind::CloseLandedPullRequests,
       Self::OpenShownReview { .. } => OperationKind::OpenShownReview,
       Self::ExtendShownReview { .. } => OperationKind::ExtendShownReview,
@@ -332,6 +336,8 @@ pub enum PullRequestField {
   Review,
   /// Its auto-merge: enabled or disabled
   AutoMerge,
+  /// The mark Safe Push When Approved of its body
+  Mark,
 }
 
 /// Where an operation runs

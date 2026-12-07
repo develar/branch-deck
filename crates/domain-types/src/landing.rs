@@ -9,7 +9,7 @@
 use crate::conflict::RegenerateFile;
 use crate::error::ApiError;
 use crate::patronus::{LandingAllowances, PatronusProfile, PatronusPushMode, PatronusRobot};
-use crate::pull_request::{MergeMethod, PullRequestReviewEvent};
+use crate::pull_request::{ArmScope, MergeMethod, PullRequestReviewEvent};
 use crate::reason::Reason;
 use crate::repository_view::RobotOf;
 use serde::{Deserialize, Serialize};
@@ -670,6 +670,18 @@ pub struct Land {
   #[serde(default, skip_serializing_if = "Option::is_none")]
   #[cfg_attr(feature = "specta", specta(optional))]
   pub request_review: Option<ShowRequest>,
+  /// Safe Push When Approved: instead of the start, the work is pushed, the pull request of the subject opened (or the
+  /// open one taken) and marked with `scope`, so the app starts the Safe Push once a new approval of its head arrives
+  /// (`domain_policy::armed`); approved already, it starts now
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  #[cfg_attr(feature = "specta", specta(optional))]
+  pub when_approved: Option<ArmScope>,
+  /// The start of an armed Safe Push by the approval of its pull request (`operations::armed`): it lands the pull
+  /// request as it was approved, so no push of a remote branch that is on an older baseline (a push dismisses the
+  /// approval, and the robot rebases anyway)
+  #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+  #[cfg_attr(feature = "specta", specta(optional))]
+  pub by_approval: bool,
 }
 
 /// The shown review a Safe Push opens (`Land::request_review`)
@@ -963,6 +975,16 @@ pub enum PlannedEffect {
   },
   /// The auto-merge of the open pull request `number` is disabled (`Intent::DisableAutoMerge`)
   DisableAutoMerge { number: u32 },
+  /// The pull request of the subject (`number`, else the one `CreatePullRequest` opened) is marked Safe Push When
+  /// Approved with `scope` (`Land::when_approved`): the mark of its body (`domain_policy::armed::with_arm`)
+  ArmPullRequest {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "specta", specta(optional))]
+    number: Option<u32>,
+    scope: ArmScope,
+  },
+  /// The mark Safe Push When Approved leaves the body of the open pull request `number` (`Intent::DisarmPullRequest`)
+  DisarmPullRequest { number: u32 },
   /// The branches of the shown review of `branch` go to `tip` and to its fork point on the target in one atomic push
   /// (`{prefix}/review/<branch>/head` and `/base`), each leased on what the remote has (`sync_core::review_head`)
   PushReview { branch: String, tip: String },

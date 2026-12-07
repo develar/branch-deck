@@ -17,7 +17,7 @@ use crate::remote_url::origin_push_url;
 use crate::remote_url::split_owner_and_name;
 use anyhow::{Result, anyhow, bail};
 use domain_types::branch_names::{is_valid_branch_prefix, normalize_branch_prefix};
-use domain_types::landing_route::{LANDING_CONFIG_KEY, LandingSetting};
+use domain_types::landing_route::{AUTO_SAFE_PUSH_GROUPS_CONFIG_KEY, LANDING_CONFIG_KEY, LandingSetting, auto_safe_push_groups};
 use git_executor::git_command_executor::GitCommandExecutor;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -28,7 +28,7 @@ use sync_utils::git_bool::parse_git_bool;
 use tracing::{instrument, warn};
 
 /// The keys, lowercase as `--get-regexp` prints them; the regexp matches the canonical (lowercase) names
-const CONFIG_KEYS_REGEXP: &str = r"^branchdeck\.(symbols|githubrepository|branchprefix|pushsizelimit|resolvebywords|landing|agentlease|agentsubjectbranch|agentpullrequest|reviewexperimental|primary|companion\..+\.path)$";
+const CONFIG_KEYS_REGEXP: &str = r"^branchdeck\.(symbols|githubrepository|branchprefix|pushsizelimit|autosafepushgroups|resolvebywords|landing|agentlease|agentsubjectbranch|agentpullrequest|reviewexperimental|primary|companion\..+\.path)$";
 
 /// The key of the primary of a companion repository: the path of its main worktree
 pub const PRIMARY_CONFIG_KEY: &str = "branchdeck.primary";
@@ -156,6 +156,8 @@ pub struct RepositoryConfig {
   pub branch_prefix: ConfigSetting<Option<String>>,
   /// `branchdeck.pushSizeLimit` as written (`50M`, `0`, `off`); unset is `DEFAULT_PUSH_SIZE_LIMIT` (Settings → Landing)
   pub push_size_limit: ConfigSetting<Option<String>>,
+  /// `branchdeck.autoSafePushGroups` as written, the groups comma-separated; unset is none (Settings → Landing)
+  pub auto_safe_push_groups: ConfigSetting<Option<String>>,
   /// `branchdeck.resolveByWords`, on by default
   pub resolve_by_words: ConfigSetting<bool>,
   /// `branchdeck.landing`: unset by default, which is Patronus for a repository on Space or its GitHub mirror and the
@@ -247,6 +249,7 @@ pub enum RepositoryConfigKey {
   GithubRepository,
   BranchPrefix,
   PushSizeLimit,
+  AutoSafePushGroups,
   ResolveByWords,
   Landing,
   AgentLease,
@@ -265,6 +268,7 @@ impl RepositoryConfigKey {
       Self::GithubRepository => GITHUB_REPOSITORY_CONFIG,
       Self::BranchPrefix => BRANCH_PREFIX_CONFIG_KEY,
       Self::PushSizeLimit => PUSH_SIZE_LIMIT_CONFIG_KEY,
+      Self::AutoSafePushGroups => AUTO_SAFE_PUSH_GROUPS_CONFIG_KEY,
       Self::ResolveByWords => RESOLVE_BY_WORDS_CONFIG_KEY,
       Self::Landing => LANDING_CONFIG_KEY,
       Self::AgentLease => AGENT_LEASE_CONFIG_KEY,
@@ -281,6 +285,7 @@ impl RepositoryConfigKey {
       Self::GithubRepository,
       Self::BranchPrefix,
       Self::PushSizeLimit,
+      Self::AutoSafePushGroups,
       Self::ResolveByWords,
       Self::Landing,
       Self::AgentLease,
@@ -314,6 +319,7 @@ pub enum RepositoryConfigChange {
   GithubRepository(Option<String>),
   BranchPrefix(Option<String>),
   PushSizeLimit(Option<String>),
+  AutoSafePushGroups(Option<String>),
   ResolveByWords(Option<bool>),
   Landing(Option<LandingSetting>),
   AgentLease(Option<bool>),
@@ -329,6 +335,7 @@ impl RepositoryConfigChange {
       Self::GithubRepository(_) => RepositoryConfigKey::GithubRepository,
       Self::BranchPrefix(_) => RepositoryConfigKey::BranchPrefix,
       Self::PushSizeLimit(_) => RepositoryConfigKey::PushSizeLimit,
+      Self::AutoSafePushGroups(_) => RepositoryConfigKey::AutoSafePushGroups,
       Self::ResolveByWords(_) => RepositoryConfigKey::ResolveByWords,
       Self::Landing(_) => RepositoryConfigKey::Landing,
       Self::AgentLease(_) => RepositoryConfigKey::AgentLease,
@@ -358,6 +365,8 @@ impl RepositoryConfigChange {
         None => None,
         Some(value) => Some(validate_push_size_limit(value).map_err(|reason| anyhow!(reason))?.to_string()),
       },
+      // the groups as one line, each trimmed: an empty list unsets it
+      Self::AutoSafePushGroups(value) => Some(auto_safe_push_groups(value.as_deref().unwrap_or_default()).join(", ")).filter(|value| !value.is_empty()),
     })
   }
 }
@@ -462,6 +471,9 @@ pub fn repository_config_from_entries(entries: &[ConfigEntry], origin: OriginFac
     }),
     push_size_limit: resolve_setting(entries, RepositoryConfigKey::PushSizeLimit, None, |value| {
       text_setting(value.map(str::trim), validate_push_size_limit)
+    }),
+    auto_safe_push_groups: resolve_setting(entries, RepositoryConfigKey::AutoSafePushGroups, None, |value| {
+      (value.map(str::trim).filter(|value| !value.is_empty()).map(str::to_string), None)
     }),
     resolve_by_words: resolve_setting(entries, RepositoryConfigKey::ResolveByWords, true, |value| bool_setting(value, true)),
     agent_pull_request_off: landing.value.and_then(LandingSetting::agent_pull_request_off).map(str::to_string),

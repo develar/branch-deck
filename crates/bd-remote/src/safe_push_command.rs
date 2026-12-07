@@ -63,7 +63,7 @@ use domain_types::patronus::{
   PatronusRobotStatus, PatronusStartOptions, Person, ReviewReadiness, ReviewerApprovalState, UnavailableReadinessReason, UnknownReadinessReason,
 };
 use domain_types::pull_request::CreatedPullRequest;
-use domain_types::pull_request::{BranchRules, PullRequest, ReviewerState};
+use domain_types::pull_request::{ArmScope, BranchRules, PullRequest, ReviewerState};
 use domain_types::reason::Reason;
 use domain_types::session::{Fact, FactState, LandedSection, ParkedMember, PullRequestsView, SubjectReadiness};
 use domain_types::stack::{StackBranchState, StackBranchUpdate};
@@ -122,6 +122,11 @@ pub struct SafePushArgs {
   /// starts. The Safe Push starts from it then
   #[arg(long, conflicts_with_all = ["patronus_dry_run", "dry_run", "without_approvals", "profile"])]
   pub create_pull_request: bool,
+  /// Safe Push When Approved: unless Patronus says the approvals are there (then it starts now), push the branch, open
+  /// its GitHub pull request (or take the open one) and mark it, so the Branch Deck app starts the Safe Push from its
+  /// comment once a new approval of its head arrives; nothing starts while the app doesn't run with the repository open
+  #[arg(long, conflicts_with_all = ["patronus_dry_run", "without_approvals", "profile", "create_pull_request", "request_review", "keep_running"])]
+  pub when_approved: bool,
   /// Land the branch now and ask for its review after landing (show of ship/show/ask): a draft pull request from
   /// `{prefix}/review/<branch>/head` into its fork point `{prefix}/review/<branch>/base` is opened before the start, and
   /// once the robot merged, `brd request-review <branch> --after-landing` (or the app) marks it ready and asks the
@@ -272,6 +277,10 @@ pub struct SafePushOutput {
   /// ask); its reviewers are asked once the robot merged
   #[serde(skip_serializing_if = "Option::is_none")]
   pub shown: Option<ShownStart>,
+  /// With `--when-approved` while the approvals are missing: the pull request (`pull_request`) is marked Safe Push When
+  /// Approved, and no robot started; tell the user that the Branch Deck app starts it once approved
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub armed: Option<ArmedStart>,
   /// The open pull requests of the branch and of the branches its push takes along whose base was a virtual branch,
   /// retargeted to the target before the push (with `--dry-run`: the ones a start would retarget). Name them to the user,
   /// and the `approved_by` of each
@@ -619,6 +628,9 @@ fn start_again(context: &RepoContext, args: &SafePushArgs, name: &str, whole_sta
       let _ = write!(command, " --reviewer {}", shell_word(reviewer));
     }
   }
+  if args.when_approved {
+    command.push_str(" --when-approved");
+  }
   if args.create_pull_request {
     command.push_str(" --create-pull-request");
     for reviewer in &args.reviewers {
@@ -652,10 +664,10 @@ pub fn safe_push(context: &RepoContext, args: &SafePushArgs, environment: &Envir
   let target_fetch = (!args.create_pull_request).then(|| context.over_network(|| fetch_target(&context.git, &context.repository, context.baseline().ok())));
   // the sync takes no lock (its refs move by CAS), nor do the reads of the remote, the trial and the check against the
   // target; the run takes it only to witness the refs and freeze its push
-  if (!args.reviewers.is_empty() || args.no_assign) && !args.create_pull_request && !args.request_review {
+  if (!args.reviewers.is_empty() || args.no_assign) && !args.create_pull_request && !args.request_review && !args.when_approved {
     return Err(CliError::new(
       ErrorCode::InvalidArguments,
-      "--reviewer and --no-assign need --create-pull-request or --request-review",
+      "--reviewer and --no-assign need --create-pull-request, --when-approved or --request-review",
     ));
   }
   let synced = sync(context)?;
@@ -716,7 +728,7 @@ pub fn safe_push(context: &RepoContext, args: &SafePushArgs, environment: &Envir
   }
 
   // the PR text is read before the run: its issues come from YouTrack, and the engine runs on the runtime
-  let text = if (args.create_pull_request && output.pull_request.is_none()) || args.request_review {
+  let text = if ((args.create_pull_request || args.when_approved) && output.pull_request.is_none()) || args.request_review {
     Some(pull_request_text(context, args, &synced, &plan, &youtrack)?)
   } else {
     None
@@ -903,8 +915,21 @@ fn tell(
     start.url = Some(created.pull_request.url.clone());
     start.created = created.created;
   }
+  let armed = outcome
+    .effects
+    .iter()
+    .any(|record| matches!(record.effect, PlannedEffect::ArmPullRequest { .. }) && record.status == EffectStatus::Done);
+  if armed {
+    output.armed = Some(ArmedStart {
+      scope: ArmScope::Any.word().to_string(),
+      fires: "the Branch Deck app with this repository open, once a new approval of the head of the pull request arrives".to_string(),
+    });
+  }
   if let Some(created) = created {
     output.pull_request = Some(created_pull_request(args, created));
+    return Ok(());
+  }
+  if armed {
     return Ok(());
   }
   if let Some(commented) = commented {
@@ -932,6 +957,15 @@ fn tell(
     });
   }
   Ok(())
+}
+
+/// The mark Safe Push When Approved of the pull request (`SafePushOutput::armed`)
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct ArmedStart {
+  /// `any`: whoever the missing approvals are of; `own`: only while they are of the groups the user named
+  pub scope: String,
+  /// What starts the Safe Push
+  pub fires: String,
 }
 
 /// A start whose answer was lost (`SafePushOutput::start_unknown`)
@@ -1030,6 +1064,7 @@ fn start_output(context: &RepoContext, args: &SafePushArgs, mode: PatronusPushMo
     retargeted: Vec::new(),
     retarget_warnings: Vec::new(),
     shown: None,
+    armed: None,
     plan: Some(plan.planned.plan.clone()),
     step: None,
   }
@@ -1386,6 +1421,9 @@ fn plan(
     },
     anyway: None,
     request_review,
+    // the flag is the user's word: whoever the approvals are missing of
+    when_approved: args.when_approved.then_some(ArmScope::Any),
+    by_approval: false,
   };
 
   // what the start reads of the remote, as the session of the app reads it (`operations::needs`): the robots of the
@@ -2031,11 +2069,15 @@ impl Told<'_> {
       ErrorCode::ApprovalsMissing,
       approvals_missing_message(what, self.rerun, &readiness.readiness, groups, counts_in),
     );
-    if self.github.is_some() && self.start_pull_request.is_none() {
-      refusal.with_next_step(
-        format!("{} --create-pull-request", safe_push_again(self.context, &self.landing.name, self.stack().is_some())),
-        true,
-      )
+    let again = safe_push_again(self.context, &self.landing.name, self.stack().is_some());
+    // Safe Push When Approved: the Branch Deck app starts it once a new approval of its pull request arrives
+    let refusal = if self.github.is_some() && self.start_pull_request.is_none() {
+      refusal.with_next_step(format!("{again} --create-pull-request"), true)
+    } else {
+      refusal
+    };
+    if self.github.is_some() {
+      refusal.with_next_step(format!("{again} --when-approved"), true)
     } else {
       refusal
     }

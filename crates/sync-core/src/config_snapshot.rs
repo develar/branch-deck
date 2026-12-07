@@ -11,7 +11,7 @@ use crate::repository_config::{
   repository_config_from_entries,
 };
 use anyhow::{Result, anyhow};
-use domain_types::landing_route::{LANDING_CONFIG_KEY, LandingSetting};
+use domain_types::landing_route::{LANDING_CONFIG_KEY, LandingSetting, auto_safe_push_groups};
 use domain_types::settings::GitBranchPrefix;
 use git_executor::git_command_executor::GitCommandExecutor;
 use git_ops::branch_description::Description;
@@ -28,7 +28,7 @@ use tracing::{instrument, warn};
 /// `commit.gpgsign`, `core.attributesFile` (the global file of attributes the preview of an update watches) and every
 /// `branch.<name>.description`, as `--get-regexp` matches them: the section and the key lowercase, the branch name and
 /// the name of a companion as they are
-const SNAPSHOT_REGEXP: &str = r"^(branchdeck\.(symbols|githubrepository|branchprefix|resolvebywords|pushsizelimit|landing|reviewexperimental|primary|companion\..+\.path)|commit\.gpgsign|core\.attributesfile|lfs\.storage|branch\..+\.description)$";
+const SNAPSHOT_REGEXP: &str = r"^(branchdeck\.(symbols|githubrepository|branchprefix|resolvebywords|pushsizelimit|autosafepushgroups|landing|reviewexperimental|primary|companion\..+\.path)|commit\.gpgsign|core\.attributesfile|lfs\.storage|branch\..+\.description)$";
 
 /// The git config key of the symbol mode (`off`, `report`, `on`)
 pub const SYMBOLS_CONFIG_KEY: &str = "branchdeck.symbols";
@@ -172,6 +172,11 @@ impl ConfigSnapshot {
       None => Ok(Some(DEFAULT_PUSH_SIZE_LIMIT)),
       Some(value) => parse_push_size_limit(value).map_err(|reason| anyhow!("{PUSH_SIZE_LIMIT_CONFIG_KEY} is not a size: {reason}")),
     }
+  }
+
+  /// `branchdeck.autoSafePushGroups`: the code-owner groups whose approval starts a Safe Push by itself, none when unset
+  pub fn auto_safe_push_groups(&self) -> Vec<String> {
+    self.last_value("branchdeck.autosafepushgroups").map_or_default(auto_safe_push_groups)
   }
 
   /// `branchdeck.landing`, `None` when unset (the route is then Patronus on Space or its GitHub mirror, the pull request elsewhere); a `push`

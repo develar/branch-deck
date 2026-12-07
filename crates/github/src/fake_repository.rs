@@ -16,8 +16,8 @@
 use crate::fake_github::FakeAnswer;
 use domain_types::patronus::PatronusCommandReply;
 use domain_types::pull_request::{
-  AsyncMergeStatus, GitHubUser, MergeMethod, MergeMethods, MergeStateStatus, MergedPullRequest, PullRequest, PullRequestStackEntry, PullRequestState, ReviewDecision, Reviewer,
-  ReviewerState,
+  ArmScope, AsyncMergeStatus, GitHubUser, MergeMethod, MergeMethods, MergeStateStatus, MergedPullRequest, PullRequest, PullRequestStackEntry, PullRequestState, ReviewDecision,
+  Reviewer, ReviewerState,
 };
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -273,6 +273,7 @@ impl FakeGitHubRepository {
         }
         if let Some(text) = body["body"].as_str() {
           text.clone_into(&mut state.pulls[index].body);
+          state.pulls[index].pull_request.armed = ArmScope::of_body(text);
         }
         let pull = &mut state.pulls[index].pull_request;
         if body["state"].as_str() == Some("closed") && pull.state == PullRequestState::Open {
@@ -426,6 +427,8 @@ impl FakeGitHubRepository {
         merge_state: None,
         auto_merge: None,
         stack: None,
+        armed: body["body"].as_str().and_then(ArmScope::of_body),
+        approved_at: None,
       },
       body: body["body"].as_str().unwrap_or_default().to_string(),
       comments: Vec::new(),
@@ -481,7 +484,7 @@ impl FakeGitHubRepository {
       "number": pull_request.number,
       "html_url": pull_request.url,
       "title": pull_request.title,
-      "body": pull.body,
+      "body": marked_body(&pull.body, pull.pull_request.armed),
       "state": if pull_request.state == PullRequestState::Open { "open" } else { "closed" },
       "merged": pull_request.state == PullRequestState::Merged,
       "draft": pull_request.is_draft,
@@ -1120,8 +1123,22 @@ fn search_node(owner: &str, pull_request: &PullRequest) -> Value {
     ReviewDecision::ChangesRequested => "CHANGES_REQUESTED",
     ReviewDecision::ReviewRequired => "REVIEW_REQUIRED",
   });
-  let (reviews, requests) = reviewer_nodes(&pull_request.reviewers);
+  let (mut reviews, requests) = reviewer_nodes(&pull_request.reviewers);
+  // the approvals of the head at the time the fixture names (`approved_at`); without one, of no commit the parser takes
+  if let Some(approved_at) = pull_request.approved_at {
+    let reviewed = ReviewedHead {
+      commit: ReviewedCommit { oid: &pull_request.head_ref_oid },
+      submitted_at: format_utc_timestamp(approved_at),
+    };
+    let fields = serde_json::to_value(&reviewed).unwrap_or_default();
+    for review in reviews.iter_mut().filter(|review| review["state"] == "APPROVED") {
+      if let (Some(review), Some(fields)) = (review.as_object_mut(), fields.as_object()) {
+        review.extend(fields.clone());
+      }
+    }
+  }
   json!({
+    "body": pull_request.armed.map(ArmScope::mark),
     "number": pull_request.number,
     "title": pull_request.title,
     "url": pull_request.url,
@@ -1169,6 +1186,34 @@ pub fn reviewer_nodes(reviewers: &[Reviewer]) -> (Vec<Value>, Vec<Value>) {
     .map(|reviewer| json!({"requestedReviewer": {"__typename": "User", "login": reviewer.login}}))
     .collect();
   (reviews, requests)
+}
+
+/// What a review of the listing tells of the commit it reviewed and when (`latestReviews`)
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ReviewedHead<'a> {
+  commit: ReviewedCommit<'a>,
+  submitted_at: String,
+}
+
+#[derive(serde::Serialize)]
+struct ReviewedCommit<'a> {
+  oid: &'a str,
+}
+
+/// The body GitHub has of a pull request whose fixture says it is marked Safe Push When Approved (`armed`) though its
+/// text lacks the mark: the mark first, as Branch Deck writes it
+fn marked_body(body: &str, armed: Option<ArmScope>) -> String {
+  match armed {
+    Some(scope) if ArmScope::of_body(body).is_none() => {
+      if body.is_empty() {
+        scope.mark()
+      } else {
+        format!("{}\n\n{body}", scope.mark())
+      }
+    }
+    _ => body.to_string(),
+  }
 }
 
 /// GitHub's name of `state` (`CLEAN`, …)

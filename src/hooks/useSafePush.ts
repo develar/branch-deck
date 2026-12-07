@@ -87,6 +87,12 @@ export interface SafePushRequest {
    * merged, as the popover picked them; none refuses the start (`noReviewer`)
    */
   readonly requestReview?: readonly string[]
+  /**
+   * Safe Push When Approved of "⋯" (the opt-in of another team's approval): the start marks the pull request instead,
+   * and the app starts it once a new approval of its head arrives; the press of the row needs none, Rust marks it for
+   * the groups the user named (`domain_policy::land`)
+   */
+  readonly whenApproved?: boolean
 }
 
 /**
@@ -221,6 +227,7 @@ export function landOf(branchName: string, request: Omit<SafePushRequest, "place
     profile: profileId === undefined ? { kind: "default" } : profileId === null ? { kind: "none" } : { kind: "id", id: profileId },
     withoutApprovals: request.bypassReview === true && request.mode === "rebaseAutosquash",
     ...(request.requestReview !== undefined && request.mode === "rebaseAutosquash" && { requestReview: { reviewers: [...request.requestReview] } }),
+    ...(request.whenApproved === true && request.mode === "rebaseAutosquash" && { whenApproved: "any" }),
   }
 }
 
@@ -233,6 +240,7 @@ function requestOf(land: Land): SafePushRequest {
     ...(profile.kind === "none" ? { profileId: null } : profile.kind === "id" ? { profileId: profile.id } : {}),
     ...(land.withoutApprovals === true && { bypassReview: true }),
     ...(land.requestReview != null && { requestReview: land.requestReview.reviewers }),
+    ...(land.whenApproved != null && { whenApproved: true }),
   }
 }
 
@@ -336,7 +344,9 @@ export function readSafePush(branchName: string, request: Omit<SafePushRequest, 
   // a start that skips the approvals (`Plan.approvalsSkippedBy`) is held back by the reasons of the subject
   // (`subjectBlocker`: a sync, a failure, the robots, …), never by the approvals it goes without, as the click decides it;
   // a step that waits for a fact is a wait of the start, not a refusal
-  const hold = startStepHold(step, mode, plan?.approvalsSkippedBy != null)
+  // a plan of Safe Push When Approved (`armPullRequest`) waits for the approvals: they hold it back no more
+  const arms = plan?.effects.some(effect => effect.kind === "armPullRequest") === true
+  const hold = startStepHold(step, mode, plan?.approvalsSkippedBy != null || arms)
   const route = plan === null ? null : startRouteOf(plan)
   const profile = route?.kind === "api" ? route.profile : null
   const cancel = plan?.effects.find(effect => effect.kind === "cancelRobot")
@@ -632,7 +642,8 @@ export async function requestSafePush(branchName: string, request: SafePushReque
   // failure, the robots, parked, landed, what runs on the row), never by the approvals it goes without, as its read
   // decides it
   const lands = getLands(branchName)
-  const skipsApprovals = request.bypassReview === true || (isDefaultAsk(request) && lands?.safePush.approvalsSkippedBy != null)
+  // Safe Push When Approved waits for the approvals the step waits for: they hold it back no more than a start without them
+  const skipsApprovals = request.bypassReview === true || request.whenApproved === true || (isDefaultAsk(request) && lands?.safePush.approvalsSkippedBy != null)
   const blocker = step == null ? null : startStepHold(step, mode, skipsApprovals).refuses
   if (step != null && blocker !== null) {
     if (mode === "rebaseAutosquash" && step.notice !== null) {
@@ -980,6 +991,9 @@ function tellOutcome(outcome: Outcome, plan: Plan, repositoryPath: string, prese
           action: { label: `Open Pull Request #${toast.number}`, onClick: () => openPullRequestUrl(toast.url) },
         }),
       })
+      return true
+    case "armed":
+      showEventToast({ key: subjectKey, render: () => ({ type: "success", title: toast.title, description: toast.description }) })
       return true
     case "stopped":
     case "moved":

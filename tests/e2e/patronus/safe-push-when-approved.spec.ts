@@ -1,0 +1,101 @@
+// @spec openspec/specs/branch/patronus/spec.md
+import type { Page } from "@playwright/test"
+import type { PatronusReviewRequirement, PullRequest } from "../../../src/lib/bindings"
+import { test, expect } from "../fixtures/test-fixtures"
+import { findBranchRow, getRowWait } from "../helpers/branch-helpers"
+import { NOT_EVALUATED, availableRobots } from "../helpers/patronus-helpers"
+import { availablePullRequests, gitHubRequests, pullRequest, reviewer } from "../helpers/pull-request-helpers"
+import { slotSafePush } from "../helpers/safe-push-helpers"
+import { openSubmenu } from "../helpers/selection-helpers"
+import { moveClockUntil, pushedRemote } from "../helpers/sync-helpers"
+import type { TestRepositoryBuilder } from "../helpers/test-repository"
+import { waitForStepFacts } from "../helpers/wait-helpers"
+
+const BRANCH = "JIRA-456"
+
+/** The mark Safe Push When Approved of a body, with its scope */
+function markOf(body: unknown): string | null {
+  const match = /<!-- branch-deck: safe-push when approved; scope=(\w+) -->/.exec(typeof body === "string" ? body : "")
+  return match?.[1] ?? null
+}
+
+/**
+ * issue_links mirrored to `acme/monorepo`, JIRA-456 pushed (but `unpushed`: the remote lacks it), these pull requests; Patronus doesn't evaluate the pull
+ * request (`NOT_EVALUATED`: IJPL Code Platform must approve); the groups whose approval starts a Safe Push by itself are
+ * `groups` (`branchdeck.autoSafePushGroups`)
+ */
+async function setup(
+  page: Page,
+  setupRepo: (template: string, options: object) => Promise<TestRepositoryBuilder>,
+  syncAndWaitForBranches: () => Promise<unknown>,
+  {
+    groups,
+    pullRequests = [],
+    answer = NOT_EVALUATED,
+    unpushed = false,
+  }: { groups?: string; pullRequests?: PullRequest[]; answer?: PatronusReviewRequirement; unpushed?: boolean },
+): Promise<TestRepositoryBuilder> {
+  const repo = await setupRepo("issue_links", {
+    patronus: { ...availableRobots(), githubRepository: "acme/monorepo" },
+    pullRequests: { ...availablePullRequests(...pullRequests), nextNumber: 1079 },
+    ...(!unpushed && { syncOverrides: pushedRemote(BRANCH) }),
+    ...(groups !== undefined && { landing: { setting: null, autoSafePushGroups: groups } }),
+  })
+  await repo.setReviewAnswers({ answers: { [BRANCH]: answer } })
+  await syncAndWaitForBranches()
+  await waitForStepFacts(findBranchRow(page, BRANCH).getByTestId("next-step-slot"))
+  return repo
+}
+
+test.describe("Safe Push When Approved", () => {
+  test("should open the pull request marked for the group the user named, wait for a new approval, and start from its comment", async ({
+    page,
+    setupRepo,
+    syncAndWaitForBranches,
+  }) => {
+    const repo = await setup(page, setupRepo, syncAndWaitForBranches, { groups: "IJPL Code Platform", unpushed: true })
+    const row = findBranchRow(page, BRANCH)
+    // row 7″: the Safe Push itself, which says it opens the pull request and starts once the group approves
+    await expect(slotSafePush(page, BRANCH)).toBeEnabled()
+    await slotSafePush(page, BRANCH).click()
+    // the pull request opened with the mark, and nothing started yet
+    await expect(page.locator("[data-slot=toast]", { hasText: "Safe Push When Approved" })).toBeVisible()
+    expect((await gitHubRequests(repo, "POST", "pulls")).map(it => markOf((it as { body?: unknown }).body))).toEqual(["own"])
+    expect(await gitHubRequests(repo, "POST", "issues", 1079, "comments")).toEqual([])
+    // row 10″: the wait for a new approval of its head
+    await expect(getRowWait(row)).toHaveText("Starts once IJPL Code Platform approves")
+
+    // the review bot of the group approves the head: the app starts the Safe Push from the comment of the pull request
+    const approved = pullRequest(BRANCH, 1079, { reviewers: [reviewer("ikorennoy", "approved")], armed: "own", approvedAt: 1704189700 })
+    await repo.setPullRequests(availablePullRequests(approved))
+    // the pull requests are listed again (a focus of a window after 2 minutes; the poll of a marked one every 5): its new
+    // approval starts the Safe Push by itself
+    await moveClockUntil(repo, 300_000, async () => (await gitHubRequests(repo, "POST", "issues", 1079, "comments")).length > 0, { focus: page })
+    expect(await gitHubRequests(repo, "POST", "issues", 1079, "comments")).toEqual([{ body: "/patronus merge --keep-source-branch" }])
+  })
+
+  test("should leave another team's approval to the user, and arm it from Patronus › Safe Push When Approved", async ({ page, setupRepo, syncAndWaitForBranches }) => {
+    const repo = await setup(page, setupRepo, syncAndWaitForBranches, { groups: "Air Plugin" })
+    const row = findBranchRow(page, BRANCH)
+    // row 7: the pull request to create, the Safe Push disabled
+    await expect(row.getByTestId("next-step-slot")).toHaveAttribute("data-step", "createPullRequest")
+    await row.click({ button: "right" })
+    await openSubmenu(page, "Patronus")
+    await page.getByRole("menuitem", { name: "Safe Push When Approved" }).click()
+    await expect(page.locator("[data-slot=toast]", { hasText: "Safe Push When Approved" })).toBeVisible()
+    expect((await gitHubRequests(repo, "POST", "pulls")).map(it => markOf((it as { body?: unknown }).body))).toEqual(["any"])
+    await expect(getRowWait(row)).toHaveText("Starts once IJPL Code Platform approves")
+  })
+
+  test("should cancel Safe Push When Approved from the menu: the row waits for no approval any more", async ({ page, setupRepo, syncAndWaitForBranches }) => {
+    const marked = pullRequest(BRANCH, 1078, { armed: "own" })
+    await setup(page, setupRepo, syncAndWaitForBranches, { groups: "IJPL Code Platform", pullRequests: [marked] })
+    const row = findBranchRow(page, BRANCH)
+    await expect(getRowWait(row)).toHaveText("Starts once IJPL Code Platform approves")
+    await row.click({ button: "right" })
+    await page.getByRole("menuitem", { name: "Cancel Safe Push When Approved" }).click()
+    await expect(page.locator("[data-slot=toast]", { hasText: "Canceled Safe Push When Approved of #1078" })).toBeVisible()
+    // the wait is gone: the Safe Push of row 7″ marks it again
+    await expect(slotSafePush(page, BRANCH)).toBeEnabled()
+  })
+})

@@ -1522,6 +1522,8 @@ fn default_land(subject: Subject, mode: PatronusPushMode) -> Land {
     allow: LandingAllowances::default(),
     anyway: None,
     request_review: None,
+    when_approved: None,
+    by_approval: false,
   }
 }
 
@@ -1588,6 +1590,7 @@ fn with_land_facts<'s, T>(
     landing: needs,
     landing_pending: pending,
     target_conflict: sources.target_conflict,
+    auto_groups: &sources.header.landing.auto_safe_push_groups,
   };
   Some(decide(&facts, last))
 }
@@ -2014,6 +2017,7 @@ pub fn next_steps(sources: &StepSources<'_>) -> BTreeMap<String, NextStepView> {
       lands: u32::try_from(lands).unwrap_or(u32::MAX),
       listed: Some(&sources.pull_requests.pull_requests),
       unit: None,
+      auto_groups: &sources.landing.auto_safe_push_groups,
     };
     // a whole stack has no Status cell: its start asks of the generated files of its stack branch
     let node = NodeFacts {
@@ -2227,6 +2231,7 @@ impl<'s, 'a: 's> RowContext<'s, 'a> {
       lands: u32::try_from(inputs.ancestors.iter().filter(|ancestor| !landed_whole(ancestor)).count() + 1).unwrap_or(u32::MAX),
       listed: Some(&sources.pull_requests.pull_requests),
       unit,
+      auto_groups: &sources.landing.auto_safe_push_groups,
     }
   }
 }

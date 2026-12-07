@@ -1,20 +1,11 @@
-use crate::landing::{Land, ProfileChoice, Subject};
+use crate::landing::Subject;
 use crate::operation::{Intent, OperationId, OperationStep, Push, PushScope, Resource, RunningMove};
-use crate::patronus::{LandingAllowances, PatronusPushMode};
+use crate::patronus::PatronusPushMode;
 use serde_json::json;
 
 #[test]
 fn an_intent_serializes_as_its_kind_with_the_fields_of_its_family() {
-  let land = Intent::Land(Land {
-    subject: Subject::Branch { name: "auth".to_string() },
-    mode: PatronusPushMode::RebaseAutosquash,
-    profile: ProfileChoice::Default,
-    without_approvals: false,
-    create_pull_request: false,
-    allow: LandingAllowances::default(),
-    anyway: None,
-    request_review: None,
-  });
+  let land = crate::fixtures::land_intent("auth", PatronusPushMode::RebaseAutosquash);
   let value = serde_json::to_value(&land).unwrap();
   assert_eq!(value["kind"], json!("land"));
   assert_eq!(value["subject"], json!({ "kind": "branch", "name": "auth" }));

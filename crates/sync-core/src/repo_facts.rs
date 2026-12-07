@@ -91,6 +91,7 @@ impl RepoFacts {
   pub(crate) fn landing_remote(&self, git_executor: &GitCommandExecutor, repository_path: &str, config: &ConfigSnapshot, test_patronus: Option<bool>) -> Result<LandingRemote> {
     let origin = origin_of(git_executor, repository_path, &self.push_urls)?;
     let mut remote = landing_remote_of(&self.push_urls, self.upstream.as_ref(), config.landing()?, origin);
+    remote.auto_safe_push_groups = config.auto_safe_push_groups();
     if let Some(patronus) = test_patronus {
       remote.patronus = patronus;
     }
@@ -133,6 +134,7 @@ pub(crate) fn landing_remote_of(
       .map(|repository| repository.full_name()),
     target: upstream.and_then(|upstream| upstream.remote_ref.strip_prefix("refs/heads/")).map(str::to_string),
     remote: upstream.map(|upstream| upstream.remote.clone()),
+    auto_safe_push_groups: Vec::new(),
   }
 }
 

@@ -41,6 +41,7 @@ import { describeStart, formatLandingSubject, formatPatronusAvailabilityHint, fo
 import { formatAvailabilityHint } from "@/lib/pull-request"
 import { describePushToBaseline, formatPushToBaselineLabel } from "@/lib/push-to-baseline"
 import { sameJson } from "@/lib/record"
+import { formatApprovingGroups } from "@/lib/safe-push-when-approved"
 import { joinNames } from "@/lib/text"
 import { formatWholeStack } from "@/lib/whole-stack"
 import { describeEdge, describeLandingRefusals, formatEdgeAction, formatLandsAfter, formatNeeded, landingFixOf } from "@/presenters/landing"
@@ -664,6 +665,31 @@ function awaiting(kind: Extract<StepKind, { kind: "awaiting" }>, context: StepCo
   return { kind: "awaiting", item, tone: "quiet", own: reason, notice, status: formatAwaitingStatus(people.length) }
 }
 
+/** "approves" of one group, "approve" of several: the verb after `formatApprovingGroups` */
+function approves(groups: readonly string[]): string {
+  return groups.length > 1 ? "approve" : "approves"
+}
+
+/**
+ * Row 7″: every missing group is one the user named (`branchdeck.autoSafePushGroups`): "Safe Push" opens the pull
+ * request (or marks the open one), and the app starts the Safe Push once a new approval of its head arrives
+ */
+function safePushWhenApproved(step: NextStep, kind: Extract<StepKind, { kind: "safePushWhenApproved" }>, context: StepContext, general: string | null): Shown {
+  const groups = formatApprovingGroups(kind.groups)
+  const what = kind.number === null ? "Opens a pull request" : `Marks #${kind.number}`
+  const description = general ?? `${what}: the Safe Push starts by itself once ${groups} ${approves(kind.groups)}`
+  return { kind: "safePush", item: { ...safePushItem(step, context, general), description } }
+}
+
+/** Row 10″: the pull request is marked Safe Push When Approved: the wait for a new approval of its head, a state */
+function startsWhenApproved(kind: Extract<StepKind, { kind: "startsWhenApproved" }>, context: StepContext): Shown {
+  const groups = formatApprovingGroups(kind.groups)
+  const status = kind.approved ? "Starting Safe Push" : `Starts once ${groups} ${approves(kind.groups)}`
+  const hover = `#${kind.number} is marked Safe Push When Approved: a new approval of its head starts the Safe Push\nOpen Pull Request #${kind.number}`
+  const item = { ...quietItem(context.actions, kind.approved ? "Starting Safe Push" : "Starts When Approved", hover, ClockIcon), compactLabel: "When Approved" }
+  return { kind: "awaiting", item, tone: "quiet", status }
+}
+
 /** The items of the step of `step.kind`; `general` the reason of the subject (or what runs on the row) that holds every start back */
 function show(step: NextStep, context: StepContext, general: string | null): Shown {
   const { subject, actions } = context
@@ -792,6 +818,10 @@ function show(step: NextStep, context: StepContext, general: string | null): Sho
     }
     case "safePush":
       return { kind: "safePush", item: safePushItem(step, context, general) }
+    case "safePushWhenApproved":
+      return safePushWhenApproved(step, kind, context, general)
+    case "startsWhenApproved":
+      return startsWhenApproved(kind, context)
     case "pushToBaseline": {
       // the repository lands by a push of the copy into the target: the start of the row, by the route Rust decides
       const label = formatPushToBaselineLabel(kind.target, step.lands)

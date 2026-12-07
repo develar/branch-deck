@@ -167,7 +167,7 @@ export const SetupRepoOptionsSchema = z.object({
    * `TestRepositoryBuilder.setLanding`), set before the first sync
    * Default: undefined - unset: off Patronus the pull request, `origin` pushes to its own path
    */
-  landing: z.object({ setting: z.enum(["patronus", "push", "pull-request"]).nullable(), gitHub: z.string().optional() }).optional(),
+  landing: z.object({ setting: z.enum(["patronus", "push", "pull-request"]).nullable(), gitHub: z.string().optional(), autoSafePushGroups: z.string().optional() }).optional(),
 
   /**
    * What the fake YouTrack holds (a `YouTrackFixture`, see `youtrack-helpers.ts`), set before the page opens, so the

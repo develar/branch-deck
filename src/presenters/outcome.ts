@@ -33,6 +33,8 @@ export type LandToast =
   | { readonly kind: "started"; readonly title: string; readonly description: string; readonly robot: PatronusRobot }
   /** Patronus accepted the comment on the pull request and lists no robot of it yet: the toast opens the comment */
   | { readonly kind: "commented"; readonly title: string; readonly description: string; readonly number: number; readonly url: string }
+  /** Safe Push When Approved: the pull request opened (or the open one) is marked, the app starts the Safe Push once approved */
+  | { readonly kind: "armed"; readonly title: string; readonly description: string }
   /**
    * The robot did not start: an effect failed (`error`), or the facts changed after the push (`again`: "Start Safe
    * Push", a new plan without the push or the cancel it made; `canceled` the robot it canceled, which Open in Patronus
@@ -278,6 +280,13 @@ export function presentLandOutcome(outcome: Pick<Outcome, "effects" | "result">,
       title: `Canceled the ${modeName} of ${subject} before its robot started`,
       description: withNotes(description.charAt(0).toUpperCase() + description.slice(1), notes, outcome.effects, subject),
     }
+  }
+  // Safe Push When Approved: no robot, the mark of the pull request
+  const armed = outcome.effects.find(record => record.effect.kind === "armPullRequest" && record.status.kind === "done")
+  if (armed?.effect.kind === "armPullRequest") {
+    const what = armed.effect.number == null ? "Opened the pull request" : `Marked #${armed.effect.number}`
+    const description = `${what}: the Safe Push of ${subject} starts by itself once a new approval of its head arrives`
+    return { kind: "armed", title: "Safe Push When Approved", description: withNotes(description, notes, outcome.effects, subject) }
   }
   const start = outcome.effects.find(record => record.effect.kind === "startRobot")
   if (start?.status.kind === "skipped") {

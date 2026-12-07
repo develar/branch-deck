@@ -14,7 +14,7 @@ use domain_types::patronus::{
   LandingAllowances, PatronusProfile, PatronusPushMode, PatronusRobot, PatronusRobotProfile, PatronusRobotStatus, PatronusStartOptions, ReviewReadiness, ReviewReadinessBranch,
   UnavailableReadinessReason, UnknownReadinessReason,
 };
-use domain_types::pull_request::{BranchRules, PullRequest, PullRequestAvailability, Reviewer, ReviewerState};
+use domain_types::pull_request::{ArmScope, BranchRules, PullRequest, PullRequestAvailability, Reviewer, ReviewerState};
 use domain_types::reason::Reason;
 use domain_types::repository_view::{HoldKind, HoldView, RobotOf, SpanView};
 use domain_types::session::{Fact, FactState, Parked, PullRequestsView, SubjectReadiness};
@@ -304,6 +304,7 @@ fn a_restart_is_refused_by_the_table_first_then_as_a_start_without_its_own_robot
 // ---- part 2: `decide` over the facts of a start, every fact also without an answer ----
 
 /// The facts of one start, owned: `decide` borrows them
+#[derive(Clone)]
 struct World {
   robots: Vec<PatronusRobot>,
   profiles: Fact<PatronusStartOptions>,
@@ -326,6 +327,8 @@ struct World {
   conflict: Option<Vec<String>>,
   /// The generated files the words merged that the copy of login holds
   regenerate: Vec<RegenerateFile>,
+  /// `branchdeck.autoSafePushGroups`
+  auto_groups: Vec<String>,
 }
 
 pub(crate) const UNPUSHED: RemoteBranch<'static> = RemoteBranch {
@@ -425,6 +428,7 @@ fn world() -> World {
     not_built: None,
     conflict: None,
     regenerate: Vec::new(),
+    auto_groups: Vec::new(),
   }
 }
 
@@ -438,6 +442,8 @@ pub(crate) fn land(mode: PatronusPushMode) -> Land {
     allow: LandingAllowances::default(),
     anyway: None,
     request_review: None,
+    when_approved: None,
+    by_approval: false,
   }
 }
 
@@ -497,6 +503,7 @@ impl World {
       landing: self.landing.as_deref(),
       landing_pending: self.landing_pending,
       target_conflict: conflict.map(|files| TargetConflictFact { commit: "c1", files }),
+      auto_groups: &self.auto_groups,
     };
     decide(&facts, land)
   }
@@ -1325,6 +1332,7 @@ fn the_whole_stack_says_its_build_first_and_its_own_robot_holds_or_is_replaced()
         landing: Some(&[]),
         landing_pending: false,
         target_conflict: None,
+        auto_groups: &[],
       };
       let mut land = land(mode);
       land.subject = Subject::whole_stack("auth");
@@ -1621,4 +1629,141 @@ fn a_safe_push_that_lands_a_marked_branch_moves_the_head_of_its_review_to_what_i
   assert_eq!(recorded(&lone.decide(&show(&["Alice"]))), None);
   // its plain Safe Push moves the head of its mark
   assert_eq!(push_reviews(&lone.decide(&land(SAFE_PUSH))), [("login".to_owned(), "login-tip".to_owned())]);
+}
+
+/// Safe Push When Approved: while the approvals are missing or Patronus can't judge them, the start pushes, opens the
+/// pull request (or takes the open one) and marks it instead of a robot; approved, it starts now; a Dry Run ignores it
+#[test]
+fn a_safe_push_when_approved_marks_the_pull_request_until_patronus_says_approved() {
+  let when = |scope| Land {
+    when_approved: Some(scope),
+    ..land(SAFE_PUSH)
+  };
+  let missing = World {
+    readiness: Some(readiness(missing_approvals("Air", None))),
+    ..world()
+  };
+  let opens = missing.decide(&when(ArmScope::Own));
+  assert_eq!(codes(&opens), Vec::<String>::new(), "missing approvals refuse no arm");
+  assert_eq!(
+    opens.effects,
+    vec![
+      PlannedEffect::Push {
+        branches: vec!["auth".to_string(), "login".to_string()],
+        force: false,
+      },
+      PlannedEffect::CreatePullRequest { base: None },
+      PlannedEffect::ArmPullRequest {
+        number: None,
+        scope: ArmScope::Own
+      },
+    ]
+  );
+  // the open pull request is taken and marked
+  let open = World {
+    pull_requests: listed(&[("login", pull_request("login", 7))]),
+    readiness: Some(readiness(ReviewReadiness::Unknown {
+      reason: UnknownReadinessReason::ApprovalsNotEvaluated,
+    })),
+    chain: vec![("auth", Some(ON_REMOTE), false, false), ("login", Some(ON_REMOTE), false, false)],
+    ..world()
+  };
+  let marks = open.decide(&when(ArmScope::Any));
+  assert_eq!(
+    marks.confirmations,
+    vec![Confirmation::LandsMoreThanRow { count: 1 }],
+    "the approvals are judged at the start the approval makes"
+  );
+  assert_eq!(
+    (marks.pull_request, marks.effects),
+    (
+      Some(7),
+      vec![PlannedEffect::ArmPullRequest {
+        number: Some(7),
+        scope: ArmScope::Any
+      }]
+    )
+  );
+  // approved: the robot starts now, from its comment
+  let approved = World {
+    readiness: Some(readiness(ReviewReadiness::NotRequired)),
+    ..open
+  };
+  assert_eq!(start_route(&approved.decide(&when(ArmScope::Own))), Some(&StartRoute::Comment { number: 7 }));
+  // a Dry Run marks nothing
+  let mut dry_run = when(ArmScope::Own);
+  dry_run.mode = DRY_RUN;
+  assert!(start_route(&missing.decide(&dry_run)).is_some());
+}
+
+/// The start of an armed Safe Push by its approval pushes no remote branch that is only on an older baseline: the push
+/// would dismiss the approval it starts on; new commits the remote lacks still go, which the armed start leaves to the
+/// user
+#[test]
+fn the_start_by_an_approval_pushes_no_branch_for_an_older_baseline_alone() {
+  let older = RemoteBranch { older_base: true, ..ON_REMOTE };
+  let rebuilt = World {
+    pull_requests: listed(&[("login", pull_request("login", 7))]),
+    chain: vec![("auth", Some(ON_REMOTE), false, false), ("login", Some(older), false, false)],
+    ..world()
+  };
+  let pushes = |decision: &LandDecision| decision.effects.iter().any(|effect| matches!(effect, PlannedEffect::Push { .. }));
+  assert!(pushes(&rebuilt.decide(&land(SAFE_PUSH))), "a click tests it on the current baseline");
+  let by_approval = Land {
+    by_approval: true,
+    ..land(SAFE_PUSH)
+  };
+  assert!(!pushes(&rebuilt.decide(&by_approval)));
+  let ahead = World {
+    chain: vec![("auth", Some(ON_REMOTE), false, false), ("login", Some(UNPUSHED), false, false)],
+    ..rebuilt
+  };
+  assert!(pushes(&ahead.decide(&by_approval)), "new commits still go");
+}
+
+/// A plain Safe Push marks the pull request by itself where every missing group is one the user named, takes the open
+/// one, and starts now once it is marked already or an approval of its head is new since the last Safe Push
+#[test]
+fn a_safe_push_marks_the_pull_request_by_itself_for_the_groups_the_user_named() {
+  let air = World {
+    readiness: Some(readiness(missing_approvals("Air", None))),
+    auto_groups: vec!["Air".to_string()],
+    ..world()
+  };
+  let arms = air.decide(&land(SAFE_PUSH));
+  assert_eq!(
+    arms.effects.last(),
+    Some(&PlannedEffect::ArmPullRequest {
+      number: None,
+      scope: ArmScope::Own
+    })
+  );
+  assert_eq!(codes(&arms), Vec::<String>::new());
+  // another group: refused as before
+  let other = World {
+    auto_groups: vec!["IJPL".to_string()],
+    ..air.clone()
+  };
+  assert_eq!(codes(&other.decide(&land(SAFE_PUSH))), ["approvalsMissing"]);
+  // marked already: the press starts now from its comment, Patronus judges it
+  let mut marked = pull_request("login", 7);
+  marked.armed = Some(ArmScope::Own);
+  let on_remote = vec![("auth", Some(ON_REMOTE), false, false), ("login", Some(ON_REMOTE), false, false)];
+  let started = World {
+    pull_requests: listed(&[("login", marked)]),
+    chain: on_remote.clone(),
+    readiness: Some(readiness(ReviewReadiness::Unknown {
+      reason: UnknownReadinessReason::ApprovalsNotEvaluated,
+    })),
+    ..air.clone()
+  };
+  assert_eq!(
+    start_route(&started.decide(&land(SAFE_PUSH))),
+    Some(&StartRoute::Comment { number: 7 }),
+    "marked already: the press starts now"
+  );
+  // a start without approvals never marks
+  let mut without = land(SAFE_PUSH);
+  without.without_approvals = true;
+  assert!(!air.decide(&without).effects.iter().any(|effect| matches!(effect, PlannedEffect::ArmPullRequest { .. })));
 }
