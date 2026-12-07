@@ -48,7 +48,7 @@ import { addRecentProject, switchRepository } from "../helpers/repository-switch
 import { hoverStatusChip, openBranchPreview, openLandingOverview, pushBranchFromRow } from "../helpers/review-status-helpers"
 import { pressAndExpectReviewOpened } from "../helpers/review-window-helpers"
 import { chooseProfile, expectPopoverWithoutReview, openSafePushWithKey, openSafePushWithProfile, popoverStart, safePushPopover, slotSafePush } from "../helpers/safe-push-helpers"
-import { clickContextMenuItem, closeMenus, openContextMenu, openSubmenu } from "../helpers/selection-helpers"
+import { clickContextMenuItem, openContextMenu, openSubmenu } from "../helpers/selection-helpers"
 import { pressAndExpectSettingsOpened } from "../helpers/settings-helpers"
 import type { SetupRepoOptions } from "../helpers/setup-options"
 import { getEmittedEvents } from "../helpers/sub-window-helpers"
@@ -1758,6 +1758,22 @@ test.describe("Patronus actions", () => {
       })
     }
 
+    /** Broad Change chosen in the popover of JIRA-456, beside #7: the popover says it starts through the API */
+    async function chooseBroadChangeBeside(page: Page, popover: Locator): Promise<void> {
+      await chooseProfile(page, "Broad Change")
+      await expect(popover.getByTestId("safe-push-beside-pull-request")).toHaveText(
+        "Starts through the API with the profile, not from #7: #7 gets no comment, and Branch Deck closes it once merged.",
+      )
+    }
+
+    /** The start of the popover: Patronus got the start of JIRA-456 with Broad Change through the API, #7 no comment */
+    async function expectStartedBeside(page: Page, repo: TestRepositoryBuilder, popover: Locator): Promise<void> {
+      await runAndWaitForAnswer(page, "execute", () => popoverStart(page).click())
+      await expectClosed(popover)
+      await expectJiraStarted(page, repo, { mergeProfileId: "broad" })
+      expect(await comments(repo)).toEqual([])
+    }
+
     /** The comments the app posted on #7 of the fake GitHub, by their text */
     function comments(repo: TestRepositoryBuilder): Promise<unknown[]> {
       return gitHubRequests(repo, "POST", "issues", 7, "comments")
@@ -1797,50 +1813,49 @@ test.describe("Patronus actions", () => {
       await stepSessionClockUntil(repo, answered)
     }
 
-    test("should refuse in the backend a Safe Push with a profile the user chose that the pull request starts by its comment, never drop the profile", async ({
+    test("should start a Safe Push with a profile chosen beside the open pull request through the API, with no comment on it", async ({
       page,
       setupRepo,
       syncAndWaitForBranches,
     }) => {
       const repo = await setupPullRequestStart(page, setupRepo, syncAndWaitForBranches)
-      // a window of a state before, or another client, asks for the Safe Push With Profile no menu offers here: the plan
-      // refuses the profile the comment would drop, and its run starts nothing
-      const land = (profile: object) => ({
-        repositoryPath: repo.path,
-        intent: { kind: "land", subject: { kind: "branch", name: "JIRA-456" }, mode: "rebaseAutosquash", profile, withoutApprovals: false, createPullRequest: false, allow: {} },
+      const popover = await openSafePushWithProfile(page, "JIRA-456")
+      // the default checks comment on #7
+      await expect(popover.getByTestId("safe-push-profile")).toContainText("Default checks")
+      await expect(popover.getByTestId("safe-push-from-pull-request")).toHaveText("Comments /patronus merge on #7: Patronus reports there and closes it once merged.")
+      await chooseBroadChangeBeside(page, popover)
+      await expect(popover.getByTestId("safe-push-from-pull-request")).toHaveCount(0)
+      // the change needs no approval: none of #7 is missed
+      await expect(popover.getByTestId("safe-push-review")).toHaveText("No code-owner review needed.")
+      await expectStartedBeside(page, repo, popover)
+
+      // it merged: Patronus closes no pull request it didn't start from, Branch Deck closes #7 saying with what
+      const tip = await repo.revision("user-name/virtual/JIRA-456")
+      const closed = nextAnswer(page, "execute")
+      await repo.setPatronus({
+        ...availableRobots(robot("JIRA-456", "started-1", { status: "success", sourceRevision: tip, finishTime: Math.floor(Date.now() / 1000) })),
+        githubRepository: "acme/monorepo",
       })
-      const chosen = land({ kind: "id", id: "broad" })
-      const plan = (await repo.invoke("prepare", chosen)) as { fingerprint: string; confirmations: unknown[]; blockers: unknown[] }
-      expect(plan.blockers).toEqual([{ code: "profileOnComment", number: 7 }])
-      expect(await repo.invoke("execute", { ...chosen, fingerprint: plan.fingerprint, accepted: plan.confirmations })).toEqual({
-        status: "error",
-        error: expect.objectContaining({
-          code: "patronus_refused",
-          message: "Nothing was pushed or started: pull request #7 starts the Safe Push by its /patronus comment, which runs the default checks: it takes no profile",
-        }),
-      })
-      expect(await comments(repo)).toEqual([])
-      // the default checks are no choice of a profile: the comment starts them
-      expect(((await repo.invoke("prepare", land({ kind: "default" }))) as { blockers: unknown[] }).blockers).toEqual([])
+      await emitTauriEvent(page, "tauri://focus")
+      await expect(toastWith(page, "JIRA-456 merged into master")).toContainText("closes its pull request #7")
+      await closed
+      expect(gitHubWrites(await repo.getGitHubLog())).toEqual(
+        expect.arrayContaining([
+          ["POST", repoPath("issues", 7, "comments"), { body: "Landed in master with the Safe Push of this branch." }],
+          ["PATCH", repoPath("pulls", 7), { state: "closed" }],
+        ]),
+      )
     })
 
     test("should start a Safe Push from the pull request with a /patronus merge comment", async ({ page, setupRepo, syncAndWaitForBranches }) => {
       const repo = await setupPullRequestStart(page, setupRepo, syncAndWaitForBranches)
       const started = robotOfComment()
 
-      // a comment runs the default checks of the target: no profile to choose
-      await findBranchRow(page, "JIRA-456").click({ button: "right" })
-      await openSubmenu(page, "Patronus")
-      const withProfile = page.getByRole("menuitem", { name: "Safe Push With Profile…" })
-      await expect(withProfile).toBeDisabled()
-      await withProfile.hover()
-      await expect(openTooltip(page).filter({ hasText: "comment" })).toHaveText("A comment on #7 runs the default checks: it can't choose a profile")
-      await closeMenus(page)
-
       const popover = await openSafePushWithKey(page, "JIRA-456")
       await expect(popover.getByTestId("safe-push-from-pull-request")).toHaveText("Comments /patronus merge on #7: Patronus reports there and closes it once merged.")
       await expect(popover.getByTestId("safe-push-review")).toHaveText("No code-owner review needed.")
-      await expect(popover.getByTestId("safe-push-profile-field")).toHaveCount(0)
+      // the comment runs the default checks; a profile would start through the API beside #7
+      await expect(popover.getByTestId("safe-push-profile")).toContainText("Default checks")
       const answered = nextAnswer(page, "execute")
       await popoverStart(page).click()
       await skipReplyWait(repo, answered, started)
@@ -2205,6 +2220,22 @@ test.describe("Patronus actions", () => {
       await runAndWaitForAnswer(page, "execute", () => start.click())
       await expectClosed(popover)
       await expectJiraStarted(page, repo, { mergeProfileId: "broad" })
+    })
+
+    test("should start Safe Push Without Review of a branch whose approvals in its open pull request are missing through the API, with no comment on it", async ({
+      page,
+      setupRepo,
+      syncAndWaitForBranches,
+    }) => {
+      const repo = await setupPullRequestStart(page, setupRepo, syncAndWaitForBranches, {}, { reviewAnswers: { "JIRA-456": REVIEW_REQUIRED } })
+      // the approvals in #7 are missing: a profile that skips the code-owner review starts beside it
+      await waitForStepFacts(findBranchRow(page, "JIRA-456").getByTestId("next-step-slot"))
+      await findBranchRow(page, "JIRA-456").click({ button: "right" })
+      await openSubmenu(page, "Patronus")
+      await page.getByRole("menuitem", { name: "Safe Push Without Review…" }).click()
+      const popover = await expectPopoverWithoutReview(page, "Editor Release Team")
+      await chooseBroadChangeBeside(page, popover)
+      await expectStartedBeside(page, repo, popover)
     })
 
     test.describe("the pull request the approvals count in", () => {

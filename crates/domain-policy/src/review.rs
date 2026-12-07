@@ -126,7 +126,8 @@ pub fn review_state<'a>(
 }
 
 /// What a start skips the approvals for, if anything: never a Dry Run (no review) or a pull request it opens instead of a
-/// start (`create_pull_request`); `from_pull_request`: the start comments on a pull request, which takes no profile
+/// start (`create_pull_request`); `from_pull_request`: the start comments on a pull request, which takes no profile (a
+/// profile the user chose goes through the API beside it)
 #[must_use]
 pub fn skips_approvals(
   mode: PatronusPushMode,

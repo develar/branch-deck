@@ -92,8 +92,8 @@ fn safe_push_from_pull_request_comment() {
 }
 
 #[test_log::test]
-fn pull_request_comment_takes_no_profile() {
-  super::assert_case("pull-request-comment-takes-no-profile");
+fn pull_request_profile_goes_through_the_api() {
+  super::assert_case("pull-request-profile-goes-through-the-api");
 }
 
 #[test_log::test]

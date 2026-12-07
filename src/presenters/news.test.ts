@@ -22,12 +22,17 @@ function robot(branchName: string | null, stackRoot: string | null = null): Patr
 }
 
 describe("describeLandedCloses", () => {
-  it("says which pull requests the merge closes: of the branches, or how many the whole stack landed", () => {
+  it("says which pull requests the merge closes: of the branches, its own, or how many the whole stack landed", () => {
     const pullRequest = (branch: string, number: number) => ({ branch, number })
     expect(describeLandedCloses(robot("oauth"), [pullRequest("auth", 5)])).toBe("closes the pull request of auth: it landed with oauth")
     expect(describeLandedCloses(robot("oauth"), [pullRequest("auth", 5), pullRequest("login", 6)])).toBe("closes the pull requests of auth and login: they landed with oauth")
     const six = ["a", "b", "c", "d", "e", "f"].map((branch, index) => pullRequest(branch, index))
     expect(describeLandedCloses(robot(null, "air"), six)).toBe("closes the pull requests of 6 branches: they landed with the whole stack")
     expect(describeLandedCloses(robot("oauth"), [])).toBeNull()
+    // its own, which it started through the API beside
+    expect(describeLandedCloses(robot("oauth"), [pullRequest("oauth", 7)])).toBe("closes its pull request #7")
+    expect(describeLandedCloses(robot("oauth"), [pullRequest("auth", 5), pullRequest("oauth", 7)])).toBe(
+      "closes its pull request #7 and the pull request of auth: it landed with oauth",
+    )
   })
 })

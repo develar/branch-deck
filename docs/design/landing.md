@@ -34,7 +34,8 @@ Two words are used for what lands, never for anything else:
   on master. A branch that builds without its parent can be unstacked, and then it lands alone.
 - **Every pull request goes into master.** The pull request of a virtual branch, stacked or not, goes into the
   baseline as the remote names it. It holds everything its Safe Push lands, its ancestors' commits too. So its
-  approvals are the ones Patronus counts, and its Safe Push starts from its comment. The one exception is a review
+  approvals are the ones Patronus counts, and its Safe Push starts from its comment, with the default checks; a profile
+  the user chooses starts through the API beside it, where none of its approvals count, and the merge closes it. The one exception is a review
   after landing (show of ship/show/ask): its pull request goes into the fork point of what landed, so it can never land
   ([Show: a review after landing](#show-a-review-after-landing)).
 - **The whole stack is one more virtual branch.** A stack that forks (side branches off its main line) also builds
@@ -561,7 +562,7 @@ The whole stack is an object of its own in the app, beside its branches, named "
   while its approvals are missing; the popover of a piece says that the approvals of #12 don't count for it; and an
   approval in it is news with "Safe Push Whole Stack".
 - **Closing by content.** After a merge, the open pull requests of the branches the robot landed (the ancestors of a
-  piece, every branch of the whole stack) are closed, but only those that hold nothing the branch lacks: the head is the
+  piece, every branch of the whole stack, its own branch's when it started through the API beside it) are closed, but only those that hold nothing the branch lacks: the head is the
   branch's tip, or the remote branch has no commit the branch lacks. A head compared by hash alone left a pull request
   of a branch the sync had only rebuilt on a newer baseline open, though all of it landed. Which branches it landed is
   one rule, in Rust for the app and `brd` (`repository_model::patronus_view`, `landedByRobot` of the repository view),

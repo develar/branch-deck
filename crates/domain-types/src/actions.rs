@@ -344,10 +344,6 @@ pub enum ActionBlocker {
   NoOpenPullRequest {
     unlisted: Option<PullRequestAvailability>,
   },
-  /// The robot starts from a comment on the pull request, which runs the default checks: no profile to choose
-  CommentRoute {
-    number: u32,
-  },
   /// Every commit of the branch has an issue reference
   AllReferenced,
   /// A robot lands the branch (`reason`, its hold): it lands whatever a park says

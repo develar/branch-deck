@@ -68,7 +68,7 @@ use domain_types::reason::Reason;
 use domain_types::session::{Fact, FactState, LandedSection, ParkedMember, PullRequestsView, SubjectReadiness};
 use domain_types::stack::{StackBranchState, StackBranchUpdate};
 use github::service::{GitHubFailure, GitHubService};
-use operations::land::{LandHost, one_shot_plan};
+use operations::land::LandHost;
 use operations::land_execute::{Accepted, Planned, PullRequestText, Started, Steps, execute, refusal_code};
 use operations::needs::{FactNeed, needs};
 use operations::push::Sent;
@@ -108,7 +108,8 @@ pub struct SafePushArgs {
   #[arg(long)]
   pub patronus_dry_run: bool,
   /// The merge profile, by id or name; `none` for the default checks. Default: the profile of the last robot of the
-  /// branch
+  /// branch, the default checks of a start from the `/patronus` comment of its open pull request; a profile named
+  /// starts through the API beside that pull request, where Patronus counts none of its approvals
   #[arg(long, value_name = "PROFILE")]
   pub profile: Option<String>,
   /// Sync, then print the profiles, the review and what stands in the way of a start; nothing is pushed or started.
@@ -212,7 +213,7 @@ pub struct SafePushOutput {
   #[serde(skip_serializing_if = "Option::is_none")]
   pub whole_stack: Option<WholeStackSummary>,
   /// The merge profile the robot starts with; `null` for the default checks, also for a start from a pull request
-  /// comment, which can't choose one
+  /// comment, which can't choose one (a profile `--profile` names starts through the API beside the pull request)
   pub profile: Option<ProfileSummary>,
   /// The merge profiles of the target that allow the mode, never the emergency ones: what `--profile` takes
   pub profiles: Vec<ProfileSummary>,
@@ -1500,20 +1501,9 @@ fn plan(
     target_conflict: conflict,
   };
 
-  // the profile `--profile` names among those of the target that allow the mode; a comment can't choose one, it starts
-  // the default checks of the target
+  // the profile `--profile` names among those of the target that allow the mode; beside an open pull request it starts
+  // through the API, as the plan decides (a comment can't choose one)
   let profiles: Vec<PatronusProfile> = profiles_of(&facts.session)?.profiles.iter().filter(|profile| allows_mode(profile, mode)).cloned().collect();
-  if args.profile.as_deref().is_some_and(|profile| !profile.eq_ignore_ascii_case("none"))
-    && let Some(StartRoute::Comment { number }) = one_shot_plan(&facts.session, &land, &host).as_ref().and_then(Plan::start_route)
-  {
-    return Err(CliError::new(
-      ErrorCode::InvalidArguments,
-      format!(
-        "{} starts from pull request #{number}: a /patronus comment starts the default checks of {target} and can't choose a merge profile; drop --profile",
-        landing.what
-      ),
-    ));
-  }
   land.profile = profile_choice(args, &profiles, &target, mode)?;
   if (args.create_pull_request || args.request_review) && github.is_none() {
     return Err(CliError::new(ErrorCode::InvalidArguments, UNKNOWN_GITHUB_REPOSITORY));
@@ -1538,6 +1528,15 @@ fn plan(
   let rules = session.facts().rules.get(&target).map(FactRecord::fact);
   let pull_requests = session.facts().pull_requests.view();
   let start_pull_request = decision.pull_request.and_then(|number| pull_request_of(pull_requests, start, number)).cloned();
+  // the open pull request a start through the API goes beside (a profile, `--without-approvals`)
+  let beside_pull_request = decision
+    .confirmations
+    .iter()
+    .find_map(|confirmation| match confirmation {
+      Confirmation::BesidePullRequest { number, .. } => pull_request_of(pull_requests, start, *number),
+      _ => None,
+    })
+    .cloned();
   // the next step of the subject over what the start read, the problems of its failed robot with them (whether it
   // failed for the approvals), as the session reads them of its failed robots
   let next_step = args.dry_run.then(|| {
@@ -1569,6 +1568,7 @@ fn plan(
       readiness: readiness.and_then(|fact| fact.value.as_ref()),
       rules,
       start_pull_request: start_pull_request.as_ref(),
+      beside_pull_request: beside_pull_request.as_ref(),
       pushes: decision.effects.iter().any(|effect| matches!(effect, PlannedEffect::Push { .. })),
     };
     (told.refusals(decision, land.allow), told.rules_summary())
@@ -1790,6 +1790,9 @@ struct Told<'a> {
   readiness: Option<&'a SubjectReadiness>,
   rules: Option<&'a Fact<BranchRules>>,
   start_pull_request: Option<&'a PullRequest>,
+  /// The open pull request a start through the API goes beside (`Confirmation::BesidePullRequest`): its approvals count
+  /// only for a start from its comment
+  beside_pull_request: Option<&'a PullRequest>,
   /// The start pushes first
   pushes: bool,
 }
@@ -1893,7 +1896,7 @@ impl Told<'_> {
       // a review request and of a push up to a commit of a rewritten branch, never of a start; parked; the gates of the
       // routes into master, never of a Safe Push
       Reason::Draft { .. }
-      | Reason::ProfileOnComment { .. }
+      | Reason::ProfileCountsNoApprovals { .. }
       | Reason::PullRequestOpen { .. }
       | Reason::Unprotected { .. }
       | Reason::NeedsPush { .. }
@@ -2061,17 +2064,24 @@ impl Told<'_> {
     let Some(readiness) = self.readiness else {
       return Refusal::new(ErrorCode::ApprovalsMissing, start_refusal_text(reason, what, self.session.robots()));
     };
-    let state = review_state(Some(&readiness.readiness), readiness.requirement.as_ref(), self.github.is_some(), self.start_pull_request);
+    // beside an open pull request the approvals count in it, for a start from its comment (without `--profile`)
+    let counted_in = self.start_pull_request.or(self.beside_pull_request);
+    let state = review_state(Some(&readiness.readiness), readiness.requirement.as_ref(), self.github.is_some(), counted_in);
     let ReviewState::Missing { groups, counts_in } = state else {
       return Refusal::new(ErrorCode::ApprovalsMissing, start_refusal_text(reason, what, self.session.robots()));
     };
-    let refusal = Refusal::new(
-      ErrorCode::ApprovalsMissing,
-      approvals_missing_message(what, self.rerun, &readiness.readiness, groups, counts_in),
-    );
+    let message = approvals_missing_message(what, self.rerun, &readiness.readiness, groups, counts_in);
+    let message = match self.beside_pull_request {
+      Some(pull_request) => format!(
+        "{message}. A start with --profile goes through the API beside pull request #{}, where Patronus counts none of its approvals: drop --profile to start from its /patronus comment once they approved",
+        pull_request.number
+      ),
+      None => message,
+    };
+    let refusal = Refusal::new(ErrorCode::ApprovalsMissing, message);
     let again = safe_push_again(self.context, &self.landing.name, self.stack().is_some());
     // Safe Push When Approved: the Branch Deck app starts it once a new approval of its pull request arrives
-    let refusal = if self.github.is_some() && self.start_pull_request.is_none() {
+    let refusal = if self.github.is_some() && counted_in.is_none() {
       refusal.with_next_step(format!("{again} --create-pull-request"), true)
     } else {
       refusal

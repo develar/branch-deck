@@ -67,14 +67,13 @@ pub fn close_landed_plan(robot: &PatronusRobot, closes: &[LandedPullRequest], pu
   if robot.status != PatronusRobotStatus::Success || robot.push_mode == PatronusPushMode::DryRun {
     return None;
   }
-  let comment = landed_comment(robot, prefix);
   let closed: Vec<&PullRequest> = closes.iter().filter_map(|landed| find(pull_requests, landed.number).map(|(_, found)| found)).collect();
   let effects = closes
     .iter()
     .map(|landed| PlannedEffect::ClosePullRequest {
       branch: landed.branch.clone(),
       number: landed.number,
-      comment: comment.clone(),
+      comment: landed_comment(robot, &landed.branch, prefix),
     })
     .collect();
   let intent = Intent::CloseLandedPullRequests {
@@ -137,10 +136,15 @@ fn landed_with(subject: &str, branch: &str, prefix: &str) -> String {
   if subject == branch { name } else { format!("{name}, which is built on this branch") }
 }
 
-/// "Landed in master with #7, the Safe Push of user/virtual/oauth, which is built on this branch." / "Landed in master
-/// with the Safe Push of the whole air stack (user/stack/air), which holds this branch."
+/// The comment of the close of the pull request of `branch` the merged `robot` landed: "Landed in master with #7, the
+/// Safe Push of user/virtual/oauth, which is built on this branch." / "Landed in master with the Safe Push of the whole
+/// air stack (user/stack/air), which holds this branch." / of the robot's own branch, started through the API beside its
+/// pull request: "Landed in master with the Safe Push of this branch."
 #[must_use]
-pub fn landed_comment(robot: &PatronusRobot, prefix: &str) -> String {
+pub fn landed_comment(robot: &PatronusRobot, branch: &str, prefix: &str) -> String {
+  if robot.branch_name.as_deref() == Some(branch) {
+    return format!("Landed in {} with the Safe Push of this branch.", robot.target_branch);
+  }
   let (by, what) = match (&robot.branch_name, &robot.stack_root) {
     (Some(name), _) => (
       format!("the Safe Push of {}", to_final_branch_name(prefix, name).unwrap_or_else(|_| name.clone())),

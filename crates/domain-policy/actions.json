@@ -183,13 +183,6 @@
       }
     ],
     [
-      "safe-push-with-profile",
-      {
-        "code": "commentRoute",
-        "number": 7
-      }
-    ],
-    [
       "add-issue-reference",
       {
         "code": "allReferenced"

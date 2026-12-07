@@ -795,6 +795,11 @@ pub enum Confirmation {
   WithoutApprovals,
   /// It lands a piece of a stack whose pull request `number` is open: those approvals count for the whole stack only
   StackPullRequestApprovalsDontCount { number: u32 },
+  /// It starts through the API beside the open pull request `number` (a profile the user chose, a start without
+  /// review), which gets no `/patronus` comment and is closed once the robot merged; `approvals_dont_count`: Patronus
+  /// counts none of its approvals for such a start and the start doesn't skip them, so a profile that doesn't skip the
+  /// code-owner review fails at once
+  BesidePullRequest { number: u32, approvals_dont_count: bool },
   /// Its push replaces `commits` commits of the remote branch of `branch` the branch lacks, someone's work (allowed by
   /// `LandingAllowances::allow_force`, D12)
   ForcePushDrops { branch: String, commits: u32 },

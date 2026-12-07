@@ -144,9 +144,9 @@
     }
   },
   {
-    "id": "pull-request-comment-takes-no-profile",
+    "id": "pull-request-profile-goes-through-the-api",
     "group": "modes-and-routes",
-    "title": "a profile chosen for a start from a pull request comment",
+    "title": "a profile chosen for a start beside an open pull request goes through the API",
     "spec": ["openspec/specs/branch/patronus/spec.md#starting-a-safe-push-or-a-dry-run", "openspec/specs/cli/agent-cli/spec.md#brd-safe-push"],
     "given": {
       "pullRequest": {},
@@ -160,17 +160,10 @@
         "kind": "safePush"
       },
       "land": {
-        "start": "comment:7",
-        "pushes": ["auth"],
-        "blockers": ["profileOnComment"]
+        "confirmations": ["nonDefaultProfile", "besidePullRequest"],
+        "start": "api:broad",
+        "pushes": ["auth"]
       }
-    },
-    "asymmetry": {
-      "kind": "byDesign",
-      "why": "a /patronus comment can't choose a profile: the plan refuses a chosen one (profileOnComment, patronus_refused), never drops it; brd refuses --profile before it plans (openspec/specs/cli/agent-cli/spec.md, brd safe-push)"
-    },
-    "bd": {
-      "error": "invalid_arguments"
     }
   },
   {

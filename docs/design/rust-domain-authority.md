@@ -153,7 +153,7 @@ D — одинаковый ввод даёт разный результат в 
   сессии репозитория робота, `brd robot` перечисляет `closes` (решение владельца 4):
   [@test] ../../crates/operations/src/close_test.rs (`the_closes_of_a_merged_robot_close_what_its_landing_closes_with_a_comment_of_the_robot`)
   [@test] ../../src/stores/patronus.test.ts (`closes the pull requests in the robot's repository when the main window shows another one`)
-  [@test] ../../crates/domain-policy/src/landed_test.rs (`closes_the_pull_requests_of_the_branches_a_merged_robot_landed_whole_not_of_its_own_branch`)
+  [@test] ../../crates/domain-policy/src/landed_test.rs (`closes_the_pull_requests_of_the_branches_a_merged_robot_landed_whole_its_own_unless_it_started_from_it`)
   [@test] ../../crates/repository-model/src/facts_test.rs (`a_merge_waits_for_the_view_of_its_robots_and_names_the_pull_requests_its_landing_closes`)
   [@test] ../../crates/bd-remote/src/robot_test.rs (`a_merged_robot_lists_the_pull_requests_its_landing_closes_and_closes_none`)
   [@test] ../../crates/bd-remote/src/scenario_test.rs (`the_discrepancy_cases_name_every_id_as_the_register_does`)
@@ -518,7 +518,7 @@ facts](git-operations.md#session-facts)).
 - `Outcome { op: OperationId, effects: Vec<EffectRecord { effect, status: Done | Failed(ApiError) | Unknown |
   Skipped }>, result, undo: Option<UndoToken>, version_after, stats { git processes by subcommand, http, ms } }`.
 - `Confirmation`: `LandsMoreThanRow{count}`, `CancelsRobot{id}`, `KeepsRobotRunning{reason}`, `NonDefaultProfile`, `ApprovalsJudgedAtStart`,
-  `StackPullRequestApprovalsDontCount{pr}`, `RetargetMayDismiss{pr}`, `ForcePushDrops{commits}`,
+  `StackPullRequestApprovalsDontCount{pr}`, `BesidePullRequest{pr, approvals_dont_count}`, `RetargetMayDismiss{pr}`, `ForcePushDrops{commits}`,
   `PushesFirst{branches}`, `RulesUnknown{pr}`. Правило «клавиша всегда подтверждает» остаётся в TS.
 
 ### Инварианты планов

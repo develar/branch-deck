@@ -29,7 +29,7 @@ use domain_policy::stack::{QuietFacts, is_quiet};
 use domain_types::actions::{ActionState, NothingBeyond};
 use domain_types::branch_names::{baseline_on_remote, kept_branch_name, to_final_branch_name};
 use domain_types::commit::Commit;
-use domain_types::landing::{LandDecisions, Landed, StartRoute};
+use domain_types::landing::{LandDecisions, Landed};
 use domain_types::landing_route::LandingRoute;
 use domain_types::next_step::{NextStepView, PushSlot};
 use domain_types::operation::RunningOperation;
@@ -239,10 +239,6 @@ fn actions_over(state: &TableState, facts: &FactStore, sources: &ActionSources<'
         !stack_writes(&chain, open, baseline_on_remote(&parts.header.baseline_branch), sources.prefix, true).is_empty()
       }),
       repository,
-      comment_route: sources.lands.get(name).and_then(|lands| match lands.safe_push.start_route() {
-        Some(StartRoute::Comment { number }) => Some(*number),
-        _ => None,
-      }),
       push_route,
       merge_route,
       cached,

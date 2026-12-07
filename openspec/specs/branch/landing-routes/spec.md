@@ -1197,8 +1197,8 @@ its remote branch has no commit the branch lacks) MUST close, by one rule (`doma
 
 #### Scenario: A merged robot
 - **WHEN** a robot of Patronus merged
-- **THEN** the pull requests close as before ([Patronus](../patronus/spec.md#merged)): of the branches it landed whole, not of its own branch
-  [@test] crates/domain-policy/src/landed_test.rs (`closes_the_pull_requests_of_the_branches_a_merged_robot_landed_whole_not_of_its_own_branch`)
+- **THEN** the pull requests close as before ([Patronus](../patronus/spec.md#merged)): of the branches it landed whole, of its own unless it started from its pull request
+  [@test] crates/domain-policy/src/landed_test.rs (`closes_the_pull_requests_of_the_branches_a_merged_robot_landed_whole_its_own_unless_it_started_from_it`)
 
 ### Requirement: Closing what landed: A push closes the pull requests that show an older version
 

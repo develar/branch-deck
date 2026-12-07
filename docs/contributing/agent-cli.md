@@ -2169,7 +2169,9 @@ nothing, a Dry Run and `--dry-run` included: `parked` (exit 4) right after the s
   One into another base starts through the API. For a start from the pull request brd posts
   `/patronus merge --keep-source-branch` (`/patronus dry-run`) through the GitHub API, waits up to a minute for the answer of
   Patronus, and finds the robot, so the approvals of the pull request count (`review.counts_in: pull_request`). A
-  comment can't choose a profile: `--profile` is `invalid_arguments` there. `pull_request.reply` is `pending` when
+  comment can't choose a profile: `--profile` starts through the API beside the pull request (`started_via: api`,
+  `besidePullRequest` in `plan.confirmations`), where Patronus counts none of its approvals, and the app closes it once
+  merged. `pull_request.reply` is `pending` when
   Patronus didn't answer within the minute (the robot is `null`, and `start_unknown` says the start is not known yet);
   a rejected comment or a draft pull request is `patronus_refused`. A start whose request went out and whose answer was
   lost (a timeout, a connection that broke off) is `start_unknown` (`operation`, `reason`), never sent again: its record
@@ -2391,8 +2393,8 @@ token and the repository on Space are needed as for `brd safe-push` (`not_logged
   stack: the map has the commits of its ancestors too, and `branch` says whose each commit is (a failure may come from
   a parent's commit).
 - The agent fixes and checks locally; the user pushes and restarts the Safe Push.
-- `closes` (a merged Safe Push): the open pull requests of the branches it landed whole besides its own, each holding
-  nothing the branch lacks, never the one it started from (`[{"branch":"auth","number":5}]`): the app closes them with
+- `closes` (a merged Safe Push): the open pull requests of the branches it landed whole, its own too when it started
+  through the API, each holding nothing the branch lacks, never the one it started from (`[{"branch":"auth","number":5}]`): the app closes them with
   a comment, by the same rule (`domain_policy::landed::pull_requests_to_close`); `brd` closes none. Compared with the
   tips the refs hold, no sync; left out for a robot that didn't merge, off GitHub and while GitHub doesn't list the
   pull requests.

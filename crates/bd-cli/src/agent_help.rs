@@ -684,8 +684,9 @@ pub const SAFE_PUSH_HELP: &str = "\
   second way.
 Once approved, `brd safe-push <branch>` pushes first when `push_needed` (the parents with commits for the remote,
 by content; a branch on an older baseline is pushed first too, so the robot tests the current one), then starts the robot: `robot.url` is its page; a branch with an open pull request into the target
-starts from a `/patronus` comment there, where its approvals count (`started_via`); one into a virtual branch is
-retargeted first (`retargeted`). --patronus-dry-run starts a Dry Run instead: the checks without the push into the
+starts from a `/patronus` comment there, where its approvals count (`started_via`), with the default checks: a
+--profile goes through the API beside it, where Patronus counts none of its approvals (`besidePullRequest` in
+`plan.confirmations`), and the merge closes it; one into a virtual branch is retargeted first (`retargeted`). --patronus-dry-run starts a Dry Run instead: the checks without the push into the
 target and without the review, but it pushes and starts a robot like a Safe Push. The whole stack, its side
 branches included, lands in one robot with --whole-stack (from any branch of it; --dry-run first): the robot starts
 from the stack branch of its top-level root (`whole_stack.source`; a straight chain starts from its last branch),

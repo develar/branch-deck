@@ -973,7 +973,7 @@ waits for), and only a pull request that holds nothing its branch lacks; never t
 #### Scenario: The stack branch as it is
 - **WHEN** the robot of the whole stack merged on the stack branch as it is
 - **THEN** the pull requests of its branches are closed, only one that holds nothing its branch lacks: its head is the branch's tip, or the remote branch has no commit the branch lacks
-  [@test] crates/domain-policy/src/landed_test.rs (`closes_the_pull_requests_of_the_branches_a_merged_robot_landed_whole_not_of_its_own_branch`, `leaves_a_pull_request_with_a_commit_the_branch_lacks_one_of_a_branch_with_work_left_and_one_the_table_lacks`)
+  [@test] crates/domain-policy/src/landed_test.rs (`closes_the_pull_requests_of_the_branches_a_merged_robot_landed_whole_its_own_unless_it_started_from_it`, `leaves_a_pull_request_with_a_commit_the_branch_lacks_one_of_a_branch_with_work_left_and_one_the_table_lacks`)
 
 #### Scenario: A branch changed since
 - **WHEN** a change of a branch since rebuilt the stack branch

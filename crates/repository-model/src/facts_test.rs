@@ -14,8 +14,8 @@ use domain_types::error::{ApiError, ErrorCode};
 use domain_types::fixtures::{pull_request, robot, stack_commit};
 use domain_types::landing::{LandedPullRequest, LandingFix, LandingRefusal, Subject};
 use domain_types::patronus::{
-  KnownRobotStatus, PatronusAvailability, PatronusProblem, PatronusPushMode, PatronusRobot, PatronusRobotDetails, PatronusRobotProfile, PatronusRobotStatus, PatronusRobotsResult,
-  REVIEW_APPROVAL_SUBSYSTEM,
+  KnownRobotStatus, PatronusAvailability, PatronusProblem, PatronusPullRequestLink, PatronusPushMode, PatronusRobot, PatronusRobotDetails, PatronusRobotProfile,
+  PatronusRobotStatus, PatronusRobotsResult, REVIEW_APPROVAL_SUBSYSTEM,
 };
 use domain_types::pull_request::{PullRequest, PullRequestAvailability, PullRequestsResult};
 use domain_types::repository_view::{BranchPatronus, LandedByView, LandingNeeds, PatronusView, RobotLandedBranch};
@@ -598,14 +598,20 @@ fn listed_at_tips(pull_requests: &[(&str, u32, &str)]) -> FactResult {
 }
 
 /// A merge of the table waits for the Patronus view of the robots it merged in (none while a derivation runs) and is told
-/// with the open pull requests of the branches it landed whole besides its own, which the app closes (D7): login's robot
-/// landed auth, whose pull request is at its tip; its own pull request is Patronus' to close
+/// with the open pull requests of the branches it landed whole, which the app closes (D7): login's robot landed auth,
+/// whose pull request is at its tip; its own pull request, which it started from by its comment, is Patronus' to close
 #[test]
 fn a_merge_waits_for_the_view_of_its_robots_and_names_the_pull_requests_its_landing_closes() {
   let state = TableState::with_prefix("user");
   let mut facts = FactStore::new();
   let _ = facts.table.answer(at(1, 0, 1), Ok(Arc::new(chain())));
-  let login = |status| robot("r", Some("login"), status, 20);
+  let login = |status| PatronusRobot {
+    pull_request: Some(PatronusPullRequestLink {
+      number: 6,
+      url: "https://github.com/acme/monorepo/pull/6".to_owned(),
+    }),
+    ..robot("r", Some("login"), status, 20)
+  };
   facts.apply(
     at(2, 0, 2),
     FactResult::Robots {

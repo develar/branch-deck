@@ -120,8 +120,6 @@ pub struct BranchFacts<'a> {
   pub links_stack: bool,
   /// The GitHub repository of the branches is known
   pub repository: bool,
-  /// The pull request whose comment starts its Safe Push (`StartRoute::Comment`)
-  pub comment_route: Option<u32>,
   /// The repository lands by a push of the copy into the target (`LandingRoute::Push`): its push is the start
   pub push_route: bool,
   /// The repository lands by a merge of the pull request on GitHub (`land::merges_on_github`): its merge is the start
@@ -155,12 +153,8 @@ pub fn branch_actions(facts: &BranchFacts<'_>) -> Vec<ActionState> {
     offer_merge(&mut offer, step);
   } else if !matches!(facts.patronus, PatronusAnswer::NotPatronus) {
     offer(ActionId::SafePush, step.safe_push.as_ref().map(of_step));
-    let profile = step
-      .safe_push
-      .as_ref()
-      .map(of_step)
-      .or_else(|| facts.comment_route.map(|number| ActionBlocker::CommentRoute { number }));
-    offer(ActionId::SafePushWithProfile, profile);
+    // a profile the user chooses starts through the API, beside the open pull request too
+    offer(ActionId::SafePushWithProfile, step.safe_push.as_ref().map(of_step));
     offer(ActionId::DryRun, step.dry_run.as_ref().map(of_step));
     offer(ActionId::CheckApprovals, None);
   }

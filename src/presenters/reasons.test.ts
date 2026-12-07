@@ -35,7 +35,7 @@ describe("formatReason", () => {
       "auth has commits the remote lacks: the review request pushes them first",
       "Patronus names no code owner with a GitHub login of Code Insight: choose the reviewers",
       "#7 is a draft: Patronus merges it once it is ready for review",
-      "A comment on #7 runs the default checks: it can't choose a profile",
+      "Fast Checks doesn't skip the code-owner review, and a start with it goes through the API, where the approvals of #7 don't count",
       "Pull request #7 is open: Open Pull Request shows it",
       "The code owners of Editor Release Team must approve it before it lands: ask for the review in a pull request",
       "A review after landing opens with a Safe Push of Patronus: the repository lands without one",

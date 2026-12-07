@@ -1060,8 +1060,8 @@ fn row_6_a_draft_is_a_step_that_opens_it_the_safe_push_waits_a_dry_run_runs() {
   assert_eq!(shape(&draft.step()), (StepRow::Six, StepKind::Draft { number: 7 }, Some(StepBlocker::Step), None));
 }
 
-/// Rows 7 to 10: the approvals that count are missing. Without an open pull request it is to create (beside it a
-/// Safe Push without review), or the pull request of the whole stack the branch is in; with one, changes requested by a
+/// Rows 7 to 10: the approvals that count are missing, each with a Safe Push without review beside it (through the API).
+/// Without an open pull request it is to create, or the pull request of the whole stack the branch is in; with one, changes requested by a
 /// member of a missing group, a group that asks fewer people than it needs (nobody can approve: no request helps), or
 /// the wait; right after Request Review… a suggested member the pull request asks counts as requested
 #[test]
@@ -1093,6 +1093,8 @@ fn rows_7_to_10_the_missing_approvals_and_where_they_can_come_from() {
     groups: groups(&["pshah"], &[], &["pshah"]),
   };
   assert_eq!(shape(&row8.step()), (StepRow::Eight, kind, Some(StepBlocker::Step), None));
+  // a profile that skips the review starts through the API beside the open pull request
+  assert_eq!(row8.step().without_review, Some(WithoutReview { blocker: None }));
   let row9 = with_open(approvals(groups(&[], &["pshah"], &[])));
   let kind = StepKind::RequestReview {
     number: 7,
@@ -1100,6 +1102,8 @@ fn rows_7_to_10_the_missing_approvals_and_where_they_can_come_from() {
     no_eligible: false,
   };
   assert_eq!(shape(&row9.step()), (StepRow::Nine, kind, Some(StepBlocker::Step), None));
+  // a profile that skips the review starts through the API beside the open pull request
+  assert_eq!(row9.step().without_review, Some(WithoutReview { blocker: None }));
   // a group that needs two approvals and asks one still needs a request
   let mut two = group("Editor Platform", &["alice"], &[], &[]);
   two.needed = Some(2);
@@ -1112,6 +1116,8 @@ fn rows_7_to_10_the_missing_approvals_and_where_they_can_come_from() {
     groups: groups(&["pshah"], &[], &[]),
   };
   assert_eq!(shape(&row10.step()), (StepRow::Ten, kind, Some(StepBlocker::Step), None));
+  // a profile that skips the review starts through the API beside the open pull request
+  assert_eq!(row10.step().without_review, Some(WithoutReview { blocker: None }));
   // right after Request Review…: Patronus answers again with the people requested before, the pull request asks him
   let asked = Fixture::branch()
     .with(open(PullRequestBase::Target, |it| {

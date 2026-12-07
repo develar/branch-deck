@@ -99,8 +99,8 @@ pub struct RobotOutput {
   /// With a failure: the checked-out branch, whose commits `commits` names; left out when HEAD is detached
   #[serde(skip_serializing_if = "Option::is_none")]
   pub head_branch: Option<String>,
-  /// A merged Safe Push: the open pull requests of the branches it landed whole besides its own (a branch it is built
-  /// on, every branch of its whole stack), each holding nothing the branch lacks, which the app closes with a comment
+  /// A merged Safe Push: the open pull requests of the branches it landed whole (a branch it is built on, every branch
+  /// of its whole stack, its own unless it started from its comment), each holding nothing the branch lacks, which the app closes with a comment
   /// (`domain_policy::landed::pull_requests_to_close`); `bd` closes none. Compared with the tips the refs hold, no sync.
   /// Left out for a robot that didn't merge, off GitHub and while GitHub doesn't list the pull requests
   #[serde(skip_serializing_if = "Option::is_none")]
@@ -479,7 +479,7 @@ fn bd_services(context: &RepoContext, environment: &Environment, service: &Arc<P
 /// none. `bd` closes none
 /// What the listing of the pull requests says of a robot that merged or runs (`listing_of`)
 struct RobotListing {
-  /// Of a merged one: the open pull requests of the branches it landed whole besides its own
+  /// Of a merged one: the open pull requests of the branches it landed whole, but the one it started from
   closes: Vec<ClosedPullRequest>,
   /// The open shown review of its branch whose fix it lands (`domain_policy::shown::extends`)
   extends: Option<u32>,

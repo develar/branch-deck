@@ -68,7 +68,7 @@ const fn code_index(reason: &Reason) -> usize {
     Reason::KeptLandsNothing { .. } => 51,
     Reason::KeptCheckedOut { .. } => 52,
     Reason::MergedIntoBranch { .. } => 53,
-    Reason::ProfileOnComment { .. } => 54,
+    Reason::ProfileCountsNoApprovals { .. } => 54,
     Reason::PullRequestOpen { .. } => 55,
     Reason::ShowNeedsApprovals { .. } => 56,
     Reason::ShowNeedsPatronus => 57,
@@ -212,7 +212,10 @@ fn examples() -> Vec<Reason> {
     Reason::NeedsPush { branch: s("auth") },
     Reason::NoReviewer { groups: vec![s("Code Insight")] },
     Reason::Draft { number: 7 },
-    Reason::ProfileOnComment { number: 7 },
+    Reason::ProfileCountsNoApprovals {
+      number: 7,
+      profile: s("Fast Checks"),
+    },
     Reason::PullRequestOpen { number: 7 },
     Reason::ShowNeedsApprovals {
       groups: vec![s("Editor Release Team")],

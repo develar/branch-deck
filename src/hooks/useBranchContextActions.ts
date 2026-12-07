@@ -379,9 +379,9 @@ export function getBranchStackFixItems(branch: Branch, actions: readonly ActionS
 /**
  * "Patronus ›", the rarer starts beside "Safe Push" (S), each as Rust offers it (`domain_policy::actions`, the reasons of
  * the next step of the branch): "Safe Push With Profile…" always opens the popover at the row's slot, its profile to
- * choose (a comment on a pull request can't choose one); below it, where the approvals count only in a pull request
- * the branch doesn't have, "Safe Push Without Review…" (`getSafePushWithoutReviewItem`), the way out of the disabled
- * one, with a profile that skips the code-owner review or an emergency one; "Dry Run" starts at once when it has
+ * choose (beside an open pull request a profile starts through the API, the default checks from its comment); below
+ * it, while the approvals are missing, "Safe Push Without Review…" (`getSafePushWithoutReviewItem`), the way out of
+ * the disabled one, with a profile that skips the code-owner review or an emergency one; "Dry Run" starts at once when it has
  * nothing to say, else opens it (`requestSafePush`), "Dry Run Root Only" on a root whose row hosts its whole stack
  * (`rootOnly`, "Dry Run Whole Stack" is in "Whole Stack ›"); "Check Approvals Again" asks for the approvals that count
  * anew. The approvals go into the GitHub pull request: "Create Pull Request…" is the review group's; no Space merge
@@ -592,8 +592,8 @@ export function getPullRequestItem(branch: Branch): MenuItem | null {
 }
 
 /**
- * "Safe Push Without Review…" of a branch whose approvals count only in a pull request it doesn't have (rows 7 and 11
- * while GitHub doesn't list the pull requests): the popover of its Safe Push with a merge profile that skips the
+ * "Safe Push Without Review…" of a branch whose approvals are missing (rows 7 to 10, beside an open pull request
+ * through the API, and 11 while GitHub doesn't list the pull requests): the popover of its Safe Push with a merge profile that skips the
  * code-owner review, as Rust offers it, from the footer of the pull request dialog (which it closes) and from "Patronus
  * ›" of the menu; null on any other step
  */

@@ -557,10 +557,6 @@ fn create_pull_request(environment: &Environment) -> Value {
 fn a_branch_with_an_open_pull_request_starts_from_a_comment() {
   let (space, github, environment) = open_pull_request_on_github();
 
-  // a comment can't choose a profile
-  let (exit_code, output) = safe_push(&environment, &["auth", "--profile", "broad"]);
-  assert_error(&output, exit_code, (2, "invalid_arguments"));
-
   let (exit_code, output) = safe_push(&environment, &["auth"]);
   assert_eq!(exit_code, 0, "{output}");
   assert_eq!(output["started_via"], json!("pull_request"));
@@ -577,6 +573,21 @@ fn a_branch_with_an_open_pull_request_starts_from_a_comment() {
     github.requests_to("POST", "/repos/acme/monorepo/issues/7/comments")[0].json(),
     json!({"body": "/patronus merge --keep-source-branch"})
   );
+}
+
+/// A profile chosen beside the open pull request starts through the API with it: no comment on #7, whose approvals such
+/// a start doesn't count (`besidePullRequest`)
+#[test_log::test]
+fn a_profile_beside_an_open_pull_request_starts_through_the_api() {
+  let (space, github, environment) = open_pull_request_on_github();
+  let (exit_code, output) = safe_push(&environment, &["auth", "--profile", "broad"]);
+  assert_eq!(exit_code, 0, "{output}");
+  assert_eq!(
+    (output["started_via"].clone(), output["profile"]["id"].clone(), output["pull_request"].clone()),
+    (json!("api"), json!("broad"), Value::Null)
+  );
+  assert_eq!(space.fake.starts.lock().unwrap().len(), 1, "one robot");
+  assert!(github.requests_to("POST", "/repos/acme/monorepo/issues/7/comments").is_empty());
 }
 
 /// The robot a comment started is never an earlier one of the same pull request: a Safe Push and a Dry Run of #7

@@ -434,8 +434,9 @@ pub struct NextStep {
   pub landed: Option<Landed>,
   /// The retarget of an open pull request into another base, for "⋯"
   pub retarget: Option<StepRetarget>,
-  /// Rows 7 and 11 while GitHub doesn't list the pull requests: a Safe Push without review is offered beside, with why
-  /// it can't start now (the reasons of the subject, never the approvals)
+  /// Rows 7 to 10 (beside an open pull request through the API, whose approvals it doesn't count) and 11 while GitHub
+  /// doesn't list the pull requests: a Safe Push without review is offered beside, with why it can't start now (the
+  /// reasons of the subject, never the approvals)
   pub without_review: Option<WithoutReview>,
   /// The branches a Safe Push of the subject lands now, in one robot (1 for a lone branch): what its start is called
   pub lands: u32,

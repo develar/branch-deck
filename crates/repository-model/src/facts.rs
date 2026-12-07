@@ -781,7 +781,7 @@ impl FactStore {
   }
 
   /// The Patronus view of the robots as they are now answered (no derivation runs after it): each merge that waited
-  /// for it is told with the open pull requests of the branches it landed whole besides its own
+  /// for it is told with the open pull requests of the branches it landed whole, but the one it started from
   /// (`domain_policy::landed::pull_requests_to_close`, over the table as `state` has it and the listing of the pull
   /// requests); a view that failed closes none
   pub fn tell_merges(&mut self, state: &TableState) {

@@ -3,7 +3,8 @@
 //! GitHub merged its pull request into the target with the commits it has (`landed_state`, one answer for the view of
 //! the app and for `brd safe-push`), what a start says of it
 //! (`Landed::reason` of `landed_reason`), and the open pull requests that hold nothing more than what landed
-//! (`pull_requests_to_close`, D7): of the branches a merged Safe Push landed whole besides its own, of the branches a push
+//! (`pull_requests_to_close`, D7): of the branches a merged Safe Push landed whole (but the pull request it started from
+//! by its comment, Patronus' to close), of the branches a push
 //! of this session put into the target, of the branches the fetched baseline or a merged pull request has (`Landing`);
 //! the app closes them, `brd robot` and `brd land` list them.
 
@@ -128,9 +129,9 @@ pub enum Landing<'a> {
 
 /// The open pull requests that `landing` landed all of, of the branches `subject` finds in the table: only a pull
 /// request that holds nothing the branch lacks (`holds_nothing_more`), then the landing has every commit of it.
-/// - A merged robot: the branches it landed whole besides its own, of the ancestors of a stacked branch (its branch
-///   carries their commits), of every branch of the stack for the robot of the whole stack; the pull request the robot
-///   started from is Patronus' to close, and so is the robot's own branch's.
+/// - A merged robot: the branches it landed whole, its own and the ancestors of a stacked branch (its branch carries
+///   their commits), every branch of the stack for the robot of the whole stack; the pull request the robot started
+///   from by its comment is Patronus' to close, one beside a robot started through the API (a profile) is closed here.
 /// - A push: every branch it landed, its own too, whose pull request shows an older version of it (a head the push
 ///   left out); a pull request into the target whose head is its branch's tip, pushed in the history of the copy
 ///   (`chain`), is GitHub's: its head is in the target now, which merges it. A layer of a stack of GitHub above the
@@ -151,7 +152,7 @@ pub fn pull_requests_to_close<'a>(landing: &Landing<'_>, subject: impl Fn(&str) 
       let started = robot.pull_request.as_ref().map(|pull_request| pull_request.number);
       landed
         .iter()
-        .filter(|branch| !branch.own && branch.after.is_empty())
+        .filter(|branch| branch.after.is_empty())
         .filter_map(|branch| open(&branch.branch, &|pull_request, _| Some(pull_request.number) == started))
         .collect()
     }

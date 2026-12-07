@@ -185,9 +185,10 @@ fn robot_reports_a_safe_merge_someone_else_started_on_the_branch() {
   );
 }
 
-/// D7: a merged Safe Push lists the open pull requests of the branches it landed whole besides its own (auth, which
-/// login is built on, its pull request at the tip of auth), which the app closes; its own pull request is Patronus' to
-/// close, and brd closes none: nothing is written to GitHub. A robot that didn't merge lists none
+/// D7: a merged Safe Push lists the open pull requests of the branches it landed whole (auth, which login is built on,
+/// its pull request at the tip of auth), which the app closes, its own too as it started through the API (one it
+/// started from by its comment is Patronus' to close); brd closes none: nothing is written to GitHub. A robot that
+/// didn't merge lists none
 #[test_log::test]
 fn a_merged_robot_lists_the_pull_requests_its_landing_closes_and_closes_none() {
   let space = Space::new(&["(auth) Add auth", "(auth/login) Add form"]);
@@ -213,7 +214,7 @@ fn a_merged_robot_lists_the_pull_requests_its_landing_closes_and_closes_none() {
 
   space.add_robot("merged", "SUCCESS", "login", &space.local_tip(login));
   let output = robot(&["login", "--robot", "merged"]);
-  assert_eq!(output["closes"], json!([{"branch": "auth", "number": 5}]));
+  assert_eq!(output["closes"], json!([{"branch": "auth", "number": 5}, {"branch": "login", "number": 6}]));
   let writes: Vec<String> = github
     .requests()
     .iter()

@@ -80,7 +80,9 @@ fn the_closes_of_a_merged_robot_close_what_its_landing_closes_with_a_comment_of_
     },
   ];
   let comment = "Landed in master with #7, the Safe Push of user/virtual/oauth, which is built on this branch.";
-  assert_eq!(landed_comment(&oauth, "user"), comment);
+  assert_eq!(landed_comment(&oauth, "auth", "user"), comment);
+  // its own branch, beside whose pull request it started through the API
+  assert_eq!(landed_comment(&oauth, "oauth", "user"), "Landed in master with the Safe Push of this branch.");
   let plan = close_landed_plan(&oauth, &closes, &listed, "user").unwrap();
   assert_eq!(
     plan.intent,
@@ -94,7 +96,7 @@ fn the_closes_of_a_merged_robot_close_what_its_landing_closes_with_a_comment_of_
 
   let whole = stack_robot("r2", "air", PatronusRobotStatus::Success, "tip");
   assert_eq!(
-    landed_comment(&whole, "user"),
+    landed_comment(&whole, "auth", "user"),
     "Landed in master with the Safe Push of the whole air stack (user/stack/air), which holds this branch."
   );
   assert_eq!(close_landed_plan(&whole, &[], &listed, "user").unwrap().effects, [] as [PlannedEffect; 0]);

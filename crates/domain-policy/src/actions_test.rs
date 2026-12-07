@@ -109,7 +109,6 @@ fn facts<'a>(step: &'a NextStep, remote: &'a RemoteStatusUpdate) -> BranchFacts<
     first_push: None,
     links_stack: false,
     repository: true,
-    comment_route: None,
     push_route: false,
     merge_route: false,
     cached: false,
@@ -690,8 +689,8 @@ fn view_of(pull_request: &PullRequest, draft: bool) -> PullRequestView {
 
 /// The review opens a built branch with commits; Open Pull Request of a branch with one, any state; Request Review… of
 /// an open one, waiting for a draft; Create Pull Request… of a branch without a live one on GitHub, waiting for the
-/// listing and refused once all of it landed; the retarget the step offers; the profile a comment can't choose; the
-/// start without review of rows 7 and 11
+/// listing and refused once all of it landed; the retarget the step offers; the profile a start chooses beside the open
+/// pull request; the start without review of rows 7 and 11
 #[test]
 fn the_review_the_pull_request_actions_and_the_rarer_starts_follow_their_facts() {
   let status = remote(PushAction::Push);
@@ -711,14 +710,14 @@ fn the_review_the_pull_request_actions_and_the_rarer_starts_follow_their_facts()
   let actions = branch_actions(&BranchFacts {
     pull_request: Some(&open),
     open_pull_request: Some(&draft),
-    comment_route: Some(7),
     ..facts(&step, &status)
   });
   assert_eq!(
     table(&actions)[..12],
     [
       (SafePush, None),
-      (SafePushWithProfile, Some(ActionBlocker::CommentRoute { number: 7 })),
+      // a profile the user chooses starts through the API beside the open pull request
+      (SafePushWithProfile, None),
       (DryRun, None),
       (CheckApprovals, None),
       (SafePushWithoutReview, Some(ActionBlocker::Step { blocker: StepBlocker::Syncing })),

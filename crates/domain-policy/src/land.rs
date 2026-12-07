@@ -39,7 +39,10 @@
 //!   branch `push::start_push`: Push Stack of it up to the nearest held ancestor, past what landed), the branches of the
 //!   review after landing it opens (`Land::request_review`) and of each branch it lands marked for one ahead of time (a
 //!   draft: its head at the commit the robot lands), then the start (`StartRoute`: a `/patronus` comment on the pull
-//!   request it starts from, else the API with the profile) or the pull request it opens.
+//!   request it starts from, with the default checks; else the API with the profile, beside that pull request too for a
+//!   profile the user chose or a start without review, whose approvals Patronus doesn't count there:
+//!   `Confirmation::BesidePullRequest`, refused by `Reason::ProfileCountsNoApprovals` for a profile known not to skip
+//!   the review) or the pull request it opens.
 //!
 //! The profiles of a mode (`allows_mode`), the default one (`default_profile`: the last robot's while the target offers
 //! it) and what a start offers (`offered_profiles`: of a start without approvals the emergency ones too, and as the
@@ -552,12 +555,16 @@ fn decide_robot(facts: &LandFacts<'_>, land: &Land, gate: Option<&RouteGate>) ->
   conflict_blocker(facts, &mut decision);
 
   // a robot starts from the open pull request of the subject into the target, of a branch also from one into a virtual
-  // branch once it is retargeted (D11); a `/patronus` comment takes no profile
-  let start_pull_request = part
+  // branch once it is retargeted (D11), by a `/patronus` comment, which takes no profile and runs the default checks; a
+  // profile the user chose, or a start without review, goes through the API beside it (`beside`): Patronus counts none
+  // of its approvals there, and the merge closes it (`landed::pull_requests_to_close`)
+  let open = part
     .own
     .as_ref()
     .filter(|(_, base)| facts.github && starts_from(base))
     .map(|(pull_request, _)| *pull_request);
+  let explicit = !land.create_pull_request && (matches!(land.profile, ProfileChoice::Id { .. }) || land.without_approvals);
+  let (start_pull_request, beside) = if explicit { (None, open) } else { (open, None) };
   let profile = match (start_pull_request, options) {
     (Some(_), _) | (None, None) => None,
     (None, Some(options)) => chosen_profile(options, facts.last_profile, land),
@@ -567,15 +574,12 @@ fn decide_robot(facts: &LandFacts<'_>, land: &Land, gate: Option<&RouteGate>) ->
   if let Some(pull_request) = start_pull_request.filter(|pull_request| pull_request.is_draft && safe_push) {
     decision.blockers.push(Reason::Draft { number: pull_request.number });
   }
-  // a profile the user chose, which the comment would drop: refused, never run with the default checks in its place
-  if let (Some(pull_request), ProfileChoice::Id { .. }) = (start_pull_request, &land.profile) {
-    decision.blockers.push(Reason::ProfileOnComment { number: pull_request.number });
-  }
   // D3b: Patronus merges a pull request into its base, so the approvals of one into another base count for no Safe Push
-  // into the target; it may be meant, so it is never retargeted silently
+  // into the target; it may be meant, so it is never retargeted silently. A start through the API counts none anyway
   if let Some((pull_request, PullRequestBase::Other { base })) = &part.own
     && safe_push
     && skipped.is_none()
+    && !explicit
   {
     decision.blockers.push(Reason::OtherBase {
       number: pull_request.number,
@@ -584,6 +588,9 @@ fn decide_robot(facts: &LandFacts<'_>, land: &Land, gate: Option<&RouteGate>) ->
     });
   }
   let (review, missing) = review_part(facts, land, &part, start_pull_request, skipped, &mut decision);
+  let beside = beside
+    .filter(|_| safe_push)
+    .map(|pull_request| beside_pull_request(facts, pull_request, profile.as_ref(), skipped, &mut decision));
   let show = land.request_review.as_ref().filter(|_| safe_push);
   if let Some(show) = show {
     show_blockers(facts, &part, show.reviewers.is_empty(), &mut decision);
@@ -610,6 +617,7 @@ fn decide_robot(facts: &LandFacts<'_>, land: &Land, gate: Option<&RouteGate>) ->
   if missing && skipped == Some(ApprovalsSkip::WithoutApprovals) {
     confirmations.push(Confirmation::WithoutApprovals);
   }
+  confirmations.extend(beside);
   if let Some(number) = part.whole_stack_pull_request.filter(|_| safe_push) {
     confirmations.push(Confirmation::StackPullRequestApprovalsDontCount { number });
   }
@@ -690,6 +698,34 @@ fn decide_robot(facts: &LandFacts<'_>, land: &Land, gate: Option<&RouteGate>) ->
   decision
 }
 
+/// A Safe Push through the API beside the open pull request `pull_request` (a profile the user chose, a start without
+/// review): Patronus counts none of its approvals there, which matters unless the start skips them or the change needs
+/// none; refused when the profile is known not to skip the review (the last robot ran with it), as the robot would fail
+/// at once
+fn beside_pull_request(
+  facts: &LandFacts<'_>,
+  pull_request: &PullRequest,
+  profile: Option<&PatronusProfile>,
+  skipped: Option<ApprovalsSkip>,
+  decision: &mut LandDecision,
+) -> Confirmation {
+  let number = pull_request.number;
+  let readiness = facts
+    .readiness
+    .and_then(|fact| fact.value.as_ref().filter(|_| fact.state == FactState::Fresh))
+    .map(|answer| &answer.readiness);
+  let approvals_dont_count = skipped.is_none() && !matches!(readiness, Some(ReviewReadiness::NotRequired));
+  if let Some(profile) = profile.filter(|profile| approvals_dont_count && profile.skips_review == Some(false))
+    && matches!(readiness, Some(ReviewReadiness::Approved { .. }))
+  {
+    decision.blockers.push(Reason::ProfileCountsNoApprovals {
+      number,
+      profile: profile.name.clone(),
+    });
+  }
+  Confirmation::BesidePullRequest { number, approvals_dont_count }
+}
+
 /// The groups whose approval is missing now as Patronus names them: of a `missing` answer its groups, else those its
 /// requirement names short of approval (`armed::missing_groups`); `None` while it names none
 fn missing_now(facts: &LandFacts<'_>) -> Option<Vec<String>> {
@@ -705,7 +741,9 @@ fn missing_now(facts: &LandFacts<'_>) -> Option<Vec<String>> {
 /// starts now) and has no approval of its head since the last Safe Push of the subject (it starts now, Patronus
 /// judges it); never a start without approvals, one that opens the pull request or asks a review after landing
 fn arms_by_default_now(facts: &LandFacts<'_>, land: &Land) -> Option<ArmScope> {
-  if land.by_approval || land.without_approvals || land.create_pull_request || land.request_review.is_some() {
+  // a profile the user chose starts now through the API: a mark would wait for approvals that start without it
+  let chosen = matches!(land.profile, ProfileChoice::Id { .. });
+  if land.by_approval || land.without_approvals || land.create_pull_request || land.request_review.is_some() || chosen {
     return None;
   }
   if !armed::arms_by_default(missing_now(facts).as_deref(), facts.auto_groups) {

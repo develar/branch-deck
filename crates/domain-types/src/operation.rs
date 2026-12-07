@@ -97,7 +97,7 @@ pub enum Intent {
   /// still has them at the tips of its pull request (`operations::shown`): a branch gone or moved since stays
   DeleteClosedShownReview { branch: String, number: u32 },
   /// The open pull requests that hold nothing more than what `landing` landed are closed: of the branches a merged
-  /// robot landed whole besides its own, of a push into the target, of the fetched baseline, of a merged pull request
+  /// robot landed whole but the one it started from, of a push into the target, of the fetched baseline, of a merged pull request
   /// (`domain_policy::landed::pull_requests_to_close`)
   CloseLandedPullRequests { landing: LandingKey },
   /// A review of the pull request `number` of someone else on the commit the user reviewed, and the Safe Push of it

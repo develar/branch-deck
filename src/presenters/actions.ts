@@ -266,7 +266,6 @@ const BLOCKERS = {
   upToDate: () => "The remote branch is up to date",
   draft: ({ number }) => formatDraftReason(number),
   noOpenPullRequest: ({ unlisted }, _id, words) => noOpenPullRequestWords(words.subject, unlisted),
-  commentRoute: ({ number }) => `A comment on #${number} runs the default checks: it can't choose a profile`,
   allReferenced: () => "Every commit of the branch has an issue reference",
   parkHeld: ({ reason }) => `${formatReason(reason)}: it lands whatever a park says`,
   nothingBeyond: ({ why }, _id, words) => nothingBeyondWords(words.subject, why),

@@ -517,8 +517,6 @@ export type ActionBlocker =
  *  pull requests, which are unknown then
  */
 { code: "noOpenPullRequest"; unlisted: PullRequestAvailability | null } | 
-/**  The robot starts from a comment on the pull request, which runs the default checks: no profile to choose */
-{ code: "commentRoute"; number: number } | 
 /**  Every commit of the branch has an issue reference */
 { code: "allReferenced" } | 
 /**  A robot lands the branch (`reason`, its hold): it lands whatever a park says */
@@ -2142,6 +2140,13 @@ export type Confirmation =
 { kind: "withoutApprovals" } | 
 /**  It lands a piece of a stack whose pull request `number` is open: those approvals count for the whole stack only */
 { kind: "stackPullRequestApprovalsDontCount"; number: number } | 
+/**
+ *  It starts through the API beside the open pull request `number` (a profile the user chose, a start without
+ *  review), which gets no `/patronus` comment and is closed once the robot merged; `approvals_dont_count`: Patronus
+ *  counts none of its approvals for such a start and the start doesn't skip them, so a profile that doesn't skip the
+ *  code-owner review fails at once
+ */
+{ kind: "besidePullRequest"; number: number; approvalsDontCount: boolean } | 
 /**
  *  Its push replaces `commits` commits of the remote branch of `branch` the branch lacks, someone's work (allowed by
  *  `LandingAllowances::allow_force`, D12)
@@ -4433,7 +4438,7 @@ export type Intent =
 ({ kind: "deleteClosedShownReview"; branch: string; number: number }) & { allowUnapproved?: never; body?: never; bottom?: never; comment?: never; commit?: never; epoch?: never; expected?: never; fetch?: never; keep?: never; key?: never; landing?: never; layers?: never; op?: never; pushFirst?: never; reviewers?: never; robotId?: never; source?: never; state?: never; subject?: never; thenLand?: never; top?: never; verdict?: never } | 
 /**
  *  The open pull requests that hold nothing more than what `landing` landed are closed: of the branches a merged
- *  robot landed whole besides its own, of a push into the target, of the fetched baseline, of a merged pull request
+ *  robot landed whole but the one it started from, of a push into the target, of the fetched baseline, of a merged pull request
  *  (`domain_policy::landed::pull_requests_to_close`)
  */
 ({ kind: "closeLandedPullRequests"; landing: LandingKey }) & { allowUnapproved?: never; body?: never; bottom?: never; branch?: never; comment?: never; commit?: never; epoch?: never; expected?: never; fetch?: never; keep?: never; key?: never; layers?: never; number?: never; op?: never; pushFirst?: never; reviewers?: never; robotId?: never; source?: never; state?: never; subject?: never; thenLand?: never; top?: never; verdict?: never } | 
@@ -6037,8 +6042,9 @@ export type NextStep = {
 	/**  The retarget of an open pull request into another base, for "⋯" */
 	retarget: StepRetarget | null,
 	/**
-	 *  Rows 7 and 11 while GitHub doesn't list the pull requests: a Safe Push without review is offered beside, with why
-	 *  it can't start now (the reasons of the subject, never the approvals)
+	 *  Rows 7 to 10 (beside an open pull request through the API, whose approvals it doesn't count) and 11 while GitHub
+	 *  doesn't list the pull requests: a Safe Push without review is offered beside, with why it can't start now (the
+	 *  reasons of the subject, never the approvals)
 	 */
 	withoutReview: WithoutReview | null,
 	/**  The branches a Safe Push of the subject lands now, in one robot (1 for a lone branch): what its start is called */
@@ -7844,10 +7850,11 @@ export type Reason =
 /**  A worktree has the kept branch checked out: a reapply and a delete would take it from under that worktree */
 { code: "keptCheckedOut"; branch: string } | 
 /**
- *  The user chose a merge profile for a Safe Push that the open pull request `number` starts by its `/patronus`
- *  comment, which takes no profile and runs the default checks: the profile would be dropped without a word
+ *  A Safe Push with the merge profile `profile` starts through the API beside the open pull request `number`, whose
+ *  approvals Patronus counts only for a start by its `/patronus` comment, and the last robot that ran with `profile`
+ *  didn't skip the code-owner review: the robot would fail at once
  */
-{ code: "profileOnComment"; number: number } | 
+{ code: "profileCountsNoApprovals"; number: number; profile: string } | 
 /**
  *  The subject has the open pull request `number` already: a creation of another one fails on GitHub (422), Open Pull
  *  Request shows it

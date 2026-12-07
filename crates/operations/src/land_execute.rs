@@ -811,7 +811,7 @@ pub fn refusal_code(reason: &Reason) -> ErrorCode {
       ErrorCode::BaselineRefused
     }
     Reason::TargetConflict { .. } => ErrorCode::TargetConflict,
-    Reason::Draft { .. } | Reason::Unprotected { .. } | Reason::ProfileOnComment { .. } => ErrorCode::PatronusRefused,
+    Reason::Draft { .. } | Reason::Unprotected { .. } | Reason::ProfileCountsNoApprovals { .. } => ErrorCode::PatronusRefused,
     // the view a creation was asked on was older than the listing that has it: read again, Open Pull Request shows it
     Reason::PullRequestOpen { .. } => ErrorCode::PlanChanged,
     Reason::NeedsPush { .. } => ErrorCode::NeedsPush,

@@ -207,8 +207,9 @@
     "number": 7
   },
   {
-    "code": "profileOnComment",
-    "number": 7
+    "code": "profileCountsNoApprovals",
+    "number": 7,
+    "profile": "Fast Checks"
   },
   {
     "code": "pullRequestOpen",

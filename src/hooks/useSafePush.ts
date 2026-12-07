@@ -358,7 +358,7 @@ export function readSafePush(branchName: string, request: Omit<SafePushRequest, 
   const stackOf = stackPullRequest === undefined ? undefined : getStackBranchOf(branchName)
   const byPush = (plan !== null && pushTargetOf(plan.effects) !== null) || landsByPush() || landsByMerge(branchName)
   const review: ReviewShown = byPush ? { kind: "none" } : reviewShownOf(mode, readiness, plan)
-  // asked without review through the API (a comment takes no profile), while the approvals are missing or not known
+  // asked without review through the API (beside an open pull request too), while the approvals are missing or not known
   const withoutReview =
     request.bypassReview === true && mode === "rebaseAutosquash" && route?.kind !== "comment" && !(review.kind === "loaded" && review.readiness.kind !== "missing")
   return {

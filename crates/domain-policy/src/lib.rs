@@ -42,7 +42,7 @@
 //!   the push `PushBaseline`), and the update that follows a push that landed (`update_after`)
 //! - `landed`: what landed a subject (`landed_state`: the fetched baseline, merged Safe Pushes, its pull request merged
 //!   with its commits, D13), what a start says of it (`landed_reason`), and the open pull requests of the branches a
-//!   merged Safe Push landed whole besides its own (`pull_requests_to_close`, D7)
+//!   merged Safe Push landed whole, but the one it started from (`pull_requests_to_close`, D7)
 //! - `landed_island`: when the Landed island hides what the user saw: the sighting of a window with the focus (`seen`),
 //!   and the first successful sync at least 10 s after it, with that window focused, hides it (`hidden_by_sync`)
 //! - `landing_route`: the route of a repository into master (`route`: a robot of Patronus, a push into the target, a

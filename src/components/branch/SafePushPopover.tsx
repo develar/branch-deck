@@ -496,8 +496,8 @@ function Line({
 
 /**
  * What applies of the start below its title: the pull requests it retargets out of a virtual branch first (D11), the
- * pull request it comments on, the branches that stay, the profile, the review, the running Safe Push it cancels, a push
- * that dismisses approvals or rules that can't be read
+ * pull request it comments on or starts beside through the API (a profile), the branches that stay, the profile, the
+ * review, the running Safe Push it cancels, a push that dismisses approvals or rules that can't be read
  */
 function Lines({
   read,
@@ -521,6 +521,8 @@ function Lines({
   const dismisses = confirmations.find(confirmation => confirmation.kind === "dismissesApprovals") ?? plan?.blockers.find(reason => reason.code === "dismissesApprovals")
   const rulesUnknown = confirmations.find(confirmation => confirmation.kind === "rulesUnknown")
   const rules = rulesUnknown === undefined ? null : peekBranchRules(read.target)
+  // a start through the API beside the open pull request (a profile): no comment there, and none of its approvals count
+  const beside = plan?.confirmations.find(confirmation => confirmation.kind === "besidePullRequest")
   return (
     <>
       {(read.plan?.effects ?? []).map(effect =>
@@ -533,7 +535,17 @@ function Lines({
       {fromPullRequest !== null && (
         <Line testId="safe-push-from-pull-request">
           {`Comments ${fromPullRequest.command} on #${fromPullRequest.number}: Patronus reports there${read.mode === "dryRun" ? "" : " and closes it once merged"}.`}
-          {branchProfile !== null && ` A comment runs the default checks: it can't choose ${branchProfile.name}.`}
+          {branchProfile !== null && ` The last ${formatPushMode(read.mode)} ran with ${branchProfile.name}: choose it to start through the API.`}
+        </Line>
+      )}
+      {beside?.kind === "besidePullRequest" && (
+        <Line testId="safe-push-beside-pull-request">
+          {`Starts through the API with the profile, not from #${beside.number}: #${beside.number} gets no comment, and Branch Deck closes it once merged.`}
+        </Line>
+      )}
+      {beside?.kind === "besidePullRequest" && beside.approvalsDontCount && !read.stepRefuses && (
+        <Line tone="warning" testId="safe-push-beside-approvals">
+          {`Patronus counts none of the approvals of #${beside.number} for a start through the API: unless the profile skips the code-owner review, the Safe Push fails at once.`}
         </Line>
       )}
       {/* only while its approvals matter: next to "No code-owner review needed" it would say what doesn't hold */}
@@ -551,10 +563,12 @@ function Lines({
         </Line>
       )}
       {landing?.children != null && <Line testId="safe-push-children">{landing.children}</Line>}
-      {fromPullRequest === null && profiles !== null && (profiles.offered.length > 0 || read.withoutReview) && (
-        <ProfileField read={read} profiles={profiles} onChange={onProfile} />
+      {/* beside an open pull request too: the default checks comment on it, a profile starts through the API */}
+      {profiles !== null && (profiles.offered.length > 0 || read.withoutReview) && <ProfileField read={read} profiles={profiles} onChange={onProfile} />}
+      {/* the approvals of the pull request a start through the API doesn't count: the warning above says it */}
+      {!(beside?.kind === "besidePullRequest" && beside.approvalsDontCount && read.review.kind === "loaded" && read.review.readiness.kind === "approved") && (
+        <ReviewLine read={read} pullRequest={pullRequest} show={show} />
       )}
-      <ReviewLine read={read} pullRequest={pullRequest} show={show} />
       {read.replaces !== null && !read.stepRefuses && (
         <Line tone="warning" testId="safe-push-replaces">
           {formatReplacedRobot(read.mode, read.subject, read.replaces)}

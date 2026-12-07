@@ -1177,6 +1177,12 @@ impl Rows<'_, '_> {
     if let Some(step) = self.arms(self.open.map(|open| open.pull_request)).filter(|_| no_changes_requested) {
       return step;
     }
+    // rows 7 to 10 offer a Safe Push without review: through the API with a profile that skips the review, beside an
+    // open pull request too, whose approvals such a start doesn't count
+    let without_review = |step: NextStep| NextStep {
+      without_review: Some(WithoutReview { blocker: self.general.clone() }),
+      ..step
+    };
     let Some(open) = self.open else {
       // row 7: a start through the API counts no approval; the pull request of the whole stack collects the approvals
       // of its own Safe Push only
@@ -1185,26 +1191,23 @@ impl Rows<'_, '_> {
         stack: self.facts.stack_pull_request.cloned(),
         repository: self.facts.repository,
       };
-      return NextStep {
-        without_review: Some(WithoutReview { blocker: self.general.clone() }),
-        ..self.step(StepRow::Seven, kind, true)
-      };
+      return without_review(self.step(StepRow::Seven, kind, true));
     };
     let number = open.pull_request.number;
     let groups = with_requested_on_pull_request(groups, &waiting_reviewers(&open.pull_request.reviewers));
     // row 8: only the changes requested by a member of a group still short of approvals block, as Patronus decides
     if groups.iter().any(|group| !group.changes_requested_by.is_empty()) {
-      return self.step(StepRow::Eight, StepKind::ChangesRequested { number, groups }, true);
+      return without_review(self.step(StepRow::Eight, StepKind::ChangesRequested { number, groups }, true));
     }
     // row 9: nobody of a group can approve (no request helps), or a group asks fewer people than it needs
     let no_eligible = reason == MissingApprovalsReason::NoEligibleReviewer;
     if no_eligible || groups.iter().any(is_short_of_requests) {
       let short: Vec<MissingReviewGroup> = groups.iter().filter(|group| is_short_of_requests(group)).cloned().collect();
       let groups = if short.is_empty() { groups } else { short };
-      return self.step(StepRow::Nine, StepKind::RequestReview { number, groups, no_eligible }, true);
+      return without_review(self.step(StepRow::Nine, StepKind::RequestReview { number, groups, no_eligible }, true));
     }
     // row 10
-    self.step(StepRow::Ten, StepKind::Awaiting { number, groups }, true)
+    without_review(self.step(StepRow::Ten, StepKind::Awaiting { number, groups }, true))
   }
 }
 

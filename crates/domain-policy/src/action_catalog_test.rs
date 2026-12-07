@@ -29,26 +29,25 @@ const fn code_index(blocker: &ActionBlocker) -> usize {
     ActionBlocker::NoCommits => 6,
     ActionBlocker::UpToDate => 7,
     ActionBlocker::Draft { .. } => 8,
-    ActionBlocker::CommentRoute { .. } => 9,
-    ActionBlocker::AllReferenced => 10,
-    ActionBlocker::ParkHeld { .. } => 11,
-    ActionBlocker::NothingBeyond { .. } => 12,
-    ActionBlocker::Landed { .. } => 13,
-    ActionBlocker::OwnPullRequest => 14,
-    ActionBlocker::Approved { .. } => 15,
-    ActionBlocker::TargetUnread => 16,
-    ActionBlocker::NoTarget => 17,
-    ActionBlocker::OtherBase { .. } => 18,
-    ActionBlocker::Busy { .. } => 19,
-    ActionBlocker::Cached => 20,
-    ActionBlocker::NoOpenPullRequest { .. } => 21,
-    ActionBlocker::StackApproved => 22,
-    ActionBlocker::PullRequestClosed { .. } => 23,
-    ActionBlocker::Shown { .. } => 24,
+    ActionBlocker::AllReferenced => 9,
+    ActionBlocker::ParkHeld { .. } => 10,
+    ActionBlocker::NothingBeyond { .. } => 11,
+    ActionBlocker::Landed { .. } => 12,
+    ActionBlocker::OwnPullRequest => 13,
+    ActionBlocker::Approved { .. } => 14,
+    ActionBlocker::TargetUnread => 15,
+    ActionBlocker::NoTarget => 16,
+    ActionBlocker::OtherBase { .. } => 17,
+    ActionBlocker::Busy { .. } => 18,
+    ActionBlocker::Cached => 19,
+    ActionBlocker::NoOpenPullRequest { .. } => 20,
+    ActionBlocker::StackApproved => 21,
+    ActionBlocker::PullRequestClosed { .. } => 22,
+    ActionBlocker::Shown { .. } => 23,
   }
 }
 
-const CODES: usize = 25;
+const CODES: usize = 24;
 
 /// What the page reads: every id, the blockers with the action each is an example of, the actions that open a row form
 #[derive(Serialize)]
@@ -96,7 +95,6 @@ fn examples() -> Vec<(ActionId, ActionBlocker)> {
         unlisted: Some(PullRequestAvailability::SignedOut),
       },
     ),
-    (ActionId::SafePushWithProfile, ActionBlocker::CommentRoute { number: 7 }),
     (ActionId::AddIssueReference, ActionBlocker::AllReferenced),
     (
       ActionId::Park,

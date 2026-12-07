@@ -999,8 +999,8 @@ fn start_anyway_lifts_only_the_refusals_it_showed_and_newer_needs_ask_again() {
 }
 
 /// The pull request of the branch decides the route: one into the target, or into a virtual branch once it is
-/// retargeted first (D11), takes a `/patronus` comment, which runs the default checks, so a profile the user chose is
-/// refused, never dropped (the remembered one is no choice); a draft refuses a Safe Push. One
+/// retargeted first (D11), takes a `/patronus` comment, which runs the default checks; a profile the user chose goes
+/// through the API beside it (the remembered one is no choice); a draft refuses a Safe Push from it. One
 /// into another base starts nothing from it and refuses only a Safe Push whose approvals count (D3b): a Dry Run, a start
 /// without approvals and a profile that skips the review go through the API
 #[test]
@@ -1018,9 +1018,35 @@ fn the_pull_request_decides_the_route_a_draft_refuses_and_another_base_refuses_o
   assert_eq!((start_route(&comment).cloned(), comment.pull_request), (Some(StartRoute::Comment { number: 7 }), Some(7)));
   let mut chosen = land(SAFE_PUSH);
   chosen.profile = ProfileChoice::Id { id: "broad".to_string() };
-  let refused = into("master", false).decide(&chosen);
-  assert_eq!(refused.blockers, vec![Reason::ProfileOnComment { number: 7 }]);
-  assert_eq!(refused.confirmations, vec![Confirmation::LandsMoreThanRow { count: 1 }]);
+  let beside = into("master", false).decide(&chosen);
+  assert_eq!(
+    (start_route(&beside).cloned(), beside.pull_request, codes(&beside)),
+    (
+      Some(StartRoute::Api {
+        profile: Some(profile("broad", None))
+      }),
+      None,
+      Vec::<String>::new()
+    )
+  );
+  assert_eq!(
+    beside.confirmations,
+    vec![
+      Confirmation::LandsMoreThanRow { count: 1 },
+      Confirmation::NonDefaultProfile { id: "broad".to_string() },
+      // the change needs no approval here
+      Confirmation::BesidePullRequest {
+        number: 7,
+        approvals_dont_count: false,
+      },
+    ]
+  );
+  // a draft holds back no start through the API
+  let draft = into("master", true).decide(&chosen);
+  assert_eq!(
+    (codes(&draft), start_route(&draft).is_some_and(|route| matches!(route, StartRoute::Api { .. }))),
+    (Vec::new(), true)
+  );
   // the default profile, and the one the last robot ran with, are no choice of the user: the comment starts it
   let remembered = World {
     last_profile: Some(PatronusRobotProfile {
@@ -1076,6 +1102,74 @@ fn the_pull_request_decides_the_route_a_draft_refuses_and_another_base_refuses_o
       (Vec::new(), None, true)
     );
   }
+}
+
+/// A start through the API beside the open pull request counts none of its approvals: approved there, a profile that
+/// may not skip the review is a confirmation, one the last robot ran with without skipping it refuses (the robot would
+/// fail at once), one that skips it and a start without approvals say nothing of them; missing approvals refuse it as
+/// a branch without a pull request; Safe Push When Approved never marks a start with a chosen profile
+#[test]
+fn a_profile_beside_an_approved_pull_request_counts_none_of_its_approvals() {
+  let approved_beside = |last: Option<bool>| World {
+    readiness: Some(readiness(ReviewReadiness::Approved { groups: Vec::new() })),
+    last_profile: last.map(|skips_review| PatronusRobotProfile {
+      id: Some("broad".to_string()),
+      name: None,
+      skips_review: Some(skips_review),
+    }),
+    pull_requests: listed(&[("login", approved(pull_request("login", 7)))]),
+    ..world()
+  };
+  let with = |id: &str| Land {
+    profile: ProfileChoice::Id { id: id.to_string() },
+    ..land(SAFE_PUSH)
+  };
+  let beside = |decision: &LandDecision| {
+    decision.confirmations.iter().find_map(|confirmation| match confirmation {
+      Confirmation::BesidePullRequest { approvals_dont_count, .. } => Some(*approvals_dont_count),
+      _ => None,
+    })
+  };
+  let unknown = approved_beside(None).decide(&with("broad"));
+  assert_eq!((codes(&unknown), beside(&unknown)), (Vec::<String>::new(), Some(true)));
+  let fast = approved_beside(None).decide(&with("fast"));
+  assert_eq!(
+    (fast.blockers.clone(), beside(&fast)),
+    (
+      vec![Reason::ProfileCountsNoApprovals {
+        number: 7,
+        profile: "FAST".to_string(),
+      }],
+      Some(true)
+    )
+  );
+  let skipping = approved_beside(Some(true)).decide(&with("broad"));
+  assert_eq!(
+    (codes(&skipping), beside(&skipping), skipping.approvals_skipped_by),
+    (Vec::<String>::new(), Some(false), Some(ApprovalsSkip::Profile))
+  );
+  let without = approved_beside(None).decide(&Land {
+    without_approvals: true,
+    ..land(SAFE_PUSH)
+  });
+  assert_eq!(
+    (
+      codes(&without),
+      beside(&without),
+      start_route(&without).is_some_and(|route| matches!(route, StartRoute::Api { .. }))
+    ),
+    (Vec::<String>::new(), Some(false), true)
+  );
+  // the comment start beside nothing: the default checks count the approvals of #7
+  let comment = approved_beside(None).decide(&land(SAFE_PUSH));
+  assert_eq!((beside(&comment), start_route(&comment).cloned()), (None, Some(StartRoute::Comment { number: 7 })));
+
+  let missing = World {
+    readiness: Some(readiness(missing_approvals("Air", None))),
+    pull_requests: listed(&[("login", pull_request("login", 7))]),
+    ..world()
+  };
+  assert_eq!(codes(&missing.decide(&with("broad"))), vec!["approvalsMissing".to_string()]);
 }
 
 /// Missing approvals refuse a Safe Push unless a start without them or a profile that skips the review skips them (D2),

@@ -172,9 +172,10 @@ pub enum Reason {
   KeptLandsNothing { branch: String },
   /// A worktree has the kept branch checked out: a reapply and a delete would take it from under that worktree
   KeptCheckedOut { branch: String },
-  /// The user chose a merge profile for a Safe Push that the open pull request `number` starts by its `/patronus`
-  /// comment, which takes no profile and runs the default checks: the profile would be dropped without a word
-  ProfileOnComment { number: u32 },
+  /// A Safe Push with the merge profile `profile` starts through the API beside the open pull request `number`, whose
+  /// approvals Patronus counts only for a start by its `/patronus` comment, and the last robot that ran with `profile`
+  /// didn't skip the code-owner review: the robot would fail at once
+  ProfileCountsNoApprovals { number: u32, profile: String },
   /// The subject has the open pull request `number` already: a creation of another one fails on GitHub (422), Open Pull
   /// Request shows it
   PullRequestOpen { number: u32 },
@@ -255,7 +256,7 @@ impl Reason {
       | Self::MergedIntoBranch { .. }
       | Self::KeptLandsNothing { .. }
       | Self::KeptCheckedOut { .. }
-      | Self::ProfileOnComment { .. }
+      | Self::ProfileCountsNoApprovals { .. }
       | Self::PullRequestOpen { .. }
       | Self::ShowNeedsApprovals { .. }
       | Self::ShowNeedsPatronus

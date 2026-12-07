@@ -352,10 +352,11 @@ fn closes(name: &str, number: u32) -> LandedPullRequest {
   LandedPullRequest { branch: name.to_owned(), number }
 }
 
-/// D7: the open pull requests of the branches a merged robot landed whole besides its own, holding nothing the branch
-/// lacks (its head the tip, or the remote tip with no commit the branch lacks); the robot's own is Patronus' to close
+/// D7: the open pull requests of the branches a merged robot landed whole, holding nothing the branch lacks (its head the
+/// tip, or the remote tip with no commit the branch lacks): of its own branch too when it started through the API beside
+/// it (a profile); the one it started from by its comment is Patronus' to close
 #[test]
-fn closes_the_pull_requests_of_the_branches_a_merged_robot_landed_whole_not_of_its_own_branch() {
+fn closes_the_pull_requests_of_the_branches_a_merged_robot_landed_whole_its_own_unless_it_started_from_it() {
   let robot = merged("r", "oauth");
   let pull_requests = [
     ("auth", open_at("auth", 5, "auth-tip")),
@@ -366,6 +367,20 @@ fn closes_the_pull_requests_of_the_branches_a_merged_robot_landed_whole_not_of_i
   let subject = |name: &str| table_branch(name, &pull_requests, remote("login-old", false, 0));
   assert_eq!(
     pull_requests_to_close(&Landing::Robot { robot: &robot, landed: &landed }, subject),
+    vec![closes("auth", 5), closes("login", 6), closes("oauth", 7)]
+  );
+  let from_comment = PatronusRobot {
+    pull_request: Some(PatronusPullRequestLink { number: 7, url: "u7".to_owned() }),
+    ..robot
+  };
+  assert_eq!(
+    pull_requests_to_close(
+      &Landing::Robot {
+        robot: &from_comment,
+        landed: &landed
+      },
+      subject
+    ),
     vec![closes("auth", 5), closes("login", 6)]
   );
 }

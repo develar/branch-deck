@@ -29,6 +29,8 @@ export type PromptLine =
   | "bypass"
   /** A piece of a stack whose pull request is open: those approvals count for the whole stack only */
   | "wholeStack"
+  /** It starts through the API beside the open pull request, which gets no comment and whose approvals don't count */
+  | "beside"
   /** Its build needs a branch outside what it lands (the landing gate): the fix, or Start Anyway */
   | "landing"
   /** Its push replaces commits of the remote someone else pushed */
@@ -152,6 +154,8 @@ function lineOf(confirmation: Confirmation): PromptLine {
       return "bypass"
     case "stackPullRequestApprovalsDontCount":
       return "wholeStack"
+    case "besidePullRequest":
+      return "beside"
     case "forcePushDrops":
       return "force"
     case "unchecked":
