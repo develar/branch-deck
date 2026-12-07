@@ -168,18 +168,8 @@ pub fn branch_actions(facts: &BranchFacts<'_>) -> Vec<ActionState> {
     offer(ActionId::SafePushWithoutReview, without_review.blocker.as_ref().map(of_step));
   }
   // Safe Push When Approved: the opt-in of another team's approval where the step waits for it, and its cancel
-  let patronus_route = !facts.push_route && !facts.merge_route && !matches!(facts.patronus, PatronusAnswer::NotPatronus);
-  let armed = facts
-    .pull_request
-    .is_some_and(|pull_request| pull_request.state == PullRequestState::Open && pull_request.armed.is_some());
-  if patronus_route && facts.repository && !armed && arms_on_request(&step.kind) {
-    offer(
-      ActionId::SafePushWhenApproved,
-      step.safe_push.as_ref().filter(|blocker| !matches!(blocker, StepBlocker::Step)).map(of_step),
-    );
-  }
-  if armed {
-    offer(ActionId::CancelSafePushWhenApproved, None);
+  if !facts.push_route && !facts.merge_route && !matches!(facts.patronus, PatronusAnswer::NotPatronus) {
+    offer_when_approved(&mut offer, step, facts.pull_request, facts.repository);
   }
   // a review after landing opens with a Safe Push of Patronus, as a pull request of GitHub
   let shows = !facts.push_route && !facts.merge_route && !matches!(facts.patronus, PatronusAnswer::NotPatronus) && facts.repository;
@@ -646,6 +636,21 @@ pub struct StackFacts<'a> {
   pub cached: bool,
 }
 
+/// Safe Push When Approved of the pull request of a subject where `step` waits for approvals another team gives (the
+/// opt-in), disabled by what holds every start back; Cancel Safe Push When Approved of a marked open one
+fn offer_when_approved(offer: &mut impl FnMut(ActionId, Option<ActionBlocker>), step: &NextStep, pull_request: Option<&PullRequest>, repository: bool) {
+  let armed = pull_request.is_some_and(|pull_request| pull_request.state == PullRequestState::Open && pull_request.armed.is_some());
+  if repository && !armed && arms_on_request(&step.kind) {
+    offer(
+      ActionId::SafePushWhenApproved,
+      step.safe_push.as_ref().filter(|blocker| !matches!(blocker, StepBlocker::Step)).map(of_step),
+    );
+  }
+  if armed {
+    offer(ActionId::CancelSafePushWhenApproved, None);
+  }
+}
+
 /// A step that waits for approvals another team gives, which Safe Push When Approved may wait for instead of the user
 /// (the opt-in of "⋯"): no pull request yet, the requests of the reviewers, the wait for them
 const fn arms_on_request(kind: &StepKind) -> bool {
@@ -682,6 +687,10 @@ pub fn stack_actions(facts: &StackFacts<'_>) -> Vec<ActionState> {
   if let Some(step) = facts.step.filter(|step| offered && step.kind != StepKind::Hidden) {
     offer(ActionId::SafePushWholeStack, step.safe_push.as_ref().map(of_step));
     offer(ActionId::DryRunWholeStack, step.dry_run.as_ref().map(of_step));
+  }
+  // Safe Push When Approved of the pull request of its stack branch: a stack that forks
+  if let Some(step) = facts.step.filter(|_| offered && matches!(facts.shape, StackShape::Forking { .. })) {
+    offer_when_approved(&mut offer, step, facts.pull_request, facts.repository);
   }
   // while the sync didn't build its stack branch, the stack lands in pieces, its main line first
   if let StackShape::Forking {
@@ -1063,7 +1072,7 @@ fn needs(id: ActionId, of: Of<'_>) -> Vec<Resource> {
     (Of::Branch { pushes, .. }, ActionId::Push | ActionId::PushWithChildren) => pushes.map(|name| Resource::Ref { name: name.to_owned() }).into_iter().collect(),
     (Of::Branch { pull_request, .. }, ActionId::RetargetPullRequest) => field(pull_request, PullRequestField::Base),
     (Of::Branch { pull_request, .. } | Of::WholeStack { pull_request, .. }, ActionId::CancelAutoMerge) => field(pull_request, PullRequestField::AutoMerge),
-    (Of::Branch { pull_request, .. }, ActionId::CancelSafePushWhenApproved) => field(pull_request, PullRequestField::Mark),
+    (Of::Branch { pull_request, .. } | Of::WholeStack { pull_request, .. }, ActionId::CancelSafePushWhenApproved) => field(pull_request, PullRequestField::Mark),
     (Of::Branch { pull_request, .. } | Of::WholeStack { pull_request, .. }, ActionId::RequestReview) => field(pull_request, PullRequestField::Reviewers),
     (Of::WholeStack { pull_request, .. }, ActionId::CloseStackPullRequest) => field(pull_request, PullRequestField::State),
     (Of::Robot { id: robot }, ActionId::RestartRobot | ActionId::PushAndRestartRobot | ActionId::CancelRobot) => vec![Resource::Robot { id: robot.to_owned() }],
@@ -1097,9 +1106,10 @@ fn is_own(id: ActionId, of: Of<'_>, intent: &Intent) -> bool {
       (ActionId::SafePushWholeStack | ActionId::PushToBaseline | ActionId::MergePullRequest, Intent::Land(land)) => {
         land.mode != PatronusPushMode::DryRun && is_stack(&land.subject, root)
       }
-      (ActionId::CancelAutoMerge, Intent::DisableAutoMerge { number }) | (ActionId::CloseStackPullRequest, Intent::ClosePullRequest { number, .. }) => {
-        pull_request == Some(*number)
-      }
+      (ActionId::CancelAutoMerge, Intent::DisableAutoMerge { number })
+      | (ActionId::CloseStackPullRequest, Intent::ClosePullRequest { number, .. })
+      | (ActionId::CancelSafePushWhenApproved, Intent::DisarmPullRequest { number }) => pull_request == Some(*number),
+      (ActionId::SafePushWhenApproved, Intent::Land(land)) => land.when_approved.is_some() && is_stack(&land.subject, root),
       (ActionId::DryRunWholeStack, Intent::Land(land)) => land.mode == PatronusPushMode::DryRun && is_stack(&land.subject, root),
       (ActionId::SafePushMainLine, Intent::Land(land)) => land.mode != PatronusPushMode::DryRun && main_line.is_some_and(|leaf| is_branch(&land.subject, leaf)),
       (ActionId::RequestReview, Intent::RequestReview { subject, .. }) => is_stack(subject, root),

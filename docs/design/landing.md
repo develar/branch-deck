@@ -314,6 +314,9 @@ Approved takes the wait off ([Patronus](../../openspec/specs/branch/patronus/spe
 - **Told.** A start by an approval is a toast that names whose approval it was (`NewsEvent::ArmedStarted`); a new approval
   of a head without the newest commits makes the step Push (row 10″, `ArmWait::NeedsPush`), as their push asks for
   their review.
+- **Without a window.** While a session has a marked open pull request the registry keeps it watched
+  (`operations::armed::keep_watched`): the approval starts the Safe Push with its window closed, while the app runs.
+  The whole stack marks the pull request of its stack branch from the Safe Push of its header.
 - **No push at the start.** The start by an approval pushes no branch that is only on an older baseline: the push would
   dismiss the approval it starts on, and the robot rebases anyway. New commits the approval didn't see wait for the
   user's push, and a robot it would cancel or start beside leaves the start to the user's press.

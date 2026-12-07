@@ -36,3 +36,41 @@ fn the_start_by_an_approval_is_a_safe_push_that_pushes_nothing_for_an_older_base
     (PatronusPushMode::RebaseAutosquash, true, None, false)
   );
 }
+
+/// The listing of `pull_request` into the session of `key`
+async fn list(sessions: &repository_model::session::Sessions, key: &repository_model::session::SessionKey, pull_request: domain_types::pull_request::PullRequest) {
+  let mut listed = domain_types::pull_request::PullRequestsResult::unavailable(domain_types::pull_request::PullRequestAvailability::Available {
+    owner: "acme".to_owned(),
+    name: "monorepo".to_owned(),
+  });
+  listed.pull_requests.insert("auth".to_owned(), pull_request);
+  let ticket = sessions.begin(key).await.unwrap();
+  sessions.apply_facts(key, ticket, repository_model::facts::FactResult::PullRequests(listed)).await.unwrap();
+}
+
+/// A marked open pull request keeps its session watched without a window, its unmark lets the session go
+#[tokio::test]
+async fn a_marked_pull_request_keeps_its_session_watched_until_it_is_unmarked() {
+  let sessions = crate::registry::registry_test::sessions();
+  let key = repository_model::session::SessionKey {
+    worktree: "/repo".to_owned(),
+    prefix: "user".to_owned(),
+  };
+  // the session open, held as an operation does: no window subscribes
+  let _open = sessions.hold(&key);
+  let keeping = crate::armed::Keeping::default();
+  let subscribers = || sessions.open_sessions().into_iter().find(|open| open.key == key).map_or(0, |open| open.subscribers);
+  let mut marked = domain_types::fixtures::pull_request("auth", 7);
+  marked.armed = Some(ArmScope::Own);
+  list(&sessions, &key, marked.clone()).await;
+  crate::armed::keep_watched(&sessions, &key, &keeping).await;
+  assert_eq!(subscribers(), 1);
+  // a second answer keeps the one subscription
+  crate::armed::keep_watched(&sessions, &key, &keeping).await;
+  assert_eq!(subscribers(), 1);
+  marked.armed = None;
+  list(&sessions, &key, marked).await;
+  crate::armed::keep_watched(&sessions, &key, &keeping).await;
+  tokio::task::yield_now().await;
+  assert_eq!(subscribers(), 0);
+}

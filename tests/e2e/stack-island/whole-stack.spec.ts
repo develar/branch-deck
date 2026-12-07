@@ -282,6 +282,28 @@ async function openWholeStackPopoverWithPullRequest(
 }
 
 test.describe("Whole stack", () => {
+  test("should open the pull request of the whole stack marked Safe Push When Approved from the header, for the group the user named", async ({ page, setupRepo, syncAndWaitForBranches }) => {
+    const repo = await setupRepo("stack_island", {
+      patronus: { ...availableRobots(), githubRepository: "acme/monorepo" },
+      pullRequests: BEFORE_STACK_PULL_REQUEST,
+      landing: { setting: null, autoSafePushGroups: "IJPL Code Platform" },
+    })
+    await repo.setReviewAnswers({ answers: { "stack:air": AWAITING_CODE_OWNER } })
+    await syncAndWaitForBranches()
+    const slot = island(page, "air").getByTestId("stack-island-actions").getByTestId("next-step-slot")
+    // row 7″ of the whole stack: its Safe Push opens its pull request with the mark
+    await expect(slot).toHaveAttribute("data-step", "safePush")
+    await island(page, "air").getByTestId("stack-island-actions").getByTestId("safe-push-button").click()
+    // it lands more than the header's row: its popover confirms it, then it opens the pull request
+    await expect(safePushPopover(page)).toBeVisible()
+    await popoverStart(page).click()
+    await expect(page.locator("[data-slot=toast]", { hasText: "Safe Push When Approved" })).toBeVisible()
+    const created = (await gitHubRequests(repo, "POST", "pulls")) as { head?: string; body?: string }[]
+    expect(created.map(it => [it.head, /scope=own/.test(it.body ?? "")])).toEqual([["user-name/stack/air", true]])
+    // the header waits for the approval
+    await expect(island(page, "air").getByTestId("step-wait")).toHaveText("Starts once IJPL Code Platform approves")
+  })
+
   test("should create the pull request of the whole stack from the island's menu and the root's menu, and open it from both", async ({
     page,
     setupRepo,
@@ -601,6 +623,8 @@ test.describe("Whole stack", () => {
       "Dry Run Whole Stack",
       "Open Pull Request #12",
       "Request Review…",
+      // its open pull request waits for the approval of a group the user didn't name
+      "Safe Push When Approved",
       // its pull request is open: the stack branch goes along
       "Push with Children (8 branches)",
       "Review Whole Stack",

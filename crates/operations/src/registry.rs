@@ -117,6 +117,8 @@ pub struct Registry {
   reconciling: Arc<Mutex<Reconciling>>,
   /// The approvals whose Safe Push this process started (`armed::start_due`): each starts once
   fired: crate::armed::Fired,
+  /// The sessions a marked pull request keeps watched without a window (`armed::keep_watched`)
+  keeping: crate::armed::Keeping,
 }
 
 /// By the directory of a registry file, the reconcile after a list that runs for it, with the lists that came meanwhile
@@ -332,6 +334,7 @@ impl Registry {
       channels: Arc::new(Mutex::new(HashMap::new())),
       reconciling: Arc::new(Mutex::new(HashMap::new())),
       fired: crate::armed::Fired::default(),
+      keeping: crate::armed::Keeping::default(),
     }
   }
 
@@ -585,7 +588,13 @@ impl FactsPort for Registry {
         && let Some(host) = self.files.settle.clone()
       {
         let (registry, key) = (self.clone(), key.clone());
-        tokio::spawn(async move { crate::armed::start_due(&registry, &key, &*host, &registry.fired).await }.in_current_span());
+        tokio::spawn(
+          async move {
+            crate::armed::keep_watched(registry.sessions(), &key, &registry.keeping).await;
+            crate::armed::start_due(&registry, &key, &*host, &registry.fired).await;
+          }
+          .in_current_span(),
+        );
       }
       applied
     })

@@ -11,6 +11,7 @@ import { openPullRequest } from "@/lib/pull-request"
 import { describePushToBaseline, formatPushToBaselineLabel } from "@/lib/push-to-baseline"
 import { openBranchReviewWindow, openWholeStackReviewWindow } from "@/lib/review-window"
 import { describeOrphanedStackPullRequest, describeWholeStackLanding, formatWholeStack, stackReadinessKey } from "@/lib/whole-stack"
+import { cancelSafePushWhenApproved } from "@/lib/safe-push-when-approved"
 import type { ActionItem } from "@/presenters/actions"
 import { presentAction } from "@/presenters/actions"
 import { NO_NEXT_STEP } from "@/presenters/next-step"
@@ -23,6 +24,7 @@ import { getStackRobot } from "@/stores/patronus"
 import { getStackPullRequest } from "@/stores/pull-requests"
 import { getReadinessTarget } from "@/stores/review-readiness"
 import type { SafePushMode } from "@/stores/safe-push"
+import { getSelectedRepositoryPath } from "@/stores/repository"
 
 /** Where the actions of the whole stack render */
 export interface WholeStackMenuOptions {
@@ -88,6 +90,20 @@ export function getWholeStackMenuItems(root: string, options: WholeStackMenuOpti
   if (requestReview !== null) {
     items.push(requestReview)
   }
+  // Safe Push When Approved of the pull request of the whole stack, and its cancel, while Rust offers them
+  const key = stackReadinessKey(root)
+  const whenApproved = stackItem(root, "safe-push-when-approved", {
+    description: "Opens the pull request of the whole stack (or marks it): its Safe Push starts by itself once approved",
+    onSelect: () => void requestSafePush(key, { mode: "rebaseAutosquash", via: "click", whenApproved: true }),
+  })
+  const cancel =
+    pullRequest === undefined
+      ? null
+      : stackItem(root, "cancel-safe-push-when-approved", {
+          description: `An approval of #${pullRequest.number} starts no Safe Push by itself any more`,
+          onSelect: () => void cancelSafePushWhenApproved(getSelectedRepositoryPath(), pullRequest.number, key),
+        })
+  items.push(...[whenApproved, cancel].filter(item => item !== null))
   if (orphaned !== null && pullRequest !== undefined) {
     const close = getCloseStackPullRequestItem(root, pullRequest.number, orphaned)
     if (close !== null) {

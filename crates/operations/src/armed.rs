@@ -29,14 +29,14 @@ use domain_types::landing::{Land, PlannedEffect, ProfileChoice, Subject};
 use domain_types::operation::{EffectRecord, EffectStatus, Intent, OperationResult, OperationStep, Plan, PullRequestField, Resource};
 use domain_types::patronus::{LandingAllowances, PatronusPushMode, ReviewReadiness};
 use domain_types::pull_request::{ArmScope, PullRequest, PullRequestState, ReviewerState};
-use domain_types::session::{FactState, NewsEvent, PullRequestsView};
+use domain_types::session::{FactState, NewsEvent, PullRequestsView, ViewPatch};
 use remote_facts::pull_request_writes::mark_when_approved;
 use remote_facts::service_sources::ServiceHost;
 use repository_model::facts::FactStore;
 use repository_model::pull_request_facts::PullRequestWrite;
-use repository_model::session::{SessionKey, Sessions};
+use repository_model::session::{SessionKey, Sessions, Subscriber, SubscriberGone, SubscriptionId};
 use repository_model::table::TableState;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, PoisonError};
 use tracing::{debug, info, instrument, warn};
 
@@ -273,6 +273,54 @@ pub(crate) async fn start_due(registry: &Registry, key: &SessionKey, services: &
       } else {
         warn!(subject = subject.key(), code = ?error.code, error = error.message, "the start by the approval was refused");
       }
+    }
+  }
+}
+
+/// The subscriptions that keep a session with a marked open pull request watched while no window shows it, by session
+pub(crate) type Keeping = Arc<Mutex<HashMap<SessionKey, SubscriptionId>>>;
+
+/// A subscriber of no window: it keeps its session watched, so the scheduler asks its facts (the listing, the
+/// readiness) and an approval starts its Safe Push while the window is closed
+struct Keeper;
+
+impl Subscriber for Keeper {
+  fn send(&self, _patch: &ViewPatch) -> Result<(), SubscriberGone> {
+    Ok(())
+  }
+}
+
+/// The session of `key` has an open pull request marked Safe Push When Approved
+fn has_marked(facts: &FactStore) -> bool {
+  let pull_requests = facts.pull_requests.view();
+  pull_requests
+    .pull_requests
+    .values()
+    .chain(pull_requests.stack_pull_requests.values())
+    .any(|pull_request| pull_request.state == PullRequestState::Open && pull_request.armed.is_some())
+}
+
+/// Keeps the session of `key` watched while it has a marked open pull request (`Keeper`), and lets it go once it has
+/// none: its window may close, the approval still starts the Safe Push
+pub(crate) async fn keep_watched(sessions: &Sessions, key: &SessionKey, keeping: &Keeping) {
+  let Some(marked) = sessions.read(key, |_, facts| has_marked(facts)).await else {
+    return;
+  };
+  let kept = keeping.lock().unwrap_or_else(PoisonError::into_inner).contains_key(key);
+  if marked && !kept {
+    let Some((id, _)) = sessions.subscribe(key, Box::new(Keeper)).await else {
+      return;
+    };
+    let before = keeping.lock().unwrap_or_else(PoisonError::into_inner).insert(key.clone(), id);
+    // two answers raced: one subscription is enough
+    if let Some(before) = before {
+      sessions.unsubscribe(before);
+    }
+    debug!(worktree = key.worktree, "a marked pull request keeps the session watched");
+  } else if !marked && kept {
+    let id = keeping.lock().unwrap_or_else(PoisonError::into_inner).remove(key);
+    if let Some(id) = id {
+      sessions.unsubscribe(id);
     }
   }
 }

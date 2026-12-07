@@ -7063,6 +7063,28 @@ push asks for their review; while the start runs the row says "Starting Safe Pus
   [@test] crates/domain-policy/src/next_step_test.rs (`row_10_double_prime_a_marked_pull_request_waits_for_a_new_approval_of_its_head`)
   [@test] src/presenters/next-step.test.ts (`row 7″: Safe Push opens or marks the pull request and starts once the groups the user named approve; 10″ is the wait for it`)
 
+### Requirement: Safe Push When Approved: A marked pull request keeps its session watched without a window
+
+While a session has an open pull request marked Safe Push When Approved, the app MUST keep the session watched
+(`operations::armed::keep_watched`): its facts are asked as for a window, and the approval starts the Safe Push with
+its window closed. Once no open pull request of it is marked, the session MUST go as a session without windows goes.
+
+#### Scenario: Marked, then unmarked
+- **WHEN** the listing has a marked open pull request, then none
+- **THEN** the session has one subscriber of no window, then none
+  [@test] crates/operations/src/armed_test.rs (`a_marked_pull_request_keeps_its_session_watched_until_it_is_unmarked`)
+
+### Requirement: Safe Push When Approved: The whole stack marks the pull request of its stack branch
+
+The Safe Push of the header of a stack that forks MUST mark the pull request of its stack branch as a branch's marks its
+own, for the groups the user named; its menu offers Safe Push When Approved and Cancel Safe Push When Approved.
+
+#### Scenario: From the header
+- **GIVEN** the user named the group whose approval the whole air stack misses
+- **WHEN** the user presses the Safe Push of its header and starts it from its popover
+- **THEN** the pull request of `user-name/stack/air` opens marked, and the header waits for the approval
+  [@test] tests/e2e/stack-island/whole-stack.spec.ts (`should open the pull request of the whole stack marked Safe Push When Approved from the header, for the group the user named`)
+
 ## User Experience
 
 - The chip is the same text-sized button as the pull request chip (`StatusChip`): `text-xs`, a `size-3.5` shield,
