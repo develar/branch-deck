@@ -4790,7 +4790,9 @@ popover says the refusal alone.
 - **WHEN** the readiness is `missing` with a profile known to skip the review or [without review](#safe-push-without-review)
 - **THEN** the line is a `warning`
   "Starts without the approvals of Code Insight: Broad Change skips the code-owner review." with "Review
-  Changes"
+  Changes", of a profile not known to skip it "… Broad Change has to skip the code-owner review."
+  [@test] tests/e2e/next-step/next-step.spec.ts (`should start with the profile of the last robot when its options said it skips the review`)
+  [@test] tests/e2e/patronus/safe-push-when-approved.spec.ts (`should start without review with the profile chosen in the popover of a Safe Push that would mark the pull request, Default checks taking it back`)
 
 #### Scenario: GitHub doesn't list the pull requests
 - **WHEN** GitHub doesn't list the pull requests
@@ -4987,10 +4989,10 @@ need no approval, and for a pull request into another branch: the owners of the 
 
 ### Requirement: Safe Push without review: It is an explicit choice where no pull request counts the approvals
 
-Some merge profiles skip the code-owner review (Broad Change, an emergency one); Patronus doesn't say which before a
-start. A Safe Push without review MUST be an explicit choice of the user, through the API: offered while the approvals
-are missing, without a pull request or beside its open one (rows 7 to 10 of the [next step](../next-step/spec.md)), or
-may be ([GitHub signed out or failing](../next-step/spec.md#facts-without-an-answer)).
+Some merge profiles skip the code-owner review; Patronus doesn't say which before a start. A Safe Push without review
+MUST be an explicit choice of the user, through the API, offered while the approvals are missing (rows 7 to 10 of the
+[next step](../next-step/spec.md)) or may be ([facts without an answer](../next-step/spec.md#facts-without-an-answer)):
+"Safe Push Without Review…", or a profile chosen in the popover of a Safe Push while they are missing.
 
 #### Scenario: GitHub signed out or failing
 - **GIVEN** the approvals of a branch are missing
@@ -5002,6 +5004,13 @@ may be ([GitHub signed out or failing](../next-step/spec.md#facts-without-an-ans
 - **WHEN** the user chooses "Safe Push Without Review…" in "Patronus ›" and a profile
 - **THEN** the start goes through the API beside #7 with the profile, and #7 gets no comment
   [@test] tests/e2e/patronus/patronus-actions.spec.ts (`should start Safe Push Without Review of a branch whose approvals in its open pull request are missing through the API, with no comment on it`)
+
+#### Scenario: A profile chosen in the popover while the approvals are missing
+- **GIVEN** the approvals of a branch are missing, and its popover of Safe Push opens (it would mark the pull request for Safe Push When Approved)
+- **WHEN** the user chooses Broad Change
+- **THEN** the start is "Safe Push Without Review" with Broad Change, through the API, no pull request opened or marked
+- **AND** "Default checks" takes it back to the Safe Push
+  [@test] tests/e2e/patronus/safe-push-when-approved.spec.ts (`should start without review with the profile chosen in the popover of a Safe Push that would mark the pull request, Default checks taking it back`)
 
 ### Requirement: Safe Push without review: The pull request dialog of row 7 has the button
 

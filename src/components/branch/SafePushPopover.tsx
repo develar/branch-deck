@@ -125,13 +125,22 @@ export function SafePushPopover({ ask, anchor }: { ask: SafePushAsk; anchor: Ref
   const root = stackRootOfReadinessKey(branchName)
   const subject = formatReadinessSubject(branchName)
   const [chosenProfile, setChosenProfile] = useState<string | null | undefined>(ask.profileId)
+  // a profile chosen while the approvals are missing: the explicit choice of a start without review, whose profile has
+  // to skip the code-owner review (the review line says so), as "Safe Push Without Review…" asks it; "Default checks"
+  // takes it back
+  const [withoutReviewChosen, setWithoutReviewChosen] = useState(false)
   // Safe Push and Request Review…: the picker starts with the code owners of the changes, until the user changes it
   const show = ask.requestReview === true && mode === "rebaseAutosquash"
   const candidates = useShowReviewers(branchName, show)
   const [picked, setPicked] = useState<GitHubUser[] | null>(null)
   const reviewers = picked ?? usersOf(candidates)
   const logins = reviewers.map(user => user.login)
-  const read = useSafePushRead(ask, chosenProfile, logins)
+  const read = useSafePushRead(withoutReviewChosen ? { ...ask, bypassReview: true } : ask, chosenProfile, logins)
+  const chooseProfile = (id: string | null) => {
+    setChosenProfile(id)
+    const missing = read?.review.kind === "loaded" && read.review.readiness.kind === "missing"
+    setWithoutReviewChosen(ask.bypassReview !== true && id !== null && (missing || withoutReviewChosen))
+  }
   const stacked = read !== null && read.ancestors.length > 0
   const independence = useStackIndependence(branchName, mode === "rebaseAutosquash" && stacked)
   // a branch of a stack: the whole stack lands in one Safe Push too, the second way its popover offers
@@ -293,7 +302,12 @@ export function SafePushPopover({ ask, anchor }: { ask: SafePushAsk; anchor: Ref
         {show && candidates !== null && (
           <ShowReviewersField branchName={branchName} target={target} candidates={candidates} reviewers={reviewers} onChange={setPicked} disabled={busy !== null} author={null} />
         )}
-        {read !== null && (byPush ? <PushLines read={read} /> : <Lines read={read} landing={landing} pullRequest={pullRequest} onProfile={setChosenProfile} show={show} />)}
+        {read !== null &&
+          (byPush ? (
+            <PushLines read={read} />
+          ) : (
+            <Lines read={read} landing={landing} pullRequest={pullRequest} onProfile={chooseProfile} show={show} withDefault={withoutReviewChosen} />
+          ))}
         {byPush && landing?.children != null && <Line testId="safe-push-children">{landing.children}</Line>}
         {mode === "rebaseAutosquash" && !show && !byPush && root === null && <MarkedLine branchName={branchName} />}
         {landing?.alone != null && read !== null && <AloneOption alone={landing.alone} disabled={busy !== null} onUnstack={unstack} onMove={moveHere} />}
@@ -505,6 +519,7 @@ function Lines({
   pullRequest,
   onProfile,
   show,
+  withDefault = false,
 }: {
   read: SafePushRead
   landing: ReturnType<typeof describeStackLanding> | null
@@ -512,6 +527,8 @@ function Lines({
   onProfile: (id: string | null) => void
   /** A Safe Push and Request Review…: its review follows the landing */
   show: boolean
+  /** A start without review the profile chosen in the popover made: "Default checks" takes it back */
+  withDefault?: boolean
 }) {
   const { fromPullRequest, profiles, plan } = read
   const branchProfile = profiles?.offered.find(profile => profile.id === profiles.default) ?? null
@@ -564,7 +581,7 @@ function Lines({
       )}
       {landing?.children != null && <Line testId="safe-push-children">{landing.children}</Line>}
       {/* beside an open pull request too: the default checks comment on it, a profile starts through the API */}
-      {profiles !== null && (profiles.offered.length > 0 || read.withoutReview) && <ProfileField read={read} profiles={profiles} onChange={onProfile} />}
+      {profiles !== null && (profiles.offered.length > 0 || read.withoutReview) && <ProfileField read={read} profiles={profiles} onChange={onProfile} withDefault={withDefault} />}
       {/* the approvals of the pull request a start through the API doesn't count: the warning above says it */}
       {!(beside?.kind === "besidePullRequest" && beside.approvalsDontCount && read.review.kind === "loaded" && read.review.readiness.kind === "approved") && (
         <ReviewLine read={read} pullRequest={pullRequest} show={show} />
@@ -688,13 +705,15 @@ function PushLines({ read }: { read: SafePushRead }) {
 /**
  * The merge profile: "Default checks" and the profiles the mode allows, the branch's own named as the last Safe Push's,
  * the description Patronus gives; for a start without review the groups by what Patronus says of them (skips the review,
- * unknown, emergency) and no default checks, the emergency one told in red
+ * unknown, emergency) and no default checks (but `withDefault`: the profile chosen in the popover made it one), the
+ * emergency one told in red
  */
-function ProfileField({ read, profiles, onChange }: { read: SafePushRead; profiles: LandProfiles; onChange: (id: string | null) => void }) {
+function ProfileField({ read, profiles, onChange, withDefault }: { read: SafePushRead; profiles: LandProfiles; onChange: (id: string | null) => void; withDefault: boolean }) {
   const selected = read.profile
   const bypass = read.withoutReview
   const groups = bypass
     ? [
+        { label: null, items: withDefault ? [{ id: DEFAULT_CHECKS, name: "Default checks" }] : [] },
         { label: "Skip the code-owner review", items: profiles.offered.filter(it => it.skipsReview === true) },
         { label: profiles.offered.some(it => it.skipsReview === true) ? "Other profiles" : "Profiles", items: profiles.offered.filter(it => it.skipsReview === null) },
         { label: "Emergency", items: profiles.emergency },
@@ -864,7 +883,7 @@ function ReviewLine({ read, pullRequest, show }: { read: SafePushRead; pullReque
           return (
             <div className="flex flex-col gap-1.5">
               <Line tone="warning" testId="safe-push-review">
-                {`Starts without the approvals of ${joinNames(readiness.groups.map(group => group.name))}: ${profile === null ? "the profile you choose has to skip" : `${profile.name} skips`} the code-owner review.`}
+                {`Starts without the approvals of ${joinNames(readiness.groups.map(group => group.name))}: ${profile === null ? "the profile you choose has to skip" : profile.skipsReview === true ? `${profile.name} skips` : `${profile.name} has to skip`} the code-owner review.`}
               </Line>
               {read.readiness?.requirement != null && <ReviewChanges branchName={read.branchName} requirement={read.readiness.requirement} />}
             </div>

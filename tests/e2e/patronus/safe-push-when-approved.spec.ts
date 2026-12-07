@@ -2,16 +2,16 @@
 // @spec openspec/specs/repository/landing-overview/spec.md
 // @spec openspec/specs/repository/settings/spec.md
 import type { Page } from "@playwright/test"
-import type { PatronusReviewRequirement, PullRequest } from "../../../src/lib/bindings"
+import type { PatronusProfile, PatronusReviewRequirement, PullRequest } from "../../../src/lib/bindings"
 import { test, expect } from "../fixtures/test-fixtures"
 import { findBranchRow, getRowWait } from "../helpers/branch-helpers"
-import { NOT_EVALUATED, availableRobots, robot } from "../helpers/patronus-helpers"
+import { NOT_EVALUATED, availableRobots, expectPatronusStarts, robot, startRequest } from "../helpers/patronus-helpers"
 import { availablePullRequests, gitHubRequests, pullRequest, reviewer } from "../helpers/pull-request-helpers"
 import { landingRow, openLandingOverview } from "../helpers/review-status-helpers"
-import { slotSafePush } from "../helpers/safe-push-helpers"
+import { chooseProfile, openSafePushWithKey, popoverStart, slotSafePush } from "../helpers/safe-push-helpers"
 import { openSubmenu } from "../helpers/selection-helpers"
 import { openSettingsWindow, recordWrites } from "../helpers/settings-helpers"
-import { moveClockUntil, pushedRemote } from "../helpers/sync-helpers"
+import { moveClockUntil, pushedRemote, runAndWaitForAnswer } from "../helpers/sync-helpers"
 import type { TestRepositoryBuilder } from "../helpers/test-repository"
 import { waitForStepFacts } from "../helpers/wait-helpers"
 
@@ -38,10 +38,12 @@ async function setup(
     answer = NOT_EVALUATED,
     unpushed = false,
     also = [],
-  }: { groups?: string; pullRequests?: PullRequest[]; answer?: PatronusReviewRequirement; unpushed?: boolean; also?: string[] },
+    profiles,
+  }: { groups?: string; pullRequests?: PullRequest[]; answer?: PatronusReviewRequirement; unpushed?: boolean; also?: string[]; profiles?: PatronusProfile[] },
 ): Promise<TestRepositoryBuilder> {
   const repo = await setupRepo("issue_links", {
     patronus: { ...availableRobots(), githubRepository: "acme/monorepo" },
+    ...(profiles !== undefined && { patronusProfiles: { profiles } }),
     pullRequests: { ...availablePullRequests(...pullRequests), nextNumber: 1079 },
     ...(!unpushed && { syncOverrides: pushedRemote(BRANCH) }),
     ...(groups !== undefined && { landing: { setting: null, autoSafePushGroups: groups } }),
@@ -170,6 +172,35 @@ test.describe("Safe Push When Approved", () => {
     // row 7″: one click opens the pull request marked, no form
     await expect(row.getByTestId("next-step-slot")).toHaveAttribute("data-step", "safePush")
     expect(await pressSafePushAndReadMarks(page, repo)).toEqual(["own"])
+  })
+
+  test("should start without review with the profile chosen in the popover of a Safe Push that would mark the pull request, Default checks taking it back", async ({
+    page,
+    setupRepo,
+    syncAndWaitForBranches,
+  }) => {
+    const profiles: PatronusProfile[] = [{ id: "broad", name: "Broad Change", description: "All the tests", allowedPushModes: [], skipsReview: null }]
+    const repo = await setup(page, setupRepo, syncAndWaitForBranches, { groups: "Code Insight", profiles })
+    const popover = await openSafePushWithKey(page, BRANCH)
+    await expect(popover.getByTestId("safe-push-profile")).toContainText("Default checks")
+    await expect(popoverStart(page)).toHaveText("Safe Push")
+
+    // the approvals are missing: a profile chosen is the explicit start without review, its profile has to skip it
+    await chooseProfile(page, "Broad Change")
+    await expect(popoverStart(page)).toHaveText("Safe Push Without Review")
+    await expect(popover.getByTestId("safe-push-review")).toHaveText("Starts without the approvals of Code Insight: Broad Change has to skip the code-owner review.")
+    await expect(popover.getByTestId("safe-push-profile-note")).toHaveText(
+      "Patronus tells only when the robot starts whether Broad Change skips the code-owner review: if it doesn't, the Safe Push fails at once.",
+    )
+    await chooseProfile(page, "Default checks")
+    await expect(popoverStart(page)).toHaveText("Safe Push")
+    await chooseProfile(page, "Broad Change")
+    await expect(popoverStart(page)).toBeEnabled()
+    await runAndWaitForAnswer(page, "execute", () => popoverStart(page).click())
+
+    // a robot with the profile through the API, no pull request opened or marked
+    await expectPatronusStarts(repo, [startRequest(BRANCH, { mergeProfileId: "broad" })])
+    expect(await gitHubRequests(repo, "POST", "pulls")).toEqual([])
   })
 
   test("should cancel Safe Push When Approved from the menu: the row waits for no approval any more", async ({ page, setupRepo, syncAndWaitForBranches }) => {
