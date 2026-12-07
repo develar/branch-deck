@@ -34,6 +34,7 @@ fn info(phases: &[&str], exit: Option<i32>) -> RunInfo {
     cores: None,
     repo: None,
     slot: None,
+    artifacts: false,
   }
 }
 

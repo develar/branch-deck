@@ -138,7 +138,7 @@ fn a_run_finds_the_copies_of_its_objects_in_bd_host_artifacts_and_the_tree_goes_
 }
 
 /// A run whose objects do not come ends with `artifacts_missing` after the stall time, before its heavy turn and its
-/// slot: nothing ran, and it named no slot
+/// slot: nothing ran, and it named no slot; its info says that it has a set, so a wait says that it waits for its files
 #[test]
 fn a_run_whose_objects_never_come_ends_with_artifacts_missing_before_its_slot() {
   let world = World::new(1, &[]);
@@ -152,6 +152,10 @@ fn a_run_whose_objects_never_come_ends_with_artifacts_missing_before_its_slot() 
     ..world.spec("1-1", "exit 3")
   };
   agent.start(spec);
+  let Reply::Runs { runs, .. } = agent.reply(&Request::Runs { run: Some("1-1".to_owned()) }) else {
+    panic!("the runs of the agent");
+  };
+  assert!(!runs.is_empty() && runs.iter().all(|run| run.artifacts), "{runs:?}");
   let followed = agent.follow("1-1");
   let Reply::Refused { code, message } = &followed.end else {
     panic!("{followed:?}; {}", agent.dump("1-1"));

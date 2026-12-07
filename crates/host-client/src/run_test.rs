@@ -1940,6 +1940,7 @@ fn runs_reply(setup_requests: &Mutex<Vec<Request>>, phases: &[&str], exit: Optio
       cores: None,
       repo: None,
       slot: None,
+      artifacts: false,
     }],
     heavy: None,
   }

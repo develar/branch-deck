@@ -524,6 +524,7 @@ impl RunDir {
         yielded_idle_ms: slot.yielded_idle_ms,
       }),
       repo: Some(home.expand(&spec.repo).display().to_string()),
+      artifacts: spec.artifacts.is_some(),
       run: spec.run,
       affinity: spec.affinity,
       commit: spec.commit,

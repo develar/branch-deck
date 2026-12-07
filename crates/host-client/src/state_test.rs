@@ -19,11 +19,12 @@ fn info(phases: &[&str], exit: Option<i32>) -> RunInfo {
     cores: None,
     repo: None,
     slot: None,
+    artifacts: false,
   }
 }
 
-/// The state of a run is the step after the last of `slot`, `prepare` and `command` that ended, or its place in the heavy
-/// turn before its slot, and a run that is not heavy waits for a measurement that holds the host
+/// The state of a run is the step after the last of `artifacts`, `slot`, `prepare` and `command` that ended, or its place
+/// in the heavy turn before its slot, and a run that is not heavy waits for a measurement that holds the host
 #[test]
 fn the_state_of_a_run_comes_from_its_ended_steps_and_the_heavy_queue() {
   let turn = json!({
@@ -43,6 +44,18 @@ fn the_state_of_a_run_comes_from_its_ended_steps_and_the_heavy_queue() {
   assert_eq!(RunState::of(&info(&["slot", "pack_wait", "checkout", "prepare"], None), None), RunState::Command);
   assert_eq!(RunState::of(&info(&["slot", "prepare", "command", "measure"], None), None), RunState::Stages);
   assert_eq!(RunState::of(&info(&["slot", "prepare", "command"], Some(0)), None), RunState::Ended);
+  // a run of an artifact set waits for its files first, then for the heavy turn as any other
+  let of_set = |phases: &[&str]| RunInfo {
+    artifacts: true,
+    ..info(phases, None)
+  };
+  assert_eq!(RunState::of(&of_set(&[]), Some(&turn)), RunState::Artifacts);
+  assert_eq!(RunState::of(&of_set(&["artifacts"]), Some(&turn)), RunState::HeavyTurn { ahead: 1 });
+  assert_eq!(RunState::of(&of_set(&["artifacts", "heavy", "slot"]), None), RunState::Prepares);
+  assert_eq!(
+    RunState::Artifacts.line("1-1", "studio", "14:01:00"),
+    "brd-host: 14:01:00 run 1-1 waits for the files of its artifact set on studio"
+  );
 
   assert_eq!(
     RunState::HeavyTurn { ahead: 2 }.line("1-1", "studio", "14:02:11"),

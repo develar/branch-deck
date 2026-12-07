@@ -729,6 +729,10 @@ pub struct RunInfo {
   /// and from an older agent or supervisor
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub slot: Option<RunSlot>,
+  /// The run has an artifact set (`RunSpec::artifacts`), so its first step is `artifacts`, the wait for its files;
+  /// `false` from an older agent
+  #[serde(default, skip_serializing_if = "is_false")]
+  pub artifacts: bool,
 }
 
 /// The host slot of a run and how its lend chose it, as `slot.json` of the run keeps it

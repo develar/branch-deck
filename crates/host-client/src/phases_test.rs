@@ -59,6 +59,7 @@ fn run_info(exit: Option<i32>, ended_ms: Option<u64>, forgotten: bool) -> RunInf
     cores: None,
     repo: None,
     slot: None,
+    artifacts: false,
   }
 }
 
