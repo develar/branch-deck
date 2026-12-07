@@ -3,11 +3,11 @@
 //! trash and of a run that lives
 #![expect(clippy::tests_outside_test_module, reason = "a Cargo integration test has no #[cfg(test)] module")]
 
+mod common;
+
+use crate::common::BRD;
 use pretty_assertions::assert_eq;
 use std::process::{Command, Stdio};
-
-/// The binary under test: nextest's of the run, which it remaps for a build run elsewhere, else cargo's of the build
-static BRD: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| std::env::var("NEXTEST_BIN_EXE_brd").unwrap_or_else(|_| env!("CARGO_BIN_EXE_brd").to_owned()));
 
 /// `brd sweep-trash <root> --min-free <bytes>` deletes the trash of the gone run and the left trash, keeps the trash of the run that lives,
 /// prints nothing and exits with 0

@@ -6,6 +6,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 #[cfg(unix)]
 use std::time::SystemTime;
+#[cfg(unix)]
+use test_utils::fs_fixture::entry_names;
 use test_utils::git_in_directory::GitInDirectory;
 use test_utils::links::directory_link;
 
@@ -243,18 +245,6 @@ fn git_checkout() -> (tempfile::TempDir, GitCommandExecutor) {
   let git = GitCommandExecutor::new();
   git.execute_command(&["init", "-q"], checkout.path().to_str().unwrap()).unwrap();
   (checkout, git)
-}
-
-/// The names of the entries of `dir`, sorted
-#[cfg(unix)]
-fn entry_names(dir: &Path) -> Vec<String> {
-  let mut names: Vec<String> = std::fs::read_dir(dir)
-    .unwrap()
-    .flatten()
-    .map(|entry| entry.file_name().to_string_lossy().into_owned())
-    .collect();
-  names.sort();
-  names
 }
 
 /// In every profile dir (`.cargo-lock`, also two levels down), the cargo rule keeps the `keep` newest units of each

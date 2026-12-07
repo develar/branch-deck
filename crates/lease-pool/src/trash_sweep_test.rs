@@ -3,26 +3,9 @@ use crate::lease_clean::{Cleaned, Profiles, Trash, holds_gone_runs, sweep_gone_u
 use crate::trash_sweep::set_io_throttle;
 use crate::trash_sweep::{Swept, TrashSweeper, lock_path, sweep_trash};
 use pretty_assertions::assert_eq;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::Duration;
-
-/// A file of `size` bytes at `path` under `root`
-fn file(root: &Path, path: &str, size: usize) {
-  let path = root.join(path);
-  std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-  std::fs::write(path, vec![b'x'; size]).unwrap();
-}
-
-/// The names of the entries of `dir`, sorted
-fn names(dir: &Path) -> Vec<String> {
-  let mut names: Vec<String> = std::fs::read_dir(dir)
-    .unwrap()
-    .flatten()
-    .map(|entry| entry.file_name().to_string_lossy().into_owned())
-    .collect();
-  names.sort();
-  names
-}
+use test_utils::fs_fixture::{entry_names, sized_file};
 
 /// The rule `delete tests/results` with what it moved into the trash and what it defers in the checkout
 fn rule(trashed: Vec<PathBuf>, deferred: Vec<PathBuf>) -> Cleaned {
@@ -45,8 +28,8 @@ fn rule(trashed: Vec<PathBuf>, deferred: Vec<PathBuf>) -> Cleaned {
 fn a_return_leaves_its_trash_to_the_sweeper_and_deletes_only_what_its_rules_defer() {
   let dir = tempfile::tempdir().unwrap();
   let root = dir.path().join("trash");
-  file(dir.path(), "slot/tests/results/trace.zip", 16384);
-  file(dir.path(), "slot/target/debug/build/unit/out/old.rcgu.o", 8192);
+  sized_file(dir.path(), "slot/tests/results/trace.zip", 16384);
+  sized_file(dir.path(), "slot/target/debug/build/unit/out/old.rcgu.o", 8192);
   let trash = Trash::new(&root);
   let moved = trash.move_in(&dir.path().join("slot/tests/results")).unwrap();
   let deferred = dir.path().join("slot/target/debug/build/unit/out/old.rcgu.o");
@@ -61,7 +44,7 @@ fn a_return_leaves_its_trash_to_the_sweeper_and_deletes_only_what_its_rules_defe
     "only the deferred object counts: {}",
     cleaned[0].freed_bytes
   );
-  let names = names(&root);
+  let names = entry_names(&root);
   assert!(names.len() == 1 && names[0].starts_with("left-"), "{names:?}");
   assert!(root.join(&names[0]).join("0/trace.zip").is_file(), "the sweeper deletes the trace, not the return");
 
@@ -76,15 +59,15 @@ fn a_sweeper_deletes_the_left_and_the_gone_trash_and_keeps_a_live_one() {
   let dir = tempfile::tempdir().unwrap();
   let root = dir.path().join("trash");
   // no process has the pid 0 with the start time 1
-  file(&root, "0-1-gone/0/trace.zip", 8192);
-  file(&root, "left-0-1-stopped/0/trace.zip", 8192);
-  file(dir.path(), "output/trace.zip", 8192);
+  sized_file(&root, "0-1-gone/0/trace.zip", 8192);
+  sized_file(&root, "left-0-1-stopped/0/trace.zip", 8192);
+  sized_file(dir.path(), "output/trace.zip", 8192);
   let live = Trash::new(&root);
   live.move_in(&dir.path().join("output")).unwrap();
 
   assert_eq!(sweep_trash(&root, 0).unwrap(), Swept::Done);
 
-  assert_eq!(names(&root), vec![live.dir().file_name().unwrap().to_string_lossy().into_owned()]);
+  assert_eq!(entry_names(&root), vec![live.dir().file_name().unwrap().to_string_lossy().into_owned()]);
   assert!(!holds_gone_runs(&root));
 }
 
@@ -93,12 +76,12 @@ fn a_sweeper_deletes_the_left_and_the_gone_trash_and_keeps_a_live_one() {
 fn a_second_sweeper_does_not_start_while_one_runs() {
   let dir = tempfile::tempdir().unwrap();
   let root = dir.path().join("trash");
-  file(&root, "0-1-gone/0/trace.zip", 8192);
+  sized_file(&root, "0-1-gone/0/trace.zip", 8192);
   let held = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(lock_path(&root)).unwrap();
   held.try_lock().unwrap();
 
   assert_eq!(sweep_trash(&root, 0).unwrap(), Swept::Busy);
-  assert_eq!(names(&root), vec!["0-1-gone"]);
+  assert_eq!(entry_names(&root), vec!["0-1-gone"]);
 
   drop(held);
   assert_eq!(sweep_trash(&root, 0).unwrap(), Swept::Done);
@@ -111,8 +94,8 @@ fn a_second_sweeper_does_not_start_while_one_runs() {
 fn a_sweeper_that_cannot_start_leaves_the_delete_to_the_return() {
   let dir = tempfile::tempdir().unwrap();
   let root = dir.path().join("trash");
-  file(dir.path(), "slot/tests/results/trace.zip", 16384);
-  file(&root, "0-1-gone/0/trace.zip", 8192);
+  sized_file(dir.path(), "slot/tests/results/trace.zip", 16384);
+  sized_file(&root, "0-1-gone/0/trace.zip", 8192);
   let trash = Trash::new(&root);
   let moved = trash.move_in(&dir.path().join("slot/tests/results")).unwrap();
   let mut cleaned = vec![rule(vec![moved], Vec::new())];
@@ -131,13 +114,13 @@ fn a_stopped_sweep_gives_back_what_it_claimed() {
   let dir = tempfile::tempdir().unwrap();
   let root = dir.path().join("trash");
   for n in 0..300 {
-    file(&root, &format!("0-1-gone/{n}"), 1);
+    sized_file(&root, &format!("0-1-gone/{n}"), 1);
   }
 
   let (_, complete) = sweep_gone_until(&root, &|| true);
 
   assert!(!complete);
-  let names = names(&root);
+  let names = entry_names(&root);
   let own = format!("left-{}-", std::process::id());
   assert!(names.len() == 1 && names[0].starts_with(&own), "{names:?}");
   assert!(holds_gone_runs(&root));
@@ -149,7 +132,7 @@ fn a_stopped_sweep_gives_back_what_it_claimed() {
 fn the_sweeper_throttles_its_disk_io_on_macos() {
   let dir = tempfile::tempdir().unwrap();
   let root = dir.path().join("trash");
-  file(&root, "0-1-gone/0/trace.zip", 8192);
+  sized_file(&root, "0-1-gone/0/trace.zip", 8192);
 
   assert_eq!(sweep_trash(&root, 0).unwrap(), Swept::Done);
 
@@ -165,7 +148,7 @@ fn the_sweeper_throttles_its_disk_io_on_macos() {
 fn the_sweeper_takes_its_full_io_below_one_and_a_half_of_the_minimum() {
   let dir = tempfile::tempdir().unwrap();
   let root = dir.path().join("trash");
-  file(&root, "0-1-gone/0/trace.zip", 8192);
+  sized_file(&root, "0-1-gone/0/trace.zip", 8192);
 
   // no volume has the free space of this minimum
   assert_eq!(sweep_trash(&root, u64::MAX).unwrap(), Swept::Done);

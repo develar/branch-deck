@@ -45,6 +45,32 @@ pub(crate) fn pool_environment(cwd: &Path, home: &Path, global_config: &Path) ->
 }
 
 impl Fixture {
+  /// `brd lease get` of the holder `low` with the minimum of 100 GiB on the volume `space` tells, each step told to
+  /// `progress`
+  pub(crate) fn get_low_on(&self, space: &lease_pool::free_space::SpaceOf<'_>, progress: &(dyn Fn(GetStep) + Sync)) -> anyhow::Result<lease_pool::lease::LeaseGot> {
+    let environment = self.environment(self.repo.path());
+    let context = LeaseContext::resolve(&environment, None).map_err(|error| anyhow::anyhow!("{}", error.message))?;
+    lease_pool::lease::lease_get_core(
+      &context.git,
+      &lease_pool::lease::LeaseGetParams {
+        source: &context.dirs,
+        home: environment.home.as_deref(),
+        holder: Some("low".to_string()),
+        branch: None,
+        min_free: Some(100 * GIB),
+        server_timeout: context.server_stop_timeout,
+        bazel: None,
+        host_cancel: &lease_pool::host_cancel::HostCancel::NONE,
+        lock_timeout: context.lock_timeout,
+        progress: Some(progress),
+        space: Some(space),
+        cached_build: None,
+        queue: context.queue,
+        proof_deadline: context.proof_deadline,
+      },
+    )
+  }
+
   pub(crate) fn new() -> Self {
     let (repo, _) = repo_on_baseline(&[("a.txt", "a\n")], &[HistoryCommit::new("Add b", &[("b.txt", "b\n")])], ".");
     Self {
@@ -2374,27 +2400,7 @@ impl ShrinkFixture {
 
   /// `brd lease get` on the volume `space` tells, each step told to `progress`
   fn get_on(&self, space: &lease_pool::free_space::SpaceOf<'_>, progress: &(dyn Fn(GetStep) + Sync)) -> anyhow::Result<lease_pool::lease::LeaseGot> {
-    let environment = self.fixture.environment(self.fixture.repo.path());
-    let context = LeaseContext::resolve(&environment, None).map_err(|error| anyhow::anyhow!("{}", error.message))?;
-    lease_pool::lease::lease_get_core(
-      &context.git,
-      &lease_pool::lease::LeaseGetParams {
-        source: &context.dirs,
-        home: environment.home.as_deref(),
-        holder: Some("low".to_string()),
-        branch: None,
-        min_free: Some(100 * GIB),
-        server_timeout: context.server_stop_timeout,
-        bazel: None,
-        host_cancel: &lease_pool::host_cancel::HostCancel::NONE,
-        lock_timeout: context.lock_timeout,
-        progress: Some(progress),
-        space: Some(space),
-        cached_build: None,
-        queue: context.queue,
-        proof_deadline: context.proof_deadline,
-      },
-    )
+    self.fixture.get_low_on(space, progress)
   }
 
   /// A get on `volume` that refuses as `low_disk_space`, each step recorded in `steps`

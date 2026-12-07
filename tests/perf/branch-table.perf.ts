@@ -115,18 +115,22 @@ function timeLayouts({ kind, count }: { kind: LayoutKind; count: number }): numb
     status.style.display = "inline-block"
     status.style.width = "8rem"
   }
-  document.body.offsetHeight
+  // every read forces a layout; their sum is checked so that no read is dropped as unused
+  let layoutReads = document.body.offsetHeight
   const start = performance.now()
   for (let index = 0; index < count; index++) {
     if (kind === "relayout") {
       view.style.width = index % 2 === 0 ? "90%" : ""
-      view.offsetWidth
+      layoutReads += view.offsetWidth
     } else {
       status.textContent = index % 2 === 0 ? "pushing 4%" : "pushing 45%"
-      status.getBoundingClientRect().width
+      layoutReads += status.getBoundingClientRect().width
     }
   }
   const mean = (performance.now() - start) / count
+  if (!Number.isFinite(layoutReads)) {
+    throw new Error("a layout read gave no size")
+  }
   status.removeAttribute("style")
   view.removeAttribute("style")
   return mean
