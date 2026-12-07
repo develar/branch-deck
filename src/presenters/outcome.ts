@@ -25,6 +25,7 @@ import { formatCommitCount } from "@/lib/commit"
 import { appliedUpdateToast } from "@/lib/landed"
 import { formatMergeMethod, mergeOf, type PlannedMerge } from "@/lib/merge-pull-request"
 import { describeRobot, formatPushMode } from "@/lib/patronus"
+import { joinNames } from "@/lib/text"
 import { describeLandingRefusals } from "@/presenters/landing"
 
 /** What ended a start, as its toast says it */
@@ -344,5 +345,16 @@ export function presentLandRefusal(error: ApiError, mode: PatronusPushMode, subj
       }
     default:
       return { kind: "error", title, error }
+  }
+}
+
+/**
+ * The one toast of the marks Safe Push All made so far, `subjects` as the toasts name them ("auth", "the whole air
+ * stack"): it takes the place of the toast of each mark
+ */
+export function presentMarkedAll(subjects: readonly string[]): { readonly title: string; readonly description: string } {
+  return {
+    title: `Safe Push When Approved of ${subjects.length} pull requests`,
+    description: `${joinNames(subjects)}: each Safe Push starts by itself once a new approval of its head arrives`,
   }
 }

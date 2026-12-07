@@ -282,7 +282,11 @@ async function openWholeStackPopoverWithPullRequest(
 }
 
 test.describe("Whole stack", () => {
-  test("should open the pull request of the whole stack marked Safe Push When Approved from the header, for the group the user named", async ({ page, setupRepo, syncAndWaitForBranches }) => {
+  test("should open the pull request of the whole stack marked Safe Push When Approved from the header, for the group the user named", async ({
+    page,
+    setupRepo,
+    syncAndWaitForBranches,
+  }) => {
     const repo = await setupRepo("stack_island", {
       patronus: { ...availableRobots(), githubRepository: "acme/monorepo" },
       pullRequests: BEFORE_STACK_PULL_REQUEST,

@@ -3,6 +3,7 @@ import { getLandingNodeNow, getNodeKindNow, nodeSources, useNodeStores } from "@
 import { useRobotOverview } from "@/hooks/useRobotOverview"
 import type { LandingOverview, LandingUnit } from "@/lib/landing-overview"
 import { collectLandingOverview } from "@/lib/landing-overview"
+import { getRowPart } from "@/model/store"
 import { branchSyncStore } from "@/stores/branch-sync"
 
 /**
@@ -25,7 +26,9 @@ function computeLandingUnits(): LandingUnit[] {
       const fixNode = getNodeKindNow(fix) === "needsFix" ? getLandingNodeNow(fix) : null
       return fixNode === null ? [] : [{ name: fix, node: fixNode }]
     })
-    units.push({ name: unit.name, branchCount: unit.branches.length, commitCount: unit.commitCount, node, fixes })
+    // the step Rust decided for the subject of the unit's node: row 7″ is a press of Safe Push All
+    const whenApproved = getRowPart(unit.node, "landing")?.step.kind.kind === "safePushWhenApproved" ? unit.node : null
+    units.push({ name: unit.name, branchCount: unit.branches.length, commitCount: unit.commitCount, node, fixes, whenApproved })
   }
   return units
 }

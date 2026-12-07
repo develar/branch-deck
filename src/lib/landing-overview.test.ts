@@ -21,7 +21,7 @@ function node(kind: LandingNodeKind, pending = false): LandingNode {
 }
 
 function unit(name: string, kind: LandingNodeKind, patch: Partial<LandingUnit> = {}): LandingUnit {
-  return { name, branchCount: 1, commitCount: 1, node: node(kind), fixes: [], ...patch }
+  return { name, branchCount: 1, commitCount: 1, node: node(kind), fixes: [], whenApproved: null, ...patch }
 }
 
 function entry(branchName: string, patch: Partial<RobotOverviewEntry> = {}, robot = testRobot(`${branchName}-robot`, branchName)): RobotOverviewEntry {
@@ -52,6 +52,17 @@ describe("collectLandingOverview", () => {
     // a stack of 22 branches is one move: the line under the title says so, as the Your Move chip counts its branches
     expect(formatMoveUnit(overview)).toBe("A stack counts as one move: it lands in one robot. A branch of it that needs a fix counts on its own.")
     expect(formatMoveUnit(collectLandingOverview([unit("docs", "ready")], EMPTY_ROBOT_OVERVIEW))).toBeNull()
+  })
+
+  it("offers Safe Push All of the answered units of Your move whose step is Safe Push When Approved, in its order", () => {
+    const units = [
+      unit("docs", "ready", { whenApproved: "docs" }),
+      unit("air", "ready", { branchCount: 3, whenApproved: "stack:air" }),
+      unit("auth", "ready"),
+      { ...unit("lsp", "ready", { whenApproved: "lsp" }), node: node("ready", true) },
+      unit("session", "needsFix"),
+    ]
+    expect(collectLandingOverview(units, EMPTY_ROBOT_OVERVIEW).whenApproved).toEqual(["docs", "stack:air"])
   })
 
   it("lists a stack whose branch needs a fix with the moves, the fix counted as a move of its own", () => {

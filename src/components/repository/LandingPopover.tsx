@@ -1,6 +1,7 @@
 import { useState } from "react"
 import type { ReactNode } from "react"
 import { cn } from "cn"
+import { ShieldCheckIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { PopoverDescription, PopoverSectionTitle, PopoverTitle } from "@/components/ui/popover"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
@@ -10,12 +11,13 @@ import { StepButton } from "@/components/branch/NextStepSlot"
 import { LaneNodeDot } from "@/components/branch/StackLanes"
 import { RobotList, RobotRow } from "@/components/repository/RobotRows"
 import { useBranchNextStep } from "@/hooks/useBranchNextStep"
+import { requestSafePushAll } from "@/hooks/useSafePush"
 import { useStackNextStep } from "@/hooks/useStackNextStep"
 import { openActivity } from "@/lib/activity-window"
 import { formatBranchCount } from "@/lib/branch"
 import { formatCommitCount } from "@/lib/commit"
 import type { LandingOverview, LandingUnit } from "@/lib/landing-overview"
-import { formatFinishedSummary, formatLandingSectionTitle, formatLandingTitle, formatMoveUnit, urgentKindOf } from "@/lib/landing-overview"
+import { describeSafePushAll, formatFinishedSummary, formatLandingSectionTitle, formatLandingTitle, formatMoveUnit, urgentKindOf } from "@/lib/landing-overview"
 import { FROM_MENU } from "@/lib/menu"
 import { getRobotTiming } from "@/lib/robot-eta"
 import type { RobotOverviewEntry } from "@/lib/robot-overview"
@@ -80,7 +82,11 @@ export function LandingPopover({ overview, onClose, renderPullRequest, footer }:
         data-testid="landing-sections"
       >
         {moveCount > 0 && (
-          <Section title={`Your move · ${overview.moves}`} testId="landing-your-move">
+          <Section
+            title={`Your move · ${overview.moves}`}
+            testId="landing-your-move"
+            action={overview.whenApproved.length > 1 && <SafePushAllButton subjects={overview.whenApproved} onClose={onClose} />}
+          >
             {overview.yourMove.map(unit => (
               <UnitRow key={unit.name} unit={unit} {...unitProps} />
             ))}
@@ -163,12 +169,43 @@ function FinishedLine({ summary, onClose }: { summary: string | null; onClose: (
   )
 }
 
-function Section({ title, testId, children }: { title: string; testId: string; children: ReactNode }) {
+function Section({ title, testId, action, children }: { title: string; testId: string; action?: ReactNode; children: ReactNode }) {
   return (
     <section aria-label={title} className="col-span-full grid grid-cols-subgrid gap-y-1" data-testid={testId}>
-      <PopoverSectionTitle className="col-span-full">{title}</PopoverSectionTitle>
+      <div className="col-span-full flex min-h-6 items-center justify-between gap-2">
+        <PopoverSectionTitle>{title}</PopoverSectionTitle>
+        {action}
+      </div>
       <ul className="col-span-full grid grid-cols-subgrid gap-y-1">{children}</ul>
     </section>
+  )
+}
+
+/**
+ * Safe Push All of the units of Your move whose step is Safe Push When Approved: the overview closes, and the Safe Push of
+ * each runs at its row one after another, one toast naming the pull requests it marked
+ */
+function SafePushAllButton({ subjects, onClose }: { subjects: readonly string[]; onClose: () => void }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            variant="ghost"
+            size="xs"
+            className="shrink-0"
+            onClick={() => {
+              onClose()
+              void requestSafePushAll(subjects)
+            }}
+          />
+        }
+      >
+        <ShieldCheckIcon data-icon="inline-start" />
+        {`Safe Push All (${subjects.length})`}
+      </TooltipTrigger>
+      <TooltipContent>{describeSafePushAll(subjects.length)}</TooltipContent>
+    </Tooltip>
   )
 }
 

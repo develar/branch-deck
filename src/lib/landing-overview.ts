@@ -20,6 +20,12 @@ export interface LandingUnit {
   readonly node: LandingNode
   /** The branches of a stack whose own node needs a fix (a conflict, a failed robot): each is a move of its own */
   readonly fixes: readonly { readonly name: string; readonly node: LandingNode }[]
+  /**
+   * Its next step is Safe Push When Approved (row 7″, Rust's): its Safe Push marks its pull request, which the approval
+   * of a group the user named starts; Safe Push All presses it with the others. The key of that step is `whenApproved`
+   * (the branch, `stack:<root>`, the last branch of a straight chain), null for every other step
+   */
+  readonly whenApproved: string | null
 }
 
 /** The kinds that are the user's move, the most urgent first */
@@ -37,6 +43,11 @@ export interface LandingOverview {
   readonly running: readonly RobotOverviewEntry[]
   /** The running robots that will fail (a required check failed): no use waiting, the user cancels or restarts them */
   readonly failingRobots: readonly RobotOverviewEntry[]
+  /**
+   * The subjects of the units of Your move whose step is Safe Push When Approved, answered (`LandingUnit.whenApproved`),
+   * in its order: Safe Push All presses the Safe Push of each, offered while there are two or more
+   */
+  readonly whenApproved: readonly string[]
   /** The units that wait for others; those that wait for the first answer of Patronus are `checking` */
   readonly waiting: readonly LandingUnit[]
   /** The units the baseline or a merge has, until the update archives them */
@@ -98,6 +109,7 @@ export function collectLandingOverview(units: readonly LandingUnit[], robots: Ro
   return {
     onTheWay: units.filter(unit => urgentKindOf(unit) !== "inMaster"),
     yourMove,
+    whenApproved: yourMove.flatMap(unit => (unit.whenApproved === null || unit.node.pending === true ? [] : [unit.whenApproved])),
     running,
     failingRobots,
     waiting,
@@ -111,6 +123,14 @@ export function collectLandingOverview(units: readonly LandingUnit[], robots: Ro
     urgent: MOVE_KINDS.find(kind => kinds.includes(kind)) ?? null,
     safePushRuns: robots.running.some(isSafePush),
   }
+}
+
+/**
+ * The hover of Safe Push All of `count` units whose step is Safe Push When Approved: what one press does to each, as the
+ * hover of its Safe Push says it for one
+ */
+export function describeSafePushAll(count: number): string {
+  return `The Safe Push of each of the ${count}: it opens or marks its pull request, and starts by itself once the groups you named approve`
 }
 
 /** "Landing · 5", "Landing · 5 · 1 dry run", "Landing · 2 dry runs": the Safe Pushes land, as the header counts them */

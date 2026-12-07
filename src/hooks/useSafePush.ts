@@ -47,7 +47,7 @@ import { formatLandingFix, landingFixOf } from "@/presenters/landing"
 import type { BranchNextStep } from "@/presenters/next-step"
 import { NO_NEXT_STEP, failureHelpOf, startStepBlocker, startStepHold } from "@/presenters/next-step"
 import type { FollowingUpdate, LandToast } from "@/presenters/outcome"
-import { describeFollowingUpdate, presentLandOutcome, presentLandRefusal, pushTargetOf } from "@/presenters/outcome"
+import { describeFollowingUpdate, presentLandOutcome, presentLandRefusal, presentMarkedAll, pushTargetOf } from "@/presenters/outcome"
 import {
   branchSyncStore,
   getBranch,
@@ -579,6 +579,29 @@ function currentStepOf(branchName: string): BranchNextStep | undefined {
   return (root === null ? getBranchNextStep(branchName) : getStackNextStep(root)?.step) ?? undefined
 }
 
+/** The subjects Safe Push All marked so far in its repository, which its one toast names; null outside its run */
+let markedByAll: { readonly repositoryPath: string; readonly subjects: string[] } | null = null
+
+/**
+ * Safe Push All of the Landing overview: the Safe Push of each subject of `subjects`, whose step is Safe Push When
+ * Approved (row 7″, Rust's), one after another as a press of each (`requestSafePush`), in the repository of the press;
+ * one toast names the pull requests it marked, in place of a toast per mark
+ */
+export async function requestSafePushAll(subjects: readonly string[]): Promise<void> {
+  const repositoryPath = getSelectedRepositoryPath()
+  markedByAll = { repositoryPath, subjects: [] }
+  try {
+    for (const subject of subjects) {
+      if (!isSelectedRepository(repositoryPath)) {
+        return
+      }
+      await requestSafePush(subject, { mode: "rebaseAutosquash", via: "click" })
+    }
+  } finally {
+    markedByAll = null
+  }
+}
+
 /**
  * A start of a Safe Push or a Dry Run, asked from any surface: the slot of the row or of the island header, the branch
  * menu, S, the preview, the review window, a toast. What every surface knows refuses it first, as the step says it (an
@@ -992,9 +1015,18 @@ function tellOutcome(outcome: Outcome, plan: Plan, repositoryPath: string, prese
         }),
       })
       return true
-    case "armed":
-      showEventToast({ key: subjectKey, render: () => ({ type: "success", title: toast.title, description: toast.description }) })
+    case "armed": {
+      // one toast of the marks: Safe Push All names each mark it made so far, a lone mark replaces the one before
+      const all = markedByAll?.repositoryPath === repositoryPath ? markedByAll.subjects : null
+      all?.push(formatReadinessSubject(key))
+      const shown = all !== null && all.length > 1 ? presentMarkedAll(all) : toast
+      showEventToast({
+        key: toastKeys.armed(repositoryPath),
+        supersedes: [subjectKey],
+        render: () => ({ type: "success", title: shown.title, description: shown.description }),
+      })
       return true
+    }
     case "stopped":
     case "moved":
       showEventToast({ key: subjectKey, render: () => ({ type: "info", title: toast.title, description: toast.description }) })

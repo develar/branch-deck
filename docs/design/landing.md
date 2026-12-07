@@ -307,7 +307,11 @@ Approved takes the wait off ([Patronus](../../openspec/specs/branch/patronus/spe
   for the next approval. While a pull request is marked, the pull requests are listed a minute after the last list
   (`refresh::armed_list_due`), not by the five-minute poll of the review requests: a review bot approves within minutes.
   - *Rationale:* Patronus judges the approvals at the start; until its pre-check judges a pull request, the new approval
-  of the head is the only sign Branch Deck has.
+    of the head is the only sign Branch Deck has.
+  - *Rationale:* not the events of GitHub (`gh event listen`, `POST /event-subscriptions` and an SSE stream of its
+    `events_url`): a preview enabled per account, one subscription per pull request that expires in a day, a limited
+    number per account, and a stream held open for each; a list a minute is one GraphQL call that serves every marked
+    pull request, and a start by an approval waits at most a minute of a wait that the bot's answer measures in minutes.
 - **A bot that asks for a person.** A review bot is a bot that reviewed a pull request of the listing; its newest comment
   after the head and the newest approval asks for a person (`PullRequest::bot_verdict`, row 9″): Request Review…
   naming the bot, a toast with Open Verdict once per comment, the mark kept.
@@ -318,6 +322,11 @@ Approved takes the wait off ([Patronus](../../openspec/specs/branch/patronus/spe
 - **Without a window.** While a session has a marked open pull request the registry keeps it watched
   (`operations::armed::keep_watched`): the approval starts the Safe Push with its window closed, while the app runs.
   The whole stack marks the pull request of its stack branch from the Safe Push of its header.
+- **Many at once.** Safe Push All of Your move in the Landing overview presses the Safe Push of every unit at row 7″,
+  one after another as its row would, with one toast of the pull requests it marked
+  ([Landing Overview](../../openspec/specs/repository/landing-overview/spec.md#requirement-overview-safe-push-all-presses-the-safe-push-of-each-unit-that-waits-for-the-users-groups)).
+  `brd safe-push --when-approved` takes one branch: an agent runs it per branch, each start an operation of its own
+  either way.
 - **No push at the start.** The start by an approval pushes no branch that is only on an older baseline: the push would
   dismiss the approval it starts on, and the robot rebases anyway. New commits the approval didn't see wait for the
   user's push, and a robot it would cancel or start beside leaves the start to the user's press.

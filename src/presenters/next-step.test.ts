@@ -433,7 +433,11 @@ describe("the words of the next step", () => {
     expect(starting.wait?.label).toBe("Starting Safe Push")
     // approved without the newest commits: their push, the user's move
     const pushes = presentNextStep(testStep({ kind: "startsWhenApproved", number: 7, groups: [], state: "needsPush" }), testContext())
-    expect(pushes.item).toMatchObject({ id: "push-for-review", label: "Push", description: "#7 was approved without the newest commits of auth: their push asks for their review, and the Safe Push starts once approved" })
+    expect(pushes.item).toMatchObject({
+      id: "push-for-review",
+      label: "Push",
+      description: "#7 was approved without the newest commits of auth: their push asks for their review, and the Safe Push starts once approved",
+    })
   })
 
   it("row 9″: Request Review… names the review bot that asks for a person, and that the mark still starts the Safe Push", () => {

@@ -19,6 +19,11 @@ export const toastKeys = {
    * is a newer robot of it, which replaces the toast of the older one
    */
   robotSubject: (repositoryPath: string, subject: string, pushMode: string) => `robot-subject\n${repositoryPath}\n${subject}\n${pushMode}`,
+  /**
+   * The marks Safe Push When Approved of a repository: a later mark replaces the toast, Safe Push All names every
+   * mark it made in it
+   */
+  armed: (repositoryPath: string) => `armed\n${repositoryPath}`,
   /** A merge into the baseline of the repository that its update brings in: the outcome of the update replaces it */
   merged: (repositoryPath: string) => `merged\n${repositoryPath}`,
   /** An update of the repository: applied (with what it landed), or up to date */

@@ -1,10 +1,12 @@
 // @spec openspec/specs/branch/patronus/spec.md
+// @spec openspec/specs/repository/landing-overview/spec.md
 import type { Page } from "@playwright/test"
 import type { PatronusReviewRequirement, PullRequest } from "../../../src/lib/bindings"
 import { test, expect } from "../fixtures/test-fixtures"
 import { findBranchRow, getRowWait } from "../helpers/branch-helpers"
 import { NOT_EVALUATED, availableRobots, robot } from "../helpers/patronus-helpers"
 import { availablePullRequests, gitHubRequests, pullRequest, reviewer } from "../helpers/pull-request-helpers"
+import { landingRow, openLandingOverview } from "../helpers/review-status-helpers"
 import { slotSafePush } from "../helpers/safe-push-helpers"
 import { openSubmenu } from "../helpers/selection-helpers"
 import { moveClockUntil, pushedRemote } from "../helpers/sync-helpers"
@@ -21,7 +23,7 @@ function markOf(body: unknown): string | null {
 
 /**
  * issue_links mirrored to `acme/monorepo`, JIRA-456 pushed (but `unpushed`: the remote lacks it), these pull requests; Patronus doesn't evaluate the pull
- * request (`NOT_EVALUATED`: IJPL Code Platform must approve); the groups whose approval starts a Safe Push by itself are
+ * request (`NOT_EVALUATED`: IJPL Code Platform must approve), nor of the branches `also`; the groups whose approval starts a Safe Push by itself are
  * `groups` (`branchdeck.autoSafePushGroups`)
  */
 async function setup(
@@ -33,7 +35,8 @@ async function setup(
     pullRequests = [],
     answer = NOT_EVALUATED,
     unpushed = false,
-  }: { groups?: string; pullRequests?: PullRequest[]; answer?: PatronusReviewRequirement; unpushed?: boolean },
+    also = [],
+  }: { groups?: string; pullRequests?: PullRequest[]; answer?: PatronusReviewRequirement; unpushed?: boolean; also?: string[] },
 ): Promise<TestRepositoryBuilder> {
   const repo = await setupRepo("issue_links", {
     patronus: { ...availableRobots(), githubRepository: "acme/monorepo" },
@@ -41,9 +44,11 @@ async function setup(
     ...(!unpushed && { syncOverrides: pushedRemote(BRANCH) }),
     ...(groups !== undefined && { landing: { setting: null, autoSafePushGroups: groups } }),
   })
-  await repo.setReviewAnswers({ answers: { [BRANCH]: answer } })
+  await repo.setReviewAnswers({ answers: Object.fromEntries([BRANCH, ...also].map(name => [name, answer])) })
   await syncAndWaitForBranches()
-  await waitForStepFacts(findBranchRow(page, BRANCH).getByTestId("next-step-slot"))
+  for (const name of [BRANCH, ...also]) {
+    await waitForStepFacts(findBranchRow(page, name).getByTestId("next-step-slot"))
+  }
   return repo
 }
 
@@ -68,9 +73,9 @@ test.describe("Safe Push When Approved", () => {
     // the review bot of the group approves the head: the app starts the Safe Push from the comment of the pull request
     const approved = pullRequest(BRANCH, 1079, { reviewers: [reviewer("ikorennoy", "approved")], armed: "own", approvedAt: 1704189700 })
     await repo.setPullRequests(availablePullRequests(approved))
-    // the pull requests are listed again (a focus of a window after 2 minutes; the poll of a marked one every 5): its new
-    // approval starts the Safe Push by itself
-    await moveClockUntil(repo, 300_000, async () => (await gitHubRequests(repo, "POST", "issues", 1079, "comments")).length > 0, { focus: page })
+    // the pull requests of a marked one are listed every minute, no focus needed: its new approval starts the Safe Push
+    // by itself
+    await moveClockUntil(repo, 60_000, async () => (await gitHubRequests(repo, "POST", "issues", 1079, "comments")).length > 0)
     expect(await gitHubRequests(repo, "POST", "issues", 1079, "comments")).toEqual([{ body: "/patronus merge --keep-source-branch" }])
     // Patronus lists the robot of the comment: the toast says who started it
     const started = robot(BRANCH, "pr-robot", { sourceRevision: null, startTime: Math.floor(Date.now() / 1000), pullRequest: { number: 1079, url: approved.url } })
@@ -78,6 +83,29 @@ test.describe("Safe Push When Approved", () => {
     const toast = page.locator("[data-slot=toast]", { hasText: `Safe Push of ${BRANCH} started by the approval of ikorennoy` })
     await moveClockUntil(repo, 15_000, () => toast.isVisible())
     await expect(toast.getByRole("button", { name: "Open Pull Request #1079" })).toBeVisible()
+  })
+
+  test("should mark the pull request of every unit of Your move whose step is Safe Push When Approved by Safe Push All of the overview, told in one toast", async ({
+    page,
+    setupRepo,
+    syncAndWaitForBranches,
+  }) => {
+    const repo = await setup(page, setupRepo, syncAndWaitForBranches, { groups: "IJPL Code Platform", unpushed: true, also: ["feature-auth"] })
+    await expect(slotSafePush(page, "feature-auth")).toBeEnabled()
+    const overview = await openLandingOverview(page)
+    await expect(landingRow(overview, BRANCH)).toBeVisible()
+    await overview.getByTestId("landing-your-move").getByRole("button", { name: "Safe Push All (2)" }).click()
+    // each Safe Push opened its pull request with the mark, and nothing started: one toast names them
+    const toast = page.locator("[data-slot=toast]", { hasText: "Safe Push When Approved of 2 pull requests" })
+    await expect(toast).toBeVisible()
+    await expect(toast).toContainText("feature-auth")
+    await expect(toast).toContainText(BRANCH)
+    await expect(page.locator("[data-slot=toast]", { hasText: "Safe Push When Approved" })).toHaveCount(1)
+    expect((await gitHubRequests(repo, "POST", "pulls")).map(it => markOf((it as { body?: unknown }).body))).toEqual(["own", "own"])
+    expect(await gitHubRequests(repo, "POST", "issues", 1079, "comments")).toEqual([])
+    for (const name of [BRANCH, "feature-auth"]) {
+      await expect(getRowWait(findBranchRow(page, name))).toHaveText("Starts once IJPL Code Platform approves")
+    }
   })
 
   test("should leave another team's approval to the user, and arm it from Patronus › Safe Push When Approved", async ({ page, setupRepo, syncAndWaitForBranches }) => {
