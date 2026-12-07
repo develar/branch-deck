@@ -240,6 +240,11 @@
       "why": "the binary of pnpm lint:specs reads the whole checkout: a lint, not a test"
     },
     {
+      "reader": "crates/test-utils/src/compiled_paths_test.rs",
+      "inputs": ["crates/**/*.rs", "src-tauri/**/*.rs"],
+      "why": "scans the code of every crate for a compiled path of the checkout or its binaries outside a fallback"
+    },
+    {
       "reader": "crates/test-utils/src/git_command_test.rs",
       "inputs": ["crates/**/*.rs", "src-tauri/**/*.rs"],
       "why": "scans the test code of every crate for a git outside git_command()"

@@ -244,6 +244,7 @@ fn the_host_table_of_this_repository_parses() {
     "cargo nextest run --no-fail-fast",
     "cargo nextest run --workspace",
     "cargo nextest run --no-fail-fast --workspace -R latest",
+    "cargo nextest run -E test(/heavy/) --workspace",
     "cargo nextest run -E test(/heavy/)",
     "cargo nextest run --no-fail-fast -E test(/heavy/)",
     "cargo nextest run -R latest",
@@ -266,6 +267,8 @@ fn the_host_table_of_this_repository_parses() {
     "cargo nextest run -p host-link",
     "cargo nextest run --no-fail-fast -p host-link",
     "cargo nextest run -p host-link -E test(/heavy/)",
+    // a run of the binaries that `pnpm rust:affected --build here` built on the client builds nothing
+    "cargo nextest run --binaries-metadata a/b.json --cargo-metadata a/c.json --target-dir-remap a/target --workspace-remap . -E package(=host-link) --no-tests=pass",
     "cargo clippy -p host-link",
     "pnpm tauri dev",
     "npx playwright install webkit",

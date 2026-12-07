@@ -3,11 +3,13 @@
 // whole workspace for a change of the build itself. No Rust input changed: no Rust tests. It runs in two tiers: first
 // the checks of texts, sources and registries and the packages of the changed files, in seconds, then, once they
 // passed, the rest. Each run goes to a host by its estimated cost (`.config/rust-test-weights.json`): a small one
-// starts there at once, a larger one waits for the heavy turn under a measure of its size.
+// starts there at once, a larger one waits for the heavy turn under a measure of its size. With `--build here`
+// (`BD_RUST_AFFECTED_BUILD=here`) a run of the middle or the large size builds its test binaries on this machine and
+// sends them with `brd-host run --artifacts`, so the host only runs them.
 // docs/contributing/checks.md#the-affected-tests says why each rule is so.
-// Run: `pnpm rust:affected [--base <rev>] [--print] [--here] [-- <nextest arguments>]`.
+// Run: `pnpm rust:affected [--base <rev>] [--print] [--here] [--build here|host] [-- <nextest arguments>]`.
 import { execFileSync, spawnSync } from "node:child_process"
-import { existsSync, readFileSync, writeFileSync } from "node:fs"
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { testCases } from "./slowest-tests.mjs"
 
@@ -20,6 +22,26 @@ export const MIDDLE_SECONDS = 1200
 /** The seconds a filtered part of a package counts, and a package that no weight names */
 const PART_SECONDS = 10
 const UNKNOWN_SECONDS = 60
+/** The most files of an artifact set (`MAX_ARTIFACTS` of host-link): a larger build stays on the host */
+export const MAX_ARTIFACTS = 4096
+/** The directory of the artifact set on the host, which the command of a prebuilt run reads through the shell */
+const ARTIFACTS = "$BD_HOST_ARTIFACTS"
+/** The paths of the metadata of nextest in the artifact set, beside the files of `target/` under `target/` */
+const BINARIES_METADATA = "nextest/binaries.json"
+const CARGO_METADATA = "nextest/cargo.json"
+/** The reuse of a build of another machine: nextest runs the binaries of the set over the checkout of the run */
+const REUSE_ARGS = [
+  "--binaries-metadata",
+  `${ARTIFACTS}/${BINARIES_METADATA}`,
+  "--cargo-metadata",
+  `${ARTIFACTS}/${CARGO_METADATA}`,
+  "--target-dir-remap",
+  `${ARTIFACTS}/target`,
+  "--workspace-remap",
+  ".",
+]
+/** The codes of a client that cannot send an artifact set to the host, after which the run builds there */
+const UNFIT_CODES = new Set(["predates", "platform"])
 
 /** Whether `pattern` (`*` within a segment, `**` any segments) matches the slash-separated `file` */
 export function globMatches(pattern, file) {
@@ -303,18 +325,32 @@ export function firstTierProblems({ inputs, packages, readText }) {
   return problems
 }
 
-/** A command as a line a shell reads: a word with a character the shell would read otherwise in single quotes */
+/** Whether `word` names a path of the artifact set on the host, which the shell of the run expands */
+const isArtifactsWord = word => word === ARTIFACTS || word.startsWith(`${ARTIFACTS}/`)
+
+/**
+ * A command as a line a shell reads: a word with a character the shell would read otherwise in single quotes, a path
+ * of the artifact set in double quotes, so the shell of the host expands `$BD_HOST_ARTIFACTS`
+ */
 export function shellLine(command) {
-  return command.map(word => (/^[\w./=:@-]+$/.test(word) ? word : `'${word.replaceAll("'", "'\\''")}'`)).join(" ")
+  return command
+    .map(word => {
+      if (isArtifactsWord(word) && /^[\w./=:@$-]+$/.test(word)) {
+        return `"${word}"`
+      }
+      return /^[\w./=:@-]+$/.test(word) ? word : `'${word.replaceAll("'", "'\\''")}'`
+    })
+    .join(" ")
 }
 
 /**
  * The command of the runs on a host: the one run, or both tiers in one shell, the rest only once the first passed, so
- * that they wait once for the turn of the host, build once in one slot, and a `brd-host wait` follows both
+ * that they wait once for the turn of the host, build once in one slot, and a `brd-host wait` follows both. A run of
+ * prebuilt binaries goes through a shell too, which expands the path of its artifact set
  */
 export function hostCommand(runs) {
   if (runs.length === 1) {
-    return runs[0].command
+    return runs[0].command.some(isArtifactsWord) ? ["sh", "-c", shellLine(runs[0].command)] : runs[0].command
   }
   return ["sh", "-c", runs.map(it => shellLine(it.command)).join(" && echo 'rust:affected: the first tier passed, the rest runs' >&2 && ")]
 }
@@ -432,9 +468,12 @@ export function nextestCommand(selection, extra = []) {
  * measure, so the host starts it at once as it starts a light `-p` iteration; a larger one takes the measure of its
  * size, which makes it heavy (a later run of the same class supersedes a waiting one: the default base is cumulative,
  * an explicit one names its own class); the whole workspace takes the class `w`, as the filters of its tiers make its
- * command another one with each change
+ * command another one with each change. With `build` "here" a run of the middle or the large size builds here and
+ * sends its binaries (`build: "here"`), under the class of its size with `-prebuilt`, as its cores on the host are
+ * those of the tests alone; a small run stays light and the whole workspace builds on the host, as a cold build here
+ * takes minutes of this machine, and so does a run with words after `--`, which may change the build
  */
-export function route({ here, env, hostSet, seconds, workspace, explicitBase }) {
+export function route({ here, env, hostSet, seconds, workspace, explicitBase, build = "host", extra = [] }) {
   if (here || env.CI || env.BD_HOST_RUN) {
     return { where: "here" }
   }
@@ -446,7 +485,94 @@ export function route({ here, env, hostSet, seconds, workspace, explicitBase }) 
     return { where: "host", target }
   }
   const size = workspace ? "w" : seconds <= MIDDLE_SECONDS ? "m" : "l"
-  return { where: "host", target, measureAs: `rust-affected-${size}${explicitBase ? "-base" : ""}` }
+  const base = explicitBase ? "-base" : ""
+  if (build === "here" && !workspace && extra.length === 0) {
+    return { where: "host", target, measureAs: `rust-affected-${size}-prebuilt${base}`, build: "here" }
+  }
+  return { where: "host", target, measureAs: `rust-affected-${size}${base}` }
+}
+
+/** The build mode of `--build`, else of `BD_RUST_AFFECTED_BUILD`, else "host"; another value throws */
+export function buildMode(option, env) {
+  const mode = option ?? env.BD_RUST_AFFECTED_BUILD ?? "host"
+  if (mode !== "here" && mode !== "host") {
+    throw new Error(`--build ${mode}: here or host (BD_RUST_AFFECTED_BUILD too)`)
+  }
+  return mode
+}
+
+/**
+ * The command of a run over the binaries of an artifact set: nextest reuses the build of this machine, so it takes no
+ * `-p` (a reuse refuses it), and the packages of `-p` go into the filter, `(package(=a) | package(=b)) & (<filter>)`.
+ * A command of the whole workspace has no such form and throws
+ */
+export function prebuiltCommand(command) {
+  const [cargo, nextest, run, ...args] = command
+  const packages = []
+  const filters = []
+  const rest = []
+  for (let at = 0; at < args.length; at++) {
+    if (args[at] === "-p") {
+      packages.push(args[++at])
+    } else if (args[at] === "-E") {
+      filters.push(args[++at])
+    } else if (args[at] === "--workspace") {
+      throw new Error("a run of the whole workspace builds on the host")
+    } else {
+      rest.push(args[at])
+    }
+  }
+  const terms = [...(packages.length > 0 ? [packages.map(name => `package(=${name})`).join(" | ")] : []), ...filters]
+  const filter = terms.length === 1 ? terms[0] : terms.map(term => `(${term})`).join(" & ")
+  return [cargo, nextest, run, ...REUSE_ARGS, ...(terms.length > 0 ? ["-E", filter] : []), ...rest]
+}
+
+/**
+ * The build here of the binaries of `runs`, one for both tiers: nextest lists the binaries of every package of their
+ * `-p` as JSON on its stdout (`--binaries-metadata` of the host reads it), building them first
+ */
+export function buildCommand(runs) {
+  const packages = [...new Set(runs.flatMap(it => it.command.flatMap((word, at) => (it.command[at - 1] === "-p" ? [word] : []))))].sort(byText)
+  return ["cargo", "nextest", "list", "--list-type", "binaries-only", "--message-format", "json", "--locked", ...packages.flatMap(name => ["-p", name])]
+}
+
+/**
+ * The manifest of the artifact set of a build (`brd-host run --artifacts`), its paths relative to the target
+ * directory, where it lies: each test binary and each other binary of the list (`NEXTEST_BIN_EXE_*`), each file of an
+ * out directory of a build script and of a linked path (the libraries a binary loads), all under `target/` of the set,
+ * and the two metadata files of nextest. `filesOf(dir)` lists the files below a directory of the target directory,
+ * relative to it. Answers `{entries}`, or `{why}` when the build has no such set: an output outside the target
+ * directory (`build.build-dir`) or more files than a set takes
+ */
+export function artifactManifest(binaries, { filesOf, binariesFile, cargoFile }) {
+  const meta = binaries["rust-build-meta"]
+  const target = meta["target-directory"]
+  if (meta["build-directory"] !== undefined && meta["build-directory"] !== target) {
+    return { why: `the build directory ${meta["build-directory"]} is not the target directory ${target}` }
+  }
+  const files = new Set()
+  for (const binary of Object.values(binaries["rust-binaries"])) {
+    const relative = path.relative(target, binary["binary-path"])
+    if (relative.startsWith("..") || path.isAbsolute(relative)) {
+      return { why: `the binary ${binary["binary-path"]} is outside the target directory ${target}` }
+    }
+    files.add(slash(relative))
+  }
+  for (const list of Object.values(meta["non-test-binaries"] ?? {})) {
+    list.forEach(binary => files.add(slash(binary.path)))
+  }
+  for (const dir of [...Object.values(meta["build-script-out-dirs"] ?? {}), ...(meta["linked-paths"] ?? [])]) {
+    if (path.isAbsolute(dir) || dir.startsWith("..")) {
+      return { why: `the directory ${dir} of the build is outside the target directory ${target}` }
+    }
+    filesOf(dir).forEach(file => files.add(slash(file)))
+  }
+  const entries = [...files].sort(byText).map(file => ({ path: `target/${file}`, file }))
+  entries.push({ path: BINARIES_METADATA, file: binariesFile }, { path: CARGO_METADATA, file: cargoFile })
+  if (entries.length > MAX_ARTIFACTS) {
+    return { why: `the build has ${entries.length} files, more than the ${MAX_ARTIFACTS} of an artifact set` }
+  }
+  return { entries }
 }
 
 /**
@@ -469,7 +595,7 @@ export function undeclaredReaders({ files, readText, exists, packages, inputs })
     const records = inputs.readers.filter(record => record.reader === file)
     const depends = new Set(owner.deps.map(dep => dep.name))
     const outside = []
-    if (/CARGO_MANIFEST_DIR[^\n]*\.(parent|ancestors)\(\)/.test(text)) {
+    if (climbsFromManifest(text)) {
       outside.push({ path: path.posix.dirname(owner.dir), dir: true })
     }
     const manifestDir = /CARGO_MANIFEST_DIR/.test(text)
@@ -512,6 +638,31 @@ export function undeclaredReaders({ files, readText, exists, packages, inputs })
     }
   }
   return found
+}
+
+/** A climb by `parent()` or `ancestors()`, after a name or a call of it */
+const CLIMB = String.raw`\s*\.\s*(?:parent|ancestors)\(\)`
+
+/**
+ * Whether `text` climbs from `CARGO_MANIFEST_DIR` by `parent()` or `ancestors()`: in the statement that reads it, which
+ * rustfmt may split over lines, or through a `let` or a function without arguments whose value it is (the directory of
+ * the run, else of the build: `std::env::var_os("CARGO_MANIFEST_DIR").unwrap_or_else(|| env!("CARGO_MANIFEST_DIR").into())`)
+ */
+export function climbsFromManifest(text) {
+  if (new RegExp(`CARGO_MANIFEST_DIR[^;{}]*${CLIMB}`).test(text)) {
+    return true
+  }
+  for (const [, name] of text.matchAll(/\blet\s+(?:mut\s+)?(\w+)\b[^=;]*=[^;]*CARGO_MANIFEST_DIR[^;]*;/g)) {
+    if (new RegExp(`\\b${name}${CLIMB}`).test(text)) {
+      return true
+    }
+  }
+  for (const [, name] of text.matchAll(/\bfn\s+(\w+)\(\)[^{;]*\{[^}]*CARGO_MANIFEST_DIR/g)) {
+    if (new RegExp(`\\b${name}\\(\\)${CLIMB}`).test(text)) {
+      return true
+    }
+  }
+  return false
 }
 
 function coversPath(input, file) {
@@ -578,7 +729,7 @@ export function weightsOf(text) {
 }
 
 function parseArgs(argv) {
-  const options = { base: undefined, print: false, here: false, weights: undefined, extra: [] }
+  const options = { base: undefined, print: false, here: false, build: undefined, weights: undefined, extra: [] }
   for (let at = 0; at < argv.length; at++) {
     const arg = argv[at]
     if (arg === "--") {
@@ -592,8 +743,10 @@ function parseArgs(argv) {
       options.here = true
     } else if (arg === "--weights") {
       options.weights = argv[++at]
+    } else if (arg === "--build") {
+      options.build = argv[++at]
     } else {
-      throw new Error(`unknown argument ${arg}: --base <rev>, --print, --here, --weights <junit.xml or nextest log>, -- <nextest arguments>`)
+      throw new Error(`unknown argument ${arg}: --base <rev>, --print, --here, --build here|host, --weights <junit.xml or nextest log>, -- <nextest arguments>`)
     }
   }
   return options
@@ -692,14 +845,29 @@ function main() {
   for (const [name, entry] of [...selection.packages].sort(([a], [b]) => byText(a, b))) {
     say(`  ${name}${entry.whole ? "" : ` (${[...entry.filters].join(" | ")})`} ← ${entry.reasons.join("; ")}`)
   }
-  const where = route({ here: options.here, env: process.env, hostSet, seconds, workspace: selection.workspace !== undefined, explicitBase: options.base !== undefined })
+  const build = buildMode(options.build, process.env)
+  const routed = { here: options.here, env: process.env, hostSet, seconds, workspace: selection.workspace !== undefined, explicitBase: options.base !== undefined }
+  const where = route({ ...routed, build, extra: options.extra })
   const label = { first: "the first tier: the checks of texts and the packages of the changed files", rest: "the rest, once the first tier passed", all: "one run" }
   for (const it of runs) {
     say(`${label[it.tier]}, ~${Math.round(it.seconds)} s of tests: ${shellLine(it.command)}`)
   }
+  const onHost = (it, more = []) => {
+    const run = ["brd-host", "run", it.target, "--max", "9m", ...(it.measureAs ? ["--measure-as", it.measureAs] : []), ...more]
+    return { run, line: `→ brd-host ${it.target}${it.measureAs ? ` as ${it.measureAs}` : ", at once"}${runs.length > 1 ? ", both tiers in one run" : ""}` }
+  }
+  if (where.where === "host" && where.build === "here") {
+    const status = runPrebuilt({ root, runs, where, onHost, say, print: options.print })
+    if (status !== undefined) {
+      return status
+    }
+  } else if (where.where === "host" && build === "here") {
+    say(`--build here: ${selection.workspace !== undefined ? "the whole workspace" : seconds <= LIGHT_SECONDS ? "a small run" : "a run with words after --"} builds on the host`)
+  }
   if (where.where === "host") {
-    const run = ["brd-host", "run", where.target, "--max", "9m", ...(where.measureAs ? ["--measure-as", where.measureAs] : []), "--", ...hostCommand(runs)]
-    say(`→ brd-host ${where.target}${where.measureAs ? ` as ${where.measureAs}` : ", at once"}${runs.length > 1 ? ", both tiers in one run" : ""}`)
+    const hostWhere = where.build === "here" ? route(routed) : where
+    const { run, line } = onHost(hostWhere, ["--", ...hostCommand(runs)])
+    say(line)
     say(shellLine(run))
     // at 124 the run goes on: the last line of brd-host names the `brd-host wait` of it
     return options.print ? 0 : (spawnSync(run[0], run.slice(1), { cwd: root, stdio: "inherit" }).status ?? 1)
@@ -720,6 +888,78 @@ function main() {
     }
   }
   return 0
+}
+
+/**
+ * The run of `runs` over binaries built here (`--build here`): the commit of the tree first (`brd-host snapshot`), then
+ * the build of both tiers at once, the manifest of its files in the target directory, and `brd-host run --artifacts`
+ * with `--expect-commit`, so a tree that changed during the build refuses with `tree_changed`. Answers the exit, or
+ * undefined when the run builds on the host after all: a brd-host here without the snapshot, a build that makes no
+ * artifact set, a host that cannot take one (`predates`, `platform`)
+ */
+function runPrebuilt({ root, runs, where, onHost, say, print }) {
+  const prebuilt = runs.map(it => ({ ...it, command: prebuiltCommand(it.command) }))
+  const build = buildCommand(runs)
+  say(`--build here: ${shellLine(build)}, then the binaries go to the host`)
+  for (const it of prebuilt) {
+    say(`  on the host: ${shellLine(it.command)}`)
+  }
+  if (print) {
+    say(onHost(where).line)
+    return 0
+  }
+  const snapshot = spawnSync("brd-host", ["snapshot"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] })
+  if (snapshot.status !== 0) {
+    say(`brd-host here takes no snapshot (${(snapshot.stderr ?? snapshot.error?.message ?? "").trim().split("\n")[0]}): it predates --artifacts, so the build goes to the host`)
+    return undefined
+  }
+  const commit = snapshot.stdout.trim()
+  const started = Date.now()
+  const built = spawnSync(build[0], build.slice(1), { cwd: root, encoding: "utf8", maxBuffer: 256 << 20, stdio: ["ignore", "pipe", "inherit"] })
+  if (built.status !== 0) {
+    say(`the build here failed in ${Math.round((Date.now() - started) / 1000)} s: nothing went to the host`)
+    return built.status ?? 1
+  }
+  const binaries = JSON.parse(built.stdout)
+  const target = binaries["rust-build-meta"]["target-directory"]
+  const binariesFile = "rust-affected.binaries.json"
+  const cargoFile = "rust-affected.cargo.json"
+  writeFileSync(path.join(target, binariesFile), built.stdout)
+  writeFileSync(path.join(target, cargoFile), execFileSync("cargo", ["metadata", "--format-version", "1", "--locked"], { cwd: root, encoding: "utf8", maxBuffer: 256 << 20 }))
+  const filesOf = dir => {
+    const full = path.join(target, dir)
+    return existsSync(full)
+      ? readdirSync(full, { recursive: true, withFileTypes: true })
+          .filter(it => it.isFile())
+          .map(it => path.relative(target, path.join(it.parentPath, it.name)))
+      : []
+  }
+  const manifest = artifactManifest(binaries, { filesOf, binariesFile, cargoFile })
+  if (manifest.why !== undefined) {
+    say(`${manifest.why}: the build goes to the host`)
+    return undefined
+  }
+  const manifestFile = path.join(target, "rust-affected.manifest.json")
+  writeFileSync(manifestFile, `${JSON.stringify(manifest.entries, null, 1)}\n`)
+  say(`built here in ${Math.round((Date.now() - started) / 1000)} s: ${manifest.entries.length} files for the host`)
+  const { run, line } = onHost(where, ["--artifacts", manifestFile, "--expect-commit", commit, "--report-fd", "3", "--", ...hostCommand(prebuilt)])
+  say(line)
+  say(shellLine(run))
+  const ran = spawnSync(run[0], run.slice(1), { cwd: root, encoding: "utf8", stdio: ["inherit", "inherit", "inherit", "pipe"] })
+  let code
+  try {
+    code = JSON.parse(ran.output[3]).refusal?.code
+  } catch {
+    code = undefined
+  }
+  if (ran.status === 75 && UNFIT_CODES.has(code)) {
+    say(`the host cannot take an artifact set (${code}): the build goes to the host`)
+    return undefined
+  }
+  if (code === "tree_changed") {
+    say("the tree changed during the build: run it again")
+  }
+  return ran.status ?? 1
 }
 
 if (import.meta.main) {

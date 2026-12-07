@@ -814,6 +814,16 @@ build here.
   for the same tree on the same HEAD; a caller takes it before the build and passes it as `run --expect-commit`, and a
   run whose snapshot is another commit refuses with `tree_changed` before it asks the host anything, so binaries of one
   tree never run with the sources of another.
+- **The first caller** is `pnpm rust:affected --build here` of Branch Deck ([The affected
+  tests](../contributing/checks.md#the-affected-tests)): a run of the middle or the large size builds both tiers here
+  with `cargo nextest list --list-type binaries-only`, sends the test binaries, the other binaries of the list, the out
+  directories of the build scripts and the linked paths, with the metadata of nextest and of cargo, and runs them on
+  the host under `rust-affected-<size>-prebuilt`; a host that cannot take a set (`predates`, `platform`) gets the run
+  as before. A rehearsal on 2026-12-07 without a host (the set copied as the agent lays it out, the command with
+  `BD_HOST_ARTIFACTS`) ran 161 and 383 tests of a change of `host-link` from 545 files, 917 MB: the reuse of
+  nextest takes no `-p`, so the packages of a tier go into its filter. The tests of Branch Deck read the paths of
+  their checkout and binaries from the run, not the compiled ones ([Paths of the
+  checkout](../contributing/rust-tests.md#paths-of-the-checkout)).
 
 ### The process model
 

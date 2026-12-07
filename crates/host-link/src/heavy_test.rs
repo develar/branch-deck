@@ -7,7 +7,8 @@ fn config() -> RepoConfig {
   RepoConfig {
     heavy: Some(
       [
-        "cargo nextest run*--workspace*",
+        "cargo nextest run*--workspace",
+        "cargo nextest run*--workspace *",
         "pnpm e2e*",
         "pnpm lint",
         "pnpm lint:backend*",
@@ -75,7 +76,7 @@ fn a_heavy_command_in_the_script_of_a_shell_makes_the_run_heavy() {
     ),
     (
       &["sh", "-c", "pnpm install && cargo nextest run --workspace --no-fail-fast"],
-      Some("`cargo nextest run*--workspace*` of [host] in its script"),
+      Some("`cargo nextest run*--workspace *` of [host] in its script"),
     ),
     (
       &["/bin/zsh", "-o", "pipefail", "-c", "cd sub || exit 1; pnpm lint:backend"],
@@ -144,6 +145,13 @@ fn a_script_without_a_heavy_command_and_a_table_without_heavy_make_no_heavy_run(
   for line in [
     &["zsh", "-c", "echo 'pnpm e2e'; printf '%s' \"cargo nextest run --workspace\""][..],
     &["zsh", "-c", "cargo nextest run -p host-link -E 'test(/heavy/)'"],
+    // the run of binaries that `pnpm rust:affected --build here` built on the client: its `--workspace-remap` builds
+    // nothing, and its `--measure-as` makes it heavy
+    &[
+      "sh",
+      "-c",
+      "cargo nextest run --binaries-metadata \"$BD_HOST_ARTIFACTS/nextest/binaries.json\" --workspace-remap . -E 'package(=a)' && cargo nextest run --target-dir-remap \"$BD_HOST_ARTIFACTS/target\" --workspace-remap . -E 'package(=b)'",
+    ],
     &["bash", "-c", "echo hi # pnpm e2e"],
     &["zsh", "-l"],
     &["bash", "-s"],

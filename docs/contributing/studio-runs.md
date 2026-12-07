@@ -21,6 +21,7 @@ to `studio`: never treat the `no_host` of `any` as a reason to run the command h
 
 ```bash
 pnpm rust:affected                                         # the Rust tests a change reaches: it runs brd-host itself
+pnpm rust:affected --build here                            # builds the m and l runs here, the host only runs them
 brd-host run any -- cargo nextest run --workspace          # the Rust suite
 brd-host run any -- pnpm e2e                               # the whole E2E suite
 brd-host run any -- pnpm e2e tests/e2e/branch-row.spec.ts  # one spec

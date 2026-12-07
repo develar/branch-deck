@@ -5,8 +5,14 @@ import path from "node:path"
 import { test } from "node:test"
 import {
   LIGHT_SECONDS,
+  MAX_ARTIFACTS,
+  artifactManifest,
+  buildCommand,
+  buildMode,
+  prebuiltCommand,
   checkoutExists,
   checkoutPaths,
+  climbsFromManifest,
   estimate,
   firstTierProblems,
   firstTierTests,
@@ -340,6 +346,83 @@ test("a small run goes to the host at once, a larger one under the measure of it
   assert.equal(at(5000, { hostSet: undefined }).where, "here")
 })
 
+test("with --build here a middle or large run builds here under its class with -prebuilt, a small one, the workspace and words after -- build on the host", () => {
+  const at = (seconds, more = {}) => route({ here: false, env: {}, hostSet: true, seconds, workspace: false, explicitBase: false, build: "here", ...more })
+  assert.deepEqual(at(LIGHT_SECONDS + 1), { where: "host", target: "any", measureAs: "rust-affected-m-prebuilt", build: "here" })
+  assert.deepEqual(at(5000, { explicitBase: true }), { where: "host", target: "any", measureAs: "rust-affected-l-prebuilt-base", build: "here" })
+  assert.deepEqual(at(LIGHT_SECONDS), { where: "host", target: "any" })
+  assert.deepEqual(at(5, { workspace: true }), { where: "host", target: "any", measureAs: "rust-affected-w" })
+  assert.deepEqual(at(5000, { extra: ["--no-capture"] }), { where: "host", target: "any", measureAs: "rust-affected-l" })
+  assert.deepEqual(at(5000, { here: true }), { where: "here" })
+  assert.deepEqual(at(5000, { build: "host" }), { where: "host", target: "any", measureAs: "rust-affected-l" })
+  assert.equal(buildMode(undefined, {}), "host")
+  assert.equal(buildMode(undefined, { BD_RUST_AFFECTED_BUILD: "here" }), "here")
+  assert.equal(buildMode("host", { BD_RUST_AFFECTED_BUILD: "here" }), "host")
+  assert.throws(() => buildMode("there", {}), /--build there: here or host/)
+})
+
+test("a run of prebuilt binaries reuses the build of this machine and puts its packages into the filter, in a shell that expands the set", () => {
+  const reuse = [
+    "--binaries-metadata",
+    "$BD_HOST_ARTIFACTS/nextest/binaries.json",
+    "--cargo-metadata",
+    "$BD_HOST_ARTIFACTS/nextest/cargo.json",
+    "--target-dir-remap",
+    "$BD_HOST_ARTIFACTS/target",
+    "--workspace-remap",
+    ".",
+  ]
+  assert.deepEqual(prebuiltCommand(["cargo", "nextest", "run", "-p", "a", "-p", "b", "-E", "not (test(/x/))", "--no-tests=pass"]), [
+    "cargo",
+    "nextest",
+    "run",
+    ...reuse,
+    "-E",
+    "(package(=a) | package(=b)) & (not (test(/x/)))",
+    "--no-tests=pass",
+  ])
+  assert.deepEqual(prebuiltCommand(["cargo", "nextest", "run", "-p", "a"]), ["cargo", "nextest", "run", ...reuse, "-E", "package(=a)"])
+  assert.throws(() => prebuiltCommand(["cargo", "nextest", "run", "--workspace", "-E", "x"]), /whole workspace/)
+  const one = [{ tier: "all", command: prebuiltCommand(["cargo", "nextest", "run", "-p", "a"]), seconds: 300 }]
+  assert.deepEqual(hostCommand(one), [
+    "sh",
+    "-c",
+    `cargo nextest run --binaries-metadata "$BD_HOST_ARTIFACTS/nextest/binaries.json" --cargo-metadata "$BD_HOST_ARTIFACTS/nextest/cargo.json" --target-dir-remap "$BD_HOST_ARTIFACTS/target" --workspace-remap . -E 'package(=a)'`,
+  ])
+  // one build of the packages of both tiers, each once
+  const tiers = [{ command: ["cargo", "nextest", "run", "-p", "b", "-p", "a", "-E", "test(/x/)"] }, { command: ["cargo", "nextest", "run", "-p", "c", "-p", "a"] }]
+  assert.deepEqual(buildCommand(tiers), ["cargo", "nextest", "list", "--list-type", "binaries-only", "--message-format", "json", "--locked", "-p", "a", "-p", "b", "-p", "c"])
+})
+
+test("the artifact set of a build is its binaries, its out directories and linked paths under target/, and the metadata of nextest", () => {
+  const binaries = {
+    "rust-build-meta": {
+      "target-directory": "/w/target",
+      "build-directory": "/w/target",
+      "non-test-binaries": { "path+file:///w/crates/cli#0.1.0": [{ name: "brd", kind: "bin-exe", path: "debug/brd" }] },
+      "build-script-out-dirs": { "path+file:///w/crates/cli#0.1.0": "debug/build/cli/1/out" },
+      "linked-paths": ["debug/build/sys/2/out"],
+    },
+    "rust-binaries": { "cli::cli": { "binary-path": "/w/target/debug/deps/cli-3" } },
+  }
+  const dirs = { "debug/build/cli/1/out": ["debug/build/cli/1/out/help.txt"], "debug/build/sys/2/out": ["debug/build/sys/2/out/libsys.a", "debug/build/sys/2/out/lib/x.dylib"] }
+  const files = { filesOf: dir => dirs[dir] ?? [], binariesFile: "b.json", cargoFile: "c.json" }
+  assert.deepEqual(artifactManifest(binaries, files).entries, [
+    { path: "target/debug/brd", file: "debug/brd" },
+    { path: "target/debug/build/cli/1/out/help.txt", file: "debug/build/cli/1/out/help.txt" },
+    { path: "target/debug/build/sys/2/out/lib/x.dylib", file: "debug/build/sys/2/out/lib/x.dylib" },
+    { path: "target/debug/build/sys/2/out/libsys.a", file: "debug/build/sys/2/out/libsys.a" },
+    { path: "target/debug/deps/cli-3", file: "debug/deps/cli-3" },
+    { path: "nextest/binaries.json", file: "b.json" },
+    { path: "nextest/cargo.json", file: "c.json" },
+  ])
+  const meta = binaries["rust-build-meta"]
+  assert.match(artifactManifest({ ...binaries, "rust-build-meta": { ...meta, "build-directory": "/w/build" } }, files).why, /build directory \/w\/build/)
+  assert.match(artifactManifest({ ...binaries, "rust-binaries": { x: { "binary-path": "/elsewhere/x" } } }, files).why, /outside the target directory/)
+  const many = { filesOf: () => Array.from({ length: MAX_ARTIFACTS }, (_, at) => `debug/build/sys/2/out/${at}`), binariesFile: "b.json", cargoFile: "c.json" }
+  assert.match(artifactManifest(binaries, many).why, new RegExp(`more than the ${MAX_ARTIFACTS}`))
+})
+
 test("the weights of a JUnit report sum the tests of each package, an integration binary in its package", () => {
   const xml = `<testsuites><testsuite name="git"><testcase name="a" time="1.5"/><testcase name="b" time="2"/></testsuite><testsuite name="git::cli"><testcase name="c" time="3"/></testsuite><testsuite name="cli"><testcase name="d" time="0.2"/></testsuite></testsuites>`
   assert.deepEqual(weightsOf(xml), { cli: 0, git: 7 })
@@ -387,6 +470,17 @@ test("the guard names a read outside the package that no record declares, and a 
   assert.deepEqual(guard([...readers, { reader: "crates/git/src/range.rs", through: "x.json", inputs: [] }]), [])
   // a record whose inputs do not cover the file it reads still names it
   assert.deepEqual(guard([{ reader: "crates/core/build.rs", inputs: ["docs/**"] }, ...readers.slice(1)]), [{ file: "crates/core/build.rs", path: "package.json" }])
+})
+
+test("a climb from the manifest is one in its statement, split over lines too, or through a let or a function of it", () => {
+  const run = `std::env::var_os("CARGO_MANIFEST_DIR").unwrap_or_else(|| env!("CARGO_MANIFEST_DIR").into())`
+  assert.ok(climbsFromManifest(`let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();`))
+  assert.ok(climbsFromManifest(`let workspace = PathBuf::from(${run})\n    .ancestors()\n    .nth(2);`))
+  assert.ok(climbsFromManifest(`let manifest = PathBuf::from(${run});\n  let root = manifest.parent().unwrap();`))
+  assert.ok(climbsFromManifest(`fn crate_dir() -> PathBuf {\n  PathBuf::from(${run})\n}\nfn workspace() -> PathBuf {\n  crate_dir().ancestors().nth(2)\n}`))
+  // the directory itself, and a climb of another path beside it, are none
+  assert.ok(!climbsFromManifest(`let dir = PathBuf::from(${run});\nlet other = Path::new("x").parent();\nlet up = dirty.parent();`))
+  assert.ok(!climbsFromManifest(`fn crate_dir() -> PathBuf {\n  PathBuf::from(${run})\n}\nfn f() { crate_dir().join("src"); other().parent(); }`))
 })
 
 test("a path of the checkout is a file git knows or a directory above one, so a build output git ignores is no read", () => {

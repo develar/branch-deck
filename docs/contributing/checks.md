@@ -134,7 +134,22 @@ which waits once for the heavy turn, builds once in one slot and is followed by 
 wait twice and might build in two slots, and a first tier that outlived `--max 9m` would leave the rest to the agent.
 `--here` runs the two one after the other on this machine, and so do CI and a run inside `brd-host`, where it needs
 `--base` (exit 2 without: the master of a host slot is another one). `--print` prints the selection, its reasons and
-the command of each tier; the words after `--` go to both. There is no rerun: the slot of the next run may be another
+the command of each tier; the words after `--` go to both.
+
+**`--build here`** (`BD_RUST_AFFECTED_BUILD=here`; `host`, the default, builds in the host slot as above) builds a run of
+the middle or the large size on this machine and sends its binaries ([Host Runs →
+Artifacts](../design/host-runs.md#artifacts)): `brd-host snapshot` names the tree first, `cargo nextest list
+--list-type binaries-only` builds both tiers at once, and `brd-host run --artifacts <target>/rust-affected.manifest.json
+--expect-commit <commit>` runs them there as `cargo nextest run --binaries-metadata … --target-dir-remap
+"$BD_HOST_ARTIFACTS/target" --workspace-remap .`, under the class of its size with `-prebuilt`
+(`rust-affected-m-prebuilt`), as its cores on the host are those of the tests alone. The reuse takes no `-p`, so the
+packages of a tier go into its filter. The host's compile goes, and so does its reserve, which set the turn of the
+Studio; the cost is the build here and the upload of the binaries that changed. A small run stays a light run of the
+host, the whole workspace builds there (a cold build here takes minutes of this machine), and so does a run with
+words after `--`, which may change the build. With one build for both tiers, a first tier that fails no longer fails
+before the build of the rest. A brd-host here without `snapshot`, a build of more than 4,096 files or outside the
+target directory, and a host that refuses the set with `predates` or `platform` send the run as with `--build host`;
+`tree_changed` (an edit during the build) exits 75: run it again. There is no rerun: the slot of the next run may be another
 checkout's, whose `-R latest` record is not this run's. Exit 75 of the host is passed on, and nothing runs here.
 
 What it does not cover: `master` that moved between the merge base and `brd lease pick` (another lease landed: the
