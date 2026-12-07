@@ -34,6 +34,9 @@ mod heavy;
 #[path = "serve/admit.rs"]
 mod admit;
 
+#[path = "serve/artifacts.rs"]
+mod artifacts;
+
 use host_agent::serve::spawn_on_loopback;
 use host_agent::teardown::settle_runs;
 use host_link::allow::AllowList;
@@ -67,7 +70,7 @@ const DEADLINE: Duration = Duration::from_secs(60);
 
 const AFFINITY: &str = "checkout-0123456789ab";
 
-/// The phases of a run that ran its command, in their order
+/// The phases of a run that ran its command, in their order; a run of an artifact set has `artifacts` before them
 const ALL_PHASES: [&str; 7] = ["slot", "pack_wait", "checkout", "prepare", "command", "measure", "stage"];
 
 /// The start of the line that the agent writes right before the command

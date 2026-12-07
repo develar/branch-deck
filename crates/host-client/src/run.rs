@@ -37,6 +37,12 @@
 //!    working tree (the files only, not the index). It writes the end of the run (`<run>.end.json`) and lets the lock
 //!    go. Then it answers the steps of the run with their durations.
 //!
+//! With `RunRequest::artifacts` the client hashed the prebuilt files of the run before step 1, the start carries the set,
+//! only an agent with the feature `artifacts` on the system and the processor of the client gets it, and beside the
+//! pack of step 4 the objects that the host lacks travel (`crate::artifacts`); their failure cancels the run as a failed
+//! pack does. With `RunRequest::expect_commit` a snapshot of another commit refuses with `tree_changed` before step 1
+//! asks the host anything.
+//!
 //! A refusal carries the exit of `brd-host` by how far the run came (`host_link::refusal::Reached`): a refusal before the
 //! command exits 75, so the caller can run it locally instead.
 //!
@@ -52,6 +58,7 @@
 //! The steps that go on beside each other are futures of one task (`tokio::join!`), and one stops another by a
 //! `CancellationToken`: a stopped step drops its future, and its connection ends with it
 
+use crate::artifacts::Artifacts;
 use crate::base::BaseSync;
 use crate::fetch::Local;
 use crate::git::{Checkout, Snapshot, blocking};
@@ -109,6 +116,12 @@ pub struct RunRequest<'a> {
   /// The lease of the checkout, as a pin names it (`the lease <holder>`), for a repository of `pin = true` in `[host]`
   /// (`RunSpec::pin`); `None` outside a lease and with `--no-pin`
   pub pin: Option<&'a str>,
+  /// The prebuilt files that the command runs over (`--artifacts`, `RunSpec::artifacts`), hashed: only an agent with the
+  /// feature `artifacts` on the system and the processor of this client takes the run
+  pub artifacts: Option<&'a Artifacts>,
+  /// The commit that the snapshot of the run must be (`--expect-commit`, `brd-host snapshot`): the tree that the
+  /// artifacts were built of. Another one refuses with `tree_changed` before anything goes to the host
+  pub expect_commit: Option<&'a str>,
 }
 
 impl RunRequest<'_> {
@@ -327,6 +340,9 @@ impl Client<'_> {
       return Err(RunFailure::at(refusal, Reached::Nothing, &facts));
     }
     let before = |refusal: Refusal, facts: &RunFacts| RunFailure::at(refusal, Reached::Nothing, facts);
+    if let Some(artifacts) = request.artifacts {
+      facts.phases.push(phase("hash", self.step_time.unwrap_or(artifacts.hashed)));
+    }
     let mut host = self.host(alias).map_err(|refusal| before(refusal, &facts))?;
     let checkout = Checkout::open(&self.git, request.checkout).map_err(|refusal| before(refusal, &facts))?;
     let run = run_id();
@@ -391,6 +407,7 @@ impl Client<'_> {
       group: request.group.map(str::to_owned),
       priority: request.priority,
       pin: request.pin.filter(|_| config.pin == Some(true)).map(str::to_owned),
+      artifacts: request.artifacts.map(|artifacts| artifacts.set.clone()),
     };
     files.write(&run, &record).map_err(|refusal| before(refusal, &facts))?;
     if spec.pin.is_some() {
@@ -455,24 +472,45 @@ impl Client<'_> {
     // the end of the step of the pack, the end of the base sync, and the stop of the base sync
     let (packed, sync_ended, stop_sync) = (CancellationToken::new(), CancellationToken::new(), CancellationToken::new());
     let pack_failed = AtomicBool::new(false);
+    let mut uploaded = host.clone();
     let sending = async {
       let _sync_ended = sync_ended.clone().drop_guard();
       let packing = packed.clone().drop_guard();
-      if let Some(plan) = &plan {
-        match self.send_pack(&mut host, &pack, plan, self.say).await {
-          Ok(steps) => {
-            facts.phases.push(phase("pack", steps.build));
-            facts.phases.push(phase("upload", steps.upload));
-          }
-          // The watch of the follow sent the cancel of the press, and the output follows up to its end
-          Err(_) if self.interrupted() => {}
-          Err(refusal) => {
-            let refusal = self.abandon(&mut host, run, &format!("the pack did not reach {alias}"), &refusal).await;
-            pack_failed.store(true, Ordering::Release);
-            watch.stop_follow();
-            return Err(refusal);
-          }
+      // the pack and the objects of the artifact set travel at once, both before the bounded wait of `--max` starts
+      let pack_step = async {
+        match &plan {
+          Some(plan) => Some(self.send_pack(&mut host, &pack, plan, self.say).await),
+          None => None,
         }
+      };
+      let objects_step = async {
+        let artifacts = request.artifacts?;
+        let started = Instant::now();
+        Some(self.send_objects(&mut uploaded, artifacts, self.say).await.map(|_| self.took(started)))
+      };
+      let (pack_sent, objects_sent) = tokio::join!(pack_step, objects_step);
+      let mut failed = None;
+      match pack_sent {
+        Some(Ok(steps)) => {
+          facts.phases.push(phase("pack", steps.build));
+          facts.phases.push(phase("upload", steps.upload));
+        }
+        // The watch of the follow sent the cancel of the press, and the output follows up to its end
+        Some(Err(_)) if self.interrupted() => {}
+        Some(Err(refusal)) => failed = Some((format!("the pack did not reach {alias}"), refusal)),
+        None => {}
+      }
+      match objects_sent {
+        Some(Ok(took)) => facts.phases.push(phase("objects", took)),
+        Some(Err(_)) if self.interrupted() => {}
+        Some(Err(refusal)) if failed.is_none() => failed = Some((format!("the artifact set did not reach {alias}"), refusal)),
+        Some(Err(_)) | None => {}
+      }
+      if let Some((what, refusal)) = failed {
+        let refusal = self.abandon(&mut host, run, &what, &refusal).await;
+        pack_failed.store(true, Ordering::Release);
+        watch.stop_follow();
+        return Err(refusal);
       }
       drop(packing);
       tokio::select! {
@@ -604,6 +642,13 @@ impl Client<'_> {
     })
   }
 
+  /// The commit that `brd-host run` of the working tree of the checkout of `dir` would ship now (`brd-host snapshot`):
+  /// for `--expect-commit` of a run whose artifacts a build of that tree made. It writes objects only, and the same tree
+  /// on the same HEAD is the same commit
+  pub fn snapshot(&self, dir: &Path) -> Result<String, Refusal> {
+    Checkout::open(&self.git, dir)?.tree_commit()
+  }
+
   /// The snapshot of the run, the repository on the host, and the candidates that it has. Without the working tree, a
   /// checkout with local changes refuses at once: the status runs on the blocking pool beside the `Have`, and its
   /// refusal stops the `Have` and its connection
@@ -612,11 +657,13 @@ impl Client<'_> {
       let scanned = checkout.clone();
       let snapshot = blocking(move || scanned.snapshot(Scan::WorkingTree, NEAR)).await?;
       self.refuse_interrupt()?;
+      refuse_another_tree(request.expect_commit, &snapshot.commit)?;
       let (repo, present) = self.present_in_repo(host, checkout, request, options, &snapshot, recorded).await?;
       return Ok(Found { snapshot, repo, present });
     }
     let snapshot = checkout.snapshot(Scan::Head, NEAR)?;
     self.refuse_interrupt()?;
+    refuse_another_tree(request.expect_commit, &snapshot.commit)?;
     let dirty = CancellationToken::new();
     let clean = async {
       let scanned = checkout.clone();
@@ -724,6 +771,9 @@ impl Client<'_> {
           alias = host.alias()
         ),
       ));
+    }
+    if spec.artifacts.is_some() {
+      Artifacts::fits(host.alias(), &agent)?;
     }
     if spec.exclusive && !agent.features.iter().any(|known| known == feature::EXCLUSIVE) {
       return Err(Refusal::new(
@@ -1405,6 +1455,20 @@ impl Client<'_> {
       (self.say)(&String::from_utf8_lossy(&state.stderr));
       state.stderr.clear();
     }
+  }
+}
+
+/// Refuses with `tree_changed` the snapshot `commit` of a run whose `--expect-commit` names another one: its artifacts
+/// were built of another tree
+fn refuse_another_tree(expected: Option<&str>, commit: &str) -> Result<(), Refusal> {
+  match expected {
+    Some(expected) if expected != commit => Err(Refusal::new(
+      Code::TreeChanged,
+      format!(
+        "the snapshot of this checkout is {commit}, not the {expected} of --expect-commit: the tree changed since the build of the artifacts, so nothing was sent; build again, and take the commit of `brd-host snapshot` before the build"
+      ),
+    )),
+    _ => Ok(()),
   }
 }
 

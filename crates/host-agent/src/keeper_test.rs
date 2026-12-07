@@ -60,6 +60,7 @@ fn the_line_of_a_volume_still_low_names_the_largest_pools_and_slots_and_what_a_p
     orphans: Vec::new(),
     bytes: 0,
     ms: 1,
+    objects: None,
   };
   assert_eq!(
     holders_line(&report),

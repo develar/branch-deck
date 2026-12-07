@@ -1,7 +1,9 @@
 //! The durations that a process test shortens through the environment, and the hold of a follow. Each duration
 //! variable holds milliseconds. Without a variable, the agent uses the value of the protocol
 
-use host_link::proto::{HEARTBEAT_SECONDS, PACK_STALL_SECONDS, PACK_WAIT_SECONDS, UPGRADE_DRAIN_SECONDS, UPGRADE_WATCHDOG_SECONDS, WATCH_SECONDS};
+use host_link::proto::{
+  HEARTBEAT_SECONDS, OBJECTS_STALL_SECONDS, OBJECTS_WAIT_SECONDS, PACK_STALL_SECONDS, PACK_WAIT_SECONDS, UPGRADE_DRAIN_SECONDS, UPGRADE_WATCHDOG_SECONDS, WATCH_SECONDS,
+};
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -120,6 +122,18 @@ pub(crate) fn pack_wait() -> Duration {
 /// How long a run waits for the next chunk of its pack: `BD_HOST_TEST_PACK_STALL_MS`, else [`PACK_STALL_SECONDS`]
 pub(crate) fn pack_stall() -> Duration {
   from_env("BD_HOST_TEST_PACK_STALL_MS", Duration::from_secs(PACK_STALL_SECONDS))
+}
+
+/// How long a run waits for the objects of its artifact set in all: `BD_HOST_TEST_OBJECTS_WAIT_MS`, else
+/// [`OBJECTS_WAIT_SECONDS`]
+pub(crate) fn objects_wait() -> Duration {
+  from_env("BD_HOST_TEST_OBJECTS_WAIT_MS", Duration::from_secs(OBJECTS_WAIT_SECONDS))
+}
+
+/// How long a run waits without a new object of its set or a chunk of one: `BD_HOST_TEST_OBJECTS_STALL_MS`, else
+/// [`OBJECTS_STALL_SECONDS`]
+pub(crate) fn objects_stall() -> Duration {
+  from_env("BD_HOST_TEST_OBJECTS_STALL_MS", Duration::from_secs(OBJECTS_STALL_SECONDS))
 }
 
 /// The shortest time between two notes of the chunks of a pack, which keep the wait of its run alive:

@@ -60,6 +60,20 @@ pub const UPGRADE_WATCHDOG_SECONDS: u64 = 60;
 /// The largest binary of `Request::Upgrade`
 pub const MAX_BINARY: u64 = 256 * 1024 * 1024;
 
+/// The largest object of `Request::PutObject`, uncompressed: a test binary of a debug build is some 400 MB
+pub const MAX_OBJECT: u64 = 2 * 1024 * 1024 * 1024;
+
+/// The most files of an artifact set (`RunSpec::artifacts`), so its spec stays below the limit of a message: a set of
+/// the tests of Branch Deck has some 500
+pub const MAX_ARTIFACTS: usize = 4096;
+
+/// How long the supervisor of a run waits for the objects of its artifact set in all, see `RunSpec::artifacts`
+pub const OBJECTS_WAIT_SECONDS: u64 = 30 * 60;
+
+/// How long the supervisor of a run waits without a new object of its set or a chunk of one that travels. A client
+/// sends the objects that the host lacks right after the start, so a client that is gone ends the wait in this time
+pub const OBJECTS_STALL_SECONDS: u64 = 120;
+
 /// What an agent does beyond the base of `SCHEMA_VERSION`, named in its hello, in `brd-host version` and in the line of
 /// `brd-host check`. A client checks a feature before it sends its request
 pub mod feature {
@@ -97,10 +111,14 @@ pub mod feature {
   /// `RunSpec::pin` and `Request::Unpin`: a slot of the host pinned to the checkout of a lease, which its runs wait for
   /// and which a run of another checkout takes only when no idle slot without a pin is left, and `pin` of `[host]`
   pub const PIN: &str = "pin";
+  /// `RunSpec::artifacts`, `Request::HaveObjects` and `Request::PutObject`: a run over prebuilt files of its client, which
+  /// the agent keeps by their SHA-256 and lays out for the run as `BD_HOST_ARTIFACTS`. An older agent would close the
+  /// connection on the requests and run the command without the files, so the client sends neither to it
+  pub const ARTIFACTS: &str = "artifacts";
 }
 
 /// The features of an agent of this build on this platform: `disk`, `trim`, `heavy`, `exclusive`, `stats`, `estimate`,
-/// `measure_as`, `group`, `priority`, `withdraw`, `watch` and `pin` everywhere, `upgrade` on macOS
+/// `measure_as`, `group`, `priority`, `withdraw`, `watch`, `pin` and `artifacts` everywhere, `upgrade` on macOS
 pub fn features() -> Vec<&'static str> {
   let mut features = vec![
     feature::DISK,
@@ -115,6 +133,7 @@ pub fn features() -> Vec<&'static str> {
     feature::WITHDRAW,
     feature::WATCH,
     feature::PIN,
+    feature::ARTIFACTS,
   ];
   if cfg!(target_os = "macos") {
     features.insert(0, feature::UPGRADE);
@@ -224,6 +243,16 @@ pub enum Request {
   /// Takes the pin of the checkout `affinity` from its slot in every repository of the host, at the end of its lease
   /// (`lease_pool::host_slots::unpin`). Reply: `Reply::Done`. Feature `feature::PIN`
   Unpin { affinity: String },
+  /// Which of the objects `sha256s` (SHA-256 of their content, 64 lower-case hex digits each) the object store of the
+  /// host lacks. A hit counts as a use of the object, so the budget of the store evicts it last. Reply:
+  /// `Reply::Objects`. Feature `feature::ARTIFACTS`
+  HaveObjects { sha256s: Vec<String> },
+  /// One object for the store of the host: a zstd stream of its content follows as a byte stream, `size` bytes of the
+  /// SHA-256 `sha256` once decompressed, at most `MAX_OBJECT`. The agent decompresses into a staged file of its own,
+  /// checks the size and the SHA-256, and renames it into the store, so two clients may send the same object at once.
+  /// An object that the store has already is read to its end and dropped. Replies: `Reply::Heartbeat` while the agent
+  /// makes room, then `Reply::Done`. Feature `feature::ARTIFACTS`
+  PutObject { sha256: String, size: u64 },
 }
 
 /// The longest time between two replies of `Request::Watch`
@@ -398,6 +427,81 @@ pub struct RunSpec {
   /// `feature::PIN`, which the client asks of the agent)
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub pin: Option<String>,
+  /// The prebuilt files of the client that the command runs over (`brd-host run --artifacts`): before its heavy turn and
+  /// its lend the supervisor waits for their objects in the store of the host, in the phase `artifacts`, up to
+  /// `OBJECTS_WAIT_SECONDS` and up to `OBJECTS_STALL_SECONDS` without a new object, then copies them into the run
+  /// directory, which the command finds in `BD_HOST_ARTIFACTS` (feature `feature::ARTIFACTS`; the client sends it to
+  /// no older agent, which would run the command without them)
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub artifacts: Option<ArtifactSet>,
+}
+
+/// The prebuilt files of a run, each by the SHA-256 of its content: an object of the store of the host
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArtifactSet {
+  pub files: Vec<ArtifactFile>,
+}
+
+/// One file of an artifact set
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArtifactFile {
+  /// The path in the set, relative with `/` separators, such as `target/debug/deps/bd_cli-0123`
+  pub path: String,
+  /// The SHA-256 of its content, 64 lower-case hex digits: the name of its object
+  pub sha256: String,
+  pub size: u64,
+  /// The file gets the executable bit
+  #[serde(default, skip_serializing_if = "is_false")]
+  pub executable: bool,
+}
+
+impl ArtifactSet {
+  /// Why the set cannot be laid out, or `None`: more than `MAX_ARTIFACTS` files, a path that is not inside the set
+  /// (`config::is_inner_path`) or not in its one form (`a/b`, never `a//b` or `a/`), one path twice or one inside another, a SHA-256 that is not 64 lower-case hex digits,
+  /// or a file over `MAX_OBJECT`
+  pub fn problem(&self) -> Option<String> {
+    if self.files.len() > MAX_ARTIFACTS {
+      return Some(format!("{} files, more than the {MAX_ARTIFACTS} of a set", self.files.len()));
+    }
+    let mut paths: Vec<&str> = Vec::with_capacity(self.files.len());
+    for file in &self.files {
+      if !crate::config::is_inner_path(&file.path) || file.path.contains('\\') || file.path.contains("//") || file.path.ends_with('/') {
+        return Some(format!("the path {:?} is not a relative path inside the set", file.path));
+      }
+      if !crate::digest::is_sha256(&file.sha256) {
+        return Some(format!("{:?} of {} is not a SHA-256 of 64 lower-case hex digits", file.sha256, file.path));
+      }
+      if file.size > MAX_OBJECT {
+        return Some(format!("{} has {} bytes, more than the {MAX_OBJECT} of an object", file.path, file.size));
+      }
+      paths.push(&file.path);
+    }
+    paths.sort_unstable();
+    // in name order a path inside another comes right after it, or after the paths that share its start
+    for (index, path) in paths.iter().enumerate() {
+      if let Some(next) = paths.get(index + 1)
+        && *next == *path
+      {
+        return Some(format!("the path {path} is in the set twice"));
+      }
+      let dir = format!("{path}/");
+      if paths[index + 1..].iter().take_while(|later| later.starts_with(path)).any(|later| later.starts_with(&dir)) {
+        return Some(format!("the path {path} is a file and a directory of the set"));
+      }
+    }
+    None
+  }
+
+  /// The objects of the set, each once, in the order of their first file
+  pub fn objects(&self) -> Vec<&str> {
+    let mut seen = std::collections::HashSet::new();
+    self.files.iter().map(|file| file.sha256.as_str()).filter(|sha256| seen.insert(*sha256)).collect()
+  }
+
+  /// The bytes of the files of the set
+  pub fn bytes(&self) -> u64 {
+    self.files.iter().map(|file| file.size).sum()
+  }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -496,6 +600,10 @@ pub enum Reply {
   },
   /// The answer of `Request::Estimate`
   Estimate(Estimate),
+  /// The answer of `Request::HaveObjects`: the objects that the store of the host lacks, in the order of the request
+  Objects {
+    missing: Vec<String>,
+  },
   /// The agent refuses or the run failed. `code` is a name of `refusal::Code`; a client reads it with
   /// `Refusal::of_agent`, so a code of a newer build is no protocol error
   Refused {
@@ -680,8 +788,8 @@ pub struct RepositorySlots {
   pub abandoned: Vec<u32>,
 }
 
-/// One step of a run and its duration: `heavy`, `git`, `slot`, `pack_wait`, `checkout`, `prepare`, `command`, `stage`. A client
-/// adds its own steps, such as `pack`, `upload` and `fetch`, when it reports a run
+/// One step of a run and its duration: `artifacts`, `heavy`, `git`, `slot`, `pack_wait`, `checkout`, `prepare`, `command`,
+/// `stage`. A client adds its own steps, such as `hash`, `pack`, `upload`, `objects` and `fetch`, when it reports a run
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Phase {
   pub name: String,

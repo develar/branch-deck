@@ -142,6 +142,10 @@ ctrlc = "3.5.4"
 tokio-rustls = { version = "0.26.6", default-features = false, features = ["aws_lc_rs"] }
 tokio-util = { version = "0.7.20", features = ["codec"] }
 futures-util = { version = "0.3.34", default-features = false, features = ["sink", "std"] }
+# The objects of an artifact set on the link: zstd -3 makes a test binary 5.5 times smaller, flate2 level 1 only 4.3
+# times at 2.3 times the CPU (docs/design/host-runs.md, "Artifacts"); the C library, without the legacy formats and the
+# dictionary builder
+zstd = { version = "0.14.4", default-features = false }
 
 # Every warning fails `pnpm lint:backend` and CI (`-D warnings`, all targets): a lint is either on or allowed below with
 # its reason, and a single exception in code is `#[expect(lint, reason = "...")]`, never `#[allow]`.

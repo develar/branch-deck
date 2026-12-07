@@ -1,7 +1,7 @@
 # Host Runs
 
 **Status:** Draft
-**Updated:** 2026-11-26
+**Updated:** 2026-12-07
 **Tags:** [host, remote-run, lease, brd-host, yonder]
 
 ## Problem
@@ -55,8 +55,8 @@ flowchart LR
 | Crate | Content | Depends on |
 |---|---|---|
 | `host-link` | The identity files, TLS 1.3 with pinned certificates, the frames, the protocol, the allow list, the relay through `/usr/bin/nc`, the refusal codes, `[host]` of `.branchdeck.toml` | rustls, rcgen, tokio, tokio-rustls, tokio-util, `sync-utils` |
-| `host-client` | The run, the commit of the working tree, the thin pack, the follow, the cancel, the fetch, the base sync, the host files, the sets of hosts and the choice of a member, the upgrade | `host-link`, `git-ops`, `git-executor`, tokio |
-| `host-agent` | `serve`, the supervisor, the run directories, the login environment, the prepare steps, the keeper, the power assertions, the upgrade | `host-link`, `lease-pool`, `git-ops`, `git-executor` |
+| `host-client` | The run, the commit of the working tree, the thin pack, the artifact set and its objects, the follow, the cancel, the fetch, the base sync, the host files, the sets of hosts and the choice of a member, the upgrade | `host-link`, `git-ops`, `git-executor`, tokio, zstd |
+| `host-agent` | `serve`, the supervisor, the run directories, the object store of the artifact sets, the login environment, the prepare steps, the keeper, the power assertions, the upgrade | `host-link`, `lease-pool`, `git-ops`, `git-executor`, zstd |
 | `brd-host` | The CLI of both ends | `host-agent`, `host-client`, `host-link` |
 
 The direction rules are in [Crates](rust-domain-authority.md#crates-и-направление-зависимостей), and
@@ -769,6 +769,52 @@ waits for it the same way, so a run of minutes takes one call and a longer one a
   wake-up. A wait that its harness stops (SIGTERM, SIGHUP) leaves 130 and the run goes on, as in the foreground. A wait
   of several runs in one call was not taken: two background waits cost nothing more, and each keeps one exit code.
 
+### Artifacts
+
+A run of a test suite built in its slot: the compile set the reserve of the run, and the runs of the Studio went one by
+one. On 2026-12-07, in 472 of 561 minutes of waits, 11.5 of its 20 cores stood idle; a replay of the week by the model
+of the queue gave 880 h of waits as it is and 409 h with the build on the client, and 30 to 45 % of the runs met a cold
+slot, where the command took 1.3 to 2.6 times as long. So a client builds in its own lease, and the host only runs:
+`brd-host run --artifacts <manifest>` sends prebuilt files, and the command finds them under `$BD_HOST_ARTIFACTS`.
+brd-host knows nothing of cargo; what the files are is the business of the caller, such as `cargo nextest run
+--binaries-metadata … --target-dir-remap "$BD_HOST_ARTIFACTS/target" --workspace-remap .` over the test binaries of a
+build here.
+
+- **The manifest** is a JSON array of `{"path": "<path in the set>", "file": "<local file>"}`, so a set is assembled
+  straight from `target/` without a copy. The client hashes each file by its SHA-256 on threads of their own before
+  the start: the set travels in `RunSpec::artifacts`, at most 4096 files.
+- **Objects, not archives.** The store of the host, `~/.cache/brd-host/objects/<sha256>`, keeps one read-only file per
+  content. After the start the client asks which objects the host lacks (`HaveObjects`) and sends each of them
+  (`PutObject`) on a connection of its own, four at a time, beside the pack and before the bounded wait of `--max`.
+  The measures of stage 1 on 2026-12-07: the link of the Mac to the Studio is Wi-Fi at some 18 MB/s (500 MB in
+  27.6 s); the set of the tests of Branch Deck is 523 files, 2.46 GB; after a one-file edit of `bd-cli` 9 files,
+  1.9 GB (77 %), change, as every dependent binary links again. So the dedupe by file saves the rest, and the bytes of
+  the changed binaries need compression on the link.
+- **zstd on the link.** zstd -3 makes a test binary 5.5 to 6 times smaller (402 → 69 MB), flate2 level 1 only 4.3 times
+  at 2.3 times the CPU, and `strip -S` only 10 %. The client compresses on the blocking pool; the agent decompresses
+  into a staged file of its own and renames it into the store only with the size and the SHA-256 of the request,
+  which are of the uncompressed content. A set after an edit is some 320 MB on the link, about 18 s over Wi-Fi.
+- **The phase `artifacts`**, before the heavy turn and the lend: the upload holds no cores and no slot. The supervisor
+  waits for the objects of its set, up to 30 min, and up to 2 min without a new object or a chunk of one
+  (`artifacts_missing`), then copies each into `runs/<run>/artifacts/<path>` with `std::fs::copy`: a clone on APFS,
+  so a run that writes its copy changes no object, which a hard link would. The tree goes at the end of the run, and
+  the hourly cleanup removes the tree of a run whose supervisor did not live to.
+- **The slot is the usual one.** The run keeps its pin and its affinity: it checks out its commit, as the tests read
+  the sources of the checkout (`--workspace-remap`), and builds nothing there.
+- **The budget of the store**: `branchdeck.hostObjectCacheMaxSize` of the global git config of the host, 20 GiB by
+  default. Before an object stages, past the budget, and while the volume would keep less than
+  `branchdeck.leaseMinFree` with it, the objects used longest ago go: a hit of `HaveObjects` and a lay-out count as a
+  use. The objects of a run that goes on stay, over the budget. `brd-host disk` counts the store, and `brd-host trim`
+  deletes every object that no run that goes on names; the keeper leaves the store alone, as its budget bounds it.
+- **The client checks the fit**: a new request closes the connection of an older agent, and an older agent would run
+  the command without the files, so the client sends neither `HaveObjects`, `PutObject` nor a start with a set to an
+  agent without the feature `artifacts` (`predates`), nor to a host of another system or processor than its own
+  (`platform`); in a set such a member takes no run of a set, the first one neither.
+- **The tree of the build**: `brd-host snapshot` prints the commit that a run of the working tree would ship, the same
+  for the same tree on the same HEAD; a caller takes it before the build and passes it as `run --expect-commit`, and a
+  run whose snapshot is another commit refuses with `tree_changed` before it asks the host anything, so binaries of one
+  tree never run with the sources of another.
+
 ### The process model
 
 - **`serve`** is the agent. launchd starts it (`com.jetbrains.brd-host`, `KeepAlive`, `AbandonProcessGroup`). It
@@ -795,7 +841,8 @@ waits for it the same way, so a run of minutes takes one call and a longer one a
   (`relieve_host_slots`). A relief that leaves a volume below it waits 15 minutes, and its line names the pools and
   the slots that hold the most by `disk/`, without a walk, and what a person can do: return leases, `brd-host trim`,
   or move a pool with `branchdeck.leasePool`. On 2026-11-18 the Studio said "nothing to delete" for hours while the
-  leased slots held 400 GiB, and nobody could tell from the log what held the space.
+  leased slots held 400 GiB, and nobody could tell from the log what held the space. The object store of the artifact
+  sets is not the keeper's: its budget evicts at the staging of each object ([Artifacts](#artifacts)).
 - **Ahead of the minimum.** Above `branchdeck.leaseMinFree` but below one and a half of it, the relief prunes ahead of
   the minimum, up to that threshold (`Relieved::ahead`). First it deletes the trash that earlier deletes left in the
   pools of the machine. A shrink stops its delete at the threshold and leaves the rest in the trash, so without this
@@ -1125,6 +1172,18 @@ the `brd lease host …` and `brd host …` commands of brd were removed.
     help and the skill say. Rejected: a priority across groups that admits rather than orders, for the reason of
     decision 15; a share of the host by the use of each group, as it needs a journal of core-seconds that a killed
     supervisor loses and a key that changes with time, so the estimate would no longer be the join.
+
+20. **Decision**: A client may build a run itself and send the files (`brd-host run --artifacts`): objects by the
+    SHA-256 of their content in a store of the host with a budget, zstd on the link, laid out as clones in the run
+    directory before the heavy turn (2026-12-07).
+    **Rationale**: The compile of a run set its reserve, and on 2026-12-07 the Studio stood 11.5 of 20 cores idle in
+    472 of 561 minutes of waits; a replay of the week gave 409 h of waits with the build on the client against 880 h.
+    An edit relinks 77 % of the bytes of a test set (9 of 523 files, 1.9 of 2.46 GB), so only objects that the host
+    lacks travel, and zstd -3 cuts them 5.5 times at a fraction of the CPU of flate2. Rejected: an archive of the
+    whole set, as an edit would send all of it again; hard links of the objects into the tree, as a run may write its
+    copy and would poison the object of every later run; thin slots without a checkout for now, as the tests read
+    their sources, and whether such runs need slots of their own waits for the numbers of the rollout; a check of the platform on the agent, as an older
+    agent would never get the request and would run the command without the files.
 
 ## Alternatives Considered
 

@@ -129,6 +129,9 @@ pub(crate) struct Hello {
   pub(crate) features: Vec<String>,
   /// The build of the binary of the agent, which the script of an upgrade changes
   pub(crate) build: Arc<Mutex<Option<String>>>,
+  /// The system and the processor of the agent: macOS on arm64 by default, whatever the machine of the test
+  pub(crate) os: String,
+  pub(crate) arch: String,
 }
 
 impl Default for Hello {
@@ -137,6 +140,21 @@ impl Default for Hello {
       schema: SCHEMA_VERSION,
       features: vec!["upgrade".to_owned()],
       build: Arc::default(),
+      os: "macos".to_owned(),
+      arch: "aarch64".to_owned(),
+    }
+  }
+}
+
+impl Hello {
+  /// An agent with `features` on the system and the processor of the machine of the test, which takes a run of an
+  /// artifact set when `features` has `artifacts`
+  pub(crate) fn here(features: &[&str]) -> Self {
+    Self {
+      features: features.iter().map(|feature| (*feature).to_owned()).collect(),
+      os: std::env::consts::OS.to_owned(),
+      arch: std::env::consts::ARCH.to_owned(),
+      ..Self::default()
     }
   }
 }
@@ -272,8 +290,8 @@ async fn serve(link: Link, tls: ServerTls, hello: Hello, requests: Arc<Mutex<Vec
   let reply = Reply::Hello {
     schema_version: hello.schema,
     agent_version: "0.37.0".to_owned(),
-    os: "macos".to_owned(),
-    arch: "aarch64".to_owned(),
+    os: hello.os.clone(),
+    arch: hello.arch.clone(),
     features: hello.features.clone(),
     binary_sha256: build,
   };

@@ -65,6 +65,9 @@ impl Agent {
     }
     check_measure_class(spec.measure_as.as_deref())?;
     check_group(spec.group.as_deref())?;
+    if let Some(problem) = spec.artifacts.as_ref().and_then(host_link::proto::ArtifactSet::problem) {
+      return Err(Refusal::new(Code::BadRequest, format!("the artifact set of the run: {problem}")));
+    }
     let repo = self.repo(&spec.repo)?;
     // before the run exists: a run that no slot will ever take takes no heavy turn and waits for nothing
     crate::slots::refuse_without_slots(&repo)?;

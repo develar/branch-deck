@@ -478,6 +478,7 @@ A refusal prints `brd-host: <code>: <message>` and exits 75 before the command, 
 | Host | `~/.cache/brd-host/heavy/turn.json` | The heavy turn: the heavy runs that hold cores, the ones that wait, and the live cores of the others |
 | Host | `~/.cache/brd-host/heavy/cores.json` | What the last 5 runs of each command used, which a heavy run of it is expected to use |
 | Host | `~/.cache/brd-host/ram-tmp/` | The RAM disk of `branchdeck.hostRamDisk`, with the `TMPDIR` of each run that goes on |
+| Host | `~/.cache/brd-host/objects/` | The files of `brd-host run --artifacts` by their SHA-256, at most `branchdeck.hostObjectCacheMaxSize` (20 GiB by default; `git config --global branchdeck.hostObjectCacheMaxSize 40G`), the ones used longest ago evicted first; `brd-host trim` deletes the ones that no run uses |
 
 ## Remove a host
 

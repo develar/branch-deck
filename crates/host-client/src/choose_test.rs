@@ -264,6 +264,8 @@ fn request_of<'a>(checkout: &'a Path, command: &'a [String]) -> RunRequest<'a> {
     group: None,
     priority: None,
     pin: None,
+    artifacts: None,
+    expect_commit: None,
   }
 }
 
@@ -274,13 +276,17 @@ async fn run_on(hosts: &Hosts, options: RunOptions) -> ((String, Result<RunOutco
 
 /// `run_on` to `set` from the checkout `checkout`
 async fn run_in(hosts: &Hosts, set: &HostSet, checkout: &Path, options: RunOptions) -> ((String, Result<RunOutcome, RunFailure>), Vec<String>) {
+  let command = command();
+  run_request(hosts, set, &request_of(checkout, &command), RunOptions { heavy: true, ..options }).await
+}
+
+/// `request` to `set` with `options`, and the lines it said
+async fn run_request(hosts: &Hosts, set: &HostSet, request: &RunRequest<'_>, options: RunOptions) -> ((String, Result<RunOutcome, RunFailure>), Vec<String>) {
   let said = Said::default();
   let say = |line: &str| said.push(line);
   let processes = FakeProcesses::default();
   let client = hosts.setup.client(&processes, &say, &calm);
-  let command = command();
-  let request = request_of(checkout, &command);
-  let ran = client.run_on_set(set, &request, RunOptions { heavy: true, ..options }).await;
+  let ran = client.run_on_set(set, request, options).await;
   (ran, said.lines())
 }
 
@@ -353,6 +359,8 @@ async fn the_estimate_of_a_run_of_a_group_names_its_group() {
     group: Some("typing-session"),
     priority: None,
     pin: None,
+    artifacts: None,
+    expect_commit: None,
     ..request_of(hosts.setup.repo.path(), &command)
   };
   let (ask, _) = client.ask_of(&request, RunOptions::default()).expect("the ask");
@@ -630,4 +638,59 @@ async fn a_run_without_an_alias_goes_to_its_noted_host_else_the_one_host() {
     .place_of_run(Some("any"), "1-3", Some(outside.path()), "wait", false)
     .expect_err("local is no member of any");
   assert_eq!(any.code, Code::Usage);
+}
+
+/// For a run of an artifact set a member whose agent predates them or that is of another platform takes no run, the
+/// first one neither, and the plan line says why
+#[test]
+fn a_member_unfit_for_an_artifact_set_takes_no_run_of_one_the_first_neither() {
+  let unfit = |code: Code, message: &str| Answer::Unfit(Refusal::new(code, message));
+  let candidates = vec![
+    candidate("studio", false, unfit(Code::Predates, "the agent on studio predates artifact sets")),
+    candidate("local", true, Answer::Estimate(estimate(0, 0, Some(6)))),
+    candidate("linux", false, unfit(Code::Platform, "linux is linux x86_64")),
+  ];
+  assert_eq!(order(&candidates, false), vec!["local"]);
+  assert_eq!(
+    plan_line(&candidates, false, Some(1)),
+    "brd-host: studio: the agent on studio predates artifact sets, so the run of an artifact set does not go there; local: starts now, runs ~6 min, only at once; linux: linux is linux x86_64, so the run of an artifact set does not go there; chose local"
+  );
+}
+
+/// A run of an artifact set to a set whose members all predate them starts nothing and refuses with the `predates` of
+/// the first member (75), which a caller reads as a run to build and run on the host as before
+#[tokio::test(start_paused = true)]
+async fn a_run_of_an_artifact_set_to_a_set_that_no_member_fits_refuses_with_the_first_one() {
+  let hosts = hosts(
+    member(Some(estimate(0, 0, Some(4))), false),
+    vec![("local", true, estimating(), member(Some(estimate(0, 0, Some(6))), false))],
+  );
+  let dir = tempfile::tempdir().unwrap();
+  std::fs::write(dir.path().join("a"), "binary").unwrap();
+  std::fs::write(dir.path().join("manifest.json"), r#"[{"path": "a", "file": "a"}]"#).unwrap();
+  let artifacts = crate::artifacts::Artifacts::read(&dir.path().join("manifest.json")).unwrap();
+  let command = command();
+  let request = RunRequest {
+    artifacts: Some(&artifacts),
+    ..request_of(hosts.setup.repo.path(), &command)
+  };
+  let ((alias, ran), said) = run_request(&hosts, &hosts.set, &request, RunOptions::default()).await;
+  let failure = ran.unwrap_err();
+  assert_eq!(
+    (alias.as_str(), failure.refusal.code, failure.exit),
+    (ALIAS, Code::Predates, host_link::refusal::Exit::NotRun)
+  );
+  assert!(
+    failure
+      .refusal
+      .message
+      .starts_with("no member of the set any may take the run: the agent on studio predates artifact sets"),
+    "{}",
+    failure.refusal.message
+  );
+  assert!(
+    starts(&hosts.setup.agent.requests()).is_empty() && starts(&hosts.others[0].requests()).is_empty(),
+    "nothing started"
+  );
+  assert!(said.iter().any(|line| line.ends_with("; no member may take it")), "{said:?}");
 }

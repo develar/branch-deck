@@ -79,6 +79,19 @@ fn the_variables_of_the_run_and_of_the_config_go_on_top_of_the_base() {
     assert_eq!(var(&env, name), None, "a host without branchdeck.hostJobs sets no {name}");
   }
   assert_eq!(var(&env, "TMPDIR"), None, "a host without branchdeck.hostRamDisk sets no TMPDIR");
+  assert_eq!(var(&env, "BD_HOST_ARTIFACTS"), None, "a run without an artifact set");
+}
+
+/// A run of an artifact set finds its files in `BD_HOST_ARTIFACTS`, the tree in its run directory
+#[test]
+fn a_run_of_an_artifact_set_finds_its_files_in_bd_host_artifacts() {
+  let home = Home::new(PathBuf::from("/home/u"));
+  let spec = RunSpec {
+    artifacts: Some(host_link::proto::ArtifactSet::default()),
+    ..spec()
+  };
+  let env = run_env(BTreeMap::new(), &[], &home, &spec, Path::new("/pool/x/3/repo"), &OfHost::default()).expect("the env");
+  assert_eq!(var(&env, "BD_HOST_ARTIFACTS"), Some("/home/u/.cache/brd-host/runs/1-2/artifacts"));
 }
 
 /// `branchdeck.hostJobs` of a host gives each command its count of jobs, and `[host.env]` of the commit still decides

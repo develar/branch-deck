@@ -1,4 +1,4 @@
-use super::TrimReport;
+use super::{TrimReport, TrimmedObjectsReport};
 use lease_pool::lease::{SkipReason, SkippedSlot};
 use lease_pool::trim::{RemovedBase, RemovedSlot, Trimmed, TrimmedPool};
 use pretty_assertions::assert_eq;
@@ -80,4 +80,13 @@ fn a_trim_report_counts_each_slot_with_its_output_bases_and_names_only_the_pools
     "studio: a trim would delete 1 free slot(s) past the limit and 1 output base(s) of gone slots"
   );
   assert_eq!(plan.lines("studio")[2], "    would delete /h/pool/3/idea-1");
+
+  // a host of brd-host adds the objects of its store that no run uses
+  let host = TrimReport {
+    objects: Some(TrimmedObjectsReport { removed: 2, freed_bytes: GIB }),
+    ..report
+  };
+  assert_eq!(host.lines("studio")[1], "  deleted 2 object(s) of the artifact sets that no run used, 1.0 GiB");
+  let parsed: TrimReport = serde_json::from_value(serde_json::to_value(&host).unwrap()).unwrap();
+  assert_eq!(parsed, host);
 }

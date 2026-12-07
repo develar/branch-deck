@@ -2,6 +2,7 @@ use std::net::TcpListener;
 use std::os::unix::fs::PermissionsExt;
 use std::time::Instant;
 
+use host_link::digest::Sha256;
 use host_link::proto::MAX_BINARY;
 use pretty_assertions::assert_eq;
 

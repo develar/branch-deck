@@ -51,6 +51,10 @@ fn the_exit_of_a_code_follows_how_far_the_run_came() {
   assert_eq!(exits(Code::UnknownRun), [255, 255, 255]);
   assert_eq!(exits(Code::StillRunning), [124, 124, 124], "the run goes on, whatever it reached");
   assert_eq!(exits(Code::Busy), [75, 75, 75], "a member that takes runs only at once ran nothing");
+  for code in [Code::Predates, Code::Platform, Code::TreeChanged] {
+    assert_eq!(exits(code), [75, 75, 75], "{code}: the client sent nothing of the run");
+  }
+  assert_eq!(exits(Code::ArtifactsMissing), [75, 75, 75], "the files of the run never came, so its command never ran");
   assert_eq!(Exit::NotRun.code(), 75);
 }
 

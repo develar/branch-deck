@@ -14,12 +14,12 @@
 //!
 //! The upgrade never changes the identity, the allow list or the `LaunchAgent`: those stay with `setup`
 
-use crate::files::{open_private, private_dir, try_flock, try_flock_shared, write_private};
+use crate::files::{HashedFile, open_private, private_dir, try_flock, try_flock_shared, write_private};
 use crate::home::Home;
 use crate::run::epoch_ms;
 use crate::setup::{PlistValues, launchctl, service};
 use crate::{child, sys, tuning};
-use host_link::digest::{Sha256, sha256_file};
+use host_link::digest::sha256_file;
 use host_link::proto::{LAUNCHD_LABEL, SCHEMA_VERSION, VersionLine, feature};
 use host_link::refusal::{Code, Refusal};
 use serde::{Deserialize, Serialize};
@@ -132,10 +132,7 @@ pub(crate) fn previous_of(target: &Path) -> PathBuf {
 /// `limit`, so a stream longer than its request still ends and [`Staged::check`] refuses it
 pub(crate) struct Staging {
   staged: Staged,
-  file: File,
-  digest: Sha256,
-  written: u64,
-  limit: u64,
+  file: HashedFile,
 }
 
 impl Staging {
@@ -157,34 +154,26 @@ impl Staging {
         size: 0,
         sha256: String::new(),
       },
-      file,
-      digest: Sha256::default(),
-      written: 0,
-      limit,
+      file: HashedFile::new(file, limit),
     })
   }
 
   /// The staged file with its size and its SHA-256, once all bytes are on the disk
   pub(crate) fn finish(mut self) -> Result<Staged, Refusal> {
     let path = self.staged.path.clone();
-    self
+    let (size, sha256) = self
       .file
-      .sync_all()
+      .finish()
       .map_err(|error| Refusal::new(Code::UpgradeFailed, format!("cannot write the new binary {}: {error}", path.display())))?;
-    self.staged.size = self.written;
-    self.staged.sha256 = self.digest.hex();
+    self.staged.size = size;
+    self.staged.sha256 = sha256;
     Ok(self.staged)
   }
 }
 
 impl Write for Staging {
   fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-    let room = self.limit.saturating_sub(self.written);
-    let kept = &bytes[..bytes.len().min(usize::try_from(room).unwrap_or(usize::MAX))];
-    self.file.write_all(kept)?;
-    self.digest.update(kept);
-    self.written += bytes.len() as u64;
-    Ok(bytes.len())
+    self.file.write(bytes)
   }
 
   fn flush(&mut self) -> io::Result<()> {

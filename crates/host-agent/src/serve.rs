@@ -8,7 +8,8 @@
 //! handshakes write one log line per minute with their count (`tally`). A request that waits for git sends a heartbeat
 //! while it waits: `Have` and the end of `Pack`.
 //!
-//! The requests of a repository are here; the requests of a run are in `run_requests`. A thread runs the cleanup of
+//! The requests of a repository and of the object store of the artifact sets (`HaveObjects`, `PutObject`, `objects`) are
+//! here; the requests of a run are in `run_requests`. A thread runs the cleanup of
 //! `cleanup` every hour. At its start `serve` raises its open-files limit, which each run inherits, and a thread
 //! captures the login environment of the user (`login_env`). The keeper of the host slots keeps the git of the host at
 //! its floor and the slots filled (`keeper`). A client after its hello keeps the host awake until its request ends
@@ -20,6 +21,7 @@ use crate::awake::{self, Awake};
 use crate::files::private_dir;
 use crate::home::Home;
 use crate::log::log;
+use crate::objects::{Decoding, Limits, Store, Upload};
 use crate::repo::Repository;
 use crate::run::{RunDir, Runs};
 use crate::tally::{self, Tally};
@@ -30,7 +32,7 @@ use host_link::channel::{Channel, Frame, LinkError, ServerTls};
 use host_link::digest::{is_sha256, sha256_file};
 use host_link::heavy::{is_group_name, is_measure_class};
 use host_link::identity::{Fingerprint, Identity};
-use host_link::proto::{MAX_BINARY, PackTarget, Reply, RepositorySlots, Request, SCHEMA_VERSION, is_run_id};
+use host_link::proto::{MAX_BINARY, MAX_OBJECT, PackTarget, Reply, RepositorySlots, Request, SCHEMA_VERSION, is_run_id};
 use host_link::refusal::{Code, Refusal};
 use lease_pool::host_slots::read_host_slots;
 use std::collections::HashMap;
@@ -502,6 +504,13 @@ impl Agent {
         answer(channel, result).await
       }
       Request::Watch { run } => self.watch(channel, &run).await,
+      Request::HaveObjects { sha256s } => {
+        let result = self
+          .off_worker(channel, move |agent| Store::of(&agent.home).missing(&sha256s).map(|missing| Reply::Objects { missing }))
+          .await?;
+        answer(channel, result).await
+      }
+      Request::PutObject { sha256, size } => self.put_object(channel, &sha256, size).await,
       Request::Unpin { affinity } => {
         if let Err(refusal) = check_affinity(&affinity) {
           return answer(channel, Err(refusal)).await;
@@ -583,6 +592,83 @@ impl Agent {
           .await?;
         answer(channel, result).await
       }
+    }
+  }
+
+  /// Takes the object of the byte stream that follows into the store (`objects`): an object that the store has already
+  /// is read to its end and dropped; else the agent makes room with heartbeats, decompresses the zstd stream into a staged
+  /// file, checks its size and its SHA-256, and renames it into the store. A refused object is read to its end too, so
+  /// the client gets the refusal and not a broken connection
+  async fn put_object(self: &Arc<Self>, channel: &mut Channel, sha256: &str, size: u64) -> Result<(), LinkError> {
+    channel.set_read_deadline(PACK_READ_DEADLINE);
+    if size > MAX_OBJECT || !is_sha256(sha256) {
+      drain(channel).await?;
+      let refusal = Refusal::new(
+        Code::BadRequest,
+        format!("an object names at most {MAX_OBJECT} bytes and a SHA-256 of 64 lower-case hex digits, not {size} and {sha256:?}"),
+      );
+      return channel.send(&Reply::of_refusal(&refusal)).await;
+    }
+    let peer = channel.peer().short();
+    let named = sha256.to_owned();
+    let staged = self
+      .off_worker(channel, move |agent| {
+        let store = Store::of(&agent.home);
+        if store.missing(std::slice::from_ref(&named))?.is_empty() {
+          return Ok(None);
+        }
+        let mut said = Vec::new();
+        let limits = Limits::of_host(&agent.home, &mut said);
+        let (reserve, evicted) = store.make_room(size, limits, &crate::objects::in_use(&agent.home))?;
+        if !evicted.is_empty() {
+          let bytes: u64 = evicted.iter().map(|entry| entry.bytes).sum();
+          said.push(format!(
+            "evicted {} object(s) of the store, {}, used longest ago, for an object of {} of {peer}",
+            evicted.len(),
+            sync_utils::size::format_size(bytes),
+            sync_utils::size::format_size(size)
+          ));
+        }
+        for line in &said {
+          log(line);
+        }
+        store.stage(&named, size, reserve).map(Some)
+      })
+      .await?;
+    let upload = match staged {
+      Ok(Some(upload)) => upload,
+      Ok(None) => {
+        drain(channel).await?;
+        return channel
+          .send(&Reply::Done {
+            message: format!("the store has the object {sha256} already"),
+          })
+          .await;
+      }
+      Err(refusal) => {
+        drain(channel).await?;
+        return channel.send(&Reply::of_refusal(&refusal)).await;
+      }
+    };
+    let mut decoding = match Decoding::new(upload) {
+      Ok(decoding) => decoding,
+      Err(refusal) => {
+        drain(channel).await?;
+        return channel.send(&Reply::of_refusal(&refusal)).await;
+      }
+    };
+    channel.recv_stream(&mut decoding).await?;
+    // the sync of the staged file and the rename, on the blocking pool
+    let finished = with_heartbeats(channel, &mut || {}, blocking(move || decoding.finish().and_then(Upload::finish))).await?;
+    match finished {
+      Ok(()) => {
+        channel
+          .send(&Reply::Done {
+            message: format!("stored the object {sha256} of {size} bytes"),
+          })
+          .await
+      }
+      Err(refusal) => channel.send(&Reply::of_refusal(&refusal)).await,
     }
   }
 
@@ -1012,13 +1098,23 @@ async fn answer(channel: &mut Channel, result: Result<Reply, Refusal>) -> Result
   }
 }
 
-/// The disk report of the host (`Repository::disk`), by the first repository of the repository list that opens: the
-/// report covers every pool of the home of the agent, whichever repository asks
+/// The disk report of the host (`Repository::disk_report`), by the first repository of the repository list that opens:
+/// the report covers every pool of the home of the agent, whichever repository asks, and the object store of the
+/// artifact sets with its budget
 fn disk(home: &Home, fresh: bool) -> Result<Reply, Refusal> {
   let mut last = Refusal::new(Code::RepoMissing, "the agent has served no repository yet");
   for path in cleanup::repos(home) {
-    match Repository::open(home, path).and_then(|repo| repo.disk(fresh)) {
-      Ok(report) => return Ok(Reply::Disk { report }),
+    match Repository::open(home, path).and_then(|repo| repo.disk_report(fresh, false)) {
+      Ok(mut report) => {
+        let mut said = Vec::new();
+        report.objects = Some(Store::of(home).report(Limits::of_host(home, &mut said)));
+        for line in &said {
+          log(line);
+        }
+        return serde_json::to_value(report)
+          .map(|report| Reply::Disk { report })
+          .map_err(|error| Refusal::new(Code::AgentError, error.to_string()));
+      }
       Err(refusal) => last = refusal,
     }
   }
@@ -1026,12 +1122,14 @@ fn disk(home: &Home, fresh: bool) -> Result<Reply, Refusal> {
 }
 
 /// The trim of every pool of the host (`Repository::trim`), by the first repository of the repository list that opens,
-/// as for the disk report; one line of the log names who asked and what went
+/// as for the disk report, and of the objects of the store that no run that goes on names; one line of the log names
+/// who asked and what went
 fn trim(home: &Home, max: Option<usize>, plan: bool, peer: &str) -> Result<Reply, Refusal> {
   let mut last = Refusal::new(Code::RepoMissing, "the agent has served no repository yet");
   for path in cleanup::repos(home) {
     match Repository::open(home, path).and_then(|repo| repo.trim(max, plan)) {
-      Ok(report) => {
+      Ok(mut report) => {
+        report.objects = Some(Store::of(home).trim(&crate::objects::in_use(home), plan));
         if !plan {
           let lines = report.lines("the trim");
           log(&format!("{peer} trims the pools of the host: {}", lines.join("; ")));

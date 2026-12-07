@@ -34,7 +34,9 @@ of this machine instead of the checkout of the session, and no pack travels.
 brd-host run <host> [--head] [--fetch <dir>]... [--apply] [--no-outputs] [--heavy] [--exclusive]
                [--measure-as <class>] [--group <group>] [--priority high|normal|low] [--nice <0-19>] [--repo <path>]
                [--affinity <key>] [--no-pin]
-               [--max <duration>] [--max-queue <duration>] [--report-fd <n>] -- <command> <args>
+               [--max <duration>] [--max-queue <duration>] [--artifacts <manifest>] [--expect-commit <commit>]
+               [--report-fd <n>] -- <command> <args>
+brd-host snapshot
 ```
 
 An agent starts every run that can take minutes as `brd-host run <host> --max 9m -- <command>`, in the foreground: a
@@ -63,6 +65,13 @@ background wait, a `brd-host follow` loop, or `brd-host runs | grep`.
   to you than knowing now: rather than a wait that ends with `heavy_timeout` after 2 h. To a set it skips the members
   past the bound. A host without estimates takes the run as without it, with a line.
 
+- `--artifacts <manifest>` sends prebuilt files of this machine, such as the test binaries of a build here, so the
+  host runs them and builds nothing: the manifest is a JSON array of `{"path": "<path in the set>", "file": "<file,
+  relative to the manifest>"}`, and the command finds the files under `$BD_HOST_ARTIFACTS/<path>`, the executable ones
+  executable. Only the files that the host lacks travel, compressed; a second run of the same build sends none. Take
+  `brd-host snapshot` before the build and pass it as `--expect-commit <commit>`: a run of another tree then refuses
+  with `tree_changed` (75), as the binaries would run with other sources. `predates` (an agent before artifact sets) and
+  `platform` (a host of another system or processor) are 75 too: build and run on the host as before.
 - `brd-host` ships the working tree as it is: HEAD plus the tracked and untracked changes that git does not ignore, as
   one commit. Your index, files and refs stay as they are. Ignored files stay local, and the host has its own.
 - `--head` runs the committed HEAD only, and refuses a checkout with local changes (`local_changes`).
@@ -91,7 +100,7 @@ background wait, a `brd-host follow` loop, or `brd-host runs | grep`.
 - `--report-fd <n>` writes one JSON report of the run to the descriptor `n` on every way out. stdout then holds only
   the stdout of the command, byte for byte. `brd-host schema` prints the shape of the report.
 - The command gets the login environment of the user on the host, 65536 open files, and `BD_HOST_RUN`,
-  `BD_HOST_AFFINITY`, `BD_HOST_COMMIT` and `BD_HOST_SLOT`. The tools come from the login `PATH` of the host.
+  `BD_HOST_AFFINITY`, `BD_HOST_COMMIT` and `BD_HOST_SLOT`, and `BD_HOST_ARTIFACTS` with `--artifacts`. The tools come from the login `PATH` of the host.
 - The command needs no login shell: it has the login environment already. A shell line goes through `zsh -c`. On
   macOS never use `bash -lc` or `sh -lc`: their `/etc/profile` puts `/usr/bin` first, so the command gets the old
   Apple Git and not the git of Homebrew. The run then writes a warning after its `running in` line.
@@ -212,7 +221,9 @@ line. `brd-host upgrade <host>` replaces it after the user agrees.
 
 | Step | Where | A long step means |
 |---|---|---|
+| `hash`, `objects` | here | `--artifacts`: the hash of the files, then the upload of the ones the host lacks, on a slow link. |
 | `pack`, `upload` | here | The pack of the missing commits is large: the host is far behind this history. |
+| `artifacts` | host | `--artifacts`: the host waited for the files, then copied them for the run. |
 | `heavy` | host | Other heavy runs of the host went first, or the host was busy outside them. |
 | `exclusive` | host | A run that is not heavy waited for a measurement (`--exclusive`) that held the host. |
 | `git` | host | Branch Deck upgraded the git of the host with Homebrew, and the run waited for it. |
@@ -425,6 +436,9 @@ A refusal says `brd-host: <code>: <message>` on stderr. Give the message to the 
 | `long_queue` | `--max-queue`: the host, every member of a set, would start the run later than the bound: nothing was started. Exit 75, but a heavy check never locally: run it again later. |
 | `busy` | A member of a set that takes runs only at once had no room: nothing ran there, and the run went to the next member. |
 | `local_changes` | `--head` with uncommitted or untracked changes. Commit first, or run without `--head`. |
+| `tree_changed` | `--expect-commit`: the tree changed since `brd-host snapshot`, so the artifacts are of another tree: nothing was sent. Build again. |
+| `predates`, `platform` | `--artifacts` to an agent before artifact sets, or to a host of another system or processor: nothing was sent. Exit 75: run the build on the host as before; ask the user for `brd-host upgrade <host>` for `predates`. |
+| `artifacts_missing` | The files of `--artifacts` did not reach the host: nothing ran. Exit 75. |
 | `git_failed` | A local git call failed: the snapshot, the candidates or the pack. Exit 75: run locally. |
 | `old_git` | The git of the host is below the floor of Branch Deck, and Homebrew cannot upgrade it. Exit 75. Give the message to the user. |
 
@@ -459,5 +473,6 @@ from another build. An edited copy stays: `brd-host skill install --force` repla
 - Here: `~/.config/brd-host/identity.crt` and `identity.key`, one host file per alias in `hosts/<alias>.json`, and one
   set of hosts per name in `sets/<name>.json`.
 - On the host: `~/.cache/brd-host/runs/<run>/` (`events.log`, `exit.json`, `supervisor.log`), the history of the ended
-  runs in `~/.cache/brd-host/history/` and, on macOS,
+  runs in `~/.cache/brd-host/history/`, the files of `--artifacts` by their SHA-256 in `~/.cache/brd-host/objects/`
+  (at most `branchdeck.hostObjectCacheMaxSize`, 20 GiB by default, of the global git config of the host) and, on macOS,
   `~/Library/Logs/brd-host.log`. Read them only through the user or a run, never over ssh on your own.

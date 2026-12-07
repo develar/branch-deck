@@ -7,10 +7,11 @@
 //! - `command`: the agent commands that `brd-host` flattens into its own: `serve`, `supervise`, `check`, `watchdog`,
 //!   `dump-env`
 //! - `serve`: the listener, the requests of a repository (`Have`, `Pack`, `Slots`), of the host (`Disk`, `Trim`,
-//!   `Stats`) and the upgrade request
+//!   `Stats`), of the object store (`HaveObjects`, `PutObject`) and the upgrade request
 //! - `run_requests`: the requests of a run (`Start`, `Follow`, `Cancel`, `Fetch`, `Forget`, `Runs`)
 //! - `supervise`: one run from the lend of its slot to `exit.json` and the give-back
 //! - `run`: the run directory and its files
+//! - `objects`: the object store of the artifact sets (`HaveObjects`, `PutObject`), and the tree of the set of a run
 //! - `history`: the history of the ended runs, the place and the wait of a heavy run in the queue, and the summary of
 //!   `Request::Stats`
 //! - `repo`, `slots`, `run_git`, `keeper`: the repositories, the host slots and the git of the host, in process
@@ -43,6 +44,7 @@ pub mod home;
 mod keeper;
 mod log;
 pub mod login_env;
+mod objects;
 mod outsiders;
 mod prepare;
 mod ram_tmp;

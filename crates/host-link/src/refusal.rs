@@ -89,9 +89,12 @@ pub enum Code {
   Unreachable,
   Untrusted,
   Schema,
+  Predates,
+  Platform,
   TimedOut,
   Link,
   LocalChanges,
+  TreeChanged,
   Behind,
   GitFailed,
   BadRequest,
@@ -101,6 +104,7 @@ pub enum Code {
   RepoMissing,
   PackFailed,
   PackMissing,
+  ArtifactsMissing,
   SlotTimeout,
   NoSlots,
   HeavyTimeout,
@@ -134,7 +138,7 @@ pub enum Code {
 
 impl Code {
   /// Every code, in the order of the table of the spec
-  pub const ALL: [Self; 49] = [
+  pub const ALL: [Self; 53] = [
     Self::Usage,
     Self::Interrupted,
     Self::Config,
@@ -143,9 +147,12 @@ impl Code {
     Self::Unreachable,
     Self::Untrusted,
     Self::Schema,
+    Self::Predates,
+    Self::Platform,
     Self::TimedOut,
     Self::Link,
     Self::LocalChanges,
+    Self::TreeChanged,
     Self::Behind,
     Self::GitFailed,
     Self::BadRequest,
@@ -155,6 +162,7 @@ impl Code {
     Self::RepoMissing,
     Self::PackFailed,
     Self::PackMissing,
+    Self::ArtifactsMissing,
     Self::SlotTimeout,
     Self::NoSlots,
     Self::HeavyTimeout,
@@ -225,6 +233,16 @@ impl Code {
         "The agent shows another certificate than the pin, or it refuses the certificate of the client.",
       ),
       Self::Schema => ("schema", ExitRule::Always(Exit::NotRun), "The agent speaks another schema of host-link."),
+      Self::Predates => (
+        "predates",
+        ExitRule::Always(Exit::NotRun),
+        "A run with `--artifacts` to an agent without the feature `artifacts`: nothing was sent. `brd-host upgrade <alias>` sends this build; a caller may build and run on the host as before.",
+      ),
+      Self::Platform => (
+        "platform",
+        ExitRule::Always(Exit::NotRun),
+        "A run with `--artifacts` to a host of another system or processor than the client: its files would not run there. Nothing was sent.",
+      ),
       Self::TimedOut => (
         "timed_out",
         ExitRule::NotRunBeforeStart,
@@ -236,6 +254,11 @@ impl Code {
         "The connection closed, or a reply came that the protocol does not allow there.",
       ),
       Self::LocalChanges => ("local_changes", ExitRule::Always(Exit::NotRun), "`--head` with tracked or untracked changes."),
+      Self::TreeChanged => (
+        "tree_changed",
+        ExitRule::Always(Exit::NotRun),
+        "`run --expect-commit`: the snapshot of the checkout is another commit than the one named, so the artifacts were built of another tree. Nothing was sent; build again.",
+      ),
       Self::Behind => ("behind", ExitRule::Always(Exit::NotRun), "The host has none of the candidate commits."),
       Self::GitFailed => (
         "git_failed",
@@ -260,6 +283,11 @@ impl Code {
         "pack_missing",
         ExitRule::Always(Exit::NotRun),
         "The pack of the commit did not come within 30 min, or sent no chunk for 2 min.",
+      ),
+      Self::ArtifactsMissing => (
+        "artifacts_missing",
+        ExitRule::Always(Exit::NotRun),
+        "The objects of the artifact set of the run did not reach the store of the host within 30 min, or no new one came for 2 min: nothing ran.",
       ),
       Self::SlotTimeout => ("slot_timeout", ExitRule::Always(Exit::NotRun), "The run got no host slot within an hour."),
       Self::NoSlots => (

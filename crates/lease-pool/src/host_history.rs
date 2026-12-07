@@ -32,9 +32,9 @@ pub const TOP_SLOT_COMMANDS: usize = 10;
 /// The fewest runs of a spread of the lends whose p50 and p90 the line of a summary prints: below it the line names the
 /// runs only, too few to read, and the JSON keeps the spread with its runs
 pub const MIN_SPREAD_RUNS: u32 = 5;
-/// The phases that wait for the host: for the heavy turn, for a measurement, for the git of the host, for a slot and
-/// for the pack. Every other phase works
-pub const WAIT_PHASES: [&str; 5] = ["heavy", "exclusive", "git", "slot", "pack_wait"];
+/// The phases that wait for the host: for the files of an artifact set, for the heavy turn, for a measurement, for the
+/// git of the host, for a slot and for the pack. Every other phase works
+pub const WAIT_PHASES: [&str; 6] = ["artifacts", "heavy", "exclusive", "git", "slot", "pack_wait"];
 /// The exit of a run that a cancel interrupted (128 plus SIGINT): no failure of its command
 const INTERRUPTED: i32 = 130;
 const DAY_MS: u64 = 24 * 60 * 60 * 1000;

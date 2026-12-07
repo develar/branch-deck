@@ -49,6 +49,12 @@ impl Home {
     self.cache_dir().join("runs")
   }
 
+  /// The object store of the artifact sets (`objects`): `~/.cache/brd-host/objects/`, one file per SHA-256, and the
+  /// staged files of the uploads in `.staging/`
+  pub fn objects_dir(&self) -> PathBuf {
+    self.cache_dir().join("objects")
+  }
+
   /// The repositories that a pack or a run went to, one path per line: `~/.cache/brd-host/repos`
   pub fn repos_file(&self) -> PathBuf {
     self.cache_dir().join("repos")

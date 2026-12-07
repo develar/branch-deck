@@ -3,7 +3,7 @@
 //!
 //! The environment is the one of the agent, then the login environment of the user on top, then the directory of the
 //! git of the host before `/usr/bin` in `PATH`, then the variables of the run (`BD_HOST_RUN`, `BD_HOST_AFFINITY`,
-//! `BD_HOST_COMMIT`, `BD_HOST_SLOT`), then the jobs of `branchdeck.hostJobs` of the host (`CARGO_BUILD_JOBS`,
+//! `BD_HOST_COMMIT`, `BD_HOST_SLOT`, and `BD_HOST_ARTIFACTS` for a run of an artifact set), then the jobs of `branchdeck.hostJobs` of the host (`CARGO_BUILD_JOBS`,
 //! `NEXTEST_TEST_THREADS`, `BRD_HOST_JOBS`: a host that a person works on keeps cores for that work) and the `TMPDIR`
 //! of the run on the RAM disk of `branchdeck.hostRamDisk` (`ram_tmp`), then `[host.env]`. The open-files limit goes up to `sync_utils::open_files::OPEN_FILES`, because launchd starts a job
 //! with 256: too few for a parallel test run
@@ -54,6 +54,11 @@ pub(crate) fn run_env(
     ("BD_HOST_SLOT", &number.to_string()),
   ] {
     env.insert(OsString::from(name), OsString::from(value));
+  }
+  // the files of the artifact set, which the phase `artifacts` laid out in the run directory
+  if spec.artifacts.is_some() {
+    let tree = crate::run::RunDir::new(home.runs_dir().join(&spec.run)).artifacts_path();
+    env.insert(OsString::from("BD_HOST_ARTIFACTS"), tree.into_os_string());
   }
   if let Some(jobs) = host.jobs {
     for name in JOBS_VARIABLES {

@@ -933,6 +933,9 @@ pub struct LeaseConfig {
   /// `branchdeck.hostRamDisk`, as written (`4G`): the size of the RAM disk on which each run of `brd-host` on this host
   /// gets its `TMPDIR` (`host_agent::ram_tmp`)
   pub host_ram_disk: Option<String>,
+  /// `branchdeck.hostObjectCacheMaxSize`, as written (`20G`): the most bytes of the object store of the artifact sets of
+  /// `brd-host` on this host, which evicts the objects used longest ago past it (`host_agent::objects`)
+  pub host_object_cache_max_size: Option<String>,
   /// `branchdeck.leaseNotesKeep`, as written (`14d`, `0` for ever): how long the notes of a returned lease stay before
   /// `brd lease trim` and the keeper of a host delete them (`lease_pool::lease_notes`)
   pub notes_keep: Option<String>,
@@ -966,7 +969,8 @@ pub enum AgentLanding {
 
 /// `branchdeck.leasePool`, whether `checkout.workers` is set, `status.showUntrackedFiles`, `branchdeck.leaseMinFree`,
 /// `branchdeck.leaseMaxSlots`, `branchdeck.leaseMaintenance`, `branchdeck.hostSlots`, `branchdeck.hostSlotMaxSize`,
-/// `branchdeck.hostSlotIdleClean`, `branchdeck.hostCores`, `branchdeck.hostUnmeasuredCores`, `branchdeck.hostJobs`, `branchdeck.hostRamDisk`, `branchdeck.leaseNotesKeep`,
+/// `branchdeck.hostSlotIdleClean`, `branchdeck.hostCores`, `branchdeck.hostUnmeasuredCores`, `branchdeck.hostJobs`, `branchdeck.hostRamDisk`,
+/// `branchdeck.hostObjectCacheMaxSize`, `branchdeck.leaseNotesKeep`,
 /// `branchdeck.leaseIdleChangesAfter`, `branchdeck.leasePreserveMax`, `branchdeck.agentPullRequest`, `branchdeck.landing`, `core.fileMode`, `core.symlinks`, the smudge commands of Git LFS
 /// (`filter.lfs.process`, `filter.lfs.smudge`) and `lfs.storage`: one
 /// `config --type=path --show-scope --get-regexp`, which exits with 1 when no key is set
@@ -979,7 +983,7 @@ pub fn lease_config(git_executor: &GitCommandExecutor, repository: &str) -> Resu
         "--show-scope",
         "--get-regexp",
         &format!(
-          r"^(branchdeck\.leasepool|branchdeck\.leaseminfree|branchdeck\.leasemaxslots|branchdeck\.leasemaintenance|branchdeck\.hostslots|branchdeck\.hostslotmaxsize|branchdeck\.hostslotidleclean|branchdeck\.hostslotsmax|branchdeck\.hostslotreserve|branchdeck\.hostcores|branchdeck\.hostunmeasuredcores|branchdeck\.hostjobs|branchdeck\.hostramdisk|branchdeck\.leasenoteskeep|branchdeck\.leaseidlechangesafter|branchdeck\.leasepreservemax|branchdeck\.agentpullrequest|branchdeck\.landing|checkout\.workers|status\.showuntrackedfiles|core\.filemode|core\.symlinks|{LFS_KEYS})$"
+          r"^(branchdeck\.leasepool|branchdeck\.leaseminfree|branchdeck\.leasemaxslots|branchdeck\.leasemaintenance|branchdeck\.hostslots|branchdeck\.hostslotmaxsize|branchdeck\.hostslotidleclean|branchdeck\.hostslotsmax|branchdeck\.hostslotreserve|branchdeck\.hostcores|branchdeck\.hostunmeasuredcores|branchdeck\.hostjobs|branchdeck\.hostramdisk|branchdeck\.hostobjectcachemaxsize|branchdeck\.leasenoteskeep|branchdeck\.leaseidlechangesafter|branchdeck\.leasepreservemax|branchdeck\.agentpullrequest|branchdeck\.landing|checkout\.workers|status\.showuntrackedfiles|core\.filemode|core\.symlinks|{LFS_KEYS})$"
         ),
       ],
       repository,
@@ -1010,6 +1014,7 @@ pub fn lease_config(git_executor: &GitCommandExecutor, repository: &str) -> Resu
       "branchdeck.hostunmeasuredcores" if !value.is_empty() => config.host_unmeasured_cores = Some(value.to_string()),
       "branchdeck.hostjobs" if !value.is_empty() => config.host_jobs = Some(value.to_string()),
       "branchdeck.hostramdisk" if !value.is_empty() => config.host_ram_disk = Some(value.to_string()),
+      "branchdeck.hostobjectcachemaxsize" if !value.is_empty() => config.host_object_cache_max_size = Some(value.to_string()),
       // the last value wins; a key without a value is true
       "branchdeck.leasemaintenance" => config.return_maintenance = parse_git_bool(line.split_once(' ').map(|(_, value)| value)) == Some(true),
       "branchdeck.agentpullrequest" => pull_request = parse_git_bool(line.split_once(' ').map(|(_, value)| value)) == Some(true),

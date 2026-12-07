@@ -28,6 +28,19 @@ pub struct DiskReport {
   pub bytes: u64,
   /// How long the walks took
   pub ms: u64,
+  /// The object store of the artifact sets of a host of `brd-host` (`host_agent::objects`); omitted by `brd lease disk`
+  /// and by an agent before it
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub objects: Option<ObjectsReport>,
+}
+
+/// What the object store of the artifact sets of a host holds, and its budget
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ObjectsReport {
+  pub objects: u64,
+  pub bytes: u64,
+  /// `branchdeck.hostObjectCacheMaxSize`, in bytes: past it a new object evicts the ones used longest ago
+  pub max_bytes: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -168,6 +181,14 @@ impl DiskReport {
       let bytes: u64 = self.orphans.iter().map(|base| base.bytes).sum();
       lines.push(format!("  {} output base(s) of gone slots: {} (`bd-host trim`)", self.orphans.len(), describe_size(bytes)));
     }
+    if let Some(objects) = &self.objects {
+      lines.push(format!(
+        "  the objects of the artifact sets: {} in {} object(s), at most {} (`branchdeck.hostObjectCacheMaxSize`)",
+        describe_size(objects.bytes),
+        objects.objects,
+        describe_size(objects.max_bytes)
+      ));
+    }
     lines.push(format!("  measured in {} ms", self.ms));
     lines
   }
@@ -215,6 +236,7 @@ impl DiskReport {
       pools,
       orphans,
       ms: u64::try_from(usage.elapsed.as_millis()).unwrap_or(u64::MAX),
+      objects: None,
     }
   }
 }

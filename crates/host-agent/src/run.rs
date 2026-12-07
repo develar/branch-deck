@@ -15,6 +15,7 @@
 //! | `outputs/` | the staged outputs of `[host]`, under their paths relative to the slot root |
 //! | `outputs.json` | the outputs in `outputs/`, as a JSON array of their paths |
 //! | `changes.patch` | the changes that the command made to the files of the slot, for `git apply` |
+//! | `artifacts/` | the files of the artifact set of the run, copies of the objects of the store (`objects`), from its phase `artifacts` to its end: the command finds them in `BD_HOST_ARTIFACTS` |
 //! | `supervisor.log` | the stderr of the supervisor, such as a panic; the log of the agent has its lines after `exit.json` |
 //! | `forgotten` | written first by a forget, its intent: the client has the end and the files of the run; once the log is kept, how ([`KeptLog`]) |
 //! | `events.log.cut` | the cut log of a forget before its rename over `events.log` |
@@ -75,6 +76,7 @@ const STAGE: &str = "stage";
 const OUTPUTS: &str = "outputs";
 const OUTPUT_ROOTS: &str = "outputs.json";
 const CHANGES: &str = "changes.patch";
+const ARTIFACTS: &str = "artifacts";
 const FORGOTTEN: &str = "forgotten";
 const CUT_LOG: &str = "events.log.cut";
 const FORGET_LOCK: &str = "forget.lock";
@@ -251,6 +253,11 @@ impl RunDir {
 
   pub(crate) fn changes_path(&self) -> PathBuf {
     self.path.join(CHANGES)
+  }
+
+  /// The files of the artifact set of the run, which its command finds in `BD_HOST_ARTIFACTS`
+  pub(crate) fn artifacts_path(&self) -> PathBuf {
+    self.path.join(ARTIFACTS)
   }
 
   /// Records the outputs that the run staged
@@ -592,7 +599,7 @@ impl RunDir {
       self.write_forgotten(Forgotten::default())?;
       Forgotten::default()
     };
-    for name in [STAGE, OUTPUTS, OUTPUT_ROOTS, CHANGES] {
+    for name in [STAGE, OUTPUTS, OUTPUT_ROOTS, CHANGES, ARTIFACTS] {
       remove_entry(&self.path.join(name))?;
     }
     let cut_path = self.path.join(CUT_LOG);

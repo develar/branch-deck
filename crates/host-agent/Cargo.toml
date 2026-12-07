@@ -39,6 +39,8 @@ clap = { version = "4.6", features = ["derive"] }
 libc = "0.2.191"
 # the local time at the start of each line of the log (`log`)
 jiff = { workspace = true, features = ["tz-system"] }
+# the zstd stream of an object of an artifact set (`objects`)
+zstd.workspace = true
 # the runtime of `serve`: the listener, a task per connection, the heartbeats beside the blocking work (`serve`,
 # `run_requests`)
 tokio = { workspace = true, features = ["time"] }

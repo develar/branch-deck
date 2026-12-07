@@ -23,6 +23,17 @@ pub struct TrimReport {
   /// The free bytes of the volume after the trim; omitted where the system does not tell
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub free_bytes: Option<u64>,
+  /// The objects of the artifact sets of a host of `brd-host` that no run that goes on names, which the trim deleted
+  /// (`host_agent::objects`); omitted by `brd lease trim` and by an agent before it
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub objects: Option<TrimmedObjectsReport>,
+}
+
+/// The objects of the store that a trim deleted, with `plan` the ones it would delete
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct TrimmedObjectsReport {
+  pub removed: u64,
+  pub freed_bytes: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -99,6 +110,7 @@ impl TrimReport {
       orphans: trimmed.orphans.iter().map(removed_base).collect(),
       freed_bytes: trimmed.freed_bytes(),
       free_bytes,
+      objects: None,
     }
   }
 
@@ -119,6 +131,21 @@ impl TrimReport {
         describe_size(self.freed_bytes)
       )
     }];
+    if let Some(objects) = self.objects.filter(|objects| objects.removed > 0) {
+      lines.push(if self.plan {
+        format!(
+          "  would delete {} object(s) of the artifact sets that no run uses, {}",
+          objects.removed,
+          describe_size(objects.freed_bytes)
+        )
+      } else {
+        format!(
+          "  deleted {} object(s) of the artifact sets that no run used, {}",
+          objects.removed,
+          describe_size(objects.freed_bytes)
+        )
+      });
+    }
     for pool in &self.pools {
       if pool.removed.is_empty() && pool.busy.is_empty() && pool.config_error.is_none() && pool.expired_notes.is_empty() {
         continue;

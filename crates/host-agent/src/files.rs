@@ -1,6 +1,7 @@
 //! The files and the directories of the agent: each directory has the mode 0700 and each file the mode 0600. The modes
 //! are set after each create, so the umask does not change them. A rename and a removal go through `fs_retry`
 
+use host_link::digest::Sha256;
 use std::fs::{self, File, OpenOptions, Permissions};
 use std::io::{self, Write};
 use std::os::unix::fs::PermissionsExt;
@@ -75,5 +76,47 @@ pub(crate) fn remove_entry(path: &Path) -> io::Result<()> {
     Err(error) => Err(error),
     Ok(metadata) if metadata.file_type().is_dir() => fs_retry::remove_dir_all(path),
     Ok(_) => fs_retry::remove_file(path),
+  }
+}
+
+/// A staged file that hashes what it writes and drops the bytes past `limit`, so a stream longer than its request still
+/// ends and its check refuses it: the binary of an upgrade and an object of the store arrive into one
+pub(crate) struct HashedFile {
+  file: File,
+  digest: Sha256,
+  written: u64,
+  limit: u64,
+}
+
+impl HashedFile {
+  pub(crate) fn new(file: File, limit: u64) -> Self {
+    Self {
+      file,
+      digest: Sha256::default(),
+      written: 0,
+      limit,
+    }
+  }
+
+  /// Syncs the file to the disk, and answers the count of the bytes that came, those past the limit too, and the
+  /// SHA-256 of the kept ones
+  pub(crate) fn finish(self) -> io::Result<(u64, String)> {
+    self.file.sync_all()?;
+    Ok((self.written, self.digest.hex()))
+  }
+}
+
+impl Write for HashedFile {
+  fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+    let room = self.limit.saturating_sub(self.written);
+    let kept = &bytes[..bytes.len().min(usize::try_from(room).unwrap_or(usize::MAX))];
+    self.file.write_all(kept)?;
+    self.digest.update(kept);
+    self.written += bytes.len() as u64;
+    Ok(bytes.len())
+  }
+
+  fn flush(&mut self) -> io::Result<()> {
+    self.file.flush()
   }
 }

@@ -1040,7 +1040,7 @@ fn schema_and_version_answer_one_json_object() {
 /// The features an agent of this build answers: the upgrade only on macOS, where launchd starts the new binary, and the
 /// disk report, the trim, the heavy turn and the estimate everywhere
 fn features_of_this_platform() -> Value {
-  let everywhere = "disk trim heavy exclusive stats estimate measure_as group priority withdraw watch pin";
+  let everywhere = "disk trim heavy exclusive stats estimate measure_as group priority withdraw watch pin artifacts";
   let names = if cfg!(target_os = "macos") {
     format!("upgrade {everywhere}")
   } else {
@@ -1282,4 +1282,63 @@ fn a_run_to_a_set_of_hosts_says_its_plan_and_a_wait_to_the_set_goes_to_its_membe
     "{}",
     text(&exclusive.stderr)
   );
+}
+
+/// `snapshot` names the commit of the working tree; a run of `--artifacts` with that `--expect-commit` sends the files of
+/// its manifest, and its command finds them in `BD_HOST_ARTIFACTS`; a second run sends no object again, and a run after
+/// a change of the tree refuses with `tree_changed` (75) and runs nothing
+#[test]
+fn a_run_of_artifacts_finds_them_on_the_host_and_another_tree_refuses_with_tree_changed() {
+  let world = World::new();
+  let _agent = world.serve();
+  let snapshot = world.bd_host(&["snapshot"]);
+  assert_eq!(snapshot.status.code(), Some(0), "{}", text(&snapshot.stderr));
+  let commit = text(&snapshot.stdout).trim().to_owned();
+  assert_eq!(commit, world.repo.head(), "a clean tree is its HEAD");
+  // the build of the artifacts writes only ignored files, so the tree stays the one of the snapshot
+  let built = world.repo.path().join("out/build");
+  fs::create_dir_all(&built).expect("the build directory");
+  fs::write(built.join("tool"), "#!/bin/sh\necho the tool of the client ran\n").expect("a tool");
+  fs::set_permissions(built.join("tool"), std::os::unix::fs::PermissionsExt::from_mode(0o755)).expect("executable");
+  fs::write(built.join("manifest.json"), r#"[{"path": "bin/tool", "file": "tool"}]"#).expect("the manifest");
+  let manifest = built.join("manifest.json");
+  let run = |commit: &str| {
+    let report = world.home.path().join("report.json");
+    let ran = run_with_report(
+      &world,
+      world.repo.path(),
+      &report,
+      &[
+        "run",
+        ALIAS,
+        "--artifacts",
+        &manifest.to_string_lossy(),
+        "--expect-commit",
+        commit,
+        "--report-fd",
+        "3",
+        "--",
+        "/bin/sh",
+        "-c",
+        r#""$BD_HOST_ARTIFACTS/bin/tool""#,
+      ],
+    );
+    (ran, report_of(&report))
+  };
+  let (ran, report) = run(&commit);
+  assert_eq!(ran.status.code(), Some(0), "{}\nserve: {}", text(&ran.stderr), world.serve_log());
+  assert_eq!(text(&ran.stdout), "the tool of the client ran\n");
+  let phases: Vec<&str> = report["phases"].as_array().expect("phases").iter().filter_map(|phase| phase["name"].as_str()).collect();
+  assert_eq!(&phases[..4], ["hash", "objects", "artifacts", "slot"], "{phases:?}");
+  assert!(text(&ran.stderr).contains("send 1 of the 1 objects of the artifact set"), "{}", text(&ran.stderr));
+
+  let (again, _) = run(&commit);
+  assert_eq!(again.status.code(), Some(0), "{}", text(&again.stderr));
+  assert!(text(&again.stderr).contains("send 0 of the 1 objects of the artifact set"), "{}", text(&again.stderr));
+
+  fs::write(world.repo.path().join(".gitignore"), "out/\ntarget/\n").expect("a change of the tree");
+  let (changed, report) = run(&commit);
+  assert_eq!(changed.status.code(), Some(75), "{}", text(&changed.stderr));
+  assert_eq!(report["refusal"]["code"], "tree_changed", "{report}");
+  assert_eq!(text(&changed.stdout), "", "nothing ran");
 }

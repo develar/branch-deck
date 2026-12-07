@@ -183,6 +183,8 @@ async fn run_by(client: &Client<'_>, setup: &Setup, fetch: &[String], options: R
     group: None,
     priority: None,
     pin: None,
+    artifacts: None,
+    expect_commit: None,
   };
   client.run(ALIAS, &request, options).await
 }
@@ -208,6 +210,8 @@ fn kind(request: &Request) -> &'static str {
     Request::Withdraw { .. } => "withdraw",
     Request::Watch { .. } => "watch",
     Request::Unpin { .. } => "unpin",
+    Request::HaveObjects { .. } => "have_objects",
+    Request::PutObject { .. } => "put_object",
   }
 }
 
@@ -1155,6 +1159,8 @@ async fn a_refusal_of_the_agent_exits_by_how_far_the_run_came() {
     group: None,
     priority: None,
     pin: None,
+    artifacts: None,
+    expect_commit: None,
   };
   let no_host = Client::new(crate::config::Config::new(dir.path().join("config")), crate::testkit::build(), &processes, &|_| {}, &calm)
     .run(ALIAS, &request, RunOptions::default())
@@ -1319,6 +1325,23 @@ fn agent_of_config(config: Option<&str>, features: &[&str]) -> Setup {
   fetching_agent_with(repo, hello, Vec::new())
 }
 
+/// The request of a run of `command` in the checkout of `setup`, with no option
+fn plain_request<'a>(setup: &'a Setup, command: &'a [String]) -> RunRequest<'a> {
+  RunRequest {
+    checkout: setup.repo.path(),
+    repo: None,
+    affinity: AFFINITY,
+    command,
+    fetch: &[],
+    measure_as: None,
+    group: None,
+    priority: None,
+    pin: None,
+    artifacts: None,
+    expect_commit: None,
+  }
+}
+
 /// A run with the command of the tests in the checkout of `setup` of the class `measure_as`, the group `group` and the
 /// priority `priority`, and the lines it said
 async fn run_named(
@@ -1331,15 +1354,11 @@ async fn run_named(
   let processes = FakeProcesses::default();
   let command = command();
   let request = RunRequest {
-    checkout: setup.repo.path(),
-    repo: None,
-    affinity: AFFINITY,
-    command: &command,
-    fetch: &[],
     measure_as,
     group,
     priority,
     pin,
+    ..plain_request(setup, &command)
   };
   let ran = setup.client(&processes, &say, &calm).run(ALIAS, &request, options).await;
   (ran, said.lines())
@@ -2025,4 +2044,155 @@ async fn a_run_of_a_lease_pins_its_slot_in_a_repository_of_pin_and_an_agent_befo
   assert_eq!((failure.refusal.code, failure.exit), (Code::BadConfig, Exit::NotRun));
   assert!(failure.refusal.message.contains("predates `pin` of [host]"), "{}", failure.refusal.message);
   assert!(!kinds(&setup).contains(&"start"), "{:?}", kinds(&setup));
+}
+
+/// The objects that reached an agent of artifact sets, each with its bytes as zstd decompressed them
+type Stored = Arc<Mutex<Vec<(String, Vec<u8>)>>>;
+
+/// An agent of the feature `artifacts` on the platform of the test for a checkout of one commit that the host has, whose
+/// store has the objects of `has`: it answers `HaveObjects` with the others, keeps each `PutObject` decompressed, and the
+/// follow of a run exits 0
+fn artifacts_agent(hello: Hello, has: Vec<String>) -> (Setup, Stored) {
+  let stored = Stored::default();
+  let (has, kept) = (leak(has), Arc::clone(&stored));
+  let repo = TestRepo::new();
+  repo.create_commit("Add a", "a.txt", "a\n");
+  let setup = agent_with(repo, hello, <[String]>::to_vec, move |request, channel| {
+    let kept = Arc::clone(&kept);
+    Box::pin(async move {
+      match request {
+        Request::HaveObjects { sha256s } => {
+          let missing = sha256s.iter().filter(|sha256| !has.contains(sha256)).cloned().collect();
+          let _ = channel.send(&Reply::Objects { missing }).await;
+          true
+        }
+        Request::PutObject { sha256, .. } => {
+          let mut compressed = Vec::new();
+          let _ = channel.recv_stream(&mut compressed).await;
+          let bytes = zstd::decode_all(compressed.as_slice()).expect("a zstd stream");
+          kept.lock().unwrap_or_else(PoisonError::into_inner).push((sha256.clone(), bytes));
+          done(channel, "stored").await;
+          true
+        }
+        Request::Follow { .. } => exited(channel, 0).await,
+        _ => false,
+      }
+    })
+  })
+  .0;
+  (setup, stored)
+}
+
+/// A run of the command of the tests in the checkout of `setup` with `artifacts` and `expect_commit`
+#[expect(clippy::result_large_err, reason = "the answer of `Client::run`")]
+async fn run_of_artifacts(setup: &Setup, artifacts: Option<&Artifacts>, expect_commit: Option<&str>, options: RunOptions) -> Result<RunOutcome, RunFailure> {
+  let processes = FakeProcesses::default();
+  let command = command();
+  let request = RunRequest {
+    artifacts,
+    expect_commit,
+    ..plain_request(setup, &command)
+  };
+  setup.client(&processes, &|_: &str| {}, &calm).run(ALIAS, &request, options).await
+}
+
+/// The set of two binaries of one content and a file of metadata, from a manifest in `dir`
+fn two_binaries(dir: &Path) -> Artifacts {
+  let manifest = crate::artifacts::artifacts_test::manifest(
+    dir,
+    &[("target/debug/deps/a-1", "binary a", true), ("target/meta.json", "{}", false)],
+    r#"[{"path": "target/debug/deps/a-1", "file": "target/debug/deps/a-1"}, {"path": "target/meta.json", "file": "target/meta.json"}, {"path": "target/debug/a", "file": "target/debug/deps/a-1"}]"#,
+  );
+  Artifacts::read(&manifest).unwrap()
+}
+
+/// A run of an artifact set starts with the set, asks the host which objects it lacks, and sends each of them once as
+/// its zstd stream beside the pack; a host that has every object gets none. The phases name the hash and the upload
+#[tokio::test(start_paused = true)]
+async fn a_run_of_an_artifact_set_sends_only_the_objects_that_the_host_lacks() {
+  let dir = tempfile::tempdir().unwrap();
+  let artifacts = two_binaries(dir.path());
+  let meta = artifacts.set.files[1].sha256.clone();
+  let (setup, stored) = artifacts_agent(Hello::here(&["upgrade", "artifacts"]), vec![meta.clone()]);
+  let outcome = run_of_artifacts(&setup, Some(&artifacts), None, RunOptions::default()).await.unwrap();
+  assert_eq!(start_spec(&setup).artifacts.as_ref(), Some(&artifacts.set));
+  assert_eq!(
+    kinds(&setup).into_iter().filter(|kind| kind.contains("object")).collect::<Vec<_>>(),
+    ["have_objects", "put_object"],
+    "one object of two content-alike binaries; the host has the metadata"
+  );
+  assert_eq!(
+    *stored.lock().unwrap(),
+    vec![(artifacts.set.files[0].sha256.clone(), b"binary a".to_vec())],
+    "the bytes of the binary, as zstd decompresses them"
+  );
+  let names: Vec<&str> = outcome.facts.phases.iter().map(|phase| phase.name.as_str()).collect();
+  assert_eq!((names.first(), names.contains(&"objects")), (Some(&"hash"), true), "{names:?}");
+
+  let every = artifacts.set.objects().into_iter().map(str::to_owned).collect();
+  let (setup, stored) = artifacts_agent(Hello::here(&["upgrade", "artifacts"]), every);
+  run_of_artifacts(&setup, Some(&artifacts), None, RunOptions::default()).await.unwrap();
+  assert!(stored.lock().unwrap().is_empty(), "a repeat transfers nothing");
+  assert!(!kinds(&setup).contains(&"put_object"), "{:?}", kinds(&setup));
+}
+
+/// An agent without the feature `artifacts` would run the command without the files, and one of another platform could
+/// not run them: the client refuses before the start with `predates` or `platform` (75) and sends nothing of the set
+#[tokio::test(start_paused = true)]
+async fn a_run_of_an_artifact_set_refuses_an_older_agent_and_another_platform_before_the_start() {
+  let dir = tempfile::tempdir().unwrap();
+  let artifacts = two_binaries(dir.path());
+  let (setup, _) = artifacts_agent(Hello::here(&["upgrade", "heavy"]), Vec::new());
+  let failure = run_of_artifacts(&setup, Some(&artifacts), None, RunOptions::default()).await.unwrap_err();
+  assert_eq!((failure.refusal.code, failure.exit), (Code::Predates, Exit::NotRun));
+  assert!(!kinds(&setup).iter().any(|kind| *kind == "start" || kind.contains("object")), "{:?}", kinds(&setup));
+
+  let elsewhere = Hello {
+    os: "plan9".to_owned(),
+    ..Hello::here(&["upgrade", "artifacts"])
+  };
+  let (setup, _) = artifacts_agent(elsewhere, Vec::new());
+  let failure = run_of_artifacts(&setup, Some(&artifacts), None, RunOptions::default()).await.unwrap_err();
+  assert_eq!((failure.refusal.code, failure.exit), (Code::Platform, Exit::NotRun));
+  assert!(!kinds(&setup).iter().any(|kind| *kind == "start" || kind.contains("object")), "{:?}", kinds(&setup));
+}
+
+/// `brd-host snapshot` names the commit that a run of the working tree ships, with the git of the snapshot alone; a run
+/// of `--expect-commit` of that commit runs, and one after a change of the tree refuses with `tree_changed` (75)
+/// before it asks the host anything
+#[tokio::test(start_paused = true)]
+async fn a_run_of_another_tree_than_its_expected_commit_refuses_with_tree_changed() {
+  let (setup, _) = artifacts_agent(Hello::here(&["upgrade", "artifacts"]), Vec::new());
+  let processes = FakeProcesses::default();
+  let client = setup.client(&processes, &|_: &str| {}, &calm);
+  let (clean, git) = test_utils::process_budget::git_processes_of(|| client.snapshot(setup.repo.path()).unwrap());
+  assert_eq!(clean, setup.repo.head(), "a clean tree is its HEAD");
+  assert_eq!(git, ["rev-parse", "log", "config", "status"], "no candidates of a run");
+  std::fs::write(setup.repo.path().join("b.txt"), "b\n").unwrap();
+  let (changed, git) = test_utils::process_budget::git_processes_of(|| client.snapshot(setup.repo.path()).unwrap());
+  assert_ne!(changed, clean);
+  assert_eq!(
+    git,
+    ["rev-parse", "log", "config", "status", "hash-object", "fast-import", "update-ref"],
+    "the commit of the tree, and its temporary ref goes"
+  );
+  assert_eq!(client.snapshot(setup.repo.path()).unwrap(), changed, "the same tree on the same HEAD is the same commit");
+
+  let tree = RunOptions {
+    working_tree: true,
+    ..RunOptions::default()
+  };
+  run_of_artifacts(&setup, None, Some(&changed), tree).await.unwrap();
+  assert_eq!(start_spec(&setup).commit, changed);
+
+  std::fs::write(setup.repo.path().join("b.txt"), "b again\n").unwrap();
+  let asked = kinds(&setup).len();
+  let failure = run_of_artifacts(&setup, None, Some(&changed), tree).await.unwrap_err();
+  assert_eq!((failure.refusal.code, failure.exit), (Code::TreeChanged, Exit::NotRun));
+  assert!(
+    failure.refusal.message.contains(&format!("not the {changed} of --expect-commit")),
+    "{}",
+    failure.refusal.message
+  );
+  assert_eq!(kinds(&setup).len(), asked, "nothing went to the host");
 }

@@ -10,6 +10,7 @@ use clap::error::ErrorKind;
 use clap::{Args, Parser, Subcommand};
 use git_executor::git_command_executor::GitCommandExecutor;
 use git_executor::git_info::GitInfo;
+use host_client::artifacts::Artifacts;
 use host_client::host::AgentInfo;
 use host_client::interrupt;
 use host_client::phases::{phases_line, run_lines};
@@ -65,6 +66,10 @@ enum Command {
   /// git does not ignore. The output streams line by line, and the exit code is the one of the command, or 75 when the
   /// host did not run it. Ctrl+C cancels the run on the host
   Run(RunArgs),
+  /// Prints the commit that `run` of the working tree of this checkout would ship now: HEAD, else a commit of the
+  /// working tree on it, the same for the same tree on the same HEAD. A build of artifacts takes it first and passes it
+  /// to `run --expect-commit`, so a run of another tree refuses with `tree_changed`
+  Snapshot,
   /// Follows the output of a run from its first line. Ctrl+C leaves, and the run goes on
   #[command(allow_missing_positional = true)]
   Follow {
@@ -331,6 +336,16 @@ struct RunArgs {
   /// that gives no estimate takes the run into its queue as without it
   #[arg(long, value_name = "DURATION", value_parser = parse_max)]
   max_queue: Option<Duration>,
+  /// Prebuilt files of this machine for the command, such as test binaries: a JSON array of `{"path": "<path in the
+  /// set>", "file": "<file, relative to the manifest>"}`. The host gets the ones it lacks, zstd on the link, and the
+  /// command finds them under `$BD_HOST_ARTIFACTS`. A host without the feature refuses with `predates`, one of another
+  /// system or processor with `platform` (75), before anything goes
+  #[arg(long, value_name = "MANIFEST")]
+  artifacts: Option<PathBuf>,
+  /// The commit that `brd-host snapshot` printed before the build of the artifacts: a snapshot of another tree refuses
+  /// with `tree_changed` (75) before anything goes
+  #[arg(long, value_name = "COMMIT")]
+  expect_commit: Option<String>,
   /// The command and its arguments, after `--`
   #[arg(last = true, required = true)]
   command: Vec<String>,
@@ -654,6 +669,10 @@ fn run_command(args: &RunArgs, out: &Out) -> u8 {
     Err(refusal) => return write_report(&refused(&refusal)),
   };
   install_interrupt("Ctrl+C ends this process, and the run goes on on the host");
+  let artifacts = match args.artifacts.as_deref().map(Artifacts::read).transpose() {
+    Ok(artifacts) => artifacts,
+    Err(refusal) => return write_report(&refused(&refusal)),
+  };
   let affinity = args.affinity.clone().unwrap_or_else(|| affinity(&checkout));
   let group = run_group(args.group(), &checkout, &say);
   let pin = if args.no_pin { None } else { run_pin(&checkout, &say) };
@@ -667,6 +686,8 @@ fn run_command(args: &RunArgs, out: &Out) -> u8 {
     group: group.as_deref(),
     priority: args.priority.map(PriorityArg::priority),
     pin: pin.as_deref(),
+    artifacts: artifacts.as_ref(),
+    expect_commit: args.expect_commit.as_deref(),
   };
   // a name of a set goes to the member that its estimates rank first, and the report names that member
   let ran = match client.config().set_of(&args.alias) {
@@ -803,6 +824,11 @@ fn execute(command: Command, out: &Out) -> Result<u8, Refusal> {
         say(&phases_line(&followed.phases));
       }
       Ok(command_exit_code(followed.code))
+    }
+    Command::Snapshot => {
+      let dir = std::env::current_dir().map_err(|error| Refusal::new(Code::Usage, format!("cannot read the working directory: {error}")))?;
+      out.line(&client_with_git(&output, &say, unhashed_build())?.snapshot(&dir)?);
+      Ok(0)
     }
     Command::Cancel { alias, run } => {
       let client = client(&output, &say)?;

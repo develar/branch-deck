@@ -150,11 +150,7 @@ impl Client<'_> {
       if self.interrupted() {
         return Err(Refusal::new(Code::Interrupted, "Ctrl+C stopped the upload of the pack"));
       }
-      // An agent that refuses the pack replies and closes; its reply says more than the failed write
-      return Err(match host.recv(channel, self.timing.connect).await {
-        Ok(Reply::Refused { code, message }) => host.agent_refusal(&code, &message),
-        _ => host.link_refusal(&error),
-      });
+      return Err(host.refusal_of_failed_write(channel, &error).await);
     }
     match host.recv(channel, self.timing.read).await? {
       Reply::Packed => Ok(()),

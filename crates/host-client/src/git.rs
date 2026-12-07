@@ -6,10 +6,11 @@
 //! such as the status of a checkout or the build of a pack, runs it on the blocking pool (`blocking`)
 
 use git_executor::git_command_executor::{GitCommandExecutor, StoppedCommand};
-use git_ops::host_client::{Scan, apply_patch, pack_commit_until, repository_name, snapshot};
+use git_ops::host_client::{Scan, apply_patch, pack_commit_until, repository_name, snapshot, working_tree_commit};
 use git_ops::host_objects::show_commit;
-use git_ops::lease_slot::{HOST_DIR, NOTES_LINK, host_runs_dir, links_to_lease_notes, state_dir};
+use git_ops::lease_slot::{HOST_DIR, NOTES_LINK, host_runs_dir, lease_config, links_to_lease_notes, state_dir};
 use git_ops::revs::{commit_count, repository_dirs, with_repository_dirs};
+use git_ops::worktree_snapshot::read_head_commit;
 use host_link::config::{ReadError, RepoConfig, read_commit_config};
 use host_link::refusal::{Code, Refusal};
 use std::path::{Path, PathBuf};
@@ -115,6 +116,16 @@ impl Checkout {
       base: read.candidates.base,
       candidates: read.candidates.commits,
     })
+  }
+
+  /// The commit that a run of the working tree ships (`brd-host snapshot`): HEAD, else the commit of the working tree on
+  /// it (`git_ops::host_client::working_tree_commit`), the one commit of a tree, without the candidates of a run
+  pub(crate) fn tree_commit(&self) -> Result<String, Refusal> {
+    let head = read_head_commit(&self.git, &self.top_level).map_err(|error| git_failed("cannot read HEAD", &error))?;
+    let config = lease_config(&self.git, &self.top_level).map_err(|error| git_failed("cannot read the git config", &error))?;
+    working_tree_commit(&self.git, &self.top_level, &self.git_dir, &head, &config)
+      .map(|shipped| shipped.commit)
+      .map_err(|error| git_failed("cannot read the commit of the working tree", &error))
   }
 
   /// `[host]` of `.branchdeck.toml` of `commit`, else the default, with the parser of the agent.

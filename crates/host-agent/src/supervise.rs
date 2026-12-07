@@ -6,7 +6,12 @@
 //!
 //! The steps:
 //!
-//! 0. A heavy run (`RunSpec::heavy`) takes the heavy turn of the host first (`turn::take`, with the pid of this
+//! 0. A run of an artifact set (`RunSpec::artifacts`) first waits for the objects of the set in the store of the host,
+//!    up to `OBJECTS_WAIT_SECONDS` of the protocol and up to `OBJECTS_STALL_SECONDS` without a new object or a chunk of
+//!    one, and copies them into `artifacts/` of its run directory (`objects::lay_out`), in the phase `artifacts`: before
+//!    its heavy turn and its lend, so their upload holds no cores and no slot. A wait that runs out ends the run with
+//!    `artifacts_missing`. The end of the run removes the tree.
+//!    A heavy run (`RunSpec::heavy`) takes the heavy turn of the host first (`turn::take`, with the pid of this
 //!    process), in the phase `heavy`: at once when no other heavy run of the host holds it or waits before it, else
 //!    after a wait whose line goes to the log at once and once a minute, which lasts while a client was in contact with
 //!    the run in the last 2 h. A wait that ends in the queue ends the run with `abandoned`; a later run of the same checkout and command that took its place in the queue ends
@@ -40,7 +45,8 @@
 //! 6. Stage: the patch of the changes of the command, the outputs, and the new entries of each `fetch` directory, into
 //!    the run directory: nothing reads the slot after the run.
 //!
-//! Each step is a phase: `heavy` (only of a heavy run), `git` (only after a wait), `slot`, `pack_wait`, `checkout`,
+//! Each step is a phase: `artifacts` (only of a run of an artifact set), `heavy` (only of a heavy run), `git` (only after
+//! a wait), `slot`, `pack_wait`, `checkout`,
 //! `prepare`, `command` and `stage`.
 //! At the end of each step, whatever its outcome, the supervisor rewrites `phases.json` with the steps that have ended.
 //!
@@ -69,7 +75,7 @@ use crate::login_env::LoginEnv;
 use crate::prepare::Prepared;
 use crate::repo::Repository;
 use crate::run::{EventLog, ExitRecord, MAX_EVENT_BYTES, RunDir, char_cut, epoch_ms};
-use crate::{admit, awake, login_env, prepare, ram_tmp, run_env, run_git, slots, sys, tuning, turn};
+use crate::{admit, awake, login_env, objects, prepare, ram_tmp, run_env, run_git, slots, sys, tuning, turn};
 use git_ops::lease_slot::LeaseConfig;
 use host_link::config::{ReadError, RepoConfig, read_commit_config};
 use host_link::proto::{Phase, RunSpec, Stream};
@@ -167,6 +173,9 @@ pub fn supervise(home: &Home, run_dir: &Path, lock: Option<RawFd>) {
     give_back(home, repo, &spec);
     if let Err(error) = ram_tmp::remove_run(home, &spec.run) {
       supervisor_after_end(&spec.run, &format!("cannot remove the TMPDIR of the run on the RAM disk: {error}"));
+    }
+    if let Err(error) = objects::remove_tree(&run) {
+      supervisor_after_end(&spec.run, &format!("cannot remove the files of the artifact set of the run: {error}"));
     }
     // a heavy run gives its cores back, a run that is not heavy takes its live cores out
     leave_turn(home, &spec.run);
@@ -319,6 +328,17 @@ fn steps(context: &Context<'_>, stop: &dyn Fn() -> bool, held: &mut Held) -> Res
 
   // a limit of 0 since the start: the run holds no cores for a slot that never comes
   slots::refuse_without_slots(context.repo)?;
+  // the files of the client before the heavy turn and the slot: their upload holds no cores and no slot
+  if let Some(set) = &spec.artifacts {
+    let limits = objects::WaitLimits {
+      deadline: tuning::objects_wait(),
+      stall: tuning::objects_stall(),
+    };
+    let mut say = |message: &str| context.say(message);
+    if !phases.time("artifacts", || objects::lay_out(context.home, run, set, limits, stop, &mut say, tuning::pack_wait_say()))? {
+      return Ok(INTERRUPTED);
+    }
+  }
   if spec.heavy && !take_turn(context, &mut phases, stop)? {
     return Ok(INTERRUPTED);
   }

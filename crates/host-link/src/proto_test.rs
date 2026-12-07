@@ -1,6 +1,6 @@
 use crate::proto::{
-  DEFAULT_PORT, Estimate, EstimateAsk, FileKind, PackTarget, Phase, Piece, Priority, Reply, RepositorySlots, Request, RunInfo, RunRefusal, RunSlot, RunSpec, SCHEMA_VERSION,
-  Stream, VersionLine, feature, features, is_run_id,
+  ArtifactFile, ArtifactSet, DEFAULT_PORT, Estimate, EstimateAsk, FileKind, MAX_ARTIFACTS, MAX_OBJECT, PackTarget, Phase, Piece, Priority, Reply, RepositorySlots, Request,
+  RunInfo, RunRefusal, RunSlot, RunSpec, SCHEMA_VERSION, Stream, VersionLine, feature, features, is_run_id,
 };
 use crate::refusal::Code;
 use pretty_assertions::assert_eq;
@@ -8,7 +8,7 @@ use pretty_assertions::assert_eq;
 #[test]
 fn an_agent_on_macos_has_the_upgrade_and_every_agent_the_disk_the_trim_and_the_heavy_turn() {
   // the names as the hello carries them, in their order
-  let everywhere = "disk,trim,heavy,exclusive,stats,estimate,measure_as,group,priority,withdraw,watch,pin";
+  let everywhere = "disk,trim,heavy,exclusive,stats,estimate,measure_as,group,priority,withdraw,watch,pin,artifacts";
   let expected = if cfg!(target_os = "macos") {
     format!("upgrade,{everywhere}")
   } else {
@@ -342,9 +342,9 @@ fn the_version_line_names_the_build_and_a_check_adds_the_launch_agent() {
   let line = VersionLine::of_this_build("0.37.0", Some("ab".repeat(32)));
   let json = serde_json::to_string(&line).expect("json");
   let features = if cfg!(target_os = "macos") {
-    r#"["upgrade","disk","trim","heavy","exclusive","stats","estimate","measure_as","group","priority","withdraw","watch","pin"]"#
+    r#"["upgrade","disk","trim","heavy","exclusive","stats","estimate","measure_as","group","priority","withdraw","watch","pin","artifacts"]"#
   } else {
-    r#"["disk","trim","heavy","exclusive","stats","estimate","measure_as","group","priority","withdraw","watch","pin"]"#
+    r#"["disk","trim","heavy","exclusive","stats","estimate","measure_as","group","priority","withdraw","watch","pin","artifacts"]"#
   };
   assert_eq!(json, format!(r#"{{"version":"0.37.0","schema":1,"features":{features},"sha256":"{}"}}"#, "ab".repeat(32)));
   let checked: VersionLine = serde_json::from_str(r#"{"version":"0.37.0","schema":1,"features":["upgrade"],"sha256":null,"plist":"same"}"#).expect("a check line");
@@ -618,4 +618,95 @@ fn withdraw_is_a_request_of_the_run_the_checkout_and_an_optional_reason() {
       reason: None,
     }
   );
+}
+
+fn artifact(path: &str, sha256: char, size: u64) -> ArtifactFile {
+  ArtifactFile {
+    path: path.to_owned(),
+    sha256: sha256.to_string().repeat(64),
+    size,
+    executable: false,
+  }
+}
+
+/// The artifact set is an optional field of a start: a spec without it has the JSON of an older client, and an older
+/// agent reads a spec with it as before (it ignores the field, which is why the client sends it to no such agent)
+#[test]
+fn the_artifact_set_is_an_optional_field_of_a_start_and_a_spec_without_it_parses() {
+  assert!(features().contains(&feature::ARTIFACTS));
+  let old = r#"{"run":"1-2","repo":"r","affinity":"a","commit":"c","command":["true"],"fetch":[]}"#;
+  let spec: RunSpec = serde_json::from_str(old).expect("a spec of an older client");
+  assert_eq!(spec.artifacts, None);
+  assert_eq!(serde_json::to_string(&spec).expect("json"), old, "no artifacts, no field");
+  let with = RunSpec {
+    artifacts: Some(ArtifactSet {
+      files: vec![
+        ArtifactFile {
+          executable: true,
+          ..artifact("target/debug/deps/bd_cli-0123", 'a', 7)
+        },
+        artifact("target/nextest/binaries-metadata.json", 'b', 3),
+      ],
+    }),
+    ..spec
+  };
+  let json = serde_json::to_string(&with).expect("json");
+  assert_eq!(
+    json,
+    format!(
+      r#"{{"run":"1-2","repo":"r","affinity":"a","commit":"c","command":["true"],"fetch":[],"artifacts":{{"files":[{{"path":"target/debug/deps/bd_cli-0123","sha256":"{a}","size":7,"executable":true}},{{"path":"target/nextest/binaries-metadata.json","sha256":"{b}","size":3}}]}}}}"#,
+      a = "a".repeat(64),
+      b = "b".repeat(64)
+    )
+  );
+  assert_eq!(serde_json::from_str::<RunSpec>(&json).expect("parsed"), with);
+}
+
+/// `HaveObjects` and `PutObject` are requests of their own, `Objects` the reply of the first
+#[test]
+fn the_requests_of_the_objects_and_their_reply_have_a_tagged_json_shape() {
+  let sha = "c".repeat(64);
+  let have = Request::HaveObjects { sha256s: vec![sha.clone()] };
+  let json = serde_json::to_string(&have).expect("json");
+  assert_eq!(json, format!(r#"{{"request":"have_objects","sha256s":["{sha}"]}}"#));
+  assert_eq!(serde_json::from_str::<Request>(&json).expect("parsed"), have);
+  let put = Request::PutObject { sha256: sha.clone(), size: 9 };
+  let json = serde_json::to_string(&put).expect("json");
+  assert_eq!(json, format!(r#"{{"request":"put_object","sha256":"{sha}","size":9}}"#));
+  assert_eq!(serde_json::from_str::<Request>(&json).expect("parsed"), put);
+  let missing = Reply::Objects { missing: vec![sha.clone()] };
+  let json = serde_json::to_string(&missing).expect("json");
+  assert_eq!(json, format!(r#"{{"reply":"objects","missing":["{sha}"]}}"#));
+  assert_eq!(serde_json::from_str::<Reply>(&json).expect("parsed"), missing);
+}
+
+/// A set names each path once, inside the set and in its one form, each object by a SHA-256 and of at most
+/// `MAX_OBJECT` bytes, and at most `MAX_ARTIFACTS` files; its objects come once each
+#[test]
+fn an_artifact_set_names_inner_paths_once_and_its_objects_once_each() {
+  let set = ArtifactSet {
+    files: vec![artifact("a/b", 'a', 1), artifact("a-b", 'b', 2), artifact("a/c", 'a', 1)],
+  };
+  assert_eq!(set.problem(), None);
+  assert_eq!(set.objects(), vec!["a".repeat(64), "b".repeat(64)]);
+  assert_eq!(set.bytes(), 4);
+  let problem = |files: Vec<ArtifactFile>| ArtifactSet { files }.problem().unwrap_or_default();
+  for bad in ["", "/etc/passwd", "../a", "a/../b", "./a", "a//b", "a/", "a\\b"] {
+    assert!(problem(vec![artifact(bad, 'a', 1)]).contains("is not a relative path inside the set"), "{bad:?}");
+  }
+  assert_eq!(problem(vec![artifact("a", 'a', 1), artifact("a", 'b', 1)]), "the path a is in the set twice");
+  assert_eq!(
+    problem(vec![artifact("a", 'a', 1), artifact("a.b", 'a', 1), artifact("a/b", 'b', 1)]),
+    "the path a is a file and a directory of the set"
+  );
+  assert!(
+    problem(vec![ArtifactFile {
+      sha256: "A".repeat(64),
+      ..artifact("a", 'a', 1)
+    }])
+    .contains("is not a SHA-256")
+  );
+  assert!(problem(vec![artifact("a", 'a', MAX_OBJECT + 1)]).contains("more than the"));
+  let many = (0..=MAX_ARTIFACTS).map(|index| artifact(&format!("f{index}"), 'a', 1)).collect();
+  assert!(problem(many).contains("more than the 4096 of a set"));
 }

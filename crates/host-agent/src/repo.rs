@@ -80,15 +80,9 @@ impl Repository {
     }
   }
 
-  /// What the pools of the host hold on disk, as `brd lease disk --all` reports it (`pool_disk`), as the JSON of
-  /// `Reply::Disk`: the pools of this repository and of the home of the agent; `fresh` walks every slot again
-  pub(crate) fn disk(&self, fresh: bool) -> Result<serde_json::Value, Refusal> {
-    let report = self.disk_report(fresh, false)?;
-    serde_json::to_value(report).map_err(|error| Refusal::new(Code::AgentError, error.to_string()))
-  }
-
-  /// The disk report of every pool of the host; `cached`: from `disk/` alone, without a walk of a slot, as the
-  /// line of a relief names what holds the space
+  /// What the pools of the host hold on disk, as `brd lease disk --all` reports it (`pool_disk`): the pools of this
+  /// repository and of the home of the agent; `fresh` walks every slot again; `cached`: from `disk/` alone, without a
+  /// walk of a slot, as the line of a relief names what holds the space
   pub(crate) fn disk_report(&self, fresh: bool, cached: bool) -> Result<DiskReport, Refusal> {
     let params = DiskParams {
       repository: &self.dirs,

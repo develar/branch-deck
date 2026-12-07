@@ -10,6 +10,7 @@
 //! - `run`: a run, its follow, the requests of one reply, and the end of a run as `RunOutcome` or `RunFailure`
 //! - `choose`: a run to a set of hosts: the estimates of its members, their rank, and the next member after `busy`
 //! - `pack`, `base`: the thin pack of a run, and the base of the later packs
+//! - `artifacts`: the prebuilt files of a run, their hash, and the upload of the objects that the host lacks
 //! - `fetch`, `record`: the files that come back, and the record of a run that says which ones may come, its log and
 //!   its end
 //! - `wait`: the wait of a run in calls of at most `--max`, the state of the run as it changes, and its end
@@ -32,6 +33,7 @@
 //! Only on Unix, as the agent: the app bundles brd-host on macOS only (openspec/specs/cli/host/spec.md, "Non-goals")
 #![cfg(unix)]
 
+pub mod artifacts;
 mod base;
 pub mod choose;
 pub mod config;

@@ -180,6 +180,15 @@ impl Host {
     Refusal::new(error.code(), message)
   }
 
+  /// The refusal of a write of a byte stream that failed on `channel`: an agent that refuses the stream replies and
+  /// closes, and its reply says more than the failed write
+  pub(crate) async fn refusal_of_failed_write(&self, channel: &mut Channel, error: &LinkError) -> Refusal {
+    match self.recv(channel, self.timing.connect).await {
+      Ok(Reply::Refused { code, message }) => self.agent_refusal(&code, &message),
+      _ => self.link_refusal(error),
+    }
+  }
+
   /// The refusal for a reply that the protocol does not allow there
   pub(crate) fn unexpected(&self, reply: &Reply) -> Refusal {
     Refusal::new(Code::Link, format!("the agent on {} sent a reply out of turn: {reply:?}", self.alias()))

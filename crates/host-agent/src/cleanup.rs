@@ -1,5 +1,6 @@
 //! The hourly cleanup of `serve`: it ends each run that lost its supervisor, removes the `TMPDIR` of each run that ended
-//! from the RAM disk of the host (`ram_tmp`), finishes each forget that was cut short,
+//! from the RAM disk of the host (`ram_tmp`) and the files of its artifact set, and the staged objects that a stop of the
+//! agent left (`objects`), finishes each forget that was cut short,
 //! removes each run a day after its end and each forgotten run past the last `KEPT_FORGOTTEN` (a forget removes them
 //! too), each after its line in the history (`history`), and the months of the history past 90 days. It
 //! also keeps the repository list of the packs and the runs, from which the keeper of the host slots and
@@ -36,6 +37,16 @@ pub(crate) fn clean(home: &Home, now: SystemTime) -> Vec<String> {
     .filter_map(|run| run.path().file_name().and_then(|name| name.to_str()).map(str::to_owned))
     .collect();
   lines.extend(crate::ram_tmp::sweep(home, &|run| live.contains(run)));
+  // the files of the artifact set of a run that ended, whose supervisor did not live to remove them, and the staged
+  // objects of uploads that a stop of the agent cut
+  for run in runs.list().iter().filter(|run| matches!(run.exit(), Ok(Some(_)))) {
+    match crate::objects::remove_tree(run) {
+      Ok(true) => lines.push(format!("removed the files of the artifact set of the run {}, which ended", run.path().display())),
+      Ok(false) => {}
+      Err(error) => lines.push(format!("cannot remove the files of the artifact set of the run {}: {error}", run.path().display())),
+    }
+  }
+  lines.extend(crate::objects::Store::of(home).sweep_staging(now));
   // a forget that was cut short goes on from where it stopped, one that is done changes nothing, and one that goes on
   // in a request keeps its run till the next round
   for run in runs.list().iter().filter(|run| run.is_forgotten()) {

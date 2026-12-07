@@ -3,7 +3,8 @@
 //! (`Request::Estimate`, 3 s each, the feature read from the hello of the same connection), ranks the members that may
 //! take it, says its plan in one line, and runs it on the first of them.
 //!
-//! - **Eligible**: the first member, always; for a heavy run, only a member with its own measure of the command, so a
+//! - **Eligible**: for a run of an artifact set only a member whose agent has the feature `artifacts` on the system and
+//!   the processor of the client, the first one too; else the first member, always; for a heavy run, only a member with its own measure of the command, so a
 //!   new command, such as a script of a measurement, stays on the first member, and what a laptop may take is what ran
 //!   there once; for a run that is not heavy, every member that answered. Never a member that keeps no slot for the
 //!   runs of the repository (`Estimate::slots` 0), the first one neither: its agent would refuse the run with
@@ -53,6 +54,9 @@ pub enum Answer {
   Estimate(Estimate),
   /// Its agent predates estimates: no feature `estimate`
   Predates,
+  /// It cannot take a run of an artifact set: its agent predates them (`predates`), or it is of another system or
+  /// processor than the client (`platform`); not even the first member takes the run then
+  Unfit(Refusal),
   /// No estimate: no answer within 3 s, a refusal, or no host file
   Missing(String),
 }
@@ -69,15 +73,16 @@ impl Candidate {
   const fn estimate(&self) -> Option<&Estimate> {
     match &self.answer {
       Answer::Estimate(estimate) => Some(estimate),
-      Answer::Predates | Answer::Missing(_) => None,
+      Answer::Predates | Answer::Unfit(_) | Answer::Missing(_) => None,
     }
   }
 
   /// Whether the member at `position` of its set may take the run: the first always, a heavy run only a member with a
   /// measure of its command, a run that is not heavy every member that answered. A member that takes runs only at once
-  /// needs the start of `RunSpec::admit_now`, which an agent without estimates lacks
+  /// needs the start of `RunSpec::admit_now`, which an agent without estimates lacks. A member unfit for a run of an
+  /// artifact set takes none, the first one neither
   fn eligible(&self, position: usize, heavy: bool) -> bool {
-    !self.keeps_no_slot() && (position == 0 || self.estimate().is_some_and(|estimate| !heavy || estimate.expected_cores.is_some()))
+    !self.keeps_no_slot() && !matches!(self.answer, Answer::Unfit(_)) && (position == 0 || self.estimate().is_some_and(|estimate| !heavy || estimate.expected_cores.is_some()))
   }
 
   /// Whether the member told that it keeps no slot for the runs of the repository
@@ -160,6 +165,7 @@ pub fn plan_line(candidates: &[Candidate], heavy: bool, chosen: Option<usize>) -
         format!("{}, {runs}{busy}", start_text(estimate))
       }
       Answer::Predates => format!("no estimate: its agent predates them (`brd-host upgrade {}`)", candidate.alias),
+      Answer::Unfit(refusal) => format!("{}, so the run of an artifact set does not go there", refusal.message),
       Answer::Missing(why) => format!("no estimate: {why}"),
     };
     let separator = if position == 0 { " " } else { "; " };
@@ -190,12 +196,13 @@ impl Client<'_> {
   /// in one line, and the run goes into its queue as without the bound
   pub(crate) async fn check_queue(&self, host: &mut Host, ask: &EstimateAsk, max: Duration) -> Result<(), Refusal> {
     let alias = host.alias().to_owned();
-    let answer = timeout(ESTIMATE_WAIT, self.estimate_on(host, ask, std::slice::from_ref(&ask.repo)))
+    let answer = timeout(ESTIMATE_WAIT, self.estimate_on(host, ask, std::slice::from_ref(&ask.repo), false))
       .await
       .unwrap_or_else(|_| Answer::Missing(format!("no answer in {} s", ESTIMATE_WAIT.as_secs())));
     match answer {
       Answer::Estimate(estimate) if starts_later(&estimate, max) => Err(long_queue(&alias, &[(&alias, &estimate)], max)),
-      Answer::Estimate(_) => Ok(()),
+      // a run of one host refuses an unfit agent at its start
+      Answer::Estimate(_) | Answer::Unfit(_) => Ok(()),
       Answer::Predates => {
         (self.say)(&format!(
           "brd-host: --max-queue: the agent on {alias} predates estimates, so the run goes into its queue without the bound (`brd-host upgrade {alias}`)"
@@ -356,6 +363,13 @@ impl Client<'_> {
     // every member refused with `busy`: the refusal of the first member of the set, else of the first one tried
     let first_refused = refused.iter().position(|(position, _)| *position == 0).unwrap_or(0);
     if refused.is_empty() {
+      // no member fits a run of an artifact set: the refusal of the first member, `predates` or `platform`
+      if let Some(Answer::Unfit(refusal)) = candidates.first().map(|candidate| &candidate.answer) {
+        return before(Refusal::new(
+          refusal.code,
+          format!("no member of the set {} may take the run: {}", set.name, refusal.message),
+        ));
+      }
       return before(Refusal::new(Code::NoHost, format!("no member of the set {} may take the run", set.name)));
     }
     let (position, failure) = refused.swap_remove(first_refused);
@@ -407,7 +421,7 @@ impl Client<'_> {
       let answer = match self.host(&member.alias) {
         Ok(mut host) => {
           let repos = repos(host.file());
-          timeout(ESTIMATE_WAIT, self.estimate_on(&mut host, ask, &repos))
+          timeout(ESTIMATE_WAIT, self.estimate_on(&mut host, ask, &repos, request.artifacts.is_some()))
             .await
             .unwrap_or_else(|_| Answer::Missing(format!("no answer in {} s", ESTIMATE_WAIT.as_secs())))
         }
@@ -423,13 +437,18 @@ impl Client<'_> {
   }
 
   /// The estimate of `ask` on `host` in the first of `repos` that the host has, on one connection per repository whose
-  /// hello names the feature `estimate`: an agent without it would close the connection on the request
-  async fn estimate_on(&self, host: &mut Host, ask: &EstimateAsk, repos: &[String]) -> Answer {
+  /// hello names the feature `estimate`: an agent without it would close the connection on the request. For a run of an
+  /// artifact set (`artifacts`) an agent that cannot take it is unfit (`Artifacts::fits`)
+  async fn estimate_on(&self, host: &mut Host, ask: &EstimateAsk, repos: &[String], artifacts: bool) -> Answer {
     for (index, repo) in repos.iter().enumerate() {
       let (mut channel, agent) = match host.connect().await {
         Ok(connected) => connected,
         Err(refusal) => return Answer::Missing(refusal.message),
       };
+      if artifacts && let Err(refusal) = crate::artifacts::Artifacts::fits(host.alias(), &agent) {
+        channel.close().await;
+        return Answer::Unfit(refusal);
+      }
       if !agent.features.iter().any(|known| known == feature::ESTIMATE) {
         channel.close().await;
         return Answer::Predates;

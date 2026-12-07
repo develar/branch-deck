@@ -1,4 +1,4 @@
-use super::{DiskReport, PoolReport, SlotReport};
+use super::{DiskReport, ObjectsReport, PoolReport, SlotReport};
 use lease_pool::lease::SlotState;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -37,10 +37,29 @@ fn lines_name_the_slot_cache_source_age_and_elapsed_time() {
     orphans: Vec::new(),
     bytes: 512,
     ms: 17,
+    objects: None,
   };
 
   let lines = report.lines("This Mac");
 
   assert!(lines.iter().any(|line| line.starts_with("    idea-1: ") && line.ends_with("(cached, 2h ago)")), "{lines:?}");
   assert!(lines.iter().any(|line| line == "  measured in 17 ms"), "{lines:?}");
+  assert!(!lines.iter().any(|line| line.contains("artifact")), "no store, no line: {lines:?}");
+
+  let host = DiskReport {
+    objects: Some(ObjectsReport {
+      objects: 3,
+      bytes: 3 << 30,
+      max_bytes: 20 << 30,
+    }),
+    ..report
+  };
+  assert!(
+    host
+      .lines("studio")
+      .iter()
+      .any(|line| line == "  the objects of the artifact sets: 3.0 GiB in 3 object(s), at most 20.0 GiB (`branchdeck.hostObjectCacheMaxSize`)"),
+    "{:?}",
+    host.lines("studio")
+  );
 }
