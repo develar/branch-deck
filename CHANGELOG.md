@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.42.0](https://github.com/develar/branch-deck/compare/v1.41.0...v1.42.0) (2026-12-07)
+
+
+### Features
+
+* **patronus:** a profile chosen beside an open pull request starts through the API, Safe Push Without Review is offered at rows 8 to 10, and the merge closes that pull request ([0295f15](https://github.com/develar/branch-deck/commit/0295f1566164bc9e40b983108f086953760171a4))
+* **patronus:** another profile restarts the Safe Push running on the last commit, canceling it first, from Safe Push With Profile and brd safe-push --profile --cancel-running ([4a53f89](https://github.com/develar/branch-deck/commit/4a53f89903788be7682f19c892ffba0251cd1aa1))
+* **settings:** Escape saves the typing of a field, Safe Push When Approved offers the groups Patronus names, and its opt-in names them by Always for ([cf2121a](https://github.com/develar/branch-deck/commit/cf2121ac4fdae6cc74700bbddb7ceeec455d0b83))
+
+
+### Bug Fixes
+
+* **ci:** the layout reads of the branch-table benchmark are summed, and the helpers the lease tests copied are shared, so vp check and lint:cpd pass ([5e3cfec](https://github.com/develar/branch-deck/commit/5e3cfec7d2893a214f034981902afeb5505bb2c6))
+* **patronus:** a profile chosen in the popover of a Safe Push whose approvals are missing starts it without review, never swallowed by the mark of Safe Push When Approved ([ec785da](https://github.com/develar/branch-deck/commit/ec785da9a77f4de28a6ba06c94d122f65245fa93))
+* **symbols:** a Rust method call on a typed parameter or let needs the commit that adds the method to that type, also in another crate ([c66891b](https://github.com/develar/branch-deck/commit/c66891b45ee2a9ed2f19a43680d8c6721d984927))
+
 ## [1.41.0](https://github.com/develar/branch-deck/compare/v1.40.0...v1.41.0) (2026-12-07)
 
 
