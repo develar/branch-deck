@@ -77,7 +77,7 @@ fn a_group_is_yours_by_the_github_login_of_a_member_whose_approval_can_count() {
         member(Some("bob"), Some(ReviewerApprovalState::Reviewing)),
       ],
     ),
-    group("Air Plugin", Some(true), vec![member(Some("carol"), Some(ReviewerApprovalState::Approved))]),
+    group("Editor Core", Some(true), vec![member(Some("carol"), Some(ReviewerApprovalState::Approved))]),
     group("Bots", Some(false), vec![member(None, Some(ReviewerApprovalState::NotAdded))]),
     group("Authors", Some(false), vec![member(Some("user-name"), Some(ReviewerApprovalState::NotEligible))]),
   ];
@@ -87,7 +87,7 @@ fn a_group_is_yours_by_the_github_login_of_a_member_whose_approval_can_count() {
       Some("user-name"),
       [
         ("Design", false, Some(true)),
-        ("Air Plugin", true, Some(false)),
+        ("Editor Core", true, Some(false)),
         ("Bots", false, Some(false)),
         ("Authors", false, Some(false)),
       ],
@@ -96,12 +96,15 @@ fn a_group_is_yours_by_the_github_login_of_a_member_whose_approval_can_count() {
       Some("carol"),
       [
         ("Design", false, Some(false)),
-        ("Air Plugin", true, Some(true)),
+        ("Editor Core", true, Some(true)),
         ("Bots", false, Some(false)),
         ("Authors", false, Some(false)),
       ],
     ),
-    (None, [("Design", false, None), ("Air Plugin", true, None), ("Bots", false, None), ("Authors", false, None)]),
+    (
+      None,
+      [("Design", false, None), ("Editor Core", true, None), ("Bots", false, None), ("Authors", false, None)],
+    ),
   ];
   for (login, expected) in cases {
     assert_eq!(summary(&reviewer_groups(&answer, login)), expected, "{login:?}");
@@ -114,20 +117,20 @@ fn a_group_is_yours_by_the_github_login_of_a_member_whose_approval_can_count() {
 /// the approved groups, or by not being one of the missing ones
 #[test]
 fn a_group_without_the_evaluation_of_the_pull_request_is_approved_as_the_readiness_names_it() {
-  let groups = || vec![group("Design", None, Vec::new()), group("Air Plugin", None, Vec::new())];
+  let groups = || vec![group("Design", None, Vec::new()), group("Editor Core", None, Vec::new())];
   let approved = ReviewReadiness::Approved {
     groups: vec![ApprovedReviewGroup {
-      name: "Air Plugin".to_string(),
+      name: "Editor Core".to_string(),
       approved_by: Vec::new(),
     }],
   };
   assert_eq!(
     summary(&reviewer_groups(&readiness(groups(), missing_of(&["Design"])), None)),
-    [("Design", false, None), ("Air Plugin", true, None)]
+    [("Design", false, None), ("Editor Core", true, None)]
   );
   assert_eq!(
     summary(&reviewer_groups(&readiness(groups(), approved), None)),
-    [("Design", false, None), ("Air Plugin", true, None)]
+    [("Design", false, None), ("Editor Core", true, None)]
   );
 }
 

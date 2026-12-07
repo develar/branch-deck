@@ -156,7 +156,7 @@ impl PatronusService {
     }
   }
 
-  /// The robots of `ask` in the Space repository `repository` (e.g. `ultimate`), for the page: the user's, and those of
+  /// The robots of `ask` in the Space repository `repository` (e.g. `atlas`), for the page: the user's, and those of
   /// the pushed branches `ask.sources` whoever started them, started since `ask.since` or in the last `FULL_LIST_DAYS`
   /// days. A list of the full window fetched within `FULL_LIST_REUSE` (another window) answers again. The list names the
   /// merge profile of a robot where Patronus put it (`mergeProfile`). A list that failed fails the read:

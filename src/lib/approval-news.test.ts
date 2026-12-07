@@ -5,32 +5,32 @@ import { approvalNewsOf, describeApprovalNews } from "@/lib/approval-news"
 import type { News, Person } from "@/lib/bindings"
 import { stackReadinessKey } from "@/lib/whole-stack"
 
-const ilya: Person = { login: "ikorennoy", fullName: "Ilya Korennoy" }
-const anna: Person = { login: "aivanova", fullName: "Anna Ivanova" }
+const priya: Person = { login: "pshah", fullName: "Priya Shah" }
+const mei: Person = { login: "mchen", fullName: "Mei Chen" }
 
 function news(patch: Partial<ApprovalNews> = {}): ApprovalNews {
-  return { branchName: "wsm-skip-wa-2", pullRequest: 1078, approvers: [ilya], groups: ["IJPL Code Platform"], ...patch }
+  return { branchName: "fix-cache-warmup", pullRequest: 1078, approvers: [priya], groups: ["Code Insight"], ...patch }
 }
 
 describe("approval news", () => {
   it("takes the approvals of the session's news, each with its subject, and none of the robots'", () => {
     const told: News[] = [
       { id: 1, event: { kind: "robotMerged", robotId: "r1", closes: [], landed: [] } },
-      { id: 2, event: { kind: "approvalsArrived", subject: "auth", pullRequest: 7, approvers: [ilya], groups: ["IJPL Code Platform"] } },
+      { id: 2, event: { kind: "approvalsArrived", subject: "auth", pullRequest: 7, approvers: [priya], groups: ["Code Insight"] } },
     ]
-    expect(approvalNewsOf(told)).toEqual([{ branchName: "auth", pullRequest: 7, approvers: [ilya], groups: ["IJPL Code Platform"] }])
+    expect(approvalNewsOf(told)).toEqual([{ branchName: "auth", pullRequest: 7, approvers: [priya], groups: ["Code Insight"] }])
   })
 
   it("tells the approvals that made a waiting pull request ready, for the same tip", () => {
-    expect(describeApprovalNews(news())).toEqual({ title: "Ilya Korennoy approved wsm-skip-wa-2", description: "#1078 · IJPL Code Platform" })
+    expect(describeApprovalNews(news())).toEqual({ title: "Priya Shah approved fix-cache-warmup", description: "#1078 · Code Insight" })
     // GitHub's wait while Patronus can't judge the approvals: the login, no group
-    const waited = news({ approvers: [{ login: "ikorennoy", fullName: null }], groups: [] })
-    expect(describeApprovalNews(waited)).toEqual({ title: "ikorennoy approved wsm-skip-wa-2", description: "#1078" })
+    const waited = news({ approvers: [{ login: "pshah", fullName: null }], groups: [] })
+    expect(describeApprovalNews(waited)).toEqual({ title: "pshah approved fix-cache-warmup", description: "#1078" })
   })
 
   it("names every approver of the groups that waited, each once; a group approved before isn't news", () => {
-    const told = news({ branchName: "auth", approvers: [ilya, anna], groups: ["IJPL Code Platform", "Air Platform"] })
-    expect(describeApprovalNews(told)).toEqual({ title: "Ilya Korennoy and Anna Ivanova approved auth", description: "#1078 · IJPL Code Platform and Air Platform" })
+    const told = news({ branchName: "auth", approvers: [priya, mei], groups: ["Code Insight", "Editor Platform"] })
+    expect(describeApprovalNews(told)).toEqual({ title: "Priya Shah and Mei Chen approved auth", description: "#1078 · Code Insight and Editor Platform" })
   })
 
   it("says the code owners approved when Patronus needs no approval any more and names nobody", () => {
@@ -39,8 +39,8 @@ describe("approval news", () => {
 
   it("names the whole stack for the approvals of its pull request", () => {
     expect(describeApprovalNews(news({ branchName: stackReadinessKey("air") }))).toEqual({
-      title: "Ilya Korennoy approved the whole air stack",
-      description: "#1078 · IJPL Code Platform",
+      title: "Priya Shah approved the whole air stack",
+      description: "#1078 · Code Insight",
     })
   })
 })

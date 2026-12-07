@@ -140,7 +140,7 @@ export const MAX_COMPARE_BODY_LENGTH = 6000
 
 /**
  * The GitHub page that opens a pull request of `head` into `base` (branch names as the remote has them):
- * `https://github.com/JetBrains/ultimate/compare/master...develar/virtual/auth?expand=1`, the form already expanded,
+ * `https://github.com/Northwind/atlas/compare/master...develar/virtual/auth?expand=1`, the form already expanded,
  * with `fields` filled in
  */
 export function getCompareUrl(repository: GitHubRepository, base: string, head: string, fields: CompareFields = {}): string {

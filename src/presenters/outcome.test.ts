@@ -23,7 +23,7 @@ const ROBOT: PatronusRobot = {
   profile: null,
 }
 
-/** The plan of a Safe Push of auth that cancels `older`, pushes auth and starts with the profile Large Scale Change */
+/** The plan of a Safe Push of auth that cancels `older`, pushes auth and starts with the profile Broad Change */
 const PLAN: Plan = {
   intent: { kind: "land", subject: { kind: "branch", name: "auth" }, mode: "rebaseAutosquash", profile: { kind: "default" } },
   fingerprint: "f1",
@@ -33,7 +33,7 @@ const PLAN: Plan = {
     { kind: "push", branches: ["auth"], force: false },
     {
       kind: "startRobot",
-      route: { kind: "api", profile: { id: "lsc", name: "Large Scale Change", description: null, allowedPushModes: [], skipsReview: null } },
+      route: { kind: "api", profile: { id: "broad", name: "Broad Change", description: null, allowedPushModes: [], skipsReview: null } },
     },
   ],
   confirmations: [],
@@ -69,7 +69,7 @@ describe("presentLandOutcome", () => {
     expect(presentLandOutcome(outcome([DONE, DONE, DONE], { robot: ROBOT, notes }), PLAN.intent, "auth")).toEqual({
       kind: "started",
       title: "Safe Push started",
-      description: "auth → master · profile Large Scale Change. The fetch of origin/master failed, so the check used the last fetched origin/master: Could not resolve host",
+      description: "auth → master · profile Broad Change. The fetch of origin/master failed, so the check used the last fetched origin/master: Could not resolve host",
       robot: ROBOT,
     })
   })
@@ -158,19 +158,19 @@ describe("Safe Push When Approved", () => {
   }
 
   it("says the mark it made, and the groups an opt-in waits for that the user didn't name, which Always for names", () => {
-    expect(presentLandOutcome(marked({ groups: ["Air Plugin"], value: "IJPL, Air Plugin" }), PLAN.intent, "auth")).toEqual({
+    expect(presentLandOutcome(marked({ groups: ["Editor Core"], value: "IJPL, Editor Core" }), PLAN.intent, "auth")).toEqual({
       kind: "armed",
       title: "Safe Push When Approved",
       description: "Opened the pull request: the Safe Push of auth starts by itself once a new approval of its head arrives",
-      alwaysFor: { groups: ["Air Plugin"], value: "IJPL, Air Plugin" },
+      alwaysFor: { groups: ["Editor Core"], value: "IJPL, Editor Core" },
     })
     expect(presentLandOutcome(marked(null), PLAN.intent, "auth")).toMatchObject({ kind: "armed", alwaysFor: null })
-    expect(presentAlwaysFor(["Air Plugin"], "idea-1")).toEqual({
-      label: "Always for Air Plugin",
-      title: "Air Plugin starts Safe Push by itself",
-      description: "In idea-1, a Safe Push that waits only for Air Plugin marks its pull request and starts once approved (Settings → Landing)",
+    expect(presentAlwaysFor(["Editor Core"], "idea-1")).toEqual({
+      label: "Always for Editor Core",
+      title: "Editor Core starts Safe Push by itself",
+      description: "In idea-1, a Safe Push that waits only for Editor Core marks its pull request and starts once approved (Settings → Landing)",
     })
-    expect(presentAlwaysFor(["Air Plugin", "IJPL"], "idea-1").title).toBe("Air Plugin and IJPL start Safe Push by itself")
+    expect(presentAlwaysFor(["Editor Core", "IJPL"], "idea-1").title).toBe("Editor Core and IJPL start Safe Push by itself")
   })
 })
 

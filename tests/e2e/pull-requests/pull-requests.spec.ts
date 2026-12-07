@@ -38,7 +38,7 @@ const APPROVED = pullRequest("JIRA-456", 760, {
   title: "Fix the database connection pool",
   reviewDecision: "approved",
   checks: { state: "passing", passed: 4, failed: 0, pending: 0, failedNames: [] },
-  reviewers: [reviewer("alice", "approved"), reviewer("ij-platform", "requested")],
+  reviewers: [reviewer("alice", "approved"), reviewer("platform-team", "requested")],
 })
 const CHANGES_REQUESTED = pullRequest("ABC-123", 761, {
   reviewDecision: "changesRequested",
@@ -149,7 +149,7 @@ test.describe("Pull request chip", () => {
     await expect(popover.getByTestId("pull-request-title")).toHaveText("Fix the database connection pool")
     await expect(popover.getByTestId("pull-request-state")).toHaveText("Approved")
     await expect(popover.getByTestId("pull-request-checks")).toHaveText("All 4 passed")
-    await expect(popover.getByTestId("pull-request-reviewers")).toHaveText("alice approvedij-platform review requested")
+    await expect(popover.getByTestId("pull-request-reviewers")).toHaveText("alice approvedplatform-team review requested")
 
     await popover.getByRole("button", { name: "Open Pull Request" }).click()
     expect(await getOpenedUrls(page)).toEqual([APPROVED.url])

@@ -51,13 +51,13 @@ A stack parent is stored, not written into the subjects. The ref `refs/branch-de
 `child<TAB>parent` line per stacked branch, by branch name, next to the issue groups in
 `refs/branch-deck/issue-groups`. A branch whose commits declare no parent level takes its parent from this map. So
 `brd group` with the plan path `auth/login` writes the line `login<TAB>auth`, and a commit that needs a prefix gets the
-bare `(login)`. An issue branch and an issue group can now be stacked: `IJAI-4047<TAB>IJAI-3992` stacks the issue
-branch `IJAI-4047` with no prefix at all. A prefix with a parent level (`(auth/login)`) still declares the parent, as
+bare `(login)`. An issue branch and an issue group can now be stacked: `IJAI-9011<TAB>IJAI-9009` stacks the issue
+branch `IJAI-9011` with no prefix at all. A prefix with a parent level (`(auth/login)`) still declares the parent, as
 before.
 
 The cause is the cost of a stack today. Stacking is the main reason why a regroup rewrites history: every commit of a
 stacked branch gets `(parent/leaf)`, and every restack rewrites them again. In one monorepo checkout, stacking the
-issue branch `IJAI-4047` onto `IJAI-3992` rewrote 37 subjects. That moved the shared `master`, changed the hashes that
+issue branch `IJAI-9011` onto `IJAI-9009` rewrote 37 subjects. That moved the shared `master`, changed the hashes that
 a peer session had landed, and needed a handshake with that session. With the stored parent, the same regroup moves
 only the stack parents ref.
 

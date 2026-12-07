@@ -1,7 +1,7 @@
 //! The app's own sign-in, as the `youtrack` CLI signs in (`youtrack instance login`): OAuth 2.0 with PKCE through the
 //! Hub of the YouTrack, by Hub's public client `localhost-auth`, the browser answering to a listener on
 //! `127.0.0.1:<free port>`. With `access_type=offline` Hub adds a refresh token: the access token lasts an hour and is
-//! renewed silently, the refresh token as long as the Hub keeps it (90 days on hub.jetbrains.com, 2026-10).
+//! renewed silently, the refresh token as long as the Hub keeps it (90 days on hub.example.com, 2026-10).
 
 use crate::client::{ErrorBody, REQUEST_TIMEOUT, YouTrackClient, YouTrackError, classify_failure, request_error};
 use crate::url::{api_url, check_url, url_of};

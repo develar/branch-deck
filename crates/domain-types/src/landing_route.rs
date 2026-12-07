@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 pub const LANDING_CONFIG_KEY: &str = "branchdeck.landing";
 
 /// The code-owner groups whose approval starts a Safe Push by itself (Safe Push When Approved), comma-separated as the
-/// user names them ("Air Plugin, Air Plugin Release Team"); unset or empty: none
+/// user names them ("Editor Core, Editor Release Team"); unset or empty: none
 pub const AUTO_SAFE_PUSH_GROUPS_CONFIG_KEY: &str = "branchdeck.autoSafePushGroups";
 
 /// The groups of a value of `branchdeck.autoSafePushGroups`, trimmed, the empty ones left out

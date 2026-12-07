@@ -23,7 +23,7 @@ fn the_grammar_finds_paths_names_flags_and_calls() {
     "./tools/bt.cmd",
     "../shared/config",
     "~/projects/app",
-    "//plugins/air/...",
+    "//plugins/editor/...",
     "src/lib/commit.ts",
     "Foo.generated.kt",
     "intellij.air.backend.tests",

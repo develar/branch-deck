@@ -13,9 +13,9 @@ default checks in its place; the profile the last robot ran with is no choice.
   [@test] tests/e2e/patronus/patronus-actions.spec.ts (`should start a Safe Push from the pull request with a /patronus merge comment`)
 
 #### Scenario: A branch whose own profile is another one
-- **GIVEN** the own profile of the branch is Large Scale Change
+- **GIVEN** the own profile of the branch is Broad Change
 - **WHEN** the popover of its start by a comment opens
-- **THEN** it says "A comment runs the default checks: it can't choose Large Scale Change."
+- **THEN** it says "A comment runs the default checks: it can't choose Broad Change."
 
 #### Scenario: A profile chosen anyway
 - **GIVEN** a branch starts by a comment on #7

@@ -2,7 +2,7 @@
 
 ## Why
 
-The monorepo moves to GitHub: `origin` becomes `https://github.com/JetBrains/ultimate.git`. Branch Deck took Patronus
+The monorepo moves to GitHub: `origin` becomes `https://github.com/Northwind/atlas.git`. Branch Deck took Patronus
 only for an `origin` on Space, so `brd land` went the pull-request route and `brd safe-push` refused `not_on_space`.
 Patronus finds a repository by its URL now, on Space and on GitHub (`repository` of its requests), and it reads the
 branch of a robot from GitHub.

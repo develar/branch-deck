@@ -108,7 +108,7 @@ fn member(login: Option<&str>, available: bool, rotated: bool) -> GroupMember {
 #[test]
 fn one_available_reviewer_of_each_owner_group_never_the_author() {
   let air = OwnerGroup {
-    name: "Air Plugin".to_owned(),
+    name: "Editor Core".to_owned(),
     // the reviewers of the group come before its members
     reviewers: vec![
       member(Some("me"), true, false),
@@ -119,7 +119,7 @@ fn one_available_reviewer_of_each_owner_group_never_the_author() {
     members: vec![member(Some("mike"), true, false)],
   };
   let platform = OwnerGroup {
-    name: "IJPL Code Platform".to_owned(),
+    name: "Code Insight".to_owned(),
     reviewers: Vec::new(),
     members: vec![member(None, true, false), member(Some("paul"), true, false)],
   };

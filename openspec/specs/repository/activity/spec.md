@@ -295,7 +295,7 @@ Patronus".
 
 #### Scenario: A robot started
 - **WHEN** a start started a robot
-- **THEN** the entry says "Safe Push started" / "auth → master · profile Large Scale Change", or the comment Patronus
+- **THEN** the entry says "Safe Push started" / "auth → master · profile Broad Change", or the comment Patronus
   accepted
 - **AND** it has "Open in Patronus"
   [@test] src/presenters/activity.test.ts (`says the robot a start started in the words of its toast, and the comment Patronus accepted`)
@@ -336,7 +336,7 @@ MUST be an entry of kind `review`, with "Open Pull Request".
 
 #### Scenario: An approval arrives with a poll
 - **WHEN** an approval of the user's pull request made a branch ready
-- **THEN** the entry says "Ilya Korennoy approved auth" / "#1078 · IJPL Code Platform", kind `review`, with "Open
+- **THEN** the entry says "Priya Shah approved auth" / "#1078 · Code Insight", kind `review`, with "Open
   Pull Request"
   [@test] tests/e2e/next-step/next-step.spec.ts (`should tell the approval that arrives with a poll, with Safe Push of the branch first`)
 

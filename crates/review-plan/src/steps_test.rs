@@ -140,8 +140,8 @@ fn a_commit_is_titled_by_its_subject_without_the_issue_key_of_the_brief_in_the_c
   assert_eq!(commit_title("IJAI-1", Some("IJAI-1")).to_string(), "IJAI-1");
   // of the keys a subject starts with, the issue of the brief goes, the others stay
   assert_eq!(
-    commit_title("IJAI-1184 IJAI-5640 Air records the links", Some("IJAI-5640")).to_string(),
-    "IJAI-1184 Air records the links"
+    commit_title("IJAI-9001 IJAI-9027 Air records the links", Some("IJAI-9027")).to_string(),
+    "IJAI-9001 Air records the links"
   );
   assert_eq!(commit_title("the open asks", None).to_string(), "the open asks");
   // the conventional prefix stands apart, with its colon, which the page sets dimmed in the code font; of a prefix alone,
@@ -992,19 +992,19 @@ fn the_issue_is_one_key_half_the_commits_name_and_none_contradicts() {
   assert_eq!(shared_issue(["IJAI-1 a", "b", "c"].into_iter()), None);
   // a subject that starts with two keys names both: the key every one names is the issue
   assert_eq!(
-    shared_issue(["IJAI-5640 a", "IJAI-1184 IJAI-5640 b", "IJAI-5640 c"].into_iter()).as_deref(),
-    Some("IJAI-5640")
+    shared_issue(["IJAI-9027 a", "IJAI-9001 IJAI-9027 b", "IJAI-9027 c"].into_iter()).as_deref(),
+    Some("IJAI-9027")
   );
 }
 
 #[test]
 fn a_file_of_prose_is_a_spec_a_decision_a_guide_or_a_doc_by_its_place() {
-  assert_eq!(contract_kind("plugins/air/spec/frame/window.spec.md"), Some(ContractKind::Spec));
+  assert_eq!(contract_kind("plugins/editor/spec/frame/window.spec.md"), Some(ContractKind::Spec));
   assert_eq!(contract_kind("spec/branch/review-tour.md"), Some(ContractKind::Spec));
   assert_eq!(contract_kind("docs/decisions/0001-layout.md"), Some(ContractKind::Decision));
   assert_eq!(contract_kind("community/.ai/guide.md"), Some(ContractKind::Guide));
   assert_eq!(contract_kind("AGENTS.md"), Some(ContractKind::Guide));
-  assert_eq!(contract_kind("plugins/air/docs/flows/flow-restart.txt"), Some(ContractKind::Doc));
+  assert_eq!(contract_kind("plugins/editor/docs/flows/flow-restart.txt"), Some(ContractKind::Doc));
   assert_eq!(contract_kind("spec/a.spec.ts"), None);
   assert_eq!(contract_kind("src/notes.md"), None);
 }
@@ -1037,7 +1037,7 @@ fn a_new_spec_counts_its_requirements_in_either_format() {
     "- A note.",
   ];
   assert_eq!(
-    new_spec("plugins/air/spec/window.spec.md", &plain),
+    new_spec("plugins/editor/spec/window.spec.md", &plain),
     NewSpec {
       description: Some("The window.".to_string()),
       rules: 2
@@ -1077,7 +1077,7 @@ fn a_new_spec_counts_its_requirements_in_either_format() {
 }
 
 /// A `[@test]` line names its test file by the rule of its spec's format: an IntelliJ spec's path from its directory
-/// (`../../src/A.kt` of `plugins/air/spec/actions/a.spec.md` is `plugins/air/src/A.kt`), an OpenSpec spec's and a doc's
+/// (`../../src/A.kt` of `plugins/editor/spec/actions/a.spec.md` is `plugins/editor/src/A.kt`), an OpenSpec spec's and a doc's
 /// from the root unless it starts `./` or `../`; a bullet's link and one in brackets are links too
 #[test]
 fn a_test_line_names_its_file_by_the_rule_of_its_format() {
@@ -1087,8 +1087,8 @@ fn a_test_line_names_its_file_by_the_rule_of_its_format() {
     "- [@test](../../src/SortTest.kt)",
   ];
   assert_eq!(
-    proven_by("plugins/air/spec/actions/agents-page.spec.md", &air),
-    ["plugins/air/src/AgentsPageTest.kt", "plugins/air/src/SortTest.kt"]
+    proven_by("plugins/editor/spec/actions/agents-page.spec.md", &air),
+    ["plugins/editor/src/AgentsPageTest.kt", "plugins/editor/src/SortTest.kt"]
   );
   let openspec = ["#### Scenario: Open", "- **THEN** it opens", "  [@test] crates/window/src/open_test.rs (`opens`)"];
   assert_eq!(proven_by("openspec/specs/review/window/spec.md", &openspec), ["crates/window/src/open_test.rs"]);

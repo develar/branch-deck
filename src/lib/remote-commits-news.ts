@@ -27,7 +27,7 @@ export function remoteCommitsNewsOf(news: readonly News[]): RemoteCommitsNews[] 
 }
 
 /**
- * The words of the toast: "Lev Leontev pushed 1 commit to bazel-dev-target-launch-v3", "Your branch doesn't have it: a
+ * The words of the toast: "Lena Park pushed 1 commit to dev-target-launch-v3", "Your branch doesn't have it: a
  * push drops it."
  */
 export function describeRemoteCommitsNews(news: RemoteCommitsNews): { title: string; description: string } {

@@ -12,9 +12,9 @@ describe("getBranchSummary", () => {
   })
 
   it("leaves out the issue key the row shows already, at which Rust split the title", () => {
-    const title = "IJPL-258254 Completion re-points a stale injected original"
-    const lead = { key: "IJPL-258254", text: "Completion re-points a stale injected original" }
-    expect(getBranchSummary("", title, "IJPL-258254", lead)).toEqual({ prefix: null, text: "Completion re-points a stale injected original" })
+    const title = "IJPL-900007 Lookup re-points a stale cached original entry"
+    const lead = { key: "IJPL-900007", text: "Lookup re-points a stale cached original entry" }
+    expect(getBranchSummary("", title, "IJPL-900007", lead)).toEqual({ prefix: null, text: "Lookup re-points a stale cached original entry" })
     // a key the row doesn't show stays, and so does a title that starts with another key
     expect(getBranchSummary("", title, null, lead)?.text).toBe(title)
     expect(getBranchSummary("", "IJPL-1 Fix the cache", "IJPL-2", { key: "IJPL-1", text: "Fix the cache" })?.text).toBe("IJPL-1 Fix the cache")

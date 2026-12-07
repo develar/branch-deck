@@ -169,7 +169,7 @@ describe("the map of a review", () => {
   })
 
   it("names a spec by its file", () => {
-    expect([specName("plugins/air/spec/session-view/transcript-media-playback.spec.md"), specName("docs/guide_notes.md")]).toEqual(["Transcript Media Playback", "Guide Notes"])
+    expect([specName("plugins/editor/spec/session-view/transcript-media-playback.spec.md"), specName("docs/guide_notes.md")]).toEqual(["Transcript Media Playback", "Guide Notes"])
   })
 
   it("names a spec of OpenSpec by its capability, a main spec and the delta of a change alike", () => {

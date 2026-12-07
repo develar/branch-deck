@@ -14,19 +14,19 @@ fn a_subject_awaits_approvals_while_patronus_misses_them_or_github_waits_for_a_r
   let unknown = ReviewReadiness::Unknown {
     reason: UnknownReadinessReason::ApprovalsNotEvaluated,
   };
-  let requested = ask("t1", vec![reviewer("ikorennoy", ReviewerState::Requested, true)]);
-  let nobody = ask("t1", vec![reviewer("ikorennoy", ReviewerState::Approved, false)]);
+  let requested = ask("t1", vec![reviewer("pshah", ReviewerState::Requested, true)]);
+  let nobody = ask("t1", vec![reviewer("pshah", ReviewerState::Approved, false)]);
   let awaits = |last: &ReviewReadinessBranch, readiness: &ReviewReadiness, now: &ReviewReadinessBranch| awaits_approval(Answered { ask: last, readiness }, now);
-  assert!(awaits(&nobody, &waiting(&["IJPL Code Platform"]), &nobody));
+  assert!(awaits(&nobody, &waiting(&["Code Insight"]), &nobody));
   assert!(awaits(&requested, &unknown, &requested));
   assert!(!awaits(&nobody, &unknown, &nobody), "GitHub waits for nobody");
   assert!(!awaits(&nobody, &ReviewReadiness::NotRequired, &nobody));
-  assert!(!awaits(&nobody, &waiting(&["IJPL Code Platform"]), &ask("t2", Vec::new())), "another tip");
+  assert!(!awaits(&nobody, &waiting(&["Code Insight"]), &ask("t2", Vec::new())), "another tip");
   let api = ReviewReadinessBranch {
     start: ReviewStart::Rest,
     ..nobody
   };
-  assert!(!awaits(&api, &waiting(&["IJPL Code Platform"]), &api), "a start through the API counts no approval");
+  assert!(!awaits(&api, &waiting(&["Code Insight"]), &api), "a start through the API counts no approval");
 }
 
 /// Of the subjects a window shows, the session asks the readiness only of those whose next step waits for it (past rows

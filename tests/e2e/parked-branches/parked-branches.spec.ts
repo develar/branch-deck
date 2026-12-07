@@ -54,7 +54,7 @@ async function parkWithForm(page: Page, open: () => Promise<void>, note: string)
 /** The address of a note, which its link opens */
 const REVIEW_URL = "https://example.com/review/1"
 /** A note longer than the row is wide, its address at the start, in brackets */
-const LONG_NOTE = `later (${REVIEW_URL}): the fix of the build wrappers waits for the better one of the Bazel team, which drops the variables of the shell before the build starts`
+const LONG_NOTE = `later (${REVIEW_URL}): the fix of the build wrappers waits for the better one of the build team, which drops the variables of the shell before the build starts`
 
 /** A click on `link` opens the review in the browser, once more than before */
 async function expectOpensReview(page: Page, link: Locator): Promise<void> {

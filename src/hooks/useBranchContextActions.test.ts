@@ -540,15 +540,12 @@ describe("the order of the branch menu", () => {
     setBranches(synced("auth", null, unpushed))
     const own = { code: "step" } as const
     setNextSteps({
-      auth: testStep(
-        { kind: "createPullRequest", groups: [missingGroup("IJPL Code Platform")], stack: null, repository: true },
-        { safePush: own, withoutReview: { blocker: null } },
-      ),
+      auth: testStep({ kind: "createPullRequest", groups: [missingGroup("Code Insight")], stack: null, repository: true }, { safePush: own, withoutReview: { blocker: null } }),
     })
     const blocker = { code: "step", blocker: own } as const
     setBranchActions("auth", disabled("safe-push", blocker), disabled("safe-push-with-profile", blocker), ...enabled("safe-push-without-review"))
     expect(itemOf("auth", "patronus")?.children?.map(item => item.id)).toEqual(["safe-push-with-profile", "safe-push-without-review", "dry-run", "check-approvals"])
-    expect(itemOf("auth", "safe-push-with-profile")).toMatchObject({ disabled: true, description: "Code owners must approve in a pull request: IJPL Code Platform" })
+    expect(itemOf("auth", "safe-push-with-profile")).toMatchObject({ disabled: true, description: "Code owners must approve in a pull request: Code Insight" })
     expect(itemOf("auth", "safe-push-without-review")?.disabled).not.toBe(true)
   })
 

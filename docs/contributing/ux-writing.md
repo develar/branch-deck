@@ -25,7 +25,7 @@ sticky and logged, others vanished after 5 s. The user read a toast, then could 
   feature-auth", "Updated master: rebased 2 commits onto origin/master", "Safe Push started", "auth merged into master".
 - **Never "Success" or "Error" as a title**: the icon already says it.
 - **The description is the detail**: what the push did ("1 commit · created the remote branch", "1 commit · dropped 2
-  remote commits"), what a robot tests ("air-session-runtime → master · profile Large Scale Change"), the amended commit.
+  remote commits"), what a robot tests ("air-session-runtime → master · profile Broad Change"), the amended commit.
   It never repeats the title. A description longer than 4 lines shows 4 with "Show More" (`ClampedToastDescription` of
   `src/components/ui/toast.tsx`), so the words of a remote never push the title and the close button out of the window.
 - **No "branch: Title Case" prefixes** ("feature-auth: Changes Amended"): the branch is part of the sentence ("Unapplied
@@ -169,7 +169,7 @@ indicator could cancel a robot but not restart it.
   there, from the builder of the object: an issue key is a link to the tracker, "Safe Push" of a robot opens it in
   Patronus, "#12" its pull request, "Blocked by auth" offers "Show auth", "…or Restart Safe Push" the restart. A
   tooltip holds no link (the local `Tooltip` is not hoverable): a hover that names one is a popover
-  (`LandingNodeHover`). The node of a branch once said "Safe Push failed on IJAI-4184 as it is: fix it or restart it"
+  (`LandingNodeHover`). The node of a branch once said "Safe Push failed on IJAI-9017 as it is: fix it or restart it"
   in a tooltip, nothing of it clickable. A text inside a button (the toggle of an island header) is no place for a
   link: the button that opens its object stands beside it.
 - **An action runs once**: while it runs ([Running Operations](../design/operations.md)), its item is running on every
@@ -204,8 +204,8 @@ indicator could cancel a robot but not restart it.
   it, and no "Push Branch" of their own; the menu keeps the push, so it stays reachable. One name per action: the first push
   is "Push Branch (3)" like every other, its description says that it creates the remote branch.
 - **Never offer an action whose failure is known**: disable it with the reason; a wait is a state, which the status
-  says. "Safe Push" of a branch whose code owner is still asked is disabled with "Waits for the approval of IJPL
-  Code Platform: Ilya Korennoy is requested on #1078", and the row shows the wait, not the doomed action
+  says. "Safe Push" of a branch whose code owner is still asked is disabled with "Waits for the approval of Code
+  Insight: Priya Shah is requested on #1078", and the row shows the wait, not the doomed action
   ([Next Step](../../openspec/specs/branch/next-step/spec.md)). One model of an object decides its next step
   (`domain_policy::next_step`, worded by `presentNextStep`), every surface renders it.
 - **Status says, Actions do**: a status answers where the work stands and whose move it is, and changes by itself (the
@@ -240,7 +240,7 @@ indicator could cancel a robot but not restart it.
 - **A column of steps says it short**: the Safe Push slot of a row and of an island header and the landing overview
   show a step in a column as wide as its widest step, so a step there has a `compactLabel` where its name holds a
   name or a target the place or the hover already says: "Retarget #7" (the menu "Retarget #7 to master"), "Awaiting
-  Review" ("Awaiting Ilya Korennoy" in the hover, the notice and the menus), "Create Pull Request…" in the header of
+  Review" ("Awaiting Priya Shah" in the hover, the notice and the menus), "Create Pull Request…" in the header of
   the whole stack ("Create Pull Request of the Stack…" elsewhere). It starts with the words of the name, so the name
   stays one. A step that runs keeps the width it had at rest: its push the spinner and "45%" as the compact push of the
   row, "Pushing 45%" and the branches it pushes in its name and hover; a robot's time "47m · ~58m", "about 58 min

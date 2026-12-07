@@ -15,9 +15,9 @@ function text(content: string): TextSegment {
 
 describe("links of text", () => {
   it("links a web address as written, without the punctuation of the sentence after it", () => {
-    expect(parseTextSegments("Bazel team prepares a better fix (https://jetbrains.team/p/ij/reviews/1)", [])).toEqual([
-      text("Bazel team prepares a better fix ("),
-      link("https://jetbrains.team/p/ij/reviews/1"),
+    expect(parseTextSegments("The build team prepares a better fix (https://space.example.com/p/proj/reviews/1)", [])).toEqual([
+      text("The build team prepares a better fix ("),
+      link("https://space.example.com/p/proj/reviews/1"),
       text(")"),
     ])
     expect(parseTextSegments("see http://example.com/a?b=1#c.", [])).toEqual([text("see "), link("http://example.com/a?b=1#c"), text(".")])

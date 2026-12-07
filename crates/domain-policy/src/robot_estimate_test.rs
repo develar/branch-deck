@@ -25,10 +25,10 @@ fn with_profile(robot: PatronusRobot, profile: &PatronusRobotProfile) -> Patronu
   }
 }
 
-fn lsc() -> PatronusRobotProfile {
+fn broad() -> PatronusRobotProfile {
   PatronusRobotProfile {
-    id: Some("lsc".to_string()),
-    name: Some("Large Scale Change".to_string()),
+    id: Some("broad".to_string()),
+    name: Some("Broad Change".to_string()),
     skips_review: None,
   }
 }
@@ -132,18 +132,18 @@ fn takes_the_robots_of_the_same_merge_profile_once_three_of_them_finished_and_th
     with_profile(finished("d1", 30), &no_profile()),
     with_profile(finished("d2", 40), &no_profile()),
     with_profile(finished("d3", 45), &no_profile()),
-    with_profile(finished("l1", 100), &lsc()),
-    with_profile(finished("l2", 110), &lsc()),
-    with_profile(finished("l3", 120), &lsc()),
+    with_profile(finished("l1", 100), &broad()),
+    with_profile(finished("l2", 110), &broad()),
+    with_profile(finished("l3", 120), &broad()),
     finished("u1", 60),
   ]);
   let of_profile = |profile: &PatronusRobotProfile| estimate(&with_profile(running(), profile), &robots);
   let lsc_basis = EstimateBasis::Profile {
-    id: Some("lsc".to_string()),
-    name: Some("Large Scale Change".to_string()),
+    id: Some("broad".to_string()),
+    name: Some("Broad Change".to_string()),
   };
   assert_eq!(
-    of_profile(&lsc()),
+    of_profile(&broad()),
     Some(RobotEstimate {
       seconds: 110 * 60,
       basis: lsc_basis
@@ -164,13 +164,13 @@ fn takes_the_robots_of_the_same_merge_profile_once_three_of_them_finished_and_th
 #[test]
 fn falls_back_to_the_push_mode_roughly_while_the_profile_is_not_known_or_too_few_of_its_robots_finished() {
   let robots = samples(&[
-    with_profile(finished("l1", 100), &lsc()),
-    with_profile(finished("l2", 110), &lsc()),
+    with_profile(finished("l1", 100), &broad()),
+    with_profile(finished("l2", 110), &broad()),
     finished("m1", 30),
     finished("m2", 40),
   ]);
   assert_eq!(estimate(&running(), &robots), Some(rough(70)));
-  assert_eq!(estimate(&with_profile(running(), &lsc()), &robots), Some(rough(70)));
+  assert_eq!(estimate(&with_profile(running(), &broad()), &robots), Some(rough(70)));
 }
 
 /// A robot both listed (no profile named) and in the history (with its profile) counts once, as the history knows it
@@ -180,16 +180,16 @@ fn takes_the_sample_that_knows_the_profile_of_a_robot_both_listed_and_in_the_his
   let history: Vec<FinishedRobot> = listed
     .iter()
     .map(|sample| FinishedRobot {
-      profile: SampleProfile::Id("lsc".to_string()),
+      profile: SampleProfile::Id("broad".to_string()),
       ..sample.clone()
     })
     .collect();
-  let basis = estimate(&with_profile(running(), &lsc()), listed.iter().chain(&history)).map(|estimate| estimate.basis);
+  let basis = estimate(&with_profile(running(), &broad()), listed.iter().chain(&history)).map(|estimate| estimate.basis);
   assert_eq!(
     basis,
     Some(EstimateBasis::Profile {
-      id: Some("lsc".to_string()),
-      name: Some("Large Scale Change".to_string()),
+      id: Some("broad".to_string()),
+      name: Some("Broad Change".to_string()),
     })
   );
 }
@@ -224,10 +224,10 @@ fn learns_the_finished_robots_of_an_answer_never_a_running_one_and_a_profile_an_
     history.iter().map(|it| (it.id.as_str(), it.profile.clone())).collect::<Vec<_>>(),
     [("r1", SampleProfile::Unknown)]
   );
-  assert!(learn(&mut history, &samples(&[with_profile(finished("r1", 50), &lsc())])));
-  assert_eq!(history[0].profile, SampleProfile::Id("lsc".to_string()));
+  assert!(learn(&mut history, &samples(&[with_profile(finished("r1", 50), &broad())])));
+  assert_eq!(history[0].profile, SampleProfile::Id("broad".to_string()));
   assert!(!learn(&mut history, &samples(&[finished("r1", 50)])), "a list that names no profile keeps the one known");
-  assert_eq!(history[0].profile, SampleProfile::Id("lsc".to_string()));
+  assert_eq!(history[0].profile, SampleProfile::Id("broad".to_string()));
 
   let mut without = Vec::new();
   learn(&mut without, &samples(&[with_profile(finished("r2", 50), &no_profile())]));

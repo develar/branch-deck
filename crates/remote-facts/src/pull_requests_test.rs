@@ -26,7 +26,7 @@ const FIXTURE: &str = r#"{
     {
       "number": 760,
       "title": "Add login flow",
-      "url": "https://github.com/JetBrains/ultimate/pull/760",
+      "url": "https://github.com/Northwind/atlas/pull/760",
       "state": "OPEN",
       "isDraft": false,
       "reviewDecision": "APPROVED",
@@ -34,7 +34,7 @@ const FIXTURE: &str = r#"{
       "headRefOid": "1111111111111111111111111111111111111111",
       "baseRefName": "master",
       "author": {"login": "develar"},
-      "headRepositoryOwner": {"id": "MDEyOk9yZ2FuaXphdGlvbjg3ODQzNw==", "login": "JetBrains"},
+      "headRepositoryOwner": {"id": "MDEyOk9yZ2FuaXphdGlvbjg3ODQzNw==", "login": "Northwind"},
       "isCrossRepository": false,
       "updatedAt": "2026-10-14T09:30:00Z",
       "commits": {"nodes": [{"commit": {"statusCheckRollup": {"contexts": {"nodes": [
@@ -52,26 +52,26 @@ const FIXTURE: &str = r#"{
       "reviewRequests": {"nodes": [
         {"requestedReviewer": {"__typename": "User", "login": "bob"}},
         {"requestedReviewer": {"__typename": "User", "login": "dave"}},
-        {"requestedReviewer": {"__typename": "Team", "name": "IJ Platform", "slug": "ij-platform"}}
+        {"requestedReviewer": {"__typename": "Team", "name": "Platform Team", "slug": "platform-team"}}
       ]}
     },
     {
       "number": 700,
       "title": "Old attempt at auth",
-      "url": "https://github.com/JetBrains/ultimate/pull/700",
+      "url": "https://github.com/Northwind/atlas/pull/700",
       "state": "CLOSED",
       "isDraft": false,
       "reviewDecision": "",
       "headRefName": "develar/virtual/auth",
       "headRefOid": "2222222222222222222222222222222222222222",
-      "headRepositoryOwner": {"login": "JetBrains"},
+      "headRepositoryOwner": {"login": "Northwind"},
       "isCrossRepository": false,
       "updatedAt": "2026-10-15T09:30:00Z"
     },
     {
       "number": 701,
       "title": "Fork of the same branch name",
-      "url": "https://github.com/JetBrains/ultimate/pull/701",
+      "url": "https://github.com/Northwind/atlas/pull/701",
       "state": "OPEN",
       "isDraft": false,
       "reviewDecision": null,
@@ -84,13 +84,13 @@ const FIXTURE: &str = r#"{
     {
       "number": 702,
       "title": "Draft without checks",
-      "url": "https://github.com/JetBrains/ultimate/pull/702",
+      "url": "https://github.com/Northwind/atlas/pull/702",
       "state": "OPEN",
       "isDraft": true,
       "reviewDecision": "REVIEW_REQUIRED",
       "headRefName": "develar/virtual/draft-work",
       "headRefOid": "4444444444444444444444444444444444444444",
-      "headRepositoryOwner": {"login": "jetbrains"},
+      "headRepositoryOwner": {"login": "northwind"},
       "isCrossRepository": false,
       "updatedAt": "2026-10-13T08:00:00Z",
       "commits": {"nodes": [{"commit": {"statusCheckRollup": null}}]},
@@ -100,26 +100,26 @@ const FIXTURE: &str = r#"{
     {
       "number": 650,
       "title": "Not a virtual branch",
-      "url": "https://github.com/JetBrains/ultimate/pull/650",
+      "url": "https://github.com/Northwind/atlas/pull/650",
       "state": "MERGED",
       "isDraft": false,
       "reviewDecision": "APPROVED",
       "headRefName": "develar/manual-branch",
       "headRefOid": "5555555555555555555555555555555555555555",
-      "headRepositoryOwner": {"login": "JetBrains"},
+      "headRepositoryOwner": {"login": "Northwind"},
       "isCrossRepository": false,
       "updatedAt": "2026-10-01T08:00:00Z"
     },
     {
       "number": 640,
       "title": "Merged, then closed again",
-      "url": "https://github.com/JetBrains/ultimate/pull/640",
+      "url": "https://github.com/Northwind/atlas/pull/640",
       "state": "MERGED",
       "isDraft": false,
       "reviewDecision": "APPROVED",
       "headRefName": "develar/virtual/done",
       "headRefOid": "6666666666666666666666666666666666666666",
-      "headRepositoryOwner": {"login": "JetBrains"},
+      "headRepositoryOwner": {"login": "Northwind"},
       "isCrossRepository": false,
       "updatedAt": "2026-10-01T08:00:00Z",
       "commits": {"nodes": [{"commit": {"statusCheckRollup": {"contexts": {"nodes": [
@@ -129,13 +129,13 @@ const FIXTURE: &str = r#"{
     {
       "number": 641,
       "title": "Closed later",
-      "url": "https://github.com/JetBrains/ultimate/pull/641",
+      "url": "https://github.com/Northwind/atlas/pull/641",
       "state": "CLOSED",
       "isDraft": false,
       "reviewDecision": "",
       "headRefName": "develar/virtual/done",
       "headRefOid": "7777777777777777777777777777777777777777",
-      "headRepositoryOwner": {"login": "JetBrains"},
+      "headRepositoryOwner": {"login": "Northwind"},
       "isCrossRepository": false,
       "updatedAt": "2026-10-02T08:00:00Z",
       "commits": {"nodes": [{"commit": {"statusCheckRollup": {"contexts": {"nodes": [
@@ -156,9 +156,9 @@ fn failing_checks_fixture(branches: &[(&str, usize)]) -> String {
         .map(|check| format!(r#"{{"__typename": "CheckRun", "name": "check-{check}", "status": "COMPLETED", "conclusion": "FAILURE"}}"#))
         .collect();
       format!(
-        r#"{{"number": {number}, "title": "{branch}", "url": "https://github.com/JetBrains/ultimate/pull/{number}", "state": "OPEN", "isDraft": false,
+        r#"{{"number": {number}, "title": "{branch}", "url": "https://github.com/Northwind/atlas/pull/{number}", "state": "OPEN", "isDraft": false,
           "reviewDecision": "", "headRefName": "develar/virtual/{branch}", "headRefOid": "1111111111111111111111111111111111111111",
-          "headRepositoryOwner": {{"login": "JetBrains"}}, "isCrossRepository": false, "updatedAt": "2026-10-14T09:30:00Z",
+          "headRepositoryOwner": {{"login": "Northwind"}}, "isCrossRepository": false, "updatedAt": "2026-10-14T09:30:00Z",
           "commits": {{"nodes": [{{"commit": {{"statusCheckRollup": {{"contexts": {{"nodes": [{checks}]}}}}}}}}]}}}}"#,
         number = 800 + index,
         checks = checks.join(", ")
@@ -173,7 +173,7 @@ fn failing_checks_fixture(branches: &[(&str, usize)]) -> String {
 #[test]
 fn the_failed_checks_of_a_pull_request_are_named_whole_when_only_one_is_past_the_limit() {
   let fixture = failing_checks_fixture(&[("three", 3), ("four", 4), ("five", 5)]);
-  let pull_requests = parse_pull_requests(fixture.as_bytes(), "develar", "JetBrains").unwrap();
+  let pull_requests = parse_pull_requests(fixture.as_bytes(), "develar", "Northwind").unwrap();
   let names = |branch: &str| {
     let checks = pull_requests[branch].checks.as_ref().unwrap();
     (checks.failed, checks.failed_names.clone())
@@ -186,7 +186,7 @@ fn the_failed_checks_of_a_pull_request_are_named_whole_when_only_one_is_past_the
 
 #[test]
 fn parses_and_matches_pull_requests_by_virtual_branch() {
-  let pull_requests = parse_pull_requests(FIXTURE.as_bytes(), "develar", "JetBrains").unwrap();
+  let pull_requests = parse_pull_requests(FIXTURE.as_bytes(), "develar", "Northwind").unwrap();
   // the fork and the non-virtual branch are not ours
   assert_eq!(pull_requests.keys().collect::<Vec<_>>(), vec!["auth", "done", "draft-work"]);
 
@@ -194,7 +194,7 @@ fn parses_and_matches_pull_requests_by_virtual_branch() {
   let auth = &pull_requests["auth"];
   assert_eq!(auth.number, 760);
   assert_eq!(auth.title, "Add login flow");
-  assert_eq!(auth.url, "https://github.com/JetBrains/ultimate/pull/760");
+  assert_eq!(auth.url, "https://github.com/Northwind/atlas/pull/760");
   assert_eq!(auth.state, PullRequestState::Open);
   assert!(!auth.is_draft);
   assert_eq!(auth.review_decision, Some(ReviewDecision::Approved));
@@ -233,7 +233,7 @@ fn parses_and_matches_pull_requests_by_virtual_branch() {
         requested: true,
       },
       Reviewer {
-        login: "ij-platform".to_string(),
+        login: "platform-team".to_string(),
         state: ReviewerState::Requested,
         requested: true,
       },
@@ -302,11 +302,11 @@ async fn list(answer: FakeAnswer, repository: &GitHubRepository) -> (PullRequest
 async fn lists_pull_requests_of_the_push_remote_repository() {
   let repo = TestRepo::new();
   repo.create_commit("Initial commit", "README.md", "# Test");
-  repo.add_remote("origin", "git@github.com:JetBrains/ultimate.git").unwrap();
+  repo.add_remote("origin", "git@github.com:Northwind/atlas.git").unwrap();
   // pushes go elsewhere than fetches: the push URL decides
-  repo.set_config("remote.origin.pushurl", "https://github.com/JetBrains/ultimate-push.git").unwrap();
+  repo.set_config("remote.origin.pushurl", "https://github.com/Northwind/atlas-push.git").unwrap();
   let repository = resolve_github_repository(repo.git_executor(), repo.path().to_str().unwrap()).unwrap().unwrap();
-  assert_eq!(repository, self::repository("JetBrains", "ultimate-push"));
+  assert_eq!(repository, self::repository("Northwind", "atlas-push"));
 
   let fixture: serde_json::Value = serde_json::from_str(FIXTURE).unwrap();
   let (result, requests) = list(FakeAnswer::ok(serde_json::json!({ "data": fixture })), &repository).await;
@@ -314,8 +314,8 @@ async fn lists_pull_requests_of_the_push_remote_repository() {
   assert_eq!(
     result.availability,
     PullRequestAvailability::Available {
-      owner: "JetBrains".to_string(),
-      name: "ultimate-push".to_string()
+      owner: "Northwind".to_string(),
+      name: "atlas-push".to_string()
     }
   );
   assert_eq!(result.pull_requests.keys().collect::<Vec<_>>(), vec!["auth", "done", "draft-work"]);
@@ -328,12 +328,12 @@ async fn lists_pull_requests_of_the_push_remote_repository() {
   assert_eq!(
     request.json()["variables"],
     serde_json::json!({
-      "q": "repo:JetBrains/ultimate-push is:pr author:@me sort:updated-desc",
-      "shown": "repo:JetBrains/ultimate-push is:pr is:open author:@me head:develar/review/ sort:updated-desc",
+      "q": "repo:Northwind/atlas-push is:pr author:@me sort:updated-desc",
+      "shown": "repo:Northwind/atlas-push is:pr is:open author:@me head:develar/review/ sort:updated-desc",
       "closed": closed_shown_search(&repository, "develar", unix_now() - CLOSED_SHOWN_DAYS * 24 * 3600),
       "withClosed": false,
-      "owner": "JetBrains",
-      "name": "ultimate-push"
+      "owner": "Northwind",
+      "name": "atlas-push"
     })
   );
 }
@@ -344,19 +344,19 @@ async fn lists_pull_requests_of_the_push_remote_repository() {
 #[test(tokio::test)]
 async fn the_shown_reviews_are_the_heads_of_the_review_namespace_with_the_reviewers_their_body_records() {
   let node = |number: u32, head: &str, owner: &str, state: &str, body: &str| {
-    serde_json::json!({"number": number, "title": "[post-merge review] IJPL-1 Add auth", "url": format!("https://github.com/JetBrains/ultimate/pull/{number}"), "state": state,
+    serde_json::json!({"number": number, "title": "[post-merge review] IJPL-1 Add auth", "url": format!("https://github.com/Northwind/atlas/pull/{number}"), "state": state,
       "isDraft": false, "headRefName": head, "headRefOid": "1111", "baseRefName": "develar/review/auth/base", "headRepositoryOwner": {"login": owner},
       "isCrossRepository": false, "updatedAt": "2026-10-14T09:30:00Z", "author": {"login": "me"}, "body": body,
       "latestReviews": {"nodes": [{"author": {"login": "alice"}, "state": "APPROVED"}]}})
   };
   let body = "Adds auth.\n\n<!-- branch-deck show reviewers: alice -->";
   let data = serde_json::json!({"repository": {"viewerPermission": "WRITE"}, "search": {"nodes": []}, "shown": {"nodes": [
-    node(12, "develar/review/auth/head", "JetBrains", "OPEN", body),
-    node(13, "develar/review/auth/headless", "JetBrains", "OPEN", body),
+    node(12, "develar/review/auth/head", "Northwind", "OPEN", body),
+    node(13, "develar/review/auth/headless", "Northwind", "OPEN", body),
     node(14, "develar/review/login/head", "someone", "OPEN", body),
-    node(15, "develar/review/ui/head", "JetBrains", "CLOSED", body),
+    node(15, "develar/review/ui/head", "Northwind", "CLOSED", body),
   ]}});
-  let (result, _) = list(FakeAnswer::ok(serde_json::json!({ "data": data })), &repository("JetBrains", "ultimate")).await;
+  let (result, _) = list(FakeAnswer::ok(serde_json::json!({ "data": data })), &repository("Northwind", "atlas")).await;
   assert_eq!(result.shown_reviews.keys().collect::<Vec<_>>(), ["auth"]);
   let review = &result.shown_reviews["auth"];
   assert_eq!((review.pull_request.number, review.reviewers.as_slice()), (12, &["alice".to_owned()][..]));
@@ -721,7 +721,7 @@ fn the_mark_of_the_body_and_the_newest_approval_of_the_head_are_read() {
   marked["author"] = serde_json::json!({"login": "me"});
   marked["body"] = serde_json::json!(domain_policy::armed::with_arm("Fixes x.", Some(ArmScope::Own)));
   marked["latestReviews"] = serde_json::json!({"nodes": [
-    {"author": {"login": "intellij-air-bot[bot]"}, "state": "APPROVED", "commit": {"oid": head}, "submittedAt": "2026-01-01T00:10:00Z"},
+    {"author": {"login": "editor-ci-bot[bot]"}, "state": "APPROVED", "commit": {"oid": head}, "submittedAt": "2026-01-01T00:10:00Z"},
     {"author": {"login": "alice"}, "state": "APPROVED", "commit": {"oid": "0000000000000000000000000000000000000000"}, "submittedAt": "2026-01-01T00:20:00Z"},
     {"author": {"login": "me"}, "state": "APPROVED", "commit": {"oid": head}, "submittedAt": "2026-01-01T00:30:00Z"},
     {"author": {"login": "bob"}, "state": "COMMENTED", "commit": {"oid": head}, "submittedAt": "2026-01-01T00:40:00Z"},

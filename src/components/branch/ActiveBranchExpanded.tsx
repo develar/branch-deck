@@ -134,7 +134,7 @@ function BlockedAlert({ branch }: { branch: Branch }) {
 }
 
 /**
- * Where a stacked branch is built while its declared parent has no commits, and why: "Built on master: air-misc
+ * Where a stacked branch is built while its declared parent has no commits, and why: "Built on master: editor-misc
  * landed." The tone follows the parent: `info` landed (in the baseline), `warning` no commits (likely a typo), neutral
  * unapplied. The only fix that rewrites prefixes is the user's: Unstack, the item of the branch's menu
  * (`getBranchUnstackItem`), its spinner here while it runs.

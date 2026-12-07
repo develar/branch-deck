@@ -10,33 +10,33 @@ fn repository(owner: &str, name: &str) -> GitHubRepository {
 #[test]
 fn parses_github_remote_urls() {
   for url in [
-    "git@github.com:JetBrains/ultimate.git",
-    "git@github.com:JetBrains/ultimate",
-    "https://github.com/JetBrains/ultimate",
-    "https://github.com/JetBrains/ultimate.git",
-    "https://github.com/JetBrains/ultimate/",
-    "https://user:token@github.com/JetBrains/ultimate.git",
-    "ssh://git@github.com/JetBrains/ultimate.git",
-    "ssh://git@ssh.github.com:443/JetBrains/ultimate.git",
-    "git://github.com/JetBrains/ultimate.git",
-    "  https://GitHub.com/JetBrains/ultimate.git\n",
+    "git@github.com:Northwind/atlas.git",
+    "git@github.com:Northwind/atlas",
+    "https://github.com/Northwind/atlas",
+    "https://github.com/Northwind/atlas.git",
+    "https://github.com/Northwind/atlas/",
+    "https://user:token@github.com/Northwind/atlas.git",
+    "ssh://git@github.com/Northwind/atlas.git",
+    "ssh://git@ssh.github.com:443/Northwind/atlas.git",
+    "git://github.com/Northwind/atlas.git",
+    "  https://GitHub.com/Northwind/atlas.git\n",
   ] {
-    assert_eq!(parse_github_repository(url), Some(repository("JetBrains", "ultimate")), "{url}");
+    assert_eq!(parse_github_repository(url), Some(repository("Northwind", "atlas")), "{url}");
   }
 }
 
 #[test]
 fn rejects_remote_urls_outside_github() {
   for url in [
-    "git@gitlab.com:JetBrains/ultimate.git",
-    "https://git.jetbrains.team/ij/ultimate.git",
-    "ssh://git@github.example.com/JetBrains/ultimate.git",
-    "/Users/me/repos/ultimate.git",
+    "git@gitlab.com:Northwind/atlas.git",
+    "https://git.jetbrains.team/proj/atlas.git",
+    "ssh://git@github.example.com/Northwind/atlas.git",
+    "/Users/me/repos/atlas.git",
     "../upstream.git",
     ".",
     "https://github.com/JetBrains",
-    "https://github.com/JetBrains/ultimate/tree/master",
-    "C:\\repos\\ultimate",
+    "https://github.com/Northwind/atlas/tree/master",
+    "C:\\repos\\atlas",
   ] {
     assert_eq!(parse_github_repository(url), None, "{url}");
   }
@@ -53,7 +53,7 @@ fn a_remote_outside_github_has_no_github_repository() {
   repo.create_commit("Initial commit", "README.md", "# Test");
   // no origin at all
   assert_eq!(resolve(&repo), None);
-  repo.add_remote("origin", "git@gitlab.com:JetBrains/ultimate.git").unwrap();
+  repo.add_remote("origin", "git@gitlab.com:Northwind/atlas.git").unwrap();
   assert_eq!(resolve(&repo), None);
 }
 

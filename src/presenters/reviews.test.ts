@@ -192,18 +192,18 @@ describe("presentApprovalScope", () => {
     const design = group("Design", ["a.css", "b.css", "c.css"])
     expect(presentApprovalScope([design], new Set(["a.css", "README.md"]))).toBe("Counts for Design · You opened 1 of its 3 files")
     expect(presentApprovalScope([design], new Set(["a.css", "b.css", "c.css"]))).toBe("Counts for Design · You opened 3 of its 3 files")
-    const air = group("Air Plugin", ["c.css", "plugin.kt"])
-    expect(presentApprovalScope([design, air], new Set())).toBe("Counts for Design and Air Plugin · You opened 0 of their 4 files")
+    const air = group("Editor Core", ["c.css", "plugin.kt"])
+    expect(presentApprovalScope([design, air], new Set())).toBe("Counts for Design and Editor Core · You opened 0 of their 4 files")
     expect(presentApprovalScope([group("Design", ["a.css"])], new Set(["a.css"]))).toBe("Counts for Design · You opened 1 of its 1 file")
   })
 
   it("leaves out the groups of others and the approved ones", () => {
-    const groups = [group("Design", ["a.css"]), group("Air Plugin", ["p.kt"], { yours: false }), group("Auth Team", ["auth.kt"], { approved: true })]
+    const groups = [group("Design", ["a.css"]), group("Editor Core", ["p.kt"], { yours: false }), group("Auth Team", ["auth.kt"], { approved: true })]
     expect(presentApprovalScope(groups, new Set(["p.kt"]))).toBe("Counts for Design · You opened 0 of its 1 file")
   })
 
   it("says when the approval counts for no group that still needs one", () => {
-    expect(presentApprovalScope([group("Air Plugin", ["p.kt"], { yours: false })], new Set())).toBe("Counts for no group that still needs an approval")
+    expect(presentApprovalScope([group("Editor Core", ["p.kt"], { yours: false })], new Set())).toBe("Counts for no group that still needs an approval")
     expect(presentApprovalScope([group("Design", ["a.css"], { approved: true })], new Set())).toBe("Counts for no group that still needs an approval")
   })
 
@@ -214,7 +214,7 @@ describe("presentApprovalScope", () => {
   })
 
   it("says nothing while the sign-in names no login, rather than no group", () => {
-    const unknown = [group("Design", ["a.css"], { yours: null }), group("Air Plugin", ["p.kt"], { yours: null, approved: true })]
+    const unknown = [group("Design", ["a.css"], { yours: null }), group("Editor Core", ["p.kt"], { yours: null, approved: true })]
     expect(presentApprovalScope(unknown, new Set(["a.css"]))).toBeNull()
   })
 })

@@ -5167,11 +5167,11 @@ without them, as the app's start does (`skipsApprovals`).
 ### Requirement: `brd safe-push`: `--without-approvals` starts anyway on either route
 
 `--without-approvals` MUST start anyway on either route, the counterpart of the app's Safe Push without review: with a
-`--profile` that skips the review (`--profile lsc`).
+`--profile` that skips the review (`--profile broad`).
 
 #### Scenario: The user says to start without the approvals
 - **GIVEN** the readiness is `missing`
-- **WHEN** the Safe Push starts with `--without-approvals` and a `--profile` that skips the review (`--profile lsc`)
+- **WHEN** the Safe Push starts with `--without-approvals` and a `--profile` that skips the review (`--profile broad`)
 - **THEN** it starts, from a pull request or through the API
   [@test] crates/bd-remote/src/safe_push_test.rs (`missing_approvals_refuse_the_safe_push_unless_told_to_start_anyway`)
 

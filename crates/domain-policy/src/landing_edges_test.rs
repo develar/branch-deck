@@ -3,7 +3,7 @@ use domain_types::landing::{BindingKind, EdgeKind, EdgeState, LandingEdge, Landi
 use domain_types::repository_view::RobotOf;
 use pretty_assertions::assert_eq;
 
-const FILE: &str = "plugins/air/native/air-ide/src/acp_load_replay.rs";
+const FILE: &str = "plugins/editor/native/air-ide/src/acp_load_replay.rs";
 const NAMES: [&str; 5] = ["step", "Effect", "Input", "ReplayRecord", "StepError"];
 
 fn commit(id: &str, branch: &str) -> StackCommit {

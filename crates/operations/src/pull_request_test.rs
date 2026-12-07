@@ -410,14 +410,14 @@ fn the_creation_of_the_pull_request_of_a_whole_stack_is_refused_beside_an_open_o
   }
 }
 
-/// The readiness of auth: IJPL Code Platform hasn't approved, Patronus suggests `login` (none: no GitHub login)
+/// The readiness of auth: Code Insight hasn't approved, Patronus suggests `login` (none: no GitHub login)
 fn missing_code_owner(login: Option<&str>) -> Fact<SubjectReadiness> {
-  let ReviewReadiness::Missing { mut groups, not_counted, reason } = missing_approvals("IJPL Code Platform", Some(1)) else {
+  let ReviewReadiness::Missing { mut groups, not_counted, reason } = missing_approvals("Code Insight", Some(1)) else {
     unreachable!()
   };
   groups[0].suggested = vec![Person {
     login: login.map(str::to_owned),
-    full_name: Some("Ilya Korennoy".to_owned()),
+    full_name: Some("Priya Shah".to_owned()),
   }];
   Fact {
     value: Some(SubjectReadiness {
@@ -468,14 +468,14 @@ fn ask(reviewers: &[&str]) -> PlannedEffect {
 /// an open pull request have no request to make
 #[test]
 fn a_review_request_pushes_first_only_when_told_to_and_asks_the_preselected_code_owner() {
-  let pushed = reviewed(true, Some(missing_code_owner(Some("ikorennoy"))));
+  let pushed = reviewed(true, Some(missing_code_owner(Some("pshah"))));
   let planned = requested(&pushed, pushes(&[], None), &[], false).unwrap();
-  assert_eq!((planned.plan.effects.as_slice(), planned.plan.pull_request), (&[ask(&["ikorennoy"])][..], Some(7)));
+  assert_eq!((planned.plan.effects.as_slice(), planned.plan.pull_request), (&[ask(&["pshah"])][..], Some(7)));
   assert_eq!(planned.plan.blockers, [] as [Reason; 0]);
   let told = requested(&pushed, pushes(&[], None), &["alice", " Alice ", "bob"], false).unwrap();
   assert_eq!(told.plan.effects, [ask(&["alice", "bob"])]);
 
-  let lagging = reviewed(false, Some(missing_code_owner(Some("ikorennoy"))));
+  let lagging = reviewed(false, Some(missing_code_owner(Some("pshah"))));
   let refused = requested(&lagging, pushes(&["auth"], None), &[], false).unwrap();
   assert_eq!(refused.plan.blockers, [Reason::NeedsPush { branch: "auth".to_owned() }]);
   let first = requested(&lagging, pushes(&["auth"], None), &[], true).unwrap();
@@ -483,10 +483,10 @@ fn a_review_request_pushes_first_only_when_told_to_and_asks_the_preselected_code
     branches: vec!["auth".to_owned()],
     force: false,
   };
-  assert_eq!((first.plan.effects, first.plan.blockers), (vec![push, ask(&["ikorennoy"])], Vec::new()));
+  assert_eq!((first.plan.effects, first.plan.blockers), (vec![push, ask(&["pshah"])], Vec::new()));
 
   let no_login = reviewed(true, Some(missing_code_owner(None)));
-  let groups = vec!["IJPL Code Platform".to_owned()];
+  let groups = vec!["Code Insight".to_owned()];
   assert_eq!(requested(&no_login, pushes(&[], None), &[], false).unwrap().plan.blockers, [Reason::NoReviewer { groups }]);
   let mut draft = reviewed(true, None);
   draft.pull_requests.pull_requests.get_mut("auth").unwrap().is_draft = true;

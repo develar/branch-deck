@@ -11,7 +11,7 @@ while the details of the robot are open ([above](#load-on-patronus)), and used o
 
 ### Requirement: Timing: The answers that name the merge profile carry it onto the robot
 
-The merge profile decides the checks of a robot, and so how long it runs (a Large Scale Change runs for hours, the
+The merge profile decides the checks of a robot, and so how long it runs (a Broad Change runs for hours, the
 default checks for minutes). The answers that name it MUST carry it onto the robot at no cost: a list (`mergeProfile`,
 null for a robot it names none of), a poll (`fetch-updates` answers a robot with its options once its status changed,
 so every robot polled to its finish), the details (`GET /robots/{id}`) and a start.

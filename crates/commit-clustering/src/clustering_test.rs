@@ -169,17 +169,17 @@ fn a_mention_links_keys_of_one_project_but_hardly_across_projects() {
   assert_eq!(why(&input, &clustering.clusters[0]), "2 issue units; ABC-1 named in 1 body; area one");
 }
 
-/// IJAI-4129 on the IntelliJ checkout (2026-10-17): one body of a commit in a branch of a prefix named the key of a
+/// IJAI-9015 on the IntelliJ checkout (2026-10-17): one body of a commit in a branch of a prefix named the key of a
 /// whole issue branch, and the issue went into that branch. One body that names it doesn't take an issue in; two
 /// bodies do, and a commit without a branch that names the key still follows the issue
 #[test]
 fn a_branch_of_a_prefix_takes_in_a_whole_issue_only_by_more_than_one_mention() {
-  let issue = || vec![keyed("IJAI-4129", "plugins/air/src/a.kt"), keyed("IJAI-4129", "plugins/air/src/b.kt")];
+  let issue = || vec![keyed("IJAI-9015", "plugins/editor/src/a.kt"), keyed("IJAI-9015", "plugins/editor/src/b.kt")];
   let once = input(
     [
       vec![
         prefixed("vm-lane-daemon", "tools/vm/a.rs"),
-        mentioning(prefixed("vm-lane-daemon", "tools/vm/b.rs"), &["IJAI-4129"]),
+        mentioning(prefixed("vm-lane-daemon", "tools/vm/b.rs"), &["IJAI-9015"]),
       ],
       issue(),
     ]
@@ -190,8 +190,8 @@ fn a_branch_of_a_prefix_takes_in_a_whole_issue_only_by_more_than_one_mention() {
   let twice = input(
     [
       vec![
-        mentioning(prefixed("vm-lane-daemon", "tools/vm/a.rs"), &["IJAI-4129"]),
-        mentioning(prefixed("vm-lane-daemon", "tools/vm/b.rs"), &["IJAI-4129"]),
+        mentioning(prefixed("vm-lane-daemon", "tools/vm/a.rs"), &["IJAI-9015"]),
+        mentioning(prefixed("vm-lane-daemon", "tools/vm/b.rs"), &["IJAI-9015"]),
       ],
       issue(),
     ]
@@ -199,7 +199,7 @@ fn a_branch_of_a_prefix_takes_in_a_whole_issue_only_by_more_than_one_mention() {
   );
   assert_eq!(groups(&cluster(&twice, &ClusterOptions::default())), [vec![0, 1, 2, 3]]);
 
-  let follow_up = input([vec![mentioning(touching("tools/vm/c.rs"), &["IJAI-4129"])], issue()].concat());
+  let follow_up = input([vec![mentioning(touching("tools/vm/c.rs"), &["IJAI-9015"])], issue()].concat());
   assert_eq!(groups(&cluster(&follow_up, &ClusterOptions::default())), [vec![0, 1, 2]]);
 }
 
@@ -484,7 +484,7 @@ fn stack_clusters_makes_every_needed_cluster_an_ancestor() {
   assert_eq!(cases, 64 * 125);
 }
 
-/// IJAI-3852 on the IntelliJ checkout (2026-10-17): the oldest cluster only waits on a cycle of two others. The cycle
+/// IJAI-9004 on the IntelliJ checkout (2026-10-17): the oldest cluster only waits on a cycle of two others. The cycle
 /// is broken inside it, and the cluster that waits stacks on it instead of going first and losing its need
 #[test]
 fn stack_order_breaks_a_cycle_in_a_source_component() {
@@ -569,8 +569,8 @@ fn names_in_order_of_preference_with_collisions() {
     scoped("vm", "tools/vm/a.rs"),
     scoped("vm", "tools/vm/b.rs"),
     scoped("build", "tools/vm/c.rs"),
-    worded(&["unload", "tab"], "plugins/air/shared/x/y.kt"),
-    worded(&["unload", "cache"], "plugins/air/shared/x/z.kt"),
+    worded(&["unload", "tab"], "plugins/editor/shared/x/y.kt"),
+    worded(&["unload", "cache"], "plugins/editor/shared/x/z.kt"),
     keyed("ABC-2", "q/r.txt"),
     keyed("ABC-3", "q/s.txt"),
     keyed("ABC-3", "q/t.txt"),

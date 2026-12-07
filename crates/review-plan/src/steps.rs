@@ -561,8 +561,8 @@ fn body_words(body: &str) -> usize {
 
 /// The title of a commit wherever the review names it (the row of its step, the opening, the contents, a card): its
 /// subject without the `(prefix)` that groups it and, before what is left, the issue key the brief names already, with
-/// a `:`, `,` or dash after it, also from among the keys the subject starts with (`IJAI-1184 IJAI-5640 Air …` keeps
-/// `IJAI-1184`); in the case its author wrote it, never capitalised. A subject of the key alone keeps it. Its
+/// a `:`, `,` or dash after it, also from among the keys the subject starts with (`IJAI-9001 IJAI-9027 Air …` keeps
+/// `IJAI-9001`); in the case its author wrote it, never capitalised. A subject of the key alone keeps it. Its
 /// conventional prefix stands apart (`ReviewTitle::prefix`)
 pub(crate) fn commit_title(subject: &str, issue: Option<&str>) -> ReviewTitle {
   ReviewTitle::of_subject(&commit_title_text(subject, issue))

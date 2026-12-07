@@ -48,16 +48,16 @@ fn of_me(reviewers: Vec<Reviewer>) -> PullRequest {
   PullRequest {
     reviewers,
     author: Some("me".to_owned()),
-    ..pull_request("wsm-skip-wa-2", 1078)
+    ..pull_request("fix-cache-warmup", 1078)
   }
 }
 
 #[test]
 fn are_the_suggested_ones_of_the_missing_groups_one_per_group_nobody_is_asked_for_chosen_each_once() {
-  let ilya = person("Ilya Korennoy", Some("ikorennoy"));
+  let priya = person("Priya Shah", Some("pshah"));
   let alice = person("Alice", Some("alice-gh"));
   let readiness = missing(vec![
-    group("IJPL Code Platform", vec![ilya, alice]),
+    group("Code Insight", vec![priya, alice]),
     group("UI", vec![person("Alice", Some("ALICE-gh")), person("Bob", Some("bob"))]),
     group("Build", vec![person("Erin", None)]),
   ]);
@@ -65,8 +65,8 @@ fn are_the_suggested_ones_of_the_missing_groups_one_per_group_nobody_is_asked_fo
     candidates(Some(&readiness), &of_me(Vec::new())),
     Candidates {
       candidates: vec![
-        candidate("ikorennoy", "Ilya Korennoy", &["IJPL Code Platform"], true),
-        candidate("alice-gh", "Alice", &["IJPL Code Platform", "UI"], true),
+        candidate("pshah", "Priya Shah", &["Code Insight"], true),
+        candidate("alice-gh", "Alice", &["Code Insight", "UI"], true),
         candidate("bob", "Bob", &["UI"], false),
       ],
       // Erin has no GitHub login: `brd request-review` names the group for --reviewer
@@ -77,12 +77,12 @@ fn are_the_suggested_ones_of_the_missing_groups_one_per_group_nobody_is_asked_fo
 
 #[test]
 fn leave_out_the_author_whoever_is_asked_already_and_an_approval_that_counts_a_group_someone_is_asked_for_chooses_nobody() {
-  let ilya = person("Ilya Korennoy", Some("ikorennoy"));
+  let priya = person("Priya Shah", Some("pshah"));
   let bob = person("Bob", Some("bob"));
   let readiness = missing(vec![
     MissingReviewGroup {
-      requested: vec![ilya.clone()],
-      ..group("IJPL Code Platform", vec![ilya, person("Alice", Some("alice-gh"))])
+      requested: vec![priya.clone()],
+      ..group("Code Insight", vec![priya, person("Alice", Some("alice-gh"))])
     },
     MissingReviewGroup {
       approved_by: vec![bob.clone()],
@@ -97,7 +97,7 @@ fn leave_out_the_author_whoever_is_asked_already_and_an_approval_that_counts_a_g
   assert_eq!(
     candidates(Some(&readiness), &of_me(vec![asked])),
     Candidates {
-      candidates: vec![candidate("alice-gh", "Alice", &["IJPL Code Platform"], false)],
+      candidates: vec![candidate("alice-gh", "Alice", &["Code Insight"], false)],
       without_reviewer: vec!["UI".to_owned()],
     }
   );
@@ -135,9 +135,9 @@ fn the_review_says_where_the_missing_approvals_count_and_reads_a_repository_only
   };
   let open = pull_request("auth", 7);
   let merge_request = PatronusMergeRequest {
-    project_key: "IJ".to_owned(),
-    review_key: "IJ-CR-7".to_owned(),
-    url: "https://jetbrains.team/p/ij/reviews/7".to_owned(),
+    project_key: "PROJ".to_owned(),
+    review_key: "PROJ-CR-7".to_owned(),
+    url: "https://space.example.com/p/proj/reviews/7".to_owned(),
   };
   let with_merge_request = requirement(Some(merge_request.clone()));
   let without_merge_request = requirement(None);
@@ -179,8 +179,8 @@ fn the_review_says_where_the_missing_approvals_count_and_reads_a_repository_only
 
 fn profile(skips_review: Option<bool>) -> PatronusProfile {
   PatronusProfile {
-    id: "lsc".to_owned(),
-    name: "LSC".to_owned(),
+    id: "broad".to_owned(),
+    name: "BROAD".to_owned(),
     description: None,
     allowed_push_modes: Vec::new(),
     skips_review,

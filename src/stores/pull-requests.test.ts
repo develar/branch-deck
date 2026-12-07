@@ -61,7 +61,7 @@ function pullRequest(branch: string, number = 1): PullRequest {
   }
 }
 
-const AVAILABLE: PullRequestAvailability = { status: "available", owner: "JetBrains", name: "ultimate" }
+const AVAILABLE: PullRequestAvailability = { status: "available", owner: "Northwind", name: "atlas" }
 
 /** The facts of a view whose pull requests head is `head` with `pullRequests` */
 function facts(head: Fact<PullRequestAvailability>, pullRequests: Record<string, PullRequest> = {}): FactsView {
@@ -105,7 +105,7 @@ describe("applyPullRequestsFacts", () => {
 
   it("names the GitHub repository while GitHub lists its pull requests", () => {
     applyPullRequestsFacts("/repo", LISTED, null)
-    expect(getGitHubRepository()).toEqual({ owner: "JetBrains", name: "ultimate" })
+    expect(getGitHubRepository()).toEqual({ owner: "Northwind", name: "atlas" })
     applyPullRequestsFacts("/repo", facts(head({ status: "notGitHub" }, { kind: "fresh" })), null)
     expect(getGitHubRepository()).toBeNull()
     expect(getPullRequestListing()).toBe("unlisted")

@@ -25,8 +25,8 @@ fn orders_versions_by_their_numbers() {
 #[test]
 fn reads_the_servers_of_teamcity_with_their_user_and_expiry() {
   let stdout = r#"[
-    {"server":"https://buildserver.labs.intellij.net/","auth_method":"token","token_source":"keyring",
-     "user":{"id":0,"username":"vladimir.krivosheev","name":"Vladimir Krivosheev"},
+    {"server":"https://teamcity.example.com/","auth_method":"token","token_source":"keyring",
+     "user":{"id":0,"username":"jane.doe","name":"Jane Doe"},
      "token_expiry":"2026-11-21T16:58:19.041Z","status":"authenticated"},
     {"server":"https://ci.example","status":"error","error":"token missing or could not be retrieved"},
     {"server":"https://guest.example","status":"guest"}
@@ -35,8 +35,8 @@ fn reads_the_servers_of_teamcity_with_their_user_and_expiry() {
     parse_teamcity_auth(stdout).unwrap(),
     vec![
       CliToolServer {
-        url: "https://buildserver.labs.intellij.net".to_string(),
-        user: Some("vladimir.krivosheev".to_string()),
+        url: "https://teamcity.example.com".to_string(),
+        user: Some("jane.doe".to_string()),
         state: CliToolSignInState::Authenticated,
         error: None,
         error_url: None,
@@ -72,7 +72,7 @@ fn reads_the_servers_of_teamcity_with_their_user_and_expiry() {
 /// after it
 #[test]
 fn a_failed_server_names_the_page_of_its_reason() {
-  let stdout = r#"[{"server":"https://buildserver.labs.intellij.net","status":"error","error":"login gateway detected - https://jb.gg/warp may be required"}]"#;
+  let stdout = r#"[{"server":"https://teamcity.example.com","status":"error","error":"login gateway detected - https://jb.gg/warp may be required"}]"#;
   let servers = parse_teamcity_auth(stdout).unwrap();
   assert_eq!(servers[0].error.as_deref(), Some("login gateway detected - https://jb.gg/warp may be required"));
   assert_eq!(servers[0].error_url.as_deref(), Some("https://jb.gg/warp"));
@@ -82,11 +82,11 @@ fn a_failed_server_names_the_page_of_its_reason() {
 
 #[test]
 fn reads_the_instances_of_youtrack_as_one_object_or_an_array() {
-  let one = r#"{"url":"https://youtrack.jetbrains.com","login":"develar","fullName":"Vladimir","status":"authenticated"}"#;
+  let one = r#"{"url":"https://youtrack.example.com","login":"develar","fullName":"Vladimir","status":"authenticated"}"#;
   assert_eq!(
     parse_youtrack_auth(one).unwrap(),
     vec![CliToolServer {
-      url: "https://youtrack.jetbrains.com".to_string(),
+      url: "https://youtrack.example.com".to_string(),
       user: Some("develar".to_string()),
       state: CliToolSignInState::Authenticated,
       error: None,

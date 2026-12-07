@@ -94,7 +94,7 @@ pub struct NewSpec {
 }
 
 /// The issue key the subjects of `messages` name (`ReviewBrief::issue`): of the keys a subject starts with
-/// (`leading_issue_keys`: `IJAI-1184 IJAI-5640 …` names both), the one every subject that starts with a key names,
+/// (`leading_issue_keys`: `IJAI-9001 IJAI-9027 …` names both), the one every subject that starts with a key names,
 /// named by half of the subjects at least; the first such key of the first subject when several are
 pub(crate) fn shared_issue<'a>(messages: impl Iterator<Item = &'a str>) -> Option<String> {
   let subjects: Vec<&str> = messages.map(|message| message.lines().next().unwrap_or_default()).collect();

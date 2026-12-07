@@ -3570,7 +3570,7 @@ Code: `crates/git-ops/src/lease_slot.rs`, `crates/lease-pool/src/lease.rs`, `cra
 ##### Host slots
 
 `brd-host` (`crates/bd-host`, [Host Runs](host-runs.md)) runs a command of a checkout on another Mac in a slot of that
-host's pool. It replaced yonder of the IntelliJ monorepo (IJAI-4792), which until 2026-10-27 made a host slot the
+host's pool. It replaced yonder of the IntelliJ monorepo (IJAI-9023), which until 2026-10-27 made a host slot the
 property of one local checkout for 8 hours. So the slot count had no bound, and on 2026-10-24 fourteen gets cloned the
 monorepo at once (the clones lock above now prevents that). A remote slot holds no state of its own: the commit comes
 from the client, and the outputs go back to it. So a slot is free once its run ended, and the host keeps a fixed set
@@ -5995,8 +5995,8 @@ and the paths, so a sync that moves neither starts no process for it (`the_landi
 are parsed once per blob of the config: only its `checks` block (`commit_rules::checks`: `configurationId`, `name`,
 `optional`, `executeOnChanges`), whose rules match as Patronus matches them (the `IgnoreNode` of jgit over the full path
 of a file: the last rule that matches decides, `!` negates, a name matches at any depth, `**`, `*`, `?`, `[…]`). On the
-IntelliJ monorepo any path of `plugins/air/**` starts the seven required checks its own test of the config names
-(`UltimatePatronusConfigTest`). It fails open: a baseline without the config, one whose `checks` do not parse, or a
+IntelliJ monorepo any path of `plugins/editor/**` starts the seven required checks its own test of the config names
+(`the config test of the monorepo`). It fails open: a baseline without the config, one whose `checks` do not parse, or a
 read that fails leaves the checks (or the owners) unknown with the reason, never an error of the needs. A check of a
 group counts as the others, as that test counts them: the price names what may run.
 

@@ -74,7 +74,7 @@ export function cliToolCommandHint(action: CliToolAction | null): string {
 
 const DATE = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" })
 
-/** One line per server: "buildserver.labs.intellij.net · vladimir.krivosheev · expires Nov 21" */
+/** One line per server: "teamcity.example.com · jane.doe · expires Nov 21" */
 export function describeCliToolServer(server: CliToolServer): string {
   const host = hostOf(server.url)
   switch (server.state) {

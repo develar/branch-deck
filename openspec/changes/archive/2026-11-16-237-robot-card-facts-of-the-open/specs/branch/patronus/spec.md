@@ -45,11 +45,11 @@ overview MUST show the check and the queued checks too.
 The details of a running robot MUST say the usual time after the start time, with what it is of, as the card knew it
 as it opened (the time left is in the row Progress); the slot doesn't name it. The details MUST have the profile row
 when the profile is known, also before the details answered, and the start line names no profile that row names; a
-robot row of the landing overview names it on hover of its time: "Safe Push · Large Scale Change".
+robot row of the landing overview names it on hover of its time: "Safe Push · Broad Change".
 
 #### Scenario: The estimates of the details
 - **WHEN** the details of a running robot show
-- **THEN** the start line says "Today 14:02 · usually ~1 h 50 min for Large Scale Change", "… without a merge profile",
+- **THEN** the start line says "Today 14:02 · usually ~1 h 50 min for Broad Change", "… without a merge profile",
   the rough "… · usually ~40 min for Safe Push", or "… · no Safe Push finished in the last 30 days to estimate from"
 - **AND** the row Progress the time left, "about 1 h 32 min left", "55 min, longer than usual" or "running 18 min"
   [@test] src/lib/robot-eta.test.ts (`explains the estimate and what it is of in the details, the time left apart`)
@@ -61,7 +61,7 @@ robot row of the landing overview names it on hover of its time: "Safe Push · L
 
 #### Scenario: A robot row of the landing overview
 - **WHEN** the user hovers the time of a robot row of the landing overview
-- **THEN** it names the profile, "Safe Push · Large Scale Change"
+- **THEN** it names the profile, "Safe Push · Broad Change"
 
 #### Scenario: The details of a running robot come after its card opened
 - **GIVEN** the card of a running robot open under its chip, the pointer on its Cancel, its details still to come

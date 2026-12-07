@@ -19,9 +19,9 @@ use tokio::runtime::Runtime;
 pub const AUTH: &str = "test-user/virtual/auth";
 
 /// The push URL of `origin` of a `Space`: the monorepo on Space, which its fake `ssh` serves from the bare repository
-const SPACE_URL: &str = "ssh://git@git.jetbrains.team/ij/ultimate.git";
+const SPACE_URL: &str = "ssh://git@git.jetbrains.team/proj/atlas.git";
 
-/// A repository whose `origin` is on Space (`ssh://git@git.jetbrains.team/ij/ultimate.git`), served by a local bare
+/// A repository whose `origin` is on Space (`ssh://git@git.jetbrains.team/proj/atlas.git`), served by a local bare
 /// repository through a fake `ssh`, and a Patronus that answers for it
 pub struct Space {
   /// Serves the fake Patronus (and a fake GitHub) while the test runs. Dropped first (fields drop in their order): its
@@ -51,7 +51,7 @@ impl Space {
   pub fn with_baseline(files: &[(&str, &str)], commits: &[HistoryCommit]) -> Self {
     let (repo, remote) = repo_with_remote_at(files, commits, |_| SPACE_URL.to_string());
     let home = tempfile::tempdir().unwrap();
-    // git runs `<ssh> [options] git@git.jetbrains.team "git-receive-pack '/ij/ultimate.git'"`: serve the bare repository
+    // git runs `<ssh> [options] git@git.jetbrains.team "git-receive-pack '/proj/atlas.git'"`: serve the bare repository
     let ssh = fake_executable(
       home.path(),
       "ssh",
@@ -138,13 +138,13 @@ impl Space {
   }
 }
 
-/// A `Space` whose baseline names the owner group `Air Plugin` of every path, with auth on it, for a review after
+/// A `Space` whose baseline names the owner group `Editor Core` of every path, with auth on it, for a review after
 /// landing; its GitHub is the stateful fake of `acme/monorepo` (the token's user `me`, alice and bob can be asked),
 /// whose branches are the ones of the origin
 pub fn shown_space() -> (Space, Arc<github::fake_repository::FakeGitHubRepository>, Environment) {
   use github::fake_repository::{FakeGitHubRepository, RepositoryState};
   let space = Space::with_baseline(
-    &[("README.md", "readme\n"), ("OWNERSHIP", "/**\nowner 'Air Plugin'\n")],
+    &[("README.md", "readme\n"), ("OWNERSHIP", "/**\nowner 'Editor Core'\n")],
     &[HistoryCommit::new("(auth) Add auth", &[("auth.txt", "auth\n")])],
   );
   append_config(space.repo.path(), &[("branchdeck.githubRepository", "acme/monorepo")]);
@@ -265,13 +265,13 @@ pub fn reviewed_on_github(space: &Space, github_url: &str) -> Environment {
   }
 }
 
-/// The answer of a Patronus that evaluates pull request #7: IJPL Code Platform has `approved` and Ilya Korennoy the
+/// The answer of a Patronus that evaluates pull request #7: Code Insight has `approved` and Priya Shah the
 /// review state `state`
 pub fn evaluated_review(approved: bool, state: &str) -> Value {
   json!({
     "approvalRequired": !approved,
-    "reviewerGroups": [{"groupName": "IJPL Code Platform", "paths": ["auth.txt"], "requiredApprovals": 1, "collectedApprovals": u32::from(approved), "approved": approved, "selfApprovalAllowed": false,
-      "reviewers": [{"spaceUsername": "ikorennoy", "fullName": "Ilya Korennoy", "githubUsername": "ikorennoy", "isAvailable": true, "isSuggested": true, "approvalState": state}]}],
+    "reviewerGroups": [{"groupName": "Code Insight", "paths": ["auth.txt"], "requiredApprovals": 1, "collectedApprovals": u32::from(approved), "approved": approved, "selfApprovalAllowed": false,
+      "reviewers": [{"spaceUsername": "pshah", "fullName": "Priya Shah", "githubUsername": "pshah", "isAvailable": true, "isSuggested": true, "approvalState": state}]}],
   })
 }
 
@@ -412,8 +412,8 @@ pub fn land_auth_by_content(repo: &TestRepo) -> String {
   landed
 }
 
-/// auth is synced and has the open pull request #7 of `me`, which nobody approved; IJPL Code Platform has to approve
-/// it, and Patronus suggests Ilya Korennoy (`ikorennoy`) with the review state `state`
+/// auth is synced and has the open pull request #7 of `me`, which nobody approved; Code Insight has to approve
+/// it, and Patronus suggests Priya Shah (`pshah`) with the review state `state`
 pub fn needs_code_owner(state: &str) -> (Space, Arc<FakeGitHub>, Environment) {
   let space = Space::new(&["(auth) Add auth"]);
   space.fake.review_required.store(true, Ordering::SeqCst);
@@ -478,7 +478,7 @@ impl Space {
     assert_eq!(exit_code, 0, "{output}");
   }
 
-  /// A robot of the list and, as `GET /robots/{id}` answers for it, with the Large Scale Change profile, rebased onto
+  /// A robot of the list and, as `GET /robots/{id}` answers for it, with the Broad Change profile, rebased onto
   /// `bbb222` and built as `ccc111`
   pub fn add_robot(&self, id: &str, status: &str, name: &str, revision: &str) {
     self.add_listed_robot(id, robot(id, status, name, revision));
@@ -488,7 +488,7 @@ impl Space {
   pub fn add_listed_robot(&self, id: &str, listed: Value) {
     let status = listed["status"].as_str().unwrap_or_default().to_string();
     let mut details = listed.clone();
-    details["options"] = json!({"patronus.merge.profile.id": "lsc", "patronus.merge.profile.name": "Large Scale Change"});
+    details["options"] = json!({"patronus.merge.profile.id": "broad", "patronus.merge.profile.name": "Broad Change"});
     details["testReferenceRevision"] = json!("ccc111");
     details["targetRevision"] = json!("bbb222");
     if status != "RUNNING" {

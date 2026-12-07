@@ -95,12 +95,12 @@ test.describe("One backend for the desktop app and the IDE", () => {
   })
 
   test("the desktop window and the IDE view of one repository say the same estimate of a running robot", async ({ page, browser, setupRepo, syncAndWaitForBranches }) => {
-    const LSC: PatronusRobotProfile = { id: "lsc", name: "Large Scale Change", skipsReview: null }
-    // three Large Scale Changes of 110 minutes, of branches merged since: the session estimates JIRA-456 by them
+    const BROAD: PatronusRobotProfile = { id: "broad", name: "Broad Change", skipsReview: null }
+    // three Broad Changes of 110 minutes, of branches merged since: the session estimates JIRA-456 by them
     const finished = (id: string) =>
-      robot(`old-${id}`, `old-${id}`, { status: "success", sourceRevision: EARLIER_COMMIT, startTime: NOW - 86400, finishTime: NOW - 86400 + 110 * 60, profile: LSC })
+      robot(`old-${id}`, `old-${id}`, { status: "success", sourceRevision: EARLIER_COMMIT, startTime: NOW - 86400, finishTime: NOW - 86400 + 110 * 60, profile: BROAD })
     const repo = await setupRepo("issue_links", {
-      patronus: availableRobots(robot("JIRA-456", "lsc-robot", { startTime: NOW - 18 * 60, profile: LSC }), finished("a"), finished("b"), finished("c")),
+      patronus: availableRobots(robot("JIRA-456", "broad-robot", { startTime: NOW - 18 * 60, profile: BROAD }), finished("a"), finished("b"), finished("c")),
     })
     await syncAndWaitForBranches()
     const chip = findBranchRow(page, "JIRA-456").getByTestId("patronus-chip")

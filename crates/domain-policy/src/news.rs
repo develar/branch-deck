@@ -131,7 +131,7 @@ pub const fn request_key(request: &ReviewRequest) -> (u32, u32) {
   (request.number, request.requested_at)
 }
 
-/// The approvals that made a waiting subject ready: "Ilya Korennoy approved wsm-skip-wa-2"
+/// The approvals that made a waiting subject ready: "Priya Shah approved fix-cache-warmup"
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ApprovalNews {
   pub pull_request: u32,

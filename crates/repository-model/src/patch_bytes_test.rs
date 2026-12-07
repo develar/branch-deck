@@ -79,7 +79,7 @@ fn the_patches_of_the_view_of_141_rows_stay_within_their_bytes() {
       requirement: None,
       readiness: ReviewReadiness::Approved {
         groups: vec![ApprovedReviewGroup {
-          name: "IJPL Code Platform".to_owned(),
+          name: "Code Insight".to_owned(),
           approved_by: vec![Person {
             login: Some("reviewer".to_owned()),
             full_name: None,

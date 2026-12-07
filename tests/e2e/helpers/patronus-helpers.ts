@@ -349,22 +349,22 @@ export function evaluatedGroup(name: string, approved: boolean, reviewers: Patro
 export const NO_REVIEW_NEEDED: PatronusReviewRequirement = { required: false, mergeRequest: null, groups: [], skipped: false }
 
 /**
- * The answer of the screenshot of 2026-10-17 (for `setReviewAnswers`): IJPL Code Platform has to approve; Ilya Korennoy
- * is asked and hasn't. With the pull request's reviewers `reviewer("junie-jetbrains", "approved")` and
- * `reviewer("ikorennoy", "requested")`, the readiness waits for him and doesn't count the bot
+ * The answer of the screenshot of 2026-10-17 (for `setReviewAnswers`): Code Insight has to approve; Priya Shah
+ * is asked and hasn't. With the pull request's reviewers `reviewer("review-agent", "approved")` and
+ * `reviewer("pshah", "requested")`, the readiness waits for him and doesn't count the bot
  */
 export const AWAITING_CODE_OWNER: PatronusReviewRequirement = {
   required: true,
   mergeRequest: null,
-  groups: [evaluatedGroup("IJPL Code Platform", false, [codeOwner("Ilya Korennoy", "ikorennoy", { suggested: true, approvalState: "reviewing" })])],
+  groups: [evaluatedGroup("Code Insight", false, [codeOwner("Priya Shah", "pshah", { suggested: true, approvalState: "reviewing" })])],
   skipped: false,
 }
 
-/** The answer once Ilya Korennoy approved: the readiness is approved */
+/** The answer once Priya Shah approved: the readiness is approved */
 export const APPROVED_BY_CODE_OWNER: PatronusReviewRequirement = {
   required: false,
   mergeRequest: null,
-  groups: [evaluatedGroup("IJPL Code Platform", true, [codeOwner("Ilya Korennoy", "ikorennoy", { suggested: true, approvalState: "approved" })])],
+  groups: [evaluatedGroup("Code Insight", true, [codeOwner("Priya Shah", "pshah", { suggested: true, approvalState: "approved" })])],
   skipped: false,
 }
 
@@ -375,7 +375,7 @@ export const APPROVED_BY_CODE_OWNER: PatronusReviewRequirement = {
 export const NOT_EVALUATED: PatronusReviewRequirement = {
   required: true,
   mergeRequest: null,
-  groups: [{ name: "IJPL Code Platform", reviewers: [codeOwner("Ilya Korennoy", "ikorennoy", { suggested: true })], paths: [], branchWide: true }],
+  groups: [{ name: "Code Insight", reviewers: [codeOwner("Priya Shah", "pshah", { suggested: true })], paths: [], branchWide: true }],
   skipped: false,
 }
 

@@ -98,8 +98,8 @@ async function openWholeStackReview(page: Page): Promise<Page> {
   return openLinkedSubWindow(page, await pressAndExpectReviewOpened(page, () => page.getByRole("menuitem", { name: "Review Whole Stack" }).click(), 1))
 }
 
-/** No pull request yet, the code owner Ilya Korennoy a collaborator; the next pull request created is #12 */
-const BEFORE_STACK_PULL_REQUEST: GitHubFixture = { ...availablePullRequests(), users: [{ login: "ikorennoy", name: "Ilya Korennoy" }], nextNumber: 12 }
+/** No pull request yet, the code owner Priya Shah a collaborator; the next pull request created is #12 */
+const BEFORE_STACK_PULL_REQUEST: GitHubFixture = { ...availablePullRequests(), users: [{ login: "pshah", name: "Priya Shah" }], nextNumber: 12 }
 
 /** The pull requests GitHub closed, by number, as the log has them: a comment, then the close */
 async function closedPullRequests(repo: TestRepositoryBuilder): Promise<number[]> {
@@ -155,7 +155,7 @@ function mergedWholeAuthStack(finishTime: number): PatronusRobot {
 }
 
 /**
- * stack_island reviewed on GitHub, synced: Patronus asked about the stack branch says IJPL Code Platform has to approve
+ * stack_island reviewed on GitHub, synced: Patronus asked about the stack branch says Code Insight has to approve
  * the whole stack, in a pull request it doesn't have yet. Returns the slot of the header, whose step creates it
  */
 async function setupAwaitingCodeOwner(
@@ -213,7 +213,7 @@ async function setupUnaskedStackPullRequest(
   const repo = await setupRepo(template, {
     patronus: { ...availableRobots(), githubRepository: "acme/monorepo" },
     // the code owner a collaborator, whom a review can be asked from
-    pullRequests: withStackPullRequests({ ...availablePullRequests(), users: [{ login: "ikorennoy", name: "Ilya Korennoy" }] }, { [root]: stackPullRequest(root, 12) }),
+    pullRequests: withStackPullRequests({ ...availablePullRequests(), users: [{ login: "pshah", name: "Priya Shah" }] }, { [root]: stackPullRequest(root, 12) }),
     reviewAnswers: { [`stack:${root}`]: AWAITING_CODE_OWNER },
   })
   // the answers of the fakes a test holds back from the first sync on
@@ -290,7 +290,7 @@ test.describe("Whole stack", () => {
     const repo = await setupRepo("stack_island", {
       patronus: { ...availableRobots(), githubRepository: "acme/monorepo" },
       pullRequests: BEFORE_STACK_PULL_REQUEST,
-      landing: { setting: null, autoSafePushGroups: "IJPL Code Platform" },
+      landing: { setting: null, autoSafePushGroups: "Code Insight" },
     })
     await repo.setReviewAnswers({ answers: { "stack:air": AWAITING_CODE_OWNER } })
     await syncAndWaitForBranches()
@@ -305,7 +305,7 @@ test.describe("Whole stack", () => {
     const created = (await gitHubRequests(repo, "POST", "pulls")) as { head?: string; body?: string }[]
     expect(created.map(it => [it.head, /scope=own/.test(it.body ?? "")])).toEqual([["user-name/stack/air", true]])
     // the header waits for the approval
-    await expect(island(page, "air").getByTestId("step-wait")).toHaveText("Starts once IJPL Code Platform approves")
+    await expect(island(page, "air").getByTestId("step-wait")).toHaveText("Starts once Code Insight approves")
   })
 
   test("should create the pull request of the whole stack from the island's menu and the root's menu, and open it from both", async ({
@@ -389,7 +389,7 @@ test.describe("Whole stack", () => {
     await slot.getByTestId("next-step").click()
     const dialog = createPullRequestDialog(page)
     await expect(dialog.getByTestId("create-pull-request-base")).toHaveText("Whole air stack → master")
-    await expect(dialog.getByTestId("create-pull-request-reviewers").locator("[data-slot=combobox-chip]")).toHaveText(["ikorennoy"])
+    await expect(dialog.getByTestId("create-pull-request-reviewers").locator("[data-slot=combobox-chip]")).toHaveText(["pshah"])
     await expect(islandNode(page, "air")).toHaveAttribute("data-kind", "yourStep")
     // GitHub creates it only when the test lets it
     await repo.holdRemoteAnswers({ hold: ["createPullRequest"] })
@@ -398,7 +398,7 @@ test.describe("Whole stack", () => {
     await expect(islandNode(page, "air")).toHaveAttribute("data-kind", "waiting")
     await runAndWaitForAnswer(page, "execute", () => repo.holdRemoteAnswers({ release: ["createPullRequest"] }))
     expect(await gitHubRequests(repo, "POST", "pulls")).toEqual([expect.objectContaining({ head: "user-name/stack/air" })])
-    expect(await gitHubRequests(repo, "POST", "pulls", "*", "requested_reviewers")).toEqual([{ reviewers: ["ikorennoy"] }])
+    expect(await gitHubRequests(repo, "POST", "pulls", "*", "requested_reviewers")).toEqual([{ reviewers: ["pshah"] }])
     await expectPushedToRemote(repo, [stackBranchOf("air")])
     // the pull request asks the code owner: the header says the wait beside it, a state its slot offers no action of,
     // and opens the pull request it waits in
@@ -514,7 +514,7 @@ test.describe("Whole stack", () => {
     await slot.getByTestId("next-step").click()
     const popover = page.getByTestId("request-review-popover")
     await expect(popover).toContainText("Request a review on #12")
-    await expect(popover.getByTestId("request-review-candidate-ikorennoy")).toBeChecked()
+    await expect(popover.getByTestId("request-review-candidate-pshah")).toBeChecked()
     await popover.getByTestId("request-review-submit").click()
     const push = islandPush(page, "air")
     await held.arrived()
@@ -526,9 +526,9 @@ test.describe("Whole stack", () => {
 
     // the push ends, then the request: the answer of the request comes after both
     await runAndWaitForAnswer(page, "execute", () => held.release())
-    await expect(page.locator("[data-slot=toast]", { hasText: "Requested a review from Ilya Korennoy on #12" })).toBeVisible()
+    await expect(page.locator("[data-slot=toast]", { hasText: "Requested a review from Priya Shah on #12" })).toBeVisible()
     await expectPushedToRemote(repo, [stackBranchOf("air")])
-    expect(await reviewRequestsOf12(repo)).toEqual([{ reviewers: ["ikorennoy"] }])
+    expect(await reviewRequestsOf12(repo)).toEqual([{ reviewers: ["pshah"] }])
     await expect(push).not.toHaveAttribute("aria-busy", "true")
   })
 
@@ -538,7 +538,7 @@ test.describe("Whole stack", () => {
     syncAndWaitForBranches,
   }) => {
     const { repo, popover, rootSlot } = await setupUnaskedSmallStack(page, setupRepo, syncAndWaitForBranches)
-    const ask = "Waits for the approval of IJPL Code Platform: nobody of it is requested on #12. Ask Ilya Korennoy to review #12"
+    const ask = "Waits for the approval of Code Insight: nobody of it is requested on #12. Ask Priya Shah to review #12"
 
     // the right-click on the root: "Whole Stack ›" asks the code owner of the whole stack, the popover at the root's row;
     // its candidate comes with the readiness of the whole stack, which the root's row asks for in the background
@@ -546,7 +546,7 @@ test.describe("Whole stack", () => {
     await wholeStackRequestReview(page).click()
     await expect(popover).toHaveCount(1)
     await expect(popover).toContainText("Request a review on #12")
-    await expect(popover.getByTestId("request-review-candidate-ikorennoy")).toBeChecked()
+    await expect(popover.getByTestId("request-review-candidate-pshah")).toBeChecked()
     await expectPopoverAtSlot(popover, rootSlot)
     await page.keyboard.press("Escape")
     await expectClosed(popover)
@@ -558,11 +558,11 @@ test.describe("Whole stack", () => {
     await item.hover()
     await expect(openTooltip(page, { name: ask })).toBeVisible()
     await item.click()
-    await expect(popover.getByTestId("request-review-candidate-ikorennoy")).toBeChecked()
+    await expect(popover.getByTestId("request-review-candidate-pshah")).toBeChecked()
     await expectPopoverAtSlot(popover, rootSlot)
     await runAndWaitForAnswer(page, "execute", () => popover.getByTestId("request-review-submit").click())
-    await expect(page.locator("[data-slot=toast]", { hasText: "Requested a review from Ilya Korennoy on #12" })).toBeVisible()
-    expect(await reviewRequestsOf12(repo)).toEqual([{ reviewers: ["ikorennoy"] }])
+    await expect(page.locator("[data-slot=toast]", { hasText: "Requested a review from Priya Shah on #12" })).toBeVisible()
+    expect(await reviewRequestsOf12(repo)).toEqual([{ reviewers: ["pshah"] }])
     await expectClosed(popover)
   })
 
@@ -606,7 +606,7 @@ test.describe("Whole stack", () => {
 
     // it comes: its code owner is chosen, as in a popover opened after it
     await repo.holdRemoteAnswers({ release: ["readiness"] })
-    await expect(popover.getByTestId("request-review-candidate-ikorennoy")).toBeChecked()
+    await expect(popover.getByTestId("request-review-candidate-pshah")).toBeChecked()
     await expect(popover.getByTestId("request-review-submit")).toBeEnabled()
   })
 
@@ -763,7 +763,7 @@ test.describe("Whole stack", () => {
       .focus()
     await page.keyboard.press("s")
     const notice = page.locator("[data-slot=toast]").filter({ hasText: "Safe Push of the whole air stack needs a pull request" })
-    await expect(notice.locator("[data-slot=toast-description]")).toHaveText("Code owners must approve in it: IJPL Code Platform")
+    await expect(notice.locator("[data-slot=toast-description]")).toHaveText("Code owners must approve in it: Code Insight")
     await notice.getByRole("button", { name: "Create Pull Request of the Stack…" }).click()
     await expect(createPullRequestDialog(page).getByTestId("create-pull-request-base")).toHaveText("Whole air stack → master")
   })
@@ -807,7 +807,7 @@ test.describe("Whole stack", () => {
     await expect(wait).toHaveAttribute("data-tone", "quiet")
     await wait.hover()
     await expect(page.getByTestId("step-wait-hover")).toHaveText(
-      "Code owners must approve in a pull request: IJPL Code Platform\nApprovals in #12, the pull request of the whole air stack, count for its Safe Push only\nOpen Pull Request #12O",
+      "Code owners must approve in a pull request: Code Insight\nApprovals in #12, the pull request of the whole air stack, count for its Safe Push only\nOpen Pull Request #12O",
     )
     await wait.click()
     await expect.poll(() => getOpenedUrls(page)).toEqual([stack.url, stack.url])
@@ -816,9 +816,7 @@ test.describe("Whole stack", () => {
     await findBranchRow(page, "bridge").click()
     await page.keyboard.press("s")
     const notice = page.locator("[data-slot=toast]").filter({ hasText: "Safe Push of bridge needs a pull request" })
-    await expect(notice).toContainText(
-      "Code owners must approve in it: IJPL Code Platform · Approvals in #12, the pull request of the whole air stack, count for its Safe Push only",
-    )
+    await expect(notice).toContainText("Code owners must approve in it: Code Insight · Approvals in #12, the pull request of the whole air stack, count for its Safe Push only")
   })
 
   test("should say in the popover of the whole stack only what holds: the branches on the remote stay, no approvals where none are needed", async ({

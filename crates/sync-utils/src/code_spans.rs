@@ -1,7 +1,7 @@
 //! The code in a line of prose (`code_spans`), one grammar for every place the page sets a line of a commit body, the
 //! story of a review and the prose of a spec (`CommitBody::code`, `review_plan::brief`): the spans in backticks, which
 //! the author marked (`explicit`), and the tokens that read as code, which the grammar finds:
-//! - a path (`./x`, `../x`, `~/x`, `//plugins/air/...`, a path of two slashes or more, a file name of a known extension);
+//! - a path (`./x`, `../x`, `~/x`, `//plugins/editor/...`, a path of two slashes or more, a file name of a known extension);
 //! - a dotted name of three parts or more that starts lowercase (`intellij.air.backend`), an `Owner.member` whose owner
 //!   is capitalised (`Frame.paint`, `SplashScreen.hide`), a call (`run()`, `Foo.bar()`), `Foo::bar`, `Foo#bar`;
 //! - a flag (`--lane`, `-p`, `--level=debug`);

@@ -142,7 +142,7 @@ fn waits_for_others_the_reviewers_a_base_that_may_be_meant_and_is_the_users_step
     kind(Fixture::branch().with(open(PullRequestBase::Target, |it| it.is_draft = true))),
     LandingNodeKind::YourStep
   );
-  let groups = |requested: &[&str], changes: &[&str]| missing(vec![group("IJPL Code Platform", requested, &[], changes)], MissingApprovalsReason::ApprovalsMissing);
+  let groups = |requested: &[&str], changes: &[&str]| missing(vec![group("Code Insight", requested, &[], changes)], MissingApprovalsReason::ApprovalsMissing);
   assert_eq!(kind(Fixture::branch().with(readiness(groups(&[], &[])))), LandingNodeKind::YourStep);
   let in_stack = Fixture::branch().with(readiness(groups(&[], &[]))).with(|it| {
     it.stack_pull_request = Some(StackPullRequest {
@@ -152,9 +152,9 @@ fn waits_for_others_the_reviewers_a_base_that_may_be_meant_and_is_the_users_step
   });
   assert_eq!(kind(in_stack), LandingNodeKind::Waiting);
   let with_open = |answer| Fixture::branch().with(open(PullRequestBase::Target, |_| {})).with(readiness(answer));
-  assert_eq!(kind(with_open(groups(&["ikorennoy"], &["ikorennoy"]))), LandingNodeKind::NeedsFix);
+  assert_eq!(kind(with_open(groups(&["pshah"], &["pshah"]))), LandingNodeKind::NeedsFix);
   assert_eq!(kind(with_open(groups(&[], &[]))), LandingNodeKind::YourStep);
-  let awaiting = node(&with_open(groups(&["ikorennoy"], &[])));
+  let awaiting = node(&with_open(groups(&["pshah"], &[])));
   assert!(matches!(&awaiting.label, NodeLabel::Step { step } if matches!(step.kind, StepKind::Awaiting { .. })));
   assert_eq!(awaiting.kind, LandingNodeKind::Waiting);
   let failed_robot = node(&Fixture::branch().with(failed(Some(false), true)));
@@ -228,12 +228,12 @@ fn off_space_a_branch_lands_through_its_pull_request() {
   );
   let changes = off_space(|it| {
     open(PullRequestBase::Target, |pr| {
-      pr.reviewers = vec![reviewer("ikorennoy", ReviewerState::ChangesRequested, false)];
+      pr.reviewers = vec![reviewer("pshah", ReviewerState::ChangesRequested, false)];
     })(it);
   });
-  let by = vec!["ikorennoy".to_string()];
+  let by = vec!["pshah".to_string()];
   assert_eq!(label(changes), NodeLabel::ChangesRequestedBy { number: 7, by: by.clone() });
-  let waits = off_space(|it| open(PullRequestBase::Target, |pr| pr.reviewers = vec![reviewer("ikorennoy", ReviewerState::Requested, true)])(it));
+  let waits = off_space(|it| open(PullRequestBase::Target, |pr| pr.reviewers = vec![reviewer("pshah", ReviewerState::Requested, true)])(it));
   assert_eq!(label(waits), NodeLabel::WaitsFor { number: 7, reviewers: by });
   assert_eq!(label(off_space(|it| open(PullRequestBase::Target, |_| {})(it))), NodeLabel::LandsThrough { number: 7 });
 }

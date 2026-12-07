@@ -25,14 +25,14 @@ fn bd(environment: &Environment, args: &[&str]) -> (i32, Value) {
 }
 
 /// The `Space` of a review after landing (`shown_space`), whose `CodeOwners` service names alice the reviewer of the
-/// group `Air Plugin`
+/// group `Editor Core`
 fn space() -> (Space, Arc<FakeGitHubRepository>, Environment) {
   let (space, repository, environment) = shown_space();
   let (codeowners, codeowners_url) = space.runtime.block_on(start_fake_server());
   codeowners.set_group(
-    "Air Plugin",
+    "Editor Core",
     group_json(
-      "Air Plugin",
+      "Editor Core",
       &[member_json("me", Some("me"), "AVAILABLE", false), member_json("alice", Some("alice"), "AVAILABLE", false)],
       &[member_json("bob", Some("bob"), "AVAILABLE", false)],
     ),
@@ -78,10 +78,10 @@ fn a_check_names_whom_the_review_after_landing_asks_of_the_owner_groups_and_a_br
   let (space, repository, environment) = space();
   let (exit_code, output) = bd(&environment, &["safe-push", "auth", "--request-review", "--dry-run"]);
   assert_eq!(exit_code, 0, "{output}");
-  // the reviewers of Air Plugin before its members, never the author
+  // the reviewers of Editor Core before its members, never the author
   assert_eq!(
     output["shown"],
-    json!({"reviewers": ["alice"], "groups": ["Air Plugin"], "head": HEAD, "base": BASE, "number": null, "url": null})
+    json!({"reviewers": ["alice"], "groups": ["Editor Core"], "head": HEAD, "base": BASE, "number": null, "url": null})
   );
   assert_eq!((output.get("refusals"), output["mode"].clone()), (None, json!("safe_push")));
   let (exit_code, output) = bd(&environment, &["safe-push", "auth", "--request-review", "--reviewer", "bob", "--dry-run"]);
@@ -264,13 +264,13 @@ fn a_fix_that_landed_goes_onto_the_shown_review_and_its_reviewers_are_asked_agai
 fn a_member_away_is_not_asked_of_a_group_as_the_real_service_answers_it() {
   let (space, _, environment) = shown_space();
   let (codeowners, codeowners_url) = space.runtime.block_on(start_fake_server());
-  codeowners.set_group("Air Plugin", real_lookup());
+  codeowners.set_group("Editor Core", real_lookup());
   let environment = Environment { codeowners_url, ..environment };
   let (exit_code, output) = bd(&environment, &["safe-push", "auth", "--request-review", "--dry-run"]);
   assert_eq!(exit_code, 0, "{output}");
   assert_eq!(
     (output["shown"]["reviewers"].clone(), output["shown"]["groups"].clone()),
-    (json!(["AlexPl292"]), json!(["Air Plugin"]))
+    (json!(["sreyes"]), json!(["Editor Core"]))
   );
 }
 

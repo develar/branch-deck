@@ -42,9 +42,9 @@ conflict view used to say so ("45 missing commits modified the conflicting files
 The fix does the work: it tries regroups in trial builds (`brd check`'s, objects only) and keeps the one after which the
 branches apply cleanly, with the fewest changes the user notices.
 
-In one monorepo checkout, a commit of `IJAI-3852` (stacked on `IJAI-3828`) missed 42 commits of 12 branches, all of
-the stack of `IJAI-4047`, and `IJAI-4047` itself needed a commit of a branch stacked on it. The fix found the regroup
-that a person found by hand: two commits into `IJAI-4047`, one of them a whole issue by its issue group, without a
+In one monorepo checkout, a commit of `IJAI-9004` (stacked on `IJAI-9003`) missed 42 commits of 12 branches, all of
+the stack of `IJAI-9011`, and `IJAI-9011` itself needed a commit of a branch stacked on it. The fix found the regroup
+that a person found by hand: two commits into `IJAI-9011`, one of them a whole issue by its issue group, without a
 rewrite.
 
 In another, `bt-class-shards` had two commits of its own prefix, and only the last one needed a commit of
@@ -501,14 +501,14 @@ more are a list under "Fix in N steps".
 
 ### Requirement: App: Below the steps, the issue groups the fix writes and its result
 
-Below the steps the fix MUST name the issue groups it writes ("Future IJAI-4085 commits go to IJAI-4047 too"), and the
+Below the steps the fix MUST name the issue groups it writes ("Future IJAI-9013 commits go to IJAI-9011 too"), and the
 result: what applies cleanly and syncs again, what has no commits left and where its commits went, the children of an
 emptied branch, the pull requests the next push updates, and "its pull request stays open" for an emptied branch with
 one.
 
 #### Scenario: The issue groups the fix writes
 - **WHEN** a fix moves a whole issue by its issue group
-- **THEN** below the steps it says "Future IJAI-4085 commits go to IJAI-4047 too"
+- **THEN** below the steps it says "Future IJAI-9013 commits go to IJAI-9011 too"
   [@test] src/lib/conflict-fix.test.ts (`says that the next commits of a whole issue follow it`)
 
 #### Scenario: What applies cleanly and what is emptied

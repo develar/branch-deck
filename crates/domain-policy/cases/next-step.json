@@ -79,7 +79,7 @@
       "land": {
         "blockers": ["lastCommit"],
         "confirmations": ["nonDefaultProfile"],
-        "start": "api:lsc"
+        "start": "api:broad"
       }
     }
   },
@@ -153,7 +153,7 @@
       "land": {
         "blockers": ["landed"],
         "confirmations": ["nonDefaultProfile"],
-        "start": "api:lsc"
+        "start": "api:broad"
       }
     }
   },
@@ -300,7 +300,7 @@
       },
       "land": {
         "confirmations": ["nonDefaultProfile"],
-        "start": "api:lsc",
+        "start": "api:broad",
         "pushes": ["auth"]
       }
     }
@@ -323,7 +323,7 @@
       },
       "land": {
         "confirmations": ["nonDefaultProfile"],
-        "start": "api:lsc",
+        "start": "api:broad",
         "pushes": ["auth"]
       }
     }
@@ -342,7 +342,7 @@
       },
       "readiness": "approved",
       "pullRequest": {
-        "approvers": ["ikorennoy"]
+        "approvers": ["pshah"]
       }
     },
     "expect": {
@@ -537,7 +537,7 @@
         "on": "older"
       },
       "profile": {
-        "lastRobot": "lsc",
+        "lastRobot": "broad",
         "skipsReview": true
       }
     },
@@ -549,7 +549,7 @@
       },
       "land": {
         "confirmations": ["nonDefaultProfile"],
-        "start": "api:lsc",
+        "start": "api:broad",
         "pushes": ["auth"]
       }
     }
@@ -622,12 +622,12 @@
   {
     "id": "row-8-changes-requested",
     "group": "next-step-rows",
-    "title": "approvals missing, Ilya Korennoy of the missing group requested changes on #7",
+    "title": "approvals missing, Priya Shah of the missing group requested changes on #7",
     "spec": ["openspec/specs/branch/next-step/spec.md#the-table:8", "openspec/specs/cli/agent-cli/spec.md#brd-safe-push"],
     "given": {
       "readiness": "missing",
       "pullRequest": {
-        "changesRequested": ["ikorennoy"]
+        "changesRequested": ["pshah"]
       }
     },
     "expect": {
@@ -666,12 +666,12 @@
   {
     "id": "row-10-awaiting",
     "group": "next-step-rows",
-    "title": "approvals missing, Ilya Korennoy is requested on #7: the wait for him",
+    "title": "approvals missing, Priya Shah is requested on #7: the wait for him",
     "spec": ["openspec/specs/branch/next-step/spec.md#the-table:10", "openspec/specs/cli/agent-cli/spec.md#brd-safe-push"],
     "given": {
       "readiness": "missing",
       "pullRequest": {
-        "reviewers": ["ikorennoy"]
+        "reviewers": ["pshah"]
       }
     },
     "expect": {
@@ -742,7 +742,7 @@
     "given": {
       "readiness": "approved",
       "pullRequest": {
-        "approvers": ["ikorennoy"]
+        "approvers": ["pshah"]
       }
     },
     "expect": {
@@ -978,14 +978,14 @@
   {
     "id": "stacked-own-pull-request-awaiting",
     "group": "stack-and-whole-stack",
-    "title": "login built on auth takes the rows of its own pull request: it waits for Ilya Korennoy on #7",
+    "title": "login built on auth takes the rows of its own pull request: it waits for Priya Shah on #7",
     "spec": ["openspec/specs/branch/next-step/spec.md#the-table", "openspec/specs/branch/next-step/spec.md#the-table:10", "openspec/specs/cli/agent-cli/spec.md#brd-safe-push"],
     "given": {
       "commits": ["(auth) Add auth", "(auth/login) Add login"],
       "branch": "login",
       "readiness": "missing",
       "pullRequest": {
-        "reviewers": ["ikorennoy"]
+        "reviewers": ["pshah"]
       }
     },
     "expect": {
@@ -1058,7 +1058,7 @@
       "land": {
         "blockers": ["cantPush", "blocked"],
         "confirmations": ["landsMoreThanRow", "nonDefaultProfile", "cancelsRobot"],
-        "start": "api:lsc",
+        "start": "api:broad",
         "cancels": "robot-0",
         "lands": ["auth", "login"]
       },
@@ -1524,7 +1524,7 @@
       },
       "land": {
         "confirmations": ["landsMoreThanRow", "nonDefaultProfile"],
-        "start": "api:lsc",
+        "start": "api:broad",
         "pushes": ["auth"],
         "lands": ["auth", "login", "session"]
       }

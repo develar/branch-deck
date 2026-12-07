@@ -265,17 +265,25 @@ fn the_files_of_a_module_the_commits_delete_stay_in_it() {
 #[test]
 fn a_label_is_the_shortest_suffix_no_other_module_shares() {
   let roots = [
-    "plugins/air/frontend/session/view.gui",
-    "plugins/air/frontend/session/view.gui.media",
-    "plugins/air/shared/code",
+    "plugins/editor/frontend/session/view.gui",
+    "plugins/editor/frontend/session/view.gui.media",
+    "plugins/editor/shared/code",
     "plugins/other/shared/code",
     "crates/review-plan",
-    "plugins/air",
+    "plugins/editor",
     "",
   ];
   assert_eq!(
     labels_of(&roots),
-    ["view.gui", "view.gui.media", "air/shared/code", "other/shared/code", "review-plan", "plugins/air", "(root)"]
+    [
+      "view.gui",
+      "view.gui.media",
+      "editor/shared/code",
+      "other/shared/code",
+      "review-plan",
+      "plugins/editor",
+      "(root)"
+    ]
   );
 }
 

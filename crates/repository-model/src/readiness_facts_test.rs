@@ -76,7 +76,7 @@ fn at(seq: u32) -> Observation {
 }
 
 fn missing() -> ReviewReadiness {
-  missing_approvals("IJPL Code Platform", Some(1))
+  missing_approvals("Code Insight", Some(1))
 }
 
 fn answer(subject: &ReadinessSubject, readiness: ReviewReadiness) -> ReadinessAnswer {
@@ -197,7 +197,7 @@ fn an_answer_kept_through_an_outage_of_patronus_is_fresh_again_and_one_of_an_ask
 
   fact.update(&state, &pull_requests(vec![]), Some(&unreachable), &demand, "user", &shown(&demand));
   let reviewed = pull_requests(vec![Reviewer {
-    login: "ikorennoy".to_owned(),
+    login: "pshah".to_owned(),
     state: ReviewerState::Approved,
     requested: false,
   }]);
@@ -220,7 +220,7 @@ fn new_inputs_make_the_readiness_stale_and_a_hidden_subject_is_asked_only_for_ne
   assert_eq!(state_of(&fact, "auth"), FactState::Fresh);
 
   let reviewed = pull_requests(vec![Reviewer {
-    login: "ikorennoy".to_owned(),
+    login: "pshah".to_owned(),
     state: ReviewerState::Approved,
     requested: false,
   }]);
@@ -281,14 +281,14 @@ fn the_answer_of_an_ask_started_before_a_recheck_never_replaces_the_rechecks() {
 fn the_approvals_that_arrived_are_news_once() {
   let mut store = FactStore::new();
   let state = table();
-  let ilya = Person {
-    login: Some("ikorennoy".to_owned()),
-    full_name: Some("Ilya Korennoy".to_owned()),
+  let priya = Person {
+    login: Some("pshah".to_owned()),
+    full_name: Some("Priya Shah".to_owned()),
   };
   let ready = ReviewReadiness::Approved {
     groups: vec![ApprovedReviewGroup {
-      name: "IJPL Code Platform".to_owned(),
-      approved_by: vec![ilya.clone()],
+      name: "Code Insight".to_owned(),
+      approved_by: vec![priya.clone()],
     }],
   };
   store
@@ -297,7 +297,7 @@ fn the_approvals_that_arrived_are_news_once() {
   let waiting = subject(&store.readiness, "auth").clone();
   store.apply(at(1), FactResult::Readiness(vec![answer(&waiting, missing())]));
   let approved = pull_requests(vec![Reviewer {
-    login: "ikorennoy".to_owned(),
+    login: "pshah".to_owned(),
     state: ReviewerState::Approved,
     requested: false,
   }]);
@@ -312,8 +312,8 @@ fn the_approvals_that_arrived_are_news_once() {
     [NewsEvent::ApprovalsArrived {
       subject: "auth".to_owned(),
       pull_request: 7,
-      approvers: vec![ilya],
-      groups: vec!["IJPL Code Platform".to_owned()],
+      approvers: vec![priya],
+      groups: vec!["Code Insight".to_owned()],
     }]
   );
   // a recheck of the same reviews answers the same: no news
@@ -481,7 +481,7 @@ fn a_pull_request_a_review_window_shows_is_asked_once_its_head_is_fetched_and_go
   assert_eq!(reviewed.ask.reviewers, carol(ReviewerState::Approved));
   let approved = ReviewReadiness::Approved {
     groups: vec![ApprovedReviewGroup {
-      name: "IJPL Code Platform".to_owned(),
+      name: "Code Insight".to_owned(),
       approved_by: vec![Person {
         login: Some("carol".to_owned()),
         full_name: None,
@@ -598,10 +598,10 @@ fn the_groups_of_the_answers_of_the_users_subjects_are_named_once() {
   let ui = subject(&fact, "ui").clone();
   let approved = ReviewReadiness::Approved {
     groups: vec![ApprovedReviewGroup {
-      name: "Air Plugin".to_owned(),
+      name: "Editor Core".to_owned(),
       approved_by: Vec::new(),
     }],
   };
   assert!(fact.answer(at(3), answer(&ui, approved)).0);
-  assert_eq!(fact.own_group_names(), BTreeSet::from(["Air Plugin".to_owned(), "IJPL Code Platform".to_owned()]));
+  assert_eq!(fact.own_group_names(), BTreeSet::from(["Editor Core".to_owned(), "Code Insight".to_owned()]));
 }

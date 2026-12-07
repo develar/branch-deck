@@ -66,10 +66,10 @@ test.describe("Late facts", () => {
     setupRepo,
     syncAndWaitForBranches,
   }) => {
-    const awaited = pullRequest(BRANCH, 1078, { reviewers: [reviewer("ikorennoy", "requested")] })
+    const awaited = pullRequest(BRANCH, 1078, { reviewers: [reviewer("pshah", "requested")] })
     const repo = await setupRepo("issue_links", {
       patronus: { ...availableRobots(), githubRepository: "acme/monorepo" },
-      pullRequests: { ...availablePullRequests(awaited), users: [{ login: "ikorennoy", name: "Ilya Korennoy" }] },
+      pullRequests: { ...availablePullRequests(awaited), users: [{ login: "pshah", name: "Priya Shah" }] },
       // pushed in both starts, whatever syncs run between them
       syncOverrides: { ...pushedRemote(BRANCH), every: true },
     })

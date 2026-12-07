@@ -30,7 +30,7 @@ const MAX_TESTS: &str = "500";
 #[derive(Clone, Debug)]
 pub struct TeamCityCli {
   binary: PathBuf,
-  /// e.g. `https://buildserver.labs.intellij.net`
+  /// e.g. `https://teamcity.example.com`
   servers: Vec<String>,
   timeout: Duration,
   processes: Arc<Semaphore>,

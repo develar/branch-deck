@@ -223,7 +223,7 @@ export function ownerChipKey(filter: ReviewFilter): string {
   return filter.kind === "group" || filter.kind === "owner" ? `${filter.kind}:${filter.name}` : filter.kind
 }
 
-/** The owner of every file, when one owner (by the `OWNERSHIP` files) has them all: "18 files · Air Plugin" */
+/** The owner of every file, when one owner (by the `OWNERSHIP` files) has them all: "18 files · Editor Core" */
 export function soleOwner(files: readonly CommitFile[], owners: ReadonlyMap<string, string>): string | null {
   const first = files.length === 0 ? undefined : owners.get(files[0]!.path)
   return first !== undefined && files.every(file => owners.get(file.path) === first) ? first : null
@@ -233,7 +233,7 @@ export function sameFilter(a: ReviewFilter, b: ReviewFilter): boolean {
   return a.kind === b.kind && (a.kind === "all" || a.kind === "unowned" || a.name === (b as { name: string }).name)
 }
 
-/** The note under the chips when the chosen one marks no file: "No files of Air Plugin in this range"; null for All */
+/** The note under the chips when the chosen one marks no file: "No files of Editor Core in this range"; null for All */
 export function ownerEmptyText(filter: ReviewFilter): string | null {
   switch (filter.kind) {
     case "all":

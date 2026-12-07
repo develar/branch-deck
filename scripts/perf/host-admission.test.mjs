@@ -31,7 +31,7 @@ test("the normalized words of a command put commit ids and long numbers aside, n
 test("the program of a command is its first word and subcommand, or the first command of a script of a shell", () => {
   assert.equal(program("scripts/bench gate --base 593e5c6e --out x"), "scripts/bench gate")
   assert.equal(program("cargo nextest run --workspace"), "cargo nextest")
-  assert.equal(program("zsh -c T=$1; ./community/tools/bt.cmd //plugins/air:$T --no-cache"), "./community/tools/bt.cmd")
+  assert.equal(program("zsh -c T=$1; ./community/tools/bt.cmd //plugins/editor:$T --no-cache"), "./community/tools/bt.cmd")
   assert.equal(program("bash -lc 'pnpm e2e tests/a.spec.ts'"), "pnpm e2e")
   assert.equal(program("./gate.sh --base x"), "./gate.sh")
 })

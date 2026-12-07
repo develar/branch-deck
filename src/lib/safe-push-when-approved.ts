@@ -8,7 +8,7 @@ import { openPullRequestUrl } from "@/lib/pull-request"
 import { formatReadinessSubject } from "@/lib/whole-stack"
 import { failedEffects, runFailure, runIntent } from "@/model/intents"
 
-/** "Air Plugin", "Air Plugin and IJPL": the groups an armed start waits for, as a line names them */
+/** "Editor Core", "Editor Core and IJPL": the groups an armed start waits for, as a line names them */
 export function formatApprovingGroups(groups: readonly string[]): string {
   if (groups.length === 0) {
     return "the code owners"
@@ -39,7 +39,7 @@ export async function cancelSafePushWhenApproved(repositoryPath: string, number:
 
 /**
  * The news of the session of `repositoryPath` that a review bot asks for a person to read a pull request
- * (`NewsEvent::PersonAsked`): "intellij-air-bot asks for a person to read #124", Open Verdict; once per comment
+ * (`NewsEvent::PersonAsked`): "editor-ci-bot asks for a person to read #124", Open Verdict; once per comment
  */
 export function tellPersonAskedNews(repositoryPath: string, news: readonly News[]): void {
   for (const { event } of news) {
@@ -61,7 +61,7 @@ export function tellPersonAskedNews(repositoryPath: string, news: readonly News[
 
 /**
  * The news of the session of `repositoryPath` that a new approval started the Safe Push of a marked pull request
- * (`NewsEvent::ArmedStarted`): "Safe Push of auth started by the approval of intellij-air-bot", Open Pull Request
+ * (`NewsEvent::ArmedStarted`): "Safe Push of auth started by the approval of editor-ci-bot", Open Pull Request
  */
 export function tellArmedStartedNews(repositoryPath: string, news: readonly News[]): void {
   for (const { event } of news) {

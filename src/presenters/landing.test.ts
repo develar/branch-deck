@@ -6,8 +6,8 @@ import type { LandingRefusal, NeedState, StackCommit } from "@/lib/bindings"
 import { describeLandingRefusals, describeRefusalDetail, formatEdgeAction, formatLandingFix, formatNeeded } from "@/presenters/landing"
 import { DECLARED_DOCS } from "@/test-support/landing-refusal"
 
-const USES: StackCommit = { id: "a25430833a277000", subject: "IJAI-4382 lane-run shows each scenario", branch: "lane-run" }
-const DECLARES: StackCommit = { id: "ecebf00037b41000", subject: "IJAI-4382 the bundle manifest names lossy stills", branch: "stills-codec" }
+const USES: StackCommit = { id: "a25430833a277000", subject: "IJAI-9020 lane-run shows each scenario", branch: "lane-run" }
+const DECLARES: StackCommit = { id: "ecebf00037b41000", subject: "IJAI-9020 the bundle manifest names lossy stills", branch: "stills-codec" }
 
 const MISSING: LandingRefusal = {
   kind: "missingDeclaration",
@@ -25,7 +25,7 @@ describe("describeLandingRefusals", () => {
     const decision = describeLandingRefusals([MISSING], "ui-perf-nightly")
     expect(decision).toEqual({
       reason:
-        "“IJAI-4382 lane-run shows each scenario” of lane-run uses Stills (avl-guest/src/lane/build_log/tests.rs:7), which “IJAI-4382 the bundle manifest names lossy stills” of stills-codec adds: git merges it, but the build of ui-perf-nightly fails. Stack lane-run on stills-codec to land it too.",
+        "“IJAI-9020 lane-run shows each scenario” of lane-run uses Stills (avl-guest/src/lane/build_log/tests.rs:7), which “IJAI-9020 the bundle manifest names lossy stills” of stills-codec adds: git merges it, but the build of ui-perf-nightly fails. Stack lane-run on stills-codec to land it too.",
       fix: MISSING.fix,
       anyway: { allowDangling: false, allowMissing: true, allowUnlanded: false },
       // Start Anyway lifts the refusals it words only (`Land.anyway`)
@@ -55,7 +55,7 @@ describe("describeLandingRefusals", () => {
     const decision = describeLandingRefusals([unassigned, dangling, MISSING], "the whole air stack", { allowDangling: true })
     expect(decision).toEqual({
       reason:
-        "“IJAI-4382 lane-run shows each scenario” of lane-run uses StillEncoding (avl-guest/src/lane/build_log/tests.rs:7), which ecebf000 (“IJAI-4382 the bundle manifest names lossy stills”, unassigned) adds: git merges it, but the build of the whole air stack fails. Group ecebf000 into lane-run. 2 more names break it too.",
+        "“IJAI-9020 lane-run shows each scenario” of lane-run uses StillEncoding (avl-guest/src/lane/build_log/tests.rs:7), which ecebf000 (“IJAI-9020 the bundle manifest names lossy stills”, unassigned) adds: git merges it, but the build of the whole air stack fails. Group ecebf000 into lane-run. 2 more names break it too.",
       fix: unassigned.fix,
       anyway: { allowDangling: true, allowMissing: true, allowUnlanded: false },
       refusals: [unassigned, dangling, MISSING],
@@ -71,12 +71,12 @@ describe("describeLandingRefusals", () => {
       binding: "import",
       file: "ClaudePromptLaunchSupport.kt",
       line: 139,
-      removedBy: { id: "6a4e00db82ce9000", subject: "IJAI-6702 a local resume stops an idle job", branch: "claude-fork-open" },
+      removedBy: { id: "6a4e00db82ce9000", subject: "IJAI-9030 a local resume stops an idle job", branch: "claude-fork-open" },
     }
     const decision = describeLandingRefusals([lost], "claude-fork-open")
     expect(decision).toEqual({
       reason:
-        "“IJAI-6702 a local resume stops an idle job” of claude-fork-open removes the import of rethrowControlFlowException, which ClaudePromptLaunchSupport.kt:139 still uses: git merges it, but the build of claude-fork-open fails. Keep it in that commit.",
+        "“IJAI-9030 a local resume stops an idle job” of claude-fork-open removes the import of rethrowControlFlowException, which ClaudePromptLaunchSupport.kt:139 still uses: git merges it, but the build of claude-fork-open fails. Keep it in that commit.",
       fix: null,
       // the confirmation of a dangling use starts it anyway
       anyway: { allowDangling: true, allowMissing: false, allowUnlanded: false },
@@ -89,7 +89,7 @@ describe("describeLandingRefusals", () => {
     const landing: LandingRefusal = { ...MISSING, landingIn: { branch: "stills-codec", robotId: "9b82be49", wholeStack: false } }
     const decision = describeLandingRefusals([landing], "ui-perf-nightly")
     expect(decision?.reason).toBe(
-      "“IJAI-4382 lane-run shows each scenario” of lane-run uses Stills (avl-guest/src/lane/build_log/tests.rs:7), which “IJAI-4382 the bundle manifest names lossy stills” of stills-codec adds: git merges it, but the build of ui-perf-nightly fails. Stack lane-run on stills-codec to land it too. stills-codec is landing in its Safe Push, which tests it without this start: a start beside it fails too.",
+      "“IJAI-9020 lane-run shows each scenario” of lane-run uses Stills (avl-guest/src/lane/build_log/tests.rs:7), which “IJAI-9020 the bundle manifest names lossy stills” of stills-codec adds: git merges it, but the build of ui-perf-nightly fails. Stack lane-run on stills-codec to land it too. stills-codec is landing in its Safe Push, which tests it without this start: a start beside it fails too.",
     )
     const ofChild = describeLandingRefusals([{ ...landing, landingIn: { branch: "codec-ui", robotId: "1", wholeStack: false } }], "lane-run")
     expect(ofChild?.reason).toContain("stills-codec is landing in the Safe Push of codec-ui, which tests it without this start")

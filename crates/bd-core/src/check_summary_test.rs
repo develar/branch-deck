@@ -2,9 +2,9 @@ use crate::check_summary::{DanglingReferenceSummary, DeclarationPlace, dangling_
 use pretty_assertions::assert_eq;
 
 /// The file that uses the declaration
-const USE_FILE: &str = "plugins/air/tests/contract/AcpJourneyLifecycleTest.kt";
+const USE_FILE: &str = "plugins/editor/tests/contract/AcpJourneyLifecycleTest.kt";
 /// The file of the declaration
-const DECLARATION_FILE: &str = "plugins/air/tests/bridge/AcpOwnershipLedger.kt";
+const DECLARATION_FILE: &str = "plugins/editor/tests/bridge/AcpOwnershipLedger.kt";
 
 /// The refusal of `brd safe-push` describes every dangling reference up to one more than it describes, so it never says
 /// "1 more": two of two, else the first and the count of the rest, which `brd check` lists (`list_cut::kept`)

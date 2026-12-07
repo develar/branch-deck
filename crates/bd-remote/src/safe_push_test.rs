@@ -38,7 +38,7 @@ fn check_names_the_profiles_and_the_review_and_starts_nothing() {
   // the emergency profile is never offered; no robot of the branch yet, so no default
   assert_eq!(
     output["profiles"],
-    json!([{"id": "default", "name": "Default"}, {"id": "lsc", "name": "Large Scale Change", "description": "All the tests"}])
+    json!([{"id": "default", "name": "Default"}, {"id": "broad", "name": "Broad Change", "description": "All the tests"}])
   );
   assert_eq!(output["profile"], Value::Null);
   assert_eq!(
@@ -68,7 +68,7 @@ fn missing_approvals_refuse_the_safe_push_unless_told_to_start_anyway() {
     output["error"]["message"],
     json!(format!(
       "The code owners haven't approved auth: a Safe Push fails without these approvals. Nothing was started. Needs review by \
-       Air Plugin Release Team (suggested: Alice). Patronus counts code-owner approvals in the GitHub pull request of the branch. \
+       Editor Release Team (suggested: Alice). Patronus counts code-owner approvals in the GitHub pull request of the branch. \
        The GitHub repository of the branches is unknown: the Space settings name no GitHub mirror; run \
        `git config branchdeck.githubRepository <owner>/<name>`, then `{} safe-push auth --create-pull-request`. `review` lists \
        the groups and their files; show them to the user, then run again once the code owners approved; --without-approvals \
@@ -105,13 +105,13 @@ fn missing_approvals_refuse_the_safe_push_unless_told_to_start_anyway() {
 fn a_profile_that_skips_the_review_starts_without_the_approvals_through_the_api() {
   let space = Space::new(&["(auth) Add auth"]);
   space.fake.review_required.store(true, Ordering::SeqCst);
-  // the last robot of the branch ran with Large Scale Change, whose options say it skips the code-owner review
+  // the last robot of the branch ran with Broad Change, whose options say it skips the code-owner review
   space.add_robot("older", "FAILURE", "auth", "0000");
   space.fake.details.lock().unwrap().get_mut("older").unwrap()["options"]["patronus.review.approval.check.skip"] = json!("true");
 
   let (exit_code, output) = space.run(&["auth", "--dry-run"]);
   assert_eq!(exit_code, 0, "{output}");
-  assert_eq!((output["profile"]["id"].clone(), output.get("refusals")), (json!("lsc"), None));
+  assert_eq!((output["profile"]["id"].clone(), output.get("refusals")), (json!("broad"), None));
   assert_eq!(
     (output["review"]["readiness"].clone(), output["review"]["skipped_by"].clone()),
     (json!("missing"), json!("profile"))
@@ -131,7 +131,7 @@ fn a_profile_that_skips_the_review_starts_without_the_approvals_through_the_api(
   let (exit_code, output) = space.run(&["auth"]);
   assert_eq!(exit_code, 0, "{output}");
   assert_eq!(output["started_via"], json!("api"));
-  assert_eq!(space.last_start()["mergeProfileId"], json!("lsc"));
+  assert_eq!(space.last_start()["mergeProfileId"], json!("broad"));
 }
 
 #[test_log::test]
@@ -139,17 +139,17 @@ fn a_dry_run_takes_a_profile_by_name_and_checks_no_review() {
   let space = Space::new(&["(auth) Add auth"]);
   space.fake.review_required.store(true, Ordering::SeqCst);
 
-  let (exit_code, output) = space.run(&["auth", "--patronus-dry-run", "--profile", "large scale change"]);
+  let (exit_code, output) = space.run(&["auth", "--patronus-dry-run", "--profile", "broad change"]);
   assert_eq!(exit_code, 0, "{output}");
   assert_eq!((output["mode"].clone(), output["review"].clone()), (json!("dry_run"), Value::Null));
-  assert_eq!(output["profile"]["id"], json!("lsc"));
+  assert_eq!(output["profile"]["id"], json!("broad"));
   let start = space.last_start();
-  assert_eq!((start["mode"].clone(), start["mergeProfileId"].clone()), (json!("DRY_RUN"), json!("lsc")));
+  assert_eq!((start["mode"].clone(), start["mergeProfileId"].clone()), (json!("DRY_RUN"), json!("broad")));
   assert_eq!(space.fake.check_calls.load(Ordering::SeqCst), 0);
 
   let (exit_code, output) = space.run(&["auth", "--patronus-dry-run", "--profile", "nightly"]);
   assert_error(&output, exit_code, (2, "invalid_arguments"));
-  assert!(output["error"]["message"].as_str().unwrap().contains("lsc (Large Scale Change)"), "{output}");
+  assert!(output["error"]["message"].as_str().unwrap().contains("broad (Broad Change)"), "{output}");
 
   // an emergency profile skips all checks: only the app offers it, after a warning
   let (exit_code, output) = space.run(&["auth", "--patronus-dry-run", "--profile", "emergency"]);
@@ -159,12 +159,12 @@ fn a_dry_run_takes_a_profile_by_name_and_checks_no_review() {
 #[test_log::test]
 fn the_profile_of_the_last_robot_is_the_default_and_none_drops_it() {
   let space = Space::new(&["(auth) Add auth"]);
-  // its details name the Large Scale Change profile
+  // its details name the Broad Change profile
   space.set_robots(vec![robot("older", "FAILURE", "auth", "0000")]);
 
   let (exit_code, output) = space.run(&["auth", "--dry-run"]);
   assert_eq!(exit_code, 0, "{output}");
-  assert_eq!(output["profile"]["id"], json!("lsc"));
+  assert_eq!(output["profile"]["id"], json!("broad"));
 
   let (exit_code, output) = space.run(&["auth", "--profile", "none"]);
   assert_eq!(exit_code, 0, "{output}");
@@ -558,7 +558,7 @@ fn a_branch_with_an_open_pull_request_starts_from_a_comment() {
   let (space, github, environment) = open_pull_request_on_github();
 
   // a comment can't choose a profile
-  let (exit_code, output) = safe_push(&environment, &["auth", "--profile", "lsc"]);
+  let (exit_code, output) = safe_push(&environment, &["auth", "--profile", "broad"]);
   assert_error(&output, exit_code, (2, "invalid_arguments"));
 
   let (exit_code, output) = safe_push(&environment, &["auth"]);
@@ -670,17 +670,17 @@ fn patronus_judges_the_approvals_of_the_pull_request() {
   let space = Space::new(&["(auth) Add auth"]);
   space.fake.review_required.store(true, Ordering::SeqCst);
   *space.fake.pull_request_review.lock().unwrap() = Some(evaluated_review(false, "REVIEWING"));
-  let mut waiting = pull_request_json(&["junie-jetbrains"]);
-  waiting["reviewRequests"] = json!({"nodes": [{"requestedReviewer": {"__typename": "User", "login": "ikorennoy"}}]});
+  let mut waiting = pull_request_json(&["review-agent"]);
+  waiting["reviewRequests"] = json!({"nodes": [{"requestedReviewer": {"__typename": "User", "login": "pshah"}}]});
   let (_github, url) = fake_github(&space, &[waiting]);
   let environment = reviewed_on_github(&space, &url);
 
   let (exit_code, output) = safe_push(&environment, &["auth"]);
   assert_error(&output, exit_code, (4, "approvals_missing"));
   let message = output["error"]["message"].as_str().unwrap();
-  assert!(message.contains("Needs review by IJPL Code Platform (requested: Ilya Korennoy)."), "{message}");
+  assert!(message.contains("Needs review by Code Insight (requested: Priya Shah)."), "{message}");
   assert!(
-    message.contains("junie-jetbrains approved, but no eligible code owner of these files: Patronus doesn't count it."),
+    message.contains("review-agent approved, but no eligible code owner of these files: Patronus doesn't count it."),
     "{message}"
   );
   let review = &output["error"]["review"];
@@ -688,8 +688,8 @@ fn patronus_judges_the_approvals_of_the_pull_request() {
     (review["readiness"].clone(), review["readiness_reason"].clone()),
     (json!("missing"), json!("approvals_missing"))
   );
-  assert_eq!(review["waiting_for"], json!([{"login": "ikorennoy", "full_name": "Ilya Korennoy"}]));
-  assert_eq!(review["not_counted"], json!([{"login": "junie-jetbrains", "full_name": null}]));
+  assert_eq!(review["waiting_for"], json!([{"login": "pshah", "full_name": "Priya Shah"}]));
+  assert_eq!(review["not_counted"], json!([{"login": "review-agent", "full_name": null}]));
   assert_eq!(review.get("approved_on_github"), None, "the bot's approval doesn't count");
   assert_eq!((review["groups"][0]["approved"].clone(), review["groups"][0]["needed"].clone()), (json!(false), json!(1)));
   assert_eq!(review["groups"][0]["reviewers"][0]["approval_state"], json!("reviewing"));
@@ -700,11 +700,11 @@ fn patronus_judges_the_approvals_of_the_pull_request() {
   let (exit_code, output) = safe_push(&environment, &["auth"]);
   assert_eq!(exit_code, 0, "{output}");
   assert_eq!(output["review"]["readiness"], json!("approved"));
-  assert_eq!(output["review"]["approved_on_github"], json!(["ikorennoy"]));
+  assert_eq!(output["review"]["approved_on_github"], json!(["pshah"]));
   assert_eq!(output["started_via"], json!("pull_request"));
 }
 
-/// auth with its open pull request #7, approved by Ilya Korennoy, whose approval Patronus counts when `counted` (else
+/// auth with its open pull request #7, approved by Priya Shah, whose approval Patronus counts when `counted` (else
 /// the changes need no approval); the rules of master answer `rules`; never pushed, so a start pushes new commits
 fn approved_pull_request_with_rules(counted: bool, rules: FakeAnswer) -> (Space, Arc<FakeGitHub>, Environment) {
   let space = Space::new(&["(auth) Add auth"]);
@@ -712,7 +712,7 @@ fn approved_pull_request_with_rules(counted: bool, rules: FakeAnswer) -> (Space,
     space.fake.review_required.store(true, Ordering::SeqCst);
     *space.fake.pull_request_review.lock().unwrap() = Some(evaluated_review(true, "APPROVED"));
   }
-  let (github, url) = fake_github(&space, &[pull_request_json(&["ikorennoy"])]);
+  let (github, url) = fake_github(&space, &[pull_request_json(&["pshah"])]);
   github.answer("GET", MASTER_RULES, rules);
   let environment = reviewed_on_github(&space, &url);
   (space, github, environment)

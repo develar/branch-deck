@@ -75,7 +75,7 @@ export function tellRobotNews(repositoryPath: string, news: readonly News[]): vo
 /**
  * "Safe Push of auth failed" / "Fast Tests · auth → master" ("Safe Push of the whole air stack failed"), or for missing
  * code-owner approvals "Safe Push of auth needs review" / "The code owners did not approve the changes" (with a
- * profile: "Large Scale Change doesn't skip the code-owner review: …"). A massive failure says to look at the target
+ * profile: "Broad Change doesn't skip the code-owner review: …"). A massive failure says to look at the target
  * first: "Fast Tests · many tests failed, check master · auth → master"
  */
 export function formatFailedRobotToast(

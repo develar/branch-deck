@@ -1688,10 +1688,10 @@ group). Under it the page MUST offer the groups Patronus names for the user's br
   [@test] crates/sync-core/src/repository_config_test.rs (`the_groups_whose_approval_starts_a_safe_push_are_one_line_and_the_snapshot_reads_them`)
 
 #### Scenario: The groups Patronus names
-- **GIVEN** Patronus names IJPL Code Platform missing for a branch in an open session of the repository
+- **GIVEN** Patronus names Code Insight missing for a branch in an open session of the repository
   (`Sessions::review_groups`), and the field is empty ("Nobody")
-- **WHEN** the user clicks "Add IJPL Code Platform"
-- **THEN** the field holds IJPL Code Platform, written at once, and the button goes
+- **WHEN** the user clicks "Add Code Insight"
+- **THEN** the field holds Code Insight, written at once, and the button goes
 - **AND** the row of the branch is Safe Push, whose click opens the pull request marked, no form
   [@test] tests/e2e/patronus/safe-push-when-approved.spec.ts (`should offer the groups Patronus names for the branches in Settings, whose click names one, after which Safe Push opens the pull request marked without a form`)
   [@test] crates/repository-model/src/readiness_facts_test.rs (`the_groups_of_the_answers_of_the_users_subjects_are_named_once`)

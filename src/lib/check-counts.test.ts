@@ -13,7 +13,7 @@ describe("formatCheckCounts", () => {
 
 describe("formatFailedChecks", () => {
   it("names the checks that failed, counts the ones beyond the first three, nothing while none failed", () => {
-    expect(formatFailedChecks({ failed: 1, failedNames: ["Bazel Community Build Aggregator"] })).toBe("Failed: Bazel Community Build Aggregator")
+    expect(formatFailedChecks({ failed: 1, failedNames: ["Community Build Aggregator"] })).toBe("Failed: Community Build Aggregator")
     expect(formatFailedChecks({ failed: 2, failedNames: ["a", "b"] })).toBe("Failed: a and b")
     expect(formatFailedChecks({ failed: 5, failedNames: ["a", "b", "c"] })).toBe("Failed: a, b, c and 2 more")
     // never "and 1 more": the backend names four of four

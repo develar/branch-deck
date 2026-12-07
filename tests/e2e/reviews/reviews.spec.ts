@@ -435,7 +435,7 @@ test.describe("Reviews view", () => {
     // the author answered the changes the user asked for: the user's move, though the oldest
     const answered: ReviewEntry = {
       request: reviewRequest("JIRA-456", 210, 900, {
-        title: "IJAI-4125 a session diff tab shows the requested file or reports it as unavailable, and never another file of the session",
+        title: "IJAI-9014 a session diff tab shows the requested file or reports it as unavailable, and never another file of the session",
         reviewedState: "changesRequested",
         reviewedCommit: "2222222222222222222222222222222222222222",
         reviewDecision: "changesRequested",
@@ -459,7 +459,7 @@ test.describe("Reviews view", () => {
     await expect(reviewed.getByTestId("review-entry-mark").first()).toHaveAttribute("data-mark", "move")
     await expect(entryRow(page, "reviewed", 211).getByRole("img", { name: "You approved 11111111" })).toBeVisible()
     // the issue key of the title muted, the rest the words
-    await expect(entryRow(page, "reviewed", 210).getByTestId("review-request-title")).toHaveText(/^IJAI-4125 a session diff tab/)
+    await expect(entryRow(page, "reviewed", 210).getByTestId("review-request-title")).toHaveText(/^IJAI-9014 a session diff tab/)
     // the title is what the row is: the meta gives way first, the title only once the meta has no room left
     const widths = (width: number) =>
       page.setViewportSize({ width, height: 800 }).then(() =>

@@ -768,8 +768,8 @@ fn test_prepare_branches_for_ui_issue_references() {
   // Test case 1: Branch with parenthesis prefix and issue reference in stripped subject
   let parallel_commit = create_test_commit(
     "abc123",
-    "(parallel-load-state) IJPL-191229 part 8 - introduce NonCancelableInvocator",
-    "IJPL-191229 part 8 - introduce NonCancelableInvocator",
+    "(parallel-load-state) IJPL-900002 part 8 - introduce GuardedInvoker",
+    "IJPL-900002 part 8 - introduce GuardedInvoker",
     1000000000,
   );
   grouped_commits.insert("parallel-load-state".to_string(), vec![parallel_commit]);
@@ -783,12 +783,12 @@ fn test_prepare_branches_for_ui_issue_references() {
   // Test case 3: Branch named with issue reference (should get heuristic true)
   let bazel_commit = create_test_commit(
     "ghi789",
-    "BAZEL-2158 convert ShowIntentionActionsHandler to kotlin",
-    "BAZEL-2158 convert ShowIntentionActionsHandler to kotlin",
+    "BAZEL-9001 convert ShowQuickFixPopupHandler to kotlin",
+    "BAZEL-9001 convert ShowQuickFixPopupHandler to kotlin",
     1000000002,
   );
-  grouped_commits.insert("BAZEL-2158".to_string(), vec![bazel_commit]);
-  branch_emails.insert("BAZEL-2158".to_string(), Some("test@example.com".to_string()));
+  grouped_commits.insert("BAZEL-9001".to_string(), vec![bazel_commit]);
+  branch_emails.insert("BAZEL-9001".to_string(), Some("test@example.com".to_string()));
 
   // Call the function
   let result = prepare_branches_for_ui(&grouped_commits, &branch_emails, None, &HashMap::new());
@@ -803,7 +803,7 @@ fn test_prepare_branches_for_ui_issue_references() {
   let parallel_branch = result.iter().find(|b| b.name == "parallel-load-state").unwrap();
   assert!(
     parallel_branch.all_commits_have_issue_references,
-    "parallel-load-state should have all_commits_have_issue_references = true because its commit has IJPL-191229 in stripped_subject"
+    "parallel-load-state should have all_commits_have_issue_references = true because its commit has IJPL-900002 in stripped_subject"
   );
 
   // Test gprc-1.7.5: should have all_commits_have_issue_references = false
@@ -813,11 +813,11 @@ fn test_prepare_branches_for_ui_issue_references() {
     "gprc-1.7.5 should have all_commits_have_issue_references = false because its commit has no issue reference"
   );
 
-  // Test BAZEL-2158: should have all_commits_have_issue_references = true (heuristic)
-  let bazel_branch = result.iter().find(|b| b.name == "BAZEL-2158").unwrap();
+  // Test BAZEL-9001: should have all_commits_have_issue_references = true (heuristic)
+  let bazel_branch = result.iter().find(|b| b.name == "BAZEL-9001").unwrap();
   assert!(
     bazel_branch.all_commits_have_issue_references,
-    "BAZEL-2158 should have all_commits_have_issue_references = true because branch name has issue reference (heuristic)"
+    "BAZEL-9001 should have all_commits_have_issue_references = true because branch name has issue reference (heuristic)"
   );
 }
 
@@ -1123,10 +1123,10 @@ async fn a_baseline_on_the_remote_of_the_github_repository_of_the_branches_has_i
   test_repo.create_commit(
     "Space settings",
     ".space/repository-settings.json",
-    r#"{"mirror":{"url":"git@github.com:JetBrains/ultimate.git"}}"#,
+    r#"{"mirror":{"url":"git@github.com:Northwind/atlas.git"}}"#,
   );
-  test_repo.add_remote("origin", "ssh://git@git.jetbrains.team/ij/ultimate.git").unwrap();
-  test_repo.add_remote("github", "https://github.com/JetBrains/ultimate").unwrap();
+  test_repo.add_remote("origin", "ssh://git@git.jetbrains.team/proj/atlas.git").unwrap();
+  test_repo.add_remote("github", "https://github.com/Northwind/atlas").unwrap();
   test_repo.git(&["update-ref", "refs/remotes/github/master", &test_repo.head()]);
   test_repo.git(&["branch", "--set-upstream-to=github/master"]);
   test_repo.create_commit("(a) Add file", "a.txt", "a\n");
@@ -1134,7 +1134,7 @@ async fn a_baseline_on_the_remote_of_the_github_repository_of_the_branches_has_i
   let report = sync_branches(&GitCommandExecutor::new(), test_repo.path_str(), "test", progress.clone(), SyncOptions::default()).await?;
 
   assert_eq!(report.baseline, "github/master");
-  assert_eq!(report.github.map(|github| github.full_name()).as_deref(), Some("JetBrains/ultimate"));
+  assert_eq!(report.github.map(|github| github.full_name()).as_deref(), Some("Northwind/atlas"));
   assert_eq!(report.target_branch.as_deref(), Some("master"));
   // the session takes it from the event
   let sent = progress.get_events().into_iter().find_map(|event| match event {

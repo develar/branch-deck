@@ -63,13 +63,13 @@ fn references(report: &CheckReport, branch: &str) -> Vec<DanglingReference> {
   report.dangling.get(branch).cloned().unwrap_or_default()
 }
 
-/// The Safe Push of IJAI-4185 (2026-10-17): `(journey)` deletes a test, `(suspend)` makes the `cleanup` the test calls
+/// The Safe Push of IJAI-9018 (2026-10-17): `(journey)` deletes a test, `(suspend)` makes the `cleanup` the test calls
 /// suspend. HEAD compiles, the tree of `(suspend)` has the test with the call outside a coroutine
 fn suspended(cleanup: &str) -> (TestRepo, String, String) {
   let repo = TestRepo::new();
   repo.create_commit_with_files("Initial commit", &[(LEDGER, &ledger(PLAIN)), (LIFECYCLE_TEST, LIFECYCLE)]);
-  let deleted_by = delete(&repo, "(journey) IJAI-4182 The journey support goes with its tests", &[LIFECYCLE_TEST]);
-  let changed_by = repo.create_commit_with_files("(suspend) IJAI-4185 The cleanups may suspend", &[(LEDGER, &ledger(cleanup))]);
+  let deleted_by = delete(&repo, "(journey) IJAI-9016 The journey support goes with its tests", &[LIFECYCLE_TEST]);
+  let changed_by = repo.create_commit_with_files("(suspend) IJAI-9018 The cleanups may suspend", &[(LEDGER, &ledger(cleanup))]);
   (repo, deleted_by, changed_by)
 }
 
@@ -124,8 +124,8 @@ fn a_call_on_a_receiver_of_another_type_is_no_use() {
   let repo = TestRepo::new();
   let other = "package contract\n\nclass Other {\n  fun cleanup() {}\n}\n\nfun cleansOther(other: Other) {\n  other.cleanup()\n}\n";
   repo.create_commit_with_files("Initial commit", &[(LEDGER, &ledger(PLAIN)), (LIFECYCLE_TEST, LIFECYCLE), (OTHER_TEST, other)]);
-  let deleted_by = delete(&repo, "(journey) IJAI-4182 The tests go", &[LIFECYCLE_TEST, OTHER_TEST]);
-  repo.create_commit_with_files("(suspend) IJAI-4185 The cleanups may suspend", &[(LEDGER, &ledger(SUSPENDING))]);
+  let deleted_by = delete(&repo, "(journey) IJAI-9016 The tests go", &[LIFECYCLE_TEST, OTHER_TEST]);
+  repo.create_commit_with_files("(suspend) IJAI-9018 The cleanups may suspend", &[(LEDGER, &ledger(SUSPENDING))]);
   let found: Vec<(String, Option<String>)> = references(&check(&repo), "suspend").into_iter().map(|it| (it.file, it.fixed_by)).collect();
   assert_eq!(found, [(LIFECYCLE_TEST.to_string(), Some(deleted_by))]);
 }
@@ -137,8 +137,8 @@ fn a_use_the_branch_writes_fits_its_form() {
   let repo = TestRepo::new();
   repo.create_commit_with_files("Initial commit", &[(LEDGER, &ledger(PLAIN))]);
   let written = "package contract\n\nimport bridge.AcpOwnershipLedger\n\nsuspend fun cleans(ledger: AcpOwnershipLedger) {\n  ledger.cleanup()\n}\n";
-  repo.create_commit_with_files("(suspend) IJAI-4185 The cleanups may suspend", &[(LEDGER, &ledger(SUSPENDING)), (OTHER_TEST, written)]);
-  delete(&repo, "(journey) IJAI-4182 The test goes", &[OTHER_TEST]);
+  repo.create_commit_with_files("(suspend) IJAI-9018 The cleanups may suspend", &[(LEDGER, &ledger(SUSPENDING)), (OTHER_TEST, written)]);
+  delete(&repo, "(journey) IJAI-9016 The test goes", &[OTHER_TEST]);
   assert_eq!(references(&check(&repo), "suspend"), []);
 }
 
@@ -149,8 +149,8 @@ fn a_removed_instance_member_dangles_where_its_receiver_calls_it() {
   let repo = TestRepo::new();
   let bare = "package contract\n\nclass Unrelated {\n  fun run() {\n    cleanup()\n  }\n\n  private fun cleanup() {}\n}\n";
   repo.create_commit_with_files("Initial commit", &[(LEDGER, &ledger(PLAIN)), (LIFECYCLE_TEST, LIFECYCLE), (OTHER_TEST, bare)]);
-  let deleted_by = delete(&repo, "(journey) IJAI-4182 The tests go", &[LIFECYCLE_TEST, OTHER_TEST]);
-  let removed_by = repo.create_commit_with_files("(ledger) IJAI-4185 The ledger cleans nothing", &[(LEDGER, &ledger("fun isEmpty() = resources.isEmpty()"))]);
+  let deleted_by = delete(&repo, "(journey) IJAI-9016 The tests go", &[LIFECYCLE_TEST, OTHER_TEST]);
+  let removed_by = repo.create_commit_with_files("(ledger) IJAI-9018 The ledger cleans nothing", &[(LEDGER, &ledger("fun isEmpty() = resources.isEmpty()"))]);
   assert_eq!(
     references(&check(&repo), "ledger"),
     [DanglingReference {
@@ -287,8 +287,8 @@ fn a_declaration_another_branch_deletes_is_no_duplicate() {
 fn changed(base: &str, new: &str, uses: &str) -> (TestRepo, String, String) {
   let repo = TestRepo::new();
   repo.create_commit_with_files("Initial commit", &[(LEDGER, &ledger(base)), (LIFECYCLE_TEST, uses)]);
-  let deleted_by = delete(&repo, "(journey) IJAI-4182 The test goes", &[LIFECYCLE_TEST]);
-  let changed_by = repo.create_commit_with_files("(suspend) IJAI-4185 The ledger changes", &[(LEDGER, &ledger(new))]);
+  let deleted_by = delete(&repo, "(journey) IJAI-9016 The test goes", &[LIFECYCLE_TEST]);
+  let changed_by = repo.create_commit_with_files("(suspend) IJAI-9018 The ledger changes", &[(LEDGER, &ledger(new))]);
   (repo, deleted_by, changed_by)
 }
 
@@ -389,8 +389,8 @@ fn a_changed_extension_receiver_breaks_its_call() {
   let extensions = |receiver: &str| format!("package bridge\n\nfun {receiver}.cleanup() {{\n}}\n");
   let uses = "package contract\n\nimport bridge.AcpOwnershipLedger\nimport bridge.cleanup\n\nfun AcpOwnershipLedger.cleans() {\n  cleanup()\n}\n";
   repo.create_commit_with_files("Initial commit", &[(LEDGER, &extensions("AcpOwnershipLedger")), (LIFECYCLE_TEST, uses)]);
-  let deleted_by = delete(&repo, "(journey) IJAI-4182 The test goes", &[LIFECYCLE_TEST]);
-  repo.create_commit_with_files("(suspend) IJAI-4185 The cleanup is of the scope", &[(LEDGER, &extensions("AcpScope"))]);
+  let deleted_by = delete(&repo, "(journey) IJAI-9016 The test goes", &[LIFECYCLE_TEST]);
+  repo.create_commit_with_files("(suspend) IJAI-9018 The cleanup is of the scope", &[(LEDGER, &extensions("AcpScope"))]);
   assert_eq!(kinds(&repo), [(DanglingKind::Changed, false, Some(deleted_by))]);
 }
 
@@ -416,9 +416,9 @@ fn a_changed_form_is_judged_in_the_jvm_languages_only() {
       (user, "use crate::cleanup;\n\npub fn cleans() {\n  cleanup(1);\n}\n"),
     ],
   );
-  delete(&repo, "(journey) IJAI-4182 The user goes", &[user]);
+  delete(&repo, "(journey) IJAI-9016 The user goes", &[user]);
   repo.create_commit_with_files(
-    "(suspend) IJAI-4185 The cleanup goes deep",
+    "(suspend) IJAI-9018 The cleanup goes deep",
     &[(library, "mod user;\n\npub fn cleanup(force: i32, deep: bool) {}\n")],
   );
   assert_eq!(kinds(&repo), []);
@@ -432,9 +432,9 @@ fn a_removed_member_is_kept_only_by_its_own_key() {
   let (repo, deleted_by, _) = {
     let repo = TestRepo::new();
     repo.create_commit_with_files("Initial commit", &[(LEDGER, &ledger(PLAIN)), (LIFECYCLE_TEST, LIFECYCLE)]);
-    let deleted_by = delete(&repo, "(journey) IJAI-4182 The test goes", &[LIFECYCLE_TEST]);
+    let deleted_by = delete(&repo, "(journey) IJAI-9016 The test goes", &[LIFECYCLE_TEST]);
     let removed_by = repo.create_commit_with_files(
-      "(suspend) IJAI-4185 The cleanup moves to another class",
+      "(suspend) IJAI-9018 The cleanup moves to another class",
       &[
         (LEDGER, &ledger("fun isEmpty() = resources.isEmpty()")),
         (other, "package bridge\n\nclass Other {\n  fun cleanup() {}\n}\n"),
@@ -446,9 +446,9 @@ fn a_removed_member_is_kept_only_by_its_own_key() {
 
   let repo = TestRepo::new();
   repo.create_commit_with_files("Initial commit", &[(LEDGER, &ledger(PLAIN)), (LIFECYCLE_TEST, LIFECYCLE)]);
-  delete(&repo, "(journey) IJAI-4182 The test goes", &[LIFECYCLE_TEST]);
+  delete(&repo, "(journey) IJAI-9016 The test goes", &[LIFECYCLE_TEST]);
   repo.git(&["rm", "-q", "--", LEDGER]);
-  repo.create_commit_with_files("(suspend) IJAI-4185 The ledger moves", &[("bridge/src/Ledger.kt", &ledger(PLAIN))]);
+  repo.create_commit_with_files("(suspend) IJAI-9018 The ledger moves", &[("bridge/src/Ledger.kt", &ledger(PLAIN))]);
   assert_eq!(kinds(&repo), []);
 }
 
@@ -461,10 +461,10 @@ fn a_use_the_branch_writes_is_told_by_its_line_not_its_text() {
   let written = "  suspend fun suspends(ledger: AcpOwnershipLedger) {\n    ledger.cleanup()\n  }";
   repo.create_commit_with_files("Initial commit", &[(LEDGER, &ledger(PLAIN)), (LIFECYCLE_TEST, &ledger_test(old))]);
   repo.create_commit_with_files(
-    "(suspend) IJAI-4185 The cleanups may suspend",
+    "(suspend) IJAI-9018 The cleanups may suspend",
     &[(LEDGER, &ledger(SUSPENDING)), (LIFECYCLE_TEST, &ledger_test(&format!("{old}\n\n{written}")))],
   );
-  let fixed_by = repo.create_commit_with_files("(journey) IJAI-4182 The old test goes", &[(LIFECYCLE_TEST, &ledger_test(written))]);
+  let fixed_by = repo.create_commit_with_files("(journey) IJAI-9016 The old test goes", &[(LIFECYCLE_TEST, &ledger_test(written))]);
   let found: Vec<(u32, Option<String>)> = references(&check(&repo), "suspend").into_iter().map(|it| (it.line, it.fixed_by)).collect();
   assert_eq!(found, [(8, Some(fixed_by))]);
 }
@@ -478,14 +478,14 @@ fn a_removed_member_whose_name_the_file_imports_is_no_use() {
     repo.create_commit_with_files("Initial commit", &[(LEDGER, &ledger(PLAIN)), (LIFECYCLE_TEST, LIFECYCLE)]);
     let uses = LIFECYCLE.replace("import bridge.AcpOwnershipLedger\n", &format!("import bridge.AcpOwnershipLedger\n{import}"));
     repo.create_commit_with_files(
-      "(suspend) IJAI-4185 The cleanup is an extension",
+      "(suspend) IJAI-9018 The cleanup is an extension",
       &[
         (LEDGER, &ledger("fun isEmpty() = resources.isEmpty()")),
         ("bridge/src/Cleanup.kt", "package bridge\n\nfun AcpOwnershipLedger.cleanup() {}\n"),
         (LIFECYCLE_TEST, &uses),
       ],
     );
-    delete(&repo, "(journey) IJAI-4182 The test goes", &[LIFECYCLE_TEST]);
+    delete(&repo, "(journey) IJAI-9016 The test goes", &[LIFECYCLE_TEST]);
     repo
   };
   assert_eq!(kinds(&moved("")).into_iter().map(|(kind, ..)| kind).collect::<Vec<_>>(), [DanglingKind::Removed]);

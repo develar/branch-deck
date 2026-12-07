@@ -18,9 +18,9 @@ use test_utils::git_test_utils::git_command;
 fn awaiting_code_owner() -> Value {
   json!({
     "required": true, "mergeRequest": null, "skipped": false,
-    "groups": [{"name": "IJPL Code Platform", "paths": ["file2.txt"], "branchWide": false,
+    "groups": [{"name": "Code Insight", "paths": ["file2.txt"], "branchWide": false,
       "requiredApprovals": 1, "collectedApprovals": 0, "approved": false, "selfApprovalAllowed": false,
-      "reviewers": [{"fullName": "Ilya Korennoy", "username": "ikorennoy", "githubLogin": "ikorennoy", "available": true, "suggested": true, "approvalState": "reviewing"}]}],
+      "reviewers": [{"fullName": "Priya Shah", "username": "pshah", "githubLogin": "pshah", "available": true, "suggested": true, "approvalState": "reviewing"}]}],
   })
 }
 
@@ -44,8 +44,8 @@ fn git(repository_path: &str, args: &[&str]) -> String {
 #[test]
 fn a_fixture_answer_reads_back_through_the_real_parser() {
   let not_evaluated = json!({"required": true, "mergeRequest": null, "skipped": false,
-    "groups": [{"name": "IJPL Code Platform", "paths": [], "branchWide": true,
-      "reviewers": [{"fullName": "Ilya Korennoy", "username": "ikorennoy", "githubLogin": "ikorennoy", "available": true, "suggested": true}]}]});
+    "groups": [{"name": "Code Insight", "paths": [], "branchWide": true,
+      "reviewers": [{"fullName": "Priya Shah", "username": "pshah", "githubLogin": "pshah", "available": true, "suggested": true}]}]});
   let not_required = json!({"required": false, "mergeRequest": null, "groups": [], "skipped": false});
   for fixture in [awaiting_code_owner(), not_evaluated, not_required] {
     let requirement: PatronusReviewRequirement = serde_json::from_value(fixture).unwrap();
@@ -84,7 +84,7 @@ async fn the_readiness_comes_from_the_fake_patronus_through_the_real_core() {
   )
   .await;
   let asks = json!([{"branchName": "IJPL-1", "tip": tip, "start": {"kind": "pullRequest", "number": 7}, "author": "user-name",
-    "reviewers": [{"login": "junie-jetbrains", "state": "approved", "requested": false}, {"login": "ikorennoy", "state": "requested", "requested": true}]}]);
+    "reviewers": [{"login": "review-agent", "state": "approved", "requested": false}, {"login": "pshah", "state": "requested", "requested": true}]}]);
 
   let answer = readiness(&state, &repository_path, asks.clone(), false).await;
   assert_eq!((answer[0]["tip"].clone(), answer[0]["readiness"].clone()), (json!(tip), json!({"kind": "notRequired"})));
@@ -97,11 +97,11 @@ async fn the_readiness_comes_from_the_fake_patronus_through_the_real_core() {
   )
   .await;
   let answer = readiness(&state, &repository_path, asks, true).await;
-  let ilya = json!({"login": "ikorennoy", "fullName": "Ilya Korennoy"});
+  let priya = json!({"login": "pshah", "fullName": "Priya Shah"});
   assert_eq!(
     answer[0]["readiness"],
-    json!({"kind": "missing", "reason": "approvalsMissing", "notCounted": [{"login": "junie-jetbrains", "fullName": null}],
-      "groups": [{"name": "IJPL Code Platform", "needed": 1, "approvedBy": [], "requested": [ilya], "suggested": [ilya], "changesRequestedBy": []}]})
+    json!({"kind": "missing", "reason": "approvalsMissing", "notCounted": [{"login": "review-agent", "fullName": null}],
+      "groups": [{"name": "Code Insight", "needed": 1, "approvedBy": [], "requested": [priya], "suggested": [priya], "changesRequestedBy": []}]})
   );
   assert_eq!(answer[0]["requirement"], awaiting_code_owner());
 
@@ -141,7 +141,7 @@ async fn the_fake_patronus_answers_a_pull_request_of_someone_else_by_its_number(
   };
   let groups = json!({"required": true, "mergeRequest": null, "skipped": false, "groups": [
     group("Design", false, json!([member("User Name", "user-name", "notAdded")])),
-    group("Air Plugin", true, json!([member("Carol", "carol", "approved")])),
+    group("Editor Core", true, json!([member("Carol", "carol", "approved")])),
   ]});
   post(&client, addr, &format!("/repositories/{id}/review-answers"), json!({"answers": {"request:7": groups}})).await;
   let asks = json!([{"branchName": "request:7", "pullRequestHead": "alice/feature", "tip": tip, "start": {"kind": "pullRequest", "number": 7}, "author": "alice",
@@ -173,7 +173,7 @@ async fn a_branch_without_an_answer_is_reviewed_by_the_owners_of_its_paths() {
   let changed = git(&repository_path, &["diff-tree", "--no-commit-id", "--name-only", "-r", "HEAD"]);
   let changed = changed.lines().next().unwrap().to_string();
   // the target has the OWNERSHIP file: the owners of the target decide; written without the working tree
-  let target = owned_target(&repository_path, "owner 'IJPL Code Platform'\n");
+  let target = owned_target(&repository_path, "owner 'Code Insight'\n");
   git(&repository_path, &["update-ref", "refs/remotes/origin/master", &target]);
   post(
     &client,
@@ -188,7 +188,7 @@ async fn a_branch_without_an_answer_is_reviewed_by_the_owners_of_its_paths() {
   let group = &answer[0]["requirement"]["groups"][0];
   assert_eq!(
     (group["name"].clone(), group["paths"].clone(), group["branchWide"].clone()),
-    (json!("IJPL Code Platform"), json!([changed]), json!(false))
+    (json!("Code Insight"), json!([changed]), json!(false))
   );
   assert_eq!(answer[0]["readiness"]["kind"], json!("missing"));
 }

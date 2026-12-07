@@ -173,15 +173,15 @@ fn bodies(fake: &github::fake_github::FakeGitHub) -> Vec<Value> {
 async fn asks_the_reviewers_of_an_open_pull_request_once_each() {
   let (fake, github) = start_fake_service("t").await;
   // the pull request asked someone before: the answer lists them too
-  fake.answer("POST", REVIEWERS, requested_answer(&["junie", "ikorennoy", "alice"]));
-  let result = request_pull_request_reviewers(&github, ".", &repository(), 1078, &logins(&[" ikorennoy ", "alice", "IKorennoy", ""]))
+  fake.answer("POST", REVIEWERS, requested_answer(&["helper-bot", "pshah", "alice"]));
+  let result = request_pull_request_reviewers(&github, ".", &repository(), 1078, &logins(&[" pshah ", "alice", "PShah", ""]))
     .await
     .unwrap();
-  assert_eq!(bodies(&fake), [json!({"reviewers": ["ikorennoy", "alice"]})]);
+  assert_eq!(bodies(&fake), [json!({"reviewers": ["pshah", "alice"]})]);
   assert_eq!(
     result,
     RequestedReviewers {
-      requested: logins(&["ikorennoy", "alice"]),
+      requested: logins(&["pshah", "alice"]),
       refused: Vec::new(),
     }
   );
@@ -191,18 +191,16 @@ async fn asks_the_reviewers_of_an_open_pull_request_once_each() {
 async fn a_refused_list_is_asked_one_by_one_to_name_whom_github_refuses() {
   let (fake, github) = start_fake_service("t").await;
   let author = FakeAnswer::status(422, json!({"message": "Review cannot be requested from pull request author."}));
-  fake.answer_in_turn("POST", REVIEWERS, vec![author.clone(), requested_answer(&["ikorennoy"]), author]);
-  let result = request_pull_request_reviewers(&github, ".", &repository(), 1078, &logins(&["ikorennoy", "me"]))
-    .await
-    .unwrap();
+  fake.answer_in_turn("POST", REVIEWERS, vec![author.clone(), requested_answer(&["pshah"]), author]);
+  let result = request_pull_request_reviewers(&github, ".", &repository(), 1078, &logins(&["pshah", "me"])).await.unwrap();
   assert_eq!(
     bodies(&fake),
-    [json!({"reviewers": ["ikorennoy", "me"]}), json!({"reviewers": ["ikorennoy"]}), json!({"reviewers": ["me"]})]
+    [json!({"reviewers": ["pshah", "me"]}), json!({"reviewers": ["pshah"]}), json!({"reviewers": ["me"]})]
   );
   assert_eq!(
     result,
     RequestedReviewers {
-      requested: logins(&["ikorennoy"]),
+      requested: logins(&["pshah"]),
       refused: vec![RefusedReviewer {
         login: "me".to_string(),
         reason: "Review cannot be requested from pull request author.".to_string(),
@@ -231,7 +229,7 @@ async fn a_rejected_token_after_the_split_fails_the_request() {
   let (fake, github) = start_fake_service("t").await;
   let author = FakeAnswer::status(422, json!({"message": "Review cannot be requested from pull request author."}));
   fake.answer_in_turn("POST", REVIEWERS, vec![author, FakeAnswer::status(401, json!({"message": "Bad credentials"}))]);
-  let result = request_pull_request_reviewers(&github, ".", &repository(), 1078, &logins(&["ikorennoy", "me"])).await;
+  let result = request_pull_request_reviewers(&github, ".", &repository(), 1078, &logins(&["pshah", "me"])).await;
   assert!(result.is_err(), "{result:?}");
 }
 
@@ -239,7 +237,7 @@ async fn a_rejected_token_after_the_split_fails_the_request() {
 async fn a_request_github_refuses_as_a_whole_fails_and_no_login_asks_nothing() {
   let (fake, github) = start_fake_service("t").await;
   fake.answer("POST", REVIEWERS, FakeAnswer::status(404, json!({"message": "Not Found"})));
-  let error = request_pull_request_reviewers(&github, ".", &repository(), 1078, &logins(&["ikorennoy", "alice"]))
+  let error = request_pull_request_reviewers(&github, ".", &repository(), 1078, &logins(&["pshah", "alice"]))
     .await
     .unwrap_err()
     .to_string();

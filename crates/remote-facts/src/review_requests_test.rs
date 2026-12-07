@@ -324,7 +324,7 @@ async fn a_request_the_user_answered_with_a_comment_is_not_their_turn() {
   let (result, _) = list(answered(&serde_json::json!([
     {"__typename": "PullRequestCommit", "commit": {"committedDate": "2026-10-19T08:00:00Z"}},
     comment("2026-10-19T10:01:00Z", true, "/patronus dry-run", &user("carol")),
-    comment("2026-10-19T10:05:00Z", false, "Address comments before merging", &bot("junie")),
+    comment("2026-10-19T10:05:00Z", false, "Address comments before merging", &bot("helper-bot")),
     comment("2026-10-19T11:00:00Z", true, "Waiting for the fix of the AI review", &user("carol")),
     // bots don't move: a comment, a review, a force push
     comment("2026-10-19T11:01:00Z", false, "Dry Run success", &bot("patronus")),

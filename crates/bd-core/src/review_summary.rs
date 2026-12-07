@@ -87,7 +87,7 @@ pub struct PersonSummary {
 
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct MergeRequestSummary {
-  /// e.g. `IJ-CR-7`
+  /// e.g. `PROJ-CR-7`
   pub key: String,
   pub url: String,
 }

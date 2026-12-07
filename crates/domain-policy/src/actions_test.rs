@@ -2456,7 +2456,7 @@ fn a_review_after_landing_is_offered_as_its_start_refuses_it_and_its_open_review
     rule(Reason::ShowLandsStack { lands: lands.to_vec() })
   );
   let group = MissingReviewGroup {
-    name: "IJPL Code Platform".to_string(),
+    name: "Code Insight".to_string(),
     needed: Some(1),
     approved_by: Vec::new(),
     requested: Vec::new(),
@@ -2476,13 +2476,13 @@ fn a_review_after_landing_is_offered_as_its_start_refuses_it_and_its_open_review
   assert_eq!(
     reason_of(facts(&approvals, &status), SafePushRequestReview),
     rule(Reason::ShowNeedsApprovals {
-      groups: vec!["IJPL Code Platform".to_string()]
+      groups: vec!["Code Insight".to_string()]
     })
   );
   assert_eq!(
     reason_of(facts(&approvals, &status), MarkShownReview),
     rule(Reason::ShowNeedsApprovals {
-      groups: vec!["IJPL Code Platform".to_string()]
+      groups: vec!["Code Insight".to_string()]
     })
   );
   let syncing = NextStep {

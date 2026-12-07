@@ -107,8 +107,8 @@ export function baselineOnRemote(baselineBranch: string): string {
 }
 
 /**
- * Why a branch isn't built on its declared parent, which has no commits: "air-misc landed", "air-misc is unapplied",
- * "air-misc has no commits"
+ * Why a branch isn't built on its declared parent, which has no commits: "editor-misc landed", "editor-misc is unapplied",
+ * "editor-misc has no commits"
  */
 export function describeParentState(parent: string, state: Exclude<ParentState, "Active">): string {
   switch (state) {

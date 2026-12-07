@@ -154,16 +154,16 @@ describe("getAvailabilityAction", () => {
 
 describe("getCompareUrl", () => {
   it("opens the pull request form of the pushed branch into its base", () => {
-    const repository = { owner: "JetBrains", name: "ultimate" }
-    expect(getCompareUrl(repository, "master", "develar/virtual/auth")).toBe("https://github.com/JetBrains/ultimate/compare/master...develar/virtual/auth?expand=1")
+    const repository = { owner: "Northwind", name: "atlas" }
+    expect(getCompareUrl(repository, "master", "develar/virtual/auth")).toBe("https://github.com/Northwind/atlas/compare/master...develar/virtual/auth?expand=1")
     // a stacked branch targets its parent's pushed branch; a name keeps its slashes, the rest is encoded
     expect(getCompareUrl(repository, "develar/virtual/auth", "develar/virtual/login#2")).toBe(
-      "https://github.com/JetBrains/ultimate/compare/develar/virtual/auth...develar/virtual/login%232?expand=1",
+      "https://github.com/Northwind/atlas/compare/develar/virtual/auth...develar/virtual/login%232?expand=1",
     )
   })
 
   it("fills in the title, the description and the assignee of the dialog, and cuts a long description", () => {
-    const repository = { owner: "JetBrains", name: "ultimate" }
+    const repository = { owner: "Northwind", name: "atlas" }
     const url = new URL(getCompareUrl(repository, "master", "develar/virtual/auth", { title: "Add auth & login", body: "- **Add login**", assignee: "develar" }))
     expect([url.searchParams.get("expand"), url.searchParams.get("title"), url.searchParams.get("body"), url.searchParams.get("assignees")]).toEqual([
       "1",
@@ -179,8 +179,8 @@ describe("getCompareUrl", () => {
 describe("changesRequestedBy", () => {
   it("names who requested changes and wasn't asked again since, bots left out", () => {
     const reviewers: PullRequest["reviewers"] = [
-      { login: "junie-jetbrains", state: "approved", requested: false },
-      { login: "ikorennoy", state: "requested", requested: true },
+      { login: "review-agent", state: "approved", requested: false },
+      { login: "pshah", state: "requested", requested: true },
       { login: "alice", state: "changesRequested", requested: true },
       { login: "bob", state: "approved", requested: true },
       { login: "carol", state: "changesRequested", requested: false },

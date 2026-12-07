@@ -34,13 +34,13 @@ import { expectClosed, waitForStepFacts, openTooltip } from "../helpers/wait-hel
 const BRANCH = "JIRA-456"
 
 /** The pull request of the screenshot of 2026-10-17: the bot approved, the code owner is asked */
-/** IJPL Code Platform has to approve, Ilya Korennoy is suggested and not asked */
+/** Code Insight has to approve, Priya Shah is suggested and not asked */
 const UNASKED_CODE_OWNER: PatronusReviewRequirement = {
   ...AWAITING_CODE_OWNER,
-  groups: [evaluatedGroup("IJPL Code Platform", false, [codeOwner("Ilya Korennoy", "ikorennoy", { suggested: true, approvalState: "reviewing" })])],
+  groups: [evaluatedGroup("Code Insight", false, [codeOwner("Priya Shah", "pshah", { suggested: true, approvalState: "reviewing" })])],
 }
 
-const AWAITED = pullRequest(BRANCH, 1078, { reviewers: [reviewer("junie-jetbrains", "approved"), reviewer("ikorennoy", "requested")] })
+const AWAITED = pullRequest(BRANCH, 1078, { reviewers: [reviewer("review-agent", "approved"), reviewer("pshah", "requested")] })
 
 /**
  * issue_links mirrored to `acme/monorepo`, JIRA-456 pushed (its remote branch has its commits; not on the remote with
@@ -72,9 +72,9 @@ async function setup(
   return repo
 }
 
-/** The GitHub of these pull requests, the code owner Ilya Korennoy a collaborator; the next pull request created is #1079 */
+/** The GitHub of these pull requests, the code owner Priya Shah a collaborator; the next pull request created is #1079 */
 function gitHubOf(...pullRequests: PullRequest[]) {
-  return { ...availablePullRequests(...pullRequests), users: [{ login: "ikorennoy", name: "Ilya Korennoy" }], nextNumber: 1079 }
+  return { ...availablePullRequests(...pullRequests), users: [{ login: "pshah", name: "Priya Shah" }], nextNumber: 1079 }
 }
 
 /**
@@ -182,7 +182,7 @@ test.describe("Next step", () => {
     await expect(wait).toHaveText("Awaiting review")
     await expect(wait).toHaveAttribute("data-tone", "quiet")
     await wait.hover()
-    await expect(page.getByTestId("step-wait-hover")).toHaveText("Awaiting Ilya Korennoy · IJPL Code Platform\nOpen Pull Request #1078O")
+    await expect(page.getByTestId("step-wait-hover")).toHaveText("Awaiting Priya Shah · Code Insight\nOpen Pull Request #1078O")
     // the chip of the pull request keeps its own state: the row doesn't say it twice
     await expect(findBranchRow(page, BRANCH).getByTestId("pull-request-chip")).not.toContainText("Awaiting")
     await wait.click()
@@ -196,15 +196,15 @@ test.describe("Next step", () => {
     const menu = await expectSafePushItemsDisabled(page, "enabled")
     await expect(menu.getByRole("menuitem", { name: "Check Approvals Again" })).toBeEnabled()
     await menu.getByRole("menuitem", SAFE_PUSH_ITEM).hover()
-    await expect(openTooltip(page, { name: "Waits for" })).toHaveText("Waits for the approval of IJPL Code Platform: Ilya Korennoy is requested on #1078")
+    await expect(openTooltip(page, { name: "Waits for" })).toHaveText("Waits for the approval of Code Insight: Priya Shah is requested on #1078")
     await page.keyboard.press("Escape")
 
     // S on the row: the same reason, a precondition, and no popover
     await findBranchRow(page, BRANCH).focus()
     await page.keyboard.press("s")
-    const toast = page.locator("[data-slot=toast]", { hasText: `Safe Push of ${BRANCH} waits for Ilya Korennoy` })
+    const toast = page.locator("[data-slot=toast]", { hasText: `Safe Push of ${BRANCH} waits for Priya Shah` })
     await expect(toast).toHaveAttribute("data-type", "info")
-    await expect(toast).toContainText("IJPL Code Platform · requested on #1078")
+    await expect(toast).toContainText("Code Insight · requested on #1078")
     await expect(toast.getByRole("button", { name: "Open Pull Request" })).toBeVisible()
     await expectClosed(safePushPopover(page))
   })
@@ -216,11 +216,11 @@ test.describe("Next step", () => {
   }) => {
     // a Patronus that doesn't evaluate the pull request yet: nobody can tell whether the bot's approval counts
     const repo = await setup(page, setupRepo, syncAndWaitForBranches, NOT_EVALUATED, [AWAITED])
-    // GitHub waits for ikorennoy: the Status cell says so, S still opens the start
+    // GitHub waits for pshah: the Status cell says so, S still opens the start
     await expect(getRowWait(findBranchRow(page, BRANCH))).toHaveText("Awaiting review")
     const popover = await openSafePushWithKey(page, BRANCH)
     await expect(popover).toHaveAttribute("data-decision", "confirm")
-    await expect(popover.getByTestId("safe-push-review")).toHaveText("Patronus doesn't tell yet whose approvals count: Branch Deck can't check junie-jetbrains's approval.")
+    await expect(popover.getByTestId("safe-push-review")).toHaveText("Patronus doesn't tell yet whose approvals count: Branch Deck can't check review-agent's approval.")
     await expect(popover.getByTestId("safe-push-from-pull-request")).toHaveText("Comments /patronus merge on #1078: Patronus reports there and closes it once merged.")
     await popover.getByRole("button", { name: "Cancel" }).click()
     await expectClosed(popover)
@@ -233,7 +233,7 @@ test.describe("Next step", () => {
     await expect.poll(async () => (await repo.getReviewReadinessCalls()).some(call => call.recheck && call.branches.includes(BRANCH))).toBe(true)
     await expect(getRowWait(findBranchRow(page, BRANCH))).toHaveText("Awaiting review")
     await getRowWait(findBranchRow(page, BRANCH)).hover()
-    await expect(page.getByTestId("step-wait-hover")).toHaveText("Awaiting Ilya Korennoy · IJPL Code Platform\nOpen Pull Request #1078O")
+    await expect(page.getByTestId("step-wait-hover")).toHaveText("Awaiting Priya Shah · Code Insight\nOpen Pull Request #1078O")
 
     // the menu's Safe Push says why: Patronus would fail it
     const menuAgain = await openMenu(page)
@@ -242,13 +242,13 @@ test.describe("Next step", () => {
     // S says why in a toast, and opens no popover
     await findBranchRow(page, BRANCH).focus()
     await page.keyboard.press("s")
-    await expect(page.locator("[data-slot=toast]", { hasText: `Safe Push of ${BRANCH} waits for Ilya Korennoy` })).toHaveAttribute("data-type", "info")
+    await expect(page.locator("[data-slot=toast]", { hasText: `Safe Push of ${BRANCH} waits for Priya Shah` })).toHaveAttribute("data-type", "info")
     await expectClosed(safePushPopover(page))
   })
 
   test("should wait for the code owner a stacked branch's own pull request asks, not for its root", async ({ page, setupRepo, syncAndWaitForBranches }) => {
     // oauth is built on auth and login; its pull request goes into master, its Safe Push lands the three of them
-    const own = pullRequest("oauth", 8, { reviewers: [reviewer("junie-jetbrains", "approved"), reviewer("ikorennoy", "requested")] })
+    const own = pullRequest("oauth", 8, { reviewers: [reviewer("review-agent", "approved"), reviewer("pshah", "requested")] })
     const repo = await setupRepo("stacked_branches", { patronus: { ...availableRobots(), githubRepository: "acme/monorepo" }, pullRequests: availablePullRequests(own) })
     await repo.setReviewAnswers({ answers: { oauth: AWAITING_CODE_OWNER } })
     await syncAndWaitForBranches()
@@ -258,15 +258,15 @@ test.describe("Next step", () => {
     await expect(oauthSlot).toHaveAttribute("data-step", "awaiting")
     await expect(getRowWait(row)).toHaveText("Awaiting review")
     await getRowWait(row).hover()
-    await expect(page.getByTestId("step-wait-hover")).toHaveText("Awaiting Ilya Korennoy · IJPL Code Platform\nOpen Pull Request #8O")
+    await expect(page.getByTestId("step-wait-hover")).toHaveText("Awaiting Priya Shah · Code Insight\nOpen Pull Request #8O")
     // Patronus is asked for the stacked branch itself, its start the comment on #8
     expect((await repo.getReviewReadinessCalls()).some(call => call.branches.includes("oauth"))).toBe(true)
     // S says why, naming the branch, and opens no form
     await row.focus()
     await page.keyboard.press("s")
-    const toast = page.locator("[data-slot=toast]", { hasText: "Safe Push of oauth waits for Ilya Korennoy" })
+    const toast = page.locator("[data-slot=toast]", { hasText: "Safe Push of oauth waits for Priya Shah" })
     await expect(toast).toHaveAttribute("data-type", "info")
-    await expect(toast).toContainText("IJPL Code Platform · requested on #8")
+    await expect(toast).toContainText("Code Insight · requested on #8")
     await expectClosed(safePushPopover(page))
   })
 
@@ -275,7 +275,7 @@ test.describe("Next step", () => {
     setupRepo,
     syncAndWaitForBranches,
   }) => {
-    const approved = pullRequest(BRANCH, 1078, { reviewers: [reviewer("junie-jetbrains", "approved"), reviewer("ikorennoy", "approved")] })
+    const approved = pullRequest(BRANCH, 1078, { reviewers: [reviewer("review-agent", "approved"), reviewer("pshah", "approved")] })
     const repo = await setup(page, setupRepo, syncAndWaitForBranches, APPROVED_BY_CODE_OWNER, [approved])
     await expect(slot(page)).toHaveAttribute("data-step", "safePush")
     await slotSafePush(page, BRANCH).hover()
@@ -283,7 +283,7 @@ test.describe("Next step", () => {
 
     // S: the popover names whose approval counts and where the start comments
     const popover = await openSafePushWithKey(page, BRANCH)
-    await expect(popover.getByTestId("safe-push-review")).toHaveText("Approved by Ilya Korennoy for IJPL Code Platform.")
+    await expect(popover.getByTestId("safe-push-review")).toHaveText("Approved by Priya Shah for Code Insight.")
     await expect(popover.getByTestId("safe-push-from-pull-request")).toHaveText("Comments /patronus merge on #1078: Patronus reports there and closes it once merged.")
     await expect(popoverStart(page)).toBeEnabled()
     await page.keyboard.press("Escape")
@@ -296,10 +296,10 @@ test.describe("Next step", () => {
   })
 
   test("should keep Safe Push while Patronus doesn't tell whose approvals count, and say so before it starts", async ({ page, setupRepo, syncAndWaitForBranches }) => {
-    const botApproved = pullRequest(BRANCH, 1078, { reviewers: [reviewer("junie-jetbrains", "approved")] })
+    const botApproved = pullRequest(BRANCH, 1078, { reviewers: [reviewer("review-agent", "approved")] })
     const repo = await setup(page, setupRepo, syncAndWaitForBranches, NOT_EVALUATED, [botApproved])
     const popover = await clickSafePushForPopover(page)
-    await expect(popover.getByTestId("safe-push-review")).toHaveText("Patronus doesn't tell yet whose approvals count: Branch Deck can't check junie-jetbrains's approval.")
+    await expect(popover.getByTestId("safe-push-review")).toHaveText("Patronus doesn't tell yet whose approvals count: Branch Deck can't check review-agent's approval.")
     await expect(popoverStart(page)).toHaveText("Safe Push")
     await popoverStart(page).click()
     await expectClosed(popover)
@@ -311,7 +311,7 @@ test.describe("Next step", () => {
     setupRepo,
     syncAndWaitForBranches,
   }) => {
-    // the screenshot of 2026-10-18: a bot approved #1078, Patronus doesn't tell whose approvals count, ikorennoy is asked
+    // the screenshot of 2026-10-18: a bot approved #1078, Patronus doesn't tell whose approvals count, pshah is asked
     const repo = await setup(page, setupRepo, syncAndWaitForBranches, NOT_EVALUATED, [AWAITED], availableRobots(), { reviewRequests: availableReviewRequests([]) })
     await expect(slot(page)).toHaveAttribute("data-step", "awaiting")
     await expect(getRowWait(findBranchRow(page, BRANCH))).toHaveText("Awaiting review")
@@ -319,8 +319,8 @@ test.describe("Next step", () => {
     const node = findBranchRow(page, BRANCH).getByTestId("lane-node")
     await expect(node).toHaveAttribute("data-kind", "waiting")
     await findBranchRow(page, BRANCH).getByTestId("lane-node-target").hover()
-    await expect(page.getByTestId("lane-node-details").filter({ hasText: "Waits for ikorennoy" })).toHaveText(
-      "Waits for ikorennoy on #1078 · Patronus can't tell yet whether the approvals there count: the start checks them\nOpen Pull Request #1078",
+    await expect(page.getByTestId("lane-node-details").filter({ hasText: "Waits for pshah" })).toHaveText(
+      "Waits for pshah on #1078 · Patronus can't tell yet whether the approvals there count: the start checks them\nOpen Pull Request #1078",
     )
     await page.mouse.move(0, 0)
     // Patronus may still take it: S opens the start, which says that it checks the approvals
@@ -330,10 +330,10 @@ test.describe("Next step", () => {
     await page.keyboard.press("Escape")
     await expectClosed(popover)
 
-    // ikorennoy approves: GitHub waits for nobody, Patronus still can't judge, the approval is news
-    await repo.setPullRequests(availablePullRequests(pullRequest(BRANCH, 1078, { reviewers: [reviewer("junie-jetbrains", "approved"), reviewer("ikorennoy", "approved")] })))
+    // pshah approves: GitHub waits for nobody, Patronus still can't judge, the approval is news
+    await repo.setPullRequests(availablePullRequests(pullRequest(BRANCH, 1078, { reviewers: [reviewer("review-agent", "approved"), reviewer("pshah", "approved")] })))
     // the session's poll of the review requests lists the pull requests while a subject waits for approvals
-    const toast = page.locator("[data-slot=toast]", { hasText: `ikorennoy approved ${BRANCH}` })
+    const toast = page.locator("[data-slot=toast]", { hasText: `pshah approved ${BRANCH}` })
     await moveClockUntil(repo, 300_000, () => toast.isVisible())
     await expect(toast).toBeVisible()
     await expect(slot(page)).toHaveAttribute("data-step", "safePush")
@@ -349,12 +349,12 @@ test.describe("Next step", () => {
 
     const menu = await openMenu(page)
     await menu.getByRole("menuitem", SAFE_PUSH_ITEM).hover()
-    await expect(openTooltip(page, { name: "Code owners" })).toHaveText("Code owners must approve in a pull request: IJPL Code Platform")
+    await expect(openTooltip(page, { name: "Code owners" })).toHaveText("Code owners must approve in a pull request: Code Insight")
     await page.keyboard.press("Escape")
 
     await step.click()
     const dialog = createPullRequestDialog(page)
-    await expect(dialog.getByTestId("create-pull-request-reviewers").locator("[data-slot=combobox-chip]")).toHaveText(["ikorennoy"])
+    await expect(dialog.getByTestId("create-pull-request-reviewers").locator("[data-slot=combobox-chip]")).toHaveText(["pshah"])
   })
 
   test("should create the pull request of a branch not on the remote yet: Create pushes it, Cancel pushes nothing, the move made from the click", async ({
@@ -393,7 +393,7 @@ test.describe("Next step", () => {
     expect(gitHubWrites(await repo.getGitHubLog())).toEqual([
       ["POST", repoPath("pulls"), expect.objectContaining({ head: `user-name/virtual/${BRANCH}`, base: "master" })],
       ["POST", repoPath("issues", 1079, "assignees"), { assignees: ["user-name"] }],
-      ["POST", repoPath("pulls", 1079, "requested_reviewers"), { reviewers: ["ikorennoy"] }],
+      ["POST", repoPath("pulls", 1079, "requested_reviewers"), { reviewers: ["pshah"] }],
     ])
     // one action, one toast: the push says nothing of its own
     await expect(pushedToast(page, BRANCH)).toHaveCount(0)
@@ -489,23 +489,21 @@ test.describe("Next step", () => {
   })
 
   test("should ask the code owner nobody asked yet from Request Review…, then wait for him from the click on", async ({ page, setupRepo, syncAndWaitForBranches }) => {
-    // the bot approved, nobody of IJPL Code Platform is asked
-    const unasked = pullRequest(BRANCH, 1078, { reviewers: [reviewer("junie-jetbrains", "approved")] })
+    // the bot approved, nobody of Code Insight is asked
+    const unasked = pullRequest(BRANCH, 1078, { reviewers: [reviewer("review-agent", "approved")] })
     const repo = await setup(page, setupRepo, syncAndWaitForBranches, UNASKED_CODE_OWNER, [unasked])
     await expect(slot(page)).toHaveAttribute("data-step", "requestReview")
     const step = slot(page).getByTestId("next-step")
     await expect(step).toHaveText("Request Review…")
     await step.hover()
-    await expect(page.getByTestId("next-step-hover")).toHaveText(
-      "Waits for the approval of IJPL Code Platform: nobody of it is requested on #1078. Ask Ilya Korennoy to review #1078",
-    )
+    await expect(page.getByTestId("next-step-hover")).toHaveText("Waits for the approval of Code Insight: nobody of it is requested on #1078. Ask Priya Shah to review #1078")
 
     await step.click()
     const popover = page.getByTestId("request-review-popover")
     await expect(popover).toContainText("Request a review on #1078")
-    await expect(popover.getByTestId("request-review-candidate-ikorennoy")).toBeChecked()
+    await expect(popover.getByTestId("request-review-candidate-pshah")).toBeChecked()
     // GitHub lists the request from now on
-    await repo.setPullRequests(gitHubOf({ ...unasked, reviewers: [...unasked.reviewers, reviewer("ikorennoy", "requested")] }))
+    await repo.setPullRequests(gitHubOf({ ...unasked, reviewers: [...unasked.reviewers, reviewer("pshah", "requested")] }))
     const node = getLandingNode(findBranchRow(page, BRANCH))
     await expect(node).toHaveAttribute("data-kind", "yourStep")
     // GitHub asks the reviewer, and Patronus answers again, only when the test lets them: the wait shows before
@@ -514,8 +512,8 @@ test.describe("Next step", () => {
     // the request is the move made: the branch waits for the reviewer from the click on
     await expect(node).toHaveAttribute("data-kind", "waiting")
     await runAndWaitForAnswer(page, "execute", () => repo.holdRemoteAnswers({ release: ["requestReviewers"] }))
-    await expect(page.locator("[data-slot=toast]", { hasText: "Requested a review from Ilya Korennoy on #1078" })).toBeVisible()
-    expect(await gitHubRequests(repo, "POST", "pulls", 1078, "requested_reviewers")).toEqual([{ reviewers: ["ikorennoy"] }])
+    await expect(page.locator("[data-slot=toast]", { hasText: "Requested a review from Priya Shah on #1078" })).toBeVisible()
+    expect(await gitHubRequests(repo, "POST", "pulls", 1078, "requested_reviewers")).toEqual([{ reviewers: ["pshah"] }])
     await expectClosed(popover)
     // the pull request asks him now: the wait, while Patronus is still to answer again
     await expect(slot(page)).toHaveAttribute("data-step", "awaiting")
@@ -525,7 +523,7 @@ test.describe("Next step", () => {
   })
 
   test("should push the commits the remote lacks as the first step of Request Review…", async ({ page, setupRepo, syncAndWaitForBranches }) => {
-    const unasked = pullRequest(BRANCH, 1078, { reviewers: [reviewer("junie-jetbrains", "approved")] })
+    const unasked = pullRequest(BRANCH, 1078, { reviewers: [reviewer("review-agent", "approved")] })
     // a commit the remote lacks: the reviewers would see the old commits without the push
     const repo = await setup(page, setupRepo, syncAndWaitForBranches, UNASKED_CODE_OWNER, [unasked], availableRobots(), { unpushed: true })
     await pushedBefore(page, repo, [BRANCH], { lacking: 1 })
@@ -536,9 +534,9 @@ test.describe("Next step", () => {
     const popover = page.getByTestId("request-review-popover")
     // the answer of the request comes after its push: seconds under load
     await runAndWaitForAnswer(page, "execute", () => popover.getByTestId("request-review-submit").click())
-    await expect(page.locator("[data-slot=toast]", { hasText: "Requested a review from Ilya Korennoy on #1078" })).toBeVisible()
+    await expect(page.locator("[data-slot=toast]", { hasText: "Requested a review from Priya Shah on #1078" })).toBeVisible()
     await expectPushedToRemote(repo, [BRANCH])
-    expect(await gitHubRequests(repo, "POST", "pulls", 1078, "requested_reviewers")).toEqual([{ reviewers: ["ikorennoy"] }])
+    expect(await gitHubRequests(repo, "POST", "pulls", 1078, "requested_reviewers")).toEqual([{ reviewers: ["pshah"] }])
     // one action, one toast
     await expect(pushedToast(page, BRANCH)).toHaveCount(0)
   })
@@ -570,14 +568,14 @@ test.describe("Next step", () => {
 
   test("should retarget a pull request while a review is requested in it: both reach GitHub, neither refuses the other", async ({ page, setupRepo, syncAndWaitForBranches }) => {
     // #1078 goes into a virtual branch and nobody of the code owners is asked: a retarget and a review request
-    const unasked = pullRequest(BRANCH, 1078, { reviewers: [reviewer("junie-jetbrains", "approved")], baseRefName: "user-name/virtual/feature-auth" })
+    const unasked = pullRequest(BRANCH, 1078, { reviewers: [reviewer("review-agent", "approved")], baseRefName: "user-name/virtual/feature-auth" })
     const repo = await setup(page, setupRepo, syncAndWaitForBranches, UNASKED_CODE_OWNER, [unasked])
     const menu = await openMenu(page)
     await menu.getByRole("menuitem", { name: "Request Review…" }).click()
     const popover = page.getByTestId("request-review-popover")
     // the approvals into a virtual branch don't count: no code owner to offer, the search finds whom to ask
-    await popover.getByTestId("request-review-reviewer-search").fill("ikor")
-    await page.getByRole("option", { name: /ikorennoy/ }).click()
+    await popover.getByTestId("request-review-reviewer-search").fill("psha")
+    await page.getByRole("option", { name: /pshah/ }).click()
     // GitHub answers the request only when the test lets it
     await repo.holdRemoteAnswers({ hold: ["requestReviewers"] })
     await popover.getByTestId("request-review-submit").click()
@@ -594,8 +592,8 @@ test.describe("Next step", () => {
     await expect(page.locator("[data-slot=toast]", { hasText: "Cannot retarget" })).toHaveCount(0)
 
     await runAndWaitForAnswer(page, "execute", () => repo.holdRemoteAnswers({ release: ["requestReviewers"] }))
-    await expect(page.locator("[data-slot=toast]", { hasText: "Requested a review from Ilya Korennoy on #1078" })).toBeVisible()
-    expect(await gitHubRequests(repo, "POST", "pulls", 1078, "requested_reviewers")).toEqual([{ reviewers: ["ikorennoy"] }])
+    await expect(page.locator("[data-slot=toast]", { hasText: "Requested a review from Priya Shah on #1078" })).toBeVisible()
+    expect(await gitHubRequests(repo, "POST", "pulls", 1078, "requested_reviewers")).toEqual([{ reviewers: ["pshah"] }])
   })
 
   test("should retarget a pull request into the branch of a parent that landed, whose approvals don't count", async ({ page, setupRepo, syncAndWaitForBranches }) => {
@@ -698,13 +696,13 @@ test.describe("Next step", () => {
     const repo = await setup(page, setupRepo, syncAndWaitForBranches, AWAITING_CODE_OWNER, [AWAITED], availableRobots(), { reviewRequests: availableReviewRequests([]) })
     await expect(slot(page)).toHaveAttribute("data-step", "awaiting")
 
-    const approved = pullRequest(BRANCH, 1078, { reviewers: [reviewer("junie-jetbrains", "approved"), reviewer("ikorennoy", "approved")] })
+    const approved = pullRequest(BRANCH, 1078, { reviewers: [reviewer("review-agent", "approved"), reviewer("pshah", "approved")] })
     await repo.setPullRequests(availablePullRequests(approved))
     await repo.setReviewAnswers({ answers: { [BRANCH]: APPROVED_BY_CODE_OWNER } })
-    const toast = page.locator("[data-slot=toast]", { hasText: `Ilya Korennoy approved ${BRANCH}` })
+    const toast = page.locator("[data-slot=toast]", { hasText: `Priya Shah approved ${BRANCH}` })
     await moveClockUntil(repo, 300_000, () => toast.isVisible())
     await expect(toast).toBeVisible()
-    await expect(toast).toContainText("#1078 · IJPL Code Platform")
+    await expect(toast).toContainText("#1078 · Code Insight")
     await expect(toast.getByRole("button", { name: "Open Pull Request" })).toBeVisible()
     // the row has the step already
     await expect(slot(page)).toHaveAttribute("data-step", "safePush")
@@ -715,15 +713,15 @@ test.describe("Next step", () => {
     await expectClosed(safePushPopover(page))
     // Activity keeps it
     const activity = await openActivityWindow(page)
-    await expect(activity.getByTestId("activity-list")).toContainText(`Ilya Korennoy approved ${BRANCH}`)
+    await expect(activity.getByTestId("activity-list")).toContainText(`Priya Shah approved ${BRANCH}`)
   })
 
   test("should turn the toast of the approval into the start of the branch, in place, when the row starts it", async ({ page, setupRepo, syncAndWaitForBranches }) => {
     const repo = await setup(page, setupRepo, syncAndWaitForBranches, AWAITING_CODE_OWNER, [AWAITED], availableRobots(), { reviewRequests: availableReviewRequests([]) })
-    const approved = pullRequest(BRANCH, 1078, { reviewers: [reviewer("ikorennoy", "approved")] })
+    const approved = pullRequest(BRANCH, 1078, { reviewers: [reviewer("pshah", "approved")] })
     await repo.setPullRequests(availablePullRequests(approved))
     await repo.setReviewAnswers({ answers: { [BRANCH]: APPROVED_BY_CODE_OWNER } })
-    const approval = page.locator("[data-slot=toast]", { hasText: `Ilya Korennoy approved ${BRANCH}` })
+    const approval = page.locator("[data-slot=toast]", { hasText: `Priya Shah approved ${BRANCH}` })
     await moveClockUntil(repo, 300_000, () => approval.isVisible())
     const toast = await holdToast(approval)
     await expect(toast.getByRole("button", { name: "Safe Push", exact: true })).toBeVisible()
@@ -739,7 +737,7 @@ test.describe("Next step", () => {
 
   test("should offer only the push when it dismisses the approvals Patronus counts", async ({ page, setupRepo, syncAndWaitForBranches }) => {
     // JIRA-456 has a commit the remote lacks; the code owner approved #1078, and the rules dismiss stale reviews
-    const approved = pullRequest(BRANCH, 1078, { reviewers: [reviewer("ikorennoy", "approved")] })
+    const approved = pullRequest(BRANCH, 1078, { reviewers: [reviewer("pshah", "approved")] })
     const repo = await setupApprovalsDismissedByPush(setupRepo, syncAndWaitForBranches, BRANCH, approved)
     await pushedBefore(page, repo, [BRANCH], { lacking: 1 })
     const reason = "The push dismisses the approvals of #1078: push first, then ask for the review again"
@@ -782,9 +780,9 @@ test.describe("Next step", () => {
   })
 
   test.describe("Safe Push without review", () => {
-    const LSC = {
-      id: "lsc",
-      name: "Large Scale Change",
+    const BROAD = {
+      id: "broad",
+      name: "Broad Change",
       description: "ALWAYS(!) READ FIRST: https://jb.gg/ulc. Disables mandatory review.",
       allowedPushModes: [],
       skipsReview: null,
@@ -794,7 +792,7 @@ test.describe("Next step", () => {
      * The merge profiles Patronus offers on master (`patronusProfiles`). Whether a regular one skips the review only the
      * options of the branch's last robot say (none here); a profile they say checks it is left out (`getBypassProfiles`)
      */
-    const PROFILES = { profiles: [LSC], emergencyProfiles: EMERGENCY }
+    const PROFILES = { profiles: [BROAD], emergencyProfiles: EMERGENCY }
 
     /** Row 7 for JIRA-456 (the code owner must approve in a pull request it doesn't have), with `PROFILES`; the repository */
     async function setupRow7(page: Page, setupRepo: Parameters<typeof setup>[1], syncAndWaitForBranches: () => Promise<unknown>): Promise<TestRepositoryBuilder> {
@@ -827,8 +825,8 @@ test.describe("Next step", () => {
       const { dialog, withoutReview } = await openWithoutReview(page)
       await withoutReview.click()
       await expectClosed(dialog)
-      const popover = await expectPopoverWithoutReview(page, "IJPL Code Platform")
-      await chooseProfile(page, "Large Scale Change")
+      const popover = await expectPopoverWithoutReview(page, "Code Insight")
+      await chooseProfile(page, "Broad Change")
       const pushes = await holdRemotePushes(repo)
       await popoverStart(page).click()
       await expectClosed(popover)
@@ -856,13 +854,13 @@ test.describe("Next step", () => {
       const { dialog, withoutReview } = await openWithoutReview(page)
       await withoutReview.hover()
       await expect(openTooltip(page, { name: "Starts the Safe Push" })).toHaveText(
-        "Starts the Safe Push with a merge profile that skips the code-owner review, such as Large Scale Change",
+        "Starts the Safe Push with a merge profile that skips the code-owner review, such as Broad Change",
       )
       await withoutReview.click()
       await expectClosed(dialog)
 
       // the popover at the row's slot, without review: no profile is chosen for the user
-      const popover = await expectPopoverWithoutReview(page, "IJPL Code Platform")
+      const popover = await expectPopoverWithoutReview(page, "Code Insight")
       const start = popoverStart(page)
       await expect(start).toHaveText("Safe Push Without Review")
       await expect(start).toBeDisabled()
@@ -871,16 +869,16 @@ test.describe("Next step", () => {
 
       // the profiles that may skip the review, the emergency one apart; no default checks
       await popover.getByTestId("safe-push-profile").click()
-      await expect(page.getByRole("option")).toHaveText(["Large Scale Change", "Emergency"])
-      await page.getByRole("option", { name: "Large Scale Change" }).click()
-      await expect(popover.getByTestId("safe-push-profile-description")).toHaveText(LSC.description)
+      await expect(page.getByRole("option")).toHaveText(["Broad Change", "Emergency"])
+      await page.getByRole("option", { name: "Broad Change" }).click()
+      await expect(popover.getByTestId("safe-push-profile-description")).toHaveText(BROAD.description)
       await expect(popover.getByTestId("safe-push-profile-note")).toHaveText(
-        "Patronus tells only when the robot starts whether Large Scale Change skips the code-owner review: if it doesn't, the Safe Push fails at once.",
+        "Patronus tells only when the robot starts whether Broad Change skips the code-owner review: if it doesn't, the Safe Push fails at once.",
       )
       await expect(popover).toHaveAttribute("data-decision", "confirm")
       await start.click()
       await expectClosed(popover)
-      await expectStartedWith(page, repo, "lsc")
+      await expectStartedWith(page, repo, "broad")
     })
 
     test("should keep the pull request dialog's footer in one line inside the dialog", async ({ page, setupRepo, syncAndWaitForBranches }) => {
@@ -894,7 +892,7 @@ test.describe("Next step", () => {
       }
       // the code owner Patronus names comes as a chip of the reviewers, seconds under load, and the body grows by its
       // line: the footer moved down between two reads of it once. Measure with it there, the zoom of the open settled
-      await expect(dialog.getByTestId("create-pull-request-reviewers").locator("[data-slot=combobox-chip]")).toHaveText(["ikorennoy"], { timeout: 0 })
+      await expect(dialog.getByTestId("create-pull-request-reviewers").locator("[data-slot=combobox-chip]")).toHaveText(["pshah"], { timeout: 0 })
       await waitForTransitionsSettled(page)
 
       const box = async (element: Locator) => {
@@ -940,7 +938,7 @@ test.describe("Next step", () => {
       const withProfile = menu.getByRole("menuitem", { name: "Safe Push With Profile…" })
       await expect(withProfile).toBeDisabled()
       await withProfile.hover()
-      await expect(openTooltip(page, { name: "Code owners" })).toHaveText("Code owners must approve in a pull request: IJPL Code Platform")
+      await expect(openTooltip(page, { name: "Code owners" })).toHaveText("Code owners must approve in a pull request: Code Insight")
       await menu.getByRole("menuitem", { name: "Safe Push Without Review…" }).click()
     }
 
@@ -958,7 +956,7 @@ test.describe("Next step", () => {
 
     /** The popover of the Safe Push without review: Emergency chosen, its warning, and the start with it by Enter */
     async function expectEmergencyStart(page: Page, repo: TestRepositoryBuilder) {
-      const popover = await expectPopoverWithoutReview(page, "IJPL Code Platform")
+      const popover = await expectPopoverWithoutReview(page, "Code Insight")
       await chooseProfile(page, "Emergency")
       const note = popover.getByTestId("safe-push-profile-note")
       await expect(note).toHaveAttribute("data-kind", "emergency")
@@ -971,8 +969,8 @@ test.describe("Next step", () => {
     }
 
     test("should start with the profile of the last robot when its options said it skips the review", async ({ page, setupRepo, syncAndWaitForBranches }) => {
-      // a Large Scale Change that failed on its tests: the approvals still missing don't hold its profile back
-      const failed = robot(BRANCH, "lsc-robot", { status: "failure", finishTime: 1704142800, profile: { id: "lsc", name: "Large Scale Change", skipsReview: true } })
+      // a Broad Change that failed on its tests: the approvals still missing don't hold its profile back
+      const failed = robot(BRANCH, "broad-robot", { status: "failure", finishTime: 1704142800, profile: { id: "broad", name: "Broad Change", skipsReview: true } })
       const repo = await setup(page, setupRepo, syncAndWaitForBranches, AWAITING_CODE_OWNER, [], availableRobots(failed), {
         patronusProfiles: PROFILES,
       })
@@ -984,12 +982,12 @@ test.describe("Next step", () => {
       await menu.getByRole("menuitem", SAFE_PUSH_ITEM).click()
       const popover = safePushPopover(page)
       await expect(popover).toHaveAttribute("data-decision", "confirm")
-      await expect(popover.getByTestId("safe-push-profile")).toContainText("Large Scale Change")
+      await expect(popover.getByTestId("safe-push-profile")).toContainText("Broad Change")
       await expect(popover.getByTestId("safe-push-profile-source")).toHaveText(`The profile of the last Safe Push of ${BRANCH}.`)
-      await expect(popover.getByTestId("safe-push-review")).toHaveText("Starts without the approvals of IJPL Code Platform: Large Scale Change skips the code-owner review.")
+      await expect(popover.getByTestId("safe-push-review")).toHaveText("Starts without the approvals of Code Insight: Broad Change skips the code-owner review.")
       await popoverStart(page).click()
       await expectClosed(popover)
-      await expectStartedWith(page, repo, "lsc")
+      await expectStartedWith(page, repo, "broad")
     })
 
     test("should not offer it in the dialog of a branch whose Safe Push needs no pull request", async ({ page, setupRepo, syncAndWaitForBranches }) => {

@@ -1394,10 +1394,10 @@ test.describe("Review tour", () => {
     const window = await openPlanWindow(page, syncAndWaitForBranches, "prose")
     const overview = window.getByTestId("review-overview")
     // the issue every subject names, also the one that starts with two keys, whose title keeps the other key
-    await expect(overview.getByTestId("review-overview-issue")).toHaveText("IJAI-5640")
+    await expect(overview.getByTestId("review-overview-issue")).toHaveText("IJAI-9027")
     await expect(overview.getByTestId("review-contents-step-title")).toHaveText([
       "the layout file keeps the tool window in focus",
-      "IJAI-1184 the store drops only the layouts no pinned tool window holds",
+      "IJAI-9001 the store drops only the layouts no pinned tool window holds",
     ])
     // What Changes of the steps in their openings, the map names the contract in one line
     await expect(overview.getByTestId("review-map-contract")).toBeVisible()

@@ -62,7 +62,7 @@ export function getMissingCommitOwners(missingCommits: readonly MissingCommit[],
 
 /**
  * The title of the explanation of a conflict: which commits outside the branch changed the conflicting files first.
- * "42 commits of IJAI-4047 and 11 branches it is built on changed these files first"
+ * "42 commits of IJAI-9011 and 11 branches it is built on changed these files first"
  */
 export function formatMissingCommitsTitle(owners: MissingCommitOwners): string {
   const branchCount = owners.branches.length
@@ -82,7 +82,7 @@ export function formatMissingCommitsTitle(owners: MissingCommitOwners): string {
 }
 
 /**
- * The sentence below the title: why the branch lacks them. "IJAI-3852 is built on IJAI-3828, which doesn't have them."
+ * The sentence below the title: why the branch lacks them. "IJAI-9004 is built on IJAI-9003, which doesn't have them."
  * `builtOn` is null before the first sync names the baseline, undefined when the commit is copied onto something else (the
  * amended commit): then there is no such sentence.
  */

@@ -2,7 +2,7 @@
 
 ## Why
 
-A note of a parked branch with a web address in it ("Bazel team prepares a better fix (https://…)") could be neither
+A note of a parked branch with a web address in it ("The build team prepares a better fix (https://…)") could be neither
 read nor followed. The name cell cut it to the row without a hover, the address was plain text, and the hover of the
 Status cell was a text tooltip: no link in it, nothing to click or select. The same held for every text that links its
 issue keys (`LinkedText`): a web address in a commit subject or body, a toast, the hover of a node was no link. And a

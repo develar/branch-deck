@@ -41,7 +41,7 @@ describe("presentLand", () => {
     const confirmed = decision({
       confirmations: [
         { kind: "landsMoreThanRow", count: 2 },
-        { kind: "nonDefaultProfile", id: "lsc" },
+        { kind: "nonDefaultProfile", id: "broad" },
         { kind: "cancelsRobot", robotId: "older" },
         { kind: "keepsRobotRunning", reason: { code: "ancestor", landing: { branch: "core", robotId: "r5", wholeStack: false }, mode: "rebaseAutosquash" } },
         { kind: "approvalsJudgedAtStart" },
@@ -56,7 +56,7 @@ describe("presentLand", () => {
 
   it("lets Start Anyway accept only the confirmations its popover or toast showed: one the plan asks now asks again", () => {
     const cancels = { kind: "cancelsRobot", robotId: "older" } as const
-    const profile = { kind: "nonDefaultProfile", id: "lsc" } as const
+    const profile = { kind: "nonDefaultProfile", id: "broad" } as const
     // planned again, the start asks what was shown, or less: it runs on what was shown
     expect(acceptedOf(decision({ confirmations: [profile] }), [profile, cancels])).toEqual([profile, cancels])
     expect(acceptedOf(decision(), [])).toEqual([])
@@ -156,7 +156,7 @@ describe("presentLand", () => {
     const route = (profile: Extract<Plan["effects"][number], { kind: "startRobot" }>["route"]) =>
       decision({ confirmations: [{ kind: "withoutApprovals" }], effects: [{ kind: "startRobot", route: profile }], approvalsSkippedBy: "withoutApprovals" })
     expect(presentLand(route({ kind: "api", profile: null }), without)).toEqual({ kind: "choose", reason: "Choose the profile that skips the code-owner review" })
-    const chosen = route({ kind: "api", profile: { id: "lsc", name: "LSC", description: null, allowedPushModes: [], skipsReview: true } })
+    const chosen = route({ kind: "api", profile: { id: "broad", name: "BROAD", description: null, allowedPushModes: [], skipsReview: true } })
     expect(presentLand(chosen, without)).toEqual({ kind: "confirm", reasons: ["bypass"] })
     // the approvals not known yet (GitHub doesn't list the pull requests): it is still the start without review
     expect(presentLand(decision({ confirmations: [{ kind: "approvalsJudgedAtStart" }] }), without)).toEqual({

@@ -44,7 +44,7 @@ const KEPT_VERSION: &str = "1";
 pub struct RobotStatsSource<'a> {
   pub service: &'a PatronusService,
   pub cache: &'a ObjectCache,
-  /// The Space repository, e.g. `ultimate`
+  /// The Space repository, e.g. `atlas`
   pub repository: &'a str,
   /// The branch the robots push into, e.g. `master`
   pub target: &'a str,

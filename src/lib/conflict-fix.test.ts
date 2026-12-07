@@ -49,7 +49,7 @@ describe("describeFixResult", () => {
 
 describe("describeFixGrouping", () => {
   it("says that the next commits of a whole issue follow it", () => {
-    expect(describeFixGrouping(component({ plan: { issue_groups: { "IJAI-4047": ["IJAI-4085"] } } }))).toEqual(["Future IJAI-4085 commits go to IJAI-4047 too"])
+    expect(describeFixGrouping(component({ plan: { issue_groups: { "IJAI-9011": ["IJAI-9013"] } } }))).toEqual(["Future IJAI-9013 commits go to IJAI-9011 too"])
   })
 })
 

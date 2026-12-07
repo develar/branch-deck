@@ -25,7 +25,7 @@
       "land": {
         "blockers": ["lastCommit"],
         "confirmations": ["nonDefaultProfile"],
-        "start": "api:lsc"
+        "start": "api:broad"
       }
     }
   },
@@ -127,7 +127,7 @@
       "remote": "rebuiltOnNewerBaseline",
       "rules": "dismiss",
       "pullRequest": {
-        "approvers": ["ikorennoy"]
+        "approvers": ["pshah"]
       }
     },
     "expect": {
@@ -629,7 +629,7 @@
       },
       "land": {
         "confirmations": ["nonDefaultProfile"],
-        "start": "api:lsc",
+        "start": "api:broad",
         "pushes": ["auth"]
       }
     }

@@ -13,7 +13,7 @@ test.describe("Branch summary", () => {
     await expect(title).toHaveText("docs: fix the typo in the README")
     await expect(title.locator(".font-mono")).toHaveCount(0)
     // a branch without one shows its subject, the prefix dimmed
-    await expect(findBranchRow(page, "IJPL-215166").getByTestId("branch-summary").locator(".font-mono")).toHaveText("test:")
+    await expect(findBranchRow(page, "IJPL-900003").getByTestId("branch-summary").locator(".font-mono")).toHaveText("test:")
 
     await docsRow.hover()
     await page.keyboard.press("Space")

@@ -34,14 +34,14 @@ describe("cli tools", () => {
     expect(describeCliToolVersion(INSTALLED)).toBe("1.6.0")
     expect(
       describeCliToolServer({
-        url: "https://buildserver.labs.intellij.net",
+        url: "https://teamcity.example.com",
         user: "jane.doe",
         state: "authenticated",
         error: null,
         errorUrl: null,
         expiresAt: Date.UTC(2026, 10, 21, 12) / 1000,
       }),
-    ).toBe("buildserver.labs.intellij.net · jane.doe · expires Nov 21")
+    ).toBe("teamcity.example.com · jane.doe · expires Nov 21")
     expect(describeCliToolServer({ url: "https://ci.example", user: null, state: "failed", error: "invalid token", errorUrl: null, expiresAt: null })).toBe(
       "ci.example · invalid token",
     )

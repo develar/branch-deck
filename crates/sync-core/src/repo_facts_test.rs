@@ -211,7 +211,7 @@ fn the_listing_reads_no_commit_of_the_branches_it_lists() {
 fn the_remotes_come_with_their_push_urls() {
   let lines: Vec<String> = [
     "origin\tgit@github.com:acme/app.git (fetch)",
-    "origin\tssh://git@git.jetbrains.team/ij/app.git (push)",
+    "origin\tssh://git@git.jetbrains.team/proj/app.git (push)",
     "origin\tgit@github.com:acme/second.git (push)",
     "fork\thttps://github.com/jane/app (fetch)",
     "fork\thttps://github.com/jane/app (push)",
@@ -220,7 +220,7 @@ fn the_remotes_come_with_their_push_urls() {
   .to_vec();
   let remotes = parse_remotes(&lines);
   assert_eq!(remotes.names, ["origin", "fork"]);
-  assert_eq!(remotes.push_url("origin"), Some("ssh://git@git.jetbrains.team/ij/app.git"));
+  assert_eq!(remotes.push_url("origin"), Some("ssh://git@git.jetbrains.team/proj/app.git"));
   assert_eq!(remotes.push_url("fork"), Some("https://github.com/jane/app"));
   assert_eq!(remotes.push_url("upstream"), None);
   assert_eq!(remotes.fetch_url("origin"), Some("git@github.com:acme/app.git"));
@@ -309,7 +309,7 @@ fn the_landing_remote_is_read_with_the_facts_of_a_sync() {
   repo.git(&["config", "--unset", "branchdeck.githubRepository"]);
 
   // Space without a mirror in its committed settings: off GitHub, one `cat-file` that found none; Patronus knows it
-  repo.git(&["config", "remote.origin.pushurl", "https://git.jetbrains.team/ij/app.git"]);
+  repo.git(&["config", "remote.origin.pushurl", "https://git.jetbrains.team/proj/app.git"]);
   let (space, processes) = landing_of(&repo, None);
   assert_eq!(
     (space.patronus_host, space.patronus, space.github, space.push_repository, processes),

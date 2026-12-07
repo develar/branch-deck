@@ -397,7 +397,7 @@ pub fn robot_json(id: &str, status: &str, source_branch: &str, start: &str) -> s
   serde_json::json!({
     "id": id,
     "name": "IJPL-1 fix the cache",
-    "repository": "ultimate",
+    "repository": "atlas",
     "sourceBranch": source_branch,
     "sourceRevision": "abc123",
     "testReference": null,
@@ -413,11 +413,11 @@ pub fn robot_json(id: &str, status: &str, source_branch: &str, start: &str) -> s
   })
 }
 
-/// The options of a robot that runs with the Large Scale Change profile, as `GET /robots/{id}` and `fetch-updates` have them
+/// The options of a robot that runs with the Broad Change profile, as `GET /robots/{id}` and `fetch-updates` have them
 fn profile_options() -> serde_json::Value {
   serde_json::json!({
-    "patronus.merge.profile.id": "lsc",
-    "patronus.merge.profile.name": "Large Scale Change",
+    "patronus.merge.profile.id": "broad",
+    "patronus.merge.profile.name": "Broad Change",
     "patronus.review.approval.check.skip": "true",
   })
 }
@@ -497,12 +497,12 @@ fn default_attempt_builds() -> serde_json::Value {
   };
   serde_json::json!([
     {"buildId": "100", "buildUrl": "https://ci.example/build/100", "buildConfigurationId": "a", "buildConfigurationUrl": "https://ci.example/a",
-     "buildConfigurationName": "Fast Tests Aggregator", "fullProjectName": "IntelliJ", "status": "FAILURE", "isFailedToStart": false,
+     "buildConfigurationName": "Fast Tests Aggregator", "fullProjectName": "Product", "status": "FAILURE", "isFailedToStart": false,
      "isComposite": true, "isFailedTestsOnlyFailure": false,
      "problems": [{"details": "Snapshot dependency failed", "type": "TC_FAILED_DEPENDENCY", "isIgnoredProblem": false, "ignoreReason": null, "problemId": "p0"}],
      "failedTests": []},
     {"buildId": "300", "buildUrl": "https://ci.example/build/300", "buildConfigurationId": "compile", "buildConfigurationUrl": "https://ci.example/compile",
-     "buildConfigurationName": "Compile", "fullProjectName": "IntelliJ / Build", "status": "FAILURE", "isFailedToStart": false,
+     "buildConfigurationName": "Compile", "fullProjectName": "Product / Build", "status": "FAILURE", "isFailedToStart": false,
      "isComposite": false, "isFailedTestsOnlyFailure": false,
      "problems": [
        {"details": "Compilation error: Foo.kt:12: unresolved reference: bar", "type": "TC_COMPILATION_ERROR", "isIgnoredProblem": false, "ignoreReason": null, "problemId": "p1"},
@@ -510,7 +510,7 @@ fn default_attempt_builds() -> serde_json::Value {
      ],
      "failedTests": []},
     {"buildId": "301", "buildUrl": "https://ci.example/build/301", "buildConfigurationId": "tests", "buildConfigurationUrl": "https://ci.example/tests",
-     "buildConfigurationName": "Unit Tests", "fullProjectName": "IntelliJ / Tests", "status": "FAILURE", "isFailedToStart": false,
+     "buildConfigurationName": "Unit Tests", "fullProjectName": "Product / Tests", "status": "FAILURE", "isFailedToStart": false,
      "isComposite": false, "isFailedTestsOnlyFailure": true,
      "problems": [{"details": "2 tests failed", "type": "TC_FAILED_TESTS", "isIgnoredProblem": false, "ignoreReason": null, "problemId": "p3"}],
      "failedTests": [test("com.intellij.FooTest.testBar", "-7", false), test("com.intellij.FooTest.testBaz", "-8", false), test("com.intellij.FlakyTest.testIt", "-9", true)]},
@@ -570,7 +570,7 @@ pub fn router(fake: Arc<FakePatronus>) -> axum::Router {
         let listed: Vec<serde_json::Value> = fake.listed_robots().into_iter().filter(|robot| list_filter(&query, robot)).collect();
         let mut robots = fake.hooked(listed).await;
         if fake.list_profiles.load(Ordering::SeqCst) {
-          // the older robot ran with the Large Scale Change profile unless its details say otherwise, the others without one
+          // the older robot ran with the Broad Change profile unless its details say otherwise, the others without one
           let details = fake.details.lock().unwrap().clone();
           for robot in &mut robots {
             let id = robot["id"].as_str().unwrap_or_default();
@@ -815,7 +815,7 @@ pub fn router(fake: Arc<FakePatronus>) -> axum::Router {
         }
         fake.answer(serde_json::json!({"supported": true, "emergencySupported": true, "profiles": [
           {"id": "default", "name": "Default", "allowedPushModes": []},
-          {"id": "lsc", "name": "Large Scale Change", "description": "All the tests", "allowedPushModes": ["REBASE_AUTOSQUASH", "DRY_RUN"]},
+          {"id": "broad", "name": "Broad Change", "description": "All the tests", "allowedPushModes": ["REBASE_AUTOSQUASH", "DRY_RUN"]},
           {"id": "emergency", "name": "Emergency", "allowedPushModes": [], "isEmergency": true},
         ]}))
       }),
@@ -842,7 +842,7 @@ pub fn router(fake: Arc<FakePatronus>) -> axum::Router {
         }
         fake.answer(serde_json::json!({
           "approvalRequired": required,
-          "reviewerGroups": if required { serde_json::json!([{"groupName": "Air Plugin Release Team", "reviewers": [{"spaceUsername": "alice", "fullName": "Alice", "githubUsername": "alice-gh", "isAvailable": true, "isSuggested": true}]}]) } else { serde_json::json!([]) },
+          "reviewerGroups": if required { serde_json::json!([{"groupName": "Editor Release Team", "reviewers": [{"spaceUsername": "alice", "fullName": "Alice", "githubUsername": "alice-gh", "isAvailable": true, "isSuggested": true}]}]) } else { serde_json::json!([]) },
         }))
       }),
     )

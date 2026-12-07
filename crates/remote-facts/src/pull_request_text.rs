@@ -56,7 +56,7 @@ pub struct AncestorText {
 /// What the text is written from
 #[derive(Debug, Clone)]
 pub struct PullRequestTextInput<'a> {
-  /// The virtual branch name: `IJAI-4390`, `auth`
+  /// The virtual branch name: `IJAI-9021`, `auth`
   pub branch_name: &'a str,
   pub description: Option<&'a Description>,
   /// The branch's own commits, oldest first
@@ -234,7 +234,7 @@ fn title_of_branch(branch_name: &str) -> String {
   branch_name.replace(['-', '_'], " ")
 }
 
-/// "[IJAI-4390](https://…/issue/IJAI-4390) · [IJAI-1](…)": each issue linked when its page is known
+/// "[IJAI-9021](https://…/issue/IJAI-9021) · [IJAI-1](…)": each issue linked when its page is known
 fn issue_line(keys: &[String], issues: &[IssueText]) -> String {
   keys
     .iter()

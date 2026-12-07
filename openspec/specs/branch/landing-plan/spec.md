@@ -305,7 +305,7 @@ the parked branches in none, the parked apart; while the needs are computed the 
 
 #### Scenario: Two robots, three branches next, two units after them
 - **WHEN** `genui-host-crate` and `acp-load-replay` land in their robots, `air-tools-rust` needs the first and
-  `air-home-watch` the second, `agent-id`, `IJAI-7037` and `ci-pack-cache` nothing
+  `air-home-watch` the second, `agent-id`, `IJAI-9034` and `ci-pack-cache` nothing
 - **THEN** the waves are Landing now: both robots; Next: the three; After `acp-load-replay`, `genui-host-crate`: the
   two; the parked apart
   [@test] crates/domain-policy/src/landing_plan_test.rs (`the_plan_of_idea_1_lands_two_robots_now_three_branches_next_and_two_units_after_them`)
@@ -357,8 +357,8 @@ matched as Patronus matches them, and the code owners of its paths, found with t
 one `cat-file --batch`, remembered so that a sync that moves neither the baseline nor the paths starts no process; a
 config that can't be read MUST leave the checks unknown with the reason.
 
-#### Scenario: The checks of the Air plugin
-- **WHEN** a branch changes the Air plugin and its readme, another the build, a third only a readme
+#### Scenario: The checks of the editor plugin
+- **WHEN** a branch changes the editor plugin and its readme, another the build, a third only a readme
 - **THEN** each has the required checks its paths start and their owners; without the config the checks are unknown
   [@test] crates/trial-check/src/footprint_test.rs (`each_branch_starts_the_required_checks_of_its_paths_and_has_their_owners`)
   [@test] crates/trial-check/src/footprint_test.rs (`without_the_config_the_checks_are_unknown`)
@@ -472,8 +472,8 @@ the chip of an edge highlights it.
   "1a2b3c4d of flow uses Codec (Flow.kt:3), which 5e6f7a8b of codec adds." (subjects and the path on hover); the
   actions of the edge as `outline` buttons; "Start Anyway" in "⋯" of a wait, an `outline` button otherwise.
 - The waves: "Landing now", "Next", "After acp-load-replay"; the price of Land Together: "1 robot instead of 2", "same
-  7 checks", "+ AI Assistant Tests +11", "checks unknown", "a failure holds both", "approvals count in #12", the code
-  owners it adds ("asks IJPL Code Platform +1 too"), "#12 and #13 become one GitHub stack".
+  7 checks", "+ Assistant Tests +11", "checks unknown", "a failure holds both", "approvals count in #12", the code
+  owners it adds ("asks Code Insight +1 too"), "#12 and #13 become one GitHub stack".
 - The popover under the actions of an offer: "Land Together: 1 robot instead of 2 · checks unknown · a failure holds
   both" (`PriceLine`, one muted sentence, the same as the plan); of a stack that forks "1 robot instead of 2, the whole
   stack".

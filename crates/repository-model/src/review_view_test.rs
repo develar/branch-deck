@@ -214,7 +214,7 @@ fn the_view_has_the_reviewer_groups_of_a_pull_request_a_review_window_shows() {
   let group = |name: &str, approved: bool, reviewers: serde_json::Value| serde_json::json!({"name": name, "paths": [format!("{name}.kt")], "branchWide": false, "approved": approved, "reviewers": reviewers});
   let groups: PatronusReviewRequirement = serde_json::from_value(serde_json::json!({"required": true, "mergeRequest": null, "skipped": false, "groups": [
     group("Design", false, serde_json::json!([member("user-name", "notAdded")])),
-    group("Air Plugin", true, serde_json::json!([member("carol", "approved")])),
+    group("Editor Core", true, serde_json::json!([member("carol", "approved")])),
   ]}))
   .unwrap();
   let answers = facts
@@ -244,7 +244,7 @@ fn the_view_has_the_reviewer_groups_of_a_pull_request_a_review_window_shows() {
       .map(|(key, groups)| (key, groups.into_iter().map(|group| (group.name, group.approved, group.yours)).collect()))
       .collect()
   };
-  let pull_7 = |design: Option<bool>, air: Option<bool>| vec![(pull_key(7), vec![("Design".to_owned(), false, design), ("Air Plugin".to_owned(), true, air)])];
+  let pull_7 = |design: Option<bool>, air: Option<bool>| vec![(pull_key(7), vec![("Design".to_owned(), false, design), ("Editor Core".to_owned(), true, air)])];
   assert_eq!(summary(&facts), pull_7(None, None), "nobody knows whose a group is without the login of a sign-in");
 
   facts.apply(at(4), FactResult::Auth(Ok(signed_in("user-name"))));

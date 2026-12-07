@@ -10,7 +10,7 @@ publish = false
 anyhow.workspace = true
 # the rules of Patronus use lookbehind and lookahead, which the `regex` crate lacks
 fancy-regex = "0.21.0"
-# the paths of a severity rule (`/fleet/**`)
+# the paths of a severity rule (`/desktop/**`)
 glob = "0.3.4"
 # the commitMessageFormat block of .patronus/config.yaml
 serde.workspace = true

@@ -48,17 +48,17 @@ function outline(nodes: readonly FileTreeNode[], collapsed: ReadonlySet<string> 
 }
 
 const AIR = [
-  file("plugins/air/backend/session/catalog/src/RowMapper.kt", 4, 2),
-  file("plugins/air/backend/session/catalog/testSrc/RowMapperTest.kt", 13, 0),
-  file("plugins/air/backend/session/projection/api/src/Models.kt", 2, 0),
-  file("plugins/air/backend/session/projection/testData/approval.txt", 20, 20),
+  file("plugins/editor/backend/session/catalog/src/RowMapper.kt", 4, 2),
+  file("plugins/editor/backend/session/catalog/testSrc/RowMapperTest.kt", 13, 0),
+  file("plugins/editor/backend/session/projection/api/src/Models.kt", 2, 0),
+  file("plugins/editor/backend/session/projection/testData/approval.txt", 20, 20),
   file("README.md", 1, 1),
 ]
 
 describe("buildFileTree", () => {
   it("merges a chain of directories with one subdirectory into one row", () => {
     expect(outline(buildFileTree(AIR))).toEqual([
-      "plugins/air/backend/session/",
+      "plugins/editor/backend/session/",
       "  catalog/",
       "    src/",
       "      RowMapper.kt",
@@ -77,7 +77,7 @@ describe("buildFileTree", () => {
     const [top] = buildFileTree(AIR) as FileTreeDirectory[]
     expect([top!.fileCount, top!.additions, top!.deletions]).toEqual([4, 39, 22])
     const projection = top!.children[1] as FileTreeDirectory
-    expect([projection.name, projection.key, projection.fileCount, projection.additions]).toEqual(["projection", "plugins/air/backend/session/projection/", 2, 22])
+    expect([projection.name, projection.key, projection.fileCount, projection.additions]).toEqual(["projection", "plugins/editor/backend/session/projection/", 2, 22])
   })
 
   it("sums the lines the whitespace policy hides in the read files of each directory, and marks none without them", () => {
@@ -114,8 +114,8 @@ describe("buildFileTree", () => {
 describe("tree rows", () => {
   it("hides the rows below a collapsed directory", () => {
     const tree = buildFileTree(AIR)
-    expect(outline(tree, new Set(["plugins/air/backend/session/catalog/"]))).toEqual([
-      "plugins/air/backend/session/",
+    expect(outline(tree, new Set(["plugins/editor/backend/session/catalog/"]))).toEqual([
+      "plugins/editor/backend/session/",
       "  catalog/",
       "  projection/",
       "    api/src/",
@@ -130,22 +130,25 @@ describe("tree rows", () => {
     const tree = buildFileTree(AIR)
     expect(getInitiallyCollapsed(tree, AIR.length).size).toBe(0)
     expect([...getInitiallyCollapsed(tree, 101)]).toEqual([
-      "plugins/air/backend/session/catalog/",
-      "plugins/air/backend/session/catalog/src/",
-      "plugins/air/backend/session/catalog/testSrc/",
-      "plugins/air/backend/session/projection/",
-      "plugins/air/backend/session/projection/api/src/",
-      "plugins/air/backend/session/projection/testData/",
+      "plugins/editor/backend/session/catalog/",
+      "plugins/editor/backend/session/catalog/src/",
+      "plugins/editor/backend/session/catalog/testSrc/",
+      "plugins/editor/backend/session/projection/",
+      "plugins/editor/backend/session/projection/api/src/",
+      "plugins/editor/backend/session/projection/testData/",
     ])
   })
 
   it("opens the directories above a row to reveal it, and only those", () => {
     const tree = buildFileTree(AIR)
-    const collapsed = new Set(["plugins/air/backend/session/", "plugins/air/backend/session/catalog/", "plugins/air/backend/session/projection/"])
-    expect([...revealInTree(collapsed, "plugins/air/backend/session/catalog/src/RowMapper.kt", tree)]).toEqual(["plugins/air/backend/session/projection/"])
+    const collapsed = new Set(["plugins/editor/backend/session/", "plugins/editor/backend/session/catalog/", "plugins/editor/backend/session/projection/"])
+    expect([...revealInTree(collapsed, "plugins/editor/backend/session/catalog/src/RowMapper.kt", tree)]).toEqual(["plugins/editor/backend/session/projection/"])
     expect(revealInTree(collapsed, "README.md", tree)).toBe(collapsed)
     // a directory row stays collapsed itself
-    expect([...revealInTree(collapsed, "plugins/air/backend/session/catalog/", tree)]).toEqual(["plugins/air/backend/session/catalog/", "plugins/air/backend/session/projection/"])
+    expect([...revealInTree(collapsed, "plugins/editor/backend/session/catalog/", tree)]).toEqual([
+      "plugins/editor/backend/session/catalog/",
+      "plugins/editor/backend/session/projection/",
+    ])
   })
 })
 
@@ -282,9 +285,9 @@ describe("the tree of a review with its plan", () => {
     }
     const withConcern = buildReviewTree([file("app/User.kt"), file("app/app.iml"), file("README.md")], new Map([["app/app.iml", "buildModel"]]), concernChapters([holding, second]))
     expect([...dependencyRows(withConcern, [change("app/app.iml", "store")]).keys()]).toEqual(["//concern/s/"])
-    // the directory a merged row holds: `plugins/air/` is in the row `plugins/air/backend/`
-    const merged = buildFileTree([file("plugins/air/backend/A.kt"), file("README.md")])
-    expect([...dependencyRows(merged, [change("plugins/air/air.iml", "air")]).keys()]).toEqual(["plugins/air/backend/"])
+    // the directory a merged row holds: `plugins/editor/` is in the row `plugins/editor/backend/`
+    const merged = buildFileTree([file("plugins/editor/backend/A.kt"), file("README.md")])
+    expect([...dependencyRows(merged, [change("plugins/editor/air.iml", "air")]).keys()]).toEqual(["plugins/editor/backend/"])
   })
 })
 

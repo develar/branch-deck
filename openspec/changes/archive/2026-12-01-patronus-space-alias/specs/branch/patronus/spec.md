@@ -5,7 +5,7 @@
 The repository MUST be the one `origin` pushes to (`git remote get-url --push origin`): SSH, scp-like and HTTPS URLs
 of `git.jetbrains.team/<project>/<repository>` and of `github.com/<owner>/<repository>`. Every request of Patronus
 MUST name it (`repository`): the start, the profiles, the robots and the pre-check. A repository on Space MUST be named
-by its alias (`ultimate`): the start of a robot finds a URL of Space `not found`. A repository on github.com MUST be
+by its alias (`atlas`): the start of a robot finds a URL of Space `not found`. A repository on github.com MUST be
 named by its URL, `https://github.com/<owner>/<repository>.git` without the user, the credentials and the port.
 
 #### Scenario: SSH, scp-like and HTTPS URLs of Space

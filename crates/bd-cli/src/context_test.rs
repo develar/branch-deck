@@ -57,7 +57,7 @@ fn the_facts_are_read_once_and_again_after_a_wait_for_the_lock() {
   let baseline = context.baseline().unwrap();
   let processes = context.git.process_stats().unwrap().total();
 
-  repo.git(&["remote", "set-url", "--push", "origin", "ssh://git@git.jetbrains.team/ij/app.git"]);
+  repo.git(&["remote", "set-url", "--push", "origin", "ssh://git@git.jetbrains.team/proj/app.git"]);
   repo.git(&["switch", "-q", "--detach"]);
   assert_eq!(context.head_branch().unwrap(), branch);
   assert_eq!(context.origin_url().unwrap(), url);
@@ -66,7 +66,7 @@ fn the_facts_are_read_once_and_again_after_a_wait_for_the_lock() {
 
   context.forget_facts();
   assert_eq!(context.head_branch().unwrap(), None);
-  assert_eq!(context.origin_url().unwrap().as_deref(), Some("ssh://git@git.jetbrains.team/ij/app.git"));
+  assert_eq!(context.origin_url().unwrap().as_deref(), Some("ssh://git@git.jetbrains.team/proj/app.git"));
   assert_eq!(context.baseline().unwrap().branch, None);
 }
 

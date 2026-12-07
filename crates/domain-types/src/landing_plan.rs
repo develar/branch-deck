@@ -133,7 +133,7 @@ pub struct TogetherPrice {
 pub enum ChecksPrice {
   /// Each starts the same `count` checks: together they start no other ("same 7 checks")
   Same { count: u32 },
-  /// Together they start `count` checks, `added` of which only one of them starts ("+ AI Assistant Tests +11")
+  /// Together they start `count` checks, `added` of which only one of them starts ("+ Assistant Tests +11")
   Added { count: u32, added: Vec<String> },
   /// The checks are unknown (no `.patronus/config.yaml`, or one that does not parse): `reason`
   Unknown { reason: String },

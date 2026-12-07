@@ -78,19 +78,19 @@ describe("the words of the node of a row", () => {
     expect(present(nodeView("yourStep", step({ kind: "draft", number: 7 }, { safePush: { code: "step" } })))).toMatchObject({
       label: "#7 is a draft: Patronus merges it once it is ready for review",
     })
-    const asked = [missingGroup("IJPL Code Platform", ["Ilya Korennoy"])]
+    const asked = [missingGroup("Code Insight", ["Priya Shah"])]
     expect(present(nodeView("waiting", step({ kind: "awaiting", number: 1078, groups: asked }, { safePush: { code: "step" } })))).toMatchObject({
-      label: "Waits for the approval of IJPL Code Platform: Ilya Korennoy is requested on #1078",
+      label: "Waits for the approval of Code Insight: Priya Shah is requested on #1078",
     })
-    const missing = [missingGroup("IJPL Code Platform")]
+    const missing = [missingGroup("Code Insight")]
     expect(
       present(nodeView("waiting", step({ kind: "createPullRequest", groups: missing, stack: { number: 12, root: "air" }, repository: true }, { safePush: { code: "step" } }))),
     ).toMatchObject({
       label:
-        "Code owners must approve in a pull request: IJPL Code Platform\nApprovals in #12, the pull request of the whole air stack, count for its Safe Push only\nOpen Pull Request #12",
+        "Code owners must approve in a pull request: Code Insight\nApprovals in #12, the pull request of the whole air stack, count for its Safe Push only\nOpen Pull Request #12",
     })
     expect(present(nodeView("yourStep", step({ kind: "requestReview", number: 7, groups: missing, noEligible: true }, { safePush: { code: "step" } })))).toMatchObject({
-      label: "Nobody of IJPL Code Platform can approve these changes",
+      label: "Nobody of Code Insight can approve these changes",
     })
     expect(present(nodeView("waiting", step({ kind: "pending", fact: "readiness" }, { safePush: { code: "step" } }), { pending: true }))).toEqual({
       kind: "waiting",

@@ -587,7 +587,7 @@ fn a_dangling_reference_stacks_the_branch_on_its_fix() {
   suggest_checked_and_stable(&repo, &json!({ "branches": { "flow/cleanup": [] }, "unassign": [] }));
 }
 
-/// The Safe Push of IJAI-4185: the branch that makes a function suspend stacks on the one that deleted its call
+/// The Safe Push of IJAI-9018: the branch that makes a function suspend stacks on the one that deleted its call
 #[test_log::test]
 fn a_changed_declaration_stacks_the_branch_on_its_fix() {
   let repo = repo_with_baseline(&[("README.md", "readme\n")]);

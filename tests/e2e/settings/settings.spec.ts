@@ -38,7 +38,7 @@ const TALLEST_REPOSITORY_CONFIG: RepositoryConfig = {
     fallbackValue: "1G",
     fallbackScope: "global",
   },
-  autoSafePushGroups: { value: "Air Plugin", scope: "local", localSet: true, invalid: null, fallbackValue: "IJPL Code Platform", fallbackScope: "global" },
+  autoSafePushGroups: { value: "Editor Core", scope: "local", localSet: true, invalid: null, fallbackValue: "Code Insight", fallbackScope: "global" },
   resolveByWords: { value: true, scope: "local", localSet: true, invalid: "maybe is not a boolean (true or false)", fallbackValue: false, fallbackScope: "global" },
   // Landing with Robots: the route Patronus, its source, Use Default and an invalid global push under it
   landing: {

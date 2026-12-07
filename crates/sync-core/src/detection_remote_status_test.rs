@@ -410,25 +410,19 @@ async fn test_unrelated_commits_from_same_author_not_counted() {
   let bazel_commits = scenario.create_commits(
     "bazel-work",
     &[
-      ("(BAZEL-2453) introduce RunConfigurationProducerSuppressor".to_string(), "suppressor.rs", "// suppressor"),
-      ("(BAZEL-2453) convert RunConfigurationProducersDisabler to kotlin".to_string(), "disabler.kt", "// kotlin"),
-      ("(BAZEL-2453) Rename .java to .kt".to_string(), "rename.kt", "// renamed"),
-      (
-        "(BAZEL-2453) mark RunConfigurationProducersDisabler as internal API".to_string(),
-        "internal.kt",
-        "// internal",
-      ),
+      ("(BAZEL-9002) introduce LaunchProfileSuppressor".to_string(), "suppressor.rs", "// suppressor"),
+      ("(BAZEL-9002) convert LaunchProfilesDisabler to kotlin".to_string(), "disabler.kt", "// kotlin"),
+      ("(BAZEL-9002) Rename .java to .kt".to_string(), "rename.kt", "// renamed"),
+      ("(BAZEL-9002) mark LaunchProfilesDisabler as internal API".to_string(), "internal.kt", "// internal"),
     ],
   );
 
   // Create parallel-load-state commit on another branch
   scenario.local_repo.checkout("main").unwrap();
   scenario.local_repo.checkout_new_branch("parallel-work").unwrap();
-  let _parallel_commit = scenario.local_repo.create_commit(
-    "(parallel-load-state) IJPL-191229 part 8 - introduce NonCancelableInvocator",
-    "invocator.rs",
-    "// invocator",
-  );
+  let _parallel_commit = scenario
+    .local_repo
+    .create_commit("(parallel-load-state) IJPL-900002 part 8 - introduce GuardedInvoker", "invocator.rs", "// invocator");
 
   // Merge BAZEL commits to master
   scenario.local_repo.checkout("main").unwrap();
@@ -443,19 +437,17 @@ async fn test_unrelated_commits_from_same_author_not_counted() {
   let old_master = scenario.upstream_repo.head();
   scenario.upstream_repo.create_branch_at("developer/virtual/parallel-load-state", &old_master).unwrap();
   scenario.upstream_repo.checkout("developer/virtual/parallel-load-state").unwrap();
-  scenario.upstream_repo.create_commit(
-    "(parallel-load-state) IJPL-191229 part 8 - introduce NonCancelableInvocator",
-    "invocator.rs",
-    "// invocator",
-  );
+  scenario
+    .upstream_repo
+    .create_commit("(parallel-load-state) IJPL-900002 part 8 - introduce GuardedInvoker", "invocator.rs", "// invocator");
 
   // Update upstream main with BAZEL commits
   scenario.upstream_repo.checkout("main").unwrap();
   let upstream_commits = [
-    ("(BAZEL-2453) introduce RunConfigurationProducerSuppressor", "suppressor.rs", "// suppressor"),
-    ("(BAZEL-2453) convert RunConfigurationProducersDisabler to kotlin", "disabler.kt", "// kotlin"),
-    ("(BAZEL-2453) Rename .java to .kt", "rename.kt", "// renamed"),
-    ("(BAZEL-2453) mark RunConfigurationProducersDisabler as internal API", "internal.kt", "// internal"),
+    ("(BAZEL-9002) introduce LaunchProfileSuppressor", "suppressor.rs", "// suppressor"),
+    ("(BAZEL-9002) convert LaunchProfilesDisabler to kotlin", "disabler.kt", "// kotlin"),
+    ("(BAZEL-9002) Rename .java to .kt", "rename.kt", "// renamed"),
+    ("(BAZEL-9002) mark LaunchProfilesDisabler as internal API", "internal.kt", "// internal"),
   ]
   .map(|(subject, file, content)| HistoryCommit::new(subject, &[(file, content)]));
   scenario.upstream_repo.commit_history("refs/heads/main", &upstream_commits);

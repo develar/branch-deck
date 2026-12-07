@@ -272,7 +272,7 @@ pub(crate) fn session() -> (TableState, FactStore) {
         tip: subject.ask.tip.clone(),
         requirement: None,
         readiness: if index % 3 == 0 {
-          missing_approvals("IJPL Code Platform", Some(1))
+          missing_approvals("Code Insight", Some(1))
         } else {
           ReviewReadiness::NotRequired
         },

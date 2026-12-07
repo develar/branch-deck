@@ -603,7 +603,7 @@ export function getSafePushWithoutReviewItem(branch: Branch, nextStep: BranchNex
     branch,
     "safe-push-without-review",
     {
-      description: "Starts the Safe Push with a merge profile that skips the code-owner review, such as Large Scale Change",
+      description: "Starts the Safe Push with a merge profile that skips the code-owner review, such as Broad Change",
       onSelect: () => {
         closeCreatePullRequestDialog()
         void requestSafePush(branch.name, { mode: "rebaseAutosquash", via: "click", bypassReview: true })

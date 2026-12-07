@@ -60,34 +60,34 @@ fn a_mark_of_another_word_or_without_its_end_names_no_scope() {
 #[test]
 fn the_missing_groups_are_those_of_an_answer_that_requires_approvals_but_the_approved_ones() {
   assert_eq!(missing_groups(None), None);
-  assert_eq!(missing_groups(Some(&requirement(false, vec![group("Air Plugin", None)]))), None);
-  let answer = requirement(true, vec![group("Air Plugin", None), group("IJPL Code Platform", Some(true))]);
-  assert_eq!(missing_groups(Some(&answer)), Some(names(&["Air Plugin"])));
+  assert_eq!(missing_groups(Some(&requirement(false, vec![group("Editor Core", None)]))), None);
+  let answer = requirement(true, vec![group("Editor Core", None), group("Code Insight", Some(true))]);
+  assert_eq!(missing_groups(Some(&answer)), Some(names(&["Editor Core"])));
   assert_eq!(missing_groups(Some(&requirement(true, Vec::new()))), None);
 }
 
 #[test]
 fn safe_push_arms_by_itself_only_where_every_missing_group_is_one_the_user_named() {
-  let auto = names(&["air plugin "]);
+  let auto = names(&["editor core "]);
   // (missing, arms)
   let rows: [(Option<Vec<String>>, bool); 5] = [
-    (Some(names(&["Air Plugin"])), true),
-    (Some(names(&["Air Plugin", "IJPL Code Platform"])), false),
-    (Some(names(&["IJPL Code Platform"])), false),
+    (Some(names(&["Editor Core"])), true),
+    (Some(names(&["Editor Core", "Code Insight"])), false),
+    (Some(names(&["Code Insight"])), false),
     (Some(Vec::new()), false),
     (None, false),
   ];
   for (missing, arms) in rows {
     assert_eq!(arms_by_default(missing.as_deref(), &auto), arms, "{missing:?}");
   }
-  assert!(!arms_by_default(Some(&names(&["Air Plugin"])), &[]), "nothing named arms nothing");
+  assert!(!arms_by_default(Some(&names(&["Editor Core"])), &[]), "nothing named arms nothing");
 }
 
 #[test]
 fn a_mark_of_the_user_s_groups_holds_for_a_group_the_user_did_not_name_an_opt_in_never() {
-  let auto = names(&["Air Plugin"]);
-  let missing = names(&["Air Plugin", "IJPL Code Platform"]);
-  assert_eq!(scope_holds(ArmScope::Own, Some(&missing), &auto), names(&["IJPL Code Platform"]));
+  let auto = names(&["Editor Core"]);
+  let missing = names(&["Editor Core", "Code Insight"]);
+  assert_eq!(scope_holds(ArmScope::Own, Some(&missing), &auto), names(&["Code Insight"]));
   assert_eq!(scope_holds(ArmScope::Any, Some(&missing), &auto), [] as [String; 0]);
   assert_eq!(scope_holds(ArmScope::Own, None, &auto), [] as [String; 0]);
 }

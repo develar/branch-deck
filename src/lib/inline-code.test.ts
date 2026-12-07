@@ -26,7 +26,7 @@ describe("splitCodeAtBreaks", () => {
   })
 
   it("does not break inside // or ...", () => {
-    expect(splitCodeAtBreaks("//plugins/air/...")).toEqual(["//", "plugins/", "air/", "..."])
+    expect(splitCodeAtBreaks("//plugins/editor/...")).toEqual(["//", "plugins/", "editor/", "..."])
   })
 
   it("keeps a CONSTANT_CASE name whole", () => {

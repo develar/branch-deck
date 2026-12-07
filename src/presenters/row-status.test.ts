@@ -111,7 +111,7 @@ describe("the Status cell of a branch row", () => {
     const branch = testBranch("docs", null, { remoteStatus: testRemoteStatus() })
     const wait = {
       label: "Awaiting review",
-      description: "Awaiting Ilya Korennoy · IJPL Code Platform\nOpen Pull Request #1078",
+      description: "Awaiting Priya Shah · Code Insight\nOpen Pull Request #1078",
       icon: undefined,
       tone: "quiet" as const,
       open: () => {},

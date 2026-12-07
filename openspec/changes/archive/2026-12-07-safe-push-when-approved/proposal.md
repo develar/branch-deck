@@ -2,7 +2,7 @@
 
 ## Why
 
-The Air team turns off self-approval in the monorepo: every change of `plugins/air` needs an approval in its GitHub pull
+A team turns off self-approval in the monorepo: every change of `plugins/editor` needs an approval in its GitHub pull
 request, which a review bot gives within minutes, or a person when the bot asks for one. Patronus checks the approvals
 once, at the start of a robot from the pull request's `/patronus merge` comment. So each Safe Push became: create the
 pull request, wait, come back, comment; dozens of times a day.

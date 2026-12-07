@@ -13,27 +13,27 @@ const PREFIX: &str = "test";
 
 const CONFIG: &str = r#"version: "1.0"
 checks:
-- configurationId: "Air"
-  name: "Air Plugin Tests"
+- configurationId: "Editor"
+  name: "Editor Tests"
   executeOnChanges:
-  - "plugins/air/**"
+  - "plugins/editor/**"
   - "!/**/README.md"
 - configurationId: "Build"
   name: "Build Scripts"
   executeOnChanges:
   - "build/**"
-- configurationId: "AirOptional"
-  name: "Air Optional"
+- configurationId: "EditorOptional"
+  name: "Editor Optional"
   optional: true
   executeOnChanges:
-  - "plugins/air/**"
+  - "plugins/editor/**"
 - configurationId: "Inspections"
-  name: "Zero Tolerance Inspections"
+  name: "Strict Inspections"
   executeOnChanges:
   - "*"
 "#;
 
-/// The baseline holds the config and the `OWNERSHIP` of the Air plugin and of the build; `air` changes the plugin and
+/// The baseline holds the config and the `OWNERSHIP` of the editor plugin and of the build; `editor` changes the plugin and
 /// its readme, `cache` the build, `docs` only a readme of the plugin
 #[test]
 fn each_branch_starts_the_required_checks_of_its_paths_and_has_their_owners() {
@@ -42,17 +42,17 @@ fn each_branch_starts_the_required_checks_of_its_paths_and_has_their_owners() {
     "Initial config",
     &[
       (".patronus/config.yaml", CONFIG),
-      ("plugins/air/OWNERSHIP", "owner 'Air'\n"),
+      ("plugins/editor/OWNERSHIP", "owner 'Editor'\n"),
       ("build/OWNERSHIP", "owner 'Build'\n"),
     ],
   );
   repo.git(&["update-ref", "refs/remotes/origin/master", &baseline]);
   repo.create_commit_with_files(
-    "(air) Watch the home",
-    &[("plugins/air/core/Home.kt", "class Home\n"), ("plugins/air/README.md", "# Air\n")],
+    "(editor) Watch the home",
+    &[("plugins/editor/core/Home.kt", "class Home\n"), ("plugins/editor/README.md", "# Editor\n")],
   );
   repo.create_commit_with_files("(cache) Pack the cache", &[("build/src/Cache.kt", "class Cache\n")]);
-  repo.create_commit_with_files("(docs) Say how", &[("plugins/air/README.md", "# Air, how\n")]);
+  repo.create_commit_with_files("(docs) Say how", &[("plugins/editor/README.md", "# Editor, how\n")]);
   let session = CheckSession::open(&GitCommandExecutor::new(), repo.path_str(), PREFIX, &ObjectCache::disabled()).unwrap();
   let footprints = landing_footprints(&session);
   let of = |checks: &[&str], owners: &[&str]| BranchFootprint {
@@ -64,9 +64,9 @@ fn each_branch_starts_the_required_checks_of_its_paths_and_has_their_owners() {
   assert_eq!(
     footprints.branches.into_iter().collect::<Vec<_>>(),
     [
-      ("air".to_string(), of(&["Air Plugin Tests", "Zero Tolerance Inspections"], &["Air"])),
-      ("cache".to_string(), of(&["Build Scripts", "Zero Tolerance Inspections"], &["Build"])),
-      ("docs".to_string(), of(&["Zero Tolerance Inspections"], &["Air"])),
+      ("cache".to_string(), of(&["Build Scripts", "Strict Inspections"], &["Build"])),
+      ("docs".to_string(), of(&["Strict Inspections"], &["Editor"])),
+      ("editor".to_string(), of(&["Editor Tests", "Strict Inspections"], &["Editor"])),
     ]
   );
 }
@@ -75,10 +75,10 @@ fn each_branch_starts_the_required_checks_of_its_paths_and_has_their_owners() {
 #[test]
 fn without_the_config_the_checks_are_unknown() {
   let repo = repo_on_origin();
-  repo.create_commit_with_files("(air) Watch the home", &[("plugins/air/Home.kt", "class Home\n")]);
+  repo.create_commit_with_files("(editor) Watch the home", &[("plugins/editor/Home.kt", "class Home\n")]);
   let session = CheckSession::open(&GitCommandExecutor::new(), repo.path_str(), PREFIX, &ObjectCache::disabled()).unwrap();
   let footprints = landing_footprints(&session);
   assert_eq!(footprints.checks_unknown.as_deref(), Some("the baseline has no .patronus/config.yaml"));
   assert_eq!(footprints.owners_unknown, None);
-  assert_eq!(footprints.branches["air"], BranchFootprint::default());
+  assert_eq!(footprints.branches["editor"], BranchFootprint::default());
 }

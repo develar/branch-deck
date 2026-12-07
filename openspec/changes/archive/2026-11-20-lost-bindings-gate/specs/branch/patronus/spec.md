@@ -17,7 +17,7 @@ No branch fixes it, so it MUST offer only Start Anyway, which lifts it as a dang
 
 #### Scenario: The words of a lost binding
 - **WHEN** the gate refuses a lost binding
-- **THEN** the reason says "“IJAI-6702 a local resume stops an idle job” of claude-fork-open removes the import of
+- **THEN** the reason says "“IJAI-9030 a local resume stops an idle job” of claude-fork-open removes the import of
   rethrowControlFlowException, which ClaudePromptLaunchSupport.kt:139 still uses: git merges it, but the build of
   claude-fork-open fails. Keep it in that commit."
 - **AND** the row says "Needs fix of 6a4e00db", and Start Anyway lifts it with `allowDangling`

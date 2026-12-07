@@ -279,8 +279,8 @@ fn keeps_the_shown_robots_when_patronus_cant_answer() {
 #[test]
 fn keeps_the_merge_profile_a_poll_the_details_or_the_start_named_when_a_list_which_never_names_it_answers_the_robot() {
   let profile = PatronusRobotProfile {
-    id: Some("lsc".into()),
-    name: Some("Large Scale Change".into()),
+    id: Some("broad".into()),
+    name: Some("Broad Change".into()),
     skips_review: None,
   };
   let named = PatronusRobot {
@@ -1155,8 +1155,8 @@ fn the_details_of_a_demanded_robot_name_its_profile_and_go_with_its_demand() {
   assert_eq!(facts.robot_details["running"].fact().state, FactState::Loading);
 
   let profile = PatronusRobotProfile {
-    id: Some("lsc".into()),
-    name: Some("Large Scale Change".into()),
+    id: Some("broad".into()),
+    name: Some("Broad Change".into()),
     skips_review: None,
   };
   let details = PatronusRobotDetails {

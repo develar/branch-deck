@@ -1,4 +1,4 @@
-# The tail of .patronus/config.yaml of the IntelliJ monorepo (2026-11-06), verbatim from mergeCommitPolicy on: the
+# The tail of a .patronus/config.yaml shaped like the one of a large monorepo, from mergeCommitPolicy on: the
 # commitMessageFormat block that the rules read, and the keys before it
 version: "1.0"
 mergeCommitPolicy:
@@ -7,7 +7,7 @@ mergeCommitPolicy:
 youTrackIntegration:
   enabled: true
   fieldsValidation:
-  - project: "LLM"
+  - project: "ASSIST"
     fieldName: "Verified"
     regex: "^(?!(?:No|In Progress)$).+$"
     message: "'Verified' field should be updated. Use 'Later' if changes should be\
@@ -25,14 +25,14 @@ commitMessageFormat:
   - regex: "squash!.*"
   - regex: "amend!.*"
   - regex: "(?i)WIP.*"
-  documentationLink: "https://youtrack.jetbrains.com/articles/IJPL-A-217/Commits"
+  documentationLink: "https://youtrack.example.com/articles/DOC-A-1/Commits"
   hintMessage: "Commit messages should contain a YouTrack ticket: \n```\n<youtrack\
     \ ticket id> <subsystem>: <subject>\n```\nFor *non-production* changes the ticket\
     \ can be omitted, but a label is required: \n```\n<non-production change label>\
     \ <subsystem>: <subject>\n```\nSupported labels: `clean up`, `cleanup`, `doc`,\
     \ `docs`, `format`, `misc`, `refactor`, `refactoring`, `setup`, `style`, `test`,\
     \ `test framework`, `testFramework`, `tests`, `typo`\n\nExamples:\n- `IJPL-179\
-    \ IJPL-199 editor: markup cache enhancements`\n- `cleanup webstorm: remove old\
+    \ IJPL-199 editor: markup cache enhancements`\n- `cleanup frontend: remove old\
     \ test code`\n \nCommits starting with `WIP`, `fixup!`, `squash!` or `amend!`\
     \ are not allowed."
   severityDefault: "STRICT"
@@ -40,9 +40,9 @@ commitMessageFormat:
   - paths:
     - "/dotnet/**"
     - "/vscode/**"
-    - "/toolbox/**"
+    - "/launcher/**"
     severity: "WARNING"
   - paths:
-    - "/.air/**"
-    - "/fleet/**"
+    - "/.agent/**"
+    - "/desktop/**"
     severity: "IGNORE"

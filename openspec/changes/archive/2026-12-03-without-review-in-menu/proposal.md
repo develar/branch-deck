@@ -3,8 +3,8 @@
 ## Why
 
 At row 7 of the next step (the approvals count only in a pull request the branch doesn't have) the menu's "Patronus ›"
-said only that "Safe Push With Profile…" can't start: the start with a profile that skips the code-owner review (Large
-Scale Change, Emergency) was only in the footer of the pull request dialog, so a user who looked for it in the menu,
+said only that "Safe Push With Profile…" can't start: the start with a profile that skips the code-owner review (Broad
+Change, Emergency) was only in the footer of the pull request dialog, so a user who looked for it in the menu,
 where the profiles are chosen, found no way to it.
 
 ## What Changes

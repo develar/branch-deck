@@ -235,7 +235,7 @@ fn a_slot_whose_add_never_finished_is_not_the_next_free_slot() {
 #[test]
 fn the_repository_name_is_the_directory_of_its_main_worktree() {
   assert_eq!(repository_name(Path::new("/projects/idea-1/.git")), "idea-1");
-  assert_eq!(repository_name(Path::new("/srv/ultimate.git")), "ultimate");
+  assert_eq!(repository_name(Path::new("/srv/atlas.git")), "atlas");
   assert_eq!(repository_name(Path::new("/srv/bare")), "bare");
 }
 

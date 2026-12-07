@@ -94,7 +94,7 @@ impl RobotsAsk {
   }
 }
 
-/// The merge profile of a robot, e.g. "Large Scale Change"; a known robot without one has `id` null (the default checks
+/// The merge profile of a robot, e.g. "Broad Change"; a known robot without one has `id` null (the default checks
 /// of the target branch)
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
@@ -297,7 +297,7 @@ pub struct PatronusRobotDetails {
   pub robot: PatronusRobot,
   /// null without a profile
   pub profile_id: Option<String>,
-  /// e.g. "Large Scale Change"
+  /// e.g. "Broad Change"
   pub profile_name: Option<String>,
   /// null before Patronus started any check
   pub checks: Option<PatronusChecks>,
@@ -356,7 +356,7 @@ pub struct PatronusProblem {
 /// The subsystem of the problem of a robot that failed for missing code-owner approvals
 pub const REVIEW_APPROVAL_SUBSYSTEM: &str = "OWNERSHIP_REVIEW_APPROVAL_CHECK";
 
-/// A merge profile of the target branch, e.g. "Large Scale Change": which checks run
+/// A merge profile of the target branch, e.g. "Broad Change": which checks run
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
@@ -456,9 +456,9 @@ pub struct PatronusReviewRequirement {
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct PatronusMergeRequest {
-  /// e.g. `IJ`
+  /// e.g. `PROJ`
   pub project_key: String,
-  /// e.g. `IJ-CR-221762`
+  /// e.g. `PROJ-CR-901`
   pub review_key: String,
   pub url: String,
 }
@@ -467,7 +467,7 @@ pub struct PatronusMergeRequest {
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct PatronusReviewerGroup {
-  /// e.g. "Air Plugin Release Team"
+  /// e.g. "Editor Release Team"
   pub name: String,
   pub reviewers: Vec<PatronusReviewer>,
   /// The changed paths whose review the group owes, as Patronus names them, sorted; empty when the group reviews every

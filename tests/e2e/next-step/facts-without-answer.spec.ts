@@ -25,7 +25,7 @@ import { expectClosed, openTooltip, waitForStepFacts } from "../helpers/wait-hel
 const BRANCH = "JIRA-456"
 
 /** #1078 of JIRA-456, approved by the code owner Patronus counts */
-const APPROVED = pullRequest(BRANCH, 1078, { reviewers: [reviewer("ikorennoy", "approved")] })
+const APPROVED = pullRequest(BRANCH, 1078, { reviewers: [reviewer("pshah", "approved")] })
 
 /** "Safe Push" (its key S in the name), not "Safe Push With Profile…" nor "Safe Push Without Review…" */
 const SAFE_PUSH_ITEM = { name: /^Safe Push( S)?$/ }
@@ -43,7 +43,7 @@ async function setupHeld(
 ): Promise<TestRepositoryBuilder> {
   const repo = await setupRepo("issue_links", {
     patronus: { ...availableRobots(), githubRepository: "acme/monorepo" },
-    pullRequests: { ...availablePullRequests(...pullRequests), users: [{ login: "ikorennoy", name: "Ilya Korennoy" }] },
+    pullRequests: { ...availablePullRequests(...pullRequests), users: [{ login: "pshah", name: "Priya Shah" }] },
     syncOverrides: pushedRemote(BRANCH),
   })
   await repo.setReviewAnswers({ answers: { [BRANCH]: answer } })
@@ -186,7 +186,7 @@ test.describe("Next step before the answers", () => {
     await expect(slot(page)).toHaveAttribute("data-step", "safePush")
     await expect(getLandingNode(findBranchRow(page, BRANCH))).toHaveAttribute("data-kind", "ready")
     const popover = await openSafePushWithKey(page, BRANCH)
-    await expect(popover.getByTestId("safe-push-review")).toHaveText("Approved by Ilya Korennoy for IJPL Code Platform.")
+    await expect(popover.getByTestId("safe-push-review")).toHaveText("Approved by Priya Shah for Code Insight.")
     await page.keyboard.press("Escape")
     await expectClosed(popover)
     // no start before: the comment of the click is the first one
@@ -263,7 +263,7 @@ test.describe("Next step before the answers", () => {
     await popover.getByTestId("safe-push-step-help").click()
     await expect(status).toHaveCount(0)
     await expect(popoverStart(page)).toBeEnabled()
-    await expect(popover.getByTestId("safe-push-review")).toHaveText("Approved by Ilya Korennoy for IJPL Code Platform.")
+    await expect(popover.getByTestId("safe-push-review")).toHaveText("Approved by Priya Shah for Code Insight.")
     await page.keyboard.press("Escape")
     await expectClosed(popover)
   })
@@ -330,7 +330,7 @@ test.describe("Next step before the answers", () => {
 
     // Patronus names them: the code owner is chosen, as the dialog would have opened with him
     await repo.holdRemoteAnswers({ release: ["readiness"] })
-    await expect(dialog.getByTestId("create-pull-request-reviewers").locator("[data-slot=combobox-chip]")).toHaveText(["ikorennoy"])
+    await expect(dialog.getByTestId("create-pull-request-reviewers").locator("[data-slot=combobox-chip]")).toHaveText(["pshah"])
   })
 
   test("should say in Request Review… while Patronus names no code owners, when it fails to, and when the rules of the branch can't be read", async ({
@@ -341,7 +341,7 @@ test.describe("Next step before the answers", () => {
     // a commit the remote lacks and a pull request someone approved: the request pushes into it, so the rules matter
     const repo = await setupRepo("issue_links", {
       patronus: { ...availableRobots(), githubRepository: "acme/monorepo" },
-      pullRequests: availablePullRequests(pullRequest(BRANCH, 1078, { reviewers: [reviewer("junie-jetbrains", "approved")], baseRefName: "master" })),
+      pullRequests: availablePullRequests(pullRequest(BRANCH, 1078, { reviewers: [reviewer("review-agent", "approved")], baseRefName: "master" })),
       syncOverrides: oneCommitUnpushedRemote(BRANCH),
     })
     await repo.holdRemoteAnswers({ hold: ["readiness"], fail: ["branchRules"] })

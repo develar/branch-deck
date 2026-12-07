@@ -13,7 +13,7 @@
     "given": {
       "readiness": "approved",
       "pullRequest": {
-        "approvers": ["ikorennoy"]
+        "approvers": ["pshah"]
       },
       "remote": "unpushed",
       "rules": "dismiss"
@@ -201,7 +201,7 @@
     "given": {
       "readiness": "approved",
       "pullRequest": {
-        "approvers": ["ikorennoy"]
+        "approvers": ["pshah"]
       },
       "remote": "unpushed",
       "rules": "unknown"

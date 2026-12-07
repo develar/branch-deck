@@ -110,7 +110,7 @@ async function openReviewOf(page: Page, branch: string): Promise<BranchReviewWin
 }
 
 /** The merge profiles Patronus offers on master (`patronusProfiles`) besides the default checks */
-const PROFILES = { profiles: [{ id: "lsc", name: "Large Scale Change", description: "All the tests", allowedPushModes: [], skipsReview: null }] satisfies PatronusProfile[] }
+const PROFILES = { profiles: [{ id: "broad", name: "Broad Change", description: "All the tests", allowedPushModes: [], skipsReview: null }] satisfies PatronusProfile[] }
 
 const LOGIN_PULL_REQUEST = pullRequest("login", 42)
 
@@ -124,7 +124,7 @@ async function setupAuthWithoutPullRequest(
     syncOverrides: { remote: { auth: { remoteExists: true, unpushedCommits: [], myUnpushedCount: 0, commitsBehind: 0, fastForward: true } } },
     patronus: { ...availableRobots(), githubRepository: "acme/monorepo" },
     // the code owner a collaborator; the next pull request created is #77
-    pullRequests: { ...availablePullRequests(), users: [{ login: "ikorennoy", name: "Ilya Korennoy" }], nextNumber: 77 },
+    pullRequests: { ...availablePullRequests(), users: [{ login: "pshah", name: "Priya Shah" }], nextNumber: 77 },
     patronusProfiles: PROFILES,
   })
   await repo.setReviewAnswers({ answers: { auth: AWAITING_CODE_OWNER } })
@@ -415,14 +415,14 @@ test.describe("The scopes of the stack", () => {
     setupRepo,
     syncAndWaitForBranches,
   }) => {
-    // the `stack_push_alone` template: perf-part-2 stacked on IJPL-257337, a straight chain
+    // the `stack_push_alone` template: perf-part-2 stacked on IJPL-900006, a straight chain
     await setupRepo("stack_push_alone")
     await syncAndWaitForBranches()
-    const window = await openLinkedSubWindow(page, await openReviewWindow(page, "IJPL-257337"))
+    const window = await openLinkedSubWindow(page, await openReviewWindow(page, "IJPL-900006"))
     const whole = window.getByTestId("branch-review-whole-stack")
     await whole.hover()
-    await expect(openTooltip(window)).toHaveText("IJPL-257337 to perf-part-2 on origin/master: 2 branches · 3 commits, what the Safe Push of perf-part-2 lands")
-    expect((await pressAndExpectReviewOpened(window, () => whole.click(), 1)).data).toMatchObject({ chain: ["IJPL-257337", "perf-part-2"], focus: { range: "all" } })
+    await expect(openTooltip(window)).toHaveText("IJPL-900006 to perf-part-2 on origin/master: 2 branches · 3 commits, what the Safe Push of perf-part-2 lands")
+    expect((await pressAndExpectReviewOpened(window, () => whole.click(), 1)).data).toMatchObject({ chain: ["IJPL-900006", "perf-part-2"], focus: { range: "all" } })
 
     // the last branch: From Root is the whole stack already
     await reopenLinkedSubWindow(window, await openReviewWindow(page, "perf-part-2"))
@@ -460,8 +460,8 @@ test.describe("Branch review window", () => {
 
     // it answers: the window marks its group without being opened again
     await repo.holdRemoteAnswers({ release: ["readiness"] })
-    const group = window.getByTestId("branch-review-owner").filter({ hasText: "IJPL Code Platform" })
-    await expect(group).toHaveText("IJPL Code Platform4")
+    const group = window.getByTestId("branch-review-owner").filter({ hasText: "Code Insight" })
+    await expect(group).toHaveText("Code Insight4")
     await group.hover()
     await expect(openTooltip(window, { name: "Needs approval for a Safe Push" })).toBeVisible()
   })
@@ -483,7 +483,7 @@ test.describe("Branch review window", () => {
     // checked at, which the window holds now
     view?.release()
     await expect(window.getByTestId("review-window")).toHaveAttribute("data-view-version", /./)
-    await expect(window.getByTestId("branch-review-owner").filter({ hasText: "IJPL Code Platform" })).toHaveText("IJPL Code Platform4")
+    await expect(window.getByTestId("branch-review-owner").filter({ hasText: "Code Insight" })).toHaveText("Code Insight4")
   })
 
   test("should stay at the file on screen by its path when a sync moves the head while the chip of its group shows fewer files, until the check of the new head answers", async ({
@@ -495,7 +495,7 @@ test.describe("Branch review window", () => {
     const design = (paths: string[]): PatronusReviewRequirement => ({
       required: true,
       mergeRequest: null,
-      groups: [evaluatedGroup("Design", false, [codeOwner("Ilya Korennoy", "ikorennoy", { suggested: true, approvalState: "reviewing" })], { paths, branchWide: false })],
+      groups: [evaluatedGroup("Design", false, [codeOwner("Priya Shah", "pshah", { suggested: true, approvalState: "reviewing" })], { paths, branchWide: false })],
       skipped: false,
     })
     // the window opens before the check answers: it knows the groups only as the check of the head tells them
@@ -1004,7 +1004,7 @@ test.describe("Branch review window", () => {
     await actions.getByRole("button", { name: "Create Pull Request…" }).click()
     const dialog = createPullRequestDialog(reviewPage)
     await expect(dialog.getByTestId("create-pull-request-title")).toHaveValue("Add the token")
-    await expect(dialog.getByTestId("create-pull-request-reviewers").locator("[data-slot=combobox-chip]")).toHaveText(["ikorennoy"])
+    await expect(dialog.getByTestId("create-pull-request-reviewers").locator("[data-slot=combobox-chip]")).toHaveText(["pshah"])
     await expectClosed(createPullRequestDialog(page))
     expect(await page.evaluate(() => (window as unknown as { __e2eWindowCalls?: string[] }).__e2eWindowCalls ?? [])).not.toContain("set_focus")
 
@@ -1029,7 +1029,7 @@ test.describe("Branch review window", () => {
     const toast = reviewPage.locator("[data-slot=toast]", { hasText: "Created pull request #77" })
     await expect(toast).toBeVisible()
     expect(await gitHubRequests(repo, "POST", "pulls")).toEqual([expect.objectContaining({ head: "user-name/virtual/auth", title: "Add the token" })])
-    expect(await gitHubRequests(repo, "POST", "pulls", 77, "requested_reviewers")).toEqual([{ reviewers: ["ikorennoy"] }])
+    expect(await gitHubRequests(repo, "POST", "pulls", 77, "requested_reviewers")).toEqual([{ reviewers: ["pshah"] }])
     await toast.getByRole("button", { name: "Open Pull Request" }).click()
     await expect.poll(() => getOpenedUrls(reviewPage)).toEqual([pullRequest("auth", 77).url])
 

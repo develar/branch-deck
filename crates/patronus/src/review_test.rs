@@ -14,19 +14,19 @@ fn commits() -> Vec<PreMergeCommitDto> {
     is_merge_commit: false,
     message: "AIR-1 fix".to_string(),
     author_name: "Me".to_string(),
-    author_email: "me@jetbrains.com".to_string(),
+    author_email: "me@example.com".to_string(),
     commiter_name: "Me".to_string(),
-    commiter_email: "me@jetbrains.com".to_string(),
+    commiter_email: "me@example.com".to_string(),
     author_date: "2026-10-14T09:30:00Z".to_string(),
     committer_date: "2026-10-14T09:30:00Z".to_string(),
-    changed_paths: vec!["plugins/air/src/A.kt".to_string()],
+    changed_paths: vec!["plugins/editor/src/A.kt".to_string()],
   }]
 }
 
 fn subject(commits: &[PreMergeCommitDto]) -> ReviewSubject<'_> {
   ReviewSubject {
-    repository: "ultimate",
-    space_name: Some("ultimate"),
+    repository: "atlas",
+    space_name: Some("atlas"),
     target_branch: "master",
     source_branch: "me/virtual/AIR-1",
     commits,
@@ -55,7 +55,7 @@ async fn no_merge_request_is_looked_up_when_no_approval_is_needed() {
   service.review_requirement(&subject(&commits), false).await.unwrap();
   assert_eq!(fake.check_calls.load(Ordering::SeqCst), 1);
   // Patronus finds the repository by its alias
-  assert_eq!(*fake.checked_repositories.lock().unwrap(), [serde_json::json!("ultimate")]);
+  assert_eq!(*fake.checked_repositories.lock().unwrap(), [serde_json::json!("atlas")]);
 }
 
 /// Off Space a branch has no merge request of Space: none is looked up, whatever the pre-check wants
@@ -63,7 +63,7 @@ async fn no_merge_request_is_looked_up_when_no_approval_is_needed() {
 async fn no_merge_request_is_looked_up_off_space() {
   let (fake, service, commits) = approvals_required().await;
   let subject = ReviewSubject {
-    repository: "ultimate",
+    repository: "atlas",
     space_name: None,
     ..subject(&commits)
   };
@@ -71,7 +71,7 @@ async fn no_merge_request_is_looked_up_off_space() {
   assert!(requirement.required);
   assert_eq!(requirement.merge_request, None);
   assert_eq!((fake.check_calls.load(Ordering::SeqCst), fake.merge_request_calls.load(Ordering::SeqCst)), (1, 0));
-  assert_eq!(*fake.checked_repositories.lock().unwrap(), [serde_json::json!("ultimate")]);
+  assert_eq!(*fake.checked_repositories.lock().unwrap(), [serde_json::json!("atlas")]);
 }
 
 #[tokio::test]
@@ -81,16 +81,16 @@ async fn names_the_missing_approvals_and_checks_again_with_the_merge_request() {
   let without = service.review_requirement(&subject(&commits), false).await.unwrap();
   assert!(without.required);
   assert_eq!(without.merge_request, None);
-  assert_eq!(without.groups[0].name, "Air Plugin Release Team");
+  assert_eq!(without.groups[0].name, "Editor Release Team");
   assert!(without.groups[0].reviewers[0].suggested);
 
   // a merge request opened since and approved: a recheck finds it, and the check with its key passes
-  *fake.merge_request.lock().unwrap() = Some(serde_json::json!({"projectKey": "IJ", "reviewKey": "IJ-CR-2", "url": "https://jetbrains.team/p/ij/reviews/2"}));
+  *fake.merge_request.lock().unwrap() = Some(serde_json::json!({"projectKey": "PROJ", "reviewKey": "PROJ-CR-2", "url": "https://space.example.com/p/proj/reviews/2"}));
   fake.review_approved.store(true, Ordering::SeqCst);
   let with = service.review_requirement(&subject(&commits), true).await.unwrap();
   assert!(!with.required);
-  assert_eq!(with.merge_request.map(|merge_request| merge_request.review_key).as_deref(), Some("IJ-CR-2"));
-  assert_eq!(*fake.checked_review_keys.lock().unwrap(), [None, None, Some("IJ-CR-2".to_string())]);
+  assert_eq!(with.merge_request.map(|merge_request| merge_request.review_key).as_deref(), Some("PROJ-CR-2"));
+  assert_eq!(*fake.checked_review_keys.lock().unwrap(), [None, None, Some("PROJ-CR-2".to_string())]);
   assert_eq!(fake.merge_request_calls.load(Ordering::SeqCst), 2);
 }
 
@@ -100,9 +100,9 @@ async fn a_check_with_a_pull_request_sends_it_and_reads_the_evaluation() {
   let (fake, service, commits) = approvals_required().await;
   *fake.pull_request_review.lock().unwrap() = Some(serde_json::json!({
     "approvalRequired": true,
-    "reviewerGroups": [{"groupName": "IJPL Code Platform", "paths": ["platform/A.kt"], "requiredApprovals": 1, "collectedApprovals": 0, "approved": false, "selfApprovalAllowed": false,
+    "reviewerGroups": [{"groupName": "Code Insight", "paths": ["platform/A.kt"], "requiredApprovals": 1, "collectedApprovals": 0, "approved": false, "selfApprovalAllowed": false,
       "reviewers": [
-        {"spaceUsername": "ikorennoy", "fullName": "Ilya Korennoy", "githubUsername": "ikorennoy", "isAvailable": true, "isSuggested": true, "approvalState": "REVIEWING"},
+        {"spaceUsername": "pshah", "fullName": "Priya Shah", "githubUsername": "pshah", "isAvailable": true, "isSuggested": true, "approvalState": "REVIEWING"},
         {"spaceUsername": null, "fullName": "Bot Member", "githubUsername": "bot", "isAvailable": true, "isSuggested": false, "approvalState": "NOT_ELIGIBLE"},
       ]}],
   }));
@@ -186,9 +186,9 @@ async fn a_required_review_is_asked_again_on_a_recheck() {
   assert_eq!(fake.check_calls.load(Ordering::SeqCst), 1, "cached for two minutes");
 
   // the merge request was opened in the web UI meanwhile
-  *fake.merge_request.lock().unwrap() = Some(serde_json::json!({"projectKey": "IJ", "reviewKey": "IJ-CR-1", "url": "u"}));
+  *fake.merge_request.lock().unwrap() = Some(serde_json::json!({"projectKey": "PROJ", "reviewKey": "PROJ-CR-1", "url": "u"}));
   let rechecked = service.review_requirement(&subject(&commits), true).await.unwrap();
-  assert_eq!(rechecked.merge_request.map(|merge_request| merge_request.review_key).as_deref(), Some("IJ-CR-1"));
+  assert_eq!(rechecked.merge_request.map(|merge_request| merge_request.review_key).as_deref(), Some("PROJ-CR-1"));
   assert_eq!(fake.merge_request_calls.load(Ordering::SeqCst), 2, "no merge request is asked again on a recheck");
 }
 

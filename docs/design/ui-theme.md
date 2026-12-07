@@ -745,5 +745,5 @@ Class changes also change the HTML snapshots. Run `pnpm e2e-up`, then review tha
   `ManyIslandsDark.theme.json` in the IntelliJ monorepo (`Island.arc`, `Button.arc`, `Component.arc`, `Banner.arc`,
   `main-window-bg`, `tool-window-bg`, the `gray-*` and `blue-*` palette).
 - JetBrains genui, the IntelliJ theme mapped to shadcn tokens:
-  `plugins/air/frontend/genui/jcef/web-bundle/src/host/style-variables.ts` and `src/catalog/styles/catalog.css`.
+  `plugins/editor/frontend/genui/jcef/web-bundle/src/host/style-variables.ts` and `src/catalog/styles/catalog.css`.
 - Related docs: [e2e-testing.md](e2e-testing.md) for the snapshot workflow.

@@ -44,7 +44,7 @@ describe("the robot of the whole stack", () => {
   it("is named the whole stack, at the start of a sentence too", () => {
     expect(formatRobotSubject(wholeStack)).toBe("the whole air stack")
     expect(formatMergedRobotTitle(wholeStack)).toBe("Whole air stack merged into master")
-    expect(describeRobot(wholeStack, "Large Scale Change")).toBe("Whole air stack → master · profile Large Scale Change")
+    expect(describeRobot(wholeStack, "Broad Change")).toBe("Whole air stack → master · profile Broad Change")
     expect(describeRobot({ ...wholeStack, startedBy: "Jane Doe" })).toBe("Whole air stack → master · started by Jane Doe")
     expect(formatRobotSubject(robot({ branchName: null, sourceRevision: "x" }))).toBe("IJPL-1 fix the cache")
   })
@@ -177,21 +177,21 @@ describe("formatReviewerGroup", () => {
     expect(
       formatReviewerGroup({
         ...NO_PATHS,
-        name: "Air Plugin Release Team",
+        name: "Editor Release Team",
         reviewers: [
           { fullName: "Alice", username: "alice", githubLogin: null, available: true, suggested: true },
           { fullName: "Bob", username: "bob", githubLogin: null, available: false, suggested: true },
           { fullName: "Carol", username: "carol", githubLogin: null, available: true, suggested: false },
         ],
       }),
-    ).toBe("Air Plugin Release Team (suggested: Alice)")
-    expect(formatReviewerGroup({ ...NO_PATHS, name: "Bazel QA", reviewers: [] })).toBe("Bazel QA")
+    ).toBe("Editor Release Team (suggested: Alice)")
+    expect(formatReviewerGroup({ ...NO_PATHS, name: "Build QA", reviewers: [] })).toBe("Build QA")
   })
 })
 
 describe("formatReviewerGroupFiles", () => {
   it("counts the files of a group, all of them for a branch-wide one, nothing when nobody tells", () => {
-    const group = { ...NO_PATHS, name: "Air Plugin", reviewers: [] }
+    const group = { ...NO_PATHS, name: "Editor Core", reviewers: [] }
     expect(formatReviewerGroupFiles({ ...group, paths: ["a.kt", "b.kt"] })).toBe("2 files")
     expect(formatReviewerGroupFiles({ ...group, paths: ["a.kt"] })).toBe("1 file")
     expect(formatReviewerGroupFiles({ ...group, branchWide: true })).toBe("all files")
@@ -207,7 +207,7 @@ describe("formatMergedRobotTitle", () => {
 
   it("describes a robot by its branch and target, with the profile it was started with", () => {
     expect(describeRobot(robot({}))).toBe("IJPL-1 → master")
-    expect(describeRobot(robot({}), "Large Scale Change")).toBe("IJPL-1 → master · profile Large Scale Change")
+    expect(describeRobot(robot({}), "Broad Change")).toBe("IJPL-1 → master · profile Broad Change")
     expect(describeRobot(robot({ branchName: null }))).toBe("IJPL-1 fix the cache → master")
   })
 })

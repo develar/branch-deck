@@ -376,7 +376,7 @@ fn options(supported: bool) -> PatronusStartOptions {
   PatronusStartOptions {
     target_branch: "master".to_string(),
     supported,
-    profiles: vec![profile("lsc", None), profile("fast", Some(false))],
+    profiles: vec![profile("broad", None), profile("fast", Some(false))],
     emergency_profiles: Vec::new(),
   }
 }
@@ -402,7 +402,7 @@ fn readiness(answer: ReviewReadiness) -> Fact<SubjectReadiness> {
 
 fn approved(mut pull_request: PullRequest) -> PullRequest {
   pull_request.reviewers = vec![Reviewer {
-    login: "ikorennoy".to_string(),
+    login: "pshah".to_string(),
     state: ReviewerState::Approved,
     requested: false,
   }];
@@ -1017,14 +1017,14 @@ fn the_pull_request_decides_the_route_a_draft_refuses_and_another_base_refuses_o
   let comment = into("master", false).decide(&land(SAFE_PUSH));
   assert_eq!((start_route(&comment).cloned(), comment.pull_request), (Some(StartRoute::Comment { number: 7 }), Some(7)));
   let mut chosen = land(SAFE_PUSH);
-  chosen.profile = ProfileChoice::Id { id: "lsc".to_string() };
+  chosen.profile = ProfileChoice::Id { id: "broad".to_string() };
   let refused = into("master", false).decide(&chosen);
   assert_eq!(refused.blockers, vec![Reason::ProfileOnComment { number: 7 }]);
   assert_eq!(refused.confirmations, vec![Confirmation::LandsMoreThanRow { count: 1 }]);
   // the default profile, and the one the last robot ran with, are no choice of the user: the comment starts it
   let remembered = World {
     last_profile: Some(PatronusRobotProfile {
-      id: Some("lsc".to_string()),
+      id: Some("broad".to_string()),
       name: None,
       skips_review: None,
     }),
@@ -1060,7 +1060,7 @@ fn the_pull_request_decides_the_route_a_draft_refuses_and_another_base_refuses_o
   without.without_approvals = true;
   let skipping = World {
     last_profile: Some(PatronusRobotProfile {
-      id: Some("lsc".to_string()),
+      id: Some("broad".to_string()),
       name: None,
       skips_review: Some(true),
     }),
@@ -1106,7 +1106,7 @@ fn missing_approvals_refuse_unless_skipped_and_approvals_judged_at_the_start_con
   );
   let skipping = World {
     last_profile: Some(PatronusRobotProfile {
-      id: Some("lsc".to_string()),
+      id: Some("broad".to_string()),
       name: None,
       skips_review: Some(true),
     }),
@@ -1175,17 +1175,17 @@ fn the_rules_of_a_push_into_an_approved_pull_request_refuse_confirm_or_wait() {
 #[test]
 fn the_default_profile_is_the_last_robots_while_offered_and_a_profile_is_confirmed() {
   let last = PatronusRobotProfile {
-    id: Some("lsc".to_string()),
+    id: Some("broad".to_string()),
     name: None,
     skips_review: Some(true),
   };
   let mut offered = options(true);
-  assert_eq!(default_profile(&offered, Some(&last), SAFE_PUSH), Some(profile("lsc", Some(true))));
+  assert_eq!(default_profile(&offered, Some(&last), SAFE_PUSH), Some(profile("broad", Some(true))));
   assert_eq!(default_profile(&offered, None, SAFE_PUSH), None);
   offered.profiles[0].allowed_push_modes = vec![DRY_RUN];
   assert!(!allows_mode(&offered.profiles[0], SAFE_PUSH) && allows_mode(&offered.profiles[0], DRY_RUN));
   assert_eq!(default_profile(&offered, Some(&last), SAFE_PUSH), None, "not offered for the mode: the default checks");
-  assert_eq!(default_profile(&offered, Some(&last), DRY_RUN).map(|profile| profile.id), Some("lsc".to_string()));
+  assert_eq!(default_profile(&offered, Some(&last), DRY_RUN).map(|profile| profile.id), Some("broad".to_string()));
 
   let world = World {
     last_profile: Some(last),
@@ -1206,10 +1206,10 @@ fn the_default_profile_is_the_last_robots_while_offered_and_a_profile_is_confirm
   };
   let api = |id: Option<&str>| {
     Some(StartRoute::Api {
-      profile: id.map(|id| if id == "lsc" { profile(id, Some(true)) } else { profile(id, Some(false)) }),
+      profile: id.map(|id| if id == "broad" { profile(id, Some(true)) } else { profile(id, Some(false)) }),
     })
   };
-  assert_eq!(profile_of(ProfileChoice::Default), (api(Some("lsc")), true));
+  assert_eq!(profile_of(ProfileChoice::Default), (api(Some("broad")), true));
   assert_eq!(profile_of(ProfileChoice::Id { id: "fast".to_string() }), (api(Some("fast")), true));
   assert_eq!(profile_of(ProfileChoice::None), (api(None), false));
 }
@@ -1220,7 +1220,7 @@ fn the_default_profile_is_the_last_robots_while_offered_and_a_profile_is_confirm
 #[test]
 fn a_start_offers_the_profiles_of_its_mode_and_without_approvals_the_emergency_ones_and_a_skipping_default() {
   let last = PatronusRobotProfile {
-    id: Some("lsc".to_string()),
+    id: Some("broad".to_string()),
     name: None,
     skips_review: Some(true),
   };
@@ -1234,19 +1234,19 @@ fn a_start_offers_the_profiles_of_its_mode_and_without_approvals_the_emergency_o
   let with = offered_profiles(&target, Some(&last), SAFE_PUSH, false);
   assert_eq!(
     (ids(&with.offered), ids(&with.emergency), with.default.as_deref()),
-    (names(&["lsc", "fast"]), Vec::new(), Some("lsc"))
+    (names(&["broad", "fast"]), Vec::new(), Some("broad"))
   );
   assert_eq!(with.offered[0].skips_review, Some(true));
   let without = offered_profiles(&target, Some(&last), SAFE_PUSH, true);
-  assert_eq!((ids(&without.emergency), without.default.as_deref()), (names(&["panic"]), Some("lsc")));
+  assert_eq!((ids(&without.emergency), without.default.as_deref()), (names(&["panic"]), Some("broad")));
   // the last robot's profile checks the review: a start without approvals has no default, the usual start keeps it
   let checking = PatronusRobotProfile {
     skips_review: Some(false),
     ..last
   };
   assert_eq!(offered_profiles(&target, Some(&checking), SAFE_PUSH, true).default, None);
-  assert_eq!(offered_profiles(&target, Some(&checking), SAFE_PUSH, false).default.as_deref(), Some("lsc"));
-  assert_eq!(ids(&offered_profiles(&target, None, DRY_RUN, false).offered), names(&["lsc", "fast", "check"]));
+  assert_eq!(offered_profiles(&target, Some(&checking), SAFE_PUSH, false).default.as_deref(), Some("broad"));
+  assert_eq!(ids(&offered_profiles(&target, None, DRY_RUN, false).offered), names(&["broad", "fast", "check"]));
 
   let world = World {
     profiles: fresh(target),

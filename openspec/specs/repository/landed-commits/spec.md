@@ -750,7 +750,7 @@ one grammar: each number has its verb, never a ratio like "3 of 12", which hides
 
 #### Scenario: Part of a branch landed
 - **WHEN** a surface names a part of a branch that landed
-- **THEN** it reads "3 commits of IJPL-257337 landed · 9 stay local", never "3 of 12"
+- **THEN** it reads "3 commits of IJPL-900006 landed · 9 stay local", never "3 of 12"
 - **AND** what stays is "1 stays local" / "9 stay local" ("9 local" on the chip)
   [@test] src/lib/landed.test.ts (`gives each number its verb`)
 
@@ -914,8 +914,8 @@ has a counterpart. Without anything landed it MUST stay as the update alone word
 #### Scenario: Branches and commits landed
 - **WHEN** an update landed commits
 - **THEN** the toast reads "wsm landed in origin/master" / "Updated master: rebased 116 commits"
-- **AND** "3 branches landed in origin/master" / "wsm, IJPL-257337 and IJAI-3828 · rebased 98 commits"
-- **AND** "40 commits of IJPL-257337 landed · 12 stay local" / "Updated master: rebased 113 commits"
+- **AND** "3 branches landed in origin/master" / "wsm, IJPL-900006 and IJAI-9003 · rebased 98 commits"
+- **AND** "40 commits of IJPL-900006 landed · 12 stay local" / "Updated master: rebased 113 commits"
 - **AND** "2 of your commits landed in origin/master" for commits without a branch
 - **AND** ", squashed" when no commit of the branch has a counterpart
   [@test] src/lib/landed.test.ts (`leads with what landed, then how the branch was updated`)
@@ -1013,7 +1013,7 @@ When every row has the same committer, the header of the island MUST name it onc
 
 #### Scenario: Every branch has the same committer
 - **WHEN** every row of the island has the same committer
-- **THEN** the header names it once instead: "Landed in origin/master · by Space Team · just now"
+- **THEN** the header names it once instead: "Landed in origin/master · by Sync Team · just now"
   [@test] src/lib/landed.test.ts (`names the committer once when every branch has the same one`)
 
 ### Requirement: After the update: Dismiss closes the island and clears the report

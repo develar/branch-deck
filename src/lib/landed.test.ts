@@ -30,7 +30,7 @@ describe("describeLanding", () => {
   it("names the user's branches, a part as a count of the branch", () => {
     expect(describeLanding([])).toBeNull()
     expect(describeLanding([branch("wsm", 5)])).toBe("brings in your wsm")
-    expect(describeLanding([branch("wsm", 5), branch("IJPL-257337", 3, 9)])).toBe("brings in your wsm and 3 commits of IJPL-257337")
+    expect(describeLanding([branch("wsm", 5), branch("IJPL-900006", 3, 9)])).toBe("brings in your wsm and 3 commits of IJPL-900006")
     expect(describeLanding([branch(null, 2)])).toBe("brings in your 2 commits without a branch")
     expect(describeLanding(["a", "b", "c", "d", "e"].map(name => branch(name, 1)))).toBe("brings in your a, b, c and 2 more")
   })
@@ -71,7 +71,7 @@ describe("landedCountLabel", () => {
 
   it("names the committer once when every branch has the same one", () => {
     expect(sharedCommitter([branch("a", 1), branch("b", 2)])).toBe("Patronus")
-    const other: LandedBranch = { name: "c", commits: [commit("c0", "up-c0", "Space Team")], remaining: 0, landedAt: 1000 }
+    const other: LandedBranch = { name: "c", commits: [commit("c0", "up-c0", "Sync Team")], remaining: 0, landedAt: 1000 }
     expect(sharedCommitter([branch("a", 1), other])).toBeUndefined()
     // a squashed branch has no committer to share
     expect(sharedCommitter([branch("a", 1), branch("s", 1, 0, true)])).toBeUndefined()
@@ -83,15 +83,15 @@ describe("appliedUpdateToast", () => {
   it("leads with what landed, then how the branch was updated", () => {
     expect(appliedUpdateToast(check, rebase, [])).toEqual({ title: "Updated master: rebased 116 commits onto origin/master" })
     expect(appliedUpdateToast(check, rebase, [branch("wsm", 5)])).toEqual({ title: "wsm landed in origin/master", description: "Updated master: rebased 116 commits" })
-    expect(appliedUpdateToast(check, rebase, [branch("wsm", 5), branch("IJPL-257337", 1), branch("IJAI-3828", 2)])).toEqual({
+    expect(appliedUpdateToast(check, rebase, [branch("wsm", 5), branch("IJPL-900006", 1), branch("IJAI-9003", 2)])).toEqual({
       title: "3 branches landed in origin/master",
-      description: "wsm, IJPL-257337 and IJAI-3828 · rebased 116 commits",
+      description: "wsm, IJPL-900006 and IJAI-9003 · rebased 116 commits",
     })
-    expect(appliedUpdateToast(check, rebase, [branch("IJPL-257337", 40, 12)])).toEqual({
-      title: "40 commits of IJPL-257337 landed · 12 stay local",
+    expect(appliedUpdateToast(check, rebase, [branch("IJPL-900006", 40, 12)])).toEqual({
+      title: "40 commits of IJPL-900006 landed · 12 stay local",
       description: "Updated master: rebased 116 commits",
     })
-    expect(appliedUpdateToast(check, rebase, [branch("IJPL-257337", 1, 1)]).title).toBe("1 commit of IJPL-257337 landed · 1 stays local")
+    expect(appliedUpdateToast(check, rebase, [branch("IJPL-900006", 1, 1)]).title).toBe("1 commit of IJPL-900006 landed · 1 stays local")
     expect(appliedUpdateToast(check, rebase, [branch("wsm", 2, 0, true)]).title).toBe("wsm landed in origin/master, squashed")
     expect(appliedUpdateToast(check, rebase, [branch(null, 2)]).title).toBe("2 of your commits landed in origin/master")
     expect(appliedUpdateToast(check, rebase, [branch(null, 40, 12)]).title).toBe("40 of your commits landed · 12 stay local")

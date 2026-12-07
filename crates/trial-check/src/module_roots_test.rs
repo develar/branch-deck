@@ -18,16 +18,16 @@ fn the_nearest_directory_with_a_build_file_is_the_root() {
   let crate_dir = [file("Cargo.toml", "c")];
   let web = [file("package.json", "d"), file("tsconfig.json", "e"), file("tsconfig.app.json", "f")];
   let roots = ModuleRoots::from_entries(&[
-    ("plugins/air", &air),
-    ("plugins/air/tests/integration/support", &support),
+    ("plugins/editor", &air),
+    ("plugins/editor/tests/integration/support", &support),
     ("tools/vm/crates/avl-guest", &crate_dir),
     ("", &web),
   ]);
-  assert_eq!(roots.module_of("plugins/air/src/com/intellij/air/A.kt"), Some("plugins/air"));
+  assert_eq!(roots.module_of("plugins/editor/src/com/acme/editor/A.kt"), Some("plugins/editor"));
   // a module inside a module: the nearest one
   assert_eq!(
-    roots.module_of("plugins/air/tests/integration/support/src/Dsl.kt"),
-    Some("plugins/air/tests/integration/support")
+    roots.module_of("plugins/editor/tests/integration/support/src/Dsl.kt"),
+    Some("plugins/editor/tests/integration/support")
   );
   assert_eq!(roots.module_of("tools/other/B.kt"), None);
   assert_eq!(roots.crate_of("tools/vm/crates/avl-guest/src/lane/identity.rs"), Some("tools/vm/crates/avl-guest"));
@@ -68,16 +68,19 @@ fn reads_the_directories_above_the_files_at_head() {
 #[test]
 fn reads_the_directories_of_a_revision_that_is_not_checked_out() {
   let repo = TestRepo::new();
-  repo.create_commit_with_files("base", &[("plugins/air/air.iml", "<module/>\n"), ("plugins/air/src/A.kt", "class A\n")]);
+  repo.create_commit_with_files("base", &[("plugins/editor/air.iml", "<module/>\n"), ("plugins/editor/src/A.kt", "class A\n")]);
   let base = repo.head();
   repo.create_commit_with_files(
     "media",
-    &[("plugins/air/media/air.media.iml", "<module/>\n"), ("plugins/air/media/src/Player.kt", "class Player\n")],
+    &[
+      ("plugins/editor/media/air.media.iml", "<module/>\n"),
+      ("plugins/editor/media/src/Player.kt", "class Player\n"),
+    ],
   );
   let head = repo.head();
   repo.git_executor().execute_command(&["update-ref", "--no-deref", "HEAD", &base], repo.path_str()).unwrap();
-  let at_head = ModuleRoots::read(repo.git_executor(), repo.path_str(), &head, ["plugins/air/media/src/Player.kt"]).unwrap();
-  assert_eq!(at_head.module_of("plugins/air/media/src/Player.kt"), Some("plugins/air/media"));
-  let checked_out = ModuleRoots::read(repo.git_executor(), repo.path_str(), "HEAD", ["plugins/air/media/src/Player.kt"]).unwrap();
-  assert_eq!(checked_out.module_of("plugins/air/media/src/Player.kt"), Some("plugins/air"));
+  let at_head = ModuleRoots::read(repo.git_executor(), repo.path_str(), &head, ["plugins/editor/media/src/Player.kt"]).unwrap();
+  assert_eq!(at_head.module_of("plugins/editor/media/src/Player.kt"), Some("plugins/editor/media"));
+  let checked_out = ModuleRoots::read(repo.git_executor(), repo.path_str(), "HEAD", ["plugins/editor/media/src/Player.kt"]).unwrap();
+  assert_eq!(checked_out.module_of("plugins/editor/media/src/Player.kt"), Some("plugins/editor"));
 }

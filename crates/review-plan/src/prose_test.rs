@@ -222,7 +222,7 @@ fn a_long_code_block_shows_changed_lines_with_one_line_of_context() {
 fn a_link_reads_as_its_text_with_its_target() {
   let (text, links) = strip_links(
     "[Issue Links](../sessions/issue-links.spec.md#rules) owns them, see [the docs](https://example.com/a) and `[a](b)` or ![icon](i.png).",
-    "plugins/air/spec/core",
+    "plugins/editor/spec/core",
   );
   assert_eq!(text, "Issue Links owns them, see the docs and `[a](b)` or ![icon](i.png).");
   assert_eq!(
@@ -231,7 +231,7 @@ fn a_link_reads_as_its_text_with_its_target() {
       ProseLink {
         start: 0,
         end: 11,
-        target: "plugins/air/spec/sessions/issue-links.spec.md".to_string()
+        target: "plugins/editor/spec/sessions/issue-links.spec.md".to_string()
       },
       ProseLink {
         start: 27,

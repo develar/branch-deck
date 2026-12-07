@@ -24,12 +24,12 @@ fn incident() -> (TestRepo, [String; 3]) {
     ACP_PROTOCOL,
     "package acp;\n\npublic final class AcpControlProtocol {\n  public static final String CONTROL_URL_ENV = \"AIR_CONTROL_URL\";\n}\n",
   );
-  let a = commit_all(&repo, "(fake-agent) IJAI-3880 Move the control constants", 1_700_000_100);
+  let a = commit_all(&repo, "(fake-agent) IJAI-9006 Move the control constants", 1_700_000_100);
   write(&repo, "NOTES.md", "notes\n");
   let docs = commit_all(&repo, "(docs) Add notes", 1_700_000_200);
   write(&repo, ACP_HOST, acp_host("AcpControlProtocol"));
   write(&repo, "flow.txt", "flow\n");
-  let b = commit_all(&repo, "(lane-document) IJAI-3878 Use the control protocol", 1_700_000_300);
+  let b = commit_all(&repo, "(lane-document) IJAI-9005 Use the control protocol", 1_700_000_300);
   (repo, [a, docs, b])
 }
 

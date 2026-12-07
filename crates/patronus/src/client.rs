@@ -203,11 +203,11 @@ struct RobotStatusDto {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TeamCityCheckDto {
-  /// The name of the check in the merge profile, e.g. "IntelliJ Aggregator" for the build configuration "Aggregator";
+  /// The name of the check in the merge profile, e.g. "Product Aggregator" for the build configuration "Aggregator";
   /// what the robot page of the web UI shows
   #[serde(default)]
   pub name: Option<String>,
-  /// e.g. `BazelCommunityBuild_Aggregator`
+  /// e.g. `CommunityBuild_Aggregator`
   #[serde(default)]
   pub build_configuration_id: Option<String>,
   pub build_configuration_name: String,
@@ -424,7 +424,7 @@ pub struct BranchRobotStartRequest {
   /// `CUSTOM`, the type Patronus asks of a client (`ROBOT_WEB_UI` is the one of its web UI)
   #[serde(rename = "type")]
   pub kind: &'static str,
-  /// The repository alias (`ultimate`), as every request of Patronus names it
+  /// The repository alias (`atlas`), as every request of Patronus names it
   pub repository: String,
   /// The source branch without `refs/heads/`, as the web UI names its robot; mandatory for `CUSTOM`
   pub robot_name: String,
@@ -955,13 +955,13 @@ mod tests {
   fn a_failed_check_of_a_running_robot_reads_as_patronus_answers_it() {
     let checks: TeamCityChecksDto = serde_json::from_str(
       r#"{"robotId": "44d9", "teamCityChecks": [
-        {"id": "c1", "name": "Bazel Community Build Aggregator", "buildConfigurationId": "BazelCommunityBuild_Aggregator",
-         "buildConfigurationName": "Bazel Community Build Aggregator", "buildConfigurationProjectName": "Bazel / Community",
+        {"id": "c1", "name": "Community Build Aggregator", "buildConfigurationId": "CommunityBuild_Aggregator",
+         "buildConfigurationName": "Community Build Aggregator", "buildConfigurationProjectName": "Build / Community",
          "status": "FAILURE", "attemptLimit": 1, "problems": [],
          "attempts": [{"id": "a1", "number": 0, "buildId": "1095220100", "buildUrl": "https://ci/build/1095220100",
            "startedAt": "2026-10-16T08:17:55.539990Z", "finishedAt": "2026-10-16T08:21:12Z", "status": "FAILURE",
            "failedTestsNumber": 0, "failedBuildsNumber": 2, "failedToStartBuildsNumber": 0}]},
-        {"id": "c2", "name": "IntelliJ Aggregator", "buildConfigurationId": "Idea_Tests_Aggregator", "buildConfigurationName": "Aggregator",
+        {"id": "c2", "name": "Product Aggregator", "buildConfigurationId": "Product_Tests_Aggregator", "buildConfigurationName": "Aggregator",
          "status": "RUNNING", "attemptLimit": 3, "problems": [],
          "attempts": [{"id": "a2", "number": 0, "buildId": "1095220200", "buildUrl": "https://ci/build/1095220200",
            "startedAt": "2026-10-16T08:18:02Z", "finishedAt": null, "status": "RUNNING"}]}
@@ -969,11 +969,11 @@ mod tests {
     )
     .unwrap();
     let labels: Vec<&str> = checks.team_city_checks.iter().map(super::TeamCityCheckDto::label).collect();
-    assert_eq!(labels, ["Bazel Community Build Aggregator", "IntelliJ Aggregator"]);
+    assert_eq!(labels, ["Community Build Aggregator", "Product Aggregator"]);
     let failed = &checks.team_city_checks[0];
     assert_eq!(
       (failed.build_configuration_id.as_deref(), failed.attempt_limit),
-      (Some("BazelCommunityBuild_Aggregator"), Some(1))
+      (Some("CommunityBuild_Aggregator"), Some(1))
     );
     let attempt = failed.last_attempt().unwrap();
     assert_eq!((attempt.id.as_deref(), attempt.build_url.as_deref()), (Some("a1"), Some("https://ci/build/1095220100")));
@@ -999,7 +999,7 @@ mod tests {
   #[test]
   fn a_robot_has_the_revision_teamcity_built_and_the_target_revision() {
     let robot: RobotDto = serde_json::from_str(
-      r#"{"name": "IJPL-1 fix", "id": "44d9", "repository": "ultimate", "sourceBranch": "refs/heads/me/virtual/IJPL-1",
+      r#"{"name": "IJPL-1 fix", "id": "44d9", "repository": "atlas", "sourceBranch": "refs/heads/me/virtual/IJPL-1",
         "sourceRevision": "aaa", "sourceBranchDeletePolicy": "NEVER", "testReferenceUpdateMode": null,
         "testReference": "refs/patronus/robots/44d9", "testReferenceRevision": "ccc", "targetBranch": "refs/heads/master",
         "targetRevision": "bbb", "startDateTime": "2026-10-16T08:17:00Z", "finishDateTime": null, "status": "RUNNING",
@@ -1021,11 +1021,11 @@ mod tests {
         "builds": [
           {"buildId": "1095220100", "buildUrl": "https://ci/build/1095220100", "buildConfigurationId": "Aggregator",
            "buildConfigurationUrl": "https://ci/buildConfiguration/Aggregator", "buildConfigurationName": "Aggregator",
-           "fullProjectName": "IntelliJ / Tests", "status": "FAILURE", "isFailedToStart": false, "isComposite": true,
+           "fullProjectName": "Product / Tests", "status": "FAILURE", "isFailedToStart": false, "isComposite": true,
            "isFailedTestsOnlyFailure": false, "problems": [], "failedTests": []},
           {"buildId": "1095219213", "buildUrl": "https://ci/build/1095219213", "buildConfigurationId": "Compile",
            "buildConfigurationUrl": "https://ci/buildConfiguration/Compile", "buildConfigurationName": "Compile",
-           "fullProjectName": "IntelliJ / Build", "status": "FAILURE", "isFailedToStart": false, "isComposite": false,
+           "fullProjectName": "Product / Build", "status": "FAILURE", "isFailedToStart": false, "isComposite": false,
            "isFailedTestsOnlyFailure": true,
            "problems": [{"details": "1 test failed", "type": "TC_FAILED_TESTS", "isIgnoredProblem": false, "ignoreReason": null, "problemId": "p1"}],
            "failedTests": [{"name": "com.intellij.FooTest.testBar", "url": "https://ci/test/1", "isIgnoredFailure": false,
@@ -1038,7 +1038,7 @@ mod tests {
     assert!(details.builds[0].is_composite);
     let build = &details.builds[1];
     assert!(build.is_failed_tests_only_failure && !build.is_failed_to_start);
-    assert_eq!(build.full_project_name.as_deref(), Some("IntelliJ / Build"));
+    assert_eq!(build.full_project_name.as_deref(), Some("Product / Build"));
     assert_eq!(
       (build.problems[0].kind.as_deref(), build.problems[0].details.as_str()),
       (Some("TC_FAILED_TESTS"), "1 test failed")

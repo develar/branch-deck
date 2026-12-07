@@ -22,8 +22,8 @@ test.describe("Branch table column widths", { tag: "@webkit" }, () => {
     const syncs = await finishedSyncCount(page)
     await syncAndWaitForBranches()
 
-    const branchRow = findBranchRow(page, "IJPL-215166")
-    await waitForBranchSyncComplete(page, "IJPL-215166")
+    const branchRow = findBranchRow(page, "IJPL-900003")
+    await waitForBranchSyncComplete(page, "IJPL-900003")
     await waitForBranchLayout(page, syncs)
 
     const { branchName, commits, status, actions } = getBranchCells(branchRow)

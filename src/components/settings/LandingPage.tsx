@@ -206,7 +206,7 @@ function AutoSafePushGroupsRow({ config, scoped }: { config: RepositoryConfig | 
     <ScopedConfigRow<string | null>
       configKey="autoSafePushGroups"
       label="Start by itself once approved by"
-      description="Code-owner groups as Patronus names them, comma-separated, such as Air Plugin; another team's approval stays your call"
+      description="Code-owner groups as Patronus names them, comma-separated, such as Editor Core; another team's approval stays your call"
       setting={setting}
       words={{ valueText: value => value ?? "Nobody: every Safe Push waits for you" }}
       busy={scoped.writing}

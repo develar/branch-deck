@@ -123,7 +123,7 @@ fn round_trip() {
 
   let answer = ReviewAnswer {
     fetched_at: 1_791_970_200,
-    answer: vec!["Air Plugin Release Team".to_string()],
+    answer: vec!["Editor Release Team".to_string()],
   };
   cache.put_review_answers(&[([1; 32], answer.clone())]);
   assert_eq!(cache.get_review_answers::<Vec<String>>(&[[1; 32], [2; 32]]), [Some(answer), None]);

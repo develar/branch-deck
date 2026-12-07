@@ -1466,7 +1466,7 @@ test.describe("Stacked branches", () => {
       const repo = await setupRepo("stacked_branches", { patronus: { ...availableRobots(), githubRepository: "acme/monorepo" }, pullRequests: availablePullRequests() })
       await repo.holdRemoteAnswers({ hold: ["readiness"] })
       await repo.setReviewAnswers({ answers: { "stack:auth": AWAITING_CODE_OWNER } })
-      const missing = "Code owners must approve in a pull request: IJPL Code Platform"
+      const missing = "Code owners must approve in a pull request: Code Insight"
       await syncAndWaitForBranches()
 
       // before the answer the menu says what the whole stack waits for: no Safe Push a later answer refuses. Its ask may
@@ -2207,7 +2207,7 @@ test.describe("Stacked branches", () => {
       setupRepo,
       syncAndWaitForBranches,
     }) => {
-      // perf-part-2 is stacked on IJPL-257337 by the stack parents; its commit needs one commit of IJPL-257337
+      // perf-part-2 is stacked on IJPL-900006 by the stack parents; its commit needs one commit of IJPL-900006
       const repo = await setupRepo("stack_push_alone", { patronus: availableRobots() })
       await syncAndWaitForBranches()
 
@@ -2218,11 +2218,11 @@ test.describe("Stacked branches", () => {
       await expect(popover).toHaveAttribute("aria-label", "Safe Push of perf-part-2")
       await expect(popover.getByTestId("safe-push-status")).toHaveText("Patronus checks the approvals when the robot starts and fails without them")
       // the landing with what it is built on leads, the way alone is the second one
-      await expect(popover.getByTestId("safe-push-lands")).toHaveText(/^Lands perf-part-2 with IJPL-257337, which it is built on: 2 branches · \d+ commits into master\.$/)
+      await expect(popover.getByTestId("safe-push-lands")).toHaveText(/^Lands perf-part-2 with IJPL-900006, which it is built on: 2 branches · \d+ commits into master\.$/)
       const alone = popover.getByTestId("safe-push-alone")
       await expect(alone).toHaveAttribute("data-action", "move")
       await expect(alone).toContainText(
-        'To land perf-part-2 alone, move what it needs here: "Cache the parsed icon" changes lines that "Parse the icon off the EDT" of IJPL-257337 adds.',
+        'To land perf-part-2 alone, move what it needs here: "Cache the parsed icon" changes lines that "Parse the icon off the EDT" of IJPL-900006 adds.',
       )
       // the review covers the whole stack
       const review = popover.getByTestId("safe-push-review")
@@ -2234,21 +2234,21 @@ test.describe("Stacked branches", () => {
       await verifyCommitCount(findBranchRow(page, "perf-part-2"), 2)
       // the toast of the move offers the unstack too, never does it
       const moved = page.locator("[data-slot=toast]", { hasText: "Moved 1 commit to perf-part-2" })
-      await expect(moved.getByRole("button", { name: "Unstack from IJPL-257337" })).toBeVisible()
+      await expect(moved.getByRole("button", { name: "Unstack from IJPL-900006" })).toBeVisible()
       await expect(alone).toHaveAttribute("data-action", "unstack")
-      await expect(alone).toContainText("To land perf-part-2 alone: it applies on the baseline without IJPL-257337 and uses no name it adds. Not checked by a compiler.")
-      await expect.poll(() => branchTree(page)).toEqual(["IJPL-257337@0", "perf-part-2@1"])
+      await expect(alone).toContainText("To land perf-part-2 alone: it applies on the baseline without IJPL-900006 and uses no name it adds. Not checked by a compiler.")
+      await expect.poll(() => branchTree(page)).toEqual(["IJPL-900006@0", "perf-part-2@1"])
 
       // the review of the new tip waits: until it answers, the popover says so and shows no review of the whole stack
       await repo.holdRemoteAnswers({ hold: ["readiness"] })
-      await runAndWaitForSync(page, () => alone.getByRole("button", { name: "Unstack from IJPL-257337" }).click())
+      await runAndWaitForSync(page, () => alone.getByRole("button", { name: "Unstack from IJPL-900006" }).click())
       // the popover shows itself again, without a start: a root with its 2 commits, reviewed alone
       await expect(popover.getByTestId("safe-push-lands")).toHaveText("Lands perf-part-2 into master: 2 commits.")
       await expect(popover.getByTestId("safe-push-status")).toHaveText("Checking the code-owner review…")
       await expect(review).toHaveCount(0)
       await repo.holdRemoteAnswers({ release: ["readiness"] })
       // two roots now, in the order of their latest commits
-      expect((await branchTree(page)).toSorted()).toEqual(["IJPL-257337@0", "perf-part-2@0"])
+      expect((await branchTree(page)).toSorted()).toEqual(["IJPL-900006@0", "perf-part-2@0"])
       await verifyCommitCount(findBranchRow(page, "perf-part-2"), 2)
       await expect(review).toContainText("Needs review by the code owners: a Safe Push fails without these approvals.")
       await expect(groups).toHaveText([/^UI Team/])

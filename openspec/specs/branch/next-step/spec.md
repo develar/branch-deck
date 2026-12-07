@@ -141,12 +141,12 @@ other surface MUST disable "Safe Push" with (`safePushBlocker`, the `safe-push` 
   | 5 | Merge route: an open pull request into the branch of the layer below it that GitHub lists in no stack (`layerNotLinked` of the merge, [Stacks of GitHub](../stacked-branches/spec.md#stacks-of-github)): its merge would land nothing | "Link GitHub Stack" ("Link Stack" in the slot): Link GitHub Stack (`Intent::LinkStack`) | its merge waits for the link |
   | 5′ | An open pull request into another base, which may be meant (a release branch; `base` `other`) | a wait: no step; the Status cell says "Into release-252", the reason on hover, and opens it; "Retarget #7 to master" stays in "⋯" | disabled: "Approvals in #7 don't count: its base is release-252"; a start that counts no approval (without review, a profile that skips the review) starts, as `brd safe-push` (D3b) |
   | 6 | An open draft | a wait: no step; the Status cell says "Draft" and opens it | disabled: "#7 is a draft: Patronus merges it once it is ready for review" |
-  | 7 | `missing`, no open pull request (none, or a closed one) | "Create Pull Request…" (the code owners preselected; on the remote or not, its dialog pushes the branch; disabled only while the GitHub repository is unknown); a branch of a whole stack whose pull request is open: a wait, no step; the Status cell says "In #12" and opens it (below) | disabled: "Code owners must approve in a pull request: IJPL Code Platform" |
-  | 8 | `missing`, a member of a missing group requested changes (and wasn't asked again since) | a wait: no step; the Status cell says "Changes requested" in `destructive` and opens the pull request | disabled: "Ilya Korennoy requested changes on #1078" |
-  | 9 | `missing`, a missing group asks fewer people than the approvals it needs (nobody, or one of a group that needs two) | "Request Review…", its popover ([Pull Requests](../pull-requests/spec.md#request-review)) | disabled: "Waits for the approval of Air Platform: nobody of it is requested on #1078" |
-  | 10 | `missing`, someone of every missing group is asked | a wait: no step; the Status cell says "Awaiting review" (the people in its hover; "Awaiting 2 reviews" for several) and opens the pull request | disabled: "Waits for the approval of IJPL Code Platform: Ilya Korennoy is requested on #1078" |
+  | 7 | `missing`, no open pull request (none, or a closed one) | "Create Pull Request…" (the code owners preselected; on the remote or not, its dialog pushes the branch; disabled only while the GitHub repository is unknown); a branch of a whole stack whose pull request is open: a wait, no step; the Status cell says "In #12" and opens it (below) | disabled: "Code owners must approve in a pull request: Code Insight" |
+  | 8 | `missing`, a member of a missing group requested changes (and wasn't asked again since) | a wait: no step; the Status cell says "Changes requested" in `destructive` and opens the pull request | disabled: "Priya Shah requested changes on #1078" |
+  | 9 | `missing`, a missing group asks fewer people than the approvals it needs (nobody, or one of a group that needs two) | "Request Review…", its popover ([Pull Requests](../pull-requests/spec.md#request-review)) | disabled: "Waits for the approval of Editor Platform: nobody of it is requested on #1078" |
+  | 10 | `missing`, someone of every missing group is asked | a wait: no step; the Status cell says "Awaiting review" (the people in its hover; "Awaiting 2 reviews" for several) and opens the pull request | disabled: "Waits for the approval of Code Insight: Priya Shah is requested on #1078" |
   | 8′ | `unknown`, `unavailable`, an open pull request into the target where a reviewer requested changes and wasn't asked again since (`changesRequestedBy`, bots left out) | a wait, as 8 | enabled: Patronus can't judge the approvals, the start checks them |
-  | 10′ | `unknown`, `unavailable`, an open pull request into the target that waits for a requested reviewer (`readiness::waiting_reviewers`: asked and not approving since, bots left out) | a wait: the Status cell says "Awaiting review" ("Awaiting 2 reviews"), its hover "Waits for ikorennoy on #1078 · Patronus can't tell yet whether the approvals there count: the start checks them", and opens the pull request | enabled, as 8′ |
+  | 10′ | `unknown`, `unavailable`, an open pull request into the target that waits for a requested reviewer (`readiness::waiting_reviewers`: asked and not approving since, bots left out) | a wait: the Status cell says "Awaiting review" ("Awaiting 2 reviews"), its hover "Waits for pshah on #1078 · Patronus can't tell yet whether the approvals there count: the start checks them", and opens the pull request | enabled, as 8′ |
   | 11 | `approved`, `notRequired`; `unknown`, `unavailable` where GitHub tells no wait | "Safe Push" | enabled |
   | 11′ | As 11, while a running Safe Push lands a part of what it lands (an ancestor, a side branch built on one; of a whole stack a branch of it; `landing.beside` of the view) | a wait, "Lands after auth" in the Status cell, its hover "A Safe Push of auth is running: wait until it merges, or Safe Push starts beside it", a click shows auth | enabled: its popover asks to keep that robot running |
 
@@ -225,7 +225,7 @@ other surface MUST disable "Safe Push" with (`safePushBlocker`, the `safe-push` 
 
 #### Scenario: Rows 8′ and 10′ tell the wait GitHub tells while Patronus can't judge
 - **WHEN** the readiness is `unknown` or `unavailable` and a reviewer requested changes or is waited for in the open pull request
-- **THEN** the step is a quiet "Changes Requested" or "Awaiting ikorennoy"
+- **THEN** the step is a quiet "Changes Requested" or "Awaiting pshah"
 - **AND** the Safe Push stays enabled, the start checks the approvals
   [@test] crates/domain-policy/src/next_step_test.rs (`rows_8_prime_and_10_prime_tell_the_wait_github_tells_while_patronus_cannot_judge`)
   [@test] src/presenters/next-step.test.ts (`rows 8′ and 10′: the wait GitHub tells while Patronus can't judge, the Safe Push enabled`)
@@ -539,12 +539,12 @@ MUST push that work first, a step of the request, so the reviewers see the commi
 
 ### Requirement: The table: A missing group nobody can approve disables Request Review…
 
-A missing group nobody can approve (`noEligibleReviewer`) MUST disable Request Review…: "Nobody of IJPL Code Platform
+A missing group nobody can approve (`noEligibleReviewer`) MUST disable Request Review…: "Nobody of Code Insight
 can approve these changes".
 
 #### Scenario: Nobody of the group can approve
 - **WHEN** nobody of a missing group can approve the changes
-- **THEN** Request Review… is disabled with "Nobody of IJPL Code Platform can approve these changes"
+- **THEN** Request Review… is disabled with "Nobody of Code Insight can approve these changes"
 
 ### Requirement: The table: Request Review… is one item in the slot and the branch menu
 
@@ -800,10 +800,10 @@ The derivation of the 141 rows of the `perf:table` template, twice per flush, MU
 Where every group whose approval is missing is one the user named (`branchdeck.autoSafePushGroups`) and no approval of
 the head is newer than the last Safe Push, the step MUST be row 7″, "Safe Push": it opens the pull request (or marks the
 open one Patronus can't judge) and starts once they approve ("Opens a pull request: the Safe Push starts by itself once
-Air Plugin approves"), in place of rows 7, 9, 10 and 10′. Changes requested stay row 8.
+Editor Core approves"), in place of rows 7, 9, 10 and 10′. Changes requested stay row 8.
 
 #### Scenario: The groups the user named
-- **WHEN** the approval of Air Plugin is missing and the user named it
+- **WHEN** the approval of Editor Core is missing and the user named it
 - **THEN** the step is row 7″, Safe Push enabled
   [@test] crates/domain-policy/src/next_step_test.rs (`row_7_double_prime_safe_push_when_approved_for_the_groups_the_user_named`)
   [@test] src/presenters/next-step.test.ts (`row 7″: Safe Push opens or marks the pull request and starts once the groups the user named approve; 10″ is the wait for it`)
@@ -811,7 +811,7 @@ Air Plugin approves"), in place of rows 7, 9, 10 and 10′. Changes requested st
 ### Requirement: The table: Row 9″ asks the person a review bot asks for
 
 An open pull request whose review bot asks for a person (`PullRequest::bot_verdict`) MUST make the step row 9″, Request
-Review… naming the bot ("intellij-air-bot asks for a person to read #7"), the user's move, while Patronus doesn't say
+Review… naming the bot ("editor-ci-bot asks for a person to read #7"), the user's move, while Patronus doesn't say
 the approvals are there; the start stays possible. Changes requested stay row 8′.
 
 #### Scenario: The bot asked
@@ -822,7 +822,7 @@ the approvals are there; the start stays possible. Changes requested stay row 8�
 
 ### Requirement: The table: Row 10″ waits for a new approval of a marked pull request
 
-A marked open pull request MUST make the step row 10″, a wait of the Status cell ("Starts once Air Plugin approves",
+A marked open pull request MUST make the step row 10″, a wait of the Status cell ("Starts once Editor Core approves",
 "Starting Safe Push" once a new approval arrived), a robot that failed for approvals too; the start stays the user's.
 Changes requested stay the user's fix (row 8′).
 
@@ -1384,7 +1384,7 @@ stack branch `{prefix}/stack/<root>` while the stack forks (`next_steps` of `rep
 #### Scenario: The facts of the whole stack
 - **WHEN** the step of the whole stack is decided
 - **THEN** it reads the robot of the whole stack, the robot of a branch of it that lands a part of it (the start waits for it, a dry run doesn't), its own pull request (never retargeted: it goes into the target by construction), the readiness of the whole stack (`stack:<root>`, below) and its stack branch's commits
-- **AND** its texts say "Safe Push of the whole air stack waits for Ilya Korennoy"
+- **AND** its texts say "Safe Push of the whole air stack waits for Priya Shah"
   [@test] crates/domain-policy/src/next_step_test.rs (`the_whole_stack_takes_the_rows_of_its_stack_branch`)
   [@test] crates/bd-remote/src/scenario_test.rs (`the_stack_and_whole_stack_cases_answer_alike_in_the_app_and_bd`)
 
@@ -1661,7 +1661,8 @@ answer is the step's reason.
 
 #### Scenario: The notice of S
 - **WHEN** the user presses S on a row whose Safe Push is disabled
-- **THEN** the notice says "Safe Push of auth waits for Ilya Korennoy" / "IJPL Code Platform · requested on #1078", "Safe Push of auth waits for 2 reviews", "#7 of auth is a draft" or "Safe Push of auth can't start" / "Landed in origin/master"
+- **THEN** the notice says "Safe Push of auth waits for Priya Shah" / "Code Insight · requested on #1078", "Safe Push of
+  auth waits for 2 reviews", "#7 of auth is a draft" or "Safe Push of auth can't start" / "Landed in origin/master"
 - **AND** its action is "Open Pull Request" while the step waits in it, the step's own action while it is the user's ("Create Pull Request…", "Create Pull Request of the Stack…" for the whole stack, row 7; "Request Review…", row 9; "Retarget #7 to master", row 5), else "Open in Patronus" of the robot that runs on the branch or lands it ("A Safe Push of the last commit is running")
   [@test] tests/e2e/next-step/next-step.spec.ts (`should wait for the code owner the pull request asks, never offer a Safe Push that fails, and say why on S`)
   [@test] tests/e2e/stack-island/whole-stack.spec.ts (`should say on S why the whole stack can't start without its pull request, and create it from the notice`)
@@ -1711,7 +1712,8 @@ its slot of actions, whose `data-step` still names it ("Status says, Actions do"
 
 #### Scenario: The hover of a wait
 - **WHEN** the pointer rests on a wait in the Status cell
-- **THEN** the hover gives the whole text, a line per missing group ("Awaiting Ilya Korennoy · IJPL Code Platform", "1 more approval · IJPL Code Platform" for a group that has an approval and needs more), then "Open Pull Request #1078" with O
+- **THEN** the hover gives the whole text, a line per missing group ("Awaiting Priya Shah · Code Insight", "1 more
+  approval · Code Insight" for a group that has an approval and needs more), then "Open Pull Request #1078" with O
   [@test] tests/e2e/next-step/next-step.spec.ts (`should wait for the code owner a stacked branch's own pull request asks, not for its root`)
 
 #### Scenario: The wait of a whole stack
@@ -1989,12 +1991,12 @@ them too (also while the header of a whole stack waits).
 ### Requirement: The readiness store: The approval that ends the wait is news
 
 The approval that ends the wait MUST be news of the session with "Safe Push" ([Review
-Requests](../../repository/review-requests/spec.md#approval-news)); in the pull request of the whole stack, "Ilya
-Korennoy approved the whole air stack" with "Safe Push Whole Stack".
+Requests](../../repository/review-requests/spec.md#approval-news)); in the pull request of the whole stack, "Priya
+Shah approved the whole air stack" with "Safe Push Whole Stack".
 
 #### Scenario: An approval in the pull request of the whole stack
-- **WHEN** Ilya Korennoy approves the pull request of the whole air stack
-- **THEN** the news says "Ilya Korennoy approved the whole air stack" with "Safe Push Whole Stack"
+- **WHEN** Priya Shah approves the pull request of the whole air stack
+- **THEN** the news says "Priya Shah approved the whole air stack" with "Safe Push Whole Stack"
   [@test] src/lib/approval-news.test.ts (`names the whole stack for the approvals of its pull request`)
 
 ## User Experience

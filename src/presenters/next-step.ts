@@ -207,7 +207,7 @@ export interface BranchNextStep {
 
 // ---- the words of the facts ----
 
-/** "Ilya Korennoy", the login without a full name */
+/** "Priya Shah", the login without a full name */
 export function formatPerson(person: Person): string {
   return person.fullName ?? person.login ?? "a reviewer"
 }
@@ -234,7 +234,7 @@ function groupNames(groups: readonly MissingReviewGroup[]): string {
   return joinNames(groups.map(group => group.name))
 }
 
-/** "Ilya Korennoy is requested", "Ilya Korennoy and Alice are requested" */
+/** "Priya Shah is requested", "Priya Shah and Alice are requested" */
 function formatRequested(people: readonly Person[]): string {
   return `${joinNames(people.map(formatPerson))} ${people.length === 1 ? "is" : "are"} requested`
 }
@@ -244,7 +244,7 @@ export function awaitedPeople(groups: readonly MissingReviewGroup[]): Person[] {
   return distinctPeople(groups.flatMap(group => group.requested))
 }
 
-/** "Awaiting Ilya Korennoy", "Awaiting 2 Reviews": the wait, and a line of its hover */
+/** "Awaiting Priya Shah", "Awaiting 2 Reviews": the wait, and a line of its hover */
 export function formatAwaitingLabel(people: readonly Person[]): string {
   return people.length === 1 ? `Awaiting ${formatPerson(people[0]!)}` : `Awaiting ${people.length} Reviews`
 }
@@ -260,8 +260,8 @@ export function formatAwaitingStatus(count: number): string {
 }
 
 /**
- * The lines of the hover of the wait, one per missing group: "Awaiting Ilya Korennoy · IJPL Code Platform", "1 more
- * approval · IJPL Code Platform" for a group that has approvals already or needs more than one
+ * The lines of the hover of the wait, one per missing group: "Awaiting Priya Shah · Code Insight", "1 more
+ * approval · Code Insight" for a group that has approvals already or needs more than one
  */
 export function describeAwaiting(groups: readonly MissingReviewGroup[]): string[] {
   return groups.map(group => {

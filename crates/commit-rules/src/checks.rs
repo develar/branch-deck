@@ -9,9 +9,9 @@
 //! `**` as a whole segment is any number of segments (a trailing one at least one), `*`, `?` and `[…]` match within a
 //! segment; a rule with a trailing `/` matches directories only, so no file. A check of a group (`group`, one check of
 //! which Patronus runs) counts as the others: the price names what may run, as the monorepo's own test of the config
-//! does (`UltimatePatronusConfigTest`).
+//! does (`the config test of the monorepo`).
 //!
-//! Only the `checks` block is parsed (the file of the IntelliJ monorepo has 1.7 MB of them), and it fails open: a file
+//! Only the `checks` block is parsed (the file of a large monorepo has 1.7 MB of them), and it fails open: a file
 //! without it or one that does not parse is the reason the checks are unknown, never an error of the caller.
 
 use crate::{PATRONUS_FILE, top_level_block};

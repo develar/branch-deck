@@ -268,7 +268,7 @@ simpleTest.describe("Commit review", () => {
     // five files are read in one look: no search of them
     await expect(window.getByRole("textbox", { name: "Filter files" })).toHaveCount(0)
     // the header of a file names itself, then its directory, as every list of changed files does
-    await expect(code.getByTestId("review-file-header").first()).toContainText("RowMapper.ktplugins/air/backend/session/catalog/src")
+    await expect(code.getByTestId("review-file-header").first()).toContainText("RowMapper.ktplugins/editor/backend/session/catalog/src")
     // the name of each file at one x: nothing in a header stands before it but the chevron and the letter
     await expect(code.getByTestId("review-file-header")).toHaveCount(5)
     await expect.poll(async () => new Set(await headerNameLefts(code)).size).toBe(1)
@@ -332,8 +332,8 @@ simpleTest.describe("Commit review", () => {
     // all its lines shown, it is a long card: its end names the next file as its header does, its name and its
     // directory, and the key that shows it
     await code.getByRole("button", { name: "Expand all unchanged lines of RowMapper.kt" }).click()
-    const next = mapper.getByRole("button", { name: "Next: RowMapperTest.kt plugins/air/backend/session/catalog/testSrc", exact: true })
-    await expect(next).toHaveText("Next:RowMapperTest.ktplugins/air/backend/session/catalog/testSrcJ")
+    const next = mapper.getByRole("button", { name: "Next: RowMapperTest.kt plugins/editor/backend/session/catalog/testSrc", exact: true })
+    await expect(next).toHaveText("Next:RowMapperTest.ktplugins/editor/backend/session/catalog/testSrcJ")
     // never in a copy of the code
     await expect(mapper.getByTestId("diff-view-footer")).toHaveCSS("user-select", "none")
     // a click shows the next file as J does: its header at the top, the tree and the footer follow, the focus in the
@@ -618,15 +618,15 @@ simpleTest.describe("Commit review", () => {
   simpleTest("should open the review at a file with Enter in the tree, and with the footer button", async ({ page }) => {
     const preview = await openTreePreview(page)
     await openCommitFilesSection(preview)
-    await preview.getByRole("treeitem", { name: "plugins/air" }).focus()
-    // plugins/air, backend/session, catalog, src, RowMapper.kt, testSrc, RowMapperTest.kt
+    await preview.getByRole("treeitem", { name: "plugins/editor" }).focus()
+    // plugins/editor, backend/session, catalog, src, RowMapper.kt, testSrc, RowMapperTest.kt
     for (let i = 0; i < 6; i++) {
       await page.keyboard.press("ArrowDown")
     }
     await expect(preview.getByRole("treeitem", { name: "RowMapperTest.kt" })).toBeFocused()
     const atFile = await pressAndExpectReviewOpened(page, () => page.keyboard.press("Enter"), 1)
     await expectClosed(preview)
-    expect(atFile.data.focus.path).toBe("plugins/air/backend/session/catalog/testSrc/RowMapperTest.kt")
+    expect(atFile.data.focus.path).toBe("plugins/editor/backend/session/catalog/testSrc/RowMapperTest.kt")
 
     // the footer button: the first file
     await openCommitPreview(page, getBranchCommitRow(page, "session", SUBJECT))
@@ -1186,7 +1186,7 @@ simpleTest.describe("Commit review of lines the engine does not pair", () => {
 })
 
 simpleTest.describe("A commit with its branch", () => {
-  // the `stack_push_alone` template: `perf-part-2`, one commit, stacked on `IJPL-257337`, two commits
+  // the `stack_push_alone` template: `perf-part-2`, one commit, stacked on `IJPL-900006`, two commits
   simpleTest.beforeEach(async ({ setupRepo, syncAndWaitForBranches }) => {
     await setupRepo("stack_push_alone")
     await syncAndWaitForBranches()
@@ -1197,7 +1197,7 @@ simpleTest.describe("A commit with its branch", () => {
     const own = getBranchCommitRow(page, "perf-part-2", "Cache the parsed icon")
     await own.hover()
     const opened = await pressAndExpectReviewOpened(page, () => page.keyboard.press("d"), 1)
-    expect(opened.data).toMatchObject({ chain: ["IJPL-257337", "perf-part-2"], branchName: "perf-part-2" })
+    expect(opened.data).toMatchObject({ chain: ["IJPL-900006", "perf-part-2"], branchName: "perf-part-2" })
     focusedCommit(opened)
 
     const window = await openLinkedSubWindow(page, opened)
@@ -1211,11 +1211,11 @@ simpleTest.describe("A commit with its branch", () => {
     // From Root, then D on a commit of the parent in the main window: the window keeps the part, which has it
     await window.getByRole("button", { name: "From Root" }).click()
     await expect(window.getByRole("button", { name: "From Root" })).toHaveAttribute("aria-pressed", "true")
-    await expandBranch(page, findBranchRow(page, "IJPL-257337"))
-    await getBranchCommitRow(page, "IJPL-257337", "Load icons lazily").hover()
+    await expandBranch(page, findBranchRow(page, "IJPL-900006"))
+    await getBranchCommitRow(page, "IJPL-900006", "Load icons lazily").hover()
     const moved = await pressAndExpectReviewOpened(page, () => page.keyboard.press("d"), 2)
     // the open is of the parent's commit; the window decides it is a move: its chain stays
-    expect(moved.data).toMatchObject({ branchName: "IJPL-257337", chain: ["IJPL-257337"] })
+    expect(moved.data).toMatchObject({ branchName: "IJPL-900006", chain: ["IJPL-900006"] })
     await reopenLinkedSubWindow(window, moved)
     await expect(window.getByTestId("range-review-commit-header")).toContainText("Load icons lazily")
     await expect(segments).toHaveCount(2)
@@ -1224,7 +1224,7 @@ simpleTest.describe("A commit with its branch", () => {
     // the own part of the child: a commit of the parent shows the parent's segment
     await segments.nth(1).click()
     await expect(window.getByRole("button", { name: "From Root" })).toHaveAttribute("aria-pressed", "false")
-    await getBranchCommitRow(page, "IJPL-257337", "Parse the icon off the EDT").hover()
+    await getBranchCommitRow(page, "IJPL-900006", "Parse the icon off the EDT").hover()
     await reopenLinkedSubWindow(window, await pressAndExpectReviewOpened(page, () => page.keyboard.press("d"), 3))
     await expect(window.getByTestId("range-review-commit-header")).toContainText("Parse the icon off the EDT")
     await expect(segments.nth(0)).toHaveAttribute("aria-pressed", "true")
@@ -1252,19 +1252,19 @@ testWithUnassigned("should review a selection of several unassigned commits toge
 })
 
 simpleTest("should review a selection of commits of a branch in the review of the branch, at the first of them", async ({ page, setupRepo, syncAndWaitForBranches }) => {
-  // the `stack_push_alone` template: IJPL-257337, two commits, and perf-part-2 stacked on it
+  // the `stack_push_alone` template: IJPL-900006, two commits, and perf-part-2 stacked on it
   await setupRepo("stack_push_alone")
   await syncAndWaitForBranches()
-  await expandBranch(page, findBranchRow(page, "IJPL-257337"))
-  const newer = getBranchCommitRow(page, "IJPL-257337", "Parse the icon off the EDT")
-  const older = getBranchCommitRow(page, "IJPL-257337", "Load icons lazily")
+  await expandBranch(page, findBranchRow(page, "IJPL-900006"))
+  const newer = getBranchCommitRow(page, "IJPL-900006", "Parse the icon off the EDT")
+  const older = getBranchCommitRow(page, "IJPL-900006", "Load icons lazily")
   await selectCommit(newer)
   await multiSelectCommit(older)
   await older.hover()
   // the branch review lists both in its column: it opens at the first of the selection, as the list orders it
   const opened = await pressAndExpectReviewOpened(page, () => page.keyboard.press("d"), 1)
-  expect(opened.data).toMatchObject({ kind: "branch", chain: ["IJPL-257337"], focus: { commitId: expect.stringMatching(/^[0-9a-f]{40}$/) } })
-  expect(opened.title).toMatch(/^Review IJPL-257337 · [0-9a-f]{8}$/)
+  expect(opened.data).toMatchObject({ kind: "branch", chain: ["IJPL-900006"], focus: { commitId: expect.stringMatching(/^[0-9a-f]{40}$/) } })
+  expect(opened.title).toMatch(/^Review IJPL-900006 · [0-9a-f]{8}$/)
 })
 
 simpleTest("should review an unassigned commit in the review window of the commit", async ({ page, setupRepo, syncAndWaitForBranches }) => {

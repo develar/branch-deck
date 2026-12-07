@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 use sync_core::patronus::PatronusRepository;
 use sync_utils::timestamp::{format_utc_timestamp, unix_now};
 
-/// A Patronus that answers for `ultimate`, the token of the user, which the test replaces, and an object cache of its
+/// A Patronus that answers for `atlas`, the token of the user, which the test replaces, and an object cache of its
 /// own
 struct Fixture {
   fake: Arc<FakePatronus>,
@@ -35,7 +35,7 @@ impl Fixture {
       client,
       token: Arc::new(Mutex::new(token("t"))),
       cache: test_utils::process_budget::cache_in(dir.path()),
-      space: sync_core::patronus::parse_patronus_repository("ssh://git@git.jetbrains.team/ij/ultimate.git").expect("a Space repository"),
+      space: sync_core::patronus::parse_patronus_repository("ssh://git@git.jetbrains.team/proj/atlas.git").expect("a Space repository"),
       runtime,
       _dir: dir,
     }

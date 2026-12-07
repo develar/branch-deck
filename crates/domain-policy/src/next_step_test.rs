@@ -406,7 +406,7 @@ fn row_1_offers_nothing_while_the_status_cell_says_why_and_disables_both_starts(
     it.dry_run_start = Some(descendant.clone());
   });
   assert_eq!(shape(&held.step()), (StepRow::One, StepKind::Settled, None, rule(descendant)));
-  let unapproved = held.with(|it| it.readiness = Some(answered(missing_approvals("IJPL Code Platform", Some(1)))));
+  let unapproved = held.with(|it| it.readiness = Some(answered(missing_approvals("Code Insight", Some(1)))));
   let step = unapproved.step();
   assert_eq!((step.kind, step.safe_push, step.needs_readiness), (StepKind::Settled, Some(StepBlocker::Step), true));
   // its own robot runs too: the rows past 1 decide nothing
@@ -790,7 +790,7 @@ fn row_1_prime_waits_while_every_need_is_landing_in_a_running_safe_push() {
   // now: the pull request collects them first
   let approvals = waits.with(|it| {
     it.robot = Some((robot_on_tip(PatronusRobotStatus::Failure), Some(true), None, true));
-    it.readiness = Some(answered(missing_approvals("IJPL Code Platform", Some(1))));
+    it.readiness = Some(answered(missing_approvals("Code Insight", Some(1))));
   });
   assert_eq!(approvals.step().kind, after(None));
   // nor while a reason of the subject holds every start back
@@ -1066,11 +1066,11 @@ fn row_6_a_draft_is_a_step_that_opens_it_the_safe_push_waits_a_dry_run_runs() {
 /// the wait; right after Request Review… a suggested member the pull request asks counts as requested
 #[test]
 fn rows_7_to_10_the_missing_approvals_and_where_they_can_come_from() {
-  let groups = |requested: &[&str], suggested: &[&str], changes: &[&str]| vec![group("IJPL Code Platform", requested, suggested, changes)];
+  let groups = |requested: &[&str], suggested: &[&str], changes: &[&str]| vec![group("Code Insight", requested, suggested, changes)];
   let approvals = |groups| missing(groups, MissingApprovalsReason::ApprovalsMissing);
-  let row7 = Fixture::branch().with(readiness(approvals(groups(&[], &["ikorennoy"], &[]))));
+  let row7 = Fixture::branch().with(readiness(approvals(groups(&[], &["pshah"], &[]))));
   let kind = StepKind::CreatePullRequest {
-    groups: groups(&[], &["ikorennoy"], &[]),
+    groups: groups(&[], &["pshah"], &[]),
     stack: None,
     repository: true,
   };
@@ -1082,45 +1082,45 @@ fn rows_7_to_10_the_missing_approvals_and_where_they_can_come_from() {
     root: "air".to_string(),
   };
   let in_stack = Fixture::branch()
-    .with(readiness(missing_approvals("IJPL Code Platform", Some(1))))
+    .with(readiness(missing_approvals("Code Insight", Some(1))))
     .with(|it| it.stack_pull_request = Some(stack.clone()));
   assert!(matches!(in_stack.step().kind, StepKind::CreatePullRequest { stack: Some(found), .. } if found == stack));
 
   let with_open = |answer| Fixture::branch().with(open(PullRequestBase::Target, |_| {})).with(readiness(answer));
-  let row8 = with_open(approvals(groups(&["ikorennoy"], &[], &["ikorennoy"])));
+  let row8 = with_open(approvals(groups(&["pshah"], &[], &["pshah"])));
   let kind = StepKind::ChangesRequested {
     number: 7,
-    groups: groups(&["ikorennoy"], &[], &["ikorennoy"]),
+    groups: groups(&["pshah"], &[], &["pshah"]),
   };
   assert_eq!(shape(&row8.step()), (StepRow::Eight, kind, Some(StepBlocker::Step), None));
-  let row9 = with_open(approvals(groups(&[], &["ikorennoy"], &[])));
+  let row9 = with_open(approvals(groups(&[], &["pshah"], &[])));
   let kind = StepKind::RequestReview {
     number: 7,
-    groups: groups(&[], &["ikorennoy"], &[]),
+    groups: groups(&[], &["pshah"], &[]),
     no_eligible: false,
   };
   assert_eq!(shape(&row9.step()), (StepRow::Nine, kind, Some(StepBlocker::Step), None));
   // a group that needs two approvals and asks one still needs a request
-  let mut two = group("Air Platform", &["alice"], &[], &[]);
+  let mut two = group("Editor Platform", &["alice"], &[], &[]);
   two.needed = Some(2);
   assert_eq!(with_open(approvals(vec![two])).step().row, StepRow::Nine);
-  let nobody = with_open(missing(groups(&["ikorennoy"], &[], &[]), MissingApprovalsReason::NoEligibleReviewer));
+  let nobody = with_open(missing(groups(&["pshah"], &[], &[]), MissingApprovalsReason::NoEligibleReviewer));
   assert!(matches!(nobody.step().kind, StepKind::RequestReview { no_eligible: true, .. }));
-  let row10 = with_open(approvals(groups(&["ikorennoy"], &[], &[])));
+  let row10 = with_open(approvals(groups(&["pshah"], &[], &[])));
   let kind = StepKind::Awaiting {
     number: 7,
-    groups: groups(&["ikorennoy"], &[], &[]),
+    groups: groups(&["pshah"], &[], &[]),
   };
   assert_eq!(shape(&row10.step()), (StepRow::Ten, kind, Some(StepBlocker::Step), None));
   // right after Request Review…: Patronus answers again with the people requested before, the pull request asks him
   let asked = Fixture::branch()
     .with(open(PullRequestBase::Target, |it| {
-      it.reviewers = vec![reviewer("IKorennoy", ReviewerState::Requested, true)];
+      it.reviewers = vec![reviewer("PShah", ReviewerState::Requested, true)];
     }))
-    .with(readiness(approvals(groups(&[], &["ikorennoy"], &[]))));
+    .with(readiness(approvals(groups(&[], &["pshah"], &[]))));
   let kind = StepKind::Awaiting {
     number: 7,
-    groups: groups(&["ikorennoy"], &["ikorennoy"], &[]),
+    groups: groups(&["pshah"], &["pshah"], &[]),
   };
   assert_eq!((asked.step().row, asked.step().kind), (StepRow::Ten, kind));
 }
@@ -1139,30 +1139,30 @@ fn rows_8_prime_and_10_prime_tell_the_wait_github_tells_while_patronus_cannot_ju
   let reviewers = |list: Vec<Reviewer>| open(PullRequestBase::Target, move |it| it.reviewers = list);
   let changes = Fixture::branch()
     .with(reviewers(vec![
-      reviewer("ikorennoy", ReviewerState::ChangesRequested, false),
+      reviewer("pshah", ReviewerState::ChangesRequested, false),
       reviewer("copilot", ReviewerState::ChangesRequested, false),
     ]))
     .with(readiness(unknown.clone()));
   let kind = StepKind::ChangesRequestedUnjudged {
     number: 7,
-    by: vec!["ikorennoy".to_string()],
+    by: vec!["pshah".to_string()],
   };
   assert_eq!(shape(&changes.step()), (StepRow::EightPrime, kind, None, None));
   let waits = Fixture::branch()
     .with(reviewers(vec![
-      reviewer("ikorennoy", ReviewerState::Requested, true),
+      reviewer("pshah", ReviewerState::Requested, true),
       reviewer("bot[bot]", ReviewerState::Requested, true),
     ]))
     .with(readiness(unavailable));
   let kind = StepKind::AwaitingUnjudged {
     number: 7,
-    reviewers: vec!["ikorennoy".to_string()],
+    reviewers: vec!["pshah".to_string()],
   };
   assert_eq!(shape(&waits.step()), (StepRow::TenPrime, kind, None, None));
   assert!(waits.step().needs_readiness);
   // asked again after the changes: a wait, not changes
   let again = Fixture::branch()
-    .with(reviewers(vec![reviewer("ikorennoy", ReviewerState::ChangesRequested, true)]))
+    .with(reviewers(vec![reviewer("pshah", ReviewerState::ChangesRequested, true)]))
     .with(readiness(unknown.clone()));
   assert_eq!(again.step().row, StepRow::TenPrime);
   let no_wait = Fixture::branch().with(reviewers(Vec::new())).with(readiness(unknown));
@@ -1211,11 +1211,7 @@ fn a_stale_readiness_keeps_its_step_and_its_action_waits_for_the_new_answer() {
     (approved.row, approved.stale_readiness, approved.safe_push),
     (StepRow::Eleven, true, Some(StepBlocker::StaleReadiness))
   );
-  let awaiting = stale(missing(
-    vec![group("IJPL Code Platform", &["ikorennoy"], &[], &[])],
-    MissingApprovalsReason::ApprovalsMissing,
-  ))
-  .step();
+  let awaiting = stale(missing(vec![group("Code Insight", &["pshah"], &[], &[])], MissingApprovalsReason::ApprovalsMissing)).step();
   assert_eq!((awaiting.row, awaiting.stale_readiness, awaiting.safe_push), (StepRow::Ten, true, Some(StepBlocker::Step)));
   // a read that failed after an answer is no stale answer the start would wait on: it is unavailable
   let failed = Fixture::branch().with(|it| {
@@ -1385,12 +1381,7 @@ fn rows() -> Vec<(&'static str, Fixture)> {
   let unknown = ReviewReadiness::Unknown {
     reason: UnknownReadinessReason::ApprovalsNotEvaluated,
   };
-  let groups = |requested: &[&str], changes: &[&str]| {
-    missing(
-      vec![group("IJPL Code Platform", requested, &["ikorennoy"], changes)],
-      MissingApprovalsReason::ApprovalsMissing,
-    )
-  };
+  let groups = |requested: &[&str], changes: &[&str]| missing(vec![group("Code Insight", requested, &["pshah"], changes)], MissingApprovalsReason::ApprovalsMissing);
   let reviewers = |list: Vec<Reviewer>| open(PullRequestBase::Target, move |it| it.reviewers = list);
   vec![
     (
@@ -1417,19 +1408,19 @@ fn rows() -> Vec<(&'static str, Fixture)> {
     ("5′", Fixture::branch().with(open(PullRequestBase::Other { base: "release".to_string() }, |_| {}))),
     ("6", Fixture::branch().with(open(PullRequestBase::Target, |it| it.is_draft = true))),
     ("7", Fixture::branch().with(readiness(groups(&[], &[])))),
-    ("8", Fixture::branch().with(target()).with(readiness(groups(&["ikorennoy"], &["ikorennoy"])))),
+    ("8", Fixture::branch().with(target()).with(readiness(groups(&["pshah"], &["pshah"])))),
     ("9", Fixture::branch().with(target()).with(readiness(groups(&[], &[])))),
-    ("10", Fixture::branch().with(target()).with(readiness(groups(&["ikorennoy"], &[])))),
+    ("10", Fixture::branch().with(target()).with(readiness(groups(&["pshah"], &[])))),
     (
       "8′",
       Fixture::branch()
-        .with(reviewers(vec![reviewer("ikorennoy", ReviewerState::ChangesRequested, false)]))
+        .with(reviewers(vec![reviewer("pshah", ReviewerState::ChangesRequested, false)]))
         .with(readiness(unknown.clone())),
     ),
     (
       "10′",
       Fixture::branch()
-        .with(reviewers(vec![reviewer("ikorennoy", ReviewerState::Requested, true)]))
+        .with(reviewers(vec![reviewer("pshah", ReviewerState::Requested, true)]))
         .with(readiness(unknown)),
     ),
     ("11", Fixture::branch()),
@@ -1812,9 +1803,9 @@ fn unjudged_requiring(groups: &[&str]) -> Fact<SubjectReadiness> {
 /// none named, or a new approval of the head since the last Safe Push leaves the rows as they were
 #[test]
 fn row_7_double_prime_safe_push_when_approved_for_the_groups_the_user_named() {
-  let air = || vec!["Air Plugin".to_string()];
+  let air = || vec!["Editor Core".to_string()];
   let missing = Fixture::branch().with(|it| {
-    it.readiness = Some(answered(missing_approvals("Air Plugin", Some(1))));
+    it.readiness = Some(answered(missing_approvals("Editor Core", Some(1))));
     it.auto_groups = air();
   });
   let step = missing.step();
@@ -1824,7 +1815,7 @@ fn row_7_double_prime_safe_push_when_approved_for_the_groups_the_user_named() {
       StepRow::SevenDoublePrime,
       StepKind::SafePushWhenApproved {
         number: None,
-        groups: vec!["Air Plugin".to_string()]
+        groups: vec!["Editor Core".to_string()]
       },
       None,
       false
@@ -1833,23 +1824,20 @@ fn row_7_double_prime_safe_push_when_approved_for_the_groups_the_user_named() {
   // another team's approval is the user's call: row 7
   assert_eq!(missing.clone().with(|it| it.auto_groups = Vec::new()).step().row, StepRow::Seven);
   assert_eq!(
-    missing
-      .with(|it| it.readiness = Some(answered(missing_approvals("IJPL Code Platform", Some(1)))))
-      .step()
-      .row,
+    missing.with(|it| it.readiness = Some(answered(missing_approvals("Code Insight", Some(1))))).step().row,
     StepRow::Seven
   );
   // the open pull request Patronus can't judge is marked
   let open = Fixture::branch().with(|it| {
     it.pull_request = Some((pull_request("auth", 7), Some(PullRequestBase::Target)));
-    it.readiness = Some(unjudged_requiring(&["Air Plugin"]));
+    it.readiness = Some(unjudged_requiring(&["Editor Core"]));
     it.auto_groups = air();
   });
   assert_eq!(
     open.step().kind,
     StepKind::SafePushWhenApproved {
       number: Some(7),
-      groups: vec!["Air Plugin".to_string()]
+      groups: vec!["Editor Core".to_string()]
     }
   );
   // approved since the last Safe Push: the Safe Push starts now
@@ -1861,7 +1849,7 @@ fn row_7_double_prime_safe_push_when_approved_for_the_groups_the_user_named() {
   assert_eq!(approved.step().row, StepRow::Eleven);
   // Patronus requires another group too: rows as before
   assert_ne!(
-    open.with(|it| it.readiness = Some(unjudged_requiring(&["Air Plugin", "IJPL Code Platform"]))).step().row,
+    open.with(|it| it.readiness = Some(unjudged_requiring(&["Editor Core", "Code Insight"]))).step().row,
     StepRow::SevenDoublePrime
   );
 }
@@ -1875,7 +1863,7 @@ fn row_10_double_prime_a_marked_pull_request_waits_for_a_new_approval_of_its_hea
   marked.armed = Some(domain_types::pull_request::ArmScope::Own);
   let armed = Fixture::branch().with(|it| {
     it.pull_request = Some((marked.clone(), Some(PullRequestBase::Target)));
-    it.readiness = Some(unjudged_requiring(&["Air Plugin"]));
+    it.readiness = Some(unjudged_requiring(&["Editor Core"]));
   });
   let step = armed.step();
   assert_eq!(
@@ -1884,7 +1872,7 @@ fn row_10_double_prime_a_marked_pull_request_waits_for_a_new_approval_of_its_hea
       StepRow::TenDoublePrime,
       StepKind::StartsWhenApproved {
         number: 7,
-        groups: vec!["Air Plugin".to_string()],
+        groups: vec!["Editor Core".to_string()],
         state: ArmWait::Waiting
       },
       None,
@@ -1924,7 +1912,7 @@ fn row_9_double_prime_a_review_bot_asks_for_a_person() {
   asked.bot_verdict = Some(verdict.clone());
   let fixture = Fixture::branch().with(|it| {
     it.pull_request = Some((asked.clone(), Some(PullRequestBase::Target)));
-    it.readiness = Some(unjudged_requiring(&["Air Plugin"]));
+    it.readiness = Some(unjudged_requiring(&["Editor Core"]));
   });
   let step = fixture.step();
   assert_eq!(
@@ -1935,7 +1923,7 @@ fn row_9_double_prime_a_review_bot_asks_for_a_person() {
         number: 7,
         by: "air-bot".to_string(),
         url: verdict.url,
-        groups: vec!["Air Plugin".to_string()],
+        groups: vec!["Editor Core".to_string()],
         armed: true
       },
       None,
@@ -1946,7 +1934,7 @@ fn row_9_double_prime_a_review_bot_asks_for_a_person() {
   let approved = fixture.clone().with(|it| it.readiness = Some(answered(ReviewReadiness::NotRequired)));
   assert_eq!(approved.step().row, StepRow::Eleven);
   // missing approvals of an evaluated answer: still the person the bot asks for
-  let missing = fixture.clone().with(|it| it.readiness = Some(answered(missing_approvals("Air Plugin", Some(1)))));
+  let missing = fixture.clone().with(|it| it.readiness = Some(answered(missing_approvals("Editor Core", Some(1)))));
   assert_eq!(missing.step().row, StepRow::NineDoublePrime);
   // changes requested: the fix is the user's
   let changes = fixture.with(changes_requested);

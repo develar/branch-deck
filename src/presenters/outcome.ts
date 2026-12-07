@@ -359,7 +359,7 @@ export function presentLandRefusal(error: ApiError, mode: PatronusPushMode, subj
 
 /**
  * "Always for" of the toast of a mark the user opted in for: the button that names `groups` in
- * `branchdeck.autoSafePushGroups` of the repository, and the toast once it did ("Always for Air Plugin")
+ * `branchdeck.autoSafePushGroups` of the repository, and the toast once it did ("Always for Editor Core")
  */
 export function presentAlwaysFor(groups: readonly string[], repository: string): { readonly label: string; readonly title: string; readonly description: string } {
   const names = joinNames(groups)

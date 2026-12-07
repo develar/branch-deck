@@ -34,7 +34,7 @@ fn a_failed_robot_says_why_and_which_local_commits_it_tested() {
     output["robot"],
     json!({
       "id": "finished", "name": "IJPL-1 fix the cache", "state": "failure", "mode": "safe_push", "commit": short_id(&tested),
-      "url": output["robot"]["url"], "running": false, "profile": {"id": "lsc", "name": "Large Scale Change"}, "target": "master",
+      "url": output["robot"]["url"], "running": false, "profile": {"id": "broad", "name": "Broad Change"}, "target": "master",
       "started_at": output["robot"]["started_at"], "finished_at": output["robot"]["finished_at"],
     })
   );

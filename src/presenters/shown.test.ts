@@ -23,8 +23,8 @@ describe("the words of a review after landing", () => {
       (
         [
           { kind: "loading" },
-          { kind: "loaded", value: { groups: ["Auth Team", "Design"], reviewers: ["AlexPl292"], withoutReviewer: ["Design"] } },
-          { kind: "loaded", value: { groups: ["Auth Team"], reviewers: ["AlexPl292"], withoutReviewer: [] } },
+          { kind: "loaded", value: { groups: ["Auth Team", "Design"], reviewers: ["sreyes"], withoutReviewer: ["Design"] } },
+          { kind: "loaded", value: { groups: ["Auth Team"], reviewers: ["sreyes"], withoutReviewer: [] } },
           { kind: "loaded", value: { groups: [], reviewers: [], withoutReviewer: [] } },
           { kind: "failed", message: "No Space token for the CodeOwners service" },
         ] satisfies ShowReviewersState[]

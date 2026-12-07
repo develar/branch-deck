@@ -445,7 +445,7 @@ reads (the grouping without a sync, the robots, on Space the landing needs and t
 
   ```json
   {"schema":2,…,"stale":false,"units":[{"name":"flow","branches":["flow","ui"],"commit_count":2,"node":"ui",
-    "kind":"your_step","checks":["Air Plugin Tests"]},{"name":"util","branches":["util"],…}],
+    "kind":"your_step","checks":["Editor Tests"]},{"name":"util","branches":["util"],…}],
    "edges":[{"from":"flow","needed":"util","kind":"build","state":"open","names":["controlUrl"],
     "files":["src/b/Use.kt"],"refusals":2,"refuses":["ui","flow"],"actions":[{"kind":"land_together",
     "command":"brd restack flow util"},{"kind":"land_first","command":"brd safe-push util"}]}],
@@ -531,7 +531,7 @@ Prints every commit ahead of the baseline, oldest first, which is the order they
 `areas` (`crates/commit-clustering/src/areas.rs`) say where a commit belongs without its file list:
 
 - The area of a path is its first `--depth` directories (3 by default), or all of them for a shorter path, and `.`
-  for a file at the top level: `plugins/air/shared/src/Foo.kt` is in `plugins/air/shared`.
+  for a file at the top level: `plugins/editor/shared/src/Foo.kt` is in `plugins/editor/shared`.
 - Per commit, at most three areas with the most added plus deleted lines. An area under 5 % of the commit's lines is
   left out, unless it is the first. An area of renames or binary files only has 0 lines, so it shows only when the
   commit has no other lines.
@@ -632,7 +632,7 @@ rewrite may come in between, and the sync then shows the newer HEAD. The plan is
   back to its issue branch or becomes unassigned.
 - A path `parent/leaf` stacks `leaf` on `parent` in the stack parents (`refs/branch-deck/stack-parents`), not in the
   subjects: a commit that needs a prefix gets the bare `(leaf)`, and a commit already in `leaf` by its issue key or
-  issue group keeps its subject. So stacking whole issue branches (`{"IJAI-3992/IJAI-4047": [ids]}`, or an empty list)
+  issue group keeps its subject. So stacking whole issue branches (`{"IJAI-9009/IJAI-9011": [ids]}`, or an empty list)
   rewrites nothing. A commit whose prefix declares another parent for a branch the plan stacks loses that level.
   `unstack` makes branches roots: their line goes, and so do the parent levels of their commits; a bare path never
   unstacks.
@@ -1644,8 +1644,8 @@ repository lock.
 ```json
 {"schema":2,…,"ok":false,"branches":[…],
  "fix":{"search":"complete","trials":3,"components":[{"steps":[{"kind":"move","commits":["e1b77cc1"],
-   "from":["IJAI-3852"],"to":"IJAI-4047","fixes":"IJAI-3852"}],
-   "plan":{"branches":{"IJAI-4047":["e1b77cc1"]},"unassign":[]},"fixed":["IJAI-3852"],"rewritten":1}]}}
+   "from":["IJAI-9004"],"to":"IJAI-9011","fixes":"IJAI-9004"}],
+   "plan":{"branches":{"IJAI-9011":["e1b77cc1"]},"unassign":[]},"fixed":["IJAI-9004"],"rewritten":1}]}}
 ```
 
 - Conflicts are light: the files only, without the contents and the analysis a conflict view needs.
@@ -2026,10 +2026,10 @@ nothing, a Dry Run and `--dry-run` included: `parked` (exit 4) right after the s
 
 ```json
 {"schema":2,…,"branch":"login","mode":"safe_push","target":"master","lands":["auth","login"],
- "profile":{"id":"lsc","name":"Large Scale Change","description":"All the tests"},
- "profiles":[{"id":"default","name":"Default"},{"id":"lsc","name":"Large Scale Change","description":"All the tests"}],
+ "profile":{"id":"broad","name":"Broad Change","description":"All the tests"},
+ "profiles":[{"id":"default","name":"Default"},{"id":"broad","name":"Broad Change","description":"All the tests"}],
  "review":{"required":false,"skipped":false,"counts_in":"space_merge_request",
-   "merge_request":{"key":"IJ-CR-7","url":"https://jetbrains.team/p/ij/reviews/7"},"groups":[]},
+   "merge_request":{"key":"PROJ-CR-7","url":"https://space.example.com/p/proj/reviews/7"},"groups":[]},
  "push_needed":true,"pushed":[{"name":"auth",…,"state":"new",…},{"name":"login",…,"state":"new",…}],
  "started_via":"api","robot":{"id":"r1","name":"Add login","state":"running","mode":"safe_push","commit":"1b2c3d4e",
    "url":"https://patronus.labs.jb.gg/robot/r1"}}
@@ -2094,9 +2094,11 @@ nothing, a Dry Run and `--dry-run` included: `parked` (exit 4) right after the s
   every missing group is one of `branchdeck.autoSafePushGroups` marks it the same way without the flag. Approved
   already, it starts now.
 
-  ```json
-  "target_check":{"result":"conflict","target_tip":"faebba53","fetched":true,
-    "message":"Nothing was pushed or started: Patronus can't rebase composer-kind onto origin/master: e90c2bf6 (Add the composer kind) conflicts in AgentPromptPalettePopup.kt, which origin/master changed after the base of composer-kind: 6fddca13 (Alice: IJAI-4233 Change the palette popup). `brd update` (the app's Update Project) brings the checked out branch onto origin/master and resolves the conflict locally; then run `brd safe-push composer-kind` again"}
+  ```json "target_check":{"result":"conflict","target_tip":"faebba53","fetched":true, "message":"Nothing was pushed or
+  started: Patronus can't rebase composer-kind onto origin/master: e90c2bf6 (Add the composer kind) conflicts in
+  AgentPromptPalettePopup.kt, which origin/master changed after the base of composer-kind: 6fddca13 (Alice: IJAI-9019
+  Change the palette popup). `brd update` (the app's Update Project) brings the checked out branch onto origin/master
+  and resolves the conflict locally; then run `brd safe-push composer-kind` again"}
   ```
 
 - `lands` is what the robot takes, root first, ending with the branch: the branches it is built on, then the branch
@@ -2271,9 +2273,9 @@ approvals of the code owners in that pull request, so one that asks no member of
 
 ```json
 {"schema":2,…,"branch":"auth","pull_request":{"number":7,"url":"https://github.com/acme/monorepo/pull/7"},
- "readiness":"missing","reviewers":[{"login":"ikorennoy","full_name":"Ilya Korennoy"}],
- "requested":[{"login":"ikorennoy","full_name":"Ilya Korennoy"}],
- "waiting_for":[{"login":"ikorennoy","full_name":"Ilya Korennoy"}]}
+ "readiness":"missing","reviewers":[{"login":"pshah","full_name":"Priya Shah"}],
+ "requested":[{"login":"pshah","full_name":"Priya Shah"}],
+ "waiting_for":[{"login":"pshah","full_name":"Priya Shah"}]}
 ```
 
 - Without `--reviewer` it asks Patronus as `brd safe-push` does (the pre-check with the pull request when it merges into
@@ -2342,13 +2344,13 @@ token and the repository on Space are needed as for `brd safe-push` (`not_logged
 ```json
 {"schema":2,…,"branch":"auth",
  "robot":{"id":"r1","name":"Add login","state":"failure","mode":"safe_push","commit":"1b2c3d4e",
-   "url":"https://patronus.labs.jb.gg/robot/r1","running":false,"profile":{"id":"lsc","name":"Large Scale Change"},
+   "url":"https://patronus.labs.jb.gg/robot/r1","running":false,"profile":{"id":"broad","name":"Broad Change"},
    "target":"master","started_at":1791970200,"finished_at":1791973800},
  "failure":{"kind":"checks","test_revision":"9f8e…","target_revision":"4a5b…",
    "checks":[{"name":"Fast Tests","build_configuration_id":"Fast_Tests","attempt":1,"attempt_limit":1,"build_id":"100",
      "build_url":"https://ci.example/build/100","failed_tests":3,"failed_builds":2,"failed_to_start":0}],
    "problems":[{"title":"Changes require review approval","subsystem":"OWNERSHIP_REVIEW_APPROVAL_CHECK"}],
-   "builds":[{"name":"Compile","project":"IntelliJ / Build","build_id":"300","build_url":"https://ci.example/build/300",
+   "builds":[{"name":"Compile","project":"Product / Build","build_id":"300","build_url":"https://ci.example/build/300",
      "problems":[{"kind":"TC_COMPILATION_ERROR","details":"Foo.kt:12: unresolved reference: bar"}],
      "log_tail":"…"}],
    "omitted":{"builds":0,"tests":0,"messages":0,"truncated":false}},

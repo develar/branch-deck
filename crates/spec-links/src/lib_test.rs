@@ -502,7 +502,7 @@ fn no_spec_lies_under_spec_and_no_file_names_one_by_its_old_path_a_fixture_of_an
     (old.clone(), String::new()),
     ("crates/a/src/lib.rs".to_string(), format!("//! Unapply ({old}).\n")),
     ("docs/design/a.md".to_string(), format!("x\n[unapply](../../{old}#undo)\n")),
-    ("src/fixture.test.ts".to_string(), "const path = \"plugins/air/spec/frame/window.spec.md\"\n".to_string()),
+    ("src/fixture.test.ts".to_string(), "const path = \"plugins/editor/spec/frame/window.spec.md\"\n".to_string()),
     ("CHANGELOG.md".to_string(), format!("{old}\n")),
     ("openspec/changes/archive/2026-11-09-a/proposal.md".to_string(), format!("{old}\n")),
     ("openspec/specs/branch/unapply/spec.md".to_string(), String::new()),

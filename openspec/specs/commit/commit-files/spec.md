@@ -896,11 +896,11 @@ A commit without files MUST say "No changed files" in the section.
 ### Requirement: Files section: The files are a tree grouped by directory
 
 The files MUST be a tree grouped by directory. A directory that holds nothing but one directory MUST be one row with
-the joined name (`plugins/air/backend/session`).
+the joined name (`plugins/editor/backend/session`).
 
 #### Scenario: A chain of directories with one subdirectory
 - **WHEN** a directory holds nothing but one directory, down a chain
-- **THEN** the chain is one row with the joined name (`plugins/air/backend/session`)
+- **THEN** the chain is one row with the joined name (`plugins/editor/backend/session`)
   [@test] src/lib/file-tree.test.ts (`merges a chain of directories with one subdirectory into one row`)
   [@test] tests/e2e/commit-files/commit-files.spec.ts (`should group the files by directory and expand the unchanged lines of a diff`)
 

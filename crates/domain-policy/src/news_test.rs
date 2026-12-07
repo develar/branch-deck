@@ -19,8 +19,8 @@ pub(crate) fn person(login: &str, full_name: &str) -> Person {
   }
 }
 
-pub(crate) fn ilya() -> Person {
-  person("ikorennoy", "Ilya Korennoy")
+pub(crate) fn priya() -> Person {
+  person("pshah", "Priya Shah")
 }
 
 pub(crate) fn waiting(groups: &[&str]) -> ReviewReadiness {
@@ -31,8 +31,8 @@ pub(crate) fn waiting(groups: &[&str]) -> ReviewReadiness {
         name: (*name).to_owned(),
         needed: Some(1),
         approved_by: Vec::new(),
-        requested: vec![ilya()],
-        suggested: vec![ilya()],
+        requested: vec![priya()],
+        suggested: vec![priya()],
         changes_requested_by: Vec::new(),
       })
       .collect(),
@@ -61,10 +61,10 @@ pub(crate) fn reviewer(login: &str, state: ReviewerState, requested: bool) -> Re
   }
 }
 
-/// The ask of `wsm-skip-wa-2` at `tip` from pull request #1078 with `reviewers`
+/// The ask of `fix-cache-warmup` at `tip` from pull request #1078 with `reviewers`
 pub(crate) fn ask(tip: &str, reviewers: Vec<Reviewer>) -> ReviewReadinessBranch {
   ReviewReadinessBranch {
-    branch_name: "wsm-skip-wa-2".to_owned(),
+    branch_name: "fix-cache-warmup".to_owned(),
     source: None,
     pull_request_head: None,
     tip: tip.to_owned(),
@@ -87,36 +87,36 @@ fn news(before: (&ReviewReadinessBranch, &ReviewReadiness), after: (&ReviewReadi
 #[test]
 fn tells_the_approvals_that_made_a_waiting_pull_request_ready_for_the_same_tip() {
   let (before, after) = (
-    ask("t1", vec![reviewer("ikorennoy", ReviewerState::Requested, true)]),
-    ask("t1", vec![reviewer("ikorennoy", ReviewerState::Approved, false)]),
+    ask("t1", vec![reviewer("pshah", ReviewerState::Requested, true)]),
+    ask("t1", vec![reviewer("pshah", ReviewerState::Approved, false)]),
   );
   assert_eq!(
-    news((&before, &waiting(&["IJPL Code Platform"])), (&after, &approved(&[("IJPL Code Platform", vec![ilya()])]))),
+    news((&before, &waiting(&["Code Insight"])), (&after, &approved(&[("Code Insight", vec![priya()])]))),
     Some(ApprovalNews {
       pull_request: 1078,
-      approvers: vec![ilya()],
-      groups: vec!["IJPL Code Platform".to_owned()],
+      approvers: vec![priya()],
+      groups: vec!["Code Insight".to_owned()],
     })
   );
   // no approval named once Patronus needs none: the code owners approved
   assert_eq!(
-    news((&before, &waiting(&["IJPL Code Platform"])), (&after, &ReviewReadiness::NotRequired)).map(|news| news.approvers),
+    news((&before, &waiting(&["Code Insight"])), (&after, &ReviewReadiness::NotRequired)).map(|news| news.approvers),
     Some(Vec::new())
   );
 }
 
 #[test]
 fn names_every_approver_of_the_groups_that_waited_each_once_a_group_approved_before_is_not_news() {
-  let anna = person("aivanova", "Anna Ivanova");
-  let (before, after) = (ask("t1", Vec::new()), ask("t1", vec![reviewer("aivanova", ReviewerState::Approved, false)]));
+  let mei = person("mchen", "Mei Chen");
+  let (before, after) = (ask("t1", Vec::new()), ask("t1", vec![reviewer("mchen", ReviewerState::Approved, false)]));
   let after_readiness = approved(&[
-    ("IJPL Code Platform", vec![ilya()]),
-    ("Air Platform", vec![anna.clone(), person("IKorennoy", "Ilya K.")]),
+    ("Code Insight", vec![priya()]),
+    ("Editor Platform", vec![mei.clone(), person("PShah", "Priya S.")]),
     ("Docs", vec![person("bob", "Bob")]),
   ]);
-  let told = news((&before, &waiting(&["IJPL Code Platform", "Air Platform"])), (&after, &after_readiness)).unwrap();
-  assert_eq!(told.approvers, vec![ilya(), anna]);
-  assert_eq!(told.groups, vec!["IJPL Code Platform".to_owned(), "Air Platform".to_owned()]);
+  let told = news((&before, &waiting(&["Code Insight", "Editor Platform"])), (&after, &after_readiness)).unwrap();
+  assert_eq!(told.approvers, vec![priya(), mei]);
+  assert_eq!(told.groups, vec!["Code Insight".to_owned(), "Editor Platform".to_owned()]);
 }
 
 #[test]
@@ -128,13 +128,13 @@ fn tells_the_approval_of_a_reviewer_github_waited_for_while_patronus_cannot_judg
     reason: UnavailableReadinessReason::Error,
     message: "Patronus answered 500".to_owned(),
   };
-  let junie = || reviewer("junie-jetbrains", ReviewerState::Approved, false);
-  let before = ask("t1", vec![junie(), reviewer("ikorennoy", ReviewerState::Requested, true)]);
-  let after = ask("t1", vec![junie(), reviewer("ikorennoy", ReviewerState::Approved, false)]);
+  let agent = || reviewer("review-agent", ReviewerState::Approved, false);
+  let before = ask("t1", vec![agent(), reviewer("pshah", ReviewerState::Requested, true)]);
+  let after = ask("t1", vec![agent(), reviewer("pshah", ReviewerState::Approved, false)]);
   let expected = Some(ApprovalNews {
     pull_request: 1078,
     approvers: vec![Person {
-      login: Some("ikorennoy".to_owned()),
+      login: Some("pshah".to_owned()),
       full_name: None,
     }],
     groups: Vec::new(),
@@ -143,15 +143,12 @@ fn tells_the_approval_of_a_reviewer_github_waited_for_while_patronus_cannot_judg
   assert_eq!(news((&before, &unavailable), (&after, &unknown)), expected);
   // still waiting for someone else, or nobody approved (the request was withdrawn): no news
   let alice = || reviewer("alice", ReviewerState::Requested, true);
-  let both = ask("t1", vec![reviewer("ikorennoy", ReviewerState::Requested, true), alice()]);
+  let both = ask("t1", vec![reviewer("pshah", ReviewerState::Requested, true), alice()]);
   assert_eq!(
-    news(
-      (&both, &unknown),
-      (&ask("t1", vec![reviewer("ikorennoy", ReviewerState::Approved, false), alice()]), &unknown)
-    ),
+    news((&both, &unknown), (&ask("t1", vec![reviewer("pshah", ReviewerState::Approved, false), alice()]), &unknown)),
     None
   );
-  assert_eq!(news((&before, &unknown), (&ask("t1", vec![junie()]), &unknown)), None);
+  assert_eq!(news((&before, &unknown), (&ask("t1", vec![agent()]), &unknown)), None);
   // a bot GitHub waits for is no reviewer of the news
   let bot = ask("t1", vec![reviewer("copilot-pull-request-reviewer[bot]", ReviewerState::Requested, true)]);
   assert_eq!(news((&bot, &unknown), (&ask("t1", Vec::new()), &unknown)), None);
@@ -159,10 +156,10 @@ fn tells_the_approval_of_a_reviewer_github_waited_for_while_patronus_cannot_judg
 
 #[test]
 fn is_no_news_for_another_tip_a_start_through_the_api_the_same_reviews_or_a_readiness_still_missing() {
-  let missing = waiting(&["IJPL Code Platform"]);
-  let ready = approved(&[("IJPL Code Platform", vec![ilya()])]);
+  let missing = waiting(&["Code Insight"]);
+  let ready = approved(&[("Code Insight", vec![priya()])]);
   let before = ask("t1", Vec::new());
-  let reviewed = ask("t1", vec![reviewer("ikorennoy", ReviewerState::Approved, false)]);
+  let reviewed = ask("t1", vec![reviewer("pshah", ReviewerState::Approved, false)]);
   // a new commit of the user, not a review
   assert_eq!(news((&before, &missing), (&ask("t2", reviewed.reviewers.clone()), &ready)), None);
   let rest = |reviewers| ReviewReadinessBranch {

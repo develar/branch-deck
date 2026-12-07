@@ -19,7 +19,7 @@ const EDGE: LandingEdge = {
   kind: "build",
   state: { kind: "waits", robot: { branch: "acp-load-replay", robotId: "r1", wholeStack: false } },
   names: ["Effect", "Input", "ReplayRecord", "StepError", "step"],
-  files: ["plugins/air/acp_load_replay.rs"],
+  files: ["plugins/editor/acp_load_replay.rs"],
   refusals: 15,
   refuses: ["air-home-watch", "hosted-exit", "claude-folds"],
   fix: null,
@@ -55,20 +55,20 @@ describe("the words of the landing plan", () => {
     expect(formatTogetherPrice(PRICE, true)).toBe("1 robot instead of 2, the whole stack · same 7 checks · a failure holds both")
     const wide = describeTogetherPrice({
       ...PRICE,
-      checks: { kind: "added", count: 9, added: ["AI Assistant Tests", "Air Tests", "Fleet Tests"] },
+      checks: { kind: "added", count: 9, added: ["Assistant Tests", "Editor Tests", "Desktop Tests"] },
       approvalsIn: 12,
-      ownersAdded: ["IJPL Code Platform", "Air"],
+      ownersAdded: ["Code Insight", "Air"],
       githubStack: [12, 13],
     })
     expect(wide.map(risk => risk.text)).toEqual([
       "1 robot instead of 2",
-      "+ AI Assistant Tests +2",
+      "+ Assistant Tests +2",
       "a failure holds both",
       "approvals count in #12",
-      "asks IJPL Code Platform +1 too",
+      "asks Code Insight +1 too",
       "#12 and #13 become one GitHub stack",
     ])
-    expect(wide[1]!.title).toBe("9 checks together; only one of them starts AI Assistant Tests, Air Tests and Fleet Tests")
+    expect(wide[1]!.title).toBe("9 checks together; only one of them starts Assistant Tests, Editor Tests and Desktop Tests")
     const unknown = describeTogetherPrice({ ...PRICE, checks: { kind: "unknown", reason: "no .patronus/config.yaml in master" } })
     expect(unknown[1]).toEqual({ text: "checks unknown", title: "no .patronus/config.yaml in master" })
   })

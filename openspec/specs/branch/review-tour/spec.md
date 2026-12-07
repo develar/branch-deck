@@ -88,7 +88,7 @@ and the rounds: [Change Review](../../../../docs/design/change-review.md).
 ## Concepts
 
 **Groups of a Step.** A large step is read as its parts, not as a list of files: a commit of 125 files across four modules (idea-1
-IJAI-5083) listed them by name and opened on a generated list.
+IJAI-9025) listed them by name and opened on a generated list.
 
 **Tests That Reach It.** The question a step answers is which tests of the change prove it, not which tests of the repository its code is
 reachable from: that is the impact of the change, `brd impact`'s.
@@ -267,7 +267,7 @@ the contents, the opening and the bar write it alike: the prefix dimmed in the c
 
 #### Scenario: A subject that starts with several keys
 - **WHEN** the subject starts with several keys, the key of the brief among them
-- **THEN** that key goes, the others kept: `IJAI-1184 IJAI-5640 Air records…` is `IJAI-1184 Air records…`
+- **THEN** that key goes, the others kept: `IJAI-9001 IJAI-9027 Air records…` is `IJAI-9001 Air records…`
   [@test] crates/review-plan/src/steps_test.rs (`a_commit_is_titled_by_its_subject_without_the_issue_key_of_the_brief_in_the_case_of_its_author`)
 
 #### Scenario: A subject with a conventional prefix
@@ -1071,7 +1071,7 @@ subject that starts with a key names, named by half of them at least; the first 
 several are.
 
 #### Scenario: Subjects that start with keys
-- **WHEN** the subjects of the commits start with issue keys (`IJAI-1184 IJAI-5640 Air records…` names both)
+- **WHEN** the subjects of the commits start with issue keys (`IJAI-9001 IJAI-9027 Air records…` names both)
 - **THEN** `issue` is the key every subject that starts with a key names, named by half of them at least
 - **AND** the first such key of the first subject when several are
   [@test] crates/review-plan/src/steps_test.rs (`the_issue_is_one_key_half_the_commits_name_and_none_contradicts`)
@@ -1140,8 +1140,8 @@ test links.
 #### Scenario: A test link of an IntelliJ spec
 - **WHEN** a changed rule of an IntelliJ `*.spec.md` adds a test link to `../../src/AgentsPageTest.kt`, its own line
   or a bullet, the path after the marker or in brackets
-- **THEN** its `provenBy` names the file from the spec's directory, `plugins/air/src/AgentsPageTest.kt` of
-  `plugins/air/spec/actions/agents-page.spec.md`, never the path with its `../` cut
+- **THEN** its `provenBy` names the file from the spec's directory, `plugins/editor/src/AgentsPageTest.kt` of
+  `plugins/editor/spec/actions/agents-page.spec.md`, never the path with its `../` cut
   [@test] crates/review-plan/src/steps_test.rs (`a_test_line_names_its_file_by_the_rule_of_its_format`)
 
 #### Scenario: A scenario of OpenSpec
@@ -3191,8 +3191,8 @@ A commit shown alone MUST be told by its own plan, so its marks show its own sto
                {"start": 1, "end": 3, "kind": "section", "tone": "verification", "folded": true, "told": {"kind": "commit"},
                 "titled": false}]}]},
 "brief": {
-  "issue": "IJAI-4673",
-  "contract": [{"kind": "spec", "unit": "other:plugins/air/spec/frame/agent-sessions-window.spec.md", "path": "…",
+  "issue": "IJAI-9022",
+  "contract": [{"kind": "spec", "unit": "other:plugins/editor/spec/frame/agent-sessions-window.spec.md", "path": "…",
                 "block": 0, "heading": "Startup and persistence", "newSpec": null, "deleted": false,
                 "added": ["The window keeps its stored tool window layout across a restart. …"], "removed": [],
                 "provenBy": ["tests/integration/flow-profiles/resources/flow-profiles/agent-sessions-window-restart.json"]}]}
@@ -3226,9 +3226,9 @@ A commit shown alone MUST be told by its own plan, so its marks show its own sto
   concerns and a rest of 201 stops were no shorter a list than its 30 steps of commits, and lost their bodies. There
   is no cap.
 - The steps of the message (`brd review-plan` schema 15, a debug build, 2026-11-02): of 31 commits of `develar` in
-  idea-1 with a body of 40 words or more and 3 changed files or more, and IJAI-5582 (`terminal-split-url`), 10 are
+  idea-1 with a body of 40 words or more and 3 changed files or more, and IJAI-9026 (`terminal-split-url`), 10 are
   told by their parts, their 68 concerns now 48 steps; of the last 15 commits of this repository, 6, 45 concerns now 36
-  steps. Every block stays in one stop. On IJAI-5582 the 12 concerns, the core under the token `TerminalOffset` and 7
+  steps. Every block stays in one stop. On IJAI-9026 the 12 concerns, the core under the token `TerminalOffset` and 7
   of them tests and their helpers, became the marker, the way of the markers, the joiner with its Look closely, the
   batches of the frontend and the tests, each titled by its paragraph, then the DTO field no paragraph names and the
   rest. A body that lists its changes as one list stays on the concerns: the list is one part.

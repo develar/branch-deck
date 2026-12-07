@@ -151,7 +151,7 @@
     "given": {
       "pullRequest": {},
       "profile": {
-        "chosen": "lsc"
+        "chosen": "broad"
       }
     },
     "expect": {
@@ -227,7 +227,7 @@
         "on": "older"
       },
       "profile": {
-        "lastRobot": "lsc"
+        "lastRobot": "broad"
       }
     },
     "expect": {
@@ -237,7 +237,7 @@
       },
       "land": {
         "confirmations": ["nonDefaultProfile"],
-        "start": "api:lsc",
+        "start": "api:broad",
         "pushes": ["auth"]
       }
     }
@@ -253,7 +253,7 @@
         "on": "older"
       },
       "profile": {
-        "lastRobot": "lsc",
+        "lastRobot": "broad",
         "skipsReview": true
       }
     },
@@ -264,7 +264,7 @@
       },
       "land": {
         "confirmations": ["nonDefaultProfile"],
-        "start": "api:lsc",
+        "start": "api:broad",
         "pushes": ["auth"]
       }
     }
@@ -276,7 +276,7 @@
     "spec": ["openspec/specs/branch/patronus/spec.md#starting-a-safe-push-or-a-dry-run", "openspec/specs/cli/agent-cli/spec.md#brd-safe-push"],
     "given": {
       "profile": {
-        "chosen": "lsc"
+        "chosen": "broad"
       }
     },
     "expect": {
@@ -286,7 +286,7 @@
       },
       "land": {
         "confirmations": ["nonDefaultProfile"],
-        "start": "api:lsc",
+        "start": "api:broad",
         "pushes": ["auth"]
       }
     }
@@ -303,7 +303,7 @@
       },
       "profile": {
         "chosen": "none",
-        "lastRobot": "lsc"
+        "lastRobot": "broad"
       }
     },
     "expect": {
@@ -417,7 +417,7 @@
       "readiness": "missing",
       "flags": ["withoutApprovals"],
       "profile": {
-        "chosen": "lsc"
+        "chosen": "broad"
       }
     },
     "expect": {
@@ -428,7 +428,7 @@
       },
       "land": {
         "confirmations": ["nonDefaultProfile", "withoutApprovals"],
-        "start": "api:lsc",
+        "start": "api:broad",
         "pushes": ["auth"]
       }
     }
@@ -449,7 +449,7 @@
         "on": "older"
       },
       "profile": {
-        "lastRobot": "lsc",
+        "lastRobot": "broad",
         "skipsReview": true
       }
     },
@@ -461,7 +461,7 @@
       },
       "land": {
         "confirmations": ["nonDefaultProfile"],
-        "start": "api:lsc",
+        "start": "api:broad",
         "pushes": ["auth"]
       }
     }
@@ -563,7 +563,7 @@
       "rules": "dismiss",
       "pullRequest": {
         "base": "release/1",
-        "approvers": ["ikorennoy"]
+        "approvers": ["pshah"]
       }
     },
     "expect": {
@@ -588,7 +588,7 @@
       "remote": "unpushed",
       "rules": "dismiss",
       "pullRequest": {
-        "approvers": ["ikorennoy"]
+        "approvers": ["pshah"]
       }
     },
     "expect": {
@@ -611,7 +611,7 @@
     "given": {
       "readiness": "approved",
       "pullRequest": {
-        "approvers": ["ikorennoy"]
+        "approvers": ["pshah"]
       },
       "remote": "unpushed",
       "rules": "unknown",

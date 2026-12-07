@@ -69,7 +69,7 @@ fn a_fixture_pull_request_reads_back_through_the_real_parser() {
     reviewers: vec![
       reviewer("alice", ReviewerState::Approved, true),
       reviewer("bob", ReviewerState::ChangesRequested, false),
-      reviewer("ij-platform", ReviewerState::Requested, true),
+      reviewer("platform-team", ReviewerState::Requested, true),
     ],
     ..pull_request("auth", 7)
   };
@@ -92,7 +92,7 @@ fn a_fixture_pull_request_reads_back_through_the_real_parser() {
   assert_eq!(fixture_pulls(&result, "acme", "user-name").unwrap().len(), 3);
 
   let requested_first = PullRequest {
-    reviewers: vec![reviewer("ij-platform", ReviewerState::Requested, true), reviewer("alice", ReviewerState::Approved, false)],
+    reviewers: vec![reviewer("platform-team", ReviewerState::Requested, true), reviewer("alice", ReviewerState::Approved, false)],
     ..approved.clone()
   };
   let another_author = PullRequest {

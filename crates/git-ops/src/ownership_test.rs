@@ -57,7 +57,7 @@ fn patterns_match_as_jgit_fast_ignore_rule_with_path_match_false() {
 #[test]
 fn the_last_match_wins_by_depth_then_file_then_order() {
   let rules = OwnershipRules::from_files([
-    ("plugins/air/OWNERSHIP", "owner 'Air Plugin'\n\n/release/\nowner 'Air Plugin Release Team'\n"),
+    ("plugins/editor/OWNERSHIP", "owner 'Editor Core'\n\n/release/\nowner 'Editor Release Team'\n"),
     ("OWNERSHIP", "# root\nowner 'Monorepo'\n/plugins/**\nowner 'Plugins'\n"),
     ("plugins/OWNERSHIP", "/*/build.gradle\nowner 'Build'\n"),
   ]);
@@ -65,15 +65,15 @@ fn the_last_match_wins_by_depth_then_file_then_order() {
   assert_eq!(owner(&rules, "plugins/x/A.kt").as_deref(), Some("Plugins"));
   assert_eq!(owner(&rules, "plugins/x/build.gradle").as_deref(), Some("Build"));
   // the deeper file wins over the shallower one, whatever their rules
-  assert_eq!(owner(&rules, "plugins/air/build.gradle").as_deref(), Some("Air Plugin"));
-  assert_eq!(owner(&rules, "plugins/air/release/notes.md").as_deref(), Some("Air Plugin Release Team"));
+  assert_eq!(owner(&rules, "plugins/editor/build.gradle").as_deref(), Some("Editor Core"));
+  assert_eq!(owner(&rules, "plugins/editor/release/notes.md").as_deref(), Some("Editor Release Team"));
   assert_eq!(
-    rules.owner_of("plugins/air/release/notes.md"),
+    rules.owner_of("plugins/editor/release/notes.md"),
     Some(FileOwner {
-      path: "plugins/air/release/notes.md".to_string(),
-      owner: "Air Plugin Release Team".to_string(),
-      rule: "plugins/air/release/".to_string(),
-      source_file: "plugins/air/OWNERSHIP".to_string(),
+      path: "plugins/editor/release/notes.md".to_string(),
+      owner: "Editor Release Team".to_string(),
+      rule: "plugins/editor/release/".to_string(),
+      source_file: "plugins/editor/OWNERSHIP".to_string(),
     })
   );
 }
@@ -107,20 +107,20 @@ fn reads_the_ownership_files_of_the_ancestor_directories_of_a_tree() {
     "Owners",
     &[
       ("OWNERSHIP", "owner 'Root'\n"),
-      ("plugins/air/OWNERSHIP", "owner 'Air Plugin'\n"),
-      ("plugins/air/src/A.kt", "a\n"),
+      ("plugins/editor/OWNERSHIP", "owner 'Editor Core'\n"),
+      ("plugins/editor/src/A.kt", "a\n"),
       ("build/OWNERSHIP", "/scripts/\nowner 'Build Scripts'\n"),
       ("other/OWNERSHIP", "owner 'Never Read'\n"),
     ],
   );
-  let paths = ["plugins/air/src/A.kt", "plugins/air/new file.kt", "build/scripts/x.kts", "README.md"].map(str::to_string);
+  let paths = ["plugins/editor/src/A.kt", "plugins/editor/new file.kt", "build/scripts/x.kts", "README.md"].map(str::to_string);
   let owners = read_file_owners(repo.git_executor(), repo.path().to_str().unwrap(), "HEAD", &paths).unwrap();
   let owners: Vec<(&str, &str)> = owners.iter().map(|owner| (owner.path.as_str(), owner.owner.as_str())).collect();
   assert_eq!(
     owners,
     vec![
-      ("plugins/air/src/A.kt", "Air Plugin"),
-      ("plugins/air/new file.kt", "Air Plugin"),
+      ("plugins/editor/src/A.kt", "Editor Core"),
+      ("plugins/editor/new file.kt", "Editor Core"),
       ("build/scripts/x.kts", "Build Scripts"),
       ("README.md", "Root"),
     ]

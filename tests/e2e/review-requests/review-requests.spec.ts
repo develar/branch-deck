@@ -1846,7 +1846,7 @@ async function openPlanChanges(page: Page, setupRepo: SetupRepo, syncAndWaitForB
 const MEDIA_FIRST_FILE = "plugins/player/view.gui.media/src/com/example/player/media/MediaPlaybackFlag.kt"
 
 /** The directory of the files whose directory gives way in the rail */
-const LONG_DIRECTORY = "plugins/air/frontend/session/view.gui.media/src/com/intellij/air"
+const LONG_DIRECTORY = "plugins/editor/frontend/session/view.gui.media/src/com/intellij/air"
 
 /** The box of an element that has one */
 async function box(locator: Locator): Promise<{ x: number; y: number; width: number; height: number }> {

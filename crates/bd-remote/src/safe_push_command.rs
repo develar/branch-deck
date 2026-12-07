@@ -2495,7 +2495,7 @@ fn created_pull_request(args: &SafePushArgs, created: CreatedPullRequest) -> Pul
   }
 }
 
-/// "Air Plugin Release Team (requested: Ilya Korennoy)", else "(suggested: Alice)", as the Safe Push popover names a group
+/// "Editor Release Team (requested: Priya Shah)", else "(suggested: Alice)", as the Safe Push popover names a group
 fn format_missing_group(group: &MissingReviewGroup) -> String {
   let (label, people) = if group.requested.is_empty() {
     ("suggested", &group.suggested)

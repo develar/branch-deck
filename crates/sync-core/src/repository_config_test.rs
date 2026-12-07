@@ -322,10 +322,10 @@ fn the_groups_whose_approval_starts_a_safe_push_are_one_line_and_the_snapshot_re
   let _hermetic = HermeticGit::new();
   let test_repo = TestRepo::new();
   let (git, path) = (test_repo.git_executor(), test_repo.path_str());
-  let config = set_repository_config(git, path, &RepositoryConfigChange::AutoSafePushGroups(Some(" Air Plugin ,, Air Release ".to_string()))).unwrap();
-  assert_eq!(config.auto_safe_push_groups.value.as_deref(), Some("Air Plugin, Air Release"));
+  let config = set_repository_config(git, path, &RepositoryConfigChange::AutoSafePushGroups(Some(" Editor Core ,, Editor Release ".to_string()))).unwrap();
+  assert_eq!(config.auto_safe_push_groups.value.as_deref(), Some("Editor Core, Editor Release"));
   let snapshot = crate::config_snapshot::ConfigSnapshot::read(git, path).unwrap();
-  assert_eq!(snapshot.auto_safe_push_groups(), ["Air Plugin", "Air Release"]);
+  assert_eq!(snapshot.auto_safe_push_groups(), ["Editor Core", "Editor Release"]);
   let config = set_repository_config(git, path, &RepositoryConfigChange::AutoSafePushGroups(Some(" , ".to_string()))).unwrap();
   assert_eq!(config.auto_safe_push_groups.value, None);
   assert_eq!(crate::config_snapshot::ConfigSnapshot::read(git, path).unwrap().auto_safe_push_groups(), [] as [String; 0]);
@@ -409,7 +409,7 @@ fn the_default_route_follows_the_host_of_origin_in_the_one_read_of_its_push_url(
   // the config, the push URL of origin, which names the GitHub repository too, and the Space settings that may name it
   // as their mirror
   assert_eq!(processes(&git), [("cat-file".to_string(), 1), ("config".to_string(), 1), ("remote".to_string(), 1)]);
-  test_repo.git(&["remote", "set-url", "origin", "ssh://git@git.jetbrains.team/ij/app.git"]);
+  test_repo.git(&["remote", "set-url", "origin", "ssh://git@git.jetbrains.team/proj/app.git"]);
   let patronus = LandingDefault {
     route: LandingSetting::Patronus,
     patronus_default: true,

@@ -18,8 +18,8 @@ function rule(reason: Reason): StepBlocker {
 }
 
 const OWN: StepBlocker = { code: "step" }
-const MISSING = [missingGroup("IJPL Code Platform")]
-const ASKED = [missingGroup("IJPL Code Platform", ["Ilya Korennoy"])]
+const MISSING = [missingGroup("Code Insight")]
+const ASKED = [missingGroup("Code Insight", ["Priya Shah"])]
 
 describe("the words of the next step", () => {
   it("row 0: words the fact a step waits for and a read that failed, with what helps: a login to copy, a refresh, a restart disabled", () => {
@@ -327,11 +327,11 @@ describe("the words of the next step", () => {
     expect(create).toMatchObject({
       kind: "createPullRequest",
       tone: "default",
-      safePushBlocker: "Code owners must approve in a pull request: IJPL Code Platform",
+      safePushBlocker: "Code owners must approve in a pull request: Code Insight",
       withoutReview: { blocker: null },
     })
-    expect(create.item).toMatchObject({ id: "create-pull-request", description: "Code owners must approve in a pull request: IJPL Code Platform" })
-    expect(create.notice).toEqual({ title: "Safe Push of auth needs a pull request", description: "Code owners must approve in it: IJPL Code Platform" })
+    expect(create.item).toMatchObject({ id: "create-pull-request", description: "Code owners must approve in a pull request: Code Insight" })
+    expect(create.notice).toEqual({ title: "Safe Push of auth needs a pull request", description: "Code owners must approve in it: Code Insight" })
     const unknown = presentNextStep(testStep({ kind: "createPullRequest", groups: MISSING, stack: null, repository: false }, { safePush: OWN }), testContext())
     expect(unknown.item).toMatchObject({ disabled: true, description: "The GitHub repository of the branches is unknown" })
     const calls: string[] = []
@@ -342,41 +342,41 @@ describe("the words of the next step", () => {
     expect(inStack).toMatchObject({ tone: "quiet" })
     expect(inStack.item).toMatchObject({ id: "open-stack-pull-request", label: "In #12" })
     expect(inStack.item?.description).toBe(
-      "Code owners must approve in a pull request: IJPL Code Platform\nApprovals in #12, the pull request of the whole air stack, count for its Safe Push only\nOpen Pull Request #12",
+      "Code owners must approve in a pull request: Code Insight\nApprovals in #12, the pull request of the whole air stack, count for its Safe Push only\nOpen Pull Request #12",
     )
     inStack.item!.onSelect(FROM_MENU)
     expect(calls).toEqual(["openStackPullRequest air"])
   })
 
   it("rows 8 to 10: changes requested, Request Review…, the wait naming the people asked", () => {
-    const ilya = { login: "ikorennoy", fullName: "Ilya Korennoy" }
+    const priya = { login: "pshah", fullName: "Priya Shah" }
     const changes = presentNextStep(
-      testStep({ kind: "changesRequested", number: 1078, groups: [missingGroup("IJPL Code Platform", [], { changesRequestedBy: [ilya] })] }, { safePush: OWN }),
+      testStep({ kind: "changesRequested", number: 1078, groups: [missingGroup("Code Insight", [], { changesRequestedBy: [priya] })] }, { safePush: OWN }),
       testContext(),
     )
-    expect(changes).toMatchObject({ kind: "changesRequested", tone: "destructive", safePushBlocker: "Ilya Korennoy requested changes on #1078" })
-    expect(changes.notice).toEqual({ title: "Safe Push of auth waits for changes", description: "Ilya Korennoy requested changes on #1078" })
+    expect(changes).toMatchObject({ kind: "changesRequested", tone: "destructive", safePushBlocker: "Priya Shah requested changes on #1078" })
+    expect(changes.notice).toEqual({ title: "Safe Push of auth waits for changes", description: "Priya Shah requested changes on #1078" })
     const request = { id: "request-review", label: "Request Review…", description: "Ask for a review of #1078", onSelect: () => {} }
     const review = presentNextStep(
       testStep({ kind: "requestReview", number: 1078, groups: MISSING, noEligible: false }, { safePush: OWN }),
       testContext({ actions: testActions([], { requestReview: request }) }),
     )
-    expect(review.safePushBlocker).toBe("Waits for the approval of IJPL Code Platform: nobody of it is requested on #1078")
-    expect(review.item?.description).toBe("Waits for the approval of IJPL Code Platform: nobody of it is requested on #1078. Ask for a review of #1078")
-    expect(review.notice).toEqual({ title: "Safe Push of auth waits for a review request", description: "IJPL Code Platform · nobody is requested on #1078" })
+    expect(review.safePushBlocker).toBe("Waits for the approval of Code Insight: nobody of it is requested on #1078")
+    expect(review.item?.description).toBe("Waits for the approval of Code Insight: nobody of it is requested on #1078. Ask for a review of #1078")
+    expect(review.notice).toEqual({ title: "Safe Push of auth waits for a review request", description: "Code Insight · nobody is requested on #1078" })
     const nobody = presentNextStep(
       testStep({ kind: "requestReview", number: 1078, groups: MISSING, noEligible: true }, { safePush: OWN }),
       testContext({ actions: testActions([], { requestReview: request }) }),
     )
-    expect(nobody.item).toMatchObject({ disabled: true, description: "Nobody of IJPL Code Platform can approve these changes" })
+    expect(nobody.item).toMatchObject({ disabled: true, description: "Nobody of Code Insight can approve these changes" })
     const awaiting = presentNextStep(testStep({ kind: "awaiting", number: 1078, groups: ASKED }, { safePush: OWN }), testContext())
-    expect(awaiting).toMatchObject({ kind: "awaiting", tone: "quiet", safePushBlocker: "Waits for the approval of IJPL Code Platform: Ilya Korennoy is requested on #1078" })
+    expect(awaiting).toMatchObject({ kind: "awaiting", tone: "quiet", safePushBlocker: "Waits for the approval of Code Insight: Priya Shah is requested on #1078" })
     expect(awaiting.item).toMatchObject({
-      label: "Awaiting Ilya Korennoy",
+      label: "Awaiting Priya Shah",
       compactLabel: "Awaiting Review",
-      description: "Awaiting Ilya Korennoy · IJPL Code Platform\nOpen Pull Request #1078",
+      description: "Awaiting Priya Shah · Code Insight\nOpen Pull Request #1078",
     })
-    expect(awaiting.notice).toEqual({ title: "Safe Push of auth waits for Ilya Korennoy", description: "IJPL Code Platform · requested on #1078" })
+    expect(awaiting.notice).toEqual({ title: "Safe Push of auth waits for Priya Shah", description: "Code Insight · requested on #1078" })
   })
 
   it("a wait is a state: the words its status says, in sentence case, the hover of its step, and the pull request it opens; a step of an action has none", () => {
@@ -385,21 +385,19 @@ describe("the words of the next step", () => {
     const wait = (kind: Parameters<typeof testStep>[0]) => presentNextStep(testStep(kind, { safePush: OWN, wait: true }), context).wait
     expect(wait({ kind: "awaiting", number: 1078, groups: ASKED })).toMatchObject({
       label: "Awaiting review",
-      description: "Awaiting Ilya Korennoy · IJPL Code Platform\nOpen Pull Request #1078",
+      description: "Awaiting Priya Shah · Code Insight\nOpen Pull Request #1078",
       tone: "quiet",
     })
-    expect(wait({ kind: "awaiting", number: 1078, groups: [missingGroup("IJPL Code Platform", ["Ilya Korennoy"]), missingGroup("Air", ["Alice"])] })?.label).toBe(
-      "Awaiting 2 reviews",
-    )
-    const ilya = { login: "ikorennoy", fullName: "Ilya Korennoy" }
-    expect(wait({ kind: "changesRequested", number: 1078, groups: [missingGroup("IJPL Code Platform", [], { changesRequestedBy: [ilya] })] })).toMatchObject({
+    expect(wait({ kind: "awaiting", number: 1078, groups: [missingGroup("Code Insight", ["Priya Shah"]), missingGroup("Air", ["Alice"])] })?.label).toBe("Awaiting 2 reviews")
+    const priya = { login: "pshah", fullName: "Priya Shah" }
+    expect(wait({ kind: "changesRequested", number: 1078, groups: [missingGroup("Code Insight", [], { changesRequestedBy: [priya] })] })).toMatchObject({
       label: "Changes requested",
       tone: "destructive",
     })
     expect(wait({ kind: "draft", number: 7 })?.label).toBe("Draft")
     expect(wait({ kind: "otherBase", number: 7, base: "release-253" })?.label).toBe("Into release-253")
     expect(wait({ kind: "autoMerging", number: 7, method: "squash" })?.label).toBe("Merges when checks pass")
-    expect(wait({ kind: "awaitingUnjudged", number: 7, reviewers: ["ikorennoy"] })?.label).toBe("Awaiting review")
+    expect(wait({ kind: "awaitingUnjudged", number: 7, reviewers: ["pshah"] })?.label).toBe("Awaiting review")
     // a click opens the pull request it waits in
     wait({ kind: "draft", number: 7 })?.open(FROM_MENU)
     expect(calls).toEqual(["openPullRequest"])
@@ -408,27 +406,27 @@ describe("the words of the next step", () => {
   })
 
   it("rows 8′ and 10′: the wait GitHub tells while Patronus can't judge, the Safe Push enabled", () => {
-    const waits = presentNextStep(testStep({ kind: "awaitingUnjudged", number: 1078, reviewers: ["ikorennoy"] }), testContext())
+    const waits = presentNextStep(testStep({ kind: "awaitingUnjudged", number: 1078, reviewers: ["pshah"] }), testContext())
     expect(waits).toMatchObject({ kind: "awaiting", tone: "quiet", safePushBlocker: null })
-    expect(waits.item?.description).toBe("Waits for ikorennoy on #1078 · Patronus can't tell yet whether the approvals there count: the start checks them\nOpen Pull Request #1078")
+    expect(waits.item?.description).toBe("Waits for pshah on #1078 · Patronus can't tell yet whether the approvals there count: the start checks them\nOpen Pull Request #1078")
     expect(presentNextStep(testStep({ kind: "awaitingUnjudged", number: 1078, reviewers: ["a", "b"] }), testContext()).item?.label).toBe("Awaiting 2 Reviews")
-    const changes = presentNextStep(testStep({ kind: "changesRequestedUnjudged", number: 1078, by: ["ikorennoy"] }), testContext())
+    const changes = presentNextStep(testStep({ kind: "changesRequestedUnjudged", number: 1078, by: ["pshah"] }), testContext())
     expect(changes).toMatchObject({ kind: "changesRequested", tone: "destructive", safePushBlocker: null })
   })
 
   it("row 7″: Safe Push opens or marks the pull request and starts once the groups the user named approve; 10″ is the wait for it", () => {
-    const opens = presentNextStep(testStep({ kind: "safePushWhenApproved", number: null, groups: ["Air Plugin"] }), testContext())
+    const opens = presentNextStep(testStep({ kind: "safePushWhenApproved", number: null, groups: ["Editor Core"] }), testContext())
     expect(opens.item).toMatchObject({
       id: "safe-push",
       label: "Safe Push",
       disabled: false,
-      description: "Opens a pull request: the Safe Push starts by itself once Air Plugin approves",
+      description: "Opens a pull request: the Safe Push starts by itself once Editor Core approves",
     })
-    const marks = presentNextStep(testStep({ kind: "safePushWhenApproved", number: 7, groups: ["Air Plugin", "Air Release"] }), testContext())
-    expect(marks.item?.description).toBe("Marks #7: the Safe Push starts by itself once Air Plugin and Air Release approve")
-    const waits = presentNextStep(testStep({ kind: "startsWhenApproved", number: 7, groups: ["Air Plugin"], state: "waiting" }, { wait: true }), testContext())
+    const marks = presentNextStep(testStep({ kind: "safePushWhenApproved", number: 7, groups: ["Editor Core", "Editor Release"] }), testContext())
+    expect(marks.item?.description).toBe("Marks #7: the Safe Push starts by itself once Editor Core and Editor Release approve")
+    const waits = presentNextStep(testStep({ kind: "startsWhenApproved", number: 7, groups: ["Editor Core"], state: "waiting" }, { wait: true }), testContext())
     expect(waits).toMatchObject({ kind: "awaiting", tone: "quiet", safePushBlocker: null })
-    expect(waits.wait?.label).toBe("Starts once Air Plugin approves")
+    expect(waits.wait?.label).toBe("Starts once Editor Core approves")
     const starting = presentNextStep(testStep({ kind: "startsWhenApproved", number: 7, groups: [], state: "starting" }, { wait: true }), testContext())
     expect(starting.wait?.label).toBe("Starting Safe Push")
     // approved without the newest commits: their push, the user's move
@@ -442,11 +440,11 @@ describe("the words of the next step", () => {
 
   it("row 9″: Request Review… names the review bot that asks for a person, and that the mark still starts the Safe Push", () => {
     const asked = presentNextStep(
-      testStep({ kind: "personAsked", number: 7, by: "intellij-air-bot", url: "https://github.com/acme/monorepo/pull/7#c1", groups: ["Air Plugin"], armed: true }),
+      testStep({ kind: "personAsked", number: 7, by: "editor-ci-bot", url: "https://github.com/acme/monorepo/pull/7#c1", groups: ["Editor Core"], armed: true }),
       testContext(),
     )
     expect(asked.kind).toBe("requestReview")
-    expect(asked.item?.description).toMatch(/^intellij-air-bot asks for a person to read #7: the Safe Push starts by itself once Air Plugin approves\./)
+    expect(asked.item?.description).toMatch(/^editor-ci-bot asks for a person to read #7: the Safe Push starts by itself once Editor Core approves\./)
   })
 
   it("row 11: Safe Push by the branches it lands, and what Patronus checks while GitHub lists no pull request", () => {
@@ -511,7 +509,7 @@ describe("the step's blocker of a start", () => {
       // row 8: the approvals hold it back, nothing else
       presentNextStep(
         testStep(
-          { kind: "changesRequested", number: 1078, groups: [missingGroup("IJPL Code Platform", [], { changesRequestedBy: [{ login: "ikorennoy", fullName: null }] })] },
+          { kind: "changesRequested", number: 1078, groups: [missingGroup("Code Insight", [], { changesRequestedBy: [{ login: "pshah", fullName: null }] })] },
           { safePush: OWN },
         ),
         testContext(),
@@ -619,6 +617,6 @@ describe("what lies over the next step", () => {
       description: "A Safe Push of auth is running: wait until it merges, or restart it on the current branch",
     })
     const stack = presentNextStep(testStep({ kind: "awaiting", number: 12, groups: ASKED }, { safePush: OWN }), testContext({ subject: "the whole air stack" }))
-    expect(stack.notice?.title).toBe("Safe Push of the whole air stack waits for Ilya Korennoy")
+    expect(stack.notice?.title).toBe("Safe Push of the whole air stack waits for Priya Shah")
   })
 })

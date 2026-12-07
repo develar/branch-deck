@@ -151,7 +151,7 @@ describe("review readiness", () => {
     expect(freshReadiness(getReviewReadiness("auth"), "auth")).toBeNull()
     state.tips.auth = "t1"
     // a new review is another input too
-    state.pullRequests.auth = pullRequest(7, [{ login: "ikorennoy", state: "approved", requested: false }])
+    state.pullRequests.auth = pullRequest(7, [{ login: "pshah", state: "approved", requested: false }])
     expect(freshReadiness(getReviewReadiness("auth"), "auth")).toBeNull()
   })
 

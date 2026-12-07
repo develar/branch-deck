@@ -22,11 +22,11 @@ fn the_history_of_the_repository_merges_the_writes_of_every_process_by_robot_id(
   let cache = test_utils::process_budget::cache_in(dir.path());
   assert_eq!(read_history(&cache), Vec::new());
 
-  record_history(&cache, &[finished("a", 10_000, SampleProfile::Id("lsc".to_owned()))]);
+  record_history(&cache, &[finished("a", 10_000, SampleProfile::Id("broad".to_owned()))]);
   // the other process saw `a` in a list, which names no profile, and `b`
   record_history(&cache, &[finished("a", 10_000, SampleProfile::Unknown), finished("b", 20_000, SampleProfile::Unknown)]);
   assert_eq!(
     read_history(&cache),
-    [finished("b", 20_000, SampleProfile::Unknown), finished("a", 10_000, SampleProfile::Id("lsc".to_owned()))]
+    [finished("b", 20_000, SampleProfile::Unknown), finished("a", 10_000, SampleProfile::Id("broad".to_owned()))]
   );
 }

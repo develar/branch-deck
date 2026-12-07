@@ -20,13 +20,13 @@ export function modelStoreMock(pullRequests: () => Readonly<Record<string, PullR
 
 /**
  * `@/stores/pull-requests` over the pull requests GitHub lists, `pullRequests()`: a set of the store tells the toasts
- * that read them; the repository is JetBrains/ultimate
+ * that read them; the repository is Northwind/atlas
  */
 export function pullRequestsMock(pullRequests: () => Readonly<Record<string, PullRequest | undefined>>) {
   return {
     pullRequestsStore: createStore(() => ({})),
     getPullRequest: (name: string) => pullRequests()[name],
-    getGitHubRepository: () => ({ owner: "JetBrains", name: "ultimate" }),
+    getGitHubRepository: () => ({ owner: "Northwind", name: "atlas" }),
   }
 }
 

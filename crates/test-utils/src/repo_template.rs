@@ -340,23 +340,23 @@ pub mod templates {
       .branch_prefix("user-name")
       .config("branch.user-name/virtual/docs.description", "docs: fix the typo in the README\n\nThe heading said Dosc.\n")
       .commit_with_timestamp(
-        "(IJPL-219027) SettingSyncPluginManager: add setting sync plugin manager that installs, enables and reconciles plugins across machines",
-        &[("plugin-manager.kt", "class SettingSyncPluginManager")],
+        "(IJPL-900004) ProfileSyncPluginManager: add profile sync plugin manager that installs, enables and reconciles plugins across machines",
+        &[("plugin-manager.kt", "class ProfileSyncPluginManager")],
         Some(1704117600),
       )
       .commit_with_timestamp(
-        "(IJPL-219027) feat(settings-sync): persist the plugin state snapshot between restarts and apply it on startup",
+        "(IJPL-900004) feat(profiles-sync): persist the plugin state snapshot between restarts and apply it on startup",
         &[("plugin-state.kt", "class PluginStateSnapshot")],
         Some(1704119400),
       )
       .commit_with_timestamp(
-        "(IJPL-215166) test: add UI test that enables a plugin with a dependency on an optional module and verifies the restart prompt",
+        "(IJPL-900003) test: add UI test that enables a plugin with a dependency on an optional module and verifies the restart prompt",
         &[("plugin-ui-test.kt", "class EnablePluginTest")],
         Some(1704121200),
       )
       .commit_with_timestamp(
-        "(IJPL-219674) build: add intellij.platform.plugins.parser.impl to the project model and wire it into the platform loader",
-        &[("project-model.xml", "<module name=\"intellij.platform.plugins.parser.impl\" />")],
+        "(IJPL-900005) build: add product.platform.plugins.parsers.impl to the project model and wire it into the platform loader",
+        &[("project-model.xml", "<module name=\"product.platform.plugins.parsers.impl\" />")],
         Some(1704123000),
       )
       .commit_with_timestamp(
@@ -378,10 +378,10 @@ pub mod templates {
         "Initial project setup",
         &[
           ("README.md", "# Air\n\nSessions of the agent.\n"),
-          ("plugins/air/build.gradle.kts", "plugins {\n  kotlin(\"jvm\")\n}\n"),
-          ("plugins/air/backend/session/catalog/src/RowMapper.kt", &row_mapper("Row")),
+          ("plugins/editor/build.gradle.kts", "plugins {\n  kotlin(\"jvm\")\n}\n"),
+          ("plugins/editor/backend/session/catalog/src/RowMapper.kt", &row_mapper("Row")),
           (
-            "plugins/air/backend/session/projection/src/Reducer.kt",
+            "plugins/editor/backend/session/projection/src/Reducer.kt",
             "class Reducer {\n  fun reduce(state: Int, event: SessionEvent, clock: Clock, log: Logger, metrics: Metrics, settings: SessionSettings): Int = state\n}\n",
           ),
         ],
@@ -391,14 +391,14 @@ pub mod templates {
         "(session) a prompt that waits for its turn keeps the session row running",
         &[
           ("README.md", "# Air\n\nSessions of the agent, one row each.\n"),
-          ("plugins/air/build.gradle.kts", "plugins {\n  kotlin(\"jvm\")\n  id(\"air.session\")\n}\n"),
-          ("plugins/air/backend/session/catalog/src/RowMapper.kt", &row_mapper("SessionRow")),
+          ("plugins/editor/build.gradle.kts", "plugins {\n  kotlin(\"jvm\")\n  id(\"air.session\")\n}\n"),
+          ("plugins/editor/backend/session/catalog/src/RowMapper.kt", &row_mapper("SessionRow")),
           (
-            "plugins/air/backend/session/catalog/testSrc/RowMapperTest.kt",
+            "plugins/editor/backend/session/catalog/testSrc/RowMapperTest.kt",
             "class RowMapperTest {\n  @Test\n  fun keepsTheRowRunning() {\n    assertEquals(\"running\", map(\"waiting\"))\n  }\n}\n",
           ),
           (
-            "plugins/air/backend/session/projection/src/Reducer.kt",
+            "plugins/editor/backend/session/projection/src/Reducer.kt",
             "class Reducer {\n  fun reduce(state: Int, event: SessionEvent, clock: Clock, log: Logger, metrics: Metrics, settings: SessionSettings): Int = state + 1\n}\n",
           ),
         ],
@@ -484,7 +484,7 @@ pub mod templates {
   }
 
   /// The prose of What Changes (openspec/specs/branch/review-tour/spec.md, "Brief"): the branch `prose` of two commits of the issue
-  /// `IJAI-5640`, the second subject starting with two keys. It rewrites a word of a long hard-wrapped paragraph of the
+  /// `IJAI-9027`, the second subject starting with two keys. It rewrites a word of a long hard-wrapped paragraph of the
   /// Storage section, adds a linked paragraph and a fenced command block, and repeats `bd` → `brd` across five prose files;
   /// what is no prose beside it: a path added to the `targets:` of the front matter of the spec, a row added to the
   /// table of its Limits and a reference to their `refs:` line, a row and a reference added to a doc of a table alone
@@ -527,7 +527,7 @@ pub mod templates {
         Some(1704117600),
       )
       .commit_with_timestamp(
-        "(prose) IJAI-5640 the layout file keeps the tool window in focus\n\nThe layout file holds the tool window in focus, and the focus spec says how the window derives it.",
+        "(prose) IJAI-9027 the layout file keeps the tool window in focus\n\nThe layout file holds the tool window in focus, and the focus spec says how the window derives it.",
         &[
           (
             "spec/window.spec.md",
@@ -552,7 +552,7 @@ pub mod templates {
         Some(1704118200),
       )
       .commit_with_timestamp(
-        "(prose) IJAI-1184 IJAI-5640 the store drops only the layouts no pinned tool window holds\n\nA pinned tool window is a choice of the user: the store keeps its layout past the bound.",
+        "(prose) IJAI-9001 IJAI-9027 the store drops only the layouts no pinned tool window holds\n\nA pinned tool window is a choice of the user: the store keeps its layout past the bound.",
         &[(
           "spec/window.spec.md",
           &storage(
@@ -1617,13 +1617,13 @@ pub mod templates {
       )
   }
 
-  /// The stack parents stack `perf-part-2` on `IJPL-257337`: the one commit of `perf-part-2`
-  /// changes the file that the second commit of `IJPL-257337` creates, so it needs that commit only. `OWNERSHIP` files
+  /// The stack parents stack `perf-part-2` on `IJPL-900006`: the one commit of `perf-part-2`
+  /// changes the file that the second commit of `IJPL-900006` creates, so it needs that commit only. `OWNERSHIP` files
   /// name a team for `icons/` and `ui/`
   pub fn stack_push_alone() -> RepoTemplate {
     RepoTemplate::new("stack_push_alone")
       .branch_prefix("user-name")
-      .stack_parent("perf-part-2", "IJPL-257337")
+      .stack_parent("perf-part-2", "IJPL-900006")
       .commit_with_timestamp(
         "Initial project setup",
         &[
@@ -1634,8 +1634,8 @@ pub mod templates {
         ],
         Some(1704117600),
       )
-      .commit_with_timestamp("(IJPL-257337) Load icons lazily", &[("icons/loader.kt", "fun load() = lazy {}\n")], Some(1704119400))
-      .commit_with_timestamp("(IJPL-257337) Parse the icon off the EDT", &[("ui/AppUIUtil.kt", "fun parse() {}\n")], Some(1704121200))
+      .commit_with_timestamp("(IJPL-900006) Load icons lazily", &[("icons/loader.kt", "fun load() = lazy {}\n")], Some(1704119400))
+      .commit_with_timestamp("(IJPL-900006) Parse the icon off the EDT", &[("ui/AppUIUtil.kt", "fun parse() {}\n")], Some(1704121200))
       .commit_with_timestamp(
         "(perf-part-2) Cache the parsed icon",
         &[("ui/AppUIUtil.kt", "fun parse() {}\nval cache = parse()\n")],

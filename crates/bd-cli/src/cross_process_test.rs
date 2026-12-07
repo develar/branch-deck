@@ -172,7 +172,7 @@ fn services(space: &Space, context: &RepoContext) -> BdServices {
   let environment = space.environment();
   let mut services = BdServices::new(context, Arc::new(github_service(context, &environment)));
   services.patronus = Some(Arc::new(patronus_service(&environment).unwrap()));
-  services.space = Some(sync_core::patronus::parse_patronus_repository("ssh://git@git.jetbrains.team/ij/ultimate.git").expect("a Space repository"));
+  services.space = Some(sync_core::patronus::parse_patronus_repository("ssh://git@git.jetbrains.team/proj/atlas.git").expect("a Space repository"));
   services.target = Some("master".to_string());
   services
 }

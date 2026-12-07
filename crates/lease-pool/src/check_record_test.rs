@@ -8,7 +8,7 @@ use test_utils::git_test_utils::TestRepo;
 #[test]
 fn only_green_records_of_schema_one_count() {
   let text = [
-    r#"{"schema":1,"tree":"t1","head":"h1","tool":"bt","command":"build","patterns":["//plugins/air/..."],"exit":0,"at":5}"#,
+    r#"{"schema":1,"tree":"t1","head":"h1","tool":"bt","command":"build","patterns":["//plugins/editor/..."],"exit":0,"at":5}"#,
     r#"{"schema":2,"tree":"t2","exit":0}"#,
     r#"{"schema":1,"tree":"t3","exit":3}"#,
     r#"{"schema":1,"tree":"t4","exit":0"#,
@@ -19,7 +19,7 @@ fn only_green_records_of_schema_one_count() {
   .join("\n");
   let records = parse_check_records(&text);
   assert_eq!(records.iter().map(|record| record.tree.as_str()).collect::<Vec<_>>(), ["t1", "t5"]);
-  assert_eq!(records[0].describe(), "bt build //plugins/air/...");
+  assert_eq!(records[0].describe(), "bt build //plugins/editor/...");
   assert_eq!(records[1].describe(), "bt test --lane fast --host studio");
   assert_eq!(
     records[1],

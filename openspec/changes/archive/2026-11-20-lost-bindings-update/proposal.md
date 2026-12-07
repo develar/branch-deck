@@ -2,7 +2,7 @@
 
 ## Why
 
-Robot 1137287182 (2026-11-20) failed to compile `ClaudePromptLaunchSupport.kt`: local commit IJAI-6702 removed a
+Robot 1137287182 (2026-11-20) failed to compile `ClaudePromptLaunchSupport.kt`: local commit IJAI-9030 removed a
 private constructor property and an import with their last use, and `brd update` replayed it onto an upstream commit
 that used both again in other hunks. git conflicted only on a nearby block; the agent resolved it, the removals merged
 cleanly outside the markers, the update applied, and HEAD did not compile. The user pressed Land three minutes later.

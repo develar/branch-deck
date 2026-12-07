@@ -1513,7 +1513,7 @@ export type CheckCount = {
 export type ChecksPrice = 
 /**  Each starts the same `count` checks: together they start no other ("same 7 checks") */
 { kind: "same"; count: number } | 
-/**  Together they start `count` checks, `added` of which only one of them starts ("+ AI Assistant Tests +11") */
+/**  Together they start `count` checks, `added` of which only one of them starts ("+ Assistant Tests +11") */
 { kind: "added"; count: number; added: string[] } | 
 /**  The checks are unknown (no `.patronus/config.yaml`, or one that does not parse): `reason` */
 { kind: "unknown"; reason: string };
@@ -1636,7 +1636,7 @@ export type CliToolRunning = {
 
 /**  A server the CLI is configured for */
 export type CliToolServer = {
-	/**  e.g. `https://buildserver.labs.intellij.net`, without a trailing `/` */
+	/**  e.g. `https://teamcity.example.com`, without a trailing `/` */
 	url: string,
 	/**  The login the token belongs to */
 	user: string | null,
@@ -3557,7 +3557,7 @@ export type FactsView = {
 export type FailedBuild = {
 	/**  The build configuration name, e.g. "Compile" */
 	name: string,
-	/**  The full project name, e.g. "IntelliJ / Tests" */
+	/**  The full project name, e.g. "Product / Tests" */
 	project: string | null,
 	buildId: string,
 	buildUrl: string | null,
@@ -3575,7 +3575,7 @@ export type FailedBuild = {
 export type FailedCheck = {
 	/**  The profile name of the check, else its build configuration name, e.g. "Fast Tests" */
 	name: string,
-	/**  The `TeamCity` build configuration, e.g. `BazelCommunityBuild_Aggregator` */
+	/**  The `TeamCity` build configuration, e.g. `CommunityBuild_Aggregator` */
 	buildConfigurationId: string | null,
 	/**  The number of the attempt, from 1 */
 	attempt: number,
@@ -3795,9 +3795,9 @@ export type FileMove = {
 export type FileOwner = {
 	path: string,
 	owner: string,
-	/**  The pattern relative to the repository root, e.g. `plugins/air/**` */
+	/**  The pattern relative to the repository root, e.g. `plugins/editor/**` */
 	rule: string,
-	/**  The `OWNERSHIP` file of the rule, e.g. `plugins/air/OWNERSHIP` */
+	/**  The `OWNERSHIP` file of the rule, e.g. `plugins/editor/OWNERSHIP` */
 	sourceFile: string,
 };
 
@@ -6576,9 +6576,9 @@ export type PatronusChecks = {
 };
 
 export type PatronusMergeRequest = {
-	/**  e.g. `IJ` */
+	/**  e.g. `PROJ` */
 	projectKey: string,
-	/**  e.g. `IJ-CR-221762` */
+	/**  e.g. `PROJ-CR-901` */
 	reviewKey: string,
 	url: string,
 };
@@ -6612,7 +6612,7 @@ export type PatronusProblem = {
 	subsystem: string | null,
 };
 
-/**  A merge profile of the target branch, e.g. "Large Scale Change": which checks run */
+/**  A merge profile of the target branch, e.g. "Broad Change": which checks run */
 export type PatronusProfile = {
 	id: string,
 	name: string,
@@ -6666,7 +6666,7 @@ export type PatronusReviewer = {
 };
 
 export type PatronusReviewerGroup = {
-	/**  e.g. "Air Plugin Release Team" */
+	/**  e.g. "Editor Release Team" */
 	name: string,
 	reviewers: PatronusReviewer[],
 	/**
@@ -6737,7 +6737,7 @@ export type PatronusRobotDetails = {
 	robot: PatronusRobot,
 	/**  null without a profile */
 	profileId: string | null,
-	/**  e.g. "Large Scale Change" */
+	/**  e.g. "Broad Change" */
 	profileName: string | null,
 	/**  null before Patronus started any check */
 	checks: PatronusChecks | null,
@@ -6750,7 +6750,7 @@ export type PatronusRobotDetails = {
 };
 
 /**
- *  The merge profile of a robot, e.g. "Large Scale Change"; a known robot without one has `id` null (the default checks
+ *  The merge profile of a robot, e.g. "Broad Change"; a known robot without one has `id` null (the default checks
  *  of the target branch)
  */
 export type PatronusRobotProfile = {
@@ -9300,7 +9300,7 @@ export type ReviewerApprovalState =
 
 /**  A reviewer group a pull request to review needs (`RepositoryView::review_groups`) */
 export type ReviewerGroupView = {
-	/**  e.g. "Air Plugin Release Team" */
+	/**  e.g. "Editor Release Team" */
 	name: string,
 	/**
 	 *  The changed paths the group owes the review of, sorted; empty when it reviews every change (`branch_wide`) or

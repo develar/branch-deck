@@ -43,7 +43,7 @@ pub enum CliToolSignInState {
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct CliToolServer {
-  /// e.g. `https://buildserver.labs.intellij.net`, without a trailing `/`
+  /// e.g. `https://teamcity.example.com`, without a trailing `/`
   pub url: String,
   /// The login the token belongs to
   pub user: Option<String>,

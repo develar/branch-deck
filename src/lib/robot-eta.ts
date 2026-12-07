@@ -161,7 +161,7 @@ export function formatSpokenRobotProgress(timing: RobotTiming): string {
 }
 
 /**
- * What the usual time is of, after "usually ~40 min": "for Large Scale Change" (the robots of its profile), "without a
+ * What the usual time is of, after "usually ~40 min": "for Broad Change" (the robots of its profile), "without a
  * merge profile", or, roughly, "for Safe Push" (of its push mode)
  */
 function formatEstimateBasis(robot: Pick<PatronusRobot, "pushMode">, basis: EstimateBasis): string {
@@ -176,7 +176,7 @@ function formatEstimateBasis(robot: Pick<PatronusRobot, "pushMode">, basis: Esti
 
 /**
  * The usual time of the estimate `estimate` after the start time in the details of a running robot, with what it is of:
- * "usually ~1 h 50 min for Large Scale Change", the rough "usually ~40 min for Safe Push", and without history "no Safe
+ * "usually ~1 h 50 min for Broad Change", the rough "usually ~40 min for Safe Push", and without history "no Safe
  * Push finished in the last 30 days to estimate from"; without the profile the details name beside it (`profileName`):
  * "usually ~1 h 50 min". It changes with no tick: the time left is in the row Progress (`formatRobotTimeLeft`)
  */

@@ -17,12 +17,12 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 /// The git host of Space
 pub const SPACE_GIT_HOST: &str = "git.jetbrains.team";
 
-/// A repository on Space, e.g. `ij/ultimate`
+/// A repository on Space, e.g. `proj/atlas`
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SpaceRepository {
-  /// e.g. `ij`
+  /// e.g. `proj`
   pub project_key: String,
-  /// e.g. `ultimate`; the merge requests of Space are found by it
+  /// e.g. `atlas`; the merge requests of Space are found by it
   pub name: String,
 }
 
@@ -30,7 +30,7 @@ pub struct SpaceRepository {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PatronusRepository {
   /// The alias Patronus finds the repository by (`repository` of its requests): the name of the repository on Space or
-  /// on github.com (`ultimate`)
+  /// on github.com (`atlas`)
   pub name: String,
   /// The Space repository, when `origin` is on Space: only there a branch has a merge request of Space
   pub space: Option<SpaceRepository>,
@@ -79,8 +79,8 @@ pub fn patronus_origin_of(url: &str, mirror: impl FnOnce() -> anyhow::Result<Opt
   Ok(if mirrored { PatronusOrigin::Patronus } else { PatronusOrigin::GitHub })
 }
 
-/// The Space repository of a remote URL: `ssh://git@git.jetbrains.team/ij/ultimate.git`,
-/// `https://git.jetbrains.team/ij/ultimate.git`; None for another host or a local path
+/// The Space repository of a remote URL: `ssh://git@git.jetbrains.team/proj/atlas.git`,
+/// `https://git.jetbrains.team/proj/atlas.git`; None for another host or a local path
 pub fn parse_space_repository(url: &str) -> Option<SpaceRepository> {
   let remote = parse_remote_url(url)?;
   if !remote.host.eq_ignore_ascii_case(SPACE_GIT_HOST) {

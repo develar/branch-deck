@@ -69,7 +69,7 @@ mod keychain {
   fn a_secret_lives_in_the_keychain_through_stdin_and_hex_without_a_file() {
     let dir = tempfile::tempdir().unwrap();
     let store = store_with_keychain(dir.path());
-    let secret = "{\"token\": \"perm-secret\", \"full_name\": \"Ivan Šachov\"}";
+    let secret = "{\"token\": \"perm-secret\", \"full_name\": \"Žofie Nováková\"}";
     store.write(secret).unwrap();
     assert!(!store.file.exists());
     assert_eq!(store.read("the token"), Some(secret.to_string()));

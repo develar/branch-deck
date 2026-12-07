@@ -51,8 +51,8 @@ fn a_fixture_robot_reads_back_through_the_real_parser() {
         url: "https://github.com/owner/name/pull/7".to_string(),
       }),
       profile: Some(PatronusRobotProfile {
-        id: Some("lsc".to_string()),
-        name: Some("Large Scale Change".to_string()),
+        id: Some("broad".to_string()),
+        name: Some("Broad Change".to_string()),
         skips_review: Some(true),
       }),
       ..robot("stack", &client)
@@ -376,9 +376,9 @@ async fn a_start_restart_and_cancel_run_the_real_service_against_the_fake() {
     .output()
     .unwrap();
   let tip = String::from_utf8(tip.stdout).unwrap().trim().to_string();
-  let lsc = PatronusProfile {
-    id: "lsc".to_string(),
-    name: "Large Scale Change".to_string(),
+  let broad = PatronusProfile {
+    id: "broad".to_string(),
+    name: "Broad Change".to_string(),
     description: Some("All the tests".to_string()),
     allowed_push_modes: vec![PatronusPushMode::RebaseAutosquash, PatronusPushMode::DryRun],
     skips_review: None,
@@ -394,7 +394,7 @@ async fn a_start_restart_and_cancel_run_the_real_service_against_the_fake() {
     &client,
     addr,
     &format!("/repositories/{id}/patronus-profiles"),
-    json!({"profiles": [lsc], "emergencyProfiles": [emergency]}),
+    json!({"profiles": [broad], "emergencyProfiles": [emergency]}),
   )
   .await;
 
@@ -408,10 +408,10 @@ async fn a_start_restart_and_cancel_run_the_real_service_against_the_fake() {
   let options: PatronusStartOptions = serde_json::from_value(view["facts"]["profiles"]["value"].clone()).unwrap();
   assert_eq!(
     (options.target_branch.as_str(), options.profiles, options.emergency_profiles),
-    ("master", vec![lsc], vec![emergency])
+    ("master", vec![broad], vec![emergency])
   );
 
-  let intent = land("test-branch", "dryRun", &json!({"kind": "id", "id": "lsc"}));
+  let intent = land("test-branch", "dryRun", &json!({"kind": "id", "id": "broad"}));
   let plan = plan_when(&client, addr, &repository_path, &intent, |plan| plan["waits"] == json!([])).await;
   let outcome = execute_plan(&client, addr, &repository_path, &intent, &plan).await;
   let started: PatronusRobot = serde_json::from_value(outcome["result"]["robot"].clone()).unwrap_or_else(|error| panic!("{error}: {outcome}"));
@@ -442,7 +442,7 @@ async fn a_start_restart_and_cancel_run_the_real_service_against_the_fake() {
     (log["starts"].clone(), log["restarts"].clone(), log["cancels"].clone(), log["statusReads"].clone()),
     (
       json!([{"type": "CUSTOM", "repository": "repository", "robotName": "user-name/virtual/test-branch", "sourceBranch": "refs/heads/user-name/virtual/test-branch", "targetBranch": "master",
-        "mode": "DRY_RUN", "sourceBranchDeletePolicy": "NEVER", "mergeProfileId": "lsc"}]),
+        "mode": "DRY_RUN", "sourceBranchDeletePolicy": "NEVER", "mergeProfileId": "broad"}]),
       json!(["started-1"]),
       json!(["started-1"]),
       json!(["started-1"]),

@@ -50,7 +50,7 @@ export interface FileTreeAlso {
   directory?: string
 }
 
-/** A directory of the tree; a chain of directories with one subdirectory each is one row, `plugins/air/backend` */
+/** A directory of the tree; a chain of directories with one subdirectory each is one row, `plugins/editor/backend` */
 export interface FileTreeDirectory {
   kind: "directory"
   /** The full path with a trailing `/`, which no file path has */

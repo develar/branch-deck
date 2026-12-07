@@ -281,7 +281,7 @@ export function useStackNextStep(root: string): StackNextStep | null {
 
 /**
  * Tells that approvals arrived (the news of the session): of a branch (`tellApprovalNews`), or in the pull request of the
- * whole stack, "Ilya Korennoy approved the whole air stack" / "#12 · IJPL Code Platform", with "Safe Push Whole Stack"
+ * whole stack, "Priya Shah approved the whole air stack" / "#12 · Code Insight", with "Safe Push Whole Stack"
  * first (the start of the whole stack, decided again at the click) and "Open Pull Request"
  */
 export function tellReadinessNews(news: ApprovalNews): void {

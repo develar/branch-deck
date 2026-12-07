@@ -22,7 +22,7 @@ const HEAD = "user-name/review/auth/head"
 const BASE = "user-name/review/auth/base"
 /** The users of the repository a review is asked of: GitHub refuses a request of anyone else */
 const USERS = [
-  { login: "AlexPl292", name: "Alex Plate" },
+  { login: "sreyes", name: "Sam Reyes" },
   { login: "alice", name: "Alice Smith" },
   { login: "bob", name: "Bob Jones" },
 ]
@@ -266,7 +266,7 @@ test.describe("Reviews after landing", () => {
       // the picker starts with the code owners of the changes, as Safe Push and Request Review… does; GitHub numbers the
       // draft #1
       const number = 1
-      await markFromMenu(page, repo, { starts: ["AlexPl292"] })
+      await markFromMenu(page, repo, { starts: ["sreyes"] })
       // the draft from the head into the base, at the tip of auth and its fork point, asking nobody yet
       const [tip, forkPoint, remote] = await Promise.all([repo.revision(`user-name/virtual/${BRANCH}`), repo.revision("origin/master"), repo.getRemoteBranches()])
       expect({ head: remote[HEAD], base: remote[BASE] }).toEqual({ head: tip, base: forkPoint })
@@ -274,26 +274,26 @@ test.describe("Reviews after landing", () => {
       expect(created.map(({ head, base }) => ({ head, base }))).toEqual([{ head: HEAD, base: BASE }])
       // titled for a reviewer in any list of GitHub, the title of auth after the prefix
       expect(created[0]!.title).toBe("[post-merge review] Add the token")
-      expect(created[0]!.body).toContain(reviewersRecord("AlexPl292"))
+      expect(created[0]!.body).toContain(reviewersRecord("sreyes"))
       expect(await gitHubRequests(repo, "POST", "pulls", "*", "requested_reviewers")).toEqual([])
-      await expectMarked(page, `Review after landing marked: once auth lands, #${number} opens and asks AlexPl292`)
+      await expectMarked(page, `Review after landing marked: once auth lands, #${number} opens and asks sreyes`)
 
       // its plain Safe Push: the popover says what opens once it merges, the start lands auth
       const popover = await openSafePushWithKey(page, BRANCH)
-      await expect(popover.getByTestId("safe-push-marked")).toHaveText(`#${number} opens once it merges, asking AlexPl292.`)
+      await expect(popover.getByTestId("safe-push-marked")).toHaveText(`#${number} opens once it merges, asking sreyes.`)
       await runAndWaitForAnswer(page, "execute", () => popoverStart(page).click())
       await expectClosed(popover)
       await expectPatronusStarts(repo, [startRequest(BRANCH)])
       expect((await repo.getRemoteBranches())[HEAD]).toBe(tip)
 
-      // merged: the review opens, ready, AlexPl292 asked
+      // merged: the review opens, ready, sreyes asked
       const opened = nextAnswer(page, "execute")
       await repo.setPatronus(availableRobots(robot(BRANCH, "started-1", { status: "success", sourceRevision: tip, startTime: PAGE_START + 60, finishTime: PAGE_START + 3600 })))
       await listAgain(page, repo)
       await opened
-      expect(await gitHubRequests(repo, "POST", "pulls", number, "requested_reviewers")).toEqual([{ reviewers: ["AlexPl292"] }])
+      expect(await gitHubRequests(repo, "POST", "pulls", number, "requested_reviewers")).toEqual([{ reviewers: ["sreyes"] }])
       expect(gitHubMutations(await repo.getGitHubLog()).map(([name]) => name)).toContain("markPullRequestReadyForReview")
-      await expect(statusMark(page)).toHaveAccessibleName(`In review after landing: waits for AlexPl292 in #${number}`)
+      await expect(statusMark(page)).toHaveAccessibleName(`In review after landing: waits for sreyes in #${number}`)
       // titled with the prefix already: its open writes no title
       expect(await titleWrites(repo, number)).toEqual([])
     },
@@ -313,7 +313,7 @@ test.describe("Reviews after landing", () => {
       await page.keyboard.press("Escape")
       // GitHub numbers the draft after #7
       const number = 8
-      await markFromMenu(page, repo, { starts: ["AlexPl292"], reviewers: ["alice"], submenu: true })
+      await markFromMenu(page, repo, { starts: ["sreyes"], reviewers: ["alice"], submenu: true })
       expect(((await gitHubRequests(repo, "POST", "pulls")) as { body: string }[])[0]!.body).toContain(reviewersRecord("alice"))
 
       // its reviewers picked again: the record of the draft names them, nobody asked
@@ -353,9 +353,9 @@ test.describe("Reviews after landing", () => {
       pullRequests: { ...availablePullRequests(pullRequest(BRANCH, 7, { title: "Add the token" })), users: USERS },
     })
     const number = 8
-    await markFromMenu(page, repo, { starts: ["AlexPl292"] })
+    await markFromMenu(page, repo, { starts: ["sreyes"] })
     const tip = await repo.revision(`user-name/virtual/${BRANCH}`)
-    const draft = shownReview(["AlexPl292"], [], { number, isDraft: true, headRefOid: tip })
+    const draft = shownReview(["sreyes"], [], { number, isDraft: true, headRefOid: tip })
 
     // a robot of an earlier auth merged before the mark: the draft stays one
     const earlier = robot(BRANCH, "earlier-1", { status: "success", sourceRevision: "1".repeat(40), startTime: 1704139200, finishTime: 1704142800 })
@@ -363,7 +363,7 @@ test.describe("Reviews after landing", () => {
     await moveClockUntil(repo, 60_000, async () => (await repo.getPatronusLog()).robots["earlier-1"] !== undefined, { focus: page })
     await listPullRequestsAgain(page, repo)
     expect(gitHubMutations(await repo.getGitHubLog()).map(([name]) => name)).not.toContain("markPullRequestReadyForReview")
-    await expectMarked(page, `Review after landing marked: once auth lands, #${number} opens and asks AlexPl292`)
+    await expectMarked(page, `Review after landing marked: once auth lands, #${number} opens and asks sreyes`)
 
     // someone's safe-merge from #7 landed auth, its robot not of the user: #7 merged into master, then master has auth
     await repo.setPullRequests({
@@ -378,7 +378,7 @@ test.describe("Reviews after landing", () => {
     await repo.fetchInTerminal()
     await syncAndWaitForBranches()
     await opened
-    expect(await gitHubRequests(repo, "POST", "pulls", number, "requested_reviewers")).toEqual([{ reviewers: ["AlexPl292"] }])
+    expect(await gitHubRequests(repo, "POST", "pulls", number, "requested_reviewers")).toEqual([{ reviewers: ["sreyes"] }])
     expect((await bodyWrites(repo, number)).at(-1)).toContain("Reviewed before landing in #7.")
   })
 
@@ -431,7 +431,7 @@ test.describe("Reviews after landing", () => {
       await popover.getByTestId("safe-push-show-option-start").click()
       await expect(popover.getByTestId("safe-push-show")).toBeVisible()
       // one available member of Auth Team, as the CodeOwners service answers it: the one away on vacation is skipped
-      await expect(popover.getByTestId("safe-push-show-reviewers").locator("[data-slot=combobox-chip]")).toHaveText(["AlexPl292"])
+      await expect(popover.getByTestId("safe-push-show-reviewers").locator("[data-slot=combobox-chip]")).toHaveText(["sreyes"])
       await expect(popover.getByTestId("safe-push-show-candidates")).toHaveText("One available code owner of Auth Team.")
       expect(await repo.getCodeOwnersLookups()).toEqual(["Auth Team"])
       await expect(popoverStart(page)).toHaveText("Safe Push and Request Review")
@@ -446,7 +446,7 @@ test.describe("Reviews after landing", () => {
       // a draft from the head into the base, asking nobody until the robot merged, its body recording whom it asks then
       const created = (await gitHubRequests(repo, "POST", "pulls")) as { head: string; base: string; draft: boolean; body: string }[]
       expect(created.map(({ head, base, draft }) => ({ head, base, draft }))).toEqual([{ head: HEAD, base: BASE, draft: true }])
-      expect(created[0]!.body).toContain(reviewersRecord("AlexPl292"))
+      expect(created[0]!.body).toContain(reviewersRecord("sreyes"))
       expect(await gitHubRequests(repo, "POST", "pulls", "*", "requested_reviewers")).toEqual([])
       // the robot through the API, after the draft
       await expectPatronusStarts(repo, [startRequest(BRANCH)])
@@ -465,7 +465,7 @@ test.describe("Reviews after landing", () => {
       await page.getByRole("menuitem", { name: "Safe Push and Request Review…" }).click()
       const popover = safePushPopover(page)
       const chips = popover.getByTestId("safe-push-show-reviewers").locator("[data-slot=combobox-chip]")
-      await expect(chips).toHaveText(["AlexPl292"])
+      await expect(chips).toHaveText(["sreyes"])
       // without a reviewer the start asks nobody: refused
       await chips.getByRole("button").click()
       await expect(chips).toHaveCount(0)

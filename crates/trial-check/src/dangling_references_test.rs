@@ -11,9 +11,9 @@ use test_utils::history::{HistoryCommit, HistoryStream, one_file_each};
 
 const PREFIX: &str = "test-prefix";
 
-const AGENT: &str = "plugins/air/src/acp/AcpScenarioAgent.java";
-const PROTOCOL: &str = "plugins/air/src/acp/AcpControlProtocol.java";
-const HOST: &str = "plugins/air/tests/flow/AirFlowLaneHost.kt";
+const AGENT: &str = "plugins/editor/src/acp/AcpScenarioAgent.java";
+const PROTOCOL: &str = "plugins/editor/src/acp/AcpControlProtocol.java";
+const HOST: &str = "plugins/editor/tests/flow/AirFlowLaneHost.kt";
 
 const AGENT_WITH_CONSTANTS: &str = "package acp;
 
@@ -65,10 +65,10 @@ fn incident() -> (TestRepo, String, String) {
   let (repo, [_, removed_by, fixed_by]) = TestRepo::with_commits(&[
     HistoryCommit::new("Initial commit", &[(AGENT, AGENT_WITH_CONSTANTS), (HOST, &host("AcpScenarioAgent"))]),
     HistoryCommit::new(
-      "(fake-agent) IJAI-3880 Move the control protocol constants",
+      "(fake-agent) IJAI-9006 Move the control protocol constants",
       &[(AGENT, AGENT_WITHOUT_CONSTANTS), (PROTOCOL, PROTOCOL_WITH_CONSTANTS)],
     ),
-    HistoryCommit::new("(lane-document) IJAI-3878 Use the control protocol", &[(HOST, &host("AcpControlProtocol"))]),
+    HistoryCommit::new("(lane-document) IJAI-9005 Use the control protocol", &[(HOST, &host("AcpControlProtocol"))]),
   ]);
   (repo, removed_by, fixed_by)
 }
@@ -109,14 +109,14 @@ fn the_incident_a_moved_constant_whose_use_is_fixed_in_another_branch() {
 /// the use still has the commit that fixes it
 #[test]
 fn a_use_in_a_path_with_a_space_is_fixed_by_its_commit() {
-  let spaced_host = "plugins/air/tests/flow/Air Flow Lane Host.kt";
+  let spaced_host = "plugins/editor/tests/flow/Air Flow Lane Host.kt";
   let (repo, [_, _, fixed_by]) = TestRepo::with_commits(&[
     HistoryCommit::new("Initial commit", &[(AGENT, AGENT_WITH_CONSTANTS), (spaced_host, &host("AcpScenarioAgent"))]),
     HistoryCommit::new(
-      "(fake-agent) IJAI-3880 Move the control protocol constants",
+      "(fake-agent) IJAI-9006 Move the control protocol constants",
       &[(AGENT, AGENT_WITHOUT_CONSTANTS), (PROTOCOL, PROTOCOL_WITH_CONSTANTS)],
     ),
-    HistoryCommit::new("(lane-document) IJAI-3878 Use the control protocol", &[(spaced_host, &host("AcpControlProtocol"))]),
+    HistoryCommit::new("(lane-document) IJAI-9005 Use the control protocol", &[(spaced_host, &host("AcpControlProtocol"))]),
   ]);
 
   let report = check(&repo);

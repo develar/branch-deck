@@ -546,31 +546,31 @@ fn descriptions_are_validated_with_the_plan() {
 
 #[test_log::test]
 fn stack_parents_plan_and_undo() {
-  let (repo, ids) = repo_with(&["IJAI-3992 Add the model", "IJAI-4047 Use the model", "Tidy up"]);
+  let (repo, ids) = repo_with(&["IJAI-9009 Add the model", "IJAI-9011 Use the model", "Tidy up"]);
   let head = repo.head();
 
   // whole issue branches stack without a rewrite: only the stack parents move
   let (exit_code, output) = group(
     &repo,
-    &json!({ "branches": { "IJAI-3992/IJAI-4047": [short_id(&ids[1])] } }),
+    &json!({ "branches": { "IJAI-9009/IJAI-9011": [short_id(&ids[1])] } }),
     &["--expect-head", short_id(&head)],
   );
   assert_eq!(exit_code, 0, "{output}");
-  assert_eq!((&output["rewritten"], &output["stack_parents"]), (&json!(0), &json!({ "IJAI-4047": "IJAI-3992" })));
+  assert_eq!((&output["rewritten"], &output["stack_parents"]), (&json!(0), &json!({ "IJAI-9011": "IJAI-9009" })));
   let token = output["undo_token"].as_str().unwrap().to_string();
   assert!(token.starts_with("stacks:"), "{token}");
   assert_eq!(repo.head(), head);
-  let (_, status) = run_in(&repo, &["status", "--branch", "IJAI-4047"]);
+  let (_, status) = run_in(&repo, &["status", "--branch", "IJAI-9011"]);
   assert_eq!(
     (&status["branches"][0]["parent"], &status["branches"][0]["parent_source"]),
-    (&json!("IJAI-3992"), &json!("store"))
+    (&json!("IJAI-9009"), &json!("store"))
   );
 
   // a commit without a key gets the bare leaf; `unstack` makes a branch a root again
-  let (exit_code, output) = group(&repo, &json!({ "branches": { "IJAI-4047/tidy": [short_id(&ids[2])] }, "unstack": ["IJAI-4047"] }), &[]);
+  let (exit_code, output) = group(&repo, &json!({ "branches": { "IJAI-9011/tidy": [short_id(&ids[2])] }, "unstack": ["IJAI-9011"] }), &[]);
   assert_eq!(exit_code, 0, "{output}");
   assert_eq!(subjects(&repo)[2], "(tidy) Tidy up");
-  assert_eq!(output["stack_parents"], json!({ "tidy": "IJAI-4047" }));
+  assert_eq!(output["stack_parents"], json!({ "tidy": "IJAI-9011" }));
   let mixed = output["undo_token"].as_str().unwrap().to_string();
   assert!(mixed.contains("+stacks:"), "{mixed}");
 
@@ -583,6 +583,6 @@ fn stack_parents_plan_and_undo() {
     assert!(output["undone_stack_parents"].is_string(), "{output}");
   }
   assert_eq!(repo.head(), head);
-  let (_, status) = run_in(&repo, &["status", "--branch", "IJAI-4047"]);
+  let (_, status) = run_in(&repo, &["status", "--branch", "IJAI-9011"]);
   assert_eq!(status["branches"][0].get("parent"), None);
 }

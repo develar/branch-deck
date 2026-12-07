@@ -3,7 +3,7 @@
 ### Requirement: Safe Push When Approved: The start by an approval is told, and a held one says why
 
 The start by an approval MUST be told once in a toast, "Safe Push of auth started by the approval of
-intellij-air-bot", with Open Pull Request (`NewsEvent::ArmedStarted`). A new approval of a head that lacks commits of
+editor-ci-bot", with Open Pull Request (`NewsEvent::ArmedStarted`). A new approval of a head that lacks commits of
 the branch MUST make row 10″ the user's move, Push ("#7 was approved without the newest commits of auth"), as their
 push asks for their review; while the start runs the row says "Starting Safe Push".
 

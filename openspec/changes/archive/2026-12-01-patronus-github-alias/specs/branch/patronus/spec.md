@@ -4,7 +4,7 @@
 
 The repository MUST be the one `origin` pushes to (`git remote get-url --push origin`), on `git.jetbrains.team` or
 on `github.com`. Every request of Patronus MUST name it (`repository`) by its alias, the name of the repository
-(`ultimate`): the start of a robot (`ROBOT_WEB_UI`) finds no repository by its URL.
+(`atlas`): the start of a robot (`ROBOT_WEB_UI`) finds no repository by its URL.
 
 #### Scenario: SSH, scp-like and HTTPS URLs of Space
 - **WHEN** the push URL of `origin` is an SSH, scp-like or HTTPS URL of `git.jetbrains.team/<project>/<repository>`

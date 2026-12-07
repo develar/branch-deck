@@ -1,8 +1,8 @@
 ## Why
 
 The brief read the specs with a grammar of its own: it cut every leading `../` of a test link, so each link of an
-IntelliJ spec (`[@test] ../../backend/x.kt` of `plugins/air/spec/…`) named a file that does not exist
-(`backend/x.kt` for `plugins/air/backend/x.kt`); it missed a link of a bullet and one in brackets, and it read no
+IntelliJ spec (`[@test] ../../backend/x.kt` of `plugins/editor/spec/…`) named a file that does not exist
+(`backend/x.kt` for `plugins/editor/backend/x.kt`); it missed a link of a bullet and one in brackets, and it read no
 "Summary". accio reads both formats with psi-syntax's `spec-syntax` now, a port of OpenSpec's own readers and of
 `AirSpecReferencesTest`'s rules (accio's decision 2026-11-10-specs-parsed-by-spec-syntax).
 

@@ -40,8 +40,8 @@ async fn setup() -> Setup {
   fake.review_required.store(true, Ordering::SeqCst);
   *fake.pull_request_review.lock().unwrap() = Some(json!({
     "approvalRequired": true,
-    "reviewerGroups": [{"groupName": "IJPL Code Platform", "paths": ["platform/A.kt"], "requiredApprovals": 1, "collectedApprovals": 0, "approved": false, "selfApprovalAllowed": false,
-      "reviewers": [{"spaceUsername": "ikorennoy", "fullName": "Ilya Korennoy", "githubUsername": "ikorennoy", "isAvailable": true, "isSuggested": true, "approvalState": "REVIEWING"}]}],
+    "reviewerGroups": [{"groupName": "Code Insight", "paths": ["platform/A.kt"], "requiredApprovals": 1, "collectedApprovals": 0, "approved": false, "selfApprovalAllowed": false,
+      "reviewers": [{"spaceUsername": "pshah", "fullName": "Priya Shah", "githubUsername": "pshah", "isAvailable": true, "isSuggested": true, "approvalState": "REVIEWING"}]}],
   }));
   let service = PatronusService::new(client, |_| {
     TokenLookup::Found(Token {
@@ -62,7 +62,7 @@ async fn setup() -> Setup {
 }
 
 pub(crate) fn space() -> PatronusRepository {
-  sync_core::patronus::parse_patronus_repository("ssh://git@git.jetbrains.team/ij/ultimate.git").expect("a Space repository")
+  sync_core::patronus::parse_patronus_repository("ssh://git@git.jetbrains.team/proj/atlas.git").expect("a Space repository")
 }
 
 pub(crate) fn github() -> GitHubRepository {
@@ -135,10 +135,7 @@ impl Setup {
 #[test(tokio::test(flavor = "multi_thread"))]
 async fn the_answer_about_a_pull_request_is_kept_until_a_review_changes() {
   let setup = setup().await;
-  let requested = vec![
-    reviewer("ikorennoy", ReviewerState::Requested, true),
-    reviewer("junie-jetbrains", ReviewerState::Approved, false),
-  ];
+  let requested = vec![reviewer("pshah", ReviewerState::Requested, true), reviewer("review-agent", ReviewerState::Approved, false)];
   let from_pull_request = branch(&setup.tip, ReviewStart::PullRequest { number: 7 }, requested.clone());
 
   let [answer] = <[BranchReviewReadiness; 1]>::try_from(setup.readiness(std::slice::from_ref(&from_pull_request), false).await).unwrap();
@@ -147,8 +144,8 @@ async fn the_answer_about_a_pull_request_is_kept_until_a_review_changes() {
     panic!("{answer:?}")
   };
   assert_eq!(reason, &MissingApprovalsReason::ApprovalsMissing);
-  assert_eq!(groups[0].requested[0].full_name.as_deref(), Some("Ilya Korennoy"));
-  assert_eq!(not_counted[0].login.as_deref(), Some("junie-jetbrains"));
+  assert_eq!(groups[0].requested[0].full_name.as_deref(), Some("Priya Shah"));
+  assert_eq!(not_counted[0].login.as_deref(), Some("review-agent"));
   let requirement = answer.requirement.unwrap();
   assert_eq!(requirement.groups[0].reviewers[0].approval_state, Some(ReviewerApprovalState::Reviewing));
   assert_eq!(*setup.fake.checked_pull_requests.lock().unwrap(), [json!({"repository": "acme/monorepo", "number": 7})]);
@@ -163,7 +160,7 @@ async fn the_answer_about_a_pull_request_is_kept_until_a_review_changes() {
   let approved = branch(
     &setup.tip,
     ReviewStart::PullRequest { number: 7 },
-    vec![reviewer("ikorennoy", ReviewerState::Approved, false), requested[1].clone()],
+    vec![reviewer("pshah", ReviewerState::Approved, false), requested[1].clone()],
   );
   setup.readiness(std::slice::from_ref(&approved), false).await;
   setup.readiness(std::slice::from_ref(&approved), false).await;
@@ -321,18 +318,14 @@ async fn the_whole_stack_is_asked_as_its_stack_branch_under_the_key_of_the_calle
 #[test(tokio::test(flavor = "multi_thread"))]
 async fn the_kept_answers_come_from_the_cache_without_asking_patronus() {
   let setup = setup().await;
-  let requested = vec![reviewer("ikorennoy", ReviewerState::Requested, true)];
+  let requested = vec![reviewer("pshah", ReviewerState::Requested, true)];
   let from_pull_request = branch(&setup.tip, ReviewStart::PullRequest { number: 7 }, requested);
   assert_eq!(setup.kept(std::slice::from_ref(&from_pull_request)).await, vec![None]);
   assert_eq!(setup.checks(), 0);
 
   let asked = setup.readiness(std::slice::from_ref(&from_pull_request), false).await;
   assert_eq!(setup.checks(), 1);
-  let reviewed = branch(
-    &setup.tip,
-    ReviewStart::PullRequest { number: 7 },
-    vec![reviewer("ikorennoy", ReviewerState::Approved, false)],
-  );
+  let reviewed = branch(&setup.tip, ReviewStart::PullRequest { number: 7 }, vec![reviewer("pshah", ReviewerState::Approved, false)]);
   let kept = setup.kept(&[from_pull_request, reviewed]).await;
   assert_eq!(kept, vec![Some(asked[0].clone()), None]);
   assert_eq!(setup.checks(), 1);
@@ -347,11 +340,7 @@ async fn a_pull_request_of_someone_else_is_asked_about_as_its_head_branch() {
     branch_name: "request:7".to_string(),
     pull_request_head: Some("alice/feature".to_string()),
     author: Some("alice".to_string()),
-    ..branch(
-      &setup.tip,
-      ReviewStart::PullRequest { number: 7 },
-      vec![reviewer("ikorennoy", ReviewerState::Requested, true)],
-    )
+    ..branch(&setup.tip, ReviewStart::PullRequest { number: 7 }, vec![reviewer("pshah", ReviewerState::Requested, true)])
   };
   assert_eq!(source_branch("me", &request), Ok("alice/feature".to_string()));
   assert!(
@@ -376,7 +365,7 @@ async fn a_pull_request_of_someone_else_is_asked_about_as_its_head_branch() {
   setup.readiness(std::slice::from_ref(&request), false).await;
   assert_eq!(setup.checks(), 1);
   let approved = ReviewReadinessBranch {
-    reviewers: vec![reviewer("ikorennoy", ReviewerState::Approved, false)],
+    reviewers: vec![reviewer("pshah", ReviewerState::Approved, false)],
     ..request
   };
   setup.readiness(std::slice::from_ref(&approved), false).await;

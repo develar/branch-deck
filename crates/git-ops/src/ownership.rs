@@ -35,9 +35,9 @@ pub struct GetFileOwnersParams {
 pub struct FileOwner {
   pub path: String,
   pub owner: String,
-  /// The pattern relative to the repository root, e.g. `plugins/air/**`
+  /// The pattern relative to the repository root, e.g. `plugins/editor/**`
   pub rule: String,
-  /// The `OWNERSHIP` file of the rule, e.g. `plugins/air/OWNERSHIP`
+  /// The `OWNERSHIP` file of the rule, e.g. `plugins/editor/OWNERSHIP`
   pub source_file: String,
 }
 

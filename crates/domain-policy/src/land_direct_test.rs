@@ -178,7 +178,7 @@ fn the_checks_that_did_not_pass_on_the_tip_and_the_changes_requested_are_confirm
 
   let mut changes = passing(pull_request("login", 7));
   changes.reviewers = vec![Reviewer {
-    login: "ikorennoy".to_string(),
+    login: "pshah".to_string(),
     state: ReviewerState::ChangesRequested,
     requested: false,
   }];
@@ -187,7 +187,7 @@ fn the_checks_that_did_not_pass_on_the_tip_and_the_changes_requested_are_confirm
     (
       vec![Confirmation::ChangesRequested {
         number: 7,
-        by: vec!["ikorennoy".to_string()]
+        by: vec!["pshah".to_string()]
       }],
       Vec::new()
     )

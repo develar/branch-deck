@@ -39,7 +39,7 @@ export interface PriceRisk {
   readonly title?: string
 }
 
-/** "same 7 checks", "+ AI Assistant Tests +11", "checks unknown": the checks of two units in one robot */
+/** "same 7 checks", "+ Assistant Tests +11", "checks unknown": the checks of two units in one robot */
 export function describeChecksPrice(checks: ChecksPrice): PriceRisk {
   switch (checks.kind) {
     case "same":

@@ -64,7 +64,7 @@ fn source_of<'a>(setup: &'a Setup, reads: Option<&'a RobotStatsReads>) -> RobotS
   RobotStatsSource {
     service: &setup.service,
     cache: &setup.cache,
-    repository: "ultimate",
+    repository: "atlas",
     target: "master",
     branch_prefix: "me",
     reads,

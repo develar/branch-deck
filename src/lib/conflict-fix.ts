@@ -27,7 +27,7 @@ export function describeFixStep(step: FixStep, subjectOf: SubjectOf): string {
 
 /**
  * What else a fix changes for good: the issue groups it writes, so that the next commits of an issue follow ("Future
- * IJAI-4085 commits go to IJAI-4047 too")
+ * IJAI-9013 commits go to IJAI-9011 too")
  */
 export function describeFixGrouping(component: FixComponent): string[] {
   return Object.entries(component.plan.issue_groups ?? {}).flatMap(([branch, keys]) => keys.map(key => `Future ${key} commits go to ${branch} too`))

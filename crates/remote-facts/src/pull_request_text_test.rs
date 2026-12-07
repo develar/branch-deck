@@ -46,25 +46,25 @@ fn text_of(input: &PullRequestTextInput<'_>, known: &[IssueText]) -> (String, St
   pull_request_text(input, &issues)
 }
 
-const TERMINAL: &str = "IJAI-4390 a terminal start can remove named variables from the parent environment
+const TERMINAL: &str = "IJAI-9021 a terminal start can remove named variables from the parent environment
 
 ShellStartupOptions gets removedEnvVariables. LocalOptionsConfigurer removes these names after it copies
 the parent environment, and before it adds the variables of the options.
 
 Air needs it for an agent CLI.";
 
-const BANNER: &str = "IJAI-4390 a terminal tab shows no banner
+const BANNER: &str = "IJAI-9021 a terminal tab shows no banner
 
 The tab observer showed the banner on every tab.";
 
 #[test]
 fn an_issue_branch_keeps_its_key_and_takes_the_issue_summary() {
-  let branch = input("IJAI-4390", &[TERMINAL, BANNER]);
-  let (title, body) = text_of(&branch, &[issue("IJAI-4390", Some("Agent CLIs render without colors"))]);
-  assert_eq!(title, "IJAI-4390 Agent CLIs render without colors");
+  let branch = input("IJAI-9021", &[TERMINAL, BANNER]);
+  let (title, body) = text_of(&branch, &[issue("IJAI-9021", Some("Agent CLIs render without colors"))]);
+  assert_eq!(title, "IJAI-9021 Agent CLIs render without colors");
   assert_eq!(
     body,
-    "[IJAI-4390](https://youtrack.example.com/issue/IJAI-4390)
+    "[IJAI-9021](https://youtrack.example.com/issue/IJAI-9021)
 
 1. **a terminal start can remove named variables from the parent environment**
    ShellStartupOptions gets removedEnvVariables. LocalOptionsConfigurer removes these names after it copies the parent environment, and before it adds the variables of the options.
@@ -94,24 +94,24 @@ fn the_branch_summary_keeps_what_comes_before_the_key() {
 
 #[test]
 fn without_an_issue_summary_the_title_is_the_key_and_the_branch_summary() {
-  let cleanup_first = "IJAI-4390 cleanup the terminal options";
-  let branch = input("IJAI-4390", &[cleanup_first, TERMINAL]);
+  let cleanup_first = "IJAI-9021 cleanup the terminal options";
+  let branch = input("IJAI-9021", &[cleanup_first, TERMINAL]);
   let (title, body) = text_of(&branch, &[]);
   // the summary of the row: the first commit that is no cleanup, without its key
-  assert_eq!(title, "IJAI-4390 a terminal start can remove named variables from the parent environment");
-  assert!(body.starts_with("IJAI-4390\n\n1. **cleanup the terminal options**\n\n2. **a terminal start"), "{body}");
+  assert_eq!(title, "IJAI-9021 a terminal start can remove named variables from the parent environment");
+  assert!(body.starts_with("IJAI-9021\n\n1. **cleanup the terminal options**\n\n2. **a terminal start"), "{body}");
 
   // one commit: its subject, and its body without a list
-  let (title, body) = text_of(&input("IJAI-4390", &[BANNER]), &[issue("IJAI-4390", Some("ignored for one commit"))]);
-  assert_eq!(title, "IJAI-4390 a terminal tab shows no banner");
+  let (title, body) = text_of(&input("IJAI-9021", &[BANNER]), &[issue("IJAI-9021", Some("ignored for one commit"))]);
+  assert_eq!(title, "IJAI-9021 a terminal tab shows no banner");
   assert_eq!(
     body,
-    "[IJAI-4390](https://youtrack.example.com/issue/IJAI-4390)\n\nThe tab observer showed the banner on every tab."
+    "[IJAI-9021](https://youtrack.example.com/issue/IJAI-9021)\n\nThe tab observer showed the banner on every tab."
   );
 
   // a branch name that is no key: as `gh pr create --fill` names it, and the summary when there is one
   assert_eq!(text_of(&input("feature-auth", &[]), &[]).0, "feature auth");
-  assert_eq!(text_of(&input("IJAI-4390", &[]), &[]).0, "IJAI-4390");
+  assert_eq!(text_of(&input("IJAI-9021", &[]), &[]).0, "IJAI-9021");
   assert_eq!(
     text_of(&input("auth", &["Add login", "Add logout"]), &[]),
     ("Add login".to_string(), "1. **Add login**\n\n2. **Add logout**".to_string())
@@ -418,8 +418,8 @@ async fn an_issue_is_asked_from_youtrack_only_when_the_repository_links_it_there
   let (fake, url) = start_fake_server().await;
   fake.answer(
     "GET",
-    "/api/issues/IJAI-4390",
-    FakeAnswer::ok(json!({"idReadable": "IJAI-4390", "summary": "Agent CLIs render without colors"})),
+    "/api/issues/IJAI-9021",
+    FakeAnswer::ok(json!({"idReadable": "IJAI-9021", "summary": "Agent CLIs render without colors"})),
   );
   let dir = tempfile::tempdir().unwrap();
   let youtrack = signed_in_youtrack(dir.path(), &url);
@@ -432,15 +432,15 @@ async fn an_issue_is_asked_from_youtrack_only_when_the_repository_links_it_there
       },
     ],
   };
-  let keys = ["IJAI-4390".to_string(), "EA-1".to_string(), "OTHER-1".to_string()];
+  let keys = ["IJAI-9021".to_string(), "EA-1".to_string(), "OTHER-1".to_string()];
   let issues = issue_texts(&keys, Some(&links), Some(&youtrack)).await;
   assert_eq!(
     issues,
     [
       IssueText {
-        key: "IJAI-4390".to_string(),
+        key: "IJAI-9021".to_string(),
         summary: Some("Agent CLIs render without colors".to_string()),
-        url: Some(format!("{url}/issue/IJAI-4390")),
+        url: Some(format!("{url}/issue/IJAI-9021")),
       },
       // linked elsewhere: YouTrack is not asked
       IssueText {

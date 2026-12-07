@@ -228,16 +228,16 @@ simpleTest.describe("Commit files in nested directories", () => {
     await clickContextMenuItem(page, "Copy Path")
     await expect.poll(() => readClipboard(page)).toBe("README.md")
 
-    await tree.getByRole("treeitem", { name: "plugins/air" }).click({ button: "right" })
+    await tree.getByRole("treeitem", { name: "plugins/editor" }).click({ button: "right" })
     await expect(page.getByRole("menuitem")).toHaveText([/^Copy Path/, "Copy Changed Paths"])
     await clickContextMenuItem(page, "Copy Changed Paths")
     await expect
       .poll(async () => (await readClipboard(page)).split("\n"))
       .toEqual([
-        "plugins/air/backend/session/catalog/src/RowMapper.kt",
-        "plugins/air/backend/session/catalog/testSrc/RowMapperTest.kt",
-        "plugins/air/backend/session/projection/src/Reducer.kt",
-        "plugins/air/build.gradle.kts",
+        "plugins/editor/backend/session/catalog/src/RowMapper.kt",
+        "plugins/editor/backend/session/catalog/testSrc/RowMapperTest.kt",
+        "plugins/editor/backend/session/projection/src/Reducer.kt",
+        "plugins/editor/build.gradle.kts",
       ])
 
     // ⌘C on a focused row copies its path (Ctrl+C where the page is not on macOS), not while text is selected
@@ -245,7 +245,7 @@ simpleTest.describe("Commit files in nested directories", () => {
     const gradle = tree.getByRole("treeitem", { name: "build.gradle.kts" })
     await gradle.focus()
     await page.keyboard.press(copyKey)
-    await expect.poll(() => readClipboard(page)).toBe("plugins/air/build.gradle.kts")
+    await expect.poll(() => readClipboard(page)).toBe("plugins/editor/build.gradle.kts")
     await tree.getByRole("treeitem", { name: "README.md" }).focus()
     await preview.getByRole("heading", { level: 2 }).evaluate(heading => window.getSelection()?.selectAllChildren(heading))
     await page.keyboard.press(copyKey)
@@ -265,7 +265,7 @@ simpleTest.describe("Commit files in nested directories", () => {
         return outline
       })
       .toEqual([
-        "1 plugins/air",
+        "1 plugins/editor",
         "2 backend/session",
         "3 catalog",
         "4 src",

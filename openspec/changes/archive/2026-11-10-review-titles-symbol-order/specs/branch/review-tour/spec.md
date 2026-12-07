@@ -14,7 +14,7 @@ the contents, the opening and the bar write it alike: the prefix dimmed in the c
 
 #### Scenario: A subject that starts with several keys
 - **WHEN** the subject starts with several keys, the key of the brief among them
-- **THEN** that key goes, the others kept: `IJAI-1184 IJAI-5640 Air records…` is `IJAI-1184 Air records…`
+- **THEN** that key goes, the others kept: `IJAI-9001 IJAI-9027 Air records…` is `IJAI-9001 Air records…`
   [@test] crates/review-plan/src/steps_test.rs (`a_commit_is_titled_by_its_subject_without_the_issue_key_of_the_brief_in_the_case_of_its_author`)
 
 #### Scenario: A subject with a conventional prefix

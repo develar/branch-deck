@@ -82,14 +82,14 @@ describe("describePrefixChange", () => {
 
 describe("a parent without commits", () => {
   it("says why the branch isn't built on its parent", () => {
-    expect(describeParentState("air-misc", "Integrated")).toBe("air-misc landed")
-    expect(describeParentState("air-misc", "Unapplied")).toBe("air-misc is unapplied")
-    expect(describeParentState("air-misc", "Missing")).toBe("air-misc has no commits")
+    expect(describeParentState("editor-misc", "Integrated")).toBe("editor-misc landed")
+    expect(describeParentState("editor-misc", "Unapplied")).toBe("editor-misc is unapplied")
+    expect(describeParentState("editor-misc", "Missing")).toBe("editor-misc has no commits")
   })
 
   it("is passed only when the branch is built elsewhere", () => {
-    const stack = { ...testBranch("IJAI-1184", "air-misc").stack!, parentState: "Integrated" as const, effectiveBase: null, prBaseChanged: true }
-    expect(passedParentOf(testBranch("IJAI-1184", "air-misc", { stack }))).toEqual({ parent: "air-misc", state: "Integrated" })
+    const stack = { ...testBranch("IJAI-9001", "editor-misc").stack!, parentState: "Integrated" as const, effectiveBase: null, prBaseChanged: true }
+    expect(passedParentOf(testBranch("IJAI-9001", "editor-misc", { stack }))).toEqual({ parent: "editor-misc", state: "Integrated" })
     expect(passedParentOf(testBranch("login", "auth"))).toBeNull()
     expect(passedParentOf(testBranch("auth", null))).toBeNull()
   })
@@ -126,7 +126,7 @@ describe("pushes of stacked branches", () => {
 
 describe("formatMoveUnstackAction", () => {
   it("names the branch it unstacks unless it is the target the toast names", () => {
-    expect(formatMoveUnstackAction("perf-part-2", "IJPL-257337", "perf-part-2")).toBe("Unstack from IJPL-257337")
+    expect(formatMoveUnstackAction("perf-part-2", "IJPL-900006", "perf-part-2")).toBe("Unstack from IJPL-900006")
     expect(formatMoveUnstackAction("a", "r", "b")).toBe("Unstack a from r")
     expect(formatMoveUnstackAction("a", "r", null)).toBe("Unstack a from r")
   })

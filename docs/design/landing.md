@@ -754,8 +754,8 @@ its own robot and a start beside it would fail. The plan says that need once, as
   of the unit it needs that the other lacks, and off Patronus the pull requests that become one stack of GitHub. The
   checks come from the footprint of each branch ([Landing footprint](git-operations.md#landing-footprint)): a check
   runs once any path starts it, so the checks of two in one robot are the union of theirs, a pure function of the
-  footprints (`checks_price`). On idea-1 every path of `plugins/air/**` starts the same seven required checks, so two
-  pieces of the Air plugin land together at the price of a robot and a shared verdict, while `ci-pack-cache` adds the
+  footprints (`checks_price`). On idea-1 every path of `plugins/editor/**` starts the same seven required checks, so two
+  pieces of the editor plugin land together at the price of a robot and a shared verdict, while `ci-pack-cache` adds the
   checks of the build.
 - **One builder of the actions.** What the user does of an edge comes from one builder
   (`domain_policy::actions::edge_actions`) for the slot of the row, its "⋯" and the Safe Push popover: nothing while it

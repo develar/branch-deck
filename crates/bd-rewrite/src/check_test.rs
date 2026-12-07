@@ -44,7 +44,7 @@ fn assert_check_schema(repo: &TestRepo, output: &Value) {
 /// one file can move: `(the commit that moves the constant, the commit that changes the use)`
 fn dangling_reference_in_two_files(repo: &TestRepo) -> (String, String) {
   let (removed_by, _) = commit_dangling_reference(repo);
-  write(repo, "plugins/air/tests/flow/Other.kt", "package flow\n");
+  write(repo, "plugins/editor/tests/flow/Other.kt", "package flow\n");
   git(repo, &["add", "-A"]);
   git(repo, &["commit", "-q", "--amend", "--no-edit"]);
   (removed_by, repo.head())
@@ -410,7 +410,7 @@ fn a_move_hunk_fix_that_breaks_another_branch_is_not_offered() {
   let (removed_by, fixed_by) = dangling_reference_in_two_files(&repo);
   let host = std::fs::read_to_string(repo.path().join(ACP_HOST)).unwrap();
   write(&repo, ACP_HOST, host.replace("CONTROL_URL_ENV to url", "CONTROL_URL_ENV to url, \"mode\" to \"lane\""));
-  commit_all(&repo, "(lane-document) IJAI-3878 Pass the lane mode", 1_700_000_300);
+  commit_all(&repo, "(lane-document) IJAI-9005 Pass the lane mode", 1_700_000_300);
   let before = state(&repo);
 
   let (exit_code, output) = run_in(&repo, &["check"]);

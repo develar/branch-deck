@@ -229,7 +229,7 @@ the session asks Patronus about the pull request a review window shows, as the r
 
 The repository MUST be the one `origin` pushes to (`git remote get-url --push origin`), on `git.jetbrains.team` or
 on `github.com`. Every request of Patronus MUST name it (`repository`) by its alias, the name of the repository
-(`ultimate`).
+(`atlas`).
 
 #### Scenario: SSH, scp-like and HTTPS URLs of Space
 - **WHEN** the push URL of `origin` is an SSH, scp-like or HTTPS URL of `git.jetbrains.team/<project>/<repository>`
@@ -1467,7 +1467,7 @@ while the details of the robot are open ([above](#load-on-patronus)), and used o
 
 ### Requirement: Timing: The answers that name the merge profile carry it onto the robot
 
-The merge profile decides the checks of a robot, and so how long it runs (a Large Scale Change runs for hours, the
+The merge profile decides the checks of a robot, and so how long it runs (a Broad Change runs for hours, the
 default checks for minutes). The answers that name it MUST carry it onto the robot at no cost: a list (`mergeProfile`,
 null for a robot it names none of), a poll (`fetch-updates` answers a robot with its options once its status changed,
 so every robot polled to its finish), the details (`GET /robots/{id}`) and a start.
@@ -1663,11 +1663,11 @@ overview MUST show the check and the queued checks too.
 The details of a running robot MUST say the usual time after the start time, with what it is of, as the card knew it
 as it opened (the time left is in the row Progress); the slot doesn't name it. The details MUST have the profile row
 when the profile is known, also before the details answered, and the start line names no profile that row names; a
-robot row of the landing overview names it on hover of its time: "Safe Push · Large Scale Change".
+robot row of the landing overview names it on hover of its time: "Safe Push · Broad Change".
 
 #### Scenario: The estimates of the details
 - **WHEN** the details of a running robot show
-- **THEN** the start line says "Today 14:02 · usually ~1 h 50 min for Large Scale Change", "… without a merge profile",
+- **THEN** the start line says "Today 14:02 · usually ~1 h 50 min for Broad Change", "… without a merge profile",
   the rough "… · usually ~40 min for Safe Push", or "… · no Safe Push finished in the last 30 days to estimate from"
 - **AND** the row Progress the time left, "about 1 h 32 min left", "55 min, longer than usual" or "running 18 min"
   [@test] src/lib/robot-eta.test.ts (`explains the estimate and what it is of in the details, the time left apart`)
@@ -1679,7 +1679,7 @@ robot row of the landing overview names it on hover of its time: "Safe Push · L
 
 #### Scenario: A robot row of the landing overview
 - **WHEN** the user hovers the time of a robot row of the landing overview
-- **THEN** it names the profile, "Safe Push · Large Scale Change"
+- **THEN** it names the profile, "Safe Push · Broad Change"
 
 #### Scenario: The details of a running robot come after its card opened
 - **GIVEN** the card of a running robot open under its chip, the pointer on its Cancel, its details still to come
@@ -1833,12 +1833,12 @@ none) and that it will fail (while it runs).
 
 ### Requirement: Details: A check is named as Patronus names it in the profile
 
-A check MUST be named as Patronus names it in the profile ("IntelliJ Aggregator"), its build configuration
+A check MUST be named as Patronus names it in the profile ("Product Aggregator"), its build configuration
 ("Aggregator") only without that name.
 
 #### Scenario: A check with and without a name in the profile
-- **WHEN** the profile names a check "IntelliJ Aggregator", or names none for the build configuration "Aggregator"
-- **THEN** the check is named "IntelliJ Aggregator", or "Aggregator"
+- **WHEN** the profile names a check "Product Aggregator", or names none for the build configuration "Aggregator"
+- **THEN** the check is named "Product Aggregator", or "Aggregator"
   [@test] crates/patronus/src/client.rs (`a_failed_check_of_a_running_robot_reads_as_patronus_answers_it`)
 
 ### Requirement: Details: Of a running robot the progress of its running checks follows
@@ -2037,7 +2037,7 @@ approvals MUST open the popover, whose review line names them and where they cou
 
 #### Scenario: The toast of a start that can't run
 - **WHEN** a disabled start is asked anyway
-- **THEN** an `info` toast says the reason ("Safe Push of auth waits for Ilya Korennoy", "Dry Run of auth can't start")
+- **THEN** an `info` toast says the reason ("Safe Push of auth waits for Priya Shah", "Dry Run of auth can't start")
 - **AND** it opens the robot that runs on the branch or lands it ("Open in Patronus"), the pull request of a draft
   ("Open Pull Request")
   [@test] src/presenters/land.test.ts (`refuses with the words of the first blocker, offering the push or the object it names: an unprotected target, a draft, missing approvals, a push that dismisses the counted ones`)
@@ -2465,7 +2465,7 @@ The title of the popover MUST be what lands, of a Safe Push or a dry run; from t
 
 #### Scenario: Three ancestors and more
 - **WHEN** the branch is built on three ancestors or more
-- **THEN** the names are cut: "Lands IJAI-4074 with vm-lane-daemon, air-fake-agent, air-lane-document and 18 more,
+- **THEN** the names are cut: "Lands IJAI-9012 with vm-lane-daemon, air-fake-agent, air-lane-document and 18 more,
   which it is built on: 22 branches · 152 commits into master."
   [@test] src/lib/patronus-stack.test.ts (`names three ancestors and counts the rest, the size of what lands first`)
 
@@ -2597,8 +2597,8 @@ A profile known to skip the review SHALL let the start run without the approvals
 
 #### Scenario: A profile that skips the review
 - **WHEN** the chosen profile is known to skip the review
-- **THEN** the start can run without the approvals, the review line saying "Starts without the approvals of IJPL Code
-  Platform: Large Scale Change skips the code-owner review."
+- **THEN** the start can run without the approvals, the review line saying "Starts without the approvals of Code
+  Insight: Broad Change skips the code-owner review."
   [@test] crates/domain-policy/src/land_test.rs (`a_start_offers_the_profiles_of_its_mode_and_without_approvals_the_emergency_ones_and_a_skipping_default`)
 
 ### Requirement: Starting a Safe Push or a Dry Run: A list names the profile
@@ -3004,7 +3004,7 @@ No branch fixes it, so it MUST offer only Start Anyway, which lifts it as a dang
 
 #### Scenario: The words of a lost binding
 - **WHEN** the gate refuses a lost binding
-- **THEN** the reason says "“IJAI-6702 a local resume stops an idle job” of claude-fork-open removes the import of
+- **THEN** the reason says "“IJAI-9030 a local resume stops an idle job” of claude-fork-open removes the import of
   rethrowControlFlowException, which ClaudePromptLaunchSupport.kt:139 still uses: git merges it, but the build of
   claude-fork-open fails. Keep it in that commit."
 - **AND** the row says "Needs fix of 6a4e00db", and Start Anyway lifts it with `allowDangling`
@@ -3172,7 +3172,7 @@ text "Cancel Safe Push" for 10 s: a start asked by mistake costs only the robot 
 
 #### Scenario: The toast of a started robot
 - **WHEN** a robot starts
-- **THEN** the toast says "auth → master · profile Large Scale Change", with "Open in Patronus" and "Cancel Safe Push"
+- **THEN** the toast says "auth → master · profile Broad Change", with "Open in Patronus" and "Cancel Safe Push"
   [@test] src/lib/patronus.test.ts (`describes a robot by its branch and target, with the profile it was started with`)
   [@test] tests/e2e/patronus/patronus-actions.spec.ts (`should start a Safe Push from the branch menu, pushing the branch first`)
 
@@ -3311,14 +3311,14 @@ don't say why a branch is stacked.
 
 ### Requirement: Starting a Safe Push or a Dry Run: A branch that builds alone is offered the unstack
 
-When the branch builds alone and uses no name its parent adds, the popover MUST offer "Unstack from IJPL-257337". The
+When the branch builds alone and uses no name its parent adds, the popover MUST offer "Unstack from IJPL-900006". The
 trial build is on the base the sync builds on, not on the newest target, so the words MUST name the baseline. An
 unstack MUST NOT start a Safe Push.
 
 #### Scenario: The branch builds alone
 - **WHEN** the branch builds alone and uses no name its parent adds
 - **THEN** the popover says "To land perf-part-2 alone: it applies on the baseline
-  without IJPL-257337 and uses no name it adds. Not checked by a compiler." with "Unstack from IJPL-257337"
+  without IJPL-900006 and uses no name it adds. Not checked by a compiler." with "Unstack from IJPL-900006"
   [@test] src/lib/patronus-stack.test.ts (`offers the unstack when the branch applies on the baseline without its parent, after the landing`)
 
 #### Scenario: After the unstack
@@ -3334,15 +3334,15 @@ unstack MUST NOT start a Safe Push.
 ### Requirement: Starting a Safe Push or a Dry Run: A branch that uses a name its parent adds is warned
 
 When the branch builds alone but uses a name its parent adds (`uses`), the popover MUST warn, and "Unstack from
-IJPL-257337" MUST follow as a link: names found the use, so the unstack is offered, never decided.
+IJPL-900006" MUST follow as a link: names found the use, so the unstack is offered, never decided.
 
 #### Scenario: The branch uses a name its parent adds
 - **WHEN** the branch builds alone but uses a name its parent adds
 - **THEN** a warning says "\"Cache the parsed icon\" uses
-  parsedIcon, which \"Parse the icon off the EDT\" of IJPL-257337 adds. perf-part-2 applies on the baseline
-  without IJPL-257337, but needs it to compile. Found by names, not by a compiler." (two uses both: "uses parsedIcon
+  parsedIcon, which \"Parse the icon off the EDT\" of IJPL-900006 adds. perf-part-2 applies on the baseline
+  without IJPL-900006, but needs it to compile. Found by names, not by a compiler." (two uses both: "uses parsedIcon
   and iconCache, which …" of one commit and what one commit adds, else a sentence each; from three on "uses
-  parsedIcon and 2 more names, which …", never "and 1 more name") "Unstack from IJPL-257337"
+  parsedIcon and 2 more names, which …", never "and 1 more name") "Unstack from IJPL-900006"
   follows as a link
   [@test] src/lib/patronus-stack.test.ts (`warns that a branch that applies alone uses a name its parent adds, the unstack still offered`)
   [@test] tests/e2e/stacked-branches/stacked-branches.spec.ts (`should warn that a stacked branch that applies alone uses a name its parent adds, the unstack still offered`)
@@ -3356,8 +3356,8 @@ they MUST be taken as unable to move.
 #### Scenario: The needed commits can move
 - **WHEN** the branch needs commits that no other branch needs
 - **THEN** the popover says "To land perf-part-2 alone, move what it needs here: \"Cache the parsed
-  icon\" changes lines that \"Parse the icon off the EDT\" of IJPL-257337 adds." (with more commits, "2 commits of
-  IJPL-257337 add") with "Move 1 Commit Here", a move into the branch; then the check runs again
+  icon\" changes lines that \"Parse the icon off the EDT\" of IJPL-900006 adds." (with more commits, "2 commits of
+  IJPL-900006 add") with "Move 1 Commit Here", a move into the branch; then the check runs again
   [@test] src/lib/patronus-stack.test.ts (`offers to move the commits it needs when no other branch needs them`)
   [@test] tests/e2e/stacked-branches/stacked-branches.spec.ts (`should offer the move of the commit a stacked branch needs to land it alone, then its unstack, and review the branch alone`)
 
@@ -3482,9 +3482,9 @@ default checks in its place; the profile the last robot ran with is no choice.
   [@test] tests/e2e/patronus/patronus-actions.spec.ts (`should start a Safe Push from the pull request with a /patronus merge comment`)
 
 #### Scenario: A branch whose own profile is another one
-- **GIVEN** the own profile of the branch is Large Scale Change
+- **GIVEN** the own profile of the branch is Broad Change
 - **WHEN** the popover of its start by a comment opens
-- **THEN** it says "A comment runs the default checks: it can't choose Large Scale Change."
+- **THEN** it says "A comment runs the default checks: it can't choose Broad Change."
 
 #### Scenario: A profile chosen anyway
 - **GIVEN** a branch starts by a comment on #7
@@ -4153,15 +4153,16 @@ the checks that failed.
 #### Scenario: A running Safe Push whose required check failed
 - **WHEN** a required check of a running Safe Push failed
 - **THEN** the Status cell of its row says "18m · Failing" (accessible name "Safe Push: Failing")
-- **AND** the landing overview counts it as a move under "Landing", its row naming the checks that failed: "Failed: Bazel Community Build Aggregator"
+- **AND** the landing overview counts it as a move under "Landing", its row naming the checks that failed: "Failed:
+  Community Build Aggregator"
   [@test] tests/e2e/landing/landing-overview.spec.ts (`should count a running Safe Push whose required check failed as a move, show it failing and cancel it from the toast`)
 
 ### Requirement: Failing: Each failing robot is told once in a warning toast
 
-Each failing robot MUST be told once: a `warning` toast "A required check of auth failed" / "Bazel Community Build
-Aggregator · the Safe Push will fail" (the checks from its details, which the warning doesn't name; a watched robot
-by what it tests), for 10 s, with "Cancel Safe Push" first (the action of the robot, `getRobotActionItems`) and "Open in
-Patronus" below the text, recorded in Activity.
+Each failing robot MUST be told once: a `warning` toast "A required check of auth failed" / "Community Build Aggregator
+· the Safe Push will fail" (the checks from its details, which the warning doesn't name; a watched robot by what it
+tests), for 10 s, with "Cancel Safe Push" first (the action of the robot, `getRobotActionItems`) and "Open in Patronus"
+below the text, recorded in Activity.
 
 #### Scenario: A running robot will fail
 - **WHEN** a running robot turns failing
@@ -4237,7 +4238,7 @@ approvals count in the pull request, a restart before them fails again.
 
 #### Scenario: A robot started with a profile
 - **WHEN** a robot started with a profile failed for missing approvals
-- **THEN** the toast says "Large Scale Change doesn't skip the code-owner review: the code owners
+- **THEN** the toast says "Broad Change doesn't skip the code-owner review: the code owners
   did not approve the changes", what a [Safe Push without review](#safe-push-without-review) learns only now
   [@test] src/stores/patronus.test.ts (`names the profile of a robot started without the approvals whose profile checks them all the same`)
 
@@ -4626,12 +4627,13 @@ click on the start of one whose approvals are required MUST open its popover, wh
 robot would fail (as `brd`'s `approvals_missing`). No button creates anything.
 
 #### Scenario: A merge request Patronus found open
-- **GIVEN** the approvals of a branch of a repository only on Space are required and Patronus found its merge request IJ-CR-7 open
+- **GIVEN** the approvals of a branch of a repository only on Space are required and Patronus found its merge request
+  PROJ-CR-7 open
 - **WHEN** its popover opens
 - **THEN** it says "Needs review by the code owners: a Safe Push fails
-  without these approvals, which count in IJ-CR-7.", a line per group with the available reviewers Patronus suggests
-  and its files ("Air Plugin Release Team (suggested: Alice) · 2 files", "· all files" for a branch-wide group), and
-  "Open IJ-CR-7"
+  without these approvals, which count in PROJ-CR-7.", a line per group with the available reviewers Patronus suggests
+  and its files ("Editor Release Team (suggested: Alice) · 2 files", "· all files" for a branch-wide group), and
+  "Open PROJ-CR-7"
 - **AND** its start is refused while the approvals are missing, and starts with the merge request once Patronus finds them
   [@test] tests/e2e/patronus/patronus-actions.spec.ts (`should name the approvals a Safe Push needs on Space, and start with the merge request found open`)
 
@@ -4745,14 +4747,14 @@ popover says the refusal alone.
 
 #### Scenario: Approved
 - **WHEN** the readiness is `approved`
-- **THEN** the line is a `success` line "Approved by Ilya Korennoy for IJPL
-  Code Platform."
+- **THEN** the line is a `success` line "Approved by Priya Shah for Code
+  Insight."
   [@test] tests/e2e/next-step/next-step.spec.ts (`should offer Safe Push once the code owner approved, name whose approval counts, and start it from the pull request with a click`)
 
 #### Scenario: Unknown or unavailable
 - **WHEN** the readiness is `unknown` or `unavailable`, which confirm first
 - **THEN** the line is an `info` line naming the approvals nobody but Patronus can judge
-  yet: "Patronus doesn't tell yet whose approvals count: Branch Deck can't check junie-jetbrains's approval.", or
+  yet: "Patronus doesn't tell yet whose approvals count: Branch Deck can't check review-agent's approval.", or
   "Patronus didn't answer the review check (…): the robot checks the approvals when it starts."
   [@test] tests/e2e/next-step/next-step.spec.ts (`should say in the popover that Patronus doesn't tell whose approvals count, and refuse the start once they are missing`, `should keep Safe Push while Patronus doesn't tell whose approvals count, and say so before it starts`)
 
@@ -4764,7 +4766,7 @@ popover says the refusal alone.
 #### Scenario: Missing with a profile that skips the review
 - **WHEN** the readiness is `missing` with a profile known to skip the review or [without review](#safe-push-without-review)
 - **THEN** the line is a `warning`
-  "Starts without the approvals of IJPL Code Platform: Large Scale Change skips the code-owner review." with "Review
+  "Starts without the approvals of Code Insight: Broad Change skips the code-owner review." with "Review
   Changes"
 
 #### Scenario: GitHub doesn't list the pull requests
@@ -4962,7 +4964,7 @@ need no approval, and for a pull request into another branch: the owners of the 
 
 ### Requirement: Safe Push without review: It is an explicit choice where no pull request counts the approvals
 
-Some merge profiles skip the code-owner review (Large Scale Change; an emergency profile skips all checks). Patronus
+Some merge profiles skip the code-owner review (Broad Change; an emergency profile skips all checks). Patronus
 doesn't say which before a start, and a `/patronus` comment can't choose a profile, so a Safe Push without review MUST
 be an explicit choice of the user, offered only where the approvals count in a pull request the branch doesn't have, or
 may (GitHub signed out or failing: no pull request is known, [Next Step](../next-step/spec.md#facts-without-an-answer)).
@@ -4977,7 +4979,7 @@ may (GitHub signed out or failing: no pull request is known, [Next Step](../next
 The "Create pull request" dialog of a branch at row 7 of the [next step](../next-step/spec.md) (missing approvals, no
 open pull request) MUST have "Safe Push Without Review…" at the left of its footer, a ghost button with the
 `ShieldOffIcon`, which takes neither ⌘↵ nor the focus; its hover: "Starts the Safe Push with a merge profile that
-skips the code-owner review, such as Large Scale Change". The dialog of any other step MUST NOT have such a button.
+skips the code-owner review, such as Broad Change". The dialog of any other step MUST NOT have such a button.
 
 #### Scenario: Row 7 of the next step
 - **GIVEN** the approvals of a branch are missing and it has no open pull request
@@ -5000,8 +5002,8 @@ disabled with the missing approvals): the same item, the same hover, the same po
 #### Scenario: The menu of row 7
 - **GIVEN** the approvals of a branch are missing and it has no open pull request
 - **WHEN** the user opens "Patronus ›" of its menu and chooses "Safe Push Without Review…"
-- **THEN** "Safe Push With Profile…" above it is disabled with "Code owners must approve in a pull request: IJPL Code
-  Platform", and the popover of the Safe Push without review opens at the row's slot, the Emergency profile among its
+- **THEN** "Safe Push With Profile…" above it is disabled with "Code owners must approve in a pull request: Code
+  Insight", and the popover of the Safe Push without review opens at the row's slot, the Emergency profile among its
   choices
   [@test] tests/e2e/next-step/next-step.spec.ts (`should start with the emergency profile from Safe Push Without Review… of Patronus › in the menu`)
 
@@ -5040,7 +5042,7 @@ popover of the row is open (it opens again in the other mode).
 ### Requirement: Safe Push without review: The popover names the missing approvals
 
 The popover MUST be "Safe Push of auth" with the start "Safe Push Without Review". Its review line MUST name the
-missing approvals: "Starts without the approvals of IJPL Code Platform: the profile you choose has to skip the
+missing approvals: "Starts without the approvals of Code Insight: the profile you choose has to skip the
 code-owner review.".
 
 #### Scenario: The popover opens
@@ -5080,8 +5082,8 @@ skips the code-owner review.
 
 #### Scenario: The line of the chosen profile
 - **WHEN** a profile is chosen
-- **THEN** the line is "Large Scale Change skips the code-owner review: the last Safe
-  Push of the branch ran with it.", or "Patronus tells only when the robot starts whether Large Scale Change skips the
+- **THEN** the line is "Broad Change skips the code-owner review: the last Safe
+  Push of the branch ran with it.", or "Patronus tells only when the robot starts whether Broad Change skips the
   code-owner review: if it doesn't, the Safe Push fails at once.", or for an emergency profile in `text-destructive`
   with the warning triangle: "Emergency skips all checks of the Safe Push, not only the code-owner review: Patronus
   pushes into the target without testing it."
@@ -7035,10 +7037,10 @@ nothing (`domain_policy::armed::scope_holds`).
   [@test] crates/domain-policy/src/armed_test.rs (`a_mark_of_the_user_s_groups_holds_for_a_group_the_user_did_not_name_an_opt_in_never`)
 
 #### Scenario: Always for
-- **GIVEN** the user named Air Plugin, and IJPL Code Platform must approve two branches
-- **WHEN** the user marks one by the opt-in and clicks "Always for IJPL Code Platform" of its toast
-- **THEN** `branchdeck.autoSafePushGroups` of the repository is "Air Plugin, IJPL Code Platform", the user's groups
-  first, and the toast says "IJPL Code Platform starts Safe Push by itself"
+- **GIVEN** the user named Editor Core, and Code Insight must approve two branches
+- **WHEN** the user marks one by the opt-in and clicks "Always for Code Insight" of its toast
+- **THEN** `branchdeck.autoSafePushGroups` of the repository is "Editor Core, Code Insight", the user's groups
+  first, and the toast says "Code Insight starts Safe Push by itself"
 - **AND** the row of the other branch is Safe Push When Approved, as each row of those groups
   [@test] tests/e2e/patronus/safe-push-when-approved.spec.ts (`should leave another team's approval to the user, arm it from Patronus › Safe Push When Approved, and name the group by Always for of its toast`)
   [@test] crates/domain-policy/src/land_test.rs (`a_safe_push_when_approved_marks_the_pull_request_until_patronus_says_approved`)
@@ -7065,7 +7067,8 @@ comment is told once in a toast with Open Verdict.
 #### Scenario: The bot asks for a person
 - **GIVEN** the pull request of auth is marked and the review bot reviewed a pull request before
 - **WHEN** the bot comments without approving
-- **THEN** a toast says "intellij-air-bot[bot] asks for a person to read #1078" with Open Verdict, and the step is Request Review…
+- **THEN** a toast says "editor-ci-bot[bot] asks for a person to read #1078" with Open Verdict, and the step is Request
+  Review…
   [@test] tests/e2e/patronus/safe-push-when-approved.spec.ts (`should turn the wait into Request Review… once the review bot asks for a person, and tell it in a toast with its verdict`)
   [@test] crates/remote-facts/src/pull_requests_test.rs (`a_comment_of_a_review_bot_after_the_head_and_the_approvals_asks_for_a_person`)
   [@test] crates/domain-policy/src/news_test.rs (`a_review_bot_that_asks_for_a_person_is_news_once_per_comment`)
@@ -7073,7 +7076,7 @@ comment is told once in a toast with Open Verdict.
 ### Requirement: Safe Push When Approved: The start by an approval is told, and a held one says why
 
 The start by an approval MUST be told once in a toast, "Safe Push of auth started by the approval of
-intellij-air-bot", with Open Pull Request (`NewsEvent::ArmedStarted`). A new approval of a head that lacks commits of
+editor-ci-bot", with Open Pull Request (`NewsEvent::ArmedStarted`). A new approval of a head that lacks commits of
 the branch MUST make row 10″ the user's move, Push ("#7 was approved without the newest commits of auth"), as their
 push asks for their review; while the start runs the row says "Starting Safe Push".
 
@@ -7174,7 +7177,7 @@ own, for the groups the user named; its menu offers Safe Push When Approved and 
   and the page answers of the reads are pinned and only go down (`ROUTED_IN_PAGE`).
   [@test] crates/test-server/src/command_registry_test.rs (`no_e2e_test_answers_a_write_in_the_page`)
   [@test] crates/test-server/src/command_registry_test.rs (`the_page_answers_of_the_e2e_tests_are_pinned`)
-- Against the real Patronus: `pnpm run tauri dev`, open a checkout of `ultimate`; the log has one line per request
+- Against the real Patronus: `pnpm run tauri dev`, open a checkout of `atlas`; the log has one line per request
   ("listed Patronus robots", "polled Patronus robots") with its duration.
 
 ## Open Questions / Risks

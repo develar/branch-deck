@@ -27,7 +27,7 @@ function plural(count: number, noun: string): string {
   return `${count} ${noun}${count === 1 ? "" : "s"}`
 }
 
-/** `Fast Tests (BazelCommunityBuild_Aggregator): build 1095220100 <url>, attempt 2 of 2, 3 failed tests` */
+/** `Fast Tests (CommunityBuild_Aggregator): build 1095220100 <url>, attempt 2 of 2, 3 failed tests` */
 function checkLine(check: FailedCheck): string {
   const name = check.buildConfigurationId === null ? check.name : `${check.name} (${check.buildConfigurationId})`
   const build = check.buildUrl === null ? `build ${check.buildId}` : `build ${check.buildId} ${check.buildUrl}`

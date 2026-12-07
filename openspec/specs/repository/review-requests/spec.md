@@ -688,17 +688,18 @@ for nobody and some of them approved.
 #### Scenario: A reviewer GitHub waited for approved
 - **GIVEN** Patronus answers `unknown` or `unavailable` on both answers
 - **WHEN** the pull request waited for requested reviewers and now waits for nobody, some of them having approved
-- **THEN** the news says "ikorennoy approved wsm-skip-wa-2", "#1078"
+- **THEN** the news says "pshah approved fix-cache-warmup", "#1078"
   [@test] crates/domain-policy/src/news_test.rs (`tells_the_approval_of_a_reviewer_github_waited_for_while_patronus_cannot_judge_the_approvals`)
 
 ### Requirement: Approval news: The news is a success toast with Safe Push first
 
-The news MUST be a `success` toast "Ilya Korennoy approved wsm-skip-wa-2" / "#1078 · IJPL Code Platform", with
+The news MUST be a `success` toast "Priya Shah approved fix-cache-warmup" / "#1078 · Code Insight", with
 "Safe Push" first and "Open Pull Request" below the text, for 10 s.
 
 #### Scenario: The approvers of the groups that waited
 - **WHEN** an approval is news
-- **THEN** the toast names every approver of the groups that waited, each once ("Ilya Korennoy and Anna Ivanova approved …"), and a group approved before is no news
+- **THEN** the toast names every approver of the groups that waited, each once ("Priya Shah and Mei Chen approved …"),
+  and a group approved before is no news
   [@test] src/lib/approval-news.test.ts (`names every approver of the groups that waited, each once; a group approved before isn't news`)
   [@test] crates/domain-policy/src/news_test.rs (`names_every_approver_of_the_groups_that_waited_each_once_a_group_approved_before_is_not_news`)
 
@@ -2085,7 +2086,7 @@ approved.
 ### Requirement: Reviews: Approve says which groups it counts for
 
 Approve MUST say what it counts for, in its description (on hover, after the reason it is disabled) and in the
-confirmation of Approve and Safe Push…: "Counts for Design · You opened 1 of its 2 files" ("Design and Air Plugin
+confirmation of Approve and Safe Push…: "Counts for Design · You opened 1 of its 2 files" ("Design and Editor Core
 · … of their 4 files"), the user's groups that still need an approval (`yours`, not `approved`), whatever chip is
 chosen.
 

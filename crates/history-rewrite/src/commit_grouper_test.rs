@@ -72,16 +72,16 @@ fn test_group_commits_with_issue_numbers() {
   let mut grouper = CommitGrouper::new();
 
   // Add commits with issue numbers
-  grouper.add_commit(create_test_commit("1", "IJPL-163558: Fix observability"));
+  grouper.add_commit(create_test_commit("1", "IJPL-900001: Fix observability"));
   grouper.add_commit(create_test_commit("2", "XYZ-1001: Improve performance"));
-  grouper.add_commit(create_test_commit("3", "IJPL-163558: Enhance logging"));
+  grouper.add_commit(create_test_commit("3", "IJPL-900001: Enhance logging"));
 
   let grouped = finish_into_two_groups(grouper);
 
-  // Check IJPL-163558 group
-  assert!(grouped.contains_key("IJPL-163558"));
-  let ijpl_commits = grouped.get("IJPL-163558").unwrap();
-  assert_eq!(ijpl_commits.len(), 2, "IJPL-163558 should have 2 commits");
+  // Check IJPL-900001 group
+  assert!(grouped.contains_key("IJPL-900001"));
+  let ijpl_commits = grouped.get("IJPL-900001").unwrap();
+  assert_eq!(ijpl_commits.len(), 2, "IJPL-900001 should have 2 commits");
 
   // Check XYZ-1001 group
   assert!(grouped.contains_key("XYZ-1001"));
@@ -94,20 +94,20 @@ fn test_issue_numbers_with_square_brackets() {
   let mut grouper = CommitGrouper::new();
 
   // Add commits with square brackets and issue numbers
-  grouper.add_commit(create_test_commit("1", "[threading] IJPL-163558: Fix observability"));
+  grouper.add_commit(create_test_commit("1", "[threading] IJPL-900001: Fix observability"));
   grouper.add_commit(create_test_commit("2", "[subsystem] ABC-456: Update documentation"));
-  grouper.add_commit(create_test_commit("3", "[threading] IJPL-163558: Enhance logging"));
-  grouper.add_commit(create_test_commit("4", "[database] IJPL-163558: Update schema"));
+  grouper.add_commit(create_test_commit("3", "[threading] IJPL-900001: Enhance logging"));
+  grouper.add_commit(create_test_commit("4", "[database] IJPL-900001: Update schema"));
 
   let GroupedCommits { branches: grouped, .. } = grouper.finish();
 
   // Issue numbers should be detected even with square bracket prefixes
   assert_eq!(grouped.len(), 2, "Should have 2 issue groups");
-  assert!(grouped.contains_key("IJPL-163558"));
+  assert!(grouped.contains_key("IJPL-900001"));
   assert!(grouped.contains_key("ABC-456"));
 
-  let ijpl_commits = grouped.get("IJPL-163558").unwrap();
-  assert_eq!(ijpl_commits.len(), 3, "IJPL-163558 should have 3 commits");
+  let ijpl_commits = grouped.get("IJPL-900001").unwrap();
+  assert_eq!(ijpl_commits.len(), 3, "IJPL-900001 should have 3 commits");
 }
 
 #[test]
@@ -262,10 +262,10 @@ fn test_group_commits_by_prefix_handles_malformed_messages() {
 fn test_parentheses_only_at_beginning() {
   let mut grouper = CommitGrouper::new();
 
-  // Test the fix for IJPL-191229 bug
-  let long_message = "IJPL-191229 prepare to fix parallel blocking access to PathMacros (part 4 - remove default impl of `componentStore` in ComponentManagerImpl - avoid calling blocking getService, extract TestMutableComponentManager)";
+  // Test the fix for IJPL-900002 bug
+  let long_message = "IJPL-900002 prepare to fix parallel blocking access to PathCache (part 4 - remove default impl of `configStore` in ServiceRegistryImpl - avoid calling blocking getService, extract TestMutableServiceRegistry)";
   grouper.add_commit(create_test_commit("1", long_message));
-  grouper.add_commit(create_test_commit("2", "IJPL-191229 continue refactoring of PathMacros"));
+  grouper.add_commit(create_test_commit("2", "IJPL-900002 continue refactoring of PathCache"));
   grouper.add_commit(create_test_commit("3", "(hotfix) Emergency fix for login (critical)"));
   grouper.add_commit(create_test_commit("4", "Fix critical bug (should not be grouped)"));
 
@@ -273,10 +273,10 @@ fn test_parentheses_only_at_beginning() {
     branches: grouped, unassigned, ..
   } = grouper.finish();
 
-  // Check that IJPL-191229 is correctly grouped by issue number
-  assert!(grouped.contains_key("IJPL-191229"), "Should have 'IJPL-191229' group");
-  let ijpl_group = grouped.get("IJPL-191229").unwrap();
-  assert_eq!(ijpl_group.len(), 2, "IJPL-191229 should have 2 commits");
+  // Check that IJPL-900002 is correctly grouped by issue number
+  assert!(grouped.contains_key("IJPL-900002"), "Should have 'IJPL-900002' group");
+  let ijpl_group = grouped.get("IJPL-900002").unwrap();
+  assert_eq!(ijpl_group.len(), 2, "IJPL-900002 should have 2 commits");
 
   // Check hotfix group (parentheses at beginning)
   assert!(grouped.contains_key("hotfix"), "Should have 'hotfix' group");

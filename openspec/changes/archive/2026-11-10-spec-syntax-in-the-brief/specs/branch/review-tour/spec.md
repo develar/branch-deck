@@ -35,8 +35,8 @@ test links.
 #### Scenario: A test link of an IntelliJ spec
 - **WHEN** a changed rule of an IntelliJ `*.spec.md` adds a test link to `../../src/AgentsPageTest.kt`, its own line
   or a bullet, the path after the marker or in brackets
-- **THEN** its `provenBy` names the file from the spec's directory, `plugins/air/src/AgentsPageTest.kt` of
-  `plugins/air/spec/actions/agents-page.spec.md`, never the path with its `../` cut
+- **THEN** its `provenBy` names the file from the spec's directory, `plugins/editor/src/AgentsPageTest.kt` of
+  `plugins/editor/spec/actions/agents-page.spec.md`, never the path with its `../` cut
   [@test] crates/review-plan/src/steps_test.rs (`a_test_line_names_its_file_by_the_rule_of_its_format`)
 
 #### Scenario: A scenario of OpenSpec

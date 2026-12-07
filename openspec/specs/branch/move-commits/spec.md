@@ -1352,7 +1352,7 @@ now gives the toast a second action. The move MUST NOT unstack a branch by itsel
 
 #### Scenario: The target builds alone
 - **WHEN** the target, which the toast names, builds alone now
-- **THEN** the toast's second action is "Unstack from IJPL-257337"
+- **THEN** the toast's second action is "Unstack from IJPL-900006"
   [@test] src/lib/stack.test.ts (`names the branch it unstacks unless it is the target the toast names`)
   [@test] tests/e2e/stacked-branches/stacked-branches.spec.ts (`should offer the move of the commit a stacked branch needs to land it alone, then its unstack, and review the branch alone`)
 

@@ -78,7 +78,7 @@ const OLDER = robot("JIRA-456", "running-robot", { sourceRevision: "older-commit
 
 /** The merge profiles Patronus offers on master (`patronusProfiles`) */
 const PROFILES: PatronusProfile[] = [
-  { id: "lsc", name: "Large Scale Change", description: "All the tests", allowedPushModes: [], skipsReview: null },
+  { id: "broad", name: "Broad Change", description: "All the tests", allowedPushModes: [], skipsReview: null },
   { id: "dry-only", name: "Dry Only", description: null, allowedPushModes: ["dryRun"], skipsReview: null },
 ]
 
@@ -903,7 +903,7 @@ test.describe("Patronus actions", () => {
     const repo = await setupRobots(page, setupRepo, syncAndWaitForBranches)
     // the target moved after the last sync with a file the first commit of JIRA-456 adds too: Patronus can't rebase it
     await repo.commitOnRemote("master", {
-      subject: "IJAI-4233 Tune the pool",
+      subject: "IJAI-9019 Tune the pool",
       author: "Alice <alice@example.com>",
       timestamp: 1704139200,
       files: { "db/pool.js": "// the pool of Alice\n" },
@@ -940,23 +940,23 @@ test.describe("Patronus actions", () => {
     popover = await openSafePushWithProfile(page, "JIRA-456")
     await popover.getByTestId("safe-push-profile").click()
     // a profile that allows only dry runs is not offered for a Safe Push
-    await expect(page.getByRole("option", { name: "Large Scale Change" })).toBeVisible()
+    await expect(page.getByRole("option", { name: "Broad Change" })).toBeVisible()
     await expect(page.getByRole("option", { name: "Dry Only" })).toHaveCount(0)
     await page.keyboard.press("Escape")
-    await chooseProfile(page, "Large Scale Change")
+    await chooseProfile(page, "Broad Change")
     await expect(popover.getByTestId("safe-push-profile-description")).toHaveText("All the tests")
     // a start closes the popover; its checks, its push and the start are one operation: its answer, then what it did
     await runAndWaitForAnswer(page, "execute", () => popoverStart(page).click())
     await expectClosed(popover)
 
     // Patronus got one start of the virtual branch with the profile chosen
-    await expectJiraStarted(page, repo, { mergeProfileId: "lsc" })
-    await expect(toastWith(page, "Safe Push started").locator("[data-slot=toast-description]")).toHaveText("JIRA-456 → master · profile Large Scale Change")
+    await expectJiraStarted(page, repo, { mergeProfileId: "broad" })
+    await expect(toastWith(page, "Safe Push started").locator("[data-slot=toast-description]")).toHaveText("JIRA-456 → master · profile Broad Change")
   })
 
   test("should open the popover of a click for the profile of the last Safe Push, and start with the one chosen", async ({ page, setupRepo, syncAndWaitForBranches }) => {
-    // the last robot of ABC-123 ran with Large Scale Change: its next start runs with it unless another is chosen
-    const lastProfile = { id: "lsc", name: "Large Scale Change", skipsReview: null }
+    // the last robot of ABC-123 ran with Broad Change: its next start runs with it unless another is chosen
+    const lastProfile = { id: "broad", name: "Broad Change", skipsReview: null }
     const repo = await setupStarts(page, setupRepo, syncAndWaitForBranches, { ...FAILED, profile: lastProfile })
 
     await findBranchRow(page, "ABC-123").click({ button: "right" })
@@ -964,7 +964,7 @@ test.describe("Patronus actions", () => {
     // another profile than the default checks: the click says so first
     const popover = safePushPopover(page)
     await expect(popover).toHaveAttribute("data-decision", "confirm")
-    await expect(popover.getByTestId("safe-push-profile")).toContainText("Large Scale Change")
+    await expect(popover.getByTestId("safe-push-profile")).toContainText("Broad Change")
     await expect(popover.getByTestId("safe-push-profile-source")).toHaveText("The profile of the last Safe Push of ABC-123.")
     await chooseProfile(page, "Default checks")
     await expect(popover.getByTestId("safe-push-profile-source")).toHaveCount(0)
@@ -1528,11 +1528,11 @@ test.describe("Patronus actions", () => {
       ...robotChecks(FAILED.id, [["Fast Tests", "FAILURE"], ...passedChecks(9)]),
       problems: { [FAILED.id]: [{ id: "p", uniqueId: null, title: "Tests failed", detailsMarkdown: null, severity: "ERROR", subsystem: "TEAMCITY" }] },
     }
-    const profiled = { ...FAILED, profile: { id: "lsc", name: "Large Scale Change", skipsReview: null } }
+    const profiled = { ...FAILED, profile: { id: "broad", name: "Broad Change", skipsReview: null } }
     await setupRobotsWith(page, setupRepo, syncAndWaitForBranches, { patronusDetails: details }, profiled)
 
     const popover = await hoverStatusChip(page, chip(page, "ABC-123"), "patronus-popover")
-    await expect(popover.getByTestId("patronus-profile-name")).toHaveText("Large Scale Change")
+    await expect(popover.getByTestId("patronus-profile-name")).toHaveText("Broad Change")
     await expect(popover.getByTestId("patronus-checks")).toHaveText("1 failing (Fast Tests), 9 passed")
     await expect(popover.getByTestId("patronus-problems")).toHaveText("Tests failed")
   })
@@ -1543,7 +1543,7 @@ test.describe("Patronus actions", () => {
     mergeRequest: null,
     groups: [
       {
-        name: "Air Plugin Release Team",
+        name: "Editor Release Team",
         reviewers: [{ fullName: "Alice", username: "alice", githubLogin: null, available: true, suggested: true }],
         paths: [],
         branchWide: false,
@@ -1553,7 +1553,7 @@ test.describe("Patronus actions", () => {
   }
 
   test.describe("code-owner review", () => {
-    const MERGE_REQUEST: PatronusMergeRequest = { projectKey: "IJ", reviewKey: "IJ-CR-7", url: "https://jetbrains.team/p/ij/reviews/7" }
+    const MERGE_REQUEST: PatronusMergeRequest = { projectKey: "PROJ", reviewKey: "PROJ-CR-7", url: "https://space.example.com/p/proj/reviews/7" }
 
     test("should name the approvals a Safe Push needs on Space, and start with the merge request found open", async ({ page, setupRepo, syncAndWaitForBranches }) => {
       const repo = await setupRobots(page, setupRepo, syncAndWaitForBranches)
@@ -1567,11 +1567,11 @@ test.describe("Patronus actions", () => {
       await expect(popover).toHaveAttribute("data-decision", "refuse")
       await expect(popover.getByTestId("safe-push-status")).toHaveText("Patronus checks the approvals when the robot starts and fails without them")
       await expect(popoverStart(page)).toBeDisabled()
-      await expect(popover.getByTestId("safe-push-review")).toHaveText("Needs review by the code owners: a Safe Push fails without these approvals, which count in IJ-CR-7.")
+      await expect(popover.getByTestId("safe-push-review")).toHaveText("Needs review by the code owners: a Safe Push fails without these approvals, which count in PROJ-CR-7.")
       // a line per group, with the reviewers Patronus suggests
-      await expect(popover.getByTestId("safe-push-review-groups").getByRole("listitem")).toHaveText(["Air Plugin Release Team (suggested: Alice)"])
+      await expect(popover.getByTestId("safe-push-review-groups").getByRole("listitem")).toHaveText(["Editor Release Team (suggested: Alice)"])
       // the merge request opens from the popover
-      await popover.getByRole("button", { name: "Open IJ-CR-7" }).click()
+      await popover.getByRole("button", { name: "Open PROJ-CR-7" }).click()
       expect(await getOpenedUrls(page)).toContain(MERGE_REQUEST.url)
       await popover.getByRole("button", { name: "Cancel" }).click()
       await expectClosed(popover)
@@ -1591,7 +1591,7 @@ test.describe("Patronus actions", () => {
       // the branch isn't on the remote yet: the start pushes it first, without a toast of its own
       await expectPushedToRemote(repo, ["JIRA-456"])
       await expect(pushedToast(page, "JIRA-456")).toHaveCount(0)
-      expect((await repo.getPatronusLog()).starts).toEqual([startRequest("JIRA-456", { spaceReview: { projectKey: "IJ", reviewKey: "IJ-CR-7" } })])
+      expect((await repo.getPatronusLog()).starts).toEqual([startRequest("JIRA-456", { spaceReview: { projectKey: "PROJ", reviewKey: "PROJ-CR-7" } })])
     })
 
     test("should say on Space that the approvals count in the GitHub pull request, and open Settings at its repository", async ({ page, setupRepo, syncAndWaitForBranches }) => {
@@ -1809,7 +1809,7 @@ test.describe("Patronus actions", () => {
         repositoryPath: repo.path,
         intent: { kind: "land", subject: { kind: "branch", name: "JIRA-456" }, mode: "rebaseAutosquash", profile, withoutApprovals: false, createPullRequest: false, allow: {} },
       })
-      const chosen = land({ kind: "id", id: "lsc" })
+      const chosen = land({ kind: "id", id: "broad" })
       const plan = (await repo.invoke("prepare", chosen)) as { fingerprint: string; confirmations: unknown[]; blockers: unknown[] }
       expect(plan.blockers).toEqual([{ code: "profileOnComment", number: 7 }])
       expect(await repo.invoke("execute", { ...chosen, fingerprint: plan.fingerprint, accepted: plan.confirmations })).toEqual({
@@ -2085,7 +2085,7 @@ test.describe("Patronus actions", () => {
     test.describe("a push that dismisses the approvals Patronus counts", () => {
       /** #7 approved by the code owner Patronus counts, and the rules dismiss stale reviews; JIRA-456 has commits the remote lacks */
       async function setupApproved(page: Page, setupRepo: (template: string, options: object) => Promise<TestRepositoryBuilder>, syncAndWaitForBranches: () => Promise<unknown>) {
-        const approved = pullRequest("JIRA-456", 7, { reviewers: [reviewer("ikorennoy", "approved")] })
+        const approved = pullRequest("JIRA-456", 7, { reviewers: [reviewer("pshah", "approved")] })
         const repo = await setupApprovalsDismissedByPush(setupRepo, syncAndWaitForBranches, "JIRA-456", approved)
         await expect(findBranchRow(page, "JIRA-456").getByTestId("pull-request-chip")).toBeVisible()
         return repo
@@ -2180,7 +2180,7 @@ test.describe("Patronus actions", () => {
       await expectClosed(page.getByRole("menu"))
       await findBranchRow(page, "JIRA-456").focus()
       await page.keyboard.press("s")
-      await expect(toastWith(page, "Safe Push of JIRA-456 needs a pull request")).toContainText("Code owners must approve in it: Air Plugin Release Team")
+      await expect(toastWith(page, "Safe Push of JIRA-456 needs a pull request")).toContainText("Code owners must approve in it: Editor Release Team")
       await expectClosed(safePushPopover(page))
       expect((await repo.getPatronusLog()).starts).toEqual([])
     })
@@ -2192,19 +2192,19 @@ test.describe("Patronus actions", () => {
       await dialog.getByRole("button", { name: "Safe Push Without Review…" }).click()
       await expectClosed(dialog)
       // the popover of the row, without review: the profile has to be chosen
-      const popover = await expectPopoverWithoutReview(page, "Air Plugin Release Team")
+      const popover = await expectPopoverWithoutReview(page, "Editor Release Team")
       const start = popoverStart(page)
       await expect(start).toHaveText("Safe Push Without Review")
       await expect(start).toBeDisabled()
 
-      await chooseProfile(page, "Large Scale Change")
+      await chooseProfile(page, "Broad Change")
       await expect(popover.getByTestId("safe-push-profile-note")).toHaveText(
-        "Patronus tells only when the robot starts whether Large Scale Change skips the code-owner review: if it doesn't, the Safe Push fails at once.",
+        "Patronus tells only when the robot starts whether Broad Change skips the code-owner review: if it doesn't, the Safe Push fails at once.",
       )
       await expect(start).toBeEnabled()
       await runAndWaitForAnswer(page, "execute", () => start.click())
       await expectClosed(popover)
-      await expectJiraStarted(page, repo, { mergeProfileId: "lsc" })
+      await expectJiraStarted(page, repo, { mergeProfileId: "broad" })
     })
 
     test.describe("the pull request the approvals count in", () => {

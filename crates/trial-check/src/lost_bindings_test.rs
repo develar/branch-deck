@@ -18,8 +18,8 @@ fn names(lost: &[LostName]) -> Vec<(&str, BindingKind)> {
   lost.iter().map(|it| (it.name.as_str(), it.kind)).collect()
 }
 
-/// The file of the Safe Push that failed on 2026-11-20 (robot 1137287182), as an update replayed IJAI-6702 onto
-/// IJAI-4983: the parent (the baseline) binds `backend` and `rethrowControlFlowException` and uses them in
+/// The file of the Safe Push that failed on 2026-11-20 (robot 1137287182), as an update replayed IJAI-9030 onto
+/// IJAI-9024: the parent (the baseline) binds `backend` and `rethrowControlFlowException` and uses them in
 /// `startUnsavedSessionAsNew`; the replayed commit drops the import and the property, which only the function it
 /// removed used before, and keeps the new uses
 const INCIDENT_BEFORE: &str = "package com.intellij.air.backend.claude.threads

@@ -1,39 +1,39 @@
 use crate::checks::parse_patronus_checks;
 use pretty_assertions::assert_eq;
 
-/// Checks as the file of the IntelliJ monorepo writes them, their rules cut to the shapes it has: anchored directories,
+/// Checks as the file of a large monorepo writes them, their rules cut to the shapes it has: anchored directories,
 /// a name at any depth, `*` of the files of one directory, the negations of the documentation after them, an optional
 /// check, a check of every change
 const CONFIG: &str = r#"version: "1.0"
 checks:
-- configurationId: "ijplatform_master_Air_Plugin_Tests_Aggregator"
+- configurationId: "product_main_Editor_Tests_Aggregator"
   attempts: 3
   executeOnChanges:
   - ".idea/libraries/**"
-  - "CIDR/*"
-  - "plugins/air/**"
+  - "cpp/*"
+  - "plugins/editor/**"
   - ".bazelrc"
   - "!/**/[Dd]ocs/**/*.md"
   - "!/**/README.[Mm][Dd]"
   - "!/.patronus/**.md"
   massiveBuildFailureDetector:
     enabled: true
-  name: "Air Plugin Tests"
+  name: "Editor Tests"
   passParams: {}
-- configurationId: "ijplatform_master_AIAssistantTestsPatronusCheck"
+- configurationId: "product_main_AssistantTestsCheck"
   executeOnChanges:
-  - "plugins/llm/**"
+  - "plugins/assistant/**"
   - "build/"
-  name: "AI Assistant Tests"
-- configurationId: "ijplatform_master_AirPluginUiTestsOptional"
+  name: "Assistant Tests"
+- configurationId: "product_main_EditorUiTestsOptional"
   executeOnChanges:
-  - "plugins/air/**"
+  - "plugins/editor/**"
   optional: true
-  name: "Air Plugin UI Tests Optional"
+  name: "Editor UI Tests Optional"
   group:
-    id: "air"
-- configurationId: "ijplatform_master_ZeroToleranceInspections"
-  name: "Zero Tolerance Inspections"
+    id: "editor"
+- configurationId: "product_main_StrictInspections"
+  name: "Strict Inspections"
 mergeCommitPolicy:
   allowedPaths: []
 "#;
@@ -43,28 +43,25 @@ fn started(paths: &[&str]) -> Vec<String> {
   checks.started_by(paths).map(|check| check.name.clone()).collect()
 }
 
-/// The last rule that matches decides: a file of the Air plugin starts its checks and the one of every change, its
+/// The last rule that matches decides: a file of the editor plugin starts its checks and the one of every change, its
 /// documentation only the one of every change; a rule anchors at the root, a name matches at any depth, `*` the files of
 /// one directory, a trailing `/` no file
 #[test]
 fn a_change_starts_the_checks_whose_last_matching_rule_is_not_negated() {
-  let air = ["Air Plugin Tests", "Air Plugin UI Tests Optional", "Zero Tolerance Inspections"];
-  assert_eq!(started(&["plugins/air/core/src/Session.kt"]), air);
+  let editor = ["Editor Tests", "Editor UI Tests Optional", "Strict Inspections"];
+  assert_eq!(started(&["plugins/editor/core/src/Session.kt"]), editor);
+  assert_eq!(started(&["plugins/editor/docs/guide/Start.md"]), ["Editor UI Tests Optional", "Strict Inspections"]);
+  assert_eq!(started(&["plugins/editor/README.md"]), ["Editor UI Tests Optional", "Strict Inspections"]);
+  assert_eq!(started(&["cpp/build.gradle"]), ["Editor Tests", "Strict Inspections"]);
+  assert_eq!(started(&["cpp/core/src/A.kt"]), ["Strict Inspections"], "`*` is one directory");
+  assert_eq!(started(&["a/b/.bazelrc"]), ["Editor Tests", "Strict Inspections"], "a name at any depth");
+  assert_eq!(started(&["xplugins/editor/A.kt"]), ["Strict Inspections"], "anchored at the root");
+  assert_eq!(started(&["build/src/A.kt"]), ["Strict Inspections"], "a directory rule matches no file");
+  assert_eq!(started(&[".idea/libraries"]), ["Strict Inspections"], "a trailing `**` is what is inside");
+  assert_eq!(started(&[".patronus/rules.md"]), ["Strict Inspections"], "`**` inside a segment is `*`");
   assert_eq!(
-    started(&["plugins/air/docs/guide/Start.md"]),
-    ["Air Plugin UI Tests Optional", "Zero Tolerance Inspections"]
-  );
-  assert_eq!(started(&["plugins/air/README.md"]), ["Air Plugin UI Tests Optional", "Zero Tolerance Inspections"]);
-  assert_eq!(started(&["CIDR/build.gradle"]), ["Air Plugin Tests", "Zero Tolerance Inspections"]);
-  assert_eq!(started(&["CIDR/core/src/A.kt"]), ["Zero Tolerance Inspections"], "`*` is one directory");
-  assert_eq!(started(&["a/b/.bazelrc"]), ["Air Plugin Tests", "Zero Tolerance Inspections"], "a name at any depth");
-  assert_eq!(started(&["xplugins/air/A.kt"]), ["Zero Tolerance Inspections"], "anchored at the root");
-  assert_eq!(started(&["build/src/A.kt"]), ["Zero Tolerance Inspections"], "a directory rule matches no file");
-  assert_eq!(started(&[".idea/libraries"]), ["Zero Tolerance Inspections"], "a trailing `**` is what is inside");
-  assert_eq!(started(&[".patronus/rules.md"]), ["Zero Tolerance Inspections"], "`**` inside a segment is `*`");
-  assert_eq!(
-    started(&["plugins/llm/A.kt", "plugins/air/B.kt"]),
-    ["Air Plugin Tests", "AI Assistant Tests", "Air Plugin UI Tests Optional", "Zero Tolerance Inspections"]
+    started(&["plugins/assistant/A.kt", "plugins/editor/B.kt"]),
+    ["Editor Tests", "Assistant Tests", "Editor UI Tests Optional", "Strict Inspections"]
   );
 }
 
@@ -80,10 +77,10 @@ fn a_check_has_its_id_its_name_and_whether_it_is_optional() {
   assert_eq!(
     read,
     [
-      ("ijplatform_master_Air_Plugin_Tests_Aggregator", "Air Plugin Tests", false),
-      ("ijplatform_master_AIAssistantTestsPatronusCheck", "AI Assistant Tests", false),
-      ("ijplatform_master_AirPluginUiTestsOptional", "Air Plugin UI Tests Optional", true),
-      ("ijplatform_master_ZeroToleranceInspections", "Zero Tolerance Inspections", false),
+      ("product_main_Editor_Tests_Aggregator", "Editor Tests", false),
+      ("product_main_AssistantTestsCheck", "Assistant Tests", false),
+      ("product_main_EditorUiTestsOptional", "Editor UI Tests Optional", true),
+      ("product_main_StrictInspections", "Strict Inspections", false),
     ]
   );
 }

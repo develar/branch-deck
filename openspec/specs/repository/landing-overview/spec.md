@@ -472,7 +472,7 @@ Safe Push of auth is running: wait until it merges"), with no restart: two robot
 #### Scenario: The root of a failed stack starts its Safe Push
 - **GIVEN** the robot of the whole straight stack failed on it as it is, its restart the step
 - **WHEN** a Safe Push of its root runs, landing a part of the stack
-- **THEN** the stack is in Waiting, "A Safe Push of IJPL-257337 is running: wait until it merges", not in Your move
+- **THEN** the stack is in Waiting, "A Safe Push of IJPL-900006 is running: wait until it merges", not in Your move
 - **AND** its step is no restart
   [@test] tests/e2e/landing/landing-overview.spec.ts (`should wait for the Safe Push of the root instead of the failure of the whole straight stack, once it runs`)
 
@@ -639,7 +639,7 @@ its state in a right-aligned column of tabular figures: for a running robot its 
 
 ### Requirement: Overview: The mode of a robot is written only for a Dry Run
 
-The mode and the merge profile of a robot MUST show on hover ("Safe Push · Large Scale Change"); the mode MUST be
+The mode and the merge profile of a robot MUST show on hover ("Safe Push · Broad Change"); the mode MUST be
 written only for a Dry Run ("Dry Run · 15m · ~20m", a link that opens it in Patronus): a Safe Push is what lands.
 
 #### Scenario: A Dry Run
@@ -654,7 +654,7 @@ written only for a Dry Run ("Dry Run · 15m · ~20m", a link that opens it in Pa
 
 #### Scenario: Hovering the state
 - **WHEN** the user hovers the state of a robot
-- **THEN** the mode and the merge profile show ("Safe Push · Large Scale Change")
+- **THEN** the mode and the merge profile show ("Safe Push · Broad Change")
 
 ### Requirement: Overview: The actions of a robot are icon buttons named after it
 
@@ -709,12 +709,12 @@ cut, the whole on hover).
 
 ### Requirement: Overview: The checks that failed already are listed below
 
-The checks that failed already MUST be listed below ("Failed: Bazel Community Build Aggregator", "and 2 more" past
+The checks that failed already MUST be listed below ("Failed: Community Build Aggregator", "and 2 more" past
 three, four of four named: the backend names one more than three, `list_cut::kept`).
 
 #### Scenario: A check failed
 - **WHEN** a required check of a running robot failed
-- **THEN** its row says "Failed: Bazel Community Build Aggregator"
+- **THEN** its row says "Failed: Community Build Aggregator"
   [@test] tests/e2e/landing/landing-overview.spec.ts (`should count a running Safe Push whose required check failed as a move, show it failing and cancel it from the toast`)
   [@test] src/lib/check-counts.test.ts (`names the checks that failed, counts the ones beyond the first three, nothing while none failed`)
 
@@ -803,7 +803,7 @@ MUST close the overview and run the Safe Push of each of them, one after another
 toast MUST name the pull requests it marked ("Safe Push When Approved of 2 pull requests"), in place of a toast per mark.
 
 #### Scenario: Two branches wait for the user's group
-- **GIVEN** the user named IJPL Code Platform, and two branches miss only its approval
+- **GIVEN** the user named Code Insight, and two branches miss only its approval
 - **WHEN** the user presses Safe Push All (2) in Your move
 - **THEN** both pull requests open marked, nothing starts, one toast names both, and both rows wait for the approval
   [@test] tests/e2e/patronus/safe-push-when-approved.spec.ts (`should mark the pull request of every unit of Your move whose step is Safe Push When Approved by Safe Push All of the overview, told in one toast`)

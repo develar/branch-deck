@@ -134,7 +134,7 @@ flowchart TD
    before the landing; once Update Project put the branch on the baseline and it got a new commit, every one of them
    read as dropped and `brd push` asked for `--force`, a separate approval for a push that loses nothing. `--cherry-mark`
    matches only the ones whose patch the baseline has as it is: the robot rebuilds on a newer target, so a change below
-   a commit changes its patch. In the ultimate monorepo, 7 remote commits of `jvm-runner-goes` had a counterpart of the
+   a commit changes its patch. In the monorepo, 7 remote commits of `runner-goes` had a counterpart of the
    same `CommitKey` in master, the copies of the robot; their patch ids with context matched for none, without context
    (`-U0`) for 2 (one changed line was the call of a function whose signature a commit below changed). So the identity
    decides, as for an amend and as Update Project finds landed commits (`landed.rs`): only when commits are left

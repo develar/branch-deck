@@ -2,7 +2,7 @@
 
 ## Why
 
-In idea-1 the commit IJAI-6811 of apps-context-root conflicted because it needed seven commits of a2ui-v1. While the
+In idea-1 the commit IJAI-9031 of apps-context-root conflicted because it needed seven commits of a2ui-v1. While the
 Safe Push of git-worktrees, built on a2ui-v1, was landing them, the conflict view offered "Move … to a2ui-v1" but kept
 Apply Fix disabled with "A Safe Push of a2ui-v1 is running". That told the user neither what to do nor what helps.
 

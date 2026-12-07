@@ -2365,12 +2365,12 @@ amend conflict).
 
 #### Scenario: The missing commits of one branch
 - **WHEN** the missing commits are of one branch
-- **THEN** the title of the callout says "18 commits of IJAI-4047 changed these files first"
+- **THEN** the title of the callout says "18 commits of IJAI-9011 changed these files first"
   [@test] src/lib/merge-conflict.test.ts (`names a single branch`)
 
 #### Scenario: The missing commits of several branches
 - **WHEN** the missing commits are of several branches
-- **THEN** the title says "42 commits of IJAI-4047 and 11 branches it is built on …" when one branch is built on all the
+- **THEN** the title says "42 commits of IJAI-9011 and 11 branches it is built on …" when one branch is built on all the
   others, "… of 12 branches …" otherwise
 - **AND** ", as did 2 unassigned commits" for the unassigned ones
   [@test] src/lib/merge-conflict.test.ts (`groups the commits by branch, the most first, and finds the branch built on all the others`, `has no stack top when the branches are on two stacks`)

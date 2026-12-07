@@ -22,9 +22,9 @@ fn the_rules_of_the_monorepo_refuse_a_subject_without_a_ticket_or_a_label() {
     ("write the pinned Qodana date", Some(Severity::Strict)),
     ("setup build: write the pinned Qodana date", None),
     ("setup build: write the pinned Qodana date\n\nThe body says why.\n", None),
-    ("IJAI-5865 session links: open in the project", None),
+    ("IJAI-9028 session links: open in the project", None),
     ("fixup! setup build: write the pinned Qodana date", None),
-    ("squash! fixup! IJAI-5865 x", None),
+    ("squash! fixup! IJAI-9028 x", None),
     ("misc ui: fix the swipe gesture\n\nThe swipe of a WIP state.", None),
     ("WIP setup build: x", Some(Severity::Strict)),
     ("wip IJAI-1 x", Some(Severity::Strict)),
@@ -38,21 +38,21 @@ fn the_rules_of_the_monorepo_refuse_a_subject_without_a_ticket_or_a_label() {
     rules.hint.as_deref().map(|hint| hint.starts_with("Commit messages should contain a YouTrack ticket")),
     Some(true)
   );
-  assert_eq!(rules.documentation.as_deref(), Some("https://youtrack.jetbrains.com/articles/IJPL-A-217/Commits"));
+  assert_eq!(rules.documentation.as_deref(), Some("https://youtrack.example.com/articles/DOC-A-1/Commits"));
 }
 
-/// A severity rule applies when every changed path matches it: only `/fleet/**` is IGNORE, only `/dotnet/**` WARNING, a
-/// change in `/fleet/` and `/platform/` takes the default, STRICT
+/// A severity rule applies when every changed path matches it: only `/desktop/**` is IGNORE, only `/dotnet/**` WARNING, a
+/// change in `/desktop/` and `/platform/` takes the default, STRICT
 #[test]
 fn the_paths_of_a_commit_decide_its_severity() {
   let rules = patronus();
   let bad = "write the date";
-  assert_eq!(rules.check(bad, &paths(&["fleet/a/B.kt", "fleet/c.txt"])), None);
-  assert_eq!(rules.check(bad, &paths(&[".air/x.md"])), None);
-  assert_eq!(rules.check(bad, &paths(&["dotnet/Rider/a.cs"])), Some(Severity::Warning));
-  assert_eq!(rules.check(bad, &paths(&["fleet/a.kt", "platform/b.kt"])), Some(Severity::Strict));
-  assert_eq!(rules.check(bad, &paths(&["fleet/a.kt", "dotnet/b.cs"])), Some(Severity::Strict));
-  assert_eq!(rules.check(bad, &paths(&["fleetx/a.kt"])), Some(Severity::Strict));
+  assert_eq!(rules.check(bad, &paths(&["desktop/a/B.kt", "desktop/c.txt"])), None);
+  assert_eq!(rules.check(bad, &paths(&[".agent/x.md"])), None);
+  assert_eq!(rules.check(bad, &paths(&["dotnet/App/a.cs"])), Some(Severity::Warning));
+  assert_eq!(rules.check(bad, &paths(&["desktop/a.kt", "platform/b.kt"])), Some(Severity::Strict));
+  assert_eq!(rules.check(bad, &paths(&["desktop/a.kt", "dotnet/b.cs"])), Some(Severity::Strict));
+  assert_eq!(rules.check(bad, &paths(&["desktopx/a.kt"])), Some(Severity::Strict));
   assert_eq!(rules.check(bad, &[]), Some(Severity::Strict), "no paths: the default");
 }
 

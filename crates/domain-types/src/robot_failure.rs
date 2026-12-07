@@ -61,7 +61,7 @@ pub enum RobotFailureKind {
 pub struct FailedCheck {
   /// The profile name of the check, else its build configuration name, e.g. "Fast Tests"
   pub name: String,
-  /// The `TeamCity` build configuration, e.g. `BazelCommunityBuild_Aggregator`
+  /// The `TeamCity` build configuration, e.g. `CommunityBuild_Aggregator`
   pub build_configuration_id: Option<String>,
   /// The number of the attempt, from 1
   pub attempt: u32,
@@ -93,7 +93,7 @@ pub struct RobotFailureProblem {
 pub struct FailedBuild {
   /// The build configuration name, e.g. "Compile"
   pub name: String,
-  /// The full project name, e.g. "IntelliJ / Tests"
+  /// The full project name, e.g. "Product / Tests"
   pub project: Option<String>,
   pub build_id: String,
   pub build_url: Option<String>,

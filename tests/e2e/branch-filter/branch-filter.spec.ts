@@ -15,7 +15,7 @@ import { expectClosed, openTooltip } from "../helpers/wait-helpers"
 const ROW_ORDER = ["deps", "lint", "search", "IJPL-102", "IJPL-101", "ci", "docs", "core", "cli", "api", "web"]
 
 /** The merge profile Patronus offers on master besides the default checks */
-const PROFILES: PatronusProfile[] = [{ id: "lsc", name: "Large Scale Change", description: null, allowedPushModes: [], skipsReview: null }]
+const PROFILES: PatronusProfile[] = [{ id: "broad", name: "Broad Change", description: null, allowedPushModes: [], skipsReview: null }]
 
 /** The shown branch rows, `~` after a dimmed one */
 async function shownRows(page: Page): Promise<string[]> {

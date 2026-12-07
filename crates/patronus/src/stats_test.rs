@@ -34,7 +34,7 @@ async fn the_history_lists_everyone_into_the_target_and_keeps_no_name_and_no_bra
   let (service, _) = service(client, token("t"));
 
   // 2026-10-13 and 2026-10-20
-  let history = service.robot_history("ultimate", "master", 1_791_849_600, 1_792_454_400, SALT).await.unwrap();
+  let history = service.robot_history("atlas", "master", 1_791_849_600, 1_792_454_400, SALT).await.unwrap();
   let query = fake.last_query.lock().unwrap().clone();
   assert_eq!(query.get("owner"), None);
   assert_eq!(query.get("targetBranch").map(String::as_str), Some("master"));

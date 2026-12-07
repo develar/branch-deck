@@ -31,4 +31,4 @@ None.
 - `crates/air-launch/src/discovery.rs`, `client.rs`, `protocol.rs` and their tests; `fake_ide_test.rs`, the fake socket of
   an IDE that the client and the discovery tests share.
 - `crates/app-api/src/app/air_launch.rs`: the doc of `AirIde.project`, and `src/lib/bindings.ts`.
-- The Air plugin of the IDE writes the new instance file and answers `hosts` in the same release.
+- The editor plugin of the IDE writes the new instance file and answers `hosts` in the same release.

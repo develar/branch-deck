@@ -91,7 +91,7 @@ pub fn parse_commit_check(text: &str) -> Result<Option<CommitCheck>> {
 /// strictness
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Severity {
-  /// The violation is no matter: the commit changes only paths that the rules leave out (`/fleet/**`)
+  /// The violation is no matter: the commit changes only paths that the rules leave out (`/desktop/**`)
   Ignore,
   /// The commit lands, with a warning
   Warning,

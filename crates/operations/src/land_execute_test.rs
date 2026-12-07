@@ -136,7 +136,7 @@ pub(crate) async fn fixture() -> Fixture {
     git_common_dir: common_dir,
     prefix: "test".to_string(),
     patronus: Some(Arc::new(service)),
-    space: "ultimate".to_string(),
+    space: "atlas".to_string(),
     github: None,
     target: "master".to_string(),
     push: PushSettings {

@@ -5,7 +5,7 @@ import { capitalize, joinNames } from "@/lib/text"
 
 /*
  * The landed news has one grammar wherever it shows (the Update tooltip, the footer of the landing overview, the toast,
- * the island, the chip): each number has its verb, "3 commits of IJPL-257337 landed · 9 stay local", never a ratio.
+ * the island, the chip): each number has its verb, "3 commits of IJPL-900006 landed · 9 stay local", never a ratio.
  */
 
 /** The name of a landed branch; commits without a prefix have none */
@@ -75,7 +75,7 @@ function yourCommits(count: number): string {
   return `${count} of your commits`
 }
 
-/** What of one branch landed, as the subject of "landed": "wsm", "3 commits of IJPL-257337", "2 of your commits" */
+/** What of one branch landed, as the subject of "landed": "wsm", "3 commits of IJPL-900006", "2 of your commits" */
 function landedSubject(branch: LandedBranch): string {
   const landed = branch.commits.length
   if (branch.name === null) {
@@ -84,14 +84,14 @@ function landedSubject(branch: LandedBranch): string {
   return branch.remaining === 0 ? branch.name : `${formatCommitCount(landed)} of ${branch.name}`
 }
 
-/** One branch in the list after "your": "wsm", "3 commits of IJPL-257337", "2 commits without a branch" */
+/** One branch in the list after "your": "wsm", "3 commits of IJPL-900006", "2 commits without a branch" */
 function landingPhrase(branch: LandedBranch): string {
   return branch.name === null ? `${formatCommitCount(branch.commits.length)} without a branch` : landedSubject(branch)
 }
 
 /**
  * What the fetched baseline already has of the user's work, for the tooltip of the Update button: "brings in your wsm
- * and 3 commits of IJPL-257337"; null when nothing landed. Names the user's own branches, never a count of upstream
+ * and 3 commits of IJPL-900006"; null when nothing landed. Names the user's own branches, never a count of upstream
  * commits.
  */
 export function describeLanding(landing: readonly LandedBranch[]): string | null {
@@ -124,7 +124,7 @@ function appliedWords(applied: AppliedUpdate): string {
 }
 
 /**
- * What landed, as the news: "wsm landed in origin/master", "40 commits of IJPL-257337 landed · 12 stay local"; several
+ * What landed, as the news: "wsm landed in origin/master", "40 commits of IJPL-900006 landed · 12 stay local"; several
  * branches are "3 branches landed in origin/master" with their names as the description. Null when nothing landed.
  */
 export function landedNews(landed: readonly LandedBranch[], upstream: string): UpdateToast | null {

@@ -570,7 +570,7 @@ pub struct GitHubLayer {
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct ReviewerGroupView {
-  /// e.g. "Air Plugin Release Team"
+  /// e.g. "Editor Release Team"
   pub name: String,
   /// The changed paths the group owes the review of, sorted; empty when it reviews every change (`branch_wide`) or
   /// nobody tells its paths

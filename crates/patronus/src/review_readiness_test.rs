@@ -69,30 +69,27 @@ fn missing(name: &str) -> MissingReviewGroup {
 /// The screenshot: the code owner is asked and hasn't approved; the bot that approved is no member, so it doesn't count
 #[test]
 fn a_bot_approval_is_not_counted_and_the_requested_owner_is_awaited() {
-  let mut korennoy = member("Ilya Korennoy", "ikorennoy", Some(ReviewerApprovalState::Reviewing));
-  korennoy.suggested = true;
+  let mut priya = member("Priya Shah", "pshah", Some(ReviewerApprovalState::Reviewing));
+  priya.suggested = true;
   let answer = requirement(
     true,
     vec![group(
-      "IJPL Code Platform",
+      "Code Insight",
       Some(false),
-      vec![korennoy, member("Someone Else", "someone", Some(ReviewerApprovalState::NotAdded))],
+      vec![priya, member("Someone Else", "someone", Some(ReviewerApprovalState::NotAdded))],
     )],
   );
-  let reviewers = [
-    reviewer("junie-jetbrains", ReviewerState::Approved, false),
-    reviewer("ikorennoy", ReviewerState::Requested, true),
-  ];
+  let reviewers = [reviewer("review-agent", ReviewerState::Approved, false), reviewer("pshah", ReviewerState::Requested, true)];
   assert_eq!(
     review_readiness(&answer, Some(&reviewers), FROM_PULL_REQUEST),
     ReviewReadiness::Missing {
       groups: vec![MissingReviewGroup {
         needed: Some(1),
-        requested: vec![person("Ilya Korennoy", "ikorennoy")],
-        suggested: vec![person("Ilya Korennoy", "ikorennoy")],
-        ..missing("IJPL Code Platform")
+        requested: vec![person("Priya Shah", "pshah")],
+        suggested: vec![person("Priya Shah", "pshah")],
+        ..missing("Code Insight")
       }],
-      not_counted: vec![login("junie-jetbrains")],
+      not_counted: vec![login("review-agent")],
       reason: MissingApprovalsReason::ApprovalsMissing,
     }
   );
@@ -104,18 +101,18 @@ fn a_re_requested_approver_counts_as_patronus_says() {
   let answer = requirement(
     false,
     vec![group(
-      "IJPL Code Platform",
+      "Code Insight",
       Some(true),
-      vec![member("Ilya Korennoy", "ikorennoy", Some(ReviewerApprovalState::Approved))],
+      vec![member("Priya Shah", "pshah", Some(ReviewerApprovalState::Approved))],
     )],
   );
-  let reviewers = [reviewer("ikorennoy", ReviewerState::Approved, true)];
+  let reviewers = [reviewer("pshah", ReviewerState::Approved, true)];
   assert_eq!(
     review_readiness(&answer, Some(&reviewers), FROM_PULL_REQUEST),
     ReviewReadiness::Approved {
       groups: vec![ApprovedReviewGroup {
-        name: "IJPL Code Platform".to_string(),
-        approved_by: vec![person("Ilya Korennoy", "ikorennoy")],
+        name: "Code Insight".to_string(),
+        approved_by: vec![person("Priya Shah", "pshah")],
       }],
     }
   );
@@ -233,7 +230,7 @@ fn an_answer_without_the_evaluation_is_certain_only_without_approvals() {
     }
   );
 
-  let approved = [reviewer("junie-jetbrains", ReviewerState::Approved, false)];
+  let approved = [reviewer("review-agent", ReviewerState::Approved, false)];
   assert_eq!(
     review_readiness(&answer, Some(&approved), FROM_PULL_REQUEST),
     ReviewReadiness::Unknown {
@@ -299,30 +296,30 @@ fn a_member_re_requested_after_changes_is_awaited() {
   let answer = requirement(
     true,
     vec![group(
-      "IJPL Code Platform",
+      "Code Insight",
       Some(false),
-      vec![member("Ilya Korennoy", "ikorennoy", Some(ReviewerApprovalState::Reviewing))],
+      vec![member("Priya Shah", "pshah", Some(ReviewerApprovalState::Reviewing))],
     )],
   );
-  let asked_again = [reviewer("ikorennoy", ReviewerState::ChangesRequested, true)];
+  let asked_again = [reviewer("pshah", ReviewerState::ChangesRequested, true)];
   assert_eq!(
     review_readiness(&answer, Some(&asked_again), FROM_PULL_REQUEST),
     ReviewReadiness::Missing {
       groups: vec![MissingReviewGroup {
         needed: Some(1),
-        requested: vec![person("Ilya Korennoy", "ikorennoy")],
-        ..missing("IJPL Code Platform")
+        requested: vec![person("Priya Shah", "pshah")],
+        ..missing("Code Insight")
       }],
       not_counted: Vec::new(),
       reason: MissingApprovalsReason::ApprovalsMissing,
     }
   );
   // not asked again: the changes requested block
-  let not_asked = [reviewer("ikorennoy", ReviewerState::ChangesRequested, false)];
+  let not_asked = [reviewer("pshah", ReviewerState::ChangesRequested, false)];
   let ReviewReadiness::Missing { groups, .. } = review_readiness(&answer, Some(&not_asked), FROM_PULL_REQUEST) else {
     panic!("missing expected");
   };
-  assert_eq!(groups[0].changes_requested_by, vec![person("Ilya Korennoy", "ikorennoy")]);
+  assert_eq!(groups[0].changes_requested_by, vec![person("Priya Shah", "pshah")]);
 }
 
 /// Required, though every group shows its approval: no group to wait for, the robot decides
@@ -331,9 +328,9 @@ fn required_without_a_missing_group_is_unknown() {
   let answer = requirement(
     true,
     vec![group(
-      "IJPL Code Platform",
+      "Code Insight",
       Some(true),
-      vec![member("Ilya Korennoy", "ikorennoy", Some(ReviewerApprovalState::Approved))],
+      vec![member("Priya Shah", "pshah", Some(ReviewerApprovalState::Approved))],
     )],
   );
   assert_eq!(

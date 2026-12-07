@@ -447,7 +447,7 @@ async fn a_list_the_service_kept_from_before_a_lost_start_settled_never_proves_i
   let _open = (registry.sessions().hold(&key), registry.sessions().hold(&elsewhere));
   files.insert_of_another_process(record).unwrap();
   // the full list of a window (Refresh), asked before the start settled: kept by the service
-  let first = patronus.robots("ultimate", "test", &domain_types::patronus::RobotsAsk::mine(), false).await;
+  let first = patronus.robots("atlas", "test", &domain_types::patronus::RobotsAsk::mine(), false).await;
   assert_eq!((first.availability.clone(), first.robots.len()), (PatronusAvailability::Available, 0));
   registry.reconcile_after_robots(&key, &first.robots).await;
   assert_eq!(fake.list_calls.load(Ordering::SeqCst), 1);
@@ -455,7 +455,7 @@ async fn a_list_the_service_kept_from_before_a_lost_start_settled_never_proves_i
   // Patronus creates the robot of the start late; the next full list, once the start settled, is the kept one
   *fake.robots.lock().unwrap() = Some(vec![listed_robot("late", SENT + 59)]);
   now.store(SENT + SETTLED_AFTER + 1, Ordering::SeqCst);
-  let kept = patronus.robots("ultimate", "test", &domain_types::patronus::RobotsAsk::mine(), false).await;
+  let kept = patronus.robots("atlas", "test", &domain_types::patronus::RobotsAsk::mine(), false).await;
   assert_eq!((kept.robots.len(), fake.list_calls.load(Ordering::SeqCst)), (0, 1));
   assert_eq!(session_has_robot(&registry, &key, "late").await, Some(false));
   registry.reconcile_after_robots(&key, &kept.robots).await;
@@ -467,7 +467,7 @@ async fn a_list_the_service_kept_from_before_a_lost_start_settled_never_proves_i
     (session_has_robot(&registry, &key, "late").await, session_has_robot(&registry, &elsewhere, "late").await),
     (Some(true), Some(true))
   );
-  let next = patronus.robots("ultimate", "test", &domain_types::patronus::RobotsAsk::mine(), false).await;
+  let next = patronus.robots("atlas", "test", &domain_types::patronus::RobotsAsk::mine(), false).await;
   assert_eq!(
     (
       next.robots.iter().map(|robot| robot.id.as_str()).collect::<Vec<_>>(),

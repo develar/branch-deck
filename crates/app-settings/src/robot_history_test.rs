@@ -25,8 +25,8 @@ fn the_history_of_the_main_window_is_read_by_repository_and_then_forgotten() {
   let service = SettingsService::open_with_debounce(dir.path().to_path_buf(), std::time::Duration::from_hours(1)).unwrap();
   assert_eq!(legacy_robot_history(&service), None);
   let entry = |id: &str, repository: &str| json!({ "id": id, "repositoryPath": repository, "pushMode": "rebaseAutosquash", "targetBranch": "master", "startTime": 100, "finishTime": 2500, "status": "success" });
-  let mut with_profile = entry("lsc", "/a");
-  with_profile["profileId"] = json!("lsc");
+  let mut with_profile = entry("broad", "/a");
+  with_profile["profileId"] = json!("broad");
   let mut without = entry("none", "/b");
   without["profileId"] = json!(null);
   let history = json!([entry("unknown", "/a"), with_profile, without, { "id": "broken", "repositoryPath": "/a" }]);
@@ -39,7 +39,7 @@ fn the_history_of_the_main_window_is_read_by_repository_and_then_forgotten() {
   let read = legacy_robot_history(&service).unwrap();
   assert_eq!(
     read.get("/a"),
-    Some(&vec![robot("unknown", SampleProfile::Unknown), robot("lsc", SampleProfile::Id("lsc".to_owned()))])
+    Some(&vec![robot("unknown", SampleProfile::Unknown), robot("broad", SampleProfile::Id("broad".to_owned()))])
   );
   assert_eq!(read.get("/b"), Some(&vec![robot("none", SampleProfile::None)]));
 

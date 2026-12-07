@@ -2460,18 +2460,18 @@ change it. A file that only a merge of the whole branch would name MUST never be
 
 ### Requirement: Conflict and blocked dialog: An upstream commit shows both times when they differ
 
-An upstream commit MUST show its author and both times when they differ by more than an hour, "Daniil Bubnov ·
-authored 13 days ago · landed 2 hours ago", else one, "Daniil Bubnov, 13 days ago": a commit written long ago can
+An upstream commit MUST show its author and both times when they differ by more than an hour, "Omar Haddad ·
+authored 13 days ago · landed 2 hours ago", else one, "Omar Haddad, 13 days ago": a commit written long ago can
 have reached the upstream just now.
 
 #### Scenario: Landed more than an hour after it was written
 - **WHEN** an upstream commit landed more than an hour after it was written
-- **THEN** it shows "Daniil Bubnov · authored 13 days ago · landed 2 hours ago"
+- **THEN** it shows "Omar Haddad · authored 13 days ago · landed 2 hours ago"
   [@test] src/lib/update-conflict.test.ts (`names when the commit was written and when it landed, if that was more than an hour later`)
 
 #### Scenario: Landed within an hour
 - **WHEN** an upstream commit landed within an hour of being written
-- **THEN** it shows one time, "Daniil Bubnov, 13 days ago"
+- **THEN** it shows one time, "Omar Haddad, 13 days ago"
   [@test] src/lib/update-conflict.test.ts (`gives one time when the commit landed within an hour of being written`)
 
 ### Requirement: Conflict and blocked dialog: The line above the conflict says what to do
@@ -2836,12 +2836,13 @@ keeping the upstream change and the intent of the commit, build and test, contin
 
 Without a brd command, each file of the first conflict MUST name the ids of the local commits and the upstream commits
 that change it; "Upstream commits of these files" SHALL describe each upstream one once, with its subject, author and
-both dates: "(Daniil Bubnov, authored 2026-10-01, in origin/master since 2026-10-14)".
+both dates: "(Omar Haddad, authored 2026-10-01, in origin/master since 2026-10-14)".
 
 #### Scenario: The commits of each file
 - **WHEN** the prompt of a conflict without brd is copied
 - **THEN** each file names the ids of the local and the upstream commits that change it
-- **AND** "Upstream commits of these files" describes each upstream one once, "(Daniil Bubnov, authored 2026-10-01, in origin/master since 2026-10-14)"
+- **AND** "Upstream commits of these files" describes each upstream one once, "(Omar Haddad, authored 2026-10-01, in
+  origin/master since 2026-10-14)"
   [@test] src/lib/agent-prompt.test.ts (`names the commits on both sides of each likely conflicting file`)
 
 ### Requirement: Conflict and blocked dialog: The blocked prompt never stashes

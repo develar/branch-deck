@@ -179,8 +179,8 @@ describe("branch table rows with stacked branches", () => {
   })
 
   it("shows no chip for a stacked branch named after its issue", () => {
-    setBranches(["IJAI-3885", "auth", "IJAI-3885"], ["session", "auth", "ABC-1"], ["auth", null])
-    expect(rows()).toEqual(["auth@0", "IJAI-3885@1", "session@1+"])
+    setBranches(["IJAI-9007", "auth", "IJAI-9007"], ["session", "auth", "ABC-1"], ["auth", null])
+    expect(rows()).toEqual(["auth@0", "IJAI-9007@1", "session@1+"])
   })
 
   it("prunes the rows to the visible branches and the branches they stack on, which are dimmed", () => {

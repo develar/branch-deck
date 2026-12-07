@@ -7,7 +7,7 @@
 //! the target that no check saw.
 //!
 //! ```json
-//! {"schema":1,"tree":"<id>","head":"<id>","tool":"bt","command":"build","patterns":["//plugins/air/..."],"exit":0,"at":1793108792000}
+//! {"schema":1,"tree":"<id>","head":"<id>","tool":"bt","command":"build","patterns":["//plugins/editor/..."],"exit":0,"at":1793108792000}
 //! ```
 
 use crate::lease_clean::read_parsed;
@@ -51,7 +51,7 @@ pub struct CheckRecord {
 }
 
 impl CheckRecord {
-  /// The command line of the run as a person types it: `bt build //plugins/air/...`, `bt test --lane fast --host studio`
+  /// The command line of the run as a person types it: `bt build //plugins/editor/...`, `bt test --lane fast --host studio`
   pub fn describe(&self) -> String {
     let mut words: Vec<&str> = [self.tool.as_str(), self.command.as_str()].into_iter().filter(|word| !word.is_empty()).collect();
     words.extend(self.patterns.iter().map(String::as_str));

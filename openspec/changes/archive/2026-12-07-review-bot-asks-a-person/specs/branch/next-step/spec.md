@@ -3,7 +3,7 @@
 ### Requirement: The table: Row 9″ asks the person a review bot asks for
 
 An open pull request whose review bot asks for a person (`PullRequest::bot_verdict`) MUST make the step row 9″, Request
-Review… naming the bot ("intellij-air-bot asks for a person to read #7"), the user's move, while Patronus doesn't say
+Review… naming the bot ("editor-ci-bot asks for a person to read #7"), the user's move, while Patronus doesn't say
 the approvals are there; the start stays possible. Changes requested stay row 8′.
 
 #### Scenario: The bot asked

@@ -22,9 +22,9 @@ fn change(path: &str, additions: u32, deletions: u32) -> FileChange {
 
 #[test]
 fn an_area_keeps_at_most_depth_directories() {
-  assert_eq!(area_of("plugins/air/shared/src/com/Foo.kt", 3), "plugins/air/shared");
-  assert_eq!(area_of("plugins/air/shared/src/com/Foo.kt", 1), "plugins");
-  assert_eq!(area_of("plugins/air/Foo.kt", 3), "plugins/air");
+  assert_eq!(area_of("plugins/editor/shared/src/com/Foo.kt", 3), "plugins/editor/shared");
+  assert_eq!(area_of("plugins/editor/shared/src/com/Foo.kt", 1), "plugins");
+  assert_eq!(area_of("plugins/editor/Foo.kt", 3), "plugins/editor");
   assert_eq!(area_of("docs/a.md", 3), "docs");
   assert_eq!(area_of("Cargo.toml", 3), ".");
 }

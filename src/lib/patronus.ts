@@ -149,7 +149,7 @@ export function formatMergedRobotTitle(robot: PatronusRobot, label?: string): st
 
 /**
  * What a started, restarted or canceling robot tests, as its toast and Activity say it: "IJPL-1 → master · profile
- * Large Scale Change", "Whole air stack → master", of a robot someone else started "IJPL-1 → master · started by Jane
+ * Broad Change", "Whole air stack → master", of a robot someone else started "IJPL-1 → master · started by Jane
  * Doe". The virtual branch or the whole stack (the subject for a robot of a temporary ref), never the ref the robot
  * runs on.
  */
@@ -359,7 +359,7 @@ export function describeStart(mode: PatronusPushMode, subject: string, branchCou
     : `Lands ${subject}${builtOn} into ${target}${branchCount > 1 ? " in one Safe Push" : " once the checks pass"}`
 }
 
-/** "Air Plugin Release Team (suggested: Alice, Bob)" */
+/** "Editor Release Team (suggested: Alice, Bob)" */
 export function formatReviewerGroup(group: PatronusReviewerGroup): string {
   const suggested = group.reviewers.filter(reviewer => reviewer.suggested && reviewer.available).map(reviewer => reviewer.fullName)
   return suggested.length === 0 ? group.name : `${group.name} (suggested: ${suggested.join(", ")})`

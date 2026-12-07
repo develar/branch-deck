@@ -12,8 +12,8 @@ its branches.
 - **WHEN** the user marks auth from its menu with the code owner the picker starts with, then starts its plain Safe
   Push, which merges
 - **THEN** the draft opens at the tip of auth into its fork point asking nobody, its row says "Review after landing
-  marked: once auth lands, #1 opens and asks AlexPl292", the popover of the Safe Push "#1 opens once it merges, asking
-  AlexPl292.", and once it merged the review opens and asks AlexPl292
+  marked: once auth lands, #1 opens and asks sreyes", the popover of the Safe Push "#1 opens once it merges, asking
+  sreyes.", and once it merged the review opens and asks sreyes
   [@test] tests/e2e/pull-requests/shown-reviews.spec.ts (`should mark auth for a review after landing from its menu, say it in its row and its Safe Push, and open the review with its reviewers once that Safe Push merged`)
   [@test] crates/bd-remote/src/shown_review_test.rs (`a_mark_before_landing_opens_by_what_lands_the_branch_and_never_by_an_older_robot_of_the_name`)
   [@test] crates/operations/src/shown_test.rs (`a_mark_opens_the_draft_at_the_tip_refused_as_the_safe_push_with_its_review_and_a_landed_branch_opens_it_ready`)

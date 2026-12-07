@@ -4,7 +4,7 @@ import type { SelectContext } from "@/lib/menu"
 import { describeCodeOwnersFact, formatRefused, formatRequestedToast, getRequestReviewItem } from "@/presenters/review"
 import { disabled, enabled } from "@/test-support/actions"
 
-const ilya: ReviewCandidate = { login: "ikorennoy", fullName: "Ilya Korennoy", groups: ["IJPL Code Platform"], preselected: true }
+const priya: ReviewCandidate = { login: "pshah", fullName: "Priya Shah", groups: ["Code Insight"], preselected: true }
 
 /** The open pull request #1078 as Rust reads it (`PullRequestView`): its candidates are `review::candidates` */
 function pullRequest(patch: Partial<PullRequestView> = {}): PullRequestView {
@@ -34,10 +34,10 @@ describe("the Request Review… item", () => {
   }
 
   it("asks the chosen code owners on the open pull request, its press opens the popover", () => {
-    const candidates = [ilya, { ...ilya, login: "bob", fullName: "Bob", preselected: false }]
+    const candidates = [priya, { ...priya, login: "bob", fullName: "Bob", preselected: false }]
     let opened = 0
     const item = itemOf(pullRequest({ candidates }), enabled("request-review")[0]!, () => opened++)
-    expect(item).toMatchObject({ id: "request-review", label: "Request Review…", description: "Ask Ilya Korennoy to review #1078" })
+    expect(item).toMatchObject({ id: "request-review", label: "Request Review…", description: "Ask Priya Shah to review #1078" })
     expect(item?.disabled).toBeUndefined()
     item?.onSelect({} as SelectContext)
     expect(opened).toBe(1)
@@ -45,7 +45,7 @@ describe("the Request Review… item", () => {
   })
 
   it("is disabled with the reason Rust gives for a draft: work the remote lacks is pushed by the request", () => {
-    const item = itemOf(pullRequest({ draft: true, candidates: [ilya] }), disabled("request-review", { code: "draft", number: 1078 }))
+    const item = itemOf(pullRequest({ draft: true, candidates: [priya] }), disabled("request-review", { code: "draft", number: 1078 }))
     expect(item).toMatchObject({ disabled: true, description: "#1078 is a draft: mark it ready for review on GitHub first" })
   })
 
@@ -66,23 +66,23 @@ describe("the Request Review… item", () => {
 })
 
 describe("the toast of a request", () => {
-  const nameOf = (login: string) => (login === "ikorennoy" ? "Ilya Korennoy" : login)
+  const nameOf = (login: string) => (login === "pshah" ? "Priya Shah" : login)
 
   it("names whom GitHub asked, and whom it refused as a warning", () => {
-    expect(formatRequestedToast({ number: 1078 }, { requested: ["ikorennoy"], refused: [] }, nameOf)).toEqual({
-      title: "Requested a review from Ilya Korennoy on #1078",
+    expect(formatRequestedToast({ number: 1078 }, { requested: ["pshah"], refused: [] }, nameOf)).toEqual({
+      title: "Requested a review from Priya Shah on #1078",
     })
-    const refused = { requested: ["ikorennoy"], refused: [{ login: "me", reason: "Review cannot be requested from pull request author." }] }
+    const refused = { requested: ["pshah"], refused: [{ login: "me", reason: "Review cannot be requested from pull request author." }] }
     expect(formatRequestedToast({ number: 1078 }, refused, nameOf)).toEqual({
       type: "warning",
-      title: "Requested a review from Ilya Korennoy on #1078",
+      title: "Requested a review from Priya Shah on #1078",
       description: "GitHub refused me: Review cannot be requested from pull request author.",
     })
   })
 
   it("is none when GitHub asked nobody: the error says why", () => {
-    const result = { requested: [], refused: [{ login: "ikorennoy", reason: "Reviews may only be requested from collaborators." }] }
+    const result = { requested: [], refused: [{ login: "pshah", reason: "Reviews may only be requested from collaborators." }] }
     expect(formatRequestedToast({ number: 1078 }, result, nameOf)).toBeNull()
-    expect(formatRefused(result, nameOf)).toBe("Ilya Korennoy: Reviews may only be requested from collaborators.")
+    expect(formatRefused(result, nameOf)).toBe("Priya Shah: Reviews may only be requested from collaborators.")
   })
 })

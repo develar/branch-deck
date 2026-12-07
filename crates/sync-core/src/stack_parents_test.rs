@@ -313,7 +313,7 @@ fn a_plan_path_writes_the_parent_and_a_bare_leaf_prefix() {
 #[test]
 fn stacking_whole_issue_branches_rewrites_nothing() {
   let repo = baseline_repo();
-  let ids = commits(&repo, &["IJAI-3992 Add the model", "IJAI-4047 Use the model", "IJAI-4047 Tune it"]);
+  let ids = commits(&repo, &["IJAI-9009 Add the model", "IJAI-9011 Use the model", "IJAI-9011 Tune it"]);
   let head = repo.head();
   let reflog = || repo.log(&["-g", "--format=%gs", "master"]).unwrap().lines().count();
   let entries_before = reflog();
@@ -321,17 +321,17 @@ fn stacking_whole_issue_branches_rewrites_nothing() {
     expect_head: Some(head[..12].to_string()),
     ..RegroupOptions::default()
   };
-  let stack = plan(&[("IJAI-3992/IJAI-4047", &[&ids[1], &ids[2]])], &[]);
+  let stack = plan(&[("IJAI-9009/IJAI-9011", &[&ids[1], &ids[2]])], &[]);
   let outcome = regroup_commits_core(repo.git_executor(), path(&repo), &stack, &options).unwrap();
   assert_eq!((outcome.changed_count(), repo.head()), (0, head));
   assert_eq!(reflog(), entries_before, "HEAD did not move");
-  assert_eq!(outcome.forest.declared_parent("IJAI-4047"), Some("IJAI-3992"));
+  assert_eq!(outcome.forest.declared_parent("IJAI-9011"), Some("IJAI-9009"));
   let token = UndoToken::of(&outcome).unwrap();
   assert_eq!((token.head.is_none(), token.issue_groups.is_none(), token.stack_parents.is_some()), (true, true, true));
 
   // an expected HEAD that moved refuses a write of the store alone too
   repo.create_commit("Later", "later.txt", "later");
-  let error = regroup_commits_core(repo.git_executor(), path(&repo), &unstack_plan(&["IJAI-4047"]), &options).unwrap_err();
+  let error = regroup_commits_core(repo.git_executor(), path(&repo), &unstack_plan(&["IJAI-9011"]), &options).unwrap_err();
   assert!(matches!(error, RegroupError::HeadMoved(_)), "{error}");
 }
 

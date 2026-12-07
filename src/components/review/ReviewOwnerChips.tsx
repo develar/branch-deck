@@ -18,7 +18,7 @@ import type { ReviewFilter, ReviewFilterChip, ReviewOwners } from "@/lib/review-
 
 /**
  * The header of the files: the owner chips, the count of files shown under a filter, and the note that says when the
- * chosen chip has no files here; or the owner of them all ("18 files · Air Plugin")
+ * chosen chip has no files here; or the owner of them all ("18 files · Editor Core")
  */
 export function ReviewOwnerChips({
   of,

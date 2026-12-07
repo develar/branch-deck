@@ -11,8 +11,8 @@ use domain_types::repository_view::RobotOf;
 use pretty_assertions::assert_eq;
 use std::collections::BTreeMap;
 
-/// The seven required checks any path of `plugins/air/**` starts in idea-1 (`UltimatePatronusConfigTest`)
-const AIR: [&str; 7] = ["Air UI", "Air Tests", "Bazel", "Product Tests", "Smoke Tests", "Incremental", "Inspections"];
+/// The seven required checks any path of `plugins/editor/**` starts in idea-1 (`the config test of the monorepo`)
+const AIR: [&str; 7] = ["Editor UI", "Editor Tests", "Bazel", "Product Tests", "Smoke Tests", "Incremental", "Inspections"];
 
 fn names(names: &[&str]) -> Vec<String> {
   names.iter().map(|name| (*name).to_string()).collect()
@@ -31,7 +31,7 @@ fn missing(branch: &str, root: &str, declared_in: &str, landing_in: Option<Robot
   LandingRefusal::MissingDeclaration {
     branch: branch.to_string(),
     identifier: "Effect".to_string(),
-    file: "plugins/air/native/air-ide/src/acp_load_replay.rs".to_string(),
+    file: "plugins/editor/native/air-ide/src/acp_load_replay.rs".to_string(),
     line: 7,
     used_by: StackCommit {
       id: "u1".to_string(),
@@ -129,13 +129,13 @@ fn footprint(checks: &[&str], owners: &[&str]) -> BranchFootprint {
 
 /// idea-1 on 2026-11-24: genui-host-crate (with its chain air-session-copy → air-ui-skill-policy) and acp-load-replay
 /// land in their robots; air-tools-rust (→ air-ui-terminal-delivery) needs genui-host-crate, the stack air-home-watch
-/// (hosted-exit, claude-folds) acp-load-replay; agent-id, IJAI-7037 and ci-pack-cache need nothing; three are parked
+/// (hosted-exit, claude-folds) acp-load-replay; agent-id, IJAI-9034 and ci-pack-cache need nothing; three are parked
 #[test]
 fn the_plan_of_idea_1_lands_two_robots_now_three_branches_next_and_two_units_after_them() {
   let specs = [
     ("parked-1", None, None),
     ("ci-pack-cache", None, None),
-    ("IJAI-7037", None, None),
+    ("IJAI-9034", None, None),
     ("agent-id", None, None),
     ("claude-folds", Some("air-home-watch"), Some("air-home-watch")),
     ("hosted-exit", Some("air-home-watch"), Some("air-home-watch")),
@@ -157,7 +157,7 @@ fn the_plan_of_idea_1_lands_two_robots_now_three_branches_next_and_two_units_aft
   let repo = repository(&stacks, &parked);
   let mut table = Table::new(&[
     ("ci-pack-cache", LandingNodeKind::Ready),
-    ("IJAI-7037", LandingNodeKind::Ready),
+    ("IJAI-9034", LandingNodeKind::Ready),
     ("agent-id", LandingNodeKind::Ready),
     ("stack:air-home-watch", LandingNodeKind::Waiting),
     ("air-home-watch", LandingNodeKind::Waiting),
@@ -193,7 +193,7 @@ fn the_plan_of_idea_1_lands_two_robots_now_three_branches_next_and_two_units_aft
     units,
     [
       ("ci-pack-cache", &names(&["ci-pack-cache"])[..], "ci-pack-cache", LandingNodeKind::Ready, none),
-      ("IJAI-7037", &names(&["IJAI-7037"])[..], "IJAI-7037", LandingNodeKind::Ready, none),
+      ("IJAI-9034", &names(&["IJAI-9034"])[..], "IJAI-9034", LandingNodeKind::Ready, none),
       ("agent-id", &names(&["agent-id"])[..], "agent-id", LandingNodeKind::Ready, none),
       (
         "air-home-watch",
@@ -231,7 +231,7 @@ fn the_plan_of_idea_1_lands_two_robots_now_three_branches_next_and_two_units_aft
       },
       LandingWave {
         kind: WaveKind::Next,
-        units: names(&["ci-pack-cache", "IJAI-7037", "agent-id"]),
+        units: names(&["ci-pack-cache", "IJAI-9034", "agent-id"]),
       },
       LandingWave {
         kind: WaveKind::After {
@@ -298,7 +298,7 @@ fn land_together_restacks_onto_the_branch_a_need_of_the_build_nothing_lands_with
   table.needs = vec![("ci-pack-cache", vec![refusal.clone()])];
   table.footprints.branches = BTreeMap::from([
     ("ci-pack-cache".to_string(), footprint(&["Build Scripts", "Inspections"], &["Build"])),
-    ("agent-id".to_string(), footprint(&["Air Tests", "Inspections"], &["Air", "Build"])),
+    ("agent-id".to_string(), footprint(&["Editor Tests", "Inspections"], &["Air", "Build"])),
   ]);
   table.pull_requests = BTreeMap::from([("ci-pack-cache".to_string(), 12), ("agent-id".to_string(), 13)]);
   let plan = table.plan(&repo);
@@ -315,7 +315,7 @@ fn land_together_restacks_onto_the_branch_a_need_of_the_build_nothing_lands_with
         together: 1,
         checks: ChecksPrice::Added {
           count: 3,
-          added: names(&["Build Scripts", "Air Tests"]),
+          added: names(&["Build Scripts", "Editor Tests"]),
         },
         failure_holds_both: true,
         approvals_in: Some(12),
@@ -421,7 +421,7 @@ fn the_checks_of_two_units_are_the_same_the_added_or_unknown() {
     branches: BTreeMap::from([
       ("air".to_string(), footprint(&AIR, &[])),
       ("home".to_string(), footprint(&AIR, &[])),
-      ("llm".to_string(), footprint(&["AI Assistant Tests", "Inspections"], &[])),
+      ("llm".to_string(), footprint(&["Assistant Tests", "Inspections"], &[])),
     ]),
     ..LandingFootprints::default()
   };
@@ -431,7 +431,7 @@ fn the_checks_of_two_units_are_the_same_the_added_or_unknown() {
     checks_price(&footprints, &of(&["air"]), &of(&["llm"])),
     ChecksPrice::Added {
       count: 8,
-      added: names(&["Air UI", "Air Tests", "Bazel", "Product Tests", "Smoke Tests", "Incremental", "AI Assistant Tests"]),
+      added: names(&["Editor UI", "Editor Tests", "Bazel", "Product Tests", "Smoke Tests", "Incremental", "Assistant Tests"]),
     }
   );
   footprints.checks_unknown = Some("the baseline has no .patronus/config.yaml".to_string());

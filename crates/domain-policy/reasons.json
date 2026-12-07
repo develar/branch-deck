@@ -200,7 +200,7 @@
   },
   {
     "code": "noReviewer",
-    "groups": ["IJPL Code Platform"]
+    "groups": ["Code Insight"]
   },
   {
     "code": "draft",
@@ -216,7 +216,7 @@
   },
   {
     "code": "showNeedsApprovals",
-    "groups": ["Air Plugin Release Team"]
+    "groups": ["Editor Release Team"]
   },
   {
     "code": "showNeedsPatronus"
@@ -246,7 +246,7 @@
   },
   {
     "code": "approvalsMissing",
-    "groups": ["Air Plugin Release Team"]
+    "groups": ["Editor Release Team"]
   },
   {
     "code": "dismissesApprovals",
@@ -355,7 +355,7 @@
   },
   {
     "code": "gitHubMirror",
-    "repository": "JetBrains/intellij-community"
+    "repository": "Northwind/community"
   },
   {
     "code": "notOnGitHub"

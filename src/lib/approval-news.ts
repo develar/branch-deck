@@ -3,7 +3,7 @@ import { joinNames } from "@/lib/text"
 import { formatReadinessSubject } from "@/lib/whole-stack"
 import { formatPerson } from "@/presenters/next-step"
 
-/** The approvals that made a waiting branch ready: "Ilya Korennoy approved wsm-skip-wa-2" */
+/** The approvals that made a waiting branch ready: "Priya Shah approved fix-cache-warmup" */
 export interface ApprovalNews {
   /** The branch, or the key of a whole stack (`stackReadinessKey`) */
   readonly branchName: string
@@ -26,9 +26,9 @@ export function approvalNewsOf(news: readonly News[]): ApprovalNews[] {
 }
 
 /**
- * The words of the toast, the OS notification and the Activity entry: "Ilya Korennoy approved wsm-skip-wa-2" (several:
- * "Ilya Korennoy and Anna Ivanova approved …"; Patronus naming nobody: "The code owners approved …"; the pull request of
- * a whole stack: "… approved the whole air stack"), "#1078 · IJPL Code Platform"
+ * The words of the toast, the OS notification and the Activity entry: "Priya Shah approved fix-cache-warmup" (several:
+ * "Priya Shah and Mei Chen approved …"; Patronus naming nobody: "The code owners approved …"; the pull request of
+ * a whole stack: "… approved the whole air stack"), "#1078 · Code Insight"
  */
 export function describeApprovalNews(news: ApprovalNews): { title: string; description: string } {
   const who = news.approvers.length === 0 ? "The code owners" : joinNames(news.approvers.map(formatPerson))

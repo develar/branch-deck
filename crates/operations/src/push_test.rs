@@ -270,7 +270,7 @@ impl Fixture {
   }
 }
 
-/// A host of the engine on Space with the Patronus of `patronus` (the Space repository `ultimate`) or off it, on GitHub
+/// A host of the engine on Space with the Patronus of `patronus` (the Space repository `atlas`) or off it, on GitHub
 /// with `github` or off it: what a push of the app needs of it is git and the robots of its checks, a reconcile the
 /// robots and the comments
 pub(crate) struct Services {
@@ -300,7 +300,7 @@ impl ServiceHost for Services {
     let space = self
       .patronus
       .as_ref()
-      .map(|_| sync_core::patronus::parse_patronus_repository("ssh://git@git.jetbrains.team/ij/ultimate.git").expect("a Space repository"));
+      .map(|_| sync_core::patronus::parse_patronus_repository("ssh://git@git.jetbrains.team/proj/atlas.git").expect("a Space repository"));
     Box::pin(async { Ok(space) })
   }
 

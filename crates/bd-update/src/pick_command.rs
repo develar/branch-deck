@@ -197,7 +197,7 @@ pub enum TreeCheckState {
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct CheckRecordOutput {
   pub tree: String,
-  /// The run as a command line: `bt build //plugins/air/...`
+  /// The run as a command line: `bt build //plugins/editor/...`
   pub command: String,
   /// When the run ended, ms since the epoch
   pub at: u64,

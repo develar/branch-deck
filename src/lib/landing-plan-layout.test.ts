@@ -20,7 +20,7 @@ describe("layoutPlan", () => {
     const layout = layoutPlan(
       [
         ["genui-host-crate", "acp-load-replay"],
-        ["agent-id", "IJAI-7037"],
+        ["agent-id", "IJAI-9034"],
         ["air-tools-rust", "air-home-watch", "ci-pack-cache"],
       ],
       [{ from: "ci-pack-cache", onto: "agent-id" }],
@@ -35,7 +35,7 @@ describe("layoutPlan", () => {
       // agent-id takes ci-pack-cache on its row, the price below spans the columns of the frame
       "agent-id@1:2",
       "ci-pack-cache@2:2",
-      "IJAI-7037@1:4",
+      "IJAI-9034@1:4",
       "frame0@1-2:2",
     ])
     expect(layout.rows).toBe(5)

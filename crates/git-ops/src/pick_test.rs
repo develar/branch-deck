@@ -959,9 +959,9 @@ fn the_source_is_another_worktree_of_this_repository() {
 /// committed in `worktree` as Lev on a side line of its repository; returns both
 fn remote_line(worktree: &TestWorktree) -> (String, String) {
   let older = commit_at(worktree, "(feature) older version", "feature.txt", 1_700_000_100);
-  worktree.git(&["config", "user.name", "Lev Leontev"]);
+  worktree.git(&["config", "user.name", "Lena Park"]);
   worktree.git(&["config", "user.email", "lev@example.com"]);
-  let theirs = commit_at(worktree, "fix ultimate opened as JPS", "fix.txt", 1_700_000_200);
+  let theirs = commit_at(worktree, "fix atlas opened as JPS", "fix.txt", 1_700_000_200);
   (older, theirs)
 }
 
@@ -994,7 +994,7 @@ fn listed_commits_land_alone_with_the_prefix_of_their_branch() {
   assert_eq!(plan.check.state, PickState::Clean);
   assert_eq!(plan.check.picked.len(), 1);
   assert_eq!(plan.check.picked[0].commit, theirs);
-  assert_eq!(plan.check.picked[0].subject, "(feature) fix ultimate opened as JPS");
+  assert_eq!(plan.check.picked[0].subject, "(feature) fix atlas opened as JPS");
   let again = check_pick(repo.git_executor(), repo.path_str(), &listed(&ids, Some(prefix))).unwrap();
   assert_eq!(again.check.new_head, plan.check.new_head, "the same pick writes the same commit");
 
@@ -1002,7 +1002,7 @@ fn listed_commits_land_alone_with_the_prefix_of_their_branch() {
   assert_eq!(repo.head(), plan.check.new_head);
   assert_eq!(
     repo.git(&["log", "-1", "--format=%s|%an <%ae>"]),
-    "(feature) fix ultimate opened as JPS|Lev Leontev <lev@example.com>"
+    "(feature) fix atlas opened as JPS|Lena Park <lev@example.com>"
   );
   assert_eq!(read(&repo, "fix.txt"), "lane\n");
   assert_eq!(read(&repo, "feature.txt"), "feature here\n", "the older commit it was made on is not picked");

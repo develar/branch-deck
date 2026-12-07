@@ -182,13 +182,13 @@ mod tests {
         link(r"\b[A-Z]+\-\d+\b", "https://youtrack.example.com/issue/$0"),
       ],
     };
-    assert_eq!(issue_link(&config, "IJAI-4390").as_deref(), Some("https://youtrack.example.com/issue/IJAI-4390"));
+    assert_eq!(issue_link(&config, "IJAI-9021").as_deref(), Some("https://youtrack.example.com/issue/IJAI-9021"));
     assert_eq!(issue_link(&config, "EA-12").as_deref(), Some("https://ea.example.com/#/issue/12"));
     // a pattern that matches only a part of the key links nothing
     let partial = IssueNavigationConfig {
       links: vec![link(r"\d+", "https://example.com/$0")],
     };
-    assert_eq!(issue_link(&partial, "IJAI-4390"), None);
+    assert_eq!(issue_link(&partial, "IJAI-9021"), None);
     let spaced = IssueNavigationConfig {
       links: vec![link(r"[A-Z]+ \d+", "https://example.com/?q=$0")],
     };
@@ -204,11 +204,11 @@ mod tests {
       <list>
         <IssueNavigationLink>
           <option name="issueRegexp" value="\b[A-Z]+\-\d+\b" />
-          <option name="linkRegexp" value="https://youtrack.jetbrains.com/issue/$0" />
+          <option name="linkRegexp" value="https://youtrack.example.com/issue/$0" />
         </IssueNavigationLink>
         <IssueNavigationLink>
           <option name="issueRegexp" value="EA\-(\d+)" />
-          <option name="linkRegexp" value="https://web.ea.pages.jetbrains.team/#/issue/$1" />
+          <option name="linkRegexp" value="https://tracker.example.com/#/issue/$1" />
         </IssueNavigationLink>
       </list>
     </option>
@@ -219,10 +219,10 @@ mod tests {
     assert_eq!(config.links.len(), 2);
 
     assert_eq!(config.links[0].issue_regexp, r"\b[A-Z]+\-\d+\b");
-    assert_eq!(config.links[0].link_regexp, "https://youtrack.jetbrains.com/issue/$0");
+    assert_eq!(config.links[0].link_regexp, "https://youtrack.example.com/issue/$0");
 
     assert_eq!(config.links[1].issue_regexp, r"EA\-(\d+)");
-    assert_eq!(config.links[1].link_regexp, "https://web.ea.pages.jetbrains.team/#/issue/$1");
+    assert_eq!(config.links[1].link_regexp, "https://tracker.example.com/#/issue/$1");
   }
 
   #[test]

@@ -79,14 +79,14 @@ popover says the refusal alone.
 
 #### Scenario: Approved
 - **WHEN** the readiness is `approved`
-- **THEN** the line is a `success` line "Approved by Ilya Korennoy for IJPL
-  Code Platform."
+- **THEN** the line is a `success` line "Approved by Priya Shah for Code
+  Insight."
   [@test] tests/e2e/next-step/next-step.spec.ts (`should offer Safe Push once the code owner approved, name whose approval counts, and start it from the pull request with a click`)
 
 #### Scenario: Unknown or unavailable
 - **WHEN** the readiness is `unknown` or `unavailable`, which confirm first
 - **THEN** the line is an `info` line naming the approvals nobody but Patronus can judge
-  yet: "Patronus doesn't tell yet whose approvals count: Branch Deck can't check junie-jetbrains's approval.", or
+  yet: "Patronus doesn't tell yet whose approvals count: Branch Deck can't check review-agent's approval.", or
   "Patronus didn't answer the review check (…): the robot checks the approvals when it starts."
   [@test] tests/e2e/next-step/next-step.spec.ts (`should say in the popover that Patronus doesn't tell whose approvals count, and refuse the start once they are missing`, `should keep Safe Push while Patronus doesn't tell whose approvals count, and say so before it starts`)
 
@@ -98,7 +98,7 @@ popover says the refusal alone.
 #### Scenario: Missing with a profile that skips the review
 - **WHEN** the readiness is `missing` with a profile known to skip the review or [without review](#safe-push-without-review)
 - **THEN** the line is a `warning`
-  "Starts without the approvals of IJPL Code Platform: Large Scale Change skips the code-owner review." with "Review
+  "Starts without the approvals of Code Insight: Broad Change skips the code-owner review." with "Review
   Changes"
 
 #### Scenario: GitHub doesn't list the pull requests

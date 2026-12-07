@@ -526,7 +526,7 @@ pub fn record_check(dir: &str, tree: &str, exit: i32) {
   };
   let file = git(&["rev-parse", "--path-format=absolute", "--git-path", "bd-checks.jsonl"]);
   let line = format!(
-    r#"{{"schema":1,"tree":"{tree}","head":"{}","tool":"bt","command":"build","patterns":["//plugins/air/..."],"exit":{exit},"at":1793108792000}}"#,
+    r#"{{"schema":1,"tree":"{tree}","head":"{}","tool":"bt","command":"build","patterns":["//plugins/editor/..."],"exit":{exit},"at":1793108792000}}"#,
     git(&["rev-parse", "HEAD"])
   );
   let mut text = std::fs::read_to_string(&file).unwrap_or_default();
@@ -591,9 +591,9 @@ pub fn numbered_lines(n: usize) -> String {
 }
 
 /// The paths of `commit_dangling_reference`
-pub const ACP_AGENT: &str = "plugins/air/src/acp/AcpScenarioAgent.java";
-pub const ACP_PROTOCOL: &str = "plugins/air/src/acp/AcpControlProtocol.java";
-pub const ACP_HOST: &str = "plugins/air/tests/flow/AirFlowLaneHost.kt";
+pub const ACP_AGENT: &str = "plugins/editor/src/acp/AcpScenarioAgent.java";
+pub const ACP_PROTOCOL: &str = "plugins/editor/src/acp/AcpControlProtocol.java";
+pub const ACP_HOST: &str = "plugins/editor/tests/flow/AirFlowLaneHost.kt";
 
 /// The Kotlin user of the constant, qualified by `class_name`; the use is on line 7
 pub fn acp_host(class_name: &str) -> String {
@@ -604,7 +604,7 @@ pub fn acp_host(class_name: &str) -> String {
 
 pub const MANAGER_TEST: &str = "impl/testSrc/p/ManagerTest.kt";
 
-/// The Safe Push failure of 2026-10-17 (IJAI-4074) in `repo` (from `repo_with_baseline`): the baseline gets `Manager`
+/// The Safe Push failure of 2026-10-17 (IJAI-9012) in `repo` (from `repo_with_baseline`): the baseline gets `Manager`
 /// with `buttons(window: Window)` in the module `impl`; `(abc)` adds the overload `buttons(paneId: String)`, and
 /// `(xyz)` adds a test in another file whose object expression overrides both, the new one on line 7. No line links
 /// the two. Returns `(the commit that adds the overload, the commit that overrides it)`
@@ -659,10 +659,10 @@ fn on_a_new_baseline<const N: usize>(repo: &TestRepo, base: HistoryCommit, commi
   ids.try_into().unwrap_or_else(|ids: Vec<String>| panic!("{} ids of {N} commits", ids.len()))
 }
 
-pub const LEDGER_TEST: &str = "plugins/air/tests/contract/AcpJourneyLifecycleTest.kt";
-pub const LEDGER: &str = "plugins/air/tests/bridge/AcpOwnershipLedger.kt";
+pub const LEDGER_TEST: &str = "plugins/editor/tests/contract/AcpJourneyLifecycleTest.kt";
+pub const LEDGER: &str = "plugins/editor/tests/bridge/AcpOwnershipLedger.kt";
 
-/// The Safe Push failure of IJAI-4185 (2026-10-17) in `repo` (from `repo_with_baseline`): the baseline gets a ledger and
+/// The Safe Push failure of IJAI-9018 (2026-10-17) in `repo` (from `repo_with_baseline`): the baseline gets a ledger and
 /// a test that calls its `cleanup`; `(journey)` deletes the test, then `(suspend)` makes `cleanup` suspend. HEAD
 /// compiles, the tree of `(suspend)` has the call outside a coroutine. Returns `(the commit that deletes the test, the
 /// commit that changes the function)`
@@ -678,8 +678,8 @@ pub fn commit_changed_member(repo: &TestRepo, header: &str) -> (String, String) 
     repo,
     HistoryCommit::new("Add the ledger", &[(LEDGER, &ledger("fun cleanup()")), (LEDGER_TEST, test)]),
     [
-      HistoryCommit::new("(journey) IJAI-4182 The journey support goes with its tests", &[]).deleting(&[LEDGER_TEST]),
-      HistoryCommit::new("(suspend) IJAI-4185 The cleanups may suspend", &[(LEDGER, &ledger(header))]),
+      HistoryCommit::new("(journey) IJAI-9016 The journey support goes with its tests", &[]).deleting(&[LEDGER_TEST]),
+      HistoryCommit::new("(suspend) IJAI-9018 The cleanups may suspend", &[(LEDGER, &ledger(header))]),
     ],
   )
   .into()
@@ -696,10 +696,10 @@ pub fn commit_dangling_reference(repo: &TestRepo) -> (String, String) {
     HistoryCommit::new("Add the scenario agent", &[(ACP_AGENT, agent), (ACP_HOST, &acp_host("AcpScenarioAgent"))]),
     [
       HistoryCommit::new(
-        "(fake-agent) IJAI-3880 Move the control constants",
+        "(fake-agent) IJAI-9006 Move the control constants",
         &[(ACP_AGENT, "package acp;\n\npublic final class AcpScenarioAgent {\n}\n"), (ACP_PROTOCOL, protocol)],
       ),
-      HistoryCommit::new("(lane-document) IJAI-3878 Use the control protocol", &[(ACP_HOST, &acp_host("AcpControlProtocol"))]),
+      HistoryCommit::new("(lane-document) IJAI-9005 Use the control protocol", &[(ACP_HOST, &acp_host("AcpControlProtocol"))]),
     ],
   )
   .into()

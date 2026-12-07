@@ -25,7 +25,7 @@ function markOf(body: unknown): string | null {
 
 /**
  * issue_links mirrored to `acme/monorepo`, JIRA-456 pushed (but `unpushed`: the remote lacks it), these pull requests; Patronus doesn't evaluate the pull
- * request (`NOT_EVALUATED`: IJPL Code Platform must approve), nor of the branches `also`; the groups whose approval starts a Safe Push by itself are
+ * request (`NOT_EVALUATED`: Code Insight must approve), nor of the branches `also`; the groups whose approval starts a Safe Push by itself are
  * `groups` (`branchdeck.autoSafePushGroups`)
  */
 async function setup(
@@ -70,7 +70,7 @@ test.describe("Safe Push When Approved", () => {
     setupRepo,
     syncAndWaitForBranches,
   }) => {
-    const repo = await setup(page, setupRepo, syncAndWaitForBranches, { groups: "IJPL Code Platform", unpushed: true })
+    const repo = await setup(page, setupRepo, syncAndWaitForBranches, { groups: "Code Insight", unpushed: true })
     const row = findBranchRow(page, BRANCH)
     // row 7″: the Safe Push itself, which says it opens the pull request and starts once the group approves
     await expect(slotSafePush(page, BRANCH)).toBeEnabled()
@@ -78,10 +78,10 @@ test.describe("Safe Push When Approved", () => {
     expect(await pressSafePushAndReadMarks(page, repo)).toEqual(["own"])
     expect(await gitHubRequests(repo, "POST", "issues", 1079, "comments")).toEqual([])
     // row 10″: the wait for a new approval of its head
-    await expect(getRowWait(row)).toHaveText("Starts once IJPL Code Platform approves")
+    await expect(getRowWait(row)).toHaveText("Starts once Code Insight approves")
 
     // the review bot of the group approves the head: the app starts the Safe Push from the comment of the pull request
-    const approved = pullRequest(BRANCH, 1079, { reviewers: [reviewer("ikorennoy", "approved")], armed: "own", approvedAt: 1704189700 })
+    const approved = pullRequest(BRANCH, 1079, { reviewers: [reviewer("pshah", "approved")], armed: "own", approvedAt: 1704189700 })
     await repo.setPullRequests(availablePullRequests(approved))
     // the pull requests of a marked one are listed every minute, no focus needed: its new approval starts the Safe Push
     // by itself
@@ -90,7 +90,7 @@ test.describe("Safe Push When Approved", () => {
     // Patronus lists the robot of the comment: the toast says who started it
     const started = robot(BRANCH, "pr-robot", { sourceRevision: null, startTime: Math.floor(Date.now() / 1000), pullRequest: { number: 1079, url: approved.url } })
     await repo.setPatronus({ ...availableRobots(started), githubRepository: "acme/monorepo" })
-    const toast = page.locator("[data-slot=toast]", { hasText: `Safe Push of ${BRANCH} started by the approval of ikorennoy` })
+    const toast = page.locator("[data-slot=toast]", { hasText: `Safe Push of ${BRANCH} started by the approval of pshah` })
     await moveClockUntil(repo, 15_000, () => toast.isVisible())
     await expect(toast.getByRole("button", { name: "Open Pull Request #1079" })).toBeVisible()
   })
@@ -100,7 +100,7 @@ test.describe("Safe Push When Approved", () => {
     setupRepo,
     syncAndWaitForBranches,
   }) => {
-    const repo = await setup(page, setupRepo, syncAndWaitForBranches, { groups: "IJPL Code Platform", unpushed: true, also: ["feature-auth"] })
+    const repo = await setup(page, setupRepo, syncAndWaitForBranches, { groups: "Code Insight", unpushed: true, also: ["feature-auth"] })
     await expect(slotSafePush(page, "feature-auth")).toBeEnabled()
     const overview = await openLandingOverview(page)
     await expect(landingRow(overview, BRANCH)).toBeVisible()
@@ -114,7 +114,7 @@ test.describe("Safe Push When Approved", () => {
     expect((await gitHubRequests(repo, "POST", "pulls")).map(it => markOf((it as { body?: unknown }).body))).toEqual(["own", "own"])
     expect(await gitHubRequests(repo, "POST", "issues", 1079, "comments")).toEqual([])
     for (const name of [BRANCH, "feature-auth"]) {
-      await expect(getRowWait(findBranchRow(page, name))).toHaveText("Starts once IJPL Code Platform approves")
+      await expect(getRowWait(findBranchRow(page, name))).toHaveText("Starts once Code Insight approves")
     }
   })
 
@@ -123,7 +123,7 @@ test.describe("Safe Push When Approved", () => {
     setupRepo,
     syncAndWaitForBranches,
   }) => {
-    const repo = await setup(page, setupRepo, syncAndWaitForBranches, { groups: "Air Plugin", also: ["feature-auth"] })
+    const repo = await setup(page, setupRepo, syncAndWaitForBranches, { groups: "Editor Core", also: ["feature-auth"] })
     const row = findBranchRow(page, BRANCH)
     // row 7: the pull request to create, the Safe Push disabled; the other branch of the group too
     await expect(row.getByTestId("next-step-slot")).toHaveAttribute("data-step", "createPullRequest")
@@ -134,13 +134,13 @@ test.describe("Safe Push When Approved", () => {
     const toast = page.locator("[data-slot=toast]", { hasText: "Safe Push When Approved" })
     await expect(toast).toBeVisible()
     expect((await gitHubRequests(repo, "POST", "pulls")).map(it => markOf((it as { body?: unknown }).body))).toEqual(["any"])
-    await expect(getRowWait(row)).toHaveText("Starts once IJPL Code Platform approves")
+    await expect(getRowWait(row)).toHaveText("Starts once Code Insight approves")
 
     // Always for names the group after the user's: the next Safe Push of its changes marks by itself, the other row too
     const writes = recordWrites(page)
-    await toast.getByRole("button", { name: "Always for IJPL Code Platform" }).click()
-    await expect(page.locator("[data-slot=toast]", { hasText: "IJPL Code Platform starts Safe Push by itself" })).toBeVisible()
-    expect(writes).toEqual([{ repositoryPath: repo.path, change: { key: "autoSafePushGroups", value: "Air Plugin, IJPL Code Platform" }, scope: "local" }])
+    await toast.getByRole("button", { name: "Always for Code Insight" }).click()
+    await expect(page.locator("[data-slot=toast]", { hasText: "Code Insight starts Safe Push by itself" })).toBeVisible()
+    expect(writes).toEqual([{ repositoryPath: repo.path, change: { key: "autoSafePushGroups", value: "Editor Core, Code Insight" }, scope: "local" }])
     await expect(findBranchRow(page, "feature-auth").getByTestId("next-step-slot")).toHaveAttribute("data-step", "safePush")
     await expect(slotSafePush(page, "feature-auth")).toBeEnabled()
   })
@@ -161,9 +161,9 @@ test.describe("Safe Push When Approved", () => {
     await expect(field).toHaveAttribute("placeholder", "Nobody")
     const writes = recordWrites(window)
     const offers = window.getByTestId("setting-autoSafePushGroups-offers")
-    await offers.getByRole("button", { name: "Add IJPL Code Platform" }).click()
-    await expect(field).toHaveValue("IJPL Code Platform")
-    expect(writes).toEqual([{ repositoryPath: repo.path, change: { key: "autoSafePushGroups", value: "IJPL Code Platform" }, scope: "local" }])
+    await offers.getByRole("button", { name: "Add Code Insight" }).click()
+    await expect(field).toHaveValue("Code Insight")
+    expect(writes).toEqual([{ repositoryPath: repo.path, change: { key: "autoSafePushGroups", value: "Code Insight" }, scope: "local" }])
     // named now: no more offer of it
     await expect(offers).toHaveCount(0)
 
@@ -174,9 +174,9 @@ test.describe("Safe Push When Approved", () => {
 
   test("should cancel Safe Push When Approved from the menu: the row waits for no approval any more", async ({ page, setupRepo, syncAndWaitForBranches }) => {
     const marked = pullRequest(BRANCH, 1078, { armed: "own" })
-    await setup(page, setupRepo, syncAndWaitForBranches, { groups: "IJPL Code Platform", pullRequests: [marked] })
+    await setup(page, setupRepo, syncAndWaitForBranches, { groups: "Code Insight", pullRequests: [marked] })
     const row = findBranchRow(page, BRANCH)
-    await expect(getRowWait(row)).toHaveText("Starts once IJPL Code Platform approves")
+    await expect(getRowWait(row)).toHaveText("Starts once Code Insight approves")
     await row.click({ button: "right" })
     await page.getByRole("menuitem", { name: "Cancel Safe Push When Approved" }).click()
     await expect(page.locator("[data-slot=toast]", { hasText: "Canceled Safe Push When Approved of #1078" })).toBeVisible()
@@ -190,15 +190,15 @@ test.describe("Safe Push When Approved", () => {
     syncAndWaitForBranches,
   }) => {
     // the bot reviewed the pull request before, so the listing knows it as a review bot
-    const bot = reviewer("intellij-air-bot[bot]", "commented")
+    const bot = reviewer("editor-ci-bot[bot]", "commented")
     const marked = pullRequest(BRANCH, 1078, { armed: "own", reviewers: [bot] })
-    const repo = await setup(page, setupRepo, syncAndWaitForBranches, { groups: "IJPL Code Platform", pullRequests: [marked] })
+    const repo = await setup(page, setupRepo, syncAndWaitForBranches, { groups: "Code Insight", pullRequests: [marked] })
     const row = findBranchRow(page, BRANCH)
-    await expect(getRowWait(row)).toHaveText("Starts once IJPL Code Platform approves")
+    await expect(getRowWait(row)).toHaveText("Starts once Code Insight approves")
     // the bot answers: a person must read it
-    const verdict = { login: "intellij-air-bot[bot]", url: "https://github.com/acme/monorepo/pull/1078#issuecomment-1", at: 1704189700 }
+    const verdict = { login: "editor-ci-bot[bot]", url: "https://github.com/acme/monorepo/pull/1078#issuecomment-1", at: 1704189700 }
     await repo.setPullRequests(availablePullRequests({ ...marked, botVerdict: verdict }))
-    const toast = page.locator("[data-slot=toast]", { hasText: "intellij-air-bot[bot] asks for a person to read #1078" })
+    const toast = page.locator("[data-slot=toast]", { hasText: "editor-ci-bot[bot] asks for a person to read #1078" })
     await moveClockUntil(repo, 300_000, () => toast.isVisible(), { focus: page })
     await expect(toast.getByRole("button", { name: "Open Verdict" })).toBeVisible()
     // row 9″: Request Review…, the user's move; the mark stays

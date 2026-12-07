@@ -22,7 +22,7 @@ export function StackBaseLabel({ name, className }: { name: string; className?: 
 
 /**
  * "on master" in the Status cell of a stacked branch built elsewhere, because its declared parent has no commits, with
- * why in its tooltip ("air-misc landed · IJAI-1184 is built on master"). The stack graph of the table shows the parent
+ * why in its tooltip ("editor-misc landed · IJAI-9001 is built on master"). The stack graph of the table shows the parent
  * otherwise.
  */
 export function PassedParentLabel({ branch }: { branch: Pick<Branch, "name" | "stack"> }) {

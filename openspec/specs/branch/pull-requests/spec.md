@@ -1146,7 +1146,7 @@ the summary of the branch, else by its name as `gh pr create --fill` names it (`
 
 #### Scenario: A branch of one issue
 - **WHEN** a branch of several commits is of one issue
-- **THEN** its title is the key and the issue's summary, `IJAI-4390 Agent CLIs render without colors`
+- **THEN** its title is the key and the issue's summary, `IJAI-9021 Agent CLIs render without colors`
   [@test] crates/remote-facts/src/pull_request_text_test.rs (`an_issue_branch_keeps_its_key_and_takes_the_issue_summary`)
 
 #### Scenario: A branch of one issue without its summary
@@ -1175,14 +1175,14 @@ sign-in.
 
 ### Requirement: Creating a pull request: The body names the issues, then the commits
 
-The body MUST start with each issue of the branch once, `[IJAI-4390](<its page>)` joined by ` · ` (the bare key without
+The body MUST start with each issue of the branch once, `[IJAI-9021](<its page>)` joined by ` · ` (the bare key without
 a link). One commit then gives its body; several a numbered item each, oldest first: the subject in bold, without the
 key the title carries when the subject starts with it, the body under it indented by the width of the marker (`10.` by
 4). `fixup!`, `squash!` and `amend!` commits MUST have no item.
 
 #### Scenario: The issues of the branch and the items of its commits
 - **WHEN** the body of a branch of one issue and several commits is written
-- **THEN** it starts with the issue once, `[IJAI-4390](<its page>)`, several joined by ` · `
+- **THEN** it starts with the issue once, `[IJAI-9021](<its page>)`, several joined by ` · `
 - **AND** each commit is a numbered item, oldest first, its subject in bold without the key the title carries
   [@test] crates/remote-facts/src/pull_request_text_test.rs (`an_issue_branch_keeps_its_key_and_takes_the_issue_summary`)
 
@@ -1844,11 +1844,11 @@ A refused push ("Cannot request a review on #1078" with its reason) MUST ask nob
 
 ### Requirement: Request Review: Its hover names whom it asks
 
-Its hover MUST name whom it asks: "Ask Ilya Korennoy to review #1078".
+Its hover MUST name whom it asks: "Ask Priya Shah to review #1078".
 
 #### Scenario: The hover of Request Review
 - **WHEN** the pointer hovers "Request Review…"
-- **THEN** it says "Ask Ilya Korennoy to review #1078"
+- **THEN** it says "Ask Priya Shah to review #1078"
 
 ### Requirement: Request Review: The popover lists the code owners to ask
 
@@ -2036,12 +2036,12 @@ is planned again over the base it left, the PATCH of the base before the request
 
 ### Requirement: Request Review: The result is a toast with Open Pull Request
 
-The result MUST be a toast with "Open Pull Request": "Requested a review from Ilya Korennoy on #1078", a `warning`
+The result MUST be a toast with "Open Pull Request": "Requested a review from Priya Shah on #1078", a `warning`
 whose description names whom GitHub refused ("GitHub refused Bob: …").
 
 #### Scenario: GitHub asked the reviewers
 - **WHEN** GitHub asked the reviewers, and refused some
-- **THEN** the toast says "Requested a review from Ilya Korennoy on #1078"
+- **THEN** the toast says "Requested a review from Priya Shah on #1078"
 - **AND** it is a `warning` whose description says "GitHub refused Bob: …"
   [@test] src/presenters/review.test.ts (`names whom GitHub asked, and whom it refused as a warning`)
 

@@ -7,7 +7,7 @@ it, and a start held for the commits the approval didn't see showed "Starting Sa
 
 ## What Changes
 
-- The news `ArmedStarted`: "Safe Push of auth started by the approval of intellij-air-bot", Open Pull Request.
+- The news `ArmedStarted`: "Safe Push of auth started by the approval of editor-ci-bot", Open Pull Request.
 - Row 10″ says where the start is (`ArmWait`): waiting for the approval, starting, or held for a push of the commits
   the approval didn't see, whose Push in the slot asks for their review.
 

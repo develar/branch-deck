@@ -18,7 +18,7 @@ async function levPushes(page: Page, repo: TestRepositoryBuilder): Promise<strin
   await repo.pushInTerminal("user-name/virtual/test-branch")
   const theirs = await repo.commitOnRemote("user-name/virtual/test-branch", {
     subject: "Change fix.txt",
-    author: "Lev Leontev <lev@example.com>",
+    author: "Lena Park <lev@example.com>",
     timestamp: THEIR_TIME,
     files: { "fix.txt": "fix\n" },
   })
@@ -43,7 +43,7 @@ async function branchLevPushedTo(
 }
 
 function newsToast(page: Page) {
-  return page.locator("[data-slot=toast]", { hasText: "Lev Leontev pushed 1 commit to test-branch" })
+  return page.locator("[data-slot=toast]", { hasText: "Lena Park pushed 1 commit to test-branch" })
 }
 
 test.describe("Remote commits of others", () => {
@@ -55,7 +55,7 @@ test.describe("Remote commits of others", () => {
     // the push the row offers drops their commit, so it asks first
     await expect(getPushButton(row)).toHaveAccessibleName("Force Push Branch")
     await getPushButton(row).hover()
-    await expect(page.getByTestId("push-description")).toContainText("The remote has 1 commit your branch doesn't (by Lev Leontev).")
+    await expect(page.getByTestId("push-description")).toContainText("The remote has 1 commit your branch doesn't (by Lena Park).")
 
     // the same head again fetches nothing more and tells nothing more
     await repo.advanceBackendClock(60_000)
@@ -69,7 +69,7 @@ test.describe("Remote commits of others", () => {
     // the toast opens the question of the push button, which lists the commit with the pick beside the force push
     await newsToast(page).getByRole("button", { name: "Pick Remote Commits…" }).click()
     const question = page.getByTestId("push-description")
-    await expect(question).toContainText("Lev Leontev")
+    await expect(question).toContainText("Lena Park")
     await expect(question.getByTestId("push-confirm")).toBeVisible()
     const picks = await recordRewrites(page, "pickRemote")
     await runAndWaitForSync(page, () => question.getByRole("button", { name: "Pick Remote Commits" }).click())
@@ -96,7 +96,7 @@ test.describe("Remote commits of others", () => {
     await getMoreButton(row).click()
     await page.getByRole("menuitem", { name: "Pick Remote Commits…" }).click()
     const question = page.getByTestId("push-description")
-    await expect(question).toContainText("Lev Leontev")
+    await expect(question).toContainText("Lena Park")
     await runAndWaitForSync(page, () => question.getByRole("button", { name: "Pick Remote Commits" }).click())
     await expect(page.locator("[data-slot=toast]", { hasText: "Picked the remote commits of test-branch" })).toBeVisible()
     await expect(row).not.toContainText("1↓")
@@ -110,7 +110,7 @@ test.describe("Remote commits of others", () => {
     await expect(slot).toHaveAttribute("data-step", "pickRemoteCommits")
     await slot.getByRole("button", { name: "Pick Remote Commits" }).click()
     const question = page.getByTestId("push-description")
-    await expect(question).toContainText("Lev Leontev")
+    await expect(question).toContainText("Lena Park")
     await runAndWaitForSync(page, () => question.getByRole("button", { name: "Pick Remote Commits" }).click())
     await expect(slot).not.toHaveAttribute("data-step", "pickRemoteCommits")
   })

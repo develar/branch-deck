@@ -1514,7 +1514,8 @@ approvals before a click.
 #### Scenario: The approvals of a small stack are missing
 - **GIVEN** the root's row of a small stack shows
 - **WHEN** the approvals of the whole stack are missing
-- **THEN** "Safe Push Whole Stack" is disabled with "Code owners must approve in a pull request: IJPL Code Platform" beside "Create Pull Request of the Stack…", before a click
+- **THEN** "Safe Push Whole Stack" is disabled with "Code owners must approve in a pull request: Code Insight" beside
+  "Create Pull Request of the Stack…", before a click
   [@test] tests/e2e/stacked-branches/stacked-branches.spec.ts (`should ask for the approvals of the whole stack of a small stack while its root's row shows, and offer its pull request where they are missing`)
 
 #### Scenario: Before the answer
@@ -1572,12 +1573,12 @@ Request Review… of its pull request MUST push its stack branch first.
 
 ### Requirement: The Safe Push of the whole stack in the app: Approvals in its pull request are news
 
-Approvals that arrive in its pull request MUST be news: "Ilya Korennoy approved the whole air stack" with "Safe Push
+Approvals that arrive in its pull request MUST be news: "Priya Shah approved the whole air stack" with "Safe Push
 Whole Stack".
 
 #### Scenario: An approval arrives
 - **WHEN** an approval arrives in the pull request of the whole stack
-- **THEN** the news says "Ilya Korennoy approved the whole air stack" with "Safe Push Whole Stack"
+- **THEN** the news says "Priya Shah approved the whole air stack" with "Safe Push Whole Stack"
   [@test] src/lib/approval-news.test.ts (`names the whole stack for the approvals of its pull request`)
 
 ### Requirement: The Safe Push of the whole stack in the app: Its merge closes the pull requests of its branches

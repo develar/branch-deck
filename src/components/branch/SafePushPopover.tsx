@@ -744,13 +744,13 @@ function ProfileField({ read, profiles, onChange }: { read: SafePushRead; profil
   )
 }
 
-/** "Approved by Ilya Korennoy for IJPL Code Platform; by Alice for Air Platform." */
+/** "Approved by Priya Shah for Code Insight; by Alice for Editor Platform." */
 function formatApproved(groups: readonly { name: string; approvedBy: Person[] }[]): string {
   const parts = groups.map(group => (group.approvedBy.length === 0 ? `for ${group.name}` : `by ${joinNames(group.approvedBy.map(formatPerson))} for ${group.name}`))
   return `Approved ${parts.join("; ")}.`
 }
 
-/** "Patronus doesn't tell yet whose approvals count: Branch Deck can't check junie-jetbrains's approval." */
+/** "Patronus doesn't tell yet whose approvals count: Branch Deck can't check review-agent's approval." */
 function formatUnknown(readiness: Extract<ReviewReadiness, { kind: "unknown" | "unavailable" }>, pullRequest: PullRequest | undefined): string {
   if (readiness.kind === "unavailable") {
     return `Patronus didn't answer the review check (${readiness.message}): the robot checks the approvals when it starts.`

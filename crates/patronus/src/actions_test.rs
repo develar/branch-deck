@@ -18,7 +18,7 @@ async fn details_have_the_profile_the_checks_and_the_error_problems() {
   let (service, _) = service(client, token("t"));
   let details = service.robot_details("me", "running").await.unwrap();
   assert_eq!(details.robot.branch_name.as_deref(), Some("IJPL-1"));
-  assert_eq!((details.profile_id.as_deref(), details.profile_name.as_deref()), (Some("lsc"), Some("Large Scale Change")));
+  assert_eq!((details.profile_id.as_deref(), details.profile_name.as_deref()), (Some("broad"), Some("Broad Change")));
   assert_eq!(
     details.checks,
     Some(PatronusChecks {
@@ -286,10 +286,10 @@ async fn problems_the_details_could_not_read_are_asked_again() {
 async fn start_options_keep_the_emergency_profiles_apart() {
   let (fake, client) = start_fake().await;
   let (service, _) = service(client, token("t"));
-  let options = service.start_options("ultimate", "master").await.unwrap();
+  let options = service.start_options("atlas", "master").await.unwrap();
   assert!(options.supported);
   assert_eq!(options.target_branch, "master");
-  assert_eq!(options.profiles.iter().map(|profile| profile.id.as_str()).collect::<Vec<_>>(), ["default", "lsc"]);
+  assert_eq!(options.profiles.iter().map(|profile| profile.id.as_str()).collect::<Vec<_>>(), ["default", "broad"]);
   assert_eq!(options.profiles[1].allowed_push_modes, [PatronusPushMode::RebaseAutosquash, PatronusPushMode::DryRun]);
   assert_eq!(options.profiles.iter().map(|profile| profile.skips_review).collect::<Vec<_>>(), [None, None]);
   assert_eq!(
@@ -300,7 +300,7 @@ async fn start_options_keep_the_emergency_profiles_apart() {
       .collect::<Vec<_>>(),
     [("emergency", Some(true))]
   );
-  service.start_options("ultimate", "master").await.unwrap();
+  service.start_options("atlas", "master").await.unwrap();
   assert_eq!(fake.start_supported_calls.load(Ordering::SeqCst), 1, "the profiles are cached");
   assert_eq!(fake.detail_calls.load(Ordering::SeqCst), 0, "no robot is read");
 }
@@ -311,12 +311,12 @@ async fn start_options_keep_the_emergency_profiles_apart() {
 async fn the_profiles_are_asked_by_the_alias_of_the_repository() {
   let (fake, client) = start_fake().await;
   let (service, _) = service(client, token("t"));
-  service.start_options("ultimate", "master").await.unwrap();
+  service.start_options("atlas", "master").await.unwrap();
   let queries = fake.start_supported_queries.lock().unwrap().clone();
   assert_eq!(
     queries,
     [HashMap::from([
-      ("repository".to_string(), "ultimate".to_string()),
+      ("repository".to_string(), "atlas".to_string()),
       ("branchName".to_string(), "master".to_string()),
     ])]
   );
@@ -328,30 +328,30 @@ async fn starts_a_robot_on_the_pushed_branch_and_keeps_the_branch() {
   let (service, _) = service(client, token("t"));
   let robot = service
     .start_robot(
-      "ultimate",
+      "atlas",
       "me",
       "refs/heads/me/virtual/IJPL-1",
       "master",
       PatronusPushMode::RebaseAutosquash,
-      Some("lsc".to_string()),
+      Some("broad".to_string()),
       None,
     )
     .await
     .unwrap();
   assert_eq!(robot.id, "started");
   // Patronus has not written the profile into the new robot's options yet: the robot knows the one it was started with
-  assert_eq!(robot.profile.and_then(|profile| profile.id).as_deref(), Some("lsc"));
+  assert_eq!(robot.profile.and_then(|profile| profile.id).as_deref(), Some("broad"));
   assert_eq!(
     fake.last_start(),
     serde_json::json!({
       "type": "CUSTOM",
-      "repository": "ultimate",
+      "repository": "atlas",
       "robotName": "me/virtual/IJPL-1",
       "sourceBranch": "refs/heads/me/virtual/IJPL-1",
       "targetBranch": "master",
       "mode": "REBASE_AUTOSQUASH",
       "sourceBranchDeletePolicy": "NEVER",
-      "mergeProfileId": "lsc",
+      "mergeProfileId": "broad",
     })
   );
 }
@@ -362,7 +362,7 @@ async fn a_failed_start_is_never_repeated() {
   let (service, _) = service(client, token("t"));
   fake.set_status(503);
   let error = service
-    .start_robot("ultimate", "me", "refs/heads/me/virtual/IJPL-1", "master", PatronusPushMode::DryRun, None, None)
+    .start_robot("atlas", "me", "refs/heads/me/virtual/IJPL-1", "master", PatronusPushMode::DryRun, None, None)
     .await
     .unwrap_err();
   assert_eq!(error, StartFailure::Refused("no such repository".to_string()));
@@ -371,7 +371,7 @@ async fn a_failed_start_is_never_repeated() {
   // nor a 400 right after a push: Patronus fetches the pushed branch while it handles the start
   fake.set_status(400);
   service
-    .start_robot("ultimate", "me", "refs/heads/me/virtual/IJPL-1", "master", PatronusPushMode::DryRun, None, None)
+    .start_robot("atlas", "me", "refs/heads/me/virtual/IJPL-1", "master", PatronusPushMode::DryRun, None, None)
     .await
     .unwrap_err();
   assert_eq!(fake.starts.lock().unwrap().len(), 2);
@@ -385,7 +385,7 @@ async fn a_start_whose_answer_was_lost_is_lost_and_sent_once() {
   fake.lose_start_answers.store(true, Ordering::SeqCst);
   let (service, _) = service(client, token("t"));
   let error = service
-    .start_robot("ultimate", "me", "refs/heads/me/virtual/IJPL-1", "master", PatronusPushMode::RebaseAutosquash, None, None)
+    .start_robot("atlas", "me", "refs/heads/me/virtual/IJPL-1", "master", PatronusPushMode::RebaseAutosquash, None, None)
     .await
     .unwrap_err();
   assert!(matches!(error, StartFailure::Lost(_)), "{error:?}");
@@ -400,7 +400,7 @@ async fn a_refused_start_shows_the_description_of_patronus_and_lists_no_robot() 
   *fake.start_refusal.lock().unwrap() = Some("Patronus is restarting".to_string());
   let (service, _) = service(client, token("t"));
   let error = service
-    .start_robot("ultimate", "me", "refs/heads/me/stack/air", "master", PatronusPushMode::RebaseAutosquash, None, None)
+    .start_robot("atlas", "me", "refs/heads/me/stack/air", "master", PatronusPushMode::RebaseAutosquash, None, None)
     .await
     .unwrap_err();
   assert_eq!(error, StartFailure::Refused("Patronus is restarting".to_string()));
@@ -428,14 +428,14 @@ async fn a_fake_of_the_state_only_lists_the_robots_a_start_and_a_restart_start_a
   let (service, _) = service(client, token("t"));
   let source = "refs/heads/me/virtual/IJPL-1";
   let started = service
-    .start_robot("ultimate", "me", source, "master", PatronusPushMode::DryRun, Some("lsc".to_string()), None)
+    .start_robot("atlas", "me", source, "master", PatronusPushMode::DryRun, Some("broad".to_string()), None)
     .await
     .unwrap();
   assert_eq!(
     (started.id.as_str(), started.status, started.push_mode, started.branch_name.as_deref(), started.start_time),
     ("started-1", PatronusRobotStatus::Running, PatronusPushMode::DryRun, Some("IJPL-1"), 1_704_189_601)
   );
-  assert_eq!(fake.last_start()["mergeProfileId"], "lsc");
+  assert_eq!(fake.last_start()["mergeProfileId"], "broad");
 
   // as Patronus: a running robot is restarted once a cancel made it canceling
   assert_eq!(service.cancel_robot("me", "started-1").await.unwrap().status, PatronusRobotStatus::Canceling);
@@ -468,7 +468,7 @@ async fn an_action_without_a_token_tells_how_to_log_in() {
   assert_eq!(service.cancel_robot("me", "running").await.unwrap_err(), "Run ./safePush.cmd once to log in to Patronus");
   assert_eq!(fake.canceled.lock().unwrap().len(), 0);
   // the checks of a push see no robots then
-  assert_eq!(service.robots_for_checks("ultimate", "me", Vec::new()).await, Vec::new());
+  assert_eq!(service.robots_for_checks("atlas", "me", Vec::new()).await, Vec::new());
 }
 
 fn failed_check(name: &str, build_id: &str, attempt: u32, limit: u32) -> FailedCheck {
@@ -569,7 +569,7 @@ async fn the_full_failure_has_the_failed_builds_without_composite_and_ignored_on
     Some(vec![
       FailedBuild {
         name: "Compile".to_string(),
-        project: Some("IntelliJ / Build".to_string()),
+        project: Some("Product / Build".to_string()),
         build_id: "300".to_string(),
         build_url: Some("https://ci.example/build/300".to_string()),
         failed_to_start: false,
@@ -582,7 +582,7 @@ async fn the_full_failure_has_the_failed_builds_without_composite_and_ignored_on
       },
       FailedBuild {
         name: "Unit Tests".to_string(),
-        project: Some("IntelliJ / Tests".to_string()),
+        project: Some("Product / Tests".to_string()),
         build_id: "301".to_string(),
         build_url: Some("https://ci.example/build/301".to_string()),
         failed_to_start: false,
@@ -796,22 +796,22 @@ async fn a_start_a_restart_and_a_cancel_forget_the_full_list() {
   let (service, _) = service(client, token("t"));
   let statuses =
     |result: domain_types::patronus::PatronusRobotsResult| -> Vec<(String, PatronusRobotStatus)> { result.robots.into_iter().map(|robot| (robot.id, robot.status)).collect() };
-  assert_eq!(statuses(service.robots("ultimate", "me", &RobotsAsk::mine(), false).await), []);
+  assert_eq!(statuses(service.robots("atlas", "me", &RobotsAsk::mine(), false).await), []);
   let source = "refs/heads/me/virtual/IJPL-1";
   service
-    .start_robot("ultimate", "me", source, "master", PatronusPushMode::RebaseAutosquash, None, None)
+    .start_robot("atlas", "me", source, "master", PatronusPushMode::RebaseAutosquash, None, None)
     .await
     .unwrap();
   assert_eq!(
-    statuses(service.robots("ultimate", "me", &RobotsAsk::mine(), false).await),
+    statuses(service.robots("atlas", "me", &RobotsAsk::mine(), false).await),
     [("started-1".to_string(), PatronusRobotStatus::Running)]
   );
   service.cancel_robot("me", "started-1").await.unwrap();
   assert_eq!(
-    statuses(service.robots("ultimate", "me", &RobotsAsk::mine(), false).await),
+    statuses(service.robots("atlas", "me", &RobotsAsk::mine(), false).await),
     [("started-1".to_string(), PatronusRobotStatus::Canceling)]
   );
   service.restart_robot("me", "started-1").await.unwrap();
-  assert_eq!(service.robots("ultimate", "me", &RobotsAsk::mine(), false).await.robots.len(), 2);
+  assert_eq!(service.robots("atlas", "me", &RobotsAsk::mine(), false).await.robots.len(), 2);
   assert_eq!(fake.list_calls.load(Ordering::SeqCst), 4);
 }

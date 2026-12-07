@@ -861,7 +861,7 @@ The page MUST fit 880 × 640 in its tallest state (a CLI on two servers, the com
 
 - One list, its rows apart by `divide-y` (`py-3`): the name `font-medium` (a command in mono), its version and path
   (`~` for the home) muted, the button of its action at the end; under it what the tool is for, a line per server
-  ("buildserver.labs.intellij.net · jane.doe · expires Nov 21"; a failed one its reason in `text-warning`, its page an
+  ("teamcity.example.com · jane.doe · expires Nov 21"; a failed one its reason in `text-warning`, its page an
   underlined link), the line of the skill, the running line (`CliToolRunningLine`: a spinner and the last line in mono)
   or the command with Copy, and a problem of the read in `text-warning`. The links of a line are one line high
   (`h-auto py-0`); Other Server… is a muted link before Sign In.

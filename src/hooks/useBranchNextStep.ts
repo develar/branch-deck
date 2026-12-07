@@ -311,7 +311,7 @@ export function robotProblemsReason(robot: PatronusRobot, branch: Branch | null)
 
 /**
  * Tells that the approvals of a branch arrived (the news of the session, `approvalNewsOf`): a toast
- * "Ilya Korennoy approved auth" / "#1078 · IJPL Code Platform" with "Safe Push" first (the start of the row, the row
+ * "Priya Shah approved auth" / "#1078 · Code Insight" with "Safe Push" first (the start of the row, the row
  * revealed; decided again at the click: a reason that came since is an `info` toast) and "Open Pull Request"; in the
  * background the OS notification of "Approvals of my pull requests" and the toast on the next focus; an Activity entry
  */

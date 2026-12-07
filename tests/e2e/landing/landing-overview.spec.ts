@@ -178,10 +178,10 @@ test.describe("Landing overview", () => {
   }) => {
     // Patronus warns that a required check failed: the session asks it after its list, and the toast names the check
     // from the details
-    const checks = robotChecks(RUNNING.id, [["Bazel Community Build Aggregator", "FAILURE"], ["IntelliJ Aggregator", "RUNNING"], ["Unit Tests", "RUNNING"], ...passedChecks(9)])
+    const checks = robotChecks(RUNNING.id, [["Community Build Aggregator", "FAILURE"], ["Product Aggregator", "RUNNING"], ["Unit Tests", "RUNNING"], ...passedChecks(9)])
     const repo = await setupRobotsWith(page, setupRepo, syncAndWaitForBranches, { patronusDetails: { ...willFail(RUNNING.id), ...checks } }, RUNNING)
     const toast = page.locator("[data-slot=toast]", { hasText: "A required check of JIRA-456 failed" })
-    await expect(toast).toContainText("Bazel Community Build Aggregator · the Safe Push will fail")
+    await expect(toast).toContainText("Community Build Aggregator · the Safe Push will fail")
     const indicator = page.getByTestId("landing-indicator")
     await expect(indicator).toHaveAttribute("data-urgent", "needsFix")
     const popover = await openLandingOverview(page)
@@ -190,7 +190,7 @@ test.describe("Landing overview", () => {
     const running = popover.getByTestId("landing-your-move").getByTestId("robots-row")
     await expect(running).toHaveAttribute("data-branch-name", "JIRA-456")
     await expect(running.getByTestId("robots-row-state")).toHaveText("18m · Failing")
-    await expect(running.getByTestId("robots-row-failed")).toHaveText("Failed: Bazel Community Build Aggregator")
+    await expect(running.getByTestId("robots-row-failed")).toHaveText("Failed: Community Build Aggregator")
     await expect(running.getByTestId("robot-progress")).toHaveAttribute("data-failing", "true")
     await page.keyboard.press("Escape")
     await expectClosed(popover)
@@ -237,26 +237,26 @@ test.describe("Landing overview", () => {
   })
 
   test("should wait for the Safe Push of the root instead of the failure of the whole straight stack, once it runs", async ({ page, setupRepo, syncAndWaitForBranches }) => {
-    // the `stack_push_alone` template: perf-part-2 on IJPL-257337, a straight chain whose whole stack is its last branch
+    // the `stack_push_alone` template: perf-part-2 on IJPL-900006, a straight chain whose whole stack is its last branch
     const failed = robot("perf-part-2", "leaf-failed", { status: "failure", startTime: NOW - minutes(180), finishTime: NOW - minutes(120) })
     const repo = await setupRepo("stack_push_alone", { patronus: availableRobots(failed) })
     await syncAndWaitForBranches()
     let popover = await openLandingOverview(page)
     // the robot of the whole stack failed on it as it is: the user's move, its restart the step
     const moves = popover.getByTestId("landing-your-move")
-    await expect(landingRow(moves, "IJPL-257337")).toBeVisible()
-    await expect(landingRow(moves, "IJPL-257337").getByTestId("next-step")).toHaveText("Restart Safe Push")
+    await expect(landingRow(moves, "IJPL-900006")).toBeVisible()
+    await expect(landingRow(moves, "IJPL-900006").getByTestId("next-step")).toHaveText("Restart Safe Push")
 
     // the user started a Safe Push of the root outside the app: it lands a part of the stack
-    await repo.setPatronus(availableRobots(failed, robot("IJPL-257337", "root-running", { startTime: NOW - minutes(8) })))
+    await repo.setPatronus(availableRobots(failed, robot("IJPL-900006", "root-running", { startTime: NOW - minutes(8) })))
     await popover.getByRole("button", { name: "Refresh Patronus" }).click()
     await expect(page.getByTestId("landing-indicator")).toHaveAccessibleName("On the way to master: 1 landing · 1 waiting")
     // the sections changed under the pointer: open the overview again
     await page.mouse.move(0, 0)
     popover = await openLandingOverview(page)
-    await expect(popover.getByTestId("landing-running").getByTestId("robots-row")).toHaveAttribute("data-branch-name", "IJPL-257337")
-    const waiting = landingRow(popover.getByTestId("landing-waiting"), "IJPL-257337")
-    await expect(waiting.getByTestId("landing-row-reason")).toHaveText("A Safe Push of IJPL-257337 is running: wait until it merges, or Safe Push starts beside it")
+    await expect(popover.getByTestId("landing-running").getByTestId("robots-row")).toHaveAttribute("data-branch-name", "IJPL-900006")
+    const waiting = landingRow(popover.getByTestId("landing-waiting"), "IJPL-900006")
+    await expect(waiting.getByTestId("landing-row-reason")).toHaveText("A Safe Push of IJPL-900006 is running: wait until it merges, or Safe Push starts beside it")
     await expect(popover.getByTestId("landing-your-move")).toHaveCount(0)
     // the step of the stack is no restart: two robots would land the same commits; it lands after that robot, a wait,
     // and its Safe Push starts beside it only from its popover, which asks

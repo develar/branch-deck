@@ -59,7 +59,7 @@ issue fixed only for a commit that says so ("fixed ABC-1"), and most subjects on
 of the `youtrack` CLI (`youtrack instance login`): the browser signs in at the Hub of the YouTrack, by Hub's public
 client for apps on the user's machine, so no administrator registers anything. Unlike the CLI, the app asks for a
 refresh token (`access_type=offline`): the access token lasts an hour and is renewed by itself, the sign-in as long
-as the Hub keeps the refresh token (90 days on hub.jetbrains.com, 2026-10). A YouTrack whose Hub does not know the
+as the Hub keeps the refresh token (90 days on hub.example.com, 2026-10). A YouTrack whose Hub does not know the
 client takes a pasted token.
 
 ## Goals
@@ -744,7 +744,8 @@ profile, or the profile of the Hub when the Hub is not built into the YouTrack.
   [@test] tests/e2e/youtrack/youtrack-sign-in.spec.ts (`should cancel the browser sign-in, and paste a token instead`)
 
 #### Scenario: A Hub not built into the YouTrack
-- **GIVEN** a browser sign-in at a Hub that is not built into the YouTrack (youtrack.jetbrains.com signs in at hub.jetbrains.com)
+- **GIVEN** a browser sign-in at a Hub that is not built into the YouTrack (youtrack.example.com signs in at
+  hub.example.com)
 - **WHEN** the section shows the sign-in
 - **THEN** `manageUrl` is the profile of the Hub, where the refresh token of the sign-in is
   [@test] crates/youtrack/src/service_test.rs (`the_tokens_of_a_sign_in_through_an_external_hub_are_managed_in_the_hub`)
@@ -1308,4 +1309,4 @@ A CLI signed in MUST be told by the toast "Signed youtrack in to youtrack.exampl
   (`linkIssuesToYouTrack(page, url)`), plays the browser of a sign-in (`completeYouTrackSignIn`: the Hub page redirects
   back to the app's listener) and asserts what reached the fake (`getYouTrack`: the commands, the lookups, the tokens
   of `users/me`); no test answers a YouTrack command in the page (`tests/e2e/helpers/youtrack-helpers.ts`).
-- By hand: `pnpm tauri dev`, Settings → Accounts → Sign In to YouTrack with `https://youtrack.jetbrains.com`.
+- By hand: `pnpm tauri dev`, Settings → Accounts → Sign In to YouTrack with `https://youtrack.example.com`.

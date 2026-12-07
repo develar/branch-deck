@@ -486,14 +486,15 @@ it, `NextStepView.rest`).
 
 ### Requirement: The stack and the commits: Whole Stack of a straight chain is its last branch
 
-Of a straight chain "Whole Stack" MUST be the review of its last branch from the root ("IJPL-257337 to perf-part-2 on
+Of a straight chain "Whole Stack" MUST be the review of its last branch from the root ("IJPL-900006 to perf-part-2 on
 origin/master: 2 branches · 3 commits, what the Safe Push of perf-part-2 lands"), and its last branch MUST have none:
 From Root is the whole stack.
 
 #### Scenario: A branch of a straight chain with branches built on it
 - **GIVEN** a straight chain, and the review of a branch with branches built on it
 - **WHEN** the user hovers "Whole Stack"
-- **THEN** it says "IJPL-257337 to perf-part-2 on origin/master: 2 branches · 3 commits, what the Safe Push of perf-part-2 lands", the review of its last branch from the root
+- **THEN** it says "IJPL-900006 to perf-part-2 on origin/master: 2 branches · 3 commits, what the Safe Push of
+  perf-part-2 lands", the review of its last branch from the root
   [@test] tests/e2e/branch-review/branch-review.spec.ts (`should offer the whole stack of a straight chain on a branch with branches built on it, as the last one from the root`)
 
 #### Scenario: The last branch of a straight chain
@@ -1686,7 +1687,7 @@ check asked about (`ReadinessEntry.tip`), never of the head the window holds whe
   group chip starts with `ShieldAlertIcon` in `text-warning`; its tooltip says
   "Needs approval for a Safe Push".
 - In the Safe Push popover the groups are a list below the review line, a group per line in the foreground colour,
-  indented to its text: "Air Plugin Release Team (suggested: Alice) · 2 files".
+  indented to its text: "Editor Release Team (suggested: Alice) · 2 files".
 
 ## Testing / Local Run
 

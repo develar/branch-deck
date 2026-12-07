@@ -8,7 +8,7 @@ import type { ToastMessage } from "@/lib/toast-message"
 import type { BlockerWords } from "@/presenters/actions"
 import { presentAction } from "@/presenters/actions"
 
-/** "Ilya Korennoy", else the login */
+/** "Priya Shah", else the login */
 export function formatCandidate(candidate: Pick<ReviewCandidate, "login" | "fullName">): string {
   return candidate.fullName ?? candidate.login
 }
@@ -65,7 +65,7 @@ export function describeCodeOwnersFact(readiness: ReviewReadiness | null, patron
 }
 
 /**
- * The toast of a request GitHub asked someone in: "Requested a review from Ilya Korennoy on #1078", a `warning` whose
+ * The toast of a request GitHub asked someone in: "Requested a review from Priya Shah on #1078", a `warning` whose
  * description names whom GitHub refused ("GitHub refused Bob: …"); null when it asked nobody (an error, `formatRefused`
  * says why). `nameOf` gives the full name of a login the popover knows.
  */

@@ -15,10 +15,10 @@ nothing (`domain_policy::armed::scope_holds`).
   [@test] crates/domain-policy/src/armed_test.rs (`a_mark_of_the_user_s_groups_holds_for_a_group_the_user_did_not_name_an_opt_in_never`)
 
 #### Scenario: Always for
-- **GIVEN** the user named Air Plugin, and IJPL Code Platform must approve two branches
-- **WHEN** the user marks one by the opt-in and clicks "Always for IJPL Code Platform" of its toast
-- **THEN** `branchdeck.autoSafePushGroups` of the repository is "Air Plugin, IJPL Code Platform", the user's groups
-  first, and the toast says "IJPL Code Platform starts Safe Push by itself"
+- **GIVEN** the user named Editor Core, and Code Insight must approve two branches
+- **WHEN** the user marks one by the opt-in and clicks "Always for Code Insight" of its toast
+- **THEN** `branchdeck.autoSafePushGroups` of the repository is "Editor Core, Code Insight", the user's groups
+  first, and the toast says "Code Insight starts Safe Push by itself"
 - **AND** the row of the other branch is Safe Push When Approved, as each row of those groups
   [@test] tests/e2e/patronus/safe-push-when-approved.spec.ts (`should leave another team's approval to the user, arm it from Patronus › Safe Push When Approved, and name the group by Always for of its toast`)
   [@test] crates/domain-policy/src/land_test.rs (`a_safe_push_when_approved_marks_the_pull_request_until_patronus_says_approved`)

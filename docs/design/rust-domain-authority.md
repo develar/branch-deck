@@ -310,7 +310,7 @@ flowchart TD
   `src-tauri` от `bd-lease` не зависит.
   `bd-clustering` — библиотека без CLI и в `s3-crates` переименовывается в `commit-clustering`.
 - `bd-*` не зависят от `tauri` (сегодня не зависят; `app-settings` поэтому не использует `tauri-plugin-store`).
-- Удалённые run (2026-10-28, IJAI-4792, [Host Runs](host-runs.md)) — четыре crate вне `brd` и вне приложения.
+- Удалённые run (2026-10-28, IJAI-9023, [Host Runs](host-runs.md)) — четыре crate вне `brd` и вне приложения.
   `host-link` не достигает `git-ops`, executor, `lease-pool`, `github`, `patronus`, `youtrack`, reqwest и tauri:
   это канал на tokio и протокол, без git; runtime — того, кто его вызывает (клиента и агента, 2026-11-24).
 - `host-client` не достигает `lease-pool`, `host-agent`, `trial-check`, `update-core`, `github`, `patronus`,
@@ -3297,7 +3297,7 @@ s18](#итог-s18)): не выполнен до замера при сравн�
 | Таблица, webkit | `PERF_RUNS=5 pnpm perf:table --project=webkit` | первые строки 1403 мс; relayout 3,19 мс; более широкий текст 1,12 мс; та же ширина 0,82 мс | 1410; 3,17; 1,12; 0,82 мс | 4,1 / 3,6 |
 | IPC страницы (оба движка) | счётчики `__ipcStats` в `perf:table` | счётчиков нет | первый sync 432 события, 8 вызовов; sync без изменений 201 670 байт; hover 1, меню 0, поповер 0 | — |
 | `SyncEvent` на стороне Rust | `cargo nextest run -p test-server --run-ignored only -E 'test(/sync_event_bytes/)'` | теста нет | первый sync 432 события, 200 595 байт; без изменений 432, 201 159 | 16,8 |
-| `brd` на монорепозитории | `pnpm perf:monorepo pin` (`~/projects/idea-1`, `86be3572..7dfac19d`), `measure --runs 3 --push IJAI-3828` | процессов: полный sync 157 (2,55 с), без изменений 14 (0,12 с), status 8, commits 13 / 11, check 77 / 30, push одной ветки 130, затем 17, push всех 16 | то же число по каждому шагу (`compare`: same), время ±2 % | 2,3 / 3,4 |
+| `brd` на монорепозитории | `pnpm perf:monorepo pin` (`~/projects/idea-1`, `86be3572..7dfac19d`), `measure --runs 3 --push IJAI-9003` | процессов: полный sync 157 (2,55 с), без изменений 14 (0,12 с), status 8, commits 13 / 11, check 77 / 30, push одной ветки 130, затем 17, push всех 16 | то же число по каждому шагу (`compare`: same), время ±2 % | 2,3 / 3,4 |
 | Пересборка `brd` | `pnpm perf:bd-rebuild measure --runs 3` | медиана own / cli / bin, с: safe_push 2,9 / 2,7 / 1,2; clustering 1,0 / 3,0 / 1,6; lease 2,5 / 2,3 / 1,0; sync 1,1 / 3,2 / 1,8; CPU 1,9–7,5 с | 2,9 / 2,6 / 1,2; 1,0 / 3,0 / 1,5; 2,4 / 2,3 / 1,0; 1,1 / 3,1 / 1,7; отношение к master 0,94–1,00 (CPU 0,96–1,00) | 3,5 / 2,4–4,5 |
 | Rust-тесты | `cargo nextest run --workspace` | 96,9 с, 2223 теста | 95,1 с, 2241 тест | 6,8 / 24,8 |
 | E2E | `E2E_PORT=310<слот> pnpm e2e` | 590 тестов, 1,6 мин (96,1 с), 1 падение: известный flake `commit-review` «drag the divider» | 590 прошли, 1,6 мин (94,7 с) | 25,2 / 18,9 |
@@ -3323,7 +3323,7 @@ master) и «после» — `rework/s14-fence` на `06585c381` с правк�
 | Тёплый старт, chromium | там же (`warmFirstSync*`) | теста нет | строки кадра через 350 / 366 мс; script 184,3 / 196,1, task 357,4 / 383,4 мс; 10 патчей, 231 059 байт; `warmStartInvokes` 1 | 3,7 и 7,1 |
 | Таблица, webkit | `PERF_RUNS=5 pnpm perf:table --project=webkit` | первые строки 2530 мс; relayout 6,68 мс; более широкий текст 2,39 мс; та же ширина 1,71 мс | 1954; **110,91**; 0,37; 0,35 мс; без `@container/branch-view` (три прогона): 1828; 5,43; 2,07; 1,44 мс | 7,8 / 7,0 |
 | IPC страницы | счётчики `__ipcStats` в `perf:table` (chromium; webkit так же) | первый sync 432 события и 8 вызовов; sync без изменений 201 670 байт; hover 1, меню 0, поповер 0 | 68–70 патчей и 3 вызова; 26 347–26 356 байт (webkit 25 272); hover 1, меню 0, поповер 1 | — |
-| `brd` на монорепозитории | `pnpm perf:monorepo pin` (`86be3572..7dfac19d`, удалённые ветки `idea-1` сегодня), `measure --runs 3 --push IJAI-3828`, `compare` | процессов: полный sync 157, без изменений 14, status 8, commits 13 / 11, check 77 / 30, push одной ветки 130, затем 17, push всех 16 | 155; 12; 8; 12 / 10; 72 / 25; 130, затем 17; 14 (меньше или столько же на каждом шаге); время — процессы git (25 `rev-list` полного sync 5,7–30,7 с по load), под load этого Mac не сравнимо | 25–50 (этот Mac) |
+| `brd` на монорепозитории | `pnpm perf:monorepo pin` (`86be3572..7dfac19d`, удалённые ветки `idea-1` сегодня), `measure --runs 3 --push IJAI-9003`, `compare` | процессов: полный sync 157, без изменений 14, status 8, commits 13 / 11, check 77 / 30, push одной ветки 130, затем 17, push всех 16 | 155; 12; 8; 12 / 10; 72 / 25; 130, затем 17; 14 (меньше или столько же на каждом шаге); время — процессы git (25 `rev-list` полного sync 5,7–30,7 с по load), под load этого Mac не сравнимо | 25–50 (этот Mac) |
 | Rust-тесты | `cargo nextest run --workspace --no-fail-fast` | 227,7 с, 2241 тест | 245,5 с, 3705 тестов, все прошли | 3,7 / 18,3 |
 | E2E | `pnpm e2e --reporter=dot` (`E2E_PORT` слота) | 590 тестов, 2 мин 37 с, 5 падений старого дерева сегодня (`branch-row-layout` ⌘C, `whole-stack` и `stacked-branches` Safe Push) | 818 прошли, 2 мин 52 с, 0 падений | 7,4 / 11,2 |
 | Eager JS главного окна | `pnpm build`, entry и `modulepreload` в `dist/index.html`, gzip — `zlib` Node | 719 284 байта (entry 363 894 + 21 chunk), gzip 234 796 | 805 193 (415 454 + 15), gzip 262 649: +11,9 % | — |

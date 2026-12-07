@@ -1374,7 +1374,7 @@ fn an_override_of_a_member_another_commit_adds_is_an_edge() {
   );
 }
 
-/// The shape of the Safe Push failure of 2026-10-17 (IJAI-4074): a commit adds an overload of a name the type
+/// The shape of the Safe Push failure of 2026-10-17 (IJAI-9012): a commit adds an overload of a name the type
 /// declares, and an object expression of another commit overrides both; only the override of the new one needs it
 #[test]
 fn an_override_of_a_new_overload_is_an_edge() {
@@ -2963,7 +2963,7 @@ fn a_constructor_call_that_needs_a_new_parameter_is_an_edge() {
   );
 }
 
-/// The shape of the test of IJAI-4074: an object expression whose supertype's constructor invocation passes a named
+/// The shape of the test of IJAI-9012: an object expression whose supertype's constructor invocation passes a named
 /// argument for the parameter that another commit adds to the `internal` primary constructor needs that commit, and so
 /// do a plain call of the type with it and the invocation of a subclass, whose supertype is a receiver around it:
 /// constructors are not inherited, so no supertype of the type or of a class around the call declares more of them.

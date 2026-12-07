@@ -15,7 +15,7 @@ fn bench_find_issue_number(c: &mut Criterion) {
     "ABC-123 in subject\nDEF-456 in body",
     "prefixABC-123",
     "A-1 minimal",
-    "[threading] IJPL-163558: Fix observability",
+    "[threading] IJPL-900001: Fix observability",
     "feat(auth): DEF-456 add login",
   ];
 

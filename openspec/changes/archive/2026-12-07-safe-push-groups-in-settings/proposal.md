@@ -2,7 +2,7 @@
 
 ## Why
 
-The user typed `Air Plugin` into Settings → Landing → "Start by itself once approved by" and the rows kept Create Pull
+The user typed `Editor Core` into Settings → Landing → "Start by itself once approved by" and the rows kept Create Pull
 Request…: nothing was written. A field of Settings took its typing back on Escape, the key the footer of the window
 names for Close, so Esc, Esc closed the window with the field empty; and the groups had to be typed by hand, as Patronus
 names them, with an example group as the placeholder that looked like a value.

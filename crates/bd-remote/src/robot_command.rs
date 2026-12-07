@@ -236,7 +236,7 @@ pub struct ProblemOutput {
 pub struct FailedBuildOutput {
   /// The build configuration name, e.g. "Compile"
   pub name: String,
-  /// e.g. "IntelliJ / Tests"
+  /// e.g. "Product / Tests"
   #[serde(skip_serializing_if = "Option::is_none")]
   pub project: Option<String>,
   pub build_id: String,

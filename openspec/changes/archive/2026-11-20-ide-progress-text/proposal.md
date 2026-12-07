@@ -10,6 +10,6 @@ without an estimate sent `fraction: null`, which the contract reads as the clear
 - In the IDE the progress names what runs before its percent: Safe Push or Dry Run of the robot the Dock follows,
   Update or Fetch of a running Update Project.
 - A progress without an estimate is `setProgress {view: "main", text}` without `fraction`, a progress without a
-  percent (idea-1 IJAI-6352). The Dock of the desktop app stays as it is.
+  percent (idea-1 IJAI-9029). The Dock of the desktop app stays as it is.
 
 Capabilities: `repository/ide-embedding`.

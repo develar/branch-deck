@@ -62,7 +62,7 @@ static CLOSING: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\s+#+\s*$").expe
 /// A target line of a front matter
 static TARGET: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\s+- (\S+)$").expect("a valid pattern"));
 /// A path of a spec of the old layout; `old_layout_at` keeps the ones from the root or after `../`
-/// (`plugins/air/spec/x/y.spec.md` is of another repository)
+/// (`plugins/editor/spec/x/y.spec.md` is of another repository)
 static OLD_LAYOUT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"spec/(?:branch|cli|commit|repository|review)/[a-z0-9-]+\.spec\.md\b").expect("a valid pattern"));
 
 /// The prefix of a path into the git dependency psi-syntax, `psi-syntax:crates/<crate>/<path>`

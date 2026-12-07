@@ -939,7 +939,7 @@ fn a_pick_from_a_worktree_lands_only_a_tree_that_a_green_check_recorded() {
   bd_cli::fixture_test::record_check(repo.path_str(), &repo.git(&["rev-parse", "HEAD^{tree}"]), 0);
   let message = refused();
   assert!(
-    message.contains("No check ran in this worktree; the last green run of the check tool in another worktree of this repository was `bt build //plugins/air/...`"),
+    message.contains("No check ran in this worktree; the last green run of the check tool in another worktree of this repository was `bt build //plugins/editor/...`"),
     "{message}"
   );
   let (exit_code, dry) = run_in(&repo, &["pick", "--from", &lane.path, "--dry-run"]);
@@ -1080,10 +1080,7 @@ fn a_pick_refuses_a_message_that_the_commit_rules_reject() {
       .starts_with("Commit messages should contain a YouTrack ticket"),
     "{output}"
   );
-  assert_eq!(
-    error["message_format"]["documentation"],
-    json!("https://youtrack.jetbrains.com/articles/IJPL-A-217/Commits")
-  );
+  assert_eq!(error["message_format"]["documentation"], json!("https://youtrack.example.com/articles/DOC-A-1/Commits"));
   let message = error["message"].as_str().unwrap();
   assert!(
     message.contains(&format!("-C {} --prefix {PREFIX} reword {bad} --subject '<subject>'", lane.path))

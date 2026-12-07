@@ -184,7 +184,7 @@ flowchart TD
    commit renames or moves them to, until a commit reads it again. A removal drops the entries of its file (of a type
    or a member the whole key, the functions of its name aside).
    **Rationale**: a new overload of a name its type already declares, `buttons(paneId: String)` beside
-   `buttons(window: Window)`, is the declaration an override needs (the Safe Push of IJAI-4074 that failed on
+   `buttons(window: Window)`, is the declaration an override needs (the Safe Push of IJAI-9012 that failed on
    2026-10-17), but a key of the name alone sees it on both sides of the file, so it is neither added nor looked up.
    Only a JVM type and its members have entries: all their overloads, and all the constructors of the type, are in the
    file of the type, which the commit that changes them changes too, as a package has one type of a name. A top-level
@@ -358,7 +358,7 @@ flowchart TD
     `super(…)` the supertype of a class without a primary constructor only where it is the class's one supertype and is
     named without arguments or a delegate (`: Base`).
     **Rationale**: a new parameter, a new constructor or an explicit one in place of the implicit `()` is what a call
-    needs that only that form accepts (the test of IJAI-4074, `object : ToolWindowManagerImpl(project, isNewUi = false,
+    needs that only that form accepts (the test of IJAI-9012, `object : ToolWindowManagerImpl(project, isNewUi = false,
     isEdtRequired = false, …)`, needs the commit that adds `isEdtRequired`). A Kotlin implicit `()` is public whatever
     its class, so only the type's reach makes `Lane()` of an `internal class Lane` made public a step. Constructors are
     not inherited, so no supertype declares more of them, which the overloads of a member can't say. Java's `new` means
@@ -517,7 +517,7 @@ flowchart TD
       refused Safe Push of the air-fast-lane-slow stack, 2026-12-02, two private `textsOf`); a private type still
       clashes by its JVM class name. The landing gate refuses no dangling reference whose `fixed_by` lands in the same
       start, a branch above the one that dangles: the tree the robot builds has the change of the use.
-    **Rationale**: the Safe Push of IJAI-4185 failed on `ledger.cleanup()` in a test that HEAD no longer has, because
+    **Rationale**: the Safe Push of IJAI-9018 failed on `ledger.cleanup()` in a test that HEAD no longer has, because
     a commit of another branch deleted it, while the branch made `cleanup` suspend: no line dependency, no edge (the
     form of decision 10 has no `suspend`, and `removes_after` needs the whole key gone), no dangling reference (only a
     removed declaration was searched, and no instance member). A proven reference fails `brd check`, refuses a Safe
@@ -951,7 +951,7 @@ flowchart TD
     the step accepts it (`method_on_value`, `MethodArity`). A method that the range adds has no form before, so a call
     on a value of it is no edge, and neither is a call that every form accepts. The review keeps the Rust header with
     its parameters as the form (`form_signature`), so its view and its comparison stay as before.
-    **Rationale**: the Safe Push of `open-url-gate` (IJAI-7014, 2026-11-23) failed with E0061. A commit of another
+    **Rationale**: the Safe Push of `open-url-gate` (IJAI-9033, 2026-11-23) failed with E0061. A commit of another
     branch gave `Apps::connect_page` of `air-apps` a second parameter, and a commit of `open-url-gate` called it with
     two arguments on `runner.world.apps`, a field of a local. git merged cleanly, and `brd check` said `ok`: the Rust
     summary had no signature, so no call was judged by its arguments, and a member on a value resolved nowhere
@@ -1163,7 +1163,7 @@ Round 1, 2026-10-17, release build, a machine at a load average of 30–60 (wall
   15.0); the user accepted it.
 - Round 3, 2026-10-17–18, release build, one bullet per step: the entries of a key and the `override` evidence
   (decisions 7 and 8), the call shapes, the forms and the constructors (decisions 9, 10 and 11):
-  - The repro of the IJAI-4074 failure: an override of a new overload, of a new name, through an import and in the same
+  - The repro of the IJAI-9012 failure: an override of a new overload, of a new name, through an import and in the same
     file each make exactly one edge by symbols; a call of an overload added in the same file was still none in this
     build, before calls carried their arguments (decision 9 now links it). On the kept
     override-overload case `brd check` is `ok` with one `missing_declarations` (`buttons`, evidence `override`, the
@@ -1185,7 +1185,7 @@ Round 1, 2026-10-17, release build, a machine at a load average of 30–60 (wall
     versions differ), against brd 0.17.0; each new and each lost link (from, to, name, file of the use) read in the
     commits. With the override entries (decision 8): 3601 links by symbols (was 3604), 728 edges by symbols (445 both,
     283 symbols only; was 732: 448, 284). The 60 new links are all right: 45 `override`, among them
-    `getButtonManager(paneId)` of IJAI-4074 on IJPL-257337, the one new symbols-only edge and the failure of
+    `getButtonManager(paneId)` of IJAI-9012 on IJPL-900006, the one new symbols-only edge and the failure of
     2026-10-17; 14 top-level names that several files of a package or module declare, of which a key held one site,
     the last file's (a Rust key has no crate name, so `testing::run_stream` of one crate hid another's); one
     `LaneIdentity::new` that `names_another_type` tells from the file's `Stream::new`. Of the 63 lost, 45 were false:
@@ -1204,15 +1204,15 @@ Round 1, 2026-10-17, release build, a machine at a load average of 30–60 (wall
     0.17.0: one right symbols-only edge more, the two false ones fewer, 3 by lines only instead of both (their lost
     links false), 1 both instead of lines; the same `units`. New links right: 60 of 60, and 4 of 4.
   - `brd check` on that range is byte for byte the same in all three builds (today's `refs/branch-deck/*` break the
-    grouping of the clone: 16 conflicts, 15 blocked, IJAI-4074 among them, so no `missing_declarations` is reached).
+    grouping of the clone: 16 conflicts, 15 blocked, IJAI-9012 among them, so no `missing_declarations` is reached).
     `brd suggest` differs from 0.17.0's in one place, the same in both builds: `air-lane-document` stacks on
-    IJPL-257337 ("because a branch above needs both"), by the right edge of IJAI-4074, though the whole stack now
+    IJPL-900006 ("because a branch above needs both"), by the right edge of IJAI-9012, though the whole stack now
     waits on a platform branch for one test commit; `check.ok`. At a low load the three builds take the same time:
     about 1.4 s wall, 130 ms read, 350–380 ms parse, 410–460 ms graph.
   - With the call shapes each of the five repro cases makes exactly one edge by symbols: the call of an overload added
     in the same file links with `same_file`, and `brd check` reports it as the override case. On the real pair (the
-    IntelliJ checkout at f0596b09) `brd check` names IJAI-4074's `getButtonManager` (evidence `override`, declared in
-    IJPL-257337), the one edge by symbols of 18 in `brd commits --brief`; both outputs byte for byte those of the build
+    IntelliJ checkout at f0596b09) `brd check` names IJAI-9012's `getButtonManager` (evidence `override`, declared in
+    IJPL-900006), the one edge by symbols of 18 in `brd commits --brief`; both outputs byte for byte those of the build
     before.
   - The same range with the forms (decision 10, 2026-10-18): the links, 3596, and the edges, 1143 (729 by symbols: 446
     both, 283 symbols only), are byte for byte those of the call shapes, so no new or lost link to read. Of the steps of
@@ -1321,31 +1321,30 @@ Round 1, 2026-10-17, release build, a machine at a load average of 30–60 (wall
     review's fixes (no property behind an extension receiver, a primary-constructor parameter only in initializers, no
     destructured type, `in` no cast, a constructed type only for the factory rule, a call no key entry accepts, a
     same-file subtype) change no link, edge or output of the range.
-  - The checks of a branch's tree by the summaries (decision 15), against master: on the real case (idea-1 at
-    1b037aff, 33 commits, IJAI-4185 not stacked on IJAI-4182) `brd check` reports the one `changed_declaration`
-    `cleanup` at `AcpJourneyLifecycleTest.kt:199`, `removed_by` c372cb86, `fixed_by` aa0fb473, and nothing else, where
-    master says ok; `brd suggest` stacks IJAI-4185 on IJAI-4182 (`IJAI-4182/IJAI-4185`) with `check.ok`. On
-    `86be3572..7dfac19d` `brd check` of the current grouping, of it with every branch unstacked, and of the plan of
-    `brd suggest` (37 branches built) report nothing new, and the plan of `brd suggest` is the master's; on the real
-    pair `f0596b09` `brd check` is byte for byte the master's. The first build reported 4 false duplicates in
-    air-lane-document: a declaration added in a file that another branch deletes later (`userModeDefaults`,
-    `AirLaneJourneySuiteDocument`), which the tree declares once; a duplicate needs two declarations now. The CPU of
-    `brd suggest` on the range was +5–6 s (10.5 → 16 s) until the searches took the declarations on the changed lines
-    only, looked uses up by name (`references_to`), read the summaries of the commits' blobs before parsing a tree's,
-    and read a blob only where its summary names a search (or is unknown) and, for a duplicate, in its module; then
-    10.3–11.0 s against 10.4–10.9 s, and `brd check` 9.3–10.2 s against 8.9–9.1 s, at a load average of 40–60. The
-    processes are the same: the searches run on the `diff-tree` and the `cat-file` of the check. The review's fixes (a
-    proven `changed` only where the summary sees the break, else `possible`; `Reference::coroutine`; the types of the
-    parameters; a removed overload judged by those left; the keys, not the names, of what the tree adds; a removed
-    member's use that the file imports otherwise is none; the lines of the branch's hunks; the summaries shared with
-    the sessions of a rewrite; the added keys once per commit) keep the real case a proven `cleanup` with `fixed_by`
-    aa0fb473 (both uses at lines 199 and 216 are outside a coroutine, 199 in the lambda of `assertThrows`, which makes
-    it unknown) and the stack of `brd suggest`; the range and the pair report nothing new and plan as master. The keys
-    first made `dynamicAgentOptions` of `AcpDynamicFakeAgentUiTest.kt` a false removed member of IJAI-4012 in the plan of
-    `brd suggest`: eaf5d15d moves a member extension to the top level of another file and imports it there, which the
-    rule of imports now answers. `brd suggest` 10.5–12.1 s CPU against 10.0–11.5 s, `brd check` 9.2–10.4 s against
-    8.8–9.8 s (load average 27–37, the object cache off, so every run parses all 2573 blobs; the coroutine context
-    costs 40 ms of that parse).
+  - The checks of a branch's tree by the summaries (decision 15), against master: on the real case (idea-1 at 1b037aff,
+    33 commits, IJAI-9018 not stacked on IJAI-9016) `brd check` reports the one `changed_declaration` `cleanup` at
+    `AcpJourneyLifecycleTest.kt:199`, `removed_by` c372cb86, `fixed_by` aa0fb473, and nothing else, where master says
+    ok; `brd suggest` stacks IJAI-9018 on IJAI-9016 (`IJAI-9016/IJAI-9018`) with `check.ok`. On `86be3572..7dfac19d`
+    `brd check` of the current grouping, of it with every branch unstacked, and of the plan of `brd suggest` (37
+    branches built) report nothing new, and the plan of `brd suggest` is the master's; on the real pair `f0596b09` `brd
+    check` is byte for byte the master's. The first build reported 4 false duplicates in air-lane-document: a
+    declaration added in a file that another branch deletes later (`userModeDefaults`, `AirLaneJourneySuiteDocument`),
+    which the tree declares once; a duplicate needs two declarations now. The CPU of `brd suggest` on the range was +5–6
+    s (10.5 → 16 s) until the searches took the declarations on the changed lines only, looked uses up by name
+    (`references_to`), read the summaries of the commits' blobs before parsing a tree's, and read a blob only where its
+    summary names a search (or is unknown) and, for a duplicate, in its module; then 10.3–11.0 s against 10.4–10.9 s,
+    and `brd check` 9.3–10.2 s against 8.9–9.1 s, at a load average of 40–60. The processes are the same: the searches
+    run on the `diff-tree` and the `cat-file` of the check. The review's fixes (a proven `changed` only where the
+    summary sees the break, else `possible`; `Reference::coroutine`; the types of the parameters; a removed overload
+    judged by those left; the keys, not the names, of what the tree adds; a removed member's use that the file imports
+    otherwise is none; the lines of the branch's hunks; the summaries shared with the sessions of a rewrite; the added
+    keys once per commit) keep the real case a proven `cleanup` with `fixed_by` aa0fb473 (both uses at lines 199 and 216
+    are outside a coroutine, 199 in the lambda of `assertThrows`, which makes it unknown) and the stack of `brd
+    suggest`; the range and the pair report nothing new and plan as master. The keys first made `dynamicAgentOptions` of
+    `AcpDynamicFakeAgentUiTest.kt` a false removed member of IJAI-9010 in the plan of `brd suggest`: eaf5d15d moves a
+    member extension to the top level of another file and imports it there, which the rule of imports now answers. `brd
+    suggest` 10.5–12.1 s CPU against 10.0–11.5 s, `brd check` 9.2–10.4 s against 8.8–9.8 s (load average 27–37, the
+    object cache off, so every run parses all 2573 blobs; the coroutine context costs 40 ms of that parse).
   - The accessors and the facade (decision 14, `facade`), against the build before: no link, edge or output changes, as
     on the real pair, and the five repro cases make one edge by symbols each. The range adds 249 lines of Java, two of
     them a call of an accessor or a facade: `variable.getKey()` of a `Map.Entry` and

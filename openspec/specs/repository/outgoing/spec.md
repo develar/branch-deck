@@ -1392,7 +1392,7 @@ under another email counts as someone else's.
 ### Requirement: Remote commits of others: The commits of others are told once per remote tip
 
 The commits of others a fetch brought MUST be told once per remote tip, in a `warning` toast that stays until the user
-acts: "Lev Leontev pushed 1 commit to auth" / "Your branch doesn't have it: a push drops it.", with Pick Remote
+acts: "Lena Park pushed 1 commit to auth" / "Your branch doesn't have it: a push drops it.", with Pick Remote
 Commits… and Open Pull Request. A fetch of the same tip again MUST tell nothing.
 
 #### Scenario: A fetch brought someone's commit

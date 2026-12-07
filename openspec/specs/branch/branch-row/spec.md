@@ -524,8 +524,9 @@ Its hover target is the lane's 16px square around the 8px circle ([hover descrip
 
 #### Scenario: The words of the hover
 - **WHEN** the pointer rests on the node
-- **THEN** the hover says its state as the row does: "Ready to land: Safe Push lands 2 branches", "Waits for the approval of IJPL Code Platform: Ilya Korennoy is
-  requested on #1078", "Lands with oauth: its Safe Push runs", "Landed in origin/master"
+- **THEN** the hover says its state as the row does: "Ready to land: Safe Push lands 2 branches", "Waits for the
+  approval of Code Insight: Priya Shah is requested on #1078", "Lands with oauth: its Safe Push runs", "Landed in
+  origin/master"
   [@test] tests/e2e/stacked-branches/stacked-branches.spec.ts (`should show the branches of a stack under their parents`, `should say which branches a running Safe Push lands, and not start them on their own`)
   [@test] tests/e2e/branch-graph/branch-graph.spec.ts (`should give every branch of a table without stacks its node, and keep the push on the dot of the status`)
 

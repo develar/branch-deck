@@ -1604,7 +1604,7 @@ pub fn is_issue_only(input: &ClusterInput, cluster: &Cluster) -> bool {
 }
 
 /// One line on why the commits are together: the anchor, the units, what the merges went by, the repairs and the top
-/// area, as in `9 issue units; IJAI-3016 named in 4 bodies; area plugins/air/shared`
+/// area, as in `9 issue units; IJAI-9002 named in 4 bodies; area plugins/editor/shared`
 pub fn why(input: &ClusterInput, cluster: &Cluster) -> String {
   let commits: Vec<&CommitFeatures> = cluster.commits.iter().map(|&commit| &input.commits[commit]).collect();
   let mut parts: Vec<String> = Vec::new();

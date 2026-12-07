@@ -247,7 +247,7 @@ describe("the toast of a push", () => {
     const pushed = openToasts()[0]!
     expect(pushed.actionProps?.children).toBe("Create Pull Request…")
     // created meanwhile on another surface (the row, bd): the toast opens it
-    stores.pullRequests.auth = { url: "https://github.com/JetBrains/ultimate/pull/7", state: "open" } as PullRequest
+    stores.pullRequests.auth = { url: "https://github.com/Northwind/atlas/pull/7", state: "open" } as PullRequest
     pullRequestsStore.setState({})
     expect(openToasts()).toEqual([pushed])
     expect(pushed.actionProps?.children).toBe("Open Pull Request")
@@ -259,23 +259,23 @@ describe("the toast of a push", () => {
   })
 
   it("opens the pull request the branch has", async () => {
-    stores.pullRequests.auth = { url: "https://github.com/JetBrains/ultimate/pull/7", state: "open" } as PullRequest
+    stores.pullRequests.auth = { url: "https://github.com/Northwind/atlas/pull/7", state: "open" } as PullRequest
     expect(await pushBranch("auth")).toBe(true)
     const toast = toasts.at(-1)!
     expect(toast.actionProps?.children).toBe("Open Pull Request")
     toast.actionProps!.onClick()
-    await vi.waitFor(() => expect(engine.calls).toContain("open https://github.com/JetBrains/ultimate/pull/7"))
+    await vi.waitFor(() => expect(engine.calls).toContain("open https://github.com/Northwind/atlas/pull/7"))
   })
 
   it("offers a new pull request when the branch has only a closed one", async () => {
-    stores.pullRequests.auth = { url: "https://github.com/JetBrains/ultimate/pull/7", state: "closed" } as PullRequest
+    stores.pullRequests.auth = { url: "https://github.com/Northwind/atlas/pull/7", state: "closed" } as PullRequest
     expect(await pushBranch("auth")).toBe(true)
     expect(toasts.at(-1)!.actionProps?.children).toBe("Create Pull Request…")
   })
 
   it("retargets a pull request into a virtual branch to the baseline before the push, and says it in the toast of the push", async () => {
     addBranch("login", "auth")
-    stores.pullRequests.login = { number: 8, state: "open", baseRefName: "user/virtual/auth", url: "https://github.com/JetBrains/ultimate/pull/8" } as PullRequest
+    stores.pullRequests.login = { number: 8, state: "open", baseRefName: "user/virtual/auth", url: "https://github.com/Northwind/atlas/pull/8" } as PullRequest
     engine.plan = () => ({ effects: [RETARGET, { kind: "push", branches: ["login"], force: false }] })
     expect(await pushBranch("login")).toBe(true)
     const toast = toasts.at(-1)!

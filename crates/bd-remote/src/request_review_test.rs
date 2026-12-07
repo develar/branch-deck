@@ -44,15 +44,15 @@ fn pushed_code_owner(state: &str) -> (Space, Arc<FakeGitHub>, Environment) {
 #[test_log::test]
 fn asks_the_suggested_code_owner_of_the_missing_group_once() {
   let (space, github, environment) = pushed_code_owner("NOT_ADDED");
-  github.answer("POST", REVIEWERS, requested_answer(&["ikorennoy"]));
-  let ilya = json!({"login": "ikorennoy", "full_name": "Ilya Korennoy"});
+  github.answer("POST", REVIEWERS, requested_answer(&["pshah"]));
+  let priya = json!({"login": "pshah", "full_name": "Priya Shah"});
 
   // the check names whom it asks, and asks nobody
   let (exit_code, output) = request_review(&environment, &["auth", "--dry-run"]);
   assert_eq!(exit_code, 0, "{output}");
   assert_eq!(
     (output["readiness"].clone(), output["reviewers"].clone(), output["requested"].clone()),
-    (json!("missing"), json!([ilya]), json!([]))
+    (json!("missing"), json!([priya]), json!([]))
   );
   assert_eq!(output["pull_request"], json!({"number": 7, "url": "https://github.com/acme/monorepo/pull/7"}));
   assert_eq!(bodies(&github), [] as [Value; 0]);
@@ -62,19 +62,19 @@ fn asks_the_suggested_code_owner_of_the_missing_group_once() {
   let (_, schema) = run_json(&environment, &["schema", "--all"]);
   let schema = &schema["outputs"]["request_review"];
   assert_covered(schema, schema, &output, "request_review");
-  assert_eq!(bodies(&github), [json!({"reviewers": ["ikorennoy"]})]);
-  assert_eq!((output["requested"].clone(), output["waiting_for"].clone()), (json!([ilya]), json!([ilya])));
+  assert_eq!(bodies(&github), [json!({"reviewers": ["pshah"]})]);
+  assert_eq!((output["requested"].clone(), output["waiting_for"].clone()), (json!([priya]), json!([priya])));
   assert_eq!(output.get("refused"), None);
   assert_eq!(space.fake.checked_pull_requests.lock().unwrap()[0], json!({"repository": "acme/monorepo", "number": 7}));
 
   // asked now: nobody is asked again, the pull request waits for him
   let mut asked = own_pull_request();
-  asked["reviewRequests"] = json!({"nodes": [{"requestedReviewer": {"__typename": "User", "login": "ikorennoy"}}]});
+  asked["reviewRequests"] = json!({"nodes": [{"requestedReviewer": {"__typename": "User", "login": "pshah"}}]});
   list_pull_requests(&github, &[asked]);
   *space.fake.pull_request_review.lock().unwrap() = Some(evaluated_review(false, "REVIEWING"));
   let (exit_code, output) = request_review(&environment, &["auth"]);
   assert_eq!(exit_code, 0, "{output}");
-  assert_eq!((output["reviewers"].clone(), output["waiting_for"].clone()), (json!([]), json!([ilya])));
+  assert_eq!((output["reviewers"].clone(), output["waiting_for"].clone()), (json!([]), json!([priya])));
   assert_eq!(bodies(&github).len(), 1);
 }
 
@@ -126,10 +126,7 @@ fn a_branch_without_an_open_pull_request_or_a_code_owner_to_ask_is_refused() {
   *space.fake.pull_request_review.lock().unwrap() = Some(review);
   let (exit_code, output) = request_review(&environment, &["auth"]);
   assert_error(&output, exit_code, (4, "no_reviewer"));
-  assert!(
-    output["error"]["message"].as_str().unwrap().contains("IJPL Code Platform: pass --reviewer <login>"),
-    "{output}"
-  );
+  assert!(output["error"]["message"].as_str().unwrap().contains("Code Insight: pass --reviewer <login>"), "{output}");
   assert_eq!(bodies(&github), [] as [Value; 0]);
 }
 
@@ -140,7 +137,7 @@ fn a_branch_without_an_open_pull_request_or_a_code_owner_to_ask_is_refused() {
 fn a_branch_its_remote_lacks_is_refused_without_push_and_pushed_first_with_it() {
   let (space, github, environment) = needs_code_owner("NOT_ADDED");
   let brd = bd_in(&space.repo);
-  github.answer("POST", REVIEWERS, requested_answer(&["ikorennoy"]));
+  github.answer("POST", REVIEWERS, requested_answer(&["pshah"]));
   let (exit_code, output) = request_review(&environment, &["auth"]);
   assert_error(&output, exit_code, (4, "needs_push"));
   // the push is the user's to approve
@@ -157,7 +154,7 @@ fn a_branch_its_remote_lacks_is_refused_without_push_and_pushed_first_with_it() 
   assert_eq!(exit_code, 0, "{output}");
   assert_eq!(output["pushed"], json!(["auth"]));
   assert_ne!(space.remote_tip(&remote), "", "the push went first");
-  assert_eq!(bodies(&github), [json!({"reviewers": ["ikorennoy"]})]);
+  assert_eq!(bodies(&github), [json!({"reviewers": ["pshah"]})]);
 }
 
 /// A request holds the repository lock only for the witness and the freeze of the push of `--push`, one `for-each-ref`:
@@ -167,7 +164,7 @@ fn a_branch_its_remote_lacks_is_refused_without_push_and_pushed_first_with_it() 
 #[test_log::test]
 fn a_request_locks_only_the_witness_and_the_freeze_of_its_push() {
   let (space, github, environment) = needs_code_owner("NOT_ADDED");
-  github.answer("POST", REVIEWERS, requested_answer(&["ikorennoy"]));
+  github.answer("POST", REVIEWERS, requested_answer(&["pshah"]));
   let wrapped = bd_cli::fixture_test::LockSpanGit::new(&space.repo, "");
   let environment = Environment {
     git: wrapped.environment.git.clone(),

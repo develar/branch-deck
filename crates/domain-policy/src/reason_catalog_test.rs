@@ -210,14 +210,12 @@ fn examples() -> Vec<Reason> {
     },
     Reason::Unprotected { target: s("master") },
     Reason::NeedsPush { branch: s("auth") },
-    Reason::NoReviewer {
-      groups: vec![s("IJPL Code Platform")],
-    },
+    Reason::NoReviewer { groups: vec![s("Code Insight")] },
     Reason::Draft { number: 7 },
     Reason::ProfileOnComment { number: 7 },
     Reason::PullRequestOpen { number: 7 },
     Reason::ShowNeedsApprovals {
-      groups: vec![s("Air Plugin Release Team")],
+      groups: vec![s("Editor Release Team")],
     },
     Reason::ShowNeedsPatronus,
     Reason::ShowLandsStack {
@@ -235,7 +233,7 @@ fn examples() -> Vec<Reason> {
       target: s("master"),
     },
     Reason::ApprovalsMissing {
-      groups: vec![s("Air Plugin Release Team")],
+      groups: vec![s("Editor Release Team")],
     },
     Reason::DismissesApprovals { number: 7, target: s("master") },
     Reason::LandingRefused {
@@ -284,7 +282,7 @@ fn examples() -> Vec<Reason> {
     Reason::BaselineRequiresStatusChecks { target: s("master") },
     Reason::LocalBaseline { baseline: s("master") },
     Reason::GitHubMirror {
-      repository: s("JetBrains/intellij-community"),
+      repository: s("Northwind/community"),
     },
     Reason::NotOnGitHub,
     Reason::DryRunNeedsPatronus,

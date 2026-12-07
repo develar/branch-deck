@@ -325,20 +325,20 @@ baseTest.describe("Patronus robot timing", () => {
   })
 
   baseTest("should estimate by the merge profile, roughly by the push mode without it, and ask Patronus nothing for it", async ({ page, setupRepo, syncAndWaitForBranches }) => {
-    const LSC = { id: "lsc", name: "Large Scale Change", skipsReview: null }
-    // three Large Scale Changes of 110 minutes and two Safe Pushes without a profile of 40, of branches merged since
+    const BROAD = { id: "broad", name: "Broad Change", skipsReview: null }
+    // three Broad Changes of 110 minutes and two Safe Pushes without a profile of 40, of branches merged since
     const finished = (id: string, minutes: number, profile: PatronusRobotProfile) =>
       robot(`old-${id}`, `old-${id}`, { status: "success", sourceRevision: EARLIER_COMMIT, startTime: NOW - 86400, finishTime: NOW - 86400 + minutes * 60, profile })
     const history = [
-      finished("a", 110, LSC),
-      finished("b", 110, LSC),
-      finished("c", 110, LSC),
+      finished("a", 110, BROAD),
+      finished("b", 110, BROAD),
+      finished("c", 110, BROAD),
       finished("d", 40, { id: null, name: null, skipsReview: null }),
       finished("e", 40, { id: null, name: null, skipsReview: null }),
     ]
     const repo = await setupRepo("issue_links", {
       patronus: availableRobots(
-        robot("JIRA-456", "lsc-robot", { startTime: NOW - 18 * 60, profile: LSC }),
+        robot("JIRA-456", "broad-robot", { startTime: NOW - 18 * 60, profile: BROAD }),
         // the list names no profile of it
         robot("ABC-123", "unknown-robot", { startTime: NOW - 18 * 60 }),
         ...history,
@@ -353,7 +353,7 @@ baseTest.describe("Patronus robot timing", () => {
     let popover = await hoverChip(page, "JIRA-456")
     // the estimate is of the profile its row names: the start line doesn't name it again, the time left is in the row
     // Progress
-    await expect(popover.getByTestId("patronus-profile-name")).toHaveText("Large Scale Change")
+    await expect(popover.getByTestId("patronus-profile-name")).toHaveText("Broad Change")
     await expect(popover.getByTestId("patronus-started")).toHaveText(/ · usually ~1 h 50 min$/)
     await expect(popover.getByTestId("patronus-progress")).toHaveText("about 1 h 32 min left")
     await page.keyboard.press("Escape")
@@ -370,7 +370,7 @@ baseTest.describe("Patronus robot timing", () => {
     const row = page.getByTestId("landing-popover").locator("[data-testid=robots-row][data-branch-name=JIRA-456]")
     await expect(row.getByTestId("robots-row-state")).toHaveText("18m · ~1h 32m")
     await row.getByTestId("robots-row-state").hover()
-    await expect(openTooltip(page)).toHaveText("Safe Push · Large Scale Change")
+    await expect(openTooltip(page)).toHaveText("Safe Push · Broad Change")
     // no list and no poll for the estimates, only the details that were open
     expect(await repo.getPatronusLog()).toMatchObject({ listCalls: calls.listCalls, pollCalls: calls.pollCalls })
   })

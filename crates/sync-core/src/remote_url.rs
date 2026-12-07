@@ -20,7 +20,7 @@ pub fn origin_push_url(git_executor: &GitCommandExecutor, repository_path: &str)
 pub struct RemoteUrl<'a> {
   /// Without the user and the port
   pub host: &'a str,
-  /// Without the surrounding slashes and the `.git` suffix, e.g. `ij/ultimate`
+  /// Without the surrounding slashes and the `.git` suffix, e.g. `proj/atlas`
   pub path: &'a str,
 }
 

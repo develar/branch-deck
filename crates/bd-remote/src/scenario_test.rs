@@ -446,7 +446,7 @@ enum Readiness {
 struct GivenProfile {
   /// `--profile`: an id, or `none`
   chosen: Option<String>,
-  /// The profile of the last robot: `lsc`, the one the fake names
+  /// The profile of the last robot: `broad`, the one the fake names
   last_robot: Option<String>,
   skips_review: bool,
 }
@@ -512,8 +512,8 @@ impl Given {
     if let Some(profile) = &self.profile {
       assert!(profile.last_robot.is_none() || self.robot.is_some(), "given.profile.lastRobot needs given.robot");
       assert!(
-        profile.last_robot.as_deref().is_none_or(|id| id == "lsc"),
-        "given.profile.lastRobot: the fake names only lsc"
+        profile.last_robot.as_deref().is_none_or(|id| id == "broad"),
+        "given.profile.lastRobot: the fake names only broad"
       );
       assert!(
         !profile.skips_review || profile.last_robot.is_some(),
@@ -743,9 +743,9 @@ fn add_profile_details(space: &Space, listed: &Value, profile: Option<&GivenProf
   details["finishDateTime"] = json!(minutes_ago(120));
   details["options"] = match profile.filter(|profile| profile.last_robot.is_some()) {
     Some(profile) if profile.skips_review => {
-      json!({"patronus.merge.profile.id": "lsc", "patronus.merge.profile.name": "Large Scale Change", "patronus.review.approval.check.skip": "true"})
+      json!({"patronus.merge.profile.id": "broad", "patronus.merge.profile.name": "Broad Change", "patronus.review.approval.check.skip": "true"})
     }
-    Some(_) => json!({"patronus.merge.profile.id": "lsc", "patronus.merge.profile.name": "Large Scale Change"}),
+    Some(_) => json!({"patronus.merge.profile.id": "broad", "patronus.merge.profile.name": "Broad Change"}),
     None => json!({}),
   };
   space.fake.list_profiles.store(true, Ordering::SeqCst);

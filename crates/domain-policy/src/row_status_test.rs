@@ -505,7 +505,7 @@ fn a_wait_is_the_state_of_the_cell_where_nothing_of_its_own_says_more() {
   };
   let awaiting = || {
     Fixture::branch().with(open(PullRequestBase::Target, |_| {})).with(readiness(missing(
-      vec![group("IJPL Code Platform", &["ikorennoy"], &[], &[])],
+      vec![group("Code Insight", &["pshah"], &[], &[])],
       MissingApprovalsReason::ApprovalsMissing,
     )))
   };

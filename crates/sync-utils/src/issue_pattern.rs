@@ -162,7 +162,7 @@ pub fn find_issue_number(text: &str) -> Option<&str> {
 }
 
 /// The issue keys a subject starts with, where `find_issue_range` reads its key: the first and each that follows it after
-/// a space or a comma (`IJAI-1184 IJAI-5640 Air records…`, `ABC-1, ABC-2: fix`), as byte ranges of the first line
+/// a space or a comma (`IJAI-9001 IJAI-9027 Air records…`, `ABC-1, ABC-2: fix`), as byte ranges of the first line
 pub fn leading_issue_keys(text: &str) -> Vec<(usize, usize)> {
   let bytes = text.as_bytes();
   let mut keys = Vec::new();
@@ -273,7 +273,7 @@ pub fn conventional_scope(subject: &str) -> Option<&str> {
 }
 
 /// Every issue key (`ABC-123` at word boundaries, as `find_issue_number` reads one) in `text`, any line, in order and
-/// with repeats. A key after a hyphen is part of a longer id (`IJ-CR-1234`), not a key
+/// with repeats. A key after a hyphen is part of a longer id (`PROJ-CR-1234`), not a key
 pub fn issue_keys_in(text: &str) -> impl Iterator<Item = &str> {
   let bytes = text.as_bytes();
   let mut i = 0;
@@ -311,7 +311,7 @@ mod tests {
   #[test]
   fn the_leading_keys_of_a_subject_are_the_keys_it_starts_with() {
     let keys = |text: &'static str| leading_issue_keys(text).into_iter().map(|(start, end)| &text[start..end]).collect::<Vec<_>>();
-    assert_eq!(keys("IJAI-1184 IJAI-5640 Air records the links"), ["IJAI-1184", "IJAI-5640"]);
+    assert_eq!(keys("IJAI-9001 IJAI-9027 Air records the links"), ["IJAI-9001", "IJAI-9027"]);
     assert_eq!(keys("fix: ABC-1, ABC-2: the open"), ["ABC-1", "ABC-2"]);
     assert_eq!(keys("ABC-1 the open names DEF-2"), ["ABC-1"]);
     assert_eq!(keys("the open names DEF-2"), Vec::<&str>::new());
@@ -392,7 +392,7 @@ mod tests {
     assert_eq!(find_issue_number("Subject line\n\nXYZ-789 in body"), None);
 
     // Test [category] prefix handling
-    assert_eq!(find_issue_number("[threading] IJPL-163558: Fix observability"), Some("IJPL-163558"));
+    assert_eq!(find_issue_number("[threading] IJPL-900001: Fix observability"), Some("IJPL-900001"));
     assert_eq!(find_issue_number("[subsystem] ABC-456: Update documentation"), Some("ABC-456"));
     assert_eq!(find_issue_number("[auth] No issue here"), None);
 
@@ -426,7 +426,7 @@ mod tests {
     assert!(!has_issue_reference("Update feature\n\nRelated to ISSUE-456"));
 
     // Test [category] prefix handling
-    assert!(has_issue_reference("[threading] IJPL-163558: Fix observability"));
+    assert!(has_issue_reference("[threading] IJPL-900001: Fix observability"));
     assert!(has_issue_reference("[subsystem] ABC-456: Update"));
 
     // Test semantic commit prefix handling
@@ -445,7 +445,7 @@ mod tests {
     assert_eq!(parsed("chore:"), Some(("chore", None, "")));
 
     // not a prefix
-    assert_eq!(parsed("IJAI-3828 the docs: a summary"), None);
+    assert_eq!(parsed("IJAI-9003 the docs: a summary"), None);
     assert_eq!(parsed("the frontend gets a client state"), None);
     assert_eq!(parsed("fix:no space"), None);
     assert_eq!(parsed("fix(): empty scope"), None);
@@ -462,9 +462,9 @@ mod tests {
   #[test]
   fn issue_keys_anywhere_in_a_text() {
     let keys = |text| issue_keys_in(text).collect::<Vec<_>>();
-    assert_eq!(keys("IJAI-3016 subject\n\nAlso IJPL-258458 and (IJAI-3016)."), ["IJAI-3016", "IJPL-258458", "IJAI-3016"]);
+    assert_eq!(keys("IJAI-9002 subject\n\nAlso IJPL-900008 and (IJAI-9002)."), ["IJAI-9002", "IJPL-900008", "IJAI-9002"]);
     assert_eq!(keys("ABC-123-456 and DEF-7"), ["ABC-123", "DEF-7"]);
-    assert_eq!(keys("x-ABC-1 xABC-2 ABC-3x ABC- -4 abc-5 IJ-CR-1234"), Vec::<&str>::new());
+    assert_eq!(keys("x-ABC-1 xABC-2 ABC-3x ABC- -4 abc-5 PROJ-CR-1234"), Vec::<&str>::new());
     assert_eq!(keys("(ABC-1), [DEF-2]/GHI-3"), ["ABC-1", "DEF-2", "GHI-3"]);
     assert_eq!(keys("Ünïcode ABC-9"), ["ABC-9"]);
     assert_eq!(keys(""), Vec::<&str>::new());

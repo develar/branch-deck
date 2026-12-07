@@ -4,7 +4,7 @@
 
 A review bot of a team either approves a pull request or comments that a person must read it. Branch Deck showed a
 marked pull request as waiting for an approval while the bot had already asked for a person, so the user saw "Starts
-once Air Plugin approves" for hours, and nothing said whose move it was.
+once Editor Core approves" for hours, and nothing said whose move it was.
 
 ## What Changes
 
