@@ -58,3 +58,25 @@ export function tellPersonAskedNews(repositoryPath: string, news: readonly News[
     })
   }
 }
+
+/**
+ * The news of the session of `repositoryPath` that a new approval started the Safe Push of a marked pull request
+ * (`NewsEvent::ArmedStarted`): "Safe Push of auth started by the approval of intellij-air-bot", Open Pull Request
+ */
+export function tellArmedStartedNews(repositoryPath: string, news: readonly News[]): void {
+  for (const { event } of news) {
+    if (event.kind !== "armedStarted") {
+      continue
+    }
+    const { number, subject, by, url } = event
+    showEventToast({
+      key: toastKeys.autoMerge(repositoryPath, number),
+      render: () => ({
+        type: "success",
+        title: `Safe Push of ${formatReadinessSubject(subject)} started${by == null ? "" : ` by the approval of ${by}`}`,
+        description: `#${number} was approved: Branch Deck started its Safe Push from its comment`,
+        action: { label: `Open Pull Request #${number}`, onClick: () => openPullRequestUrl(url) },
+      }),
+    })
+  }
+}

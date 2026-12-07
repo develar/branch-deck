@@ -28,8 +28,8 @@ use domain_types::error::{ApiError, ErrorCode};
 use domain_types::landing::{Land, PlannedEffect, ProfileChoice, Subject};
 use domain_types::operation::{EffectRecord, EffectStatus, Intent, OperationResult, OperationStep, Plan, PullRequestField, Resource};
 use domain_types::patronus::{LandingAllowances, PatronusPushMode, ReviewReadiness};
-use domain_types::pull_request::{ArmScope, PullRequest, PullRequestState};
-use domain_types::session::{FactState, PullRequestsView};
+use domain_types::pull_request::{ArmScope, PullRequest, PullRequestState, ReviewerState};
+use domain_types::session::{FactState, NewsEvent, PullRequestsView};
 use remote_facts::pull_request_writes::mark_when_approved;
 use remote_facts::service_sources::ServiceHost;
 use repository_model::facts::FactStore;
@@ -131,6 +131,11 @@ pub(crate) type Fired = Arc<Mutex<HashSet<(SessionKey, String, u32)>>>;
 pub(crate) struct Due {
   pub subject: Subject,
   pub approved_at: u32,
+  /// Its pull request
+  pub number: u32,
+  pub url: String,
+  /// Who approved its head, of the listing: a reviewer whose latest review approved it
+  pub by: Option<String>,
 }
 
 /// The marked open pull requests of the session whose approval of the head is newer than the last Safe Push of their
@@ -159,9 +164,17 @@ pub(crate) fn due_starts(state: &TableState, facts: &FactStore) -> Vec<Due> {
       debug!(subject = subject.key(), "the mark of the user's groups holds: the change needs another group too");
       return None;
     }
+    let by = pull_request
+      .reviewers
+      .iter()
+      .find(|reviewer| reviewer.state == ReviewerState::Approved && pull_request.author.as_deref() != Some(reviewer.login.as_str()))
+      .map(|reviewer| reviewer.login.clone());
     Some(Due {
       subject,
       approved_at: pull_request.approved_at.unwrap_or_default(),
+      number: pull_request.number,
+      url: pull_request.url.clone(),
+      by,
     })
   };
   let branches = pull_requests.pull_requests.iter().filter_map(|(name, pull_request)| {
@@ -210,7 +223,14 @@ impl RewriteHost for NoRewrites {
 pub(crate) async fn start_due(registry: &Registry, key: &SessionKey, services: &dyn ServiceHost, fired: &Fired) {
   let sessions = registry.sessions();
   let due = sessions.read(key, due_starts).await.unwrap_or_default();
-  for Due { subject, approved_at } in due {
+  for Due {
+    subject,
+    approved_at,
+    number,
+    url,
+    by,
+  } in due
+  {
     let told = (key.clone(), subject.key(), approved_at);
     if !fired.lock().unwrap_or_else(PoisonError::into_inner).insert(told.clone()) {
       continue;
@@ -234,7 +254,17 @@ pub(crate) async fn start_due(registry: &Registry, key: &SessionKey, services: &
     };
     let hosts = Hosts { services, rewrites: &NoRewrites };
     let events: Arc<dyn EventSink> = Arc::new(NoEvents);
-    if let Err(error) = Box::pin(execute_land(registry, key, land, accepted, hosts, events)).await {
+    let answer = Box::pin(execute_land(registry, key, land, accepted, hosts, events)).await;
+    if answer.is_ok() {
+      let event = NewsEvent::ArmedStarted {
+        number,
+        url: url.clone(),
+        subject: subject.key(),
+        by: by.clone(),
+      };
+      let _ = sessions.tell_news(key, event).await;
+    }
+    if let Err(error) = answer {
       // refused before its first effect: what it was decided on changed meanwhile (a sync), or another operation holds
       // the subject; the next answer of the facts decides again, as the approval is still new
       if matches!(error.code, ErrorCode::PlanChanged | ErrorCode::Busy) {

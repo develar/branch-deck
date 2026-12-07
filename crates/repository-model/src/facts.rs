@@ -956,6 +956,11 @@ impl FactStore {
     self.told_shown.retain(|told| told.number() != number);
   }
 
+  /// The news of an operation of the engine that the session tells its windows (`NewsEvent::ArmedStarted`)
+  pub fn tell_news(&mut self, event: NewsEvent) {
+    self.tell(event);
+  }
+
   fn tell(&mut self, event: NewsEvent) {
     self.last_news = self.last_news.saturating_add(1);
     self.news.push(News { id: self.last_news, event });

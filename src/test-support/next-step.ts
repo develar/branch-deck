@@ -140,6 +140,7 @@ export function testActions(calls: string[] = [], extra: Partial<NextStepActions
     copyLoginCommand: record("copyLoginCommand"),
     refreshPatronus: record("refreshPatronus"),
     pickRemoteCommits: record("pickRemoteCommits"),
+    push: record("push"),
     updateProject: record("updateProject"),
     restart: null,
     createPullRequest: { id: "create-pull-request", label: "Create Pull Request…", onSelect: record("createPullRequest") },

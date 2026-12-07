@@ -8,7 +8,7 @@ import { tellLandedNews } from "@/lib/landed-closes"
 import { isWindowFocused, setWindowFocus } from "@/lib/os-notification"
 import { tellRobotNews, watchFailingRobots } from "@/lib/patronus-failing"
 import { tellRemoteCommitsNews } from "@/lib/remote-commits-news"
-import { tellPersonAskedNews } from "@/lib/safe-push-when-approved"
+import { tellArmedStartedNews, tellPersonAskedNews } from "@/lib/safe-push-when-approved"
 import { tellShownNews } from "@/lib/shown-news"
 import { setDemandFocused } from "@/model/demand"
 import { onSessionFacts } from "@/model/store"
@@ -58,6 +58,7 @@ export function useReviewStatusRefresh(): void {
         tellLandedNews(repositoryPath, news)
         tellAutoMergedNews(repositoryPath, news)
         tellPersonAskedNews(repositoryPath, news)
+        tellArmedStartedNews(repositoryPath, news)
         tellShownNews(repositoryPath, news)
       }),
     [],

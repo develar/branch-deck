@@ -19,6 +19,7 @@ import { restartRobot } from "@/lib/robot-run"
 import { baselineOnRemote } from "@/lib/stack"
 import { showToast } from "@/lib/toast-message"
 import { stackReadinessKey, stackRootOfReadinessKey } from "@/lib/whole-stack"
+import { pushFromButton } from "@/lib/push-run"
 import { useShowReviewReadiness } from "@/model/demand"
 import { getRowPart, useRowPart } from "@/model/store"
 import type { RobotAction } from "@/presenters/actions"
@@ -197,6 +198,7 @@ export function stepActionsOf(key: string, inputs: StepInputs, items: Pick<NextS
     copyLoginCommand: repositoryPath === null ? null : () => void copyText(formatSafePushLoginCommand(repositoryPath, isWindows)),
     refreshPatronus: () => void refreshPatronus(),
     pickRemoteCommits: () => requestPushConfirm(key, "row"),
+    push: () => pushFromButton(key),
     updateProject: () => void runUpdateProject(),
     linkStack: () => void linkGitHubStackOf(key),
     restart: robot === undefined ? null : (getRobotActionItems(robot, { ...inputs.words, offered: inputs.robotActions }).find(isRestart) ?? null),

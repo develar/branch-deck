@@ -923,6 +923,10 @@ pub enum NewsEvent {
   /// A review bot asks for a person to read the open pull request `number` of `subject` (a branch, `stack:<root>`), in
   /// its comment `url` (`domain_policy::news::person_asked`): told once per comment
   PersonAsked { number: u32, subject: String, by: String, url: String },
+  /// The app started the Safe Push of `subject` (a branch, `stack:<root>`) from the comment of its marked pull request
+  /// `number` by a new approval of its head (`operations::armed`); `by` the reviewer whose approval it was, when the
+  /// listing names one
+  ArmedStarted { number: u32, url: String, subject: String, by: Option<String> },
   /// The Safe Push of `branch` merged while its shown review `number` is a draft (`domain_policy::shown::shown_news`):
   /// the app opens it (`Intent::OpenShownReview`), its head on what the robot landed, its reviewers asked
   ShownReviewLanded { branch: String, number: u32 },

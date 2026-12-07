@@ -5,7 +5,7 @@ use domain_types::error::{ApiError, ErrorCode};
 use domain_types::fixtures::{missing_approvals, pull_request, robot, robot_of, stack_commit, stack_robot, whole_stack_robot_of};
 use domain_types::landing::{Landed, LandedBy, LandingEdge, LandingFix, LandingRefusal, NeedState, Subject};
 use domain_types::landing_route::{LandingRoute, RouteFact, RouteGate};
-use domain_types::next_step::{NextStep, StackPullRequest, StepBlocker, StepFact, StepFailure, StepHelp, StepKind, StepRetarget, StepRow, WithoutReview};
+use domain_types::next_step::{ArmWait, NextStep, StackPullRequest, StepBlocker, StepFact, StepFailure, StepHelp, StepKind, StepRetarget, StepRow, WithoutReview};
 use domain_types::patronus::{
   MissingApprovalsReason, MissingReviewGroup, PatronusAvailability, PatronusPullRequestLink, PatronusRobot, PatronusRobotStatus, Person, ReviewReadiness, ReviewReadinessBranch,
   UnknownReadinessReason,
@@ -1885,7 +1885,7 @@ fn row_10_double_prime_a_marked_pull_request_waits_for_a_new_approval_of_its_hea
       StepKind::StartsWhenApproved {
         number: 7,
         groups: vec!["Air Plugin".to_string()],
-        approved: false
+        state: ArmWait::Waiting
       },
       None,
       true
@@ -1899,7 +1899,12 @@ fn row_10_double_prime_a_marked_pull_request_waits_for_a_new_approval_of_its_hea
       pull_request.approved_at = Some(5);
     }
   });
-  assert!(matches!(approved_again.step().kind, StepKind::StartsWhenApproved { approved: true, .. }));
+  assert!(matches!(approved_again.step().kind, StepKind::StartsWhenApproved { state: ArmWait::Starting, .. }));
+  // commits the remote lacks: the approval didn't see them, the push is the user's move
+  let unpushed = approved_again.with(|it| it.remote = Some((Some("t0".to_string()), false)));
+  let step = unpushed.step();
+  assert_eq!((step.row, step.wait), (StepRow::TenDoublePrime, false));
+  assert!(matches!(step.kind, StepKind::StartsWhenApproved { state: ArmWait::NeedsPush, .. }));
   // changes requested: the fix is the user's
   let changes = armed.with(changes_requested);
   assert_eq!(changes.step().row, StepRow::EightPrime);

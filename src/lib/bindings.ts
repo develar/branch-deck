@@ -964,6 +964,18 @@ export type ArmScope =
 /**  Whoever the approvals are missing of: the user opted in for this pull request (⋯ › Safe Push When Approved) */
 "any";
 
+/**  Where the start of a pull request marked Safe Push When Approved is (row 10″) */
+export type ArmWait = 
+/**  No new approval of its head yet: the wait for it */
+"waiting" | 
+/**  A new approval arrived: the app starts it */
+"starting" | 
+/**
+ *  A new approval arrived, but the branch has commits its pull request lacks, which the approval didn't see: the
+ *  start waits for the user's push, which asks for their review
+ */
+"needsPush";
+
 /**  The sign-ins of the app's accounts and where their tokens come from */
 export type AuthStatus = {
 	github: GitHubAuthStatus,
@@ -5932,6 +5944,12 @@ landed: string[] } |
  */
 { kind: "personAsked"; number: number; subject: string; by: string; url: string } | 
 /**
+ *  The app started the Safe Push of `subject` (a branch, `stack:<root>`) from the comment of its marked pull request
+ *  `number` by a new approval of its head (`operations::armed`); `by` the reviewer whose approval it was, when the
+ *  listing names one
+ */
+{ kind: "armedStarted"; number: number; url: string; subject: string; by: string | null } | 
+/**
  *  The Safe Push of `branch` merged while its shown review `number` is a draft (`domain_policy::shown::shown_news`):
  *  the app opens it (`Intent::OpenShownReview`), its head on what the robot landed, its reviewers asked
  */
@@ -10718,9 +10736,9 @@ export type StepKind =
 /**
  *  Row 10″: the open pull request `number` is marked Safe Push When Approved: the Safe Push starts by itself once a new
  *  approval of its head arrives; `groups` the groups whose approval is missing as Patronus named them (empty while it
- *  doesn't say); `approved` a new approval arrived, the start runs or waits for what holds it
+ *  doesn't say); `state` where the start by the approval is
  */
-{ kind: "startsWhenApproved"; number: number; groups: string[]; approved: boolean } | 
+{ kind: "startsWhenApproved"; number: number; groups: string[]; state: ArmWait } | 
 /**
  *  Row 11′: a Safe Push could start, but the running robot `robot` lands a part of what it lands (`reason`, a
  *  `Reason::Ancestor`): the start lands after it ("Lands after auth"), or starts beside it once the user keeps it

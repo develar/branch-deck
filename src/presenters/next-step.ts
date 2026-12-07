@@ -16,6 +16,7 @@ import {
   RotateCcwIcon,
   ShieldCheckIcon,
   TriangleAlertIcon,
+  UploadIcon,
   UserPlusIcon,
   LayersIcon,
 } from "lucide-react"
@@ -60,6 +61,7 @@ export type NextStepKind =
   | "landsAfter"
   | "withStack"
   | "pickRemoteCommits"
+  | "push"
   | "updateProject"
   | "restart"
   | "pullRequest"
@@ -133,6 +135,8 @@ export interface NextStepActions {
   readonly refreshPatronus: () => void
   /** Pick Remote Commits… of the subject: the question of its push button, which lists the commits with the pick */
   readonly pickRemoteCommits: () => void
+  /** The push of the subject, as its push button pushes it */
+  readonly push: () => void
   /** Update Project (⌘T) of the repository the subject is of */
   readonly updateProject: () => void
   /** "Restart Safe Push" of the robot of the subject (`getRobotActions`); null when it can't restart */
@@ -699,10 +703,23 @@ function safePushWhenApproved(step: NextStep, kind: Extract<StepKind, { kind: "s
 
 /** Row 10″: the pull request is marked Safe Push When Approved: the wait for a new approval of its head, a state */
 function startsWhenApproved(kind: Extract<StepKind, { kind: "startsWhenApproved" }>, context: StepContext): Shown {
+  if (kind.state === "needsPush") {
+    // the approval saw the head without the commits the remote lacks: their push asks for their review
+    const reason = `#${kind.number} was approved without the newest commits of ${context.subject}`
+    const item: MenuItem = {
+      id: "push-for-review",
+      label: "Push",
+      icon: UploadIcon,
+      description: `${reason}: their push asks for their review, and the Safe Push starts once approved`,
+      onSelect: context.actions.push,
+    }
+    return { kind: "push", item, own: reason, notice: { title: reason, description: "Their push asks for their review" } }
+  }
   const groups = formatApprovingGroups(kind.groups)
-  const status = kind.approved ? "Starting Safe Push" : `Starts once ${groups} ${approves(kind.groups)}`
+  const starting = kind.state === "starting"
+  const status = starting ? "Starting Safe Push" : `Starts once ${groups} ${approves(kind.groups)}`
   const hover = `#${kind.number} is marked Safe Push When Approved: a new approval of its head starts the Safe Push\nOpen Pull Request #${kind.number}`
-  const item = { ...quietItem(context.actions, kind.approved ? "Starting Safe Push" : "Starts When Approved", hover, ClockIcon), compactLabel: "When Approved" }
+  const item = { ...quietItem(context.actions, starting ? "Starting Safe Push" : "Starts When Approved", hover, ClockIcon), compactLabel: "When Approved" }
   return { kind: "awaiting", item, tone: "quiet", status }
 }
 

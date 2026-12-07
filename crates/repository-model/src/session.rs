@@ -698,6 +698,12 @@ impl Sessions {
     self.ask(key, |reply| Message::RetellShown { number, reply }).await
   }
 
+  /// The news `event` of an operation of the engine goes to the windows of the open session of `key`, as a news of its
+  /// facts does (`NewsEvent::ArmedStarted`). Answers the version of the view; `None` for a session that is not open
+  pub async fn tell_news(&self, key: &SessionKey, event: domain_types::session::NewsEvent) -> Option<Version> {
+    self.ask(key, |reply| Message::TellNews { event, reply }).await
+  }
+
   /// A window of the open session of `key` asks to read a fact again, of `subject` for a family read by subject;
   /// answers the version of the view after the patch of that read once it is applied, `None` when nothing was asked
   /// (the rules held it back, the session is not open, nothing takes the events). Check Approvals Again (the readiness

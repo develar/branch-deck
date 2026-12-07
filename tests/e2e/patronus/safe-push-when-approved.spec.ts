@@ -3,7 +3,7 @@ import type { Page } from "@playwright/test"
 import type { PatronusReviewRequirement, PullRequest } from "../../../src/lib/bindings"
 import { test, expect } from "../fixtures/test-fixtures"
 import { findBranchRow, getRowWait } from "../helpers/branch-helpers"
-import { NOT_EVALUATED, availableRobots } from "../helpers/patronus-helpers"
+import { NOT_EVALUATED, availableRobots, robot } from "../helpers/patronus-helpers"
 import { availablePullRequests, gitHubRequests, pullRequest, reviewer } from "../helpers/pull-request-helpers"
 import { slotSafePush } from "../helpers/safe-push-helpers"
 import { openSubmenu } from "../helpers/selection-helpers"
@@ -72,6 +72,12 @@ test.describe("Safe Push When Approved", () => {
     // approval starts the Safe Push by itself
     await moveClockUntil(repo, 300_000, async () => (await gitHubRequests(repo, "POST", "issues", 1079, "comments")).length > 0, { focus: page })
     expect(await gitHubRequests(repo, "POST", "issues", 1079, "comments")).toEqual([{ body: "/patronus merge --keep-source-branch" }])
+    // Patronus lists the robot of the comment: the toast says who started it
+    const started = robot(BRANCH, "pr-robot", { sourceRevision: null, startTime: Math.floor(Date.now() / 1000), pullRequest: { number: 1079, url: approved.url } })
+    await repo.setPatronus({ ...availableRobots(started), githubRepository: "acme/monorepo" })
+    const toast = page.locator("[data-slot=toast]", { hasText: `Safe Push of ${BRANCH} started by the approval of ikorennoy` })
+    await moveClockUntil(repo, 15_000, () => toast.isVisible())
+    await expect(toast.getByRole("button", { name: "Open Pull Request #1079" })).toBeVisible()
   })
 
   test("should leave another team's approval to the user, and arm it from Patronus › Safe Push When Approved", async ({ page, setupRepo, syncAndWaitForBranches }) => {

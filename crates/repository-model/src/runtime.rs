@@ -235,6 +235,11 @@ pub(crate) enum Message {
     number: u32,
     reply: oneshot::Sender<Version>,
   },
+  /// The news of an operation of the engine (`Sessions::tell_news`); `reply` gets the version of the view
+  TellNews {
+    event: domain_types::session::NewsEvent,
+    reply: oneshot::Sender<Version>,
+  },
   Sync {
     reason: SyncReason,
     waiter: Waiter,
@@ -942,6 +947,11 @@ impl Actor {
       }
       Message::RetellShown { number, reply } => {
         self.facts.retell_shown(number);
+        let _ = reply.send(self.version());
+      }
+      Message::TellNews { event, reply } => {
+        self.facts.tell_news(event);
+        self.flush();
         let _ = reply.send(self.version());
       }
       Message::WriteRobot { robot, reply } => {

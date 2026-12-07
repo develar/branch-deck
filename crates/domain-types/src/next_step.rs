@@ -197,6 +197,20 @@ pub struct StackPullRequest {
   pub root: String,
 }
 
+/// Where the start of a pull request marked Safe Push When Approved is (row 10″)
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub enum ArmWait {
+  /// No new approval of its head yet: the wait for it
+  Waiting,
+  /// A new approval arrived: the app starts it
+  Starting,
+  /// A new approval arrived, but the branch has commits its pull request lacks, which the approval didn't see: the
+  /// start waits for the user's push, which asks for their review
+  NeedsPush,
+}
+
 /// What the step is, with the facts its words need (the table's rows)
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
@@ -288,8 +302,8 @@ pub enum StepKind {
   SafePushWhenApproved { number: Option<u32>, groups: Vec<String> },
   /// Row 10″: the open pull request `number` is marked Safe Push When Approved: the Safe Push starts by itself once a new
   /// approval of its head arrives; `groups` the groups whose approval is missing as Patronus named them (empty while it
-  /// doesn't say); `approved` a new approval arrived, the start runs or waits for what holds it
-  StartsWhenApproved { number: u32, groups: Vec<String>, approved: bool },
+  /// doesn't say); `state` where the start by the approval is
+  StartsWhenApproved { number: u32, groups: Vec<String>, state: ArmWait },
   /// Row 11′: a Safe Push could start, but the running robot `robot` lands a part of what it lands (`reason`, a
   /// `Reason::Ancestor`): the start lands after it ("Lands after auth"), or starts beside it once the user keeps it
   /// running (`Confirmation::KeepsRobotRunning`); its start is `NextStep::safe_push`
@@ -335,10 +349,14 @@ impl StepKind {
       | Self::AfterLanding { .. }
       | Self::AfterAncestor { .. }
       | Self::WithStack { .. }
-      | Self::StartsWhenApproved { .. } => true,
+      | Self::StartsWhenApproved {
+        state: ArmWait::Waiting | ArmWait::Starting,
+        ..
+      } => true,
       Self::CreatePullRequest { stack, .. } => stack.is_some(),
       Self::RobotPullRequest { number } => number.is_some(),
-      Self::Hidden
+      Self::StartsWhenApproved { state: ArmWait::NeedsPush, .. }
+      | Self::Hidden
       | Self::Settled
       | Self::Pending { .. }
       | Self::Unavailable { .. }

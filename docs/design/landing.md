@@ -311,6 +311,9 @@ Approved takes the wait off ([Patronus](../../openspec/specs/branch/patronus/spe
   after the head and the newest approval asks for a person (`PullRequest::bot_verdict`, row 9″): Request Review…
   naming the bot, a toast with Open Verdict once per comment, the mark kept.
   - *Rationale:* no word of the comment is read and no bot is named: the bot is known by what it does, it reviews.
+- **Told.** A start by an approval is a toast that names whose approval it was (`NewsEvent::ArmedStarted`); a new approval
+  of a head without the newest commits makes the step Push (row 10″, `ArmWait::NeedsPush`), as their push asks for
+  their review.
 - **No push at the start.** The start by an approval pushes no branch that is only on an older baseline: the push would
   dismiss the approval it starts on, and the robot rebases anyway. New commits the approval didn't see wait for the
   user's push, and a robot it would cancel or start beside leaves the start to the user's press.

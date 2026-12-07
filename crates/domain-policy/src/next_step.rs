@@ -50,7 +50,7 @@ use crate::readiness::waiting_reviewers;
 use domain_types::error::ErrorCode;
 use domain_types::landing::{EdgeState, Landed, LandedBy, LandingEdge, LandingRefusal, Subject};
 use domain_types::landing_route::{LandingRemote, LandingRoute, LocalGitHub, RouteFact, RouteGate};
-use domain_types::next_step::{NextStep, StackPullRequest, StepBlocker, StepFact, StepFailure, StepHelp, StepKind, StepRetarget, StepRow, WithoutReview};
+use domain_types::next_step::{ArmWait, NextStep, StackPullRequest, StepBlocker, StepFact, StepFailure, StepHelp, StepKind, StepRetarget, StepRow, WithoutReview};
 use domain_types::patronus::{
   MissingApprovalsReason, MissingReviewGroup, PatronusAvailability, PatronusPushMode, PatronusRobot, PatronusRobotStatus, ReviewReadiness, UnavailableReadinessReason,
 };
@@ -1140,10 +1140,16 @@ impl Rows<'_, '_> {
   fn armed(&self) -> Option<NextStep> {
     let open = self.open.filter(|_| !self.approved())?;
     open.pull_request.armed?;
+    // the commits the remote lacks: the approval saw the head without them, the push asks for their review
+    let state = match (approval_is_new(open.pull_request, self.last_safe_push()), self.facts.remote) {
+      (false, _) => ArmWait::Waiting,
+      (true, Some(remote)) if !remote.up_to_date => ArmWait::NeedsPush,
+      (true, _) => ArmWait::Starting,
+    };
     let kind = StepKind::StartsWhenApproved {
       number: open.pull_request.number,
       groups: self.missing_names().unwrap_or_default(),
-      approved: approval_is_new(open.pull_request, self.last_safe_push()),
+      state,
     };
     Some(self.judged(self.step(StepRow::TenDoublePrime, kind, false)))
   }

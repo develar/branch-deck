@@ -426,11 +426,14 @@ describe("the words of the next step", () => {
     })
     const marks = presentNextStep(testStep({ kind: "safePushWhenApproved", number: 7, groups: ["Air Plugin", "Air Release"] }), testContext())
     expect(marks.item?.description).toBe("Marks #7: the Safe Push starts by itself once Air Plugin and Air Release approve")
-    const waits = presentNextStep(testStep({ kind: "startsWhenApproved", number: 7, groups: ["Air Plugin"], approved: false }, { wait: true }), testContext())
+    const waits = presentNextStep(testStep({ kind: "startsWhenApproved", number: 7, groups: ["Air Plugin"], state: "waiting" }, { wait: true }), testContext())
     expect(waits).toMatchObject({ kind: "awaiting", tone: "quiet", safePushBlocker: null })
     expect(waits.wait?.label).toBe("Starts once Air Plugin approves")
-    const starting = presentNextStep(testStep({ kind: "startsWhenApproved", number: 7, groups: [], approved: true }, { wait: true }), testContext())
+    const starting = presentNextStep(testStep({ kind: "startsWhenApproved", number: 7, groups: [], state: "starting" }, { wait: true }), testContext())
     expect(starting.wait?.label).toBe("Starting Safe Push")
+    // approved without the newest commits: their push, the user's move
+    const pushes = presentNextStep(testStep({ kind: "startsWhenApproved", number: 7, groups: [], state: "needsPush" }), testContext())
+    expect(pushes.item).toMatchObject({ id: "push-for-review", label: "Push", description: "#7 was approved without the newest commits of auth: their push asks for their review, and the Safe Push starts once approved" })
   })
 
   it("row 9″: Request Review… names the review bot that asks for a person, and that the mark still starts the Safe Push", () => {
