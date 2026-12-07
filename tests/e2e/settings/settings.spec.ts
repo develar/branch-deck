@@ -279,16 +279,31 @@ test.describe("Settings window", () => {
     await expect(guide.getByRole("button", { name: "Open Settings" })).toHaveCount(0)
   })
 
-  test("should close on Escape, which takes the typing of a field back first", async ({ page }) => {
+  test("should close on Escape and save the typing of a field first, staying for typing the backend would refuse", async ({ page, testStore }) => {
     const window = await openSettingsWindow(page, { page: "branches" })
     const field = window.getByRole("textbox", { name: "Branch prefix", exact: true })
-    const saved = await field.inputValue()
+    await field.fill("jane doe")
+    await expect(field).toHaveAttribute("aria-invalid", "true")
+    await window.keyboard.press("Escape")
+    // refused in place: the window stays with the typing and what is wrong with it
+    await expect(field).toHaveValue("jane doe")
+    expect(await windowCalls(window)).not.toContain("close")
     await field.fill("jane")
     await window.keyboard.press("Escape")
-    await expect(field).toHaveValue(saved)
+    // the window asks before it closes, the page saves the typing, then the window goes
+    await expect.poll(() => windowCalls(window)).toContain("destroy")
+    await expect.poll(async () => ((await testStore.get("appSettings")) as { globalUserBranchPrefix?: string } | null)?.globalUserBranchPrefix).toBe("jane")
+  })
+
+  test("should save the typing of a field as the window loses the focus, the window staying", async ({ page, testStore }) => {
+    const window = await openSettingsWindow(page, { page: "branches" })
+    const field = window.getByRole("textbox", { name: "Branch prefix", exact: true })
+    await field.fill("jane")
+    await expect(field).toBeFocused()
+    // the user goes back to the main window, Settings still open, the field still focused in it
+    await window.evaluate(() => globalThis.dispatchEvent(new Event("blur")))
+    await expect.poll(async () => ((await testStore.get("appSettings")) as { globalUserBranchPrefix?: string } | null)?.globalUserBranchPrefix).toBe("jane")
     expect(await windowCalls(window)).not.toContain("close")
-    await window.keyboard.press("Escape")
-    await expect.poll(() => windowCalls(window)).toContain("close")
   })
 
   test("should zoom every window from Appearance with the items of the View menu", async ({ page, testStore }) => {

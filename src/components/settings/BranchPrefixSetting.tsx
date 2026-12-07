@@ -20,9 +20,9 @@ import { useRecentProjects } from "@/stores/settings/repositorySettings"
 
 /**
  * The branch prefix of every repository (`globalUserBranchPrefix`, Settings → Branches, All repositories), saved on Enter,
- * when the field loses the focus and when the window closes (`saveBeforeClose`, which waits for the writer), not on every
- * key: the prefix names the branches of the sync and the robots of Patronus; one change is one write (`FieldWrites`).
- * Escape takes the typing back.
+ * when the field loses the focus, when the window loses it (`saveOnLeave`) and when the window closes (`saveBeforeClose`,
+ * which waits for the writer; Escape closes it), not on every key: the prefix names the branches of the sync and the
+ * robots of Patronus; one change is one write (`FieldWrites`).
  * Empty, the prefix of the global git config (`branchdeck.branchPrefix`) applies, its value the placeholder. The selected
  * repository's own git prefix wins over it, which the field says, with the way to its page: what Rust resolved for the
  * repository (`resolve_branch_prefix`) and its source, shown as they are. A sync resolves the prefix when it starts, so a
@@ -91,7 +91,7 @@ export function BranchPrefixSetting() {
           value={value}
           onChange={event => setDraft(event.target.value)}
           onBlur={() => void save(false)}
-          onKeyDown={event => onSettingFieldKey(event, () => void save(false), draft === null ? null : () => setDraft(null))}
+          onKeyDown={event => onSettingFieldKey(event, () => void save(false), invalid)}
           placeholder={globalPrefix || "your-name"}
           aria-label="Branch prefix"
           aria-invalid={invalid || undefined}

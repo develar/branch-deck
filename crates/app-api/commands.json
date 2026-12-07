@@ -23,6 +23,11 @@
     "transport": "json"
   },
   {
+    "name": "get_review_groups",
+    "class": "read",
+    "transport": "json"
+  },
+  {
     "name": "get_uncommitted_changes",
     "class": "read",
     "transport": "json"

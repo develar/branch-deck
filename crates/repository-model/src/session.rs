@@ -44,7 +44,7 @@ use domain_types::session::{Demand, FactFamily, FactRefreshReason, RepositoryVie
 use domain_types::worktree_epoch::WorktreeEpoch;
 use history_rewrite::commit_grouper::{GroupingInputs, group_of};
 use history_rewrite::store_lines::StoreLines;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering};
@@ -767,6 +767,21 @@ impl Sessions {
       .collect();
     open.sort_by(|a, b| (&a.key.worktree, &a.key.prefix).cmp(&(&b.key.worktree, &b.key.prefix)));
     open
+  }
+
+  /// The code-owner groups Patronus names for the user's own branches in the open sessions of `worktree`, of any prefix
+  /// (`ReadinessFact::own_group_names`), sorted: what Settings → Landing offers for `branchdeck.autoSafePushGroups`;
+  /// none while no session of it is open
+  pub async fn review_groups(&self, worktree: &str) -> Vec<String> {
+    let worktree = worktree.trim_end_matches('/');
+    let keys: Vec<SessionKey> = self.lock().keys().filter(|key| key.worktree.trim_end_matches('/') == worktree).cloned().collect();
+    let mut names = BTreeSet::new();
+    for key in keys {
+      if let Some(own) = self.read(&key, |_, facts| facts.readiness.own_group_names()).await {
+        names.extend(own);
+      }
+    }
+    names.into_iter().collect()
   }
 
   #[must_use]

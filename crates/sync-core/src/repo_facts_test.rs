@@ -9,6 +9,7 @@ use history_rewrite::baseline::{NoBaseline, detect_baseline_branch};
 use pretty_assertions::assert_eq;
 use std::collections::HashMap;
 use test_utils::git_test_utils::{TestRepo, TestWorktree, git_command};
+use test_utils::hermetic_git::HermeticGit;
 
 /// The facts of a sync of `test` on the checked out branch, and how many git processes they cost
 fn facts(repo: &TestRepo) -> (anyhow::Result<RepoFacts>, u32) {
@@ -249,6 +250,9 @@ fn landing_of(repo: &TestRepo, test_patronus: Option<bool>) -> (LandingRemote, u
 /// name (one `cat-file`, only for Space and github.com), the word of the host
 #[test]
 fn the_landing_remote_is_read_with_the_facts_of_a_sync() {
+  // the whole remote is compared: no `branchdeck.*` of the machine's global config (the groups of Safe Push When
+  // Approved) may reach it
+  let _hermetic = HermeticGit::new();
   let repo = TestRepo::new();
   repo.create_commit("Initial commit", "README.md", "# Test");
   repo.git(&["remote", "add", "origin", "."]);

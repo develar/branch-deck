@@ -982,6 +982,11 @@ pub enum PlannedEffect {
     #[cfg_attr(feature = "specta", specta(optional))]
     number: Option<u32>,
     scope: ArmScope,
+    /// Of an opt-in mark (`ArmScope::Any`): the missing groups the user didn't name, which "Always for" of its toast
+    /// names, so the next Safe Push of their changes marks by itself; `None` when the user named every one
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "specta", specta(optional))]
+    always_for: Option<AlwaysFor>,
   },
   /// The mark Safe Push When Approved leaves the body of the open pull request `number` (`Intent::DisarmPullRequest`)
   DisarmPullRequest { number: u32 },
@@ -1135,6 +1140,18 @@ pub enum LandedWith {
   /// GitHub merged pull request `number` of `subject` (a branch, `stack:<root>`) into `target`, with the commits the
   /// branches have
   PullRequest { number: u32, subject: String, target: String },
+}
+
+/// "Always for" of a mark the user opted in for (`PlannedEffect::ArmPullRequest`): the groups it adds to those whose
+/// approval starts a Safe Push by itself (`branchdeck.autoSafePushGroups`), and the line the setting then holds
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct AlwaysFor {
+  /// The missing groups the user didn't name, as Patronus names them
+  pub groups: Vec<String>,
+  /// The groups the user named, then these, comma-separated: the value to write
+  pub value: String,
 }
 
 #[cfg(test)]

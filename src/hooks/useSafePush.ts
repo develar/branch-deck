@@ -2,12 +2,14 @@ import { useEffect, useState } from "react"
 import { Channel } from "@tauri-apps/api/core"
 import { useStore } from "zustand"
 import { getBranchNextStep } from "@/hooks/useBranchNextStep"
+import { writeRepositoryConfig } from "@/hooks/useConfigWrite"
 import { useSourceMemo } from "@/hooks/useSourceMemo"
 import type { LandingFixOptions } from "@/hooks/useStackActions"
 import { runLandingFix } from "@/hooks/useStackActions"
 import { getStackNextStep, wholeStackRestOf } from "@/hooks/useStackNextStep"
 import { askUntilSettled } from "@/lib/ask-until-settled"
 import type {
+  AlwaysFor,
   ApiError,
   Confirmation,
   Land,
@@ -32,7 +34,7 @@ import { formatPushMode, openRobot } from "@/lib/patronus"
 import { openPullRequest, openPullRequestUrl } from "@/lib/pull-request"
 import { pushForAction, pushWholeStack } from "@/lib/push-run"
 import { sameJson } from "@/lib/record"
-import { repositoryName } from "@/lib/repository-config"
+import { repositoryName, writeErrorTitle } from "@/lib/repository-config"
 import { getRobotActionItemsNow } from "@/lib/robot-items"
 import { showRobotEventToast } from "@/lib/robot-toast"
 import type { ToastActionProps } from "@/lib/toast-message"
@@ -47,7 +49,7 @@ import { formatLandingFix, landingFixOf } from "@/presenters/landing"
 import type { BranchNextStep } from "@/presenters/next-step"
 import { NO_NEXT_STEP, failureHelpOf, startStepBlocker, startStepHold } from "@/presenters/next-step"
 import type { FollowingUpdate, LandToast } from "@/presenters/outcome"
-import { describeFollowingUpdate, presentLandOutcome, presentLandRefusal, presentMarkedAll, pushTargetOf } from "@/presenters/outcome"
+import { describeFollowingUpdate, presentAlwaysFor, presentLandOutcome, presentLandRefusal, presentMarkedAll, pushTargetOf } from "@/presenters/outcome"
 import {
   branchSyncStore,
   getBranch,
@@ -1020,10 +1022,18 @@ function tellOutcome(outcome: Outcome, plan: Plan, repositoryPath: string, prese
       const all = markedByAll?.repositoryPath === repositoryPath ? markedByAll.subjects : null
       all?.push(formatReadinessSubject(key))
       const shown = all !== null && all.length > 1 ? presentMarkedAll(all) : toast
+      // a lone opt-in of groups the user didn't name: "Always for" names them, so the next press of their changes marks
+      const always = shown === toast ? toast.alwaysFor : null
+      const words = always === null ? null : presentAlwaysFor(always.groups, repositoryName(repositoryPath))
       showEventToast({
         key: toastKeys.armed(repositoryPath),
         supersedes: [subjectKey],
-        render: () => ({ type: "success", title: shown.title, description: shown.description }),
+        render: () => ({
+          type: "success",
+          title: shown.title,
+          description: shown.description,
+          ...(always !== null && words !== null && { action: { label: words.label, onClick: () => void nameAlwaysFor(always, words, repositoryPath) } }),
+        }),
       })
       return true
     }
@@ -1068,6 +1078,18 @@ function tellOutcome(outcome: Outcome, plan: Plan, repositoryPath: string, prese
       }
       return false
     }
+  }
+}
+
+/**
+ * "Always for" of the toast of a mark: writes the line of `always` as `branchdeck.autoSafePushGroups` of the repository,
+ * whose change syncs the main window (its rows of those groups then mark by themselves), and says it in place
+ */
+async function nameAlwaysFor(always: AlwaysFor, words: { readonly title: string; readonly description: string }, repositoryPath: string): Promise<void> {
+  const change = { key: "autoSafePushGroups", value: always.value } as const
+  const answer = await writeRepositoryConfig(repositoryPath, change, "local", writeErrorTitle("autoSafePushGroups", repositoryPath), () => {})
+  if (answer === "taken") {
+    showEventToast({ key: toastKeys.armed(repositoryPath), render: () => ({ type: "success", title: words.title, description: words.description }) })
   }
 }
 

@@ -172,6 +172,24 @@ impl ReadinessFact {
     self.subjects.iter().map(|(key, record)| (key, record.fact.fact()))
   }
 
+  /// The code-owner groups the answers of Patronus name for the user's own subjects (a branch, a whole stack; never a
+  /// pull request of someone else a review window shows), approved or not, as Patronus names them: what Settings offers
+  /// for `branchdeck.autoSafePushGroups`
+  #[must_use]
+  pub fn own_group_names(&self) -> BTreeSet<String> {
+    let mut names = BTreeSet::new();
+    for (_, fact) in self.facts().filter(|(key, _)| request_of_readiness_key(key).is_none()) {
+      let Some(answer) = fact.value.as_ref() else { continue };
+      names.extend(answer.requirement.iter().flat_map(|requirement| requirement.groups.iter().map(|group| group.name.clone())));
+      match &answer.readiness {
+        ReviewReadiness::Missing { groups, .. } => names.extend(groups.iter().map(|group| group.name.clone())),
+        ReviewReadiness::Approved { groups } => names.extend(groups.iter().map(|group| group.name.clone())),
+        ReviewReadiness::NotRequired | ReviewReadiness::Unknown { .. } | ReviewReadiness::Unavailable { .. } => {}
+      }
+    }
+    names
+  }
+
   #[must_use]
   pub fn fact(&self, key: &str) -> Option<&Fact<SubjectReadiness>> {
     self.subjects.get(key).map(|record| record.fact.fact())

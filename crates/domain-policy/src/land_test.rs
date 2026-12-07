@@ -7,7 +7,7 @@ use domain_types::conflict::RegenerateFile;
 use domain_types::error::{ApiError, ErrorCode};
 use domain_types::fixtures::{missing_approvals, pull_request, robot, robot_of, stack_commit, stack_robot};
 use domain_types::landing::{
-  ApprovalsSkip, Confirmation, FactWait, Land, LandDecision, LandFact, LandingFix, LandingRefusal, NeedState, PlannedEffect, ProfileChoice, StartRoute, Subject,
+  AlwaysFor, ApprovalsSkip, Confirmation, FactWait, Land, LandDecision, LandFact, LandingFix, LandingRefusal, NeedState, PlannedEffect, ProfileChoice, StartRoute, Subject,
 };
 use domain_types::landing_route::{LandingRoute, RouteGate};
 use domain_types::patronus::{
@@ -1632,7 +1632,8 @@ fn a_safe_push_that_lands_a_marked_branch_moves_the_head_of_its_review_to_what_i
 }
 
 /// Safe Push When Approved: while the approvals are missing or Patronus can't judge them, the start pushes, opens the
-/// pull request (or takes the open one) and marks it instead of a robot; approved, it starts now; a Dry Run ignores it
+/// pull request (or takes the open one) and marks it instead of a robot; approved, it starts now; a Dry Run ignores it.
+/// The opt-in names the missing groups the user didn't name for "Always for"
 #[test]
 fn a_safe_push_when_approved_marks_the_pull_request_until_patronus_says_approved() {
   let when = |scope| Land {
@@ -1655,10 +1656,39 @@ fn a_safe_push_when_approved_marks_the_pull_request_until_patronus_says_approved
       PlannedEffect::CreatePullRequest { base: None },
       PlannedEffect::ArmPullRequest {
         number: None,
-        scope: ArmScope::Own
+        scope: ArmScope::Own,
+        always_for: None,
       },
     ]
   );
+  // the opt-in of another team's approval: "Always for" names the missing groups the user didn't name, after theirs
+  let always = |world: &World| match world.decide(&when(ArmScope::Any)).effects.last() {
+    Some(PlannedEffect::ArmPullRequest { always_for, .. }) => always_for.clone(),
+    other => panic!("no mark: {other:?}"),
+  };
+  assert_eq!(
+    always(&missing),
+    Some(AlwaysFor {
+      groups: vec!["Air".to_string()],
+      value: "Air".to_string()
+    })
+  );
+  let ijpl = World {
+    auto_groups: vec!["IJPL".to_string()],
+    ..missing.clone()
+  };
+  assert_eq!(
+    always(&ijpl),
+    Some(AlwaysFor {
+      groups: vec!["Air".to_string()],
+      value: "IJPL, Air".to_string()
+    })
+  );
+  let named = World {
+    auto_groups: vec!["air".to_string()],
+    ..missing.clone()
+  };
+  assert_eq!(always(&named), None, "named already, in any case");
   // the open pull request is taken and marked
   let open = World {
     pull_requests: listed(&[("login", pull_request("login", 7))]),
@@ -1680,7 +1710,8 @@ fn a_safe_push_when_approved_marks_the_pull_request_until_patronus_says_approved
       Some(7),
       vec![PlannedEffect::ArmPullRequest {
         number: Some(7),
-        scope: ArmScope::Any
+        scope: ArmScope::Any,
+        always_for: None,
       }]
     )
   );
@@ -1735,7 +1766,8 @@ fn a_safe_push_marks_the_pull_request_by_itself_for_the_groups_the_user_named() 
     arms.effects.last(),
     Some(&PlannedEffect::ArmPullRequest {
       number: None,
-      scope: ArmScope::Own
+      scope: ArmScope::Own,
+      always_for: None,
     })
   );
   assert_eq!(codes(&arms), Vec::<String>::new());

@@ -1,11 +1,11 @@
 import { runAppCommand } from "@/lib/app-commands"
-import { describeError, logWarning } from "@/lib/errors"
+import { describeError, logError, logWarning } from "@/lib/errors"
 import type { WriteFailure } from "@/lib/field-writes"
 import type { SettingsTarget } from "@/lib/settings-window"
 
 /*
- * The fields of Settings that hold valid typing save it before the window closes (⌘W, the close button, Escape outside
- * the field): one listener of the window (`SettingsPage`) waits for every save a field registered here, since a second
+ * The fields of Settings that hold valid typing save it before the window closes (⌘W, the close button, Escape, also in
+ * the field), and as the window loses the focus (`saveAllOnLeave`): one listener of the window (`SettingsPage`) waits for every save a field registered here, since a second
  * listener would close the window as soon as the first one answered. Each save sends its value at once, beside a write
  * of the field that still runs (`FieldWrites`, `now`). The close waits at most `CLOSE_SAVE_LIMIT_MS`: a write the backend
  * never answers keeps no window open. The main window, which outlives the window, tells a save that failed by the title
@@ -86,6 +86,16 @@ export function saveAllBeforeClose(): Promise<void> {
     }, CLOSE_SAVE_LIMIT_MS)
   })
   return Promise.race([saved, limit]).finally(() => clearTimeout(timer))
+}
+
+/**
+ * Every registered save, as the window loses the focus (the user went back to the main window, Settings still open): the
+ * window stays, so a write that fails says it in the window itself (`writeRepositoryConfig`, `notifyError`)
+ */
+export function saveAllOnLeave(): void {
+  for (const entry of saves) {
+    entry.save().catch((error: unknown) => logError("Cannot save the settings as the window loses the focus", error))
+  }
 }
 
 /** The main window tells a save the close did not finish */

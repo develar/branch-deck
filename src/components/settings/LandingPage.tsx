@@ -1,3 +1,5 @@
+import { useEffect, useState } from "react"
+import { PlusIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { CompanionsSetting } from "@/components/settings/CompanionsSetting"
 import { ConfigChoices, ConfigTextField, ScopedConfigSections } from "@/components/settings/ConfigControls"
@@ -6,7 +8,9 @@ import { SettingsSection } from "@/components/settings/SettingRow"
 import { useConfigDraft } from "@/hooks/useConfigDraft"
 import type { ScopedConfig } from "@/hooks/useScopedConfig"
 import { useSettingsScope } from "@/hooks/useSettingsScope"
+import { useWindowFocus } from "@/hooks/useWindowFocus"
 import type { ConfigSetting, LandingDefault, LandingSetting, RepositoryConfig } from "@/lib/bindings"
+import { commands } from "@/lib/bindings"
 import {
   DEFAULT_PUSH_SIZE_LIMIT,
   LANDING_ROUTES,
@@ -189,16 +193,20 @@ function PushSizeLimitRow({ config, scoped }: { config: RepositoryConfig | null;
 /**
  * "Start by itself once approved by" (`branchdeck.autoSafePushGroups`, openspec/specs/branch/patronus/spec.md#safe-push-when-approved):
  * the code-owner groups whose approval starts a Safe Push by itself, comma-separated as Patronus names them; empty, the
- * default, starts nothing by itself. A write syncs nothing: the next step reads it with the next sync
+ * default, starts nothing by itself, which the field says by no example of a group. Under it the groups Patronus names
+ * for the branches of the repository that the field doesn't name yet (`useReviewGroups`), each a button that adds it
+ * and saves at once. A write syncs the main window: the next step reads it with the route into master
  */
 function AutoSafePushGroupsRow({ config, scoped }: { config: RepositoryConfig | null; scoped: ScopedConfig }) {
   const setting = config?.autoSafePushGroups ?? null
-  const { scope, every, draft } = useEveryRepositoryText(setting, scoped, "autoSafePushGroups", () => null)
+  const { scope, path, every, draft } = useEveryRepositoryText(setting, scoped, "autoSafePushGroups", () => null)
+  const named = draft.value.trim()
+  const offered = useReviewGroups(path, named)
   return (
     <ScopedConfigRow<string | null>
       configKey="autoSafePushGroups"
       label="Start by itself once approved by"
-      description="Code-owner groups, comma-separated, such as Air Plugin; another team's approval stays your call"
+      description="Code-owner groups as Patronus names them, comma-separated, such as Air Plugin; another team's approval stays your call"
       setting={setting}
       words={{ valueText: value => value ?? "Nobody: every Safe Push waits for you" }}
       busy={scoped.writing}
@@ -208,15 +216,67 @@ function AutoSafePushGroupsRow({ config, scoped }: { config: RepositoryConfig | 
         <ConfigTextField
           draft={draft}
           label="Start by itself once approved by"
-          placeholder={scope === "all" ? "Air Plugin" : (every ?? "Air Plugin")}
+          placeholder={scope === "all" ? NOBODY : (every ?? NOBODY)}
           disabled={fieldDisabled}
           focusKey="autoSafePushGroups"
           className="w-64"
         />
       )}
+      below={({ disabled }) =>
+        offered.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground" data-testid="setting-autoSafePushGroups-offers">
+            <span>Patronus names for your branches:</span>
+            {offered.map(group => (
+              <Button
+                key={group}
+                variant="outline"
+                size="xs"
+                disabled={disabled}
+                aria-label={`Add ${group}`}
+                onClick={() => draft.apply(named === "" ? group : `${named}, ${group}`)}
+              >
+                <PlusIcon data-icon="inline-start" />
+                {group}
+              </Button>
+            ))}
+          </div>
+        )
+      }
     />
   )
 }
+
+/** The field of the groups without a value: nobody's approval starts a Safe Push by itself */
+const NOBODY = "Nobody"
+
+/**
+ * The groups Patronus names for the branches of the open sessions of the repository at `path` that `named` (the line of
+ * the field) doesn't name, as Rust answers them (`get_review_groups`): asked again with each change of the line and as
+ * the window gets the focus, since the main window may have learned more meanwhile; none without a repository
+ */
+function useReviewGroups(path: string, named: string): readonly string[] {
+  const [read, setRead] = useState<{ key: string; groups: readonly string[] } | null>(null)
+  const [askCount, setAskCount] = useState(0)
+  useWindowFocus(() => setAskCount(count => count + 1))
+  const key = `${path}\n${named}`
+  useEffect(() => {
+    if (path === "") {
+      return
+    }
+    let current = true
+    void commands.getReviewGroups({ repositoryPath: path, named }).then(result => {
+      if (current) {
+        setRead({ key: `${path}\n${named}`, groups: result.status === "ok" ? result.data : [] })
+      }
+    })
+    return () => {
+      current = false
+    }
+  }, [path, named, askCount])
+  return read !== null && read.key === key ? read.groups : NO_GROUPS
+}
+
+const NO_GROUPS: readonly string[] = []
 
 /**
  * The draft of a text of every repository that one may override (`setting` of `key` on Settings → Landing): on All
@@ -239,5 +299,5 @@ function useEveryRepositoryText(
     write: value => scoped.write({ key, value }),
     notSaved: scoped.notSaved(key, "landing"),
   })
-  return { scope, every, draft }
+  return { scope, path, every, draft }
 }

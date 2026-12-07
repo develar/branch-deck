@@ -29,6 +29,12 @@ export const commands = {
 	diskUsage: (params: DiskUsageParams, events: Channel<DiskUsageEvent>) => typedError<null, ApiError>("disk_usage", __TAURI_INVOKE("disk_usage", { params, events })),
 	/**  The `branchdeck.*` settings of the repository with their scopes, and the detected GitHub repository */
 	getRepositoryConfig: (params: GetRepositoryConfigParams) => typedError<RepositoryConfig, ApiError>("get_repository_config", __TAURI_INVOKE("get_repository_config", { params })),
+	/**
+	 *  The code-owner groups Patronus names for the user's branches in the open sessions of the repository, sorted, but
+	 *  those the field names: Settings → Landing offers them for `branchdeck.autoSafePushGroups`; none while no session
+	 *  of it is open
+	 */
+	getReviewGroups: (params: GetReviewGroupsParams) => typedError<string[], ApiError>("get_review_groups", __TAURI_INVOKE("get_review_groups", { params })),
 	/**  Get uncommitted changes with only file metadata (no content or diffs) */
 	getUncommittedChanges: (params: GetUncommittedChangesParams) => typedError<UncommittedChangesResult, ApiError>("get_uncommitted_changes", __TAURI_INVOKE("get_uncommitted_changes", { params })),
 	/**  The changed files of a commit with their line counts, from the object cache or one `diff-tree` */
@@ -779,6 +785,17 @@ export type AirIde = {
 	build: string,
 	/**  The launch directory of the IDE that holds the directory (its host): the directory or one of its parents */
 	project: string,
+};
+
+/**
+ *  "Always for" of a mark the user opted in for (`PlannedEffect::ArmPullRequest`): the groups it adds to those whose
+ *  approval starts a Safe Push by itself (`branchdeck.autoSafePushGroups`), and the line the setting then holds
+ */
+export type AlwaysFor = {
+	/**  The missing groups the user didn't name, as Patronus names them */
+	groups: string[],
+	/**  The groups the user named, then these, comma-separated: the value to write */
+	value: string,
 };
 
 /**  Result type for amend command that can be properly serialized by Tauri */
@@ -4121,6 +4138,12 @@ export type GetRepositoryConfigParams = {
 	repositoryPath: string,
 };
 
+export type GetReviewGroupsParams = {
+	repositoryPath: string,
+	/**  The groups the field names now, comma-separated as `branchdeck.autoSafePushGroups` holds them: left out */
+	named: string,
+};
+
 export type GetReviewParams = {
 	repositoryPath: string,
 	/**  As the sync detected it, e.g. `origin/master` */
@@ -6956,7 +6979,12 @@ export type PlannedEffect =
  *  The pull request of the subject (`number`, else the one `CreatePullRequest` opened) is marked Safe Push When
  *  Approved with `scope` (`Land::when_approved`): the mark of its body (`domain_policy::armed::with_arm`)
  */
-{ kind: "armPullRequest"; number?: number | null; scope: ArmScope } | 
+{ kind: "armPullRequest"; number?: number | null; scope: ArmScope; 
+/**
+ *  Of an opt-in mark (`ArmScope::Any`): the missing groups the user didn't name, which "Always for" of its toast
+ *  names, so the next Safe Push of their changes marks by itself; `None` when the user named every one
+ */
+alwaysFor?: AlwaysFor | null } | 
 /**  The mark Safe Push When Approved leaves the body of the open pull request `number` (`Intent::DisarmPullRequest`) */
 { kind: "disarmPullRequest"; number: number } | 
 /**

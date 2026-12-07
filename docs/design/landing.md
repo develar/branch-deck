@@ -293,9 +293,15 @@ Approved takes the wait off ([Patronus](../../openspec/specs/branch/patronus/spe
 - **One press.** Where every group whose approval Patronus names missing is one the user named
   (`branchdeck.autoSafePushGroups`, Settings → Landing), Safe Push pushes, opens the pull request (or takes the open
   one) and marks it instead of a start (`domain_policy::land::decide`, row 7″); the row waits (row 10″). Another
-  team's approval stays the user's call: rows 7 to 10, and "⋯ › Patronus › Safe Push When Approved" marks it anyway.
+  team's approval stays the user's call: rows 7 to 10, and "⋯ › Patronus › Safe Push When Approved" marks it anyway;
+  its toast offers "Always for <group>" (`domain_policy::armed::always_for`), which names the groups it waits for.
+  Settings → Landing offers the groups Patronus names for the branches of the open sessions
+  (`Sessions::review_groups`), each a click.
   - *Rationale:* the groups are the user's word, never detected: the pre-check of Patronus names the groups but not
-    the GitHub logins of their members, and Branch Deck doesn't know the user's Space name.
+    the GitHub logins of their members, and Branch Deck doesn't know the user's Space name. So the app offers the words
+    where the user meets them (the toast of the opt-in, the groups Patronus named), and the user picks them: a group
+    typed by hand failed silently (2026-12-07: typing taken back by Escape, the key the footer names, left the field
+    empty).
 - **The mark is in the pull request.** Its body starts with a line the reviewers read and an HTML comment with the
   scope (`domain_policy::armed`): `brd`, another clone and the app after a restart read it from the listing; Cancel
   takes it out.

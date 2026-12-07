@@ -1,5 +1,6 @@
 // @spec openspec/specs/branch/patronus/spec.md
 // @spec openspec/specs/repository/landing-overview/spec.md
+// @spec openspec/specs/repository/settings/spec.md
 import type { Page } from "@playwright/test"
 import type { PatronusReviewRequirement, PullRequest } from "../../../src/lib/bindings"
 import { test, expect } from "../fixtures/test-fixtures"
@@ -9,6 +10,7 @@ import { availablePullRequests, gitHubRequests, pullRequest, reviewer } from "..
 import { landingRow, openLandingOverview } from "../helpers/review-status-helpers"
 import { slotSafePush } from "../helpers/safe-push-helpers"
 import { openSubmenu } from "../helpers/selection-helpers"
+import { openSettingsWindow, recordWrites } from "../helpers/settings-helpers"
 import { moveClockUntil, pushedRemote } from "../helpers/sync-helpers"
 import type { TestRepositoryBuilder } from "../helpers/test-repository"
 import { waitForStepFacts } from "../helpers/wait-helpers"
@@ -52,6 +54,16 @@ async function setup(
   return repo
 }
 
+/**
+ * Presses the Safe Push of the row of `BRANCH`, which opens its pull request marked instead of a start: once its toast
+ * says so, the marks of the pull requests opened
+ */
+async function pressSafePushAndReadMarks(page: Page, repo: TestRepositoryBuilder): Promise<Array<string | null>> {
+  await slotSafePush(page, BRANCH).click()
+  await expect(page.locator("[data-slot=toast]", { hasText: "Safe Push When Approved" })).toBeVisible()
+  return (await gitHubRequests(repo, "POST", "pulls")).map(it => markOf((it as { body?: unknown }).body))
+}
+
 test.describe("Safe Push When Approved", () => {
   test("should open the pull request marked for the group the user named, wait for a new approval, and start from its comment", async ({
     page,
@@ -62,10 +74,8 @@ test.describe("Safe Push When Approved", () => {
     const row = findBranchRow(page, BRANCH)
     // row 7″: the Safe Push itself, which says it opens the pull request and starts once the group approves
     await expect(slotSafePush(page, BRANCH)).toBeEnabled()
-    await slotSafePush(page, BRANCH).click()
     // the pull request opened with the mark, and nothing started yet
-    await expect(page.locator("[data-slot=toast]", { hasText: "Safe Push When Approved" })).toBeVisible()
-    expect((await gitHubRequests(repo, "POST", "pulls")).map(it => markOf((it as { body?: unknown }).body))).toEqual(["own"])
+    expect(await pressSafePushAndReadMarks(page, repo)).toEqual(["own"])
     expect(await gitHubRequests(repo, "POST", "issues", 1079, "comments")).toEqual([])
     // row 10″: the wait for a new approval of its head
     await expect(getRowWait(row)).toHaveText("Starts once IJPL Code Platform approves")
@@ -108,17 +118,58 @@ test.describe("Safe Push When Approved", () => {
     }
   })
 
-  test("should leave another team's approval to the user, and arm it from Patronus › Safe Push When Approved", async ({ page, setupRepo, syncAndWaitForBranches }) => {
-    const repo = await setup(page, setupRepo, syncAndWaitForBranches, { groups: "Air Plugin" })
+  test("should leave another team's approval to the user, arm it from Patronus › Safe Push When Approved, and name the group by Always for of its toast", async ({
+    page,
+    setupRepo,
+    syncAndWaitForBranches,
+  }) => {
+    const repo = await setup(page, setupRepo, syncAndWaitForBranches, { groups: "Air Plugin", also: ["feature-auth"] })
     const row = findBranchRow(page, BRANCH)
-    // row 7: the pull request to create, the Safe Push disabled
+    // row 7: the pull request to create, the Safe Push disabled; the other branch of the group too
     await expect(row.getByTestId("next-step-slot")).toHaveAttribute("data-step", "createPullRequest")
+    await expect(findBranchRow(page, "feature-auth").getByTestId("next-step-slot")).toHaveAttribute("data-step", "createPullRequest")
     await row.click({ button: "right" })
     await openSubmenu(page, "Patronus")
     await page.getByRole("menuitem", { name: "Safe Push When Approved" }).click()
-    await expect(page.locator("[data-slot=toast]", { hasText: "Safe Push When Approved" })).toBeVisible()
+    const toast = page.locator("[data-slot=toast]", { hasText: "Safe Push When Approved" })
+    await expect(toast).toBeVisible()
     expect((await gitHubRequests(repo, "POST", "pulls")).map(it => markOf((it as { body?: unknown }).body))).toEqual(["any"])
     await expect(getRowWait(row)).toHaveText("Starts once IJPL Code Platform approves")
+
+    // Always for names the group after the user's: the next Safe Push of its changes marks by itself, the other row too
+    const writes = recordWrites(page)
+    await toast.getByRole("button", { name: "Always for IJPL Code Platform" }).click()
+    await expect(page.locator("[data-slot=toast]", { hasText: "IJPL Code Platform starts Safe Push by itself" })).toBeVisible()
+    expect(writes).toEqual([{ repositoryPath: repo.path, change: { key: "autoSafePushGroups", value: "Air Plugin, IJPL Code Platform" }, scope: "local" }])
+    await expect(findBranchRow(page, "feature-auth").getByTestId("next-step-slot")).toHaveAttribute("data-step", "safePush")
+    await expect(slotSafePush(page, "feature-auth")).toBeEnabled()
+  })
+
+  test("should offer the groups Patronus names for the branches in Settings, whose click names one, after which Safe Push opens the pull request marked without a form", async ({
+    page,
+    setupRepo,
+    syncAndWaitForBranches,
+  }) => {
+    const repo = await setup(page, setupRepo, syncAndWaitForBranches, {})
+    const row = findBranchRow(page, BRANCH)
+    await expect(row.getByTestId("next-step-slot")).toHaveAttribute("data-step", "createPullRequest")
+    const window = await openSettingsWindow(page, { page: "landing", scope: "repository" })
+    const field = window.getByRole("textbox", { name: "Start by itself once approved by" })
+    await expect(field).toBeEnabled()
+    // empty, it names no group as an example: nobody's approval starts a Safe Push by itself
+    await expect(field).toHaveValue("")
+    await expect(field).toHaveAttribute("placeholder", "Nobody")
+    const writes = recordWrites(window)
+    const offers = window.getByTestId("setting-autoSafePushGroups-offers")
+    await offers.getByRole("button", { name: "Add IJPL Code Platform" }).click()
+    await expect(field).toHaveValue("IJPL Code Platform")
+    expect(writes).toEqual([{ repositoryPath: repo.path, change: { key: "autoSafePushGroups", value: "IJPL Code Platform" }, scope: "local" }])
+    // named now: no more offer of it
+    await expect(offers).toHaveCount(0)
+
+    // row 7″: one click opens the pull request marked, no form
+    await expect(row.getByTestId("next-step-slot")).toHaveAttribute("data-step", "safePush")
+    expect(await pressSafePushAndReadMarks(page, repo)).toEqual(["own"])
   })
 
   test("should cancel Safe Push When Approved from the menu: the row waits for no approval any more", async ({ page, setupRepo, syncAndWaitForBranches }) => {

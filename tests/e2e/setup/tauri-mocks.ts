@@ -421,6 +421,11 @@ export const tauriMockScript = (pageCommands: PageCommand[]) => {
         break
     }
     ;((window as any).__e2eWindowCalls ??= []).push(action)
+    // as Tauri closes a window: `close` asks first (`tauri://close-requested`), and a page that listens closes it
+    // (`destroy`) once its handler answered (Settings saves its fields first)
+    if (action === "close") {
+      ;(window as any).__e2eEmitTauriEvent("tauri://close-requested", null)
+    }
     return null
   }
 

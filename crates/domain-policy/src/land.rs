@@ -675,6 +675,7 @@ fn decide_robot(facts: &LandFacts<'_>, land: &Land, gate: Option<&RouteGate>) ->
       decision.effects.push(PlannedEffect::ArmPullRequest {
         number: decision.pull_request,
         scope,
+        always_for: armed::always_for(scope, missing_now(facts).as_deref(), facts.auto_groups),
       });
     }
   } else {
@@ -689,6 +690,16 @@ fn decide_robot(facts: &LandFacts<'_>, land: &Land, gate: Option<&RouteGate>) ->
   decision
 }
 
+/// The groups whose approval is missing now as Patronus names them: of a `missing` answer its groups, else those its
+/// requirement names short of approval (`armed::missing_groups`); `None` while it names none
+fn missing_now(facts: &LandFacts<'_>) -> Option<Vec<String>> {
+  let answer = facts.readiness.and_then(|fact| fact.value.as_ref())?;
+  match &answer.readiness {
+    ReviewReadiness::Missing { groups, .. } => Some(groups.iter().map(|group| group.name.clone()).collect()),
+    _ => armed::missing_groups(answer.requirement.as_ref()),
+  }
+}
+
 /// The press of Safe Push marks the pull request of its subject by itself (`ArmScope::Own`, row 7″): every group whose
 /// approval Patronus names missing is one the user named, its open pull request is not marked already (a press then
 /// starts now) and has no approval of its head since the last Safe Push of the subject (it starts now, Patronus
@@ -697,12 +708,7 @@ fn arms_by_default_now(facts: &LandFacts<'_>, land: &Land) -> Option<ArmScope> {
   if land.by_approval || land.without_approvals || land.create_pull_request || land.request_review.is_some() {
     return None;
   }
-  let requirement = facts.readiness.and_then(|fact| fact.value.as_ref()).and_then(|answer| answer.requirement.as_ref());
-  let missing = match facts.readiness.and_then(|fact| fact.value.as_ref()).map(|answer| &answer.readiness) {
-    Some(ReviewReadiness::Missing { groups, .. }) => Some(groups.iter().map(|group| group.name.clone()).collect()),
-    _ => armed::missing_groups(requirement),
-  };
-  if !armed::arms_by_default(missing.as_deref(), facts.auto_groups) {
+  if !armed::arms_by_default(missing_now(facts).as_deref(), facts.auto_groups) {
     return None;
   }
   let (name, robots): (&str, Vec<&PatronusRobot>) = match &facts.subject {

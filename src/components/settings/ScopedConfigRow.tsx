@@ -14,7 +14,8 @@ import { CONFIG_KEYS, describeScopedSource, everyRepositoryValue, overriddenReas
  * its control on the right with the value of the tab shown (`useSettingsScope`): the value of every repository, or the
  * one that holds in the repository. Under it at most one line of where the value comes from (`describeScopedSource`):
  * the repository's own value with Reset and a bar beside the row, the value it overrides with Open <repository>, why the
- * worktree config or the command line keep it; then an invalid value and typing the backend would refuse. The git key
+ * worktree config or the command line keep it; then an invalid value and typing the backend would refuse. What the row
+ * offers to put into the value (`below`) comes right under its control. The git key
  * is a copy button beside the label. `setting` is null until the settings answer
  */
 export function ScopedConfigRow<T>({
@@ -29,6 +30,7 @@ export function ScopedConfigRow<T>({
   error = null,
   notApplied = null,
   focusKey,
+  below = null,
 }: {
   configKey: RepositoryConfigKey
   label: string
@@ -48,6 +50,8 @@ export function ScopedConfigRow<T>({
   notApplied?: ReactNode
   /** The `data-settings-focus` of the row, for a control that is not a field of its own */
   focusKey?: string
+  /** What the row offers under its control (the groups of Safe Push When Approved), with whether it can change the value */
+  below?: ((props: { disabled: boolean }) => ReactNode) | null
 }) {
   const { scope, setScope, name } = useSettingsScope()
   const labelId = useId()
@@ -80,6 +84,7 @@ export function ScopedConfigRow<T>({
           {control({ value: shownValue, disabled: setting === null || busy || locked, fieldDisabled: setting === null || locked, labelId })}
         </div>
       </div>
+      {below?.({ disabled: setting === null || busy || locked })}
       {line !== null && (
         <p
           className={cn("flex min-h-6 flex-wrap items-center gap-x-1 text-xs", line.kind === "locked" ? "text-warning" : "text-muted-foreground")}

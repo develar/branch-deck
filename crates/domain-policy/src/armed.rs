@@ -9,14 +9,14 @@
 //!   it out.
 //! - Whose approvals start it by itself is the user's word (`branchdeck.autoSafePushGroups`): the step of a subject
 //!   whose every missing group is one of them arms (`arms_by_default`, row 7″); another team's approval is the user's
-//!   call, the opt-in of "⋯" arms it anyway (`ArmScope::Any`). A mark of the user's groups holds once the change needs
-//!   another group (`scope_holds`).
+//!   call, the opt-in of "⋯" arms it anyway (`ArmScope::Any`), and its toast offers to name the groups it waits for
+//!   (`always_for`). A mark of the user's groups holds once the change needs another group (`scope_holds`).
 //! - The start is due once the pull request has an approval of its head newer than the last Safe Push of the subject
 //!   (`approval_is_new`), and fires only when its plan asks nothing of the user (`fire`): no wait, no refusal, no push
 //!   (new commits the approval didn't see wait for the user's push), no confirmation but those an armed start accepts.
 //!   A robot that fails for approvals Patronus doesn't count leaves the mark: the next new approval starts it again.
 
-use domain_types::landing::{Confirmation, FactWait, LandDecision, PlannedEffect};
+use domain_types::landing::{AlwaysFor, Confirmation, FactWait, LandDecision, PlannedEffect};
 use domain_types::operation::Plan;
 use domain_types::patronus::{PatronusPushMode, PatronusReviewRequirement, PatronusRobot};
 use domain_types::pull_request::{ARM_LINE, ARM_MARK, ArmScope, PullRequest};
@@ -67,6 +67,13 @@ fn named(group: &str, named: &[String]) -> bool {
   named.iter().any(|name| name.trim().eq_ignore_ascii_case(group.trim()))
 }
 
+/// Of `groups`, those the user didn't name (`auto_groups`, in any case), in their order: what Settings offers to add to
+/// `branchdeck.autoSafePushGroups`
+#[must_use]
+pub fn not_named(groups: Vec<String>, auto_groups: &[String]) -> Vec<String> {
+  groups.into_iter().filter(|group| !named(group, auto_groups)).collect()
+}
+
 /// Safe Push arms by itself (row 7″): every group whose approval is missing (`missing_groups`) is one the user named;
 /// none named, or none missing, arms nothing
 #[must_use]
@@ -82,6 +89,27 @@ pub fn scope_holds(scope: ArmScope, missing: Option<&[String]>, auto_groups: &[S
     (ArmScope::Own, Some(missing)) => missing.iter().filter(|group| !named(group, auto_groups)).cloned().collect(),
     _ => Vec::new(),
   }
+}
+
+/// "Always for" of a mark of `scope`: of an opt-in (`ArmScope::Any`), the missing groups the user didn't name and the
+/// line `branchdeck.autoSafePushGroups` holds with them after those the user named; `None` of a mark of the user's
+/// groups, and while Patronus names no missing group the user didn't name
+#[must_use]
+pub fn always_for(scope: ArmScope, missing: Option<&[String]>, auto_groups: &[String]) -> Option<AlwaysFor> {
+  if scope != ArmScope::Any {
+    return None;
+  }
+  let groups: Vec<String> = missing?.iter().filter(|group| !named(group, auto_groups)).cloned().collect();
+  if groups.is_empty() {
+    return None;
+  }
+  let value = auto_groups
+    .iter()
+    .map(|group| group.trim())
+    .chain(groups.iter().map(String::as_str))
+    .collect::<Vec<_>>()
+    .join(", ");
+  Some(AlwaysFor { groups, value })
 }
 
 /// When the last Safe Push of the subject started, of `robots`, the robots of the subject: a Dry Run lands nothing

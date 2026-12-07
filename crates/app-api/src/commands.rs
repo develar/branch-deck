@@ -34,6 +34,11 @@ macro_rules! for_each_command {
       /// The `branchdeck.*` settings of the repository with their scopes, and the detected GitHub repository
       read json get_repository_config(params: $crate::reads::repository::GetRepositoryConfigParams) -> sync_core::repository_config::RepositoryConfig = $crate::reads::repository::get_repository_config;
 
+      /// The code-owner groups Patronus names for the user's branches in the open sessions of the repository, sorted, but
+      /// those the field names: Settings → Landing offers them for `branchdeck.autoSafePushGroups`; none while no session
+      /// of it is open
+      read json get_review_groups(params: $crate::reads::repository::GetReviewGroupsParams) -> Vec<String> = $crate::reads::repository::get_review_groups;
+
       /// Get uncommitted changes with only file metadata (no content or diffs)
       read json get_uncommitted_changes(params: sync_core::uncommitted_changes::GetUncommittedChangesParams) -> sync_core::uncommitted_changes::UncommittedChangesResult = $crate::reads::commits::get_uncommitted_changes;
 

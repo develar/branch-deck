@@ -8,6 +8,7 @@ use domain_types::landing_route::{AGENT_PULL_REQUEST_OFF_UNDER_PUSH, LandingSett
 use pretty_assertions::assert_eq;
 use sync_utils::git_bool::parse_git_bool;
 use test_utils::git_test_utils::{TestRepo, append_config};
+use test_utils::hermetic_git::HermeticGit;
 use test_utils::process_budget::{counting, processes};
 
 fn entry(scope: ConfigScope, key: &str, value: Option<&str>) -> ConfigEntry {
@@ -317,6 +318,8 @@ fn the_push_size_limit_is_a_size_or_off_as_written() {
 /// config snapshot of an operation reads the groups back
 #[test]
 fn the_groups_whose_approval_starts_a_safe_push_are_one_line_and_the_snapshot_reads_them() {
+  // an unset local value falls back to the global one: the machine's groups may not reach it
+  let _hermetic = HermeticGit::new();
   let test_repo = TestRepo::new();
   let (git, path) = (test_repo.git_executor(), test_repo.path_str());
   let config = set_repository_config(git, path, &RepositoryConfigChange::AutoSafePushGroups(Some(" Air Plugin ,, Air Release ".to_string()))).unwrap();

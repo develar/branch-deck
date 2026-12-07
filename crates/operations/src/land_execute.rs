@@ -1001,7 +1001,7 @@ impl<'a> Run<'a> {
           PlannedEffect::PushReview { branch, tip } => self.push_review(branch, tip).await,
           PlannedEffect::CreateShownReview { branch, reviewers, .. } => self.create_shown_review(branch, reviewers).await,
           PlannedEffect::RecordShown { number, reviewers, landed, .. } => self.record_shown(*number, reviewers, landed).await,
-          PlannedEffect::ArmPullRequest { number, scope } => self.arm(*number, *scope).await,
+          PlannedEffect::ArmPullRequest { number, scope, .. } => self.arm(*number, *scope).await,
           // a close, a review, the state of an issue and a forget are operations of their own, never a step of a start
           PlannedEffect::ClosePullRequest { .. }
           | PlannedEffect::DisableAutoMerge { .. }
@@ -1720,7 +1720,7 @@ impl Run<'_> {
     };
     // the mark of Safe Push When Approved goes into the text it opens with (`ArmPullRequest` of no number)
     let mark = self.planned.plan.effects.iter().find_map(|effect| match effect {
-      PlannedEffect::ArmPullRequest { number: None, scope } => Some(*scope),
+      PlannedEffect::ArmPullRequest { number: None, scope, .. } => Some(*scope),
       _ => None,
     });
     let text = match mark {

@@ -12,14 +12,17 @@ export interface ConfigDraft {
   readonly onChange: (value: string) => void
   readonly onBlur: () => void
   readonly onKeyDown: (event: KeyboardEvent<HTMLInputElement>) => void
+  /** Puts `typing` into the field and saves it at once, as Enter does (a group of Safe Push When Approved clicked) */
+  readonly apply: (typing: string) => void
   /** What is wrong with the typing, said under the field: nothing was written yet, so no "Cannot …" */
   readonly error: string | null
 }
 
 /**
  * The typing of a text field of the git config (the branch prefix and the GitHub repository of a repository, the push
- * size limit): saved on Enter, when the field is left and when the window closes (`saveBeforeClose`, at once beside a
- * write that runs), never on a key; Escape takes it back. `shown` is the value the field shows without typing;
+ * size limit): saved on Enter, when the field is left, when the window loses the focus (`saveOnLeave`) and when it
+ * closes (`saveBeforeClose`, at once beside a write that runs; Escape closes it), never on a key. `shown` is the value
+ * the field shows without typing;
  * `normalize` makes the typing what the backend takes, `invalidReason` refuses it in place as the backend would; `write`
  * gets the value, null for empty; `notSaved` is what the main window says when the close cannot finish the save. The
  * typing is written only for the repository it began in (`path`, empty for the global config alone): a switch of the
@@ -51,21 +54,22 @@ export function useConfigDraft({
     }
   }, [draft, writes])
 
-  const save = (now: boolean): Promise<WriteFailure | null> => {
+  const saveValue = (value: string | null, now: boolean): Promise<WriteFailure | null> => {
     // another repository was selected meanwhile: its page replaces this one, nothing is written
-    if (typed === null || error !== null || (getSelectedProject()?.path ?? "") !== path) {
+    if (value === null || (value !== "" && invalidReason(value) !== null) || (getSelectedProject()?.path ?? "") !== path) {
       return Promise.resolve(null)
     }
     // whether there is anything to write is the writes' to say: while one runs, the field shows the value before it
     return writes.save(
-      typed,
+      value,
       shown,
-      () => write(typed === "" ? null : typed),
+      () => write(value === "" ? null : value),
       // an edit typed while the write ran stays, and is written after it
-      value => setDraft(current => (current !== null && normalize(current) === value ? null : current)),
+      written => setDraft(current => (current !== null && normalize(current) === written ? null : current)),
       now,
     )
   }
+  const save = (now: boolean): Promise<WriteFailure | null> => saveValue(typed, now)
 
   // a window closed while the field holds valid typing saves it first, at once
   const saveOnClose = useEffectEvent(() => save(true))
@@ -76,7 +80,11 @@ export function useConfigDraft({
     value: draft ?? shown,
     onChange: setDraft,
     onBlur: () => void save(false),
-    onKeyDown: event => onSettingFieldKey(event, () => void save(false), draft === null ? null : () => setDraft(null)),
+    onKeyDown: event => onSettingFieldKey(event, () => void save(false), error !== null),
+    apply: typing => {
+      setDraft(typing)
+      void saveValue(normalize(typing), false)
+    },
     error,
   }
 }

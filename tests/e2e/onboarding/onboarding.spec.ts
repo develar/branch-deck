@@ -145,7 +145,7 @@ test.describe("Onboarding", () => {
     await pressAndExpectSettingsOpened(page, () => toast.getByRole("button", { name: "Open Settings" }).click(), { page: "branches", scope: "all", focus: "branchPrefix" }, 2)
   })
 
-  test("changes the prefix in Settings on Enter or when the field is left, not on every key", async ({ page, setupRepo, testStore }) => {
+  test("changes the prefix in Settings on Enter, when the field is left or on Escape, not on every key", async ({ page, setupRepo, testStore }) => {
     await setupRepo("simple", { prepopulateStore: true })
     const settings = await openSettingsWindow(page, { page: "branches" })
     const field = settings.getByRole("textbox", { name: "Branch prefix", exact: true })
@@ -158,11 +158,12 @@ test.describe("Onboarding", () => {
     await expect(settings.getByTestId("setting-branch-prefix")).toContainText("Branches are named jane/virtual/<name>")
     await field.press("Enter")
     await expect.poll(async () => ((await testStore.get("appSettings")) as { globalUserBranchPrefix?: string } | null)?.globalUserBranchPrefix).toBe("jane")
-    // Escape takes the typing back, the window stays
+    // Escape closes the window, saving the typing first
     await field.fill("john")
     await field.press("Escape")
-    await expect(field).toHaveValue("jane")
-    expect(await windowCalls(settings)).not.toContain("close")
+    // the window asks before it closes, the page saves the typing, then the window goes
+    await expect.poll(() => windowCalls(settings)).toContain("destroy")
+    await expect.poll(async () => ((await testStore.get("appSettings")) as { globalUserBranchPrefix?: string } | null)?.globalUserBranchPrefix).toBe("john")
   })
 
   test("names the branches by the repository's own prefix over the app's, and says so in Settings", async ({ page, setupRepo, testStore }) => {

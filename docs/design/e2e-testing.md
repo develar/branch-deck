@@ -481,7 +481,9 @@ Mock implementation:
   with its review. `GET` returns the sessions' `calls` (the subjects of each,
   the recheck) and the `checks` the fake got (the tip, the pull request)
 - **Window**: `plugin:window` answers from `__e2eWindowState` (fullscreen, maximized) and records the actions in
-  `__e2eWindowCalls` (the window menu is a command of the app, recorded by the server: `getWindowMenus`); a test fires `tauri://resize`, `tauri://focus` and `tauri://blur` with
+  `__e2eWindowCalls` (the window menu is a command of the app, recorded by the server: `getWindowMenus`); its `close`
+  asks first, as Tauri's does (`tauri://close-requested`), so a page that listens (Settings, which saves its fields)
+  answers and closes it (`destroy`); a test fires `tauri://resize`, `tauri://focus` and `tauri://blur` with
   `emitTauriEvent`. E2E has no `__BD_TITLE_BAR__`, so the toolbar renders as under a native title bar
   (`{ kind: "native" }`); a test sets one of the platforms' title bars with `useTitleBar` (`TITLE_BARS` in
   `tests/e2e/helpers/title-bar-helpers.ts`: macOS, Windows, GNOME layouts, KDE). The browser says it is Windows, so the

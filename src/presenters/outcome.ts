@@ -8,6 +8,7 @@
 // (`presentPushOutcome`, `describeFollowingUpdate`); a target that moved meanwhile a notice, a refusal of the server
 // its words.
 import type {
+  AlwaysFor,
   ApiError,
   EffectRecord,
   Intent,
@@ -34,8 +35,11 @@ export type LandToast =
   | { readonly kind: "started"; readonly title: string; readonly description: string; readonly robot: PatronusRobot }
   /** Patronus accepted the comment on the pull request and lists no robot of it yet: the toast opens the comment */
   | { readonly kind: "commented"; readonly title: string; readonly description: string; readonly number: number; readonly url: string }
-  /** Safe Push When Approved: the pull request opened (or the open one) is marked, the app starts the Safe Push once approved */
-  | { readonly kind: "armed"; readonly title: string; readonly description: string }
+  /**
+   * Safe Push When Approved: the pull request opened (or the open one) is marked, the app starts the Safe Push once
+   * approved; `alwaysFor` the groups an opt-in waits for that the user didn't name, which "Always for" of the toast names
+   */
+  | { readonly kind: "armed"; readonly title: string; readonly description: string; readonly alwaysFor: AlwaysFor | null }
   /**
    * The robot did not start: an effect failed (`error`), or the facts changed after the push (`again`: "Start Safe
    * Push", a new plan without the push or the cancel it made; `canceled` the robot it canceled, which Open in Patronus
@@ -287,7 +291,12 @@ export function presentLandOutcome(outcome: Pick<Outcome, "effects" | "result">,
   if (armed?.effect.kind === "armPullRequest") {
     const what = armed.effect.number == null ? "Opened the pull request" : `Marked #${armed.effect.number}`
     const description = `${what}: the Safe Push of ${subject} starts by itself once a new approval of its head arrives`
-    return { kind: "armed", title: "Safe Push When Approved", description: withNotes(description, notes, outcome.effects, subject) }
+    return {
+      kind: "armed",
+      title: "Safe Push When Approved",
+      description: withNotes(description, notes, outcome.effects, subject),
+      alwaysFor: armed.effect.alwaysFor ?? null,
+    }
   }
   const start = outcome.effects.find(record => record.effect.kind === "startRobot")
   if (start?.status.kind === "skipped") {
@@ -345,6 +354,19 @@ export function presentLandRefusal(error: ApiError, mode: PatronusPushMode, subj
       }
     default:
       return { kind: "error", title, error }
+  }
+}
+
+/**
+ * "Always for" of the toast of a mark the user opted in for: the button that names `groups` in
+ * `branchdeck.autoSafePushGroups` of the repository, and the toast once it did ("Always for Air Plugin")
+ */
+export function presentAlwaysFor(groups: readonly string[], repository: string): { readonly label: string; readonly title: string; readonly description: string } {
+  const names = joinNames(groups)
+  return {
+    label: `Always for ${names}`,
+    title: `${names} ${groups.length === 1 ? "starts" : "start"} Safe Push by itself`,
+    description: `In ${repository}, a Safe Push that waits only for ${names} marks its pull request and starts once approved (Settings → Landing)`,
   }
 }
 

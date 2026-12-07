@@ -21,7 +21,7 @@ import { SettingsScopeContext } from "@/hooks/useSettingsScope"
 import { useSubWindowData } from "@/hooks/useSubWindowData"
 import { logError } from "@/lib/errors"
 import { repositoryName } from "@/lib/repository-config"
-import { saveAllBeforeClose } from "@/lib/settings-close"
+import { saveAllBeforeClose, saveAllOnLeave } from "@/lib/settings-close"
 import type { SettingsPageId } from "@/lib/settings-pages"
 import { REPOSITORY_PAGES, SETTINGS_PAGES } from "@/lib/settings-pages"
 import { resolveSettingsPage, resolveSettingsScope } from "@/lib/settings-window"
@@ -180,10 +180,15 @@ export function SettingsPage() {
 }
 
 /**
- * Saves the typing of every field before the window closes (⌘W, the close button): one listener, which waits for the
- * saves the fields registered (`saveBeforeClose`)
+ * Saves the typing of every field before the window closes (⌘W, the close button, Escape): one listener, which waits for
+ * the saves the fields registered (`saveBeforeClose`); and as the window loses the focus, since the field keeps it
+ * while the user is in the main window
  */
 function useSaveBeforeClose(): void {
+  useEffect(() => {
+    window.addEventListener("blur", saveAllOnLeave)
+    return () => window.removeEventListener("blur", saveAllOnLeave)
+  }, [])
   useEffect(() => {
     let unlisten: UnlistenFn | null = null
     let cancelled = false

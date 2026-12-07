@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vite-plus/test"
 import type { ApiError, EffectRecord, LandResult, Outcome, PatronusRobot, Plan, UpdateCheck } from "@/lib/bindings"
 import { landingFixOf } from "@/presenters/landing"
-import { describeFollowingUpdate, presentLandOutcome, presentLandRefusal } from "@/presenters/outcome"
+import { describeFollowingUpdate, presentAlwaysFor, presentLandOutcome, presentLandRefusal } from "@/presenters/outcome"
 import { MISSING_STILLS } from "@/test-support/landing-refusal"
 
 /** A Safe Push of auth started now */
@@ -143,6 +143,34 @@ describe("presentLandOutcome", () => {
       ],
     }
     expect(presentLandOutcome(opening, PLAN.intent, "auth")).toMatchObject({ kind: "stopped", description: "The push stays" })
+  })
+})
+
+describe("Safe Push When Approved", () => {
+  /** The outcome of an opt-in mark of the pull request auth opens, with the groups "Always for" names (`alwaysFor`) */
+  function marked(alwaysFor: { groups: string[]; value: string } | null): Outcome {
+    const effects: Plan["effects"] = [
+      { kind: "push", branches: ["auth"], force: false },
+      { kind: "createPullRequest", base: null },
+      { kind: "armPullRequest", scope: "any", ...(alwaysFor !== null && { alwaysFor }) },
+    ]
+    return { ...outcome([]), effects: effects.map(effect => ({ effect, status: DONE })) }
+  }
+
+  it("says the mark it made, and the groups an opt-in waits for that the user didn't name, which Always for names", () => {
+    expect(presentLandOutcome(marked({ groups: ["Air Plugin"], value: "IJPL, Air Plugin" }), PLAN.intent, "auth")).toEqual({
+      kind: "armed",
+      title: "Safe Push When Approved",
+      description: "Opened the pull request: the Safe Push of auth starts by itself once a new approval of its head arrives",
+      alwaysFor: { groups: ["Air Plugin"], value: "IJPL, Air Plugin" },
+    })
+    expect(presentLandOutcome(marked(null), PLAN.intent, "auth")).toMatchObject({ kind: "armed", alwaysFor: null })
+    expect(presentAlwaysFor(["Air Plugin"], "idea-1")).toEqual({
+      label: "Always for Air Plugin",
+      title: "Air Plugin starts Safe Push by itself",
+      description: "In idea-1, a Safe Push that waits only for Air Plugin marks its pull request and starts once approved (Settings → Landing)",
+    })
+    expect(presentAlwaysFor(["Air Plugin", "IJPL"], "idea-1").title).toBe("Air Plugin and IJPL start Safe Push by itself")
   })
 })
 

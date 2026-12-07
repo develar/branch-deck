@@ -16,7 +16,7 @@ use domain_types::session::{Demand, FactState, NewsEvent, PullRequestsView, Robo
 use domain_types::stack::{StackBranchState, StackBranchUpdate};
 use domain_types::{BranchSyncStatus, CommitSyncStatus, SyncEvent};
 use pretty_assertions::assert_eq;
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::time::Duration;
 
 /// The table of `auth` (copies `copy-a2`, `copy-a1`) and `ui` (`copy-u1`), with the whole stack of `auth` built
@@ -583,4 +583,25 @@ fn a_late_answer_of_an_earlier_head_of_a_pull_request_never_becomes_its_readines
   assert_eq!(fact.answer(at(8), answer(&retried, missing())), (false, None));
   assert!(matches!(state_of(&fact, "request:7"), FactState::Stale { .. }));
   assert_eq!(value_tip(&fact), Some("head-2".to_owned()));
+}
+
+/// The groups Settings offers for `branchdeck.autoSafePushGroups` are those the answers of the user's subjects name,
+/// missing or approved, each once; a subject without an answer names none
+#[test]
+fn the_groups_of_the_answers_of_the_users_subjects_are_named_once() {
+  let mut fact = ReadinessFact::default();
+  let (state, demand) = (table(), shows(&["auth", "ui"]));
+  fact.update(&state, &pull_requests(vec![]), Some(&available()), &demand, "user", &shown(&demand));
+  assert_eq!(fact.own_group_names(), BTreeSet::new(), "no answer yet");
+  let auth = subject(&fact, "auth").clone();
+  assert!(fact.answer(at(2), answer(&auth, missing())).0);
+  let ui = subject(&fact, "ui").clone();
+  let approved = ReviewReadiness::Approved {
+    groups: vec![ApprovedReviewGroup {
+      name: "Air Plugin".to_owned(),
+      approved_by: Vec::new(),
+    }],
+  };
+  assert!(fact.answer(at(3), answer(&ui, approved)).0);
+  assert_eq!(fact.own_group_names(), BTreeSet::from(["Air Plugin".to_owned(), "IJPL Code Platform".to_owned()]));
 }
