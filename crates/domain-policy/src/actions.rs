@@ -153,8 +153,10 @@ pub fn branch_actions(facts: &BranchFacts<'_>) -> Vec<ActionState> {
     offer_merge(&mut offer, step);
   } else if !matches!(facts.patronus, PatronusAnswer::NotPatronus) {
     offer(ActionId::SafePush, step.safe_push.as_ref().map(of_step));
-    // a profile the user chooses starts through the API, beside the open pull request too
-    offer(ActionId::SafePushWithProfile, step.safe_push.as_ref().map(of_step));
+    // a profile the user chooses starts through the API, beside the open pull request too; it replaces the Safe Push
+    // running on the commit, as a restart with that profile (`land::decide` cancels it first)
+    let profile = step.safe_push.as_ref().filter(|blocker| !runs_on_commit(blocker)).map(of_step);
+    offer(ActionId::SafePushWithProfile, profile);
     offer(ActionId::DryRun, step.dry_run.as_ref().map(of_step));
     offer(ActionId::CheckApprovals, None);
   }
@@ -427,6 +429,21 @@ fn checked(actions: Vec<ActionState>, cached: bool) -> Vec<ActionState> {
 }
 
 /// A reason of the next step of the subject, which the step words
+/// The step refuses "Safe Push" only by the Safe Push of the subject running on its commit (not being canceled), which a
+/// start with a profile the user chose replaces
+const fn runs_on_commit(blocker: &StepBlocker) -> bool {
+  matches!(
+    blocker,
+    StepBlocker::Rule {
+      reason: Reason::LastCommit {
+        mode: PatronusPushMode::RebaseAutosquash,
+        canceling: false,
+        ..
+      }
+    }
+  )
+}
+
 fn of_step(blocker: &StepBlocker) -> ActionBlocker {
   ActionBlocker::Step { blocker: blocker.clone() }
 }

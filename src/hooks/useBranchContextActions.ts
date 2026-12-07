@@ -379,7 +379,8 @@ export function getBranchStackFixItems(branch: Branch, actions: readonly ActionS
 /**
  * "Patronus ›", the rarer starts beside "Safe Push" (S), each as Rust offers it (`domain_policy::actions`, the reasons of
  * the next step of the branch): "Safe Push With Profile…" always opens the popover at the row's slot, its profile to
- * choose (beside an open pull request a profile starts through the API, the default checks from its comment); below
+ * choose (beside an open pull request a profile starts through the API, the default checks from its comment; while
+ * the Safe Push runs on the commit another profile replaces it, cancels it first); below
  * it, while the approvals are missing, "Safe Push Without Review…" (`getSafePushWithoutReviewItem`), the way out of
  * the disabled one, with a profile that skips the code-owner review or an emergency one; "Dry Run" starts at once when it has
  * nothing to say, else opens it (`requestSafePush`), "Dry Run Root Only" on a root whose row hosts its whole stack
@@ -388,18 +389,23 @@ export function getBranchStackFixItems(branch: Branch, actions: readonly ActionS
  * request (deprecated). None off Space.
  */
 function getPatronusMenuItem(branch: Branch, nextStep: BranchNextStep, rootOnly: boolean): MenuItem | null {
+  // the Safe Push running on the commit holds no profile back: one the user chooses replaces it, as Rust offers it
+  const profileBlocker = nextStep.runsOnCommit === null ? nextStep.safePushBlocker : null
   const children = present(
     withStepReason(
       branchItem(
         branch,
         "safe-push-with-profile",
         {
-          description: "Chooses the merge profile of the Safe Push, which decides its checks",
-          onSelect: () => void requestSafePush(branch.name, { mode: "rebaseAutosquash", via: "key" }),
+          description:
+            nextStep.runsOnCommit === null
+              ? "Chooses the merge profile of the Safe Push, which decides its checks"
+              : "Restarts the running Safe Push with another merge profile: cancels it first",
+          onSelect: () => void requestSafePush(branch.name, { mode: "rebaseAutosquash", via: "key", choosesProfile: true }),
         },
-        nextStep.safePushBlocker,
+        profileBlocker,
       ),
-      nextStep.safePushBlocker,
+      profileBlocker,
     ),
     getSafePushWithoutReviewItem(branch, nextStep),
     // the opt-in of another team's approval: the app starts the Safe Push once a new approval arrives, whoever gives it

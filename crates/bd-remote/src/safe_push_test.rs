@@ -222,6 +222,36 @@ fn a_robot_on_the_last_commit_refuses_and_one_on_an_older_commit_is_canceled_whe
   assert_eq!(output["robot"]["id"], json!("started"));
 }
 
+/// A `--profile` other than the one the Safe Push running on the last commit runs with (its details name Broad Change)
+/// replaces it, as a restart with that profile: refused until the user approves `--cancel-running`, which cancels it
+/// first and starts with the profile; the profile it runs with is refused by the robot
+#[test_log::test]
+fn a_profile_replaces_the_safe_push_running_on_the_last_commit_when_told() {
+  let space = Space::new(&["(auth) Add auth"]);
+  let (exit_code, output) = space.run(&["auth", "--dry-run"]);
+  assert_eq!(exit_code, 0, "{output}");
+  space.set_robots(vec![robot("running", "RUNNING", "auth", &space.local_tip(AUTH))]);
+
+  let (exit_code, output) = space.run(&["auth", "--profile", "broad"]);
+  assert_error(&output, exit_code, (4, "robot_running"));
+  assert_eq!(output["error"]["message"], json!("A Safe Push of the last commit is running"));
+
+  let (exit_code, output) = space.run(&["auth", "--profile", "default"]);
+  assert_error(&output, exit_code, (4, "robot_running"));
+  let message = output["error"]["message"].as_str().unwrap();
+  assert!(
+    message.starts_with("A Safe Push of the commit of auth is running: the start with --profile replaces it, as a restart with that profile."),
+    "{output}"
+  );
+  assert!(space.fake.canceled.lock().unwrap().is_empty());
+
+  let (exit_code, output) = space.run(&["auth", "--profile", "default", "--cancel-running"]);
+  assert_eq!(exit_code, 0, "{output}");
+  assert_eq!(output["canceled"]["id"], json!("running"));
+  assert_eq!(*space.fake.canceled.lock().unwrap(), vec!["running".to_string()]);
+  assert_eq!(space.last_start()["mergeProfileId"], json!("default"));
+}
+
 /// Pushes auth (`brd push`), then moves the baseline on and the user's branch onto it, so the next sync rebuilds auth on
 /// it: the remote branch has its commits by content, under other hashes, on the older baseline. The start pushes it
 /// first (`push_needed`), so the robot tests the current baseline. Returns the pushed commit.

@@ -42,7 +42,7 @@
     "discrepancy": "D2",
     "closed": "s1-holes",
     "today": {
-      "app": ["src/hooks/useSafePush.ts#const hold = startStepHold(step, mode, plan?.approvalsSkippedBy != null || arms)"],
+      "app": ["src/hooks/useSafePush.ts#: startStepHold(step, mode, plan?.approvalsSkippedBy != null || arms)"],
       "bd": ["crates/domain-policy/src/review.rs#} else if !from_pull_request && profile.is_some_and(|profile| profile.skips_review == Some(true)) {"]
     }
   },
@@ -343,7 +343,7 @@
         "crates/repository-model/src/derive.rs#dry_run: start_refusal(&start, PatronusPushMode::DryRun, &self.robots),"
       ],
       "bd": [
-        "crates/domain-policy/src/land.rs#let robot = start_refusal(&Start::Branch(BranchStart { pushes, ..branch.start }), land.mode, facts.robots);",
+        "crates/domain-policy/src/land.rs#let last_commit = branch.start.last_commit.filter(|_| reprofiles.is_none());",
         "crates/domain-policy/src/land_test.rs#fn a_dry_run_waits_for_the_last_commit_and_for_the_span_hold_of_the_push_it_makes"
       ]
     }

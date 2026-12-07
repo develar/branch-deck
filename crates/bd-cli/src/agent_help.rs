@@ -716,7 +716,8 @@ Refusals of `brd safe-push`, nothing pushed or started:
   --without-approvals starts anyway, only when the user says so: Patronus fails it. A merge profile known
   to skip the review starts without them (`review.skipped_by`: `profile`).
 - `robot_running` (exit 4): a robot runs on the last commit, lands the branch with a branch of its stack or with the
-  whole stack, or lands a branch it is built on; --cancel-running cancels a Safe Push of an older commit. Of a robot
+  whole stack, or lands a branch it is built on; --cancel-running cancels a Safe Push of an older commit, or of the
+  last commit when --profile names another profile than the one it runs with (a restart with that profile). Of a robot
   of the whole stack, of a branch built on it or of a branch it is built on, --keep-running starts beside it and
   keeps it running: the robot that merges second rebases onto the first or fails. A Dry Run replaces no Safe Push:
   its push into a branch whose Safe Push runs is refused.

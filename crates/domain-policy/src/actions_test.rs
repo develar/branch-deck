@@ -2553,3 +2553,32 @@ fn a_branch_that_landed_and_left_the_table_offers_its_review_after_landing_refus
     [(MarkShownReview, Some(ActionBlocker::Cached))]
   );
 }
+
+/// "Safe Push With Profile…" stays offered while the Safe Push of the branch runs on its commit: a profile the user
+/// chose replaces it, as a restart with that profile; "Safe Push" and "Dry Run" stay refused by it, and a robot of a
+/// Dry Run or one being canceled refuses the profile too
+#[test]
+fn safe_push_with_profile_replaces_the_safe_push_running_on_the_commit() {
+  let status = remote(PushAction::Push);
+  let running = |mode: PatronusPushMode, canceling: bool| {
+    let blocker = StepBlocker::Rule {
+      reason: Reason::LastCommit {
+        robot_id: "run".to_string(),
+        mode,
+        canceling,
+      },
+    };
+    NextStep {
+      safe_push: Some(blocker.clone()),
+      dry_run: Some(blocker),
+      ..ready_step()
+    }
+  };
+  let step = running(PatronusPushMode::RebaseAutosquash, false);
+  let actions = branch_actions(&facts(&step, &status));
+  assert_eq!(reason_of(&actions, SafePushWithProfile), None);
+  assert!(reason_of(&actions, SafePush).is_some() && reason_of(&actions, DryRun).is_some());
+  for step in [running(PatronusPushMode::DryRun, false), running(PatronusPushMode::RebaseAutosquash, true)] {
+    assert!(reason_of(&branch_actions(&facts(&step, &status)), SafePushWithProfile).is_some());
+  }
+}

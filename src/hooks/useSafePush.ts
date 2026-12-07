@@ -95,6 +95,11 @@ export interface SafePushRequest {
    * the groups the user named (`domain_policy::land`)
    */
   readonly whenApproved?: boolean
+  /**
+   * "Safe Push With Profile…": the popover to choose the profile in, which the Safe Push running on the commit holds
+   * back no more (`BranchNextStep.runsOnCommit`: another profile replaces it)
+   */
+  readonly choosesProfile?: boolean
 }
 
 /**
@@ -348,7 +353,10 @@ export function readSafePush(branchName: string, request: Omit<SafePushRequest, 
   // a step that waits for a fact is a wait of the start, not a refusal
   // a plan of Safe Push When Approved (`armPullRequest`) waits for the approvals: they hold it back no more
   const arms = plan?.effects.some(effect => effect.kind === "armPullRequest") === true
-  const hold = startStepHold(step, mode, plan?.approvalsSkippedBy != null || arms)
+  // a profile the user chose replaces the Safe Push running on the commit (its plan cancels it first): the step's
+  // refusal by that robot holds it back no more
+  const replacesRunning = step.runsOnCommit !== null && plan?.effects.some(effect => effect.kind === "cancelRobot" && effect.robotId === step.runsOnCommit) === true
+  const hold = replacesRunning ? { refuses: null, waits: null } : startStepHold(step, mode, plan?.approvalsSkippedBy != null || arms)
   const route = plan === null ? null : startRouteOf(plan)
   const profile = route?.kind === "api" ? route.profile : null
   const cancel = plan?.effects.find(effect => effect.kind === "cancelRobot")
@@ -669,7 +677,8 @@ export async function requestSafePush(branchName: string, request: SafePushReque
   const lands = getLands(branchName)
   // Safe Push When Approved waits for the approvals the step waits for: they hold it back no more than a start without them
   const skipsApprovals = request.bypassReview === true || request.whenApproved === true || (isDefaultAsk(request) && lands?.safePush.approvalsSkippedBy != null)
-  const blocker = step == null ? null : startStepHold(step, mode, skipsApprovals).refuses
+  const replaces = request.choosesProfile === true && step?.runsOnCommit != null
+  const blocker = step == null || replaces ? null : startStepHold(step, mode, skipsApprovals).refuses
   if (step != null && blocker !== null) {
     if (mode === "rebaseAutosquash" && step.notice !== null) {
       // a step that waits in the pull request (the approvals, a draft, another base) opens it from the notice

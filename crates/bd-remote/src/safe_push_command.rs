@@ -2125,10 +2125,24 @@ impl Told<'_> {
       Confirmation::KeepsRobotRunning { reason } => self.robot_refusal(reason),
       Confirmation::CancelsRobot { robot_id } => {
         let robot = self.session.robot(robot_id);
-        let why = if self.pushes { "the push fails it at the end" } else { "the start would run beside it" };
+        // the robot on the commit the subject is at, which a --profile replaces (a restart with that profile)
+        let table = self.synced.branch_table(&context.prefix);
+        let tip = match self.start {
+          Start::Branch(name) => table.tip_of(name),
+          Start::WholeStack(stack) => stack.tip.as_deref(),
+        };
+        let on_commit = robot.is_some_and(|robot| robot.source_revision.is_some() && robot.source_revision.as_deref() == tip);
+        let why = if on_commit {
+          "the start with --profile replaces it, as a restart with that profile"
+        } else if self.pushes {
+          "the push fails it at the end"
+        } else {
+          "the start would run beside it"
+        };
         let message = format!(
-          "A {} of an older commit of {what}{} is running: {why}. Once the user approved, --cancel-running cancels it first ({})",
+          "A {} of {}{what}{} is running: {why}. Once the user approved, --cancel-running cancels it first ({})",
           robot.map_or("Safe Push", |robot| push_mode_name(robot.push_mode)),
+          if on_commit { "the commit of " } else { "an older commit of " },
           robot.map_or_else(String::new, started_by_words),
           robot.map_or("", |robot| robot.url.as_str())
         );

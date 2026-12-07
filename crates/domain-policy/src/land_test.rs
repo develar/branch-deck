@@ -322,6 +322,8 @@ struct World {
   /// The first running robot that lands login with more
   span: Option<SpanView>,
   replaces: Option<&'static str>,
+  /// The robot on the commit login is at (`on_last_commit`)
+  on_commit: Option<PatronusRobot>,
   parked: Option<Parked>,
   not_built: Option<BlockReason>,
   conflict: Option<Vec<String>>,
@@ -424,6 +426,7 @@ fn world() -> World {
     hold: None,
     span: None,
     replaces: None,
+    on_commit: None,
     parked: None,
     not_built: None,
     conflict: None,
@@ -469,6 +472,7 @@ impl World {
           not_built: self.not_built,
           hold: self.hold.as_ref(),
           span: self.span.as_ref(),
+          last_commit: self.on_commit.as_ref(),
           ..start()
         },
         parked: self.parked.clone(),
@@ -718,6 +722,64 @@ fn the_table_refuses_first_then_the_target_then_a_push_that_drops_remote_commits
       }
     )
   );
+}
+
+/// A Safe Push with a profile the user chose replaces the Safe Push running on the commit the branch is at, as a restart
+/// with that profile: it confirms the cancel, which goes before the start through the API. The profile it runs with, the
+/// default (the last robot's), a Dry Run, and a robot of a Dry Run or being canceled are refused by the robot
+#[test]
+fn a_profile_the_user_chose_replaces_the_safe_push_running_on_the_commit() {
+  let running = robot("run", Some("login"), PatronusRobotStatus::Running, 1);
+  let on_commit = |robot: PatronusRobot, runs_with: Option<&str>| World {
+    robots: vec![robot.clone()],
+    chain: vec![("auth", Some(ON_REMOTE), false, false), ("login", Some(ON_REMOTE), false, false)],
+    hold: Some(HoldView {
+      kind: HoldKind::Own,
+      by: robot_of("login", &robot.id),
+      carried: None,
+      started_by: None,
+    }),
+    on_commit: Some(robot),
+    last_profile: runs_with.map(|id| PatronusRobotProfile {
+      id: Some(id.to_string()),
+      name: None,
+      skips_review: None,
+    }),
+    ..world()
+  };
+  let with = |id: &str| Land {
+    profile: ProfileChoice::Id { id: id.to_string() },
+    ..land(SAFE_PUSH)
+  };
+  let decision = on_commit(running.clone(), Some("fast")).decide(&with("broad"));
+  assert_eq!(
+    (codes(&decision), decision.effects.clone()),
+    (
+      Vec::<String>::new(),
+      vec![
+        PlannedEffect::CancelRobot { robot_id: "run".to_string() },
+        PlannedEffect::StartRobot {
+          route: StartRoute::Api {
+            profile: Some(profile("broad", None))
+          }
+        },
+      ]
+    )
+  );
+  assert!(decision.confirmations.contains(&Confirmation::CancelsRobot { robot_id: "run".to_string() }));
+  // the profile of the running robot unknown: the choice of the user replaces it too
+  assert_eq!(codes(&on_commit(running.clone(), None).decide(&with("broad"))), Vec::<String>::new());
+
+  let refused = |world: &World, land: &Land| codes(&world.decide(land));
+  let last_commit = vec!["lastCommit".to_string()];
+  assert_eq!(refused(&on_commit(running.clone(), Some("broad")), &with("broad")), last_commit, "the profile it runs with");
+  assert_eq!(refused(&on_commit(running.clone(), Some("fast")), &land(SAFE_PUSH)), last_commit, "the default");
+  let dry_run = Land { mode: DRY_RUN, ..with("broad") };
+  assert_eq!(refused(&on_commit(running.clone(), Some("fast")), &dry_run), last_commit, "a Dry Run");
+  let checks = PatronusRobot { push_mode: DRY_RUN, ..running };
+  assert_eq!(refused(&on_commit(checks, Some("fast")), &with("broad")), last_commit, "a robot of a Dry Run");
+  let canceling = robot("run", Some("login"), PatronusRobotStatus::Canceling, 1);
+  assert_eq!(refused(&on_commit(canceling, Some("fast")), &with("broad")), last_commit, "a robot being canceled");
 }
 
 /// A Safe Push of a branch whose own Safe Push runs on an older commit replaces it: it confirms the cancel, which goes

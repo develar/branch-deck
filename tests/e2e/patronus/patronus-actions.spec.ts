@@ -954,6 +954,28 @@ test.describe("Patronus actions", () => {
     await expect(toastWith(page, "Safe Push started").locator("[data-slot=toast-description]")).toHaveText("JIRA-456 → master · profile Broad Change")
   })
 
+  test("should restart the Safe Push running on the commit with the profile chosen in Safe Push With Profile…, canceling it first", async ({
+    page,
+    setupRepo,
+    syncAndWaitForBranches,
+  }) => {
+    const repo = await setupStarts(page, setupRepo, syncAndWaitForBranches, RUNNING)
+    await expect(chip(page, "JIRA-456")).toHaveAttribute("data-kind", "running")
+
+    // the robot runs on the commit: its default checks are refused by it, another profile replaces it
+    const popover = await openSafePushWithProfile(page, "JIRA-456")
+    await expect(popover).toHaveAttribute("data-decision", "refuse")
+    await chooseProfile(page, "Broad Change")
+    await expect(popover).toHaveAttribute("data-decision", "confirm")
+    await expect(popover.getByTestId("safe-push-replaces")).toContainText("Cancels the Safe Push of JIRA-456 running on")
+    await runAndWaitForAnswer(page, "execute", () => popoverStart(page).click())
+    await expectClosed(popover)
+
+    // the running robot canceled first, then a new one with the profile
+    const log = await repo.getPatronusLog()
+    expect({ cancels: log.cancels, starts: log.starts }).toEqual({ cancels: [RUNNING.id], starts: [startRequest("JIRA-456", { mergeProfileId: "broad" })] })
+  })
+
   test("should open the popover of a click for the profile of the last Safe Push, and start with the one chosen", async ({ page, setupRepo, syncAndWaitForBranches }) => {
     // the last robot of ABC-123 ran with Broad Change: its next start runs with it unless another is chosen
     const lastProfile = { id: "broad", name: "Broad Change", skipsReview: null }

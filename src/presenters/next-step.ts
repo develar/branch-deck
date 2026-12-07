@@ -181,6 +181,11 @@ export interface BranchNextStep {
   /** Why a Dry Run can't start: never the approvals */
   readonly dryRunBlocker: string | null
   /**
+   * The Safe Push of the subject running on the commit it is at, by id, when that is why "Safe Push" can't open: a start
+   * with a profile the user chose replaces it (its plan cancels it first), which the step's refusal holds back no more
+   */
+  readonly runsOnCommit: string | null
+  /**
    * Why no start of the subject can start whatever its step: a reason of the subject (a sync, a failure, no commits,
    * the robots, parked, landed), else what runs on the row; all that holds back a Safe Push that skips the approvals
    * (`startStepBlocker`)
@@ -955,6 +960,8 @@ export function presentNextStep(step: NextStep, context: StepContext): BranchNex
     return blocker.code === "staleReadiness" ? STALE_READINESS : (shown.own ?? null)
   }
   const safePushBlocker = blockerOf(step.safePush)
+  const rule = step.safePush?.code === "rule" ? step.safePush.reason : null
+  const runsOnCommit = rule?.code === "lastCommit" && rule.mode === "rebaseAutosquash" && !rule.canceling ? rule.robotId : null
   const tone = shown.tone ?? "default"
   const stale = step.safePush?.code === "staleReadiness" && !readinessWaits
   const ownNotice = general !== null ? undefined : stale ? { title: `Safe Push of ${context.subject} waits for Patronus`, description: STALE_READINESS } : shown.notice
@@ -990,6 +997,7 @@ export function presentNextStep(step: NextStep, context: StepContext): BranchNex
     tone,
     safePushBlocker,
     dryRunBlocker: blockerOf(step.dryRun),
+    runsOnCommit,
     subjectBlocker: general,
     needsReadiness: step.needsReadiness,
     waitsFor: step.kind.kind === "pending" ? step.kind.fact : null,
@@ -1042,6 +1050,7 @@ export const NO_NEXT_STEP: BranchNextStep = {
   tone: "default",
   safePushBlocker: null,
   dryRunBlocker: null,
+  runsOnCommit: null,
   subjectBlocker: null,
   needsReadiness: false,
   waitsFor: null,

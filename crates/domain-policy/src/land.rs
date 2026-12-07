@@ -7,7 +7,8 @@
 //! - for a branch the sync left blocked (its build lacks its parent's state), for a whole stack whose stack branch is no
 //!   build of its commits;
 //! - while a robot runs on the commit the subject is at, or on its remote branch that has the same commits rebuilt on a
-//!   newer baseline (`on_last_commit`): Patronus would refuse it, the robot tests and lands the subject as it is;
+//!   newer baseline (`on_last_commit`): Patronus would refuse it, the robot tests and lands the subject as it is (a
+//!   Safe Push with another profile the user chose replaces its own Safe Push there, `reprofiled`: canceled first);
 //! - for a Dry Run, while a running Safe Push of a branch built on it lands it and the start pushes (D15): the push
 //!   would fail that Safe Push at the end, as it fails any push into what a running Safe Push lands.
 //!
@@ -68,7 +69,7 @@ use domain_types::conflict::RegenerateFile;
 use domain_types::landing::{ApprovalsSkip, Confirmation, FactWait, Land, LandDecision, LandFact, LandProfiles, LandingRefusal, PlannedEffect, ProfileChoice, StartRoute, Subject};
 use domain_types::landing_route::{LandingRemote, LandingRoute, RouteGate};
 use domain_types::patronus::{
-  LandingAllowances, PatronusAvailability, PatronusProfile, PatronusPushMode, PatronusRobot, PatronusRobotProfile, PatronusStartOptions, ReviewReadiness,
+  LandingAllowances, PatronusAvailability, PatronusProfile, PatronusPushMode, PatronusRobot, PatronusRobotProfile, PatronusRobotStatus, PatronusStartOptions, ReviewReadiness,
 };
 use domain_types::pull_request::{ArmScope, BranchRules, PullRequest, PullRequestBase, PullRequestState, ReviewerState};
 use domain_types::reason::Reason;
@@ -893,7 +894,8 @@ fn branch_part<'a>(facts: &LandFacts<'a>, land: &Land, branch: &BranchSubject<'a
   let safe_push = land.mode != PatronusPushMode::DryRun;
   // the push takes the branch and the ancestors with work up to the nearest one a running Safe Push holds (one the start
   // replaces holds nothing: a Dry Run replaces none), past one that landed (`push::start_push`)
-  let replaces = branch.replaces.filter(|_| safe_push);
+  let reprofiles = reprofiled(land, facts.last_profile, branch.start.last_commit);
+  let replaces = branch.replaces.or(reprofiles).filter(|_| safe_push);
   let beside = start_beside(&Start::Branch(BranchStart { pushes: false, ..branch.start }), land.mode, facts.robots);
   let (kept_running, waits_for) = kept_beside(beside, land);
   // a robot kept running beside the start that lands a branch with more holds no push of it: the start lands what it
@@ -921,7 +923,17 @@ fn branch_part<'a>(facts: &LandFacts<'a>, land: &Land, branch: &BranchSubject<'a
   }
   let pushes = !push.is_empty();
   decision.blockers.extend(branch.landed.clone());
-  let robot = start_refusal(&Start::Branch(BranchStart { pushes, ..branch.start }), land.mode, facts.robots);
+  // the robot a profile the user chose replaces refuses nothing: the start cancels it first
+  let last_commit = branch.start.last_commit.filter(|_| reprofiles.is_none());
+  let robot = start_refusal(
+    &Start::Branch(BranchStart {
+      last_commit,
+      pushes,
+      ..branch.start
+    }),
+    land.mode,
+    facts.robots,
+  );
   let robot = robot.or(waits_for);
   let robot_refuses = robot.is_some();
   decision.blockers.extend(robot);
@@ -931,7 +943,7 @@ fn branch_part<'a>(facts: &LandFacts<'a>, land: &Land, branch: &BranchSubject<'a
   if !robot_refuses
     && branch.landed.is_none()
     && pushes
-    && let Some(hold) = hold_of(branch.start.hold).filter(|_| !safe_push || branch.replaces.is_none())
+    && let Some(hold) = hold_of(branch.start.hold).filter(|_| replaces.is_none())
     && let Some(robot) = facts.robots.get(&hold.by.robot_id)
   {
     decision.blockers.push(held(name, hold, robot));
@@ -966,7 +978,7 @@ fn branch_part<'a>(facts: &LandFacts<'a>, land: &Land, branch: &BranchSubject<'a
     force: !forced.is_empty(),
     own: open(name).map(|pull_request| (pull_request, start_base(pull_request, facts.target, facts.prefix, false))),
     retargets,
-    cancels: branch.replaces.filter(|_| safe_push && (pushes || !land.create_pull_request)),
+    cancels: branch.replaces.filter(|_| safe_push && (pushes || !land.create_pull_request)).or(reprofiles),
     kept: kept_running,
     forced,
     reviewable: true,
@@ -980,13 +992,19 @@ fn stack_part<'a>(facts: &LandFacts<'a>, land: &Land, stack: &StackSubject<'a>, 
   let safe_push = land.mode != PatronusPushMode::DryRun;
   decision.blockers.extend(stack.landed.clone());
   let (kept_running, waits_for) = kept_beside(start_beside(&Start::WholeStack(stack.start), land.mode, facts.robots), land);
-  let robot = start_refusal(&Start::WholeStack(stack.start), land.mode, facts.robots).or(waits_for);
+  // a profile the user chose replaces the Safe Push of the whole stack on its stack branch as it is: cancels it first
+  let reprofiles = reprofiled(land, facts.last_profile, stack.start.last_commit);
+  let start = StackStart {
+    last_commit: stack.start.last_commit.filter(|_| reprofiles.is_none()),
+    ..stack.start
+  };
+  let robot = start_refusal(&Start::WholeStack(start), land.mode, facts.robots).or(waits_for);
   // a stack branch that is no build of its commits is said first: nothing of it is reviewed or pushed as it should be
   let not_built = matches!(robot, Some(Reason::StackNotBuilt { .. }));
   let (not_built_refusal, robot) = if not_built { (robot, None) } else { (None, robot) };
   decision.blockers.extend(not_built_refusal);
   // its own robot holds the stack branch, unless the start replaces it (a Dry Run replaces none)
-  let held_by = stack.held_by.filter(|_| !safe_push || stack.replaces.is_none());
+  let held_by = stack.held_by.filter(|_| !safe_push || (stack.replaces.is_none() && reprofiles.is_none()));
   let pushes = match stack.remote {
     None => {
       decision.waits.push(FactWait {
@@ -1030,7 +1048,7 @@ fn stack_part<'a>(facts: &LandFacts<'a>, land: &Land, stack: &StackSubject<'a>, 
     force: !forced.is_empty(),
     own,
     retargets: Vec::new(),
-    cancels: stack.replaces.filter(|_| safe_push && (pushes || !land.create_pull_request)),
+    cancels: stack.replaces.filter(|_| safe_push && (pushes || !land.create_pull_request)).or(reprofiles),
     kept: kept_running,
     forced,
     reviewable: !not_built,
@@ -1038,6 +1056,25 @@ fn stack_part<'a>(facts: &LandFacts<'a>, land: &Land, stack: &StackSubject<'a>, 
     lands_more: more_than_row(stack.members.len()),
     whole_stack_pull_request: None,
   }
+}
+
+/// The Safe Push of the subject running on the commit it is at (`last_commit`) that a Safe Push with a profile the user
+/// chose replaces, as a restart with that profile: canceled first, its
+/// confirmation `CancelsRobot` (`--cancel-running` of `bd`). Never with the profile it runs with, nor for a Dry Run, a
+/// robot being canceled, a start that opens or marks a pull request, or one an approval starts
+fn reprofiled<'r>(land: &Land, last: Option<&PatronusRobotProfile>, last_commit: Option<&'r PatronusRobot>) -> Option<&'r str> {
+  let ProfileChoice::Id { id } = &land.profile else {
+    return None;
+  };
+  let robot = last_commit?;
+  let runs_with = last.and_then(|profile| profile.id.as_deref());
+  let replaceable = land.mode == PatronusPushMode::RebaseAutosquash
+    && robot.push_mode == PatronusPushMode::RebaseAutosquash
+    && robot.status != PatronusRobotStatus::Canceling
+    && !land.create_pull_request
+    && !land.by_approval
+    && runs_with != Some(id.as_str());
+  replaceable.then_some(robot.id.as_str())
 }
 
 /// Of `beside`, the running Safe Pushes of other subjects that land the same commits as the start (`start_beside`): the
