@@ -7,6 +7,7 @@ pub mod legacy_model_cache;
 pub mod life;
 pub mod menu;
 pub mod presentation;
+pub mod rpm_install;
 pub mod services;
 pub mod settings;
 pub mod title_bar;
@@ -24,6 +25,8 @@ mod log_rotation_test;
 mod menu_test;
 #[cfg(test)]
 mod presentation_test;
+#[cfg(test)]
+mod rpm_install_test;
 #[cfg(test)]
 mod title_bar_test;
 #[cfg(test)]

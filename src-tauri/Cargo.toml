@@ -98,6 +98,8 @@ objc2-foundation = { version = "0.3", default-features = false, features = ["std
 gtk = "0.19"
 # the right clicks of the webview, for the window menu of the title bar (`show_window_menu`)
 webkit2gtk = "3.1"
+# the directory of the RPM an update installs (`rpm_install.rs`)
+tempfile.workspace = true
 
 # the system menu of the window for a right click on the title bar (`show_window_menu`), the version tauri uses
 [target.'cfg(target_os = "windows")'.dependencies]
@@ -106,7 +108,7 @@ windows = { version = "0.62", features = ["Win32_Foundation", "Win32_UI_WindowsA
 [dev-dependencies]
 # the export of src/lib/bindings.ts, which only `bindings_test` runs
 specta-typescript.workspace = true
-tempfile = "3"
+tempfile.workspace = true
 test-utils = { path = "../crates/test-utils" }
 # the cases of the adapters' contract test (`api_error_contract_test.rs`)
 app-api = { path = "../crates/app-api", features = ["fixtures"] }

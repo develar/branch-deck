@@ -1,6 +1,8 @@
 //! The updater of the app (`Updater` of app-api, whose `check_for_updates`, `get_update_status` and `install_update`
-//! call it): a check downloads the update it finds at once, an install applies it and restarts. A build without the
-//! feature `auto-update` has none: its check, its state and its install fail.
+//! call it): a check downloads the update it finds at once, an install applies it and restarts. An RPM installs through
+//! the package manager of the system (`rpm_install.rs`), every other bundle through the plugin. A failed install keeps
+//! the downloaded update, to be installed again. A build without the feature `auto-update` has none: its check, its
+//! state and its install fail.
 
 #[cfg(feature = "auto-update")]
 use app_api::operation::run_blocking;
@@ -19,9 +21,14 @@ pub struct UpdateState {
   pub info: UpdateInfo,
   pub check_failure: Option<String>,
   #[cfg(feature = "auto-update")]
-  pub pending_update: Option<tauri_plugin_updater::Update>,
-  #[cfg(feature = "auto-update")]
-  pub downloaded_bytes: Option<Vec<u8>>,
+  pub pending: Option<Downloaded>,
+}
+
+/// A downloaded update, verified by its signature, and its bytes
+#[cfg(feature = "auto-update")]
+pub struct Downloaded<U = tauri_plugin_updater::Update> {
+  pub update: U,
+  pub bytes: Vec<u8>,
 }
 
 impl UpdateState {
@@ -40,9 +47,7 @@ impl UpdateState {
       },
       check_failure: None,
       #[cfg(feature = "auto-update")]
-      pending_update: None,
-      #[cfg(feature = "auto-update")]
-      downloaded_bytes: None,
+      pending: None,
     }
   }
 }
@@ -56,7 +61,7 @@ fn has_downloaded_version(pending_version: Option<&str>, available_version: &str
 
 #[cfg(feature = "auto-update")]
 mod auto_update_impl {
-  use super::{SharedUpdateState, has_downloaded_version, record_download_start};
+  use super::{Downloaded, SharedUpdateState, has_downloaded_version, record_download_start};
   use anyhow::anyhow;
   use domain_types::update::{UpdateInfo, UpdateStatus};
   use tauri::AppHandle;
@@ -75,7 +80,7 @@ mod auto_update_impl {
 
         let already_downloaded = {
           let state = update_state.lock().map_err(|e| anyhow!("Failed to lock state: {e}"))?;
-          has_downloaded_version(state.pending_update.as_ref().map(|pending| pending.version.as_str()), &available_version)
+          has_downloaded_version(state.pending.as_ref().map(|pending| pending.update.version.as_str()), &available_version)
         };
         if already_downloaded {
           info!("Update already downloaded: {available_version}");
@@ -112,8 +117,7 @@ mod auto_update_impl {
             info!("Update downloaded successfully");
 
             let mut state = update_state.lock().map_err(|e| anyhow!("Failed to lock state: {e}"))?;
-            state.pending_update = Some(update);
-            state.downloaded_bytes = Some(downloaded_bytes);
+            state.pending = Some(Downloaded { update, bytes: downloaded_bytes });
             state.info.status = UpdateStatus::Downloaded;
 
             Ok(UpdateInfo {
@@ -166,6 +170,33 @@ fn record_error(update_state: &SharedUpdateState, error: ApiError) -> ApiError {
     }
     Err(_) => ApiError::internal("Failed to lock state"),
   }
+}
+
+/// A failed install puts the downloaded update back, so the Setup dot and Install and Restart offer it again, and
+/// records `error` as the status: a dismissed authorization dialog loses no download
+#[cfg(feature = "auto-update")]
+fn restore_after_failed_install<U>(pending: &mut Option<Downloaded<U>>, info: &mut UpdateInfo, downloaded: Downloaded<U>, error: &ApiError) {
+  *pending = Some(downloaded);
+  info.status = UpdateStatus::Error(error.message.clone());
+}
+
+/// Installs the downloaded update: an RPM through the package manager of the system, which takes the unsigned package
+/// `rpm -U` of the plugin refuses, after the same verification the plugin's install makes; any other bundle through
+/// the plugin
+#[cfg(feature = "auto-update")]
+fn install_downloaded(downloaded: &Downloaded) -> Result<(), ApiError> {
+  #[cfg(target_os = "linux")]
+  if tauri::utils::platform::bundle_type() == Some(tauri::utils::config::BundleType::Rpm) {
+    downloaded
+      .update
+      .verify(&downloaded.bytes)
+      .map_err(|e| ApiError::internal(format!("The update is not the one its release signed: {e}")))?;
+    return crate::rpm_install::install_rpm(&downloaded.bytes);
+  }
+  downloaded
+    .update
+    .install(&downloaded.bytes)
+    .map_err(|e| ApiError::internal(format!("Failed to install update: {e}")))
 }
 
 /// Records a failed check as both its status and the fact the Setup dot reads
@@ -246,23 +277,30 @@ impl Updater for AppUpdater {
     Box::pin(async move {
       #[cfg(feature = "auto-update")]
       {
-        // the pending update and its downloaded bytes
-        let (update, bytes) = {
+        // the pending update and its downloaded bytes, out of the state while it installs: a second install meanwhile
+        // finds none
+        let downloaded = {
           let mut state = lock_state(&self.state)?;
-          let (Some(update), Some(bytes)) = (state.pending_update.take(), state.downloaded_bytes.take()) else {
+          let Some(downloaded) = state.pending.take() else {
             let error = "No update available to install".to_string();
             state.info.status = UpdateStatus::Error(error.clone());
             return Err(ApiError::internal(error));
           };
           state.info.status = UpdateStatus::Installing;
-          (update, bytes)
+          downloaded
         };
 
-        // unpacking and replacing the app bundle blocks, off the async runtime
+        // unpacking and replacing the app bundle blocks, off the async runtime; the download comes back for a retry
         info!("Installing update");
-        if let Err(e) = run_blocking(move || update.install(&bytes).map_err(|e| ApiError::internal(format!("Failed to install update: {e}")))).await {
+        let (outcome, downloaded) = run_blocking(move || Ok::<_, ApiError>((install_downloaded(&downloaded), downloaded)))
+          .await
+          .map_err(|e| record_error(&self.state, e))?;
+        if let Err(e) = outcome {
           error!("{e}");
-          return Err(record_error(&self.state, e));
+          let mut state = lock_state(&self.state)?;
+          let state = &mut *state;
+          restore_after_failed_install(&mut state.pending, &mut state.info, downloaded, &e);
+          return Err(e);
         }
 
         // the restart after the install never returns; with the windows as they are now
@@ -279,7 +317,7 @@ impl Updater for AppUpdater {
     #[cfg(feature = "auto-update")]
     {
       let state = self.state.lock().ok()?;
-      state.pending_update.as_ref().map(|update| update.version.clone())
+      state.pending.as_ref().map(|pending| pending.update.version.clone())
     }
     #[cfg(not(feature = "auto-update"))]
     {
@@ -332,7 +370,7 @@ pub const fn check_while_windowless(_app: &tauri::AppHandle) {}
 
 #[cfg(all(test, feature = "auto-update"))]
 mod tests {
-  use super::{UpdateState, has_downloaded_version, record_check_error, record_check_success, record_download_start};
+  use super::{Downloaded, UpdateState, has_downloaded_version, record_check_error, record_check_success, record_download_start, restore_after_failed_install};
   use domain_types::error::ApiError;
   use domain_types::update::{UpdateInfo, UpdateStatus};
   use std::sync::Mutex;
@@ -351,6 +389,30 @@ mod tests {
     assert_eq!(
       (state.info.status, state.info.available_version.as_str(), state.info.is_update_available),
       (UpdateStatus::Downloading, "1.3.0", true)
+    );
+  }
+
+  #[test]
+  fn a_failed_install_keeps_the_downloaded_update_ready_and_says_why() {
+    let mut state = UpdateState::new("1.2.0".to_string());
+    record_download_start(&mut state, "1.3.0");
+    let mut pending = None;
+    let error = ApiError::internal("The authorization dialog was dismissed");
+    restore_after_failed_install(
+      &mut pending,
+      &mut state.info,
+      Downloaded {
+        update: "1.3.0",
+        bytes: vec![1, 2, 3],
+      },
+      &error,
+    );
+
+    let pending = pending.expect("the download is kept");
+    assert_eq!((pending.update, pending.bytes), ("1.3.0", vec![1, 2, 3]));
+    assert_eq!(
+      (state.info.status, state.info.available_version.as_str(), state.info.is_update_available),
+      (UpdateStatus::Error("The authorization dialog was dismissed".to_string()), "1.3.0", true)
     );
   }
 

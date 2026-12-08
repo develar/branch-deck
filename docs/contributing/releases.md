@@ -53,6 +53,16 @@ publication; there is no unsigned release fallback. Pull request builds remain u
 are separate from Apple's code-signing certificate. Keep the existing updater key: installed apps verify updates
 against the public key in `src-tauri/tauri.conf.json`.
 
+The RPM has no GPG signature. RPM 6 (Fedora 43 and later) checks signatures by default (`%_pkgverify_level all`), so
+`rpm -U` refuses the RPM, and so does the updater plugin's install, which runs `pkexec rpm -U`. The app therefore installs an RPM
+update itself, as `install.sh` does (`src-tauri/src/rpm_install.rs`):
+- `pkexec dnf install -y`; dnf 5 skips the OpenPGP check of a local file;
+- else `zypper --allow-unsigned-rpm`;
+- else `rpm -U`.
+
+The minisign signature of the update is what verifies the update. dnf 4 and zypper refuse the RPM too where an administrator
+enforces signatures; RPM 4 checks only digests by default.
+
 References: [Tauri macOS signing](https://v2.tauri.app/distribute/sign/macos/),
 [GitHub Actions secrets](https://docs.github.com/en/actions/security-for-github-actions/security-guides/using-secrets-in-github-actions).
 
