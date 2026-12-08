@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.43.0](https://github.com/develar/branch-deck/compare/v1.42.0...v1.43.0) (2026-12-08)
+
+
+### Features
+
+* **reviews:** Formal Approve approves a pull request at once, with the comment of a formal approval ([85295ad](https://github.com/develar/branch-deck/commit/85295ada4e7e215c7e8b30174e3835902c013ab1))
+
+
+### Bug Fixes
+
+* **update:** an RPM update installs through dnf or zypper, which take the unsigned package rpm -U refuses, and a failed install keeps the update ready ([40c12d4](https://github.com/develar/branch-deck/commit/40c12d4e07659ca308d2f45ff9978a4235ee5550))
+
 ## [1.42.0](https://github.com/develar/branch-deck/compare/v1.41.0...v1.42.0) (2026-12-07)
 
 
