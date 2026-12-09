@@ -1557,7 +1557,9 @@ export class DiffPainter {
   }
 
   private onWheel(event: WheelEvent): void {
-    const horizontal = event.shiftKey ? event.deltaY : event.deltaX
+    // Chromium (JCEF in the IDE, WebView2) and macOS turn the delta of Shift with the wheel horizontal themselves, Shift
+    // still held; Firefox and a synthetic event leave it vertical: with Shift, the horizontal delta first, else the vertical
+    const horizontal = event.deltaX !== 0 ? event.deltaX : event.shiftKey ? event.deltaY : 0
     if (horizontal === 0 || (!event.shiftKey && Math.abs(event.deltaX) < Math.abs(event.deltaY))) {
       return
     }

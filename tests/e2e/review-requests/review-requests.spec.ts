@@ -917,7 +917,7 @@ test.describe("Review window", () => {
     await expect(getReviewRow(page, 101)).toHaveCount(0)
   })
 
-  test("should formally approve the commit the review shows from its \"⋯\"", async ({ page, setupRepo, syncAndWaitForBranches }) => {
+  test('should formally approve the commit the review shows from its "⋯"', async ({ page, setupRepo, syncAndWaitForBranches }) => {
     const repo = await setupRequests(page, setupRepo, syncAndWaitForBranches, OLD, RECENT)
     const { window: reviewPage, review, fetched } = await openRequestReview(page, 101)
     await fetched

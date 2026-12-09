@@ -1527,7 +1527,9 @@ So each file keeps a horizontal offset per side:
 - The code cells of a side move by `transform: translateX(calc(-1px * var(--scroll-old)))`. One write of the custom
   property on the section moves every row of the side. The gutter does not move, as in IntelliJ.
 - A wheel or a trackpad gesture with a horizontal delta over the code of a side moves its scroller. Shift with the
-  wheel does the same. A trackpad sends its momentum as wheel events, so the scroll feels native.
+  wheel does the same. Chromium (JCEF in the IDE, WebView2) and macOS make the delta of Shift with the wheel horizontal
+  themselves and keep Shift held, Firefox keeps it vertical: with Shift the view takes the horizontal delta first, else
+  the vertical one (`DiffPainter.onWheel`). A trackpad sends its momentum as wheel events, so the scroll feels native.
 - In Split, a scroll of one side sets the other side to the same offset, as IntelliJ's `SyncScrollSupport` does.
   Inline and Unified have one side.
 

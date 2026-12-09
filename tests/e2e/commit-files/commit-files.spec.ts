@@ -344,6 +344,24 @@ simpleTest.describe("Commit files in Split", () => {
     await expect.poll(async () => (await scrollLeft(deletions)) === (await scrollLeft(additions)) && (await scrollLeft(additions)) < 160).toBe(true)
   })
 
+  simpleTest("Shift with the wheel scrolls a long line sideways, whether the engine sends the delta vertical or horizontal", async ({ page }) => {
+    const { reducer, deletions, additions } = await openReducerDiff(page)
+    await expect.poll(() => overflowsSideways(deletions)).toBe(true)
+
+    await reducer.locator('[data-testid=diff-side][data-side="1"] [data-testid=diff-code]').first().hover()
+    await page.keyboard.down("Shift")
+    // the delta of the wheel as it turned, as Firefox and a synthetic event send it
+    await page.mouse.wheel(0, 160)
+    await expect.poll(() => scrollLeft(additions)).toBeGreaterThan(0)
+    await expect.poll(async () => (await scrollLeft(deletions)) === (await scrollLeft(additions))).toBe(true)
+    const turned = await scrollLeft(additions)
+    // the delta made horizontal with Shift still held, as Chromium (JCEF in the IDE) and macOS send it
+    await page.mouse.wheel(-40, 0)
+    await expect.poll(() => scrollLeft(additions)).toBeLessThan(turned)
+    await expect.poll(async () => (await scrollLeft(deletions)) === (await scrollLeft(additions))).toBe(true)
+    await page.keyboard.up("Shift")
+  })
+
   simpleTest("Split shows an added file as its one side, with its line numbers, as IntelliJ's one-sided viewer", async ({ page }) => {
     const { tree, preview } = await openTreePreview(page)
     // the stored choice, over the Inline default
