@@ -119,17 +119,25 @@ pub(crate) struct TurnRun<'a> {
   /// The cores past the host that the run may take as a run of the lane of the host (`supervise::HostShares::lane_of`);
   /// `None`: a run of no lane
   pub(crate) lane: Option<Cores>,
+  /// A command of `brd-host here`, which runs in the environment of its caller rather than in a host slot under the
+  /// login environment: its measures are apart from those of a run of the same command ([`Self::measure_key`])
+  pub(crate) here: bool,
 }
 
+/// The mark of the keys of the measures of a command of `brd-host here` ([`TurnRun::here`])
+const HERE_KEY: &str = "here ";
+
 impl TurnRun<'_> {
-  /// The key of the measures of the run (`host_link::heavy::measure_key`)
+  /// The key of the measures of the run (`host_link::heavy::measure_key`), marked for a command of `brd-host here`
   pub(crate) fn measure_key(&self) -> String {
-    measure_key(self.command, self.fetch, self.measure_as)
+    let key = measure_key(self.command, self.fetch, self.measure_as);
+    if self.here { format!("{HERE_KEY}{key}") } else { key }
   }
 
-  /// The key of the measures of the program of the run (`host_link::heavy::program_key`), `None` with a class
+  /// The key of the measures of the program of the run (`host_link::heavy::program_key`), `None` with a class; marked
+  /// for a command of `brd-host here`
   pub(crate) fn program_key(&self) -> Option<String> {
-    program_key(self.command, self.measure_as)
+    program_key(self.command, self.measure_as).map(|key| if self.here { format!("{HERE_KEY}{key}") } else { key })
   }
 
   /// The cores that the run is expected to use, and where they come from: the measure of its command, else of its
@@ -629,6 +637,31 @@ pub(crate) fn record(home: &Home, of: &TurnRun<'_>, file: &crate::cores::CoresFi
   };
   lease_pool::host_cores::record(&heavy_dir(home), LOCK_TIMEOUT, tuning::min_wall(), of.repo, keys, measure, passed)
     .map_err(|error| Refusal::new(Code::AgentError, format!("cannot keep the cores of the command: {error:#}")))
+}
+
+/// The end of the measure of the command of the run `of`, which ended and `passed` or not: the last sample of its group
+/// `group` (`Sampler::finish`), the line of its cores through `say`, and its measure among the measures of its command
+/// ([`record`]), or for a starved command the line of why it adds none (`lease_pool::host_cores::starved`). Answers the
+/// cores of the command and a measure that could not be kept
+pub(crate) fn end_measure(
+  home: &Home,
+  of: &TurnRun<'_>,
+  sampler: &mut crate::cores::Sampler,
+  (group, passed): (u32, bool),
+  say: &mut dyn FnMut(&str),
+) -> (crate::cores::CoresFile, Result<(), Refusal>) {
+  let file = sampler.finish(group).clone();
+  sampler.note_host(lease_pool::host_turn::host_busy_now(&home.heavy_dir()));
+  say(&format!(
+    "the command used {} cores on average and {} at its peak, of the {} of the host",
+    file.mean, file.peak, of.cores
+  ));
+  if let Some(why) = lease_pool::host_cores::starved(sampler.outside(), file.mean, of.cores) {
+    say(&why);
+    return (file, Ok(()));
+  }
+  let kept = record(home, of, &file, passed);
+  (file, kept)
 }
 
 /// Samples the busy cores of the whole host every `every` into `host.json` of the heavy turn, for the admissions

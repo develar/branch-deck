@@ -283,6 +283,7 @@ fn a_run_that_is_not_heavy_waits_for_the_end_of_an_exclusive_run() {
   let mut quiet = |_: &str| {};
   let exclusive = TurnRun {
     lane: None,
+    here: false,
     assumed: Cores::default(),
     run: "ab",
     repo: "/r/idea-1",
@@ -407,6 +408,7 @@ fn a_measure_that_comes_while_a_run_waits_counts_at_its_next_look() {
   let (fetch1, fetch5) = (vec!["out/air/light1".to_owned()], vec!["out/air/light5".to_owned()]);
   let run = |run, command, fetch| TurnRun {
     lane: None,
+    here: false,
     assumed: Cores::default(),
     run,
     repo: "/r/idea-1",

@@ -63,6 +63,11 @@ enum Command {
   /// git does not ignore. The output streams line by line, and the exit code is the one of the command, or 75 when the
   /// host did not run it. Ctrl+C cancels the run on the host
   Run(RunArgs),
+  /// Runs a heavy command of this checkout here, in the checkout itself, once it takes the heavy turn of the host of this
+  /// machine (`brd-host setup --local`): the builds and the tests of a lease wait for the heavy runs of the machine as
+  /// those wait for each other, instead of running beside them. The exit code is the one of the command, 130 for Ctrl+C
+  /// while it waits, 75 when it never ran
+  Here(HereArgs),
   /// Prints the commit that `run` of the working tree of this checkout would ship now: HEAD, else a commit of the
   /// working tree on it, the same for the same tree on the same HEAD. A build of artifacts takes it first and passes it
   /// to `run --expect-commit`, so a run of another tree refuses with `tree_changed`
@@ -393,6 +398,61 @@ fn run_pin(checkout: &Path, say: &dyn Fn(&str)) -> Option<String> {
   }
 }
 
+#[derive(Debug, Args)]
+struct HereArgs {
+  /// The class of its measures, as `run --measure-as`: of the lane of the host when `branchdeck.hostLaneClasses` names it
+  #[arg(long, value_name = "CLASS")]
+  measure_as: Option<String>,
+  /// The group of the run in the heavy queue, as `run --group`
+  #[arg(long, value_name = "GROUP", env = "BRD_HOST_GROUP")]
+  group: Option<String>,
+  /// The priority of the run inside its group, as `run --priority`
+  #[arg(long, value_enum)]
+  priority: Option<PriorityArg>,
+  /// How long to wait for the heavy turn at most, such as `30m` or `4h` (default 2h)
+  #[arg(long, value_name = "DURATION", value_parser = parse_max)]
+  max_wait: Option<Duration>,
+  /// The niceness of the command, 0 to 19, when it is above the caller's (default: the caller's, as a heavy run's 0)
+  #[arg(long, value_parser = clap::value_parser!(u8).range(0..=19))]
+  nice: Option<u8>,
+  /// The command and its arguments
+  #[arg(last = true, required = true)]
+  command: Vec<String>,
+}
+
+/// How long `brd-host here` waits for the heavy turn when `--max-wait` names no time, as long as a heavy run waits
+const HERE_MAX_WAIT: Duration = Duration::from_hours(2);
+
+/// `brd-host here`: the command of `args` in the working directory, once it takes the heavy turn of the host of this
+/// machine for the checkout of that directory
+fn here_command(args: &HereArgs) -> Result<u8, Refusal> {
+  let dir = std::env::current_dir().map_err(|error| Refusal::new(Code::Usage, format!("cannot read the working directory: {error}")))?;
+  let checkout = checkout_root(&dir)?;
+  if let Some(class) = args.measure_as.as_deref().filter(|class| !host_link::heavy::is_measure_class(class)) {
+    return Err(Refusal::new(
+      Code::Usage,
+      format!("--measure-as {class:?} cannot name a class of measures: 1 to 128 letters, digits, `.`, `_` and `-`, the first a letter or a digit"),
+    ));
+  }
+  let named = args.group.as_deref().filter(|group| !group.is_empty());
+  let group = run_group(named, &checkout, &say);
+  let affinity = affinity(&checkout);
+  let home = host_agent::home::Home::from_env()?;
+  let here = host_agent::here::Here {
+    checkout: &checkout,
+    dir: &dir,
+    nice: args.nice,
+    affinity: &affinity,
+    group: group.as_deref(),
+    priority: args.priority.map(PriorityArg::priority),
+    measure_as: args.measure_as.as_deref(),
+    max_wait: args.max_wait.unwrap_or(HERE_MAX_WAIT),
+    command: &args.command,
+  };
+  let code = host_agent::here::run(&home, &here, &mut |line| say(&format!("brd-host: {line}")))?;
+  Ok(u8::try_from(code).unwrap_or(1))
+}
+
 /// A priority of the command line (`--priority`, `brd-host prioritize`)
 #[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
 enum PriorityArg {
@@ -551,6 +611,10 @@ where
   };
   match cli.command {
     Command::Run(args) => run_command(&args, &out),
+    Command::Here(args) => here_command(&args).unwrap_or_else(|refusal| {
+      refuse(&refusal);
+      refusal.code.exit(Reached::Nothing).code()
+    }),
     Command::Wait { alias, run, max } => wait_command(alias.as_deref(), &run, max.unwrap_or(DEFAULT_MAX), &out),
     Command::Agent(command) => match host_agent::command::execute(command, VERSION, &mut std::io::stdout()) {
       Ok(()) => 0,
@@ -811,6 +875,7 @@ fn execute(command: Command, out: &Out) -> Result<u8, Refusal> {
   let output = |stream: Stream, bytes: &[u8]| out.output(stream, bytes);
   match command {
     Command::Run(_) => unreachable!("run_command takes a run"),
+    Command::Here(_) => unreachable!("here_command takes a command of this checkout"),
     Command::Wait { .. } => unreachable!("wait_command takes a wait"),
     Command::Agent(_) => unreachable!("host_agent::command takes an agent command"),
     Command::Follow { alias, run } => {
