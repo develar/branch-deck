@@ -354,6 +354,18 @@ pub fn is_measure_class(class: &str) -> bool {
   sync_utils::host_ref_name::is_host_ref_name(class)
 }
 
+/// Whether the class of measures `class` (`brd-host run --measure-as`) is of the lane of a host whose
+/// `branchdeck.hostLaneClasses` is `classes`: patterns apart by spaces or commas, each `*` any run of characters
+/// (`accio-land*`). A run of no class is of no lane, as nothing names the lane of a bare command
+pub fn is_lane_class(classes: &str, class: Option<&str>) -> bool {
+  class.is_some_and(|class| {
+    classes
+      .split(|char: char| char == ',' || char.is_whitespace())
+      .filter(|pattern| !pattern.is_empty())
+      .any(|pattern| crate::config::glob_matches(pattern, class))
+  })
+}
+
 /// Whether `group` may name a group of the heavy queue (`brd-host run --group`, `RunSpec::group`): the rule of a host
 /// ref name, as of a class of measures
 pub fn is_group_name(group: &str) -> bool {

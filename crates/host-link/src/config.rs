@@ -274,7 +274,7 @@ pub(crate) fn is_assignment(word: &str) -> bool {
 }
 
 /// Whether `text` matches `pattern` whole, where each `*` matches any run of characters and the rest is literal
-fn glob_matches(pattern: &str, text: &str) -> bool {
+pub(crate) fn glob_matches(pattern: &str, text: &str) -> bool {
   let parts: Vec<&str> = pattern.split('*').collect();
   let (first, last) = (parts[0], parts[parts.len() - 1]);
   if parts.len() == 1 {

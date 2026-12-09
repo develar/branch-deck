@@ -77,6 +77,7 @@ fn the_queue_line_names_the_wait_the_runs_ahead_the_lent_slots_the_quarantine_an
 #[test]
 fn the_turn_line_names_the_wait_the_cores_of_each_holder_and_the_runs_ahead() {
   let entry = |run: &str, repo: &str, command: &str, since_ms: u64, expected: Option<u32>| TurnEntry {
+    lane: None,
     expectation: None,
     ticket: Ticket {
       run: run.to_owned(),
@@ -205,6 +206,7 @@ fn the_lines_of_an_exclusive_run_and_of_a_run_that_waits_for_it() {
   assert_eq!(holds_text(Need::Exclusive), ("holds the whole host for a measurement".to_owned(), "exclusive".to_owned()));
   let now_ms = 1_000_000_000;
   let holder = TurnEntry {
+    lane: None,
     expectation: None,
     ticket: Ticket {
       run: "1788-12".to_owned(),
@@ -284,6 +286,7 @@ fn the_wait_of_an_exclusive_run_names_the_runs_in_their_command_and_the_window()
 fn the_turn_line_names_the_drain_of_an_exclusive_head_and_the_run_that_passed_it() {
   let now_ms = 1_000_000_000;
   let entry = |run: &str, command: &str, exclusive: bool| TurnEntry {
+    lane: None,
     expectation: None,
     ticket: Ticket {
       run: run.to_owned(),

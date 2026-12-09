@@ -1,5 +1,7 @@
 use crate::config::RepoConfig;
-use crate::heavy::{MAX_READS, MAX_SCRIPT_BYTES, Ran, commands_of, is_group_name, is_measure_class, measure_key, program_key, run_key, run_words, script_commands, script_in};
+use crate::heavy::{
+  MAX_READS, MAX_SCRIPT_BYTES, Ran, commands_of, is_group_name, is_lane_class, is_measure_class, measure_key, program_key, run_key, run_words, script_commands, script_in,
+};
 use pretty_assertions::assert_eq;
 
 /// The patterns of `heavy` of this repository that the cases name
@@ -562,4 +564,17 @@ fn the_program_of_a_command_is_its_first_word_and_subcommand_or_the_work_of_its_
   assert_eq!(program_key(&words("scripts/bench gate"), Some("accio-gate")), None, "a class names its measures");
   assert_eq!(program_key(&words("zsh"), None), None, "a shell that runs nothing a run gives it");
   assert_ne!(of("cargo nextest"), Some(run_key(&words("cargo nextest"))));
+}
+
+/// The lane of a host takes the runs whose class of measures a pattern of `branchdeck.hostLaneClasses` matches, the
+/// patterns apart by spaces or commas; a run of no class is of no lane
+#[test]
+fn a_class_is_of_the_lane_that_a_pattern_of_the_host_names() {
+  assert!(is_lane_class("accio-land*", Some("accio-land-tree")));
+  assert!(is_lane_class("idea-merge, accio-land*", Some("idea-merge")));
+  assert!(is_lane_class("idea-merge  accio-land*", Some("accio-land")));
+  assert!(!is_lane_class("accio-land*", Some("accio-typing-gate")), "another class");
+  assert!(!is_lane_class("accio-land", Some("accio-land-tree")), "a pattern matches whole");
+  assert!(!is_lane_class("accio-land*", None), "no class, no lane");
+  assert!(!is_lane_class(" , ", Some("accio-land")), "no pattern, no lane");
 }

@@ -65,7 +65,10 @@ yonder of the IntelliJ monorepo did these runs until 2026-10-28, when brd-host t
   the session that holds the lease, else the checkout) and is first come first inside one but for `--priority
   high|low` (`brd-host prioritize` for a waiting run; a `low` run also lets the runs of other groups that join go
   ahead of it, at most 8 times), and no run of
-  the queue overtakes the head, which starts on a free turn after 15 min in the queue whatever the
+  the queue overtakes the head but a run of the lane of the host: a class of `--measure-as` that
+  `branchdeck.hostLaneClasses` of the global config of the host names (a merge queue, `accio-land*`) joins ahead of
+  every other run that runs of the lane and of the turns passed fewer than 8 times, and may take
+  `branchdeck.hostLaneCores` (below the cores of the host) past the cores of the host. The head starts on a free turn after 15 min in the queue whatever the
   load of the runs that are not heavy. A short run (its last 3 to 5 passed runs took at most 2 min, as `pnpm
   lint:backend`) joins the queue ahead of the long ones, each of which it may pass at most 4 times: `brd-host runs
   studio` says `(measured, short: ~50 s)` of it and `passed by 2 short runs (at most 4)` of a long one. The paths of the `--fetch` directories are no part of the key of the measures, so a run that

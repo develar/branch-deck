@@ -130,6 +130,7 @@ fn the_lines_of_the_heavy_turn_name_the_drain_of_an_exclusive_head_and_who_passe
 #[test]
 fn the_line_after_the_wait_names_the_exclusive_run_that_the_run_passed() {
   let exclusive = TurnEntry {
+    lane: None,
     expectation: None,
     ticket: lease_pool::host_slots::Ticket {
       run: "1788-12".to_owned(),
@@ -281,6 +282,7 @@ fn a_run_that_is_not_heavy_waits_for_the_end_of_an_exclusive_run() {
   let never = || false;
   let mut quiet = |_: &str| {};
   let exclusive = TurnRun {
+    lane: None,
     assumed: Cores::default(),
     run: "ab",
     repo: "/r/idea-1",
@@ -404,6 +406,7 @@ fn a_measure_that_comes_while_a_run_waits_counts_at_its_next_look() {
   let (light1, light5) = (lane("out/air/light1"), lane("out/air/light5"));
   let (fetch1, fetch5) = (vec!["out/air/light1".to_owned()], vec!["out/air/light5".to_owned()]);
   let run = |run, command, fetch| TurnRun {
+    lane: None,
     assumed: Cores::default(),
     run,
     repo: "/r/idea-1",
@@ -579,6 +582,12 @@ fn the_lines_name_a_priority_and_prioritize_says_where_the_run_moved() {
     lines_at(&low, now).unwrap()[1],
     "  run 1790-05 of branch-deck waits 60 s for 9.0 (measured), priority low: yields to the runs of other groups: pnpm e2e"
   );
+  let mut of_lane = low.clone();
+  of_lane["queue"][0]["lane"] = 8.0.into();
+  assert_eq!(
+    lines_at(&of_lane, now).unwrap()[1],
+    "  run 1790-05 of branch-deck waits 60 s for 9.0 (measured), of the lane: ahead of the other runs, up to 8.0 past the host, priority low: yields to the runs of other groups: pnpm e2e"
+  );
   let ahead = TurnEntry {
     ticket: lease_pool::host_slots::Ticket {
       run: "1790-04".to_owned(),
@@ -594,10 +603,22 @@ fn the_lines_name_a_priority_and_prioritize_says_where_the_run_moved() {
     beside: Vec::new(),
     short: None,
     passed: Vec::new(),
-    prioritized: vec![ahead],
+    prioritized: vec![ahead.clone()],
     low: false,
+    lane: None,
   };
   assert_eq!(joined_lines(&joined, now), ["by its priority, goes ahead of 1 run(s) of its group: 1790-04 of branch-deck"]);
+  let of_lane = Joined {
+    prioritized: Vec::new(),
+    lane: Some((Cores::whole(8), vec![ahead])),
+    ..joined.clone()
+  };
+  assert_eq!(
+    joined_lines(&of_lane, now),
+    [
+      "a run of the lane of the host (branchdeck.hostLaneClasses names its class), goes ahead of 1 run(s) that wait for the heavy turn: 1790-04 of branch-deck; it starts once its cores fit beside the holders, 8.0 past the cores of the host (branchdeck.hostLaneCores)"
+    ]
+  );
   let yields = Joined {
     prioritized: Vec::new(),
     low: true,
@@ -778,6 +799,7 @@ fn a_note_of_the_groups_of_the_queue_reaches_the_line_of_the_run_and_the_log_of_
     notes: vec!["groups.json has the schema 2 of a later build of brd-host".to_owned()],
     prioritized: Vec::new(),
     low: false,
+    lane: None,
   };
   assert_eq!(joined_lines(&joined, 0), joined.notes, "the line of the run");
   let mut logged = Vec::new();

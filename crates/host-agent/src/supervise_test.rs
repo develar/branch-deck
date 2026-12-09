@@ -306,3 +306,12 @@ fn a_process_that_started_a_program_after_the_sigint_reached_it_gets_it_again() 
   );
   assert_eq!(pids(to_interrupt_again(&processes, group, since, false, &reached)), (vec![], vec![4001]), "a later look");
 }
+
+/// The cores past the host of the lane stay below the cores of the host: a run of the lane never takes twice the host
+#[test]
+fn the_cores_of_the_lane_stay_below_the_host() {
+  assert_eq!(lane_cores_of(Some("6"), 18), Cores::whole(6));
+  assert_eq!(lane_cores_of(Some(" 2.5 "), 18), Cores(25));
+  assert_eq!(lane_cores_of(Some("40"), 18), Cores::whole(17), "at most one core below the host");
+  assert_eq!((lane_cores_of(Some("many"), 18), lane_cores_of(None, 18)), (Cores(0), Cores(0)));
+}
