@@ -494,20 +494,11 @@ fn light_timeout_message(run: &str, limit: Duration, code: i32) -> String {
 /// the passed runs of the command when it passed, which the place of a short run in the heavy queue reads. A starved
 /// command adds neither, and its log says why (`lease_pool::host_cores::starved`)
 fn measure_end(context: &Context<'_>, of: &turn::TurnRun<'_>, sampler: &mut Sampler, group: u32, passed: bool) {
-  let file = sampler.finish(group).clone();
-  sampler.note_host(lease_pool::host_turn::host_busy_now(&context.home.heavy_dir()));
+  let (file, kept) = turn::end_measure(context.home, of, sampler, (group, passed), &mut |line| context.say(line));
   if let Err(error) = context.run.write_cores(&file) {
     supervisor(&format!("cannot write the cores of the run {}: {error}", of.run));
   }
-  context.say(&format!(
-    "the command used {} cores on average and {} at its peak, of the {} of the host",
-    file.mean, file.peak, of.cores
-  ));
-  if let Some(why) = lease_pool::host_cores::starved(sampler.outside(), file.mean, of.cores) {
-    context.say(&why);
-    return;
-  }
-  if let Err(refusal) = turn::record(context.home, of, &file, passed) {
+  if let Err(refusal) = kept {
     supervisor(&format!("run {}: {refusal}", of.run));
   }
 }
@@ -564,6 +555,7 @@ fn turn_run<'a>(context: &'a Context<'_>, repo: &'a str) -> turn::TurnRun<'a> {
     priority: spec.priority.map(turn::priority_of),
     commit: &spec.commit,
     lane: shares.lane_of(spec.measure_as.as_deref()),
+    here: false,
   }
 }
 
@@ -647,7 +639,7 @@ fn tenths(cores: f64) -> Option<Cores> {
 
 /// The jobs of each command of the host: `branchdeck.hostJobs` of the config of the repository (its global config, as a
 /// host is one machine), `None` when it names no count above 0
-fn host_jobs(config: Option<&LeaseConfig>) -> Option<u32> {
+pub(crate) fn host_jobs(config: Option<&LeaseConfig>) -> Option<u32> {
   config
     .and_then(|config| config.host_jobs.as_deref())
     .and_then(|jobs| jobs.trim().parse::<u32>().ok())
@@ -1168,7 +1160,7 @@ fn run_group(
     }
     thread::sleep(POLL);
   };
-  end_group(group, log);
+  end_group(group, &mut |line| log.line(Stream::Stderr, &format!("{SAY}{line}")));
   let drained = Instant::now() + DRAIN;
   for _ in 0..2 {
     if readers.recv_timeout(drained.saturating_duration_since(Instant::now())).is_err() {
@@ -1298,18 +1290,19 @@ fn is_newcomer(pid: u32, of_group: u32, started: Option<u64>, group: u32, since:
   of_group == group && pid != group && started.is_some_and(|started| started >= from)
 }
 
-/// Ends the processes that the command left in its group: SIGTERM, then SIGKILL after [`tuning::group_term_wait`]. A
-/// group that empties within [`tuning::group_settle`] counts as empty: the system can need a moment to remove an ended process
-fn end_group(group: u32, log: &EventLog) {
+/// Ends the processes that the command left in its group: SIGTERM, then SIGKILL after [`tuning::group_term_wait`], each
+/// with its line through `say`. A group that empties within [`tuning::group_settle`] counts as empty: the system can need
+/// a moment to remove an ended process
+pub(crate) fn end_group(group: u32, say: &mut dyn FnMut(&str)) {
   if settle(group) {
     return;
   }
-  log.line(Stream::Stderr, &format!("{SAY}the command left processes in its group; SIGTERM"));
+  say("the command left processes in its group; SIGTERM");
   sys::signal_group(group, libc::SIGTERM);
   let (started, term_wait) = (Instant::now(), tuning::group_term_wait());
   while sys::group_alive(group) {
     if started.elapsed() >= term_wait {
-      log.line(Stream::Stderr, &format!("{SAY}the processes of the group did not end after SIGTERM; SIGKILL"));
+      say("the processes of the group did not end after SIGTERM; SIGKILL");
       sys::signal_group(group, libc::SIGKILL);
       settle(group);
       return;

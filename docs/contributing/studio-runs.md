@@ -117,6 +117,10 @@ yonder of the IntelliJ monorepo did these runs until 2026-10-28, when brd-host t
   a command on `local` (`brd-host run local -- <command>`) only while this Mac is quiet, with no agent sessions: a run
   beside more load than `branchdeck.hostCores` leaves room for adds no measure, and its log says `this run adds no
   measure of its command: …`.
+- **A heavy command that runs here**: one that must run in this checkout, on its build, waits for the heavy turn of
+  this Mac as `brd-host here -- <command>` instead of running beside its heavy runs: no slot and no pack, the exit
+  of the command, run in the current directory with the jobs of the host, 130 for Ctrl+C while it waits,
+  `heavy_timeout` past `--max-wait` (2h).
 - **Long runs**: start a run that can take minutes as `brd-host run any --max 9m -- <command>` in the foreground: a
   refusal and a short command end in that call. On 124 (`still_running`) the run goes on, and a harness that runs a
   command in the background and wakes the agent at its exit (Claude Code `run_in_background`) starts one `brd-host wait

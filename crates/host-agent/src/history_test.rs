@@ -323,6 +323,7 @@ fn finished(home: &Home, watch: QueueWatch) -> QueueRecord {
 fn turn_run(command: &[String], exclusive: bool) -> crate::turn::TurnRun<'_> {
   crate::turn::TurnRun {
     lane: None,
+    here: false,
     assumed: Cores::default(),
     run: "1-9",
     repo: "/r",

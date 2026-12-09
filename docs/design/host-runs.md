@@ -923,6 +923,23 @@ session, which starts cold.
 - **One agent per machine.** The `LaunchAgent` has one label. A later `setup --agent` of another client on the same
   machine writes the plist without the bind, and the agent then listens on every address again.
 
+- **A heavy command here** (`brd-host here`, `host_agent::here`): the builds and the tests that agent sessions start
+  in their own leases ran beside the heavy runs of the machine without a turn, so the reservation of a heavy run was
+  exact against the other heavy runs and void against them; on 2026-12-09 a landing of accio took 1387 s on the Mac
+  for record suites that the quiet Studio runs in 207 s. A run to `local` would queue such a command, but in a host
+  slot, which builds the commit again. So `here` takes the heavy turn of the host of this machine itself, as a heavy
+  run, then runs the command in the working directory of its caller: its process is the run to the turn, so its end,
+  a kill too, takes it out of the table without a keeper, as the end of a supervisor does. It is no lane of its own and
+  has no budget of its own: it waits in the one queue of the host, and its group, affinity and lane are those of a run
+  of the checkout. Its command runs in a process group of its own, with the jobs of `branchdeck.hostJobs`, the `TMPDIR`
+  of a run and the niceness of `--nice`: a stop signal of `here` goes to that group, a SIGKILL follows after the grace of
+  a run, and what the command leaves in it is ended, as a supervisor ends the group of its run. The samples of that
+  group go to the turn while it holds and to the measures of the command at its end, under the main repository of the
+  checkout (the parent of its common `.git`) and under a key of their own (`here …`): it runs in the environment of its
+  caller, not in a slot under the login environment, so its cores are not those of a run of the same command. It reads the table of the agent of this machine directly, as the agent and the client are one binary of
+  one user: a table of another schema refuses, as for a supervisor of another build. Rejected: a run in the caller's
+  checkout through the agent, as the agent would need a path of the client and a process that outlives it.
+
 ### Sets of hosts
 
 A run names one host, and on 2026-11-23 the heavy queue of the Studio held runs for a median of 37 min while a

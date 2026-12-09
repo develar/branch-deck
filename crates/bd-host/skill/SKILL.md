@@ -18,7 +18,7 @@ and `design.md` (why, the slot model, the processes and the upgrade).
 
 | Command | Who |
 |---|---|
-| `brd-host run`, `wait`, `follow`, `runs`, `slots`, `disk`, `trim --plan`, `hello`, `cancel`, `withdraw`, `cancel-unfinished`, `fetch`, `forget`, `bt --host <host> …` | An agent, at any time. Cancel, withdraw and forget only your own runs. |
+| `brd-host run`, `here`, `wait`, `follow`, `runs`, `slots`, `disk`, `trim --plan`, `hello`, `cancel`, `withdraw`, `cancel-unfinished`, `fetch`, `forget`, `bt --host <host> …` | An agent, at any time. Cancel, withdraw and forget only your own runs. |
 | `brd-host upgrade <host>`, `brd-host trim <host>` | An agent, only after the user agrees: the one deploys a new agent, the other deletes worktrees, on a machine that the user shares. |
 | `brd-host setup …`, `brd-host set`, `slots --shrink`, the install of Homebrew, and every `ssh` or `sudo` on the host | The user only. They use ssh or change the host. |
 
@@ -241,6 +241,22 @@ who holds it and who waits; a run that a refusal ended says `finished, refused <
 `brd-host disk [<host>]` says what the lease pools of a host hold on disk (every host without one). `brd-host slots <host>`
 shows the lend table of the host: each slot, its state, its run and the queue. `(abandoned)` marks a slot whose run is
 gone by the processes of the host, as its agent judged them; an agent of an older build marks none.
+
+## A heavy command here
+
+```sh
+brd-host here [--measure-as <class>] [--group <group>] [--priority high|normal|low] [--max-wait <duration>] [--nice <n>] -- <command> <args>
+```
+
+On a machine with the host `local`, a heavy command of this checkout whose build is here, such as `cargo nextest run
+--workspace` or `cargo clippy --workspace` in a lease, waits for the heavy turn of this machine as a heavy run of it
+does, then runs in the current directory and exits with its code; no slot, no pack, and no build again. The command
+gets the jobs of `branchdeck.hostJobs` and the `TMPDIR` of a run, runs in a process group of its own, which ends with
+it, and keeps its measures apart from those of a run. Its lines say the wait as a run's do, Ctrl+C or SIGTERM while it
+waits leaves the queue (130), and one while it runs reaches the command; a wait past `--max-wait` (2h by default)
+refuses with `heavy_timeout` (75) without running the command. Stop it with SIGINT or SIGTERM, never SIGKILL: its
+command runs in a group of its own, which a SIGKILL of `here` leaves running outside the turn. Run it in the foreground or as a background command of the
+harness, as any command.
 
 ## The disk of a host
 

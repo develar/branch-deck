@@ -39,6 +39,7 @@ pub mod command;
 mod cores;
 mod estimate;
 mod files;
+pub mod here;
 pub mod history;
 pub mod home;
 mod keeper;
