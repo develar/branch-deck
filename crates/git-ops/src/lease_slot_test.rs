@@ -349,16 +349,30 @@ fn the_patches_of_a_slot_carry_its_files_and_its_index_and_leave_its_split_index
   assert!(!small.join(CHANGES_PATCH).exists());
 }
 
-/// The lane of the heavy turn is a key of the whole machine: a repository's own config does not name it, the global
-/// config does
+/// The lane of the heavy turn and the jobserver are keys of the whole machine: a repository's own config names neither,
+/// the global config names both
 #[test]
 fn the_keys_of_the_machine_come_from_the_global_config_alone() {
   let hermetic = test_utils::hermetic_git::HermeticGit::new();
   let repo = TestRepo::new();
-  append_config(repo.path(), &[("branchdeck.hostLaneClasses", "accio-land*"), ("branchdeck.hostLaneCores", "6")]);
+  append_config(
+    repo.path(),
+    &[
+      ("branchdeck.hostLaneClasses", "accio-land*"),
+      ("branchdeck.hostLaneCores", "6"),
+      ("branchdeck.hostJobserver", "16"),
+    ],
+  );
   let config = crate::lease_slot::lease_config(repo.git_executor(), repo.path_str()).unwrap();
-  assert_eq!((config.host_lane_classes, config.host_lane_cores), (None, None));
-  std::fs::write(hermetic.global_config(), "[branchdeck]\n\thostLaneClasses = accio-land*\n\thostLaneCores = 6\n").unwrap();
+  assert_eq!((config.host_lane_classes, config.host_lane_cores, config.host_jobserver), (None, None, None));
+  std::fs::write(
+    hermetic.global_config(),
+    "[branchdeck]\n\thostLaneClasses = accio-land*\n\thostLaneCores = 6\n\thostJobserver = 16\n",
+  )
+  .unwrap();
   let config = crate::lease_slot::lease_config(repo.git_executor(), repo.path_str()).unwrap();
-  assert_eq!((config.host_lane_classes.as_deref(), config.host_lane_cores.as_deref()), (Some("accio-land*"), Some("6")));
+  assert_eq!(
+    (config.host_lane_classes.as_deref(), config.host_lane_cores.as_deref(), config.host_jobserver.as_deref()),
+    (Some("accio-land*"), Some("6"), Some("16"))
+  );
 }

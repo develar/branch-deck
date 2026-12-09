@@ -1243,6 +1243,11 @@ fn window_of(sample: HostSample) -> Option<Cores> {
   sample.window_max.filter(|_| sample.window_ms >= QUIET_WINDOW_MIN_MS)
 }
 
+/// The most busy cores of the whole host over the last 30 s now ([`host_window`]); `None` without such a window
+pub fn host_window_now(dir: &Path) -> Option<Cores> {
+  host_window(dir, now_ms())
+}
+
 /// The busy cores of the last sample of the host and the most of its last 30 s ([`host_window`]) at `now_ms`, from one
 /// read of `host.json`, so both are of one sample; `None` without a fresh sample
 pub(crate) fn host_now(dir: &Path, now_ms: u64) -> (Option<Cores>, Option<Cores>) {
