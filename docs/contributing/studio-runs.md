@@ -55,8 +55,8 @@ yonder of the IntelliJ monorepo did these runs until 2026-10-28, when brd-host t
   E2E and Playwright run, the measurements, the release build, and the scripts of package.json that run them),
   `E2E_PORT` per slot, and `pnpm install` when the lockfile or package.json changed. A light iteration on the Studio
   names its crates (`cargo nextest run -p <crate>`, also with `-E` or `-R latest`); `-E` or `-R latest` without `-p`
-  builds the whole workspace and waits in the heavy queue. A step and the command run in the login environment of the user there, with 65536 open files and `nice` 10
-  (`--nice <n>`).
+  builds the whole workspace and waits in the heavy queue. A step and the command run in the login environment of the user there, with 65536 open files and `nice` 10,
+  a heavy run at `nice` 0, as its turn reserved its cores (`--nice <n>`).
 - **Heavy runs share the cores**: a run that `heavy` of `[host]` names, or one with `--heavy`, waits until the cores
   that its command used in its last runs (the 80th percentile of the last 5, by its samples) fit beside the heavy runs
   of the Studio and the live use of the others, whatever its repository, so two full suites never slow each other into
@@ -109,7 +109,7 @@ yonder of the IntelliJ monorepo did these runs until 2026-10-28, when brd-host t
   (`branchdeck.hostCores`), 6 jobs per command (`branchdeck.hostJobs`) and 2 slots (`branchdeck.hostSlots`), as its
   disk is short. A heavy run goes there only with a measure of its command there, so a command that has none stays on
   the Studio. **Never run a heavy command to `local` directly**, only through `any`: a direct run waits in the queue
-  of this Mac, starts after 15 min whatever the load of the agent sessions, gets about one core under `nice` 10, and
+  of this Mac, starts after 15 min whatever the load of the agent sessions, and
   holds the checks of other sessions behind it for an hour; through `any` it starts at once or answers `busy`. Measure
   a command on `local` (`brd-host run local -- <command>`) only while this Mac is quiet, with no agent sessions: a run
   beside more load than `branchdeck.hostCores` leaves room for adds no measure, and its log says `this run adds no

@@ -13,8 +13,8 @@ fn options_of(argv: &[&str]) -> RunOptions {
 }
 
 /// The command line of bt in the spec gives the run options that bt needs: the working tree, niceness 0, so a run of
-/// bt does not yield the CPU, and no outputs, so the local copy of an output of `[host]` stays. A person gets niceness
-/// 10 and the outputs
+/// bt does not yield the CPU, and no outputs, so the local copy of an output of `[host]` stays. A person gets the
+/// niceness of the weight of the run, which the client decides (`host_client::run::default_nice`), and the outputs
 #[test]
 fn the_command_line_of_bt_gives_niceness_0_and_no_outputs() {
   let bt = "brd-host run <alias> --nice 0 --no-outputs --fetch out/bt-runs --report-fd 3 -- <command…>";
@@ -40,7 +40,7 @@ fn the_command_line_of_bt_gives_niceness_0_and_no_outputs() {
     options_of(&["brd-host", "run", "studio", "--", "make"]),
     RunOptions {
       working_tree: true,
-      nice: Some(10),
+      nice: None,
       outputs: true,
       apply: false,
       repo_by_name: true,
