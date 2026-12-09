@@ -1206,8 +1206,8 @@ async fn a_config_that_does_not_parse_starts_no_run() {
 }
 
 /// A run of the command of the tests on an agent of `hello`, in a checkout whose commit has `config` as its
-/// `.branchdeck.toml`: whether its start is heavy, and the lines that name a heavy run
-async fn heavy_run(config: Option<&str>, hello: &Hello, options: RunOptions) -> (bool, Vec<String>) {
+/// `.branchdeck.toml`: the spec of its start, and the lines that it said
+async fn started_run(config: Option<&str>, hello: &Hello, options: RunOptions) -> (RunSpec, Vec<String>) {
   let repo = TestRepo::new();
   match config {
     Some(config) => repo.create_commit("Add the config", ".branchdeck.toml", config),
@@ -1217,8 +1217,13 @@ async fn heavy_run(config: Option<&str>, hello: &Hello, options: RunOptions) -> 
   let said = Said::default();
   let say = |line: &str| said.push(line);
   run_in(&setup, &say, &calm, &[], options).await.unwrap();
-  let lines: Vec<String> = said.lines().into_iter().filter(|line| line.contains("heavy")).collect();
-  (start_spec(&setup).heavy, lines)
+  (start_spec(&setup), said.lines())
+}
+
+/// `started_run`: whether its start is heavy, and the lines that name a heavy run
+async fn heavy_run(config: Option<&str>, hello: &Hello, options: RunOptions) -> (bool, Vec<String>) {
+  let (spec, said) = started_run(config, hello, options).await;
+  (spec.heavy, said.into_iter().filter(|line| line.contains("heavy")).collect())
 }
 
 /// A run is heavy by `--heavy`, else by the first pattern of `heavy` of `[host]` of the shipped commit that matches its
@@ -1271,6 +1276,58 @@ async fn a_run_is_heavy_by_a_pattern_of_its_commit_or_by_heavy_and_says_why() {
         ),
       ]
     )
+  );
+}
+
+/// A run that names no niceness gets the one of its weight: 0 for a heavy run, whose turn reserved its cores, so the work
+/// of the host outside the turn does not slow it, else 10, which yields the CPU; a named niceness stays whatever the
+/// weight
+#[tokio::test(start_paused = true)]
+async fn a_heavy_run_without_a_niceness_runs_at_0_and_a_light_one_at_10() {
+  let hello = Hello {
+    features: vec!["upgrade".to_owned(), "heavy".to_owned()],
+    ..Hello::default()
+  };
+  let nice_of = async |config: Option<&str>, options: RunOptions| {
+    let (spec, _) = started_run(config, &hello, options).await;
+    (spec.heavy, spec.nice)
+  };
+  let heavy = RunOptions {
+    heavy: true,
+    ..RunOptions::default()
+  };
+  assert_eq!(nice_of(None, RunOptions::default()).await, (false, Some(10)), "a light run yields the CPU");
+  assert_eq!(nice_of(None, heavy).await, (true, Some(0)), "--heavy");
+  assert_eq!(
+    nice_of(Some("[host]\nheavy = [\"./community/tools/bt.cmd*\"]\n"), RunOptions::default()).await,
+    (true, Some(0)),
+    "a heavy run by a pattern of [host]"
+  );
+  assert_eq!(nice_of(None, RunOptions { nice: Some(10), ..heavy }).await, (true, Some(10)), "a named niceness stays");
+  let before_turns = Hello {
+    features: vec!["upgrade".to_owned()],
+    ..Hello::default()
+  };
+  let (spec, said) = started_run(None, &before_turns, heavy).await;
+  assert_eq!(
+    (spec.heavy, spec.nice),
+    (true, Some(10)),
+    "an agent before heavy turns reserves no cores: the run yields as a light one"
+  );
+  assert!(said.iter().any(|line| line.contains("predates heavy runs")), "{said:?}");
+  let (spec, _) = started_run(None, &before_turns, RunOptions { nice: Some(0), ..heavy }).await;
+  assert_eq!(spec.nice, Some(0), "a named niceness stays there too");
+  assert_eq!(
+    nice_of(
+      None,
+      RunOptions {
+        nice: Some(0),
+        ..RunOptions::default()
+      }
+    )
+    .await,
+    (false, Some(0)),
+    "bt names 0"
   );
 }
 

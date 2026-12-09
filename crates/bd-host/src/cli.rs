@@ -37,9 +37,6 @@ use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 use sync_utils::span::in_current_span;
 
-/// The niceness of a run when `--nice` names none: a run of `brd-host` yields the CPU to the runs of `bt --host`
-const DEFAULT_NICE: u8 = 10;
-
 /// The main repository on a host when `setup --repo` names none
 const DEFAULT_REPO: &str = "~/projects/idea-1";
 
@@ -314,8 +311,9 @@ struct RunArgs {
   #[arg(long)]
   no_pin: bool,
   /// The niceness of the prepare steps and the command on the host, 0 to 19, or the agent's when that is higher
-  #[arg(long, default_value_t = DEFAULT_NICE, value_parser = clap::value_parser!(u8).range(0..=19))]
-  nice: u8,
+  /// (default: 0 for a heavy run, whose turn reserved its cores, else 10, which yields the CPU to the runs of `bt --host`)
+  #[arg(long, value_parser = clap::value_parser!(u8).range(0..=19))]
+  nice: Option<u8>,
   /// The main repository on the host (default: the one of the same name as this one beside the repository of the
   /// host file, else the one of the host file)
   #[arg(long)]
@@ -623,7 +621,7 @@ fn block_on<F: Future>(request: F) -> Result<F::Output, Refusal> {
 const fn run_options(args: &RunArgs) -> RunOptions {
   RunOptions {
     working_tree: !args.head,
-    nice: Some(args.nice),
+    nice: args.nice,
     outputs: !args.no_outputs,
     apply: args.apply,
     repo_by_name: args.repo.is_none(),

@@ -160,8 +160,23 @@ impl RunRequest<'_> {
   }
 }
 
+/// The niceness of a run that names none and is not heavy: it yields the CPU to the runs of `bt --host` and to the heavy
+/// runs of the host
+pub const LIGHT_NICE: u8 = 10;
+
+/// The niceness of a heavy run that names none: the heavy turn reserved its cores, so yielding them to the work of the
+/// host outside the turn would only slow the run that holds it
+pub const HEAVY_NICE: u8 = 0;
+
+/// The niceness of a run that names none: `HEAVY_NICE` for a heavy one whose agent takes heavy turns, else
+/// `LIGHT_NICE` (an agent that predates them runs a heavy run beside the others, with no cores reserved for it)
+#[must_use]
+pub const fn default_nice(heavy: bool) -> u8 {
+  if heavy { HEAVY_NICE } else { LIGHT_NICE }
+}
+
 /// What a run adds to a `RunRequest`. The default is the committed HEAD of a checkout without local changes, the
-/// niceness of the agent, the repository of the host file, no outputs and no changes
+/// niceness of its weight (`default_nice`), the repository of the host file, no outputs and no changes
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[expect(
   clippy::struct_excessive_bools,
@@ -171,7 +186,8 @@ pub struct RunOptions {
   /// Run the working tree: HEAD plus the tracked and untracked changes that git does not ignore, as one commit.
   /// Without it, a checkout with local changes is refused
   pub working_tree: bool,
-  /// The niceness of the prepare steps and the command on the host, 0 to 19, or the agent's when that is higher
+  /// The niceness of the prepare steps and the command on the host, 0 to 19, or the agent's when that is higher; `None`:
+  /// the niceness of the weight of the run (`default_nice`)
   pub nice: Option<u8>,
   /// Bring back the outputs that `[host]` of the commit names
   pub outputs: bool,
@@ -397,6 +413,7 @@ impl Client<'_> {
       commit: commit.clone(),
       command: request.command.to_vec(),
       fetch: request.fetch.to_vec(),
+      // a niceness that the user names; `start` gives the default once it knows whether the agent takes a heavy turn
       nice: options.nice,
       outputs: options.outputs,
       changes: options.apply,
@@ -811,7 +828,9 @@ impl Client<'_> {
         ),
       ));
     }
-    if spec.heavy && !agent.features.iter().any(|known| known == feature::HEAVY) {
+    let turns = agent.features.iter().any(|known| known == feature::HEAVY);
+    spec.nice = Some(spec.nice.unwrap_or_else(|| default_nice(spec.heavy && turns)));
+    if spec.heavy && !turns {
       (self.say)(&format!(
         "brd-host: the agent on {alias} predates heavy runs, so this one runs beside the others: `brd-host upgrade {alias}` sends this build",
         alias = host.alias()
