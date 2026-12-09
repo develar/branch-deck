@@ -1,5 +1,5 @@
 //! The calls of the system that std has no safe form of, each in a safe function: flock, the process groups and the
-//! sessions of the children, the signals of the supervisor, the load, the user database, and the
+//! sessions of the children, a FIFO, the signals of the supervisor, the load, the user database, and the
 //! kqueue of a watch on macOS (the niceness of a child is `sync_utils::child_process::set_niceness`). No other module
 //! has an unsafe block.
 
@@ -9,7 +9,7 @@ use std::io;
 use std::os::fd::{AsRawFd, FromRawFd, RawFd};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::process::CommandExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -116,6 +116,17 @@ pub(crate) fn load() -> Option<f64> {
   // SAFETY: getloadavg writes at most the given count into the array, which lives for the call.
   let count = unsafe { libc::getloadavg(loads.as_mut_ptr(), 3) };
   (count >= 1).then_some(loads[0])
+}
+
+/// Makes a FIFO at `path` that only its user reads and writes
+pub(crate) fn make_fifo(path: &Path) -> io::Result<()> {
+  let path = std::ffi::CString::new(path.as_os_str().as_encoded_bytes()).map_err(io::Error::other)?;
+  // SAFETY: a NUL-terminated path that lives for the call.
+  if unsafe { libc::mkfifo(path.as_ptr(), 0o600) } == 0 {
+    Ok(())
+  } else {
+    Err(io::Error::last_os_error())
+  }
 }
 
 /// The user id of this process

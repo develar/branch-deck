@@ -937,6 +937,9 @@ pub struct LeaseConfig {
   /// `branchdeck.hostLaneCores`, as written, of the global or the system config only: the cores past the host that a
   /// run of the lane may take beside the holders, 0 by default, below the cores of the host
   pub host_lane_cores: Option<String>,
+  /// `branchdeck.hostJobserver`, as written, of the global or the system config only: the tokens of the jobserver of this machine that `serve` of `brd-host`
+  /// owns, which every cargo and make whose environment names it draws from (`host_agent::jobserver`)
+  pub host_jobserver: Option<String>,
   /// `branchdeck.hostJobs`, as written: the jobs that a command of `brd-host` gets on this host
   /// (`CARGO_BUILD_JOBS`, `NEXTEST_TEST_THREADS`, `BRD_HOST_JOBS`), so it uses fewer cores than the host counts
   pub host_jobs: Option<String>,
@@ -986,7 +989,7 @@ fn of_machine(scope: &str) -> bool {
 /// `branchdeck.leasePool`, whether `checkout.workers` is set, `status.showUntrackedFiles`, `branchdeck.leaseMinFree`,
 /// `branchdeck.leaseMaxSlots`, `branchdeck.leaseMaintenance`, `branchdeck.hostSlots`, `branchdeck.hostSlotMaxSize`,
 /// `branchdeck.hostSlotIdleClean`, `branchdeck.hostCores`, `branchdeck.hostUnmeasuredCores`, `branchdeck.hostLaneClasses`,
-/// `branchdeck.hostLaneCores`, `branchdeck.hostJobs`, `branchdeck.hostRamDisk`, `branchdeck.hostObjectCacheMaxSize`, `branchdeck.leaseNotesKeep`,
+/// `branchdeck.hostLaneCores`, `branchdeck.hostJobserver`, `branchdeck.hostJobs`, `branchdeck.hostRamDisk`, `branchdeck.hostObjectCacheMaxSize`, `branchdeck.leaseNotesKeep`,
 /// `branchdeck.leaseIdleChangesAfter`, `branchdeck.leasePreserveMax`, `branchdeck.agentPullRequest`, `branchdeck.landing`, `core.fileMode`, `core.symlinks`, the smudge commands of Git LFS
 /// (`filter.lfs.process`, `filter.lfs.smudge`) and `lfs.storage`: one
 /// `config --type=path --show-scope --get-regexp`, which exits with 1 when no key is set
@@ -999,7 +1002,7 @@ pub fn lease_config(git_executor: &GitCommandExecutor, repository: &str) -> Resu
         "--show-scope",
         "--get-regexp",
         &format!(
-          r"^(branchdeck\.leasepool|branchdeck\.leaseminfree|branchdeck\.leasemaxslots|branchdeck\.leasemaintenance|branchdeck\.hostslots|branchdeck\.hostslotmaxsize|branchdeck\.hostslotidleclean|branchdeck\.hostslotsmax|branchdeck\.hostslotreserve|branchdeck\.hostcores|branchdeck\.hostunmeasuredcores|branchdeck\.hostlaneclasses|branchdeck\.hostlanecores|branchdeck\.hostjobs|branchdeck\.hostramdisk|branchdeck\.hostobjectcachemaxsize|branchdeck\.leasenoteskeep|branchdeck\.leaseidlechangesafter|branchdeck\.leasepreservemax|branchdeck\.agentpullrequest|branchdeck\.landing|checkout\.workers|status\.showuntrackedfiles|core\.excludesfile|core\.filemode|core\.symlinks|{LFS_KEYS})$"
+          r"^(branchdeck\.leasepool|branchdeck\.leaseminfree|branchdeck\.leasemaxslots|branchdeck\.leasemaintenance|branchdeck\.hostslots|branchdeck\.hostslotmaxsize|branchdeck\.hostslotidleclean|branchdeck\.hostslotsmax|branchdeck\.hostslotreserve|branchdeck\.hostcores|branchdeck\.hostunmeasuredcores|branchdeck\.hostlaneclasses|branchdeck\.hostlanecores|branchdeck\.hostjobserver|branchdeck\.hostjobs|branchdeck\.hostramdisk|branchdeck\.hostobjectcachemaxsize|branchdeck\.leasenoteskeep|branchdeck\.leaseidlechangesafter|branchdeck\.leasepreservemax|branchdeck\.agentpullrequest|branchdeck\.landing|checkout\.workers|status\.showuntrackedfiles|core\.excludesfile|core\.filemode|core\.symlinks|{LFS_KEYS})$"
         ),
       ],
       repository,
@@ -1031,6 +1034,7 @@ pub fn lease_config(git_executor: &GitCommandExecutor, repository: &str) -> Resu
       // keys of the whole machine: a repository's own config cannot put its runs ahead of the queue of the machine
       "branchdeck.hostlaneclasses" if !value.is_empty() && of_machine(scope) => config.host_lane_classes = Some(value.to_string()),
       "branchdeck.hostlanecores" if !value.is_empty() && of_machine(scope) => config.host_lane_cores = Some(value.to_string()),
+      "branchdeck.hostjobserver" if !value.is_empty() && of_machine(scope) => config.host_jobserver = Some(value.to_string()),
       "branchdeck.hostjobs" if !value.is_empty() => config.host_jobs = Some(value.to_string()),
       "branchdeck.hostramdisk" if !value.is_empty() => config.host_ram_disk = Some(value.to_string()),
       "branchdeck.hostobjectcachemaxsize" if !value.is_empty() => config.host_object_cache_max_size = Some(value.to_string()),

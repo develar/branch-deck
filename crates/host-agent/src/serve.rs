@@ -39,7 +39,7 @@ use std::collections::HashMap;
 use std::future::Future;
 use std::io::{self, Write};
 use std::net::{IpAddr, SocketAddr};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -230,6 +230,11 @@ pub fn serve(options: ServeOptions, out: &mut dyn Write) -> Result<(), Refusal> 
   let tls = ServerTls::new(&identity, home.allow_file()).map_err(|error| Refusal::new(Code::AgentError, format!("cannot set up TLS: {error}")))?;
   let agent = Arc::new(Agent::new(home, tls, exe, launchctl, version));
   *agent.keeper.lock().unwrap_or_else(PoisonError::into_inner) = Some(keeper::start(agent.home.clone()));
+  // the jobserver of the machine lives as long as this serve: its FIFO stays open, and its tokens with it
+  if let Some(jobserver) = start_jobserver(&agent.home) {
+    let heavy = agent.home.heavy_dir();
+    thread::spawn(in_current_span(move || watch_jobserver(jobserver, &heavy)));
+  }
 
   // the login environment of the user, for the runs; a shell profile can take seconds, so it does not hold the listener
   let (home, exe) = (agent.home.clone(), agent.exe.clone());
@@ -270,6 +275,47 @@ pub fn serve(options: ServeOptions, out: &mut dyn Write) -> Result<(), Refusal> 
   }
   runtime.block_on(accept_all(listener, agent))
 }
+
+/// The jobserver of the machine of `home` by `branchdeck.hostJobserver` of the global git config (`crate::jobserver`),
+/// its line in the log; `None` without the key, or when it cannot be made, which the log says
+fn start_jobserver(home: &Home) -> Option<crate::jobserver::Jobserver> {
+  let setting = crate::repo::git()
+    .ok()
+    .and_then(|git| git_ops::lease_slot::lease_config(&git, &home.cache_dir().to_string_lossy()).ok())
+    .and_then(|config| config.host_jobserver);
+  match crate::jobserver::start(&home.cache_dir(), std::process::id(), crate::jobserver::tokens_of(setting.as_deref())) {
+    Ok(Some(jobserver)) => {
+      log(&format!(
+        "the jobserver of the machine holds {} tokens: CARGO_MAKEFLAGS={} names it",
+        jobserver.tokens,
+        crate::jobserver::makeflags(&jobserver.link)
+      ));
+      Some(jobserver)
+    }
+    Ok(None) => None,
+    Err(error) => {
+      log(&format!("cannot make the jobserver of the machine: {error}"));
+      None
+    }
+  }
+}
+
+/// Keeps the jobserver of the machine for the life of `serve`, and checks it every [`JOBSERVER_EVERY`] against the busy
+/// cores of the host of the heavy turn's samples in `heavy` (`Jobserver::watch`): a generation that lost its tokens to
+/// killed builds is made again
+fn watch_jobserver(mut jobserver: crate::jobserver::Jobserver, heavy: &Path) {
+  loop {
+    thread::sleep(JOBSERVER_EVERY);
+    match jobserver.watch(lease_pool::host_turn::host_window_now(heavy)) {
+      Ok(Some(line)) => log(&line),
+      Ok(None) => {}
+      Err(error) => log(&format!("cannot check the jobserver of the machine: {error}")),
+    }
+  }
+}
+
+/// How often `serve` checks the tokens of the jobserver of the machine (`watch_jobserver`)
+const JOBSERVER_EVERY: Duration = Duration::from_mins(1);
 
 /// Accepts each connection, and serves it on a task of its own. It answers only when it cannot listen
 async fn accept_all(listener: std::net::TcpListener, agent: Arc<Agent>) -> Result<(), Refusal> {

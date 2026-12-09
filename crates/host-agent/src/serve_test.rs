@@ -4,7 +4,7 @@ use sync_utils::fs_retry;
 use test_utils::git_test_utils::TestRepo;
 
 /// The agent of a temporary home, as `serve` makes it
-fn agent(home: &std::path::Path) -> Agent {
+fn agent(home: &Path) -> Agent {
   let identity = Identity::generate().expect("an identity");
   Agent::new(
     Home::new(home.to_path_buf()),

@@ -888,6 +888,33 @@ build here.
   minute for nothing. On 2026-11-24 a dozen leases building on the user's Mac took it from 139 to 82 GiB free in an hour,
   below its `100G`: the relief at the minimum came too late, and each get shrank first. The line of a relief names
   each pruned leased slot with its holder and the leased slots where cargo builds, which the line before left out.
+- **The jobserver of the machine** (`host_agent::jobserver`): the pool config of the leases capped every cargo at 6
+  jobs, and the cap multiplied with the count of leases: a dozen leases building at once still ran 72 jobs on 18
+  cores. With `branchdeck.hostJobserver` set to a count of tokens (at most 4096), `serve` keeps one pool of job tokens
+  for the whole machine, a FIFO of GNU make's protocol: each generation is `~/.cache/brd-host/jobserver.<pid>.<n>`,
+  which `serve` opens for reading and writing and keeps open while it is current, so its tokens stay while no build has
+  it open, and `~/.cache/brd-host/jobserver` is a link to the current one, renamed into place once its tokens are in.
+  A shell whose environment has `CARGO_MAKEFLAGS=--jobserver-auth=fifo:$HOME/.cache/brd-host/jobserver` (an absolute
+  path) makes every cargo and rustc of it a client of that pool (cargo 1.100 under a pool of 1 token ran 2 rustc at
+  most on 2026-12-09, its own implicit token and the pool's, against 5 without). A cargo keeps the generation it opened;
+  a rustc or a nested cargo opens the path again and gets the current one.
+  - A build killed by a signal (Ctrl+C, a cancel; cargo has no handler) never gives its tokens back: one cancelled
+    build of 4 tokens left the pool empty, and every client then built one job at a time (12 s against 2 s, review of
+    2026-12-09). So `serve` counts the tokens of its generation once a minute, read and written back at once: while
+    tokens are out and the whole host was busy with fewer cores than the tokens out over its last 30 s (the samples of
+    the heavy turn), those tokens cannot all be held by running jobs, and after 3 such checks in a row a new generation
+    with all the tokens takes the link. A build of the short generation gives its tokens back there.
+  - A restart of `serve` makes a new generation the same way. Each generation that a build still holds keeps up to N
+    tokens, so the live total is N times those generations; a refill makes one only while the host is idle below the
+    tokens out, which a holder that waits without CPU (a download of a build script, a full pipe, a stopped process)
+    causes too. No count drifts, as no generation gets a token it did not give out. A cargo that opens the link between the exit of the old `serve` and the new rename gets
+    a generation nobody keeps, and builds on its implicit token.
+  - Without `serve` the link names a FIFO that nobody keeps open, and a build that opens it runs one job at a time on its
+    implicit token, never waiting for a token that never comes; without the key, and when a start fails, the link goes,
+    and cargo warns once and runs its own jobs.
+  - The tokens do not bound the threads of a test runner: nextest has no jobserver, which `brd-host here` covers. A
+    login profile that exports `CARGO_MAKEFLAGS` puts the supervised heavy runs in the pool of the agents' shells, so
+    the cores their turn reserved are capped by it.
 - **Sleep.** `serve` holds the power assertions of `caffeinate -i -s -w <pid>` while a client has a connection after
   its hello, and each supervisor holds them for its whole life. So a command runs to its end without its client.
 
@@ -939,6 +966,8 @@ session, which starts cold.
   caller, not in a slot under the login environment, so its cores are not those of a run of the same command. It reads the table of the agent of this machine directly, as the agent and the client are one binary of
   one user: a table of another schema refuses, as for a supervisor of another build. Rejected: a run in the caller's
   checkout through the agent, as the agent would need a path of the client and a process that outlives it.
+- **The jobserver of the machine** (`host_agent::jobserver`, `branchdeck.hostJobserver`): see the item in
+  [The process model](#the-process-model).
 
 ### Sets of hosts
 

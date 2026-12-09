@@ -42,6 +42,7 @@ mod files;
 pub mod here;
 pub mod history;
 pub mod home;
+mod jobserver;
 mod keeper;
 mod log;
 pub mod login_env;
