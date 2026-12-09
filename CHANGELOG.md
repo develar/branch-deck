@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.43.1](https://github.com/develar/branch-deck/compare/v1.43.0...v1.43.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* **diff:** Shift with the wheel scrolls a long line sideways in Chromium and JCEF, which send the delta horizontal ([ba3ade2](https://github.com/develar/branch-deck/commit/ba3ade265153103038404abb0542a1612ee34fe7))
+
 ## [1.43.0](https://github.com/develar/branch-deck/compare/v1.42.0...v1.43.0) (2026-12-08)
 
 
