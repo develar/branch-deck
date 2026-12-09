@@ -116,6 +116,9 @@ pub(crate) struct TurnRun<'a> {
   /// The cores the heavy turn assumes of a run without a measure of its command or its program
   /// (`supervise::host_shares`); none (0): such a run takes the whole host
   pub(crate) assumed: Cores,
+  /// The cores past the host that the run may take as a run of the lane of the host (`supervise::HostShares::lane_of`);
+  /// `None`: a run of no lane
+  pub(crate) lane: Option<Cores>,
 }
 
 impl TurnRun<'_> {
@@ -222,6 +225,7 @@ fn take_with(
     priority: of.priority,
     commit: of.commit,
     measure_key: &cores_key,
+    lane: of.lane,
   };
   let params = TurnParams {
     lock_timeout,
@@ -413,8 +417,19 @@ pub(crate) fn joined_lines(joined: &Joined, now_ms: u64) -> Vec<String> {
   let yields = joined
     .low
     .then(|| format!("priority low: the runs of other groups that join go ahead of it, at most {TURN_PASS_BUDGET} times"));
+  let lane = joined.lane.as_ref().map(|(past, passed)| {
+    let passed: Vec<String> = passed.iter().map(run_of_repo).collect();
+    let ahead = if passed.is_empty() {
+      String::new()
+    } else {
+      format!(", goes ahead of {} run(s) that wait for the heavy turn: {}", passed.len(), passed.join(", "))
+    };
+    format!(
+      "a run of the lane of the host (branchdeck.hostLaneClasses names its class){ahead}; it starts once its cores fit beside the holders, {past} past the cores of the host (branchdeck.hostLaneCores)"
+    )
+  });
   let notes = joined.notes.iter().cloned();
-  replaced.chain(beside).chain(ahead).chain(prioritized).chain(yields).chain(notes).collect()
+  replaced.chain(beside).chain(ahead).chain(lane).chain(prioritized).chain(yields).chain(notes).collect()
 }
 
 /// The priority of the heavy turn of a priority of the protocol
@@ -826,8 +841,11 @@ fn lines_at(table: &serde_json::Value, now_ms: u64) -> Result<Vec<String>, Refus
         Priority::Low => ", priority low: yields to the runs of other groups".to_owned(),
         _ => format!(", priority {priority} in its group"),
       });
+    let lane = waiting
+      .lane
+      .map_or_else(String::new, |past| format!(", of the lane: ahead of the other runs, up to {past} past the host"));
     lines.push(format!(
-      "  run {} waits {} for {need}{passed}{priority}: {}",
+      "  run {} waits {} for {need}{passed}{lane}{priority}: {}",
       run_of_repo(waiting),
       span_since(mark.joined_ms.unwrap_or(waiting.since_ms), now_ms),
       waiting.command

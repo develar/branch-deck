@@ -87,6 +87,9 @@ pub struct Asked<'a> {
   pub measure_key: &'a str,
   /// Where `expected` comes from when its command has no measure of its own (`TurnEntry::expectation`)
   pub expectation: Option<Expectation>,
+  /// The cores past the host that the run may take as a run of the lane of the host (`TurnEntry::lane`); `None`: of
+  /// no lane
+  pub lane: Option<Cores>,
 }
 
 /// When the run would take the turn
@@ -229,6 +232,7 @@ pub(crate) fn place(sight: &Sight, asked: &Asked<'_>) -> (Vec<TurnEntry>, u64) {
     priority: asked.priority,
     commit: asked.commit,
     measure_key: asked.measure_key,
+    lane: asked.lane,
   };
   let mut joined = Joined::taken();
   let position = join_queue(&mut turn, &mut files, (sight.cores, sight.drain_bar), sight.now_ms, &request, &mut joined);
@@ -258,6 +262,7 @@ fn entry_of(asked: &Asked<'_>, now_ms: u64) -> TurnEntry {
     recent: None,
     group: None,
     expectation: asked.expectation,
+    lane: asked.lane,
   }
 }
 

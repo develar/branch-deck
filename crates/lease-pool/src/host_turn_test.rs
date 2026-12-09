@@ -26,6 +26,7 @@ const CHECKOUT: &str = "checkout-0123456789ab";
 pub(crate) fn request<'a>(run: &'a str, command: &'a [String]) -> TurnRequest<'a> {
   let pid = std::process::id();
   TurnRequest {
+    lane: None,
     commit: "",
     measure_key: "",
     priority: None,
@@ -253,6 +254,7 @@ fn a_holder_holds_the_turn_from_the_moment_it_took_it() {
   let command = command();
   let waited_long = request("run-1", &command);
   let joined = TurnEntry {
+    lane: None,
     expectation: None,
     ticket: Ticket {
       run: "run-1".to_owned(),
@@ -2418,4 +2420,129 @@ fn a_run_without_a_measure_takes_the_cores_the_host_assumes_of_one() {
     Need::Cores { cores: Cores(100), live: false },
     "an older build that dropped the expectation counts the assumed cores as a measure"
   );
+}
+
+/// The request of `run` of `command` whose command has a measure of `cores` whole cores
+fn measured_request<'a>(run: &'a str, command: &'a [String], cores: u32) -> TurnRequest<'a> {
+  TurnRequest {
+    expected: Some(Cores::whole(cores)),
+    ..request(run, command)
+  }
+}
+
+/// `request` as a run of the lane of the class `accio-land`, with `past` cores past the host
+fn lane_request<'a>(request: &TurnRequest<'a>, past: Cores) -> TurnRequest<'a> {
+  TurnRequest {
+    lane: Some(past),
+    measure_as: Some("accio-land"),
+    ..*request
+  }
+}
+
+/// A run of the lane (`branchdeck.hostLaneClasses`) joins ahead of every waiting run that is not of the lane, the head
+/// too, and behind the runs of the lane before it, and a later run of the turns joins behind the lane; it fits up to its
+/// cores past the host beside the holders, where a run of no lane of the same need waits
+#[test]
+fn a_run_of_the_lane_joins_ahead_of_the_queue_and_fits_up_to_its_cores_past_the_host() {
+  let command = command();
+  let measured = |run, cores| measured_request(run, &command, cores);
+  let lane = |run, cores| lane_request(&measured(run, cores), Cores::whole(8));
+
+  let plain_dir = tempfile::tempdir().unwrap();
+  let plain = params(plain_dir.path());
+  assert_eq!(take(&plain, &measured("gate", 16)).unwrap(), TurnAnswer::Taken);
+  assert_eq!(queued(&take(&plain, &measured("plain", 12)).unwrap()), (Some("gate"), vec![]), "16 + 12 do not fit 20");
+
+  let dir = tempfile::tempdir().unwrap();
+  let params = params(dir.path());
+  assert_eq!(take(&params, &measured("gate", 16)).unwrap(), TurnAnswer::Taken);
+  assert_eq!(queued(&take(&params, &measured("wait-1", 10)).unwrap()), (Some("gate"), vec![]));
+  assert_eq!(queued(&take(&params, &measured("wait-2", 10)).unwrap()), (Some("gate"), vec!["wait-1"]));
+  assert_eq!(take(&params, &lane("land-1", 12)).unwrap(), TurnAnswer::Taken, "16 + 12 fit 20 and 8 past it");
+  assert_eq!(
+    queued(&take(&params, &lane("land-2", 12)).unwrap()),
+    (Some("gate"), vec![]),
+    "16 + 12 + 12 do not fit 28: ahead of the head of the queue"
+  );
+  assert_eq!(
+    queued(&take(&params, &lane("land-3", 12)).unwrap()),
+    (Some("gate"), vec!["land-2"]),
+    "behind the lane before it"
+  );
+  let other = TurnRequest {
+    group: Some("other"),
+    ..measured("wait-3", 10)
+  };
+  assert_eq!(
+    queued(&take(&params, &other).unwrap()),
+    (Some("gate"), vec!["land-2", "land-3", "wait-1", "wait-2"]),
+    "a run of the turns joins behind the lane"
+  );
+  let table = read_live(dir.path()).unwrap();
+  let lanes: Vec<Option<Cores>> = table.queue.iter().map(|entry| entry.lane).collect();
+  assert_eq!(lanes, [Some(Cores::whole(8)), Some(Cores::whole(8)), None, None, None]);
+
+  // an older build that rewrites the table drops the lane, and the next look of the run puts it back
+  params
+    .table()
+    .update(params.lock_timeout, |table: &mut HeavyTurn| {
+      table.queue[0].lane = None;
+      Ok(())
+    })
+    .unwrap();
+  assert_eq!(queued(&look(&params, &lane("land-2", 12)).unwrap()), (Some("gate"), vec![]));
+  assert_eq!(read_live(dir.path()).unwrap().queue[0].lane, Some(Cores::whole(8)));
+}
+
+/// Runs of the lane count their passes with the turns: a gate that 8 runs of the lane went ahead of is a floor, so the
+/// ninth joins behind it, and a stream of lands never starves it
+#[test]
+fn a_stream_of_lane_runs_passes_a_waiting_run_at_most_8_times() {
+  let command = command();
+  let measured = |run, cores| measured_request(run, &command, cores);
+  let lane = |run, cores| TurnRequest {
+    group: Some("land"),
+    ..lane_request(&measured(run, cores), Cores(0))
+  };
+  let dir = tempfile::tempdir().unwrap();
+  let params = params(dir.path());
+  assert_eq!(take(&params, &measured("holder", 16)).unwrap(), TurnAnswer::Taken);
+  assert_eq!(queued(&take(&params, &measured("gate", 16)).unwrap()), (Some("holder"), vec![]));
+  let lands: Vec<String> = (1..=9).map(|n| format!("land-{n}")).collect();
+  for (n, land) in lands.iter().enumerate() {
+    let answer = take(&params, &lane(land, 12)).unwrap();
+    let (_, ahead) = queued(&answer);
+    let behind_gate = ahead.contains(&"gate");
+    assert_eq!(behind_gate, n == 8, "{land}: {ahead:?}");
+  }
+  let table = read_live(dir.path()).unwrap();
+  let order: Vec<&str> = table.queue.iter().map(|entry| entry.ticket.run.as_str()).collect();
+  assert_eq!(order, ["land-1", "land-2", "land-3", "land-4", "land-5", "land-6", "land-7", "land-8", "gate", "land-9"]);
+}
+
+/// A run of the lane takes its cores past the host only beside holders that do not take the whole host: it waits for a
+/// holder without a measure, which takes the whole host, and for an exclusive holder
+#[test]
+fn a_run_of_the_lane_waits_for_a_holder_of_the_whole_host_and_for_an_exclusive_one() {
+  let command = command();
+  let lane = TurnRequest {
+    lane: Some(Cores::whole(8)),
+    measure_as: Some("accio-land"),
+    expected: Some(Cores::whole(4)),
+    ..request("land", &command)
+  };
+  let whole_dir = tempfile::tempdir().unwrap();
+  let whole = params(whole_dir.path());
+  assert_eq!(take(&whole, &request("whole", &command)).unwrap(), TurnAnswer::Taken);
+  assert_eq!(queued(&take(&whole, &lane).unwrap()), (Some("whole"), vec![]), "beside a holder of the whole host");
+
+  let exclusive_dir = tempfile::tempdir().unwrap();
+  let exclusive = params(exclusive_dir.path());
+  let measurement = TurnRequest {
+    exclusive: true,
+    expected: Some(Cores::whole(4)),
+    ..request("measurement", &command)
+  };
+  assert_eq!(take(&exclusive, &measurement).unwrap(), TurnAnswer::Taken);
+  assert_eq!(queued(&take(&exclusive, &lane).unwrap()), (Some("measurement"), vec![]), "beside an exclusive holder");
 }

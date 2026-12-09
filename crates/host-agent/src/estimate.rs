@@ -27,7 +27,8 @@ use std::time::SystemTime;
 pub(crate) fn of_run(home: &Home, repo: &Repository, ask: &EstimateAsk) -> Reply {
   let dir = home.heavy_dir();
   let path = repo.path.display().to_string();
-  let (cores, assumed) = crate::supervise::host_shares(repo);
+  let shares = crate::supervise::host_shares(repo);
+  let (cores, assumed) = (shares.cores, shares.assumed);
   let key = measure_key(&ask.command, &ask.fetch, ask.measure_as.as_deref());
   let program = program_key(&ask.command, ask.measure_as.as_deref());
   let keys = MeasureKeys {
@@ -62,6 +63,7 @@ pub(crate) fn of_run(home: &Home, repo: &Repository, ask: &EstimateAsk) -> Reply
       priority: ask.priority.map(crate::turn::priority_of),
       commit: &ask.commit,
       measure_key: &key,
+      lane: shares.lane_of(ask.measure_as.as_deref()),
     };
     match Sight::of(&dir, cores, now, tuning::drain_bar()) {
       Ok(sight) => {

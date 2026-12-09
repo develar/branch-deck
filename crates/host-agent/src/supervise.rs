@@ -78,6 +78,7 @@ use crate::run::{EventLog, ExitRecord, MAX_EVENT_BYTES, RunDir, char_cut, epoch_
 use crate::{admit, awake, login_env, objects, prepare, ram_tmp, run_env, run_git, slots, sys, tuning, turn};
 use git_ops::lease_slot::LeaseConfig;
 use host_link::config::{ReadError, RepoConfig, read_commit_config};
+use host_link::heavy::is_lane_class;
 use host_link::proto::{Phase, RunSpec, Stream};
 use host_link::refusal::{Code, Refusal};
 use lease_pool::host_git::with_first;
@@ -547,7 +548,8 @@ fn wait_for_measurement(context: &Context<'_>, phases: &mut Phases<'_>, stop: &d
 /// The run of `context` as the heavy turn knows it, of the main repository `repo`
 fn turn_run<'a>(context: &'a Context<'_>, repo: &'a str) -> turn::TurnRun<'a> {
   let spec = context.spec;
-  let (cores, assumed) = host_shares(context.repo);
+  let shares = host_shares(context.repo);
+  let (cores, assumed) = (shares.cores, shares.assumed);
   turn::TurnRun {
     run: &spec.run,
     repo,
@@ -561,15 +563,16 @@ fn turn_run<'a>(context: &'a Context<'_>, repo: &'a str) -> turn::TurnRun<'a> {
     group: spec.group.as_deref(),
     priority: spec.priority.map(turn::priority_of),
     commit: &spec.commit,
+    lane: shares.lane_of(spec.measure_as.as_deref()),
   }
 }
 
 /// The cores of the host that the heavy runs share, `BD_HOST_TEST_CORES`, else `branchdeck.hostCores` of the config of
 /// the repository (its global config, as a host is one machine), else the cores that the system counts, and the cores
 /// the heavy turn assumes of a run without a measure (`lease_pool::host_turn::Expectation::Assumed`): `branchdeck.hostUnmeasuredCores` of the config of the
-/// repository, a number of cores such as `8` or `7.5`, below the cores of the host, else half of them. One read of the
-/// config for both
-pub(crate) fn host_shares(repo: &Repository) -> (u32, Cores) {
+/// repository, a number of cores such as `8` or `7.5`, below the cores of the host, else half of them, and the lane of
+/// the host ([`HostShares::lane_of`]). One read of the config for all
+pub(crate) fn host_shares(repo: &Repository) -> HostShares {
   let config = git_ops::lease_slot::lease_config(&repo.git, &repo.dirs.top_level).ok();
   let cores = tuning::cores().unwrap_or_else(|| {
     config
@@ -579,8 +582,16 @@ pub(crate) fn host_shares(repo: &Repository) -> (u32, Cores) {
       .filter(|cores| *cores > 0)
       .unwrap_or_else(|| thread::available_parallelism().map_or(1, |cores| u32::try_from(cores.get()).unwrap_or(u32::MAX)))
   });
+  let lane_classes = config.as_ref().and_then(|config| config.host_lane_classes.clone());
+  let lane_cores = lane_cores_of(config.as_ref().and_then(|config| config.host_lane_cores.as_deref()), cores);
+  let shares = |assumed| HostShares {
+    cores,
+    assumed,
+    lane_classes,
+    lane_cores,
+  };
   if let Some(assumed) = tuning::unmeasured_cores() {
-    return (cores, tenths(assumed).filter(|assumed| *assumed < Cores::whole(cores)).unwrap_or_default());
+    return shares(tenths(assumed).filter(|assumed| *assumed < Cores::whole(cores)).unwrap_or_default());
   }
   let assumed = config
     .as_ref()
@@ -589,10 +600,42 @@ pub(crate) fn host_shares(repo: &Repository) -> (u32, Cores) {
     .and_then(tenths)
     .filter(|assumed| assumed.0 > 0 && *assumed < Cores::whole(cores))
     .unwrap_or_else(|| Cores(Cores::whole(cores).0 / 2));
-  (cores, assumed)
+  shares(assumed)
+}
+
+/// What the heavy runs of a host share, by its config ([`host_shares`])
+pub(crate) struct HostShares {
+  /// The cores of the host that the heavy runs share
+  pub(crate) cores: u32,
+  /// The cores the heavy turn assumes of a run without a measure
+  pub(crate) assumed: Cores,
+  /// `branchdeck.hostLaneClasses`: the classes of measures of the runs of the lane
+  lane_classes: Option<String>,
+  /// `branchdeck.hostLaneCores`: the cores past the host that a run of the lane may take beside the holders, 0 when it
+  /// names no number
+  lane_cores: Cores,
+}
+
+impl HostShares {
+  /// The cores past the host that a run of the class of measures `measure_as` may take as a run of the lane
+  /// (`lease_pool::host_turn::TurnEntry::lane`), `None` for a run of no lane: one whose class no pattern of
+  /// `branchdeck.hostLaneClasses` matches (`host_link::heavy::is_lane_class`)
+  pub(crate) fn lane_of(&self, measure_as: Option<&str>) -> Option<Cores> {
+    let classes = self.lane_classes.as_deref()?;
+    is_lane_class(classes, measure_as).then_some(self.lane_cores)
+  }
 }
 
 /// The tenths of cores of a number of cores, `None` for one out of range
+/// `branchdeck.hostLaneCores` as written (`setting`) on a host of `cores` cores: a number of cores, at most one core
+/// below the host, so a run of the lane never takes twice the host beside the holders; 0 when it names no number
+fn lane_cores_of(setting: Option<&str>, cores: u32) -> Cores {
+  setting
+    .and_then(|lane| lane.trim().parse::<f64>().ok())
+    .and_then(tenths)
+    .map_or_else(Cores::default, |lane| lane.min(Cores(Cores::whole(cores).0.saturating_sub(10))))
+}
+
 fn tenths(cores: f64) -> Option<Cores> {
   let tenths = (cores * 10.0).round();
   (tenths.is_finite() && tenths >= 0.0 && tenths <= f64::from(u32::MAX)).then(|| {

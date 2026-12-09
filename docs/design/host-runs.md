@@ -366,6 +366,28 @@ while it ran, and `bt --lane fast` alone held a load of 77 to 122, as Bazel coun
   waited with (`queue.priority`, none for normal), which the replay of the rig reads. Known and not fixed here:
   `order_by_priority` moves a spent run of a group back when a run of a higher priority of that group joins, at most
   to the place of that newcomer, and there it is a floor for the other groups, as before.
+- **The lane of the host** (`branchdeck.hostLaneClasses`, `branchdeck.hostLaneCores`, `host_turn::lane_place`,
+  decision 21): a merge queue whose next ticket waits for this one waited behind the gates of other groups, as a
+  priority orders inside a group only. On 2026-12-09 a landing of accio at `high` waited for 11.7 cores while a gate of
+  another group held 16.5 of the 20 of the Studio. So a host names the classes of measures of its lane, patterns
+  apart by spaces or commas (`accio-land*`, `host_link::heavy::is_lane_class`), in its global config (a
+  repository's own config cannot put its runs ahead of the queue of the machine), and the agent decides from it whether
+  a run is of the lane (`supervise::HostShares::lane_of`): a client of any version gets it. A run of the lane joins
+  ahead of every waiting run that is not of the lane, the head too, behind the runs of the lane, an exclusive head
+  whose drain began, and a run that runs of the lane and of the turns passed `TURN_PASS_BUDGET` (8) times: it counts a
+  pass of each run it goes ahead of in `groups.json`, with the turns, so a stream of lands passes a waiting gate at
+  most 8 times and then lands behind it. No run of the turns or of the short lane joins ahead of it, as each run of the
+  lane is a floor for both. Its entry carries `lane`, the cores past the host that it may take beside the holders
+  (`branchdeck.hostLaneCores`, 0 by default, at most the cores of the host less one), so a landing starts beside a
+  gate's tail rather than after it; no core is held back for the lane, and the other runs keep their budget of the
+  host. A run of the lane still waits for a holder of the whole host and for a measurement, which no overcommit may
+  slow, and one measured at the whole host or more counts as the whole host, so the cores past it do not help it. While
+  a run of the lane waits at the head no other run starts, as only the head starts, but a run that passes an exclusive
+  head whose drain ended. A rewrite of the table by an older build drops `lane` and places its joins by the old rules,
+  which may put a run ahead of a run of the lane; the next look of the run puts `lane` back, not its place, and the
+  next run of the lane joins behind the last run of the lane. The other heavy runs count its cores as any holder's, so
+  they never go past the host because of it. The join line says `a run of the lane
+  of the host …`, and `brd-host runs` says `, of the lane: ahead of the other runs, up to N past the host`.
 - **An exclusive run** (`brd-host run --exclusive`): a measurement such as the A/B pair of a fast lane needs a quiet
   host, and a run of the whole host gives none, as the runs that are not heavy go beside it. An exclusive run is heavy,
   is admitted only without a holder, with no run that is not heavy in its command (a run is in `light` of the turn for
@@ -1194,6 +1216,14 @@ the `brd lease host …` and `brd host …` commands of brd were removed.
     copy and would poison the object of every later run; thin slots without a checkout for now, as the tests read
     their sources, and whether such runs need slots of their own waits for the numbers of the rollout; a check of the platform on the agent, as an older
     agent would never get the request and would run the command without the files.
+
+21. **Decision**: A host may name a lane of classes of measures whose heavy runs go ahead of every other heavy run and
+    fit up to a set number of cores past the host (2026-12-09).
+    **Rationale**: A merge queue blocks every agent whose commits wait behind it, and a gate it waits for holds its
+    cores for hours. A priority across groups would let every orchestrator raise its own runs; a lane is the host's
+    to name, by the class the run already sends. Rejected: a reservation of K cores kept free for the lane at all
+    times, as a gate of 16.5 cores would never fit beside 8 kept free on 20; a preemption of holders, as a stopped
+    gate loses its work.
 
 ## Alternatives Considered
 

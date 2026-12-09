@@ -305,6 +305,12 @@ pub struct TurnEntry {
   /// that rewrites the table drops it, and counts `expected` as a measure, which it is about
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub expectation: Option<Expectation>,
+  /// A run of the lane of the host (`branchdeck.hostLaneClasses` names the class of its measures), with the cores past
+  /// the host that it may take beside the holders (`branchdeck.hostLaneCores`): it joins ahead of every run of the queue
+  /// that is not of the lane ([`lane_place`]), and no run that is not of the lane joins ahead of it. A supervisor of an
+  /// older build that rewrites the table drops it, and a look of the run puts it back ([`join`])
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub lane: Option<Cores>,
 }
 
 /// Where the expectation of a run comes from when its command has no measure of its own (`TurnEntry::expectation`)
@@ -609,6 +615,7 @@ fn legacy_holder(dir: &Path) -> Option<TurnEntry> {
     recent: None,
     group: None,
     expectation: None,
+    lane: None,
   })
 }
 
@@ -648,6 +655,8 @@ pub struct TurnRequest<'a> {
   /// which it supersedes a waiting run of another commit ([`LaterRun::supersedes`]); empty: none
   pub commit: &'a str,
   pub measure_key: &'a str,
+  /// The cores past the host that a run of the lane may take ([`TurnEntry::lane`]); `None`: a run of no lane
+  pub lane: Option<Cores>,
 }
 
 impl TurnRequest<'_> {
@@ -740,6 +749,9 @@ pub struct Joined {
   /// Its priority is low, its own or the one of the run it superseded: it yields to the runs of other groups that join
   /// ([`turn_place`])
   pub low: bool,
+  /// The cores past the host of a run of the lane ([`TurnEntry::lane`]) new to the queue, and the runs that are not of
+  /// the lane that it went ahead of ([`lane_place`]); `None` for a run of no lane, or one that was in the queue already
+  pub lane: Option<(Cores, Vec<TurnEntry>)>,
 }
 
 impl Joined {
@@ -754,6 +766,7 @@ impl Joined {
       prioritized: Vec::new(),
       notes: Vec::new(),
       low: false,
+      lane: None,
     }
   }
 }
@@ -1045,7 +1058,7 @@ fn place(queue: &[TurnEntry], marks: &QueueMarks, head_drain: Option<HeadDrain>,
 
 /// The place of a new run of `group` by the turns of the groups, `low` whether its priority is low. The round of an
 /// entry is the count of the entries of its group before it. The run may not pass the head (index 0), an entry of its
-/// own group, or an entry that runs of the turns passed [`TURN_PASS_BUDGET`] times ([`QueueGroups::passes_in`]), nor,
+/// own group, a run of the lane, or an entry that runs of the turns passed [`TURN_PASS_BUDGET`] times ([`QueueGroups::passes_in`]), nor,
 /// as a low run, an entry that is not low; behind the last of those it goes before the first entry of a round above the
 /// count of the waiting runs of its own group, else to the end, and passes every entry from there to the end, a short
 /// run among them. A run that is not low then steps back over the low runs that wait directly before that place behind
@@ -1065,7 +1078,7 @@ fn turn_place(queue: &[TurnEntry], groups: &QueueGroups, group: &str, low: bool)
     let round = before.entry(of).or_default();
     rounds.push(*round);
     *round += 1;
-    if position == 0 || of == group || spent(entry) || (low && !yields(groups, entry)) {
+    if position == 0 || of == group || spent(entry) || entry.lane.is_some() || (low && !yields(groups, entry)) {
       from = position + 1;
     }
   }
@@ -1077,18 +1090,33 @@ fn turn_place(queue: &[TurnEntry], groups: &QueueGroups, group: &str, low: bool)
   at
 }
 
+/// The place of a new run of the lane in `queue`: behind the last run of the lane, behind an exclusive head whose drain
+/// began, the one window of the host for its measurement, and behind the last run that runs of the lane and of the
+/// turns passed [`TURN_PASS_BUDGET`] times (`passes`, [`QueueGroups::passes_in`]); ahead of every other run, the head
+/// too. A merge queue waits for no gate, the lane keeps its own order, first come first, and a gate waits for at most 8
+/// runs that went ahead of it, so a stream of lands never starves it
+fn lane_place(queue: &[TurnEntry], head_drain: Option<HeadDrain>, passes: &BTreeMap<String, u32>) -> usize {
+  let drains = |position: usize, entry: &TurnEntry| position == 0 && entry.exclusive && matches!(head_drain, Some(HeadDrain::Draining { .. } | HeadDrain::Ended { .. }));
+  let spent = |entry: &TurnEntry| passes.get(&entry.ticket.run).is_some_and(|&passes| passes >= TURN_PASS_BUDGET);
+  queue
+    .iter()
+    .enumerate()
+    .rposition(|(position, entry)| entry.lane.is_some() || drains(position, entry) || spent(entry))
+    .map_or(0, |floor| floor + 1)
+}
+
 /// Whether `entry` yields to the runs of other groups: its priority is low (`brd-host run --priority low`)
 fn yields(groups: &QueueGroups, entry: &TurnEntry) -> bool {
   groups.priority(&entry.ticket.run) == Priority::Low
 }
 
 /// Whether a short run may go ahead of `entry` at `position` of the queue: an entry that is not short, passed fewer
-/// than [`PASS_BUDGET`] times, and not an exclusive head whose drain began, the one window of the host for its
-/// measurement
+/// than [`PASS_BUDGET`] times, not a run of the lane, and not an exclusive head whose drain began, the one window of the
+/// host for its measurement
 fn passable(entry: &TurnEntry, position: usize, marks: &QueueMarks, head_drain: Option<HeadDrain>) -> bool {
   let mark = marks.of(&entry.ticket.run);
   let drains = position == 0 && entry.exclusive && matches!(head_drain, Some(HeadDrain::Draining { .. } | HeadDrain::Ended { .. }));
-  mark.short_ms.is_none() && mark.passes < PASS_BUDGET && !drains
+  mark.short_ms.is_none() && mark.passes < PASS_BUDGET && entry.lane.is_none() && !drains
 }
 
 /// No turn for the run yet, for the line of the wait
@@ -1244,11 +1272,12 @@ pub(crate) fn outside(holders: &[TurnEntry], light: Cores, busy: Option<Cores>) 
 /// cores outside them (`light` without a sample of the host): to a turn without a holder when the host is quiet
 /// ([`quiet`]), when the run has a measure that fits beside `outside`, or when it `waited_out` the load bound in the
 /// queue ([`LOAD_BOUND`]); a run that takes the whole host to no holder; a run of a measure beside holders that do not
-/// take the whole host, while their needs, `outside` and its own fit. An exclusive run, a measurement, waits for its
-/// quiet host and its quiet window, whatever its wait
+/// take the whole host, while their needs, `outside` and its own fit; a run of the lane fits up to its cores past the
+/// host ([`TurnEntry::lane`]), as a landing waits for no gate. An exclusive run, a measurement, waits for its quiet host
+/// and its quiet window, whatever its wait, and a run of the lane waits for a holder of the whole host as any run does
 pub(crate) fn admits(entry: &TurnEntry, holders: &[TurnEntry], load: &Load<'_>, cores: u32, waited_out: bool) -> bool {
   let need = entry.need(cores, load.now_ms);
-  let whole = Cores::whole(cores);
+  let whole = Cores::whole(cores).saturating_add(entry.lane.unwrap_or_default());
   let outside = load.outside;
   if need == Need::Exclusive {
     // no other run in its command, of any repository, and a quiet host over its window: a lull of one sample of a
@@ -1355,6 +1384,8 @@ pub fn join(params: &TurnParams<'_>, request: &TurnRequest<'_>) -> Result<Joined
     table.queue[position].expected = request.expected;
     table.queue[position].expectation = request.expectation;
     table.queue[position].exclusive |= request.exclusive;
+    // an older build that rewrote the table dropped the lane: the run puts it back
+    table.queue[position].lane = request.lane;
     let mut seen = Seen::of(params, table, legacy.as_ref());
     if let Some(admitted) = admission(table, position, &seen, params) {
       let past = match admitted {
@@ -1482,7 +1513,7 @@ pub fn look(params: &TurnParams<'_>, request: &TurnRequest<'_>) -> Result<TurnAn
   table.prune();
   let waiting = table.queue.iter().position(|entry| entry.ticket.run == request.run).filter(|&position| {
     let entry = &table.queue[position];
-    entry.expected == request.expected && entry.expectation == request.expectation && (entry.exclusive || !request.exclusive)
+    entry.expected == request.expected && entry.expectation == request.expectation && (entry.exclusive || !request.exclusive) && entry.lane == request.lane
   });
   // a superseded run, a holder and a run new to the queue are in no place of the queue
   let Some(position) = waiting else {
@@ -1562,11 +1593,17 @@ pub fn join_queue(table: &mut HeavyTurn, files: &mut QueueFiles, (cores, drain_b
   } else {
     table.queue.len()
   };
-  let short = short_wall(request.exclusive, request.expected, request.passed_wall, cores);
+  // a run of the lane is outside the short lane and the turns: it passes runs by its own place, counted with the turns
+  let lane = request.lane.is_some();
+  let short = short_wall(request.exclusive, request.expected, request.passed_wall, cores).filter(|_| !lane);
   let head = drain.head_drain(&table.queue, now, drain_bar);
   let low = mark.priority == Some(Priority::Low);
-  let turn = (!takes_place).then_some((&*groups, mark.group.as_str(), low));
-  let position = place(&table.queue[..end], marks, head, short.is_some(), turn);
+  let turn = (!takes_place && !lane).then_some((&*groups, mark.group.as_str(), low));
+  let position = if lane {
+    lane_place(&table.queue[..end], head, &groups.passes_in(&table.queue))
+  } else {
+    place(&table.queue[..end], marks, head, short.is_some(), turn)
+  };
   let carried = replaced.iter().map(|entry| marks.of(&entry.ticket.run).passes).max().unwrap_or(0);
   // the bookkeeping of the short lane is of a short run only: a run of the turns names the runs it passes in groups.json
   if short.is_some() {
@@ -1575,6 +1612,12 @@ pub fn join_queue(table: &mut HeavyTurn, files: &mut QueueFiles, (cores, drain_b
       mark.passes += 1;
       joined.passed.push((entry.clone(), mark.passes));
     }
+  } else if let Some(past) = request.lane {
+    // the runs a run of the lane goes ahead of count its pass in groups.json, as a run of the turns does
+    mark
+      .passed
+      .extend(table.queue[position..end].iter().filter(|entry| entry.lane.is_none()).map(|entry| entry.ticket.run.clone()));
+    joined.lane = Some((past, table.queue[position..end].to_vec()));
   } else if !takes_place {
     mark.passed.extend(table.queue[position..end].iter().map(|entry| entry.ticket.run.clone()));
   }
@@ -1616,6 +1659,7 @@ pub fn join_queue(table: &mut HeavyTurn, files: &mut QueueFiles, (cores, drain_b
     measure_as: request.measure_as.map(str::to_owned),
     recent: None,
     group: request.group.map(str::to_owned),
+    lane: request.lane,
   };
   table.queue.insert(position, entry);
   let (position, prioritized) = order_by_priority(&mut table.queue, groups, marks, position);
@@ -1623,13 +1667,20 @@ pub fn join_queue(table: &mut HeavyTurn, files: &mut QueueFiles, (cores, drain_b
   position
 }
 
-/// Orders the runs of the group and the class (short, exclusive or neither) of the run at `at` of `queue` by their
+/// Orders the runs of the group and the class (short, exclusive, of the lane or none of them) of the run at `at` of `queue` by their
 /// priority in `groups` over their own places, first come first within one priority. The head keeps its place, as the
 /// turns never pass it, and so do the runs of the other groups and classes: a priority changes no turn of a group and
 /// moves no long run into the place of a short one. A run that goes ahead keeps its join. Answers the new place of the
 /// run of `at` and the runs of its group that it went ahead of
 pub fn order_by_priority(queue: &mut [TurnEntry], groups: &QueueGroups, marks: &QueueMarks, at: usize) -> (usize, Vec<TurnEntry>) {
-  let class = |entry: &TurnEntry| (groups.group_of(entry).to_owned(), marks.of(&entry.ticket.run).short_ms.is_some(), entry.exclusive);
+  let class = |entry: &TurnEntry| {
+    (
+      groups.group_of(entry).to_owned(),
+      marks.of(&entry.ticket.run).short_ms.is_some(),
+      entry.exclusive,
+      entry.lane.is_some(),
+    )
+  };
   let of = class(&queue[at]);
   let places: Vec<usize> = (1..queue.len()).filter(|&place| class(&queue[place]) == of).collect();
   let old: Vec<TurnEntry> = places.iter().map(|&place| queue[place].clone()).collect();
