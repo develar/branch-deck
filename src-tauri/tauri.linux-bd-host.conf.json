@@ -1,0 +1,9 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "build": {
+    "beforeBuildCommand": "pnpm build && pnpm build:air && node scripts/build-bd-host.mjs"
+  },
+  "bundle": {
+    "externalBin": ["binaries/brd-host"]
+  }
+}

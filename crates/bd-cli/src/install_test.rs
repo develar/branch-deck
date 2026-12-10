@@ -278,9 +278,9 @@ fn install_and_uninstall_leave_a_foreign_bd_file_alone() {
   assert_legacy_file_preserved(&home, &app, &legacy, "beads", &["install", "--uninstall"]);
 }
 
-/// On macOS the install links `~/.local/bin/brd-host` to the `brd-host` of the app bundle, keeps a binary there that an
-/// upgrade wrote, and removes only its own symlink
-#[cfg(target_os = "macos")]
+/// On macOS and Linux the install links `~/.local/bin/brd-host` to the `brd-host` beside the app binary (the app bundle,
+/// `/usr/bin` of a deb or rpm package), keeps a binary there that an upgrade wrote, and removes only its own symlink
+#[cfg(unix)]
 #[test_log::test]
 fn install_links_the_brd_host_of_the_app_bundle_and_keeps_a_binary_there() {
   let (home, app) = home_with_app();
@@ -407,6 +407,9 @@ fn install_links_to_the_appimage() {
   let home = std::fs::canonicalize(home.path()).unwrap();
   let appimage = home.join("Branch-Deck.AppImage");
   std::fs::write(&appimage, "appimage").unwrap();
+  // the `brd-host` of the mount and a file beside the `.AppImage` get no symlink: the mount goes when the app quits
+  std::fs::write(app.with_file_name("brd-host"), "brd-host").unwrap();
+  std::fs::write(appimage.with_file_name("brd-host"), "brd-host").unwrap();
   let mut environment = environment(&home);
   environment.home = Some(home.clone());
   environment.executable = Some(app);
@@ -415,6 +418,8 @@ fn install_links_to_the_appimage() {
   let (exit_code, output) = run_json(&environment, &["install"]);
   assert_eq!((exit_code, &output["brd"]), (0, &json!(home.join(".local/bin/brd").to_str().unwrap())), "{output}");
   assert_eq!(std::fs::read_link(home.join(".local/bin/brd")).unwrap(), appimage);
+  assert_eq!(output["bd_host"], json!(null), "{output}");
+  assert!(std::fs::symlink_metadata(home.join(".local/bin/brd-host")).is_err(), "no brd-host symlink for an AppImage");
 }
 
 /// The YAML of `text` as the IDE reads it: as JSON

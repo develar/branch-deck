@@ -23,11 +23,14 @@ The remote runs move into this workspace as one binary, `brd-host`. It is the cl
 `lease-pool`, `git-ops` and `git-executor` in process, so no `brd` child runs and no JSON crosses a process boundary.
 The protocol is new (host-link, schema 1, port 7742).
 
-`brd-host` is a binary of its own. Neither `brd` nor the app links it, so the app binary does not grow. On macOS the app
-bundle carries it as a file (`BranchDeck.app/Contents/MacOS/brd-host`), and `brd install` links
-`~/.local/bin/brd-host`. The release build gets it through its own Tauri config, `tauri.macos-bd-host.conf.json`, as
-the Windows build gets `brd.exe`: Tauri merges `tauri.macos.conf.json` into every macOS build, and a plain `cargo build`
-of the app would then need the binary first. The contract of the CLI, the refusal codes and the report of a run are in
+`brd-host` is a binary of its own. Neither `brd` nor the app links it, so the app binary does not grow. The app carries
+it as a file beside the app binary: `BranchDeck.app/Contents/MacOS/brd-host` on macOS, `/usr/bin/brd-host` in the deb
+and rpm packages on Linux (Tauri puts an `externalBin` into `/usr/bin` without its target triple). `brd install` links
+`~/.local/bin/brd-host` to it. The AppImage carries one in its mount, which goes when the app quits, so it gets no link.
+The release build gets it through its own Tauri config, `tauri.macos-bd-host.conf.json` and
+`tauri.linux-bd-host.conf.json`, as the Windows build gets `brd.exe`: Tauri merges `tauri.macos.conf.json` and
+`tauri.linux.conf.json` into every build of their platform, and a plain `cargo build` of the app would then need the
+binary first. The contract of the CLI, the refusal codes and the report of a run are in
 [brd-host](../../openspec/specs/cli/host/spec.md), the setup of a host for a person in
 [Runs on Another Mac](../guide/host-runs.md).
 

@@ -6,9 +6,13 @@
 # curl sets no com.apple.quarantine attribute, so macOS doesn't run Gatekeeper on the unsigned app, as for the
 # app's own updates. The asset URLs come from the release's latest.json, the file the updater reads.
 #
+# The app bundle and the deb and rpm packages also carry brd-host, the client and the agent of the runs on another
+# machine (/usr/bin/brd-host on Linux). The AppImage has none.
+#
 # Options:
 #   --version <x.y.z>  install this release instead of the latest one
-#   --with-cli         also install the Agent CLI (`brd install`: `brd` in ~/.local/bin and the agent skills)
+#   --with-cli         also install the Agent CLI (`brd install`: `brd` and `brd-host` in ~/.local/bin, and the agent
+#                      skills)
 # Environment:
 #   BRANCH_DECK_INSTALL_DIR  macOS: the directory for BranchDeck.app (default /Applications, else ~/Applications);
 #                            Linux AppImage: the directory for the branch-deck binary (default ~/.local/bin)
@@ -36,7 +40,7 @@ Installs or upgrades Branch Deck from its GitHub release.
 
 Usage: install.sh [--version <x.y.z>] [--with-cli]
   --version <x.y.z>  install this release instead of the latest one
-  --with-cli         also install the Agent CLI (brd in ~/.local/bin and the agent skills)
+  --with-cli         also install the Agent CLI (brd and brd-host in ~/.local/bin, and the agent skills)
 
 Environment:
   BRANCH_DECK_INSTALL_DIR  macOS: the directory for BranchDeck.app; Linux: the directory for the AppImage
@@ -284,6 +288,9 @@ elif [ "$with_cli" = true ]; then
   tr -d '\n' <"$tmp/install.json" >"$tmp/install.line"
   brd="$(sed -n 's/.*"brd": *"\([^"]*\)".*/\1/p' "$tmp/install.line")"
   say "Installed the Agent CLI as $brd, and the branch-deck skill for coding agents"
+  # null when the app carries no brd-host (the AppImage, a release before the Linux packages carried it)
+  bd_host="$(sed -n 's/.*"bd_host": *"\([^"]*\)".*/\1/p' "$tmp/install.line")"
+  [ -z "$bd_host" ] || say "Installed brd-host as $bd_host: it runs your commands on another machine"
   if grep -q '"on_path": *false' "$tmp/install.line"; then
     say "${brd%/*} is not on PATH: add it in your shell profile, e.g. export PATH=\"\$HOME/.local/bin:\$PATH\""
   fi
