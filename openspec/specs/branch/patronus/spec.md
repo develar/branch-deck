@@ -4267,6 +4267,12 @@ possible) when its builds never started
 - **WHEN** a Safe Push failed and the robot offers no "Start in Air"
 - **THEN** the toast offers "Copy Prompt for Agent" first, and "Open in Patronus" below the text
 
+#### Scenario: Stacked failure toasts in a short window
+- **GIVEN** multiple running Safe Pushes fail and stack in a short window (such as an IDE tool window)
+- **WHEN** the user hovers or focuses the toast stack to expand it
+- **THEN** the expanded toast viewport stays within the window height and scrolls vertically so the oldest toast's title and close button stay reachable without clipping past the top edge
+  [@test] tests/e2e/patronus/patronus.spec.ts (`should keep an expanded stack of tall toasts inside a short window and scroll to reach the oldest toast`)
+
 ### Requirement: Failed: A failure for missing approvals is a warning that it needs review
 
 For missing approvals the toast MUST be a `warning` toast "Safe Push of auth needs review" / "The code owners did not
