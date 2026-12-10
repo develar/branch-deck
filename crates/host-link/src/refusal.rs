@@ -382,12 +382,12 @@ impl Code {
       Self::PlistChanged => (
         "plist_changed",
         ExitRule::Always(Exit::Refused),
-        "The new binary would write another LaunchAgent than the one on the host: `brd-host setup` installs it.",
+        "The new binary would write another LaunchAgent or systemd unit than the one on the host: `brd-host setup` installs it.",
       ),
       Self::UpgradeFailed => (
         "upgrade_failed",
         ExitRule::Always(Exit::Refused),
-        "The agent cannot stage, keep or swap its binary, or start the watchdog, or another upgrade runs.",
+        "The agent cannot stage, keep or swap its binary, or start the watchdog, another upgrade runs, the host has no service manager, or the package of the host has no brd-host.",
       ),
       Self::RolledBack => (
         "rolled_back",
@@ -397,14 +397,18 @@ impl Code {
       Self::AgentFailed => (
         "agent_failed",
         ExitRule::Always(Exit::Refused),
-        "The binary for a host cannot be read or is of another platform, the host is not macOS for `upgrade`, or `setup --agent` on the host failed.",
+        "The binary for a host cannot be read or is of another platform, the host has neither launchd nor systemd for `upgrade`, a host of another platform has no package for `setup`, or `setup --agent` on the host failed.",
       ),
       Self::SshFailed => (
         "ssh_failed",
         ExitRule::Always(Exit::Refused),
         "An ssh call of `setup <alias>` failed or ran past its deadline.",
       ),
-      Self::LaunchdFailed => ("launchd_failed", ExitRule::Always(Exit::Refused), "A `launchctl` call of `setup` failed."),
+      Self::LaunchdFailed => (
+        "launchd_failed",
+        ExitRule::Always(Exit::Refused),
+        "A `launchctl` or `systemctl` call of `setup` failed, or the agent that it started does not listen.",
+      ),
       Self::SkillEdited => (
         "skill_edited",
         ExitRule::Always(Exit::Refused),

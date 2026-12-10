@@ -10,7 +10,11 @@ fn agent(home: &Path) -> Agent {
     Home::new(home.to_path_buf()),
     ServerTls::new(&identity, home.join("clients")).expect("the TLS setup"),
     PathBuf::from("brd-host"),
-    PathBuf::from("launchctl"),
+    Upgrades {
+      manager: None,
+      programs: Programs::default(),
+      package: PathBuf::from("brd-host-of-the-package"),
+    },
     "0.0.0".to_owned(),
   )
 }

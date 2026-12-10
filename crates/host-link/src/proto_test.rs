@@ -11,6 +11,8 @@ fn an_agent_on_macos_has_the_upgrade_and_every_agent_the_disk_the_trim_and_the_h
   let everywhere = "disk,trim,heavy,exclusive,stats,estimate,measure_as,group,priority,withdraw,watch,pin,artifacts";
   let expected = if cfg!(target_os = "macos") {
     format!("upgrade,{everywhere}")
+  } else if cfg!(target_os = "linux") {
+    format!("upgrade,{everywhere},systemd,package_upgrade")
   } else {
     everywhere.to_owned()
   };
@@ -301,7 +303,14 @@ fn a_hello_names_the_binary_and_the_features_of_this_build() {
   let Reply::Hello { features, .. } = hello else {
     panic!("not a hello");
   };
-  assert_eq!(features.contains(&feature::UPGRADE.to_owned()), cfg!(target_os = "macos"), "{features:?}");
+  assert_eq!(
+    features.contains(&feature::UPGRADE.to_owned()),
+    cfg!(any(target_os = "macos", target_os = "linux")),
+    "{features:?}"
+  );
+  for linux_only in [feature::SYSTEMD, feature::PACKAGE_UPGRADE] {
+    assert_eq!(features.contains(&linux_only.to_owned()), cfg!(target_os = "linux"), "{features:?}");
+  }
   assert_eq!(
     serde_json::to_string(&Request::hello("0.37.0")).expect("json"),
     r#"{"request":"hello","schema_version":1,"client_version":"0.37.0"}"#
@@ -327,6 +336,13 @@ fn an_upgrade_and_its_reply_have_a_tagged_json_shape() {
   assert!(json.ends_with(r#","force":true}"#), "{json}");
   assert_eq!(serde_json::from_str::<Request>(&json).expect("parsed"), forced);
 
+  let from_package = Request::UpgradeFromPackage { force: false };
+  let json = serde_json::to_string(&from_package).expect("json");
+  assert_eq!(json, r#"{"request":"upgrade_from_package"}"#);
+  assert_eq!(serde_json::from_str::<Request>(&json).expect("parsed"), from_package);
+  let forced = Request::UpgradeFromPackage { force: true };
+  assert_eq!(serde_json::to_string(&forced).expect("json"), r#"{"request":"upgrade_from_package","force":true}"#);
+
   let reply = Reply::Upgraded {
     previous_sha256: "ab".repeat(32),
     sha256: "cd".repeat(32),
@@ -343,6 +359,8 @@ fn the_version_line_names_the_build_and_a_check_adds_the_launch_agent() {
   let json = serde_json::to_string(&line).expect("json");
   let features = if cfg!(target_os = "macos") {
     r#"["upgrade","disk","trim","heavy","exclusive","stats","estimate","measure_as","group","priority","withdraw","watch","pin","artifacts"]"#
+  } else if cfg!(target_os = "linux") {
+    r#"["upgrade","disk","trim","heavy","exclusive","stats","estimate","measure_as","group","priority","withdraw","watch","pin","artifacts","systemd","package_upgrade"]"#
   } else {
     r#"["disk","trim","heavy","exclusive","stats","estimate","measure_as","group","priority","withdraw","watch","pin","artifacts"]"#
   };

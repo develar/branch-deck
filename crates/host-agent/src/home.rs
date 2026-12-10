@@ -1,6 +1,6 @@
 //! The files of the agent under the home directory (openspec/specs/cli/host/spec.md, "The files")
 
-use host_link::proto::{HOST_NAME, LAUNCHD_LABEL};
+use host_link::proto::{HOST_NAME, LAUNCHD_LABEL, SYSTEMD_UNIT};
 #[cfg(target_os = "macos")]
 use host_link::proto::{LEGACY_HOST_NAME, LEGACY_LAUNCHD_LABEL};
 use host_link::refusal::{Code, Refusal};
@@ -128,12 +128,22 @@ impl Home {
     self.dir.join(format!("Library/Logs/{HOST_NAME}.log"))
   }
 
+  /// The user unit of systemd on a Linux host: `~/.config/systemd/user/brd-host.service`
+  pub fn systemd_unit_file(&self) -> PathBuf {
+    self.dir.join(".config/systemd/user").join(SYSTEMD_UNIT)
+  }
+
+  /// The log of `serve` under systemd: `~/.local/state/brd-host/brd-host.log`
+  pub fn systemd_log_file(&self) -> PathBuf {
+    self.dir.join(".local/state").join(HOST_NAME).join(format!("{HOST_NAME}.log"))
+  }
+
   #[cfg(target_os = "macos")]
   pub fn legacy_launchd_log_file(&self) -> PathBuf {
     self.dir.join(format!("Library/Logs/{LEGACY_HOST_NAME}.log"))
   }
 
-  /// The binary that `setup <alias>` and an upgrade put on a host, and that the `LaunchAgent` runs
+  /// The binary that `setup <alias>` and an upgrade put on a host, and that the `LaunchAgent` or the systemd unit runs
   pub fn binary_file(&self) -> PathBuf {
     self.dir.join(".local/bin").join(HOST_NAME)
   }

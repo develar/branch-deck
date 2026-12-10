@@ -205,6 +205,7 @@ fn kind(request: &Request) -> &'static str {
     Request::Trim { .. } => "trim",
     Request::Stats { .. } => "stats",
     Request::Upgrade { .. } => "upgrade",
+    Request::UpgradeFromPackage { .. } => "upgrade_from_package",
     Request::Estimate(_) => "estimate",
     Request::Prioritize { .. } => "prioritize",
     Request::Withdraw { .. } => "withdraw",

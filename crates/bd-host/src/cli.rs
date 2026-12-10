@@ -502,7 +502,8 @@ struct SetupArgs {
   /// that listens on the loopback address only, and write the host file
   #[arg(long)]
   local: bool,
-  /// On the host: make the identity of the agent, allow the client, and write and start the `LaunchAgent`
+  /// On the host: make the identity of the agent, allow the client, and write and start the service of the agent: the
+  /// `LaunchAgent` on macOS, the user unit of systemd on Linux
   #[arg(long, requires_all = ["client", "name"], conflicts_with_all = ["alias", "local"])]
   agent: bool,
   /// The fingerprint of the client that `--agent` allows
@@ -522,6 +523,23 @@ struct SetupArgs {
   /// The launchctl program; a test gives a fake one
   #[arg(long, default_value = "launchctl", hide = true)]
   launchctl: PathBuf,
+  /// The systemctl program; a test gives a fake one
+  #[arg(long, default_value = "systemctl", hide = true)]
+  systemctl: PathBuf,
+  /// The loginctl program; a test gives a fake one
+  #[arg(long, default_value = "loginctl", hide = true)]
+  loginctl: PathBuf,
+}
+
+impl SetupArgs {
+  /// The programs of the service managers of `--launchctl`, `--systemctl` and `--loginctl`
+  fn programs(&self) -> host_agent::service::Programs {
+    host_agent::service::Programs {
+      launchctl: self.launchctl.clone(),
+      systemctl: self.systemctl.clone(),
+      loginctl: self.loginctl.clone(),
+    }
+  }
 }
 
 #[derive(Debug, Subcommand)]
@@ -995,11 +1013,13 @@ fn execute(command: Command, out: &Out) -> Result<u8, Refusal> {
       if let Some(said) = skill::user_dir().as_deref().and_then(skill::refresh) {
         say(&said);
       }
+      let named = binary.is_some();
       let binary = binary.map_or_else(this_exe, Ok)?;
       let client = client(&output, &say)?;
       let upgraded = block_on(client.upgrade(&UpgradeRequest {
         alias: &alias,
         binary: &binary,
+        named,
         force,
       }))??;
       out.line(&upgraded_text(&alias, &upgraded));
@@ -1390,12 +1410,19 @@ fn setup(args: &SetupArgs, out: &Out) -> Result<u8, Refusal> {
     let prepared = block_on(client.setup(&SetupRequest {
       alias,
       binary: &binary,
+      named: args.binary.is_some(),
       port: args.port,
       repo: &args.repo,
       name: &name,
     }))??;
     let agent_path = format!("~/{}", host_client::setup::AGENT_PATH);
-    out.line(&prepared_text(&prepared, &binary, &format!("{alias}:{agent_path}")));
+    let source = if prepared.from_package {
+      format!("{alias}:{}", host_link::proto::PACKAGE_BINARY)
+    } else {
+      binary.display().to_string()
+    };
+    out.line(&prepared_text(&prepared, &source, &format!("{alias}:{agent_path}")));
+    warn_of_the_setup(&prepared);
     warn_of_slots_off_the_home_volume(&client, alias, &agent_path, &prepared.agent.os);
     return Ok(0);
   }
@@ -1406,8 +1433,10 @@ fn setup(args: &SetupArgs, out: &Out) -> Result<u8, Refusal> {
 /// agent, then the host file and the hello as `setup <alias>` writes and asks them
 fn local_setup(args: &SetupArgs, out: &Out) -> Result<u8, Refusal> {
   use host_agent::home::Home;
+  use host_agent::service::Manager;
   use host_agent::setup::{LISTEN_WAIT, Setup, put_binary, setup_agent};
   let alias = args.alias.as_deref().unwrap_or(LOCAL_ALIAS);
+  let programs = args.programs();
   let home = Home::from_env()?;
   let path = std::env::var("PATH").unwrap_or_default();
   let binary = args.binary.clone().map_or_else(this_exe, Ok)?;
@@ -1423,7 +1452,8 @@ fn local_setup(args: &SetupArgs, out: &Out) -> Result<u8, Refusal> {
       bind: Some(LOCAL_BIND.into()),
       exe: &binary,
       binary: Some(&local),
-      launchctl: &args.launchctl,
+      manager: Manager::of_this_host(),
+      programs: &programs,
       path: &path,
       listen_wait: LISTEN_WAIT,
     };
@@ -1436,22 +1466,25 @@ fn local_setup(args: &SetupArgs, out: &Out) -> Result<u8, Refusal> {
   };
   let prepared = block_on(client.setup_local(&LocalSetupRequest { alias, repo: &args.repo }, &agent))??;
   let agent_path = home.local_binary_file().display().to_string();
-  out.line(&prepared_text(&prepared, &binary, &agent_path));
+  out.line(&prepared_text(&prepared, &binary.display().to_string(), &agent_path));
+  warn_of_the_setup(&prepared);
   warn_of_slots_off_the_home_volume(&client, alias, &agent_path, &prepared.agent.os);
   Ok(0)
 }
 
-/// What `setup <alias>` and `setup --local` say they did; `agent_binary` is the binary that launchd runs, as
-/// `<alias>:~/.local/bin/brd-host` of a host over ssh
-fn prepared_text(prepared: &Prepared, binary: &Path, agent_binary: &str) -> String {
+/// What `setup <alias>` and `setup --local` say they did; `source` is the binary that went there, `agent_binary` the
+/// binary that the service runs, as `<alias>:~/.local/bin/brd-host` of a host over ssh. The line of the manager names
+/// it: `launchd: restarted`, `systemd: bootstrapped`, or `launchd: none` on a host without one
+fn prepared_text(prepared: &Prepared, source: &str, agent_binary: &str) -> String {
   let copied = if prepared.copied {
-    format!("copied {} to {agent_binary}", binary.display())
+    format!("copied {source} to {agent_binary}")
   } else {
     format!("{agent_binary} is current")
   };
+  let manager = if prepared.service == "none" { "launchd" } else { prepared.service.as_str() };
   let info = &prepared.agent;
   format!(
-    "{copied}\nlaunchd: {}\nbrd-host {} answers on {} ({} {})\nhost file {}",
+    "{copied}\n{manager}: {}\nbrd-host {} answers on {} ({} {})\nhost file {}",
     prepared.launchd,
     info.version,
     info.address,
@@ -1464,11 +1497,13 @@ fn prepared_text(prepared: &Prepared, binary: &Path, agent_binary: &str) -> Stri
 /// `setup --agent`, on the host itself
 fn agent_setup(args: &SetupArgs, out: &Out) -> Result<u8, Refusal> {
   use host_agent::home::Home;
+  use host_agent::service::Manager;
   use host_agent::setup::{LISTEN_WAIT, Setup, setup_agent};
   let home = Home::from_env()?;
   let mut stdout = Vec::new();
   let path = std::env::var("PATH").unwrap_or_default();
-  // the `LaunchAgent` runs `~/.local/bin/brd-host`, a copy of this executable when it is missing
+  let programs = args.programs();
+  // the service runs `~/.local/bin/brd-host`, a copy of this executable when no file is there
   let exe = this_exe()?;
   let (Some(client), Some(name)) = (args.client, args.name.as_deref()) else {
     return Err(Refusal::new(Code::Usage, "setup --agent needs --client and --name"));
@@ -1480,13 +1515,21 @@ fn agent_setup(args: &SetupArgs, out: &Out) -> Result<u8, Refusal> {
     bind: None,
     exe: &exe,
     binary: None,
-    launchctl: &args.launchctl,
+    manager: Manager::of_this_host(),
+    programs: &programs,
     path: &path,
     listen_wait: LISTEN_WAIT,
   };
   setup_agent(&home, &setup, &mut stdout)?;
   out.line(String::from_utf8_lossy(&stdout).trim_end());
   Ok(0)
+}
+
+/// The warning of the agent setup on stderr, such as a linger of systemd that it could not turn on
+fn warn_of_the_setup(prepared: &Prepared) {
+  if let Some(warning) = &prepared.warning {
+    say(&format!("brd-host: warning: {warning}"));
+  }
 }
 
 /// After an upgrade or a setup of a macOS agent: the warning of its slots off its home volume
@@ -1519,6 +1562,14 @@ fn upgraded_text(alias: &str, upgraded: &Upgraded) -> String {
     UpgradeWay::Request => {
       let previous = upgraded.previous_sha256.as_deref().map_or("an older build", short);
       format!("upgraded brd-host on {alias} from {previous} to {} over the link\n{answers}", short(&upgraded.sha256))
+    }
+    UpgradeWay::Package => {
+      let previous = upgraded.previous_sha256.as_deref().map_or("an older build", short);
+      format!(
+        "upgraded brd-host on {alias} from {previous} to {} of its package, {}\n{answers}",
+        short(&upgraded.sha256),
+        host_link::proto::PACKAGE_BINARY
+      )
     }
   }
 }

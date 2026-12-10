@@ -63,6 +63,6 @@ fn a_run_gets_a_tmpdir_of_its_own_on_one_ram_disk_and_its_end_removes_it() {
   {
     let line = for_run(&home, Some("64M"), "1-a").expect("a line").expect_err("no TMPDIR");
     assert_eq!(line, "branchdeck.hostRamDisk 64M: a RAM disk of the runs is macOS only; TMPDIR stays as it was");
-    assert!(sweep(&home, &|_| false).is_empty());
+    assert_eq!(sweep(&home, &|_| false), Vec::<String>::new());
   }
 }

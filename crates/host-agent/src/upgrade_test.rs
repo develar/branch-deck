@@ -7,30 +7,57 @@ use host_link::proto::MAX_BINARY;
 use pretty_assertions::assert_eq;
 
 use super::*;
-use crate::setup::plist_text;
+use host_link::proto::SYSTEMD_UNIT;
 use std::process::Command;
 
-/// A temporary home with a `LaunchAgent` whose binary is `bin/brd-host`, and a fake launchctl that writes its calls. The
-/// port of the `LaunchAgent` takes connections until [`World::close_port`]
+/// A temporary home with the definition of the service of `manager`, whose binary is `bin/brd-host`, and a fake
+/// launchctl and a fake systemctl that write their calls. The port of the service takes connections until
+/// [`World::close_port`]
 struct World {
   dir: tempfile::TempDir,
   home: Home,
   port: Option<TcpListener>,
+  manager: Manager,
+  programs: Programs,
 }
 
 impl World {
+  /// A world under launchd
   fn new() -> Self {
+    Self::of(Manager::Launchd)
+  }
+
+  fn of(manager: Manager) -> Self {
     let dir = tempfile::tempdir().expect("a temporary directory");
     let home = Home::new(dir.path().join("home"));
     fs::create_dir_all(dir.path().join("bin")).expect("the bin directory");
     let listener = TcpListener::bind("127.0.0.1:0").expect("a port");
     let port = listener.local_addr().expect("the address").port();
-    let world = Self { dir, home, port: Some(listener) };
-    let plist = world.home.launch_agent_file();
-    fs::create_dir_all(plist.parent().expect("a parent")).expect("the LaunchAgents directory");
-    let text = plist_text(&world.target(), port, None, &world.home.launchd_log_file(), "/usr/bin");
-    fs::write(&plist, text).expect("the plist");
-    script(&world.launchctl(), &format!("echo \"$*\" >>{}\n", world.calls_file().display()));
+    let programs = Programs {
+      launchctl: dir.path().join("launchctl"),
+      systemctl: dir.path().join("systemctl"),
+      loginctl: dir.path().join("loginctl"),
+    };
+    let world = Self {
+      dir,
+      home,
+      port: Some(listener),
+      manager,
+      programs,
+    };
+    let file = manager.file(&world.home);
+    fs::create_dir_all(file.parent().expect("a parent")).expect("the directory of the definition");
+    let values = ServiceValues {
+      exe: world.target(),
+      port,
+      bind: None,
+      log: manager.log_file(&world.home),
+      path: "/usr/bin".to_owned(),
+    };
+    fs::write(&file, values.text(manager)).expect("the definition");
+    for program in [&world.programs.launchctl, &world.programs.systemctl] {
+      script(program, &format!("echo \"$*\" >>{}\n", world.calls_file().display()));
+    }
     world
   }
 
@@ -48,7 +75,12 @@ impl World {
   }
 
   fn launchctl(&self) -> PathBuf {
-    self.dir.path().join("launchctl")
+    self.programs.launchctl.clone()
+  }
+
+  /// The definition of the service of the world
+  fn definition(&self) -> PathBuf {
+    self.manager.file(&self.home)
   }
 
   fn calls_file(&self) -> PathBuf {
@@ -85,11 +117,12 @@ impl World {
   }
 
   fn install_forced(&self, staged: Staged, force: bool) -> Result<Upgraded, Refusal> {
-    let (target, launchctl) = (self.target(), self.launchctl());
+    let target = self.target();
     Install {
       home: &self.home,
       target: &target,
-      launchctl: &launchctl,
+      manager: self.manager,
+      programs: &self.programs,
       wait: Duration::from_secs(5),
       force,
     }
@@ -101,6 +134,11 @@ impl World {
     let mut staging = Staging::create(&self.target(), MAX_BINARY).expect("a staging");
     staging.write_all(text.as_bytes()).expect("written");
     staging.finish().expect("staged")
+  }
+
+  /// The watchdog of an upgrade to the binary of the text `new`, which waits 300 ms
+  fn watch_briefly(&self, say: &mut dyn FnMut(&str)) -> Result<Watched, Refusal> {
+    watchdog(&self.home, &self.target(), &sha256_of("new"), Duration::from_millis(300), self.manager, &self.programs, say)
   }
 
   /// The names of the files beside the target
@@ -281,13 +319,25 @@ fn only_three_numbers_above_zero_order_two_versions() {
 #[test]
 fn a_build_finds_the_launch_agent_of_its_setup_the_same() {
   let world = World::new();
-  assert_eq!(plist_state(&world.home.launch_agent_file()), "same");
+  assert_eq!(service_state(&world.home.launch_agent_file()), "same");
   let text = fs::read_to_string(world.home.launch_agent_file()).expect("the plist");
   fs::write(world.home.launch_agent_file(), text.replace("<true/>", "<false/>")).expect("another plist");
-  assert_eq!(plist_state(&world.home.launch_agent_file()), "changed");
+  assert_eq!(service_state(&world.home.launch_agent_file()), "changed");
   fs::write(world.home.launch_agent_file(), "<plist/>").expect("a plist of another shape");
-  assert_eq!(plist_state(&world.home.launch_agent_file()), "unknown");
-  assert_eq!(plist_state(&world.dir.path().join("missing")), "unknown");
+  assert_eq!(service_state(&world.home.launch_agent_file()), "unknown");
+  assert_eq!(service_state(&world.dir.path().join("missing")), "unknown");
+}
+
+#[test]
+fn a_build_finds_the_systemd_unit_of_its_setup_the_same() {
+  let world = World::of(Manager::Systemd);
+  let unit = world.home.systemd_unit_file();
+  assert_eq!(service_state(&unit), "same");
+  let text = fs::read_to_string(&unit).expect("the unit");
+  fs::write(&unit, text.replace("KillMode=process", "KillMode=control-group")).expect("another unit");
+  assert_eq!(service_state(&unit), "changed");
+  fs::write(&unit, "[Service]\n").expect("a unit of another shape");
+  assert_eq!(service_state(&unit), "unknown");
 }
 
 #[test]
@@ -305,7 +355,7 @@ fn the_watchdog_ends_when_a_live_serve_of_the_new_binary_listens() {
     })
   );
   let mut said = Vec::new();
-  let watched = watchdog(&world.home, &world.target(), &sha256, Duration::from_secs(5), &world.launchctl(), &mut |line| {
+  let watched = watchdog(&world.home, &world.target(), &sha256, Duration::from_secs(5), world.manager, &world.programs, &mut |line| {
     said.push(line.to_owned());
   });
   assert_eq!(watched.expect("watched"), Watched::Listened(std::process::id()));
@@ -336,19 +386,12 @@ fn the_watchdog_brings_back_the_previous_binary_when_the_new_one_does_not_listen
   write_private(&world.home.listening_file(), &serde_json::to_vec(&listening).expect("json")).expect("a stale listening file");
 
   let mut said = Vec::new();
-  let watched = watchdog(
-    &world.home,
-    &world.target(),
-    &sha256_of("new"),
-    Duration::from_millis(300),
-    &world.launchctl(),
-    &mut |line| said.push(line.to_owned()),
-  );
+  let watched = world.watch_briefly(&mut |line| said.push(line.to_owned()));
   assert_eq!(watched.expect("watched"), Watched::RolledBack { listens: true });
   assert_eq!(world.outcome().expect("the outcome").outcome, "rolled_back");
   assert_eq!(fs::read_to_string(world.target()).expect("the target"), "old");
   assert_eq!(world.bin_files(), ["brd-host"]);
-  let (_, service) = service(LAUNCHD_LABEL);
+  let (_, service) = service::launchd_service(host_link::proto::LAUNCHD_LABEL);
   assert_eq!(world.launchctl_calls(), format!("kickstart -k {service}\n"));
   assert!(said.iter().any(|line| line.contains("so the previous binary comes back")), "{said:?}");
 
@@ -358,7 +401,7 @@ fn the_watchdog_brings_back_the_previous_binary_when_the_new_one_does_not_listen
   fs_retry::rename(world.target(), previous_of(&world.target())).expect("the previous binary");
   fs::write(world.target(), "new").expect("the new binary");
   write_listening(&world.home, &sha256_of("new"), "0.1.0").expect("the listening file");
-  let watched = watchdog(&world.home, &world.target(), &sha256_of("new"), Duration::from_millis(300), &world.launchctl(), &mut |_| {});
+  let watched = world.watch_briefly(&mut |_| {});
   assert_eq!(watched.expect("watched"), Watched::RolledBack { listens: false });
   assert_eq!(world.outcome().expect("the outcome").outcome, "rolled_back_not_listening");
   assert_eq!(fs::read_to_string(world.target()).expect("the target"), "old");
@@ -366,14 +409,74 @@ fn the_watchdog_brings_back_the_previous_binary_when_the_new_one_does_not_listen
 
 #[test]
 fn the_binary_of_the_launch_agent_is_the_program_of_its_plist() {
-  let world = World::new();
-  assert_eq!(launch_agent(&world.home).expect("the LaunchAgent").exe, world.target());
-  fs::write(world.home.launch_agent_file(), "<plist/>").expect("a plist of another shape");
-  let refusal = launch_agent(&world.home).expect_err("another shape");
+  for manager in [Manager::Launchd, Manager::Systemd] {
+    let world = World::of(manager);
+    assert_eq!(service_values(&world.home, manager).expect("the definition").exe, world.target());
+    fs::write(world.definition(), "<plist/>").expect("a definition of another shape");
+    let refusal = service_values(&world.home, manager).expect_err("another shape");
+    assert_eq!(refusal.code, Code::UpgradeFailed);
+    assert!(refusal.message.contains("not of the shape that `setup` writes"), "{}", refusal.message);
+    fs_retry::remove_file(world.definition()).expect("no definition");
+    let refusal = service_values(&world.home, manager).expect_err("no definition");
+    assert_eq!(refusal.code, Code::UpgradeFailed);
+    assert!(refusal.message.contains("`brd-host setup` writes it"), "{}", refusal.message);
+  }
+  let refusal = check_manager(None).expect_err("a host without a manager");
   assert_eq!(refusal.code, Code::UpgradeFailed);
-  assert!(refusal.message.contains("not of the shape that `setup` writes"), "{}", refusal.message);
-  fs_retry::remove_file(world.home.launch_agent_file()).expect("no plist");
-  let refusal = launch_agent(&world.home).expect_err("no LaunchAgent");
-  assert_eq!(refusal.code, Code::UpgradeFailed);
-  assert!(refusal.message.contains("`brd-host setup` writes it"), "{}", refusal.message);
+  assert!(refusal.message.contains("only under launchd on macOS or systemd on Linux"), "{}", refusal.message);
+}
+
+#[test]
+fn an_upgrade_under_systemd_checks_the_unit_and_its_watchdog_restarts_the_unit() {
+  let world = World::of(Manager::Systemd);
+  let old = world.agent_text("old", WITH_UPGRADE);
+  write_executable(&world.target(), &old);
+  let new = world.agent_text("new", WITH_UPGRADE);
+  world.install(world.stage(&new)).expect("installed");
+  assert_eq!(
+    wait_for_line(&world.watchdogs_file()),
+    format!(
+      "old watchdog {} --sha256 {} --wait-ms 5000 --systemctl {}\n",
+      world.target().display(),
+      sha256_of(&new),
+      world.programs.systemctl.display()
+    )
+  );
+  let refusal = world
+    .install_forced(world.stage(&world.agent_text_with("other", WITH_UPGRADE, "changed")), true)
+    .expect_err("another unit");
+  assert_eq!(refusal.code, Code::PlistChanged);
+  assert!(refusal.message.contains("writes another systemd unit than "), "{}", refusal.message);
+
+  // a new binary that does not listen: the previous binary comes back, and systemd restarts the unit
+  let mut world = World::of(Manager::Systemd);
+  fs::write(world.target(), "new").expect("the new binary");
+  fs::write(previous_of(&world.target()), "old").expect("the previous binary");
+  world.close_port();
+  let watched = world.watch_briefly(&mut |_| {});
+  assert_eq!(watched.expect("watched"), Watched::RolledBack { listens: false });
+  assert_eq!(fs::read_to_string(world.target()).expect("the target"), "old");
+  assert_eq!(world.launchctl_calls(), format!("--user restart {SYSTEMD_UNIT}\n"));
+}
+
+#[test]
+fn the_binary_of_the_package_goes_through_the_checks_of_an_upgrade() {
+  let world = World::of(Manager::Systemd);
+  let old = world.agent_text("old", WITH_UPGRADE);
+  write_executable(&world.target(), &old);
+  let package = world.dir.path().join("usr-bin-brd-host");
+  let missing = Staging::of_file(&package, &world.target()).expect_err("no package");
+  assert_eq!(missing.code, Code::UpgradeFailed);
+  assert!(missing.message.contains("the package of Branch Deck puts it there"), "{}", missing.message);
+
+  let new = world.agent_text("new", WITH_UPGRADE);
+  write_executable(&package, &new);
+  let staged = Staging::of_file(&package, &world.target()).expect("a copy of the package");
+  assert_eq!(staged.sha256(), sha256_of(&new));
+  let upgraded = world.install(staged).expect("installed");
+  assert_eq!((upgraded.previous_sha256, upgraded.sha256), (sha256_of(&old), sha256_of(&new)));
+  assert_eq!(fs::read_to_string(world.target()).expect("the target"), new);
+  assert_eq!(fs::read_to_string(previous_of(&world.target())).expect("the previous binary"), old);
+  assert_eq!(fs::read_to_string(&package).expect("the package"), new, "the package stays");
+  assert_eq!(world.bin_files(), ["brd-host", "brd-host.previous"]);
 }

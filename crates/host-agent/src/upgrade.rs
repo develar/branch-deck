@@ -1,26 +1,29 @@
-//! The upgrade of the agent binary without ssh: `Request::Upgrade` of a client (openspec/specs/cli/host/spec.md, "upgrade").
-//! `serve` stages the binary of the byte stream, installs it with [`Install::run`], answers, waits for its other
-//! requests, and exits. launchd then starts the new binary, because the `LaunchAgent` has `KeepAlive`.
+//! The upgrade of the agent binary without ssh: `Request::Upgrade` and `Request::UpgradeFromPackage` of a client
+//! (openspec/specs/cli/host/spec.md, "upgrade"). `serve` stages the binary of the byte stream, or a copy of the binary of
+//! the package of the host ([`Staging::of_file`]), installs it with [`Install::run`], answers, waits for its other
+//! requests, and exits. The service manager then starts the new binary: the `LaunchAgent` has `KeepAlive`, and the
+//! systemd unit has `Restart=always`.
 //!
 //! The install refuses while the watchdog of an earlier upgrade lives. It stages the new binary beside the binary of the
-//! `LaunchAgent` (`~/.local/bin/brd-host`) and checks it with `<staged> check --plist <plist>`: the schema, the feature, and
-//! the `LaunchAgent` that the new binary would write, which must be the one on the host. It refuses a lower version than
-//! `<binary> version --json` names, without `force`. It keeps the current binary as `<binary>.previous`, and renames the
-//! staged binary over the binary. Then it removes the listening file and starts `brd-host watchdog` in a session of its
-//! own. `serve` writes the listening file with its SHA-256 once it listens. When no `serve` of the new binary listens in
+//! service (`~/.local/bin/brd-host`) and checks it with `<staged> check --plist <file>`: the schema, the feature, and the
+//! definition of the service that the new binary would write, which must be the one on the host. The flag keeps its
+//! name for the binaries of earlier builds, and a systemd unit goes there too. It refuses a lower version than `<binary>
+//! version --json` names, without `force`. It keeps the current binary as `<binary>.previous`, and renames the staged
+//! binary over the binary. Then it removes the listening file and starts `brd-host watchdog` in a session of its own.
+//! `serve` writes the listening file with its SHA-256 once it listens. When no `serve` of the new binary listens in
 //! time, the watchdog renames `<binary>.previous` back, restarts the agent, and checks that the port takes connections
 //! again. It writes its outcome to `upgrade.json`. The watchdog runs from the previous binary when that binary has the
 //! feature, else from the new one, which passed its check.
 //!
-//! The upgrade never changes the identity, the allow list or the `LaunchAgent`: those stay with `setup`
+//! The upgrade never changes the identity, the allow list or the definition of the service: those stay with `setup`
 
 use crate::files::{HashedFile, open_private, private_dir, try_flock, try_flock_shared, write_private};
 use crate::home::Home;
 use crate::run::epoch_ms;
-use crate::setup::{PlistValues, launchctl, service};
+use crate::service::{self, Manager, Programs, ServiceValues};
 use crate::{child, sys, tuning};
 use host_link::digest::sha256_file;
-use host_link::proto::{LAUNCHD_LABEL, SCHEMA_VERSION, VersionLine, feature};
+use host_link::proto::{MAX_BINARY, SCHEMA_VERSION, VersionLine, feature};
 use host_link::refusal::{Code, Refusal};
 use serde::{Deserialize, Serialize};
 use std::ffi::OsStr;
@@ -84,40 +87,40 @@ pub(crate) fn read_listening(home: &Home) -> Option<Listening> {
   serde_json::from_slice(&fs::read(home.listening_file()).ok()?).ok()
 }
 
-/// Refuses an upgrade on a host without launchd: nothing would start the new binary there
-pub(crate) fn check_launchd() -> Result<(), Refusal> {
-  if cfg!(target_os = "macos") {
-    Ok(())
-  } else {
-    Err(Refusal::new(
-      Code::UpgradeFailed,
-      "the agent upgrades itself only under launchd on macOS; `brd-host setup` installs a new agent here",
-    ))
-  }
-}
-
-/// The values of the `LaunchAgent` of `home`: the binary that launchd runs, and its port
-pub(crate) fn launch_agent(home: &Home) -> Result<PlistValues, Refusal> {
-  let plist = home.launch_agent_file();
-  let text = fs::read_to_string(&plist).map_err(|error| {
+/// The manager of the host, or a refusal on a host without one: nothing would start the new binary there
+pub(crate) fn check_manager(manager: Option<Manager>) -> Result<Manager, Refusal> {
+  manager.ok_or_else(|| {
     Refusal::new(
       Code::UpgradeFailed,
-      format!("cannot read the LaunchAgent {}: {error}; `brd-host setup` writes it", plist.display()),
-    )
-  })?;
-  PlistValues::parse(&text).ok_or_else(|| {
-    Refusal::new(
-      Code::UpgradeFailed,
-      format!("the LaunchAgent {} is not of the shape that `setup` writes; `brd-host setup` writes it", plist.display()),
+      "the agent upgrades itself only under launchd on macOS or systemd on Linux; `brd-host setup` installs a new agent here",
     )
   })
 }
 
-/// Whether this build writes the `LaunchAgent` `plist` as it is: `same`, `changed`, or `unknown` for a file that is missing
-/// or not of the shape of `setup`. `brd-host check --plist` prints it for the install of a newer agent
-pub fn plist_state(plist: &Path) -> &'static str {
-  match fs::read_to_string(plist).ok().and_then(|text| PlistValues::parse(&text).map(|values| (values, text))) {
-    Some((values, text)) if values.text() == text => "same",
+/// The values of the definition of the service of `home` under `manager`: the binary that the manager runs, and its
+/// port
+pub(crate) fn service_values(home: &Home, manager: Manager) -> Result<ServiceValues, Refusal> {
+  let file = manager.file(home);
+  let what = manager.definition();
+  let text = fs::read_to_string(&file).map_err(|error| Refusal::new(Code::UpgradeFailed, format!("cannot read {what} {}: {error}; `brd-host setup` writes it", file.display())))?;
+  ServiceValues::parse(manager, &text).ok_or_else(|| {
+    Refusal::new(
+      Code::UpgradeFailed,
+      format!("{what} {} is not of the shape that `setup` writes; `brd-host setup` writes it", file.display()),
+    )
+  })
+}
+
+/// Whether this build writes the definition `file` of the service as it is: `same`, `changed`, or `unknown` for a file
+/// that is missing or not of the shape of `setup`. A `.service` file is a systemd unit, any other a plist of launchd.
+/// `brd-host check --plist` prints it for the install of a newer agent
+pub fn service_state(file: &Path) -> &'static str {
+  let manager = Manager::of_file(file);
+  match fs::read_to_string(file)
+    .ok()
+    .and_then(|text| ServiceValues::parse(manager, &text).map(|values| (values, text)))
+  {
+    Some((values, text)) if values.text(manager) == text => "same",
     Some(_) => "changed",
     None => "unknown",
   }
@@ -156,6 +159,31 @@ impl Staging {
       },
       file: HashedFile::new(file, limit),
     })
+  }
+
+  /// A copy of the binary `package` in a new staged file beside `target`. Refuses a package that is missing or larger
+  /// than `MAX_BINARY`
+  pub(crate) fn of_file(package: &Path, target: &Path) -> Result<Staged, Refusal> {
+    let missing = |error: io::Error| {
+      Refusal::new(
+        Code::UpgradeFailed,
+        format!(
+          "cannot read the brd-host of the package {}: {error}; the package of Branch Deck puts it there",
+          package.display()
+        ),
+      )
+    };
+    let mut file = File::open(package).map_err(missing)?;
+    let size = file.metadata().map_err(missing)?.len();
+    if size > MAX_BINARY {
+      return Err(Refusal::new(
+        Code::BadBinary,
+        format!("the binary {} has {size} bytes, more than {MAX_BINARY}", package.display()),
+      ));
+    }
+    let mut staging = Self::create(target, MAX_BINARY)?;
+    io::copy(&mut file, &mut staging).map_err(|error| Refusal::new(Code::UpgradeFailed, format!("cannot copy {}: {error}", package.display())))?;
+    staging.finish()
   }
 
   /// The staged file with its size and its SHA-256, once all bytes are on the disk
@@ -204,6 +232,10 @@ impl Staged {
     Ok(())
   }
 
+  pub(crate) fn sha256(&self) -> &str {
+    &self.sha256
+  }
+
   /// The path of the staged file for a rename. The file then stays when the value drops
   fn into_path(mut self) -> PathBuf {
     std::mem::take(&mut self.path)
@@ -238,11 +270,11 @@ fn can_watch(binary: &Path) -> bool {
   version_line(binary, &[OsStr::new("version"), OsStr::new("--json")]).is_ok_and(|line| line.features.iter().any(|known| known == feature::UPGRADE))
 }
 
-/// Checks a new binary with `<binary> check --plist <plist>`, and answers its version. Refuses a binary that does not run
+/// Checks a new binary with `<binary> check --plist <file>`, and answers its version. Refuses a binary that does not run
 /// here, that speaks another schema, that lacks [`feature::UPGRADE`], because no later upgrade could replace it, or that
-/// would write another `LaunchAgent`
-pub(crate) fn check_new(binary: &Path, plist: &Path) -> Result<String, Refusal> {
-  let line = version_line(binary, &[OsStr::new("check"), OsStr::new("--plist"), plist.as_os_str()])?;
+/// would write another definition of the service of `manager`
+pub(crate) fn check_new(binary: &Path, manager: Manager, file: &Path) -> Result<String, Refusal> {
+  let line = version_line(binary, &[OsStr::new("check"), OsStr::new("--plist"), file.as_os_str()])?;
   if line.schema != SCHEMA_VERSION {
     return Err(Refusal::new(
       Code::BadBinary,
@@ -263,9 +295,10 @@ pub(crate) fn check_new(binary: &Path, plist: &Path) -> Result<String, Refusal> 
     return Err(Refusal::new(
       Code::PlistChanged,
       format!(
-        "the binary {} writes another LaunchAgent than {}; `brd-host setup` installs it",
+        "the binary {} writes another {} than {}; `brd-host setup` installs it",
         line.version,
-        plist.display()
+        manager.definition().trim_start_matches("the "),
+        file.display()
       ),
     ));
   }
@@ -305,7 +338,9 @@ fn check_no_watchdog(home: &Home) -> Result<(), Refusal> {
 pub(crate) struct Install<'a> {
   pub(crate) home: &'a Home,
   pub(crate) target: &'a Path,
-  pub(crate) launchctl: &'a Path,
+  /// The manager that starts the new binary and that the watchdog restarts
+  pub(crate) manager: Manager,
+  pub(crate) programs: &'a Programs,
   /// How long the watchdog waits for a `serve` of the new binary
   pub(crate) wait: Duration,
   /// Take a binary of a lower version too
@@ -317,7 +352,7 @@ impl Install<'_> {
   /// the watchdog. A watchdog that cannot start undoes the swap
   pub(crate) fn run(&self, staged: Staged) -> Result<Upgraded, Refusal> {
     check_no_watchdog(self.home)?;
-    let version = check_new(&staged.path, &self.home.launch_agent_file())?;
+    let version = check_new(&staged.path, self.manager, &self.manager.file(self.home))?;
     if !self.force
       && let Ok(current) = version_line(self.target, &[OsStr::new("version"), OsStr::new("--json")])
       && is_lower(&version, &current.version)
@@ -344,7 +379,7 @@ impl Install<'_> {
       Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(failed(error)),
       _ => {}
     }
-    let log_file = self.home.launchd_log_file();
+    let log_file = self.manager.log_file(self.home);
     if let Some(dir) = log_file.parent() {
       fs::create_dir_all(dir).map_err(failed)?;
     }
@@ -358,12 +393,14 @@ impl Install<'_> {
       .arg("--sha256")
       .arg(sha256)
       .arg("--wait-ms")
-      .arg(self.wait.as_millis().to_string())
-      .arg("--launchctl")
-      .arg(self.launchctl)
-      .stdin(Stdio::null())
-      .stdout(log.try_clone().map_err(failed)?)
-      .stderr(log);
+      .arg(self.wait.as_millis().to_string());
+    // a previous binary of an earlier build knows only `--launchctl`, and the one of a systemd host is of this build or
+    // later
+    match self.manager {
+      Manager::Launchd => command.arg("--launchctl").arg(&self.programs.launchctl),
+      Manager::Systemd => command.arg("--systemctl").arg(&self.programs.systemctl),
+    };
+    command.stdin(Stdio::null()).stdout(log.try_clone().map_err(failed)?).stderr(log);
     sys::detach(&mut command, None);
     let mut child = command.spawn().map_err(failed)?;
     // the thread reaps the watchdog when this process lives longer than it
@@ -435,19 +472,19 @@ fn hold_watch_lock(home: &Home) -> Result<File, Refusal> {
   Ok(lock)
 }
 
-/// Whether the agent takes a TCP connection on `port` of the loopback address. `None`, a `LaunchAgent` without a port,
-/// counts as yes
+/// Whether the agent takes a TCP connection on `port` of the loopback address. `None`, a service without a port, counts
+/// as yes
 fn takes_connections(port: Option<u16>) -> bool {
   port.is_none_or(|port| TcpStream::connect_timeout(&SocketAddr::from((Ipv4Addr::LOCALHOST, port)), CONNECT).is_ok())
 }
 
 /// The watchdog of an upgrade of `target` to the binary `sha256`: it waits up to `wait` for the listening file of a live
 /// `serve` of that binary whose port takes connections. Else it restores the previous binary, restarts the agent through
-/// `launchctl`, and waits up to `wait` for the port again. It writes its outcome to `upgrade.json`. `say` takes each line
+/// `manager`, and waits up to `wait` for the port again. It writes its outcome to `upgrade.json`. `say` takes each line
 /// for the log
-pub fn watchdog(home: &Home, target: &Path, sha256: &str, wait: Duration, launchctl_program: &Path, say: &mut dyn FnMut(&str)) -> Result<Watched, Refusal> {
+pub fn watchdog(home: &Home, target: &Path, sha256: &str, wait: Duration, manager: Manager, programs: &Programs, say: &mut dyn FnMut(&str)) -> Result<Watched, Refusal> {
   let _lock = hold_watch_lock(home)?;
-  let port = launch_agent(home).ok().map(|values| values.port);
+  let port = service_values(home, manager).ok().map(|values| values.port);
   let short = sha256.get(..12).unwrap_or(sha256);
   let outcome = |outcome: &str| {
     let outcome = WatchOutcome {
@@ -488,8 +525,7 @@ pub fn watchdog(home: &Home, target: &Path, sha256: &str, wait: Duration, launch
       format!("cannot rename {} to {}: {error}", previous_of(target).display(), target.display()),
     )
   })?;
-  let (_, service) = service(LAUNCHD_LABEL);
-  launchctl(launchctl_program, &["kickstart", "-k", &service]).map_err(|message| Refusal::new(Code::LaunchdFailed, message))?;
+  let service = service::restart(manager, programs).map_err(|message| Refusal::new(Code::LaunchdFailed, message))?;
   say(&format!("watchdog: restored {} and restarted {service}", target.display()));
   let restarted = Instant::now();
   let listens = loop {

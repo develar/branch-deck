@@ -122,6 +122,13 @@ pub(crate) fn leak<T>(value: T) -> &'static T {
   Box::leak(Box::new(value))
 }
 
+/// Writes `bytes` as the binary `brd-host` in the directory of `setup`
+pub(crate) fn write_binary(setup: &Setup, bytes: &[u8]) -> std::path::PathBuf {
+  let path = setup.dir.path().join("brd-host");
+  std::fs::write(&path, bytes).unwrap();
+  path
+}
+
 /// What the agent says of itself in its hello
 #[derive(Clone)]
 pub(crate) struct Hello {

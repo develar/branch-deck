@@ -37,6 +37,11 @@ pub const LEGACY_HOST_NAME: &str = "bd-host";
 pub const LAUNCHD_LABEL: &str = "com.jetbrains.brd-host";
 /// The previous label, for removing a `LaunchAgent` written by `bd-host setup`
 pub const LEGACY_LAUNCHD_LABEL: &str = "com.jetbrains.bd-host";
+/// The user unit of systemd that starts `brd-host serve` on a Linux host
+pub const SYSTEMD_UNIT: &str = "brd-host.service";
+/// The brd-host of the Linux package of Branch Deck (deb and rpm), which `setup` and `upgrade` take for a Linux host
+/// when the client is a binary of another platform
+pub const PACKAGE_BINARY: &str = "/usr/bin/brd-host";
 
 /// How often the agent sends `Reply::Heartbeat` while a request waits or a followed run is quiet
 pub const HEARTBEAT_SECONDS: u64 = 15;
@@ -77,9 +82,14 @@ pub const OBJECTS_STALL_SECONDS: u64 = 120;
 /// What an agent does beyond the base of `SCHEMA_VERSION`, named in its hello, in `brd-host version` and in the line of
 /// `brd-host check`. A client checks a feature before it sends its request
 pub mod feature {
-  /// `Request::Upgrade`, and the commands `check` and `watchdog`: only on macOS, because only launchd starts the new
-  /// binary
+  /// `Request::Upgrade`, and the commands `check` and `watchdog`: on macOS and Linux, where launchd or systemd starts
+  /// the new binary
   pub const UPGRADE: &str = "upgrade";
+  /// The agent runs under systemd on Linux: `setup --agent` writes and starts its user unit, and an upgrade restarts it
+  pub const SYSTEMD: &str = "systemd";
+  /// `Request::UpgradeFromPackage`: the agent takes the brd-host of the package of its host, `PACKAGE_BINARY`, through
+  /// the checks of an upgrade. Only on Linux, whose package of Branch Deck puts brd-host there
+  pub const PACKAGE_UPGRADE: &str = "package_upgrade";
   /// `Request::Disk`: what the pools of the host hold on disk
   pub const DISK: &str = "disk";
   /// `Request::Trim`: the trim of the pools of the host, which has no `brd`
@@ -118,7 +128,8 @@ pub mod feature {
 }
 
 /// The features of an agent of this build on this platform: `disk`, `trim`, `heavy`, `exclusive`, `stats`, `estimate`,
-/// `measure_as`, `group`, `priority`, `withdraw`, `watch`, `pin` and `artifacts` everywhere, `upgrade` on macOS
+/// `measure_as`, `group`, `priority`, `withdraw`, `watch`, `pin` and `artifacts` everywhere, `upgrade` on macOS and
+/// Linux, `systemd` and `package_upgrade` on Linux
 pub fn features() -> Vec<&'static str> {
   let mut features = vec![
     feature::DISK,
@@ -135,8 +146,11 @@ pub fn features() -> Vec<&'static str> {
     feature::PIN,
     feature::ARTIFACTS,
   ];
-  if cfg!(target_os = "macos") {
+  if cfg!(any(target_os = "macos", target_os = "linux")) {
     features.insert(0, feature::UPGRADE);
+  }
+  if cfg!(target_os = "linux") {
+    features.extend([feature::SYSTEMD, feature::PACKAGE_UPGRADE]);
   }
   features
 }
@@ -202,18 +216,28 @@ pub enum Request {
   /// history of the agent and the ended runs that it still keeps, summed on the host, so only the summary travels.
   /// Replies: `Reply::Heartbeat` while the agent reads, then `Reply::Stats`. Feature `feature::STATS`
   Stats { days: u32 },
-  /// Replaces the binary that the `LaunchAgent` names. The new binary follows as a byte stream of `size` bytes whose
-  /// SHA-256 is `sha256` (64 lower-case hex digits). Replies: `Reply::Heartbeat` while the agent checks the binary, then
-  /// `Reply::Upgraded`. Feature `feature::UPGRADE`.
+  /// Replaces the binary that the `LaunchAgent` or the systemd unit names. The new binary follows as a byte stream of
+  /// `size` bytes whose SHA-256 is `sha256` (64 lower-case hex digits). Replies: `Reply::Heartbeat` while the agent
+  /// checks the binary, then `Reply::Upgraded`. Feature `feature::UPGRADE`.
   ///
   /// After the reply the agent waits up to `UPGRADE_DRAIN_SECONDS` for its other requests, and exits, so that launchd
-  /// starts the new binary. A watchdog restores the previous binary when the new one does not listen within
+  /// or systemd starts the new binary. A watchdog restores the previous binary when the new one does not listen within
   /// `UPGRADE_WATCHDOG_SECONDS` after that. A run goes on, because its supervisor has a session of its own.
   ///
   /// `force` takes a binary of a lower version too
   Upgrade {
     size: u64,
     sha256: String,
+    #[serde(default, skip_serializing_if = "is_false")]
+    force: bool,
+  },
+  /// Replaces the binary that the service of the agent runs with a copy of `PACKAGE_BINARY` of the host, through the
+  /// checks, the previous binary and the watchdog of `Request::Upgrade`: for a client whose own binary is of another
+  /// platform.
+  /// Replies: `Reply::Heartbeat` while the agent copies and checks the binary, then `Reply::Upgraded`. Its
+  /// `previous_sha256` is its `sha256` when the agent runs the build of the package already and the request has no
+  /// `force`: then nothing changes, and the agent stays. Feature `feature::PACKAGE_UPGRADE`
+  UpgradeFromPackage {
     #[serde(default, skip_serializing_if = "is_false")]
     force: bool,
   },
@@ -591,8 +615,8 @@ pub enum Reply {
   Done {
     message: String,
   },
-  /// The new binary of `Request::Upgrade` is in place. `previous_sha256` names the binary that the watchdog restores,
-  /// and `version` is the version that the new binary printed
+  /// The new binary of `Request::Upgrade` or `Request::UpgradeFromPackage` is in place. `previous_sha256` names the
+  /// binary that the watchdog restores, and `version` is the version that the new binary printed
   Upgraded {
     previous_sha256: String,
     sha256: String,
