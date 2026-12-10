@@ -333,7 +333,7 @@ test.describe("Branch filter", () => {
     await expect(openTooltip(page).filter({ hasText: "Go to the next one" })).toBeVisible()
 
     // from anywhere in the window: the first fix, then the next one, in its collapsed stack
-    await page.mouse.click(5, 300)
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
     await page.keyboard.press("F2")
     await expect(findBranchRow(page, "lint")).toBeFocused()
     await page.keyboard.press("F2")

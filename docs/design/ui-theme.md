@@ -275,12 +275,23 @@ The syntax colours are the IntelliJ editor schemes: the `--syntax-*` tokens of `
   Inline/Unified/Split toggle is in the header of the block whose diffs it switches: the title bar of a window that
   is its diffs (the branch and the commit review), the end of the tabs of the pull request review, where it shows
   only with the changes and leaves the row to the decisions.
+- **Flat IDE surfaces & Air `html-kit.js` (`src/lib/html-kit.ts`, `src/platform/air/vendor/`):** Both the desktop app and
+  the Air IDE page load Air's `html-kit.js` inside `@layer air-kit` (between Tailwind's `base` and `components`/`utilities`
+  layers) while keeping root `html` at `16px` so Tailwind `rem` scales and `@container` breakpoints stay exact. Top-level
+  `Card` blocks, `Alert` bars, headers (`WindowTitleBar` with `.ide-header`), and filter bars (`BranchFilterBar` with
+  `.ide-bar`) sit flush edge-to-edge separated by hairline `--divider` borders instead of floating rounded card islands;
+  main scrollers fill their height with `bg-card`, `Badge` uses `.ide-chip`, and controls read `html-kit.js` tokens
+  (`--control-bg`, `--button-bg`, `--button-border`, `--action-hover`, `--action-pressed`, `--selection-bg`,
+  `--selection-fg`). `scripts/sync-html-kit.mjs` (`pnpm sync:html-kit`) copies `html-kit.js` and `ide-style-variables.js`
+  from `ultimate` until `html-kit.js` is extracted into its own standalone package.
+- **Expanded toast stacks (`src/components/ui/toast.tsx`):** When hovered or focused (`data-expanded`), `ToastViewport`
+  switches from unbounded negative-translate stacking to a bottom-anchored `flex-col-reverse` scroll container capped to
+  `max-h-dvh`, so multiple tall action toasts in a short IDE tool window stay reachable and never clip past the top edge.
 - **An option set is the stock `ToggleGroup`** (`src/components/ui/toggle-group.tsx`), as the shadcn rule for 2 to 7
   choices asks: the views of the main window, the layouts of a diff (Inline · Unified · Split, the default first) and the scopes of the
-  stack bar of a review (`outline`, `sm`, `spacing={0}`), the chips of a filter of a list (`FilterChips`: the state chips of the branch table, the kinds of
-  Activity, the owners of the files of a review; `spacing={1}`, wrapping). The chosen one has the selection tint of the app,
-  `bg-primary/15` with the text in the foreground, as a selected page of Settings: the stock pressed `bg-muted` is the 5%
-  tint here and vanished on the canvas, and the former soft primary (blue text on a blue tint) read at about 4:1. `ChoiceChip` stays for a chip that
+  stack bar of a review (`outline`, `sm`, `spacing={0}`, `.segmented`), the chips of a filter of a list (`FilterChips`: the state chips of the branch table, the kinds of
+  Activity, the owners of the files of a review; `spacing={0}`, `.segmented`, wrapping). Joined outline groups sit on
+  `bg-control`, and the chosen item uses `html-kit.js` selection tokens (`bg-selection text-selection-foreground`). `ChoiceChip` stays for a chip that
   puts a name into an input (Move to…, the AI suggestions).
 - **Window buttons** are the platform's, never a generic set: Windows' caption buttons (46×40, Segoe Fluent), GNOME's
   and KDE's as IntelliJ draws them (a 47×40 cell, its icons; the `window-button-*` tokens of `src/index.css` are their

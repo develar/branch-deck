@@ -2,6 +2,7 @@
  * Scan only the app sources for class names: the automatic detection walked the whole checkout (Rust code, docs,
  * e2e snapshots, agent worktrees), which took the build 37 s and added classes no component uses.
  */
+@layer properties, theme, base, air-kit, components, utilities;
 @import "tailwindcss" source("../src");
 @source "../index.html";
 @import "tw-animate-css";
@@ -366,6 +367,17 @@
   --color-ring: var(--ring);
   --color-input: var(--input);
   --color-border: var(--border);
+  --color-divider: var(--divider);
+  --color-control: var(--control-bg);
+  --color-button-bg: var(--button-bg);
+  --color-button-border: var(--button-border);
+  --color-action-hover: var(--action-hover);
+  --color-action-pressed: var(--action-pressed);
+  --color-selection: var(--selection-bg);
+  --color-selection-foreground: var(--selection-fg);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-pressed: var(--primary-pressed);
+  --color-icon-foreground: var(--icon-foreground);
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
   --color-accent-foreground: var(--accent-foreground);
@@ -390,13 +402,13 @@
   --color-window-button-kde-on-circle: var(--window-button-kde-on-circle);
   --color-foreground: var(--foreground);
   --color-background: var(--background);
-  --radius-sm: calc(var(--radius) * 0.6);
-  --radius-md: calc(var(--radius) * 0.8);
+  --radius-sm: calc(var(--radius) * 0.75);
+  --radius-md: var(--radius);
   --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) * 1.4);
-  --radius-2xl: calc(var(--radius) * 1.8);
-  --radius-3xl: calc(var(--radius) * 2.2);
-  --radius-4xl: calc(var(--radius) * 2.6);
+  --radius-xl: var(--radius);
+  --radius-2xl: var(--radius);
+  --radius-3xl: calc(var(--radius) * 2);
+  --radius-4xl: calc(var(--radius) * 2);
 }
 
 :root {
@@ -696,12 +708,104 @@
     outline-width: var(--bd-focus-width);
     outline-offset: var(--bd-focus-offset);
   }
+}
+
+/*
+ * Compatibility bridge above `@layer air-kit` (`src/lib/html-kit.ts`) and below `@layer utilities`:
+ * - Keeps Branch Deck's body canvas, bundled fonts, and Tailwind preflight resets on bare HTML elements that do not opt
+ *   into an `html-kit.js` control class (`.ide-header`, `.ide-bar`, `.ide-filter`, `.ide-chip`, `.segmented`, `.banner`,
+ *   `.badge`, `.btn*`, `table.table-compact`, `details.ide-tree`, `[role="tablist"]`, `[role="toolbar"]`, `kbd`).
+ * - Leaves `html-kit.js` `:root` tokens, IDE scrollbars, and kit component classes active across both IDE and desktop.
+ */
+@layer components {
   body {
-    /* Islands layering: the window is the canvas, top-level blocks are `Card` islands */
     @apply bg-canvas text-foreground antialiased;
   }
   html {
     @apply font-sans;
+    /* Keep root 16px so Tailwind rem spacing and @container queries stay exact; html-kit.js sets 13px for plain HTML */
+    font-size: 16px;
+    line-height: 1.5;
+  }
+  :where(h1, h2, h3, h4, p) {
+    margin: 0;
+  }
+  :where(h1, h2, h3, h4) {
+    font-size: inherit;
+    font-weight: inherit;
+    line-height: inherit;
+  }
+  :where(a) {
+    color: inherit;
+  }
+  :where(hr) {
+    margin: 0;
+    border-top-width: 1px;
+  }
+  :where(code, pre) {
+    font-size: inherit;
+  }
+  :where(:not(pre) > code) {
+    padding: 0;
+    border-radius: 0;
+    background: transparent;
+  }
+  :where(pre) {
+    padding: 0;
+    border-radius: 0;
+    background: transparent;
+  }
+  :where(button:not(.btn, .btn-primary, .btn-ghost, .btn-link, .btn-icon, .ide-filter, .ide-chip, [role="tab"], .segmented button)) {
+    display: inline-block;
+    gap: 0;
+    min-width: 0;
+    min-height: 0;
+    padding: 0;
+    border-width: 0;
+    border-radius: 0;
+    background: transparent;
+    font-size: inherit;
+    font-weight: inherit;
+    line-height: inherit;
+    white-space: normal;
+    vertical-align: baseline;
+  }
+  :where([role="treeitem"]:not(details.ide-tree *, [role="tree"]:has(details.ide-tree) > *)) {
+    display: block;
+    align-items: stretch;
+    gap: 0;
+    min-height: 0;
+    padding: 0;
+    border-radius: 0;
+    background: transparent;
+    color: inherit;
+    line-height: inherit;
+    cursor: auto;
+  }
+  :where([data-slot="tabs-list"]) {
+    border-bottom-width: 0;
+  }
+  :where([data-slot="tabs-trigger"]) {
+    min-height: 0;
+  }
+  :where(input[data-slot], textarea[data-slot], select[data-slot]) {
+    min-height: 0;
+    padding: 0;
+    border-width: 0;
+    border-radius: 0;
+    background-color: transparent;
+  }
+  :where(table:not(.table-compact) :is(th, td)) {
+    padding: 0;
+    border-bottom-width: 0;
+    line-height: inherit;
+    background: transparent;
+  }
+  :where(table:not(.table-compact) tbody tr:hover) {
+    background: transparent;
+  }
+  :where(button, input, select, textarea, summary, [role="treeitem"]):focus-visible {
+    outline: none;
   }
 }
 

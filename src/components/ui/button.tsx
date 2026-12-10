@@ -1,6 +1,6 @@
 // local customisation: the focus is the `bd-focus` token of src/index.css, an outline (no ring, no `border-ring`)
-// local customisation: `font-normal` on the `outline` and `ghost` variants; `outline` has the control border (`border-input`) and a solid hover
-// that keeps it a field on the canvas (the translucent `muted` would show the canvas through it)
+// local customisation: `font-normal` on the `outline` and `ghost` variants; button surfaces and hover/pressed states read
+// the `html-kit.js` control tokens (`--button-bg`, `--button-border`, `--action-hover`, `--action-pressed`, `--primary-hover`)
 // local customisation: a disabled button kept focusable (`focusableWhenDisabled`: `aria-disabled`, no `disabled`, so its
 // tooltip opens) is dimmed unless it is busy (`aria-busy`: its spinner says it); it takes no hover and no press by the
 // `hover` and `active` variants of src/index.css. Its keys but Enter and Space reach the handlers around it: Base UI
@@ -14,12 +14,11 @@ const buttonVariants = cva(
   {
     variants: {
       variant: {
-        default: "bg-primary text-primary-foreground hover:bg-primary/80",
+        default: "bg-primary text-primary-foreground hover:bg-primary-hover active:bg-primary-pressed",
         outline:
-          "border-input bg-background font-normal hover:bg-[color-mix(in_oklch,var(--background),var(--foreground)_5%)] hover:text-foreground aria-expanded:bg-[color-mix(in_oklch,var(--background),var(--foreground)_5%)] aria-expanded:text-foreground dark:bg-transparent dark:hover:bg-input/30",
-        secondary:
-          "bg-secondary text-secondary-foreground hover:bg-[color-mix(in_oklch,var(--secondary),var(--foreground)_5%)] aria-expanded:bg-secondary aria-expanded:text-secondary-foreground",
-        ghost: "font-normal hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground dark:hover:bg-muted/50",
+          "border-button-border bg-button-bg font-normal hover:bg-action-hover hover:text-foreground active:bg-action-pressed aria-expanded:bg-action-hover aria-expanded:text-foreground",
+        secondary: "bg-secondary text-secondary-foreground hover:bg-action-hover active:bg-action-pressed aria-expanded:bg-secondary aria-expanded:text-secondary-foreground",
+        ghost: "font-normal hover:bg-action-hover hover:text-foreground active:bg-action-pressed aria-expanded:bg-action-hover aria-expanded:text-foreground",
         destructive: "bg-destructive/10 text-destructive hover:bg-destructive/20 dark:bg-destructive/20 dark:hover:bg-destructive/30",
         link: "text-primary underline-offset-4 hover:underline",
       },
