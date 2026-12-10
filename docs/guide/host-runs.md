@@ -32,8 +32,9 @@ This guide sets up a host and walks through the first runs. The exact contract o
 +------------------------------------+          +------------------------------------------+
 ```
 
-- **One binary, both ends.** `brd-host` is the client on this Mac and the agent on the host. The app bundle carries it.
-  The host needs neither the app nor `brd`: the agent keeps its disk too.
+- **One binary, both ends.** `brd-host` is the client on this Mac and the agent on the host. The app carries it: the
+  bundle on macOS, and the deb and rpm packages on Linux as `/usr/bin/brd-host`. The host needs neither the app nor
+  `brd`: the agent keeps its disk too.
 - **No ssh for a run.** Each end pins the certificate of the other end. ssh is needed once, for the setup, unless the
   network blocks the port of the agent ([A network that resets TLS](#a-network-that-resets-tls)).
 - **Commits, not files.** Only the commits that the host does not have travel. A second run of the same tree sends
@@ -46,7 +47,7 @@ This guide sets up a host and walks through the first runs. The exact contract o
 On this Mac:
 
 - Branch Deck for macOS, and its agent CLI: Help → Install Agent CLI…, or `brd install`. It links
-  `~/.local/bin/brd-host` to the binary in the app bundle. The Windows app has no brd-host.
+  `~/.local/bin/brd-host` to the binary in the app bundle. The Windows app and the AppImage have no brd-host.
 - An ssh alias of the host that logs in without a prompt, with a key in the ssh agent. Only the setup uses it.
 
 On the host, a Mac (for a Linux host see [A Linux host](#a-linux-host)):
