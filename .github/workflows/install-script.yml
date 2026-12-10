@@ -56,6 +56,9 @@ jobs:
           app="$BRANCH_DECK_INSTALL_DIR/BranchDeck.app"
           test "$(defaults read "$app/Contents/Info.plist" CFBundleShortVersionString)" = "$VERSION"
           test -z "$(xattr -p com.apple.quarantine "$app" 2>/dev/null)"
+          test -L "$HOME/.local/bin/brd-host"
+          test "$HOME/.local/bin/brd-host" -ef "$app/Contents/MacOS/brd-host"
+          "$HOME/.local/bin/brd-host" version --json | jq -e --arg version "$VERSION" '.version == $version'
 
       # a desktop has them; the runner image has no GUI libraries (the deb package depends on the same two)
       - name: Desktop libraries (AppImage)
@@ -73,9 +76,17 @@ jobs:
           sh install.sh --with-cli
           if [ "$BRANCH_DECK_FORMAT" = deb ]; then
             test "$(dpkg-query -W -f '${Version}' "$(dpkg-query -S /usr/bin/branch-deck | cut -d: -f1)")" = "$VERSION"
+            # a release before the deb package carried brd-host has none
+            if [ -e /usr/bin/brd-host ]; then
+              test -L "$HOME/.local/bin/brd-host"
+              test "$HOME/.local/bin/brd-host" -ef /usr/bin/brd-host
+              "$HOME/.local/bin/brd-host" version --json | jq -e --arg version "$VERSION" '.version == $version'
+            fi
           else
             test -x "$HOME/.local/bin/branch-deck"
             test -f "$HOME/.local/share/applications/branch-deck.desktop"
+            # the brd-host of the AppImage is in its mount, which goes when the app quits
+            test ! -e "$HOME/.local/bin/brd-host"
           fi
 
       - name: Install (Windows)

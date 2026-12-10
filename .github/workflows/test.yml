@@ -20,7 +20,8 @@ jobs:
             # bundles brd-host, the binary of the remote runs (scripts/build-bd-host.mjs)
             args: "--target aarch64-apple-darwin --config src-tauri/tauri.macos-bd-host.conf.json"
           - platform: "ubuntu-24.04"
-            args: ""
+            # the deb and rpm packages carry /usr/bin/brd-host (scripts/build-bd-host.mjs)
+            args: "--config src-tauri/tauri.linux-bd-host.conf.json"
           - platform: "windows-latest"
             # bundles the console brd.exe (scripts/build-bd.mjs)
             args: "--config src-tauri/tauri.windows-bd.conf.json"
@@ -130,3 +131,8 @@ jobs:
           # No tagName/releaseId, so nothing is uploaded to a release in test mode.
           # PR builds have no signing key, so skip code and updater signing.
           args: ${{ matrix.args }} --no-sign
+
+      # Tauri puts an externalBin into /usr/bin of the package, without the target triple in its name
+      - name: Check that the deb package carries brd-host
+        if: runner.os == 'Linux'
+        run: dpkg-deb -c target/release/bundle/deb/*.deb | grep -E ' \./usr/bin/brd-host$'

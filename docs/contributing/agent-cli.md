@@ -53,9 +53,10 @@ as `brd`, the CLI runs without the subcommand. `src-tauri/src/main.rs` dispatche
 plugin is created. On Windows the app binary is a GUI-subsystem program without a console, so the installer puts a
 console `brd.exe` next to `branch-deck.exe`: the `brd` binary of `crates/bd-cli`, which `scripts/build-bd.mjs` builds
 for the Tauri `externalBin` of `src-tauri/tauri.windows-bd.conf.json` (passed with `--config` by the Windows CI jobs
-only, so other builds don't need the file). The macOS release build carries `brd-host` the same way
-(`scripts/build-bd-host.mjs`, `src-tauri/tauri.macos-bd-host.conf.json`), and `brd install` links
-`~/.local/bin/brd-host` to it. The process of an IDE is the app binary too, `branch-deck ide` on every platform
+only, so other builds don't need the file). The macOS and Linux release builds carry `brd-host` the same way
+(`scripts/build-bd-host.mjs`, `src-tauri/tauri.macos-bd-host.conf.json`, `src-tauri/tauri.linux-bd-host.conf.json`):
+in the app bundle, and as `/usr/bin/brd-host` in the deb and rpm packages. `brd install` links `~/.local/bin/brd-host`
+to it; an AppImage gets no link, as its `brd-host` is in the mount. The process of an IDE is the app binary too, `branch-deck ide` on every platform
 (`branch-deck.exe ide` on Windows: behind the pipes of the IDE the GUI-subsystem binary serves its stdio, so no
 `brd.exe mcp`); `brd mcp` and `branch-deck cli mcp` are its alias ([IDE Embedding](../design/ide-embedding.md)). The code is in `crates/bd-cli` (the `Cli`, the dispatch, `brd schema`, the help texts) and the crates it
 builds on: `bd-core`, `bd-lease`, `bd-update`, `bd-rewrite` and `bd-remote`, and the library `commit-clustering`; the requirements are in the

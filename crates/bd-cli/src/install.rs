@@ -5,8 +5,8 @@
 //! the hook an earlier install wrote, one while it is on writes it anew for this brd, each deciding by the mode under the
 //! lock of a switch (`app_settings::unattended::refresh_hook`), and `--uninstall` turns the mode off through the switch
 //! of `brd unattended off` (`set_unattended`), which removes it, so no mode stays on without its hook. On
-//! macOS it also links
-//! `~/.local/bin/brd-host` to the `brd-host` that the app bundle carries (`BranchDeck.app/Contents/MacOS/brd-host`,
+//! macOS and Linux it also links `~/.local/bin/brd-host` to the `brd-host` that the app carries beside its binary: the
+//! app bundle (`BranchDeck.app/Contents/MacOS/brd-host`), the deb and rpm packages (`/usr/bin/brd-host`,
 //! docs/design/host-runs.md). The app's Help menu runs the same install.
 //!
 //! Settings → Tools → IntelliJ IDEA writes the app file of an IDE with Air, `~/.air/apps/branch-deck.yaml`
@@ -38,10 +38,11 @@ pub const SKILL_DIRS: [&str; 2] = [".claude/skills", ".agents/skills"];
 /// The name of the skill: its directory and its `name`
 pub const SKILL_NAME: &str = "branch-deck";
 const SKILL_FILE_NAME: &str = "SKILL.md";
-/// The binary of the remote runs that the app bundle carries beside the app binary on macOS
-#[cfg(target_os = "macos")]
+/// The binary of the remote runs that the app carries beside the app binary: in the app bundle on macOS, in `/usr/bin` of
+/// the deb and rpm packages on Linux
+#[cfg(unix)]
 const BD_HOST: &str = "brd-host";
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 const LEGACY_BD_HOST: &str = "bd-host";
 
 #[derive(Debug, Default, clap::Args)]
@@ -64,9 +65,9 @@ pub struct InstallOutput {
   /// The skill files written, or removed with --uninstall
   pub skills: Vec<String>,
   pub uninstalled: bool,
-  /// The `brd-host` command in `~/.local/bin` (macOS): the symlink to the `brd-host` of the app bundle, or a binary there
-  /// that stays, such as the one that `brd-host upgrade` wrote; `null` when the app carries none. With --uninstall, the
-  /// symlink that went
+  /// The `brd-host` command in `~/.local/bin` (macOS, Linux): the symlink to the `brd-host` of the app bundle or the
+  /// package, or a binary there that stays, such as the one that `brd-host upgrade` wrote; `null` when the app carries
+  /// none (an `AppImage`, Windows). With --uninstall, the symlink that went
   pub bd_host: Option<String>,
   /// The settings of Claude Code whose `PermissionRequest` hook of Unattended Mode the install changed: removed while the
   /// mode is off and with --uninstall, written anew for this brd while it is on; `null` when it changed none
@@ -132,7 +133,7 @@ pub fn install(environment: &Environment, args: &InstallArgs) -> Result<InstallO
   refuse_temporary_location(&target)?;
   let brd = install_command(home, &target)?;
   let removed_legacy = remove_legacy_links(home, &target)?;
-  let bd_host = install_bd_host(home, &target)?;
+  let bd_host = install_bd_host(home, environment, &target)?;
   let text = skill_text(
     &BdCommand {
       program: brd.clone(),
@@ -295,7 +296,8 @@ fn uninstall_command(_home: &Path, target: &Path) -> Result<PathBuf, CliError> {
   Ok(target.to_path_buf())
 }
 
-/// Remove the old `bd` symlink only when it points at this app
+/// Remove the old `bd` symlink only when it points at this app, and the old `bd-host` symlink only when it points at
+/// the `bd-host` beside the app binary
 #[cfg(unix)]
 fn remove_legacy_links(home: &Path, target: &Path) -> Result<Vec<PathBuf>, CliError> {
   let mut removed = Vec::new();
@@ -304,15 +306,12 @@ fn remove_legacy_links(home: &Path, target: &Path) -> Result<Vec<PathBuf>, CliEr
     fs_retry::remove_file(&link).map_err(|e| io_error(&link, &e))?;
     removed.push(link);
   }
-  #[cfg(target_os = "macos")]
-  {
-    let link = home.join(LINK_DIR).join(LEGACY_BD_HOST);
-    let old_binary = target.with_file_name(LEGACY_BD_HOST);
-    let ours = links_to(&link, &old_binary) || std::fs::read_link(&link).is_ok_and(|points_to| points_to == old_binary);
-    if ours {
-      fs_retry::remove_file(&link).map_err(|e| io_error(&link, &e))?;
-      removed.push(link);
-    }
+  let link = home.join(LINK_DIR).join(LEGACY_BD_HOST);
+  let old_binary = target.with_file_name(LEGACY_BD_HOST);
+  let ours = links_to(&link, &old_binary) || std::fs::read_link(&link).is_ok_and(|points_to| points_to == old_binary);
+  if ours {
+    fs_retry::remove_file(&link).map_err(|e| io_error(&link, &e))?;
+    removed.push(link);
   }
   Ok(removed)
 }
@@ -323,11 +322,16 @@ const fn remove_legacy_links(_home: &Path, _target: &Path) -> Result<Vec<PathBuf
   Ok(Vec::new())
 }
 
-/// The `brd-host` symlink in `~/.local/bin` to the `brd-host` beside the app binary `target`, which the app bundle carries
-/// on macOS. A symlink there is replaced. A binary there stays: `brd-host upgrade` or `brd-host setup` wrote it, and the
-/// `LaunchAgent` of a host runs it. Answers the command, or `None` when the app carries no `brd-host`
-#[cfg(target_os = "macos")]
-fn install_bd_host(home: &Path, target: &Path) -> Result<Option<PathBuf>, CliError> {
+/// The `brd-host` symlink in `~/.local/bin` to the `brd-host` beside the app binary `target`, which the app bundle
+/// carries on macOS and the deb and rpm packages on Linux. A symlink there is replaced. A binary there stays:
+/// `brd-host upgrade` or `brd-host setup` wrote it, and the agent of a host runs it. Answers the command, or `None` when
+/// the app carries no `brd-host`. An `AppImage` carries one in its mount, which goes when the app quits, so it gets no
+/// symlink
+#[cfg(unix)]
+fn install_bd_host(home: &Path, environment: &Environment, target: &Path) -> Result<Option<PathBuf>, CliError> {
+  if environment.appimage.is_some() {
+    return Ok(None);
+  }
   let binary = target.with_file_name(BD_HOST);
   if !binary.is_file() {
     return Ok(None);
@@ -346,16 +350,16 @@ fn install_bd_host(home: &Path, target: &Path) -> Result<Option<PathBuf>, CliErr
   Ok(Some(link))
 }
 
-/// Only the app bundle of macOS carries `brd-host`
-#[cfg(not(target_os = "macos"))]
-#[expect(clippy::unnecessary_wraps, reason = "the signature of the macOS variant, which can fail")]
-const fn install_bd_host(_home: &Path, _target: &Path) -> Result<Option<PathBuf>, CliError> {
+/// The Windows app carries no `brd-host`
+#[cfg(not(unix))]
+#[expect(clippy::unnecessary_wraps, reason = "the signature of the unix variant, which can fail")]
+const fn install_bd_host(_home: &Path, _environment: &Environment, _target: &Path) -> Result<Option<PathBuf>, CliError> {
   Ok(None)
 }
 
 /// Remove the `brd-host` symlink if it is ours: it points at the `brd-host` beside `target`, or at a `brd-host` that is
 /// gone. A binary there stays. Answers the removed symlink
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 fn uninstall_bd_host(home: &Path, target: &Path) -> Result<Option<PathBuf>, CliError> {
   let link = home.join(LINK_DIR).join(BD_HOST);
   let ours = links_to(&link, &target.with_file_name(BD_HOST))
@@ -367,8 +371,8 @@ fn uninstall_bd_host(home: &Path, target: &Path) -> Result<Option<PathBuf>, CliE
   Ok(Some(link))
 }
 
-#[cfg(not(target_os = "macos"))]
-#[expect(clippy::unnecessary_wraps, reason = "the signature of the macOS variant, which can fail")]
+#[cfg(not(unix))]
+#[expect(clippy::unnecessary_wraps, reason = "the signature of the unix variant, which can fail")]
 const fn uninstall_bd_host(_home: &Path, _target: &Path) -> Result<Option<PathBuf>, CliError> {
   Ok(None)
 }
