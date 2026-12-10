@@ -111,8 +111,16 @@ export function ActivityPanel() {
   }
 
   return (
-    <Card ref={root} role="complementary" aria-label="Activity" className="h-full min-h-0 gap-0 py-0" data-testid="activity-panel" onFocus={onFocus} onKeyDown={onKeyDown}>
-      <div className="flex h-10 shrink-0 items-center gap-1 pr-2 pl-4">
+    <Card
+      ref={root}
+      role="complementary"
+      aria-label="Activity"
+      className="h-full min-h-0 gap-0 border-b-0 py-0"
+      data-testid="activity-panel"
+      onFocus={onFocus}
+      onKeyDown={onKeyDown}
+    >
+      <div className="ide-header flex h-10 shrink-0 flex-nowrap items-center gap-1 pr-2 pl-4">
         <h2 className="min-w-0 flex-1 truncate text-sm font-medium">Activity</h2>
         <Button size="xs" variant="ghost" data-testid="activity-panel-window" onClick={() => openActivityInWindow(kind)}>
           <AppWindowIcon data-icon="inline-start" />

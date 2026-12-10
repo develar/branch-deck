@@ -34,6 +34,7 @@ export interface AirHostConfig {
 export interface HostContextTheme {
   readonly theme: "light" | "dark"
   readonly styles: { readonly variables: Record<string, string> }
+  readonly "com.jetbrains.air/variables"?: Record<string, string>
 }
 
 /** A request of `brd mcp` to the IDE, a host tool a page called, or a link a page opened, as the test reads them */
@@ -737,10 +738,18 @@ const host = {
   setTheme: (next: HostContextTheme) => {
     const removed = Object.keys(theme.styles.variables).filter(name => !(name in next.styles.variables))
     const variables = { ...Object.fromEntries(removed.map(name => [name, ""])), ...next.styles.variables }
+    const previousAir = theme["com.jetbrains.air/variables"] ?? {}
+    const nextAir = next["com.jetbrains.air/variables"] ?? {}
+    const removedAir = Object.keys(previousAir).filter(name => !(name in nextAir))
+    const airVariables = { ...Object.fromEntries(removedAir.map(name => [name, ""])), ...nextAir }
     // a frame that opens later gets the next set alone
     theme = next
     for (const open of views.values()) {
-      const context: Record<string, unknown> = { ...hostContext(open.info), styles: { variables } }
+      const context: Record<string, unknown> = {
+        ...hostContext(open.info),
+        styles: { variables },
+        ...(Object.keys(airVariables).length > 0 && { "com.jetbrains.air/variables": airVariables }),
+      }
       open.bridge.setHostContext(context)
     }
   },

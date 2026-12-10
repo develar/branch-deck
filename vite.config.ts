@@ -216,6 +216,8 @@ export default defineConfig({
       ".claude/**",
       // the copy of the contract of Air, byte for byte as idea-1 writes it (docs/design/ide-embedding.md)
       "docs/design/ide-embedding/protocol/**",
+      // temporary byte-for-byte copy of Air's html-kit.js from ultimate until it is extracted into its own package
+      "src/platform/air/vendor/*.js",
     ],
   },
   // Oxlint: the correctness category, the rules of the former ESLint presets (eslint, typescript-eslint, react-hooks,
@@ -244,6 +246,8 @@ export default defineConfig({
       "crates/*/testdata/**",
       // agent worktrees are separate checkouts with their own tsconfig
       ".claude/**",
+      // temporary byte-for-byte copy of Air's html-kit.js from ultimate until it is extracted into its own package
+      "src/platform/air/vendor/*.js",
     ],
     rules: {
       "no-case-declarations": "error",

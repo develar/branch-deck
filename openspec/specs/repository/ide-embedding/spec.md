@@ -20,6 +20,7 @@ targets:
   - src/platform/air/shim.ts
   - src/platform/air/view-mirror.ts
   - src/platform/air/theme.ts
+  - src/lib/html-kit.ts
   - src/platform/air/bootstrap.ts
   - src/platform/air/frame-link.ts
   - crates/domain-types/src/title_bar.rs
@@ -903,6 +904,14 @@ that a later set lacks leaves the page.
 - **THEN** `--success` and `--destructive` are the page's, and `--canvas` and `--card` the IDE's
 - **AND** after a change of the field to `none` without a reload, every token is the page's
   [@test] tests/e2e/air/air-page.spec.ts (`with the styles neutral of the app file, the status tones are the page's and the surfaces the IDE's, and a change to none without a reload makes every token the page's`)
+
+#### Scenario: Air html-kit.js and extension variables
+- **GIVEN** the page mounts the vendored `html-kit.js` stylesheets in `@layer air-kit`
+- **WHEN** the host sends `com.jetbrains.air/variables` and switches from Light to Dark, then sets `styles: none`
+- **THEN** the active `html-kit.js` sheet switches without a reload, `--control-bg` and `--selection-bg` follow the host variables, and `styles: none` removes them from the root
+  [@test] src/lib/html-kit.test.ts (`mounts both light and dark html-kit sheets once inside @layer air-kit and switches media without reparsing`)
+  [@test] src/platform/air/theme.test.ts (`writes standard style variables (except bundled fonts), Air extension variables, and switches html-kit sheets`)
+  [@test] tests/e2e/air/air-page.spec.ts (`the page mounts html-kit.js in @layer air-kit, forwards com.jetbrains.air/variables, and switches sheets from Light to Dark without a reload`)
 
 ### Requirement: Page: The IDE moves a window whose row is in its title bar
 

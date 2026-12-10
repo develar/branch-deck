@@ -26,7 +26,7 @@ export function MainViewSwitcher() {
           showMainView(chosen as MainView)
         }
       }}
-      className="shrink-0"
+      className="segmented shrink-0"
       data-testid="main-view-switcher"
     >
       {MAIN_VIEWS.map(entry => (

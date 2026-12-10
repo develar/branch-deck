@@ -51,8 +51,10 @@ export function WindowTitleBar({ children, end, className, style, ...props }: Wi
   return (
     <header
       className={cn(
-        // a container: its width at its own size, not the viewport of the zoomed page, hides the secondary texts
-        "@container flex h-10 shrink-0 items-center gap-4 select-none",
+        // a container: its width at its own size, not the viewport of the zoomed page, hides the secondary texts;
+        // `.ide-header` aligns header tabs/strips while the inset hairline keeps the 40 px inner box even so 28 px
+        // controls and anchored popups land on whole pixels
+        "ide-header @container relative flex h-10 shrink-0 flex-nowrap items-center gap-4 border-b-0 shadow-[inset_0_-1px_0_var(--divider)] select-none",
         hasStart ? "pl-0" : titleBar.kind === "overlay" && !frame.fullscreen ? "pl-22" : "pl-2",
         hasEnd ? "pr-0" : "pr-2",
         className,

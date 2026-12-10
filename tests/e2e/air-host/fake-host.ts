@@ -33,7 +33,13 @@ const STATUS_VARIABLE = /^--color-(background|text|border|ring)-(info|danger|suc
  */
 export function themeFor(theme: HostContextTheme, styles: AppStyles): HostContextTheme {
   const variables = Object.entries(theme.styles.variables).filter(([name]) => styles === "all" || (styles === "neutral" && !STATUS_VARIABLE.test(name)))
-  return { theme: theme.theme, styles: { variables: Object.fromEntries(variables) } }
+  const air = theme["com.jetbrains.air/variables"]
+  const airVariables = air === undefined ? undefined : styles === "none" ? {} : { ...air }
+  return {
+    theme: theme.theme,
+    styles: { variables: Object.fromEntries(variables) },
+    ...(airVariables !== undefined && { "com.jetbrains.air/variables": airVariables }),
+  }
 }
 
 /**

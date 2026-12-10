@@ -75,13 +75,13 @@ export function CollapsibleCard({
       data-drop-target={dropTarget}
       {...dropProps}
       // a divider between the header and the body; collapsed, the header is alone
-      render={<Card className={cn("gap-0 py-0", open && "divide-y divide-border", className)} />}
+      render={<Card className={cn("gap-0 py-0", open && "divide-y divide-divider", className)} />}
     >
-      <div className="relative isolate flex items-center gap-3 px-4 py-2.5 sm:px-6">
+      <div className="relative isolate flex items-center gap-3 px-4 py-2 sm:px-6">
         <CollapsibleTrigger
           data-state={state}
           onKeyDown={onHeaderKeyDown}
-          className="group flex min-w-0 cursor-pointer items-start gap-2 text-left outline-none after:absolute after:inset-0 after:-z-10 after:rounded-t-4xl after:bd-focus-inset focus-visible:after:bd-focus data-[state=closed]:after:rounded-b-4xl"
+          className="group flex min-w-0 cursor-pointer items-start gap-2 text-left outline-none after:absolute after:inset-0 after:-z-10 after:bd-focus-inset focus-visible:after:bd-focus"
         >
           <span className="flex h-5 shrink-0 items-center">
             <ChevronRightIcon aria-hidden className="size-4 text-muted-foreground transition-transform duration-150 group-data-[state=open]:rotate-90" />
