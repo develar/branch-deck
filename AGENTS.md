@@ -244,8 +244,8 @@ a `process_budget_test.rs` test in the same commit.
 ### Code Style
 Frontend, in full: [Frontend Rules](docs/contributing/frontend.md).
 - **Colors**: shadcn semantic tokens plus `canvas`, `success`, `warning`, `info`; never `dark:`. **Radii** only from
-  `--radius`. The canvas is `bg-canvas`, top-level blocks are `Card` islands, `bg-muted` is a tint, not a surface
-  ([UI Theme](docs/design/ui-theme.md)). **Spacing**: `gap-*` on the parent.
+  `--radius`. The canvas is `bg-canvas`, top-level blocks are flat `Card` strips separated by `--divider`, `bg-muted`
+  is a tint, not a surface ([UI Theme](docs/design/ui-theme.md)). **Spacing**: `gap-*` on the parent.
 - **Icons** in `Button` take `data-icon="inline-start"` and no size classes.
 - **Errors** go through `notifyError` (`src/lib/errors.ts`) and are decided by `error.code`; a toast of an event is
   `showEventToast`, one per event. **Wording** by [UX Writing](docs/contributing/ux-writing.md): "Cannot <verb>
