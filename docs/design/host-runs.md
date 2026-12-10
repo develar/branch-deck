@@ -57,7 +57,7 @@ flowchart LR
 
 | Crate | Content | Depends on |
 |---|---|---|
-| `host-link` | The identity files, TLS 1.3 with pinned certificates, the frames, the protocol, the allow list, the relay through `/usr/bin/nc`, the refusal codes, `[host]` of `.branchdeck.toml` | rustls, rcgen, tokio, tokio-rustls, tokio-util, `sync-utils` |
+| `host-link` | The identity files, TLS 1.3 with pinned certificates, the frames, the protocol, the allow list, the relay through `/usr/bin/nc` and `ssh -W`, the refusal codes, `[host]` of `.branchdeck.toml` | rustls, rcgen, tokio, tokio-rustls, tokio-util, `sync-utils` |
 | `host-client` | The run, the commit of the working tree, the thin pack, the artifact set and its objects, the follow, the cancel, the fetch, the base sync, the host files, the sets of hosts and the choice of a member, the upgrade | `host-link`, `git-ops`, `git-executor`, tokio, zstd |
 | `host-agent` | `serve`, the supervisor, the run directories, the object store of the artifact sets, the login environment, the prepare steps, the keeper, the power assertions, the upgrade | `host-link`, `lease-pool`, `git-ops`, `git-executor`, zstd |
 | `brd-host` | The CLI of both ends | `host-agent`, `host-client`, `host-link` |
@@ -77,6 +77,10 @@ it, byte for byte, so the schema stayed 1 and an agent of an older build took th
 
 - **The relay** (`host_link::relay`) is the stdin and the stdout of `/usr/bin/nc` as one stream under TLS; the drop of
   the connection kills `nc`.
+- **The link through ssh**: the same stream carries `ssh -W 127.0.0.1:<port> <alias>` for a host file of `"via":
+  "ssh"`, with the ssh options of `setup`. ssh says nothing when it has connected, so the handshake shows that it did,
+  and a failed handshake reads the stderr of ssh into the `unreachable` refusal. Such a connection tries no cached
+  address and no lookup, so it leaves the host file as it is.
 - **Heartbeats** stay messages of the protocol (`Reply::Heartbeat` every 15 s, an empty chunk of a pack): `nc` carries
   no keepalive of TCP, and a run that says nothing for an hour must differ from a dead link.
 - **The client** (`host-client`) is async; `brd-host` runs each request on a current-thread runtime. The steps that go
@@ -1196,7 +1200,8 @@ the `brd lease host …` and `brd host …` commands of brd were removed.
     pipes of the relay, and the tests raced real sleeps against real deadlines: two failed under load on 2026-11-23. On
     tokio a deadline is a timeout of the channel, a stop is the drop of a future, and the tests run on paused time. The
     frames kept their bytes, so the upgrade of each host went over the link. ssh as the transport was rejected by the
-    user: the agent keeps its own pins and allow list, and a host needs no ssh after its setup.
+    user: the agent keeps its own pins and allow list, and a host needs no ssh after its setup. Decision 23 adds ssh as
+    the choice of one host.
 
 13. **Decision**: A run to a set of hosts chooses its member once at the start by the estimates of the members, and a
     member of `idle_only` admits it at once or refuses it with `busy` (2026-11-24).
@@ -1291,6 +1296,16 @@ the `brd lease host …` and `brd host …` commands of brd were removed.
     refusal: a user without the right of `loginctl enable-linger` still gets an agent while logged in, and the warning
     names the command for root. Rejected: a system unit of root, as the agent runs the builds of the user with the
     files and the tools of the user.
+
+23. **Decision**: A host file may say `"via": "ssh"`: each connection to that host goes through `ssh -W` to the port
+    of the agent, under the same TLS and pins (2026-12-10).
+    **Rationale**: Some networks reset TLS on port 7742 while ssh to the host works, and their users kept `ssh -L`
+    tunnels by hand. TLS stays end to end, so the agent keeps its pins and its allow list, and a host over TCP still
+    needs no ssh after its setup. The field is left out for TCP, so the file of every other host keeps its shape.
+    Rejected: a tunnel that the client keeps open (`ssh -L`), as a dead tunnel needs a keeper and a port of this
+    machine; a multiplexed ssh master, as a multiplexed client ignores its own keepalive options and waits for its
+    master. Known gap: a client of a build before the field drops it when it writes the host file after a connect over
+    TCP that passed.
 
 ## Alternatives Considered
 

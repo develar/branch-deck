@@ -3,7 +3,7 @@
 //! (`#[tokio::test(start_paused = true)]`): a deadline or a wait of the client passes when nothing else can go on, so
 //! no test waits for the clock and none fails on a loaded machine
 
-use crate::config::{Config, HostFile};
+use crate::config::{Config, HostFile, Via};
 use crate::process::{Call, Processes, Ran};
 use crate::{Build, Client, Net, Timing};
 use host_link::allow::AllowList;
@@ -28,6 +28,7 @@ use tracing::Instrument as _;
 /// of an upgrade)
 pub(crate) const UNHURRIED: Timing = Timing {
   connect: Duration::from_mins(1),
+  ssh_connect: Duration::from_mins(1),
   resolve: Duration::from_mins(1),
   read: Duration::from_mins(1),
   reconnect_for: Duration::from_mins(1),
@@ -380,6 +381,7 @@ pub(crate) fn host_file_of(alias: &str, agent: &FakeAgent, addresses: Vec<Socket
     hostname: "127.0.0.1".to_owned(),
     addresses,
     repo: "~/projects/idea-1".to_owned(),
+    via: Via::Tcp,
   }
 }
 

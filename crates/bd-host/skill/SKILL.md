@@ -22,7 +22,8 @@ and `design.md` (why, the slot model, the processes and the upgrade).
 | `brd-host upgrade <host>`, `brd-host trim <host>` | An agent, only after the user agrees: the one deploys a new agent, the other deletes worktrees, on a machine that the user shares. |
 | `brd-host setup …`, `brd-host set`, `slots --shrink`, the install of Homebrew, and every `ssh` or `sudo` on the host | The user only. They use ssh or change the host. |
 
-A run needs no ssh: each end pins the certificate of the other end, so a run works from a background session too.
+A run needs no ssh: each end pins the certificate of the other end, so a run works from a background session too. A
+host that the user set up with `--via ssh` gets each connection through ssh in batch mode, which brd-host starts itself.
 Never install, configure or restart the agent by hand. Tell the user what a refusal names.
 
 The host `local` is this machine, after the user ran `brd-host setup --local`: a run there builds in a warm host slot
@@ -436,7 +437,7 @@ A refusal says `brd-host: <code>: <message>` on stderr. Give the message to the 
 
 | Code | Meaning |
 |---|---|
-| `unreachable` | No address answered. The host can sleep or be off. |
+| `unreachable` | No address answered, or ssh of a host of `--via ssh` failed. The host can sleep or be off. |
 | `behind` | The host lacks the history near HEAD. The user moves the host. |
 | `untrusted` | The agent identity changed, or the agent does not allow this client. The user runs `brd-host setup <host>`. |
 | `no_host` | This machine has no host file for the alias: the host was never set up from here. |

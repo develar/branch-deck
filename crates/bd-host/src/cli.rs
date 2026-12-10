@@ -11,6 +11,7 @@ use clap::{Args, Parser, Subcommand};
 use git_executor::git_command_executor::GitCommandExecutor;
 use git_executor::git_info::GitInfo;
 use host_client::artifacts::Artifacts;
+use host_client::config::Via;
 use host_client::host::AgentInfo;
 use host_client::interrupt;
 use host_client::phases::{phases_line, run_lines};
@@ -471,6 +472,22 @@ impl PriorityArg {
   }
 }
 
+/// How a connection reaches the agent of a host (`setup --via`)
+#[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
+enum ViaArg {
+  Tcp,
+  Ssh,
+}
+
+impl ViaArg {
+  const fn via(self) -> Via {
+    match self {
+      Self::Tcp => Via::Tcp,
+      Self::Ssh => Via::Ssh,
+    }
+  }
+}
+
 #[derive(Debug, Args)]
 struct SlotsArgs {
   /// The alias of the host file
@@ -520,6 +537,10 @@ struct SetupArgs {
   /// The binary for the host (default: this executable)
   #[arg(long)]
   binary: Option<PathBuf>,
+  /// How a connection reaches the agent: `tcp` to its port, or `ssh` through `ssh -W` of the alias, for a network that
+  /// resets TLS on that port (default: the way of the host file there is, else `tcp`)
+  #[arg(long, value_enum, conflicts_with_all = ["agent", "local"])]
+  via: Option<ViaArg>,
   /// The launchctl program; a test gives a fake one
   #[arg(long, default_value = "launchctl", hide = true)]
   launchctl: PathBuf,
@@ -1414,6 +1435,7 @@ fn setup(args: &SetupArgs, out: &Out) -> Result<u8, Refusal> {
       port: args.port,
       repo: &args.repo,
       name: &name,
+      via: args.via.map(ViaArg::via),
     }))??;
     let agent_path = format!("~/{}", host_client::setup::AGENT_PATH);
     let source = if prepared.from_package {

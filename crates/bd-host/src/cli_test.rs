@@ -114,7 +114,9 @@ fn setup_takes_an_alias_or_local_or_agent() {
   let named = setup_of(&["brd-host", "setup", "--local", "laptop", "--repo", "~/projects/branch-deck", "--port", "7743"]).expect("an alias");
   assert_eq!((named.alias.as_deref(), named.repo.as_str(), named.port), (Some("laptop"), "~/projects/branch-deck", 7743));
   let ssh = setup_of(&["brd-host", "setup", "studio"]).expect("setup <alias>");
-  assert_eq!((ssh.local, ssh.alias.as_deref()), (false, Some("studio")));
+  assert_eq!((ssh.local, ssh.alias.as_deref(), ssh.via), (false, Some("studio"), None));
+  let via = setup_of(&["brd-host", "setup", "studio", "--via", "ssh"]).expect("setup <alias> --via ssh");
+  assert_eq!(via.via, Some(ViaArg::Ssh));
   let client = "ab".repeat(32);
   let agent = setup_of(&["brd-host", "setup", "--agent", "--client", &client, "--name", "x"]).expect("setup --agent");
   assert!(agent.agent && !agent.local);
@@ -123,6 +125,8 @@ fn setup_takes_an_alias_or_local_or_agent() {
     &["brd-host", "setup", "--local", "--agent", "--client", &client, "--name", "x"],
     &["brd-host", "setup", "studio", "--agent", "--client", &client, "--name", "x"],
     &["brd-host", "setup", "--local", "--client", &client],
+    &["brd-host", "setup", "--local", "--via", "ssh"],
+    &["brd-host", "setup", "studio", "--via", "udp"],
   ] {
     assert!(setup_of(argv).is_err(), "{argv:?}");
   }
