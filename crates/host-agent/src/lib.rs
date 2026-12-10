@@ -2,7 +2,7 @@
 //! `serve`, the supervisor of each run, the run directories, the login environment, the prepare steps of `[host]`, the
 //! keeper, the power assertions and the upgrade. It lends the host slots and does the git of the host in process,
 //! through `lease_pool::host_slots`, `lease_pool::host_refs` and `lease_pool::host_git`: no `brd` child. Only on Unix: the
-//! agent runs under launchd on macOS and by hand on Linux.
+//! agent runs under launchd on macOS and under systemd on Linux, else by hand.
 //!
 //! - `command`: the agent commands that `brd-host` flattens into its own: `serve`, `supervise`, `check`, `watchdog`,
 //!   `dump-env`
@@ -20,7 +20,8 @@
 //!   only at once (`RunSpec::admit_now`)
 //! - `cores`: the samples of the cores that the command of a run uses, and its measure
 //! - `table`: the lend table for `brd-host slots`: its lines, `--local`, `--shrink` and `--sizes`
-//! - `setup`: `setup --agent` and the `LaunchAgent`
+//! - `setup`: `setup --agent`
+//! - `service`: the service manager of the host: the `LaunchAgent` of launchd, the user unit of systemd
 //! - `upgrade`: the install of a new binary and its watchdog
 //! - `login_env`, `run_env`, `prepare`, `ram_tmp`: the environment, the prepare steps and the `TMPDIR` on the RAM disk
 //!   of the host of a run
@@ -57,6 +58,7 @@ mod run_git;
 mod run_requests;
 mod series;
 pub mod serve;
+pub mod service;
 pub mod setup;
 mod slots;
 pub mod supervise;

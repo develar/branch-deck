@@ -1,5 +1,5 @@
-//! The short children of the agent with a deadline: `launchctl`, and the `version` and `check` calls of a binary of an
-//! upgrade (`sync_utils::child_process::run_child`)
+//! The short children of the agent with a deadline: `launchctl`, `systemctl` and `loginctl`, and the `version` and
+//! `check` calls of a binary of an upgrade (`sync_utils::child_process::run_child`)
 
 use std::ffi::OsStr;
 use std::path::Path;
@@ -24,13 +24,18 @@ impl Output {
 
 /// Runs `<program> <args>` in `/` with stdin `/dev/null` to its end, or kills it at `deadline`
 pub(crate) fn run(program: &Path, args: &[&OsStr], deadline: Duration) -> Result<Output, String> {
+  run_with_env(program, args, &[], deadline)
+}
+
+/// [`run`] with the variables `env` set for the child
+pub(crate) fn run_with_env(program: &Path, args: &[&OsStr], env: &[(&str, &OsStr)], deadline: Duration) -> Result<Output, String> {
   let shown = std::iter::once(program.as_os_str())
     .chain(args.iter().copied())
     .map(OsStr::to_string_lossy)
     .collect::<Vec<_>>()
     .join(" ");
   let mut command = windowless_command(program);
-  command.args(args).current_dir("/");
+  command.args(args).envs(env.iter().copied()).current_dir("/");
   match run_child(&mut command, None, deadline, &|| false) {
     Ok(output) => Ok(Output {
       status: output.status,

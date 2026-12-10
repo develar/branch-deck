@@ -48,7 +48,7 @@ On this Mac:
   `~/.local/bin/brd-host` to the binary in the app bundle. The Windows app has no brd-host.
 - An ssh alias of the host that logs in without a prompt, with a key in the ssh agent. Only the setup uses it.
 
-On the host, a Mac (on Linux the agent runs only by hand, `brd-host serve`, without `upgrade`):
+On the host, a Mac (for a Linux host see [A Linux host](#a-linux-host)):
 
 - Remote Login on, for the setup: System Settings → General → Sharing → Remote Login.
 - [Homebrew](https://brew.sh). The agent keeps the git of Homebrew at the version that Branch Deck needs.
@@ -154,6 +154,28 @@ brd-host run local -- cargo nextest run -p git-ops
   ahead of the minimum: the trash that earlier deletes left, the stale units of each leased worktree by its cargo
   rules, then the build output of free worktrees, except the one the next `brd lease get` takes. So a get rarely meets the minimum while agents build.
   Without the agent, only a get below the minimum frees space.
+
+### A Linux host
+
+A Linux machine with systemd can be a host too. On the host, install Branch Deck with its `install.sh`: the deb or the
+rpm package puts `brd-host` at `/usr/bin/brd-host`. Then, on this Mac:
+
+```sh
+brd-host setup linux-box --repo ~/projects/branch-deck
+brd-host hello linux-box
+```
+
+- This Mac has a binary of macOS, so the setup copies the `brd-host` of the package of the host to
+  `~/.local/bin/brd-host` there. Without the package the setup stops and names `install.sh`. `--binary` sends a binary
+  of your choice.
+- The agent is the user unit `brd-host.service` of systemd, in `~/.config/systemd/user/`: `systemctl --user status
+  brd-host` shows it, and its log is `~/.local/state/brd-host/brd-host.log`.
+- The setup turns on the linger of your user, so the agent runs after your last logout. When it cannot, it says
+  `brd-host: warning: …`: run `sudo loginctl enable-linger <user>` on the host once.
+- After an update of the package on the host, `brd-host upgrade linux-box` installs the `brd-host` of the package, with
+  the same checks and rollback as on a Mac.
+- The keeper upgrades git only through Homebrew, so keep the git of the host at the version that Branch Deck needs.
+- On a Linux without systemd, such as a container, the agent runs only by hand: `~/.local/bin/brd-host serve`.
 
 ### A set of hosts
 
@@ -427,7 +449,8 @@ every host.
 brd-host upgrade studio
 ```
 
-It sends the `brd-host` of this Mac to the host over the link, without ssh. The host keeps the previous binary as
+It sends the `brd-host` of this Mac to the host over the link, without ssh; a Linux host takes the `brd-host` of its
+package instead ([A Linux host](#a-linux-host)). The host keeps the previous binary as
 `~/.local/bin/brd-host.previous`, and when the new one does not start listening, it brings the previous one back and
 the command says `rolled_back`. Runs in flight go on. `--force` sends the same build again, or an older one.
 
@@ -470,10 +493,12 @@ A refusal prints `brd-host: <code>: <message>` and exits 75 before the command, 
 | This Mac | `~/.config/brd-host/hosts/<alias>.json` | The fingerprint, the addresses and the main repository of a host |
 | This Mac | `~/.config/brd-host/sets/<name>.json` | The members of a set of hosts, and which of them take runs only at once |
 | This Mac | `<git dir>/branch-deck/host/runs/` | The record of each run, the host that took it (`<run>.host`), the patch of `--apply`, and the output, the end and the lock of a run that a wait or a run finished, for 7 days; in a lease the output and the patch are in `notes.local/brd-host/`, kept as the notes |
-| Host | `~/.local/bin/brd-host`, on a local host `~/.local/share/brd-host/agent/brd-host` | The binary that launchd runs |
+| Host | `~/.local/bin/brd-host`, on a local host `~/.local/share/brd-host/agent/brd-host` | The binary that launchd or systemd runs |
 | Host | `~/.config/brd-host/agent/` | The identity of the agent and `clients`, one line per allowed Mac |
-| Host | `~/Library/LaunchAgents/com.jetbrains.brd-host.plist` | The LaunchAgent |
-| Host | `~/Library/Logs/brd-host.log` | The log of the agent |
+| Host | `~/Library/LaunchAgents/com.jetbrains.brd-host.plist` | The LaunchAgent, on a Mac |
+| Host | `~/Library/Logs/brd-host.log` | The log of the agent, on a Mac |
+| Host | `~/.config/systemd/user/brd-host.service` | The user unit of systemd, on Linux |
+| Host | `~/.local/state/brd-host/brd-host.log` | The log of the agent, on Linux |
 | Host | `~/.cache/brd-host/runs/<run>/` | The events, the exit and the outputs of each run, for 24 h |
 | Host | `~/.cache/brd-host/heavy/turn.json` | The heavy turn: the heavy runs that hold cores, the ones that wait, and the live cores of the others |
 | Host | `~/.cache/brd-host/heavy/cores.json` | What the last 5 runs of each command used, which a heavy run of it is expected to use |
@@ -491,6 +516,13 @@ rm ~/Library/LaunchAgents/com.jetbrains.brd-host.plist ~/.local/bin/brd-host
 
 To remove only one Mac, delete its line from `~/.config/brd-host/agent/clients`: the agent reads the list at each
 connection. On that Mac, delete `~/.config/brd-host/hosts/<alias>.json`.
+
+On a Linux host:
+
+```sh
+systemctl --user disable --now brd-host
+rm ~/.config/systemd/user/brd-host.service ~/.local/bin/brd-host
+```
 
 A local host has its binary elsewhere, and `~/.local/bin/brd-host` is the client of this Mac, so keep it:
 

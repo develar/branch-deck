@@ -14,8 +14,8 @@
 //! captures the login environment of the user (`login_env`). The keeper of the host slots keeps the git of the host at
 //! its floor and the slots filled (`keeper`). A client after its hello keeps the host awake until its request ends
 //! (`awake`). Once it listens, it writes the listening file with the SHA-256 of its binary, for the watchdog of an
-//! upgrade (`upgrade`). After an upgrade it waits for its other requests and exits, so that launchd starts the new
-//! binary
+//! upgrade (`upgrade`). After an upgrade it waits for its other requests and exits, so that launchd or systemd starts the
+//! new binary
 
 use crate::awake::{self, Awake};
 use crate::files::private_dir;
@@ -24,8 +24,9 @@ use crate::log::log;
 use crate::objects::{Decoding, Limits, Store, Upload};
 use crate::repo::Repository;
 use crate::run::{RunDir, Runs};
+use crate::service::{Manager, Programs};
 use crate::tally::{self, Tally};
-use crate::upgrade::{Install, Staging};
+use crate::upgrade::{Install, Staged, Staging};
 use crate::{cleanup, keeper, login_env, tuning, upgrade};
 use git_ops::revs::is_object_id;
 use host_link::channel::{Channel, Frame, LinkError, ServerTls};
@@ -89,8 +90,13 @@ pub struct ServeOptions {
   /// The address to listen on; a test listens on the loopback address
   pub bind: IpAddr,
   pub port: u16,
-  /// The launchctl program of the watchdog of an upgrade; a test gives a fake one
-  pub launchctl: PathBuf,
+  /// The service manager that starts the binary of an upgrade ([`Manager::of_this_host`]): `None` refuses an upgrade
+  pub manager: Option<Manager>,
+  /// The programs of the managers, for the watchdog of an upgrade; a test gives fake ones
+  pub programs: Programs,
+  /// The brd-host of the package of the host for `Request::UpgradeFromPackage` (`PACKAGE_BINARY`); a test gives
+  /// another file
+  pub package: PathBuf,
   /// The version of Branch Deck of this binary, for the hello and the listening file
   pub version: String,
 }
@@ -109,8 +115,8 @@ pub(crate) struct Agent {
   repos: Mutex<HashMap<PathBuf, Arc<Repository>>>,
   /// The SHA-256 of [`Agent::exe`] at the start, for the hello and the listening file
   pub(crate) sha256: Option<String>,
-  /// The launchctl program of the watchdog of an upgrade; a test gives a fake one
-  pub(crate) launchctl: PathBuf,
+  /// The service manager, the programs and the package binary of an upgrade, as [`ServeOptions`] names them
+  pub(crate) upgrades: Upgrades,
   /// The requests that go on, less the follows and the upgrades. An upgraded agent waits for them before it exits
   busy: AtomicUsize,
   /// Set while an upgrade goes on, so a second one refuses
@@ -123,6 +129,14 @@ pub(crate) struct Agent {
   over_cap: Tally,
   /// The handshakes that failed
   failed_handshakes: Tally,
+}
+
+/// What an upgrade of the agent needs of its host
+#[derive(Clone, Debug)]
+pub(crate) struct Upgrades {
+  pub(crate) manager: Option<Manager>,
+  pub(crate) programs: Programs,
+  pub(crate) package: PathBuf,
 }
 
 /// The first line of `serve` on its stdout: `{"listening": "<address>", "fingerprint": "<64 hex>"}`
@@ -196,7 +210,9 @@ pub fn serve(options: ServeOptions, out: &mut dyn Write) -> Result<(), Refusal> 
     home,
     bind,
     port,
-    launchctl,
+    manager,
+    programs,
+    package,
     version,
   } = options;
   let identity = Identity::load_or_create(&home.identity_dir())
@@ -228,7 +244,7 @@ pub fn serve(options: ServeOptions, out: &mut dyn Write) -> Result<(), Refusal> 
     Err(error) => log(&format!("cannot raise the open-files limit: {error}")),
   }
   let tls = ServerTls::new(&identity, home.allow_file()).map_err(|error| Refusal::new(Code::AgentError, format!("cannot set up TLS: {error}")))?;
-  let agent = Arc::new(Agent::new(home, tls, exe, launchctl, version));
+  let agent = Arc::new(Agent::new(home, tls, exe, Upgrades { manager, programs, package }, version));
   *agent.keeper.lock().unwrap_or_else(PoisonError::into_inner) = Some(keeper::start(agent.home.clone()));
   // the jobserver of the machine lives as long as this serve: its FIFO stays open, and its tokens with it
   if let Some(jobserver) = start_jobserver(&agent.home) {
@@ -420,7 +436,7 @@ impl Drop for Admitted {
 
 impl Agent {
   /// The agent of `home` that runs the binary `exe`, with the SHA-256 of that binary
-  fn new(home: Home, tls: ServerTls, exe: PathBuf, launchctl: PathBuf, version: String) -> Self {
+  fn new(home: Home, tls: ServerTls, exe: PathBuf, upgrades: Upgrades, version: String) -> Self {
     let sha256 = sha256_file(&exe)
       .inspect_err(|error| log(&format!("cannot read the SHA-256 of {}: {error}", exe.display())))
       .ok();
@@ -431,7 +447,7 @@ impl Agent {
       version,
       repos: Mutex::default(),
       sha256,
-      launchctl,
+      upgrades,
       busy: AtomicUsize::new(0),
       upgrading: AtomicBool::new(false),
       awake: Awake::new(awake::program()),
@@ -513,6 +529,9 @@ impl Agent {
     if let Request::Upgrade { size, sha256, force } = &request {
       return self.upgrade(channel, *size, sha256, *force).await;
     }
+    if let Request::UpgradeFromPackage { force } = request {
+      return self.upgrade_from_package(channel, force).await;
+    }
     let _busy = (!matches!(request, Request::Follow { .. })).then(|| Busy::new(&self.busy));
     self.answer_request(channel, request).await.map(|()| false)
   }
@@ -590,7 +609,9 @@ impl Agent {
         let result = with_heartbeats(channel, &mut || {}, blocking(move || crate::history::stats(&home, days, crate::history::now_ms()))).await?;
         answer(channel, result).await
       }
-      Request::Upgrade { .. } => answer(channel, Err(Refusal::new(Code::BadRequest, "an upgrade comes as the request of its connection"))).await,
+      Request::Upgrade { .. } | Request::UpgradeFromPackage { .. } => {
+        answer(channel, Err(Refusal::new(Code::BadRequest, "an upgrade comes as the request of its connection"))).await
+      }
       Request::Estimate(ask) => match check_measure_class(ask.measure_as.as_deref())
         .and_then(|()| check_group(ask.group.as_deref()))
         .and_then(|()| self.repo(&ask.repo))
@@ -771,36 +792,95 @@ impl Agent {
     Reply::Slots { repositories }
   }
 
-  /// Stages the binary of the byte stream beside the binary of the `LaunchAgent`, checks it, installs it, and starts the
+  /// The manager and the binary of the service for an upgrade, once no other upgrade goes on. The caller clears
+  /// [`Agent::upgrading`] when the upgrade does not install
+  fn begin_upgrade(&self) -> Result<(Manager, PathBuf), Refusal> {
+    let manager = upgrade::check_manager(self.upgrades.manager)?;
+    let target = upgrade::service_values(&self.home, manager)?.exe;
+    if self.upgrading.swap(true, Ordering::SeqCst) {
+      return Err(Refusal::new(Code::UpgradeFailed, "another upgrade of the agent goes on"));
+    }
+    Ok((manager, target))
+  }
+
+  /// The install of a staged binary of `manager` over `target`, with the watchdog of the upgrade
+  fn install(&self, manager: Manager, target: PathBuf, force: bool) -> impl FnOnce(Staged) -> Result<upgrade::Upgraded, Refusal> + Send + 'static {
+    let (home, programs) = (self.home.clone(), self.upgrades.programs.clone());
+    let wait = tuning::upgrade_drain() + tuning::upgrade_wait();
+    move |staged| {
+      Install {
+        home: &home,
+        target: &target,
+        manager,
+        programs: &programs,
+        wait,
+        force,
+      }
+      .run(staged)
+    }
+  }
+
+  /// Stages the binary of the byte stream beside the binary of the service, checks it, installs it, and starts the
   /// watchdog. Heartbeats go out while the binary runs its check. Answers whether the binary changed: the connection
   /// then exits the agent
   async fn upgrade(&self, channel: &mut Channel, size: u64, sha256: &str, force: bool) -> Result<bool, LinkError> {
     channel.set_read_deadline(PACK_READ_DEADLINE);
-    let checked = upgrade::check_launchd()
-      .and_then(|()| {
-        if size > MAX_BINARY || !is_sha256(sha256) {
-          return Err(Refusal::new(
-            Code::BadRequest,
-            format!("an upgrade names at most {MAX_BINARY} bytes and a SHA-256 of 64 lower-case hex digits, not {size} and {sha256:?}"),
-          ));
-        }
-        upgrade::launch_agent(&self.home).map(|values| values.exe)
-      })
-      .and_then(|target| {
-        if self.upgrading.swap(true, Ordering::SeqCst) {
-          return Err(Refusal::new(Code::UpgradeFailed, "another upgrade of the agent goes on"));
-        }
-        Ok(target)
-      });
-    let target = match checked {
-      Ok(target) => target,
+    let checked = if size > MAX_BINARY || !is_sha256(sha256) {
+      Err(Refusal::new(
+        Code::BadRequest,
+        format!("an upgrade names at most {MAX_BINARY} bytes and a SHA-256 of 64 lower-case hex digits, not {size} and {sha256:?}"),
+      ))
+    } else {
+      self.begin_upgrade()
+    };
+    let (manager, target) = match checked {
+      Ok(begun) => begun,
       Err(refusal) => {
         drain(channel).await?;
         return channel.send(&Reply::of_refusal(&refusal)).await.map(|()| false);
       }
     };
-    let upgraded = match self.receive_and_install(channel, target, size, sha256, force).await {
-      Ok(Ok(upgraded)) => upgraded,
+    let installed = self.receive_and_install(channel, manager, target, size, sha256, force).await;
+    self.answer_upgrade(channel, installed.map(|installed| installed.map(Some))).await
+  }
+
+  /// Stages a copy of the binary of the package of the host beside the binary of the service, and installs it as
+  /// [`Agent::upgrade`] does. The build that the agent runs already stays without `force`: the answer then names it
+  /// twice, and the agent goes on
+  async fn upgrade_from_package(&self, channel: &mut Channel, force: bool) -> Result<bool, LinkError> {
+    let (manager, target) = match self.begin_upgrade() {
+      Ok(begun) => begun,
+      Err(refusal) => return channel.send(&Reply::of_refusal(&refusal)).await.map(|()| false),
+    };
+    let package = self.upgrades.package.clone();
+    let running = self.sha256.clone();
+    let install = self.install(manager, target.clone(), force);
+    let work = blocking(move || {
+      let staged = Staging::of_file(&package, &target)?;
+      if !force && running.as_deref() == Some(staged.sha256()) {
+        return Ok(None);
+      }
+      install(staged).map(Some)
+    });
+    let installed = with_heartbeats(channel, &mut || {}, work).await;
+    self.answer_upgrade(channel, installed).await
+  }
+
+  /// Sends the answer of an upgrade: `Reply::Upgraded`, the same build twice for an install that did not run, or the
+  /// refusal. Answers whether the binary changed
+  async fn answer_upgrade(&self, channel: &mut Channel, installed: Result<Result<Option<upgrade::Upgraded>, Refusal>, LinkError>) -> Result<bool, LinkError> {
+    let upgraded = match installed {
+      Ok(Ok(Some(upgraded))) => upgraded,
+      Ok(Ok(None)) => {
+        self.upgrading.store(false, Ordering::SeqCst);
+        let running = self.sha256.clone().unwrap_or_default();
+        let current = Reply::Upgraded {
+          previous_sha256: running.clone(),
+          sha256: running,
+          version: self.version.clone(),
+        };
+        return channel.send(&current).await.map(|()| false);
+      }
       Ok(Err(refusal)) => {
         self.upgrading.store(false, Ordering::SeqCst);
         return channel.send(&Reply::of_refusal(&refusal)).await.map(|()| false);
@@ -830,7 +910,15 @@ impl Agent {
 
   /// Reads the byte stream into a staged file of `target`, and installs it. A refused binary is read to its end too, so
   /// the client gets the refusal and not a broken connection
-  async fn receive_and_install(&self, channel: &mut Channel, target: PathBuf, size: u64, sha256: &str, force: bool) -> Result<Result<upgrade::Upgraded, Refusal>, LinkError> {
+  async fn receive_and_install(
+    &self,
+    channel: &mut Channel,
+    manager: Manager,
+    target: PathBuf,
+    size: u64,
+    sha256: &str,
+    force: bool,
+  ) -> Result<Result<upgrade::Upgraded, Refusal>, LinkError> {
     let mut staging = match Staging::create(&target, size) {
       Ok(staging) => staging,
       Err(refusal) => {
@@ -843,23 +931,12 @@ impl Agent {
       Ok(staged) => staged,
       Err(refusal) => return Ok(Err(refusal)),
     };
-    let (home, launchctl) = (self.home.clone(), self.launchctl.clone());
-    let wait = tuning::upgrade_drain() + tuning::upgrade_wait();
-    let install = blocking(move || {
-      Install {
-        home: &home,
-        target: &target,
-        launchctl: &launchctl,
-        wait,
-        force,
-      }
-      .run(staged)
-    });
-    with_heartbeats(channel, &mut || {}, install).await
+    let install = self.install(manager, target, force);
+    with_heartbeats(channel, &mut || {}, blocking(move || install(staged))).await
   }
 
-  /// Waits up to the drain time for the other requests, then exits, so that launchd starts the new binary. A run goes
-  /// on: its supervisor has a session of its own
+  /// Waits up to the drain time for the other requests, then exits, so that launchd or systemd starts the new binary. A
+  /// run goes on: its supervisor has a session of its own
   async fn exit_after_upgrade(&self) -> ! {
     let drain = tuning::upgrade_drain();
     let started = Instant::now();
@@ -867,7 +944,7 @@ impl Agent {
       tokio::time::sleep(DRAIN_EVERY).await;
     }
     log(&format!(
-      "exits after the upgrade, with {} requests still open, so that launchd starts the new binary",
+      "exits after the upgrade, with {} requests still open, so that the service manager starts the new binary",
       self.busy.load(Ordering::SeqCst)
     ));
     std::process::exit(0)

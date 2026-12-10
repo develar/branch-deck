@@ -46,7 +46,7 @@ flowchart LR
     HC --> GO["git-ops: snapshot, pack, apply"]
   end
   subgraph Host["The host"]
-    SERVE["brd-host serve (launchd)"] --> SUP["brd-host supervise, one per run"]
+    SERVE["brd-host serve (launchd or systemd)"] --> SUP["brd-host supervise, one per run"]
     SERVE --> KEEP["keeper thread"]
     SUP --> HS["lease_pool::host_slots: lend, checkout, give-back"]
     KEEP --> HS
@@ -852,8 +852,9 @@ build here.
 
 ### The process model
 
-- **`serve`** is the agent. launchd starts it (`com.jetbrains.brd-host`, `KeepAlive`, `AbandonProcessGroup`). It
-  listens on 7742, answers one request per connection, and keeps no run in memory: a run is its directory.
+- **`serve`** is the agent. Its service manager starts it (`host_agent::service`): launchd on macOS
+  (`com.jetbrains.brd-host`, `KeepAlive`, `AbandonProcessGroup`), systemd on Linux (the user unit `brd-host.service`,
+  `Restart=always`, `KillMode=process`, with the linger of the user, so it runs without a session). It listens on 7742, answers one request per connection, and keeps no run in memory: a run is its directory.
 - **The supervisor** is `brd-host supervise <run dir>`, one process per run, in a session of its own. `serve` starts it
   for each `Start`. It lends the slot with its own pid, so the lend lasts as long as the process. It waits for the
   pack, checks out the commit, runs the prepare steps and the command, stages the outputs, writes `exit.json` and gives
@@ -864,7 +865,7 @@ build here.
   (decision 9). Its stderr is `supervisor.log` of the run, its stdout the log of `serve`. A client forgets a run
   once it ended and never reads `supervisor.log`, so the lines after `exit.json` (the give-back, a quarantine, the
   heavy turn, their failures) go to the log of the agent too, with the id of the run.
-  launchd never rotates that log: a run adds its start line and a few lines of its give-back, and a flood from a host
+  Neither manager rotates that log: a run adds its start line and a few lines of its give-back, and a flood from a host
   of the network one line a minute (`tally`).
 - **The keeper** is a thread of `serve`. It wakes once a minute and when a run names a repository. It brings the git
   of the host to its floor (`ensure_host_git`), takes up what a gone process left (`reclaim`, `reclaim_refs`), keeps
@@ -1102,7 +1103,7 @@ later keep every byte of the output.
 2. The agent checks the size, the SHA-256 and `<staged> version` (the schema and the feature `upgrade`). A lower
    version refuses with `downgrade` unless `--force`.
 3. The agent keeps the old binary as `~/.local/bin/brd-host.previous`, writes the new one as `~/.local/bin/brd-host` by
-   a rename, answers, drains its requests and exits. launchd starts the new `serve`.
+   a rename, answers, drains its requests and exits. launchd or systemd starts the new `serve`.
 4. A watchdog brings back the previous binary when the new one does not listen in time (`rolled_back`).
 
 The binary is ad-hoc signed, so each build is another code identity for macOS. Full Disk Access, which macOS asks of a
@@ -1110,6 +1111,14 @@ process for a volume other than the one of the system and the home, is kept for 
 and its runs have none, and an `open` on such a volume waits on a consent that a `LaunchAgent` cannot show (2026-11-18
 and 19: every checkout of the pools on `/Volumes/ssd` of the Studio hung for 13 to 50 minutes after each upgrade). So
 the pools of a host stay on the home volume, and `upgrade` and `setup` warn of each slot below `/Volumes/`.
+
+A Linux host gets its binary from the deb or rpm package of Branch Deck, `/usr/bin/brd-host`, as a Mac client has only
+a binary of macOS. Without `--binary`, `setup <alias>` copies that file to `~/.local/bin/brd-host` on the host, and
+`upgrade <alias>` sends `UpgradeFromPackage` (feature `package_upgrade`): the agent stages a copy of the package and
+installs it through the same checks, `.previous` and watchdog. The service never runs the file of the package itself,
+as a package update would then replace the binary under a running agent and leave its `.previous` a link to the new
+build. The setup line keeps its key `launchd` for the clients of earlier builds and adds `service`; `check --plist`
+keeps its flag for the binaries of earlier builds and reads a unit too.
 
 The agent links `lease-pool`, so the host needs no `brd` binary of the same version. The strict gates of revision 5
 (an installed app only, `origin/master` only) are left out: the user installs local builds.
@@ -1273,6 +1282,15 @@ the `brd lease host …` and `brd host …` commands of brd were removed.
     to name, by the class the run already sends. Rejected: a reservation of K cores kept free for the lane at all
     times, as a gate of 16.5 cores would never fit beside 8 kept free on 20; a preemption of holders, as a stopped
     gate loses its work.
+
+22. **Decision**: The service manager is chosen at run time, and its code is not gated by the platform: the plist, the
+    unit, their parse and the calls of `launchctl`, `systemctl` and `loginctl` go through programs that a test
+    replaces (2026-12-10).
+    **Rationale**: The tests of both managers then run on every machine, the Mac of a developer included, and a Linux
+    without systemd (a container) keeps the agent by hand as before. A linger that does not turn on is a warning, not a
+    refusal: a user without the right of `loginctl enable-linger` still gets an agent while logged in, and the warning
+    names the command for root. Rejected: a system unit of root, as the agent runs the builds of the user with the
+    files and the tools of the user.
 
 ## Alternatives Considered
 

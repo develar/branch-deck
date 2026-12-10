@@ -1,6 +1,6 @@
 //! The upgrade of an agent under launchd: a refused binary leaves no file, a changed `LaunchAgent` stays with `setup`,
 //! and an accepted binary ends `serve` while a run streams on, and the watchdog sees the next `serve`; an upload of an
-//! object that goes on ends first
+//! object that goes on ends first; the binary of the package of the host goes through the same install
 
 use super::{AGENT_BINARY, Agent, World, eventually, process_alive, wait_for, write_script};
 use host_link::proto::{Reply, Request, Stream};
@@ -83,6 +83,11 @@ impl Launched {
 
   /// Starts `serve` as [`Self::serve`] does, with a drain of `drain_ms` for the requests that go on at an upgrade
   fn serve_draining<'w>(&self, world: &'w World, drain_ms: &str) -> Agent<'w> {
+    self.serve_with(world, drain_ms, &[])
+  }
+
+  /// Starts `serve` as [`Self::serve_draining`] does, with the options `args`
+  fn serve_with<'w>(&self, world: &'w World, drain_ms: &str, args: &[&str]) -> Agent<'w> {
     let launchctl = self.launchctl.to_str().expect("a text path");
     let launchctl_dir = self.launchctl_dir.to_str().expect("a text path");
     let env = [
@@ -90,7 +95,8 @@ impl Launched {
       ("BD_HOST_TEST_UPGRADE_WAIT_MS", "30000"),
       ("FAKE_LAUNCHCTL_DIR", launchctl_dir),
     ];
-    world.serve_program(&self.target, self.port, &["--launchctl", launchctl], &env)
+    let args: Vec<&str> = ["--launchctl", launchctl].into_iter().chain(args.iter().copied()).collect();
+    world.serve_program(&self.target, self.port, &args, &env)
   }
 }
 
@@ -128,6 +134,23 @@ impl Agent<'_> {
       }
     }
   }
+
+  /// Asks for an upgrade from the package of the host, and answers the last reply
+  fn upgrade_from_package(&self, force: bool) -> Reply {
+    let mut channel = self.ask(&Request::UpgradeFromPackage { force });
+    loop {
+      match channel.recv().expect("the reply") {
+        Reply::Heartbeat { .. } => {}
+        reply => return reply,
+      }
+    }
+  }
+}
+
+/// The directory and the file name of `target`
+fn dir_and_name(target: &Path) -> (PathBuf, String) {
+  let dir = target.parent().expect("a parent").to_path_buf();
+  (dir, target.file_name().expect("a name").to_string_lossy().into_owned())
 }
 
 /// The names in `dir`, sorted
@@ -146,8 +169,7 @@ fn an_upgrade_swaps_the_binary_and_ends_serve_and_a_run_and_the_watchdog_see_the
   let world = World::new(1, &[]);
   let launched = Launched::setup(&world);
   let target = launched.target.clone();
-  let agent_dir = target.parent().expect("a parent").to_path_buf();
-  let file_name = target.file_name().expect("a name").to_string_lossy().into_owned();
+  let (agent_dir, file_name) = dir_and_name(&target);
   let mut agent = launched.serve(&world);
   let binary = fs::read(&target).expect("the agent binary");
   let size = u64::try_from(binary.len()).expect("a size");
@@ -299,6 +321,53 @@ fn an_upgrade_waits_for_the_upload_of_an_object_that_goes_on() {
   assert!(agent.wait_for_exit().success());
   let stored = world.home.path().join(".cache/brd-host/objects").join(&object_sha256);
   assert_eq!(fs::read(&stored).expect("the object in the store"), object);
+  // launchd would start the binary again, and the watchdog ends once it listens
+  let _renewed = launched.serve(&world);
+  let outcome_file = world.home.path().join(".cache/brd-host/upgrade.json");
+  eventually("the outcome of the watchdog", || outcome_file.exists());
+}
+
+/// An upgrade from the package of the host: a missing package refuses, the package of the build that runs leaves the
+/// agent as it is, and with `force` the package goes through the checks, the previous binary and the exit of `serve`
+#[test]
+#[cfg_attr(not(target_os = "macos"), ignore = "only an agent under launchd upgrades itself in this test")]
+fn an_upgrade_from_the_package_keeps_the_build_that_runs_and_installs_the_package_with_force() {
+  let world = World::new(1, &[]);
+  let launched = Launched::setup(&world);
+  let (agent_dir, file_name) = dir_and_name(&launched.target);
+  let package = world.home.path().join("usr-bin/brd-host");
+  let package_arg = package.to_str().expect("a text path");
+  let mut agent = launched.serve_with(&world, "0", &["--package", package_arg]);
+  let sha256 = host_link::digest::sha256_file(&launched.target).expect("the SHA-256");
+
+  let refused = agent.upgrade_from_package(false);
+  assert!(
+    matches!(&refused, Reply::Refused { code, message } if code == "upgrade_failed" && message.contains("the package of Branch Deck puts it there")),
+    "{refused:?}"
+  );
+
+  fs::create_dir_all(package.parent().expect("a parent")).expect("the package directory");
+  fs::copy(&launched.target, &package).expect("the package of the build that runs");
+  let current = agent.upgrade_from_package(false);
+  assert_eq!(
+    current,
+    Reply::Upgraded {
+      previous_sha256: sha256.clone(),
+      sha256: sha256.clone(),
+      version: env!("CARGO_PKG_VERSION").to_owned(),
+    }
+  );
+  assert!(
+    agent.child.try_wait().expect("the status of serve").is_none(),
+    "the agent of the build of the package stays"
+  );
+  assert_eq!(names(&agent_dir), std::slice::from_ref(&file_name));
+
+  let upgraded = agent.upgrade_from_package(true);
+  assert!(matches!(&upgraded, Reply::Upgraded { previous_sha256, .. } if *previous_sha256 == sha256), "{upgraded:?}");
+  assert!(agent.wait_for_exit().success());
+  assert_eq!(names(&agent_dir), [file_name.clone(), format!("{file_name}.previous")]);
+  assert!(package.exists(), "the package stays");
   // launchd would start the binary again, and the watchdog ends once it listens
   let _renewed = launched.serve(&world);
   let outcome_file = world.home.path().join(".cache/brd-host/upgrade.json");

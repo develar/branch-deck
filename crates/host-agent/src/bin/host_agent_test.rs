@@ -6,6 +6,7 @@ mod agent {
   use clap::{Parser, Subcommand};
   use host_agent::command::{AgentCommand, execute, version_line};
   use host_agent::home::Home;
+  use host_agent::service::{Manager, Programs};
   use host_agent::setup::{Setup, setup_agent};
   use host_link::identity::Fingerprint;
   use host_link::proto::DEFAULT_PORT;
@@ -43,6 +44,10 @@ mod agent {
       port: u16,
       #[arg(long, default_value = "launchctl")]
       launchctl: PathBuf,
+      #[arg(long, default_value = "systemctl")]
+      systemctl: PathBuf,
+      #[arg(long, default_value = "loginctl")]
+      loginctl: PathBuf,
       #[arg(long, default_value_t = 0)]
       listen_wait_ms: u64,
     },
@@ -62,9 +67,12 @@ mod agent {
         name,
         port,
         launchctl,
+        systemctl,
+        loginctl,
         listen_wait_ms,
       } => std::env::current_exe().map_err(|error| Refusal::new(Code::AgentError, error.to_string())).and_then(|exe| {
         let path = std::env::var("PATH").unwrap_or_default();
+        let programs = Programs { launchctl, systemctl, loginctl };
         let setup = Setup {
           client,
           name: &name,
@@ -72,7 +80,8 @@ mod agent {
           bind: None,
           exe: &exe,
           binary: None,
-          launchctl: &launchctl,
+          manager: Manager::of_this_host(),
+          programs: &programs,
           path: &path,
           listen_wait: Duration::from_millis(listen_wait_ms),
         };

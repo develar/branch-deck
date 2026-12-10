@@ -1,6 +1,6 @@
 ---
 name: brd-host
-description: Requirements for brd-host, the binary of the remote runs. The client runs a command of a checkout on a host, in a warm host slot that the host lends to that run only, streams its output, and brings back the fetched files, the outputs and the changes. A run to a set of hosts goes to the member that the estimates of the members rank first. The heavy runs of a host run one at a time. The agent serves the runs under launchd, lends the slots through the lend table of the pool, keeps the minimum free space of the host and trims its pools on request, so the host needs no app and no bd, and replaces its own binary on an upgrade. The CLI, the refusal codes with their exit codes, the report of a run on a descriptor and the hello as JSON.
+description: Requirements for brd-host, the binary of the remote runs. The client runs a command of a checkout on a host, in a warm host slot that the host lends to that run only, streams its output, and brings back the fetched files, the outputs and the changes. A run to a set of hosts goes to the member that the estimates of the members rank first. The heavy runs of a host run one at a time. The agent serves the runs under launchd on macOS or systemd on Linux, lends the slots through the lend table of the pool, keeps the minimum free space of the host and trims its pools on request, so the host needs no app and no bd, and replaces its own binary on an upgrade. The CLI, the refusal codes with their exit codes, the report of a run on a descriptor and the hello as JSON.
 style: plain-1
 targets:
   - crates/bd-host/src/main.rs
@@ -20,6 +20,7 @@ targets:
   - crates/host-agent/src/turn.rs
   - crates/host-agent/src/here.rs
   - crates/host-agent/src/jobserver.rs
+  - crates/host-agent/src/service.rs
   - crates/git-ops/src/host_client.rs
   - crates/git-ops/src/host_objects.rs
   - crates/git-ops/src/worktree_snapshot.rs
@@ -88,7 +89,8 @@ This spec is a draft of the port. A requirement names the test that will cover i
 
 ## Non-goals
 
-- Linux and Windows hosts under launchd. The agent runs on Linux only by hand (`brd-host serve`), without `upgrade`.
+- A host without a service manager: on a Linux that did not boot with systemd the agent runs only by hand
+  (`brd-host serve`), without `upgrade`.
 - Windows: brd-host, its client and its agent run on macOS and Linux only. The Windows app does not bundle it.
 - A choice of the slot by the distance between trees, and a spare count of slots on the client Mac.
 
@@ -444,8 +446,9 @@ and the patch of a run MUST go to `notes.local/brd-host/` instead, in the pool d
 | Agent | `~/.cache/brd-host/objects/` | The object store of the artifact sets: `<sha256>`, one file of the mode 0400 per content, its time of change its last use; `.staging/` with the objects that arrive |
 | Agent | `~/.cache/brd-host/history/` | `<YYYY-MM>.jsonl`, one line per ended run in the month of its end by UTC, and `bases-<YYYY-MM>.jsonl`, one line per pack of a base, each kept 90 days |
 | Agent | `~/.cache/brd-host/` | `repos`, `login-env.json`, `listening.json`, `upgrade.json`, `upgrade.lock`, `slots/<lease id>.prepared`, `heavy/turn.json` and `heavy/turn.lock` (the heavy turn of the host, in a directory of its own), `heavy/cores.json` and `heavy/cores.lock` (the measures of the commands), `heavy/host.json` (the busy cores of the host every 2 s, with the most of the last 30 s), `heavy/exclusive.json` (the exclusive run that holds the turn), `heavy/drain.json` (the exclusive run that drains the host, since when), `heavy/heavy.json` (the heavy turn of the build before, which this build only reads), `runs/<run>/cores.json` (the cores of the command of a run), `ram-tmp/<run>/` (the `TMPDIR` of a run on the RAM disk of `branchdeck.hostRamDisk`, the mount point of the disk), `ram-tmp.lock` (the flock of its make) and `ram-tmp.device` (its device, for a detach) |
-| Agent | `~/.local/bin/brd-host`, on a local host `~/.local/share/brd-host/agent/brd-host` | The binary that the LaunchAgent runs, and `<binary>.previous` after an upgrade |
-| Agent | `~/Library/LaunchAgents/com.jetbrains.brd-host.plist`, `~/Library/Logs/brd-host.log` | The LaunchAgent and its log |
+| Agent | `~/.local/bin/brd-host`, on a local host `~/.local/share/brd-host/agent/brd-host` | The binary that the LaunchAgent or the systemd unit runs, and `<binary>.previous` after an upgrade |
+| Agent | `~/Library/LaunchAgents/com.jetbrains.brd-host.plist`, `~/Library/Logs/brd-host.log` | The LaunchAgent and its log, on macOS |
+| Agent | `~/.config/systemd/user/brd-host.service`, `~/.local/state/brd-host/brd-host.log` | The user unit of systemd and its log, on Linux |
 | Checkout | `<git dir>/branch-deck/host/runs/<run>.json`, `<run>.patch` | The run record and the patch of `--apply`; in a lease the patch is `notes.local/brd-host/<run>.patch` |
 | Checkout | `<git dir>/branch-deck/host/runs/<run>.host` | The alias of the host that the run went to, one line, beside the record, which refuses a field that it does not know |
 | Checkout | `<git dir>/branch-deck/host/runs/<run>.log`, `<run>.end.json`, `<run>.lock` | The output of the run from its first byte, which its end writes; how the run ended here (`{"exit", "command_exit", "refusal", "phases", "fetched", "applied_files", "forgotten"}`); the lock that one process of the checkout holds while it finishes the run |
@@ -2787,14 +2790,41 @@ brd-host setup --agent --client <fingerprint> --name <name> [--port 7742]
 ### Requirement: setup: setup prepares a host over ssh
 
 `brd-host setup <alias>` MUST prepare a host over ssh, run by the user only: copy `--binary`, else this executable, to
-`~/.local/bin/brd-host` of the host when the host has another build there; run `~/.local/bin/brd-host setup --agent --client <the fingerprint of this client> --name <name>` there; and write the host file from its answer.
+`~/.local/bin/brd-host` of the host when the host has no file of that build there (another SHA-256, or a link); run `~/.local/bin/brd-host setup --agent --client <the fingerprint of this client> --name <name>` there; and write the host file from its answer.
 
 #### Scenario: A setup of a host
 - **WHEN** the user runs `brd-host setup <alias>`
-- **THEN** it copies `--binary`, else this executable, to `~/.local/bin/brd-host` of the host when the host has another
-  build there
+- **THEN** it copies `--binary`, else this executable, to `~/.local/bin/brd-host` of the host when the host has no
+  file of that build there: another build, or a link such as the one of `brd install`
 - **AND** it runs the agent setup there and writes the host file from its answer
   [@test] crates/host-client/src/setup_test.rs (`setup_copies_the_binary_runs_the_agent_setup_and_writes_the_host_file`)
+
+### Requirement: setup: A host of another platform takes the brd-host of its package
+
+Without `--binary`, when this executable is of another platform than the host, `setup <alias>` MUST copy the brd-host
+of the package of the host, `/usr/bin/brd-host`, to `~/.local/bin/brd-host` there when the SHA-256 differs, and send
+none of its own binary. A host without the package MUST refuse with `agent_failed` before a copy. A binary that
+`--binary` names MUST go whatever its platform.
+
+#### Scenario: A Mac client and a Linux host with the package
+- **WHEN** `brd-host setup <alias>` runs on a Mac against a Linux host whose package has another build than
+  `~/.local/bin/brd-host`
+- **THEN** the probe reads the platform of the host (`uname -sm`), and the SHA-256 of `~/.local/bin/brd-host` and of
+  `/usr/bin/brd-host`
+- **AND** the host copies `/usr/bin/brd-host` to `~/.local/bin/brd-host` through `.new` and `mv -f`, and this
+  executable does not go
+- **AND** a host whose `~/.local/bin/brd-host` is that build already copies nothing
+  [@test] crates/host-client/src/setup_test.rs (`a_linux_host_takes_the_brd_host_of_its_package_for_a_binary_of_another_platform`, `the_probe_reads_the_platform_and_the_builds_of_the_host`)
+
+#### Scenario: A host of another platform without the package
+- **WHEN** the host is of another platform than this executable and has no `/usr/bin/brd-host`
+- **THEN** the setup refuses with `agent_failed` after the probe, and names `install.sh` and `--binary`
+  [@test] crates/host-client/src/setup_test.rs (`a_host_of_another_platform_without_a_package_is_refused_before_a_copy`)
+
+#### Scenario: A binary that --binary names
+- **WHEN** `--binary` names the binary
+- **THEN** it goes to the host as before, whatever its platform
+  [@test] crates/host-client/src/setup_test.rs (`a_linux_host_takes_the_brd_host_of_its_package_for_a_binary_of_another_platform`)
 
 ### Requirement: setup: Each ssh call of setup has a deadline
 
@@ -2807,23 +2837,69 @@ Each ssh call of `setup` MUST have 30 s, the copy 120 s (`ssh_failed`).
 
 ### Requirement: setup: The agent setup writes the identity, the allow list and the LaunchAgent
 
-`brd-host setup --agent` MUST make the identity of the agent when it has none, add the client to the allow list, write
-the LaunchAgent `com.jetbrains.brd-host` (`KeepAlive`, `AbandonProcessGroup`, `~/.local/bin/brd-host serve --port <port>`,
-then `--bind <address>` for a bind address), and bootstrap or restart it. It MUST print one JSON line
-`{"fingerprint", "port", "launchd": "bootstrapped" | "restarted" | "none"}`.
+`brd-host setup --agent` MUST make the identity of the agent when it has none, add the client to the allow list, and
+on macOS write the LaunchAgent `com.jetbrains.brd-host` (`KeepAlive`, `AbandonProcessGroup`, `~/.local/bin/brd-host
+serve --port <port>`, then `--bind <address>` for a bind address), and bootstrap or restart it. It MUST print one JSON
+line `{"fingerprint", "port", "launchd", "service", "warning"}`.
 
 #### Scenario: The setup of the agent
 - **WHEN** `brd-host setup --agent --client <fingerprint> --name <name>` runs on the host
 - **THEN** the agent has its identity, the allow list names the client, and the LaunchAgent `com.jetbrains.brd-host`
   is written and bootstrapped or restarted
-- **AND** it prints one JSON line of the fingerprint, the port and what launchd did
-  [@test] crates/host-agent/src/setup_test.rs (`the_agent_setup_writes_the_identity_the_allow_list_and_the_launch_agent`)
+- **AND** it prints one JSON line of the fingerprint, the port, what the manager did (`launchd`: `bootstrapped`,
+  `restarted` or `none`, under that key for the clients of earlier builds), the manager (`service`: `launchd`,
+  `systemd` or `none`), and `warning` only when it has one
+  [@test] crates/host-agent/src/setup_test.rs (`the_agent_setup_writes_the_identity_the_allow_list_and_the_launch_agent`, `a_setup_line_has_the_json_shape_of_the_spec`)
 
 #### Scenario: The setup of an agent with a bind address
 - **WHEN** the agent setup has a bind address, as the one of `setup --local` has the loopback address
 - **THEN** the LaunchAgent runs `serve --port <port> --bind <address>`
 - **AND** an upgrade reads the bind back, so the new binary finds the LaunchAgent of its setup the same
-  [@test] crates/host-agent/src/setup_test.rs (`the_plist_of_a_bind_runs_serve_on_that_address_only`)
+  [@test] crates/host-agent/src/service_test.rs (`the_plist_of_a_bind_runs_serve_on_that_address_only`)
+
+#### Scenario: A host without a service manager
+- **WHEN** the agent setup runs on a host without launchd or systemd
+- **THEN** it makes the identity and the allow list, starts no agent, and prints `"launchd": "none"` and
+  `"service": "none"`
+  [@test] crates/host-agent/src/setup_test.rs (`the_agent_setup_writes_the_identity_the_allow_list_and_the_launch_agent`)
+
+### Requirement: setup: On Linux the agent setup writes and starts a systemd user unit
+
+On a Linux that booted with systemd, `brd-host setup --agent` MUST turn on the linger of the user, write the user unit
+`~/.config/systemd/user/brd-host.service`, and reload, enable and restart it through `systemctl --user`. Its line MUST
+name `systemd`, and `restarted` for a unit that was active, else `bootstrapped`. A linger that does not turn on MUST
+NOT stop the setup, and its line MUST get a warning. A failed `systemctl` MUST refuse with `launchd_failed`.
+
+#### Scenario: The setup of an agent under systemd
+- **WHEN** `brd-host setup --agent` runs on a Linux with systemd
+- **THEN** `loginctl enable-linger` runs when `loginctl show-user` does not say `yes`, so the agent runs after the last
+  logout
+- **AND** the unit is written, and `systemctl --user` runs `daemon-reload`, `enable` and `restart` of it, with
+  `XDG_RUNTIME_DIR=/run/user/<uid>` when the session has none
+- **AND** the line names `bootstrapped` and `systemd`, and a setup again of an active unit answers `restarted`
+  [@test] crates/host-agent/src/setup_test.rs (`the_agent_setup_under_systemd_turns_the_linger_on_writes_the_unit_and_starts_it`)
+
+#### Scenario: The unit of the agent
+- **WHEN** the agent setup writes the unit
+- **THEN** its `ExecStart` is `~/.local/bin/brd-host serve --port <port>`, then `--bind <address>` for a bind address,
+  with the `PATH` of the agent
+- **AND** `Restart=always` starts it again 1 s after each exit with no limit of the restarts, `KillMode=process` keeps
+  the runs of a restart, and the output goes to the end of `~/.local/state/brd-host/brd-host.log`
+- **AND** an upgrade reads the binary, the port and the bind back, so the new binary finds the unit of its setup the
+  same
+  [@test] crates/host-agent/src/service_test.rs (`the_unit_runs_serve_on_the_port_again_after_each_exit_and_keeps_the_runs_of_a_restart`, `the_unit_quotes_a_path_with_a_space_and_escapes_the_specifiers_and_the_variables`, `a_unit_of_another_shape_has_no_values_and_a_file_names_its_manager`)
+
+#### Scenario: A linger that does not turn on, and a failed systemctl
+- **WHEN** `loginctl enable-linger` fails
+- **THEN** the setup goes on, and its line has a warning with `sudo loginctl enable-linger <user>`, which `brd-host
+  setup` says on stderr
+- **AND** a `systemctl` call that fails refuses with `launchd_failed`
+  [@test] crates/host-agent/src/setup_test.rs (`a_linger_that_does_not_turn_on_is_a_warning_and_a_failed_systemctl_refuses`)
+
+#### Scenario: A local setup on Linux
+- **WHEN** `brd-host setup --local` runs on a Linux with systemd
+- **THEN** the unit runs the copy of the local host with `--bind 127.0.0.1`
+  [@test] crates/bd-host/tests/cli.rs (`setup_local_makes_this_machine_its_own_host_on_the_loopback_and_a_run_goes_there`)
 
 ### Requirement: setup: The agent setup refuses a bad name and a failed launchctl
 
@@ -2841,13 +2917,15 @@ A client name with a control character MUST refuse with `bad_request`, and a fai
 
 ### Requirement: setup: The agent setup puts the binary in place by a rename
 
-On macOS, when `~/.local/bin/brd-host` is missing, the agent setup MUST first copy this executable there by a rename.
-So launchd never runs a file that cargo writes again, that a shrink of a slot deletes, or that is in the bundle of the
-app. A file that is there stays.
+When no file is at `~/.local/bin/brd-host`, or only a link, such as the link of `brd install` to the app or to the
+package, the agent setup MUST first copy this executable there by a rename. So the service never runs a file that
+cargo writes again, that a shrink of a slot deletes, or that is in the bundle of the app or in a package. A file that is
+there stays.
 
 #### Scenario: No binary at the path of the LaunchAgent
-- **WHEN** the agent setup runs on macOS and `~/.local/bin/brd-host` is missing
+- **WHEN** the agent setup runs and `~/.local/bin/brd-host` is missing, or a link
 - **THEN** it first copies this executable there by a rename
+  [@test] crates/host-agent/src/setup_test.rs (`the_agent_setup_writes_the_identity_the_allow_list_and_the_launch_agent`, `a_link_at_the_path_of_the_service_gives_way_to_a_copy`)
 
 #### Scenario: A binary at the path of the LaunchAgent
 - **WHEN** `~/.local/bin/brd-host` is there
@@ -2911,17 +2989,19 @@ brd-host upgrade <alias> [--binary <path>] [--force]
 
 ### Requirement: upgrade: upgrade sends this executable over the link
 
-`upgrade` MUST send its own executable, or `--binary`, over the link to an agent on macOS with the feature `upgrade`.
-It MUST refuse a binary of another platform than the hello names before it sends it (the Mach-O header), and send
-nothing when the agent runs that build already, unless `--force`.
+`upgrade` MUST send its own executable, or `--binary`, over the link to an agent with the feature `upgrade` on macOS,
+or on Linux with the feature `systemd`. It MUST refuse a binary of another platform than the hello names before it
+sends it (the Mach-O or ELF header; a universal Mach-O binary is of macOS only), and send nothing when the agent runs
+that build already, unless `--force`.
 
 #### Scenario: An upgrade of an agent of another build
-- **WHEN** `brd-host upgrade <alias>` runs against an agent on macOS with the feature `upgrade` and another build
+- **WHEN** `brd-host upgrade <alias>` runs against an agent with the feature `upgrade` and another build, on macOS or
+  on Linux with the feature `systemd`
 - **THEN** it sends its own executable, or `--binary`, over the link
-  [@test] crates/host-client/src/upgrade_test.rs (`upgrade_sends_this_executable_once_and_refuses_another_platform`)
+  [@test] crates/host-client/src/upgrade_test.rs (`upgrade_sends_this_executable_once_and_refuses_another_platform`, `a_linux_host_without_systemd_is_refused_and_one_without_the_package_takes_a_linux_binary`)
 
 #### Scenario: A binary of another platform
-- **WHEN** the Mach-O header of the binary names another platform than the hello
+- **WHEN** the Mach-O or ELF header of the binary names another platform than the hello
 - **THEN** `upgrade` refuses before it sends it
   [@test] crates/host-client/src/upgrade_test.rs (`upgrade_sends_this_executable_once_and_refuses_another_platform`)
 
@@ -2929,6 +3009,30 @@ nothing when the agent runs that build already, unless `--force`.
 - **WHEN** the agent runs that build already
 - **THEN** `upgrade` sends nothing, unless `--force`
   [@test] crates/host-client/src/upgrade_test.rs (`upgrade_sends_this_executable_once_and_refuses_another_platform`)
+
+### Requirement: upgrade: A host of another platform takes the brd-host of its package
+
+Without `--binary`, when this executable is of another platform than the hello names and the agent has the feature
+`package_upgrade`, `upgrade` MUST send `Request::UpgradeFromPackage` instead of the binary. The agent MUST install a
+copy of `/usr/bin/brd-host` of its host through the checks, the previous binary and the watchdog of an upgrade, and
+refuse with `upgrade_failed` without the package. The package of the build that runs MUST change nothing without
+`--force`.
+
+#### Scenario: A Mac client and a Linux host with the package
+- **WHEN** `brd-host upgrade <alias>` runs on a Mac against a Linux agent with `package_upgrade`
+- **THEN** the agent takes the brd-host of its package, and the upgrade ends at the hello of that build
+- **AND** a package of the build that runs is current: the answer names that build twice, and the agent stays
+- **AND** a binary that `--binary` names of another platform refuses, and never falls back to the package
+  [@test] crates/host-client/src/upgrade_test.rs (`a_linux_host_takes_the_brd_host_of_its_package_for_this_executable_of_another_platform`)
+  [@test] crates/host-agent/tests/serve/upgrade.rs (`an_upgrade_from_the_package_keeps_the_build_that_runs_and_installs_the_package_with_force`)
+
+#### Scenario: The checks of the package
+- **WHEN** the agent takes the brd-host of its package
+- **THEN** the binary goes through the checks of an upgrade, the current binary stays as `<binary>.previous`, and the
+  package stays as it is
+- **AND** a host without the package refuses with `upgrade_failed`
+  [@test] crates/host-agent/src/upgrade_test.rs (`the_binary_of_the_package_goes_through_the_checks_of_an_upgrade`)
+  [@test] crates/host-agent/tests/serve/upgrade.rs (`an_upgrade_from_the_package_keeps_the_build_that_runs_and_installs_the_package_with_force`)
 
 ### Requirement: upgrade: A signal ends upgrade at once, and the host keeps a binary that came whole
 
@@ -2940,13 +3044,21 @@ SIGHUP ends this process; the host goes on with an upgrade whose binary came who
 - **THEN** it ends at once with 130 and says that the host goes on with an upgrade whose binary came whole
   [@test] crates/bd-host/tests/cli.rs (`sigterm_ends_a_trim_or_an_upgrade_at_once_and_says_what_goes_on_on_the_host`)
 
-### Requirement: upgrade: A host that is not macOS refuses the upgrade
+### Requirement: upgrade: A host without launchd or systemd refuses the upgrade
 
-An `upgrade` of a host that is not macOS MUST refuse with `agent_failed`.
+An `upgrade` of a host that is neither macOS nor an agent with the feature `systemd` MUST refuse with `agent_failed`
+before any binary goes. An agent on a host without a service manager MUST refuse an upgrade request with
+`upgrade_failed`.
 
-#### Scenario: An upgrade of a Linux host
-- **WHEN** `brd-host upgrade <alias>` runs against a host that is not macOS
-- **THEN** it refuses with `agent_failed`
+#### Scenario: An upgrade of a Linux host without systemd
+- **WHEN** `brd-host upgrade <alias>` runs against an agent on Linux without the feature `systemd`
+- **THEN** it refuses with `agent_failed`, and no request goes
+  [@test] crates/host-client/src/upgrade_test.rs (`a_linux_host_without_systemd_is_refused_and_one_without_the_package_takes_a_linux_binary`)
+
+#### Scenario: An agent without a service manager
+- **WHEN** an agent that no service manager runs gets an upgrade request
+- **THEN** it refuses with `upgrade_failed`
+  [@test] crates/host-agent/src/upgrade_test.rs (`the_binary_of_the_launch_agent_is_the_program_of_its_plist`)
 
 ### Requirement: upgrade: An agent runs upgrade only after the user agrees
 
@@ -2960,7 +3072,7 @@ An agent MUST run `upgrade` only after the user agrees.
 
 The agent MUST check the size and the SHA-256 of the binary (`bad_binary`), run `<staged> version --json` within 10 s
 and refuse another schema or a binary without the feature `upgrade` (`bad_binary`), refuse a lower version without
-`force` (`downgrade`), and refuse another LaunchAgent than the one on the host (`plist_changed`).
+`force` (`downgrade`), and refuse another LaunchAgent or systemd unit than the one on the host (`plist_changed`).
 
 #### Scenario: A binary that fails a check
 - **WHEN** the binary of an upgrade has another size or SHA-256, or its `version --json` does not answer within 10 s
@@ -2969,21 +3081,24 @@ and refuse another schema or a binary without the feature `upgrade` (`bad_binary
   [@test] crates/host-agent/src/upgrade_test.rs (`the_agent_checks_the_binary_keeps_the_previous_one_and_swaps_by_rename`)
 
 #### Scenario: A lower version or another LaunchAgent
-- **WHEN** the binary has a lower version and the request has no `force`, or it would write another LaunchAgent
+- **WHEN** the binary has a lower version and the request has no `force`, or it would write another LaunchAgent or
+  systemd unit
 - **THEN** the agent refuses with `downgrade`, or with `plist_changed`
-  [@test] crates/host-agent/src/upgrade_test.rs (`the_agent_checks_the_binary_keeps_the_previous_one_and_swaps_by_rename`)
+- **AND** the new binary reads the definition with `check --plist <file>`, a plist or a unit (`.service`), as the flag
+  keeps its name for the binaries of earlier builds
+  [@test] crates/host-agent/src/upgrade_test.rs (`the_agent_checks_the_binary_keeps_the_previous_one_and_swaps_by_rename`, `a_build_finds_the_systemd_unit_of_its_setup_the_same`, `an_upgrade_under_systemd_checks_the_unit_and_its_watchdog_restarts_the_unit`)
 
 ### Requirement: upgrade: The agent keeps the previous binary and swaps by a rename
 
 After the checks the agent MUST keep the binary as `~/.local/bin/brd-host.previous`, put the new one at
-`~/.local/bin/brd-host` by a rename, answer, wait up to 20 s for its other requests, and exit. launchd starts the new
-binary.
+`~/.local/bin/brd-host` by a rename, answer, wait up to 20 s for its other requests, and exit. launchd (`KeepAlive`) or
+systemd (`Restart=always`) starts the new binary.
 
 #### Scenario: A binary that passes the checks
 - **WHEN** the binary passes the checks
 - **THEN** the agent keeps the binary as `~/.local/bin/brd-host.previous` and puts the new one at
   `~/.local/bin/brd-host` by a rename
-- **AND** it answers, waits up to 20 s for its other requests, and exits, and launchd starts the new binary
+- **AND** it answers, waits up to 20 s for its other requests, and exits, and launchd or systemd starts the new binary
   [@test] crates/host-agent/src/upgrade_test.rs (`the_agent_checks_the_binary_keeps_the_previous_one_and_swaps_by_rename`)
   [@test] crates/host-agent/tests/serve/upgrade.rs (`an_upgrade_swaps_the_binary_and_ends_serve_and_a_run_and_the_watchdog_see_the_next_serve`)
 
@@ -2995,13 +3110,14 @@ binary.
 ### Requirement: upgrade: A watchdog brings back the previous binary
 
 A watchdog MUST wait for the new binary to listen, for the drain plus 60 s. Else it MUST rename the previous binary
-back, restart the LaunchAgent, and write `~/.cache/brd-host/upgrade.json` with the outcome.
+back, restart the LaunchAgent (`launchctl kickstart -k`) or the systemd unit (`systemctl --user restart
+brd-host.service`), and write `~/.cache/brd-host/upgrade.json` with the outcome.
 
 #### Scenario: A new binary that does not listen
 - **WHEN** the new binary does not listen within the drain plus 60 s
-- **THEN** the watchdog renames the previous binary back and restarts the LaunchAgent
+- **THEN** the watchdog renames the previous binary back and restarts the LaunchAgent or the systemd unit
 - **AND** it writes `~/.cache/brd-host/upgrade.json` with the outcome
-  [@test] crates/host-agent/src/upgrade_test.rs (`the_watchdog_brings_back_the_previous_binary_when_the_new_one_does_not_listen`)
+  [@test] crates/host-agent/src/upgrade_test.rs (`the_watchdog_brings_back_the_previous_binary_when_the_new_one_does_not_listen`, `an_upgrade_under_systemd_checks_the_unit_and_its_watchdog_restarts_the_unit`)
 
 #### Scenario: A new binary that listens
 - **WHEN** the new binary listens in time
@@ -4592,12 +4708,12 @@ Each code MUST be one variant of the refusal type of `host-link`, with its name 
 | `apply_failed` | 255 | The changes do not apply to the working tree, or they did not come because the fetch failed. |
 | `bad_binary` | 255 | The binary of an upgrade has another size or SHA-256, or `version --json` does not answer as an agent of this schema with `upgrade`. |
 | `downgrade` | 255 | The binary of an upgrade has a lower version, and the request has no `force`. |
-| `plist_changed` | 255 | The new binary would write another LaunchAgent than the one on the host: `brd-host setup` installs it. |
-| `upgrade_failed` | 255 | The agent cannot stage, keep or swap its binary, or start the watchdog, or another upgrade runs. |
+| `plist_changed` | 255 | The new binary would write another LaunchAgent or systemd unit than the one on the host: `brd-host setup` installs it. |
+| `upgrade_failed` | 255 | The agent cannot stage, keep or swap its binary, or start the watchdog, another upgrade runs, the host has no service manager, or the package of the host has no brd-host. |
 | `rolled_back` | 255 | The new agent did not listen in time, and the previous binary answers. |
-| `agent_failed` | 255 | The binary for a host cannot be read or is of another platform, the host is not macOS for `upgrade`, or `setup --agent` on the host failed. |
+| `agent_failed` | 255 | The binary for a host cannot be read or is of another platform, the host has neither launchd nor systemd for `upgrade`, a host of another platform has no package for `setup`, or `setup --agent` on the host failed. |
 | `ssh_failed` | 255 | An ssh call of `setup <alias>` failed or ran past its deadline. |
-| `launchd_failed` | 255 | A `launchctl` call of `setup` failed. |
+| `launchd_failed` | 255 | A `launchctl` or `systemctl` call of `setup` failed, or the agent that it started does not listen. |
 | `skill_edited` | 255 | `skill install` found a copy with local edits, without `--force`. |
 
 #### Scenario: The exit after the start

@@ -1,19 +1,23 @@
 //! Sends a new binary to the agent of a host over the link, without ssh, so a background session can do it
 //! (openspec/specs/cli/host/spec.md, "upgrade"):
 //!
-//! 1. The hello names the platform, the features and the build of the agent. A host that is not macOS, or an agent
-//!    without `feature::UPGRADE`, refuses with `agent_failed`.
+//! 1. The hello names the platform, the features and the build of the agent. A host that is neither macOS nor an agent
+//!    with `feature::SYSTEMD`, or an agent without `feature::UPGRADE`, refuses with `agent_failed`.
 //! 2. The binary is `--binary`, or this executable. It must be of the platform of the host (its Mach-O or ELF header),
-//!    and the build that the agent runs already is current and does not go, unless `force`.
-//! 3. `Request::Upgrade` carries the binary.
+//!    and the build that the agent runs already is current and does not go, unless `force`. Without `--binary` an
+//!    agent with `feature::PACKAGE_UPGRADE` takes the brd-host of the package of its host instead of this executable
+//!    of another platform.
+//! 3. `Request::Upgrade` carries the binary; `Request::UpgradeFromPackage` names the package.
 //! 4. The client connects again until the hello names the new build, up to the drain of the old agent, the wait of the
-//!    watchdog and 30 s for launchd. A hello of the previous build at the end means that the watchdog restored it
+//!    watchdog and 30 s for the service manager. A hello of the previous build at the end means that the watchdog
+//!    restored it
 
 use crate::config::check_alias;
-use crate::host::AgentInfo;
+use crate::host::{AgentInfo, Host};
 use crate::setup::sha256_hex;
 use crate::{Client, short};
-use host_link::proto::{Reply, Request, feature};
+use host_link::channel::Channel;
+use host_link::proto::{PACKAGE_BINARY, Reply, Request, feature};
 use host_link::refusal::{Code, Refusal};
 use std::path::Path;
 use std::time::Duration;
@@ -30,6 +34,9 @@ pub struct UpgradeRequest<'a> {
   pub alias: &'a str,
   /// The binary for the host: `--binary`, or this executable
   pub binary: &'a Path,
+  /// `--binary` named the binary: a binary of another platform than the host then refuses, and the brd-host of the
+  /// package of the host never takes its place
+  pub named: bool,
   /// Send the build that the agent runs already too, and let the agent take a binary of a lower version
   pub force: bool,
 }
@@ -41,6 +48,8 @@ pub enum UpgradeWay {
   Current,
   /// `Request::Upgrade` over the link
   Request,
+  /// `Request::UpgradeFromPackage`: the agent took the brd-host of the package of its host
+  Package,
 }
 
 /// What `upgrade` did
@@ -59,6 +68,7 @@ pub struct Upgraded {
 struct Installed {
   previous_sha256: String,
   sha256: String,
+  version: String,
 }
 
 impl Client<'_> {
@@ -68,17 +78,24 @@ impl Client<'_> {
     let mut host = self.host(alias)?;
     let (channel, info) = host.connect().await?;
     channel.close().await;
-    if info.os != "macos" {
+    let has = |name: &str| info.features.iter().any(|known| known == name);
+    if info.os != "macos" && !has(feature::SYSTEMD) {
       return Err(Refusal::new(
         Code::AgentFailed,
         format!(
-          "the agent on {alias} runs on {}, and only launchd on macOS starts an upgraded agent: `brd-host setup {alias}` installs a new one",
-          info.os
+          "the agent on {alias} runs on {} without the feature {}, and only launchd on macOS or systemd on Linux starts an upgraded agent: `brd-host setup {alias}` installs a new one",
+          info.os,
+          feature::SYSTEMD
         ),
       ));
     }
     let binary = std::fs::read(request.binary).map_err(|error| Refusal::new(Code::AgentFailed, format!("cannot read the binary {}: {error}", request.binary.display())))?;
-    check_platform(&binary, request.binary, &info)?;
+    if let Err(refusal) = check_platform(&binary, request.binary, &info) {
+      if request.named || !has(feature::PACKAGE_UPGRADE) || !has(feature::UPGRADE) {
+        return Err(refusal);
+      }
+      return self.upgrade_from_package(alias, info, request.force).await;
+    }
     let sha256 = sha256_hex(&binary);
     if !request.force && info.build.as_deref() == Some(sha256.as_str()) {
       return Ok(Upgraded {
@@ -110,18 +127,45 @@ impl Client<'_> {
       Err(error) => Err(error),
     };
     sent.map_err(|error| host.link_refusal(&error))?;
+    let installed = self.installed(&host, channel).await?;
+    self.wait_for_new(alias, &info.os, installed, UpgradeWay::Request).await
+  }
+
+  /// Asks the agent of `info` to take the brd-host of the package of its host. The build that the agent runs already
+  /// stays, unless `force`
+  async fn upgrade_from_package(&self, alias: &str, info: AgentInfo, force: bool) -> Result<Upgraded, Refusal> {
+    (self.say)(&format!("brd-host: {alias} takes the brd-host of its package, {PACKAGE_BINARY}"));
+    let mut host = self.host(alias)?;
+    let (mut channel, _) = host.connect().await?;
+    channel.send(&Request::UpgradeFromPackage { force }).await.map_err(|error| host.link_refusal(&error))?;
+    let installed = self.installed(&host, channel).await?;
+    if installed.previous_sha256 == installed.sha256 {
+      return Ok(Upgraded {
+        way: UpgradeWay::Current,
+        previous_sha256: Some(installed.previous_sha256),
+        sha256: installed.sha256,
+        version: installed.version,
+        agent: info,
+      });
+    }
+    self.wait_for_new(alias, &info.os, installed, UpgradeWay::Package).await
+  }
+
+  /// The answer of an upgrade request on `channel`, which then closes: the fields of `Reply::Upgraded`, or the refusal
+  /// of the agent
+  async fn installed(&self, host: &Host, mut channel: Channel) -> Result<Installed, Refusal> {
     let installed = match host.recv(&mut channel, self.timing.read).await? {
-      Reply::Upgraded { previous_sha256, sha256, .. } => Installed { previous_sha256, sha256 },
+      Reply::Upgraded { previous_sha256, sha256, version } => Installed { previous_sha256, sha256, version },
       Reply::Refused { code, message } => return Err(host.agent_refusal(&code, &message)),
       reply => return Err(host.unexpected(&reply)),
     };
     channel.close().await;
-    self.wait_for_new(alias, installed).await
+    Ok(installed)
   }
 
   /// Connects again until the hello names the new build, up to the upgrade time. Refuses with `rolled_back` when the
-  /// previous build answers at the end
-  async fn wait_for_new(&self, alias: &str, installed: Installed) -> Result<Upgraded, Refusal> {
+  /// previous build answers at the end. `os` is the system of the host, which names the log of its agent
+  async fn wait_for_new(&self, alias: &str, os: &str, installed: Installed, way: UpgradeWay) -> Result<Upgraded, Refusal> {
     (self.say)(&format!(
       "brd-host: {alias} installed brd-host {}; waiting for the new agent to answer",
       short(&installed.sha256)
@@ -137,7 +181,7 @@ impl Client<'_> {
           channel.close().await;
           if info.build.as_deref() == Some(installed.sha256.as_str()) {
             return Ok(Upgraded {
-              way: UpgradeWay::Request,
+              way,
               previous_sha256: Some(installed.previous_sha256),
               sha256: installed.sha256,
               version: info.version.clone(),
@@ -156,7 +200,12 @@ impl Client<'_> {
       backoff = (backoff * 2).min(MAX_POLL.min(self.timing.max_backoff));
     }
     let waited = self.timing.upgrade.as_secs();
-    let log = format!("~/.cache/brd-host/upgrade.json on {alias} has the outcome of the watchdog, and ~/Library/Logs/brd-host.log its lines");
+    let agent_log = if os == "macos" {
+      "~/Library/Logs/brd-host.log"
+    } else {
+      "~/.local/state/brd-host/brd-host.log"
+    };
+    let log = format!("~/.cache/brd-host/upgrade.json on {alias} has the outcome of the watchdog, and {agent_log} its lines");
     Err(match answered {
       Some(Some(binary)) if binary == installed.previous_sha256 => Refusal::new(
         Code::RolledBack,
@@ -182,10 +231,25 @@ impl Client<'_> {
   }
 }
 
-/// Refuses a binary that is not of the platform of the host. A universal Mach-O binary runs on both architectures
+/// Whether `binary` is of another platform than `os` and `arch`, by its header. A binary of no known platform is not
+/// of another one, so the host says what it does with it
+pub(crate) fn is_foreign(binary: &[u8], os: &str, arch: &str) -> bool {
+  match binary_platform(binary) {
+    Platform::Universal => os != "macos",
+    Platform::Of(binary_os, binary_arch) => binary_os != os || binary_arch != arch,
+    Platform::Unknown => false,
+  }
+}
+
+/// Refuses a binary that is not of the platform of the host. A universal Mach-O binary runs on both architectures of
+/// macOS
 fn check_platform(binary: &[u8], path: &Path, host: &AgentInfo) -> Result<(), Refusal> {
   match binary_platform(binary) {
-    Platform::Universal => Ok(()),
+    Platform::Universal if host.os == "macos" => Ok(()),
+    Platform::Universal => Err(Refusal::new(
+      Code::AgentFailed,
+      format!("{} is a universal binary of macos, and the host runs {} {}", path.display(), host.os, host.arch),
+    )),
     Platform::Of(os, arch) if os == host.os && arch == host.arch => Ok(()),
     Platform::Of(os, arch) => Err(Refusal::new(
       Code::AgentFailed,

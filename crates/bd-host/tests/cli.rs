@@ -6,6 +6,7 @@
 #![expect(clippy::tests_outside_test_module, reason = "a Cargo integration test has no #[cfg(test)] module")]
 
 use host_agent::serve::{PROCESS_TEST_ENV, spawn_on_loopback};
+use host_agent::service::Manager;
 use host_agent::teardown::settle_runs;
 use host_link::allow::AllowList;
 use host_link::identity::Identity;
@@ -963,10 +964,11 @@ fn stats_summarizes_the_runs_that_ended_on_the_host() {
 }
 
 /// `setup --local` makes the temporary home its own host: the client is in the allow list of the agent of this home, the
-/// host file names the loopback address and the fingerprint of that agent, the `LaunchAgent` runs a copy of the binary
-/// outside the `PATH` and binds the loopback address on macOS, the link of the client stays, and a run then goes over
-/// the loopback. The fake launchctl starts nothing, so the agent that launchd would
-/// start is a `serve` on the loopback that the test starts first, on the port of the setup
+/// host file names the loopback address and the fingerprint of that agent, the service runs a copy of the binary
+/// outside the `PATH` and binds the loopback address (the `LaunchAgent` on macOS, the systemd unit on a Linux with
+/// systemd), the link of the client stays, and a run then goes over the loopback. The fake launchctl and systemctl start
+/// nothing, so the agent that the manager would start is a `serve` on the loopback that the test starts first, on the
+/// port of the setup
 #[test]
 fn setup_local_makes_this_machine_its_own_host_on_the_loopback_and_a_run_goes_there() {
   let world = World::new();
@@ -975,8 +977,16 @@ fn setup_local_makes_this_machine_its_own_host_on_the_loopback_and_a_run_goes_th
   let _agent = Agent { child };
   let port = listening.listening.port().to_string();
   let launchctl = world.home.path().join("launchctl");
-  fs::write(&launchctl, "#!/bin/sh\n[ \"$1\" != print ]\n").expect("the fake launchctl");
-  fs::set_permissions(&launchctl, std::os::unix::fs::PermissionsExt::from_mode(0o755)).expect("executable");
+  let systemctl = world.home.path().join("systemctl");
+  let loginctl = world.home.path().join("loginctl");
+  for (program, text) in [
+    (&launchctl, "#!/bin/sh\n[ \"$1\" != print ]\n"),
+    (&systemctl, "#!/bin/sh\n[ \"$2\" != is-active ]\n"),
+    (&loginctl, "#!/bin/sh\necho yes\n"),
+  ] {
+    fs::write(program, text).expect("a fake manager");
+    fs::set_permissions(program, std::os::unix::fs::PermissionsExt::from_mode(0o755)).expect("executable");
+  }
   // the client of this machine, which `brd install` links to the bundle of the app
   let client_link = world.home.path().join(".local/bin/brd-host");
   fs::create_dir_all(client_link.parent().expect("a parent")).expect("the bin directory");
@@ -993,6 +1003,10 @@ fn setup_local_makes_this_machine_its_own_host_on_the_loopback_and_a_run_goes_th
     "this Mac",
     "--launchctl",
     launchctl.to_str().expect("UTF-8"),
+    "--systemctl",
+    systemctl.to_str().expect("UTF-8"),
+    "--loginctl",
+    loginctl.to_str().expect("UTF-8"),
   ]);
   let (stdout, stderr) = (text(&ran.stdout), text(&ran.stderr));
   assert_eq!(ran.status.code(), Some(0), "{stdout}{stderr}\nserve: {}", world.serve_log());
@@ -1015,11 +1029,18 @@ fn setup_local_makes_this_machine_its_own_host_on_the_loopback_and_a_run_goes_th
   let allowed = AllowList::read(&world.home.path().join(".config/brd-host/agent/clients")).expect("the allow list");
   assert_eq!(allowed.name(&client), Some("this Mac"));
   let plist = fs::read_to_string(world.home.path().join("Library/LaunchAgents/com.jetbrains.brd-host.plist")).unwrap_or_default();
-  if cfg!(target_os = "macos") {
-    assert!(plist.contains(&format!("<string>{}</string>", binary.display())), "{plist}");
-    assert!(plist.contains("<string>--bind</string>\n    <string>127.0.0.1</string>"), "{plist}");
-  } else {
-    assert_eq!(plist, "", "no launchd");
+  let unit = fs::read_to_string(world.home.path().join(".config/systemd/user/brd-host.service")).unwrap_or_default();
+  match Manager::of_this_host() {
+    Some(Manager::Launchd) => {
+      assert!(plist.contains(&format!("<string>{}</string>", binary.display())), "{plist}");
+      assert!(plist.contains("<string>--bind</string>\n    <string>127.0.0.1</string>"), "{plist}");
+      assert!(stdout.contains("\nlaunchd: bootstrapped\n"), "{stdout}");
+    }
+    Some(Manager::Systemd) => {
+      assert!(unit.contains(&format!("\nExecStart={} serve --port {port} --bind 127.0.0.1\n", binary.display())), "{unit}");
+      assert!(stdout.contains("\nsystemd: bootstrapped\n"), "{stdout}");
+    }
+    None => assert_eq!((plist.as_str(), unit.as_str()), ("", ""), "no service manager"),
   }
 
   let ran = world.bd_host(&["run", ALIAS, "--", "/bin/sh", "-c", "echo here"]);
@@ -1040,12 +1061,15 @@ fn schema_and_version_answer_one_json_object() {
   assert_eq!(world.bd_host(&["run", ALIAS]).status.code(), Some(2), "a run without a command");
 }
 
-/// The features an agent of this build answers: the upgrade only on macOS, where launchd starts the new binary, and the
-/// disk report, the trim, the heavy turn and the estimate everywhere
+/// The features an agent of this build answers: the upgrade on macOS and Linux, where launchd or systemd starts the new
+/// binary, systemd and the upgrade from the package on Linux, and the disk report, the trim, the heavy turn and the
+/// estimate everywhere
 fn features_of_this_platform() -> Value {
   let everywhere = "disk trim heavy exclusive stats estimate measure_as group priority withdraw watch pin artifacts";
   let names = if cfg!(target_os = "macos") {
     format!("upgrade {everywhere}")
+  } else if cfg!(target_os = "linux") {
+    format!("upgrade {everywhere} systemd package_upgrade")
   } else {
     everywhere.to_owned()
   };

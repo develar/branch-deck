@@ -3,16 +3,15 @@ use std::path::PathBuf;
 use pretty_assertions::assert_eq;
 
 use super::*;
+use crate::service::launchd_service;
+#[cfg(target_os = "macos")]
+use crate::service::plist_text_with_label;
+#[cfg(target_os = "macos")]
+use host_link::proto::LEGACY_LAUNCHD_LABEL;
+use host_link::proto::{LAUNCHD_LABEL, SYSTEMD_UNIT};
+use serde_json::json;
 use std::path::Path;
 use std::time::{Duration, Instant};
-
-#[test]
-fn launchd_loads_restarts_or_reloads() {
-  assert_eq!(LaunchdStep::of(false, true), LaunchdStep::Bootstrap);
-  assert_eq!(LaunchdStep::of(false, false), LaunchdStep::Bootstrap);
-  assert_eq!(LaunchdStep::of(true, false), LaunchdStep::Kickstart);
-  assert_eq!(LaunchdStep::of(true, true), LaunchdStep::Reload);
-}
 
 #[test]
 fn the_agent_path_puts_the_tool_directories_first_once() {
@@ -23,82 +22,27 @@ fn the_agent_path_puts_the_tool_directories_first_once() {
 }
 
 #[test]
-fn the_plist_runs_serve_on_the_port_and_escapes_its_strings() {
-  let plist = plist_text(
-    &PathBuf::from("/Users/a&b/.local/bin/brd-host"),
-    7742,
-    None,
-    Path::new("/Users/a&b/Library/Logs/brd-host.log"),
-    "/usr/bin",
-  );
-  assert!(plist.contains("<string>com.jetbrains.brd-host</string>"), "{plist}");
-  assert!(
-    plist.contains("<string>/Users/a&amp;b/.local/bin/brd-host</string>\n    <string>serve</string>\n    <string>--port</string>\n    <string>7742</string>"),
-    "{plist}"
-  );
-  assert!(plist.contains("<key>KeepAlive</key>\n  <true/>"), "{plist}");
-  assert!(plist.contains("<key>RunAtLoad</key>\n  <true/>"), "{plist}");
-  assert!(!plist.contains("a&b"), "{plist}");
-  let values = PlistValues::parse(&plist).expect("the values");
-  assert_eq!(
-    values,
-    PlistValues {
-      exe: PathBuf::from("/Users/a&b/.local/bin/brd-host"),
-      port: 7742,
-      bind: None,
-      log: PathBuf::from("/Users/a&b/Library/Logs/brd-host.log"),
-      path: "/usr/bin".to_owned(),
-    }
-  );
-  assert_eq!(values.text(), plist);
-  assert_eq!(PlistValues::parse("<plist><dict></dict></plist>"), None);
-  let other = plist.replace("<string>serve</string>", "<string>serve</string>\n    <string>--bind</string>");
-  assert_eq!(PlistValues::parse(&other), None, "another argument list");
-}
-
-#[test]
-fn the_plist_of_a_bind_runs_serve_on_that_address_only() {
-  let loopback = Some(IpAddr::V4(Ipv4Addr::LOCALHOST));
-  let plist = plist_text(
-    Path::new("/Users/me/.local/bin/brd-host"),
-    7742,
-    loopback,
-    Path::new("/Users/me/Library/Logs/brd-host.log"),
-    "/usr/bin",
-  );
-  assert!(
-    plist.contains("<string>--port</string>\n    <string>7742</string>\n    <string>--bind</string>\n    <string>127.0.0.1</string>\n  </array>"),
-    "{plist}"
-  );
-  let values = PlistValues::parse(&plist).expect("the values");
-  assert_eq!((values.port, values.bind), (7742, loopback));
-  assert_eq!(values.text(), plist, "an upgrade finds the plist of its setup the same");
-  let unparsed = plist.replace("<string>127.0.0.1</string>", "<string>the loopback</string>");
-  assert_eq!(PlistValues::parse(&unparsed), None, "no address after --bind");
-}
-
-#[cfg(target_os = "macos")]
-#[test]
-fn only_the_old_setup_plist_is_eligible_for_migration() {
-  let dir = tempfile::tempdir().expect("a temporary home");
-  let home = Home::new(dir.path().join("home"));
-  let legacy = plist_text_with_label(LEGACY_LAUNCHD_LABEL, &home.legacy_binary_file(), 7742, None, &home.legacy_launchd_log_file(), "/usr/bin");
-  assert!(legacy_launch_agent_matches(&home, &legacy));
-  assert!(!legacy_launch_agent_matches(&home, &legacy.replace("com.jetbrains.bd-host", "com.example.other")));
-  assert!(!legacy_launch_agent_matches(
-    &home,
-    &legacy.replace("<true/>\n  <key>KeepAlive", "<false/>\n  <key>KeepAlive")
-  ));
-}
-
-#[test]
 fn a_setup_line_has_the_json_shape_of_the_spec() {
   let line = SetupLine {
     fingerprint: "ab".to_owned(),
     port: 7741,
     launchd: "restarted",
+    service: "launchd",
+    warning: None,
   };
-  assert_eq!(serde_json::to_string(&line).expect("json"), r#"{"fingerprint":"ab","port":7741,"launchd":"restarted"}"#);
+  assert_eq!(
+    serde_json::to_string(&line).expect("json"),
+    r#"{"fingerprint":"ab","port":7741,"launchd":"restarted","service":"launchd"}"#
+  );
+  let warned = SetupLine {
+    service: "systemd",
+    warning: Some("no linger".to_owned()),
+    ..line
+  };
+  assert_eq!(
+    serde_json::to_string(&warned).expect("json"),
+    r#"{"fingerprint":"ab","port":7741,"launchd":"restarted","service":"systemd","warning":"no linger"}"#
+  );
 }
 
 #[test]
@@ -145,8 +89,16 @@ fn fake_launchctl_with_legacy_loaded(dir: &Path) -> (std::path::PathBuf, std::pa
   fake_launchctl_with_script(dir, &script)
 }
 
+/// The programs of the managers with `launchctl` as the fake one
+fn with_launchctl(launchctl: &Path) -> Programs {
+  Programs {
+    launchctl: launchctl.to_path_buf(),
+    ..Programs::default()
+  }
+}
+
 #[cfg(target_os = "macos")]
-fn migration_setup<'a>(exe: &'a Path, launchctl: &'a Path) -> Setup<'a> {
+fn migration_setup<'a>(exe: &'a Path, programs: &'a Programs) -> Setup<'a> {
   Setup {
     client: Identity::generate().expect("a client").fingerprint(),
     name: "laptop",
@@ -154,7 +106,8 @@ fn migration_setup<'a>(exe: &'a Path, launchctl: &'a Path) -> Setup<'a> {
     bind: None,
     exe,
     binary: None,
-    launchctl,
+    manager: Some(Manager::Launchd),
+    programs,
     path: "/usr/bin",
     listen_wait: Duration::ZERO,
   }
@@ -162,7 +115,14 @@ fn migration_setup<'a>(exe: &'a Path, launchctl: &'a Path) -> Setup<'a> {
 
 #[cfg(target_os = "macos")]
 fn legacy_plist(home: &Home) -> String {
-  plist_text_with_label(LEGACY_LAUNCHD_LABEL, &home.legacy_binary_file(), 7742, None, &home.legacy_launchd_log_file(), "/usr/bin")
+  let values = ServiceValues {
+    exe: home.legacy_binary_file(),
+    port: 7742,
+    bind: None,
+    log: home.legacy_launchd_log_file(),
+    path: "/usr/bin".to_owned(),
+  };
+  plist_text_with_label(LEGACY_LAUNCHD_LABEL, &values)
 }
 
 #[cfg(target_os = "macos")]
@@ -189,6 +149,7 @@ fn the_agent_setup_writes_the_identity_the_allow_list_and_the_launch_agent() {
   let dir = tempfile::tempdir().expect("a temporary directory");
   let home = Home::new(dir.path().join("home"));
   let (launchctl, calls) = fake_launchctl(dir.path());
+  let programs = with_launchctl(&launchctl);
   let client = Identity::generate().expect("a client").fingerprint();
   let exe = dir.path().join("brd-host");
   fs::write(&exe, "the build of the setup").expect("the executable");
@@ -199,34 +160,209 @@ fn the_agent_setup_writes_the_identity_the_allow_list_and_the_launch_agent() {
     bind: None,
     exe: &exe,
     binary: None,
-    launchctl: &launchctl,
+    manager: Some(Manager::Launchd),
+    programs: &programs,
     path: "/usr/bin",
     listen_wait: Duration::ZERO,
   };
   let mut out = Vec::new();
   setup_agent(&home, &setup, &mut out).expect("set up");
   let fingerprint = Identity::load(&home.identity_dir()).expect("the identity").fingerprint();
-  let launchd = if cfg!(target_os = "macos") { "bootstrapped" } else { "none" };
   assert_eq!(
     String::from_utf8(out).expect("UTF-8"),
-    format!("{{\"fingerprint\":\"{fingerprint}\",\"port\":7742,\"launchd\":\"{launchd}\"}}\n")
+    format!("{{\"fingerprint\":\"{fingerprint}\",\"port\":7742,\"launchd\":\"bootstrapped\",\"service\":\"launchd\"}}\n")
   );
   assert_eq!(AllowList::read(&home.allow_file()).expect("the allow list").name(&client), Some("laptop"));
-  if cfg!(target_os = "macos") {
-    let plist = read(&home.launch_agent_file());
-    assert_eq!(PlistValues::parse(&plist).map(|values| (values.exe, values.port)), Some((home.binary_file(), 7742)));
-    assert_eq!(read(&home.binary_file()), "the build of the setup", "launchd runs a copy, never the file of a build");
-    let (domain, service) = service(LAUNCHD_LABEL);
-    assert_eq!(read(&calls), format!("print {service}\nbootstrap {domain} {}\n", home.launch_agent_file().display()));
-    fs::write(&exe, "another build").expect("the executable");
-    setup_agent(&home, &setup, &mut Vec::new()).expect("set up again");
-    assert_eq!(read(&home.binary_file()), "the build of the setup", "the binary of an upgrade stays");
-  } else {
-    assert!(!home.launch_agent_file().exists());
-    assert_eq!(read(&calls), "");
-  }
+  let plist = read(&home.launch_agent_file());
+  assert_eq!(
+    ServiceValues::parse(Manager::Launchd, &plist).map(|values| (values.exe, values.port, values.log)),
+    Some((home.binary_file(), 7742, home.launchd_log_file()))
+  );
+  assert_eq!(read(&home.binary_file()), "the build of the setup", "launchd runs a copy, never the file of a build");
+  let (domain, service) = launchd_service(LAUNCHD_LABEL);
+  assert_eq!(read(&calls), format!("print {service}\nbootstrap {domain} {}\n", home.launch_agent_file().display()));
+  fs::write(&exe, "another build").expect("the executable");
+  setup_agent(&home, &setup, &mut Vec::new()).expect("set up again");
+  assert_eq!(read(&home.binary_file()), "the build of the setup", "the binary of an upgrade stays");
   let refused = setup_agent(&home, &Setup { name: "bad\nname", ..setup }, &mut Vec::new()).expect_err("a control character");
   assert_eq!(refused.code, Code::BadRequest);
+
+  // a host without a manager: the identity and the allow list, and no agent starts
+  let bare = Home::new(dir.path().join("bare"));
+  let mut out = Vec::new();
+  setup_agent(&bare, &Setup { manager: None, ..setup }, &mut out).expect("set up");
+  let fingerprint = Identity::load(&bare.identity_dir()).expect("the identity").fingerprint();
+  assert_eq!(
+    String::from_utf8(out).expect("UTF-8"),
+    format!("{{\"fingerprint\":\"{fingerprint}\",\"port\":7742,\"launchd\":\"none\",\"service\":\"none\"}}\n")
+  );
+  assert!(!bare.launch_agent_file().exists() && !bare.systemd_unit_file().exists() && !bare.binary_file().exists());
+}
+
+#[test]
+fn a_link_at_the_path_of_the_service_gives_way_to_a_copy() {
+  let dir = tempfile::tempdir().expect("a temporary directory");
+  let home = Home::new(dir.path().join("home"));
+  let package = dir.path().join("package-brd-host");
+  fs::write(&package, "the build of the package").expect("the package binary");
+  // `brd install` links the client of a host to its package
+  fs::create_dir_all(home.binary_file().parent().expect("a parent")).expect("the bin directory");
+  std::os::unix::fs::symlink(&package, home.binary_file()).expect("the link of brd install");
+  assert_eq!(agent_binary(&home, &package).expect("a copy"), home.binary_file());
+  let metadata = fs::symlink_metadata(home.binary_file()).expect("the binary");
+  assert!(!metadata.file_type().is_symlink(), "the service runs a file of its own, never the file of the package");
+  assert_eq!(read(&home.binary_file()), "the build of the package");
+}
+
+/// A temporary home with a fake systemctl and a fake loginctl, and the executable of a setup. systemctl appends its
+/// arguments and its `XDG_RUNTIME_DIR` to `systemctl-calls`, `is-active` answers whether `active` exists, and a call
+/// whose arguments hold the text of `fail` fails. loginctl appends its arguments to `loginctl-calls`, and
+/// `loginctl_script` answers
+struct Systemd {
+  dir: tempfile::TempDir,
+  home: Home,
+  exe: PathBuf,
+  programs: Programs,
+}
+
+impl Systemd {
+  fn new(loginctl_script: &str) -> Self {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let systemctl = dir.path().join("systemctl");
+    let systemctl_text = format!(
+      "#!/bin/sh\necho \"$* XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR\" >>'{calls}'\ncase \"$*\" in *\"$(cat '{fail}' 2>/dev/null || echo none-fails)\"*) echo 'Failed to connect to bus' >&2; exit 1;; esac\n[ \"$2\" != is-active ] || [ -e '{active}' ]\n",
+      calls = dir.path().join("systemctl-calls").display(),
+      fail = dir.path().join("fail").display(),
+      active = dir.path().join("active").display(),
+    );
+    let loginctl = dir.path().join("loginctl");
+    let exe = dir.path().join("brd-host");
+    fs::write(&exe, "the build of the setup").expect("the executable");
+    let systemd = Self {
+      home: Home::new(dir.path().join("home")),
+      exe,
+      programs: Programs {
+        launchctl: dir.path().join("no-launchctl"),
+        systemctl: systemctl.clone(),
+        loginctl,
+      },
+      dir,
+    };
+    fs::write(&systemctl, systemctl_text).expect("the fake");
+    fs::set_permissions(&systemctl, std::os::unix::fs::PermissionsExt::from_mode(0o755)).expect("executable");
+    systemd.answer_loginctl(loginctl_script);
+    systemd
+  }
+
+  /// The fake loginctl answers `script` from now on
+  fn answer_loginctl(&self, script: &str) {
+    let text = format!("#!/bin/sh\necho \"$*\" >>'{}'\n{script}\n", self.dir.path().join("loginctl-calls").display());
+    fs::write(&self.programs.loginctl, text).expect("the fake");
+    fs::set_permissions(&self.programs.loginctl, std::os::unix::fs::PermissionsExt::from_mode(0o755)).expect("executable");
+  }
+
+  /// The calls of `program` since the last look
+  fn calls(&self, program: &str) -> String {
+    let file = self.dir.path().join(format!("{program}-calls"));
+    let calls = read(&file);
+    let _ = fs_retry::remove_file(file);
+    calls
+  }
+
+  fn setup(&self) -> Setup<'_> {
+    Setup {
+      client: Identity::generate().expect("a client").fingerprint(),
+      name: "laptop",
+      port: 7742,
+      bind: None,
+      exe: &self.exe,
+      binary: None,
+      manager: Some(Manager::Systemd),
+      programs: &self.programs,
+      path: "/usr/bin",
+      listen_wait: Duration::ZERO,
+    }
+  }
+
+  /// The setup line of `setup --agent` of this home, or its refusal
+  fn set_up(&self) -> Result<serde_json::Value, Refusal> {
+    let mut out = Vec::new();
+    setup_agent(&self.home, &self.setup(), &mut out)?;
+    serde_json::from_slice(&out).map_err(|error| Refusal::new(Code::AgentError, format!("no setup line: {error}")))
+  }
+}
+
+/// The `XDG_RUNTIME_DIR` that a systemctl call gets: the one of this process, else the one of the user manager
+fn runtime_dir() -> String {
+  std::env::var("XDG_RUNTIME_DIR")
+    .ok()
+    .filter(|dir| !dir.is_empty())
+    .unwrap_or_else(|| format!("/run/user/{}", crate::sys::uid()))
+}
+
+#[test]
+fn the_agent_setup_under_systemd_turns_the_linger_on_writes_the_unit_and_starts_it() {
+  // the linger is off, and enable-linger turns it on
+  let systemd = Systemd::new("[ \"$1\" != show-user ] || echo no");
+  let home = &systemd.home;
+  let line = systemd.set_up().expect("set up");
+  assert_eq!(
+    (&line["launchd"], &line["service"], &line["warning"]),
+    (&json!("bootstrapped"), &json!("systemd"), &json!(null))
+  );
+  let uid = crate::sys::uid();
+  assert_eq!(
+    systemd.calls("loginctl"),
+    format!("show-user {uid} --property=Linger --value\n--no-ask-password enable-linger {uid}\n")
+  );
+  let unit = read(&home.systemd_unit_file());
+  assert_eq!(
+    ServiceValues::parse(Manager::Systemd, &unit).map(|values| (values.exe, values.port, values.log)),
+    Some((home.binary_file(), 7742, home.systemd_log_file()))
+  );
+  assert_eq!(read(&home.binary_file()), "the build of the setup", "systemd runs a copy, never the file of a build");
+  assert!(
+    home.systemd_log_file().parent().expect("a parent").is_dir(),
+    "systemd appends to the log in a directory that exists"
+  );
+  let runtime = runtime_dir();
+  assert_eq!(
+    systemd.calls("systemctl"),
+    format!(
+      "--user daemon-reload XDG_RUNTIME_DIR={runtime}\n--user enable {SYSTEMD_UNIT} XDG_RUNTIME_DIR={runtime}\n--user is-active --quiet {SYSTEMD_UNIT} XDG_RUNTIME_DIR={runtime}\n--user restart {SYSTEMD_UNIT} XDG_RUNTIME_DIR={runtime}\n"
+    )
+  );
+  assert!(!home.launch_agent_file().exists());
+
+  // a setup again of an active unit restarts it, and a linger that is on stays
+  fs::write(systemd.dir.path().join("active"), "").expect("an active unit");
+  systemd.answer_loginctl("echo yes");
+  assert_eq!(systemd.set_up().expect("set up again")["launchd"], json!("restarted"));
+  assert_eq!(systemd.calls("loginctl"), format!("show-user {uid} --property=Linger --value\n"));
+  assert!(systemd.calls("systemctl").ends_with(&format!("--user restart {SYSTEMD_UNIT} XDG_RUNTIME_DIR={runtime}\n")));
+}
+
+#[test]
+fn a_linger_that_does_not_turn_on_is_a_warning_and_a_failed_systemctl_refuses() {
+  let systemd = Systemd::new("[ \"$1\" = show-user ] && echo no && exit 0\necho 'Access denied' >&2\nexit 1");
+  let line = systemd.set_up().expect("the setup goes on");
+  assert_eq!(line["launchd"], json!("bootstrapped"));
+  let warning = line["warning"].as_str().expect("a warning");
+  assert!(warning.contains("Access denied"), "{warning}");
+  assert!(warning.contains("systemd stops the agent at the last logout"), "{warning}");
+  let user = std::env::var("USER").ok().filter(|user| !user.is_empty()).unwrap_or_else(|| crate::sys::uid().to_string());
+  assert!(warning.ends_with(&format!("run `sudo loginctl enable-linger {user}` on the host")), "{warning}");
+
+  fs::write(systemd.dir.path().join("fail"), "restart").expect("a restart that fails");
+  let refused = systemd.set_up().expect_err("a failed systemctl");
+  assert_eq!(refused.code, Code::LaunchdFailed);
+  assert!(
+    refused
+      .message
+      .starts_with(&format!("systemctl --user restart {SYSTEMD_UNIT} failed: Failed to connect to bus")),
+    "{}",
+    refused.message
+  );
 }
 
 #[test]
@@ -251,6 +387,7 @@ fn a_local_setup_runs_a_copy_of_its_own_outside_the_path_binds_the_loopback_addr
   assert_eq!(client_link(), exe);
 
   let (launchctl, _) = fake_launchctl(dir.path());
+  let programs = with_launchctl(&launchctl);
   let setup = Setup {
     client: Identity::generate().expect("a client").fingerprint(),
     name: "this Mac",
@@ -258,17 +395,14 @@ fn a_local_setup_runs_a_copy_of_its_own_outside_the_path_binds_the_loopback_addr
     bind: Some(IpAddr::V4(Ipv4Addr::LOCALHOST)),
     exe: &exe,
     binary: Some(&local),
-    launchctl: &launchctl,
+    manager: Some(Manager::Launchd),
+    programs: &programs,
     path: "/usr/bin",
     listen_wait: Duration::ZERO,
   };
   setup_agent(&home, &setup, &mut Vec::new()).expect("set up");
-  if cfg!(target_os = "macos") {
-    let values = PlistValues::parse(&read(&home.launch_agent_file())).expect("the plist");
-    assert_eq!((values.exe.as_path(), values.bind), (local.as_path(), setup.bind));
-  } else {
-    assert!(!home.launch_agent_file().exists());
-  }
+  let values = ServiceValues::parse(Manager::Launchd, &read(&home.launch_agent_file())).expect("the plist");
+  assert_eq!((values.exe.as_path(), values.bind), (local.as_path(), setup.bind));
   assert_eq!(client_link(), exe, "the client of this machine stays the link of brd install");
 }
 
@@ -280,12 +414,13 @@ fn setup_removes_the_legacy_launch_agent_before_starting_the_new_one() {
   let legacy_file = write_legacy_plist(&home, &legacy_plist(&home));
   let (launchctl, calls) = fake_launchctl_with_legacy_loaded(dir.path());
   let exe = migration_executable(dir.path());
-  let setup = migration_setup(&exe, &launchctl);
+  let programs = with_launchctl(&launchctl);
+  let setup = migration_setup(&exe, &programs);
 
   setup_agent(&home, &setup, &mut Vec::new()).expect("set up");
   assert!(!legacy_file.exists(), "the old plist is removed");
-  let (_, old_service) = service(LEGACY_LAUNCHD_LABEL);
-  let (domain, new_service) = service(LAUNCHD_LABEL);
+  let (_, old_service) = launchd_service(LEGACY_LAUNCHD_LABEL);
+  let (domain, new_service) = launchd_service(LAUNCHD_LABEL);
   assert_eq!(
     read(&calls),
     format!(
@@ -304,7 +439,8 @@ fn setup_refuses_to_remove_an_unrecognized_legacy_launch_agent() {
   let legacy_file = write_legacy_plist(&home, &legacy);
   let (launchctl, calls) = fake_launchctl(dir.path());
   let exe = migration_executable(dir.path());
-  let setup = migration_setup(&exe, &launchctl);
+  let programs = with_launchctl(&launchctl);
+  let setup = migration_setup(&exe, &programs);
 
   let refused = setup_agent(&home, &setup, &mut Vec::new()).expect_err("an unrecognized plist");
   assert_eq!(refused.code, Code::LaunchdFailed);

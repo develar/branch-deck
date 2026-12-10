@@ -1,8 +1,10 @@
 //! Makes a host ready for runs over ssh, while the person is at the terminal (openspec/specs/cli/host/spec.md, "setup"):
 //!
-//! 1. Copies the binary, `--binary` or this executable, to `~/.local/bin/brd-host` on the host when the host has another
-//!    build there (the SHA-256 differs).
-//! 2. Runs `brd-host setup --agent` there: the agent identity, this client in the allow list, and the `LaunchAgent`.
+//! 1. Copies the binary, `--binary` or this executable, to `~/.local/bin/brd-host` on the host when the host has no file
+//!    of that build there (the SHA-256 differs, or a link is there). For a host of another platform than this
+//!    executable, without `--binary`, the copy is of the brd-host of the package of the host, `PACKAGE_BINARY`.
+//! 2. Runs `brd-host setup --agent` there: the agent identity, this client in the allow list, and the service of the
+//!    agent: the `LaunchAgent` of launchd on macOS, the user unit of systemd on Linux.
 //! 3. Reads the host name of the alias from `ssh -G`, and resolves it.
 //! 4. Writes the host file with the fingerprint of the agent, then checks the hello over the link.
 //!
@@ -15,9 +17,11 @@
 use crate::config::{HostFile, check_alias};
 use crate::host::{AgentInfo, resolve};
 use crate::process::{Call, Ran};
+use crate::upgrade::is_foreign;
 use crate::{Client, shell_quote};
 use host_link::digest::Sha256;
 use host_link::identity::Fingerprint;
+use host_link::proto::PACKAGE_BINARY;
 use host_link::refusal::{Code, Refusal};
 use serde::Deserialize;
 use std::net::{Ipv4Addr, SocketAddr};
@@ -71,6 +75,9 @@ pub struct SetupRequest<'a> {
   pub alias: &'a str,
   /// The local binary for the host: `--binary`, or this executable
   pub binary: &'a Path,
+  /// `--binary` named the binary: it goes to the host whatever its platform, and the package of the host never takes
+  /// its place
+  pub named: bool,
   pub port: u16,
   /// The main repository on the host, for the host file
   pub repo: &'a str,
@@ -100,18 +107,78 @@ pub struct LocalAgent {
 pub struct Prepared {
   /// Whether the binary went to the host
   pub copied: bool,
-  /// What `brd-host setup --agent` did with launchd: `bootstrapped`, `restarted`, or `none` on Linux
+  /// Whether the binary of the host is a copy of the brd-host of its package
+  pub from_package: bool,
+  /// What `brd-host setup --agent` did with the service manager: `bootstrapped`, `restarted`, or `none` on a host
+  /// without one
   pub launchd: String,
+  /// The service manager of the host: `launchd`, `systemd`, or `none`
+  pub service: String,
+  /// The warning of the agent setup for the person, such as a linger of systemd that it could not turn on
+  pub warning: Option<String>,
   pub agent: AgentInfo,
   pub host_file: PathBuf,
 }
 
-/// The line that `brd-host setup --agent` prints
+/// The line that `brd-host setup --agent` prints. An agent of an earlier build names no service and no warning
 #[derive(Deserialize)]
 struct AgentSetup {
   fingerprint: Fingerprint,
   port: u16,
   launchd: String,
+  #[serde(default)]
+  service: Option<String>,
+  #[serde(default)]
+  warning: Option<String>,
+}
+
+/// What the probe of `setup` read on the host: its platform, in the names of `std::env::consts`, and the SHA-256 of
+/// `~/.local/bin/brd-host`, a file and not a link, and of the brd-host of its package; an empty one for a missing file
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct Probe {
+  pub(crate) os: Option<&'static str>,
+  pub(crate) arch: Option<&'static str>,
+  pub(crate) agent: String,
+  pub(crate) package: String,
+}
+
+impl Probe {
+  /// The command of the probe, for `sh` on the host
+  fn command() -> String {
+    let sha256 = |path: &str| format!("$( (shasum -a 256 {path} || sha256sum {path}) 2>/dev/null)");
+    let script = format!(
+      "echo uname $(uname -sm); [ -L {AGENT_PATH} ] || echo agent {}; echo package {}",
+      sha256(AGENT_PATH),
+      sha256(PACKAGE_BINARY)
+    );
+    format!("sh -c {}", shell_quote(&script))
+  }
+
+  /// The probe of the lines `uname <system> <machine>`, `agent <sha256> <path>` and `package <sha256> <path>`
+  pub(crate) fn parse(text: &str) -> Self {
+    let mut probe = Self::default();
+    for line in text.lines() {
+      let mut words = line.split_whitespace();
+      match (words.next(), words.next(), words.next()) {
+        (Some("uname"), system, machine) => {
+          probe.os = system.and_then(|system| match system {
+            "Darwin" => Some("macos"),
+            "Linux" => Some("linux"),
+            _ => None,
+          });
+          probe.arch = machine.and_then(|machine| match machine {
+            "arm64" | "aarch64" => Some("aarch64"),
+            "x86_64" | "amd64" => Some("x86_64"),
+            _ => None,
+          });
+        }
+        (Some("agent"), Some(sha256), _) => sha256.clone_into(&mut probe.agent),
+        (Some("package"), Some(sha256), _) => sha256.clone_into(&mut probe.package),
+        _ => {}
+      }
+    }
+    probe
+  }
 }
 
 impl Client<'_> {
@@ -121,21 +188,45 @@ impl Client<'_> {
     let identity = self.config.identity()?;
     let binary = std::fs::read(request.binary).map_err(|error| Refusal::new(Code::AgentFailed, format!("cannot read the binary {}: {error}", request.binary.display())))?;
 
-    let probe = self.ssh(
-      alias,
-      &format!("shasum -a 256 {AGENT_PATH} 2>/dev/null || sha256sum {AGENT_PATH} 2>/dev/null || true"),
-      Vec::new(),
-      SSH_DEADLINE,
-    );
-    if !probe.ok() {
-      return Err(ssh_refusal(alias, "cannot read the SHA-256 of the binary", &probe));
+    let probed = self.ssh(alias, &Probe::command(), Vec::new(), SSH_DEADLINE);
+    if !probed.ok() {
+      return Err(ssh_refusal(alias, "cannot read the SHA-256 of the binary", &probed));
     }
-    let probed = probe.stdout_text();
-    let host_sum = probed.split_whitespace().next().unwrap_or_default();
-    let copied = host_sum != sha256_hex(&binary);
-    if copied {
+    let probe = Probe::parse(&probed.stdout_text());
+    let staged = format!("{AGENT_PATH}.new");
+    let from_package = match (probe.os, probe.arch) {
+      (Some(os), Some(arch)) if !request.named && is_foreign(&binary, os, arch) => {
+        if probe.package.is_empty() {
+          return Err(Refusal::new(
+            Code::AgentFailed,
+            format!(
+              "{alias} runs {os} {arch}, and {} is a binary of another platform; install Branch Deck on {alias} with its install.sh, whose package puts brd-host at {PACKAGE_BINARY}, or name a binary of {os} {arch} with --binary",
+              request.binary.display()
+            ),
+          ));
+        }
+        true
+      }
+      _ => false,
+    };
+    let copied = if from_package {
+      probe.agent != probe.package
+    } else {
+      probe.agent != sha256_hex(&binary)
+    };
+    if copied && from_package {
+      (self.say)(&format!("brd-host: copying {alias}:{PACKAGE_BINARY} of its package to ~/{AGENT_PATH}"));
+      let copy = self.ssh(
+        alias,
+        &format!("mkdir -p .local/bin && cp {PACKAGE_BINARY} {staged} && chmod 755 {staged} && mv -f {staged} {AGENT_PATH}"),
+        Vec::new(),
+        SSH_DEADLINE,
+      );
+      if !copy.ok() {
+        return Err(ssh_refusal(alias, "cannot copy the binary of the package", &copy));
+      }
+    } else if copied {
       (self.say)(&format!("brd-host: copying brd-host ({}) to {alias}:~/{AGENT_PATH}", format_size(binary.len() as u64)));
-      let staged = format!("{AGENT_PATH}.new");
       let copy = self.ssh(
         alias,
         &format!("mkdir -p .local/bin && cat > {staged} && chmod 755 {staged} && mv -f {staged} {AGENT_PATH}"),
@@ -172,7 +263,9 @@ impl Client<'_> {
     let hostname = self.ssh_hostname(alias);
     let addresses: Vec<SocketAddr> = resolve(&hostname, answered.port, self.timing.resolve).await.unwrap_or_default();
     let serve = format!("run `~/{AGENT_PATH} serve` on {alias}");
-    self.pin_agent(alias, request.repo, (hostname, addresses), answered, copied, &serve).await
+    let mut prepared = self.pin_agent(alias, request.repo, (hostname, addresses), answered, copied, &serve).await?;
+    prepared.from_package = from_package;
+    Ok(prepared)
   }
 
   /// Makes this machine its own host, without ssh: `agent` runs the agent setup in process for the fingerprint of this
@@ -192,7 +285,7 @@ impl Client<'_> {
   }
 
   /// Step 4 of both setups: writes the host file of `alias` with the fingerprint of the agent and `(hostname,
-  /// addresses)`, then waits for the hello. `serve` says how to start an agent that launchd does not start
+  /// addresses)`, then waits for the hello. `serve` says how to start an agent that no service manager starts
   async fn pin_agent(
     &self,
     alias: &str,
@@ -213,9 +306,13 @@ impl Client<'_> {
     self.config.write_host(&file)?;
 
     let agent = self.wait_for_hello(alias, &answered.launchd, serve).await?;
+    let service = answered.service.unwrap_or_else(|| if answered.launchd == "none" { "none" } else { "launchd" }.to_owned());
     Ok(Prepared {
       copied,
+      from_package: false,
       launchd: answered.launchd,
+      service,
+      warning: answered.warning,
       agent,
       host_file: self.config.host_path(alias),
     })
