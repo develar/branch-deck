@@ -374,23 +374,31 @@ sequenceDiagram
     every subscription that joined. One of another
     repository sends its `x-air-app/subscribe` once the view before it answered and was unsubscribed or ended. The last subscription that leaves the view unsubscribes the frame. So the frame never
     subscribes to the view it holds, and no answer is `held`.
-  - `src/platform/air/theme.ts`: each variable of the host (`styles.variables`; Air sends an app view no
-    `com.jetbrains.air/variables`) is set on the root as `--air-host-<name>`, and the semantic tokens (`--background`,
-    `--card`, `--border`, …) read them while the page shows the theme of the IDE: the canvas the first background of the
-    host (the background of the place, so the page is one surface with its tool window), the cards, the popups and the
-    fields the second, the raised surface, lighter than the first in both themes, so the canvas is darker than the cards
-    in the dark theme too (the desktop app follows Islands Dark instead, whose window is lighter than its islands). The
-    separator `--border` is the separator of the IDE (`--color-border-tertiary`), the field `--input` the border of a
-    control, `--radius` the `lg` radius. A token whose meaning the IDE lacks stays the page's: `--info` is the violet of
-    merged, landed and integrated, where the info of the IDE is the color of a link, and `--primary` is the page's,
-    since the button color of the IDE as text is too dark on a dark background. The `styles.variables` of a context is
-    the whole set of the host: a variable that a later set lacks, or that has the empty value, which Air sends for each
-    variable a change removes, leaves the root, and its token is the page's again; a change without `styles` keeps them. So the field `styles` of the app file, which Air owns, selects the tokens: `all`
-    every variable, `neutral` no status tone (`--color-{background,text,border,ring}-{info,danger,success,warning}`), so
-    `--success`, `--warning` and `--destructive` are the page's, `none` no variable. The query of the system's dark
-    appearance answers the theme of the IDE, so the setting System follows it, and `host-context-changed` switches it
-    without a reload. The fake IDE of the E2E sends the output of `ideStyleVariables` of Air
-    (`tests/e2e/air-host/theme-*.json`) and filters it by `styles` as Air does (`themeFor`).
+  - `src/platform/air/theme.ts` and `src/lib/html-kit.ts`: both the desktop app and the IDE page mount the vendored Air
+    `html-kit.js` stylesheets (`src/platform/air/vendor/html-kit.js` and `ide-style-variables.js`) inside
+    `@layer air-kit` between Tailwind's `base` and `components`/`utilities` layers, toggling `media` (`all` vs
+    `not all`) on Light/Dark switches without reparsing CSS. Each standard host variable (`styles.variables`) is written
+    to `--air-host-<name>` and (except `--font-sans` and `--font-mono`, owned by the page's bundled faces) directly to
+    `:root` alongside any `com.jetbrains.air/variables` so `html-kit.js` reads live IDE control, selection, and divider
+    tokens directly. The page's semantic tokens (`--background`, `--card`, `--border`, …) read `--air-host-*` while the
+    page shows the theme of the IDE: the canvas the first background of the host (the background of the place, so the
+    page is one surface with its tool window), the flat panes, the popups and the fields the second, lighter than the
+    first in both themes. The separator `--border` is the separator of the IDE (`--color-border-tertiary`), the field
+    `--input` the border of a control, `--radius` the `lg` radius. A token whose meaning the IDE lacks stays the page's:
+    `--info` is the violet of merged, landed and integrated, where the info of the IDE is the color of a link, and
+    `--primary` is the page's, since the button color of the IDE as text is too dark on a dark background. Both
+    `styles.variables` and `com.jetbrains.air/variables` are full sets: a variable that a later set lacks, or that has
+    the empty value, leaves the root, and its token reverts to the page or kit fallback; a change without `styles` keeps
+    them. So the field `styles` of the app file selects the tokens: `all` every variable, `neutral` no status tone
+    (`--color-{background,text,border,ring}-{info,danger,success,warning}`), so `--success`, `--warning` and
+    `--destructive` are the page's, `none` no variable. The query of the system's dark appearance answers the theme of
+    the IDE, so the setting System follows it, and `host-context-changed` switches it without a reload. The fake IDE of
+    the E2E sends the output of `ideStyleVariables` of Air (`tests/e2e/air-host/theme-*.json`) and filters it by
+    `styles` as Air does (`themeFor`).
+  - **Temporary `html-kit.js` vendoring**: `scripts/sync-html-kit.mjs` (`pnpm sync:html-kit`, `--check` to verify drift)
+    copies `html-kit.js` and `ide-style-variables.js` byte for byte from `ultimate`
+    (`plugins/air/native/air-apps/host-page/`) into `src/platform/air/vendor/`. This copy step is temporary: `html-kit.js`
+    will soon be extracted from `ultimate` into its own standalone package to make consuming and updating it easier.
 - The install: the row IntelliJ IDEA of Settings → Tools, after `brd` (`install_ide_app`, `remove_ide_app`, the status
   in `agent_cli_status`), runs `bd_cli::install::install_ide_app` (`crates/bd-cli/src/install.rs`): it writes
   `~/.air/apps/branch-deck.yaml` and the icons of the tool window in `~/.air/apps/icons/`, each file whole through a

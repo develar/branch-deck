@@ -1,11 +1,12 @@
-// local customisation: literal `alert` class in the cva base, `success | warning | info` variants and a tinted `destructive` variant
+// local customisation: literal `alert` class in the cva base, `success | warning | info` variants, tinted `destructive`
+// variant, and flat divider-separated banner strip styling matching `html-kit.js`
 import * as React from "react"
 import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "cn"
 
 const alertVariants = cva(
   // literal "alert" class: E2E helpers locate alerts with `[role=alert], .alert`
-  "alert group/alert relative grid w-full gap-0.5 rounded-2xl border px-4 py-3 text-left text-sm has-data-[slot=alert-action]:relative has-data-[slot=alert-action]:pr-18 has-[>svg]:grid-cols-[auto_1fr] has-[>svg]:gap-x-2.5 *:[svg]:row-span-2 *:[svg]:translate-y-0.5 *:[svg]:text-current *:[svg:not([class*='size-'])]:size-4",
+  "alert group/alert relative grid w-full gap-0.5 border-b border-divider px-4 py-2.5 text-left text-sm has-data-[slot=alert-action]:relative has-data-[slot=alert-action]:pr-18 has-[>svg]:grid-cols-[auto_1fr] has-[>svg]:gap-x-2.5 *:[svg]:row-span-2 *:[svg]:translate-y-0.5 *:[svg]:text-current *:[svg:not([class*='size-'])]:size-4",
   {
     variants: {
       variant: {
