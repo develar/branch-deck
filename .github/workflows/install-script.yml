@@ -67,6 +67,12 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-0 libgtk-3-0t64
 
+      # the package index of the runner image goes stale, and apt-get then fetches the dependencies of the deb from
+      # paths that are gone (404)
+      - name: Package index (deb)
+        if: matrix.format == 'deb'
+        run: sudo apt-get update
+
       - name: Install (Linux)
         if: runner.os == 'Linux'
         env:

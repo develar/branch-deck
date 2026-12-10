@@ -1,6 +1,6 @@
+use crate::clones_lock_test::{get_with_steps, kinds, new_slot_steps, printed};
 #[cfg(unix)]
-use crate::clones_lock_test::wait_for_the_slot;
-use crate::clones_lock_test::{get_with_steps, kinds, new_slot_steps, printed, reused_check};
+use crate::clones_lock_test::{reused_check, wait_for_the_slot};
 use crate::lease_command::{LeaseContext, LeaseStatusArgs, lease_get_output, lease_status};
 use crate::takeover_test::mark_synced_in;
 use bd_cli::fixture_test::assert_covered;
