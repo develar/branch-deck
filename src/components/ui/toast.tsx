@@ -12,7 +12,10 @@
 // keeps its own height in a box that the root's height clips (`ToastContent`), so the observer of Base UI never sees the
 // root's height animate; a description longer than 4 lines is clamped with "Show More", which shows the rest in a box of
 // at most half the window that scrolls, so a long error (the words of a remote that refused a push) never grows the toast
-// above the window, where its title and close button would be out of reach (`ClampedToastDescription`)
+// above the window, where its title and close button would be out of reach (`ClampedToastDescription`); when expanded
+// (`data-expanded`), `ToastViewport` switches from unbounded negative-translate stacking to a bottom-anchored scrollable
+// flex column capped to `max-h-dvh`, so multiple tall toasts in a short IDE tool window stay reachable and never clip
+// past the top edge
 "use client"
 
 import * as React from "react"
@@ -35,7 +38,13 @@ function ToastViewport({ className, ...props }: ToastPrimitive.Viewport.Props) {
   return (
     <ToastPrimitive.Viewport
       data-slot="toast-viewport"
-      className={cn("pointer-events-none fixed inset-x-4 bottom-4 z-[60] mx-auto w-auto max-w-sm outline-none sm:right-4 sm:left-auto sm:mx-0 sm:w-full", className)}
+      className={cn(
+        "pointer-events-none fixed inset-x-4 bottom-4 z-[60] mx-auto w-auto max-w-sm outline-none sm:right-4 sm:left-auto sm:mx-0 sm:w-full",
+        // expanded: bottom-anchored scrollable stack bounded to the viewport (`p-4` preserves the front toast's box and
+        // leaves room for shadows and `bd-focus` outlines without clipping)
+        "data-expanded:pointer-events-auto data-expanded:inset-x-0 data-expanded:bottom-0 data-expanded:flex data-expanded:max-h-dvh data-expanded:w-full data-expanded:max-w-[calc(var(--container-sm)+2rem)] data-expanded:flex-col-reverse data-expanded:gap-3 data-expanded:overflow-x-hidden data-expanded:overflow-y-auto data-expanded:overscroll-contain data-expanded:p-4 sm:data-expanded:right-0 sm:data-expanded:left-auto",
+        className,
+      )}
       {...props}
     />
   )
@@ -50,16 +59,17 @@ function Toast({ className, ...props }: ToastPrimitive.Root.Props) {
         "[--gap:0.75rem] [--height:var(--toast-frontmost-height,var(--toast-height))] [--offset-y:calc(var(--toast-offset-y)*-1+calc(var(--toast-index)*var(--gap)*-1)+var(--toast-swipe-movement-y))] [--peek:0.75rem] [--scale:calc(max(0,1-(var(--toast-index)*0.1)))] [--shrink:calc(1-var(--scale))]",
         "h-(--height) [transform:translateX(var(--toast-swipe-movement-x))_translateY(calc(var(--toast-swipe-movement-y)-(var(--toast-index)*var(--peek))-(var(--shrink)*var(--height))))_scale(var(--scale))] [transition:transform_500ms_cubic-bezier(0.22,1,0.36,1),opacity_500ms,height_150ms]",
         "after:absolute after:top-full after:left-0 after:h-[calc(var(--gap)+1px)] after:w-full after:content-['']",
-        "data-expanded:h-(--toast-height) data-expanded:[transform:translateX(var(--toast-swipe-movement-x))_translateY(var(--offset-y))]",
-        "data-limited:opacity-0 data-starting-style:[transform:translateY(150%)]",
+        "data-expanded:h-(--toast-height) data-expanded:[transform:translateX(var(--toast-swipe-movement-x))_translateY(var(--toast-swipe-movement-y))] data-expanded:not-data-limited:relative data-expanded:not-data-limited:shrink-0 data-expanded:after:hidden",
+        "data-limited:pointer-events-none data-limited:opacity-0 data-starting-style:[transform:translateY(150%)]",
         "[&[data-ending-style]:not([data-limited]):not([data-swipe-direction])]:[transform:translateY(150%)]",
+        "data-expanded:[&[data-ending-style]:not([data-limited]):not([data-swipe-direction])]:[transform:translateX(120%)] data-expanded:[&[data-ending-style]:not([data-limited]):not([data-swipe-direction])]:opacity-0",
         "data-ending-style:data-[swipe-direction=down]:[transform:translateY(calc(var(--toast-swipe-movement-y)+150%))]",
         "data-ending-style:data-[swipe-direction=left]:[transform:translateX(calc(var(--toast-swipe-movement-x)-150%))_translateY(var(--offset-y))]",
         "data-ending-style:data-[swipe-direction=right]:[transform:translateX(calc(var(--toast-swipe-movement-x)+150%))_translateY(var(--offset-y))]",
         "data-ending-style:data-[swipe-direction=up]:[transform:translateY(calc(var(--toast-swipe-movement-y)-150%))]",
         "data-expanded:data-ending-style:data-[swipe-direction=down]:[transform:translateY(calc(var(--toast-swipe-movement-y)+150%))]",
-        "data-expanded:data-ending-style:data-[swipe-direction=left]:[transform:translateX(calc(var(--toast-swipe-movement-x)-150%))_translateY(var(--offset-y))]",
-        "data-expanded:data-ending-style:data-[swipe-direction=right]:[transform:translateX(calc(var(--toast-swipe-movement-x)+150%))_translateY(var(--offset-y))]",
+        "data-expanded:data-ending-style:data-[swipe-direction=left]:[transform:translateX(calc(var(--toast-swipe-movement-x)-150%))_translateY(var(--toast-swipe-movement-y))]",
+        "data-expanded:data-ending-style:data-[swipe-direction=right]:[transform:translateX(calc(var(--toast-swipe-movement-x)+150%))_translateY(var(--toast-swipe-movement-y))]",
         "data-expanded:data-ending-style:data-[swipe-direction=up]:[transform:translateY(calc(var(--toast-swipe-movement-y)-150%))]",
         className,
       )}
