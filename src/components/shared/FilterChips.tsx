@@ -33,7 +33,7 @@ export function FilterChips({ label, value, onValueChange, fallback, onChosenPre
       aria-label={label}
       variant="outline"
       size="sm"
-      spacing={1}
+      spacing={0}
       value={[value]}
       onValueChange={next => {
         const chosen = next.find(it => it !== value) ?? fallback
@@ -43,7 +43,7 @@ export function FilterChips({ label, value, onValueChange, fallback, onChosenPre
           onChosenPress?.()
         }
       }}
-      className={cn("flex-wrap", className)}
+      className={cn("segmented flex-wrap", className)}
       data-testid={testId}
     >
       <ChosenChip value={value}>{children}</ChosenChip>

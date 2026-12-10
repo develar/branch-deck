@@ -225,8 +225,8 @@ export function IndexPage() {
             {/* each view in its own scroller, both kept mounted (`useKeptViewPlace`) */}
             <KeepMounted mode={view === "branches" ? "visible" : "hidden"}>
               <KeptViewContext value="branches">
-                <main ref={branches} className="h-full overflow-y-auto" data-testid="branches-view">
-                  <Container className="pb-2">
+                <main ref={branches} className="h-full overflow-y-auto bg-card" data-testid="branches-view">
+                  <Container>
                     <BranchCreator />
                   </Container>
                   {/* after the content, out of its gaps: its room at the end moves no row */}
@@ -236,8 +236,8 @@ export function IndexPage() {
             </KeepMounted>
             <KeepMounted mode={view === "reviews" ? "visible" : "hidden"}>
               <KeptViewContext value="reviews">
-                <main ref={reviews} className="h-full overflow-y-auto">
-                  <Container className="pb-2">
+                <main ref={reviews} className="h-full overflow-y-auto bg-card">
+                  <Container>
                     {isReviewsLoaded && (
                       <Suspense fallback={null}>
                         <ReviewsView visible={view === "reviews"} headingRef={reviewsHeading} />
@@ -249,8 +249,8 @@ export function IndexPage() {
             </KeepMounted>
             <KeepMounted mode={view === "landing" ? "visible" : "hidden"}>
               <KeptViewContext value="landing">
-                <main ref={landing} className="h-full overflow-y-auto">
-                  <Container className="pb-2">
+                <main ref={landing} className="h-full overflow-y-auto bg-card">
+                  <Container>
                     {isLandingLoaded && (
                       <Suspense fallback={null}>
                         <LandingView visible={view === "landing"} headingRef={landingHeading} />
@@ -263,10 +263,10 @@ export function IndexPage() {
           </ResizablePanel>
           {isActivityPanelShown && (
             <>
-              {/* the gap between the islands is the divider */}
-              <ResizableHandle className="w-2 bg-transparent" />
+              {/* hairline divider between the main pane and the Activity side panel */}
+              <ResizableHandle className="w-px bg-divider" />
               <ResizablePanel id="activity" defaultSize={ACTIVITY_PANEL_WIDTH} minSize={`${ACTIVITY_PANEL_MIN_WIDTH}px`} maxSize="50">
-                <div className="h-full pr-2 pb-2">
+                <div className="h-full">
                   <ActivityPanel />
                 </div>
               </ResizablePanel>

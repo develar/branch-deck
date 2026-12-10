@@ -96,7 +96,7 @@ export function BranchCreator() {
     .filter(Boolean)
     .join("\n")
   return (
-    <div key={rowsGeneration} className="flex flex-col gap-2" data-testid="branch-creator-root">
+    <div key={rowsGeneration} className="flex flex-col gap-0" data-testid="branch-creator-root">
       <GitSetupAlert />
 
       {showWelcomeCard && <WelcomeCard repositoryPath={selectedPath} firstRun={firstRun} needsPrefix={noBranchPrefix} />}

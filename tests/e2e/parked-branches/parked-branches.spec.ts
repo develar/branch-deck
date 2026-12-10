@@ -96,7 +96,7 @@ test.describe("Parked branches", () => {
     await expect(moves).toHaveText(String(movesBefore - 1))
 
     // F2 steps through the moves and never stops at it
-    await page.mouse.click(5, 300)
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
     const focused: string[] = []
     for (let i = 0; i < BRANCH_COUNT - 1; i++) {
       await page.keyboard.press("F2")

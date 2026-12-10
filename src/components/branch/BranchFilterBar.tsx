@@ -40,7 +40,7 @@ export function BranchFilterBar({ onFocusRows, onLeave }: BranchFilterBarProps) 
   return (
     <div
       data-testid="branch-filter"
-      className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border px-4 py-2"
+      className="ide-bar flex flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-1.5"
       aria-busy={staleNeeds || undefined}
       data-landing-needs={staleNeeds ? "stale" : undefined}
     >
