@@ -62,10 +62,13 @@ mod lib_test;
 use config::Config;
 use git_executor::git_command_executor::GitCommandExecutor;
 use host::Host;
-use host_link::channel::{Link, LinkError, link_to};
+use host_link::channel::{Channel, ClientTls, Link, LinkError, link_to};
 use host_link::proto::{HEARTBEAT_SECONDS, Stream, UPGRADE_DRAIN_SECONDS, UPGRADE_WATCHDOG_SECONDS};
 use host_link::refusal::{Code, Exit, Refusal};
+use host_link::relay;
 use process::Processes;
+use std::ffi::OsString;
+use std::io;
 use std::net::SocketAddr;
 use std::path::Path;
 use std::time::Duration;
@@ -102,6 +105,9 @@ pub struct Build {
 pub(crate) struct Timing {
   /// The TCP connect and the handshake of one address
   pub(crate) connect: Duration,
+  /// The start of ssh, its login and the handshake through it, of a host of `"via": "ssh"`: ssh has 10 s for its own
+  /// connect (`ConnectTimeout` of `setup::SSH_OPTIONS`), then the key exchange and the login
+  pub(crate) ssh_connect: Duration,
   /// The lookup of the host name
   pub(crate) resolve: Duration,
   /// The wait for each frame of a reply, and the deadline of each write. A request that waits gets a heartbeat every
@@ -134,6 +140,7 @@ pub(crate) struct Timing {
 impl Timing {
   pub(crate) const DEFAULT: Self = Self {
     connect: Duration::from_secs(5),
+    ssh_connect: Duration::from_secs(20),
     resolve: Duration::from_secs(5),
     read: Duration::from_secs(120),
     reconnect_for: Duration::from_secs(600),
@@ -152,27 +159,67 @@ impl Timing {
 /// The sink of the bytes of the output of a run: each piece of a stream, with its line end when it has one
 pub type OutputSink<'a> = &'a (dyn Fn(Stream, &[u8]) + Sync);
 
-/// How the client reaches an address of a host: over TCP, or the relay where Local Network privacy refuses TCP
-/// (`host_link::channel::link_to`); a test reaches its agent over pipes in memory (`testkit::MemoryNet`), which a paused
-/// clock never runs past
-#[derive(Clone, Debug, Default)]
+/// How the client reaches the agent of a host: over TCP to an address, or the relay where Local Network privacy refuses
+/// TCP (`host_link::channel::link_to`), and through `ssh -W` of the program `ssh` to a host of `"via": "ssh"`
+/// (`host_link::relay::ssh`); a test names a fake ssh, or reaches its agent over pipes in memory (`testkit::MemoryNet`),
+/// which a paused clock never runs past
+#[derive(Clone, Debug)]
 pub(crate) enum Net {
-  #[default]
-  Tcp,
+  System {
+    /// The ssh program: `ssh` on `PATH`
+    ssh: OsString,
+  },
   #[cfg(test)]
   Memory(std::sync::Arc<testkit::MemoryNet>),
+}
+
+impl Default for Net {
+  fn default() -> Self {
+    Self::System { ssh: OsString::from("ssh") }
+  }
 }
 
 impl Net {
   /// The connection to `address` within `deadline`, before its handshake
   pub(crate) async fn dial(&self, address: SocketAddr, deadline: Duration) -> Result<Link, LinkError> {
     match self {
-      Self::Tcp => link_to(address, deadline).await,
+      Self::System { .. } => link_to(address, deadline).await,
       #[cfg(test)]
       Self::Memory(net) => net.dial(address),
     }
   }
+
+  /// The channel to the agent on `port` of the host of the ssh alias `alias`, through `ssh -W`, after its handshake
+  /// within `deadline`. A failure that is not `untrusted` is `unreachable` and names what ssh said. The net in memory
+  /// connects to the loopback address of `port` on its own net
+  pub(crate) async fn ssh_channel(&self, alias: &str, port: u16, tls: &ClientTls, deadline: Duration) -> Result<Channel, LinkError> {
+    let ssh = match self {
+      Self::System { ssh } => ssh,
+      #[cfg(test)]
+      Self::Memory(net) => {
+        let link = net.dial(SocketAddr::from((std::net::Ipv4Addr::LOCALHOST, port)))?;
+        return Channel::connect_over(link, tls, deadline).await;
+      }
+    };
+    let (link, stderr) = relay::ssh(ssh, &setup::SSH_OPTIONS, alias, port).map_err(LinkError::Unreachable)?;
+    match Channel::connect_over(Box::new(link), tls, deadline).await {
+      Ok(channel) => Ok(channel),
+      Err(LinkError::Untrusted(said)) => Err(LinkError::Untrusted(said)),
+      Err(error) => {
+        let what = match error {
+          LinkError::Unreachable(inner) => inner.to_string(),
+          other => other.to_string(),
+        };
+        let said = stderr.text(SSH_STDERR_WAIT).await;
+        let said = if said.is_empty() { "ssh said nothing".to_owned() } else { format!("ssh said: {said}") };
+        Err(LinkError::Unreachable(io::Error::new(io::ErrorKind::ConnectionAborted, format!("{what}; {said}"))))
+      }
+    }
+  }
 }
+
+/// How long a failed handshake through ssh waits for the end of the stderr of ssh, which the end of ssh closes
+const SSH_STDERR_WAIT: Duration = Duration::from_secs(1);
 
 /// The client of one process: its configuration, its build, its git, its seam for ssh, the sink of its lines, the sink
 /// of the output of a run, and the count of the Ctrl+C presses
@@ -215,7 +262,7 @@ impl<'a> Client<'a> {
       output: None,
       presses,
       timing: Timing::DEFAULT,
-      net: Net::Tcp,
+      net: Net::default(),
       hold_pack: Duration::ZERO,
       past_max: None,
       step_time: None,

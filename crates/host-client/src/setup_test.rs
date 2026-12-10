@@ -40,6 +40,7 @@ fn request(binary: &Path) -> SetupRequest<'_> {
     port: 7742,
     repo: "~/projects/idea-1",
     name: "bt on dev's Mac",
+    via: None,
   }
 }
 
@@ -219,6 +220,35 @@ fn the_probe_reads_the_platform_and_the_builds_of_the_host() {
   );
 }
 
+/// `--via ssh` writes `"via": "ssh"`, and the hello of the setup goes that way already: the host name resolves to no
+/// address, which a hello over TCP would need. A later setup without `--via` keeps the way of the host file, and
+/// `--via tcp` goes back
+#[tokio::test(start_paused = true)]
+async fn setup_with_via_ssh_writes_the_way_and_a_later_setup_without_via_keeps_it() {
+  let setup = Setup::new(runs_reply);
+  std::fs::remove_file(setup.config.host_path(ALIAS)).unwrap();
+  let binary = binary_file(&setup);
+  let via = |via| SetupRequest { via, ..request(&binary) };
+  let line = format!(
+    "{{\"fingerprint\":\"{}\",\"port\":{},\"launchd\":\"restarted\"}}\n",
+    setup.agent.identity.fingerprint(),
+    setup.agent.address.port()
+  );
+  let unresolved = FakeProcesses::new(&[("brd-host setup --agent", ok(&line)), ("ssh -G studio", ok("hostname no-such-host.invalid\n"))]);
+  let client = setup.client(&unresolved, &|_| {}, &calm);
+
+  let prepared = client.setup(&via(Some(Via::Ssh))).await.unwrap();
+  let file = setup.config.read_host(ALIAS).unwrap();
+  assert_eq!((file.via, file.addresses.as_slice()), (Via::Ssh, &[][..]));
+  assert_eq!(prepared.agent.address, SocketAddr::from((Ipv4Addr::LOCALHOST, setup.agent.address.port())));
+  client.setup(&via(None)).await.unwrap();
+  assert_eq!(setup.config.read_host(ALIAS).unwrap().via, Via::Ssh, "a setup without --via keeps the way");
+
+  let resolved = host(&setup, &sha256_hex(BINARY));
+  setup.client(&resolved, &|_| {}, &calm).setup(&via(Some(Via::Tcp))).await.unwrap();
+  assert_eq!(setup.config.read_host(ALIAS).unwrap().via, Via::Tcp);
+}
+
 #[test]
 fn the_digest_is_lower_case_hex() {
   assert_eq!(sha256_hex(b"abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
@@ -264,6 +294,7 @@ async fn a_local_setup_pins_the_agent_of_this_machine_on_the_loopback_without_ss
       hostname: "127.0.0.1".to_owned(),
       addresses: vec![SocketAddr::from((LOCAL_BIND, setup.agent.address.port()))],
       repo: "~/projects/idea-1".to_owned(),
+      via: Via::Tcp,
     }
   );
   assert!(processes.calls().is_empty(), "no ssh, no child");

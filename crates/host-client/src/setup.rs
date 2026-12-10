@@ -6,15 +6,17 @@
 //! 2. Runs `brd-host setup --agent` there: the agent identity, this client in the allow list, and the service of the
 //!    agent: the `LaunchAgent` of launchd on macOS, the user unit of systemd on Linux.
 //! 3. Reads the host name of the alias from `ssh -G`, and resolves it.
-//! 4. Writes the host file with the fingerprint of the agent, then checks the hello over the link.
+//! 4. Writes the host file with the fingerprint of the agent and the way to it (`--via`, else the one of the host file
+//!    there is), then checks the hello over the link, which goes that way.
 //!
 //! ssh runs in batch mode with a connect timeout, and each call has a deadline, so a host that does not answer fails in
-//! bounded time. An ssh call holds the task of the setup, which runs nothing beside it. After `setup`, no run needs ssh.
+//! bounded time. An ssh call holds the task of the setup, which runs nothing beside it. After `setup`, no run needs ssh,
+//! but a run to a host of `"via": "ssh"`.
 //!
 //! `setup --local [<alias>]` makes this machine its own host without ssh ([`Client::setup_local`]): brd-host runs the
 //! agent setup in process, with the loopback address as the bind of the agent, and steps 4 and the hello are the same
 
-use crate::config::{HostFile, check_alias};
+use crate::config::{HostFile, Via, check_alias};
 use crate::host::{AgentInfo, resolve};
 use crate::process::{Call, Ran};
 use crate::upgrade::is_foreign;
@@ -83,6 +85,8 @@ pub struct SetupRequest<'a> {
   pub repo: &'a str,
   /// The name of this client in the allow list of the agent, for a person
   pub name: &'a str,
+  /// How a connection reaches the agent (`--via`); `None` keeps the way of the host file there is, else `tcp`
+  pub via: Option<Via>,
 }
 
 /// What `setup --local [<alias>]` does
@@ -263,7 +267,8 @@ impl Client<'_> {
     let hostname = self.ssh_hostname(alias);
     let addresses: Vec<SocketAddr> = resolve(&hostname, answered.port, self.timing.resolve).await.unwrap_or_default();
     let serve = format!("run `~/{AGENT_PATH} serve` on {alias}");
-    let mut prepared = self.pin_agent(alias, request.repo, (hostname, addresses), answered, copied, &serve).await?;
+    let via = request.via.unwrap_or_else(|| self.config.read_host(alias).map_or_default(|file| file.via));
+    let mut prepared = self.pin_agent(alias, request.repo, (hostname, addresses, via), answered, copied, &serve).await?;
     prepared.from_package = from_package;
     Ok(prepared)
   }
@@ -280,17 +285,18 @@ impl Client<'_> {
     let address = SocketAddr::from((LOCAL_BIND, answered.port));
     let serve = format!("run `~/{AGENT_PATH} serve --bind {LOCAL_BIND} --port {}` here", answered.port);
     self
-      .pin_agent(alias, request.repo, (LOCAL_BIND.to_string(), vec![address]), answered, local.copied, &serve)
+      .pin_agent(alias, request.repo, (LOCAL_BIND.to_string(), vec![address], Via::Tcp), answered, local.copied, &serve)
       .await
   }
 
-  /// Step 4 of both setups: writes the host file of `alias` with the fingerprint of the agent and `(hostname,
-  /// addresses)`, then waits for the hello. `serve` says how to start an agent that no service manager starts
+  /// Step 4 of both setups: writes the host file of `alias` with the fingerprint of the agent and the way to it,
+  /// `(hostname, addresses, via)`, then waits for the hello, which goes the way of `via`. `serve` says how to start an
+  /// agent that no service manager starts
   async fn pin_agent(
     &self,
     alias: &str,
     repo: &str,
-    (hostname, addresses): (String, Vec<SocketAddr>),
+    (hostname, addresses, via): (String, Vec<SocketAddr>, Via),
     answered: AgentSetup,
     copied: bool,
     serve: &str,
@@ -302,6 +308,7 @@ impl Client<'_> {
       hostname,
       addresses,
       repo: repo.to_owned(),
+      via,
     };
     self.config.write_host(&file)?;
 

@@ -1,6 +1,6 @@
 # Runs on Another Mac (`brd-host`)
 
-**Updated:** 2026-11-26  
+**Updated:** 2026-12-10  
 **Tags:** [brd-host, host, remote-run, setup]
 
 `brd-host` runs a command of your checkout on another Mac of yours, the **host**: a long test suite, flake trials with
@@ -34,7 +34,8 @@ This guide sets up a host and walks through the first runs. The exact contract o
 
 - **One binary, both ends.** `brd-host` is the client on this Mac and the agent on the host. The app bundle carries it.
   The host needs neither the app nor `brd`: the agent keeps its disk too.
-- **No ssh for a run.** Each end pins the certificate of the other end. ssh is needed once, for the setup.
+- **No ssh for a run.** Each end pins the certificate of the other end. ssh is needed once, for the setup, unless the
+  network blocks the port of the agent ([A network that resets TLS](#a-network-that-resets-tls)).
 - **Commits, not files.** Only the commits that the host does not have travel. A second run of the same tree sends
   nothing.
 - **The run lives on the host.** A lost link connects again and the output goes on from where it stopped. The host
@@ -78,10 +79,27 @@ Put the key on the host once with `ssh-copy-id studio`, then check that the alia
 ssh -o BatchMode=yes studio true && echo ok
 ```
 
-A run does not go through ssh: `setup` reads `HostName` (`ssh -G studio`) and keeps it and its addresses in the host
-file, and each run connects to them directly on port 7742. So `HostName` must be a name or an address that this Mac
-reaches on its own: a `ProxyJump` or a `ProxyCommand` serves the setup only. When the address of the host changes,
-the next run resolves `HostName` again.
+A run does not go through ssh, unless you choose it ([A network that resets TLS](#a-network-that-resets-tls)):
+`setup` reads `HostName` (`ssh -G studio`) and keeps it and its addresses in the host file, and each run connects to
+them directly on port 7742. So `HostName` must be a name or an address that this Mac reaches on its own: a `ProxyJump`
+or a `ProxyCommand` serves the setup only. When the address of the host changes, the next run resolves `HostName`
+again.
+
+### A network that resets TLS
+
+Some networks reset a TLS connection to port 7742 while ssh to the same host works. Then no address answers, and
+`hello` says `unreachable`. Let the link go through ssh instead:
+
+```sh
+brd-host setup studio --via ssh
+```
+
+- Each connection runs `ssh -W 127.0.0.1:7742 studio`, so the alias with its `ProxyJump` or `ProxyCommand` serves
+  every run too. TLS and the pinned certificates stay end to end: ssh carries only the encrypted bytes.
+- The host must allow TCP forwarding (`AllowTcpForwarding` of its sshd, on by default).
+- Each connection logs in again, and a run opens several, so a run starts a little slower than over TCP.
+- A later `brd-host setup studio` keeps the way of the host file. `--via tcp` goes back to TCP.
+- You need no `ssh -L` tunnel: remove the one you kept.
 
 ## Set up a host
 
@@ -469,7 +487,7 @@ A refusal prints `brd-host: <code>: <message>` and exits 75 before the command, 
 
 | Code | What it means | What to do |
 |---|---|---|
-| `unreachable` | No address of the host answered. | Wake the host or turn it on. When the message names macOS Local Network privacy, give the app that runs brd-host (the terminal, the IDE) the permission in System Settings → Privacy & Security → Local Network. |
+| `unreachable` | No address of the host answered, or ssh of a host of `"via": "ssh"` failed. | Wake the host or turn it on. When the message names macOS Local Network privacy, give the app that runs brd-host (the terminal, the IDE) the permission in System Settings → Privacy & Security → Local Network. Through ssh the message says what ssh said: check that `ssh studio true` answers in batch mode. |
 | `untrusted` | The host has another identity, or does not know this Mac. | `brd-host setup studio` again. |
 | `no_host` | This Mac has no host file and no set of that name. | `brd-host setup studio`, or `brd-host set any studio …` for a set. |
 | `behind` | The host has none of the commits near your HEAD. | `git fetch` in the clone of the repository on the host. |
@@ -490,7 +508,7 @@ A refusal prints `brd-host: <code>: <message>` and exits 75 before the command, 
 | Where | File | What |
 |---|---|---|
 | This Mac | `~/.config/brd-host/identity.crt`, `identity.key` | The identity of this client |
-| This Mac | `~/.config/brd-host/hosts/<alias>.json` | The fingerprint, the addresses and the main repository of a host |
+| This Mac | `~/.config/brd-host/hosts/<alias>.json` | The fingerprint, the addresses and the main repository of a host, and `"via": "ssh"` for a host that the link reaches through ssh |
 | This Mac | `~/.config/brd-host/sets/<name>.json` | The members of a set of hosts, and which of them take runs only at once |
 | This Mac | `<git dir>/branch-deck/host/runs/` | The record of each run, the host that took it (`<run>.host`), the patch of `--apply`, and the output, the end and the lock of a run that a wait or a run finished, for 7 days; in a lease the output and the patch are in `notes.local/brd-host/`, kept as the notes |
 | Host | `~/.local/bin/brd-host`, on a local host `~/.local/share/brd-host/agent/brd-host` | The binary that launchd or systemd runs |

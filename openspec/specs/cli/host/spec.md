@@ -98,8 +98,9 @@ This spec is a draft of the port. A requirement names the test that will cover i
 
 ### Requirement: The link: The ends talk over TLS 1.3 with self-signed certificates
 
-The client and the agent MUST talk over TCP with TLS 1.3 only, on the rustls provider that the app links
-(`aws-lc-rs`). Each end has a self-signed certificate. The SHA-256 of the certificate is its fingerprint.
+The client and the agent MUST talk with TLS 1.3 only, over TCP or, for a host of `"via": "ssh"`, through ssh, on the
+rustls provider that the app links (`aws-lc-rs`). Each end has a self-signed certificate. The SHA-256 of the
+certificate is its fingerprint.
 
 #### Scenario: Each end has one identity
 - **WHEN** an end needs its certificate for the first time, also from several calls at the same time
@@ -358,6 +359,26 @@ once.
 - **THEN** the connection takes the relay at once
   [@test] crates/host-link/src/channel_test.rs (`a_remembered_refusal_of_an_address_takes_the_relay_at_once`)
 
+### Requirement: The link: A host of via ssh reaches its agent through ssh -W
+
+For a host file of `"via": "ssh"`, each connection MUST go once through `ssh <the options of setup> -W 127.0.0.1:<port>
+<alias>`, whose stdin and stdout carry TLS end to end, within 20 s. It MUST try no cached address and no lookup, and
+MUST leave the host file as it is. A failure that is not `untrusted` MUST be `unreachable` and name what ssh said.
+
+#### Scenario: A connection of a host of via ssh
+- **WHEN** the client connects to a host of `"via": "ssh"`
+- **THEN** it starts ssh with the options of every ssh call of setup, then `-W 127.0.0.1:<port> <alias>`
+- **AND** the handshake and the hello go over the stdin and stdout of ssh, and the hello names `127.0.0.1:<port>`
+- **AND** no cached address or address of the host name is tried, and the host file stays as it is
+  [@test] crates/host-client/src/host_test.rs (`a_host_of_via_ssh_reaches_its_agent_through_ssh_w`, `a_host_of_via_ssh_tries_no_address_and_keeps_its_host_file`)
+
+#### Scenario: ssh that fails
+- **WHEN** ssh cannot log in, or cannot forward to the port, and ends before the handshake
+- **THEN** the connection is `unreachable`, and the message names the ssh command and the lines that ssh wrote on its
+  stderr
+  [@test] crates/host-client/src/host_test.rs (`ssh_that_fails_is_unreachable_and_the_refusal_says_what_ssh_said`)
+  [@test] crates/host-link/src/relay_test.rs (`a_missing_ssh_is_an_error_that_names_it`)
+
 ### Requirement: The link: The runs of one run are a field that an older agent ignores
 
 `Request::Runs` MUST take an optional `run`, which an agent of the feature `estimate` MUST answer with that run alone. An
@@ -436,7 +457,7 @@ and the patch of a run MUST go to `notes.local/brd-host/` instead, in the pool d
 | End | File | Content |
 |---|---|---|
 | Client | `~/.config/brd-host/identity.crt`, `identity.key` | The certificate and the key of the client, made at the first call, mode 0600 |
-| Client | `~/.config/brd-host/hosts/<alias>.json` | `{"alias", "fingerprint", "port", "hostname", "addresses", "repo"}` |
+| Client | `~/.config/brd-host/hosts/<alias>.json` | `{"alias", "fingerprint", "port", "hostname", "addresses", "repo", "via"}`, `via` left out for `tcp` |
 | Client | `~/.config/brd-host/sets/<name>.json` | A set of hosts (`brd-host set`): `{"name", "members": [{"alias", "idle_only"}]}`, `idle_only` left out when false |
 | Client | `~/.config/brd-host/bases/<alias>/<affinity>` | The commit of the base of this affinity on that host after the last base sync |
 | Client | `~/.config/brd-host/runs/<run>.json` | Where a run went: `{"alias", "checkout"}`, the host that took it and the root of the checkout that started it, written before its start and kept 7 days |
@@ -483,6 +504,17 @@ through `sync_utils::fs_retry`.
 - **THEN** the directory has the mode 0700, and the file 0600
   [@test] crates/host-agent/tests/serve/system.rs (`the_files_of_the_agent_are_private`)
   [@test] crates/lease-pool/src/host_turn_test.rs (`the_table_of_the_turn_is_private`)
+
+### Requirement: The files: A host file without via is a host over TCP
+
+A host file without `via` MUST read as `"via": "tcp"`, and the client MUST write a host file of `tcp` without the field,
+so the file of a host over TCP keeps its shape for every build. An unknown `via` MUST be `bad_host_file`.
+
+#### Scenario: A host file of a build before via
+- **WHEN** the client reads a host file without `via`
+- **THEN** it reaches the host over TCP, and a later write of the file has no `via`
+- **AND** a host file of `"via": "ssh"` reads back as it was written
+  [@test] crates/host-client/src/config_test.rs (`a_host_file_without_via_reads_as_tcp_and_only_ssh_is_written`)
 
 ### Requirement: The files: The records and patches of old runs go
 
@@ -2772,9 +2804,10 @@ be named while the others go on; `--json` MUST print `{"schema", "hosts": [{"ali
 
 ### Requirement: setup: The command line of setup
 
-`brd-host setup` MUST take either the alias of a host, with `--repo <path>`, `--port`, `--name <name>` and
-`--binary <path>`, or `--local` with an optional alias (`local` by default) and the same options, or `--agent` with
-`--client <fingerprint>`, `--name <name>` and `--port`. `--port` MUST be 7742 by default.
+`brd-host setup` MUST take either the alias of a host, with `--repo <path>`, `--port`, `--name <name>`,
+`--binary <path>` and `--via tcp|ssh`, or `--local` with an optional alias (`local` by default) and the same options
+but `--via`, or `--agent` with `--client <fingerprint>`, `--name <name>` and `--port`. `--port` MUST be 7742 by
+default.
 
 #### Scenario: The synopsis of setup
 - **WHEN** a caller runs `brd-host setup`
@@ -2782,7 +2815,7 @@ be named while the others go on; `--json` MUST print `{"schema", "hosts": [{"ali
   [@test] crates/bd-host/src/cli_test.rs (`setup_takes_an_alias_or_local_or_agent`)
 
 ```sh
-brd-host setup <alias> [--repo <path>] [--port 7742] [--name <name>] [--binary <path>]
+brd-host setup <alias> [--repo <path>] [--port 7742] [--name <name>] [--binary <path>] [--via tcp|ssh]
 brd-host setup --local [<alias>] [--repo <path>] [--port 7742] [--name <name>] [--binary <path>]
 brd-host setup --agent --client <fingerprint> --name <name> [--port 7742]
 ```
@@ -2825,6 +2858,18 @@ none of its own binary. A host without the package MUST refuse with `agent_faile
 - **WHEN** `--binary` names the binary
 - **THEN** it goes to the host as before, whatever its platform
   [@test] crates/host-client/src/setup_test.rs (`a_linux_host_takes_the_brd_host_of_its_package_for_a_binary_of_another_platform`)
+
+### Requirement: setup: --via names how the link reaches the agent
+
+`brd-host setup <alias> --via ssh` MUST write `"via": "ssh"` into the host file, and `--via tcp` MUST write a host over
+TCP. A setup without `--via` MUST keep the `via` of the host file there is, else `tcp`. The hello of the setup MUST go
+the way of the host file that it wrote.
+
+#### Scenario: A setup with --via ssh, and a later one without --via
+- **WHEN** the user runs `brd-host setup studio --via ssh`, then `brd-host setup studio`
+- **THEN** both write `"via": "ssh"`, and the hello of each setup goes through ssh
+- **AND** `brd-host setup studio --via tcp` writes a host over TCP
+  [@test] crates/host-client/src/setup_test.rs (`setup_with_via_ssh_writes_the_way_and_a_later_setup_without_via_keeps_it`)
 
 ### Requirement: setup: Each ssh call of setup has a deadline
 

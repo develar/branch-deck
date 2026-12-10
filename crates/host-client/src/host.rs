@@ -8,15 +8,18 @@
 //! the host file keeps the new address alone. No step waits without a deadline, so a `.local` name that does not
 //! resolve costs 5 s. When macOS Local Network privacy can be what refused an address, the refusal names it once.
 //!
+//! A host file of `"via": "ssh"` takes none of these steps: each connection goes once through `ssh -W 127.0.0.1:<port>
+//! <alias>`, with a deadline of 20 s for ssh and the handshake, and the host file stays as it is.
+//!
 //! A caller that stops the work of a host drops the future that uses its connection, which ends the connection
 
-use crate::config::{Config, HostFile};
+use crate::config::{Config, HostFile, Via};
 use crate::{Net, Timing, setup_hint};
 use host_link::channel::{Channel, ClientTls, LinkError};
 use host_link::proto::{Reply, Request, SCHEMA_VERSION};
 use host_link::refusal::{Code, Refusal, on_host};
 use host_link::relay::local_network_cause;
-use std::net::SocketAddr;
+use std::net::{Ipv4Addr, SocketAddr};
 use std::time::Duration;
 use tokio::time::timeout;
 
@@ -99,6 +102,9 @@ impl Host {
 
   /// A new connection after its hello
   pub async fn connect(&mut self) -> Result<(Channel, AgentInfo), Refusal> {
+    if self.file.via == Via::Ssh {
+      return self.connect_through_ssh().await;
+    }
     let mut tries = Tries::default();
     if let Some(answered) = self.try_each(self.file.addresses.clone(), &mut tries).await {
       return answered;
@@ -122,14 +128,7 @@ impl Host {
     } = tries;
     let alias = self.alias().to_owned();
     if let Some(said) = untrusted {
-      return Err(Refusal::new(
-        Code::Untrusted,
-        format!(
-          "the agent on {alias} is not the one that the host file pins ({}), or it does not accept this client: {said}; {}",
-          self.file.fingerprint.short(),
-          setup_hint(&alias)
-        ),
-      ));
+      return Err(self.untrusted(&said));
     }
     let tried = if tried.is_empty() { "no cached address".to_owned() } else { tried.join(", ") };
     let local_network = local_network.map_or_else(String::new, |cause| format!(" {cause}."));
@@ -140,6 +139,38 @@ impl Host {
         setup_hint(&alias)
       ),
     ))
+  }
+
+  /// The connection to a host of `"via": "ssh"`: one try through `ssh -W` to the port of the agent on the loopback
+  /// address of the host. No cached address and no lookup, and the host file stays as it is
+  async fn connect_through_ssh(&self) -> Result<(Channel, AgentInfo), Refusal> {
+    let alias = self.alias();
+    let address = SocketAddr::from((Ipv4Addr::LOCALHOST, self.file.port));
+    match self.attempt(address).await {
+      Ok(connected) => Ok(connected),
+      Err(Attempt::Refused(refusal)) => Err(refusal),
+      Err(Attempt::Untrusted(said)) => Err(self.untrusted(&said)),
+      Err(Attempt::Failed(said, _)) => Err(Refusal::new(
+        Code::Unreachable,
+        format!(
+          "no agent answers on {alias} through `ssh -W {address} {alias}`: {said}. Check that `ssh {alias} true` answers in batch mode and that the agent runs there: {}",
+          setup_hint(alias)
+        ),
+      )),
+    }
+  }
+
+  /// The refusal of an agent that showed another certificate, or that does not accept this client
+  fn untrusted(&self, said: &str) -> Refusal {
+    Refusal::new(
+      Code::Untrusted,
+      format!(
+        "the agent on {} is not the one that the host file pins ({}), or it does not accept this client: {said}; {}",
+        self.alias(),
+        self.file.fingerprint.short(),
+        setup_hint(self.alias())
+      ),
+    )
   }
 
   /// One request on a new connection, and its first reply. `deadline` bounds the wait for each frame of the reply
@@ -225,9 +256,12 @@ impl Host {
   }
 
   async fn attempt(&self, address: SocketAddr) -> Result<(Channel, AgentInfo), Attempt> {
-    let connected = match self.net.dial(address, self.timing.connect).await {
-      Ok(link) => Channel::connect_over(link, &self.tls, self.timing.connect).await,
-      Err(error) => Err(error),
+    let connected = match self.file.via {
+      Via::Tcp => match self.net.dial(address, self.timing.connect).await {
+        Ok(link) => Channel::connect_over(link, &self.tls, self.timing.connect).await,
+        Err(error) => Err(error),
+      },
+      Via::Ssh => self.net.ssh_channel(&self.file.alias, self.file.port, &self.tls, self.timing.ssh_connect).await,
     };
     let mut channel = match connected {
       Ok(channel) => channel,

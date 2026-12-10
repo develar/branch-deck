@@ -34,8 +34,8 @@ schemars.workspace = true
 thiserror.workspace = true
 # `[host]` of `.branchdeck.toml` (`config`)
 toml = "1.2"
-# the rule of a run id and a base name, the renames and removals that wait out a holder on Windows, the 0600 files and
-# the start of `nc` without a console window
+# the rule of a run id and a base name, the renames and removals that wait out a holder on Windows, the 0600 files, the
+# start of `nc` and ssh without a console window, and the ssh of `PATH` (`relay`)
 sync-utils = { path = "../sync-utils" }
 
 # the relay: `nc` responsible for itself (`disclaim`)

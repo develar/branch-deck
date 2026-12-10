@@ -9,6 +9,7 @@ fn host() -> HostFile {
     hostname: "develar-mac-studio-1965.local".to_owned(),
     addresses: vec!["192.168.1.24:7742".parse().unwrap()],
     repo: "~/projects/idea-1".to_owned(),
+    via: Via::Tcp,
   }
 }
 
@@ -26,6 +27,29 @@ fn a_host_file_reads_back_as_it_was_written() {
     let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
     assert_eq!((mode(&config.dir().join("hosts")), mode(&config.host_path("studio"))), (0o700, 0o600));
   }
+}
+
+/// A host file without `via`, as every build before it wrote, reads as `tcp`, and a host over TCP is written without the
+/// field; `ssh` reads back as it was written
+#[test]
+fn a_host_file_without_via_reads_as_tcp_and_only_ssh_is_written() {
+  let dir = tempfile::tempdir().unwrap();
+  let config = Config::new(dir.path().join("brd-host"));
+  config.write_host(&host()).unwrap();
+  let text = std::fs::read_to_string(config.host_path("studio")).unwrap();
+  assert!(!text.contains("via"), "{text}");
+  let mut older: serde_json::Value = serde_json::from_str(&text).unwrap();
+  older.as_object_mut().unwrap().remove("via");
+  std::fs::write(config.host_path("studio"), older.to_string()).unwrap();
+  assert_eq!(config.read_host("studio").unwrap().via, Via::Tcp);
+
+  let ssh = HostFile { via: Via::Ssh, ..host() };
+  config.write_host(&ssh).unwrap();
+  let text = std::fs::read_to_string(config.host_path("studio")).unwrap();
+  assert!(text.contains("\"via\": \"ssh\""), "{text}");
+  assert_eq!(config.read_host("studio").unwrap(), ssh);
+  std::fs::write(config.host_path("studio"), text.replace("\"ssh\"", "\"udp\"")).unwrap();
+  assert_eq!(config.read_host("studio").unwrap_err().code, Code::BadHostFile, "a way of a later build");
 }
 
 #[test]

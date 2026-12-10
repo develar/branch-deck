@@ -3,6 +3,8 @@ use crate::testkit::{ALIAS, Hello, Setup, UNHURRIED, host_file, runs_reply};
 use host_link::identity::Identity;
 use pretty_assertions::assert_eq;
 use std::net::TcpListener;
+use std::path::Path;
+use std::sync::Arc;
 
 /// An address where nothing listens: a port of the system that was free a moment ago, which the net of the agent has
 /// not
@@ -126,6 +128,114 @@ async fn another_schema_refuses_and_another_build_runs_with_a_hint() {
   );
   assert_eq!(another_build_hint("studio", &agent, Some(&"a".repeat(64))), None, "the same build");
   assert_eq!(another_build_hint("studio", &agent, None), None, "a client that cannot read its own binary");
+}
+
+/// A host file of `"via": "ssh"` tries neither its cached addresses nor its host name: one connection goes to the port
+/// of the agent on the loopback address of the host, and the host file stays as it is
+#[tokio::test(start_paused = true)]
+async fn a_host_of_via_ssh_tries_no_address_and_keeps_its_host_file() {
+  let setup = Setup::new(runs_reply);
+  let file = HostFile {
+    hostname: "no-such-host.invalid".to_owned(),
+    via: Via::Ssh,
+    ..host_file(&setup.agent, vec![dead_address()])
+  };
+  setup.config.write_host(&file).unwrap();
+  let (channel, info) = open(&setup).connect().await.unwrap();
+  channel.close().await;
+  assert_eq!(info.address, SocketAddr::from((Ipv4Addr::LOCALHOST, setup.agent.address.port())));
+  assert_eq!(setup.config.read_host(ALIAS).unwrap(), file);
+}
+
+/// A fake ssh in `dir`: it writes its arguments to `dir/args`, then forwards its stdin and stdout to the port of its
+/// `-W 127.0.0.1:<port>` on this machine, as ssh to a host whose agent listens there. bash opens the socket, as no `nc`
+/// is sure to be there on Linux
+fn fake_ssh(dir: &Path) -> std::ffi::OsString {
+  use std::os::unix::fs::PermissionsExt as _;
+  let script = dir.join("ssh");
+  std::fs::write(
+    &script,
+    "#!/bin/bash\nprintf '%s\\n' \"$@\" > \"$(dirname \"$0\")/args\"\ntarget=\"${*: -2:1}\"\nexec 3<>\"/dev/tcp/127.0.0.1/${target##*:}\" || exit 255\ncat <&3 &\nexec cat >&3\n",
+  )
+  .unwrap();
+  std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+  script.into_os_string()
+}
+
+/// A TCP port of this machine whose connections go to the agent of `setup` on its net in memory
+async fn bridge(setup: &Setup) -> u16 {
+  let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+  let port = listener.local_addr().unwrap().port();
+  let (net, address) = (Arc::clone(&setup.agent.net), setup.agent.address);
+  tokio::spawn(async move {
+    while let Ok((mut socket, _)) = listener.accept().await {
+      let mut link = net.dial(address).unwrap();
+      tokio::spawn(async move {
+        let _ = tokio::io::copy_bidirectional(&mut socket, &mut link).await;
+      });
+    }
+  });
+  port
+}
+
+/// The real ssh child: the link through a fake ssh carries the handshake and the hello, and ssh gets the options of
+/// every ssh call, then `-W 127.0.0.1:<port> <alias>`. The child runs in real time, so the clock does not pause
+#[tokio::test]
+async fn a_host_of_via_ssh_reaches_its_agent_through_ssh_w() {
+  let setup = Setup::new(runs_reply);
+  let port = bridge(&setup).await;
+  let file = HostFile {
+    port,
+    via: Via::Ssh,
+    ..host_file(&setup.agent, Vec::new())
+  };
+  setup.config.write_host(&file).unwrap();
+  let ssh = fake_ssh(setup.dir.path());
+  let mut host = Host::open(&setup.config, ALIAS, "0.37.0", UNHURRIED, Net::System { ssh }).unwrap();
+  let (channel, info) = host.connect().await.unwrap();
+  channel.close().await;
+  assert_eq!(info.address, SocketAddr::from((Ipv4Addr::LOCALHOST, port)));
+  let args = std::fs::read_to_string(setup.dir.path().join("args")).unwrap();
+  let expected: Vec<String> = crate::setup::SSH_OPTIONS
+    .iter()
+    .map(|option| (*option).to_owned())
+    .chain(["-W".to_owned(), format!("127.0.0.1:{port}"), ALIAS.to_owned()])
+    .collect();
+  assert_eq!(args.lines().collect::<Vec<_>>(), expected);
+  assert_eq!(setup.config.read_host(ALIAS).unwrap(), file, "the host file stays as it is");
+}
+
+/// An ssh that cannot log in or forward ends before the handshake: the connection is `unreachable`, and the refusal
+/// names the ssh command and what ssh said
+#[tokio::test]
+async fn ssh_that_fails_is_unreachable_and_the_refusal_says_what_ssh_said() {
+  use std::os::unix::fs::PermissionsExt as _;
+  let setup = Setup::new(runs_reply);
+  let file = HostFile {
+    via: Via::Ssh,
+    ..host_file(&setup.agent, Vec::new())
+  };
+  setup.config.write_host(&file).unwrap();
+  let script = setup.dir.path().join("ssh");
+  std::fs::write(&script, "#!/bin/sh\necho 'ssh: connect to host studio port 22: Connection refused' >&2\nexit 255\n").unwrap();
+  std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+  let net = Net::System { ssh: script.into_os_string() };
+  let refusal = Host::open(&setup.config, ALIAS, "0.37.0", UNHURRIED, net).unwrap().connect().await.unwrap_err();
+  assert_eq!(refusal.code, Code::Unreachable);
+  let port = file.port;
+  assert!(
+    refusal
+      .message
+      .starts_with(&format!("no agent answers on studio through `ssh -W 127.0.0.1:{port} studio`: ")),
+    "{}",
+    refusal.message
+  );
+  assert!(
+    refusal.message.contains("ssh said: ssh: connect to host studio port 22: Connection refused"),
+    "{}",
+    refusal.message
+  );
+  assert!(refusal.message.contains("`ssh studio true`"), "{}", refusal.message);
 }
 
 /// The resolver of the system answers in real time, so the test does not pause the clock

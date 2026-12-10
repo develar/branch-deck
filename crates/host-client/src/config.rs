@@ -1,5 +1,5 @@
 //! The files of the client in its directory, `~/.config/brd-host/` by default (openspec/specs/cli/host/spec.md, "The files"): the
-//! identity of the client, one host file per alias in `hosts/<alias>.json`, one set of hosts per name in
+//! identity of the client, one host file per alias in `hosts/<alias>.json` with the way to its agent (`Via`), one set of hosts per name in
 //! `sets/<name>.json` (`brd-host set`), the last base of each affinity in `bases/<alias>/<affinity>`, and where each run
 //! of the last 7 days went in `runs/<run>.json` (`RunOrigin`), by which `wait`, `follow` and the others find the host
 //! and the checkout of a run from its id alone. Each directory has the mode 0700 and each file 0600, written whole through a rename
@@ -28,6 +28,27 @@ pub struct HostFile {
   pub addresses: Vec<SocketAddr>,
   /// The main repository on the host. A leading `~/` is the home directory of the agent
   pub repo: String,
+  /// How a connection reaches the agent; left out for `tcp`, so the file of a host over TCP keeps its shape
+  #[serde(default, skip_serializing_if = "Via::is_tcp")]
+  pub via: Via,
+}
+
+/// How the client reaches the agent of a host
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Via {
+  /// Over TCP to the cached addresses and the addresses of the host name, or through the relay of `nc`
+  #[default]
+  Tcp,
+  /// Through `ssh -W 127.0.0.1:<port> <alias>`, for a network that resets TLS on the port of the agent. TLS and the pins
+  /// stay end to end: ssh carries only the encrypted bytes
+  Ssh,
+}
+
+impl Via {
+  pub const fn is_tcp(&self) -> bool {
+    matches!(self, Self::Tcp)
+  }
 }
 
 /// A set of hosts, `sets/<name>.json`: a run to its name goes to the member that the estimates of the members choose

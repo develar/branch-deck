@@ -7,7 +7,7 @@
 //! - `channel`: TLS 1.3 over TCP, each end pinned by its fingerprint, and the frames on it, with a deadline on each read
 //!   and write
 //! - `relay`: the connection through `/usr/bin/nc` that Local Network privacy of macOS lets pass (`disclaim`), its pipes
-//!   as one stream
+//!   as one stream, and the same stream through `ssh -W` for a host of `"via": "ssh"`
 //! - `proto`: the protocol host-link, its schema, its port, its requests and replies, and the features of an agent
 //! - `refusal`: the refusal codes of brd-host and their exit codes
 //! - `config`: `[host]` of `.branchdeck.toml` of a commit, which both ends parse

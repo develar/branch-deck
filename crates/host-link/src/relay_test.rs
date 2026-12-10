@@ -53,6 +53,12 @@ async fn a_missing_nc_is_an_error_that_names_it() {
   assert!(error.to_string().contains("/nonexistent/nc"), "{error}");
 }
 
+#[tokio::test]
+async fn a_missing_ssh_is_an_error_that_names_it() {
+  let error = ssh(OsStr::new("/nonexistent/ssh"), &[], "studio", 7742).expect_err("missing");
+  assert!(error.to_string().contains("/nonexistent/ssh"), "{error}");
+}
+
 #[test]
 fn local_network_privacy_is_a_cause_only_of_host_unreachable_on_a_local_address_that_the_relay_cannot_pass() {
   let reason = || Some("there is no /usr/bin/nc".to_owned());
