@@ -212,7 +212,7 @@ test.describe("Branch table column widths", { tag: "@webkit" }, () => {
 
     // narrower than the window gets: the issue chips of feature-auth and feature-db leave too little for their subjects,
     // which drop out; a subject that shows has at least 6rem, never a letter or two
-    await page.setViewportSize({ width: 700, height: 800 })
+    await page.setViewportSize({ width: 640, height: 800 })
     await expect(findBranchRow(page, "feature-auth").getByTestId("branch-summary")).toBeHidden()
     // the subjects of the other rows as the observer reported the narrower view
     await resizeReportsDelivered(page)
