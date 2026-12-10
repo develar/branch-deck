@@ -30,7 +30,7 @@
 //! stops another one by a `CancellationToken` or by the drop of its future, which ends its connection. Every wait is a
 //! wait of tokio time, so a test runs on paused time.
 //!
-//! Only on Unix, as the agent: the app bundles brd-host on macOS only (openspec/specs/cli/host/spec.md, "Non-goals")
+//! Only on Unix, as the agent: the app carries brd-host on macOS and Linux only (openspec/specs/cli/host/spec.md, "Non-goals")
 #![cfg(unix)]
 
 pub mod artifacts;
