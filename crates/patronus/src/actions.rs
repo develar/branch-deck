@@ -441,7 +441,8 @@ impl PatronusService {
   }
 
   /// Starts a Safe Push or a Dry Run of the pushed virtual branch `source_branch` (`refs/heads/…`) into `target_branch`.
-  /// Never repeated: Patronus fetches a branch pushed right before while it handles the start.
+  /// Never repeated after a failure but one: Patronus refused it because its copy of the branch pushed right before
+  /// lags (`PatronusClient::start_robot`).
   #[expect(clippy::too_many_arguments, reason = "the fields of one start request of Patronus")]
   #[instrument(skip(self))]
   pub async fn start_robot(

@@ -5667,7 +5667,8 @@ on Space when `branchdeck.githubRepository` names none, the sync's one `cat-file
    `lease_rejected` (`head`, `behind`, `dropped_commits`); a branch refused as behind is listed the same way. The agent
    shows what a push drops and, once the user approves, pushes with `--force --expect-remote <head>`. When every lease
    held, the remote refused for another reason (a hook, a protected branch, a pack too large): `push_refused` with what
-   git said of each ref and what the remote said why (`PushRefsReport::messages`). A dry run that the remote would
+   git said of each ref and what the remote said why (`PushRefsReport::messages`). A refusal of a remote that failed for
+   a moment (`transient_refusal`, below) goes again first. A dry run that the remote would
    reject fetches nothing, so it can't tell which lease failed.
 5. After the push, the restarts on the pushed commits, then the ready `gh pr create` of each branch it pushed or listed
    up to date, into the baseline, with the texts of its issues (one YouTrack read).
@@ -6331,6 +6332,12 @@ either one leaves the next push of the other valid. A push replaces exactly the 
   remote behind it with one more `remote:`: the refs of one report are named together, a line keeps one `remote:`, the
   progress of any stage (`Processing advertised refs: 100% (…)`) is left out, and a line said again is said once.
   A push the remote refused for another reason is the `push_refused` failure of its push effect (`LeasedPush::Refused`).
+- A remote that fails for a moment gets the same push again (`send_leased`): a mirror of the remote failed to take or
+  to fetch the push (`Failed to update mirror repository`, `Error fetching mirror repository`), or a ref lock failed
+  (`LOCK_FAILURE`), by `sync_core::push::transient_refusal` over the refusal or the error of git. A refusal goes again
+  only with every lease fetched and held; an error of git fetches the branches first and goes again only when no
+  remote branch moved. The waits are `PUSH_RETRY_WAITS` (5 s, 15 s, 30 s), each told as a progress line of the push;
+  the last refusal is the answer. A refusal of a hook, a protected branch or a pack too large goes once.
 
 #### Push size
 

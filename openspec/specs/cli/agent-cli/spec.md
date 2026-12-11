@@ -4791,13 +4791,13 @@ them.
 `brd safe-push <branch>` MUST start a Patronus Safe Push of the virtual branch as the app's start does (the same
 `domain_policy::land::decide`, [Patronus](../../branch/patronus/spec.md)): sync, then run the start through the engine
 of the app (`operations::land_execute::execute`, [Push and land](../../../../docs/design/git-operations.md#push-and-land)),
-the robot started on `refs/heads/<prefix>/virtual/<branch>`, never repeated.
+the robot started on `refs/heads/<prefix>/virtual/<branch>`, repeated only while Patronus lacks the pushed branch.
 
 #### Scenario: The start runs through the engine of the app
 - **WHEN** `brd safe-push <branch>` starts a Safe Push
 - **THEN** it syncs, then runs the retargets, the cancel of the Safe Push it replaces, the push of the branches it
   pushes with their commits frozen under the repository lock and the network push after it
-- **AND** then the robot is started on `refs/heads/<prefix>/virtual/<branch>`, never repeated
+- **AND** then the robot is started on `refs/heads/<prefix>/virtual/<branch>`, repeated only while Patronus lacks the pushed branch
   [@test] crates/operations/src/land_execute_test.rs (`a_start_cancels_the_robot_it_replaces_pushes_and_starts_in_the_order_of_its_plan`, `the_first_effect_that_fails_stops_the_start_and_the_ones_before_it_stay_done`)
   [@test] crates/bd-cli/src/process_budget_test.rs (`a_safe_push_start`)
   [@test] crates/bd-remote/src/safe_push_test.rs (`missing_approvals_refuse_the_safe_push_unless_told_to_start_anyway`)

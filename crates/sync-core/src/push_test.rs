@@ -1,3 +1,4 @@
+use crate::push::transient_refusal;
 use crate::push_fixture::{PushBranchesOutcome, PushBranchesParams, StackPushBranch, prepare_push_branches, push_branches, send_prepared};
 use crate::push_size::PushTooLarge;
 use crate::remote_status::compute_remote_status_for_branch;
@@ -383,16 +384,7 @@ fn refused_push(local: &TestRepo, first: &str) -> String {
 
 /// The error of a push of `feature` that fails, leased on `first`
 fn failed_push(local: &TestRepo, first: &str) -> anyhow::Error {
-  let params = PushBranchParams {
-    repository_path: path(local).to_string(),
-    branch_name: "feature".to_string(),
-    my_email: None,
-    baseline_branch: "master".to_string(),
-    parent_branch: None,
-    expected_remote: Some(first.to_string()),
-    tip: None,
-  };
-  push_branch(local.git_executor(), &params, &mut |_| {}).unwrap_err()
+  push_branch(local.git_executor(), &leased_on(local, first), &mut |_| {}).unwrap_err()
 }
 
 /// The lease held, but the remote refused the push (a hook, a protected branch): an error
@@ -409,6 +401,173 @@ fn a_push_the_remote_refuses_for_another_reason_is_an_error() {
   assert!(error.contains("pre-receive hook declined"), "the report of the ref: {error}");
   assert!(error.ends_with(". remote: protected branch"), "what the hook said, why: {error}");
   assert_eq!(remote_tip(&remote), Some(first));
+}
+
+/// The words of a mirror or a ref lock that failed for a moment are transient; a hook, a protected branch or a pack too
+/// large is not
+#[test]
+fn a_failure_of_a_mirror_or_a_ref_lock_is_transient_and_a_refusal_of_the_remote_is_not() {
+  let transient = [
+    "prefix/virtual/feature [remote rejected] (Failed to update mirror repository git@example.com:org/repo.git: Remote: error occurred during unpacking on the remote end: index-pack failed)",
+    "prefix/virtual/feature [remote rejected] (Failed to update mirror repository git@example.com:org/repo.git: Remote: Cannot log in at example.com:22)",
+    "prefix/virtual/feature [remote rejected] (Failed to update mirror repository git@example.com:org/repo.git: rejected other reason (failure))",
+    "fatal: Error fetching mirror repository git@example.com:org/repo.git: Fetch did not succeed in 2m",
+    "prefix/virtual/feature [remote rejected] (LOCK_FAILURE)",
+  ];
+  for said in transient {
+    assert!(transient_refusal(said), "transient: {said}");
+  }
+  let permanent = [
+    "prefix/virtual/feature [remote rejected] (pre-receive hook declined). remote: protected branch",
+    "prefix/virtual/feature [remote rejected] (protected branch hook declined)",
+    "prefix/virtual/feature n/a (unpacker error). remote: fatal: pack exceeds maximum allowed size",
+    "prefix/virtual/feature [remote rejected] (Failed to update mirror repository git@example.com:org/repo.git: pack exceeds maximum allowed size)",
+    "fatal: unable to access 'https://example.com/repo.git/': Could not resolve host: example.com",
+  ];
+  for said in permanent {
+    assert!(!transient_refusal(said), "not transient: {said}");
+  }
+}
+
+/// A mirror of the remote that fails once: the lease holds, so the same push goes again and the remote takes it on the
+/// second attempt; the retry is told as progress
+#[test]
+fn a_push_a_mirror_refuses_once_goes_again_and_is_pushed() {
+  let (remote, local, first) = pushed_once();
+  pre_receive_hook(
+    remote.path(),
+    "echo attempt >> attempts\n\
+     if [ ! -f failed-once ]; then\n\
+       touch failed-once\n\
+       echo 'Failed to update mirror repository git@example.com:org/repo.git: Remote: index-pack failed' >&2\n\
+       exit 1\n\
+     fi",
+  );
+  let more = commit_more(&local);
+
+  let mut lines = Vec::new();
+  let outcome = push_branch(local.git_executor(), &leased_on(&local, &first), &mut |progress| lines.push(progress.line)).unwrap();
+  assert!(matches!(outcome, PushOutcome::Pushed { .. }), "{outcome:?}");
+  assert_eq!(remote_tip(&remote), Some(more));
+  assert_eq!(attempts(&remote), 2);
+  assert!(lines.iter().any(|line| line.contains("push attempt 2 of 4")), "{lines:?}");
+}
+
+/// A mirror of the remote that fails every time: the push goes four times in all, then it is refused in the words of
+/// the remote
+#[test]
+fn a_push_a_mirror_refuses_every_time_is_refused_after_the_last_attempt() {
+  let (remote, local, first) = pushed_once();
+  pre_receive_hook(
+    remote.path(),
+    "echo attempt >> attempts\n\
+     echo 'Failed to update mirror repository git@example.com:org/repo.git: rejected other reason (failure)' >&2\n\
+     exit 1",
+  );
+  commit_more(&local);
+
+  let error = refused_push(&local, &first);
+  assert!(error.contains("The remote rejected the push"), "{error}");
+  assert!(error.contains("Failed to update mirror repository"), "{error}");
+  assert_eq!(attempts(&remote), 4);
+  assert_eq!(remote_tip(&remote), Some(first));
+}
+
+/// A refusal that is not transient, a hook, goes once
+#[test]
+fn a_push_a_hook_refuses_goes_once() {
+  let (remote, local, first) = pushed_once();
+  pre_receive_hook(remote.path(), "echo attempt >> attempts\necho 'protected branch' >&2\nexit 1");
+  commit_more(&local);
+
+  refused_push(&local, &first);
+  assert_eq!(attempts(&remote), 1);
+}
+
+/// The remote ends the connection once with the words of a mirror that failed, before it reports a ref: the fetch
+/// proves that the lease holds, so the push goes again and the remote takes it
+#[cfg(unix)]
+#[test]
+fn a_push_that_fails_once_in_the_words_of_a_mirror_goes_again_once_the_lease_is_proven() {
+  let (remote, local, first) = pushed_once();
+  flaky_receive_pack(&remote, &local, 1);
+  let more = commit_more(&local);
+
+  let outcome = push_branch(local.git_executor(), &leased_on(&local, &first), &mut |_| {}).unwrap();
+  assert!(matches!(outcome, PushOutcome::Pushed { .. }), "{outcome:?}");
+  assert_eq!(remote_tip(&remote), Some(more));
+  assert_eq!(attempts(&remote), 2);
+}
+
+/// The push fails in the words of a mirror that failed, but the remote branch moved meanwhile: the lease does not hold,
+/// so the push does not go again, and the outcome names the moved remote
+#[cfg(unix)]
+#[test]
+fn a_push_that_fails_while_its_remote_moved_does_not_go_again() {
+  let (remote, local, first) = pushed_once();
+  let theirs = push_from_elsewhere(&remote, "Their fix");
+  flaky_receive_pack(&remote, &local, usize::MAX);
+  commit_more(&local);
+
+  let outcome = push_branch(local.git_executor(), &leased_on(&local, &first), &mut |_| {}).unwrap();
+  assert!(matches!(outcome, PushOutcome::RemoteMoved { .. }), "{outcome:?}");
+  assert_eq!(attempts(&remote), 1);
+  assert_eq!(remote_tip(&remote), Some(theirs));
+}
+
+/// The pushes of `local` to `remote` go through a `receive-pack` that ends the first `fails` of them with the words of
+/// a mirror that failed, before it reports a ref. Each push writes a line into `attempts` of `remote`
+#[cfg(unix)]
+fn flaky_receive_pack(remote: &TestRepo, local: &TestRepo, fails: usize) {
+  use std::os::unix::fs::PermissionsExt;
+  let receive_pack = remote.path().join("flaky-receive-pack");
+  std::fs::write(
+    &receive_pack,
+    format!(
+      "#!/bin/sh\n\
+       echo attempt >> \"$1/attempts\"\n\
+       if [ \"$(wc -l < \"$1/attempts\")\" -le {fails} ]; then\n\
+         echo 'fatal: Error fetching mirror repository git@example.com:org/repo.git: Fetch did not succeed in 2m' >&2\n\
+         exit 1\n\
+       fi\n\
+       exec git-receive-pack \"$@\"\n"
+    ),
+  )
+  .unwrap();
+  std::fs::set_permissions(&receive_pack, std::fs::Permissions::from_mode(0o755)).unwrap();
+  local.git(&["config", "remote.origin.receivepack", receive_pack.to_str().unwrap()]);
+}
+
+/// A bare `origin` and a clone of it that pushed `feature` once: the remote, the clone, the pushed tip
+fn pushed_once() -> (TestRepo, TestRepo, String) {
+  let (remote, local) = local_with_bare_remote();
+  let first = first_push(&remote, &local);
+  (remote, local, first)
+}
+
+/// A commit more on `feature`, as a sync builds it: its id
+fn commit_more(local: &TestRepo) -> String {
+  let more = local.create_commit("(feature) More", "more.txt", "more");
+  set_branch(local, &more);
+  more
+}
+
+/// The push of `feature` leased on `first`
+fn leased_on(local: &TestRepo, first: &str) -> PushBranchParams {
+  PushBranchParams {
+    repository_path: path(local).to_string(),
+    branch_name: "feature".to_string(),
+    my_email: None,
+    baseline_branch: "master".to_string(),
+    parent_branch: None,
+    expected_remote: Some(first.to_string()),
+    tip: None,
+  }
+}
+
+/// How many pushes reached the hook of `remote` (each writes a line into `attempts`)
+fn attempts(remote: &TestRepo) -> usize {
+  std::fs::read_to_string(remote.path().join("attempts")).unwrap_or_default().lines().count()
 }
 
 /// A push whose commits add more than `branchdeck.pushSizeLimit` of files is refused before it talks to the remote: the

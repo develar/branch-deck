@@ -4,7 +4,9 @@
 //! A stack goes in one atomic `git push`, all of it or nothing; a remote that moved meanwhile is fetched and reported,
 //! never overwritten blindly: the push goes again over what it has now, once, only when nothing of it is lost
 //! (`RemoteStatusUpdate::pushes_again`, `PreparedPush::over_moved`, which `operations::push::send` runs for the
-//! app and `brd push` alike). The stack branch of a whole stack (`{prefix}/stack/<root>`) goes the same way.
+//! app and `brd push` alike). The stack branch of a whole stack (`{prefix}/stack/<root>`) goes the same way. A remote
+//! that fails for a moment (`transient_refusal`: a mirror of the remote failed, a ref lock failed) gets the same push
+//! again after a wait (`PUSH_RETRY_WAITS`), only while every lease is proven to hold.
 
 use crate::push_lease::{LeaseSource, PushOptions, PushRef, PushedRefStatus, fetch_remote_branches, push_refs};
 use crate::push_size::{PushTooLarge, check_push_size};
@@ -17,11 +19,37 @@ use git_executor::git_command_executor::GitCommandExecutor;
 use git_ops::pushed_tracking::{PushedTracking, catch_up_pushed_tracking};
 use git_ops::revs::ref_tips;
 use std::collections::{BTreeMap, HashMap};
+use std::time::Duration;
 use tracing::{info, instrument, warn};
 
 /// The remote the pushes of the virtual branches go to: the remote-tracking refs `refs/remotes/origin/<full name>` they
 /// move are the ones a session replaces in its sync inputs
 pub const PUSH_REMOTE: &str = "origin";
+
+/// The waits before a push goes again after the remote failed for a moment (`transient_refusal`): three more attempts
+/// at most, about 50 s in all
+pub const PUSH_RETRY_WAITS: [Duration; 3] = [Duration::from_secs(5), Duration::from_secs(15), Duration::from_secs(30)];
+
+/// The words of a remote that failed for a moment, lower case: a mirror of the remote failed to take or to fetch the
+/// push (`Failed to update mirror repository …`, `Error fetching mirror repository …`), or the remote failed to lock a
+/// ref (`LOCK_FAILURE`)
+const TRANSIENT_WORDS: [&str; 4] = [
+  "failed to update mirror repository",
+  "error fetching mirror repository",
+  "fetch did not succeed",
+  "lock_failure",
+];
+
+/// The words of a refusal that a second attempt does not change, lower case: the push is too large
+const PERMANENT_WORDS: [&str; 3] = ["too large", "pack exceeds", "exceeds maximum"];
+
+/// Whether `said`, what git and the remote said of a refused or failed push, names a failure of the remote that goes
+/// away: a mirror of the remote or a ref lock failed. A hook, a protected branch or a pack too large is not transient
+#[must_use]
+pub fn transient_refusal(said: &str) -> bool {
+  let said = said.to_lowercase();
+  TRANSIENT_WORDS.iter().any(|words| said.contains(words)) && !PERMANENT_WORDS.iter().any(|words| said.contains(words))
+}
 
 /// Why the last sync did not build a branch (`SyncReport::not_built`), in words
 pub const fn not_built_reason(reason: BlockReason) -> &'static str {
@@ -52,6 +80,8 @@ pub struct PreparedPush {
   remote: String,
   options: PushOptions,
   branches: Vec<LeasedBranch>,
+  /// The waits before the push goes again after the remote failed for a moment (`PUSH_RETRY_WAITS`)
+  retry_waits: Vec<Duration>,
 }
 
 impl PreparedPush {
@@ -67,7 +97,15 @@ impl PreparedPush {
       remote: target.remote.to_string(),
       options,
       branches,
+      retry_waits: PUSH_RETRY_WAITS.to_vec(),
     }
+  }
+
+  /// The push with other waits before it goes again after the remote failed for a moment: a test waits none
+  #[must_use]
+  pub fn with_retry_waits(mut self, retry_waits: Vec<Duration>) -> Self {
+    self.retry_waits = retry_waits;
+    self
   }
 
   /// The refs of the push, parents first, as they go
@@ -92,7 +130,7 @@ impl PreparedPush {
   /// What git failed with
   #[instrument(skip_all, fields(repository_path = %self.repository_path, branches = self.branches.len()))]
   pub fn push_leased(&self, git_executor: &GitCommandExecutor, on_progress: &mut dyn FnMut(TransferProgress)) -> Result<LeasedPush> {
-    send_leased(git_executor, &self.target(), &self.branches, self.options, Some(on_progress))
+    send_leased(git_executor, &self.target(), &self.branches, self.options, &self.retry_waits, on_progress)
   }
 
   /// The push again over what the remote has now, after `refused` (the answer of this push) found remote branches
@@ -166,8 +204,9 @@ pub enum LeasedPush {
   /// them, so nothing was pushed. Every branch was fetched; `remote_statuses` say what the remote has now, in the order
   /// of the branches
   RemoteMoved { moved: Vec<usize>, remote_statuses: Vec<RemoteStatusUpdate> },
-  /// Every lease held, yet the remote refused the push (a hook, a protected branch, a pack too large): nothing was
-  /// pushed. `summary` is what git said of each refused ref and what the remote said why, for an error message
+  /// Every lease held, yet the remote refused the push (a hook, a protected branch, a pack too large, or a failure of
+  /// the remote that stayed through every attempt, `transient_refusal`): nothing was pushed. `summary` is what git said
+  /// of each refused ref and what the remote said why, for an error message
   Refused { summary: String },
   /// A dry run the remote would refuse: nothing is fetched on a dry run, so which lease failed is not known
   WouldReject,
@@ -197,18 +236,19 @@ fn catch_up_tracking(git_executor: &GitCommandExecutor, target: &PushTarget<'_>,
 }
 
 /// The one leased push of the app and of `brd push`: first the size check of the files the push adds
-/// (`check_push_size`, under `target.size_limit`), then one `git push --porcelain` of every branch to `target.remote`,
-/// each with its lease (`push_refs`), `--atomic` for a stack, so the remote takes all of them or none. A refused push
-/// fetches every branch (`fetch_remote_branches`, not on a dry run) and compares the fetched heads with the leases: the
-/// branches whose remote moved are named, with the remote statuses after the fetch; when none moved, the remote
-/// refused for another reason. A push that went checks its remote-tracking refs (`catch_up_tracking`).
-#[instrument(skip(git_executor, branches, on_progress), fields(remote = %target.remote, branches = branches.len()))]
+/// (`check_push_size`, under `target.size_limit`), then the push of every branch (`push_once`). When the remote failed
+/// for a moment (`transient_refusal`) and every lease is proven to hold, the same push goes again after the next wait
+/// of `retry_waits`, which `on_progress` tells. A refusal with the leases fetched and held is that proof; a push that
+/// failed (an error of git) fetches the branches first and goes again only when no remote branch moved. A dry run
+/// never goes again: it fetches nothing.
+#[instrument(skip(git_executor, branches, retry_waits, on_progress), fields(remote = %target.remote, branches = branches.len()))]
 fn send_leased(
   git_executor: &GitCommandExecutor,
   target: &PushTarget<'_>,
   branches: &[LeasedBranch],
   options: PushOptions,
-  on_progress: Option<&mut dyn FnMut(TransferProgress)>,
+  retry_waits: &[Duration],
+  on_progress: &mut dyn FnMut(TransferProgress),
 ) -> Result<LeasedPush> {
   if let Some(limit) = target.size_limit {
     let tips: Vec<&str> = branches.iter().map(|branch| branch.push.tip.as_str()).collect();
@@ -216,9 +256,80 @@ fn send_leased(
       return Ok(LeasedPush::TooLarge(too_large));
     }
   }
+  let mut waits = retry_waits.iter().enumerate();
+  loop {
+    let answer = push_once(git_executor, target, branches, options, &mut |progress| on_progress(progress));
+    let transient = match &answer {
+      Ok(LeasedPush::Refused { summary }) => transient_refusal(summary).then(|| summary.clone()),
+      Err(error) if !options.dry_run => {
+        let said = format!("{error:#}");
+        (transient_refusal(&said) && leases_hold(git_executor, target, branches)).then_some(said)
+      }
+      _ => None,
+    };
+    let (Some(said), Some((index, wait))) = (transient, waits.next()) else {
+      return answer;
+    };
+    let attempt = index + 2;
+    info!(attempt, wait_seconds = wait.as_secs(), said = %said, "the remote failed for a moment and every lease holds: the push goes again");
+    on_progress(TransferProgress {
+      percent: 0,
+      transferred: None,
+      speed: None,
+      line: format!(
+        "The remote failed for a moment; push attempt {attempt} of {} in {} s…",
+        retry_waits.len() + 1,
+        wait.as_secs()
+      ),
+    });
+    std::thread::sleep(*wait);
+  }
+}
+
+/// Whether every remote branch of the push is still at its lease, after a push that failed: the branches are fetched
+/// (`fetch_remote_branches`) and their remote heads compared with the leases. A fetch that fails proves nothing: `false`
+fn leases_hold(git_executor: &GitCommandExecutor, target: &PushTarget<'_>, branches: &[LeasedBranch]) -> bool {
+  match moved_branches(git_executor, target, branches) {
+    Ok((moved, _)) => moved.is_empty(),
+    Err(error) => {
+      warn!(error = %format!("{error:#}"), "the push failed and the fetch of its branches too: it does not go again");
+      false
+    }
+  }
+}
+
+/// The branches whose remote head is not their lease, indexes into `branches`, after one fetch of every branch
+/// (`fetch_remote_branches`), and the remote statuses of every branch after it, in their order
+fn moved_branches(git_executor: &GitCommandExecutor, target: &PushTarget<'_>, branches: &[LeasedBranch]) -> Result<(Vec<usize>, Vec<RemoteStatusUpdate>)> {
+  let full_names: Vec<String> = branches.iter().map(|branch| branch.push.full_name.clone()).collect();
+  fetch_remote_branches(git_executor, target.repository_path, target.remote, &full_names)
+    .context("The remote rejected the push, and fetching the branches to show what it has failed. Nothing was pushed")?;
+  let remote_statuses = leased_statuses(git_executor, target, branches).context("Failed to compute remote status")?;
+  let moved: Vec<usize> = branches
+    .iter()
+    .zip(&remote_statuses)
+    .enumerate()
+    .filter(|(_, (branch, status))| status.remote_tip != branch.push.lease)
+    .map(|(index, _)| index)
+    .collect();
+  Ok((moved, remote_statuses))
+}
+
+/// One attempt of the leased push: one `git push --porcelain` of every branch to `target.remote`, each with its lease
+/// (`push_refs`), `--atomic` for a stack, so the remote takes all of them or none. A refused push fetches every branch
+/// (`moved_branches`, not on a dry run) and compares the fetched heads with the leases: the branches whose remote moved
+/// are named, with the remote statuses after the fetch; when none moved, the remote refused for another reason. A push
+/// that went checks its remote-tracking refs (`catch_up_tracking`).
+fn push_once(
+  git_executor: &GitCommandExecutor,
+  target: &PushTarget<'_>,
+  branches: &[LeasedBranch],
+  options: PushOptions,
+  on_progress: &mut dyn FnMut(TransferProgress),
+) -> Result<LeasedPush> {
   let refs: Vec<PushRef> = branches.iter().map(|branch| branch.push.clone()).collect();
   // the remote policy keeps the user's credential helpers but never prompts: the push must not block on input
-  let report = push_refs(git_executor, target.repository_path, target.remote, &refs, options, on_progress)?;
+  let report = push_refs(git_executor, target.repository_path, target.remote, &refs, options, Some(on_progress))?;
   let report_of = |branch: &LeasedBranch| report.refs.get(&format!("refs/heads/{}", branch.push.full_name));
   let refused: Vec<&LeasedBranch> = branches.iter().filter(|branch| report_of(branch).is_none_or(|report| !report.accepted())).collect();
   if refused.is_empty() {
@@ -231,17 +342,7 @@ fn send_leased(
     return Ok(LeasedPush::WouldReject);
   }
 
-  let full_names: Vec<String> = branches.iter().map(|branch| branch.push.full_name.clone()).collect();
-  fetch_remote_branches(git_executor, target.repository_path, target.remote, &full_names)
-    .context("The remote rejected the push, and fetching the branches to show what it has failed. Nothing was pushed")?;
-  let remote_statuses = leased_statuses(git_executor, target, branches).context("Failed to compute remote status")?;
-  let moved: Vec<usize> = branches
-    .iter()
-    .zip(&remote_statuses)
-    .enumerate()
-    .filter(|(_, (branch, status))| status.remote_tip != branch.push.lease)
-    .map(|(index, _)| index)
-    .collect();
+  let (moved, remote_statuses) = moved_branches(git_executor, target, branches)?;
   if moved.is_empty() {
     // the leases held: the remote refused the push for another reason, e.g. a hook, a protected branch or a pack too
     // large for it; the report of a ref only names the kind, what the remote said names the reason. The refs of one

@@ -377,6 +377,38 @@ async fn a_failed_start_is_never_repeated() {
   assert_eq!(fake.starts.lock().unwrap().len(), 2);
 }
 
+/// Patronus refuses the start twice because its copy of the pushed branch lags: nothing started, so the start goes
+/// again and the third one starts the robot
+#[tokio::test]
+async fn a_start_whose_branch_patronus_lacks_yet_goes_again_until_it_starts() {
+  let (fake, client) = start_fake().await;
+  fake.start_lags.store(2, Ordering::SeqCst);
+  let (service, _) = service(client.with_retry_delay(Duration::ZERO), token("t"));
+  let robot = service
+    .start_robot("atlas", "me", "refs/heads/me/virtual/IJPL-1", "master", PatronusPushMode::RebaseAutosquash, None, None)
+    .await
+    .unwrap();
+  assert_eq!(robot.id, "started");
+  assert_eq!(fake.starts.lock().unwrap().len(), 3);
+}
+
+/// Patronus lacks the pushed branch through every wait: the start is refused in its words after the last one
+#[tokio::test]
+async fn a_start_whose_branch_patronus_never_gets_is_refused_after_the_last_wait() {
+  let (fake, client) = start_fake().await;
+  fake.start_lags.store(u32::MAX, Ordering::SeqCst);
+  let (service, _) = service(client.with_retry_delay(Duration::ZERO), token("t"));
+  let error = service
+    .start_robot("atlas", "me", "refs/heads/me/virtual/IJPL-1", "master", PatronusPushMode::RebaseAutosquash, None, None)
+    .await
+    .unwrap_err();
+  let StartFailure::Refused(message) = error else {
+    panic!("{error:?}");
+  };
+  assert!(message.contains("is not an object"), "{message}");
+  assert_eq!(fake.starts.lock().unwrap().len(), 6);
+}
+
 /// The connection of the start breaks off after Patronus took it: whether a robot runs is not known, and the start is
 /// never sent again by itself
 #[tokio::test]

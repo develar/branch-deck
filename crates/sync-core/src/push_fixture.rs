@@ -4,13 +4,14 @@
 //! push through the same `PreparedPush`; this is only the shape the tests name a push in
 
 use crate::config_snapshot::ConfigSnapshot;
-use crate::push::{LeasedBranch, LeasedPush, PUSH_REMOTE, PreparedPush, PushTarget};
+use crate::push::{LeasedBranch, LeasedPush, PUSH_REMOTE, PUSH_RETRY_WAITS, PreparedPush, PushTarget};
 use crate::push_lease::{PushOptions, prepare_push_expecting};
 use crate::transfer_progress::TransferProgress;
 use anyhow::{Result, bail};
 use domain_types::RemoteStatusUpdate;
 use domain_types::branch_names::{BranchKind, qualified_branch_name, to_final_branch_name, to_stack_branch_name};
 use git_executor::git_command_executor::GitCommandExecutor;
+use std::time::Duration;
 
 /// One branch of a push of the tests
 #[derive(Debug, Clone, Default)]
@@ -53,7 +54,8 @@ pub(crate) enum PushBranchesOutcome {
   },
 }
 
-/// The push of `params` frozen at the tips of its branches now, under `branch_prefix`
+/// The push of `params` frozen at the tips of its branches now, under `branch_prefix`; a remote that fails for a moment
+/// gets it again at once, three more times (`PUSH_RETRY_WAITS` without the waits)
 pub(crate) fn prepare_push_branches(git: &GitCommandExecutor, branch_prefix: &str, params: &PushBranchesParams) -> Result<PreparedPush> {
   let full = |name: &str| to_final_branch_name(branch_prefix, name);
   let mut names = Vec::with_capacity(params.branches.len());
@@ -90,7 +92,7 @@ pub(crate) fn prepare_push_branches(git: &GitCommandExecutor, branch_prefix: &st
     atomic: leased.len() > 1,
     dry_run: false,
   };
-  Ok(PreparedPush::leased(&target, leased, options))
+  Ok(PreparedPush::leased(&target, leased, options).with_retry_waits(vec![Duration::ZERO; PUSH_RETRY_WAITS.len()]))
 }
 
 /// What the prepared push of `params` did once sent

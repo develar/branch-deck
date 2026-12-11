@@ -73,6 +73,9 @@ pub struct FakePatronus {
   /// Patronus refuses every start (400) with this description, after logging its body in `starts`; the other requests
   /// are answered as before
   pub start_refusal: Mutex<Option<String>>,
+  /// Patronus refuses this many next starts (400) because its copy of the source branch lags (`rev-parse failed: … is
+  /// not an object`), after logging each body in `starts`
+  pub start_lags: AtomicU32,
   /// The connection of each start breaks off after its body was logged in `starts` (and its robot listed, `state_only`),
   /// before the answer: the client can't tell whether a robot started
   pub lose_start_answers: std::sync::atomic::AtomicBool,
@@ -600,6 +603,10 @@ pub fn router(fake: Arc<FakePatronus>) -> axum::Router {
         // as Patronus: a start of `CUSTOM` without its mandatory `robotName` does not parse
         if body["type"] == "CUSTOM" && body["robotName"].as_str().is_none_or(str::is_empty) {
           return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error": "BAD_REQUEST", "description": "'robotName' is missing"}))).into_response();
+        }
+        if fake.start_lags.try_update(Ordering::SeqCst, Ordering::SeqCst, |lags| lags.checked_sub(1)).is_ok() {
+          let description = format!("Failed to get refs/patronus/{0} revision, rev-parse failed: refs/patronus/{0} is not an object", body["sourceBranch"].as_str().unwrap_or_default());
+          return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error": "BAD_REQUEST", "description": description}))).into_response();
         }
         let refusal = fake.start_refusal.lock().unwrap().clone();
         if let Some(description) = refusal {

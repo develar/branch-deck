@@ -6,7 +6,8 @@
 //! unlike the form, which only warns, missing approvals refuse the start (`approvals_missing`): Patronus would fail the
 //! robot with "Changes require review approval". A branch the remote lacks commits of (by content, as the sync's
 //! remote status compares) is pushed first, parents first, as `brd push` pushes it; one only rebuilt on a newer baseline
-//! is not: the robot takes the remote branch. The start is never repeated. With `--dry-run` nothing is pushed or started:
+//! is not: the robot takes the remote branch. The start is repeated only while Patronus lacks the pushed branch
+//! (`patronus::client::PatronusClient::start_robot`). With `--dry-run` nothing is pushed or started:
 //! the profiles, the review and what stands in the way, for the user to approve. The approvals count in the GitHub pull
 //! request of the branch (Space merge requests are deprecated): `--create-pull-request` opens it, into the target as
 //! every pull request of a virtual branch (or takes the open one of the branch, whatever its base), and the Safe Push

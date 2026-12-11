@@ -1,5 +1,7 @@
 //! The Patronus REST API (`/app/rest/v1`), as far as Branch Deck uses it. Every call is one HTTP request; a GET is
-//! repeated at most once on a transient failure, a POST or PUT never.
+//! repeated at most once on a transient failure, a POST or PUT never, but a start that Patronus refused because its
+//! copy of the pushed branch lags (`PatronusError::source_not_replicated`): nothing started, so it goes again for
+//! about a minute.
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -23,6 +25,9 @@ pub const MERGE_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 pub const CI_DETAILS_TIMEOUT: Duration = Duration::from_secs(30);
 /// A transient failure of a GET is asked again once, after this pause
 const GET_RETRY_DELAY: Duration = Duration::from_secs(1);
+/// The waits of a start that Patronus refused because its copy of the pushed branch lags
+/// (`PatronusError::source_not_replicated`), in units of the retry delay (`GET_RETRY_DELAY`): about a minute in all
+const START_LAG_WAITS: [u32; 5] = [2, 4, 8, 16, 30];
 /// Patronus answers the progress of at most this many robots per request
 pub const MAX_PROGRESS_ROBOTS: usize = 20;
 /// A week of everyone's robots of a repository is a few megabytes
@@ -73,6 +78,13 @@ impl PatronusError {
       Self::Http { status, .. } => *status == 504,
       Self::Unauthorized | Self::Network(_) => false,
     }
+  }
+
+  /// A refusal of a start because the copy of the source branch on the side of Patronus does not have the pushed commit
+  /// yet (a mirror copies the push a moment later): 400 with `rev-parse failed: <ref> is not an object`. Nothing
+  /// started, so the same start may go again
+  pub fn source_not_replicated(&self) -> bool {
+    matches!(self, Self::Http { status: 400, description: Some(description), .. } if description.contains("rev-parse failed") && description.contains("is not an object"))
   }
 
   /// For the user: the description Patronus gave, else what failed
@@ -599,7 +611,7 @@ pub struct PatronusClient {
   /// The host of the web UI, the one of the REST API but for a fake (`with_web_url`)
   web_url: String,
   /// The wait before a GET is asked again after a transient failure (`GET_RETRY_DELAY`; a test of the failure waits
-  /// none)
+  /// none), and the unit of the waits of a start whose source branch lags (`START_LAG_WAITS`)
   retry_delay: Duration,
 }
 
@@ -620,8 +632,9 @@ impl PatronusClient {
     }
   }
 
-  /// The client with another wait before a GET is asked again after a transient failure: a test that fakes a failure
-  /// of Patronus does not wait the second of the app
+  /// The client with another wait before a GET is asked again after a transient failure, and another unit of the
+  /// waits of a start whose source branch lags: a test that fakes a failure of Patronus does not wait the second of the
+  /// app
   #[must_use]
   pub const fn with_retry_delay(mut self, retry_delay: Duration) -> Self {
     self.retry_delay = retry_delay;
@@ -780,20 +793,37 @@ impl PatronusClient {
     self.get_json(|| self.http.get(url.clone()).bearer_auth(token), LIST_TIMEOUT).await
   }
 
-  /// Starts a robot; never repeated by itself. The id of the new robot.
+  /// Starts a robot. The id of the new robot. Repeated only while Patronus refuses it because its copy of the pushed
+  /// branch lags (`PatronusError::source_not_replicated`), after each wait of `START_LAG_WAITS`; never after another
+  /// failure.
   #[instrument(skip(self, token))]
   pub async fn start_robot(&self, token: &str, request: &BranchRobotStartRequest) -> Result<String, PatronusError> {
-    let response = self
-      .http
-      .post(format!("{}/app/rest/v1/robots", self.base_url))
-      .json(request)
-      .bearer_auth(token)
-      .timeout(ACTION_TIMEOUT)
-      .send()
-      .await;
-    let started: RobotStartedDto = read_json(response).await?;
-    info!(robot_id = %started.robot_id, "started a Patronus robot");
-    Ok(started.robot_id)
+    let mut waits = START_LAG_WAITS.iter();
+    loop {
+      let response = self
+        .http
+        .post(format!("{}/app/rest/v1/robots", self.base_url))
+        .json(request)
+        .bearer_auth(token)
+        .timeout(ACTION_TIMEOUT)
+        .send()
+        .await;
+      let started: RobotStartedDto = match read_json(response).await {
+        Ok(started) => started,
+        Err(error) if error.source_not_replicated() => {
+          let Some(units) = waits.next() else {
+            return Err(error);
+          };
+          let wait = self.retry_delay * *units;
+          info!(wait_seconds = wait.as_secs(), error = %error.message(), "Patronus does not have the pushed branch yet: the start goes again");
+          tokio::time::sleep(wait).await;
+          continue;
+        }
+        Err(error) => return Err(error),
+      };
+      info!(robot_id = %started.robot_id, "started a Patronus robot");
+      return Ok(started.robot_id);
+    }
   }
 
   /// Starts the robot again on the newest commit of its branch; the id of the new robot
