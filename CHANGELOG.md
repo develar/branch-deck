@@ -1,5 +1,35 @@
 # Changelog
 
+## [1.44.0](https://github.com/develar/branch-deck/compare/v1.43.1...v1.44.0) (2026-12-11)
+
+
+### Features
+
+* **agents:** brd agents import adopts the agents of the scripts with their sessions and their runs in flight, without a restart ([3923b42](https://github.com/develar/branch-deck/commit/3923b428b64b784ec0317f9715f5a0bc14ad93d4))
+* **agents:** brd agents resume queues a prompt that runs at once on an idle agent, else after the runs before it, with no process waiting for it ([e2ba3d7](https://github.com/develar/branch-deck/commit/e2ba3d7b07ce12e8cf75364f456f678fc7d1d43b))
+* **agents:** brd agents spawn runs a headless claude -p of a fixed session under a supervisor of brd in a session of its own, and records every run ([4f2613f](https://github.com/develar/branch-deck/commit/4f2613fe44f069ff143e5456dd146bf7877cd89a))
+* **agents:** brd agents status names each agent's state, run, context, cost, generation, lease and brd-host runs; brd agents stop ends a run, refused while it holds brd-host runs ([f574b4c](https://github.com/develar/branch-deck/commit/f574b4c5f94891734d9527b321a3b60db443fe8e))
+* **agents:** brd agents wait prints each end its cursor was not told of, woken by a watch of the agents directory, never a poll of 30 s ([b2ec68d](https://github.com/develar/branch-deck/commit/b2ec68d3e7bdca3cc4200923805e9471ccebb87e))
+* **agents:** past the context threshold the next run first asks the old session for a handoff, then a fresh session reads it ([a4cd39d](https://github.com/develar/branch-deck/commit/a4cd39ddb1bcc80ac0bb5dc7b4ea6bd168a87350))
+* **brd-host:** a heavy run without --nice runs at niceness 0, as its turn reserved its cores; a light one stays at 10 ([238067f](https://github.com/develar/branch-deck/commit/238067f8d5f762ba8a7a8efab970b1d9c4038206))
+* **brd-host:** a host file with "via": "ssh" reaches its agent through ssh -W ([cc27dcc](https://github.com/develar/branch-deck/commit/cc27dcc7b0bad5d5c80586ced94d344f404b487c))
+* **brd-host:** a host's lane of measure classes goes ahead of every other heavy run and may take cores past the host ([6863de9](https://github.com/develar/branch-deck/commit/6863de92e143f9b669423363b61b561a69dd799f))
+* **brd-host:** a Linux host runs its agent under systemd --user, and setup and upgrade take the brd-host of its package ([4175937](https://github.com/develar/branch-deck/commit/4175937e76c5441d4685d1c7154a7a3f65e7d971))
+* **brd-host:** brd-host here runs a heavy command of a checkout under this machine's heavy turn ([d8e8c74](https://github.com/develar/branch-deck/commit/d8e8c743e9df16adf31ad834be69160c6448dd2d))
+* **brd-host:** serve keeps one jobserver of the machine that every cargo naming it draws its jobs from ([7993710](https://github.com/develar/branch-deck/commit/7993710196817a85a220057671d31c3d7c7c454d))
+* **brd-host:** the Linux packages carry brd-host and brd install links it ([171b09c](https://github.com/develar/branch-deck/commit/171b09c3af716b1b39a75263202bc4a180ca9794))
+
+
+### Bug Fixes
+
+* **build:** a prune moves an Air build aside before it removes it, and the copy of ide-host checks after it that its build is still in place, so a copy is never one file of a build emptied while it read it ([3787e21](https://github.com/develar/branch-deck/commit/3787e2195c313a9581ba41a3e95d5348ddff44fb)), closes [#306](https://github.com/develar/branch-deck/issues/306)
+* **ci:** the Windows clippy passes, as lease_test imports reused_check only on unix, and the deb install job refreshes the package index first ([4d7333b](https://github.com/develar/branch-deck/commit/4d7333bb11e4f6879a591d58c7335d068e1b4405))
+* **ci:** the Windows clippy passes, as the lease-pool lease_test imports SlotConfig only on unix ([937cacb](https://github.com/develar/branch-deck/commit/937cacbdba8c6e08c4982e6146de5ddc0dad8c7f))
+* **lease:** a get hands out a warm index: the proof of a return holds only while its fsmonitor daemon runs, and a full checkout ends with a status that writes the index ([6800381](https://github.com/develar/branch-deck/commit/68003817eedc3b9e45dd52c16e0039215d4ce154))
+* **lease:** on Windows a shell whose parent is gone cuts the chain of ancestors, so brd run from a bash script in a taken-over slot is not refused as lease_reclaimed ([6906f97](https://github.com/develar/branch-deck/commit/6906f976a3797bdf94440682fa6dfedb7b7dd8d6)), closes [#326](https://github.com/develar/branch-deck/issues/326)
+* **lease:** the process scan of macOS reads again the argv of a process in its exec, so a declared server of a slot is never named other ([b0224f8](https://github.com/develar/branch-deck/commit/b0224f890fda38fcece1debf624aea73e244e06f)), closes [#307](https://github.com/develar/branch-deck/issues/307)
+* **test-server:** a test binary that nextest runs outside its checkout finds the workspace root from CARGO_MANIFEST_DIR of the run, so the prebuilt runs on a host pass the tests that start the server ([a8e3385](https://github.com/develar/branch-deck/commit/a8e3385a4ef3d1fb30078e9f315ec72c5c85df3b))
+
 ## [1.43.1](https://github.com/develar/branch-deck/compare/v1.43.0...v1.43.1) (2026-12-09)
 
 
