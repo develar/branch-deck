@@ -19,7 +19,7 @@ targets:
   - psi-syntax:crates/code-symbols/src/js/mod.rs
   - psi-syntax:crates/code-symbols/src/js/summary.rs
   - crates/trial-check/src/symbol_scan.rs
-  - psi-syntax:crates/js-syntax/src/tsconfig.rs
+  - psi-syntax:crates/tsconfig/src/lib.rs
   - crates/sync-core/src/config_snapshot.rs
   - crates/trial-check/src/symbol_dependencies.rs
   - crates/trial-check/src/jvm_imports.rs
