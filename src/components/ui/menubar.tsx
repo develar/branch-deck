@@ -70,13 +70,13 @@ function MenubarCheckboxItem({
       data-slot="menubar-checkbox-item"
       data-inset={inset}
       className={cn(
-        "group/menubar-checkbox-item relative flex min-h-6.5 cursor-default items-center gap-2 rounded-lg px-2 py-0.5 text-sm outline-hidden select-none focus:bg-selection focus:text-selection-foreground data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg]:stroke-[1.6] [&_svg:not([class*='size-'])]:size-4",
+        "group/menubar-checkbox-item relative flex min-h-6.5 cursor-default items-center gap-2 rounded-lg px-2 py-0.5 text-sm outline-hidden select-none focus:bg-selection focus:text-selection-foreground data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg.lucide]:stroke-[1.5] [&_svg:not([class*='size-'])]:size-4",
         className,
       )}
       checked={checked}
       {...props}
     >
-      <span className="pointer-events-none flex size-4 shrink-0 items-center justify-center text-muted-foreground group-focus/menubar-checkbox-item:text-selection-foreground/80">
+      <span className="pointer-events-none flex size-4 shrink-0 items-center justify-center text-icon-foreground group-focus/menubar-checkbox-item:text-selection-foreground/80">
         <MenuPrimitive.CheckboxItemIndicator>
           <CheckIcon />
         </MenuPrimitive.CheckboxItemIndicator>
@@ -103,12 +103,12 @@ function MenubarRadioItem({
       data-slot="menubar-radio-item"
       data-inset={inset}
       className={cn(
-        "group/menubar-radio-item relative flex min-h-6.5 cursor-default items-center gap-2 rounded-lg px-2 py-0.5 text-sm outline-hidden select-none focus:bg-selection focus:text-selection-foreground data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg]:stroke-[1.6] [&_svg:not([class*='size-'])]:size-4",
+        "group/menubar-radio-item relative flex min-h-6.5 cursor-default items-center gap-2 rounded-lg px-2 py-0.5 text-sm outline-hidden select-none focus:bg-selection focus:text-selection-foreground data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg.lucide]:stroke-[1.5] [&_svg:not([class*='size-'])]:size-4",
         className,
       )}
       {...props}
     >
-      <span className="pointer-events-none flex size-4 shrink-0 items-center justify-center text-muted-foreground group-focus/menubar-radio-item:text-selection-foreground/80">
+      <span className="pointer-events-none flex size-4 shrink-0 items-center justify-center text-icon-foreground group-focus/menubar-radio-item:text-selection-foreground/80">
         <MenuPrimitive.RadioItemIndicator>
           <CheckIcon />
         </MenuPrimitive.RadioItemIndicator>

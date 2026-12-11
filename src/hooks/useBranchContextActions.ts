@@ -251,12 +251,12 @@ export function getBranchContextMenuItems(branch: Branch, setExpanded: (name: st
 function getCopyMenuItem(branch: Branch, pullRequest: PullRequest | undefined): MenuItem {
   const children = getBranchCopyMenuItems(branch.name)
   if (pullRequest !== undefined) {
-    children.push({ id: "copy-pull-request-link", label: "Copy Pull Request Link", icon: LinkIcon, onSelect: () => void copyText(pullRequest.url) })
+    children.push({ id: "copy-pull-request-link", label: "Copy Pull Request Link", icon: LinkIcon, menuIcon: false, onSelect: () => void copyText(pullRequest.url) })
   }
   // an open pull request into a virtual branch: the push retargets it to the baseline, the command does it by hand
   const retargetCommand = getRetargetCommand(branch)
   if (retargetCommand !== null) {
-    children.push({ id: "copy-retarget-command", label: "Copy Retarget Command", icon: CopyIcon, onSelect: () => void copyText(retargetCommand) })
+    children.push({ id: "copy-retarget-command", label: "Copy Retarget Command", icon: CopyIcon, menuIcon: false, onSelect: () => void copyText(retargetCommand) })
   }
   return { id: "copy", label: "Copy", icon: CopyIcon, onSelect: () => {}, children }
 }
@@ -778,8 +778,22 @@ function getStackMenuItem(branch: Branch): MenuItem | null {
   if (collapse !== null) {
     items.push(
       collapse.collapsed
-        ? { id: "expand-stack", label: "Expand Stack", icon: UnfoldVerticalIcon, kbds: ["alt", "arrowright"], onSelect: () => void toggleStackCollapsed(branch.name, false) }
-        : { id: "collapse-stack", label: "Collapse Stack", icon: FoldVerticalIcon, kbds: ["alt", "arrowleft"], onSelect: () => void toggleStackCollapsed(branch.name, true) },
+        ? {
+            id: "expand-stack",
+            label: "Expand Stack",
+            icon: UnfoldVerticalIcon,
+            menuIcon: false,
+            kbds: ["alt", "arrowright"],
+            onSelect: () => void toggleStackCollapsed(branch.name, false),
+          }
+        : {
+            id: "collapse-stack",
+            label: "Collapse Stack",
+            icon: FoldVerticalIcon,
+            menuIcon: false,
+            kbds: ["alt", "arrowleft"],
+            onSelect: () => void toggleStackCollapsed(branch.name, true),
+          },
     )
   }
   // every branch of a stack is a piece of the whole stack: one submenu, its root's, on each of them; on the root whose row

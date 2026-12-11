@@ -473,9 +473,10 @@ The syntax colours are the IntelliJ editor schemes: the `--syntax-*` tokens of `
     keeps `px-6` or `px-4`.
 - **Menus** (`context-menu.tsx`, `dropdown-menu.tsx`, `menubar.tsx`, `MenuItems.tsx`): IntelliJ popup geometry and tokens:
   `rounded-3xl` (8 px), `border-button-border`, `shadow-menu`, `p-1.5` padding, `min-h-6.5` (26 px) `rounded-lg` items
-  with `focus:bg-selection focus:text-selection-foreground`, muted `16px` (`stroke-[1.6]`) leading icons with a reserved
-  icon column whenever any item in that menu level has an icon or checkmark, inset `bg-menu-separator` dividers, and flat
-  borderless `text-sm` muted shortcuts. Menus open and close instantly with no animation.
+  with `focus:bg-selection focus:text-selection-foreground`, `16px` `text-icon-foreground` (`#6C707E` light / `#CED0D6`
+  dark) `stroke-[1.5]` (1 px at 16×16) leading icons shown only on landmark actions (never on submenus) with a reserved
+  icon column whenever any item in that menu level has a shown icon or checkmark, inset `bg-menu-separator` dividers,
+  and flat borderless `text-sm` muted shortcuts. Menus open and close instantly with no animation.
 - **Tooltips** (`tooltip.tsx`, `kbd.tsx`): IntelliJ native tooltip surface: `rounded-3xl` (8 px), `border-button-border`,
   `bg-popover` with `text-popover-foreground`, `shadow-menu`, `px-3 py-2` padding, `text-sm leading-snug` left-aligned
   text, and no arrow. Keycaps (`Kbd`) inside a tooltip use the standard muted keycap styling on the popover surface.

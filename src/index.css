@@ -444,8 +444,9 @@
   --secondary: color-mix(in oklab, var(--foreground) var(--bd-tint), transparent);
   --secondary-foreground: var(--foreground);
   --muted: var(--secondary);
-  /* muted text #5F6269 */
+  /* muted text #5F6269, IntelliJ expui icon #6C707E */
   --muted-foreground: oklch(0.496 0.012 267.3);
+  --icon-foreground: #6c707e;
   --accent: var(--secondary);
   --accent-foreground: var(--foreground);
   /* error #C54E58, success #338555, warning #A56906 */
@@ -615,9 +616,10 @@
   --card: oklch(0.218 0.004 264.5);
   /* Popup.background #26282C, lighter than the island under it */
   --popover: oklch(0.276 0.008 264.4);
-  /* text-default #D1D3D9, muted #9FA2A8 */
+  /* text-default #D1D3D9, muted #9FA2A8, IntelliJ expui dark icon #CED0D6 */
   --foreground: oklch(0.867 0.009 271.3);
   --muted-foreground: oklch(0.712 0.009 264.5);
+  --icon-foreground: #ced0d6;
   /* the dark-theme link #71A1FE, with dark text */
   --primary: oklch(0.716 0.146 262.6);
   --primary-foreground: oklch(0.218 0.004 264.5);
