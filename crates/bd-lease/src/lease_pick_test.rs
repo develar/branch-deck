@@ -394,7 +394,7 @@ fn a_lease_pick_refuses_a_tree_that_no_green_check_recorded() {
   let (exit_code, output) = lease_pick(&fixture, &path, &[]);
   assert_error(&output, exit_code, (4, "unchecked_tree"));
   let steps = bd_cli::fixture_test::next_steps(&output["error"]);
-  assert_eq!(steps[0], (format!("cd {} && bt build //plugins/editor/...", shell_word(&path)), false), "{output}");
+  assert_eq!(steps[0], (format!("cd {} && bt build //plugins/editor/...", lease_word(&path)), false), "{output}");
   assert!(steps.len() == 2 && steps[1].0.ends_with(" lease pick") && !steps[1].1, "{output}");
   let (dry, last) = checked_pick(&fixture, &path, &["--dry-run"], 0, "record");
   assert_eq!(
