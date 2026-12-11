@@ -2,7 +2,7 @@
 //! supervisors as threads of the test (`Launch::InProcess`), and a fake `claude`, a shell script that records its
 //! arguments and its directory, prints the records of stream-json, and does what the files of its control directory ask
 //! of its n-th run: `fail.<n>` exits with the code in it, `signal.<n>` ends it by SIGTERM, `context.<n>` is the context
-//! of its turn, `no-handoff` writes no handoff; `hold.<n>` and `release.<n>`, two FIFOs, hold it until the test lets it
+//! of its turn; a prompt with `HANDOFF-REQUEST write <file>` writes that file; `hold.<n>` and `release.<n>`, two FIFOs, hold it until the test lets it
 //! go, so a test sees a run that goes on without a sleep
 
 use crate::agents_command::{AgentsAnswer, AgentsArgs, AgentsContext, SpawnOutput, agents};
@@ -128,6 +128,16 @@ pub(crate) fn prompt(text: &str) -> Prompt {
 }
 
 impl Fixture {
+  /// The text of the prompt of each run of `name`
+  pub(crate) fn prompts(&self, name: &str) -> Vec<String> {
+    let dir = self.agents.agent(name);
+    crate::records::runs(&dir)
+      .unwrap()
+      .iter()
+      .map(|run| std::fs::read_to_string(dir.run_prompt(run.run)).unwrap())
+      .collect()
+  }
+
   /// Queue `text` for `name` as a resume does, start its supervisor and wait for it
   pub(crate) fn queue_and_run(&self, name: &str, text: &str) {
     enqueue(&self.agents.agent(name), prompt(text), |_| {}).unwrap();
@@ -179,6 +189,11 @@ impl FakeClaude {
   /// Its run `n` ends by SIGTERM before any record
   pub(crate) fn signal(&self, n: u32) {
     std::fs::write(self.ctl.join(format!("signal.{n}")), "").unwrap();
+  }
+
+  /// The context of the turn of its run `n`
+  pub(crate) fn context(&self, n: u32, tokens: u64) {
+    std::fs::write(self.ctl.join(format!("context.{n}")), tokens.to_string()).unwrap();
   }
 
   /// Hold its run `n` once it started, until `Held::release`

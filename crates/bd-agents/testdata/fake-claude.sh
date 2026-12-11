@@ -26,7 +26,7 @@ case $prompt in
   *HANDOFF-REQUEST*)
     handoff=${prompt#*write }
     handoff=${handoff%% *}
-    [ -e "$ctl/no-handoff" ] || printf 'the handoff of run %s\n' "$n" > "$handoff" ;;
+    printf 'the handoff of run %s\n' "$n" > "$handoff" ;;
 esac
 first=$(printf '%s' "$prompt" | head -n 1 | tr -d '"\\')
 printf '{"type":"system","subtype":"init","cwd":"%s","session_id":"%s"}\n' "$PWD" "$sid"

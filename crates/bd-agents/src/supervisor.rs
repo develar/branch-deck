@@ -9,8 +9,10 @@
 
 use crate::agents_dir::{AgentDir, AgentsDir};
 use crate::records::{
-  AgentFile, EndLine, QueueEntry, RECORD_SCHEMA, RunEnd, RunKind, RunRecord, append_end, log_line, now, queue, queue_file, read_agent, runs, update_agent, write_json,
+  AgentFile, EndLine, QueueEntry, RECORD_SCHEMA, Rotation, RunEnd, RunKind, RunRecord, append_end, last_run, log_line, now, queue, queue_file, read_agent, runs, update_agent,
+  write_json,
 };
+use crate::rotation::{continuation, pending_rotation, rotate_if_due};
 use crate::transcript::{length, run_facts};
 use serde_json::Map;
 use std::fs::{File, OpenOptions, TryLockError};
@@ -102,7 +104,7 @@ pub fn start_supervisor(agents: &AgentsDir, name: &str, launch: &Launch) -> std:
 /// # Errors
 /// The records of the agent cannot be read, or the supervisor cannot start
 pub fn revive(agents: &AgentsDir, dir: &AgentDir, launch: &Launch) -> std::io::Result<bool> {
-  let last = crate::records::last_run(dir)?;
+  let last = last_run(dir)?;
   let supervised = last.as_ref().is_some_and(|record| is_alive(record.supervisor_pid, record.supervisor_started));
   let orphaned = !supervised && (last.as_ref().is_some_and(|record| record.end.is_none()) || !queue(dir)?.is_empty());
   if orphaned {
@@ -216,19 +218,43 @@ pub fn supervise_with(agents: &AgentsDir, name: &str, launch: &Launch, before_re
 /// Run the queued prompt `entry`: its record, the run of claude, its end; the entry leaves the queue as its record is
 /// written
 fn run_entry(agents: &AgentsDir, dir: &AgentDir, entry: &QueueEntry) -> std::io::Result<()> {
+  let rotation = rotate_if_due(agents, dir, entry)?;
   let agent = read_agent(dir)?.ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, format!("no agent {}", dir.name())))?;
+  // a rotation whose prompt never ran: its continuation goes to this one
+  let rotation = rotation.or_else(|| {
+    let pending = pending_rotation(&agent);
+    if let Some(Rotation::Rotated { from, to, .. }) = &pending {
+      log_line(
+        dir,
+        &format!("rotate {}: generation {to} starts after the handoff of {from}, which no run gave yet", dir.name()),
+      );
+    }
+    pending
+  });
+  let text = match &rotation {
+    Some(Rotation::Rotated { from, handoff, .. }) => continuation(dir, &agent, *from, handoff, &entry.text)?,
+    _ => entry.text.clone(),
+  };
   let mut record = new_record(dir, &agent, RunKind::Prompt, entry)?;
+  record.rotation = rotation;
+  run_recorded(agents, dir, &agent, &mut record, &text, Some(entry.seq))
+}
+
+/// Write the prompt and the record of `record`, take the entry `seq` out of the queue, then run claude
+pub(crate) fn run_recorded(agents: &AgentsDir, dir: &AgentDir, agent: &AgentFile, record: &mut RunRecord, text: &str, seq: Option<u64>) -> std::io::Result<()> {
   std::fs::create_dir_all(dir.runs_dir())?;
-  std::fs::write(dir.run_prompt(record.run), &entry.text)?;
-  write_json(&dir.run_file(record.run), &record)?;
-  sync_utils::fs_retry::remove_file(queue_file(dir, entry.seq))?;
-  run_claude(agents, dir, &agent, &mut record, &entry.text)
+  std::fs::write(dir.run_prompt(record.run), text)?;
+  write_json(&dir.run_file(record.run), record)?;
+  if let Some(seq) = seq {
+    sync_utils::fs_retry::remove_file(queue_file(dir, seq))?;
+  }
+  run_claude(agents, dir, agent, record, text)
 }
 
 /// The record of the next run of `dir` in the current generation of `agent`, for `entry`
-fn new_record(dir: &AgentDir, agent: &AgentFile, kind: RunKind, entry: &QueueEntry) -> std::io::Result<RunRecord> {
+pub(crate) fn new_record(dir: &AgentDir, agent: &AgentFile, kind: RunKind, entry: &QueueEntry) -> std::io::Result<RunRecord> {
   let generation = agent.current();
-  let run = runs(dir)?.last().map_or(1, |last| last.run + 1);
+  let run = last_run(dir)?.map_or(1, |last| last.run + 1);
   Ok(RunRecord {
     schema: RECORD_SCHEMA,
     run,

@@ -16,12 +16,6 @@ fn resume(fixture: &Fixture, name: &str, text: &str, extra: &[&str]) -> ResumeOu
   }
 }
 
-/// The text of the prompt of each run of `name`
-fn prompts(fixture: &Fixture, name: &str) -> Vec<String> {
-  let dir = fixture.agents.agent(name);
-  runs(&dir).unwrap().iter().map(|run| std::fs::read_to_string(dir.run_prompt(run.run)).unwrap()).collect()
-}
-
 #[test_log::test]
 fn a_resume_of_an_idle_agent_runs_at_once_in_its_session() {
   let fixture = Fixture::new();
@@ -30,7 +24,7 @@ fn a_resume_of_an_idle_agent_runs_at_once_in_its_session() {
   assert_eq!((output.state, output.ahead), (ResumeState::Started, 0));
   assert_eq!(AgentsAnswer::Resume(output).text(), "w1: started\n");
   fixture.threads.join();
-  assert_eq!(prompts(&fixture, "w1"), ["brief", "the next task"]);
+  assert_eq!(fixture.prompts("w1"), ["brief", "the next task"]);
   assert_eq!(fixture.fake("w1").args(2)[..3], ["-p", "--resume", spawned.session_id.as_str()].map(str::to_string));
 }
 
@@ -46,7 +40,7 @@ fn two_resumes_of_a_busy_agent_run_in_their_order_after_it() {
   assert_eq!(AgentsAnswer::Resume(second).text(), "w1: queued, 2 runs ahead\n");
   held.release();
   fixture.threads.join();
-  assert_eq!(prompts(&fixture, "w1"), ["brief", "first", "second"]);
+  assert_eq!(fixture.prompts("w1"), ["brief", "first", "second"]);
 }
 
 #[test_log::test]
@@ -60,7 +54,7 @@ fn the_text_of_a_queued_prompt_is_the_one_of_its_resume() {
   std::fs::write(&file, "edited after the resume").unwrap();
   held.release();
   fixture.threads.join();
-  assert_eq!(prompts(&fixture, "w1")[1], "as it was");
+  assert_eq!(fixture.prompts("w1")[1], "as it was");
   assert_eq!(runs(&fixture.agents.agent("w1")).unwrap()[1].prompt_file.as_deref(), Some(file.as_path()));
 }
 
@@ -79,7 +73,7 @@ fn a_resume_as_the_supervisor_leaves_runs_by_its_look_after_the_release() {
     }
   })
   .unwrap();
-  assert_eq!(prompts(&fixture, "w1"), ["brief", "late"]);
+  assert_eq!(fixture.prompts("w1"), ["brief", "late"]);
 }
 
 #[test_log::test]
