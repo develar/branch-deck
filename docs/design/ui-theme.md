@@ -107,6 +107,7 @@ with its IntelliJ key in a comment:
 | `--primary` | `#3871E1` | `#71A1FE` | `Button.default`; the dark-theme link |
 | `--success` | `#338555` | `#6DB083` | success text |
 | `--warning` | `#A56906` | `#D59637` | warning text |
+| `--warning-surface` | `#FFF6E9` (14% lifted `--warning`) | `#2E281E` (11% `--warning`) | `FileColor.Yellow` / `yellow-160` (light), `yellow-20` (dark) |
 | `--destructive` | `#C54E58` | `#F57E84` | error text |
 | `--info` | `#8250DF` | `#AB7DF8` | none: GitHub's merged violet |
 
@@ -126,9 +127,9 @@ The Rhea preset derives all radii from `--radius` through the multipliers in the
 | Utility | Multiplier | Value | Used by | Islands counterpart |
 | --- | --- | --- | --- | --- |
 | `rounded-4xl`, capped at 24px | 2.6× | 10.4px | `Card`, `Dialog` | `Island.arc` 20, a 10px radius |
-| `rounded-3xl` | 2.2× | 8.8px | `Popover` | popup |
-| `rounded-2xl` | 1.8× | 7.2px | button, input, select, badge, status chip, toast, menu | `Button.arc` 8, a 4px radius |
-| `rounded-xl` | 1.4× | 5.6px | menu items, tooltip | `Banner.arc` 12, a 6px radius |
+| `rounded-3xl` | 2.2× | 8.8px | `Popover`, `Tooltip`, menu | popup |
+| `rounded-2xl` | 1.8× | 7.2px | button, input, select, badge, status chip, toast | `Button.arc` 8, a 4px radius |
+| `rounded-xl` | 1.4× | 5.6px | menu items | `Banner.arc` 12, a 6px radius |
 | `rounded-lg` | 1× | 4px | `kbd`, inner panels in app code | `Component.arc` 8, a 4px radius |
 
 Rows are the shadcn utilities. Islands arcs are diameters, so an arc of 20 is a 10px radius.
@@ -373,7 +374,8 @@ The syntax colours are the IntelliJ editor schemes: the `--syntax-*` tokens of `
   **Focus, hover and selection are three marks**: the outline is the focus only, `bg-muted` the hover, `bg-primary/15`
   the selection; a focused row has no tint of its own, so the row under the pointer and the row of the keys never
   look the same. A menu, the options of a combobox and the symbol chooser are the exception: the pointer and the keys
-  share one highlight there (`focus:bg-accent`, `data-highlighted`), as in every menu. A drop target is dashed
+  share one highlight there (`focus:bg-selection` / `focus:text-selection-foreground` in menus, `focus:bg-accent` and
+  `data-highlighted` in comboboxes and symbol choosers), as in every menu. A drop target is dashed
   (`outline-dashed outline-primary`), never the solid outline of the focus. The block a mark of a section showed in
   the story is tinted (`animate-story-highlight`, the warning colour fading), never outlined like a focus.
 
@@ -469,12 +471,19 @@ The syntax colours are the IntelliJ editor schemes: the `--syntax-*` tokens of `
   - island header rows are 40px; the table header is `text-xs font-medium text-muted-foreground` without a fill;
   - the name cell starts its lane column at 1.25rem, so a lane-0 node lines up with the header text; every other cell
     keeps `px-6` or `px-4`.
-- **Motion**: an expanded branch row and an open `CollapsibleCard` fade their content in (`animate-in fade-in-0
-  duration-150`, opacity only, so nothing a test measures moves). Under `prefers-reduced-motion` the enter and exit
-  animations and the transitions are off, those of the popups too: a menu, a popover, a tooltip or a dialog zooms by a
-  variant (`data-open:animate-in`, `data-closed:animate-out`), a class `.animate-in` does not match, so the rule takes
-  every class that names `animate-in` or `animate-out`. The progress indicators (`animate-spin`, `animate-carousel`,
-  `animate-robot-ring` of a running Patronus robot, `animate-pulse`) keep running.
+- **Menus** (`context-menu.tsx`, `dropdown-menu.tsx`, `menubar.tsx`, `MenuItems.tsx`): IntelliJ popup geometry and tokens:
+  `rounded-3xl` (8 px), `border-button-border`, `shadow-menu`, `p-1.5` padding, `min-h-6.5` (26 px) `rounded-lg` items
+  with `focus:bg-selection focus:text-selection-foreground`, muted `16px` (`stroke-[1.6]`) leading icons with a reserved
+  icon column whenever any item in that menu level has an icon or checkmark, inset `bg-menu-separator` dividers, and flat
+  borderless `text-sm` muted shortcuts. Menus open and close instantly with no animation.
+- **Tooltips** (`tooltip.tsx`, `kbd.tsx`): IntelliJ native tooltip surface: `rounded-3xl` (8 px), `border-button-border`,
+  `bg-popover` with `text-popover-foreground`, `shadow-menu`, `px-3 py-2` padding, `text-sm leading-snug` left-aligned
+  text, and no arrow. Keycaps (`Kbd`) inside a tooltip use the standard muted keycap styling on the popover surface.
+  Tooltips open and close instantly with no animation.
+- **Motion**: menus, tooltips, popovers, selects, comboboxes, dialogs, accordions, expanded rows, and collapsible cards
+  open and close without animation. Under `prefers-reduced-motion` any remaining enter and exit animations and transitions
+  are off (`[class*="animate-in"]`, `[class*="animate-out"]`, `transition-duration: 0s`). The progress indicators
+  (`animate-spin`, `animate-carousel`, `animate-robot-ring` of a running Patronus robot, `animate-pulse`) keep running.
 - **Live counters are `tabular-nums`** ("Pushing 45%", the fetch percent, "syncing 3/10", download bytes, "3 / 12", the
   time of a running robot "18m · ~22m"), so
   the text does not jitter while it counts. A hash inside a sentence is in the monospace font (`InlineCode plain`).

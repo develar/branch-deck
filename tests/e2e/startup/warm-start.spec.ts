@@ -196,7 +196,9 @@ test.describe("The warm start", () => {
       const repo = await startWarmWithTheSyncHeld(page, setupRepo)
       // the exit of the menu lasts until the test ends it, as on a machine that paints no frame of the window for seconds:
       // Base UI keeps a closing popup mounted until its finite animations finished
-      await page.addStyleTag({ content: "[data-slot=context-menu-content][data-closed] { animation-duration: 600s !important; }" })
+      await page.addStyleTag({
+        content: "@keyframes bd-hold-exit { from { opacity: 1; } to { opacity: 0; } } [data-slot=context-menu-content][data-closed] { animation: bd-hold-exit 600s !important; }",
+      })
       const menu = page.locator("[data-slot=context-menu-content]")
       await unstackOauthFromMenuWaiting(page, "Unstacking oauth after the sync")
       await expect(menu).toHaveAttribute("data-closed")

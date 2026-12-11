@@ -34,9 +34,13 @@ interface BranchRowElementProps {
   }
   /** The row is selected (`data-selected`) */
   selected?: boolean
+  /** The row is the active/highlighted tree row (`data-active`) */
+  active?: boolean
   /** The row can be dragged: a drag of the branch, or of the selected branches */
   onDragStart?: (event: DragEvent) => void
   onDragEnd?: () => void
+  /** Focus arrived on the row */
+  onFocus?: () => void
   /** A click on the row (`isOwnRowClick`): it toggles the expansion, or, with a modifier, the selection */
   onToggle: (event: MouseEvent) => void
   /** the row cells */
@@ -65,11 +69,14 @@ export function BranchRowElement({
   dragging = false,
   dropProps,
   selected,
+  active = false,
   onDragStart,
   onDragEnd,
+  onFocus,
   onToggle,
   children,
 }: BranchRowElementProps) {
+  const highlighted = selected === true || active
   return (
     <tr
       data-testid={testId}
@@ -83,17 +90,20 @@ export function BranchRowElement({
       data-drop-target={dropTarget}
       data-dragging={dragging || undefined}
       data-selected={selected === undefined ? undefined : String(selected)}
+      data-active={active ? "true" : undefined}
+      aria-selected={highlighted || undefined}
       data-processing={processing || undefined}
       tabIndex={-1}
       draggable={onDragStart === undefined ? undefined : true}
       className={cn(
         group && "group",
         "cursor-pointer transition-[background-color,opacity] outline-none bd-focus-inset hover:bg-action-hover focus-visible:bd-focus",
-        selected === true && "bg-selection text-selection-foreground hover:bg-selection",
+        highlighted && "bg-selection text-selection-foreground hover:bg-selection",
         dimmed && "opacity-55 hover:opacity-100 focus-visible:opacity-100",
         className,
         "select-none",
       )}
+      onFocus={onFocus}
       onClick={event => {
         if (isOwnRowClick(event)) {
           onToggle(event)

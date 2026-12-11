@@ -170,7 +170,7 @@ export function BranchPushButton({ branch, colored = true, hint, confirmTarget, 
             variant="ghost"
             // a running push keeps its colour beside the spinner, as Update and Sync do
             // compact: one width in every row ("⟳ 100%" fits), the arrows in a column
-            className={cn("tabular-nums", compact && "min-w-16 justify-start", colored && ghostButtonColorClass(push.color))}
+            className={cn("tabular-nums", compact && "h-[22px] min-w-16 justify-end", colored && ghostButtonColorClass(push.color))}
             disabled={disabled}
             // the description stays reachable on hover while the button is disabled
             focusableWhenDisabled

@@ -231,10 +231,9 @@ export async function expectNothingToPush(branchRow: Locator): Promise<void> {
   await expect(getPushButton(branchRow)).toHaveCount(0)
 }
 
-/** The Commits cell of a branch row shows `expected`, the count alone under its head */
+/** The inline commit count beside the branch name shows `expected` ("1 commit", "3 commits") */
 export async function verifyCommitCount(branchRow: Locator, expected: number): Promise<void> {
-  const { commits } = getBranchCells(branchRow)
-  await expect(commits).toHaveText(String(expected))
+  await expect(branchRow.getByTestId("branch-commit-count")).toHaveText(expected === 1 ? "1 commit" : `${expected} commits`)
 }
 
 /**

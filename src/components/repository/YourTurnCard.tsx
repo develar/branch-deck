@@ -105,8 +105,6 @@ export function YourTurnCard({ checking = false, cardRef }: { checking?: boolean
   const returned = useReturnedToYou()
   const repositoryPath = useSelectedProjectPath()
   const collapsed = useRecentProjects(projects => projects[0]?.reviewRequestsCollapsed === true)
-  // the first entrance slides in, as the Landed island; later the rows only fade
-  const [entered] = useState(() => requests.length > 0 || returned.length > 0)
   if ((requests.length === 0 && returned.length === 0) || repositoryPath === undefined) {
     // its place is held while GitHub checks: the header says so
     return checking ? <YourTurnChecking /> : null
@@ -115,9 +113,9 @@ export function YourTurnCard({ checking = false, cardRef }: { checking?: boolean
     <CollapsibleCard
       ref={cardRef}
       data-testid="your-turn-card"
+      tone="warning"
       open={!collapsed}
       onOpenChange={open => setReviewRequestsCollapsed(repositoryPath, !open)}
-      className={cn(!entered && "animate-in duration-300 fade-in-0 slide-in-from-top-2")}
       header={<YourTurnHeader requests={requests} returned={returned.length} />}
       help={<YourTurnHelpPopover />}
       actions={<MoreActionsMenu name="Your Turn" menu={<YourTurnMenu requests={requests} returned={returned} />} />}
@@ -136,9 +134,9 @@ function YourTurnHeader({ requests, returned }: { requests: readonly ReviewReque
   const oldest = requests[0]
   return (
     <div className="flex min-w-0 items-center gap-2" data-testid="your-turn-header">
-      <UserCheckIcon className="size-4 shrink-0 text-muted-foreground" />
+      <UserCheckIcon className="size-4 shrink-0 text-warning" />
       <h2 className="shrink-0 text-sm font-semibold text-foreground">Your Turn</h2>
-      <Badge variant="secondary" data-testid="your-turn-count">
+      <Badge variant="warning" data-testid="your-turn-count">
         {(oldest === undefined ? 0 : totalCount) + returned}
       </Badge>
       <span className="hidden min-w-0 truncate text-xs text-muted-foreground group-data-[state=closed]:inline" data-testid="your-turn-summary">

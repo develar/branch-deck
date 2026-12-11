@@ -48,6 +48,7 @@ export function LandedChip({ branchName }: { branchName: string }) {
     <StatusChip
       label={text === "Landed" ? `Landed in ${upstream}` : `${count} landed in ${upstream}${stays}`}
       color="info"
+      stripe="info"
       data={{ "data-testid": "landed-chip", "data-incoming": incoming || undefined }}
       details={
         <LandedDetails heading={text} title={incoming ? `Already in ${upstream} · the update removes the local copies` : `Landed in ${upstream} with the update`}>
@@ -72,7 +73,6 @@ export function LandedChip({ branchName }: { branchName: string }) {
       }
       detailsTestId="landed-popover"
     >
-      <PackageCheckIcon className="size-3.5" />
       {text}
     </StatusChip>
   )
@@ -96,6 +96,7 @@ export function LandedWithChip({ landed }: { landed: LandedBy }) {
     <StatusChip
       label={label}
       color="info"
+      stripe="info"
       data={{ "data-testid": "landed-with", "data-landed-by": landed.branch }}
       onActivate={() => openRobot(robot)}
       details={
@@ -121,7 +122,6 @@ export function LandedWithChip({ landed }: { landed: LandedBy }) {
       }
       detailsTestId="landed-with-popover"
     >
-      <PackageCheckIcon className="size-3.5" />
       {label}
     </StatusChip>
   )

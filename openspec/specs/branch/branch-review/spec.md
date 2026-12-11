@@ -1651,7 +1651,8 @@ check asked about (`ReadinessEntry.tip`), never of the head the window holds whe
   `PreviewDialogFooter` of the previews without its rule (`border-t-0 px-1 py-0`), muted `text-xs`, "File 2 / 5" on
   the left, `KeyHint`s on the right. The actions are `ActionButton`s: ghost `sm`, the icon (`GitPullRequestIcon`,
   `GitPullRequestCreateIcon`, `ShieldCheckIcon`, `UploadIcon`), the label and the key; in a title bar narrower than
-  48rem only the icon, the label in the hover. A disabled action is dimmed (`opacity-50`) and stays focusable for its
+  72rem (`@6xl`) only the icon, the label in the hover, while `DiffViewToggle` (`responsive`) drops layout labels below
+  48rem (`@3xl`) and the Whitespace label below 56rem (`@4xl`). A disabled action is dimmed (`opacity-50`) and stays focusable for its
   tooltip.
 - The robot after the stack bar (`ReviewRobotStatus`) is the `RunningRowRobot` of the Status cell of a row: `text-sm`,
   the ring `size-3.5`, the line `h-0.5` under it, its colour `destructive` for one that will fail. It fills the room the

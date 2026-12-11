@@ -54,8 +54,8 @@ export function SearchField({
   const ref = inputRef ?? ownRef
   useSlashFocus(ref, slashFocus)
   return (
-    <InputGroup className={cn("h-7", className)}>
-      <InputGroupAddon>
+    <InputGroup className={cn("h-[26px] rounded-[4px]", className)}>
+      <InputGroupAddon className="pl-2 [&>svg:not([class*='size-'])]:size-3.5">
         <SearchIcon />
       </InputGroupAddon>
       <InputGroupInput
@@ -71,7 +71,7 @@ export function SearchField({
         data-testid={testId}
         autoComplete="off"
         spellCheck={false}
-        className="h-7"
+        className="h-[26px] text-[13px]"
         onChange={event => onValueChange(event.target.value)}
         onKeyDown={event => {
           if (event.key === "Escape") {
@@ -90,7 +90,7 @@ export function SearchField({
           }
         }}
       />
-      <InputGroupAddon align="inline-end">
+      <InputGroupAddon align="inline-end" className="pr-1.5">
         {value === "" ? (
           slashFocus && <Kbd>/</Kbd>
         ) : (

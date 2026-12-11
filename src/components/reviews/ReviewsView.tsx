@@ -185,8 +185,8 @@ export function ReviewsView({ visible, headingRef }: { visible: boolean; heading
   }
 
   return (
-    <div ref={viewRef} className="flex flex-col gap-2" data-testid="reviews-view" aria-busy={loading}>
-      <div className="flex min-h-9 flex-wrap items-center gap-3 px-1">
+    <div ref={viewRef} className="flex flex-col gap-0" data-testid="reviews-view" aria-busy={loading}>
+      <div className="ide-bar flex min-h-[34px] flex-wrap items-center gap-3 px-3 py-1">
         <h1 ref={headingRef} tabIndex={-1} className="text-sm font-semibold text-foreground outline-none">
           Reviews
         </h1>
@@ -210,7 +210,7 @@ export function ReviewsView({ visible, headingRef }: { visible: boolean; heading
       </div>
       {/* under the header, not under the field: the header keeps its height */}
       {linkError !== null && (
-        <p id="reviews-link-error" className="px-1 text-xs text-destructive" data-testid="reviews-link-error">
+        <p id="reviews-link-error" className="px-3 py-1 text-xs text-destructive" data-testid="reviews-link-error">
           {linkError}
         </p>
       )}
@@ -226,13 +226,15 @@ export function ReviewsView({ visible, headingRef }: { visible: boolean; heading
       {repositoryPath !== undefined && (shownRequests.length > 0 || shownReturned.length > 0) && (
         <CollapsibleCard
           data-testid="reviews-section-waiting"
+          tone="warning"
           open={isOpen("waiting")}
           onOpenChange={open => setOpen("waiting", open)}
           header={
             <SectionHeader
-              icon={<UserCheckIcon className="size-4 shrink-0 text-muted-foreground" />}
+              icon={<UserCheckIcon className="size-4 shrink-0 text-warning" />}
               title="Waiting for You"
               count={filtering ? `${shownRequests.length + shownReturned.length} of ${requests.length + returned.length}` : requests.length + returned.length}
+              badgeVariant="warning"
             />
           }
         >
@@ -307,12 +309,12 @@ function withMember(set: ReadonlySet<string>, key: string, present: boolean): Re
 }
 
 /** The title of a section with its count ("1 of 63" while filtering), open or collapsed, as every island keeps its count */
-function SectionHeader({ icon, title, count }: { icon: ReactNode; title: string; count: number | string }) {
+function SectionHeader({ icon, title, count, badgeVariant = "secondary" }: { icon: ReactNode; title: string; count: number | string; badgeVariant?: "secondary" | "warning" }) {
   return (
     <div className="flex min-w-0 items-center gap-2">
       {icon}
       <h2 className="shrink-0 text-sm font-semibold text-foreground">{title}</h2>
-      <Badge variant="secondary">{count}</Badge>
+      <Badge variant={badgeVariant}>{count}</Badge>
     </div>
   )
 }
@@ -409,7 +411,7 @@ function ReviewsHelpPopover() {
  */
 function NoMatch({ text, onAdd, searchUrl, onClear }: { text: string; onAdd: (() => void) | null; searchUrl: string | null; onClear: () => void }) {
   return (
-    <div className="flex flex-wrap items-center gap-3 px-1 text-sm text-muted-foreground" data-testid="reviews-filter-empty">
+    <div className="flex flex-wrap items-center gap-3 px-3 py-2 text-sm text-muted-foreground" data-testid="reviews-filter-empty">
       <span className="min-w-0 truncate">{formatReviewsNoMatch(text)}</span>
       {onAdd !== null && (
         <Button variant="link" size="xs" className="h-auto px-0" onClick={onAdd}>
@@ -484,7 +486,7 @@ function ReviewsState({ availability, empty, repository }: { availability: PullR
   }
   if (empty && repository !== null) {
     return (
-      <p className="px-1 text-sm text-muted-foreground" data-testid="reviews-empty">
+      <p className="px-3 py-2 text-sm text-muted-foreground" data-testid="reviews-empty">
         {`No open pull requests involve you in ${repository.owner}/${repository.name}`}
       </p>
     )

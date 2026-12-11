@@ -52,11 +52,10 @@ export function WindowTitleBar({ children, end, className, style, ...props }: Wi
     <header
       className={cn(
         // a container: its width at its own size, not the viewport of the zoomed page, hides the secondary texts;
-        // `.ide-header` aligns header tabs/strips while the inset hairline keeps the 40 px inner box even so 28 px
-        // controls and anchored popups land on whole pixels
-        "ide-header @container relative flex h-10 shrink-0 flex-nowrap items-center gap-4 border-b-0 shadow-[inset_0_-1px_0_var(--divider)] select-none",
+        // `.ide-header` aligns header tabs/strips while the inset hairline keeps the 40 px inner box crisp
+        "ide-header @container relative flex h-10 shrink-0 flex-nowrap items-center gap-2 border-b-0 shadow-[inset_0_-1px_0_var(--divider)] select-none",
         hasStart ? "pl-0" : titleBar.kind === "overlay" && !frame.fullscreen ? "pl-22" : "pl-2",
-        hasEnd ? "pr-0" : "pr-2",
+        hasEnd ? "pr-0" : "pr-1.5",
         className,
       )}
       data-title-bar={titleBar.kind}
@@ -69,8 +68,8 @@ export function WindowTitleBar({ children, end, className, style, ...props }: Wi
     >
       {controls !== null && <WindowControls buttons={controls.start} style={controls.style} frame={frame} side="start" />}
       {/* the expanded main menu (☰) lies over the rest of the start, which hides meanwhile */}
-      <div className="flex min-w-0 flex-1 items-center gap-3 has-data-[main-menu=expanded]:*:not-data-main-menu:invisible">{children}</div>
-      {end !== undefined && <div className="flex shrink-0 items-center gap-3">{end}</div>}
+      <div className="flex h-full min-w-0 flex-1 items-center gap-2 overflow-x-clip has-data-[main-menu=expanded]:*:not-data-main-menu:invisible">{children}</div>
+      {end !== undefined && <div className="flex shrink-0 items-center gap-1">{end}</div>}
       {controls !== null && <WindowControls buttons={controls.end} style={controls.style} frame={frame} side="end" />}
     </header>
   )
