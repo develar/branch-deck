@@ -493,7 +493,7 @@ test.describe("Hover back over a trigger whose popup closed", () => {
   }
 
   /**
-   * The frames run, the delay of the trigger's hover (100 ms of a submenu, 300 of a tooltip or a hover card) still to
+   * The frames run, the delay of the trigger's hover (100 ms of a submenu, 500 of a tooltip or a hover card) still to
    * come: the closed `popup` ends its exit and goes. Then the delay runs out, and the time runs again
    */
   async function goesThenDelayRunsOut(page: Page, popup: Locator): Promise<void> {

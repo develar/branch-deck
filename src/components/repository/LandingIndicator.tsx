@@ -50,7 +50,6 @@ export function LandingIndicator({ renderPullRequest, footer }: LandingIndicator
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
         openOnHover
-        delay={300}
         render={
           <Button
             variant="ghost"

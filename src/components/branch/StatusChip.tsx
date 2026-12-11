@@ -62,7 +62,6 @@ export function StatusChip({ label, color, stripe, data, children, details, deta
     >
       <PopoverTrigger
         openOnHover
-        delay={300}
         render={
           <button
             ref={trigger}

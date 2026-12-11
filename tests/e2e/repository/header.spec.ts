@@ -98,7 +98,7 @@ test.describe("Header", () => {
     await page.getByTestId("sync-button").hover()
     await expect(page.getByTestId("sync-tooltip")).toHaveText(/^Sync branches(⌘R|Ctrl\+R)$/)
 
-    // with a tooltip delay of 0, a tooltip of the selector would open before the one of Sync is gone
+    // hovering the repository selector closes Sync's tooltip and opens no tooltip of its own
     await page.getByTestId("browse-repository-button").hover()
     await expectClosed(openTooltip(page))
   })

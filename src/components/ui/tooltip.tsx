@@ -1,7 +1,9 @@
 // local customisation: `role="tooltip"` on the popup; IntelliJ native tooltip surface (`rounded-3xl`, `border-button-border`,
 // `bg-popover`, `text-popover-foreground`, `shadow-menu`, `px-3 py-2`, `text-sm`, no arrow) with instant open/close (no
-// animation); `disableHoverablePopup` by default: a text tooltip closes when the pointer leaves its trigger and never blocks
-// what is under it (a tooltip over the submit of the form above it stayed open while hovered and swallowed the click); `lazy`
+// animation), 500 ms default open delay matching IntelliJ Platform `ide.tooltip.initialReshowDelay`, and `timeout = 0` so
+// moving between tooltips never skips the delay; `disableHoverablePopup` by default: a text tooltip closes when the pointer
+// leaves its trigger and never blocks what is under it (a tooltip over the submit of the form above it stayed open while
+// hovered and swallowed the click); `lazy`
 // on `Tooltip`: the root mounts at the first hover or focus of its trigger, a plain element until then (`useLazyRoot`), for
 // the many tooltips of a table row; it closes when its view of the main window hides (`useCloseWhenViewHides`), and its hover
 // opens it only with a move of the pointer (`hoverOpensOnMove`); `controlKey` on `Tooltip`, the trigger named as the control
@@ -21,8 +23,11 @@ import { ControlKeyContext, useControlKey, useControlRef } from "@/hooks/useCont
 import { childNodes, LazyRootContext, PlainTrigger, useLazyRoot } from "@/hooks/useLazyRoot"
 import { hoverAgain, hoverOpensOnMove } from "@/lib/pointer-moves"
 
-function TooltipProvider({ delay = 0, ...props }: TooltipPrimitive.Provider.Props) {
-  return <TooltipPrimitive.Provider data-slot="tooltip-provider" delay={delay} {...props} />
+/** IntelliJ Platform `ide.tooltip.initialReshowDelay` (500 ms), used by `HelpTooltip` and Jewel tooltips */
+const TOOLTIP_OPEN_DELAY_MS = 500
+
+function TooltipProvider({ delay = TOOLTIP_OPEN_DELAY_MS, timeout = 0, ...props }: TooltipPrimitive.Provider.Props) {
+  return <TooltipPrimitive.Provider data-slot="tooltip-provider" delay={delay} timeout={timeout} {...props} />
 }
 
 /**

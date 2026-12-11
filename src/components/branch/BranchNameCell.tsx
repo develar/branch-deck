@@ -157,7 +157,7 @@ function ParkedNoteSummary({ note, className }: { note: string; className: strin
         }
       }}
     >
-      <TooltipTrigger delay={300} render={<span className={cn("truncate text-xs text-muted-foreground", className)} data-testid="branch-summary" />}>
+      <TooltipTrigger render={<span className={cn("truncate text-xs text-muted-foreground", className)} data-testid="branch-summary" />}>
         <LinkedText text={note} />
       </TooltipTrigger>
       <TooltipContent className="max-w-sm break-words">{note}</TooltipContent>

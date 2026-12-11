@@ -479,7 +479,9 @@ The syntax colours are the IntelliJ editor schemes: the `--syntax-*` tokens of `
 - **Tooltips** (`tooltip.tsx`, `kbd.tsx`): IntelliJ native tooltip surface: `rounded-3xl` (8 px), `border-button-border`,
   `bg-popover` with `text-popover-foreground`, `shadow-menu`, `px-3 py-2` padding, `text-sm leading-snug` left-aligned
   text, and no arrow. Keycaps (`Kbd`) inside a tooltip use the standard muted keycap styling on the popover surface.
-  Tooltips open and close instantly with no animation.
+  Tooltips and hover-opened popovers wait 500 ms before opening (matching IntelliJ Platform
+  `ide.tooltip.initialReshowDelay`) with `timeout = 0` so moving between triggers never skips the delay, and open and
+  close instantly with no animation.
 - **Motion**: menus, tooltips, popovers, selects, comboboxes, dialogs, accordions, expanded rows, and collapsible cards
   open and close without animation. Under `prefers-reduced-motion` any remaining enter and exit animations and transitions
   are off (`[class*="animate-in"]`, `[class*="animate-out"]`, `transition-duration: 0s`). The progress indicators

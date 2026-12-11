@@ -118,7 +118,7 @@ function RowStatusMark({ mark }: { mark: RowMark }) {
   const label = mark.lines.join("\n")
   return (
     <Tooltip lazy>
-      <TooltipTrigger delay={300} render={<span role="img" aria-label={label} className="flex size-4 shrink-0 items-center justify-center" data-testid="row-status-mark" />}>
+      <TooltipTrigger render={<span role="img" aria-label={label} className="flex size-4 shrink-0 items-center justify-center" data-testid="row-status-mark" />}>
         <StatusChipDot color={mark.color} testId="row-status-mark-dot" />
       </TooltipTrigger>
       <TooltipContent className="max-w-sm break-words whitespace-pre-line" description={false}>
@@ -140,7 +140,6 @@ function ParkedStatus({ state }: { state: ParkedState }) {
       <Popover lazy>
         <PopoverTrigger
           openOnHover
-          delay={300}
           className="flex h-5 max-w-full items-center gap-1.5 rounded-sm text-xs text-muted-foreground outline-none focus-visible:bd-focus"
           data-testid="parked-status"
           // the press opens the note, not the row
