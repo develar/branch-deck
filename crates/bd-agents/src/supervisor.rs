@@ -176,6 +176,15 @@ impl SupervisorLock {
 /// # Errors
 /// The files of the agent cannot be read or written
 pub fn supervise(agents: &AgentsDir, name: &str, launch: &Launch) -> std::io::Result<()> {
+  supervise_with(agents, name, launch, &|| {})
+}
+
+/// `supervise`, which calls `before_release` after its last look at the queue and before it releases its lock: the
+/// moment a resume finds the lock held, which the look after the release covers
+///
+/// # Errors
+/// The files of the agent cannot be read or written
+pub fn supervise_with(agents: &AgentsDir, name: &str, launch: &Launch, before_release: &dyn Fn()) -> std::io::Result<()> {
   let dir = agents.agent(name);
   loop {
     let Some(lock) = SupervisorLock::try_take(&dir)? else {
@@ -183,25 +192,22 @@ pub fn supervise(agents: &AgentsDir, name: &str, launch: &Launch) -> std::io::Re
       return Ok(());
     };
     finish_unended(agents, &dir)?;
-    let ran = match queue(&dir)?.into_iter().next() {
-      Some(entry) => {
-        run_entry(agents, &dir, &entry)?;
-        true
+    if let Some(entry) = queue(&dir)?.into_iter().next() {
+      run_entry(agents, &dir, &entry)?;
+      if matches!(launch, Launch::Detached) && !queue(&dir)?.is_empty() {
+        drop(lock);
+        match start_supervisor(agents, name, launch) {
+          Ok(()) => return Ok(()),
+          // the binary of the agent is gone: this one goes on
+          Err(error) => warn!(%error, name, "cannot hand over to a new supervisor"),
+        }
+        continue;
       }
-      None => false,
-    };
-    let more = !queue(&dir)?.is_empty();
-    if ran && more && matches!(launch, Launch::Detached) {
-      drop(lock);
-      match start_supervisor(agents, name, launch) {
-        Ok(()) => return Ok(()),
-        // the binary of the agent is gone: this one goes on
-        Err(error) => warn!(%error, name, "cannot hand over to a new supervisor"),
-      }
-      continue;
     }
+    before_release();
     drop(lock);
-    if !ran && !more {
+    // a prompt queued since the last look, whose resume found the lock held
+    if queue(&dir)?.is_empty() {
       return Ok(());
     }
   }

@@ -25,6 +25,9 @@ Commands (the agents directory: the option of each below, else BRD_AGENTS_DIR, e
   `brd agents spawn <name> --brief <file>` [--effort <e>] [--model <m>] [--dir <checkout>] [--env KEY=VALUE]...
       [--agents-dir <dir>] [--json]: makes the agent and runs the brief in a session of a fixed id in the checkout
       (default: the current directory)
+  `brd agents resume <name> --prompt <file>` [--effort <e>] [--model <m>] [--agents-dir <dir>] [--json]: queues the
+      text of the file (as it is now) and runs it at once on an idle agent, else after the runs before it, each started
+      by the supervisor as it ends the run before; --effort and --model for this run only
   `brd agents wait [<name>...]` [--timeout <duration>] [--cursor <c>] [--lines <n>] [--agents-dir <dir>] [--json]:
       blocks until a run of them (of every agent without names) ended that the cursor (`default`) was not told of,
       then prints each such end and exits; at once when none of them runs or has a prompt queued. A watch of the
@@ -36,6 +39,7 @@ Commands (the agents directory: the option of each below, else BRD_AGENTS_DIR, e
 
 Outputs: lines; with --json one object (`brd schema agents`):
   spawn   the agent, its session id, its checkout and its directory
+  resume  `started`, or `queued` with the runs ahead of it
   wait    each end: the agent, the run, its exit and duration, the first lines of its result; or the idle agents, or
           `timed_out` (exit 124)
   result  the run (number, generation, exit, duration) and the text of its result whole
@@ -49,7 +53,7 @@ Refusals:
   `agent_exists` (exit 4)      spawn: the name is taken; `brd agents resume` gives the agent a prompt
   `newer_state` (exit 4)       a file of the agents directory was written by a newer brd (a higher `schema`): run the brd
                                that wrote it; nothing was read or written
-  `invalid_arguments` (exit 2) a bad name or cursor, a brief that is missing or empty, no claude on PATH, a run that
+  `invalid_arguments` (exit 2) a bad name or cursor, a brief or a prompt that is missing or empty, no claude on PATH, a run that
                                has not ended or does not exist
 ";
 
@@ -65,6 +69,7 @@ impl AgentsArgs {
   pub const fn options(&self) -> &AgentsOptions {
     match &self.command {
       AgentsCommand::Spawn(args) => &args.options,
+      AgentsCommand::Resume(args) => &args.options,
       AgentsCommand::Result(args) => &args.options,
       AgentsCommand::Wait(args) => &args.options,
       AgentsCommand::List(args) => &args.options,
@@ -88,6 +93,8 @@ pub struct AgentsOptions {
 pub enum AgentsCommand {
   /// Make an agent and run its brief: a `claude -p` of a fixed session in the checkout, under a supervisor of its own
   Spawn(SpawnArgs),
+  /// Give an agent a prompt: at once when it is idle, else after the prompts queued before it
+  Resume(ResumeArgs),
   /// Block until a run ended that the cursor was not told of, print each such end and exit
   Wait(WaitArgs),
   /// The result of a run of an agent, its last ended run by default
@@ -128,6 +135,22 @@ pub struct ResultArgs {
   /// The number of the run
   #[arg(long, value_name = "N")]
   pub run: Option<u32>,
+  #[command(flatten)]
+  pub options: AgentsOptions,
+}
+
+#[derive(Debug, clap::Args)]
+pub struct ResumeArgs {
+  pub name: String,
+  /// The file of the prompt; its text is queued as it is now
+  #[arg(long, value_name = "FILE")]
+  pub prompt: PathBuf,
+  /// The effort of this run instead of the agent's
+  #[arg(long)]
+  pub effort: Option<String>,
+  /// The model of this run instead of the agent's
+  #[arg(long)]
+  pub model: Option<String>,
   #[command(flatten)]
   pub options: AgentsOptions,
 }
@@ -182,6 +205,7 @@ pub struct AgentsContext {
 #[serde(untagged)]
 pub enum AgentsAnswer {
   Spawn(SpawnOutput),
+  Resume(ResumeOutput),
   Wait(WaitOutput),
   Result(Box<ResultOutput>),
   List(ListOutput),
@@ -197,6 +221,10 @@ impl AgentsAnswer {
         "{}: spawned, session {}, in {}; its directory {}\n",
         output.name, output.session_id, output.checkout, output.directory
       ),
+      Self::Resume(output) => match output.state {
+        ResumeState::Started => format!("{}: started\n", output.name),
+        ResumeState::Queued => format!("{}: queued, {} run{} ahead\n", output.name, output.ahead, if output.ahead == 1 { "" } else { "s" }),
+      },
       Self::Wait(output) => wait_text(output),
       Self::Result(output) => result_text(output),
       Self::List(output) => output.agents.iter().fold(String::new(), |mut text, agent| {
@@ -228,6 +256,28 @@ pub struct SpawnOutput {
   pub effort: String,
   #[serde(skip_serializing_if = "Option::is_none")]
   pub model: Option<String>,
+}
+
+/// `brd agents resume`
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct ResumeOutput {
+  pub schema: SchemaVersion,
+  pub name: String,
+  pub state: ResumeState,
+  /// The runs before it: the one that goes on and the prompts queued before it
+  pub ahead: usize,
+  /// The number of the prompt in the queue of the agent
+  pub seq: u64,
+}
+
+/// What a resume did with its prompt
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ResumeState {
+  /// The agent was idle: its supervisor runs the prompt now
+  Started,
+  /// The prompt runs after the runs ahead of it
+  Queued,
 }
 
 /// The exit code of a wait that timed out, as of `timeout(1)`
@@ -418,6 +468,7 @@ pub fn agents(context: &AgentsContext, args: &AgentsArgs) -> Result<AgentsAnswer
   .ok_or_else(|| CliError::new(ErrorCode::InvalidArguments, "No agents directory: pass --agents-dir or set BRD_AGENTS_DIR"))?;
   match &args.command {
     AgentsCommand::Spawn(spawn_args) => spawn_agent(context, &agents, spawn_args).map(AgentsAnswer::Spawn),
+    AgentsCommand::Resume(resume_args) => resume(context, &agents, resume_args).map(AgentsAnswer::Resume),
     AgentsCommand::Wait(wait_args) => wait(&agents, wait_args, &context.launch).map(AgentsAnswer::Wait),
     AgentsCommand::Result(result_args) => result(&agents, result_args, &context.launch).map(|output| AgentsAnswer::Result(Box::new(output))),
     AgentsCommand::List(_) => list(&agents, &context.launch).map(AgentsAnswer::List),
@@ -598,6 +649,34 @@ fn result(agents: &AgentsDir, args: &ResultArgs, launch: &Launch) -> Result<Resu
     schema: SchemaVersion,
     name: args.name.clone(),
     run: RunOutput::of(&record),
+  })
+}
+
+/// `brd agents resume`: the prompt queued with the program of this brd as the one the supervisor hands over to, then
+/// a supervisor started, which exits at once when one runs
+fn resume(context: &AgentsContext, agents: &AgentsDir, args: &ResumeArgs) -> Result<ResumeOutput, CliError> {
+  let (dir, _) = known_agent(agents, &args.name)?;
+  let text = prompt_text(&args.prompt, "prompt")?;
+  let (state, _, _) = state_of(&dir).map_err(|error| io_error(&error))?;
+  let prompt = Prompt {
+    text,
+    prompt_file: Some(context.cwd.join(&args.prompt)),
+    effort: args.effort.clone(),
+    model: args.model.clone(),
+  };
+  let (entry, queued_before) = enqueue(&dir, prompt, |agent| {
+    agent.program.clone_from(&context.program);
+    agent.program_subcommand.clone_from(&context.program_subcommand);
+  })
+  .map_err(|error| io_error(&error))?;
+  start_supervisor(agents, &args.name, &context.launch).map_err(|error| io_error(&error))?;
+  let ahead = queued_before + usize::from(state == AgentState::Running);
+  Ok(ResumeOutput {
+    schema: SchemaVersion,
+    name: args.name.clone(),
+    state: if ahead == 0 { ResumeState::Started } else { ResumeState::Queued },
+    ahead,
+    seq: entry.seq,
   })
 }
 

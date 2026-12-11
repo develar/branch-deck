@@ -13,6 +13,8 @@ pub mod transcript;
 pub mod wait;
 
 #[cfg(all(test, unix))]
+mod resume_test;
+#[cfg(all(test, unix))]
 mod spawn_test;
 #[cfg(all(test, unix))]
 mod supervisor_test;

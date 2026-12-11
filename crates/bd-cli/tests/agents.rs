@@ -141,6 +141,41 @@ fn the_spawner_exits_and_the_run_goes_on_in_a_session_of_its_own_until_its_end()
 }
 
 #[test]
+fn the_next_run_is_supervised_by_a_fresh_process_of_the_program_of_the_agent() {
+  let root = Root::new();
+  let held = root.hold(1);
+  root.spawn("the brief");
+  held.reached();
+  assert_eq!(root.brd(&["wait", "--timeout", "0s"]).0, Some(124));
+  let prompt = root.path.join("next.md");
+  std::fs::write(&prompt, "the next task").expect("the prompt");
+  let (code, resumed) = root.brd(&["resume", "w1", "--prompt", &prompt.display().to_string()]);
+  assert_eq!(
+    (code, resumed["state"].as_str(), resumed["ahead"].as_u64()),
+    (Some(0), Some("queued"), Some(1)),
+    "{resumed}"
+  );
+
+  held.release();
+  let mut ended = Vec::new();
+  // a wait answers each end it was not told of: run 1 alone, or both
+  for _ in 0..2 {
+    if ended.len() < 2 {
+      let (code, waited) = root.brd(&["wait", "w1", "--timeout", "120s"]);
+      assert_eq!(code, Some(0), "{waited}");
+      ended.extend(waited["ended"].as_array().expect("the ends").iter().map(|end| end["run"].as_u64().expect("a run")));
+    }
+  }
+  assert_eq!(ended, [1, 2]);
+  assert_eq!(root.run(2)["end"]["result"], "done 2: the next task\nsecond line");
+  assert_ne!(
+    root.run(1)["supervisor_pid"],
+    root.run(2)["supervisor_pid"],
+    "the supervisor of run 1 handed over to a new one"
+  );
+}
+
+#[test]
 fn a_wait_starts_a_supervisor_for_the_run_of_a_killed_one_and_reports_its_end() {
   let root = Root::new();
   let held = root.hold(1);
