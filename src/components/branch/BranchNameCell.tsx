@@ -69,7 +69,7 @@ export function BranchNameCell({
                 <Button
                   variant="ghost"
                   size="icon-xs"
-                  className="group/expand relative size-5 shrink-0 text-muted-foreground hover:text-foreground aria-expanded:text-foreground"
+                  className="group/expand relative size-5 shrink-0 text-muted-foreground hover:bg-transparent hover:text-foreground active:bg-transparent aria-expanded:bg-transparent aria-expanded:text-foreground"
                   // every row has one: the label names the branch
                   aria-label={`${expanded ? "Collapse" : "Expand"} ${name}`}
                   aria-expanded={expanded}
