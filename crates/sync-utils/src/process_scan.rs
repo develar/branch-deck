@@ -115,6 +115,11 @@ impl ProcessInfo {
     self.name == "caffeinate"
   }
 
+  /// Whether it is a shell or a wrapper that runs a command for someone else (`RUNNERS`)
+  fn is_runner(&self) -> bool {
+    RUNNERS.iter().any(|runner| runner.eq_ignore_ascii_case(&self.name))
+  }
+
   /// The arguments as one line, at most `limit` characters (`…` at the cut); the name without them
   pub fn command_line(&self, limit: usize) -> String {
     let line = if self.argv.is_empty() { self.name.clone() } else { self.argv.join(" ") };
@@ -160,7 +165,8 @@ const RUNNERS: &[&str] = &[
 pub struct Ancestors {
   links: Vec<ProcessInfo>,
   /// Whether the chain reached its end: a parent of pid 1 or below, or one no longer in the list. A chain cut at a pid
-  /// seen twice or, on Windows, at a parent that started after its child is not whole: what was above it is unknown
+  /// seen twice or, on Windows, at a parent that started after its child or at a shell or wrapper whose parent is no
+  /// longer in the list (`chain`) is not whole: what was above it is unknown
   whole: bool,
 }
 
@@ -188,10 +194,7 @@ impl Ancestors {
 
   /// Where the nearest ancestor that is no shell or wrapper is among the links
   fn session_at(&self) -> Option<usize> {
-    self
-      .links
-      .iter()
-      .position(|process| !RUNNERS.iter().any(|runner| runner.eq_ignore_ascii_case(&process.name)))
+    self.links.iter().position(|process| !process.is_runner())
   }
 
   /// Whether the process `pid`, started at `started` when known, is one of them: `None` when it is not among the links
@@ -206,11 +209,15 @@ impl Ancestors {
 }
 
 /// The ancestors of `pid` among `processes`, each with the start time `started` tells, when it does. With
-/// `younger_parent_ends`, a parent that started after the nearest child whose start is known ends the chain, not
-/// whole: Windows keeps the parent pid of a process after that parent exited, and may have given the pid to a younger
-/// process since; macOS and Linux give an orphan to the init process instead, and a wall clock that stepped back must
-/// not cut their chain
-pub(crate) fn chain(processes: &[ProcessInfo], pid: u32, started: impl Fn(&ProcessInfo) -> Option<u64>, younger_parent_ends: bool) -> Ancestors {
+/// `parent_pids_dangle` (Windows: a process keeps the pid of its parent after that parent exited, and the system may
+/// have given the pid to a younger process since), the chain ends not whole at a parent that started after the nearest
+/// child whose start is known, and at a shell or wrapper (`RUNNERS`) whose parent is no longer in the list: the bash of
+/// Git for Windows runs another program of MSYS by a fork that starts the program and exits, so every process below a
+/// bash script has a bash whose parent is gone above it, and the session above that bash is unknown. A program that is
+/// no shell or wrapper ends the chain whole at a gone parent: `explorer` under the `userinit` that started it, the
+/// services under an `smss`. macOS and Linux give an orphan to the init process instead, and a wall clock that stepped
+/// back must not cut their chain
+pub(crate) fn chain(processes: &[ProcessInfo], pid: u32, started: impl Fn(&ProcessInfo) -> Option<u64>, parent_pids_dangle: bool) -> Ancestors {
   let by_pid: HashMap<u32, &ProcessInfo> = processes.iter().map(|process| (process.pid, process)).collect();
   let mut links = Vec::new();
   let Some(own) = by_pid.get(&pid) else { return Ancestors { links, whole: false } };
@@ -224,9 +231,11 @@ pub(crate) fn chain(processes: &[ProcessInfo], pid: u32, started: impl Fn(&Proce
     if !seen.insert(current) {
       break false;
     }
-    let Some(process) = by_pid.get(&current) else { break true };
+    let Some(process) = by_pid.get(&current) else {
+      break !(parent_pids_dangle && links.last().unwrap_or(*own).is_runner());
+    };
     let process_started = started(process);
-    if younger_parent_ends && process_started.zip(child_started).is_some_and(|(parent, child)| parent > child) {
+    if parent_pids_dangle && process_started.zip(child_started).is_some_and(|(parent, child)| parent > child) {
       break false;
     }
     links.push(ProcessInfo {

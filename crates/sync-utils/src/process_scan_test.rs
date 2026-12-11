@@ -246,12 +246,13 @@ fn the_path_to_an_ancestor_names_the_processes_between_them() {
 }
 
 /// The chain of Windows: exes without `.exe`, a runner whatever its case (`Bash`, `cmd`), the agent above them. A parent
-/// that started after its child is another process that got the pid of a gone one: the chain ends there, not whole, so
+/// that started after its child is another process that got the pid of a gone one, and a runner whose parent is gone
+/// was started by a fork of MSYS that exited (a bash script of Git for Windows): the chain ends there, not whole, so
 /// nothing above it is told and no ancestor is denied. A link whose start the system won't tell stays in it, but is no
-/// holder. A chain that reaches the init process or a parent no longer in the list is whole: what it lacks is no
-/// ancestor
+/// holder. A chain that reaches the init process, or a program that is no runner under a parent no longer in the list
+/// (`explorer`), is whole: what it lacks is no ancestor
 #[test]
-fn the_chain_skips_the_runners_of_windows_and_ends_at_a_parent_younger_than_its_child() {
+fn the_chain_skips_the_runners_of_windows_and_ends_at_a_younger_parent_or_a_runner_whose_parent_is_gone() {
   use crate::process_scan::chain;
   let me = 500;
   let mut processes = vec![
@@ -296,10 +297,36 @@ fn the_chain_skips_the_runners_of_windows_and_ends_at_a_parent_younger_than_its_
   processes[1].started = Some(10);
   processes[2].started = Some(20);
 
-  // the cmd is gone from the list: nothing above it is an ancestor any more
-  processes.remove(3);
+  // the session runs under an explorer whose parent (userinit) exited: the chain is whole, and a live process that is
+  // not in it is denied
+  let mut processes = vec![
+    process(50, 30, &["explorer"]),
+    process(100, 50, &["claude"]),
+    process(200, 100, &["bash"]),
+    process(me, 200, &["brd"]),
+    process(600, 50, &["claude"]),
+  ];
+  for (process, started) in processes.iter_mut().zip([5, 10, 20, 40, 15]) {
+    process.started = Some(started);
+  }
   let ancestors = chain(&processes, me, started, true);
-  assert_eq!((ancestors.session().map(|process| process.pid), ancestors.contains(100, Some(10))), (None, Some(false)));
+  assert_eq!(ancestors.session().map(|process| process.pid), Some(100));
+  assert_eq!(ancestors.contains(600, Some(15)), Some(false), "another session under the same explorer");
+
+  // `bash land.sh` from the agent's bash: the fork that started the script's bash (250) exited, and `$(brd …)` runs brd
+  // under a subshell of it; the agent above is neither found nor denied
+  processes.truncate(3);
+  processes.extend([process(300, 250, &["bash", "land.sh"]), process(400, 300, &["bash"]), process(me, 400, &["brd"])]);
+  for (process, started) in processes[3..].iter_mut().zip([30, 35, 40]) {
+    process.started = Some(started);
+  }
+  let ancestors = chain(&processes, me, started, true);
+  assert_eq!((ancestors.session().map(|process| process.pid), ancestors.contains(100, Some(10))), (None, None));
+  // brd itself started by a fork that exited
+  processes[5].parent = 450;
+  assert_eq!(chain(&processes, me, started, true).contains(100, Some(10)), None);
+  // where the system gives an orphan to the init process, a parent no longer in the list ends the chain whole
+  assert_eq!(chain(&processes, me, started, false).contains(100, Some(10)), Some(false));
 }
 
 /// The ancestors of this process are read on every platform, the scan's or, without one (Windows), a snapshot of the

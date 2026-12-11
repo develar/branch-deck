@@ -3565,7 +3565,12 @@ process is told apart there too. And it tells the ancestors of `brd`, from one s
 (`CreateToolhelp32Snapshot`: the pid, the parent and the exe of each, no memory of another process), so a get records
 the session it runs for (`holder_pid`) and a reclaimed slot tells its holder there too. A parent pid there outlives its
 process and may name a younger one that got the pid since: a parent that started after its child ends the chain, and
-a chain cut so tells no ancestor and denies none (`process_scan::chain`). A process whose start can't be read there
+a chain cut so tells no ancestor and denies none (`process_scan::chain`). So does a shell or wrapper whose parent is no
+longer in the list: the bash of Git for Windows runs another program of MSYS by a fork that starts it and exits, so
+every process below a bash script (`bash land.sh`, `$(brd …)` in it) has a bash whose parent is gone above it, and a
+reclaimed slot refuses nothing there (#326). A program that is no shell or wrapper ends the chain whole at a gone
+parent, as nearly every chain of Windows ends (`explorer` under the `userinit` that started it, the services under an
+`smss`), so a session there still tells another session's holder apart. A process whose start can't be read there
 (another user's, such as the service that runs a command for a remote session) stays in the chain but is no holder:
 a lease got under it names none, and the reclaim names it `holder_unknown`.
 
