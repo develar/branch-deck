@@ -1,7 +1,7 @@
 //! The commits ahead of the baseline and what groups them, read once at the start of an operation: the whole `Snapshot`
 //! of a regroup and a check, or the parts a read needs (`CommitsAhead`, `read_grouping_inputs`).
 
-use crate::baseline::{NoBaseline, detect_baseline_branch};
+use crate::baseline::{NoBaseline, detect_baseline_branch, published_refs};
 use crate::commit_grouper::{CommitGrouper, GroupingInputs};
 use crate::issue_groups::ISSUE_GROUPS;
 use crate::needs::NEEDS;
@@ -13,7 +13,7 @@ use crate::store_lines::read_line_stores;
 use anyhow::Result;
 use domain_types::commit::Commit;
 use git_executor::git_command_executor::GitCommandExecutor;
-use git_ops::commit_list::get_commit_list;
+use git_ops::commit_list::{AheadOf, get_commit_list, get_commit_list_ahead_of};
 use git_ops::revs::{DETACHED, DetachedHead, read_head};
 use git_ops::rewrite_guard::ensure_no_operation_in_progress;
 use std::collections::HashMap;
@@ -23,6 +23,8 @@ use tracing::instrument;
 pub struct CommitsAhead {
   /// The branch the commits are ahead of, as `detect_baseline_branch` names it, e.g. `origin/master`
   pub baseline: String,
+  /// In a lease of the pool, the published refs the commits are ahead of too (`published_refs`); empty elsewhere
+  pub published: Vec<String>,
   /// Oldest first
   pub commits: Vec<Commit>,
 }
@@ -35,15 +37,35 @@ impl CommitsAhead {
   }
 
   /// `read`; with `lease_home`, the full ref of the branch a lease of the pool lands on (`RegroupOptions::lease_home`),
-  /// the commits ahead of that ref instead, from one `log` with no baseline to look for: what the lease has and its home
-  /// lacks
+  /// the commits ahead of that ref and of every published ref instead (`published_refs`: its upstream, `master` and
+  /// `main` of every remote; one `for-each-ref`), from one `log` with no baseline to look for: what the lease has, its
+  /// home lacks and no remote has published. The one range of `brd fold`, `fixup`, `squash`, `reword` and `drop` in a
+  /// lease: a home branch behind its upstream lacks published commits, which are never the lease's to rewrite; one ahead
+  /// of it has its upstream, so the range is what the home lacks, as before
   pub fn read_for(git_executor: &GitCommandExecutor, repository_path: &str, lease_home: Option<&str>) -> Result<Self> {
-    let baseline = match lease_home {
-      Some(home) => home.to_string(),
-      None => detect_baseline_branch(git_executor, repository_path)?,
-    };
+    if let Some(home) = lease_home {
+      let published = published_refs(git_executor, repository_path, home)?;
+      let commits = get_commit_list_ahead_of(
+        git_executor,
+        repository_path,
+        AheadOf {
+          baseline: home,
+          published: &published,
+        },
+      )?;
+      return Ok(Self {
+        baseline: home.to_string(),
+        published,
+        commits,
+      });
+    }
+    let baseline = detect_baseline_branch(git_executor, repository_path)?;
     let commits = get_commit_list(git_executor, repository_path, &baseline)?;
-    Ok(Self { baseline, commits })
+    Ok(Self {
+      baseline,
+      published: Vec::new(),
+      commits,
+    })
   }
 }
 
@@ -57,6 +79,8 @@ pub struct Snapshot {
   pub grouping: GroupingInputs,
   /// The branch the commits are ahead of, e.g. `origin/master`
   pub baseline: String,
+  /// In a lease of the pool, the published refs the commits are ahead of too (`CommitsAhead::published`)
+  pub published: Vec<String>,
   /// Oldest first
   pub commits: Vec<Commit>,
   /// Commit id -> its group now
@@ -66,6 +90,16 @@ pub struct Snapshot {
 }
 
 impl Snapshot {
+  /// What the commits of the snapshot are ahead of: the baseline and, in a lease, the published refs, for every later read
+  /// of the same range (the history of a reword)
+  #[must_use]
+  pub fn ahead_of(&self) -> AheadOf<'_> {
+    AheadOf {
+      baseline: &self.baseline,
+      published: &self.published,
+    }
+  }
+
   /// The snapshot after the guards every regroup, dry run included, passes: no operation in progress, HEAD on a branch
   pub fn read(git_executor: &GitCommandExecutor, repository_path: &str) -> Result<Self, RegroupError> {
     Self::read_for(git_executor, repository_path, None)
@@ -104,13 +138,14 @@ impl Snapshot {
       None => return Err(RegroupError::DetachedHead(DetachedHead.to_string())),
     };
     let grouping = read_grouping_inputs(git_executor, repository_path)?;
-    let (CommitsAhead { baseline, commits }, read) = commits_ahead(&head, &branch)?;
+    let (CommitsAhead { baseline, published, commits }, read) = commits_ahead(&head, &branch)?;
     let Grouped { groups, forest, .. } = group_commits(&commits, &grouping);
     let snapshot = Self {
       head,
       branch,
       grouping,
       baseline,
+      published,
       commits,
       groups,
       forest,

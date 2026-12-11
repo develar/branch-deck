@@ -928,8 +928,9 @@ the marker starts the subject or follows its `(prefix)` (`(b) fixup! X` names `(
 that cancel their target take it out of the history with them (`dropped: true`,
 no `new_id`; --dry-run says it too). A fold whose fixup conflicts with a commit in between or after it
 (`squash_conflict`, `commits`, `paths`) or that would leave a later commit empty (`squash_empty`) folds nothing: tell
-the user. In a lease it folds the fixups among the commits that its home branch lacks, on its detached HEAD too; a
-fixup of a commit already landed there is an orphan.
+the user. In a lease it folds the fixups among the commits that its home branch lacks and no remote has published (its
+upstream, `master` or `main` of a remote), on its detached HEAD too; a fixup of a commit already landed there or
+published is an orphan.
 ";
 
 /// `brd fixup --help`: the fixup commit of what the index stages
@@ -944,7 +945,8 @@ stage only the change of that commit (`git add <path>`), the rest stays unstaged
   commit and says so in `after_error` with its exit code: tell the user.
 - Prints `commit`, `subject`, `target`, `previous_head` and `new_head`; --dry-run writes nothing but git objects.
 - `invalid_arguments` (exit 2): nothing staged, a revision that names no commit, a fixup without a target named;
-  `not_ahead_of_baseline`: the target landed. In a lease: a commit its home branch lacks, on its detached HEAD too.
+  `not_ahead_of_baseline`: the target landed. In a lease: a commit its home branch lacks and no remote has published,
+  on its detached HEAD too.
 ";
 
 /// `brd drop --help`: the commits out of HEAD for good
@@ -964,7 +966,8 @@ that is pushed or under a robot (`brd status`): ask the user first.
   `not_ahead_of_baseline`: the commit landed; a revert of it is the user's to decide. `drop_in_home` (exit 4, in a
   lease): the pick landed the commit on the shared branch; run its `next_steps`: the drop there, then `brd lease pick`.
   All change nothing.
-- In a lease it drops the commits that its home branch lacks, on its detached HEAD too, the files following.
+- In a lease it drops the commits that its home branch lacks and no remote has published, on its detached HEAD too,
+  the files following.
 ";
 
 /// `brd squash --help`: the squash the user asked for
@@ -983,8 +986,8 @@ branch of `<into>`, else `invalid_arguments` (move them first with `brd group`).
 - `squash_conflict` (exit 4): a squashed commit and a commit in between or after it change the same lines (`commits`,
   `paths`); `squash_empty` (exit 4): the commits cancel each other (a squash gives one commit: `brd drop` them), or a
   later commit would become empty. Both change nothing: tell the user, never squash another way.
-- In a lease it squashes the commits that its home branch lacks, on its detached HEAD too; `brd squash --sync` there
-  is `detached_head` (a sync needs a branch), refused before the squash.
+- In a lease it squashes the commits that its home branch lacks and no remote has published, on its detached HEAD too;
+  `brd squash --sync` there is `detached_head` (a sync needs a branch), refused before the squash.
 ";
 
 /// `brd reword --help`: the change of a message

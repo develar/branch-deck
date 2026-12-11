@@ -1209,7 +1209,7 @@ fn prepare_regroup(
     prepare_reword_at(
       git_executor,
       repository_path,
-      (&snapshot.baseline, detached),
+      (snapshot.ahead_of(), detached),
       &commits,
       rewrites,
       &snapshot.head,

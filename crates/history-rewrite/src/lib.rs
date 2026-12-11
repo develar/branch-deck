@@ -5,7 +5,7 @@
 //! (docs/contributing/adding-git-operation.md, "Checklist").
 //!
 //! What a rewrite reads:
-//! - `baseline`: `detect_baseline_branch`, the baseline outside a sync
+//! - `baseline`: `detect_baseline_branch`, the baseline outside a sync; `published_refs`, what a lease never rewrites
 //! - `commit_grouper`: the groups of the commits ahead of the baseline by prefix, issue group and issue key
 //! - `stack`: stacked branches, the parents the prefixes declare, the forest and where each branch goes; the syntax of
 //!   a stack prefix (`stack_path`) is `domain_types::stack`'s

@@ -1,4 +1,4 @@
-use super::commit_list::UnrelatedHistory;
+use super::commit_list::{AheadOf, UnrelatedHistory};
 use super::history::History;
 use super::rewrite_test_utils::repo_path;
 use anyhow::Result;
@@ -110,7 +110,7 @@ fn the_history_ahead_of_an_unrelated_baseline_is_refused() -> Result<()> {
   repo.create_commit("Other root", "other.txt", "other");
   repo.checkout("master").map_err(anyhow::Error::msg)?;
 
-  let error = History::read_ahead_of(repo.git_executor(), repo_path(&repo), "baseline", false).expect_err("an unrelated baseline");
+  let error = History::read_ahead_of(repo.git_executor(), repo_path(&repo), AheadOf::baseline("baseline"), false).expect_err("an unrelated baseline");
   let refusal = error.downcast_ref::<UnrelatedHistory>().expect("UnrelatedHistory");
   assert_eq!(
     refusal,
@@ -128,7 +128,7 @@ fn the_history_ahead_of_an_unrelated_baseline_is_refused() -> Result<()> {
 fn the_history_on_the_local_baseline_reads_its_root() -> Result<()> {
   let repo = TestRepo::new();
   let commits = linear(&repo, 2);
-  let history = History::read_ahead_of(repo.git_executor(), repo_path(&repo), "master", false)?;
+  let history = History::read_ahead_of(repo.git_executor(), repo_path(&repo), AheadOf::baseline("master"), false)?;
   let read: Vec<&str> = history.commits().iter().map(|commit| commit.id.as_str()).collect();
   assert_eq!(read, [&commits[1], &commits[0]]);
   Ok(())
@@ -142,7 +142,7 @@ fn reads_the_commits_ahead_of_the_baseline() -> Result<()> {
   let base = linear(&repo, 2);
   repo.git(&["branch", "baseline", &base[1]]);
   let (_, merge) = with_merge(&repo, 1)?;
-  let history = History::read_ahead_of(repo.git_executor(), repo_path(&repo), "baseline", true)?;
+  let history = History::read_ahead_of(repo.git_executor(), repo_path(&repo), AheadOf::baseline("baseline"), true)?;
 
   // After, the merge, Main and the first commit after the baseline; Side is a boundary commit only
   assert_eq!(history.commits().len(), 4);
@@ -150,5 +150,29 @@ fn reads_the_commits_ahead_of_the_baseline() -> Result<()> {
   assert_eq!(history.find(&merge), Some(1));
   assert_eq!(history.parent(3), Some(base[1].as_str()));
   assert_eq!(history.parent_tree(3), Some(repo.rev_parse("baseline^{tree}").map_err(anyhow::Error::msg)?.as_str()));
+  Ok(())
+}
+
+/// In a lease (`AheadOf::published`), the history ahead of the home branch leaves out what a published ref has too: a
+/// home branch behind `origin/main` makes no commit of `origin/main` part of it, and the oldest commit's parent is the
+/// published tip
+#[test]
+fn the_history_of_a_lease_is_ahead_of_its_published_refs_too() -> Result<()> {
+  let repo = TestRepo::new();
+  let base = linear(&repo, 1);
+  repo.git(&["branch", "home", &base[0]]);
+  let published = repo.create_commit("Published", "published.txt", "x");
+  repo.git(&["update-ref", "refs/remotes/origin/main", &published]);
+  let own = repo.create_commit("Own", "own.txt", "x");
+  let refs = vec!["refs/remotes/origin/main".to_string()];
+  let ahead_of = AheadOf {
+    baseline: "refs/heads/home",
+    published: &refs,
+  };
+  let history = History::read_ahead_of(repo.git_executor(), repo_path(&repo), ahead_of, true)?;
+
+  let read: Vec<&str> = history.commits().iter().map(|commit| commit.id.as_str()).collect();
+  assert_eq!(read, [own.as_str()]);
+  assert_eq!(history.parent(0), Some(published.as_str()));
   Ok(())
 }

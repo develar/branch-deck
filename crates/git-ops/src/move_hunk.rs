@@ -7,6 +7,7 @@
 //! processes, whatever the length of the range.
 
 use crate::cat_file_batch::{BatchEntry, NO_LIMIT, read_objects};
+use crate::commit_list::AheadOf;
 use crate::commit_signing::Signing;
 use crate::commit_utils::empty_tree;
 use crate::commit_writer::{
@@ -268,7 +269,7 @@ pub fn prepare_move_hunk(git_executor: &GitCommandExecutor, repo_path: &str, req
   if let MovedChange::Blocks([]) = request.change {
     return Err(MoveHunkError::Refused("Name at least one block".to_string()));
   }
-  let history = History::read_ahead_of(git_executor, repo_path, request.baseline_branch, true)?;
+  let history = History::read_ahead_of(git_executor, repo_path, AheadOf::baseline(request.baseline_branch), true)?;
   let head = history.head().unwrap_or_default().to_string();
   let head_moved = |actual: String| {
     MoveHunkError::HeadMoved(HeadMoved {
