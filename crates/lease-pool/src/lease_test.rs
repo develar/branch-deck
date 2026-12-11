@@ -6,6 +6,7 @@ use crate::lease::{
   glob_matches, is_unfinished, live_holder_of, repository_name, seed_candidates, stamp_reclaimed, stamp_returned,
 };
 use crate::shrink::{next_free, shrink_order};
+#[cfg(unix)]
 use crate::slot_config::SlotConfig;
 use crate::trim::trim_order;
 use std::collections::HashSet;
