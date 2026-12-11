@@ -57,6 +57,9 @@ pub struct AgentFile {
   /// Unix seconds
   #[serde(default)]
   pub created_at: u64,
+  /// The directory of the scripts it was imported from
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub imported_from: Option<PathBuf>,
   /// The number of the next queued prompt
   #[serde(default = "first_seq")]
   pub next_seq: u64,
@@ -208,9 +211,11 @@ pub struct RunRecord {
   /// The length of the transcript as the run started: its records come after it
   #[serde(default)]
   pub transcript_from: u64,
-  /// The log line the script wrote as it started an adopted run, by which its end is found
+  /// The log of the script of an adopted run, and its length at the import: the end line of the run comes after it
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub adopted_log: Option<PathBuf>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub adopted_log_from: Option<u64>,
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub rotation: Option<Rotation>,
   #[serde(default, skip_serializing_if = "Option::is_none")]

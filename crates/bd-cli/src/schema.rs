@@ -2,8 +2,8 @@ use crate::install::InstallOutput;
 use crate::lease_pick::LeasePickOutput;
 use crate::unattended::UnattendedOutput;
 use bd_agents::agents_command::{
-  ListOutput as AgentsListOutput, ResultOutput as AgentsResultOutput, ResumeOutput as AgentsResumeOutput, SpawnOutput as AgentsSpawnOutput, StatusOutput as AgentsStatusOutput,
-  StopOutput as AgentsStopOutput, WaitOutput as AgentsWaitOutput,
+  ImportOutput as AgentsImportOutput, ListOutput as AgentsListOutput, ResultOutput as AgentsResultOutput, ResumeOutput as AgentsResumeOutput, SpawnOutput as AgentsSpawnOutput,
+  StatusOutput as AgentsStatusOutput, StopOutput as AgentsStopOutput, WaitOutput as AgentsWaitOutput,
 };
 use bd_core::error::CliError;
 use bd_core::error::ErrorOutput;
@@ -65,6 +65,7 @@ pub const COMMAND_OUTPUTS: &[(&str, &[&str])] = &[
       "agents_list",
       "agents_status",
       "agents_stop",
+      "agents_import",
     ],
   ),
   ("check", &["check"]),
@@ -208,6 +209,7 @@ pub fn every_output() -> BTreeMap<String, Schema> {
     ("agents_resume".to_string(), schema_for!(AgentsResumeOutput)),
     ("agents_status".to_string(), schema_for!(AgentsStatusOutput)),
     ("agents_stop".to_string(), schema_for!(AgentsStopOutput)),
+    ("agents_import".to_string(), schema_for!(AgentsImportOutput)),
     ("check".to_string(), schema_for!(CheckOutput)),
     ("commits".to_string(), schema_for!(CommitsOutput)),
     ("commits_brief".to_string(), schema_for!(CommitsBrief)),

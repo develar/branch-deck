@@ -166,7 +166,8 @@ your own. The commits it reads come with what ties them together, by lines and b
 Kotlin, Java, C#, Rust and TypeScript, so its grouping is checked by a trial sync before it rewrites anything. Settings
 → Agents switches each rule. Leaving them alone for the night, turn on Unattended Mode: a permission request nobody is
 there to approve is denied with a way on, and the morning lists each one
-([unattended mode](openspec/specs/repository/unattended-mode/spec.md)). See
+([unattended mode](openspec/specs/repository/unattended-mode/spec.md)). A lead session runs headless agents with
+`brd agents`, each under a supervisor that no closed terminal stops ([brd agents](openspec/specs/cli/agents/spec.md)). See
 [Coding Agents and the Agent CLI](docs/guide/agent-cli.md).
 
 ## Compared To

@@ -6,7 +6,6 @@ use crate::transcript::length;
 use domain_types::error::ErrorCode;
 use pretty_assertions::assert_eq;
 use serde_json::{Map, json};
-use std::process::Stdio;
 use sync_utils::span::in_current_span;
 
 #[test_log::test]
@@ -46,10 +45,18 @@ fn unended_record(fixture: &Fixture, name: &str, pid: Option<u32>) -> RunRecord 
     supervisor_started: None,
     transcript_from: length(&agent.current().transcript),
     adopted_log: None,
+    adopted_log_from: None,
     rotation: None,
     end: None,
     other: Map::new(),
   }
+}
+
+/// The supervisor of w1 in a thread of the test
+fn supervise_in_thread(fixture: &Fixture) -> std::thread::JoinHandle<()> {
+  let agents = fixture.agents.clone();
+  let launch = fixture.context.launch.clone();
+  std::thread::spawn(in_current_span(move || supervise(&agents, "w1", &launch).unwrap()))
 }
 
 #[test_log::test]
@@ -57,28 +64,11 @@ fn the_claude_of_a_dead_supervisor_is_waited_for_and_its_end_recorded() {
   let fixture = Fixture::new();
   fixture.spawn("w1", "brief");
   let dir = fixture.agents.agent("w1");
-  let agent = read_agent(&dir).unwrap().unwrap();
-  // the claude that a supervisor started before it died: run 2 of the fake, held, its output the transcript
-  let fake = fixture.fake("w1");
-  let held = fake.hold(2);
-  let transcript = std::fs::OpenOptions::new().append(true).open(&agent.current().transcript).unwrap();
-  let mut command = sync_utils::child_process::windowless_command(&agent.claude);
-  command
-    .args(["-p", "--resume", &agent.current().session_id, "orphaned run"])
-    .env("FAKE_CLAUDE", &fake.ctl)
-    .current_dir(&fixture.checkout)
-    .stdin(Stdio::null())
-    .stdout(transcript);
-  let mut child = command.spawn().unwrap();
-  held.reached();
+  let (mut child, held) = fixture.orphaned_claude("w1", 2, "orphaned run");
   write_json(&dir.run_file(2), &unended_record(&fixture, "w1", Some(child.id()))).unwrap();
   enqueue(&dir, prompt("after it"), |_| {}).unwrap();
 
-  let supervisor = {
-    let agents = fixture.agents.clone();
-    let launch = fixture.context.launch;
-    std::thread::spawn(in_current_span(move || supervise(&agents, "w1", &launch).unwrap()))
-  };
+  let supervisor = supervise_in_thread(&fixture);
   held.release();
   child.wait().unwrap();
   supervisor.join().unwrap();
@@ -269,4 +259,49 @@ fn an_error_of_an_operation_the_system_does_not_support_stays_internal() {
     assert!(!crate::records::newer_schema(error), "{error}");
     assert_eq!(crate::agents_command::io_error(error).code, ErrorCode::Internal, "{error}");
   }
+}
+
+#[test_log::test]
+fn the_claude_of_a_supervisor_that_died_before_it_recorded_the_pid_is_found_by_its_session() {
+  let fixture = Fixture::new();
+  fixture.spawn("w1", "brief");
+  let dir = fixture.agents.agent("w1");
+  let (mut child, held) = fixture.orphaned_claude("w1", 2, "unrecorded run");
+  write_json(&dir.run_file(2), &unended_record(&fixture, "w1", None)).unwrap();
+  let supervisor = supervise_in_thread(&fixture);
+  // the supervisor records the claude it found before it waits for it
+  let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+  let found = crate::wait::wait_until(&fixture.agents, deadline, &|| {
+    Ok(read_json::<RunRecord>(&dir.run_file(2))?.is_some_and(|record| record.pid.is_some()))
+  });
+  assert!(found.unwrap(), "the supervisor found the claude of the session");
+  held.release();
+  child.wait().unwrap();
+  supervisor.join().unwrap();
+  let end = runs(&dir).unwrap()[1].end.clone().unwrap();
+  assert_eq!((end.lost, end.result.as_deref()), (false, Some("done 2: unrecorded run\nsecond line")));
+  assert_eq!(runs(&dir).unwrap()[1].pid, Some(child.id()));
+}
+
+#[test_log::test]
+fn no_claude_starts_while_another_claude_of_the_session_lives() {
+  let fixture = Fixture::new();
+  fixture.spawn("w1", "brief");
+  let dir = fixture.agents.agent("w1");
+  // a claude of the session that no record names: a script run started by hand
+  let (mut child, held) = fixture.orphaned_claude("w1", 2, "by hand");
+  enqueue(&dir, prompt("second"), |_| {}).unwrap();
+  supervise(&fixture.agents, "w1", &fixture.context.launch).unwrap();
+  let refused = runs(&dir).unwrap()[1].end.clone().unwrap();
+  let error = refused.error.unwrap_or_default();
+  assert!(
+    error.contains(&format!("another claude of the session {} runs, pid {}", runs(&dir).unwrap()[1].session_id, child.id())),
+    "{error}"
+  );
+  assert_eq!(fixture.fake("w1").count(), 2, "no claude started beside it");
+
+  held.release();
+  child.wait().unwrap();
+  fixture.queue_and_run("w1", "third");
+  assert_eq!(runs(&dir).unwrap()[2].end.as_ref().unwrap().exit_code, Some(0), "once it is gone the runs go on");
 }
