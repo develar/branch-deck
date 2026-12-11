@@ -274,6 +274,32 @@ test.describe("Title bar of a sub-window", () => {
     expect(await windowCalls(page)).toContain("close")
   })
 
+  test("should keep the stack bar and diff controls apart across narrow review widths", async ({ page, setupRepo, syncAndWaitForBranches }) => {
+    await setupRepo("stacked_ownership")
+    await syncAndWaitForBranches()
+    const window = await showBranchReviewWindow(page)
+    const titleBar = window.getByRole("banner")
+    const stack = titleBar.getByTestId("branch-review-stack")
+    const sidebar = titleBar.getByTestId("review-sidebar-toggle")
+    const actions = titleBar.getByTestId("branch-review-actions")
+
+    for (const width of [640, 720, 768, 800, 900, 1024, 1152, 1200]) {
+      await page.setViewportSize({ width, height: 600 })
+      const startFits = await titleBar.evaluate(headerEl => {
+        const startSlot = headerEl.children[0]
+        return startSlot !== undefined && startSlot.scrollWidth <= startSlot.clientWidth
+      })
+      const stackBox = await boxOf(stack)
+      const sidebarBox = await boxOf(sidebar)
+      const actionsBox = await boxOf(actions)
+      const barBox = await boxOf(titleBar)
+      expect(barBox.height, `height at ${width}px`).toBe(40)
+      expect(startFits, `stack bar clipped at ${width}px`).toBe(true)
+      expect(stackBox.x + stackBox.width, `stack right vs sidebar left at ${width}px`).toBeLessThanOrEqual(sidebarBox.x)
+      expect(actionsBox.x + actionsBox.width, `actions right vs bar right at ${width}px`).toBeLessThanOrEqual(barBox.x + barBox.width)
+    }
+  })
+
   test("should hold the decisions of a pull request review on its one line, and its diff view at the end of the tabs", async ({ page, setupRepo, syncAndWaitForBranches }) => {
     // Patronus merges into master (the baseline of the repository): Approve and Safe Push… is the third decision
     await setupRepo("issue_links", {

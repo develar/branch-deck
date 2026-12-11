@@ -1,6 +1,8 @@
+import { FoldVerticalIcon, UnfoldVerticalIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Kbd } from "@/components/ui/kbd"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { BranchGraphHelpPopover } from "@/components/branch/BranchGraphHelpPopover"
 import { FilterChip, FilterChips } from "@/components/shared/FilterChips"
 import { SearchField } from "@/components/shared/SearchField"
 import { useChipCounts, useHasFilterBar } from "@/hooks/useBranchFilter"
@@ -18,6 +20,10 @@ export interface BranchFilterBarProps {
   onFocusRows: () => void
   /** Escape in the empty search: the focus moves to the table, whose keys then work */
   onLeave: () => void
+  /** Expand all visible branch rows */
+  onExpandAll?: () => void
+  /** Collapse all expanded branch rows */
+  onCollapseAll?: () => void
 }
 
 /**
@@ -27,7 +33,7 @@ export interface BranchFilterBarProps {
  * a chip shown while it counts a branch or is chosen. Hidden in a table
  * of fewer than `FILTER_BAR_MIN_BRANCHES` branches, unless a filter is active.
  */
-export function BranchFilterBar({ onFocusRows, onLeave }: BranchFilterBarProps) {
+export function BranchFilterBar({ onFocusRows, onLeave, onExpandAll, onCollapseAll }: BranchFilterBarProps) {
   const filter = useBranchFilter()
   const counts = useChipCounts()
   const isShown = useHasFilterBar(counts.all)
@@ -40,11 +46,11 @@ export function BranchFilterBar({ onFocusRows, onLeave }: BranchFilterBarProps) 
   return (
     <div
       data-testid="branch-filter"
-      className="ide-bar flex flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-1.5"
+      className="ide-bar flex min-h-[34px] flex-wrap items-center gap-x-2 gap-y-1 px-2 py-1"
       aria-busy={staleNeeds || undefined}
       data-landing-needs={staleNeeds ? "stale" : undefined}
     >
-      <SearchField value={filter.text} onValueChange={setFilterText} label="Filter branches" onLeave={onLeave} onArrowDown={onFocusRows} className="w-60" />
+      <SearchField value={filter.text} onValueChange={setFilterText} label="Filter branches" onLeave={onLeave} onArrowDown={onFocusRows} className="w-52 max-w-60" />
       <FilterChips label="Branch state" value={filter.chip} fallback="all" onValueChange={chip => toggleFilterChip(chip as BranchFilterChip)}>
         {CHIPS.filter(chip => chip === "all" || counts[chip] > 0 || filter.chip === chip).map(chip => {
           const choice = (
@@ -67,6 +73,25 @@ export function BranchFilterBar({ onFocusRows, onLeave }: BranchFilterBarProps) 
           )
         })}
       </FilterChips>
+      <div className="ml-auto flex shrink-0 items-center gap-0.5">
+        <BranchGraphHelpPopover />
+        {onExpandAll !== undefined && (
+          <Tooltip>
+            <TooltipTrigger render={<Button size="icon-xs" variant="ghost" aria-label="Expand all" data-testid="expand-all-branches" onClick={onExpandAll} />}>
+              <UnfoldVerticalIcon />
+            </TooltipTrigger>
+            <TooltipContent description={false}>Expand all</TooltipContent>
+          </Tooltip>
+        )}
+        {onCollapseAll !== undefined && (
+          <Tooltip>
+            <TooltipTrigger render={<Button size="icon-xs" variant="ghost" aria-label="Collapse all" data-testid="collapse-all-branches" onClick={onCollapseAll} />}>
+              <FoldVerticalIcon />
+            </TooltipTrigger>
+            <TooltipContent description={false}>Collapse all</TooltipContent>
+          </Tooltip>
+        )}
+      </div>
     </div>
   )
 }
@@ -76,8 +101,8 @@ export function BranchFilterEmptyRow({ columnCount }: { columnCount: number }) {
   const filter = useBranchFilter()
   return (
     <tr data-testid="branch-filter-empty">
-      <td colSpan={columnCount} className="px-6 py-4">
-        <div className="flex items-center gap-3 text-sm text-muted-foreground">
+      <td colSpan={columnCount} className="px-3 py-4">
+        <div className="flex items-center gap-3 text-[13px] text-muted-foreground">
           <span className="min-w-0 truncate">{formatNoMatch(filter)}</span>
           <Button variant="link" size="xs" className="h-auto px-0" onClick={clearBranchFilter}>
             Clear Filter

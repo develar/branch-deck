@@ -1205,9 +1205,9 @@ test.describe("The robot in the title bar", () => {
       await chip.click()
       await expect.poll(() => getOpenedUrls(window)).toEqual([robotUrl("running-robot"), robotUrl("running-robot")])
 
-      // the narrowest window, whose stack bar and actions leave no room: the ring and the line stay after the branch,
-      // the time only in the name of the robot
-      await window.setViewportSize({ width: 800, height: 720 })
+      // a narrow window whose stack bar and actions leave no room for the time: the ring and the line stay after the
+      // branch, the time only in the name of the robot
+      await window.setViewportSize({ width: 480, height: 720 })
       await expect(status.getByTestId("robot-time")).toBeHidden()
       await expect(status.getByTestId("robot-ring")).toBeVisible()
       await expect(status.getByTestId("robot-progress")).toBeVisible()

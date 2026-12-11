@@ -110,7 +110,7 @@ test.describe("Patronus chip", () => {
     const restart = getSlot(page, "ABC-123").getByRole("button", { name: "Restart Safe Push" })
     // no hover swaps it: the failure stays where the eye reads the state
     await expect(restart).toBeVisible()
-    await findBranchRow(page, "ABC-123").locator("td").nth(1).hover()
+    await getStatusCell(page, "ABC-123").hover()
     await expect(getChip(page, "ABC-123")).toHaveText("Failed")
     await runAndWaitForAnswer(page, "execute", () => restart.click())
     expect((await repo.getPatronusLog()).restarts).toEqual([FAILED.id])

@@ -175,7 +175,7 @@ function WholeStackBar({ baselineBranch, from, onBranch }: { baselineBranch: str
             data-testid="branch-review-segment"
             data-name={branch.name}
             title={`Review ${branch.name}`}
-            className="max-w-64 min-w-12 shrink"
+            className="max-w-64 min-w-0 shrink"
             onClick={() => onBranch?.(branch.name)}
           >
             <span className="truncate">{branch.name}</span>

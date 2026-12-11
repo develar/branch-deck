@@ -397,6 +397,9 @@ async function expectActionsStayAsTheReasonComesLate(
   await syncAndWaitForBranches()
   let branch = "ABC-123"
   if (placement.side === "over") {
+    // expand the first two rows so the compact table puts the lowest row far enough down for the card to open over it
+    await expandBranch(page, findBranchRow(page, branches[0]!))
+    await expandBranch(page, findBranchRow(page, branches[1]!))
     const rows = await Promise.all(branches.map(async name => ({ name, box: await boxOf(findBranchRow(page, name)) })))
     const lowest = rows.reduce((low, row) => (row.box.y > low.box.y ? row : low))
     branch = lowest.name

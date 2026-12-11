@@ -80,11 +80,11 @@
  * padding.
  */
 :root {
-  --bd-cell-y: 0.375rem;
-  --bd-family-step: 1.75rem;
+  --bd-cell-y: 0.125rem;
+  --bd-family-step: 1.25rem;
   --bd-lane-width: 1rem;
-  --bd-lane-start: 1.25rem;
-  --bd-tree-x: 1.5rem;
+  --bd-lane-start: 0.5rem;
+  --bd-tree-x: 0.5rem;
   /* the lines of the lanes, opaque (a fork overlaps the line it leaves) and stronger than a separator */
   --bd-lane-line: color-mix(in oklab, var(--muted-foreground) 40%, var(--card));
   /* the commit dots on a lane */
@@ -134,23 +134,29 @@
 }
 
 /*
- * The dividers of the branch table: full width between its top-level units (a stack, a lone branch, an issue family),
- * from the tree inside one (`data-divider` of `branchRowDivider`), so a stack reads as one block and its lanes run on
- * past the dividers. A 1px background at the top of each cell, not a border: a collapsed border can't start inside the
- * row, and a background stays visible under the hover and the selection; a row of no height (the robot's progress)
- * paints none.
+ * Branch table rows: IntelliJ-style borderless tree rows with rounded hover/selection highlight and crisp selected-row
+ * contrast for nested muted metadata, icons, and flat chips.
  */
 @utility bd-branch-rows {
-  & > tr + tr > td {
-    background: linear-gradient(to right, transparent var(--bd-divider-x, 0px), var(--border) 0) top / 100% 1px no-repeat;
+  & > tr[data-testid="branch-row"] > td:first-child {
+    border-top-left-radius: 4px;
+    border-bottom-left-radius: 4px;
   }
 
-  & > tr[data-divider] > td:first-child {
-    --bd-divider-x: var(--bd-tree-x);
+  & > tr[data-testid="branch-row"] > td:last-child {
+    border-top-right-radius: 4px;
+    border-bottom-right-radius: 4px;
   }
 
-  & > tr[data-divider="stack"][data-family] > td:first-child {
-    --bd-divider-x: calc(var(--bd-tree-x) + var(--bd-family-step));
+  & > tr:is([data-selected="true"], [data-active="true"]) {
+    & .text-muted-foreground {
+      color: color-mix(in oklab, var(--selection-fg) 78%, transparent);
+    }
+
+    & .ide-chip {
+      background: color-mix(in oklab, var(--selection-fg) 12%, transparent);
+      color: var(--selection-fg);
+    }
   }
 }
 
@@ -165,7 +171,7 @@
 /* on the branch table, which sets --bd-lane-count */
 @utility bd-lanes {
   --bd-lane-column: calc(var(--bd-lane-count) * var(--bd-lane-width));
-  --bd-tree-x: calc(var(--bd-lane-start) + var(--bd-lane-column) + 0.5rem);
+  --bd-tree-x: calc(var(--bd-lane-start) + var(--bd-lane-column) + 0.375rem);
 }
 
 /*
@@ -188,7 +194,7 @@
   .bd-lane-rail tr[data-row-id]:not(.bd-lane-rail td tr) > td::before {
     content: "";
     position: absolute;
-    top: calc(1rem - 2.5px);
+    top: calc(0.875rem - 2.5px);
     left: calc(var(--bd-rail-dot-x) - 2.5px);
     width: 5px;
     height: 5px;
@@ -201,7 +207,7 @@
     content: "";
     position: absolute;
     top: -100000px;
-    bottom: calc(100% - 1rem);
+    bottom: calc(100% - 0.875rem);
     left: calc(var(--bd-rail-dot-x) - var(--bd-lane-line-width) / 2);
     width: var(--bd-lane-line-width);
     background: var(--bd-lane-line);
@@ -216,8 +222,8 @@
     content: "";
     position: absolute;
     z-index: 1;
-    top: 1rem;
-    bottom: calc(100% - 1rem);
+    top: 0.875rem;
+    bottom: calc(100% - 0.875rem);
     left: calc(var(--bd-rail-dot-x) - var(--bd-lane-span-width) / 2);
     width: var(--bd-lane-span-width);
     background: var(--bd-robot-line);
@@ -362,12 +368,15 @@
   --color-chart-context: var(--chart-context);
   --color-warning-foreground: var(--warning-foreground);
   --color-warning: var(--warning);
+  --color-warning-surface: var(--warning-surface);
+  --color-warning-surface-hover: var(--warning-surface-hover);
   --color-success-foreground: var(--success-foreground);
   --color-success: var(--success);
   --color-ring: var(--ring);
   --color-input: var(--input);
   --color-border: var(--border);
   --color-divider: var(--divider);
+  --color-menu-separator: var(--menu-separator);
   --color-control: var(--control-bg);
   --color-button-bg: var(--button-bg);
   --color-button-border: var(--button-border);
@@ -402,6 +411,7 @@
   --color-window-button-kde-on-circle: var(--window-button-kde-on-circle);
   --color-foreground: var(--foreground);
   --color-background: var(--background);
+  --shadow-menu: var(--menu-shadow);
   --radius-sm: calc(var(--radius) * 0.75);
   --radius-md: var(--radius);
   --radius-lg: var(--radius);
@@ -445,6 +455,9 @@
   --success-foreground: oklch(1 0 0);
   --warning: oklch(0.572 0.122 70.1);
   --warning-foreground: oklch(1 0 0);
+  /* warm yellow row highlight (ManyIslandsLight FileColor.Yellow #FFF9EB / yellow-160 #FFF6E9), lifted from theme --warning */
+  --warning-surface: color-mix(in oklab, oklch(from var(--warning) 0.86 0.14 h) 14%, transparent);
+  --warning-surface-hover: color-mix(in oklab, oklch(from var(--warning) 0.86 0.14 h) 22%, transparent);
   /* merged, landed, integrated: violet (GitHub merged #8250DF), the blue being the primary */
   --info: oklch(0.563 0.207 295);
   /* the series of the charts (Landing): slots 1, 2 and 4 of the dataviz reference palette and, as the third, a neutral
@@ -463,6 +476,12 @@
   --border: oklch(0.937 0.005 275);
   /* Component.borderColor #D1D3D9 */
   --input: oklch(0.867 0.009 271.3);
+  /* hairline divider: readable on both desktop cards and IDE surfaces (avoids html-kit.js double-diluting 6% --color-border-tertiary) */
+  --divider: color-mix(in oklab, var(--foreground) 10%, var(--card));
+  --button-border: var(--air-button-border, var(--input));
+  /* IntelliJ popup menu elevation shadow and popover-relative separator */
+  --menu-separator: color-mix(in oklab, var(--popover-foreground) 9%, var(--popover));
+  --menu-shadow: 0 6px 20px oklch(0 0 0 / 0.14), 0 1px 3px oklch(0 0 0 / 0.08);
   --ring: var(--primary);
   --radius: 0.25rem;
   /*
@@ -609,6 +628,9 @@
   --success-foreground: oklch(0.218 0.004 264.5);
   --warning: oklch(0.719 0.131 73.5);
   --warning-foreground: oklch(0.218 0.004 264.5);
+  /* warm yellow row highlight (ManyIslandsDark FileColor.Yellow #291F1C / yellow-20 #2C2115), derived from theme --warning */
+  --warning-surface: color-mix(in oklab, var(--warning) 11%, transparent);
+  --warning-surface-hover: color-mix(in oklab, var(--warning) 17%, transparent);
   --info: oklch(0.688 0.178 298.9);
   /* the same slots stepped for the dark card */
   --chart-1: #3987e5;
@@ -621,6 +643,9 @@
   /* separatorColor #33353B, Component.borderColor #40434A */
   --border: oklch(0.329 0.011 271.1);
   --input: oklch(0.383 0.013 267.2);
+  --divider: color-mix(in oklab, var(--foreground) 12%, var(--card));
+  --menu-separator: color-mix(in oklab, var(--popover-foreground) 12%, var(--popover));
+  --menu-shadow: 0 8px 24px oklch(0 0 0 / 0.5), 0 2px 6px oklch(0 0 0 / 0.3);
   --window-button-glyph: #ced0d6;
   --window-button-shade: #ffffff;
   --window-button-kde-glyph: #ced0d6;
@@ -757,18 +782,35 @@
   }
   :where(button:not(.btn, .btn-primary, .btn-ghost, .btn-link, .btn-icon, .ide-filter, .ide-chip, [role="tab"], .segmented button)) {
     display: inline-block;
+    align-items: normal;
+    justify-content: normal;
     gap: 0;
     min-width: 0;
     min-height: 0;
     padding: 0;
     border-width: 0;
+    border-color: var(--border);
     border-radius: 0;
     background: transparent;
+    color: inherit;
     font-size: inherit;
     font-weight: inherit;
     line-height: inherit;
     white-space: normal;
     vertical-align: baseline;
+  }
+  :where(
+    button:not(.btn, .btn-primary, .btn-ghost, .btn-link, .btn-icon, .ide-filter, .ide-chip, [role="tab"], .segmented button):is(
+        :hover,
+        :active,
+        :disabled,
+        [aria-pressed="true"],
+        [type="submit"]
+      )
+  ) {
+    border-color: var(--border);
+    background: transparent;
+    color: inherit;
   }
   :where([role="treeitem"]:not(details.ide-tree *, [role="tree"]:has(details.ide-tree) > *)) {
     display: block;
@@ -781,6 +823,7 @@
     color: inherit;
     line-height: inherit;
     cursor: auto;
+    user-select: auto;
   }
   :where([data-slot="tabs-list"]) {
     border-bottom-width: 0;
@@ -794,12 +837,18 @@
     border-width: 0;
     border-radius: 0;
     background-color: transparent;
+    background-image: none;
+  }
+  :where(table:not(.table-compact)) {
+    font-size: inherit;
   }
   :where(table:not(.table-compact) :is(th, td)) {
     padding: 0;
     border-bottom-width: 0;
     line-height: inherit;
+    vertical-align: middle;
     background: transparent;
+    color: inherit;
   }
   :where(table:not(.table-compact) tbody tr:hover) {
     background: transparent;

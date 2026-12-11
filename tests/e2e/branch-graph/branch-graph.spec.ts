@@ -25,9 +25,8 @@ test.describe("Branch graph", () => {
   })
 
   test("should explain the nodes in the legend after the Branch Name head", async ({ page, setupRepo, syncAndWaitForBranches }) => {
-    await setupRepo("stacked_branches")
+    await setupRepo("branch_filter")
     await syncAndWaitForBranches()
-    await expect(page.getByRole("columnheader", { name: /Branch Name/ })).toBeVisible()
     await page.getByRole("button", { name: "About Branch Graph" }).hover()
     const legend = page.getByTestId("branch-graph-legend")
     await expect(legend).toBeVisible()

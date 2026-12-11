@@ -53,9 +53,13 @@ async function setup(
   return repo
 }
 
-/** Focuses a row from the keyboard: a click on the table header gives the table the focus, ↓ the rows from the first */
+/** Focuses a row from the keyboard: focusing the branch table then pressing ↓ walks the rows from the first */
 async function focusRow(page: Page, name: string) {
-  await page.getByRole("columnheader", { name: "Branch Name" }).click()
+  await page
+    .locator("table")
+    .filter({ has: page.getByTestId("branch-row") })
+    .first()
+    .focus()
   for (let i = 0; i <= ROW_ORDER.indexOf(name); i++) {
     await page.keyboard.press("ArrowDown")
   }

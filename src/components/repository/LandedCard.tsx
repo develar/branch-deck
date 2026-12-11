@@ -1,9 +1,8 @@
 import { lazy, Suspense, useEffect, useState } from "react"
 import type { KeyboardEvent, ReactNode } from "react"
 import { cn } from "cn"
-import { ChevronRightIcon, FileDiffIcon, PackageCheckIcon, UserPlusIcon, XIcon } from "lucide-react"
+import { ChevronRightIcon, FileDiffIcon, GitBranchIcon, PackageCheckIcon, UserPlusIcon, XIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { Card } from "@/components/ui/card"
 import { Kbd } from "@/components/ui/kbd"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { PatronusChip } from "@/components/branch/PatronusChip"
@@ -20,6 +19,7 @@ import { hasKeyModifier } from "@/lib/preview-keys"
 import { openCommitIdsReview } from "@/lib/review-window"
 import { getViewEpoch, useRowPart } from "@/model/store"
 import { presentAction } from "@/presenters/actions"
+import { useBranchFilter } from "@/stores/branch-filter"
 import { useBaselineStatus } from "@/stores/branch-sync"
 import { openInline, useActiveInlineForRow } from "@/stores/inline-row-action"
 import { markLandedSeen, useLandedIsland } from "@/stores/landed"
@@ -28,16 +28,15 @@ import { useSelectedProjectPath } from "@/stores/repository"
 const InlineMarkShownReview = lazy(() => import("@/components/branch/InlineMarkShownReview").then(it => ({ default: it.InlineMarkShownReview })))
 
 /**
- * The island of what landed in the baseline with an update (here or elsewhere), above the branches: a toast passes, the
- * news stays until the user has seen it, through the next sync at least 10 s later (the session decides it), or dismissed
- * it; Activity keeps it.
- * A row per branch with the count, the robot or pull request that merged it and the committer (once in the header when
- * every branch has the same one); it expands to the commits, each with the baseline commit that carries it.
+ * Collapsible IDE tree group of what landed in the baseline with an update (here or elsewhere), pinned at the top of
+ * the branch tree under `BranchFilterBar`. Stays until seen or dismissed; Activity keeps it.
  */
 export function LandedCard() {
   const report = useLandedIsland()
   const repositoryPath = useSelectedProjectPath()
   const status = useBaselineStatus()
+  const filterText = useBranchFilter().text.trim().toLowerCase()
+  const [groupOpen, setGroupOpen] = useState(true)
   const landedAt = report.length === 0 ? 0 : Math.max(...report.map(branch => branch.landedAt))
   // the user sees the island while the window has focus: the session hides it at a sync after that
   useEffect(() => {
@@ -54,33 +53,59 @@ export function LandedCard() {
     return null
   }
 
+  const visibleRows = filterText === "" ? report : report.filter(branch => landedBranchName(branch).toLowerCase().includes(filterText))
+  if (visibleRows.length === 0) {
+    return null
+  }
+
   const upstream = status?.update?.upstream ?? status?.baselineBranch ?? "the baseline"
-  const committer = sharedCommitter(report)
+  const committer = sharedCommitter(visibleRows)
   const dismiss = () => void dismissLanded(repositoryPath)
+  const isOpen = groupOpen || filterText !== ""
   return (
-    <Card className="animate-in gap-0 divide-y divide-divider py-0 duration-300 fade-in-0 slide-in-from-top-2" data-testid="landed-card">
-      <div className="flex items-center justify-between gap-3 bg-info/6 px-4 py-2 sm:px-6">
-        <div className="flex min-w-0 items-center gap-2" data-testid="landed-header">
-          <PackageCheckIcon className="size-4 shrink-0 text-info" />
-          <h2 className="truncate text-sm font-semibold text-foreground">{`Landed in ${upstream}`}</h2>
-          <span className="shrink-0 text-xs text-muted-foreground">
-            {`· ${committer === undefined ? "" : `by ${committer} · `}`}
+    <div className="border-b border-divider px-1.5 py-1" data-testid="landed-card">
+      <div className="group flex min-h-[26px] items-center justify-between gap-2 rounded-[4px] bg-info/6 px-1.5 py-0.5 transition-colors hover:bg-info/10">
+        <button
+          type="button"
+          className="flex min-w-0 flex-1 cursor-pointer items-center justify-start gap-1.5 text-left outline-none focus-visible:bd-focus"
+          aria-expanded={isOpen}
+          data-testid="landed-header"
+          onClick={() => setGroupOpen(open => !open)}
+        >
+          <ChevronRightIcon className={cn("size-3.5 shrink-0 text-muted-foreground", isOpen && "rotate-90")} />
+          <PackageCheckIcon className="size-3.5 shrink-0 text-info" />
+          <h2 className="truncate text-[13px] font-semibold text-foreground">{`Landed in ${upstream}`}</h2>
+          <span className="truncate text-xs text-muted-foreground tabular-nums">
+            {`${visibleRows.length} · ${committer === undefined ? "" : `by ${committer} · `}`}
             <RelativeTime time={landedAt * 1000} />
           </span>
-        </div>
+        </button>
         <Tooltip>
-          <TooltipTrigger render={<Button size="icon-xs" variant="ghost" aria-label="Dismiss" data-testid="landed-dismiss" onClick={dismiss} />}>
+          <TooltipTrigger
+            render={
+              <Button
+                size="icon-xs"
+                variant="ghost"
+                className="size-5.5 text-muted-foreground opacity-60 group-hover:opacity-100 focus-visible:opacity-100"
+                aria-label="Dismiss"
+                data-testid="landed-dismiss"
+                onClick={dismiss}
+              />
+            }
+          >
             <XIcon />
           </TooltipTrigger>
           <TooltipContent description={false}>Dismiss</TooltipContent>
         </Tooltip>
       </div>
-      <ul className="divide-y divide-divider">
-        {report.map(branch => (
-          <LandedBranchRow key={branch.name ?? ""} branch={branch} showCommitter={committer === undefined} onReview={index => void reviewLanded(branch, index)} />
-        ))}
-      </ul>
-    </Card>
+      {isOpen && (
+        <ul className="mt-0.5 flex flex-col">
+          {visibleRows.map(branch => (
+            <LandedBranchRow key={branch.name ?? ""} branch={branch} showCommitter={committer === undefined} onReview={index => void reviewLanded(branch, index)} />
+          ))}
+        </ul>
+      )}
+    </div>
   )
 }
 
@@ -125,29 +150,38 @@ export function LandedBranchRow({ branch, showCommitter, compact = false, render
   const committer = showCommitter ? landedCommitter(branch) : undefined
   return (
     <li data-testid="landed-branch" data-branch-name={branch.name ?? undefined}>
-      <div className={cn("flex items-center gap-3", compact ? "px-3 py-2" : "px-4 py-2.5 sm:px-6")}>
+      <div
+        className={cn(
+          "group flex min-h-[26px] items-center gap-1.5 rounded-[4px] transition-colors hover:bg-action-hover",
+          compact ? "px-2 py-0.5" : "py-[2px] pr-1.5 pl-6",
+          expanded && "bg-muted/40",
+        )}
+      >
         <button
           type="button"
-          className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-lg text-left outline-none focus-visible:bd-focus"
+          className="flex min-w-0 flex-1 cursor-pointer items-center justify-start gap-1.5 rounded-[4px] text-left outline-none focus-visible:bd-focus"
           aria-expanded={expanded}
           onClick={() => setExpanded(!expanded)}
           onKeyDown={reviewKey(onReview === undefined ? undefined : () => onReview(0))}
         >
-          <ChevronRightIcon className={cn("size-4 shrink-0 text-muted-foreground transition-transform duration-200", expanded && "rotate-90")} />
-          <span className={cn("truncate font-medium", branch.name === null && "text-muted-foreground")}>{landedBranchName(branch)}</span>
-          <span className="shrink-0 text-muted-foreground" data-testid="landed-count">
+          <ChevronRightIcon className={cn("size-3.5 shrink-0 text-muted-foreground transition-transform duration-150", expanded && "rotate-90")} />
+          <GitBranchIcon className="size-3.5 shrink-0 text-muted-foreground" />
+          <span className={cn("truncate text-[13px] font-medium", branch.name === null && "text-muted-foreground")}>{landedBranchName(branch)}</span>
+          <span className="shrink-0 text-xs text-muted-foreground tabular-nums" data-testid="landed-count">
             {landedCountLabel(branch)}
           </span>
         </button>
-        {branch.name !== null && <div className="flex shrink-0 items-center gap-2">{renderLinks(branch.name)}</div>}
-        {onReview !== undefined && <ReviewChangesButton label={`Review Changes of ${landedBranchName(branch)}`} testId="landed-branch-review" onClick={() => onReview(0)} />}
-        {/* the island's rows only: Activity keeps what landed before */}
-        {onReview !== undefined && branch.name !== null && <MarkShownReviewButton name={branch.name} />}
-        {committer !== undefined && <span className="hidden shrink-0 text-xs text-muted-foreground sm:inline">{`by ${committer}`}</span>}
+        <div className="ml-auto flex shrink-0 items-center gap-1">
+          {branch.name !== null && <div className="flex shrink-0 items-center gap-1">{renderLinks(branch.name)}</div>}
+          {onReview !== undefined && <ReviewChangesButton label={`Review Changes of ${landedBranchName(branch)}`} testId="landed-branch-review" onClick={() => onReview(0)} />}
+          {/* the island's rows only: Activity keeps what landed before */}
+          {onReview !== undefined && branch.name !== null && <MarkShownReviewButton name={branch.name} />}
+          {committer !== undefined && <span className="hidden shrink-0 pl-1 text-xs text-muted-foreground sm:inline">{`by ${committer}`}</span>}
+        </div>
       </div>
       {onReview !== undefined && branch.name !== null && <LandedInlineForm name={branch.name} />}
       {expanded && (
-        <ul className={cn("flex flex-col gap-1 bg-muted/50 py-2", compact ? "pr-3 pl-9" : "pr-4 pl-12 sm:pr-6")} data-testid="landed-commits">
+        <ul className={cn("flex flex-col gap-0.5 py-1", compact ? "pr-2 pl-7" : "pr-2 pl-11")} data-testid="landed-commits">
           {branch.commits.map((commit, index) => (
             <LandedCommitRow key={commit.id} commit={commit} compact={compact} onReview={onReview === undefined ? undefined : () => onReview(index)} />
           ))}
@@ -180,7 +214,7 @@ function MarkShownReviewButton({ name }: { name: string }) {
           <Button
             size="icon-xs"
             variant="ghost"
-            className="shrink-0 text-muted-foreground"
+            className="size-5.5 shrink-0 text-muted-foreground opacity-55 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100"
             aria-label={`${item.label} of ${name}`}
             data-testid="landed-branch-mark-review"
             disabled={item.disabled === true}
@@ -222,7 +256,18 @@ function renderChips(name: string): ReactNode {
 function ReviewChangesButton({ label, testId, onClick }: { label: string; testId: string; onClick: () => void }) {
   return (
     <Tooltip>
-      <TooltipTrigger render={<Button size="icon-xs" variant="ghost" className="shrink-0 text-muted-foreground" aria-label={label} data-testid={testId} onClick={onClick} />}>
+      <TooltipTrigger
+        render={
+          <Button
+            size="icon-xs"
+            variant="ghost"
+            className="size-5.5 shrink-0 text-muted-foreground opacity-55 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100"
+            aria-label={label}
+            data-testid={testId}
+            onClick={onClick}
+          />
+        }
+      >
         <FileDiffIcon />
       </TooltipTrigger>
       <TooltipContent className="flex items-center gap-1.5" description="Shortcut: D">

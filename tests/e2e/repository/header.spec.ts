@@ -316,7 +316,7 @@ test.describe("Repository selector", () => {
     const wide = await expectFormOf(page, path)
 
     // a narrower window drops whole leading segments, and a wider one brings them back
-    await page.setViewportSize({ width: 350, height: MIN_WINDOW.height })
+    await page.setViewportSize({ width: 310, height: MIN_WINDOW.height })
     await expect.poll(async () => (await shown.textContent())!.length).toBeLessThan(wide.length)
     const narrow = await expectFormOf(page, path)
     expect(wide.endsWith(narrow.slice(1))).toBe(true)

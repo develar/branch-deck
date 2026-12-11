@@ -1,16 +1,20 @@
 import type { ReactNode } from "react"
 import { cn } from "cn"
-import { FolderClosedIcon, FolderOpenIcon } from "lucide-react"
+import { ChevronRightIcon } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { LinkedText } from "@/components/commit/LinkedText"
+import { BranchIcon } from "@/components/shared/BranchIcon"
 import type { IssueLead } from "@/lib/bindings"
 import { getBranchSummary, getSimpleBranchName } from "@/lib/branch"
+import { formatCommitCount } from "@/lib/commit"
 import type { SplitSubject } from "@/lib/commit"
 
 export interface BranchNameCellProps {
   name: string
+  /** Inline commit count shown beside the branch name ("1 commit", "4 commits") */
+  commitCount?: number
   summary?: string
   /** The title of the branch's description, shown as written instead of the summary */
   descriptionTitle?: string | null
@@ -24,7 +28,7 @@ export interface BranchNameCellProps {
   canExpand?: boolean
   /** Archived branches: show only the last path segment */
   simplified?: boolean
-  /** The lanes of the branch table (`LaneCell`), before the folder button; the cell is their positioning box */
+  /** The lanes of the branch table (`LaneCell`), before the chevron button; the cell is their positioning box */
   lanes?: ReactNode
   /** The issue of the branch, shown as a chip next to the name */
   issueKey?: string | null
@@ -37,6 +41,7 @@ export interface BranchNameCellProps {
 
 export function BranchNameCell({
   name,
+  commitCount,
   summary = "",
   descriptionTitle = null,
   descriptionLead = null,
@@ -51,58 +56,80 @@ export function BranchNameCell({
   mark,
   onToggleExpanded,
 }: BranchNameCellProps) {
-  const FolderIcon = expanded ? FolderOpenIcon : FolderClosedIcon
   const note = parkedNote === "" ? null : parkedNote
   const shownSummary = note === null ? getBranchSummary(summary, descriptionTitle, issueKey ?? nameIssueKey, descriptionLead) : null
   const content = (
-    <div className="flex min-w-0 items-center gap-2">
+    <div className="flex min-h-[22px] min-w-0 items-center gap-1.5">
       {lanes}
-      {canExpand && (
-        <Tooltip lazy>
-          <TooltipTrigger
-            render={
-              <Button
-                variant="ghost"
-                size="icon-xs"
-                className="shrink-0 text-muted-foreground aria-expanded:text-foreground"
-                // every row has one: the label names the branch
-                aria-label={`${expanded ? "Collapse" : "Expand"} ${name}`}
-                aria-expanded={expanded}
-                onClick={event => {
-                  event.stopPropagation()
-                  onToggleExpanded()
-                }}
+      <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-clip">
+        {canExpand ? (
+          <Tooltip lazy>
+            <TooltipTrigger
+              render={
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  className="group/expand relative size-5 shrink-0 text-muted-foreground hover:text-foreground aria-expanded:text-foreground"
+                  // every row has one: the label names the branch
+                  aria-label={`${expanded ? "Collapse" : "Expand"} ${name}`}
+                  aria-expanded={expanded}
+                  onClick={event => {
+                    event.stopPropagation()
+                    onToggleExpanded()
+                  }}
+                />
+              }
+            >
+              <BranchIcon
+                className={cn("text-muted-foreground transition-opacity duration-100", expanded ? "opacity-0" : "group-hover:opacity-0 group-focus-visible/expand:opacity-0")}
               />
-            }
-          >
-            <FolderIcon />
-          </TooltipTrigger>
-          <TooltipContent description={false}>{expanded ? "Collapse" : "Expand"}</TooltipContent>
-        </Tooltip>
-      )}
-      {/* an issue key in the name is a link, but the name keeps the foreground colour */}
-      <LinkedText text={simplified ? getSimpleBranchName(name) : name} className="shrink-0 text-sm font-medium" linkClassName="text-foreground hover:underline" />
-      {issueKey !== null && <BranchIssueBadge issueKey={issueKey} />}
-      {fixups}
-      {mark}
-      {/* the rest of the row; below 6rem the summary would be a letter or two, so it drops out */}
-      {(note !== null || shownSummary !== null) && (
-        <span className="@container min-w-0 flex-1" data-testid="branch-summary-slot">
-          {note !== null ? (
-            <ParkedNoteSummary note={note} className="hidden @min-[6rem]:block" />
-          ) : (
-            shownSummary !== null && <BranchSummary summary={shownSummary} className="hidden @min-[6rem]:block" />
-          )}
-        </span>
-      )}
+              <ChevronRightIcon
+                className={cn(
+                  "absolute size-3.5 text-foreground transition-[opacity,transform] duration-150",
+                  expanded ? "rotate-90 opacity-100" : "opacity-0 group-hover:opacity-100 group-focus-visible/expand:opacity-100",
+                )}
+              />
+            </TooltipTrigger>
+            <TooltipContent description={false}>{expanded ? "Collapse" : "Expand"}</TooltipContent>
+          </Tooltip>
+        ) : (
+          <span className="flex size-5 shrink-0 items-center justify-center text-muted-foreground">
+            <BranchIcon />
+          </span>
+        )}
+        {/* an issue key in the name is a link, but the name keeps the foreground colour */}
+        <LinkedText
+          text={simplified ? getSimpleBranchName(name) : name}
+          className="max-w-full shrink-0 truncate text-[13px] font-medium"
+          linkClassName="text-foreground hover:underline"
+        />
+        {commitCount !== undefined && (
+          <span className="shrink-0 text-xs text-muted-foreground tabular-nums" data-testid="branch-commit-count">
+            {formatCommitCount(commitCount)}
+          </span>
+        )}
+        {issueKey !== null && <BranchIssueBadge issueKey={issueKey} />}
+        {fixups}
+        {mark}
+        {/* the rest of the row; below 6rem the summary would be a letter or two, so it drops out */}
+        {(note !== null || shownSummary !== null) && (
+          <span className="@container min-w-0 flex-1" data-testid="branch-summary-slot">
+            {note !== null ? (
+              <ParkedNoteSummary note={note} className="hidden @min-[6rem]:block" />
+            ) : (
+              shownSummary !== null && <BranchSummary summary={shownSummary} className="hidden @min-[6rem]:block" />
+            )}
+          </span>
+        )}
+      </div>
     </div>
   )
   if (lanes !== undefined) {
     // the lane column starts at --bd-lane-start; its lines span the cell
-    return <td className="relative w-full max-w-0 py-(--bd-cell-y) pr-6 pl-(--bd-lane-start)">{content}</td>
+    return <td className="relative w-full max-w-0 py-(--bd-cell-y) pr-2 pl-(--bd-lane-start)">{content}</td>
   }
   // the archived table has no lanes
-  return <td className="w-full max-w-0 px-6 py-(--bd-cell-y)">{content}</td>
+  return <td className="w-full max-w-0 px-2 py-(--bd-cell-y)">{content}</td>
 }
 
 /** The issue of a branch as a chip next to its name. */

@@ -476,6 +476,7 @@ function UnitCard({
       data-kind={kind}
       data-shown={shown || undefined}
       data-faded={faded || undefined}
+      onFocus={event => event.currentTarget.scrollIntoView({ block: "nearest", inline: "nearest" })}
     >
       <div className="flex min-w-0 items-center gap-2">
         <LaneNodeDot kind={kind} ring={running ? <RobotRing around className={robotRingColor(isFailingEntry(robot))} /> : null} />

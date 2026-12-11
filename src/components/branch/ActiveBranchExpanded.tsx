@@ -99,7 +99,7 @@ function CommitRail({ name, familyIndent, familyBelow, lanes, landing, children 
       <LanesBelow name={name} lanes={lanes} commitsBelow={false} landing={landing} />
       {(familyIndent === 1 || familyBelow) && <FamilyGuide />}
       <div
-        className={cn("bd-lane-rail animate-in py-(--bd-cell-y) duration-150 fade-in-0", failing && "bd-robot-failing", laneContentInsetClass(familyIndent))}
+        className={cn("bd-lane-rail py-(--bd-cell-y)", failing && "bd-robot-failing", laneContentInsetClass(familyIndent))}
         style={{ "--bd-rail-lane": lanes.lane } as CSSProperties}
         data-lane-end={lanes.down ? undefined : ""}
         data-robot-failing={failing || undefined}

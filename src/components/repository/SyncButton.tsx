@@ -45,8 +45,9 @@ export function SyncButton() {
       <TooltipTrigger
         render={
           <Button
-            size="sm"
+            size="icon-sm"
             variant={syncError ? "destructive" : "ghost"}
+            aria-label="Sync"
             // a running sync keeps the full colour beside its spinner, as Update does; a repository that can't sync dims it
             disabled={isSyncing || !canSync}
             // the tooltip stays reachable while the button is disabled
@@ -64,8 +65,7 @@ export function SyncButton() {
           />
         }
       >
-        {isSyncing ? <Spinner data-icon="inline-start" /> : <RefreshCwIcon data-icon="inline-start" />}
-        Sync
+        {isSyncing ? <Spinner /> : <RefreshCwIcon />}
       </TooltipTrigger>
       <TooltipContent
         data-testid="sync-tooltip"

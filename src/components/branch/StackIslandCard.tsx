@@ -146,21 +146,18 @@ export function StackIslandCard({ island, filtered, landing, children }: StackIs
           <StackPullRequestButton root={root} />
           <StackWaitStatus root={root} held={summary.rootHeld} />
           <IslandStateChips root={root} />
-          {/* the header has the card's wider padding: its actions stand where the Actions cell of the rows ends */}
-          <div className="sm:-mr-2">
-            {/* in the tracks of the Actions column: the push, the step and "⋯" stand where those of the rows stand */}
-            <ActionTracks data-testid="stack-island-actions">
-              <ColumnTrack track="push">
-                <ChildrenPushButton root={root} push={summary} held={summary.rootHeld} testId="stack-island-push" descriptionTestId="stack-island-push-description" />
-              </ColumnTrack>
-              <ColumnTrack track="step">
-                <StackSafePushSlot root={root} summary={summary} />
-              </ColumnTrack>
-              <ColumnTrack track="more">
-                <MoreActionsMenu name={`the ${root} stack`} menu={<StackIslandMenu root={root} collapsed={island.collapsed} />} />
-              </ColumnTrack>
-            </ActionTracks>
-          </div>
+          {/* in the tracks of the Actions column: the push, the step and "⋯" stand where those of the rows stand */}
+          <ActionTracks data-testid="stack-island-actions">
+            <ColumnTrack track="push">
+              <ChildrenPushButton root={root} push={summary} held={summary.rootHeld} testId="stack-island-push" descriptionTestId="stack-island-push-description" />
+            </ColumnTrack>
+            <ColumnTrack track="step">
+              <StackSafePushSlot root={root} summary={summary} />
+            </ColumnTrack>
+            <ColumnTrack track="more">
+              <MoreActionsMenu name={`the ${root} stack`} menu={<StackIslandMenu root={root} collapsed={island.collapsed} />} />
+            </ColumnTrack>
+          </ActionTracks>
         </>
       }
     >
