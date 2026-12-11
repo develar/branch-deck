@@ -84,12 +84,17 @@ export function RepositorySelector({ disabled }: RepositorySelectorProps) {
   // the path the trigger shows is cut to its room: then its tooltip says it whole
   const [isPathCut, setPathCut] = useState(false)
   const shownPath = value === null ? null : tildePath(value, homeDir)
-  // the IDE with one root: there is nothing to pick and no folder to add, so the path is text, without the menu
+  // the IDE with one root: there is nothing to pick and no folder to add, so the root renders as an IDE filter chip
+  // (`Root: ultimate`) with the full path in its tooltip
   if (!hasFolderDialog && !hasError && shownPath !== null && items.length === 1 && items[0]!.value === value) {
+    const rootName = shownPath.split(/[/\\]/).filter(Boolean).at(-1) ?? shownPath
     return (
-      <Tooltip disabled={!isPathCut}>
-        <TooltipTrigger render={<span className="flex h-7 w-3xs min-w-0 items-center px-3 text-sm" data-testid="repository-text" />}>
-          <FittedPath path={shownPath} onCut={setPathCut} />
+      <Tooltip>
+        <TooltipTrigger
+          render={<span className="ide-filter flex h-6 max-w-44 min-w-0 items-center gap-1 rounded-[4px] px-1.5 text-[13px] whitespace-nowrap" data-testid="repository-text" />}
+        >
+          <span className="ide-filter-key shrink-0 text-muted-foreground">Root:</span>
+          <span className="truncate font-medium text-foreground">{rootName}</span>
         </TooltipTrigger>
         <TooltipContent description={shownPath}>
           <WrappedPath path={shownPath} />

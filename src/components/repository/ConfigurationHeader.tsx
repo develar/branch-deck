@@ -64,7 +64,8 @@ export function ConfigurationHeader() {
       <WindowTitleBar
         data-testid="configuration-header"
         end={
-          // actions: incoming and the way into master together, the last sync time next to Sync, then Settings in every state
+          // actions: incoming and the way into master together, separated by an IDE toolbar divider from sync status and
+          // utility icons (Sync, Activity, Unattended, Settings)
           <>
             {pathValidation.valid && (
               // hidden while empty: an empty flex item would still take a gap
@@ -83,10 +84,9 @@ export function ConfigurationHeader() {
                     }
                   />
                 )}
-                {/* the log of the selected repository, empty or not */}
-                {hasSelectedProject && <ActivityButton />}
               </div>
             )}
+            {pathValidation.valid && hasSelectedProject && <span aria-hidden className="mx-0.5 h-4 w-px shrink-0 bg-divider" />}
             {pathValidation.valid && hasSelectedProject && (
               // stays as it is while a sync runs, so nothing moves: the spinner of Sync next to it says the sync. In the
               // room of its widest text, its digits of one width, so its aging moves nothing either: the repository
@@ -99,7 +99,7 @@ export function ConfigurationHeader() {
               // there, the mark of the mode beside Settings takes its room, which the minimum window lacks for both
               <span
                 className={cn(
-                  "hidden text-xs whitespace-nowrap text-muted-foreground tabular-nums after:invisible after:col-start-1 after:row-start-1 after:content-['Last_synced_00_minutes_ago']",
+                  "hidden px-1 text-xs whitespace-nowrap text-muted-foreground tabular-nums after:invisible after:col-start-1 after:row-start-1 after:content-['Last_synced_00_minutes_ago']",
                   unattended && hasCustomTitleBar ? "@min-[62rem]:grid" : "@3xl:grid",
                 )}
               >
@@ -112,6 +112,8 @@ export function ConfigurationHeader() {
             )}
             {/* a failed sync shows as the red Sync with the error in its tooltip, next to the page alert */}
             <SyncButton />
+            {/* the log of the selected repository, empty or not */}
+            {pathValidation.valid && hasSelectedProject && <ActivityButton />}
             {/* of the app, not of the repository: the mark of the mode while it is on, in every state of the window */}
             <UnattendedModeButton />
             <SettingsButton />
@@ -123,14 +125,19 @@ export function ConfigurationHeader() {
         {/* repository info: gives way to the actions on a narrow window, the repository selector first. A container of
             its own: the names of the views and the count show where its room holds them beside the selector, whatever
             the title bar takes of the row (the traffic lights, or ☰ and the window buttons) */}
-        <div className="@container flex min-w-0 flex-1 items-center gap-3">
+        <div className="@container flex h-full min-w-0 flex-1 items-center gap-2">
           <RepositorySelector disabled={isSyncing} />
-          {/* where the user is: the view of the repository (Branches · Landing), in the tool window of the IDE too */}
-          {hasSelectedProject && pathValidation.valid && <MainViewSwitcher />}
+          {/* where the user is: the view of the repository (Branches · Reviews · Landing), in the tool window of the IDE too */}
+          {hasSelectedProject && pathValidation.valid && (
+            <>
+              <span aria-hidden className="h-4 w-px shrink-0 bg-divider" />
+              <MainViewSwitcher />
+            </>
+          )}
 
           {/* the filter bar says it from FILTER_BAR_MIN_BRANCHES on ("All 35") */}
           {hasSelectedProject && branchCount > 0 && !hasFilterBar && pathValidation.valid && (
-            <span className="hidden text-xs whitespace-nowrap text-muted-foreground @md:flex" data-testid="branch-count">
+            <span className="hidden text-xs whitespace-nowrap text-muted-foreground @lg:flex" data-testid="branch-count">
               {branchCount} {branchCount === 1 ? "branch" : "branches"}
             </span>
           )}

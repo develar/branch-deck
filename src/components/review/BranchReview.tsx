@@ -92,6 +92,7 @@ export function BranchReviewMarkReviewed({ model }: { model: BranchReviewModel }
       data-testid="branch-review-mark-reviewed"
       label="Mark Reviewed"
       icon={CheckCheckIcon}
+      labelAt="6xl"
       description={`Remembers ${model.loaded!.target} as reviewed: its next review shows what changed since`}
       onClick={markReviewed}
     />
@@ -189,6 +190,7 @@ export function BranchReviewActions<T extends BranchReviewAction & { readonly ic
       data-testid={`branch-review-${action.id}`}
       label={action.label}
       icon={action.icon ?? ACTION_ICONS[action.id]}
+      labelAt="6xl"
       keyHint={action.kbds?.length === 1 ? action.kbds[0] : undefined}
       disabled={action.disabled === true}
       description={action.description ?? (action.id === "push" ? `Pushes ${branchName}` : action.label)}

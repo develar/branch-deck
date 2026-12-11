@@ -187,8 +187,8 @@ export const ReviewRequestRow = memo(function ReviewRequestRow({
             tabIndex={tabStop ? 0 : -1}
             aria-label={`Review #${request.number} ${request.title}`}
             className={cn(
-              "group flex h-9 animate-in cursor-pointer items-center gap-2 px-4 text-sm duration-150 fade-in-0 outline-none bd-focus-inset hover:bg-muted focus-visible:bd-focus sm:px-6",
-              inStack && "pl-10 sm:pl-12",
+              "group flex h-7 cursor-pointer items-center gap-2 px-3 text-[13px] outline-none bd-focus-inset hover:bg-action-hover focus-visible:bd-focus",
+              inStack && "pl-8",
             )}
             onClick={onClick}
           />
@@ -307,7 +307,7 @@ export const ReviewStackHeader = memo(function ReviewStackHeader({ stackKey, lay
             tabIndex={tabStop ? 0 : -1}
             aria-expanded={open}
             aria-label={`${formatStackTitle(size)} ${formatStackMeta(layers)}`}
-            className="group flex h-9 animate-in cursor-pointer items-center gap-2 px-4 text-sm duration-150 fade-in-0 outline-none bd-focus-inset hover:bg-muted focus-visible:bd-focus sm:px-6"
+            className="group flex h-7 cursor-pointer items-center gap-2 px-3 text-[13px] outline-none bd-focus-inset hover:bg-action-hover focus-visible:bd-focus"
             onClick={() => onOpenChange(!open)}
           />
         }
@@ -604,7 +604,7 @@ export const ReturnedPullRequestRow = memo(function ReturnedPullRequestRow({ ite
             data-returned-branch={branchName}
             tabIndex={tabStop ? 0 : -1}
             aria-label={`Show ${branchName}: #${pullRequest.number} ${pullRequest.title}, changes requested`}
-            className="group flex h-9 cursor-pointer items-center gap-2 px-4 text-sm outline-none bd-focus-inset hover:bg-muted focus-visible:bd-focus sm:px-6"
+            className="group flex h-7 cursor-pointer items-center gap-2 px-3 text-[13px] outline-none bd-focus-inset hover:bg-action-hover focus-visible:bd-focus"
             onClick={event => {
               if (isMac ? event.metaKey : event.ctrlKey) {
                 openPullRequest(pullRequest)

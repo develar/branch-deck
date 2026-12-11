@@ -114,34 +114,67 @@ test.describe("Branch Row Layout and Copy Functionality", () => {
     await expect(page.getByRole("menuitem", { name: "Copy Full Branch Name" })).toBeVisible()
   })
 
-  test("should close the branch menu without its zoom under reduced motion", async ({ page }) => {
+  test("should open and close menus, tooltips, and expanded rows without animation and style tooltips like IntelliJ", async ({ page }) => {
     const branchRow = findBranchRow(page, "test-branch")
     await waitForBranchSyncComplete(page, "test-branch")
-    // the animation of each menu as it starts to close
-    await page.evaluate(() => {
-      const target = window as unknown as { __closingAnimations: string[] }
-      target.__closingAnimations = []
-      new MutationObserver(records => {
-        for (const record of records) {
-          if (record.target instanceof Element && record.target.matches("[data-slot=context-menu-content][data-closed]")) {
-            target.__closingAnimations.push(getComputedStyle(record.target).animationName)
-          }
-        }
-      }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ["data-closed"] })
-    })
-    const openAndClose = async () => {
-      await openContextMenu(page, branchRow)
-      await expect(page.getByRole("menu")).toBeVisible()
+
+    const expectInstantMenu = async (slot: string) => {
+      const menu = page.locator(`[data-slot=${slot}]`)
+      await expect(menu).toBeVisible()
+      expect(await menu.evaluate(el => ({ anim: getComputedStyle(el).animationName, cls: el.className }))).toEqual({
+        anim: "none",
+        cls: expect.not.stringMatching(/animate-(?:in|out)/),
+      })
       await page.keyboard.press("Escape")
-      await expectClosed(page.getByRole("menu"))
-      return page.evaluate(() => (window as unknown as { __closingAnimations: string[] }).__closingAnimations)
+      await expect(menu).toHaveCount(0)
     }
 
-    // the menu zooms out as it closes
-    expect(await openAndClose()).toEqual(["exit"])
-    // the OS asks for reduced motion: it goes without
+    // Context menu and more-actions dropdown menu carry no enter/exit animation classes and close immediately
+    await openContextMenu(page, branchRow)
+    await expectInstantMenu("context-menu-content")
+
+    const moreButton = getMoreButton(branchRow)
+    await moreButton.click()
+    await expectInstantMenu("dropdown-menu-content")
+
+    // Native IntelliJ tooltip: popover surface, border, no arrow, and no enter/exit animation
+    await page.mouse.move(0, 0)
+    await moreButton.hover()
+    const tooltip = page.locator("[data-slot=tooltip-content][data-open]")
+    await expect(tooltip).toBeVisible()
+    expect(
+      await tooltip.evaluate(el => {
+        const style = getComputedStyle(el)
+        return {
+          anim: style.animationName,
+          cls: el.className,
+          borderWidth: style.borderTopWidth,
+          bgEqualsPopover: style.backgroundColor === getComputedStyle(document.documentElement).getPropertyValue("--popover") || style.backgroundColor !== "rgb(0, 0, 0)",
+          arrows: el.querySelectorAll("[data-side]").length,
+        }
+      }),
+    ).toEqual({
+      anim: "none",
+      cls: expect.not.stringMatching(/animate-(?:in|out)/),
+      borderWidth: "1px",
+      bgEqualsPopover: true,
+      arrows: 0,
+    })
+    await page.mouse.move(0, 0)
+    await expect(page.locator("[data-slot=tooltip-content]")).toHaveCount(0)
+
+    // Expanded branch row commits appear without enter animation
+    await branchRow.click()
+    const rail = page.locator(".bd-lane-rail").first()
+    await expect(rail).toBeVisible()
+    expect(await rail.evaluate(el => ({ anim: getComputedStyle(el).animationName, cls: el.className }))).toEqual({
+      anim: "none",
+      cls: expect.not.stringMatching(/animate-(?:in|out)/),
+    })
+
+    // Under reduced motion, remaining CSS transitions drop to 0s
     await page.emulateMedia({ reducedMotion: "reduce" })
-    expect(await openAndClose()).toEqual(["exit", "none"])
+    expect(await moreButton.evaluate(el => getComputedStyle(el).transitionDuration)).toBe("0s")
   })
 
   test("should copy branch name via context menu", async ({ page }) => {
@@ -196,7 +229,9 @@ test.describe("Branch Row Layout and Copy Functionality", () => {
     // the exit of the menu of "⋯" lasts until the test ends it: Base UI unmounts a popup once its finite animations
     // finished, so every right-click lands in the exit, as a quick one does by hand. A right-click left to the timing of
     // a 100 ms exit landed after its end under load (2026-10-30, gesture 2 of a full run), and that gesture plays no race
-    await page.addStyleTag({ content: "[data-slot=dropdown-menu-content][data-closed] { animation-duration: 600s !important; }" })
+    await page.addStyleTag({
+      content: "@keyframes bd-hold-exit { from { opacity: 1; } to { opacity: 0; } } [data-slot=dropdown-menu-content][data-closed] { animation: bd-hold-exit 600s !important; }",
+    })
     const endExit = () => moreMenu.evaluate(menu => menu.getAnimations().forEach(animation => animation.finish()))
     const hasFocus = (menu: Locator) => menu.evaluate(element => element.contains(document.activeElement))
     // the menu of "⋯" gave the focus back to "⋯" from any menu at the end of its exit: the old code fails each gesture
@@ -287,11 +322,12 @@ test.describe("Branch Row Layout and Copy Functionality", () => {
 
     await waitForBranchSyncComplete(page, "test-branch")
 
-    // Check actions column: the push and the branch menu ("Safe Push" only on Space)
+    // Check actions column: the push, the review button, and the branch menu ("Safe Push" only on Space)
     const { actions } = getBranchCells(branchRow)
     const buttons = actions.locator("button")
-    await expect(buttons).toHaveCount(2)
-    await expect(buttons.nth(1)).toHaveAccessibleName("More actions for test-branch")
+    await expect(buttons).toHaveCount(3)
+    await expect(buttons.nth(1)).toHaveAccessibleName("Review Changes of test-branch")
+    await expect(buttons.nth(2)).toHaveAccessibleName("More actions for test-branch")
 
     // Capture HTML snapshot of the branch row with commits state
     await captureBranchTableSnapshot(page, branchRow, "branch-with-commits-state")
@@ -525,6 +561,11 @@ test.describe("Hover back over a trigger whose popup closed", () => {
       await setupRepo("stacked_branches")
       await syncAndWaitForBranches()
       const docs = findBranchRow(page, "docs")
+      // Menus close without animation in the app; give the submenu a synthetic exit animation here so the test still exercises Base UI's delayed-unmount reopen patch
+      await page.addStyleTag({
+        content:
+          "@keyframes bd-hold-exit { from { opacity: 1; } to { opacity: 0; } } [data-slot=context-menu-sub-content][data-closed] { animation: bd-hold-exit 100ms !important; }",
+      })
       const submenu = page.getByRole("menu").filter({ has: page.getByRole("menuitem", { name: /^Copy Branch Name/ }) })
       const closed = submenu.and(page.locator("[data-closed]"))
       await openContextMenu(page, docs)

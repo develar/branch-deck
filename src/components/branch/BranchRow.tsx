@@ -103,6 +103,9 @@ export interface BranchRowProps {
   stackFiltered?: boolean
   /** The root of an island: the push of its stack (Push with Children) shows in the island header, not in the row */
   stackPushInHeader?: boolean
+  /** This row is the currently active/highlighted row in the branch tree */
+  active?: boolean
+  onActivate?: (name: string) => void
   expanded: boolean
   onToggleExpanded: (name: string) => void
   setExpanded: (name: string, expanded: boolean) => void
@@ -127,6 +130,8 @@ export const BranchRow = memo(function BranchRow({
   stackCollapsed = false,
   stackFiltered = false,
   stackPushInHeader = false,
+  active = false,
+  onActivate,
   expanded,
   onToggleExpanded,
   setExpanded,
@@ -227,7 +232,7 @@ export const BranchRow = memo(function BranchRow({
         processing={processing}
         group
         className={cn(
-          expanded && !selected && "data-[state=open]:bg-muted/50",
+          expanded && !selected && !active && "data-[state=open]:bg-muted/40",
           // the dragged rows fade; of the targets only the one under the pointer shows, not every row of the table
           isDragged && "opacity-50",
           isDropOver && "bg-primary/10 outline-2 -outline-offset-2 outline-primary outline-solid hover:bg-primary/10",
@@ -236,12 +241,18 @@ export const BranchRow = memo(function BranchRow({
         dropTarget={dropTargetState(dropTarget)}
         dropProps={dropTarget.dropProps}
         selected={selected}
+        active={active}
+        onFocus={() => onActivate?.(name)}
         onDragStart={canDrag ? onDragStart : undefined}
         onDragEnd={endCommitDrag}
-        onToggle={onRowClick}
+        onToggle={event => {
+          onActivate?.(name)
+          onRowClick(event)
+        }}
       >
         <BranchNameCell
           name={name}
+          commitCount={branch.commitCount}
           lanes={
             <LaneCell
               lanes={lanes}
@@ -276,18 +287,14 @@ export const BranchRow = memo(function BranchRow({
           canExpand={branch.commitCount > 0 || branch.hasError}
           onToggleExpanded={toggle}
         />
-        <td className="hidden w-px px-4 py-(--bd-cell-y) whitespace-nowrap sm:table-cell">
-          <ColumnTrack track="commits">
-            {/* a number under the head "Commits", right-aligned: the words would repeat on every row */}
-            <span className="text-sm text-muted-foreground tabular-nums">{branch.commitCount}</span>
-          </ColumnTrack>
-        </td>
+        {/* hidden slot keeps td column indices (2=Status, 3=Actions) stable while commit counts render inline beside the name */}
+        <td className="hidden" aria-hidden />
         {/*
           the tracks of the Status column, so each chip kind keeps its column across the rows of every card: the state of
           the branch (its robot, else the status text), the pull request chip, then the Landed chip, the robot of a
           branch built on it that lands it, or "on master" of a branch built elsewhere
         */}
-        <td className="hidden w-px px-4 py-(--bd-cell-y) whitespace-nowrap sm:table-cell">
+        <td className="hidden w-px px-1.5 py-(--bd-cell-y) whitespace-nowrap sm:table-cell">
           <div className={cn("flex items-center", TRACK_GROUP_CLASS.status)}>
             <ColumnTrack track="state">
               <BranchRowStatus name={name} wholeStackInHeader={stackPushInHeader} />
@@ -295,13 +302,13 @@ export const BranchRow = memo(function BranchRow({
             <ColumnTrack track="pr">
               <PullRequestChip branchName={name} />
             </ColumnTrack>
-            <ColumnTrack track="landed" className="gap-2">
+            <ColumnTrack track="landed" className="gap-1.5">
               <LandedChip branchName={name} />
               <LandingSpanLabel name={name} fallback={<PassedParentLabel branch={branch} />} />
             </ColumnTrack>
           </div>
         </td>
-        <td className="relative w-px px-4 py-(--bd-cell-y) whitespace-nowrap">
+        <td className="relative w-px py-(--bd-cell-y) pr-1.5 pl-1 whitespace-nowrap">
           <BranchActions branch={branch} setExpanded={setExpanded} stackPushInHeader={stackPushInHeader} />
           <StackOnDropChip name={name} rowOver={isDropOver} />
         </td>

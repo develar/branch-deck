@@ -215,7 +215,7 @@ export function SafePushButton({
             data-status={lost ? "unknown" : undefined}
             // the push a compact label says by its percent only, the wait by whom it is for
             aria-label={waiting ?? (compact && pushing !== null && elsewhere === null ? pushing : undefined)}
-            className={cn("tabular-nums", compact && "min-w-26 justify-start", lost && "aria-disabled:not-aria-busy:opacity-100", className)}
+            className={cn("tabular-nums", compact && "h-[22px] min-w-26 justify-start", lost && "aria-disabled:not-aria-busy:opacity-100", className)}
             data-testid="safe-push-button"
             ref={element => {
               buttonRef.current = element
@@ -252,7 +252,9 @@ export function SafePushButton({
   // On the side away from the edge that stands: after the button in the track of a row, which stands at the end of the
   // row, they moved the button about 100 px from under the pointer that pressed it, and Cancel came there
   const beside = besideActions.length > 0
-  const besideItems = besideActions.map(action => <MenuItemButton key={action.id} item={action} variant="outline" data-testid={action.id} />)
+  const besideItems = besideActions.map(action => (
+    <MenuItemButton key={action.id} item={action} variant="outline" className={compact ? "h-[22px]" : undefined} data-testid={action.id} />
+  ))
   return (
     <span className="inline-flex max-w-full min-w-0 items-center gap-1" data-beside-slot={beside ? "" : undefined}>
       {fixedEdge === "end" && besideItems}

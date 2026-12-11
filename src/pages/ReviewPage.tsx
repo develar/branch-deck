@@ -406,7 +406,9 @@ function BranchReviewWindow({ data, back, onPlace, dialogOpen }: { data: ShownBr
         loaded !== null && (
           <>
             <ReviewSidebarToggle />
-            <DiffViewToggle />
+            <span aria-hidden className="mx-0.5 h-3.5 w-px shrink-0 bg-divider" />
+            <DiffViewToggle responsive />
+            <span aria-hidden className="mx-0.5 h-3.5 w-px shrink-0 bg-divider" />
             <div className="flex items-center gap-1" data-testid="branch-review-actions">
               <BranchReviewMarkReviewed model={model} />
               <BranchReviewActions actions={items} branchName={loaded.target} onRun={run} />
@@ -588,7 +590,8 @@ function CommitsReviewWindow({ data, back, onPlace }: { data: ShownCommitsReview
       titleEnd={
         <>
           <ReviewSidebarToggle />
-          <DiffViewToggle />
+          <span aria-hidden className="mx-0.5 h-3.5 w-px shrink-0 bg-divider" />
+          <DiffViewToggle responsive />
         </>
       }
       footer={

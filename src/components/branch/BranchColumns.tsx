@@ -32,7 +32,7 @@ export function BranchColumnsRoot({ children }: { children: ReactNode }) {
       // the group of the words a row shows where the view has the room ("with children" of a push): `data-wide`, which
       // the registry sets from the width of the view; contained, but no query container (one restyles every row at
       // each width)
-      className="group/branch-view flex flex-col gap-2 contain-inline-size contain-layout"
+      className="group/branch-view flex flex-col gap-0 contain-inline-size contain-layout"
       data-testid="branch-view"
     >
       <ColumnRegistryContext value={registry}>{children}</ColumnRegistryContext>

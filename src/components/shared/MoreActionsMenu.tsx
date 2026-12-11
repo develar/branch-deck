@@ -64,8 +64,10 @@ export function MoreActionsMenu({ name, menu, disabled = false, busy = null, sto
   const button = {
     variant: "ghost",
     size: "icon-xs",
-    // a running action keeps its colour beside the spinner: no dimming then
-    className: "text-muted-foreground",
+    // a running action keeps its colour beside the spinner: no dimming then; idle icons brighten on row hover/selection
+    className: running
+      ? "size-5.5 text-muted-foreground"
+      : "size-5.5 text-muted-foreground opacity-55 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 group-data-[active=true]:opacity-100 group-data-[selected=true]:opacity-100",
     "aria-label": `More actions for ${name}`,
     "aria-busy": running || undefined,
     disabled: !opensMenu,

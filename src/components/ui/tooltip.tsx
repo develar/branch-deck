@@ -1,13 +1,14 @@
-// local customisation: `role="tooltip"` on the popup; `disableHoverablePopup` by default: a text tooltip closes when the
-// pointer leaves its trigger and never blocks what is under it (a tooltip over the submit of the form above it stayed
-// open while hovered and swallowed the click); `lazy` on `Tooltip`: the root mounts at the first hover or focus of its
-// trigger, a plain element until then (`useLazyRoot`), for the many tooltips of a table row; it closes when its view of
-// the main window hides (`useCloseWhenViewHides`), and its hover opens it only with a move of the pointer
-// (`hoverOpensOnMove`); `controlKey` on `Tooltip`, the trigger named as the control of its root (`useControlRef`); a
-// tooltip enabled with the pointer resting on its trigger opens after its delay (`hoverAgain`); the words of the content,
-// a string (`description` beside content that is not one), are the description of its trigger (`aria-describedby` of a
-// hidden span at the end of the page), there also while the tooltip is closed, once its lazy root mounted: Base UI gives
-// the trigger none, so a screen reader heard no reason of a disabled control
+// local customisation: `role="tooltip"` on the popup; IntelliJ native tooltip surface (`rounded-3xl`, `border-button-border`,
+// `bg-popover`, `text-popover-foreground`, `shadow-menu`, `px-3 py-2`, `text-sm`, no arrow) with instant open/close (no
+// animation); `disableHoverablePopup` by default: a text tooltip closes when the pointer leaves its trigger and never blocks
+// what is under it (a tooltip over the submit of the form above it stayed open while hovered and swallowed the click); `lazy`
+// on `Tooltip`: the root mounts at the first hover or focus of its trigger, a plain element until then (`useLazyRoot`), for
+// the many tooltips of a table row; it closes when its view of the main window hides (`useCloseWhenViewHides`), and its hover
+// opens it only with a move of the pointer (`hoverOpensOnMove`); `controlKey` on `Tooltip`, the trigger named as the control
+// of its root (`useControlRef`); a tooltip enabled with the pointer resting on its trigger opens after its delay
+// (`hoverAgain`); the words of the content, a string (`description` beside content that is not one), are the description of
+// its trigger (`aria-describedby` of a hidden span at the end of the page), there also while the tooltip is closed, once its
+// lazy root mounted: Base UI gives the trigger none, so a screen reader heard no reason of a disabled control
 "use client"
 
 import { cloneElement, createContext, Fragment, isValidElement, use, useEffect, useId, useLayoutEffect, useRef } from "react"
@@ -218,13 +219,12 @@ function TooltipContent({ className, side = "top", sideOffset = 4, align = "cent
           // Base UI sets no role on the popup
           role="tooltip"
           className={cn(
-            "z-50 inline-flex w-fit max-w-xs origin-(--transform-origin) items-center gap-1.5 rounded-xl bg-foreground px-3 py-1.5 text-xs text-background has-data-[slot=kbd]:pr-1.5 data-[side=bottom]:slide-in-from-top-2 data-[side=inline-end]:slide-in-from-left-2 data-[side=inline-start]:slide-in-from-right-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 **:data-[slot=kbd]:relative **:data-[slot=kbd]:isolate **:data-[slot=kbd]:z-50 **:data-[slot=kbd]:rounded-lg data-[state=delayed-open]:animate-in data-[state=delayed-open]:fade-in-0 data-[state=delayed-open]:zoom-in-95 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
+            "z-50 inline-flex w-fit max-w-xs items-center gap-1.5 rounded-3xl border border-button-border bg-popover px-3 py-2 text-left text-sm leading-snug text-popover-foreground shadow-menu has-data-[slot=kbd]:pr-2",
             className,
           )}
           {...props}
         >
           {children}
-          <TooltipPrimitive.Arrow className="z-50 size-2.5 translate-y-[calc(-50%-2px)] rotate-45 rounded-[2px] bg-foreground fill-foreground data-[side=bottom]:top-1 data-[side=inline-end]:top-1/2! data-[side=inline-end]:-left-1 data-[side=inline-end]:translate-x-[1.5px] data-[side=inline-end]:-translate-y-1/2 data-[side=inline-start]:top-1/2! data-[side=inline-start]:-right-1 data-[side=inline-start]:translate-x-[-1.5px] data-[side=inline-start]:-translate-y-1/2 data-[side=left]:top-1/2! data-[side=left]:-right-1 data-[side=left]:translate-x-[-1.5px] data-[side=left]:-translate-y-1/2 data-[side=right]:top-1/2! data-[side=right]:-left-1 data-[side=right]:translate-x-[1.5px] data-[side=right]:-translate-y-1/2 data-[side=top]:-bottom-2.5" />
         </TooltipPrimitive.Popup>
       </TooltipPrimitive.Positioner>
     </TooltipPrimitive.Portal>

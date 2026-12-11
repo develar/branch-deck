@@ -115,8 +115,8 @@ export function lanesBelow(lanes: StackLanes, commitsBelow: boolean): readonly n
  */
 export function laneContentInsetClass(familyIndent: 0 | 1): string {
   return familyIndent === 1
-    ? "pl-(--bd-row-inset) [--bd-row-inset:calc(var(--bd-tree-x)+0.5rem+var(--bd-family-step))]"
-    : "pl-(--bd-row-inset) [--bd-row-inset:calc(var(--bd-tree-x)+0.5rem)]"
+    ? "pl-(--bd-row-inset) [--bd-row-inset:calc(var(--bd-tree-x)+0.125rem+var(--bd-family-step))]"
+    : "pl-(--bd-row-inset) [--bd-row-inset:calc(var(--bd-tree-x)+0.125rem)]"
 }
 
 /**
