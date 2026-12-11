@@ -653,6 +653,7 @@ dependencies = [
  "clap",
  "domain-types",
  "libc",
+ "notify",
  "pretty_assertions",
  "schemars 1.2.3",
  "serde",

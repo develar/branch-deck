@@ -92,6 +92,26 @@ pub fn start_supervisor(agents: &AgentsDir, name: &str, launch: &Launch) -> std:
   }
 }
 
+/// Start a supervisor of the agent of `dir` when it has work that no supervisor will do: its last run without an end
+/// while the supervisor of that run is gone (killed, crashed, the host rebooted), or queued prompts while it is gone (it
+/// died between two runs, or the new binary of a hand-over failed before it took the lock). The readers of the agent call
+/// it, so a dead supervisor never leaves a run unended or a queue stalled; a start beside a live supervisor that the
+/// record does not name yet (one that just took over) changes nothing, by the flock of `supervisor.lock`. Whether it
+/// started one
+///
+/// # Errors
+/// The records of the agent cannot be read, or the supervisor cannot start
+pub fn revive(agents: &AgentsDir, dir: &AgentDir, launch: &Launch) -> std::io::Result<bool> {
+  let last = crate::records::last_run(dir)?;
+  let supervised = last.as_ref().is_some_and(|record| is_alive(record.supervisor_pid, record.supervisor_started));
+  let orphaned = !supervised && (last.as_ref().is_some_and(|record| record.end.is_none()) || !queue(dir)?.is_empty());
+  if orphaned {
+    debug!(name = dir.name(), "work without a live supervisor: starting one");
+    start_supervisor(agents, dir.name(), launch)?;
+  }
+  Ok(orphaned)
+}
+
 /// `<program> [subcommand] agents supervise <name> --agents-dir <root>`, in a session of its own, its input and output
 /// null and its stderr the log of the agent
 fn start_detached(agents: &AgentsDir, dir: &AgentDir, agent: &AgentFile) -> std::io::Result<()> {
@@ -216,6 +236,7 @@ fn new_record(dir: &AgentDir, agent: &AgentFile, kind: RunKind, entry: &QueueEnt
     pid: None,
     pid_started: None,
     supervisor_pid: Some(std::process::id()),
+    supervisor_started: process_started(std::process::id()),
     transcript_from: length(&generation.transcript),
     adopted_log: None,
     rotation: None,
@@ -329,7 +350,17 @@ fn finish(agents: &AgentsDir, dir: &AgentDir, record: &mut RunRecord, mut end: R
     end.cost_usd = result.cost_usd;
   }
   end.context_tokens = facts.context_tokens.or_else(|| transcript.as_deref().and_then(crate::transcript::last_context));
-  end.ended_at = now();
+  // a run whose claude nobody saw end ended no later than the last write of its transcript
+  if end.lost {
+    end.lost = end.result.is_none();
+    end.ended_at = transcript
+      .as_deref()
+      .and_then(modified_at)
+      .filter(|written| *written >= record.started_at)
+      .unwrap_or_else(now);
+  } else {
+    end.ended_at = now();
+  }
   if facts.sessions.contains(&record.session_id) {
     update_agent(dir, |agent| {
       if let Some(generation) = agent.generations.iter_mut().find(|generation| generation.n == record.generation) {
@@ -344,7 +375,13 @@ fn finish(agents: &AgentsDir, dir: &AgentDir, record: &mut RunRecord, mut end: R
       dir.name(),
       record.run,
       end.exit_code.map_or_else(
-        || end.signal.map_or_else(|| "none".to_string(), |signal| format!("signal {signal}")),
+        || {
+          end.signal.map_or_else(
+            // nobody saw claude exit: `lost` unless the transcript held its result
+            || if end.lost { "lost".to_string() } else { "unknown".to_string() },
+            |signal| format!("signal {signal}"),
+          )
+        },
         |code| code.to_string()
       )
     ),
@@ -364,6 +401,12 @@ fn finish(agents: &AgentsDir, dir: &AgentDir, record: &mut RunRecord, mut end: R
   Ok(())
 }
 
+/// The unix seconds of the last change of `path`
+fn modified_at(path: &std::path::Path) -> Option<u64> {
+  let modified = std::fs::metadata(path).ok()?.modified().ok()?;
+  modified.duration_since(std::time::UNIX_EPOCH).ok().map(|since| since.as_secs())
+}
+
 /// The transcript of generation `n` of `agent`
 fn transcript_of(agent: &AgentFile, n: u32) -> Option<PathBuf> {
   agent
@@ -374,7 +417,8 @@ fn transcript_of(agent: &AgentFile, n: u32) -> Option<PathBuf> {
 }
 
 /// The runs without their end, whose supervisor died: each waits for its claude while that lives (its pid with its start
-/// time), then ends with the facts of the transcript; a claude that is gone ends it as lost
+/// time), then ends with the facts of the transcript; a claude that is gone ends it as lost, at the last write of its
+/// transcript, unless the transcript holds its result
 fn finish_unended(agents: &AgentsDir, dir: &AgentDir) -> std::io::Result<()> {
   for mut record in runs(dir)?.into_iter().filter(|record| record.end.is_none()) {
     let mut end = RunEnd::at(0);
@@ -385,7 +429,7 @@ fn finish_unended(agents: &AgentsDir, dir: &AgentDir) -> std::io::Result<()> {
       }
     } else {
       end.lost = true;
-      log_line(dir, &format!("lost {} run={}: its supervisor and its claude are gone", dir.name(), record.run));
+      log_line(dir, &format!("close {} run={}: its supervisor and its claude are gone", dir.name(), record.run));
     }
     finish(agents, dir, &mut record, end)?;
   }

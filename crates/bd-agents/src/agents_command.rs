@@ -3,9 +3,11 @@
 
 use crate::agents_dir::{AgentDir, AgentsDir, is_valid_name};
 use crate::records::{
-  AgentFile, AgentLock, DEFAULT_EFFORT, DEFAULT_ROTATE_AT, EnvVar, Generation, Prompt, RECORD_SCHEMA, RunKind, RunRecord, enqueue, now, queue, read_agent, runs, write_json,
+  AgentFile, AgentLock, DEFAULT_EFFORT, DEFAULT_ROTATE_AT, EndLine, EnvVar, Generation, Prompt, RECORD_SCHEMA, RunKind, RunRecord, enqueue, last_run, now, queue, read_agent, runs,
+  write_json,
 };
-use crate::supervisor::{Launch, is_alive, start_supervisor, supervise};
+use crate::supervisor::{Launch, is_alive, revive, start_supervisor, supervise};
+use crate::wait::{DEFAULT_CURSOR, Waited, is_valid_cursor, parse_duration, wait_for_ends};
 use bd_core::error::CliError;
 use bd_core::output::SchemaVersion;
 use domain_types::error::ErrorCode;
@@ -15,6 +17,7 @@ use serde_json::Map;
 use std::ffi::OsString;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 /// The outputs and refusals of `brd agents --help`
 pub const AGENTS_HELP: &str = "\
@@ -22,6 +25,10 @@ Commands (the agents directory: the option of each below, else BRD_AGENTS_DIR, e
   `brd agents spawn <name> --brief <file>` [--effort <e>] [--model <m>] [--dir <checkout>] [--env KEY=VALUE]...
       [--agents-dir <dir>] [--json]: makes the agent and runs the brief in a session of a fixed id in the checkout
       (default: the current directory)
+  `brd agents wait [<name>...]` [--timeout <duration>] [--cursor <c>] [--lines <n>] [--agents-dir <dir>] [--json]:
+      blocks until a run of them (of every agent without names) ended that the cursor (`default`) was not told of,
+      then prints each such end and exits; at once when none of them runs or has a prompt queued. A watch of the
+      agents directory wakes it, and a look every 2 s; --timeout (30s, 10m, 4h) exits 124
   `brd agents result <name>` [--run <n>] [--agents-dir <dir>] [--json]: the result of the last ended run, or of run n
   `brd agents list` [--agents-dir <dir>] [--json]: the agents and their state
   `brd agents supervise <name>` [--agents-dir <dir>]: the supervisor that spawn starts in a session of its own; no
@@ -29,6 +36,8 @@ Commands (the agents directory: the option of each below, else BRD_AGENTS_DIR, e
 
 Outputs: lines; with --json one object (`brd schema agents`):
   spawn   the agent, its session id, its checkout and its directory
+  wait    each end: the agent, the run, its exit and duration, the first lines of its result; or the idle agents, or
+          `timed_out` (exit 124)
   result  the run (number, generation, exit, duration) and the text of its result whole
   list    each agent with running, queued N or idle, and its checkout
 
@@ -40,8 +49,8 @@ Refusals:
   `agent_exists` (exit 4)      spawn: the name is taken; `brd agents resume` gives the agent a prompt
   `newer_state` (exit 4)       a file of the agents directory was written by a newer brd (a higher `schema`): run the brd
                                that wrote it; nothing was read or written
-  `invalid_arguments` (exit 2) a bad name, a brief that is missing or empty, no claude on PATH, a run that has not
-                               ended or does not exist
+  `invalid_arguments` (exit 2) a bad name or cursor, a brief that is missing or empty, no claude on PATH, a run that
+                               has not ended or does not exist
 ";
 
 /// `brd agents`
@@ -57,6 +66,7 @@ impl AgentsArgs {
     match &self.command {
       AgentsCommand::Spawn(args) => &args.options,
       AgentsCommand::Result(args) => &args.options,
+      AgentsCommand::Wait(args) => &args.options,
       AgentsCommand::List(args) => &args.options,
       AgentsCommand::Supervise(args) => &args.options,
     }
@@ -78,6 +88,8 @@ pub struct AgentsOptions {
 pub enum AgentsCommand {
   /// Make an agent and run its brief: a `claude -p` of a fixed session in the checkout, under a supervisor of its own
   Spawn(SpawnArgs),
+  /// Block until a run ended that the cursor was not told of, print each such end and exit
+  Wait(WaitArgs),
   /// The result of a run of an agent, its last ended run by default
   Result(ResultArgs),
   /// The agents of the agents directory with their state
@@ -121,6 +133,23 @@ pub struct ResultArgs {
 }
 
 #[derive(Debug, clap::Args)]
+pub struct WaitArgs {
+  /// The agents to wait for; default every agent
+  pub names: Vec<String>,
+  /// How long to wait at most: `30s`, `10m`, `4h`; exit 124 when no run ended
+  #[arg(long, value_name = "DURATION", value_parser = parse_duration)]
+  pub timeout: Option<Duration>,
+  /// What this waiter was told: each cursor is told of each end once
+  #[arg(long, default_value = DEFAULT_CURSOR)]
+  pub cursor: String,
+  /// How many lines of each result to print
+  #[arg(long, value_name = "N", default_value_t = 5)]
+  pub lines: usize,
+  #[command(flatten)]
+  pub options: AgentsOptions,
+}
+
+#[derive(Debug, clap::Args)]
 pub struct ListArgs {
   #[command(flatten)]
   pub options: AgentsOptions,
@@ -153,6 +182,7 @@ pub struct AgentsContext {
 #[serde(untagged)]
 pub enum AgentsAnswer {
   Spawn(SpawnOutput),
+  Wait(WaitOutput),
   Result(Box<ResultOutput>),
   List(ListOutput),
   /// `supervise` prints nothing
@@ -167,6 +197,7 @@ impl AgentsAnswer {
         "{}: spawned, session {}, in {}; its directory {}\n",
         output.name, output.session_id, output.checkout, output.directory
       ),
+      Self::Wait(output) => wait_text(output),
       Self::Result(output) => result_text(output),
       Self::List(output) => output.agents.iter().fold(String::new(), |mut text, agent| {
         let _ = writeln!(text, "{:<24} {:<10} {}", agent.name, agent.state.word(agent.queued), agent.checkout);
@@ -176,9 +207,12 @@ impl AgentsAnswer {
     }
   }
 
-  /// The exit code of the answer
+  /// The exit code of the answer: 124 for a wait that timed out
   pub const fn exit_code(&self) -> i32 {
-    0
+    match self {
+      Self::Wait(WaitOutput { timed_out: true, .. }) => TIMED_OUT_EXIT,
+      _ => 0,
+    }
   }
 }
 
@@ -194,6 +228,34 @@ pub struct SpawnOutput {
   pub effort: String,
   #[serde(skip_serializing_if = "Option::is_none")]
   pub model: Option<String>,
+}
+
+/// The exit code of a wait that timed out, as of `timeout(1)`
+pub const TIMED_OUT_EXIT: i32 = 124;
+
+/// `brd agents wait`
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct WaitOutput {
+  pub schema: SchemaVersion,
+  pub cursor: String,
+  /// The ends the cursor was not told of, oldest first; now told
+  pub ended: Vec<EndedRun>,
+  /// No end came, and none of these agents runs or has a prompt queued: no end can come
+  #[serde(skip_serializing_if = "Vec::is_empty")]
+  pub idle: Vec<String>,
+  /// No end came before `--timeout` (exit 124)
+  #[serde(skip_serializing_if = "std::ops::Not::not")]
+  pub timed_out: bool,
+}
+
+/// An end that a wait tells of
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct EndedRun {
+  pub name: String,
+  #[serde(flatten)]
+  pub run: RunOutput,
+  /// The first `--lines` lines of the result
+  pub result_head: Vec<String>,
 }
 
 /// `brd agents result`
@@ -328,10 +390,9 @@ impl AgentState {
 /// Its records cannot be read
 pub fn state_of(dir: &AgentDir) -> std::io::Result<(AgentState, Option<RunRecord>, usize)> {
   let queued = queue(dir)?.len();
-  let current = runs(dir)?
-    .into_iter()
-    .rev()
-    .find(|record| record.end.is_none() && (record.pid.is_none() || is_alive(record.pid, record.pid_started)));
+  // a run without its end goes on while its claude or its supervisor lives: the supervisor records the end after the
+  // exit of claude
+  let current = last_run(dir)?.filter(|record| record.end.is_none() && (is_alive(record.pid, record.pid_started) || is_alive(record.supervisor_pid, record.supervisor_started)));
   let state = match (&current, queued) {
     (Some(_), _) => AgentState::Running,
     (None, 0) => AgentState::Idle,
@@ -357,11 +418,19 @@ pub fn agents(context: &AgentsContext, args: &AgentsArgs) -> Result<AgentsAnswer
   .ok_or_else(|| CliError::new(ErrorCode::InvalidArguments, "No agents directory: pass --agents-dir or set BRD_AGENTS_DIR"))?;
   match &args.command {
     AgentsCommand::Spawn(spawn_args) => spawn_agent(context, &agents, spawn_args).map(AgentsAnswer::Spawn),
-    AgentsCommand::Result(result_args) => result(&agents, result_args).map(|output| AgentsAnswer::Result(Box::new(output))),
-    AgentsCommand::List(_) => list(&agents).map(AgentsAnswer::List),
+    AgentsCommand::Wait(wait_args) => wait(&agents, wait_args, &context.launch).map(AgentsAnswer::Wait),
+    AgentsCommand::Result(result_args) => result(&agents, result_args, &context.launch).map(|output| AgentsAnswer::Result(Box::new(output))),
+    AgentsCommand::List(_) => list(&agents, &context.launch).map(AgentsAnswer::List),
     AgentsCommand::Supervise(supervise_args) => supervise(&agents, &supervise_args.name, &context.launch)
       .map(|()| AgentsAnswer::Supervised)
       .map_err(|error| io_error(&error)),
+  }
+}
+
+/// `revive` for a command that reads: a supervisor that cannot start is in the log, not a failure of the read
+fn revive_or_warn(agents: &AgentsDir, dir: &AgentDir, launch: &Launch) {
+  if let Err(error) = revive(agents, dir, launch) {
+    tracing::warn!(%error, name = dir.name(), "cannot start the supervisor of work without one");
   }
 }
 
@@ -504,8 +573,9 @@ pub fn run_env(context: &AgentsContext, pairs: &[String]) -> Result<Vec<EnvVar>,
 }
 
 /// `brd agents result`
-fn result(agents: &AgentsDir, args: &ResultArgs) -> Result<ResultOutput, CliError> {
+fn result(agents: &AgentsDir, args: &ResultArgs, launch: &Launch) -> Result<ResultOutput, CliError> {
   let (dir, _) = known_agent(agents, &args.name)?;
+  revive_or_warn(agents, &dir, launch);
   let records = runs(&dir).map_err(|error| io_error(&error))?;
   let record = match args.run {
     Some(run) => records
@@ -531,6 +601,94 @@ fn result(agents: &AgentsDir, args: &ResultArgs) -> Result<ResultOutput, CliErro
   })
 }
 
+/// `brd agents wait`
+fn wait(agents: &AgentsDir, args: &WaitArgs, launch: &Launch) -> Result<WaitOutput, CliError> {
+  if !is_valid_cursor(&args.cursor) {
+    return Err(CliError::new(ErrorCode::InvalidArguments, format!("`{}` is no name of a cursor", args.cursor)));
+  }
+  for name in &args.names {
+    known_agent(agents, name)?;
+  }
+  let idle = |ends: &[EndLine]| -> std::io::Result<Option<Vec<String>>> {
+    let names = if args.names.is_empty() { agents.names()? } else { args.names.clone() };
+    for name in &names {
+      let dir = agents.agent(name);
+      // work whose supervisor died gets one, whose end the wait then waits for
+      if revive(agents, &dir, launch)? || state_of(&dir)?.0 != AgentState::Idle || !line_written(&dir, ends)? {
+        return Ok(None);
+      }
+    }
+    Ok(Some(names))
+  };
+  let waited = wait_for_ends(agents, &args.names, &args.cursor, args.timeout, &idle).map_err(|error| io_error(&error))?;
+  let mut output = WaitOutput {
+    schema: SchemaVersion,
+    cursor: args.cursor.clone(),
+    ended: Vec::new(),
+    idle: Vec::new(),
+    timed_out: false,
+  };
+  match waited {
+    Waited::Ended(untold) => {
+      for end in untold {
+        let dir = agents.agent(&end.name);
+        let Some(record) = crate::records::read_json::<RunRecord>(&dir.run_file(end.run)).map_err(|error| io_error(&error))? else {
+          continue;
+        };
+        let run = RunOutput::of(&record);
+        let result_head = run.result.as_deref().unwrap_or_default().lines().take(args.lines).map(str::to_string).collect();
+        output.ended.push(EndedRun { name: end.name, run, result_head });
+      }
+    }
+    Waited::Idle(names) => output.idle = names,
+    Waited::TimedOut => output.timed_out = true,
+  }
+  Ok(output)
+}
+
+/// How long after the end of a run its line may be missing from `ends.jsonl`: the supervisor appends it after the record,
+/// and one that died between the two never does
+const LINE_GRACE: u64 = 10;
+
+/// Whether the end of the last run of `dir` is among `ends`, the supervisor having appended its line after the record;
+/// a run without an end, of a handoff, or whose record was written `LINE_GRACE` ago counts as written (not its
+/// `ended_at`, which is earlier for a run whose claude nobody saw end)
+fn line_written(dir: &AgentDir, ends: &[EndLine]) -> std::io::Result<bool> {
+  let Some(last) = last_run(dir)? else { return Ok(true) };
+  if last.end.is_none() || last.kind == RunKind::Handoff || ends.iter().any(|line| line.name == dir.name() && line.run >= last.run) {
+    return Ok(true);
+  }
+  let written = std::fs::metadata(dir.run_file(last.run))?.modified()?;
+  Ok(written.elapsed().is_ok_and(|elapsed| elapsed.as_secs() >= LINE_GRACE))
+}
+
+/// The lines of `brd agents wait`: each end, its result's first lines under it
+fn wait_text(output: &WaitOutput) -> String {
+  let mut text = String::new();
+  for end in &output.ended {
+    let _ = writeln!(
+      text,
+      "{} run {}: {} after {}",
+      end.name,
+      end.run.run,
+      end.run.exit_word(),
+      duration_text(end.run.duration_seconds)
+    );
+    for line in &end.result_head {
+      let _ = writeln!(text, "  {line}");
+    }
+  }
+  if !output.idle.is_empty() {
+    let _ = writeln!(text, "nothing to wait for: {} idle", output.idle.join(", "));
+  } else if output.ended.is_empty() && !output.timed_out {
+    text.push_str("nothing to wait for: no agent\n");
+  }
+  if output.timed_out {
+    text.push_str("timed out: no run ended\n");
+  }
+  text
+}
+
 /// The lines of `brd agents result`: the run, then its result whole
 fn result_text(output: &ResultOutput) -> String {
   let run = &output.run;
@@ -553,11 +711,12 @@ fn result_text(output: &ResultOutput) -> String {
 }
 
 /// `brd agents list`
-fn list(agents: &AgentsDir) -> Result<ListOutput, CliError> {
+fn list(agents: &AgentsDir, launch: &Launch) -> Result<ListOutput, CliError> {
   let mut listed = Vec::new();
   for name in agents.names().map_err(|error| io_error(&error))? {
     let dir = agents.agent(&name);
     let Some(agent) = read_agent(&dir).map_err(|error| io_error(&error))? else { continue };
+    revive_or_warn(agents, &dir, launch);
     let (state, _, queued) = state_of(&dir).map_err(|error| io_error(&error))?;
     listed.push(ListedAgent {
       name,

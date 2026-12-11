@@ -27,7 +27,8 @@ the run before. A binary has no byte offset to lose, and between two runs the su
 is installed then.
 
 There is no daemon. A supervisor lives only while its agent has work, and the files are the whole state: any `brd`
-reads them, a waiter watches them, and a supervisor that died leaves a run that the next one adopts or closes.
+reads them, a waiter watches them, and a supervisor that died leaves a run that the next one adopts or closes, started by the next
+command that reads the agent.
 
 ## Design
 
@@ -88,7 +89,13 @@ sequenceDiagram
   a Claude Code session (`CLAUDECODE`): a lead that is itself a session of Claude Code starts its agents through it.
 - **A crash**: a supervisor that starts finds the runs without their end. A claude that lives (its pid with its start
   time, `process_scan::process_started`) is waited for, by a look every 2 s since it is no child of this process; then
-  the run ends with the facts of the transcript. A claude that is gone ends the run as `lost`.
+  the run ends with the facts of the transcript, its exit unknown. A claude that is gone ends the run at the last write
+  of its transcript, as `lost` unless the transcript holds its result.
+- **Nobody left to adopt**: a supervisor killed with its run, or between two runs, or a hand-over whose new binary
+  failed before it took the lock, leaves work that no next spawn or resume may come for. So every command that reads an
+  agent (`list`, `result`, `wait`) first starts a supervisor (`supervisor::revive`) when the last run has no end and its
+  supervisor (pid with start time) is gone, or prompts are queued and it is gone. A start beside a supervisor that took
+  over and is not in the record yet changes nothing, by the flock.
 
 ### The run of claude
 
@@ -106,13 +113,34 @@ last assistant turn of the main thread (input, cache read and cache creation tok
 is a subagent's). The facts of a session now come from the end of the file read backwards in chunks of 1 MiB, so a
 transcript of hundreds of megabytes costs a read of its tail.
 
+### The waiters
+
+`brd agents wait` tells a waiter of each end once per cursor. The supervisor appends `{"name","run","ended_at"}` to
+`ends.jsonl` after it replaced the record, so a waiter that sees the line reads a whole record. A cursor,
+`cursors/<name>.json`, keeps the last run of each agent it told of; its read, compare and write run under
+`cursors/<name>.lock`, so two waiters of one cursor split the ends and two waiters of two cursors each see all of
+them. A new cursor starts at the ends there are: its first wait waits for a new one. A cursor is told at most once:
+it marks the ends told before the waiter prints them, so a waiter killed between the two (the timeout of the tool that
+ran it) loses them for that cursor; `brd agents status` and `result` still read every run. A cursor keeps the last run
+per name, so an agent removed by hand and spawned again under its name has its first runs, up to that number, untold.
+`ends.jsonl` grows by one line per run and is never compacted, and every look of a waiter reads it whole: thousands of
+runs are a few hundred KB.
+
+The waiter watches the agents directory (`sync_utils::dir_watch`, inotify or `FSEvents`): an append to `ends.jsonl`
+wakes it, and it looks again every 2 s without an event, as every watch of Branch Deck does ("A watch is a hint",
+[Async Patterns](async-patterns.md)). Each look reads the ends, then the records: a wait of agents that neither run
+nor have a prompt queued answers `idle` at once, since no end can come, but an agent whose last end is not among the
+ends read yet counts as running for 10 s, the time the supervisor takes between the record and the line.
+
 ### Key Decisions
 
 1. **The supervisor is brd, per agent, without a daemon.** A daemon for all agents would be one more process to keep
    alive and upgrade; a supervisor per agent lives only while it has work, and the flock makes it single.
 2. **Records, not log lines.** The scripts' state was the last `=== ` line of a log; the records hold the end, the
    result and the facts, which `brd agents result` and the waiters read without parsing a log or a transcript.
-3. **The text of a prompt is copied at the resume.** A queued prompt runs what the file said when it was queued; an edit
+3. **A waiter is a process of the caller, woken by a watch.** No supervisor knows its waiters; the line of an end is
+   the event, and a cursor of its own makes each waiter independent of the others.
+4. **The text of a prompt is copied at the resume.** A queued prompt runs what the file said when it was queued; an edit
    of the file after it changes no queued run.
 
 ## References
