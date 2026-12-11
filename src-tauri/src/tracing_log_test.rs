@@ -91,3 +91,44 @@ async fn the_async_lines_of_a_command_and_its_blocking_step_name_one_operation()
   ];
   assert_eq!(records(), expected);
 }
+
+#[tokio::test]
+async fn the_spans_of_the_parsers_write_no_line_and_their_warnings_stay() {
+  install_captured_log();
+
+  // as `ra_ap_syntax` opens one for each file it parses; a warning inside comes without it, the span is filtered out
+  tracing::info_span!(target: "ra_ap_syntax::parsing", "parse_text").in_scope(|| {
+    tracing::info!(target: "ra_ap_parser::shortcuts", "lexed");
+    tracing::warn!(target: "ra_ap_parser", "unbalanced");
+  });
+  get_widget("/work/app".to_owned()).await.unwrap_err();
+
+  let records = records();
+  let parsers: Vec<_> = records.iter().filter(|(_, target, _)| target.starts_with("ra_ap_")).collect();
+  assert_eq!(parsers, vec![&(log::Level::Warn, "ra_ap_parser".to_owned(), "unbalanced".to_owned())]);
+  // the lines of the app stay
+  assert!(records.iter().any(|(_, _, text)| text == r#"get_widget{repository_path="/work/app"}: new"#), "{records:?}");
+}
+
+#[test]
+fn a_slow_span_writes_a_line_when_it_closes_with_the_time_it_was_open() {
+  log::set_logger(&LOGGER).unwrap();
+  log::set_max_level(log::LevelFilter::Debug);
+
+  // every span is slow at a threshold of zero; one of a parser stays silent
+  tracing::subscriber::with_default(crate::tracing_log::subscriber(std::time::Duration::ZERO), || {
+    tracing::info_span!("session", worktree = "/work/app").in_scope(|| {
+      tracing::info_span!("landing_needs").in_scope(|| {});
+      tracing::info_span!(target: "ra_ap_syntax::parsing", "parse_text").in_scope(|| {});
+    });
+  });
+
+  let closed: Vec<String> = records().into_iter().map(|(_, _, text)| text).filter(|text| text.contains(": closed ")).collect();
+  let names: Vec<&str> = closed.iter().map(|text| text.split(": closed elapsed_ms=").next().unwrap()).collect();
+  assert_eq!(
+    names,
+    vec![r#"session{worktree="/work/app"}:landing_needs"#, r#"session{worktree="/work/app"}"#],
+    "{closed:?}"
+  );
+  assert!(closed.iter().all(|text| text.rsplit('=').next().unwrap().parse::<u128>().is_ok()), "{closed:?}");
+}

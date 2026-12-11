@@ -4,19 +4,36 @@
 //! Without a subscriber, `tracing` hands its events to `log` itself (its `log` feature) but drops their spans, so the log
 //! could not tell which command or operation wrote a line. Once [`install`] set this subscriber, `tracing` stops
 //! emitting records of its own; what crates log through `log` directly goes to the plugin as before.
+//!
+//! A span that ran a second or longer writes a line when it closes, `…:landing_needs: closed elapsed_ms=48210`
+//! ([`SlowSpans`]): the log tells where the time of a slow step went, not only when its parts started.
 
+use std::fmt::Write as _;
 use std::io::{self, Write};
-use tracing::{Level, Metadata};
-use tracing_subscriber::filter::LevelFilter;
-use tracing_subscriber::fmt::MakeWriter;
-use tracing_subscriber::fmt::format::FmtSpan;
-use tracing_subscriber::layer::SubscriberExt;
+use std::time::{Duration, Instant};
+use tracing::span::{Attributes, Id};
+use tracing::{Level, Metadata, Subscriber};
+use tracing_subscriber::filter::{LevelFilter, Targets};
+use tracing_subscriber::fmt::format::{DefaultFields, FmtSpan};
+use tracing_subscriber::fmt::{FormattedFields, MakeWriter};
+use tracing_subscriber::layer::{Context, SubscriberExt};
+use tracing_subscriber::registry::LookupSpan;
 use tracing_subscriber::{Layer, Registry, fmt};
 
+/// A span open at least this long writes a line when it closes
+const SLOW_SPAN: Duration = Duration::from_secs(1);
+
 /// Sets the global `tracing` subscriber that formats each event with its spans and hands the line to `log`; debug and
-/// above, the level of the plugin's log
+/// above, the level of the plugin's log, but the parsers (`log_targets`)
 pub fn install() {
-  let layer = fmt::layer()
+  if let Err(error) = tracing::subscriber::set_global_default(subscriber(SLOW_SPAN)) {
+    log::warn!("Cannot route tracing to the log: {error}");
+  }
+}
+
+/// The subscriber of [`install`], whose spans open at least `slow` write a line when they close
+pub(crate) fn subscriber(slow: Duration) -> impl Subscriber + Send + Sync {
+  let lines = fmt::layer()
     .with_writer(LogRecords)
     .with_ansi(false)
     // the plugin writes the time, the level and the target of the record
@@ -25,10 +42,62 @@ pub fn install() {
     .with_target(false)
     // a line when a span starts, as `tracing` wrote one for each span before: which command ran, which git it started
     .with_span_events(FmtSpan::NEW)
-    .with_filter(LevelFilter::DEBUG);
-  if let Err(error) = tracing::subscriber::set_global_default(Registry::default().with(layer)) {
-    log::warn!("Cannot route tracing to the log: {error}");
+    .with_filter(log_targets());
+  Registry::default().with(lines).with(SlowSpans { threshold: slow }.with_filter(log_targets()))
+}
+
+/// Writes a line when a span closes that was open at least `threshold`, named as the line of its start, with the time it
+/// was open: the wall time, its waits included
+struct SlowSpans {
+  threshold: Duration,
+}
+
+/// When a span opened
+struct Opened(Instant);
+
+impl<S> Layer<S> for SlowSpans
+where
+  S: Subscriber + for<'a> LookupSpan<'a>,
+{
+  fn on_new_span(&self, _attributes: &Attributes<'_>, id: &Id, context: Context<'_, S>) {
+    if let Some(span) = context.span(id) {
+      span.extensions_mut().insert(Opened(Instant::now()));
+    }
   }
+
+  fn on_close(&self, id: Id, context: Context<'_, S>) {
+    let Some(span) = context.span(&id) else { return };
+    let Some(elapsed) = span.extensions().get::<Opened>().map(|opened| opened.0.elapsed()) else {
+      return;
+    };
+    if elapsed < self.threshold {
+      return;
+    }
+    // `name{fields}` from the root, as the line of its start (the fields the line layer formatted)
+    let mut chain = String::new();
+    for scope in span.scope().from_root() {
+      if !chain.is_empty() {
+        chain.push(':');
+      }
+      chain.push_str(scope.name());
+      if let Some(fields) = scope.extensions().get::<FormattedFields<DefaultFields>>().filter(|fields| !fields.is_empty()) {
+        let _ = write!(chain, "{{{}}}", fields.as_str());
+      }
+    }
+    let metadata = span.metadata();
+    let mut record = LogRecord::new(Level::INFO, metadata.target(), metadata.module_path(), metadata.file(), metadata.line());
+    record.text = format!("{chain}: closed elapsed_ms={}", elapsed.as_millis()).into_bytes();
+  }
+}
+
+/// Debug and above, but the parsers of rust-analyzer, which open an INFO span for each step of each file they parse: the
+/// 2810 files of one landing check in a large repository wrote 17 000 lines, most of the log, and rotated the lines of a
+/// day out in hours (the retention of `LOG_FILE_BYTES`); their warnings stay
+pub(crate) fn log_targets() -> Targets {
+  Targets::new()
+    .with_default(LevelFilter::DEBUG)
+    .with_target("ra_ap_syntax", LevelFilter::WARN)
+    .with_target("ra_ap_parser", LevelFilter::WARN)
 }
 
 /// Makes a [`LogRecord`] for each event, with the event's level and target

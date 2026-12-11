@@ -173,7 +173,11 @@ server's error names its operation too); `src-tauri` has no command of its own
 - `tracing_log` (`src-tauri/src/tracing_log.rs`) makes the spans reach the log at all: without a subscriber the `log`
   feature of `tracing` hands an event to `log` without its spans. The subscriber formats each event with its spans,
   plus a line when a span starts (`FmtSpan::NEW`, as `tracing` wrote one per span before), and gives the line to `log`
-  with the event's level and target, which `tauri_plugin_log` writes. The plugin rotates the file at a write past
+  with the event's level and target, which `tauri_plugin_log` writes. A span open a second or longer writes one more
+  line when it closes, `…:landing_needs: closed elapsed_ms=12034` (`SlowSpans`), so a slow step shows where its time
+  went, not as a gap between the starts of its parts. The parsers of rust-analyzer (`ra_ap_syntax`, `ra_ap_parser`) log
+  only their warnings: they open a span for each step of each file, and one landing check of a large repository wrote
+  17 000 lines. The plugin rotates the file at a write past
   10 MB and keeps the three before it (the comment of `LOG_FILE_BYTES` in `src-tauri/src/lib.rs` is the one description
   of the retention, pinned to the plugin's version by `log_rotation_test.rs`), so the lines an `operation_id` of
   Activity names are still there days later. The devtools build keeps the subscriber of its plugin.
