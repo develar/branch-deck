@@ -52,7 +52,7 @@ export function StoryText({ text, spans, mentions, nested = false }: { text: str
         }
         return (
           <HoverDescription lazy>
-            <PopoverTrigger openOnHover delay={300} nativeButton render={link}>
+            <PopoverTrigger openOnHover nativeButton render={link}>
               {words}
             </PopoverTrigger>
             <PopoverContent

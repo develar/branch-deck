@@ -163,7 +163,6 @@ export function BranchPushButton({ branch, colored = true, hint, confirmTarget, 
       <PopoverTrigger
         ref={triggerRef}
         openOnHover
-        delay={300}
         render={
           <Button
             size="xs"

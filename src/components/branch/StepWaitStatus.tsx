@@ -26,7 +26,6 @@ export function StepWaitStatus({ wait, showKeys }: { wait: StepWait; showKeys: b
     <div className="min-w-0">
       <Tooltip lazy>
         <TooltipTrigger
-          delay={300}
           render={
             <button
               type="button"
