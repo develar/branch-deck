@@ -657,6 +657,26 @@ mod unscanned {
   }
 }
 
+/// The seam of the tests: an argv read that fails as one in an exec does (a hook that only a test sets)
+#[cfg(target_os = "macos")]
+pub(crate) mod seam {
+  type ArgvReadFails = std::cell::RefCell<Option<Box<dyn FnMut(u32) -> bool>>>;
+
+  thread_local! {
+    static ARGV_READ_FAILS: ArgvReadFails = const { std::cell::RefCell::new(None) };
+  }
+
+  /// Every argv read of a scan of this thread asks `fails` with the pid whether it fails
+  #[cfg(test)]
+  pub(crate) fn fail_argv_reads(fails: impl FnMut(u32) -> bool + 'static) {
+    ARGV_READ_FAILS.with(|cell| *cell.borrow_mut() = Some(Box::new(fails)));
+  }
+
+  pub(super) fn argv_read_fails(pid: u32) -> bool {
+    ARGV_READ_FAILS.with(|cell| cell.borrow_mut().as_mut().is_some_and(|fails| fails(pid)))
+  }
+}
+
 /// Whether the system tells this process not even its own start: a sandbox denies the process info
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 fn process_info_denied() -> bool {
@@ -708,16 +728,41 @@ mod platform {
   use std::path::PathBuf;
 
   pub(super) fn processes() -> Option<Vec<ProcessInfo>> {
+    let deadline = std::time::Instant::now() + ARGV_WAIT;
     Some(
       process_tree()?
         .into_iter()
-        .map(|process| ProcessInfo {
-          cwd: cwd(process.pid),
-          argv: argv(process.pid),
-          ..process
+        .map(|process| {
+          let cwd = cwd(process.pid);
+          let argv = match argv(process.pid) {
+            Some(argv) => argv,
+            None if cwd.is_some() => argv_after_exec(&process, deadline),
+            None => Vec::new(),
+          };
+          ProcessInfo { cwd, argv, ..process }
         })
         .collect(),
     )
+  }
+
+  /// How long one scan waits in all for the argv of processes in their exec (`argv_after_exec`): a limit that only an
+  /// exec stalled on a machine under extreme load reaches, as one takes microseconds
+  const ARGV_WAIT: std::time::Duration = std::time::Duration::from_secs(1);
+
+  /// The argv of `process`, whose working directory this process read but not its argv: a process of the user, in its
+  /// exec. `KERN_PROCARGS2` fails (`EIO`, then `EINVAL`) from the start of an exec until the new program has its
+  /// arguments, a window that a probe of 300 execs saw in each; read in it, a declared server of a slot would be told by
+  /// the name of its executable, the target of its link (`sleep` for `fake-router`), and named `other`. So the argv is
+  /// read again until it reads, the process is gone or another one has its pid, or the scan's wait runs out; an empty
+  /// argv then, as before
+  fn argv_after_exec(process: &ProcessInfo, deadline: std::time::Instant) -> Vec<String> {
+    while std::time::Instant::now() < deadline && process.started.is_some() && started(process.pid) == process.started {
+      std::thread::sleep(std::time::Duration::from_millis(1));
+      if let Some(argv) = argv(process.pid) {
+        return argv;
+      }
+    }
+    Vec::new()
   }
 
   /// Every process with its parent, group, name and start, one `proc_pidinfo` each, without the working directories and
@@ -989,22 +1034,25 @@ mod platform {
   }
 
   /// The arguments of `pid` from `sysctl(KERN_PROCARGS2)`: `argc`, the executable path, padding, then `argc` strings,
-  /// each ending with a NUL (the environment follows, never read)
-  fn argv(pid: u32) -> Vec<String> {
-    let Ok(pid) = c_int::try_from(pid) else { return Vec::new() };
-    let mut mib = [libc::CTL_KERN, libc::KERN_PROCARGS2, pid];
+  /// each ending with a NUL (the environment follows, never read); `None` when the call fails: a process of another
+  /// user, one gone, or one in its exec (`argv_after_exec`)
+  fn argv(pid: u32) -> Option<Vec<String>> {
+    if super::seam::argv_read_fails(pid) {
+      return None;
+    }
+    let mut mib = [libc::CTL_KERN, libc::KERN_PROCARGS2, c_int::try_from(pid).ok()?];
     let mut size: libc::size_t = 0;
     // SAFETY: a null buffer asks for the size, which the call writes to `size`
     if unsafe { libc::sysctl(mib.as_mut_ptr(), 3, std::ptr::null_mut(), &raw mut size, std::ptr::null_mut(), 0) } != 0 {
-      return Vec::new();
+      return None;
     }
     let mut buffer = vec![0u8; size];
     // SAFETY: the buffer holds `size` bytes, which the call writes at most, then the size it wrote
     if unsafe { libc::sysctl(mib.as_mut_ptr(), 3, buffer.as_mut_ptr().cast(), &raw mut size, std::ptr::null_mut(), 0) } != 0 {
-      return Vec::new();
+      return None;
     }
     buffer.truncate(size);
-    parse_procargs(&buffer)
+    Some(parse_procargs(&buffer))
   }
 
   /// The arguments in a `KERN_PROCARGS2` buffer: a native `int` argc, the executable path and its NUL padding, then

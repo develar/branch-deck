@@ -3552,9 +3552,14 @@ The process scan (`crates/sync-utils/src/process_scan.rs`) reads the working dir
 the user: on macOS through libproc (`proc_listallpids`, `proc_pidinfo` with `PROC_PIDVNODEPATHINFO`) and
 `sysctl(KERN_PROCARGS2)`, on Linux from `/proc/<pid>/cwd` and `/proc/<pid>/cmdline`, with the process group
 (`pbi_pgid`, field 5 of `/proc/<pid>/stat`). It leaves out the session of `brd` (above), and compares canonical paths by
-components. Windows has no scan: the outputs say `processes_checked: false`, and a lease never waits for it (reading
-the working directory of another process there needs its memory, through its PEB: fragile unsafe code for a pool that
-runs on macOS and Linux). It does tell the start of a process by its pid (`OpenProcess`, `GetProcessTimes`; one that
+components. On macOS `KERN_PROCARGS2` fails (`EIO`, then `EINVAL`) from the start of an exec until the new program has
+its arguments, a window a probe of 300 execs saw in each and load makes long; read in it, a declared server of a slot
+was told by the name of its executable, the target of its link, and named `other` (#307). So an argv that does not
+read, of a process whose working directory did (one of the user), is read again each millisecond until it reads, the
+process is gone or another one has its pid, or 1 s of the scan in all runs out (`argv_after_exec`); a process of
+another user, whose argv never reads, costs no wait. Windows has no scan: the outputs say `processes_checked: false`,
+and a lease never waits for it (reading the working directory of another process there needs its memory, through its
+PEB: fragile unsafe code for a pool that runs on macOS and Linux). It does tell the start of a process by its pid (`OpenProcess`, `GetProcessTimes`; one that
 exited while a handle keeps its pid has an exit code), so a lease, a trash directory or a lock record of a gone
 process is told apart there too. And it tells the ancestors of `brd`, from one snapshot of the process list
 (`CreateToolhelp32Snapshot`: the pid, the parent and the exe of each, no memory of another process), so a get records

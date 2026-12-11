@@ -556,3 +556,57 @@ fn a_process_leads_its_session_only_when_it_started_it() {
   assert_eq!(facts(&|process| process.pid == shell), Some((true, true)), "the shell of a tab");
   assert_eq!(facts(&|process| process.parent == shell && process.name == "sleep"), Some((true, false)), "its command");
 }
+
+/// Makes the argv reads of `pid` by the scans of this thread fail while `fails` says so for their number (from 1);
+/// counts them
+#[cfg(target_os = "macos")]
+fn fail_argv_reads_of(pid: u32, mut fails: impl FnMut(usize) -> bool + 'static) -> std::rc::Rc<std::cell::Cell<usize>> {
+  let reads = std::rc::Rc::new(std::cell::Cell::new(0));
+  let counted = std::rc::Rc::clone(&reads);
+  crate::process_scan::seam::fail_argv_reads(move |read| {
+    if read != pid {
+      return false;
+    }
+    counted.set(counted.get() + 1);
+    fails(counted.get())
+  });
+  reads
+}
+
+/// A process of the user whose argv does not read, as one in its exec (`KERN_PROCARGS2` fails until the new program has
+/// its arguments), is read again until it reads: the scan has its argv, and a declared server of a slot is told by it
+#[cfg(target_os = "macos")]
+#[test]
+fn a_process_whose_argv_does_not_read_in_its_exec_is_read_again() {
+  use std::os::unix::process::CommandExt;
+  let dir = tempfile::tempdir().unwrap();
+  let mut child = std::process::Command::new("sleep").arg("30").current_dir(dir.path()).process_group(0).spawn().unwrap();
+  let reads = fail_argv_reads_of(child.id(), |read| read <= 3);
+  let scan = ProcessScan::scan();
+  child.kill().unwrap();
+  child.wait().unwrap();
+  let argv: Vec<Vec<String>> = scan.inside(dir.path()).iter().map(|process| process.argv.clone()).collect();
+  assert_eq!(argv, [vec!["sleep".to_string(), "30".to_string()]]);
+  assert_eq!(reads.get(), 4, "three failed reads, then the one that read");
+}
+
+/// A process that is gone while its argv does not read is read no more: the scan lists it without an argv
+#[cfg(target_os = "macos")]
+#[test]
+fn a_process_gone_while_its_argv_does_not_read_is_read_no_more() {
+  let dir = tempfile::tempdir().unwrap();
+  let child = std::process::Command::new("sleep").arg("30").current_dir(dir.path()).spawn().unwrap();
+  let pid = child.id();
+  let child = std::cell::RefCell::new(Some(child));
+  let reads = fail_argv_reads_of(pid, move |_| {
+    if let Some(mut child) = child.borrow_mut().take() {
+      child.kill().unwrap();
+      child.wait().unwrap();
+    }
+    true
+  });
+  let scan = ProcessScan::scan();
+  let listed: Vec<&Vec<String>> = scan.processes().iter().filter(|process| process.pid == pid).map(|process| &process.argv).collect();
+  assert_eq!(listed, [&Vec::<String>::new()]);
+  assert_eq!(reads.get(), 1);
+}
