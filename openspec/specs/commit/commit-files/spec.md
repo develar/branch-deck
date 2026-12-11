@@ -1480,10 +1480,10 @@ the data model as a special name, in another colour.
 - **THEN** the fields of the f-string are coloured apart from its text, the escapes follow the prefix of the string, and the docstring is a doc comment
   [@test] psi-syntax:crates/code-symbols/src/python/highlight_test.rs (`the_fields_of_an_f_string_are_coloured_apart_from_its_text`, `escapes_follow_the_prefix_of_the_string`, `a_docstring_is_a_doc_comment`, `comments_numbers_and_strings_are_the_lexer_s`)
 
-#### Scenario: A change of a Python file proves nothing
-- **WHEN** a review changes a Python file
-- **THEN** its change is counted to read and cannot be proven, as a file of no grammar: the highlighting of Python has no tokens to prove a run by
-  [@test] crates/review-plan/src/reading_test.rs (`a_change_of_a_python_file_cannot_be_proven_by_its_highlighting`)
+#### Scenario: A change of a Python file is read by its grammar
+- **WHEN** a review changes a call in a Python file
+- **THEN** its change is counted to read, and the file is proven: Python has the tokens of ruff's tree
+  [@test] crates/review-plan/src/reading_test.rs (`a_change_of_a_python_file_is_read_by_its_grammar`)
 
 ### Requirement: Files section: A diff shows the blocks of the engine with 4 lines of context
 

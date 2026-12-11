@@ -1636,8 +1636,8 @@ pub(crate) const fn policy_id(policy: WhitespacePolicy) -> u8 {
 /// holds beside the blobs, in memory and in the store. The one function of every reader of a diff (the views, and the
 /// scans of `blocks_of`, which find the entry a view made only under the same key). The grammar of each side, not its
 /// language: the scopes and the marks of the same bytes differ as a `.ts` and a `.tsx`, a `.kt` and a `.kts`, a
-/// `BUILD` and a `.bzl` file; a grammar with tokens (`pair_grammar` of the side alone), so a Python side, whose grammar
-/// is highlighted only, keys as a file of none. And of a side without a grammar whether its indentation has a meaning
+/// `BUILD` and a `.bzl` file; a grammar with tokens (`pair_grammar` of the side alone), so a side of a grammar this
+/// build leaves out keys as a file of none. And of a side without a grammar whether its indentation has a meaning
 /// (`code_tokens::indentation_matters`, which a grammar decides for its files): the moves of the same lines
 /// differ as a `.py` and a `.txt` file
 pub(crate) fn diff_options(policy: WhitespacePolicy, old_path: Option<&str>, path: &str) -> DiffOptions {

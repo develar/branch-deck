@@ -105,7 +105,7 @@ pub fn range_reading(read: &Collected) -> RangeReading {
 }
 
 /// Why a text cannot be proven, if it cannot: no grammar with tokens for a file of code or resources with a change to
-/// read (`pair_grammar`: no run can be proven in it, a Python file's highlighting proves nothing; prose is read as it is), else a rename that is not local the index did not prove, waiting for
+/// read (`pair_grammar`: no run can be proven in it; prose is read as it is), else a rename that is not local the index did not prove, waiting for
 /// it first
 fn text_unproven(path: &str, role: FileRole, diff: &TextDiff, reading: &DiffReading) -> Option<Unproven> {
   if reading.stops(true) > 0 && role != FileRole::Prose && pair_grammar(path, path).is_none() {

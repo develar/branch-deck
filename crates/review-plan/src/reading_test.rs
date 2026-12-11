@@ -110,21 +110,21 @@ fn a_reading_sums_what_the_badge_of_each_file_counts_by_its_role_and_names_what_
   assert_eq!(reading.to_read(), badges(&repo, &formatted, &head), "the sum is the sum of the badges");
 }
 
-/// openspec/specs/commit/commit-files/spec.md, "A change of a Python file proves nothing": Python has a grammar the
-/// backend colours by and no tokens, so a reader of tokens takes none for it
+/// openspec/specs/commit/commit-files/spec.md, "A change of a Python file is read by its grammar": Python has the
+/// tokens of ruff's tree, so its change is counted to read and its file is proven
 #[test]
-fn a_change_of_a_python_file_cannot_be_proven_by_its_highlighting() {
+fn a_change_of_a_python_file_is_read_by_its_grammar() {
   let repo = TestRepo::new();
   let base = repo.create_commit_with_files("Initial", &[("src/run.py", "def run():\n    start()\n")]);
   let head = repo.create_commit_with_files("Stop", &[("src/run.py", "def run():\n    stop()\n")]);
   assert_eq!(
-    plan_of_range(&repo, &base, &head).reading.unproven,
-    [UnprovenFile {
-      path: "src/run.py".to_string(),
-      // no summary of `code_symbols::language` reads Python
-      role: FileRole::Resources,
-      why: Unproven::NoGrammar,
-    }],
+    plan_of_range(&repo, &base, &head).reading,
+    RangeReading {
+      // no summary of `code_symbols::language` reads Python, so its role is the one of resources
+      roles: vec![role(FileRole::Resources, 1, 1, 1, 1)],
+      unproven: vec![],
+      proofs: vec![],
+    },
   );
 }
 

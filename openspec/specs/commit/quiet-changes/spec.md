@@ -107,7 +107,7 @@ and tints, and the row at the top of the view stays where it is
 
 ## Non-goals
 
-- A run in a file of no grammar (Python, Go, YAML, Markdown): its block of whitespace stays the pale stop it is. It
+- A run in a file of no grammar (Go, YAML, Markdown): its block of whitespace stays the pale stop it is. It
   has its moves.
 - A move that the comparison shows as one block: lines that cross no line that stays.
 - A name another file declares that the file does not rename at every place alike (a use added or deleted beside
@@ -1244,7 +1244,7 @@ of a diff are compared for (20,000 lines, 1 MiB) MUST have none, and every block
 without a grammar keeps its pale block of whitespace.
 
 #### Scenario: No grammar, two grammars
-- **WHEN** a text file, a Python file and a Go file change in their whitespace alone
+- **WHEN** a text file and a Go file change in their whitespace alone
 - **THEN** they have no run, and the block stays a stop, pale under the policy that calls it equal
 - **AND** a rename from `.kt` to `.kts`, from `.ts` to `.tsx`, from `.txt` to `.kt` and back is no pair of one grammar
   [@test] psi-syntax:crates/code-symbols/src/marks_bindings_test.rs (`a_file_without_a_grammar_and_a_pair_of_two_grammars_have_no_runs`)

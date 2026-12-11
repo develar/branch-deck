@@ -8,7 +8,7 @@
 //!   The rule the diffs mark a block of formatting by. `whitespace_only` asks it only of lines that are the same
 //!   without their blanks (`code_tokens::same_without_blanks`), which lines equal by tokens always are.
 //! - **A file of no grammar** keeps the rule of characters: the same text without its whitespace, never where the
-//!   indentation has a meaning (`code_tokens::indentation_matters`: Python, YAML, a Makefile).
+//!   indentation has a meaning (`code_tokens::indentation_matters`: YAML, a Makefile).
 //! - **A file of a grammar without tokens** (nested too deeply, a script read only after a recovery) and a file whose
 //!   two sides are not both of a grammar (a rename from `.txt` to `.kt`) have no whitespace change: nothing proves one.
 //! - **The lines** are those of the diffs (`line_diff::text_lines::TextLines`): a line ends at `\n`, `\r\n` or a lone `\r`, as the engine
@@ -92,7 +92,7 @@ impl<'t> TextTokens<'t> {
   }
 
   /// The sides of a change from `old_blob` at `old_path` to `new_blob` at `new_path`, each read by its grammar with tokens
-  /// (`pair_grammar` of the side alone: a Python file is compared by its characters)
+  /// (`pair_grammar` of the side alone: a side of no grammar is compared by its characters)
   pub(crate) fn sides<'a>(&'a self, old_path: &str, old_blob: Option<&'a str>, new_path: &str, new_blob: Option<&'a str>) -> Sides<'a, 't> {
     match (pair_grammar(old_path, old_path), pair_grammar(new_path, new_path)) {
       (None, None) => Sides::Characters,
