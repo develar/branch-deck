@@ -18,7 +18,7 @@ rustix = { version = "1.1.6", default-features = false, features = ["std", "proc
 
 [target.'cfg(windows)'.dependencies]
 # the job object that a kill of git ends, with the git that the launcher of Git for Windows starts (`process_tree.rs`)
-windows-sys = { version = "0.61.2", features = ["Win32_Security", "Win32_System_JobObjects", "Win32_System_Threading"] }
+windows-sys = { version = "0.101.0", features = ["Win32_Security", "Win32_System_JobObjects", "Win32_System_Threading"] }
 
 [dev-dependencies]
 tempfile.workspace = true
