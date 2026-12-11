@@ -907,11 +907,11 @@ fn needs_branch(branch: &str, root: &str, declared_in: &str) -> LandingRefusal {
   }
 }
 
-/// While the needs of tips that moved on the same baseline are computed, the answer of the tips before stands for each
+/// While the needs of tips that moved, or of a baseline a fetch moved, are computed, the answer before stands for each
 /// branch it still answers (the part `Stale`): one built on the same branches whose refusals name only branches of the
 /// table, its own tip moved or not; a new branch, one built on others now, one whose need names a branch the sync
 /// removed or one the fetched baseline has whole wait (`unknown`), as they do for the first answer. The answer of the new
-/// tips is fresh. A move of the baseline, or a commit a merged Safe Push landed, keeps nothing
+/// tips is fresh. A commit a merged Safe Push landed keeps nothing
 #[test]
 fn the_needs_of_tips_that_moved_stand_for_the_branches_they_still_answer_until_the_new_ones_come() {
   let on = |commit: &str, branches: &[crate::patronus_view::patronus_view_test::BranchSpec<'_>]| {
@@ -987,15 +987,26 @@ fn the_needs_of_tips_that_moved_stand_for_the_branches_they_still_answer_until_t
   assert_eq!(fact.part().view.branches["lane"].landing_needs, LandingNeeds::Known { refusals: Vec::new() });
   assert_eq!(fact.part().view.branches["fresh"].landing_needs, LandingNeeds::Known { refusals: Vec::new() });
 
-  // a move of the baseline (Update Project, a fetch) keeps nothing: every step waits as for the first answer
+  // a move of the baseline (Update Project, a fetch) keeps the answer of each branch it still answers, as a move of tips
+  // does (a need of a branch the fetched baseline has whole waits, as `tail` above); the answer of the new baseline is
+  // fresh
   let moved = on("base-2", &[("ui", Some("lane"), &[("u1", "vu1")]), ("lane", None, &[("n3", "vn3")])]);
-  assert!(fact.publish(&moved, None, &memo).is_some());
-  assert_eq!(fact.part().landing_needs, FactState::Loading);
-  assert_eq!(fact.part().view.branches.get("lane").map(|facts| &facts.landing_needs), None);
+  let (third, _) = fact.publish(&moved, None, &memo).expect("the needs of the moved baseline are computed");
+  assert_eq!(fact.part().landing_needs, FactState::Stale { reason: None });
+  for name in ["lane", "ui"] {
+    assert_eq!(
+      fact.part().view.branches[name].landing_needs,
+      LandingNeeds::Known { refusals: Vec::new() },
+      "{name} keeps the answer before"
+    );
+  }
+  assert_eq!(fact.needs_answer(third, Ok(Needs::new())), None);
+  let _ = fact.publish(&moved, None, &memo);
+  assert_eq!(fact.part().landing_needs, FactState::Fresh);
 }
 
-/// The answer before stands for no table of another baseline commit, nor of other landed commits (a merged Safe Push),
-/// nor for a table whose baseline commit nobody knows (one rebuilt from a frame, a grouping without a sync); the answer a
+/// The answer before stands for no table of other landed commits (a merged Safe Push), nor for a table whose baseline
+/// commit nobody knows (one rebuilt from a frame, a grouping without a sync); the answer a
 /// frame kept stands with the basis it kept (the first sync after a warm start that moved a tip keeps the steps), and
 /// one of a frame that kept none stands for nothing
 #[test]

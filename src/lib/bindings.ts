@@ -6620,9 +6620,9 @@ export type PatronusPart = {
 	/**
 	 *  How the landing needs of `view` stand: `Loading` while they are computed for the table and what the view names
 	 *  landed (the needs of a branch are `unknown` meanwhile), `Fresh` once they are, `Unavailable` when the computation
-	 *  failed for them; `Stale` while the needs of tips that moved on the same baseline are computed, the answer of the
-	 *  tips before standing for each branch it still answers (the others `unknown`): the steps keep it, a start waits for
-	 *  the fresh needs
+	 *  failed for them; `Stale` while the needs of tips that moved or of a moved baseline are computed, the answer before
+	 *  standing for each branch it still answers (the others `unknown`): the steps keep it, a start waits for the fresh
+	 *  needs
 	 */
 	landingNeeds: FactState,
 	view: PatronusView,

@@ -497,7 +497,7 @@ branch while they say the same: in turns without the kept answers and with them 
 each), `oneBranchSyncStatuses` 131, 1, 131, 1 in Chromium and in WebKit alike, the rows 1 in all.
 
 Since #237 (2026-11-17) the patches of the needs went too: while the session computes the landing needs of tips a sync
-moved on the same baseline, each branch keeps the answer of the tips before
+moved, or of a moved baseline, each branch keeps the answer before
 ([Next Step](../../openspec/specs/branch/next-step/spec.md#requirement-facts-without-an-answer-the-needs-of-tips-that-moved-stand-until-the-new-ones-come)),
 so a step whose needs stay gets no patch, and a start waits for the fresh needs in its decision, not in the step. The
 sync of one more commit on one branch renders the step of that branch alone (`oneBranchSyncSteps` of `perf:table`,

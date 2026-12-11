@@ -42,7 +42,7 @@
 //! a newer one is. The landing needs of the table (`trial_check::landing_gate::landing_needs_of`, which the host
 //! computes) are a fact of their inputs (`landing_inputs`: the baseline, the tips and what the view names landed): one
 //! computation at a time, the newest wanted inputs next, nothing again while they stay; the part names them for the
-//! branches once they are of its inputs, and while the needs of tips that moved on the same baseline are computed, the
+//! branches once they are of its inputs, and while the needs of tips that moved or of a moved baseline are computed, the
 //! answer before for each branch it still answers (`NeedsBasis`, the part's needs `Stale`).
 //!
 //! GitHub and the merge profiles: the pull requests (`pull_request_facts::PullRequestsFact`, the part
@@ -1606,7 +1606,7 @@ impl PatronusFact {
 /// computation at a time (a trial session of every branch), the newest wanted inputs next; while the inputs stay, nothing
 /// is computed again, a failure included (a failed computation is `Unavailable` for its inputs, never an empty list).
 /// While the needs of new inputs are computed, the answer of the last ones stands for the branches it still answers
-/// (`NeedsOf::Stale`): the same baseline and the same landed commits, of tips alone that moved
+/// (`NeedsOf::Stale`): the same landed commits, of tips that moved or a baseline a fetch moved
 #[derive(Debug, Default)]
 struct LandingNeedsFact {
   known: Option<KnownNeeds>,
@@ -1631,7 +1631,7 @@ struct KnownNeeds {
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct NeedsBasis {
   /// The commit of the baseline the table was built on (`BranchTable::baseline_commit`); empty: none known, so the needs
-  /// stand for no other table
+  /// stand for no other table (one rebuilt from a frame, a grouping without a sync)
   baseline: String,
   /// The commits merged Safe Pushes landed, as one hash (`landed_inputs`)
   landed: u64,
@@ -1650,11 +1650,13 @@ impl NeedsBasis {
     }
   }
 
-  /// The needs computed over this basis stand for the table of `baseline` and `landed` while its own are computed: of
-  /// the same commit of the baseline (no Update Project, no fetch moved it) and the same landed commits (no Safe Push
-  /// merged meanwhile), of tips alone that moved
-  fn stands_for_inputs(&self, baseline: &str, landed: u64) -> bool {
-    !self.baseline.is_empty() && self.baseline == baseline && self.landed == landed
+  /// The needs computed over this basis stand for the table of `baseline` and `landed` while its own are computed: both
+  /// built on a known commit of the baseline, which a fetch or Update Project may have moved, and of the same landed
+  /// commits (no Safe Push merged meanwhile). A moved baseline keeps the answer: the master of a large repository moves
+  /// every few minutes, and every step waiting for each move is a table of "Checking…" most of the day; what it changes
+  /// is a branch it has whole (`stands_for`), and a start waits for the fresh needs anyway
+  const fn stands_for_inputs(&self, baseline: &str, landed: u64) -> bool {
+    !self.baseline.is_empty() && !baseline.is_empty() && self.landed == landed
   }
 
   /// The answer of `branch` in `needs`, computed over this basis, stands for it in `table` (`chains` of it) while the

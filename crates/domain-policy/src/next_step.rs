@@ -15,7 +15,7 @@
 //!   after auth" while a running robot lands an ancestor of it (the Safe Push starts beside it once the user keeps it
 //!   running).
 //! - A stale answer of the readiness keeps its step, its action waits for the new one (`stale_readiness`). The landing
-//!   needs of the tips before, which stand for a branch while those of new tips on the same baseline are computed
+//!   needs before, which stand for a branch while those of new tips or of a moved baseline are computed
 //!   (`Needs::Known` under `Stale`), keep its very step, with no mark: the start waits for the fresh needs in its
 //!   decision (`land::decide`), never in the step, so a step whose needs didn't change is never patched.
 //! - A value of the cached frame of an earlier run (`FactState::Cached`) is a value: the step and the node it decides

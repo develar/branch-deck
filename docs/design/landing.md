@@ -199,9 +199,11 @@ The contract is [Landing Routes](../../openspec/specs/branch/landing-routes/spec
   `--allow-unlanded` on the user's word ([Declared Needs](../../openspec/specs/branch/declared-needs/spec.md)). A branch built on
   the declaring one inherits the need, since one robot lands both; the fix is its unstack, so that the needed piece
   lands between them. The need is met when integration detection proves the needed branch landed into master.
-- **What a piece needs stands while the needs of new tips are computed.** After a sync that moved tips alone on the
-  same baseline the session computes their landing needs (0.2 s warm, 0.7–1.2 s cold on the monorepo); meanwhile each
-  branch keeps the needs of the tips before, so its step, its node and the counts stay and no step is patched
+- **What a piece needs stands while the needs of new tips are computed.** After a sync that moved tips, or built the
+  branches on a baseline that Update Project or `brd update` beside the app moved, the session computes their landing
+  needs (about 12 s on the monorepo with a commit that deletes a crate); meanwhile each branch keeps the needs before, so
+  its step, its node and the counts stay and no step is patched. The master of the monorepo moves every few minutes:
+  were a moved baseline to drop the answer, the table would say "Checking…" most of the day
   ([Next Step](../../openspec/specs/branch/next-step/spec.md#requirement-facts-without-an-answer-the-needs-of-tips-that-moved-stand-until-the-new-ones-come)).
   A start reads only fresh needs: every press (the slot, S, the popover, "⋯", Dry Run) waits for them, then starts or
   opens the popover with the new need; the fix of row 1′ runs only while the fresh needs still name it; Start Anyway

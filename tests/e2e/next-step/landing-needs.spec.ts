@@ -72,6 +72,16 @@ async function holdNeedsOfNewTip(page: Page, repo: TestRepositoryBuilder): Promi
   await expect(slotSafePush(page, "stills-codec")).toBeEnabled()
 }
 
+/** The needs before stand: lane-run and ui-perf-nightly still need stills-codec, no step waits, stills-codec offers its Safe Push */
+async function expectNeedsBefore(page: Page): Promise<void> {
+  for (const name of ["lane-run", "ui-perf-nightly"]) {
+    await expect(step(page, name)).toHaveAttribute("data-step", "needsBranch")
+    await expect(step(page, name)).not.toHaveAttribute("data-waits-for")
+    await expect(step(page, name).getByTestId("next-step")).toHaveText("Needs stills-codec")
+  }
+  await expect(slotSafePush(page, "stills-codec")).toHaveText("Safe Push")
+}
+
 /**
  * Start Anyway of lane-run past Stills from its popover goes out once newer needs are in: a commit of lane-run uses the
  * Encoder of a new branch. The refusal it didn't show refuses it, the one it showed stays lifted: the toast asks again
@@ -151,12 +161,7 @@ test.describe("Landing needs", () => {
     // a commit of stills-codec: the needs of the tips before stand, no step waits or changes, the page marks the needs
     // stale (no word says it)
     await holdNeedsOfNewTip(page, repo)
-    for (const name of ["lane-run", "ui-perf-nightly"]) {
-      await expect(step(page, name)).toHaveAttribute("data-step", "needsBranch")
-      await expect(step(page, name)).not.toHaveAttribute("data-waits-for")
-      await expect(step(page, name).getByTestId("next-step")).toHaveText("Needs stills-codec")
-    }
-    await expect(slotSafePush(page, "stills-codec")).toHaveText("Safe Push")
+    await expectNeedsBefore(page)
     // the header counts the moves of that answer, which it says is checked again
     const indicator = page.getByTestId("landing-indicator")
     await expect(indicator).toHaveAttribute("aria-busy", "true")
@@ -180,6 +185,29 @@ test.describe("Landing needs", () => {
     expect(executes).toHaveLength(1)
     await expect(page.getByTestId("sync-button")).not.toHaveAttribute("data-landing-needs")
     await expect(indicator).not.toHaveAttribute("aria-busy")
+  })
+
+  test("should keep what a branch needs while the needs of a baseline that an update beside the app moved are computed, and take the fresh ones", async ({
+    page,
+    setupRepo,
+    syncAndWaitForBranches,
+  }) => {
+    const repo = await setupNeeds(page, setupRepo, syncAndWaitForBranches)
+    // someone else pushed into master, and `brd update` beside the app built the checked out branch on it
+    await repo.holdRemoteAnswers({ hold: ["landingNeeds"] })
+    await repo.commitOnRemote("master", { subject: "Fix the build", author: "Ann <ann@example.com>", timestamp: 1704200000, files: { "build.txt": "fixed\n" } })
+    await repo.fetchInTerminal()
+    await repo.updateOutsideTheApp()
+    await runAndWaitForSync(page, () => page.getByTestId("sync-button").click())
+    await repo.arrival("landingNeeds")
+    // the needs of the baseline before stand: no row checks again, none changes
+    await expect(page.getByTestId("sync-button")).toHaveAttribute("data-landing-needs", "stale")
+    await expectNeedsBefore(page)
+    await expect(slotSafePush(page, "stills-codec")).toBeEnabled()
+    // the needs of the new baseline: still Stills of stills-codec, now fresh
+    await repo.holdRemoteAnswers({ release: ["landingNeeds"] })
+    await expect(page.getByTestId("sync-button")).not.toHaveAttribute("data-landing-needs")
+    await expect(step(page, "lane-run").getByTestId("next-step")).toHaveText("Needs stills-codec")
   })
 
   test("should open the Safe Push popover instead of the fix pressed while the needs of a new tip are computed, once the fresh needs no longer ask for it", async ({
