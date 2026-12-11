@@ -355,6 +355,13 @@ pub enum ErrorCode {
   /// by another session than the one that holds the slot now (a resumed session of the old holder): this worktree is
   /// not the caller's; get a lease of its own. Nothing was changed
   LeaseReclaimed,
+  /// `brd agents`: no agent of that name in the agents directory; `brd agents list` names them
+  UnknownAgent,
+  /// `brd agents spawn`: an agent of that name exists; `brd agents resume` gives it a prompt
+  AgentExists,
+  /// `brd agents`: a file of the agents directory was written by a newer `brd` (its `schema` is higher than this one
+  /// reads): run the brd that wrote it. Nothing was read or written
+  NewerState,
   /// No usable git executable: none found, or one older than the minimum (the message says which and how to install
   /// or upgrade Git)
   GitNotFound,
@@ -401,6 +408,7 @@ impl ErrorCode {
       | Self::NotASlot
       | Self::SlotInPool
       | Self::NotParked
+      | Self::UnknownAgent
       | Self::NoIdentity
       | Self::SigningFailed => 2,
       Self::HeadMoved
@@ -496,6 +504,8 @@ impl ErrorCode {
       | Self::OtherVolume
       | Self::LowDiskSpace
       | Self::LeaseReclaimed
+      | Self::AgentExists
+      | Self::NewerState
       | Self::Canceled => 4,
       Self::GitNotFound | Self::GitError | Self::NetworkError | Self::PatronusError | Self::Internal => 5,
     }

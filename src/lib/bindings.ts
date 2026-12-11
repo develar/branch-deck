@@ -3309,6 +3309,15 @@ export type ErrorCode =
  *  not the caller's; get a lease of its own. Nothing was changed
  */
 "lease_reclaimed" | 
+/**  `brd agents`: no agent of that name in the agents directory; `brd agents list` names them */
+"unknown_agent" | 
+/**  `brd agents spawn`: an agent of that name exists; `brd agents resume` gives it a prompt */
+"agent_exists" | 
+/**
+ *  `brd agents`: a file of the agents directory was written by a newer `brd` (its `schema` is higher than this one
+ *  reads): run the brd that wrote it. Nothing was read or written
+ */
+"newer_state" | 
 /**
  *  No usable git executable: none found, or one older than the minimum (the message says which and how to install
  *  or upgrade Git)

@@ -646,11 +646,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "bd-agents"
+version = "0.1.0"
+dependencies = [
+ "bd-core",
+ "clap",
+ "domain-types",
+ "libc",
+ "pretty_assertions",
+ "schemars 1.2.3",
+ "serde",
+ "serde_json",
+ "sync-utils",
+ "tempfile",
+ "test-log",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
 name = "bd-cli"
 version = "0.1.0"
 dependencies = [
  "anyhow",
  "app-settings",
+ "bd-agents",
  "bd-core",
  "bd-lease",
  "bd-remote",

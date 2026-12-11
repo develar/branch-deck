@@ -29,6 +29,8 @@ lease-pool = { path = "../lease-pool", features = ["schemars"] }
 bd-remote = { path = "../bd-remote" }
 bd-rewrite = { path = "../bd-rewrite" }
 bd-update = { path = "../bd-update" }
+# `brd agents`: the headless agents of a lead and their supervisor
+bd-agents = { path = "../bd-agents" }
 # `brd mcp`: the host of app-api for an IDE with Air
 ide-host = { path = "../ide-host" }
 commit-clustering = { path = "../commit-clustering" }

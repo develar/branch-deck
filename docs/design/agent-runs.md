@@ -1,0 +1,121 @@
+# Agent Runs: Headless Claude Code Agents under a Supervisor of brd
+
+**Status:** Implemented
+**Updated:** 2026-12-11
+**Tags:** [brd, agents, claude, supervisor]
+
+## Problem
+
+A lead session runs many headless Claude Code workers on one host, each `claude -p` of a fixed session in its own
+checkout, resumed with a new prompt after each run. Until `brd agents` it drove them with shell scripts in tmux
+windows: a launcher per run, a queued resume as a window that slept in a loop until the worker's log said `end`, a
+waiter that grepped every log every 30 s, and ssh pipelines over the transcripts for the status.
+
+Each part failed. bash reads a script by byte offset, so a launcher edited while workers ran it made them run a fragment
+after `claude` returned (`sions: command not found`, once nearly a rotation of a session without its handoff). The ends
+were found 30 s late, and every queued prompt was a process. tmux was the only supervisor: a lost ssh link or a closed
+window ended or orphaned a worker. The context of a session grew without bound (920k tokens), and the rotation that
+kept it small was more script.
+
+## Solution Overview
+
+`brd agents` ([its spec](../../openspec/specs/cli/agents/spec.md)) keeps each agent as a directory of records, and runs
+it by a supervisor that is `brd` itself: `brd agents supervise NAME`, started detached in a session of its own by the
+command that queued a prompt. The supervisor runs the queue of one agent, one `claude -p` at a time, and writes the
+record of each run as it starts and as it ends. Nothing sleeps for a queued prompt: the supervisor takes it as it ends
+the run before. A binary has no byte offset to lose, and between two runs the supervisor hands over to the binary that
+is installed then.
+
+There is no daemon. A supervisor lives only while its agent has work, and the files are the whole state: any `brd`
+reads them, a waiter watches them, and a supervisor that died leaves a run that the next one adopts or closes.
+
+## Design
+
+### The files
+
+```
+<agents dir>/                  --agents-dir, BRD_AGENTS_DIR, else ~/.branch-deck/agents
+  ends.jsonl                   one line per ended run, {"name","run","ended_at"}, appended after its record
+  cursors/<cursor>.json        what the waiter of <cursor> was told
+  <name>/
+    agent.json                 the checkout, effort, model, claude, env, rotate_at, program, generations
+    agent.lock                 the lock of a change of agent.json and of the queue
+    supervisor.lock            the flock the live supervisor holds for its whole life
+    queue/<seq>.json           a queued prompt, its text copied at the resume
+    runs/<n>.json              the record of run n: written as it starts, replaced at its end
+    runs/<n>.prompt.md         the text that run n gave claude
+    gen<g>.jsonl               the stream-json transcript of generation g (an imported one stays where it was)
+    gen<g>.handoff.md          the handoff generation g wrote
+    supervisor.log             the start, end and rotation lines, and the stderr of claude
+```
+
+Each JSON file carries `"schema": 1` and keeps the fields it does not know (`#[serde(flatten)] other`): a `brd` of
+another version reads what this one wrote, and its rewrite keeps what a newer one added. A change that an older `brd`
+would misread (a new kind of run, a new rotation) raises the schema, and a `brd` refuses a file of a higher schema than
+its own with an error naming the file (`records::read_json`; `newer_state`, exit 4, of every command): the supervisor stops and the commands fail loudly, rather
+than read half of it. A file is replaced whole by a rename, so a reader sees one whole record.
+
+### The supervisor
+
+```mermaid
+sequenceDiagram
+    participant L as brd agents spawn / resume
+    participant S as brd agents supervise
+    participant C as claude -p
+    L->>L: queue/<seq>.json (under agent.lock)
+    L->>S: start (setsid, stdin and stdout null, stderr the log)
+    S->>S: flock supervisor.lock (held: exit 0)
+    S->>S: runs/<n>.json without end, the entry out of the queue
+    S->>C: spawn in the checkout, stdout appended to gen<g>.jsonl
+    C-->>S: exit
+    S->>S: runs/<n>.json with its end, then a line of ends.jsonl
+    S->>S: more queued: start a fresh supervisor of agent.program and exit
+```
+
+- **One per agent** by a non-blocking flock of `supervisor.lock`; a second one exits at once. Every command that
+  queues starts one, so no command asks whether one runs. With an empty queue the supervisor releases the lock and
+  looks once more: a resume that queued after its look started a supervisor that found the lock held, and either that
+  one or this look takes the prompt.
+- **A session of its own** (`setsid` before the exec): no hangup of the terminal or of the ssh link of the caller
+  reaches the supervisor or its claude, and claude has no controlling terminal. It stays in the cgroup of the caller:
+  where logind kills the processes of a closed session (`KillUserProcesses=yes`, not the default of most
+  distributions), the supervisors of an ssh session die with it; there `systemd-run --user --scope brd agents …` is
+  the form that survives.
+- **The hand-over**: after a run with more queued, the supervisor starts `agent.program` (the binary of the last spawn
+  or resume, by the path it was started from) and exits, so a `brd` installed while a run went on supervises the next
+  one. The running run ends under the old binary, which writes a record the new one reads.
+- **The environment of a run** is the supervisor's, with `PATH` of the spawn and each `--env`, without the variables of
+  a Claude Code session (`CLAUDECODE`): a lead that is itself a session of Claude Code starts its agents through it.
+- **A crash**: a supervisor that starts finds the runs without their end. A claude that lives (its pid with its start
+  time, `process_scan::process_started`) is waited for, by a look every 2 s since it is no child of this process; then
+  the run ends with the facts of the transcript. A claude that is gone ends the run as `lost`.
+
+### The run of claude
+
+`claude -p (--session-id <sid> --name <name> | --resume <sid>) [--model M] --effort E --dangerously-skip-permissions
+--output-format stream-json --verbose <prompt>`, as the scripts ran it, in the checkout, its stdin null. A session
+starts with `--session-id` until its transcript holds the `system/init` record of that id (`Generation::session_started`),
+so a first run that failed before claude made the session starts it again. The prompt is one argument, so a prompt is
+at most 128 KiB on Linux (`MAX_ARG_STRLEN`), as it was for the scripts.
+
+### The transcript
+
+A run's records are those after the length the transcript had as it started (`transcript_from`). Its end takes the
+last `result` record (`result`, `is_error`, `total_cost_usd`, the cost of the session so far) and the context of the
+last assistant turn of the main thread (input, cache read and cache creation tokens; a turn with a `parent_tool_use_id`
+is a subagent's). The facts of a session now come from the end of the file read backwards in chunks of 1 MiB, so a
+transcript of hundreds of megabytes costs a read of its tail.
+
+### Key Decisions
+
+1. **The supervisor is brd, per agent, without a daemon.** A daemon for all agents would be one more process to keep
+   alive and upgrade; a supervisor per agent lives only while it has work, and the flock makes it single.
+2. **Records, not log lines.** The scripts' state was the last `=== ` line of a log; the records hold the end, the
+   result and the facts, which `brd agents result` and the waiters read without parsing a log or a transcript.
+3. **The text of a prompt is copied at the resume.** A queued prompt runs what the file said when it was queued; an edit
+   of the file after it changes no queued run.
+
+## References
+
+- [Agent CLI](../contributing/agent-cli.md#brd-agents)
+- `crates/bd-agents/` (`supervisor.rs`, `records.rs`, `transcript.rs`, `agents_command.rs`)

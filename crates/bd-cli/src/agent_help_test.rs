@@ -299,6 +299,7 @@ const fn documented_in(code: ErrorCode) -> &'static [&'static str] {
     ErrorCode::ReviewNotApproved => &["close-review"],
     ErrorCode::NoShownReview => &["close-review", "request-review"],
     ErrorCode::UnlandedNeed => &["need"],
+    ErrorCode::UnknownAgent | ErrorCode::AgentExists | ErrorCode::NewerState => &["agents"],
   }
 }
 
@@ -801,7 +802,8 @@ fn the_help_of_brd_push_says_it_pushes_the_virtual_branches_never_into_master() 
 #[test]
 fn the_agent_help_is_a_short_core_with_every_guard() {
   assert!(
-    AGENT_HELP.len() <= 10_240,
+    // 10 KiB, and the pointer to `brd agents --help`
+    AGENT_HELP.len() <= 10_300,
     "`brd help agent` has {} bytes: move the fields of an output into the `after_long_help` of its command",
     AGENT_HELP.len()
   );
