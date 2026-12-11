@@ -1,3 +1,4 @@
+use crate::agents_command::AgentsAnswer;
 use crate::records::{AgentFile, RECORD_SCHEMA, RunKind, RunRecord, enqueue, queue, read_agent, read_json, runs, write_json};
 use crate::supervisor::supervise;
 use crate::test_support::{Fixture, prompt};
@@ -42,6 +43,7 @@ fn unended_record(fixture: &Fixture, name: &str, pid: Option<u32>) -> RunRecord 
     pid,
     pid_started: pid.and_then(sync_utils::process_scan::process_started),
     supervisor_pid: None,
+    supervisor_started: None,
     transcript_from: length(&agent.current().transcript),
     adopted_log: None,
     rotation: None,
@@ -106,7 +108,93 @@ fn the_run_of_a_dead_supervisor_whose_claude_is_gone_ends_as_lost() {
   assert_eq!((lost.lost, lost.exit_code, lost.result.as_deref()), (true, None, None));
   assert_eq!(records[2].end.as_ref().unwrap().exit_code, Some(0), "the queue went on");
   let log = std::fs::read_to_string(dir.log()).unwrap();
-  assert!(log.contains("lost w1 run=2"), "{log}");
+  assert!(
+    log.contains("close w1 run=2: its supervisor and its claude are gone") && log.contains("end w1 run=2 exit=lost"),
+    "{log}"
+  );
+}
+
+#[test_log::test]
+fn a_lost_run_ends_at_the_last_write_of_its_transcript_and_one_with_a_result_is_not_lost() {
+  let fixture = Fixture::new();
+  fixture.spawn("w1", "brief");
+  let dir = fixture.agents.agent("w1");
+  let agent = read_agent(&dir).unwrap().unwrap();
+  let written = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000);
+  std::fs::File::options()
+    .append(true)
+    .open(&agent.current().transcript)
+    .unwrap()
+    .set_modified(written)
+    .unwrap();
+  write_json(&dir.run_file(2), &unended_record(&fixture, "w1", None)).unwrap();
+  supervise(&fixture.agents, "w1", &fixture.context.launch).unwrap();
+  let lost = runs(&dir).unwrap()[1].end.clone().unwrap();
+  assert_eq!((lost.lost, lost.ended_at), (true, 1_000_000), "not the time it was found");
+
+  // a run whose claude printed its result before it went with its supervisor
+  let mut record = unended_record(&fixture, "w1", None);
+  record.run = 3;
+  record.transcript_from = 0;
+  write_json(&dir.run_file(3), &record).unwrap();
+  supervise(&fixture.agents, "w1", &fixture.context.launch).unwrap();
+  let ended = runs(&dir).unwrap()[2].end.clone().unwrap();
+  assert_eq!((ended.lost, ended.exit_code), (false, None));
+  let log = std::fs::read_to_string(dir.log()).unwrap();
+  assert!(
+    log.contains("end w1 run=3 exit=unknown") && !log.contains("run=3 exit=lost"),
+    "the log says what the record says: {log}"
+  );
+  assert_eq!(ended.result.as_deref(), Some("done 1: brief\nsecond line"));
+}
+
+#[test_log::test]
+fn a_reader_starts_a_supervisor_for_a_run_or_a_queue_that_none_supervises() {
+  let fixture = Fixture::new();
+  fixture.spawn("w1", "brief");
+  let dir = fixture.agents.agent("w1");
+  // the supervisor died between two runs: a prompt queued, no supervisor (the one of run 1, a thread of this test, as
+  // a process that is gone)
+  let mut first: RunRecord = read_json(&dir.run_file(1)).unwrap().unwrap();
+  first.supervisor_started = Some(1);
+  write_json(&dir.run_file(1), &first).unwrap();
+  fixture.run(&["list"]).unwrap();
+  fixture.threads.join();
+  assert_eq!(fixture.fake("w1").count(), 1, "nothing to do");
+  enqueue(&dir, prompt("stalled"), |_| {}).unwrap();
+  fixture.run(&["list"]).unwrap();
+  fixture.threads.join();
+  assert_eq!(
+    runs(&dir).unwrap()[1].end.as_ref().unwrap().result.as_deref(),
+    Some("done 2: stalled\nsecond line"),
+    "the list started a supervisor, which ran the queue"
+  );
+
+  // the supervisor of run 3 was killed and its claude is gone
+  let mut record = unended_record(&fixture, "w1", None);
+  record.run = 3;
+  record.supervisor_pid = Some(std::process::id());
+  record.supervisor_started = Some(1);
+  write_json(&dir.run_file(3), &record).unwrap();
+  fixture.run(&["result", "w1"]).unwrap();
+  fixture.threads.join();
+  assert!(runs(&dir).unwrap()[2].end.as_ref().unwrap().lost, "the result started a supervisor, which closed the run");
+
+  // and a wait, which then reports the end and not that w1 is idle
+  record.run = 4;
+  write_json(&dir.run_file(4), &record).unwrap();
+  let AgentsAnswer::Wait(waited) = fixture.run(&["wait", "w1", "--timeout", "60s"]).unwrap() else {
+    panic!()
+  };
+  fixture.threads.join();
+  assert_eq!((waited.ended.len(), waited.idle.len()), (1, 0), "{waited:?}");
+  assert_eq!((waited.ended[0].run.run, waited.ended[0].run.lost), (4, true));
+
+  // a live supervisor is left alone
+  fixture.run(&["list"]).unwrap();
+  fixture.run(&["result", "w1"]).unwrap();
+  fixture.threads.join();
+  assert_eq!(fixture.fake("w1").count(), 2);
 }
 
 #[test_log::test]

@@ -2618,6 +2618,10 @@ newer `brd` wrote (a higher `schema`) is refused with `newer_state` (exit 4), ne
   the agent (`agent_exists` when the name is taken) and queues the brief; its supervisor, `brd agents supervise <name>`
   in a session of its own, runs it as `claude -p --session-id <id> --name <name>` in the checkout, then each later run
   as `--resume <id>`, each with `--output-format stream-json --verbose` appended to `gen<g>.jsonl` of the agent.
+- `brd agents wait [<name>...] [--timeout <duration>] [--cursor <c>] [--lines <n>]` blocks until a run of them ended
+  that its cursor (`default`) was not told of, prints each such end (the agent, the run, its exit and duration, the first
+  lines of its result) and exits; at once with `idle` when none of them runs or has a prompt queued, 124 on the timeout.
+  A watch of the agents directory wakes it ([The waiters](../design/agent-runs.md#the-waiters)).
 - `brd agents result <name> [--run <n>]` prints the run (its number, generation, exit, duration) and the text of its
   result whole; `brd agents list` each agent with `running`, `queued N` or `idle` and its checkout.
 

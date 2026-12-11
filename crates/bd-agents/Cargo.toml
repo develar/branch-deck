@@ -16,6 +16,8 @@ schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
+# the events of the watch of the agents directory that wake a waiter (`sync_utils::dir_watch`)
+notify.workspace = true
 # the session id of a new generation
 uuid = { version = "1.29", features = ["v4"] }
 

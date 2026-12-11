@@ -1,7 +1,7 @@
 use crate::install::InstallOutput;
 use crate::lease_pick::LeasePickOutput;
 use crate::unattended::UnattendedOutput;
-use bd_agents::agents_command::{ListOutput as AgentsListOutput, ResultOutput as AgentsResultOutput, SpawnOutput as AgentsSpawnOutput};
+use bd_agents::agents_command::{ListOutput as AgentsListOutput, ResultOutput as AgentsResultOutput, SpawnOutput as AgentsSpawnOutput, WaitOutput as AgentsWaitOutput};
 use bd_core::error::CliError;
 use bd_core::error::ErrorOutput;
 use bd_core::output::SchemaVersion;
@@ -52,7 +52,7 @@ use std::collections::BTreeMap;
 /// those of `brd update --status` and `--abort`, `lease_get` … `lease_reclaim` those of `brd lease <command>`. `error` is
 /// what any command prints when it fails
 pub const COMMAND_OUTPUTS: &[(&str, &[&str])] = &[
-  ("agents", &["agents_spawn", "agents_result", "agents_list"]),
+  ("agents", &["agents_spawn", "agents_wait", "agents_result", "agents_list"]),
   ("check", &["check"]),
   ("commits", &["commits", "commits_brief"]),
   ("describe", &["describe"]),
@@ -190,6 +190,7 @@ pub fn every_output() -> BTreeMap<String, Schema> {
     ("agents_spawn".to_string(), schema_for!(AgentsSpawnOutput)),
     ("agents_result".to_string(), schema_for!(AgentsResultOutput)),
     ("agents_list".to_string(), schema_for!(AgentsListOutput)),
+    ("agents_wait".to_string(), schema_for!(AgentsWaitOutput)),
     ("check".to_string(), schema_for!(CheckOutput)),
     ("commits".to_string(), schema_for!(CommitsOutput)),
     ("commits_brief".to_string(), schema_for!(CommitsBrief)),

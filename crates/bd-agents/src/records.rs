@@ -197,9 +197,11 @@ pub struct RunRecord {
   pub pid: Option<u32>,
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub pid_started: Option<u64>,
-  /// The process of the supervisor that started the run
+  /// The process of the supervisor that started the run, and its start time
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub supervisor_pid: Option<u32>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub supervisor_started: Option<u64>,
   /// The length of the transcript as the run started: its records come after it
   #[serde(default)]
   pub transcript_from: u64,
@@ -224,7 +226,7 @@ pub struct RunEnd {
   pub exit_code: Option<i32>,
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub signal: Option<i32>,
-  /// The claude of a dead supervisor was gone: nobody saw how it ended
+  /// The claude of a dead supervisor was gone and the transcript holds no result of the run: nobody saw how it ended
   #[serde(default, skip_serializing_if = "std::ops::Not::not")]
   pub lost: bool,
   /// Why claude did not start
@@ -462,6 +464,24 @@ pub fn runs(dir: &AgentDir) -> std::io::Result<Vec<RunRecord>> {
   )?;
   runs.sort_by_key(|run| run.run);
   Ok(runs)
+}
+
+/// The record of the last run of `dir`: the highest number of `runs/`
+///
+/// # Errors
+/// The runs cannot be read
+pub fn last_run(dir: &AgentDir) -> std::io::Result<Option<RunRecord>> {
+  let last = entries_of(&dir.runs_dir())?
+    .into_iter()
+    .filter_map(|entry| {
+      entry
+        .file_name()
+        .to_str()
+        .and_then(|name| name.strip_suffix(".json"))
+        .and_then(|number| number.parse::<u32>().ok())
+    })
+    .max();
+  last.map_or(Ok(None), |run| read_json(&dir.run_file(run)))
 }
 
 /// Append the end of `run` of `name` to `ends.jsonl`, in one write of a whole line
