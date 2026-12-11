@@ -13,6 +13,7 @@ export function getBranchCopyMenuItems(branchName: string, isFullPath = false): 
       id: "copy-full-branch-name",
       label: "Copy Full Branch Name",
       icon: CopyIcon,
+      menuIcon: false,
       // ⌘C on the focused row
       kbds: ["mod", "c"],
       onSelect: () => void copyText(isFullPath ? branchName : getFullBranchName(branchName)),
@@ -21,6 +22,7 @@ export function getBranchCopyMenuItems(branchName: string, isFullPath = false): 
       id: "copy-branch-name",
       label: "Copy Branch Name",
       icon: CopyIcon,
+      menuIcon: false,
       onSelect: () => void copyText(isFullPath ? branchName.slice(branchName.lastIndexOf("/") + 1) : branchName),
     },
   ]
