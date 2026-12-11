@@ -18,6 +18,8 @@ fn schema_lists_every_output() {
       "agents_result",
       "agents_resume",
       "agents_spawn",
+      "agents_status",
+      "agents_stop",
       "agents_wait",
       "check",
       "close_review",

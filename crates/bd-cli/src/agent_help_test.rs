@@ -299,7 +299,7 @@ const fn documented_in(code: ErrorCode) -> &'static [&'static str] {
     ErrorCode::ReviewNotApproved => &["close-review"],
     ErrorCode::NoShownReview => &["close-review", "request-review"],
     ErrorCode::UnlandedNeed => &["need"],
-    ErrorCode::UnknownAgent | ErrorCode::AgentExists | ErrorCode::NewerState => &["agents"],
+    ErrorCode::UnknownAgent | ErrorCode::AgentExists | ErrorCode::HostRunsHeld | ErrorCode::NewerState => &["agents"],
   }
 }
 

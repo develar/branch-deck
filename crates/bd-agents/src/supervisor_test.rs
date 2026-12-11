@@ -198,6 +198,23 @@ fn a_reader_starts_a_supervisor_for_a_run_or_a_queue_that_none_supervises() {
 }
 
 #[test_log::test]
+fn a_prompt_that_a_stop_dropped_before_its_record_does_not_run() {
+  let fixture = Fixture::new();
+  fixture.spawn("w1", "brief");
+  let dir = fixture.agents.agent("w1");
+  let entry = enqueue(&dir, prompt("dropped"), |_| {}).unwrap().0;
+  // the supervisor read the queue, then a stop dropped the entry under the lock of the agent
+  std::fs::remove_file(crate::records::queue_file(&dir, entry.seq)).unwrap();
+  let agent = read_agent(&dir).unwrap().unwrap();
+  let mut record = crate::supervisor::new_record(&dir, &agent, RunKind::Prompt, &entry).unwrap();
+  let ran = crate::supervisor::run_recorded(&fixture.agents, &dir, &agent, &mut record, "dropped", crate::supervisor::ForEntry::Taken(entry.seq)).unwrap();
+  assert!(!ran);
+  assert_eq!((runs(&dir).unwrap().len(), fixture.fake("w1").count()), (1, 1), "no record and no claude");
+  let log = std::fs::read_to_string(dir.log()).unwrap();
+  assert!(log.contains("stopped w1: the prompt left the queue before its run"), "{log}");
+}
+
+#[test_log::test]
 fn a_record_with_fields_of_a_newer_brd_is_read_and_a_rewrite_keeps_them() {
   let fixture = Fixture::new();
   fixture.spawn("w1", "brief");

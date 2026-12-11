@@ -2,12 +2,13 @@
 //! is lines for a person by default and one JSON object with `--json`; an error is the JSON error of `brd`
 
 use crate::agents_dir::{AgentDir, AgentsDir, is_valid_name};
+use crate::facts::{HeldLease, UnfinishedRun, client_dirs, host_load, leases_of, unfinished_runs};
 use crate::records::{
   AgentFile, AgentLock, DEFAULT_EFFORT, DEFAULT_ROTATE_AT, EndLine, EnvVar, Generation, Prompt, RECORD_SCHEMA, Rotation, RunKind, RunRecord, enqueue, last_run, now, queue,
   read_agent, runs, write_json,
 };
 use crate::supervisor::{Launch, is_alive, revive, start_supervisor, supervise};
-use crate::wait::{DEFAULT_CURSOR, Waited, is_valid_cursor, parse_duration, wait_for_ends};
+use crate::wait::{DEFAULT_CURSOR, Waited, is_valid_cursor, parse_duration, wait_for_ends, wait_until};
 use bd_core::error::CliError;
 use bd_core::output::SchemaVersion;
 use domain_types::error::ErrorCode;
@@ -37,6 +38,12 @@ Commands (the agents directory: the option of each below, else BRD_AGENTS_DIR, e
       agents directory wakes it, and a look every 2 s; --timeout (30s, 10m, 4h) exits 124
   `brd agents result <name>` [--run <n>] [--agents-dir <dir>] [--json]: the result of the last ended run, or of run n
   `brd agents list` [--agents-dir <dir>] [--json]: the agents and their state
+  `brd agents status [<name>...]` [--agents-dir <dir>] [--json]: a line per agent: running, queued N or idle, the
+      start of its run, the context of its last turn, the cost of its sessions, its generation, the leases its name
+      holds in the pool of its checkout's repository, its runs of brd-host without their end, the first line of its
+      last result; then the load of the host
+  `brd agents stop <name>` [--grace <duration>] [--force] [--agents-dir <dir>] [--json]: drops the queued prompts,
+      then SIGTERM to the claude of the run, SIGKILL after --grace (30s), and answers once its end is recorded
   `brd agents supervise <name>` [--agents-dir <dir>]: the supervisor that spawn starts in a session of its own; no
       agent's
 
@@ -47,6 +54,8 @@ Outputs: lines; with --json one object (`brd schema agents`):
           `timed_out` (exit 124)
   result  the run (number, generation, exit, duration) and the text of its result whole
   list    each agent with running, queued N or idle, and its checkout
+  status  each agent with its facts, and the load of the host
+  stop    the run it ended and the signal, the prompts it dropped
 
 An agent is <agents dir>/<name>/ with agent.json, queue/, runs/<n>.json, gen<g>.jsonl (the stream-json transcript) and
 supervisor.log.
@@ -54,6 +63,9 @@ supervisor.log.
 Refusals:
   `unknown_agent` (exit 2)     no agent of that name: `brd agents list` names them
   `agent_exists` (exit 4)      spawn: the name is taken; `brd agents resume` gives the agent a prompt
+  `host_runs_held` (exit 4)    stop: a checkout of the agent has runs of brd-host without their end; the end of its
+                               claude would leave them without a client: wait for them, or `brd agents stop --force` once the
+                               user agrees
   `newer_state` (exit 4)       a file of the agents directory was written by a newer brd (a higher `schema`): run the brd
                                that wrote it; nothing was read or written
   `invalid_arguments` (exit 2) a bad name or cursor, a brief or a prompt that is missing or empty, no claude on PATH, a run that
@@ -76,6 +88,8 @@ impl AgentsArgs {
       AgentsCommand::Result(args) => &args.options,
       AgentsCommand::Wait(args) => &args.options,
       AgentsCommand::List(args) => &args.options,
+      AgentsCommand::Status(args) => &args.options,
+      AgentsCommand::Stop(args) => &args.options,
       AgentsCommand::Supervise(args) => &args.options,
     }
   }
@@ -104,6 +118,10 @@ pub enum AgentsCommand {
   Result(ResultArgs),
   /// The agents of the agents directory with their state
   List(ListArgs),
+  /// Every agent with its state, its run, its context, cost, generation, lease and runs of brd-host; then the load
+  Status(StatusArgs),
+  /// Drop the queue of an agent and end its run: SIGTERM, then SIGKILL after the grace
+  Stop(StopArgs),
   /// Run the queue of an agent: the process that a spawn and a resume start, no agent's
   #[command(hide = true)]
   Supervise(SuperviseArgs),
@@ -219,6 +237,29 @@ pub struct WaitArgs {
 }
 
 #[derive(Debug, clap::Args)]
+pub struct StatusArgs {
+  /// The agents; default every agent
+  pub names: Vec<String>,
+  #[command(flatten)]
+  pub options: AgentsOptions,
+}
+
+#[derive(Debug, clap::Args)]
+pub struct StopArgs {
+  pub name: String,
+  /// How long claude has after SIGTERM before SIGKILL
+  #[arg(long, value_name = "DURATION", value_parser = parse_duration, default_value = "30s")]
+  pub grace: Duration,
+  /// Stop it even while a checkout of it has runs of brd-host without their end: its own, its leases (by its name or
+  /// its claudes, in every pool of this machine) and the directories of the brd-host clients under its claude. A run
+  /// that it started elsewhere and whose client is gone is not seen
+  #[arg(long)]
+  pub force: bool,
+  #[command(flatten)]
+  pub options: AgentsOptions,
+}
+
+#[derive(Debug, clap::Args)]
 pub struct ListArgs {
   #[command(flatten)]
   pub options: AgentsOptions,
@@ -255,6 +296,8 @@ pub enum AgentsAnswer {
   Wait(WaitOutput),
   Result(Box<ResultOutput>),
   List(ListOutput),
+  Status(StatusOutput),
+  Stop(StopOutput),
   /// `supervise` prints nothing
   Supervised,
 }
@@ -277,6 +320,8 @@ impl AgentsAnswer {
         let _ = writeln!(text, "{:<24} {:<10} {}", agent.name, agent.state.word(agent.queued), agent.checkout);
         text
       }),
+      Self::Status(output) => status_text(output),
+      Self::Stop(output) => stop_text(output),
       Self::Supervised => String::new(),
     }
   }
@@ -530,6 +575,8 @@ pub fn agents(context: &AgentsContext, args: &AgentsArgs) -> Result<AgentsAnswer
     AgentsCommand::Wait(wait_args) => wait(&agents, wait_args, &context.launch).map(AgentsAnswer::Wait),
     AgentsCommand::Result(result_args) => result(&agents, result_args, &context.launch).map(|output| AgentsAnswer::Result(Box::new(output))),
     AgentsCommand::List(_) => list(&agents, &context.launch).map(AgentsAnswer::List),
+    AgentsCommand::Status(status_args) => status(context, &agents, status_args).map(AgentsAnswer::Status),
+    AgentsCommand::Stop(stop_args) => stop(context, &agents, stop_args).map(AgentsAnswer::Stop),
     AgentsCommand::Supervise(supervise_args) => supervise(&agents, &supervise_args.name, &context.launch)
       .map(|()| AgentsAnswer::Supervised)
       .map_err(|error| io_error(&error)),
@@ -889,4 +936,349 @@ pub fn duration_text(seconds: u64) -> String {
     60..3600 => format!("{}m {}s", seconds / 60, seconds % 60),
     _ => format!("{}h {}m", seconds / 3600, seconds % 3600 / 60),
   }
+}
+
+/// `brd agents status`
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct StatusOutput {
+  pub schema: SchemaVersion,
+  pub agents: Vec<AgentStatus>,
+  pub host: HostOutput,
+}
+
+/// The facts of an agent
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct AgentStatus {
+  pub name: String,
+  pub state: AgentState,
+  pub queued: usize,
+  pub checkout: String,
+  pub generation: u32,
+  pub session_id: String,
+  /// The run that goes on
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub run: Option<RunOutput>,
+  /// The context of the last turn of the session now, in tokens
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub context_tokens: Option<u64>,
+  /// The cost of its sessions, every generation, in US dollars
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub cost_usd: Option<f64>,
+  /// Its last ended run but a handoff
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub last: Option<RunOutput>,
+  /// The leases its name holds in the pool of the repository of its checkout
+  pub leases: Vec<LeaseOutput>,
+  /// The runs of brd-host without their end in its checkout and its leases
+  pub host_runs: Vec<HostRunOutput>,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct LeaseOutput {
+  pub lease_id: String,
+  pub path: String,
+  /// Unix seconds
+  pub leased_at: u64,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct HostRunOutput {
+  pub run: String,
+  pub checkout: String,
+  /// Why the run records of the checkout could not be read: a run may go on there
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub unreadable: Option<String>,
+}
+
+/// The load of the host
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct HostOutput {
+  /// Over 1, 5 and 15 minutes; omitted where the system does not tell
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub load: Option<Vec<f64>>,
+  pub cores: usize,
+}
+
+/// `brd agents status`
+fn status(context: &AgentsContext, agents: &AgentsDir, args: &StatusArgs) -> Result<StatusOutput, CliError> {
+  let names = if args.names.is_empty() {
+    agents.names().map_err(|error| io_error(&error))?
+  } else {
+    args.names.clone()
+  };
+  let mut statuses = Vec::new();
+  for name in &names {
+    let (dir, agent) = known_agent(agents, name)?;
+    revive_or_warn(agents, &dir, &context.launch);
+    let (state, current, queued) = state_of(&dir).map_err(|error| io_error(&error))?;
+    let last = runs(&dir)
+      .map_err(|error| io_error(&error))?
+      .into_iter()
+      .rev()
+      .find(|record| record.end.is_some() && record.kind != RunKind::Handoff);
+    let generation = agent.current();
+    let costs: Vec<f64> = agent
+      .generations
+      .iter()
+      .filter_map(|generation| crate::transcript::last_result(&generation.transcript).and_then(|result| result.cost_usd))
+      .collect();
+    let (leases, held) = held_runs(context, &dir, &agent).map_err(|error| io_error(&error))?;
+    let host_runs = held
+      .into_iter()
+      .map(|run| HostRunOutput {
+        run: run.run,
+        checkout: run.checkout.display().to_string(),
+        unreadable: run.unreadable,
+      })
+      .collect();
+    statuses.push(AgentStatus {
+      name: name.clone(),
+      state,
+      queued,
+      checkout: agent.checkout.display().to_string(),
+      generation: generation.n,
+      session_id: generation.session_id.clone(),
+      run: current.as_ref().map(RunOutput::of),
+      context_tokens: crate::transcript::last_context(&generation.transcript),
+      cost_usd: (!costs.is_empty()).then(|| costs.iter().sum()),
+      last: last.as_ref().map(RunOutput::of),
+      leases: leases.iter().map(lease_output).collect(),
+      host_runs,
+    });
+  }
+  let load = host_load();
+  Ok(StatusOutput {
+    schema: SchemaVersion,
+    agents: statuses,
+    host: HostOutput {
+      load: load.load.map(|load| load.to_vec()),
+      cores: load.cores,
+    },
+  })
+}
+
+fn lease_output(lease: &HeldLease) -> LeaseOutput {
+  LeaseOutput {
+    lease_id: lease.id.clone(),
+    path: lease.path.display().to_string(),
+    leased_at: lease.leased_at,
+  }
+}
+
+/// `312k`, `950`
+fn tokens_text(tokens: u64) -> String {
+  if tokens >= 1000 { format!("{}k", tokens / 1000) } else { tokens.to_string() }
+}
+
+/// The UTC time of unix `seconds`
+fn time_text(seconds: u64) -> String {
+  u32::try_from(seconds).map_or_else(|_| seconds.to_string(), sync_utils::timestamp::format_utc_timestamp)
+}
+
+/// The leases of the agent of `dir` and the runs of brd-host without their end in its checkouts: its own, each lease
+/// that its name or one of its claudes took in a pool of this machine, and the directory of each brd-host client that
+/// runs under one of its claudes. A run that it started elsewhere and whose client is gone is not among them
+fn held_runs(context: &AgentsContext, dir: &AgentDir, agent: &AgentFile) -> std::io::Result<(Vec<HeldLease>, Vec<UnfinishedRun>)> {
+  let claudes: Vec<(u32, u64)> = runs(dir)?.iter().filter_map(|record| record.pid.zip(record.pid_started)).collect();
+  let leases = leases_of(&agent.checkout, dir.name(), &claudes, context.home.as_deref());
+  let mut checkouts: Vec<PathBuf> = std::iter::once(agent.checkout.clone()).chain(leases.iter().map(|lease| lease.path.clone())).collect();
+  for client in client_dirs(&claudes) {
+    if !checkouts.iter().any(|checkout| client.starts_with(checkout)) {
+      checkouts.push(client);
+    }
+  }
+  let mut held: Vec<UnfinishedRun> = checkouts.iter().flat_map(|checkout| unfinished_runs(checkout)).collect();
+  held.dedup();
+  Ok((leases, held))
+}
+
+/// The lines of `brd agents status`: one per agent, then the load
+fn status_text(output: &StatusOutput) -> String {
+  let mut text = String::new();
+  for agent in &output.agents {
+    let mut line = format!("{:<20} {}", agent.name, agent.state.word(agent.queued));
+    if let Some(run) = &agent.run {
+      let kind = if run.kind == RunKind::Handoff { " (handoff)" } else { "" };
+      let _ = write!(
+        line,
+        ": run {}{kind} since {} ({})",
+        run.run,
+        time_text(run.started_at),
+        duration_text(run.duration_seconds)
+      );
+    }
+    let _ = write!(
+      line,
+      "  ctx {}  ${:.2}  gen {}",
+      agent.context_tokens.map_or_else(|| "-".to_string(), tokens_text),
+      agent.cost_usd.unwrap_or_default(),
+      agent.generation
+    );
+    for lease in &agent.leases {
+      let _ = write!(line, "  lease {}", lease.path);
+    }
+    if !agent.host_runs.is_empty() {
+      let runs: Vec<String> = agent
+        .host_runs
+        .iter()
+        .map(|run| {
+          if run.unreadable.is_some() {
+            format!("unreadable in {}", run.checkout)
+          } else {
+            run.run.clone()
+          }
+        })
+        .collect();
+      let _ = write!(line, "  host runs {}", runs.join(" "));
+    }
+    if let Some(last) = &agent.last {
+      let first = last.result.as_deref().and_then(|result| result.lines().next()).unwrap_or_default();
+      let _ = write!(line, "  last run {} {}: {first}", last.run, last.exit_word());
+      if let Some(Rotation::Kept { .. }) = &last.rotation {
+        let _ = write!(line, " ({})", last.rotation_word().unwrap_or_default());
+      }
+    }
+    text.push_str(&line);
+    text.push('\n');
+  }
+  match output.host.load.as_deref() {
+    Some([one, five, fifteen]) => {
+      let _ = writeln!(text, "load {one:.2} {five:.2} {fifteen:.2} on {} cores", output.host.cores);
+    }
+    _ => {
+      let _ = writeln!(text, "load unknown on {} cores", output.host.cores);
+    }
+  }
+  text
+}
+
+/// `brd agents stop`
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct StopOutput {
+  pub schema: SchemaVersion,
+  pub name: String,
+  /// The run it ended; omitted when none went on
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub stopped_run: Option<u32>,
+  /// The last signal claude got: `term`, or `kill` after the grace
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub signal: Option<String>,
+  /// The run went on without a claude it could signal (started by a script): its end is the script's
+  #[serde(skip_serializing_if = "std::ops::Not::not")]
+  pub not_signalled: bool,
+  /// The queued prompts it dropped, by their files
+  pub dropped: Vec<DroppedPrompt>,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct DroppedPrompt {
+  pub seq: u64,
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub prompt_file: Option<String>,
+}
+
+/// How long a stop waits for the end of a run after its SIGKILL: the supervisor records it after the exit of claude
+const END_AFTER_KILL: Duration = Duration::from_secs(10);
+
+/// `brd agents stop`: refused while a checkout of the agent has runs of brd-host without their end, then the queue
+/// dropped under the lock of the agent, then SIGTERM to the claude of the run, SIGKILL after the grace
+fn stop(context: &AgentsContext, agents: &AgentsDir, args: &StopArgs) -> Result<StopOutput, CliError> {
+  let (dir, agent) = known_agent(agents, &args.name)?;
+  let (_, held) = held_runs(context, &dir, &agent).map_err(|error| io_error(&error))?;
+  if !held.is_empty() && !args.force {
+    let runs: Vec<String> = held
+      .iter()
+      .map(|run| match &run.unreadable {
+        Some(why) => format!("unknown runs in {} ({why})", run.checkout.display()),
+        None => format!("{} in {}", run.run, run.checkout.display()),
+      })
+      .collect();
+    return Err(CliError::new(
+      ErrorCode::HostRunsHeld,
+      format!(
+        "The agent {} has runs of brd-host without their end: {}. The end of its claude leaves them without a client: wait for them (`brd-host wait <run>` in the checkout), or pass --force once the user agrees. Seen: its checkout, its leases by its name or its claudes in every pool of this machine, the directories of the brd-host clients under its claude",
+        args.name,
+        runs.join(", ")
+      ),
+    ));
+  }
+  // the queue dropped and the run read under the lock of the agent, under which a supervisor takes a prompt out of the
+  // queue and writes the record of its run: the stop either drops the prompt before its run or sees that run
+  let (dropped, current) = {
+    let _lock = AgentLock::take(&dir).map_err(|error| io_error(&error))?;
+    let queued = queue(&dir).map_err(|error| io_error(&error))?;
+    for entry in &queued {
+      match sync_utils::fs_retry::remove_file(crate::records::queue_file(&dir, entry.seq)) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(io_error(&error)),
+        _ => {}
+      }
+    }
+    let dropped = queued
+      .into_iter()
+      .map(|entry| DroppedPrompt {
+        seq: entry.seq,
+        prompt_file: entry.prompt_file.map(|file| file.display().to_string()),
+      })
+      .collect();
+    (dropped, state_of(&dir).map_err(|error| io_error(&error))?.1)
+  };
+  // a run whose supervisor died gets one, which records its end after the signal: the queue is empty by now
+  revive_or_warn(agents, &dir, &context.launch);
+  let mut output = StopOutput {
+    schema: SchemaVersion,
+    name: args.name.clone(),
+    stopped_run: None,
+    signal: None,
+    not_signalled: false,
+    dropped,
+  };
+  let Some(current) = current else { return Ok(output) };
+  output.stopped_run = Some(current.run);
+  let ended = || -> std::io::Result<bool> { Ok(crate::records::read_json::<RunRecord>(&dir.run_file(current.run))?.is_none_or(|record| record.end.is_some())) };
+  // the claude of the run, once its supervisor started it
+  let claude = || -> std::io::Result<Option<(u32, u64)>> {
+    let record = crate::records::read_json::<RunRecord>(&dir.run_file(current.run))?;
+    Ok(
+      record
+        .and_then(|record| record.pid.zip(record.pid_started))
+        .filter(|(pid, started)| is_alive(Some(*pid), Some(*started))),
+    )
+  };
+  let deadline = std::time::Instant::now() + args.grace;
+  let signalled = wait_until(agents, deadline, &|| Ok(ended()? || claude()?.is_some())).map_err(|error| io_error(&error))?;
+  if !signalled {
+    output.not_signalled = true;
+    return Ok(output);
+  }
+  // the signal written before it is sent: a supervisor that never saw the exit of the claude records it stopped, not lost
+  let sent = |signal: i32| std::fs::write(dir.run_stop(current.run), signal.to_string()).map_err(|error| io_error(&error));
+  if let Some((pid, _)) = claude().map_err(|error| io_error(&error))? {
+    sent(15)?;
+    sync_utils::process_scan::terminate(pid);
+    output.signal = Some("term".to_string());
+    if !wait_until(agents, deadline, &ended).map_err(|error| io_error(&error))?
+      && let Some((pid, started)) = claude().map_err(|error| io_error(&error))?
+    {
+      sent(9)?;
+      sync_utils::process_scan::kill(pid, started);
+      output.signal = Some("kill".to_string());
+      wait_until(agents, std::time::Instant::now() + END_AFTER_KILL, &ended).map_err(|error| io_error(&error))?;
+    }
+  }
+  Ok(output)
+}
+
+/// The lines of `brd agents stop`
+fn stop_text(output: &StopOutput) -> String {
+  let mut text = match (output.stopped_run, output.signal.as_deref()) {
+    (Some(run), Some(signal)) => format!("{}: stopped run {run} (SIG{})\n", output.name, signal.to_uppercase()),
+    (Some(run), None) if output.not_signalled => format!("{}: run {run} has no claude to signal; it ends as its script ends it\n", output.name),
+    (Some(run), None) => format!("{}: run {run} ended\n", output.name),
+    (None, _) => format!("{}: no run went on\n", output.name),
+  };
+  if !output.dropped.is_empty() {
+    let files: Vec<&str> = output.dropped.iter().map(|prompt| prompt.prompt_file.as_deref().unwrap_or("-")).collect();
+    let _ = writeln!(text, "dropped {} queued prompt(s): {}", output.dropped.len(), files.join(", "));
+  }
+  text
 }

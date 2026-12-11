@@ -114,6 +114,7 @@ const CODES: &[(ErrorCode, i32, bool)] = &[
   (ErrorCode::LeaseReclaimed, 4, false),
   (ErrorCode::UnknownAgent, 2, false),
   (ErrorCode::AgentExists, 4, false),
+  (ErrorCode::HostRunsHeld, 4, false),
   (ErrorCode::NewerState, 4, false),
   (ErrorCode::GitNotFound, 5, false),
   (ErrorCode::NoIdentity, 2, false),

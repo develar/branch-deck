@@ -158,18 +158,14 @@ fn cancel_runs(path: &Path, cancel: &HostCancel, runs: &[(String, String)]) -> H
 
 /// The run records of a slot without an end
 #[derive(Debug, Default, PartialEq, Eq)]
-pub(crate) struct Unfinished {
+pub struct Unfinished {
   /// Each run with the alias of its host, in the order of the run ids
-  pub(crate) runs: Vec<(String, String)>,
+  pub runs: Vec<(String, String)>,
   /// The records that cannot be read, with `records_unreadable`: a run with an empty host when its `<run>.host` cannot
   /// be read, a run and a host both empty when the directory cannot be read
-  pub(crate) unreadable: Vec<UncancelledRun>,
+  pub unreadable: Vec<UncancelledRun>,
 }
 
-/// The runs of brd-host of the slot `path` whose end the slot has not finished, each with the alias of its host: a
-/// `<run>.host` in its run records without `<run>.end.json`, as the files table of openspec/specs/cli/host/spec.md
-/// names them. A slot without the directory has none; a directory or a `<run>.host` that cannot be read is no slot
-/// without runs, but an entry of `unreadable`. No git: a read of one directory
 /// Whether the run records of `dir` note a pin of a slot of a host (`<alias>.pin`)
 fn has_pins(dir: &Path) -> bool {
   std::fs::read_dir(dir).is_ok_and(|entries| {
@@ -179,7 +175,11 @@ fn has_pins(dir: &Path) -> bool {
   })
 }
 
-pub(crate) fn unfinished_runs(path: &Path) -> Unfinished {
+/// The runs of brd-host of the slot `path` whose end the slot has not finished, each with the alias of its host: a
+/// `<run>.host` in its run records without `<run>.end.json`, as the files table of openspec/specs/cli/host/spec.md
+/// names them. A slot without the directory has none; a directory or a `<run>.host` that cannot be read is no slot
+/// without runs, but an entry of `unreadable`. No git: a read of one directory
+pub fn unfinished_runs(path: &Path) -> Unfinished {
   let Some(dir) = git_dir_of(path).map(|git_dir| host_runs_dir(&git_dir)) else {
     return Unfinished::default();
   };

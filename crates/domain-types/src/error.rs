@@ -359,6 +359,9 @@ pub enum ErrorCode {
   UnknownAgent,
   /// `brd agents spawn`: an agent of that name exists; `brd agents resume` gives it a prompt
   AgentExists,
+  /// `brd agents stop`: a checkout of the agent has runs of brd-host without their end, which the end of its claude
+  /// leaves without a client; `--force` stops it anyway. Nothing was stopped
+  HostRunsHeld,
   /// `brd agents`: a file of the agents directory was written by a newer `brd` (its `schema` is higher than this one
   /// reads): run the brd that wrote it. Nothing was read or written
   NewerState,
@@ -505,6 +508,7 @@ impl ErrorCode {
       | Self::LowDiskSpace
       | Self::LeaseReclaimed
       | Self::AgentExists
+      | Self::HostRunsHeld
       | Self::NewerState
       | Self::Canceled => 4,
       Self::GitNotFound | Self::GitError | Self::NetworkError | Self::PatronusError | Self::Internal => 5,

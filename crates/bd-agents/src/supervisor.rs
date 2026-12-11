@@ -9,8 +9,8 @@
 
 use crate::agents_dir::{AgentDir, AgentsDir};
 use crate::records::{
-  AgentFile, EndLine, QueueEntry, RECORD_SCHEMA, Rotation, RunEnd, RunKind, RunRecord, append_end, last_run, log_line, now, queue, queue_file, read_agent, runs, update_agent,
-  write_json,
+  AgentFile, AgentLock, EndLine, QueueEntry, RECORD_SCHEMA, Rotation, RunEnd, RunKind, RunRecord, append_end, last_run, log_line, now, queue, queue_file, read_agent, runs,
+  update_agent, write_json,
 };
 use crate::rotation::{continuation, pending_rotation, rotate_if_due};
 use crate::transcript::{length, run_facts};
@@ -237,18 +237,42 @@ fn run_entry(agents: &AgentsDir, dir: &AgentDir, entry: &QueueEntry) -> std::io:
   };
   let mut record = new_record(dir, &agent, RunKind::Prompt, entry)?;
   record.rotation = rotation;
-  run_recorded(agents, dir, &agent, &mut record, &text, Some(entry.seq))
+  run_recorded(agents, dir, &agent, &mut record, &text, ForEntry::Taken(entry.seq)).map(|_ran| ())
 }
 
-/// Write the prompt and the record of `record`, take the entry `seq` out of the queue, then run claude
-pub(crate) fn run_recorded(agents: &AgentsDir, dir: &AgentDir, agent: &AgentFile, record: &mut RunRecord, text: &str, seq: Option<u64>) -> std::io::Result<()> {
+/// The queued prompt a run is for, which must still be queued as its record is written: a stop may have dropped it
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ForEntry {
+  /// The run of the prompt `seq`, which takes it out of the queue
+  Taken(u64),
+  /// The handoff run before the prompt `seq`, which leaves it queued
+  Kept(u64),
+}
+
+/// Write the prompt and the record of `record`, take the entry out of the queue when `entry` is `Taken`, then run
+/// claude; whether it ran. Under the lock of the agent, under which a stop drops the queue and reads the run: a prompt
+/// that a stop dropped (since the queue was read, or during a handoff run) runs neither itself nor the handoff before
+/// it, and a stop after the record sees the run and ends it
+pub(crate) fn run_recorded(agents: &AgentsDir, dir: &AgentDir, agent: &AgentFile, record: &mut RunRecord, text: &str, entry: ForEntry) -> std::io::Result<bool> {
   std::fs::create_dir_all(dir.runs_dir())?;
-  std::fs::write(dir.run_prompt(record.run), text)?;
-  write_json(&dir.run_file(record.run), record)?;
-  if let Some(seq) = seq {
-    sync_utils::fs_retry::remove_file(queue_file(dir, seq))?;
+  {
+    let _lock = AgentLock::take(dir)?;
+    let (ForEntry::Taken(seq) | ForEntry::Kept(seq)) = entry;
+    if !queue_file(dir, seq).exists() {
+      // the run of the prompt that follows a skipped handoff says it once
+      if matches!(entry, ForEntry::Taken(_)) {
+        log_line(dir, &format!("stopped {}: the prompt left the queue before its run", dir.name()));
+      }
+      return Ok(false);
+    }
+    std::fs::write(dir.run_prompt(record.run), text)?;
+    write_json(&dir.run_file(record.run), record)?;
+    if let ForEntry::Taken(seq) = entry {
+      sync_utils::fs_retry::remove_file(queue_file(dir, seq))?;
+    }
   }
-  run_claude(agents, dir, agent, record, text)
+  run_claude(agents, dir, agent, record, text)?;
+  Ok(true)
 }
 
 /// The record of the next run of `dir` in the current generation of `agent`, for `entry`
@@ -382,8 +406,16 @@ fn finish(agents: &AgentsDir, dir: &AgentDir, record: &mut RunRecord, mut end: R
     end.cost_usd = result.cost_usd;
   }
   end.context_tokens = facts.context_tokens.or_else(|| transcript.as_deref().and_then(crate::transcript::last_context));
-  // a run whose claude nobody saw end ended no later than the last write of its transcript
-  if end.lost {
+  // a claude that a stop signalled and whose exit nobody saw: stopped by that signal, when the stop sent it
+  let stopped = (end.exit_code.is_none() && end.signal.is_none() && end.error.is_none() && end.result.is_none())
+    .then(|| stop_signal(dir, record.run))
+    .flatten();
+  if let Some((signal, sent_at)) = stopped {
+    end.signal = Some(signal);
+    end.lost = false;
+    end.ended_at = sent_at;
+  } else if end.lost {
+    // a run whose claude nobody saw end ended no later than the last write of its transcript
     end.lost = end.result.is_none();
     end.ended_at = transcript
       .as_deref()
@@ -433,6 +465,13 @@ fn finish(agents: &AgentsDir, dir: &AgentDir, record: &mut RunRecord, mut end: R
   Ok(())
 }
 
+/// The signal a stop sent the claude of run `run` (`runs/<n>.stop`) and the unix seconds it sent it
+fn stop_signal(dir: &AgentDir, run: u32) -> Option<(i32, u64)> {
+  let path = dir.run_stop(run);
+  let signal = std::fs::read_to_string(&path).ok()?.trim().parse().ok()?;
+  Some((signal, modified_at(&path)?))
+}
+
 /// The unix seconds of the last change of `path`
 fn modified_at(path: &std::path::Path) -> Option<u64> {
   let modified = std::fs::metadata(path).ok()?.modified().ok()?;
@@ -461,7 +500,12 @@ fn finish_unended(agents: &AgentsDir, dir: &AgentDir) -> std::io::Result<()> {
       }
     } else {
       end.lost = true;
-      log_line(dir, &format!("close {} run={}: its supervisor and its claude are gone", dir.name(), record.run));
+      let why = if dir.run_stop(record.run).exists() {
+        "its supervisor is gone, its claude ended at the signal of a stop"
+      } else {
+        "its supervisor and its claude are gone"
+      };
+      log_line(dir, &format!("close {} run={}: {why}", dir.name(), record.run));
     }
     finish(agents, dir, &mut record, end)?;
   }

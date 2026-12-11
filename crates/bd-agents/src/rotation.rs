@@ -6,7 +6,7 @@
 
 use crate::agents_dir::{AgentDir, AgentsDir};
 use crate::records::{AgentFile, Generation, QueueEntry, Rotation, RunKind, log_line, now, read_agent, update_agent};
-use crate::supervisor::{new_record, run_recorded};
+use crate::supervisor::{ForEntry, new_record, run_recorded};
 use crate::transcript::last_context;
 use std::path::Path;
 use std::time::SystemTime;
@@ -65,7 +65,10 @@ pub fn rotate_if_due(agents: &AgentsDir, dir: &AgentDir, entry: &QueueEntry) -> 
   };
   let mut record = new_record(dir, &agent, RunKind::Handoff, &handoff_entry)?;
   let asked = SystemTime::now();
-  run_recorded(agents, dir, &agent, &mut record, &request, None)?;
+  if !run_recorded(agents, dir, &agent, &mut record, &request, ForEntry::Kept(entry.seq))? {
+    // a stop dropped the prompt: no handoff for it
+    return Ok(None);
+  }
   if !written_since(&handoff, asked) {
     let reason = "no handoff written".to_string();
     log_line(dir, &format!("rotate {}: {reason}, keeping the session", dir.name()));

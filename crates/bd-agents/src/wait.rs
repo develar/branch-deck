@@ -170,6 +170,29 @@ pub fn wait_for_ends(agents: &AgentsDir, names: &[String], cursor: &str, timeout
   }
 }
 
+/// Wait until `ended` answers true, up to `deadline`: on each change of `ends.jsonl`, and at least every `RECHECK`.
+/// Whether it did
+///
+/// # Errors
+/// What `ended` failed on
+pub fn wait_until(agents: &AgentsDir, deadline: Instant, ended: &dyn Fn() -> std::io::Result<bool>) -> std::io::Result<bool> {
+  let (sender, events) = std::sync::mpsc::channel();
+  let _watch = watch(agents.root(), sender);
+  loop {
+    if ended()? {
+      return Ok(true);
+    }
+    let left = deadline.saturating_duration_since(Instant::now());
+    if left.is_zero() {
+      return Ok(false);
+    }
+    // any event of the directory or the look: `ended` reads what it needs
+    if matches!(events.recv_timeout(left.min(RECHECK)), Err(std::sync::mpsc::RecvTimeoutError::Disconnected)) {
+      std::thread::sleep(left.min(RECHECK));
+    }
+  }
+}
+
 /// `30s`, `10m`, `4h`, `1d` or a number of seconds
 ///
 /// # Errors
