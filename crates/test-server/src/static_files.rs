@@ -9,8 +9,9 @@ use tower_http::services::{ServeDir, ServeFile};
 /// with SPA fallback support.
 ///
 /// This function:
-/// 1. Locates the workspace root: the first ancestor of the executable whose `Cargo.toml` has a `[workspace]` table.
-///    The search stops there, so a git worktree under `.claude/worktrees/` never serves the main checkout's `dist`.
+/// 1. Locates the workspace root: the first ancestor of the executable whose `Cargo.toml` has a `[workspace]` table,
+///    else of `CARGO_MANIFEST_DIR` of the run (`workspace_root`). The search stops there, so a git worktree under
+///    `.claude/worktrees/` never serves the main checkout's `dist`.
 /// 2. Serves static files from `<root>/dist`, read per request: Playwright starts this server before its global setup
 ///    has built the frontend, so a missing `dist` is only logged
 /// 3. Serves `dist/index.html` for any path that is not a file, so client-side routes
@@ -63,9 +64,19 @@ pub fn serve_static_files() -> ServeDir<ServeFile> {
 
 /// The checkout of this server: the first ancestor of the executable whose `Cargo.toml` has a `[workspace]` table. The
 /// E2E global setup compares it with its own checkout (`/health`), so a run never tests another worktree's server.
+/// An executable outside every checkout is a test binary that nextest runs in another checkout than the one of its
+/// build (`--target-dir-remap`, a prebuilt run on a host: docs/contributing/rust-tests.md, "Paths of the checkout"):
+/// its checkout is the one above `CARGO_MANIFEST_DIR` of the run
 pub fn workspace_root() -> Option<std::path::PathBuf> {
   let current_exe = std::env::current_exe().expect("Failed to get current executable path");
-  current_exe.ancestors().find(|p| is_workspace_root(p)).map(std::path::Path::to_path_buf)
+  let manifest = std::env::var_os("CARGO_MANIFEST_DIR").map(std::path::PathBuf::from);
+  workspace_root_of(&current_exe, manifest.as_deref())
+}
+
+/// The workspace above `executable`, else the one above `manifest`, the package directory of the run
+pub(crate) fn workspace_root_of(executable: &std::path::Path, manifest: Option<&std::path::Path>) -> Option<std::path::PathBuf> {
+  let above = |path: &std::path::Path| path.ancestors().find(|dir| is_workspace_root(dir)).map(std::path::Path::to_path_buf);
+  above(executable).or_else(|| manifest.and_then(above))
 }
 
 /// Whether `dir` has a `Cargo.toml` with a `[workspace]` table

@@ -45,6 +45,8 @@ pub mod review_fixtures;
 pub mod session_routes;
 pub mod state;
 pub mod static_files;
+#[cfg(test)]
+mod static_files_test;
 pub mod sync_overrides;
 pub mod templates;
 pub mod updater;

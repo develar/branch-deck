@@ -326,7 +326,9 @@ remaps them when a build of one checkout runs in another (`--workspace-remap`, `
 compiled `env!` would read the files of the build, or nothing. On 2026-12-07, 199 of 1622 tests of a moved build
 failed that way. A compiled path stays only where the compiler reads it: `build.rs` and
 `include_str!`/`include_bytes!`. A file of `test-utils` itself is found from the workspace of the run
-(`TestRepo::enable_ssh_signing`), since the `CARGO_MANIFEST_DIR` of the run is the crate under test.
+(`TestRepo::enable_ssh_signing`), since the `CARGO_MANIFEST_DIR` of the run is the crate under test. A search above
+the executable (`std::env::current_exe()`) finds no checkout there: the binaries lie in `$BD_HOST_ARTIFACTS/target`.
+Such a search falls back to the `CARGO_MANIFEST_DIR` of the run (`test_server::static_files::workspace_root`).
 `code_reads_the_paths_of_the_checkout_from_the_run` (`crates/test-utils/src/compiled_paths_test.rs`) holds every
 `.rs` file to this rule.
 
