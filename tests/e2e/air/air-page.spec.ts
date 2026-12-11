@@ -159,10 +159,11 @@ test.describe("Branch Deck in the IDE", () => {
     await ide.setTitleBar(instance, { kind: "overlay", height: 40, insetStart: 80 })
     await expect(row).toHaveCSS("padding-left", "88px")
 
-    // the tool window draws its own title: its row is no drag region
+    // the tool window draws its own title: its row is no drag region and sits tighter than a 40px window title bar
     const main = ide.frame("main:1").locator('header[data-title-bar="native"]')
     await expect(main).toBeVisible()
     await expect(main).not.toHaveAttribute("data-tauri-drag-region")
+    await expect(main).toHaveCSS("height", "32px")
   })
 
   test("the main view in the IDE offers no Open Repository, as the IDE has no folder dialog: the one root of the project is the text of the repository, without the menu of a selector", async ({
