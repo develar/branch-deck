@@ -13,7 +13,7 @@ use git_ops::rewrite_guard::HeadMoved;
 use pretty_assertions::assert_eq;
 use sync_utils::commit_subject::subject_parts;
 use test_log::test;
-use test_utils::git_test_utils::TestRepo;
+use test_utils::git_test_utils::{TestRepo, append_config};
 
 /// Commits with the ids `c0`, `c1`, … oldest first
 fn commits(messages: &[&str]) -> Vec<Commit> {
@@ -443,6 +443,158 @@ fn a_fold_in_a_lease_moves_its_detached_head() {
   restore_branch_head_core(test_repo.git_executor(), &undo, LockWait::default()).unwrap();
   assert_eq!(test_repo.head(), head);
   assert!(is_detached(&test_repo), "HEAD stays detached");
+}
+
+/// The plan of a fold on HEAD, in a lease on `home` or outside one, by id: `target <- fixups` per group, then the orphans
+fn fold_plan(test_repo: &TestRepo, home: Option<&str>) -> (Vec<String>, Vec<String>) {
+  let plan = FoldRange::read_for(test_repo.git_executor(), &repo_path(test_repo), home).unwrap().plan();
+  let (groups, orphans) = summary(&plan);
+  (groups, orphans.into_iter().map(str::to_string).collect())
+}
+
+/// A remote `origin` that fetches every branch into `refs/remotes/origin/`, and the upstreams of `branches` on it
+fn with_origin(test_repo: &TestRepo, branches: &[&str]) {
+  with_remote(test_repo, "origin", branches);
+}
+
+/// A remote `remote` that fetches every branch into `refs/remotes/<remote>/`, and the upstreams of `branches` on it
+fn with_remote(test_repo: &TestRepo, remote: &str, branches: &[&str]) {
+  let mut config = vec![
+    (format!("remote.{remote}.url"), ".".to_string()),
+    (format!("remote.{remote}.fetch"), format!("+refs/heads/*:refs/remotes/{remote}/*")),
+  ];
+  for branch in branches {
+    config.push((format!("branch.{branch}.remote"), remote.to_string()));
+    config.push((format!("branch.{branch}.merge"), format!("refs/heads/{branch}")));
+  }
+  let config: Vec<(&str, &str)> = config.iter().map(|(key, value)| (key.as_str(), value.as_str())).collect();
+  append_config(test_repo.path(), &config);
+}
+
+/// A commit and its fixup on HEAD, as another session pushed them (`feat(x): a`)
+fn publish_a_fixup(test_repo: &TestRepo) {
+  test_repo.create_commit("feat(x): a", "a.txt", "a");
+  test_repo.create_commit("fixup! feat(x): a", "a.txt", "a2");
+}
+
+/// HEAD detached, as a lease has it, then the lease's own commit and its fixup: the group a fold plans of them
+fn own_fixup_on_a_detached_head(test_repo: &TestRepo) -> String {
+  test_repo.git(&["checkout", "-q", "--detach"]);
+  let own = test_repo.create_commit("(y) feat(y): b", "b.txt", "b");
+  let own_fixup = test_repo.create_commit("(y) fixup! feat(y): b", "b.txt", "b2");
+  format!("{own} <- {own_fixup}")
+}
+
+/// The repro of #328: the home branch of a lease is behind its upstream, which holds a published fixup with its target,
+/// and the lease works on the upstream. The fold reads only the lease's own commits: what the upstream has is published,
+/// whatever the home branch lacks (an upstream named as no baseline, so only the upstream excludes them)
+#[test]
+fn a_fold_in_a_lease_leaves_the_fixups_the_upstream_of_its_home_has() {
+  let test_repo = TestRepo::new();
+  test_repo.create_commit("chore: base", "z.txt", "0");
+  test_repo.git(&["branch", "release"]);
+  with_origin(&test_repo, &["release"]);
+  publish_a_fixup(&test_repo);
+  // the fetch: the home branch stays behind
+  test_repo.git(&["update-ref", "refs/remotes/origin/release", "HEAD"]);
+  let own = own_fixup_on_a_detached_head(&test_repo);
+
+  assert_eq!(fold_plan(&test_repo, Some("refs/heads/release")), (vec![own], vec![]));
+}
+
+/// A lease cut from a home branch without an upstream and switched onto `origin/main`: what `main` of a remote has is
+/// published too. A virtual branch pushed under it (`origin/user/virtual/main`) is no baseline: the lease's commits on it
+/// stay its own
+#[test]
+fn a_fold_in_a_lease_on_the_main_of_a_remote_leaves_its_fixups() {
+  let test_repo = TestRepo::new();
+  test_repo.create_commit("chore: base", "z.txt", "0");
+  test_repo.git(&["branch", "home"]);
+  with_origin(&test_repo, &[]);
+  publish_a_fixup(&test_repo);
+  test_repo.git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+  let own = own_fixup_on_a_detached_head(&test_repo);
+  test_repo.git(&["update-ref", "refs/remotes/origin/user/virtual/main", "HEAD"]);
+
+  assert_eq!(fold_plan(&test_repo, Some("refs/heads/home")), (vec![own], vec![]));
+}
+
+/// A home branch whose upstream is gone (its remote branch deleted, then `git fetch --prune`): the upstream publishes
+/// nothing and the range reads no missing ref, while `main` of the remote still publishes its commits
+#[test]
+fn a_fold_in_a_lease_of_a_home_whose_upstream_is_gone_reads_no_missing_ref() {
+  let test_repo = TestRepo::new();
+  test_repo.create_commit("chore: base", "z.txt", "0");
+  test_repo.git(&["branch", "feature"]);
+  with_origin(&test_repo, &["feature"]);
+  test_repo.git(&["update-ref", "refs/remotes/origin/feature", "HEAD"]);
+  publish_a_fixup(&test_repo);
+  test_repo.git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+  // the prune
+  test_repo.git(&["update-ref", "-d", "refs/remotes/origin/feature"]);
+  let own = own_fixup_on_a_detached_head(&test_repo);
+
+  assert_eq!(fold_plan(&test_repo, Some("refs/heads/feature")), (vec![own], vec![]));
+}
+
+/// A clone of an empty repository, committed to before its first push: the home branch has an upstream in the config
+/// and no remote-tracking ref yet, so nothing is published and the range is what the home branch lacks
+#[test]
+fn a_fold_in_a_lease_of_a_clone_of_an_empty_repository_reads_what_the_home_lacks() {
+  let test_repo = TestRepo::new();
+  with_origin(&test_repo, &["master"]);
+  test_repo.create_commit("chore: base", "z.txt", "0");
+  let own = own_fixup_on_a_detached_head(&test_repo);
+
+  assert_eq!(fold_plan(&test_repo, Some("refs/heads/master")), (vec![own], vec![]));
+}
+
+/// A remote whose name has a slash (`my/fork`), the home branch without an upstream: `main` of that remote publishes its
+/// commits as of any other
+#[test]
+fn a_fold_in_a_lease_on_the_main_of_a_remote_named_with_a_slash_leaves_its_fixups() {
+  let test_repo = TestRepo::new();
+  test_repo.create_commit("chore: base", "z.txt", "0");
+  test_repo.git(&["branch", "home"]);
+  with_remote(&test_repo, "my/fork", &[]);
+  publish_a_fixup(&test_repo);
+  test_repo.git(&["update-ref", "refs/remotes/my/fork/main", "HEAD"]);
+  let own = own_fixup_on_a_detached_head(&test_repo);
+
+  assert_eq!(fold_plan(&test_repo, Some("refs/heads/home")), (vec![own], vec![]));
+}
+
+/// A home branch ahead of its upstream, with a commit not pushed yet: the range of the lease is what the home branch
+/// lacks, as without an upstream, so the home's own commit is no target and its fixup in the lease is an orphan
+#[test]
+fn a_fold_in_a_lease_of_a_home_ahead_of_its_upstream_reads_what_the_home_lacks() {
+  let test_repo = TestRepo::new();
+  test_repo.create_commit("chore: base", "z.txt", "0");
+  test_repo.git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+  with_origin(&test_repo, &["main"]);
+  test_repo.create_commit("feat(m): not pushed", "m.txt", "m");
+  test_repo.git(&["branch", "main"]);
+  test_repo.git(&["checkout", "-q", "--detach"]);
+  let own = test_repo.create_commit("(y) feat(y): b", "b.txt", "b");
+  let orphan = test_repo.create_commit("fixup! feat(m): not pushed", "m.txt", "m2");
+  let own_fixup = test_repo.create_commit("(y) fixup! feat(y): b", "b.txt", "b2");
+
+  assert_eq!(fold_plan(&test_repo, Some("refs/heads/main")), (vec![format!("{own} <- {own_fixup}")], vec![orphan]));
+}
+
+/// Outside a lease the range is the commits ahead of the upstream of the checked out branch: a published fixup and its
+/// target are no part of it
+#[test]
+fn a_fold_outside_a_lease_reads_the_commits_ahead_of_the_upstream() {
+  let test_repo = TestRepo::new();
+  test_repo.create_commit("chore: base", "z.txt", "0");
+  with_origin(&test_repo, &["master"]);
+  publish_a_fixup(&test_repo);
+  test_repo.git(&["update-ref", "refs/remotes/origin/master", "HEAD"]);
+  let own = test_repo.create_commit("(y) feat(y): b", "b.txt", "b");
+  let own_fixup = test_repo.create_commit("(y) fixup! feat(y): b", "b.txt", "b2");
+
+  assert_eq!(fold_plan(&test_repo, None), (vec![format!("{own} <- {own_fixup}")], vec![]));
 }
 
 #[test]

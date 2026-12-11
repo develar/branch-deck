@@ -977,8 +977,9 @@ A new message for commits ahead of the baseline, as a regroup (`history_rewrite:
 - The commit is an id that `brd status` printed (abbreviated or full) or a revision such as `HEAD~1`, resolved once
   before the rewrite (one `rev-parse`); a revision that names no commit is `invalid_arguments`, a commit on the baseline
   or unknown `not_ahead_of_baseline`.
-- In a lease, the commits that its home branch lacks are the ones it rewords, on the detached HEAD of the lease too,
-  which stays detached; a commit the pick landed is `not_ahead_of_baseline`. `--sync` on a detached lease is
+- In a lease, the commits that its home branch lacks and no remote has published (its upstream, `master` or `main` of
+  a remote) are the ones it rewords, on the detached HEAD of the lease too, which stays detached; a commit the pick
+  landed or a remote published is `not_ahead_of_baseline`. `--sync` on a detached lease is
   `detached_head` before the rewrite, with the next step `brd lease pick` (a sync needs a branch).
 - Every tree stays, so the index and the working tree do; the older commits keep their ids, the later ones are
   recreated with their author and committer, and their mapping notes follow them. The note of a commit whose text
@@ -1440,8 +1441,9 @@ tree stay as they are.
   fold also checks that the planned
   commits and the history it rewrites end at the planned head, and moves the branch only from it (compare-and-swap).
 - `brd undo <undo_token>` restores the previous head.
-- In a lease, the fixups among the commits that its home branch lacks are folded, on the detached HEAD of the lease too,
-  which stays detached; a fixup of a commit the pick landed is an orphan.
+- In a lease, the fixups among the commits that its home branch lacks and no remote has published are folded, on the
+  detached HEAD of the lease too, which stays detached; a fixup of a commit the pick landed or a remote published is an
+  orphan, and a published fixup is not folded (#328).
 - Fixups that cancel their target (the target as they leave it has no changes) take it out of the history with them,
   HEAD's tree kept: its entry says `"dropped": true` and has no `new_id`. `--dry-run` builds the fold and drops it, so
   it says `dropped` too.
@@ -1468,8 +1470,8 @@ working tree stay; no hook runs.
 - `--dry-run` writes the commit and drops it: nothing but git objects; no `commit`.
 - Refused with nothing changed: `invalid_arguments` (nothing staged, a revision that names no commit, an orphan fixup
   named), `not_ahead_of_baseline`, `head_moved`, `locked`, `operation_in_progress`, `detached_head` outside a lease.
-- In a lease, the target is among the commits that its home branch lacks, and the commit moves the detached HEAD of
-  the lease, which stays detached.
+- In a lease, the target is among the commits that its home branch lacks and no remote has published, and the commit
+  moves the detached HEAD of the lease, which stays detached.
 
 ### `brd squash <into> <commit>… [--subject <s> | --message <m> | --message-file <f>] [--expect-head <id>] [--dry-run | --sync]`
 
@@ -1497,8 +1499,9 @@ are.
   branch; `squash_conflict` (exit 4, `commits`, `paths`), `squash_empty` (exit 4: the commits cancel each other, or a
   later commit would become empty; a squash gives one commit, so commits that cancel each other are dropped instead);
   `head_moved`, `locked`, `operation_in_progress`.
-- In a lease, the commits that its home branch lacks are the ones it squashes, on the detached HEAD of the lease too,
-  which stays detached; a commit the pick landed is `not_ahead_of_baseline`, and `--sync` on a detached lease is
+- In a lease, the commits that its home branch lacks and no remote has published are the ones it squashes, on the
+  detached HEAD of the lease too, which stays detached; a commit the pick landed or a remote published is
+  `not_ahead_of_baseline`, and `--sync` on a detached lease is
   `detached_head` before the squash.
 - `brd undo <undo_token>` restores the previous head.
 

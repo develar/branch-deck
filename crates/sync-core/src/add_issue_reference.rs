@@ -6,6 +6,7 @@ use anyhow::{Context, Result, bail};
 use domain_types::commit::CommitInfo;
 use domain_types::rewrite::AddIssueReferenceResult;
 use git_executor::git_command_executor::GitCommandExecutor;
+use git_ops::commit_list::AheadOf;
 use git_ops::commit_signing::commit_signing;
 use git_ops::ref_transaction::RefTransaction;
 use git_ops::revs::with_dirs_of;
@@ -112,7 +113,7 @@ pub fn add_issue_reference_to_commits_core(git_executor: &GitCommandExecutor, pa
     prepare_reword(
       git_executor,
       repository_path,
-      (&baseline_branch, false),
+      (AheadOf::baseline(&baseline_branch), false),
       rewrites.clone(),
       expected_head.as_deref(),
       &[],

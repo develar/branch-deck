@@ -14,6 +14,7 @@ use anyhow::{Result, anyhow};
 use domain_types::commit::Commit;
 use domain_types::rewrite::{CommitReword, RewordResult, RewordText};
 use git_executor::git_command_executor::GitCommandExecutor;
+use git_ops::commit_list::AheadOf;
 use git_ops::commit_signing::Signing;
 use git_ops::commit_utils::find_commit;
 use git_ops::commit_writer::StoreCommit;
@@ -169,14 +170,15 @@ fn following_fixups(snapshot: &Snapshot, messages: &HashMap<String, String>) -> 
 }
 
 /// The reword of `(commit id, whole new message)` pairs of `commits` (the regroup's snapshot), computed from the history
-/// at `expected_head` ahead of `baseline` (`git_ops::reword_commits::prepare_reword`; `detached`: of a detached HEAD),
-/// with the commits of `stores` in the same run: the new commits on temporary refs, before the repository lock, no ref
-/// moved; `None` when no message changes once cleaned up
+/// at `expected_head` ahead of `baseline` (`Snapshot::ahead_of`: in a lease, of the published refs too;
+/// `git_ops::reword_commits::prepare_reword`; `detached`: of a detached HEAD), with the commits of `stores` in the same
+/// run: the new commits on temporary refs, before the repository lock, no ref moved; `None` when no message changes once
+/// cleaned up
 #[expect(clippy::too_many_arguments, reason = "the regroup reword carries its snapshot, stores and signing mode")]
 pub(crate) fn prepare_reword_at<'a>(
   git_executor: &GitCommandExecutor,
   repository_path: &str,
-  baseline: (&str, bool),
+  baseline: (AheadOf<'_>, bool),
   commits: &HashMap<String, Commit>,
   rewrites: impl IntoIterator<Item = (&'a str, &'a str)>,
   expected_head: &str,

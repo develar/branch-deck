@@ -327,6 +327,7 @@ impl CheckSession {
       Ok((
         CommitsAhead {
           baseline: baseline.name.clone(),
+          published: Vec::new(),
           commits,
         },
         baseline,
@@ -1246,6 +1247,7 @@ fn snapshot_of_sync(git_executor: &GitCommandExecutor, repository_path: &str, re
     branch: report.branch.clone(),
     grouping: report.grouping.clone(),
     baseline: report.baseline.clone(),
+    published: Vec::new(),
     commits,
     groups,
     forest,

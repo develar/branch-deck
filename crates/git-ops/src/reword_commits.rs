@@ -2,6 +2,7 @@
 //! `fast-import` and one ref transaction; the trees stay the same, so the index and the working tree are untouched
 //! (docs/design/git-operations.md, "Reword, move, add issue reference").
 
+use crate::commit_list::AheadOf;
 use crate::commit_signing::Signing;
 use crate::commit_writer::{NewCommit, NewParent, StoreCommit, StoreUpdate, WrittenCommits, complete_line, read_raw_commits};
 use crate::history::History;
@@ -60,7 +61,15 @@ pub fn reword_commits_batch_at(
     };
   }
   let store_commits: Vec<StoreCommit<'_>> = stores.iter().map(|store| store.commit.clone()).collect();
-  let prepared = prepare_reword(git_executor, repo_path, (baseline_branch, false), rewrites, expected_head, &store_commits, signing)?;
+  let prepared = prepare_reword(
+    git_executor,
+    repo_path,
+    (AheadOf::baseline(baseline_branch), false),
+    rewrites,
+    expected_head,
+    &store_commits,
+    signing,
+  )?;
   let mut also = RefTransaction::new();
   for (store, store_commit) in stores.iter().zip(prepared.store_commits()) {
     store.add_to(&mut also, store_commit);
@@ -146,14 +155,14 @@ impl PreparedReword {
 }
 
 /// Write the commits of a reword of the checked out branch (`reword_commits_batch_at`), computed from the history at
-/// `expected_head` ahead of `baseline_branch`, with the commits of `stores` in the same `fast-import` run, all on
-/// temporary refs: no branch moves. The guards and the checks of `reword_commits_batch_at` hold, but that `detached`
+/// `expected_head` ahead of `ahead_of` (in a lease, of its home branch and of the published refs), with the commits of
+/// `stores` in the same `fast-import` run, all on temporary refs: no branch moves. The guards and the checks of `reword_commits_batch_at` hold, but that `detached`
 /// lets a detached HEAD be the target (`History::check_rewrite_of`); `rewrites` is not empty
 #[instrument(skip(git_executor, rewrites, stores), fields(count = rewrites.len()))]
 pub fn prepare_reword(
   git_executor: &GitCommandExecutor,
   repo_path: &str,
-  (baseline_branch, detached): (&str, bool),
+  (ahead_of, detached): (AheadOf<'_>, bool),
   rewrites: Vec<RewordCommitParams>,
   expected_head: Option<&str>,
   stores: &[StoreCommit<'_>],
@@ -167,7 +176,7 @@ pub fn prepare_reword(
   let rewrite_map: HashMap<String, RewordCommitParams> = rewrites.into_iter().map(|r| (r.commit_id.clone(), r)).collect();
 
   // the commits ahead of the baseline, with their mapping notes, in one `git log`: a long history is not walked
-  let history = History::read_ahead_of(git_executor, repo_path, baseline_branch, true)?;
+  let history = History::read_ahead_of(git_executor, repo_path, ahead_of, true)?;
   if let (Some(expected), Some(head)) = (expected_head, history.head())
     && head != expected
   {

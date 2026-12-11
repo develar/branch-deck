@@ -638,16 +638,18 @@ fn a_fold() {
 }
 
 /// The processes of a squash on the detached HEAD of a lease (`a_squash_in_a_lease`), and of a fold with the
-/// `rev-parse` of HEAD that its range reads: the commits ahead of the home branch (one `log`), the history with its
-/// notes, the merges and the replay, one `fast-import`, the witness under the lock and the move of HEAD itself
-fn squash_in_a_lease(rev_parse: u32) -> [(&'static str, u32); 11] {
+/// `rev-parse` of HEAD that its range reads: the published refs beside the home branch (`remote`, the `for-each-ref` of
+/// its upstream and the one of the candidates), the commits ahead of them (one `log`), the history with its notes, the
+/// merges and the replay, one `fast-import`, the witness under the lock and the move of HEAD itself
+fn squash_in_a_lease(rev_parse: u32) -> [(&'static str, u32); 12] {
   [
     ("cat-file", 2),
     ("config", 1),
     ("fast-import", 1),
-    ("for-each-ref", 1),
+    ("for-each-ref", 3), // the upstream and the published refs; the witness of HEAD under the lock
     ("log", 3),
     ("merge-tree", 1),
+    ("remote", 1),
     ("replay", 1),
     ("rev-parse", rev_parse),
     ("symbolic-ref", 1),
@@ -656,9 +658,9 @@ fn squash_in_a_lease(rev_parse: u32) -> [(&'static str, u32); 11] {
   ]
 }
 
-/// `brd fold` in a lease of the pool, on its detached HEAD: the commits ahead of its home branch come from one `log` of
-/// that ref, with no baseline to look for (`remote`, `@{u}`, `for-each-ref`: three fewer than `a_fold`), and the move of
-/// HEAD itself is the one ref transaction
+/// `brd fold` in a lease of the pool, on its detached HEAD: the commits ahead of its home branch and of the published refs
+/// (its upstream, `master` and `main` of every remote: `remote` and two `for-each-ref`) come from one `log`, with no
+/// baseline to look for (no `@{u}`), and the move of HEAD itself is the one ref transaction
 #[test]
 fn a_fold_in_a_lease() {
   let (repo, ids) = repo_with_subjects(&[("README.md", "readme\n")], &["Landed", "(auth) Add a", "(ui) Add b", "fixup! (auth) Add a"]);
@@ -670,8 +672,8 @@ fn a_fold_in_a_lease() {
   assert_processes(&context, &squash_in_a_lease(3));
 }
 
-/// `brd squash` in a lease of the pool, on its detached HEAD: the commits ahead of its home branch from one `log` of that
-/// ref, no baseline to look for, and the move of HEAD itself
+/// `brd squash` in a lease of the pool, on its detached HEAD: the commits ahead of its home branch and of the published
+/// refs (`remote`, two `for-each-ref`) from one `log`, no baseline to look for, and the move of HEAD itself
 #[test]
 fn a_squash_in_a_lease() {
   let (repo, ids) = repo_with_subjects(&[("README.md", "readme\n")], &["Landed", "(auth) Add a", "(ui) Add b", "(auth) Fix a"]);
@@ -688,8 +690,8 @@ fn a_squash_in_a_lease() {
   assert_processes(&context, &squash_in_a_lease(2));
 }
 
-/// `brd drop` in a lease of the pool, on its detached HEAD: the commits ahead of its home branch from one `log` of that
-/// ref, no baseline to look for, then the drop, whose files follow the move of HEAD itself (the guarded move: the mark of
+/// `brd drop` in a lease of the pool, on its detached HEAD: the commits ahead of its home branch and of the published refs
+/// (`remote`, two `for-each-ref`) from one `log`, no baseline to look for, then the drop, whose files follow the move of HEAD itself (the guarded move: the mark of
 /// the pending files and its delete, `read-tree` and `update-index` of the dry run and of the move)
 #[test]
 fn a_drop_in_a_lease() {
@@ -710,9 +712,10 @@ fn a_drop_in_a_lease() {
       ("cat-file", 1),
       ("config", 1),
       ("diff-tree", 1),
-      ("for-each-ref", 1),
+      ("for-each-ref", 3), // the upstream and the published refs; the witness of HEAD under the lock
       ("log", 3),
       ("read-tree", 2),
+      ("remote", 1),
       ("replay", 1),
       ("rev-parse", 2),
       ("symbolic-ref", 2),
@@ -823,9 +826,9 @@ fn a_reword() {
   );
 }
 
-/// `brd reword` in a lease of the pool, on its detached HEAD: the commits ahead of its home branch come from one `log`
-/// of that ref, with no baseline to look for (`remote`, `@{u}`, `for-each-ref`), and the move of HEAD itself is the one
-/// ref transaction
+/// `brd reword` in a lease of the pool, on its detached HEAD: the commits ahead of its home branch and of the published
+/// refs (`remote`, two `for-each-ref`) come from one `log`, with no baseline to look for (no `@{u}`), and the move of
+/// HEAD itself is the one ref transaction
 #[test]
 fn a_reword_in_a_lease() {
   let (repo, ids) = repo_with_subjects(&[("README.md", "readme\n")], &["Landed", "Add a with a subject that is far too long", "Add b"]);
@@ -848,8 +851,9 @@ fn a_reword_in_a_lease() {
       ("cat-file", 2),
       ("config", 1),
       ("fast-import", 1),
-      ("for-each-ref", 1),
+      ("for-each-ref", 3), // the upstream and the published refs; the witness of HEAD under the lock
       ("log", 2),
+      ("remote", 1),
       ("rev-parse", 3),
       ("update-ref", 1),
     ],

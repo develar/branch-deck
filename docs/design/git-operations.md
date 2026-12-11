@@ -763,7 +763,8 @@ the whole history, which has 10⁵–10⁶ commits in a monorepo. There are two 
   makes the walk read everything; the rewrite is then refused with "Commit … is not on the current branch, sync and
   try again".
 - **Ahead of the baseline** (`History::read_ahead_of`): reword, add issue reference and the move of a hunk, which must
-  not rewrite a commit of the baseline. `log --first-parent --boundary HEAD ^<baseline>` (no exclusion on the local
+  not rewrite a commit of the baseline. `log --first-parent --boundary HEAD ^<baseline>` (in a lease also `^` each
+  published ref of its `AheadOf`; no exclusion on the local
   baseline branch itself, as the commit list does) also prints the boundary, the first parent of the oldest commit,
   and the second parent of every merge among them; the one that is the oldest commit's first parent is kept. A root
   commit among the commits ahead stops the log and refuses the rewrite (`UnrelatedHistory`, `unrelated_history`): the
@@ -948,9 +949,18 @@ note of a commit whose text (not only its prefix) changed is not carried: its co
 In a lease of the pool, `brd reword`, `brd fold`, `brd squash` and `brd drop` pass the home branch of the lease
 (`RegroupOptions::lease_home`, or a `lease_home` parameter of `squash_fixup_commits_on`, `select_squash` and
 `drop_commits_on`; `lease_home_ref` of `bd-lease`, which reads the lease file and runs no git). The commits ahead of
-that ref come from one `log`, with no baseline to look for (`CommitsAhead::read_for`, which `Snapshot::read_for` and
-`FoldRange::read_for` read), also in a lease on a branch (`-b`): a commit a pick landed is not ahead, a fixup of it an
-orphan. A detached HEAD is the branch `HEAD` (`revs::DETACHED`) of the snapshot, the witness and the `RewriteTarget`:
+that ref and of the published refs come from one `log`, with no baseline to look for (`CommitsAhead::read_for`, which
+`Snapshot::read_for` and `FoldRange::read_for` read), also in a lease on a branch (`-b`): a commit a pick landed is not
+ahead, nor one a remote published, a fixup of either an orphan. The published refs (`baseline::published_refs`:
+`remote`, the `for-each-ref` of the upstream, the one of the candidates) are the upstream of the home branch and
+`master` and `main` of every remote `git remote` names: a home branch behind its upstream lacks the commits the lease
+got from `origin/main`, and they are no commits of the lease to fold or reword (#328); a home branch ahead of its
+upstream has it, so the range is what the home lacks, as without one. Only refs that exist are published: the last
+`for-each-ref` lists every candidate by its exact name and the answer is what it listed, so an upstream that was pruned
+or not fetched yet (a clone of an empty repository) publishes nothing, and no `log` meets a missing ref. The history a
+reword replays reads the same refs (`Snapshot::ahead_of`, `History::read_ahead_of` with an `AheadOf`). The other
+remote-tracking branches are not published: the copies a push of the virtual branches leaves there keep author and
+committer, may be the very commits of the lease, and are rewritten and pushed again by design. A detached HEAD is the branch `HEAD` (`revs::DETACHED`) of the snapshot, the witness and the `RewriteTarget`:
 only a caller with a home branch passes `detached` (`History::check_rewrite_of`, `prepare_squash`, `prepare_plan`,
 `check_drop`), so the move is `option no-deref` of `HEAD` with compare-and-swap (`RewriteTarget::add_move` of
 `PreparedRewrite::apply`; the guarded move of a drop, `HeadRef::Detached`), and HEAD stays detached. The undo of a
@@ -1468,7 +1478,7 @@ fixup), `crates/sync-utils/src/commit_subject.rs` (`autosquash_subject`, `parse_
 `brd fixup <commit>` commits what the index stages, on HEAD, as the fixup of a commit ahead of the baseline, so an
 agent never needs `git commit --fixup`, an amend or `rebase --autosquash` (which does not see a `(prefix) fixup!`).
 `select_fixup` (`crates/history-rewrite/src/fixup.rs`) finds the target among the commits ahead (one `log`; in a lease
-of the commits its home branch lacks, `CommitsAhead::read_for`), its final target when the commit named is a fixup
+of the commits its home branch lacks and no remote has published, `CommitsAhead::read_for`), its final target when the commit named is a fixup
 (`fixup_targets`), and names it as `brd fold` resolves it: `(prefix) fixup! <rest>` with the `(prefix)` of the target,
 or `fixup! <subject>` without one, so the grouping keeps the fixup in the target's branch; by its id (`(prefix) fixup!
 <short id>`) when the subject would name an older commit of the same subject. `git_ops::index_commit` writes the

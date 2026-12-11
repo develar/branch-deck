@@ -10,7 +10,7 @@
 //!
 //! The parents also give the merge guard of the rewrite without another process (`History::check_rewrite`).
 
-use crate::commit_list::{is_on_local_baseline, unrelated_history};
+use crate::commit_list::{AheadOf, is_on_local_baseline, unrelated_history};
 use crate::notes::mapping_lines;
 use crate::revs::{checked_out_target, short_id};
 use crate::rewrite_guard::{HeadMoved, RewriteTarget, ensure_no_operation_in_progress, merge_refusal};
@@ -86,15 +86,21 @@ impl History {
     Ok(Self::new(commits, below, None))
   }
 
-  /// Read the commits of HEAD ahead of `baseline_branch` (all of them on the local baseline branch itself) and the
-  /// boundary below them, with their mapping notes when `notes`: one `git log`
+  /// Read the commits of HEAD ahead of `ahead_of` (its baseline and, in a lease, its published refs; all of them on the
+  /// local baseline branch itself) and the boundary below them, with their mapping notes when `notes`: one `git log`
   #[instrument(skip(git_executor))]
-  pub fn read_ahead_of(git_executor: &GitCommandExecutor, repo_path: &str, baseline_branch: &str, notes: bool) -> Result<Self> {
+  pub fn read_ahead_of(git_executor: &GitCommandExecutor, repo_path: &str, ahead_of: AheadOf<'_>, notes: bool) -> Result<Self> {
+    let baseline_branch = ahead_of.baseline;
     let baseline = (!is_on_local_baseline(git_executor, repo_path, baseline_branch)?).then(|| baseline_branch.to_string());
-    let exclude = baseline.as_ref().map(|baseline| format!("^{baseline}"));
+    // the published refs of a lease too (`AheadOf`), off the local baseline as the baseline itself
+    let exclude: Vec<String> = baseline
+      .iter()
+      .chain(ahead_of.published.iter().filter(|_| baseline.is_some()))
+      .map(|excluded| format!("^{excluded}"))
+      .collect();
     let format = record_format(notes);
     let mut args = vec!["log", "--first-parent", "--boundary", &format, "--end-of-options", "HEAD"];
-    args.extend(exclude.as_deref());
+    args.extend(exclude.iter().map(String::as_str));
     let mut commits = Vec::new();
     // the first parent of the oldest commit, and the second parents of the merges among them
     let mut boundary = Vec::new();

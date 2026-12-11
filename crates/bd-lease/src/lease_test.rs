@@ -22,7 +22,7 @@ use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use sync_utils::process_scan::{Ancestors, ProcessInfo, ProcessScan};
-use test_utils::git_test_utils::{TestRepo, TestWorktree};
+use test_utils::git_test_utils::{TestRepo, TestWorktree, append_config};
 use test_utils::history::HistoryCommit;
 use test_utils::killed::Killed;
 
@@ -1753,6 +1753,56 @@ fn a_session_fixes_its_unlanded_commit_with_brd_fixup_in_the_detached_lease() {
 
   assert_picked_and_returned(&fixture, &path, &landed, "(lane) Add b\n(lane) Add a");
   assert_eq!(std::fs::read_to_string(fixture.repo.path().join("lane-a.txt")).unwrap(), "fixed\n");
+}
+
+/// The repro of #328: the home branch of the lease is behind its upstream, which holds a fixup with its target, and the
+/// session works on the upstream (`git switch --detach origin/master`). `brd fold` folds only the lease's own fixup, and
+/// `reword`, `drop`, `squash` and `fixup` refuse the published commit as `not_ahead_of_baseline`, as a commit the home
+/// branch has: what the upstream has is published, whatever the home branch lacks
+#[test_log::test]
+fn a_session_on_the_upstream_of_a_home_behind_it_rewrites_only_its_own_commits() {
+  let fixture = Fixture::new();
+  append_config(fixture.repo.path(), &[("branch.master.remote", "origin"), ("branch.master.merge", "refs/heads/master")]);
+  let path = path_of(&fixture.get(&[]));
+  slot_git(&path, &["switch", "-q", "--detach", "origin/master"]);
+  let published = commit_in(&path, "feat(x): a", "x.txt");
+  let published_fixup = commit_content(&path, "fixup! feat(x): a", "x.txt", "x fixed\n");
+  // another session pushed them, and the fetch brought them: the home branch stays behind
+  slot_git(&path, &["update-ref", "refs/remotes/origin/master", "HEAD"]);
+  commit_in(&path, "(y) feat(y): b", "y.txt");
+  commit_content(&path, "(y) fixup! feat(y): b", "y.txt", "y fixed\n");
+  let run = |args: &[&str]| fixture.run_in(Path::new(&path), &[&["--prefix", PREFIX], args].concat());
+  let folded = |output: &Value| -> Vec<String> {
+    output["folded"]
+      .as_array()
+      .unwrap_or_else(|| panic!("no folded: {output}"))
+      .iter()
+      .map(|group| group["subject"].as_str().unwrap().to_string())
+      .collect()
+  };
+
+  let (exit_code, planned) = run(&["fold", "--dry-run"]);
+  assert_eq!((exit_code, folded(&planned)), (0, vec!["(y) feat(y): b".to_string()]), "{planned}");
+  for args in [
+    &["reword", published.as_str(), "--subject", "feat(x): b"][..],
+    &["drop", &published],
+    &["squash", &published, &published_fixup],
+  ] {
+    let (exit_code, refused) = run(args);
+    assert_error(&refused, exit_code, (2, "not_ahead_of_baseline"));
+  }
+
+  let (exit_code, output) = run(&["fold"]);
+  assert_eq!((exit_code, folded(&output)), (0, vec!["(y) feat(y): b".to_string()]), "{output}");
+  assert_eq!(slot_git(&path, &["log", "--format=%s", "origin/master..HEAD"]), "(y) feat(y): b");
+  assert_eq!(slot_git(&path, &["rev-parse", "HEAD~1"]), published_fixup, "the published commits stay");
+
+  std::fs::write(Path::new(&path).join("x.txt"), "x again\n").unwrap();
+  slot_git(&path, &["add", "x.txt"]);
+  let (exit_code, refused) = run(&["fixup", &published]);
+  assert_error(&refused, exit_code, (2, "not_ahead_of_baseline"));
+  let (exit_code, returned) = fixture.run(&["lease", "return", "--workspace", &path, "--confirm-preserved"]);
+  assert_eq!(exit_code, 0, "{returned}");
 }
 
 /// `brd lease pick` in the slot at `path` lands `subjects` (newest first) on the home branch, which was at `landed`,
