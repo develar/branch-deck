@@ -73,11 +73,16 @@ impl Fixture {
 
   /// `brd agents <args> --agents-dir <agents>`
   pub(crate) fn run(&self, args: &[&str]) -> Result<AgentsAnswer, CliError> {
+    self.run_in(&self.context, args)
+  }
+
+  /// `run` in `context`
+  pub(crate) fn run_in(&self, context: &AgentsContext, args: &[&str]) -> Result<AgentsAnswer, CliError> {
     let root = self.agents.root().display().to_string();
     let cli = TestCli::try_parse_from(["brd", "agents"].iter().copied().chain(args.iter().copied()).chain(["--agents-dir", &root]))
       .map_err(|error| CliError::new(domain_types::error::ErrorCode::InvalidArguments, error.to_string()))?;
     let TestCommand::Agents(args) = cli.command;
-    agents(&self.context, &args)
+    agents(context, &args)
   }
 
   /// The control directory of the fake claude of agent `name`
@@ -224,5 +229,26 @@ impl Held {
   /// Let the run go on
   pub(crate) fn release(&self) {
     writeln!(std::fs::OpenOptions::new().write(true).open(&self.release).unwrap(), "go").unwrap();
+  }
+}
+
+impl Fixture {
+  /// The claude that a supervisor of `name` started before it died: run `n` of the fake with `text`, held once it
+  /// started, its output the transcript. The test reaps it (`Child::wait`): a zombie lives for the scan of a supervisor
+  pub(crate) fn orphaned_claude(&self, name: &str, n: u32, text: &str) -> (std::process::Child, Held) {
+    let agent = crate::records::read_agent(&self.agents.agent(name)).unwrap().unwrap();
+    let fake = self.fake(name);
+    let held = fake.hold(n);
+    let transcript = std::fs::OpenOptions::new().append(true).open(&agent.current().transcript).unwrap();
+    let mut command = sync_utils::child_process::windowless_command(&agent.claude);
+    command
+      .args(["-p", "--resume", &agent.current().session_id, text])
+      .env("FAKE_CLAUDE", &fake.ctl)
+      .current_dir(&self.checkout)
+      .stdin(std::process::Stdio::null())
+      .stdout(transcript);
+    let child = command.spawn().unwrap();
+    held.reached();
+    (child, held)
   }
 }

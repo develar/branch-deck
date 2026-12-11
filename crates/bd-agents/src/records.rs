@@ -227,9 +227,11 @@ pub struct RunEnd {
   /// The exit code of claude; `None` when a signal ended it or nobody saw its exit
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub exit_code: Option<i32>,
+  /// The signal that ended claude, or the one a stop sent a claude whose exit nobody saw (`runs/<n>.stop`)
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub signal: Option<i32>,
-  /// The claude of a dead supervisor was gone and the transcript holds no result of the run: nobody saw how it ended
+  /// The claude of a dead supervisor was gone, no stop signalled it, and the transcript holds no result of the run:
+  /// nobody saw how it ended
   #[serde(default, skip_serializing_if = "std::ops::Not::not")]
   pub lost: bool,
   /// Why claude did not start

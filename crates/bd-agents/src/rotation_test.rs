@@ -138,3 +138,18 @@ fn a_rotation_whose_prompt_never_ran_gives_its_continuation_to_the_next_prompt()
   fixture.queue_and_run("w1", "after");
   assert_eq!((fixture.prompts("w1")[2].as_str(), runs(&dir).unwrap()[2].rotation.clone()), ("after", None));
 }
+
+#[test_log::test]
+fn a_prompt_that_a_stop_dropped_gets_no_handoff_run() {
+  let fixture = Fixture::new();
+  fixture.fake("w1").context(1, 500_000);
+  fixture.spawn("w1", "brief");
+  let dir = fixture.agents.agent("w1");
+  let (entry, _) = crate::records::enqueue(&dir, crate::test_support::prompt("dropped"), |_| {}).unwrap();
+  // the supervisor read the queue, then a stop dropped the entry under the lock of the agent
+  std::fs::remove_file(crate::records::queue_file(&dir, entry.seq)).unwrap();
+  let rotation = crate::rotation::rotate_if_due(&fixture.agents, &dir, &entry).unwrap();
+  assert_eq!(rotation, None);
+  assert_eq!((runs(&dir).unwrap().len(), fixture.fake("w1").count()), (1, 1), "no handoff record and no claude");
+  assert_eq!(read_agent(&dir).unwrap().unwrap().generations.len(), 1, "the session stays");
+}

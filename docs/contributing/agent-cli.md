@@ -2629,6 +2629,17 @@ newer `brd` wrote (a higher `schema`) is refused with `newer_state` (exit 4), ne
   that its cursor (`default`) was not told of, prints each such end (the agent, the run, its exit and duration, the first
   lines of its result) and exits; at once with `idle` when none of them runs or has a prompt queued, 124 on the timeout.
   A watch of the agents directory wakes it ([The waiters](../design/agent-runs.md#the-waiters)).
+- `brd agents status [<name>...]` prints a line per agent: `running` (with the run and its start), `queued N` or
+  `idle`, the context of its last turn, the cost of its sessions (the last `total_cost_usd` of each generation), its
+  generation, its leases (those its name or one of its claudes holds, in every pool of this machine), its runs of
+  brd-host without their end in its checkout, its leases and the directories of the brd-host clients under its claude,
+  and the first line of its last result; then the load of the host. `list`, `result`, `wait` and `status` start the
+  supervisor of an agent whose run or queue has none (one that was killed).
+- `brd agents stop <name> [--grace <duration>] [--force]` drops the queued prompts, then sends SIGTERM to the claude of
+  the run (by its pid and start time), SIGKILL after the grace (30s), and answers once its end is recorded (with that
+  signal, also when the supervisor of the run is gone);
+  `host_runs_held` (exit 4) while one of those runs of brd-host has no end, or their records cannot be read, unless
+  `--force`; a run that the agent started elsewhere and whose client is gone it cannot see.
 - `brd agents result <name> [--run <n>]` prints the run (its number, generation, exit, duration) and the text of its
   result whole; `brd agents list` each agent with `running`, `queued N` or `idle` and its checkout.
 

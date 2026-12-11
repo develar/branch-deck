@@ -652,6 +652,8 @@ dependencies = [
  "bd-core",
  "clap",
  "domain-types",
+ "git-ops",
+ "lease-pool",
  "libc",
  "notify",
  "pretty_assertions",

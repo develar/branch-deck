@@ -4,10 +4,11 @@
 //! session (`supervisor`), rotating a session past its context threshold (`rotation`), and records each end, read
 //! from the stream-json transcript (`transcript`); a waiter learns
 //! of the ends by a watch of the agents directory (`wait`). bd-cli parses the arguments and prints the answers of
-//! `agents_command`. It runs no git
+//! `agents_command`, with the leases, the runs of brd-host and the load of `facts`. It runs no git
 
 pub mod agents_command;
 pub mod agents_dir;
+pub mod facts;
 pub mod records;
 pub mod rotation;
 pub mod supervisor;
@@ -20,6 +21,8 @@ mod resume_test;
 mod rotation_test;
 #[cfg(all(test, unix))]
 mod spawn_test;
+#[cfg(all(test, unix))]
+mod status_test;
 #[cfg(all(test, unix))]
 mod supervisor_test;
 #[cfg(all(test, unix))]

@@ -126,6 +126,11 @@ impl AgentDir {
     self.runs_dir().join(format!("{run}.prompt.md"))
   }
 
+  /// `runs/<n>.stop`: the signal a stop sent the claude of the run, written before it sent it
+  pub fn run_stop(&self, run: u32) -> PathBuf {
+    self.runs_dir().join(format!("{run}.stop"))
+  }
+
   /// `gen<g>.jsonl`: the transcript of a generation the agent made
   pub fn transcript(&self, generation: u32) -> PathBuf {
     self.dir.join(format!("gen{generation}.jsonl"))

@@ -45,6 +45,7 @@ command that reads the agent.
     queue/<seq>.json           a queued prompt, its text copied at the resume
     runs/<n>.json              the record of run n: written as it starts, replaced at its end
     runs/<n>.prompt.md         the text that run n gave claude
+    runs/<n>.stop              the signal a stop sent the claude of run n, written before it sent it
     gen<g>.jsonl               the stream-json transcript of generation g (an imported one stays where it was)
     gen<g>.handoff.md          the handoff generation g wrote
     supervisor.log             the start, end and rotation lines, and the stderr of claude
@@ -93,7 +94,7 @@ sequenceDiagram
   of its transcript, as `lost` unless the transcript holds its result.
 - **Nobody left to adopt**: a supervisor killed with its run, or between two runs, or a hand-over whose new binary
   failed before it took the lock, leaves work that no next spawn or resume may come for. So every command that reads an
-  agent (`list`, `result`, `wait`) first starts a supervisor (`supervisor::revive`) when the last run has no end and its
+  agent (`list`, `result`, `wait`, `status`) first starts a supervisor (`supervisor::revive`) when the last run has no end and its
   supervisor (pid with start time) is gone, or prompts are queued and it is gone. A start beside a supervisor that took
   over and is not in the record yet changes nothing, by the flock.
 
@@ -147,6 +148,31 @@ wakes it, and it looks again every 2 s without an event, as every watch of Branc
 [Async Patterns](async-patterns.md)). Each look reads the ends, then the records: a wait of agents that neither run
 nor have a prompt queued answers `idle` at once, since no end can come, but an agent whose last end is not among the
 ends read yet counts as running for 10 s, the time the supervisor takes between the record and the line.
+
+### Status and stop
+
+`brd agents status` reads the records and the tails of the transcripts: the context of the last turn of the current
+generation, the cost as the sum of the last `total_cost_usd` of each generation (Claude Code reports the cost of a
+session so far). The leases of an agent are those of the pools of this machine (`lease_pool::trim::machine_pools_of`:
+the pool of the repository of its checkout, and each one whose slots live under `~/.branch-deck/pool`), read from their
+state files, that its name holds or that one of its claudes took under another name (`Lease::holder_pid` with its
+start time: the get records the process it ran for, the claude of the run). Its runs of brd-host are the run records
+without their end (`lease_pool::host_cancel::unfinished_runs`, as the return of a lease reads them) in its checkout, in
+each of its leases, and in the directory of each `brd-host` process whose parents lead to one of its claudes: a run
+that it started elsewhere while the client lives. A run started elsewhere whose client is gone is not seen;
+`brd-host runs <host>` lists every run of a host. Records that cannot be read count as runs held.
+
+`brd agents stop` refuses while any of those runs is unfinished: the end of claude leaves them without a client, and a
+heavy one would hold its place in the queue of the host. A stop drops the queue and reads the current run under the
+lock of the agent, under which the supervisor takes a prompt out of the queue and writes the record of its run: either
+the stop sees that run and ends it, or the prompt left the queue before and never runs, nor the handoff run of a
+rotation before it, which checks the entry under the same lock and leaves it queued. When the supervisor of the run is
+gone, the stop starts one (`supervisor::revive`, the queue empty by then), which adopts the claude and records its end
+after the signal. It then signals the claude of the run by its pid and its start time, after it wrote the signal to
+`runs/<n>.stop`: a supervisor that never saw the exit of that claude (it adopted it, found it gone, or started only at
+the next reader because the program of the agent is gone) records the run ended by that signal at its time, not lost.
+A handoff that the session wrote before a stop ended its handoff run still rotates; the prompt is dropped, and the next
+prompt gets the continuation ([The rotation](#the-rotation)). `status` starts the supervisor of work without one, as `list` does.
 
 ### Key Decisions
 

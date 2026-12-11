@@ -707,9 +707,17 @@ pub fn trim_order(slots: &[Slot]) -> (Vec<&Slot>, Vec<&Slot>) {
 /// The pools of this machine: the one of `params.repository`, then each repository whose slots live under
 /// `~/.branch-deck/pool/<pool>/<n>/<name>`, told by the `.git` file of a slot (`linked_worktree`), each once
 pub(crate) fn machine_pools(repository: &RepositoryDirs, home: Option<&Path>) -> Vec<MachinePool> {
-  let mut pools = vec![MachinePool {
-    git_common_dir: PathBuf::from(canonical_path(Path::new(&repository.git_common_dir))),
-  }];
+  machine_pools_of(Some(Path::new(&repository.git_common_dir)), home)
+}
+
+/// `machine_pools` from the repository of `git_common_dir` first, when one is given
+pub fn machine_pools_of(git_common_dir: Option<&Path>, home: Option<&Path>) -> Vec<MachinePool> {
+  let mut pools: Vec<MachinePool> = git_common_dir
+    .map(|git_common_dir| MachinePool {
+      git_common_dir: PathBuf::from(canonical_path(git_common_dir)),
+    })
+    .into_iter()
+    .collect();
   let Some(root) = home.map(|home| home.join(".branch-deck").join("pool")) else {
     return pools;
   };

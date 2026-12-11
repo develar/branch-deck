@@ -3314,6 +3314,11 @@ export type ErrorCode =
 /**  `brd agents spawn`: an agent of that name exists; `brd agents resume` gives it a prompt */
 "agent_exists" | 
 /**
+ *  `brd agents stop`: a checkout of the agent has runs of brd-host without their end, which the end of its claude
+ *  leaves without a client; `--force` stops it anyway. Nothing was stopped
+ */
+"host_runs_held" | 
+/**
  *  `brd agents`: a file of the agents directory was written by a newer `brd` (its `schema` is higher than this one
  *  reads): run the brd that wrote it. Nothing was read or written
  */

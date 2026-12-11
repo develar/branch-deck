@@ -9,6 +9,10 @@ publish = false
 [dependencies]
 bd-core = { path = "../bd-core" }
 domain-types = { path = "../domain-types" }
+# the leases that the name of an agent holds (`lease::Pool`)
+lease-pool = { path = "../lease-pool" }
+# the git directory of a checkout and the directory of its runs of brd-host, read from the files, without git
+git-ops = { path = "../git-ops" }
 # the processes, the atomic writes, the renames and removals, the start time of a pid
 sync-utils = { path = "../sync-utils" }
 clap = { version = "4.6", features = ["derive"] }
@@ -21,7 +25,7 @@ notify.workspace = true
 # the session id of a new generation
 uuid = { version = "1.29", features = ["v4"] }
 
-# the new session of a supervisor (setsid)
+# the new session of a supervisor (setsid), the load of the host
 [target.'cfg(unix)'.dependencies]
 libc = "0.2.191"
 
