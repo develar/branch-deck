@@ -227,7 +227,7 @@ fn a_stop_refuses_when_the_run_records_of_a_checkout_cannot_be_read() {
 }
 
 /// Run 2 of w1, whose supervisor is gone (the pid of this test with another start time) while its claude, held, lives
-fn orphaned_run(fixture: &Fixture) -> (std::process::Child, crate::test_support::Held) {
+fn orphaned_run(fixture: &Fixture) -> (crate::test_support::Reaped, crate::test_support::Held) {
   fixture.spawn("w1", "brief");
   let dir = fixture.agents.agent("w1");
   let (child, held) = fixture.orphaned_claude("w1", 2, "orphaned run");

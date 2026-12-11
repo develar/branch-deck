@@ -213,6 +213,32 @@ impl FakeClaude {
   }
 }
 
+/// A child of the test that is killed and reaped when it is dropped: a held fake claude of a failed test waits for its
+/// release forever, and the import and the supervisors of later tests see it among the processes of the machine
+pub(crate) struct Reaped(pub(crate) std::process::Child);
+
+impl std::ops::Deref for Reaped {
+  type Target = std::process::Child;
+
+  fn deref(&self) -> &Self::Target {
+    &self.0
+  }
+}
+
+impl std::ops::DerefMut for Reaped {
+  fn deref_mut(&mut self) -> &mut Self::Target {
+    &mut self.0
+  }
+}
+
+impl Drop for Reaped {
+  fn drop(&mut self) {
+    // a child that the test waited for already: the kill does nothing, the wait gives its status again
+    let _ = self.0.kill();
+    let _ = self.0.wait();
+  }
+}
+
 /// A run of the fake claude that waits for the test
 pub(crate) struct Held {
   hold: PathBuf,
@@ -234,8 +260,9 @@ impl Held {
 
 impl Fixture {
   /// The claude that a supervisor of `name` started before it died: run `n` of the fake with `text`, held once it
-  /// started, its output the transcript. The test reaps it (`Child::wait`): a zombie lives for the scan of a supervisor
-  pub(crate) fn orphaned_claude(&self, name: &str, n: u32, text: &str) -> (std::process::Child, Held) {
+  /// started, its output the transcript. The test reaps it (`Child::wait`): a zombie lives for the scan of a supervisor.
+  /// A drop kills it
+  pub(crate) fn orphaned_claude(&self, name: &str, n: u32, text: &str) -> (Reaped, Held) {
     let agent = crate::records::read_agent(&self.agents.agent(name)).unwrap().unwrap();
     let fake = self.fake(name);
     let held = fake.hold(n);
@@ -247,7 +274,7 @@ impl Fixture {
       .current_dir(&self.checkout)
       .stdin(std::process::Stdio::null())
       .stdout(transcript);
-    let child = command.spawn().unwrap();
+    let child = Reaped(command.spawn().unwrap());
     held.reached();
     (child, held)
   }
