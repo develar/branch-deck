@@ -6,7 +6,8 @@
 //! rename of a new link (a junction on Windows, removed first), and every publish touches `air-build.stamp` of the
 //! crate. The build script resolves the link once and copies the files of that build into `OUT_DIR`, whose copies
 //! rustc reads: a build of the page beside a cargo build (the global setup of the e2e tests beside nextest, clippy or
-//! the e2e server) never gives it half a build.
+//! the e2e server) never gives it half a build. A publish removes an old build by moving it aside with one rename first
+//! (`removed-<name>`), so a copy that finds its build still at its path once it is done read every file of it.
 
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -36,15 +37,20 @@ pub(crate) fn rerun_paths(dist: &Path, stamp: &Path) -> Vec<PathBuf> {
 
 /// The files of the build `dist` names copied into `copies`, by their path in it, sorted; none without a build (none
 /// yet, a link to a build `cargo clean` removed, or the link of a publish that stopped between its steps a minute ago).
-/// The link is resolved once, so the copy is of one build; one whose files went while they were copied (its build
-/// pruned, or a directory written in place) and a `dist` missing while a fresh publish link waits in `builds` are copied
-/// again after a short wait, for at most `patience`
+/// The link is resolved once, so the copy is of one build. A build is written once and leaves its path only by one
+/// rename aside, before its files are removed, so one still at its path after the copy was whole for every read of it;
+/// one gone from it (pruned, or a build in place moved aside) or whose files went while they were copied (a directory
+/// written in place), and a `dist` missing while a fresh publish link waits in `builds`, are copied again after a short
+/// wait, for at most `patience`
 pub(crate) fn copy_build(dist: &Path, builds: &Path, copies: &Path, patience: Duration) -> Result<Vec<(String, PathBuf)>, String> {
   let deadline = Instant::now() + patience;
   loop {
     remove_copies(copies)?;
     let attempt = match std::fs::canonicalize(dist) {
-      Ok(root) if root.is_dir() => copy_tree(&root, copies),
+      Ok(root) if root.is_dir() => copy_tree(&root, copies).and_then(|files| {
+        seam::copied(&root);
+        still_in_place(&root).map(|()| files)
+      }),
       Ok(_) => return Ok(Vec::new()),
       Err(error) if error.kind() == ErrorKind::NotFound && !publishing(builds) => return Ok(Vec::new()),
       Err(error) => Err(error),
@@ -57,6 +63,16 @@ pub(crate) fn copy_build(dist: &Path, builds: &Path, copies: &Path, patience: Du
       Err(error) if error.kind() == ErrorKind::NotFound && Instant::now() < deadline => std::thread::sleep(ATTEMPT_WAIT),
       Err(error) => return Err(format!("cannot copy the Air build {}: {error}; `pnpm build:air` builds it again", dist.display())),
     }
+  }
+}
+
+/// The build `root` is still at its path, as it was when its copy began: else (pruned, or `dist-air` of a build in place
+/// moved aside and its path now the link to another) the copy may lack files removed while it read them
+fn still_in_place(root: &Path) -> std::io::Result<()> {
+  match std::fs::canonicalize(root) {
+    Ok(path) if path == root => Ok(()),
+    Ok(_) => Err(std::io::Error::new(ErrorKind::NotFound, "the build went while it was copied")),
+    Err(error) => Err(error),
   }
 }
 
@@ -106,4 +122,28 @@ fn copy_tree(root: &Path, copies: &Path) -> std::io::Result<Vec<(String, PathBuf
     }
   }
   Ok(files)
+}
+
+/// The seam of the tests: a hook between the copy of a build and the check that it is still in place (one that only a
+/// test sets; the build script never does)
+pub(crate) mod seam {
+  type Copied = std::cell::RefCell<Option<Box<dyn FnMut(&std::path::Path)>>>;
+
+  thread_local! {
+    static COPIED: Copied = const { std::cell::RefCell::new(None) };
+  }
+
+  /// Every copy of a build on this thread calls `copied` with the build once its files are copied
+  #[cfg(test)]
+  pub(crate) fn after_copy(copied: impl FnMut(&std::path::Path) + 'static) {
+    COPIED.with(|cell| *cell.borrow_mut() = Some(Box::new(copied)));
+  }
+
+  pub(super) fn copied(root: &std::path::Path) {
+    COPIED.with(|cell| {
+      if let Some(copied) = cell.borrow_mut().as_mut() {
+        copied(root);
+      }
+    });
+  }
 }

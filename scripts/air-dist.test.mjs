@@ -47,6 +47,17 @@ test("a publish keeps the last two builds before it and every newer one, which m
   assert.deepEqual(readdirSync(join(root, AIR_BUILDS)).sort(), ["000000000000002-1", "000000000000003-1", "000000000000004-1", "000000000000005-1"])
 })
 
+test("a publish removes a build moved aside by a publish that stopped, and moves no kept build aside", () => {
+  const { root } = checkout()
+  for (const name of ["000000000000001-1", "000000000000002-1", "000000000000003-1"]) {
+    build(root, name)
+  }
+  const aside = build(root, "removed-000000000000000-1")
+  writeFileSync(join(aside, "assets", "chunk.js"), "")
+  publishAirBuild(root, build(root, "000000000000004-1"))
+  assert.deepEqual(readdirSync(join(root, AIR_BUILDS)).sort(), ["000000000000002-1", "000000000000003-1", "000000000000004-1"])
+})
+
 test("the first publish moves a directory dist-air of a build in place aside and removes it", () => {
   const { root } = checkout()
   mkdirSync(join(root, "dist-air"))

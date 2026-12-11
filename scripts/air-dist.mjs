@@ -2,7 +2,9 @@
 // crates/ide-host copies into `brd mcp` (`crates/ide-host/build/air_build.rs`). Each build goes into a directory of
 // its own under `target/dist-air.builds/`, written once; `dist-air` is a link to the newest, replaced by one rename of a
 // new link (on Windows a junction, removed first), so a cargo build beside a build of the page never reads half a
-// build; every publish touches `crates/ide-host/air-build.stamp`, on which that build script reruns.
+// build; every publish touches `crates/ide-host/air-build.stamp`, on which that build script reruns. A build leaves its
+// path only by one rename aside before its files are removed, so a copy that finds its build still there once it is
+// done read all of it.
 import { existsSync, lstatSync, readdirSync, renameSync, rmSync, symlinkSync, utimesSync } from "node:fs"
 import { join, relative } from "node:path"
 
@@ -18,6 +20,10 @@ const LINK_PREFIX = "link-"
 const STALE_LINK_MS = 60_000
 /** A directory `dist-air` of a build in place, moved aside by the first publish */
 const LEGACY_PREFIX = "legacy-"
+/** A build a publish removes, moved aside by one rename first; one left by a publish that stopped goes with the next */
+const REMOVED_PREFIX = "removed-"
+/** A rename that fails with one of these is of a build in use (Windows: a file of it open), removed by a later publish */
+const IN_USE = new Set(["EPERM", "EACCES", "EBUSY"])
 /** The stamp the build script of ide-host reruns on, below the root of the repository */
 const STAMP = join("crates", "ide-host", "air-build.stamp")
 
@@ -65,19 +71,42 @@ function removeStaleLinks(builds) {
   }
 }
 
-/** The builds older than `published` but the last `keep` of them, and the moved builds in place; nothing newer */
+/**
+ * The builds older than `published` but the last `keep` of them, the moved builds in place, and the builds moved aside
+ * by a publish that stopped; nothing newer
+ */
 function pruneAirBuilds(builds, published, keep) {
   const name = relative(builds, published)
   const entries = readdirSync(builds).filter(entry => !entry.startsWith(LINK_PREFIX))
   const kept = new Set(
     entries
-      .filter(entry => !entry.startsWith(LEGACY_PREFIX) && entry < name)
+      .filter(entry => /^\d/.test(entry) && entry < name)
       .sort()
       .slice(-keep),
   )
   for (const entry of entries) {
-    if (entry !== name && (entry.startsWith(LEGACY_PREFIX) || (entry < name && !kept.has(entry)))) {
+    if (entry.startsWith(REMOVED_PREFIX)) {
       rmSync(join(builds, entry), { recursive: true, force: true })
+    } else if (entry !== name && (entry.startsWith(LEGACY_PREFIX) || (entry < name && !kept.has(entry)))) {
+      removeBuild(builds, entry)
     }
   }
+}
+
+/**
+ * Removes the build `entry`: moved aside by one rename first, so the build script of ide-host, which may be copying it,
+ * finds it either whole at its path or gone from it, never half removed there. One another publish moved aside already
+ * is skipped, and one in use stays for the next publish
+ */
+function removeBuild(builds, entry) {
+  const aside = join(builds, `${REMOVED_PREFIX}${entry}`)
+  try {
+    renameSync(join(builds, entry), aside)
+  } catch (error) {
+    if (error.code === "ENOENT" || IN_USE.has(error.code)) {
+      return
+    }
+    throw error
+  }
+  rmSync(aside, { recursive: true, force: true })
 }

@@ -3,7 +3,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use crate::air_build::{copy_build, rerun_paths};
+use crate::air_build::{copy_build, rerun_paths, seam};
 
 /// A build of `files` files, each of which says the build it is of
 fn write_build(dir: &Path, id: usize, files: usize) {
@@ -51,6 +51,25 @@ fn a_build_in_place_is_copied_by_the_paths_of_its_files() {
   assert_eq!(ids_of(&files), ["build 7".to_owned()].into());
 }
 
+/// Publishes the build `id` of 20 files as the publish of vite.config.ts does: written into a directory of its own, then
+/// named by `dist` through one rename of a new link
+#[cfg(unix)]
+fn publish(builds: &Path, dist: &Path, id: usize) {
+  let build = builds.join(format!("{id:08}"));
+  write_build(&build, id, 20);
+  let link = builds.join(format!("link-{id}"));
+  std::os::unix::fs::symlink(&build, &link).unwrap();
+  std::fs::rename(&link, dist).unwrap();
+}
+
+/// Removes the build `id` as the prune of `scripts/air-dist.mjs` does: moved aside by one rename, then removed
+#[cfg(unix)]
+fn prune(builds: &Path, id: usize) {
+  let aside = builds.join(format!("removed-{id:08}"));
+  std::fs::rename(builds.join(format!("{id:08}")), &aside).unwrap();
+  std::fs::remove_dir_all(aside).unwrap();
+}
+
 /// `dist-air` replaced by a new build again and again while it is copied, each by one rename of a new link and the
 /// build before the last pruned, as the publish of vite.config.ts does: every copy is of one whole build
 #[cfg(unix)]
@@ -59,23 +78,16 @@ fn every_copy_is_of_one_whole_build_while_new_builds_replace_it() {
   let dir = tempfile::tempdir().unwrap();
   let builds = dir.path().join("builds");
   let dist = dir.path().join("dist-air");
-  let publish = |id: usize| {
-    let build = builds.join(format!("{id:08}"));
-    write_build(&build, id, 20);
-    let link = builds.join(format!("link-{id}"));
-    std::os::unix::fs::symlink(&build, &link).unwrap();
-    std::fs::rename(&link, &dist).unwrap();
-    if id >= 3 {
-      std::fs::remove_dir_all(builds.join(format!("{:08}", id - 3))).unwrap();
-    }
-  };
-  publish(0);
+  publish(&builds, &dist, 0);
   let stop = AtomicBool::new(false);
   std::thread::scope(|scope| {
     scope.spawn(|| {
       let mut id = 1;
       while !stop.load(Ordering::Relaxed) {
-        publish(id);
+        publish(&builds, &dist, id);
+        if id >= 3 {
+          prune(&builds, id - 3);
+        }
         id += 1;
       }
     });
@@ -87,6 +99,28 @@ fn every_copy_is_of_one_whole_build_while_new_builds_replace_it() {
       assert_eq!(ids_of(&files).len(), 1, "copy {attempt} mixes builds");
     }
   });
+}
+
+/// The build a copy read pruned before the copy checks it (#306: under load a prune removed the files of a build while
+/// they were read, and the copy answered 1 file of 20): the copy is taken again, of the build `dist-air` names then
+#[cfg(unix)]
+#[test]
+fn a_build_moved_aside_while_it_is_copied_is_copied_again_from_the_build_dist_names() {
+  let dir = tempfile::tempdir().unwrap();
+  let builds = dir.path().join("builds");
+  let dist = dir.path().join("dist-air");
+  publish(&builds, &dist, 1);
+  let (next_builds, next_dist) = (builds.clone(), dist.clone());
+  let mut first = true;
+  seam::after_copy(move |_| {
+    if std::mem::take(&mut first) {
+      publish(&next_builds, &next_dist, 2);
+      prune(&next_builds, 1);
+    }
+  });
+  let files = copy_build(&dist, &builds, &dir.path().join("copies"), Duration::from_secs(2)).unwrap();
+  assert_eq!(files.len(), 20);
+  assert_eq!(ids_of(&files), ["build 2".to_owned()].into());
 }
 
 /// Stops the publisher of a test as it drops, the end of the copies or a failed assertion

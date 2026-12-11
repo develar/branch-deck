@@ -314,10 +314,12 @@ sequenceDiagram
   (no blob worker: the CSP of SEP-1865 refuses it). Each build goes into a directory of its own,
   `target/dist-air.builds/<time>-<pid>/`, and `dist-air` becomes a link to it once it is finished, by one rename of a
   new link (on Windows a junction, removed first; `scripts/air-dist.mjs`, called by the plugin `airBuild` of
-  vite.config.ts); the last two builds before it stay. The build script of `ide-host` resolves the link once and copies
-  that build into `OUT_DIR`, whose copies rustc reads (`crates/ide-host/build/air_build.rs`): a cargo build beside a
-  build of the page (the global setup of the e2e tests beside nextest or clippy) never reads half a build ("couldn't
-  read dist-air/assets/…"). Each publish touches `crates/ide-host/air-build.stamp`, on which the build script reruns,
+  vite.config.ts); the last two builds before it stay, an older one is moved aside by one rename
+  (`removed-<name>`) before its files are removed. The build script of `ide-host` resolves the link once and copies
+  that build into `OUT_DIR`, whose copies rustc reads (`crates/ide-host/build/air_build.rs`), then checks that the build
+  is still at its path, else copies the build the link names then: a cargo build beside a build of the page (the
+  global setup of the e2e tests beside nextest or clippy) never reads half a build ("couldn't read
+  dist-air/assets/…"), nor one a prune emptied while it read it. Each publish touches `crates/ide-host/air-build.stamp`, on which the build script reruns,
   so a build that came after a cargo build found none is copied by the next one. The link of a publish that stopped
   between its two steps (`target/dist-air.builds/link-<pid>-<time>`) counts as a publish for a minute, which the build
   script waits for, then as none; the next publish removes it, and a copy that fails names `pnpm build:air`.
