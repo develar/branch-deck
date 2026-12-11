@@ -44,6 +44,11 @@ Commands (the agents directory: the option of each below, else BRD_AGENTS_DIR, e
       last result; then the load of the host
   `brd agents stop <name>` [--grace <duration>] [--force] [--agents-dir <dir>] [--json]: drops the queued prompts,
       then SIGTERM to the claude of the run, SIGKILL after --grace (30s), and answers once its end is recorded
+  `brd agents import --from <dir>` [<name>...] [--env KEY=VALUE]... [--rotate-at <tokens>] [--handoff-request <file>]
+      [--continuation <file>] [--agents-dir <dir>] [--json]: adopts the agents of a directory of the scripts without a
+      restart: NAME.session, NAME.jsonl (kept where it is), NAME.gen<N>.session and .jsonl, the checkout of the last
+      init record of the transcript, the effort and model of the last start line of NAME.log; a run in flight ends
+      when the log gets its end line, and the prompts queued meanwhile run after it. Nothing of the directory changes
   `brd agents supervise <name>` [--agents-dir <dir>]: the supervisor that spawn starts in a session of its own; no
       agent's
 
@@ -56,6 +61,7 @@ Outputs: lines; with --json one object (`brd schema agents`):
   list    each agent with running, queued N or idle, and its checkout
   status  each agent with its facts, and the load of the host
   stop    the run it ended and the signal, the prompts it dropped
+  import  each agent imported (its generation, session, checkout, whether a run is in flight) or skipped and why
 
 An agent is <agents dir>/<name>/ with agent.json, queue/, runs/<n>.json, gen<g>.jsonl (the stream-json transcript) and
 supervisor.log.
@@ -90,6 +96,7 @@ impl AgentsArgs {
       AgentsCommand::List(args) => &args.options,
       AgentsCommand::Status(args) => &args.options,
       AgentsCommand::Stop(args) => &args.options,
+      AgentsCommand::Import(args) => &args.options,
       AgentsCommand::Supervise(args) => &args.options,
     }
   }
@@ -122,6 +129,8 @@ pub enum AgentsCommand {
   Status(StatusArgs),
   /// Drop the queue of an agent and end its run: SIGTERM, then SIGKILL after the grace
   Stop(StopArgs),
+  /// Adopt the agents of a directory of the scripts with their sessions, without a restart
+  Import(ImportArgs),
   /// Run the queue of an agent: the process that a spawn and a resume start, no agent's
   #[command(hide = true)]
   Supervise(SuperviseArgs),
@@ -260,6 +269,22 @@ pub struct StopArgs {
 }
 
 #[derive(Debug, clap::Args)]
+pub struct ImportArgs {
+  /// The directory of the scripts: NAME.session, NAME.jsonl, NAME.log, NAME.gen<N>.session and .jsonl
+  #[arg(long, value_name = "DIR")]
+  pub from: PathBuf,
+  /// The agents to import; default each NAME.session with its NAME.jsonl
+  pub names: Vec<String>,
+  /// A variable of the environment of their runs, `KEY=VALUE`; repeatable. `PATH` is the one of the import unless given
+  #[arg(long = "env", value_name = "KEY=VALUE")]
+  pub env: Vec<String>,
+  #[command(flatten)]
+  pub rotation: RotationArgs,
+  #[command(flatten)]
+  pub options: AgentsOptions,
+}
+
+#[derive(Debug, clap::Args)]
 pub struct ListArgs {
   #[command(flatten)]
   pub options: AgentsOptions,
@@ -298,6 +323,7 @@ pub enum AgentsAnswer {
   List(ListOutput),
   Status(StatusOutput),
   Stop(StopOutput),
+  Import(ImportOutput),
   /// `supervise` prints nothing
   Supervised,
 }
@@ -322,6 +348,7 @@ impl AgentsAnswer {
       }),
       Self::Status(output) => status_text(output),
       Self::Stop(output) => stop_text(output),
+      Self::Import(output) => import_text(output),
       Self::Supervised => String::new(),
     }
   }
@@ -577,6 +604,7 @@ pub fn agents(context: &AgentsContext, args: &AgentsArgs) -> Result<AgentsAnswer
     AgentsCommand::List(_) => list(&agents, &context.launch).map(AgentsAnswer::List),
     AgentsCommand::Status(status_args) => status(context, &agents, status_args).map(AgentsAnswer::Status),
     AgentsCommand::Stop(stop_args) => stop(context, &agents, stop_args).map(AgentsAnswer::Stop),
+    AgentsCommand::Import(import_args) => import(context, &agents, import_args).map(AgentsAnswer::Import),
     AgentsCommand::Supervise(supervise_args) => supervise(&agents, &supervise_args.name, &context.launch)
       .map(|()| AgentsAnswer::Supervised)
       .map_err(|error| io_error(&error)),
@@ -643,12 +671,7 @@ fn spawn_agent(context: &AgentsContext, agents: &AgentsDir, args: &SpawnArgs) ->
     .ok()
     .filter(|checkout| checkout.is_dir())
     .ok_or_else(|| CliError::new(ErrorCode::InvalidArguments, format!("The checkout {} is no directory", checkout.display())))?;
-  let claude = context
-    .path
-    .as_deref()
-    .and_then(|path| sync_utils::child_process::find_executable("claude", path))
-    .ok_or_else(|| CliError::new(ErrorCode::InvalidArguments, "No `claude` on PATH"))?;
-  let env = run_env(context, &args.env)?;
+  let (claude, env) = claude_and_env(context, &args.env)?;
   let dir = agents.agent(&args.name);
   std::fs::create_dir_all(dir.path()).map_err(|error| io_error(&error))?;
   let generation = Generation::new(1, dir.transcript(1));
@@ -666,6 +689,7 @@ fn spawn_agent(context: &AgentsContext, agents: &AgentsDir, args: &SpawnArgs) ->
     program: context.program.clone(),
     program_subcommand: context.program_subcommand.clone(),
     created_at: now(),
+    imported_from: None,
     next_seq: 1,
     generations: vec![generation.clone()],
     other: Map::new(),
@@ -699,6 +723,19 @@ fn spawn_agent(context: &AgentsContext, agents: &AgentsDir, args: &SpawnArgs) ->
     effort: args.effort.clone(),
     model: args.model.clone(),
   })
+}
+
+/// The `claude` of the `PATH` and the environment of the runs of `pairs`
+///
+/// # Errors
+/// No `claude` on the `PATH`, or a pair that is no `KEY=VALUE`
+fn claude_and_env(context: &AgentsContext, pairs: &[String]) -> Result<(PathBuf, Vec<EnvVar>), CliError> {
+  let claude = context
+    .path
+    .as_deref()
+    .and_then(|path| sync_utils::child_process::find_executable("claude", path))
+    .ok_or_else(|| CliError::new(ErrorCode::InvalidArguments, "No `claude` on PATH"))?;
+  Ok((claude, run_env(context, pairs)?))
 }
 
 /// The environment of the runs: each `KEY=VALUE` of `pairs`, and `PATH` of the spawn unless one of them names it
@@ -967,6 +1004,9 @@ pub struct AgentStatus {
   /// Its last ended run but a handoff
   #[serde(skip_serializing_if = "Option::is_none")]
   pub last: Option<RunOutput>,
+  /// The first line of its last result: of `last`, else of the last result of its transcript (an imported agent)
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub last_line: Option<String>,
   /// The leases its name holds in the pool of the repository of its checkout
   pub leases: Vec<LeaseOutput>,
   /// The runs of brd-host without their end in its checkout and its leases
@@ -1041,6 +1081,12 @@ fn status(context: &AgentsContext, agents: &AgentsDir, args: &StatusArgs) -> Res
       run: current.as_ref().map(RunOutput::of),
       context_tokens: crate::transcript::last_context(&generation.transcript),
       cost_usd: (!costs.is_empty()).then(|| costs.iter().sum()),
+      last_line: last
+        .as_ref()
+        .and_then(|last| last.end.as_ref())
+        .and_then(|end| end.result.clone())
+        .or_else(|| crate::transcript::last_result(&generation.transcript).and_then(|result| result.text))
+        .and_then(|result| result.lines().next().map(str::to_string)),
       last: last.as_ref().map(RunOutput::of),
       leases: leases.iter().map(lease_output).collect(),
       host_runs,
@@ -1131,12 +1177,14 @@ fn status_text(output: &StatusOutput) -> String {
         .collect();
       let _ = write!(line, "  host runs {}", runs.join(" "));
     }
+    let first = agent.last_line.as_deref().unwrap_or_default();
     if let Some(last) = &agent.last {
-      let first = last.result.as_deref().and_then(|result| result.lines().next()).unwrap_or_default();
       let _ = write!(line, "  last run {} {}: {first}", last.run, last.exit_word());
       if let Some(Rotation::Kept { .. }) = &last.rotation {
         let _ = write!(line, " ({})", last.rotation_word().unwrap_or_default());
       }
+    } else if !first.is_empty() {
+      let _ = write!(line, "  last: {first}");
     }
     text.push_str(&line);
     text.push('\n');
@@ -1279,6 +1327,221 @@ fn stop_text(output: &StopOutput) -> String {
   if !output.dropped.is_empty() {
     let files: Vec<&str> = output.dropped.iter().map(|prompt| prompt.prompt_file.as_deref().unwrap_or("-")).collect();
     let _ = writeln!(text, "dropped {} queued prompt(s): {}", output.dropped.len(), files.join(", "));
+  }
+  text
+}
+
+/// `brd agents import`
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct ImportOutput {
+  pub schema: SchemaVersion,
+  /// The directory of the scripts
+  pub from: String,
+  pub imported: Vec<ImportedAgent>,
+  pub skipped: Vec<SkippedAgent>,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct ImportedAgent {
+  pub name: String,
+  /// Its current generation: one past its `NAME.gen<N>` files
+  pub generation: u32,
+  pub session_id: String,
+  pub checkout: String,
+  pub transcript: String,
+  /// A run of the script goes on: adopted as run 1, its supervisor records its end when the log gets its end line
+  pub running: bool,
+  /// The log has a run without its end and no claude of the session lives (its script died): run 1, closed as lost
+  #[serde(skip_serializing_if = "std::ops::Not::not")]
+  pub lost: bool,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct SkippedAgent {
+  pub name: String,
+  pub reason: String,
+}
+
+/// `brd agents import`
+fn import(context: &AgentsContext, agents: &AgentsDir, args: &ImportArgs) -> Result<ImportOutput, CliError> {
+  let from = std::fs::canonicalize(context.cwd.join(&args.from))
+    .ok()
+    .filter(|from| from.is_dir())
+    .ok_or_else(|| CliError::new(ErrorCode::InvalidArguments, format!("{} is no directory", args.from.display())))?;
+  let names = if args.names.is_empty() {
+    crate::import::script_agents(&from).map_err(|error| io_error(&error))?
+  } else {
+    args.names.clone()
+  };
+  let (claude, env) = claude_and_env(context, &args.env)?;
+  let scan = sync_utils::process_scan::ProcessScan::scan();
+  let mut output = ImportOutput {
+    schema: SchemaVersion,
+    from: from.display().to_string(),
+    imported: Vec::new(),
+    skipped: Vec::new(),
+  };
+  for name in names {
+    let skip = |reason: &str| SkippedAgent {
+      name: name.clone(),
+      reason: reason.to_string(),
+    };
+    if !is_valid_name(&name) {
+      output.skipped.push(skip("no name of an agent"));
+      continue;
+    }
+    if crate::import::is_generation(&name) {
+      output.skipped.push(skip("an earlier generation of an agent, imported with it"));
+      continue;
+    }
+    let dir = agents.agent(&name);
+    if dir.agent_file().exists() {
+      output.skipped.push(skip("imported before"));
+      continue;
+    }
+    let Some(script) = crate::import::read_script_agent(&from, &name).map_err(|error| io_error(&error))? else {
+      output.skipped.push(skip("no NAME.session with its NAME.jsonl"));
+      continue;
+    };
+    if script.rotating {
+      output.skipped.push(skip(
+        "rotating: its script asks the session for a handoff, then moves NAME.session and NAME.jsonl aside; import it once its next run started",
+      ));
+      continue;
+    }
+    if let Some(waiter) = crate::import::waiting_script(&scan, &name) {
+      output.skipped.push(skip(&format!(
+        "a run-after.sh of it waits (pid {waiter}) and would start a run of the script beside the supervisor: close it first"
+      )));
+      continue;
+    }
+    // the claude of the run in flight; a run without one is lost, unless its script is starting it
+    let script_claude = script.running.as_ref().and_then(|_| crate::import::claude_of_session(&scan, &script.session_id));
+    if script
+      .running
+      .as_ref()
+      .is_some_and(|run| script_claude.is_none() && now().saturating_sub(run.started_at) < crate::import::START_GRACE.as_secs())
+    {
+      output.skipped.push(skip("its run is starting: import it again in a moment"));
+      continue;
+    }
+    let Some(checkout) = script.checkout.clone() else {
+      output.skipped.push(skip("no init record with a cwd in its transcript"));
+      continue;
+    };
+    let mut generations: Vec<Generation> = script
+      .generations
+      .iter()
+      .map(|(n, session_id, transcript)| Generation {
+        session_id: session_id.clone(),
+        session_started: true,
+        ..Generation::new(*n, transcript.clone())
+      })
+      .collect();
+    if let Some(last) = generations.last_mut() {
+      last.handoff.clone_from(&script.handoff);
+    }
+    let current = Generation {
+      session_id: script.session_id.clone(),
+      session_started: script.session_started,
+      ..Generation::new(u32::try_from(generations.len()).unwrap_or(u32::MAX).saturating_add(1), script.transcript.clone())
+    };
+    generations.push(current.clone());
+    let mut agent = AgentFile {
+      schema: RECORD_SCHEMA,
+      name: name.clone(),
+      checkout: checkout.clone(),
+      effort: script.effort.clone().unwrap_or_else(|| DEFAULT_EFFORT.to_string()),
+      model: script.model.clone(),
+      claude: claude.clone(),
+      env: env.clone(),
+      rotate_at: DEFAULT_ROTATE_AT,
+      handoff_request: None,
+      continuation: None,
+      program: context.program.clone(),
+      program_subcommand: context.program_subcommand.clone(),
+      created_at: now(),
+      imported_from: Some(from.clone()),
+      next_seq: 1,
+      generations,
+      other: Map::new(),
+    };
+    args.rotation.apply(&context.cwd, &mut agent)?;
+    std::fs::create_dir_all(dir.path()).map_err(|error| io_error(&error))?;
+    {
+      let _lock = AgentLock::take(&dir).map_err(|error| io_error(&error))?;
+      if dir.agent_file().exists() {
+        output.skipped.push(skip("imported before"));
+        continue;
+      }
+      write_json(&dir.agent_file(), &agent).map_err(|error| io_error(&error))?;
+    }
+    if let Some(run) = &script.running {
+      let record = RunRecord {
+        schema: RECORD_SCHEMA,
+        run: 1,
+        generation: current.n,
+        session_id: current.session_id.clone(),
+        kind: RunKind::Adopted,
+        prompt_file: run.prompt_file.clone(),
+        effort: Some(agent.effort.clone()),
+        model: agent.model.clone(),
+        started_at: run.started_at,
+        pid: script_claude.map(|(pid, _)| pid),
+        pid_started: script_claude.map(|(_, started)| started),
+        supervisor_pid: None,
+        supervisor_started: None,
+        transcript_from: crate::transcript::length(&script.transcript),
+        adopted_log: Some(script.log.clone()),
+        adopted_log_from: Some(run.log_from),
+        rotation: None,
+        end: None,
+        other: Map::new(),
+      };
+      std::fs::create_dir_all(dir.runs_dir()).map_err(|error| io_error(&error))?;
+      write_json(&dir.run_file(1), &record).map_err(|error| io_error(&error))?;
+      if script_claude.is_some() {
+        start_supervisor(agents, &name, &context.launch).map_err(|error| io_error(&error))?;
+      } else {
+        crate::records::log_line(&dir, &format!("close {name} run=1: its script wrote no end, and no claude of its session lives"));
+        crate::supervisor::close_lost(agents, &dir, record).map_err(|error| io_error(&error))?;
+      }
+    }
+    output.imported.push(ImportedAgent {
+      name: name.clone(),
+      generation: current.n,
+      session_id: current.session_id,
+      checkout: checkout.display().to_string(),
+      transcript: script.transcript.display().to_string(),
+      running: script.running.is_some() && script_claude.is_some(),
+      lost: script.running.is_some() && script_claude.is_none(),
+    });
+  }
+  Ok(output)
+}
+
+/// The lines of `brd agents import`
+fn import_text(output: &ImportOutput) -> String {
+  let mut text = String::new();
+  for agent in &output.imported {
+    let _ = writeln!(
+      text,
+      "imported {}: generation {}, session {}, in {}{}",
+      agent.name,
+      agent.generation,
+      agent.session_id,
+      agent.checkout,
+      if agent.running {
+        ", its run goes on"
+      } else if agent.lost {
+        ", its run had no end and no claude: closed as lost"
+      } else {
+        ""
+      }
+    );
+  }
+  for agent in &output.skipped {
+    let _ = writeln!(text, "skipped {}: {}", agent.name, agent.reason);
   }
   text
 }

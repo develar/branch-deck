@@ -2640,6 +2640,11 @@ newer `brd` wrote (a higher `schema`) is refused with `newer_state` (exit 4), ne
   signal, also when the supervisor of the run is gone);
   `host_runs_held` (exit 4) while one of those runs of brd-host has no end, or their records cannot be read, unless
   `--force`; a run that the agent started elsewhere and whose client is gone it cannot see.
+- `brd agents import --from <dir> [<name>...] [--env KEY=VALUE]...` adopts the agents of a directory of the scripts
+  that ran headless workers before (`NAME.session`, `NAME.jsonl`, `NAME.log`, `NAME.gen<N>.*`) without a restart and
+  without a change of the directory: a run in flight whose claude lives ends when its log gets its `end` line, one
+  whose script died is closed as lost; an agent in the rotation of its script, or for which a `run-after.sh` waits
+  (close its window first), is skipped with the reason ([The import](../design/agent-runs.md#the-import)).
 - `brd agents result <name> [--run <n>]` prints the run (its number, generation, exit, duration) and the text of its
   result whole; `brd agents list` each agent with `running`, `queued N` or `idle` and its checkout.
 

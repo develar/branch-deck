@@ -74,6 +74,15 @@ pub fn last_result(path: &Path) -> Option<RunResult> {
   last_matching(path, "\"type\":\"result\"", result_of)
 }
 
+/// The session and the working directory of the last init record of `path`
+pub fn last_init(path: &Path) -> Option<(String, Option<std::path::PathBuf>)> {
+  last_matching(path, "\"subtype\":\"init\"", |line| {
+    let record: Value = serde_json::from_str(line).ok()?;
+    let session = init_session(line)?;
+    Some((session, record["cwd"].as_str().map(std::path::PathBuf::from)))
+  })
+}
+
 /// The session of an init record
 fn init_session(line: &str) -> Option<String> {
   if !line.contains("\"subtype\":\"init\"") {

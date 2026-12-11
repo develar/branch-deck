@@ -8,6 +8,7 @@
 //! found the lock held, and this look takes its prompt.
 
 use crate::agents_dir::{AgentDir, AgentsDir};
+use crate::import::wait_for_end_line;
 use crate::records::{
   AgentFile, AgentLock, EndLine, QueueEntry, RECORD_SCHEMA, Rotation, RunEnd, RunKind, RunRecord, append_end, last_run, log_line, now, queue, queue_file, read_agent, runs,
   update_agent, write_json,
@@ -295,6 +296,7 @@ pub(crate) fn new_record(dir: &AgentDir, agent: &AgentFile, kind: RunKind, entry
     supervisor_started: process_started(std::process::id()),
     transcript_from: length(&generation.transcript),
     adopted_log: None,
+    adopted_log_from: None,
     rotation: None,
     end: None,
     other: Map::new(),
@@ -318,7 +320,13 @@ fn run_claude(agents: &AgentsDir, dir: &AgentDir, agent: &AgentFile, record: &mu
   );
   let started = std::time::Instant::now();
   let mut end = RunEnd::at(0);
-  match spawn_claude(dir, agent, generation.session_started, record, text) {
+  // two claudes of one session would write one transcript and one session at once: a script run started by hand, one
+  // that started its claude after an import, the claude of a supervisor that died before it recorded the pid
+  let spawned = match crate::import::claude_of_session(&sync_utils::process_scan::ProcessScan::scan(), &record.session_id) {
+    Some((pid, _)) => Err(std::io::Error::other(format!("another claude of the session {} runs, pid {pid}", record.session_id))),
+    None => spawn_claude(dir, agent, generation.session_started, record, text),
+  };
+  match spawned {
     Ok(mut child) => {
       record.pid = Some(child.id());
       record.pid_started = process_started(child.id());
@@ -493,7 +501,32 @@ fn transcript_of(agent: &AgentFile, n: u32) -> Option<PathBuf> {
 fn finish_unended(agents: &AgentsDir, dir: &AgentDir) -> std::io::Result<()> {
   for mut record in runs(dir)?.into_iter().filter(|record| record.end.is_none()) {
     let mut end = RunEnd::at(0);
-    if is_alive(record.pid, record.pid_started) {
+    // this supervisor waits for it now: the run goes on while it lives
+    record.supervisor_pid = Some(std::process::id());
+    record.supervisor_started = process_started(std::process::id());
+    write_json(&dir.run_file(record.run), &record)?;
+    if let (Some(log), Some(from)) = (record.adopted_log.clone(), record.adopted_log_from) {
+      // a run of a script: its end is the end line of the script's log
+      let claude = record.pid.zip(record.pid_started);
+      match wait_for_end_line(dir, &log, dir.name(), from, claude)? {
+        Some(exit) => end.exit_code = Some(exit),
+        None => end.lost = true,
+      }
+    } else if record.pid.is_none()
+      && let Some((pid, started)) = crate::import::claude_of_session(&sync_utils::process_scan::ProcessScan::scan(), &record.session_id)
+    {
+      // its supervisor died between the start of claude and the record of its pid
+      log_line(
+        dir,
+        &format!("adopt {} run={}: its supervisor is gone before it recorded its claude, pid {pid}", dir.name(), record.run),
+      );
+      record.pid = Some(pid);
+      record.pid_started = Some(started);
+      write_json(&dir.run_file(record.run), &record)?;
+      while is_alive(record.pid, record.pid_started) {
+        std::thread::sleep(ADOPTED_LOOK);
+      }
+    } else if is_alive(record.pid, record.pid_started) {
       log_line(dir, &format!("adopt {} run={}: its supervisor is gone, its claude lives", dir.name(), record.run));
       while is_alive(record.pid, record.pid_started) {
         std::thread::sleep(ADOPTED_LOOK);
@@ -510,6 +543,17 @@ fn finish_unended(agents: &AgentsDir, dir: &AgentDir) -> std::io::Result<()> {
     finish(agents, dir, &mut record, end)?;
   }
   Ok(())
+}
+
+/// Record the end of `record`, a run whose claude nobody will see end, as lost (`finish`: at the last write of its
+/// transcript, not lost when the transcript holds its result)
+///
+/// # Errors
+/// The files of the agent cannot be read or written
+pub(crate) fn close_lost(agents: &AgentsDir, dir: &AgentDir, mut record: RunRecord) -> std::io::Result<()> {
+  let mut end = RunEnd::at(0);
+  end.lost = true;
+  finish(agents, dir, &mut record, end)
 }
 
 /// Whether the process `pid` that started at `started` lives

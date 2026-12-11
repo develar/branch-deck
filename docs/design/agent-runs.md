@@ -90,7 +90,9 @@ sequenceDiagram
   a Claude Code session (`CLAUDECODE`): a lead that is itself a session of Claude Code starts its agents through it.
 - **A crash**: a supervisor that starts finds the runs without their end. A claude that lives (its pid with its start
   time, `process_scan::process_started`) is waited for, by a look every 2 s since it is no child of this process; then
-  the run ends with the facts of the transcript, its exit unknown. A claude that is gone ends the run at the last write
+  the run ends with the facts of the transcript, its exit unknown. A run without a pid (the supervisor died between the
+  start of claude and the record of its pid) adopts the claude whose arguments name its session, as the import finds
+  the claude of a script. A claude that is gone ends the run at the last write
   of its transcript, as `lost` unless the transcript holds its result.
 - **Nobody left to adopt**: a supervisor killed with its run, or between two runs, or a hand-over whose new binary
   failed before it took the lock, leaves work that no next spawn or resume may come for. So every command that reads an
@@ -103,7 +105,10 @@ sequenceDiagram
 `claude -p (--session-id <sid> --name <name> | --resume <sid>) [--model M] --effort E --dangerously-skip-permissions
 --output-format stream-json --verbose <prompt>`, as the scripts ran it, in the checkout, its stdin null. A session
 starts with `--session-id` until its transcript holds the `system/init` record of that id (`Generation::session_started`),
-so a first run that failed before claude made the session starts it again. The prompt is one argument, so a prompt is
+so a first run that failed before claude made the session starts it again. Before the start the supervisor scans the
+processes for a claude whose arguments name the session (`import::claude_of_session`): while one lives (a script run
+started by hand, a script that started its claude after an import, the claude of a supervisor that died before it
+recorded the pid) the run ends not started with its pid, as two claudes would write one session and one transcript. The prompt is one argument, so a prompt is
 at most 128 KiB on Linux (`MAX_ARG_STRLEN`), as it was for the scripts.
 
 ### The transcript
@@ -173,6 +178,28 @@ after the signal. It then signals the claude of the run by its pid and its start
 the next reader because the program of the agent is gone) records the run ended by that signal at its time, not lost.
 A handoff that the session wrote before a stop ended its handoff run still rotates; the prompt is dropped, and the next
 prompt gets the continuation ([The rotation](#the-rotation)). `status` starts the supervisor of work without one, as `list` does.
+
+### The import
+
+`brd agents import --from <dir>` adopts the workers of the scripts (`import.rs`) without a restart, which would lose the
+run in flight and the context of the session. Each `NAME.session` beside a `NAME.jsonl` is an agent: its session id,
+its transcript kept at its path (the script may still append to it, and the next runs append there too), each
+`NAME.gen<N>.session` and `.jsonl` as generation N, `NAME.handoff.md` as the handoff of the last of them, the checkout
+of the last init record of the transcript, the effort and the model of the last start line of `NAME.log`. The
+directory is only read. A log whose last `=== ` line is no `end` has a run in flight, as `run-after.sh` of the scripts
+tests it. When that line is a `rotate`, the script is in its handoff run and then moves `NAME.session` and
+`NAME.jsonl` aside for the new session: an import then would keep the old session id on the path of the new
+transcript, and a resume would start a second claude on the session, so the agent is skipped until its next run
+started. A run in flight is adopted only when a claude whose arguments name the session lives (a process scan): run 1
+of kind `adopted`, with its pid and the length of the log. Its supervisor watches the directory of the log and ends the
+run at the script's `=== <time> end NAME` line, its exit the `claude exit N` line before it, else 0, its result the last
+result written to the transcript since the import; a claude that is gone 30 s without that line ends it as lost. A
+resume of the agent meanwhile is queued and runs after it. Without such a claude the script died with its run (a
+closed tmux window, a kill): the agent is imported idle with run 1 closed as lost, so no supervisor waits for an end
+that will never come; within 10 s of the start line the script may still be starting its claude, and the agent is
+skipped. A `run-after.sh` that still waits for the agent (a process whose arguments name the script and the agent)
+would start a run of the script beside the supervisor at the next `end` line, so the agent is skipped until it is
+closed.
 
 ### Key Decisions
 

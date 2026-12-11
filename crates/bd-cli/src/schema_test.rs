@@ -14,6 +14,7 @@ fn schema_lists_every_output() {
   assert_eq!(
     outputs.keys().map(String::as_str).collect::<Vec<_>>(),
     [
+      "agents_import",
       "agents_list",
       "agents_result",
       "agents_resume",
