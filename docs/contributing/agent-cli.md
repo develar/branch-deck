@@ -128,7 +128,9 @@ these rules:
 
 ## The JSON contract
 
-- stdout gets exactly one JSON object per run, on one line. Only `brd help` prints text.
+- stdout gets exactly one JSON object per run, on one line. Only `brd help` and `brd agents` print text: `brd agents`
+  prints lines for the lead and one object only with `--json`, and its errors are JSON as every other
+  ([`brd agents`](#brd-agents)).
 - The JSON is ASCII: every other character is a `\uXXXX` escape, so a shell that decodes stdout with a legacy code
   page (Windows PowerShell 5.1) still reads every path and subject. A plan or a body that brd reads (`--plan`,
   `--body-file`; `-` is stdin) is UTF-8, with or without a byte order mark, or UTF-16 with one. A pipe of Windows
@@ -2603,6 +2605,21 @@ to 200 characters; never `content` or `new_string`). With the mode off, a settin
 is not a permission request, it prints nothing and Claude Code asks as it would without the hook. It never allows a
 request, always exits 0, writes nothing to stderr and starts no git: `run` serves these two arguments before it builds
 the environment of a command. It is hidden from `brd --help`: Claude Code runs it, no agent.
+
+### `brd agents`
+
+The headless Claude Code agents of a lead on Linux and macOS ([the spec](../../openspec/specs/cli/agents/spec.md),
+[the design](../design/agent-runs.md)). Unlike the other commands, it prints lines for a person; `--json` prints one
+object (`brd schema agents`), and an error is the JSON error of `brd`. Each agent is a directory of the agents
+directory (`--agents-dir`, else `BRD_AGENTS_DIR`, else `~/.branch-deck/agents`); it runs no git. A file of it that a
+newer `brd` wrote (a higher `schema`) is refused with `newer_state` (exit 4), never read in part.
+
+- `brd agents spawn <name> --brief <file> [--effort <e>] [--model <m>] [--dir <checkout>] [--env KEY=VALUE]...` makes
+  the agent (`agent_exists` when the name is taken) and queues the brief; its supervisor, `brd agents supervise <name>`
+  in a session of its own, runs it as `claude -p --session-id <id> --name <name>` in the checkout, then each later run
+  as `--resume <id>`, each with `--output-format stream-json --verbose` appended to `gen<g>.jsonl` of the agent.
+- `brd agents result <name> [--run <n>]` prints the run (its number, generation, exit, duration) and the text of its
+  result whole; `brd agents list` each agent with `running`, `queued N` or `idle` and its checkout.
 
 ### `brd help agent`
 

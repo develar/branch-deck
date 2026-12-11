@@ -18,7 +18,10 @@ use crate::install::{InstallArgs, install};
 use crate::lease_pick::{LeasePickOutput, returned_after};
 use crate::schema::{SchemaArgs, schema};
 use crate::unattended::{HookArgs, HookCommand, UnattendedArgs, run_permission_request, unattended};
-use bd_core::bd_command::{GlobalFlags, skill_command};
+use bd_agents::agents_command::{AGENTS_HELP, AgentsArgs, AgentsContext, agents};
+use bd_agents::agents_dir::AGENTS_DIR_ENV;
+use bd_agents::supervisor::Launch;
+use bd_core::bd_command::{GlobalFlags, app_binary, cli_subcommand, skill_command};
 use bd_core::context::{Environment, RepoContext, RepoOptions};
 use bd_core::error::{CONFLICT_EXIT, CliError};
 use bd_core::output::{WithOperation, write_json};
@@ -328,6 +331,13 @@ enum Command {
   /// denied since the mode was last turned on, `on` starts that list anew, `off` keeps it
   #[command(after_help = "Outputs: `brd unattended --help`", after_long_help = UNATTENDED_HELP)]
   Unattended(UnattendedArgs),
+  /// The headless Claude Code agents of a lead: spawn, result, list (Linux and macOS)
+  ///
+  /// Each agent is a directory of the agents directory (`--agents-dir`, `BRD_AGENTS_DIR`, else ~/.branch-deck/agents),
+  /// its runs `claude -p` of a fixed session in its checkout, run by a supervisor of brd in a session of its own that no
+  /// end of a terminal or an ssh link stops. Lines by default, `--json` one object
+  #[command(after_help = "Outputs and refusals: `brd agents --help`", after_long_help = AGENTS_HELP)]
+  Agents(AgentsArgs),
   /// The hooks of Claude Code that `brd install` adds, which Claude Code runs, no agent: `brd hook permission-request`
   #[command(hide = true)]
   Hook(HookArgs),
@@ -642,6 +652,21 @@ fn lease_pick_in(
   pick_into(context, &pick_args, environment, Some(&home), steps)
 }
 
+/// What `brd agents` runs with: the process, and the binary its supervisors start from, by the path it was started by,
+/// with `cli` before the command for the app binary
+fn agents_context(environment: &Environment) -> Result<AgentsContext, CliError> {
+  let program = app_binary(environment)?;
+  Ok(AgentsContext {
+    cwd: environment.cwd.clone(),
+    home: environment.home.clone(),
+    path: environment.path.clone(),
+    agents_dir_variable: std::env::var_os(AGENTS_DIR_ENV),
+    program_subcommand: cli_subcommand(&program).map(str::to_string),
+    program,
+    launch: Launch::Detached,
+  })
+}
+
 /// Runs the command inside its root span `operation{op, operation_id}` (`OperationId::span`), so every log line of it
 /// names the operation (docs/design/async-patterns.md#operation-spans), the id its JSON carries too (`print`)
 fn execute_operation(invocation: &Invocation, environment: &Environment, out: &mut Out<'_>) -> i32 {
@@ -886,6 +911,14 @@ fn dispatch(cli: &Cli, environment: &Environment, out: &mut Out<'_>, common_dir:
     Command::Version => printed(out, &version(environment)),
     Command::Install(args) => install(environment, args).and_then(|output| printed(out, &output)),
     Command::Unattended(args) => unattended(environment, args).and_then(|output| printed(out, &output)),
+    Command::Agents(args) => agents_context(environment).and_then(|context| agents(&context, args)).and_then(|answer| {
+      if args.options().json {
+        print(out, &answer)?;
+      } else {
+        out.write_all(answer.text().as_bytes()).map_err(io_error)?;
+      }
+      Ok(answer.exit_code())
+    }),
     // `run` serves it before any environment with these arguments alone; a flag before them comes here
     Command::Hook(HookArgs {
       command: HookCommand::PermissionRequest,
@@ -941,6 +974,8 @@ const fn reads_only(command: &Command) -> bool {
     | Command::Notes(_)
     | Command::Install(_)
     | Command::Unattended(_)
+    // it writes only the agents directory, outside every checkout
+    | Command::Agents(_)
     | Command::Hook(_)
     | Command::Mcp
     // it deletes only the trash of the pool, outside every checkout
@@ -989,7 +1024,8 @@ fn reclaim_guard(command: &Command) -> Option<(bool, Option<&str>)> {
     Command::Lease(LeaseArgs {
       command: LeaseCommand::Status(_) | LeaseCommand::Notes(_),
     })
-    | Command::Notes(_) => None,
+    | Command::Notes(_)
+    | Command::Agents(_) => None,
     Command::Lease(LeaseArgs {
       command: LeaseCommand::Return(args),
     }) => Some((true, args.lease_id.as_deref())),
@@ -1008,7 +1044,7 @@ const fn rebinds_holder(command: &Command) -> bool {
     Command::Lease(LeaseArgs {
       command: LeaseCommand::Pick(_) | LeaseCommand::Follow(_),
     }) => true,
-    Command::Lease(_) | Command::Notes(_) => false,
+    Command::Lease(_) | Command::Notes(_) | Command::Agents(_) => false,
     _ => true,
   }
 }

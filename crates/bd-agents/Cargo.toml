@@ -1,0 +1,32 @@
+[package]
+name = "bd-agents"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "`brd agents`: the headless Claude Code agents of a lead, each run by a supervisor of brd, their queue, rotation, waits and status"
+publish = false
+
+[dependencies]
+bd-core = { path = "../bd-core" }
+domain-types = { path = "../domain-types" }
+# the processes, the atomic writes, the renames and removals, the start time of a pid
+sync-utils = { path = "../sync-utils" }
+clap = { version = "4.6", features = ["derive"] }
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+# the session id of a new generation
+uuid = { version = "1.29", features = ["v4"] }
+
+# the new session of a supervisor (setsid)
+[target.'cfg(unix)'.dependencies]
+libc = "0.2.191"
+
+[dev-dependencies]
+pretty_assertions.workspace = true
+tempfile.workspace = true
+test-log.workspace = true
+
+[lints]
+workspace = true

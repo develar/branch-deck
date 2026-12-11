@@ -131,7 +131,8 @@ Other tasks
 - A message to change: `brd reword <commit> --subject '<subject>'`, its `(prefix)` kept; never an empty `amend!` commit
   or plumbing for it (`brd reword --help`).
 - A change in the wrong commit: `brd move-hunk <from> <to> <path>` (`brd move-hunk --help`).
-- `brd install` puts `brd` on PATH and the skill (`brd help skill`); the night: `brd unattended --help`.
+- `brd install` puts `brd` on PATH and the skill (`brd help skill`); the night: `brd unattended --help`; the
+  headless agents of a lead: `brd agents --help`.
 "
 );
 

@@ -1,0 +1,401 @@
+//! The supervisor of an agent (openspec/specs/cli/agents/spec.md, "Supervisor"; docs/design/agent-runs.md, "The
+//! supervisor"): `brd agents supervise NAME`, which a spawn or a resume starts in a session of its own and does not wait
+//! for. It holds the flock of `supervisor.lock` for its life, so one runs per agent; it takes the queue in order, runs
+//! each prompt as a `claude -p` child, writes the record of the run as it starts and replaces it at its end, then
+//! appends the end to `ends.jsonl`, which the waiters watch. After a run with more queued it starts a fresh supervisor
+//! from the program of the agent and exits, so the binary installed now supervises the next run. With nothing queued it
+//! releases the lock and looks at the queue once more: a resume that queued after its look started a supervisor that
+//! found the lock held, and this look takes its prompt.
+
+use crate::agents_dir::{AgentDir, AgentsDir};
+use crate::records::{
+  AgentFile, EndLine, QueueEntry, RECORD_SCHEMA, RunEnd, RunKind, RunRecord, append_end, log_line, now, queue, queue_file, read_agent, runs, update_agent, write_json,
+};
+use crate::transcript::{length, run_facts};
+use serde_json::Map;
+use std::fs::{File, OpenOptions, TryLockError};
+use std::path::PathBuf;
+use std::process::Stdio;
+use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
+use std::time::Duration;
+use sync_utils::child_process::windowless_command;
+use sync_utils::process_scan::process_started;
+use sync_utils::span::in_current_span;
+use tracing::{debug, warn};
+
+/// The subcommand of `brd agents` that supervises an agent
+pub const SUPERVISE: &str = "supervise";
+
+/// How often the supervisor of a run whose claude it did not start looks whether that claude lives: it is no child of
+/// this process, so no wait tells its exit
+const ADOPTED_LOOK: Duration = Duration::from_secs(2);
+
+/// The variables of a Claude Code session that a claude started inside it would read as its own: a nested session
+/// refuses to start
+const SESSION_VARIABLES: &[&str] = &["CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SSE_PORT"];
+
+/// How a supervisor starts
+#[derive(Debug, Clone)]
+pub enum Launch {
+  /// A process of `program` (`brd`, or the app binary with `cli` before the command) in a session of its own
+  Detached,
+  /// A thread of this process, which `InProcess::join` waits for: the tests
+  InProcess(InProcess),
+}
+
+/// The supervisors that run as threads of this process
+#[derive(Debug, Clone, Default)]
+pub struct InProcess(Arc<Mutex<Vec<JoinHandle<()>>>>);
+
+impl InProcess {
+  /// Wait for every supervisor started so far, and those they started
+  ///
+  /// # Panics
+  /// A supervisor panicked
+  pub fn join(&self) {
+    loop {
+      let handles: Vec<JoinHandle<()>> = std::mem::take(&mut *self.0.lock().expect("the supervisors"));
+      if handles.is_empty() {
+        return;
+      }
+      for handle in handles {
+        handle.join().expect("a supervisor panicked");
+      }
+    }
+  }
+}
+
+/// Start the supervisor of `name` as `launch` says, without waiting for it
+///
+/// # Errors
+/// The process cannot start
+pub fn start_supervisor(agents: &AgentsDir, name: &str, launch: &Launch) -> std::io::Result<()> {
+  match launch {
+    Launch::Detached => {
+      let dir = agents.agent(name);
+      let agent = read_agent(&dir)?.ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, format!("no agent {name}")))?;
+      start_detached(agents, &dir, &agent)
+    }
+    Launch::InProcess(threads) => {
+      let agents = agents.clone();
+      let name = name.to_string();
+      let launch = launch.clone();
+      let handle = std::thread::spawn(in_current_span(move || {
+        if let Err(error) = supervise(&agents, &name, &launch) {
+          warn!(%error, name, "the supervisor failed");
+        }
+      }));
+      threads.0.lock().map_err(|_poisoned| std::io::Error::other("a supervisor panicked"))?.push(handle);
+      Ok(())
+    }
+  }
+}
+
+/// `<program> [subcommand] agents supervise <name> --agents-dir <root>`, in a session of its own, its input and output
+/// null and its stderr the log of the agent
+fn start_detached(agents: &AgentsDir, dir: &AgentDir, agent: &AgentFile) -> std::io::Result<()> {
+  if cfg!(not(unix)) {
+    return Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "brd agents supervises on Linux and macOS"));
+  }
+  let log = OpenOptions::new().create(true).append(true).open(dir.log())?;
+  let mut command = windowless_command(&agent.program);
+  command
+    .args(agent.program_subcommand.as_deref())
+    .arg("agents")
+    .arg(SUPERVISE)
+    .arg(dir.name())
+    .arg("--agents-dir")
+    .arg(agents.root())
+    .current_dir(agents.root())
+    .stdin(Stdio::null())
+    .stdout(Stdio::null())
+    .stderr(log);
+  #[cfg(unix)]
+  new_session(&mut command);
+  let child = command.spawn()?;
+  debug!(pid = child.id(), name = dir.name(), "started the supervisor");
+  // its exit is no answer of this process: init reaps it once this process is gone, and the next supervisor is started
+  // by the one before it, which exits after the start
+  drop(child);
+  Ok(())
+}
+
+/// The child of `command` starts a session of its own, so no hangup of the terminal or of the ssh link of the caller
+/// reaches it or its claude
+#[cfg(unix)]
+#[expect(unsafe_code, reason = "setsid(2) between fork and exec, which std has no safe form of")]
+fn new_session(command: &mut std::process::Command) {
+  use std::os::unix::process::CommandExt;
+  // SAFETY: the closure runs in the child between fork and exec and calls only setsid, which is async-signal-safe
+  unsafe {
+    command.pre_exec(|| if libc::setsid() == -1 { Err(std::io::Error::last_os_error()) } else { Ok(()) });
+  }
+}
+
+/// The flock of `supervisor.lock`, held while it lives
+struct SupervisorLock {
+  _file: File,
+}
+
+impl SupervisorLock {
+  /// The lock of `dir` when no other supervisor holds it
+  fn try_take(dir: &AgentDir) -> std::io::Result<Option<Self>> {
+    let file = OpenOptions::new().create(true).truncate(false).write(true).open(dir.supervisor_lock())?;
+    match file.try_lock() {
+      Ok(()) => Ok(Some(Self { _file: file })),
+      Err(TryLockError::WouldBlock) => Ok(None),
+      Err(TryLockError::Error(error)) => Err(error),
+    }
+  }
+}
+
+/// `brd agents supervise NAME`: run the queue of the agent while this process holds its lock; at once when another
+/// supervisor holds it
+///
+/// # Errors
+/// The files of the agent cannot be read or written
+pub fn supervise(agents: &AgentsDir, name: &str, launch: &Launch) -> std::io::Result<()> {
+  let dir = agents.agent(name);
+  loop {
+    let Some(lock) = SupervisorLock::try_take(&dir)? else {
+      debug!(name, "another supervisor holds the agent");
+      return Ok(());
+    };
+    finish_unended(agents, &dir)?;
+    let ran = match queue(&dir)?.into_iter().next() {
+      Some(entry) => {
+        run_entry(agents, &dir, &entry)?;
+        true
+      }
+      None => false,
+    };
+    let more = !queue(&dir)?.is_empty();
+    if ran && more && matches!(launch, Launch::Detached) {
+      drop(lock);
+      match start_supervisor(agents, name, launch) {
+        Ok(()) => return Ok(()),
+        // the binary of the agent is gone: this one goes on
+        Err(error) => warn!(%error, name, "cannot hand over to a new supervisor"),
+      }
+      continue;
+    }
+    drop(lock);
+    if !ran && !more {
+      return Ok(());
+    }
+  }
+}
+
+/// Run the queued prompt `entry`: its record, the run of claude, its end; the entry leaves the queue as its record is
+/// written
+fn run_entry(agents: &AgentsDir, dir: &AgentDir, entry: &QueueEntry) -> std::io::Result<()> {
+  let agent = read_agent(dir)?.ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, format!("no agent {}", dir.name())))?;
+  let mut record = new_record(dir, &agent, RunKind::Prompt, entry)?;
+  std::fs::create_dir_all(dir.runs_dir())?;
+  std::fs::write(dir.run_prompt(record.run), &entry.text)?;
+  write_json(&dir.run_file(record.run), &record)?;
+  sync_utils::fs_retry::remove_file(queue_file(dir, entry.seq))?;
+  run_claude(agents, dir, &agent, &mut record, &entry.text)
+}
+
+/// The record of the next run of `dir` in the current generation of `agent`, for `entry`
+fn new_record(dir: &AgentDir, agent: &AgentFile, kind: RunKind, entry: &QueueEntry) -> std::io::Result<RunRecord> {
+  let generation = agent.current();
+  let run = runs(dir)?.last().map_or(1, |last| last.run + 1);
+  Ok(RunRecord {
+    schema: RECORD_SCHEMA,
+    run,
+    generation: generation.n,
+    session_id: generation.session_id.clone(),
+    kind,
+    prompt_file: entry.prompt_file.clone(),
+    effort: Some(entry.effort.clone().unwrap_or_else(|| agent.effort.clone())),
+    model: entry.model.clone().or_else(|| agent.model.clone()),
+    started_at: now(),
+    pid: None,
+    pid_started: None,
+    supervisor_pid: Some(std::process::id()),
+    transcript_from: length(&generation.transcript),
+    adopted_log: None,
+    rotation: None,
+    end: None,
+    other: Map::new(),
+  })
+}
+
+/// Run claude for `record` with `text`, then record its end and append it to the ends
+fn run_claude(agents: &AgentsDir, dir: &AgentDir, agent: &AgentFile, record: &mut RunRecord, text: &str) -> std::io::Result<()> {
+  let generation = agent.current();
+  log_line(
+    dir,
+    &format!(
+      "start {} run={} gen={} effort={} model={} prompt={}",
+      dir.name(),
+      record.run,
+      record.generation,
+      record.effort.as_deref().unwrap_or_default(),
+      record.model.as_deref().unwrap_or("default"),
+      record.prompt_file.as_deref().map_or_else(|| "-".to_string(), |file| file.display().to_string()),
+    ),
+  );
+  let started = std::time::Instant::now();
+  let mut end = RunEnd::at(0);
+  match spawn_claude(dir, agent, generation.session_started, record, text) {
+    Ok(mut child) => {
+      record.pid = Some(child.id());
+      record.pid_started = process_started(child.id());
+      write_json(&dir.run_file(record.run), record)?;
+      let status = child.wait()?;
+      end.exit_code = status.code();
+      end.signal = signal_of(status);
+    }
+    Err(error) => {
+      log_line(dir, &format!("cannot start {}: {error}", agent.claude.display()));
+      end.error = Some(format!("cannot start {}: {error}", agent.claude.display()));
+    }
+  }
+  debug!(name = dir.name(), run = record.run, elapsed = ?started.elapsed(), "claude ended");
+  finish(agents, dir, record, end)
+}
+
+/// The signal that ended claude
+#[cfg(unix)]
+fn signal_of(status: std::process::ExitStatus) -> Option<i32> {
+  std::os::unix::process::ExitStatusExt::signal(&status)
+}
+
+#[cfg(not(unix))]
+const fn signal_of(_status: std::process::ExitStatus) -> Option<i32> {
+  None
+}
+
+/// The arguments of the run of claude: the first run of a session names it, a later one resumes it
+pub fn claude_args(name: &str, session_id: &str, session_started: bool, effort: &str, model: Option<&str>, text: &str) -> Vec<String> {
+  let mut args = vec!["-p".to_string()];
+  if session_started {
+    args.extend(["--resume".to_string(), session_id.to_string()]);
+  } else {
+    args.extend(["--session-id".to_string(), session_id.to_string(), "--name".to_string(), name.to_string()]);
+  }
+  if let Some(model) = model {
+    args.extend(["--model".to_string(), model.to_string()]);
+  }
+  args.extend(
+    ["--effort", effort, "--dangerously-skip-permissions", "--output-format", "stream-json", "--verbose", text]
+      .iter()
+      .map(ToString::to_string),
+  );
+  args
+}
+
+/// The claude of `record` in the checkout of `agent`: its stdin null, its stdout the transcript of the generation, its
+/// stderr the log
+fn spawn_claude(dir: &AgentDir, agent: &AgentFile, session_started: bool, record: &RunRecord, text: &str) -> std::io::Result<std::process::Child> {
+  let transcript = OpenOptions::new().create(true).append(true).open(&agent.current().transcript)?;
+  let log = OpenOptions::new().create(true).append(true).open(dir.log())?;
+  let mut command = windowless_command(&agent.claude);
+  command
+    .args(claude_args(
+      dir.name(),
+      &record.session_id,
+      session_started,
+      record.effort.as_deref().unwrap_or(&agent.effort),
+      record.model.as_deref(),
+      text,
+    ))
+    .current_dir(&agent.checkout)
+    .stdin(Stdio::null())
+    .stdout(transcript)
+    .stderr(log);
+  for variable in SESSION_VARIABLES {
+    command.env_remove(variable);
+  }
+  for variable in &agent.env {
+    command.env(&variable.key, &variable.value);
+  }
+  command.spawn()
+}
+
+/// Record the end of `record` with the facts of its records in the transcript, mark the session made when claude made
+/// it, and append the end to `ends.jsonl`
+fn finish(agents: &AgentsDir, dir: &AgentDir, record: &mut RunRecord, mut end: RunEnd) -> std::io::Result<()> {
+  let agent = read_agent(dir)?.ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, format!("no agent {}", dir.name())))?;
+  let transcript = transcript_of(&agent, record.generation);
+  let facts = transcript.as_deref().map(|path| run_facts(path, record.transcript_from)).transpose()?.unwrap_or_default();
+  if let Some(result) = facts.result {
+    end.result = result.text;
+    end.is_error = result.is_error;
+    end.cost_usd = result.cost_usd;
+  }
+  end.context_tokens = facts.context_tokens.or_else(|| transcript.as_deref().and_then(crate::transcript::last_context));
+  end.ended_at = now();
+  if facts.sessions.contains(&record.session_id) {
+    update_agent(dir, |agent| {
+      if let Some(generation) = agent.generations.iter_mut().find(|generation| generation.n == record.generation) {
+        generation.session_started = true;
+      }
+    })?;
+  }
+  log_line(
+    dir,
+    &format!(
+      "end {} run={} exit={}",
+      dir.name(),
+      record.run,
+      end.exit_code.map_or_else(
+        || end.signal.map_or_else(|| "none".to_string(), |signal| format!("signal {signal}")),
+        |code| code.to_string()
+      )
+    ),
+  );
+  record.end = Some(end);
+  write_json(&dir.run_file(record.run), record)?;
+  if record.kind != RunKind::Handoff {
+    append_end(
+      agents,
+      &EndLine {
+        name: dir.name().to_string(),
+        run: record.run,
+        ended_at: record.end.as_ref().map_or(0, |end| end.ended_at),
+      },
+    )?;
+  }
+  Ok(())
+}
+
+/// The transcript of generation `n` of `agent`
+fn transcript_of(agent: &AgentFile, n: u32) -> Option<PathBuf> {
+  agent
+    .generations
+    .iter()
+    .find(|generation| generation.n == n)
+    .map(|generation| generation.transcript.clone())
+}
+
+/// The runs without their end, whose supervisor died: each waits for its claude while that lives (its pid with its start
+/// time), then ends with the facts of the transcript; a claude that is gone ends it as lost
+fn finish_unended(agents: &AgentsDir, dir: &AgentDir) -> std::io::Result<()> {
+  for mut record in runs(dir)?.into_iter().filter(|record| record.end.is_none()) {
+    let mut end = RunEnd::at(0);
+    if is_alive(record.pid, record.pid_started) {
+      log_line(dir, &format!("adopt {} run={}: its supervisor is gone, its claude lives", dir.name(), record.run));
+      while is_alive(record.pid, record.pid_started) {
+        std::thread::sleep(ADOPTED_LOOK);
+      }
+    } else {
+      end.lost = true;
+      log_line(dir, &format!("lost {} run={}: its supervisor and its claude are gone", dir.name(), record.run));
+    }
+    finish(agents, dir, &mut record, end)?;
+  }
+  Ok(())
+}
+
+/// Whether the process `pid` that started at `started` lives
+pub fn is_alive(pid: Option<u32>, started: Option<u64>) -> bool {
+  match (pid, started) {
+    (Some(pid), Some(started)) => process_started(pid) == Some(started),
+    _ => false,
+  }
+}

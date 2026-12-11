@@ -33,6 +33,7 @@ members = [
   "crates/bd-remote",
   "crates/bd-rewrite",
   "crates/bd-update",
+  "crates/bd-agents",
   "crates/commit-clustering",
   "crates/commit-rules",
   "crates/generated-files",
