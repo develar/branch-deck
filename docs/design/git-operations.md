@@ -2814,7 +2814,12 @@ index. With the executor's `0` nothing stayed, and a slot of idea-1 idle for day
 an adopt (the process scan). git still leaves a directory changed in the second of the write out of the cache.
 4. Seed: the ignored paths that `.worktreeinclude` at the source root names are copied into the slot. A pattern is a
    literal path or a glob in its last component, read from that one directory, never a walk of the tree; one
-   `check-ignore -z --stdin` in the source keeps only the ignored ones.
+   `check-ignore -z --stdin` in the source keeps only the ignored ones. After a checkout of every file (a refused diff
+   of step 2, a new slot without a clone in step 3) one `status` that may write the index follows the seed, without
+   the clones lock (the step `WarmIndex`). The fsmonitor token of the checkout is older than the files it wrote, and
+   its index has no untracked cache yet, so each `status` that may not write the index, as tools run it beside an
+   agent, would stat every file and walk every directory. A failure of it is a warning. A clone needs none: the last
+   git of its add is the `status` of its clean.
 5. `-b <branch>` creates the branch and attaches HEAD in one ref transaction (`attach_new_branch`: `create`,
    `symref-update HEAD … oid <commit>`), which reads no file, the last git of the get: a get that fails before leaves
    no branch, so its retry with the same name passes. With `checkout -b` in the checkout of a new slot, a clean that
@@ -2906,6 +2911,19 @@ events a day, 0.02 to 0.35 s from 1 h back, 0.37 to 1.26 s from 1 d, 1.2 to 2.5 
 million events) behind the log is refused before any replay, and the get runs the `status` at once rather than after
 the deadline. The proof does not cover a change of the config itself, such as `status.showUntrackedFiles`: the config
 file of the repository changes too often for its stat to prove anything.
+
+The proof covers git's fsmonitor daemon too. The token in the index answers only the daemon that gave it; another one
+answers it with every file. A `status` that may not write the index never stores a new token, so after a reboot each
+such `status` in a fresh lease of a repository of 1.4 million files took 14.7 s (8.8 s of stats of every file, 4.4 s of
+the walk of every directory). The first `status` that may write took 12.3 s, each later one 1.0 to 1.2 s. So the
+return records the stat of the socket of the daemon of the slot (`fsmonitor--daemon.ipc` in its git dir), after its
+`status`, which starts the daemon where `core.fsmonitor` asks for it. A daemon makes its socket anew as it starts and
+removes it as it stops; a kill or a reboot leaves it. The get, after the replay, compares that stat and asks
+`git fsmonitor--daemon status`, which connects to the socket. A socket that moved or that no daemon listens on refuses
+the proof, and the `status` of the get writes the index with the token of the daemon of now. A repository without the
+daemon has no socket, and the get asks nothing. A proof that names no socket, written by a brd before this record,
+is refused once. Not covered: a resync of a running daemon after it lost events, which
+also gives a new token.
 
 Return: one process scan, then `log HEAD --not --branches --tags --remotes <leased commit>` (not `--all`, which holds
 the HEAD of every worktree; the leased commit keeps out what the slot started with, which a rewrite of master may have

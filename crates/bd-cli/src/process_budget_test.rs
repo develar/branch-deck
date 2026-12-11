@@ -2345,8 +2345,8 @@ fn a_lease_get_of_a_new_slot_by_a_clone_on_a_new_branch() {
 }
 
 /// `brd lease get` of a new slot that waited for the clones lock, which the test held: the processes of a new slot (on
-/// macOS a clone, elsewhere the registration and the full checkout) and one `config` more, the minimum free space read
-/// again once its turn came
+/// macOS a clone, elsewhere the registration, the full checkout and the `status` that writes its index) and one
+/// `config` more, the minimum free space read again once its turn came
 #[test]
 fn a_lease_get_that_waited_for_the_clones_lock() {
   let repo = repo_with_branches();
@@ -2376,12 +2376,13 @@ fn a_lease_get_that_waited_for_the_clones_lock() {
       &[("checkout", 1), ("config", 2), ("rev-parse", 2), ("status", 1), ("update-index", 1), ("worktree", 2)],
     );
   } else {
-    assert_git_processes(&context.git, &[("checkout", 1), ("config", 2), ("rev-parse", 2), ("worktree", 1)]);
+    assert_git_processes(&context.git, &[("checkout", 1), ("config", 2), ("rev-parse", 2), ("status", 1), ("worktree", 1)]);
   }
 }
 
 /// `brd lease get` that removes a slot whose add never finished before it adds one: the processes of a new slot (on macOS
-/// a clone of the source, never of the unfinished slot; elsewhere the registration and the full checkout) and one
+/// a clone of the source, never of the unfinished slot; elsewhere the registration, the full checkout and the `status`
+/// that writes its index) and one
 /// `worktree remove` of the unfinished slot, whose tree only moves into the trash; no `status` of it
 #[test]
 fn a_lease_get_that_removes_an_unfinished_slot() {
@@ -2407,13 +2408,14 @@ fn a_lease_get_that_removes_an_unfinished_slot() {
       &[("checkout", 1), ("config", 1), ("rev-parse", 2), ("status", 1), ("update-index", 1), ("worktree", 3)],
     );
   } else {
-    assert_git_processes(&context.git, &[("checkout", 1), ("config", 1), ("rev-parse", 2), ("worktree", 2)]);
+    assert_git_processes(&context.git, &[("checkout", 1), ("config", 1), ("rev-parse", 2), ("status", 1), ("worktree", 2)]);
   }
 }
 
 /// `brd lease get` of a new slot in a repository that keeps objects of Git LFS, whose smudge filter downloads: the
 /// processes of a new slot (on macOS a clone, elsewhere the registration and the full checkout), its checkout with the
-/// pointers (`-c` options, no process), and one `git lfs pull` after the clones lock; a fake `git lfs` answers it
+/// pointers (`-c` options, no process), and one `git lfs pull` after the clones lock; a fake `git lfs` answers it.
+/// Elsewhere than macOS the `status` that writes the index of the full checkout follows
 #[test]
 fn a_lease_get_of_a_new_slot_with_files_of_git_lfs() {
   let _hermetic = HermeticGit::new();
@@ -2441,7 +2443,10 @@ fn a_lease_get_of_a_new_slot_with_files_of_git_lfs() {
       ],
     );
   } else {
-    assert_git_processes(&context.git, &[("checkout", 1), ("config", 1), ("lfs", 1), ("rev-parse", 2), ("worktree", 1)]);
+    assert_git_processes(
+      &context.git,
+      &[("checkout", 1), ("config", 1), ("lfs", 1), ("rev-parse", 2), ("status", 1), ("worktree", 1)],
+    );
   }
 }
 

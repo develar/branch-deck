@@ -1136,6 +1136,25 @@ every return writes its own; a clean of a free slot MUST drop it too.
 - **THEN** the state holds no proof of the slot after it
   [@test] crates/bd-lease/src/clean_proof_test.rs (`a_free_slot_proven_clean_since_its_return_is_leased_without_a_status`)
 
+### Requirement: Get: A proof holds only while the fsmonitor daemon of its return runs
+
+The proof MUST record the stat of the socket of git's fsmonitor daemon of the slot (`fsmonitor--daemon.ipc` in its git
+dir) after the `status` of the return, and MUST hold only while that socket did not move and a daemon listens on it
+(`git fsmonitor--daemon status`). Another daemon answers the token in the index with every file, so the get MUST run
+the `status`, which writes the index.
+
+#### Scenario: The daemon of the return runs on
+- **GIVEN** git's fsmonitor daemon listened on its socket at the return of the slot
+- **WHEN** a get reserves the slot while that daemon listens on the same socket
+- **THEN** the proof holds, and the get runs no `status`
+  [@test] crates/bd-lease/src/clean_proof_test.rs (`a_fsmonitor_daemon_that_stopped_or_started_anew_since_the_return_runs_the_status`)
+
+#### Scenario: A daemon that stopped or started anew
+- **WHEN** the daemon stopped since the return, its socket left in place as a reboot or a kill leaves it, or a daemon
+  started anew with a new socket, or the proof of an older brd names no socket
+- **THEN** the proof refuses ("the fsmonitor daemon is not the one of the return"), and the get runs the `status`
+  [@test] crates/bd-lease/src/clean_proof_test.rs (`a_fsmonitor_daemon_that_stopped_or_started_anew_since_the_return_runs_the_status`)
+
 ### Requirement: Get: A slot whose add never finished is removed by the next get that adds a slot
 
 A free slot whose add never finished (no name, never returned, no live lease) holds no work: a get that failed or died
@@ -1315,6 +1334,19 @@ in a path of it), with git's reason among the steps on stderr.
 - **WHEN** an untracked file is in a path of the diff
 - **THEN** git refuses the move, and the get checks out every file, telling git's reason on stderr
   [@test] crates/git-ops/src/lease_slot_test.rs (`an_untracked_file_in_a_path_of_the_diff_refuses_the_move`)
+
+### Requirement: Get: A checkout of every file ends with a status that writes the index
+
+After a checkout of every file (a new slot without a clone, or a reused slot whose diff git refused) and after the seed,
+without the clones lock, a get MUST run one `status` that writes the index (`WarmIndex`): the token of the checkout is
+older than the files it wrote, and its index has no untracked cache. A failure of that `status` MUST NOT fail the get.
+
+#### Scenario: A new slot by a full checkout
+- **WHEN** a get adds a slot by a full checkout
+- **THEN** its last step is the `status` that writes the index
+- **AND** a later get that moves the slot by the diff runs no such `status`
+  [@test] crates/bd-lease/src/lease_test.rs (`a_new_slot_by_a_full_checkout_writes_a_status_into_its_index`)
+  [@test] crates/bd-cli/src/process_budget_test.rs (`a_lease_get_that_removes_an_unfinished_slot`)
 
 ### Requirement: Get: An index lock no process owns is removed
 
@@ -1703,7 +1735,8 @@ the clones lock.
 A get MUST print each step on stderr as it starts, with the time since the get began (`brd lease get: [<time>]
 <step>`): the reserves, the waits, the stop of the Bazel servers, the replay of the file events of a slot, the `status`
 of a slot, the delete of the trash, the clone, the refresh of its index, the checkout, the download of the files of
-Git LFS and the seed. The JSON goes to stdout at the end, its `steps` each with when it started (`at_ms`).
+Git LFS, the seed and the `status` after a full checkout. The JSON goes to stdout at the end, its `steps` each with
+when it started (`at_ms`).
 
 #### Scenario: The steps of a get
 - **WHEN** a get runs
@@ -1817,8 +1850,9 @@ process.
 ### Requirement: Get: A get of a free slot runs a fixed number of git processes
 
 A get of a free slot MUST run a fixed number of git processes: the repository, the source HEAD, the pool config, one
-`status` unless the proof of the return spares it, and the HEAD of the slot, plus one `reset` when the slot is at
-another commit. A return that finds the slot clean MUST run one `check-ignore` more on macOS, for its proof.
+`status` unless the proof of the return spares it, one `fsmonitor--daemon status` when the proof recorded a daemon,
+and the HEAD of the slot, plus one `reset` when the slot is at another commit. A return that finds the slot clean MUST
+run one `check-ignore` more on macOS, for its proof.
 
 #### Scenario: The git of a get and a return
 - **WHEN** a get leases a free slot and its return runs

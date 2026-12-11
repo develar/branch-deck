@@ -97,8 +97,8 @@ impl LfsPool {
     (got, kinds(&steps))
   }
 
-  /// The path of a new slot of `brd lease get`, whose checkout wrote the pointer of the model and whose last step was the
-  /// one `git lfs pull`, which writes nothing here
+  /// The path of a new slot of `brd lease get`, whose checkout wrote the pointer of the model and whose last step but the
+  /// `status` after a full checkout was the one `git lfs pull`, which writes nothing here
   fn new_slot_with_its_pointers(&self) -> String {
     self.new_slot_logging(&["pull"])
   }
@@ -108,10 +108,12 @@ impl LfsPool {
     let (got, steps) = self.get("first");
     let got = serde_json::to_value(got.unwrap()).unwrap();
     assert_eq!(got["reused"], json!(false), "{got}");
+    // a full checkout, elsewhere than macOS, ends with the `status` that writes the index
+    let last: &[&str] = if cfg!(target_os = "macos") { &["lfs pull"] } else { &["lfs pull", "warm"] };
     assert_eq!(
-      (self.log(), steps.last().copied()),
-      (log.iter().map(|line| (*line).to_string()).collect(), Some("lfs pull")),
-      "{got}"
+      (self.log(), steps.ends_with(last)),
+      (log.iter().map(|line| (*line).to_string()).collect(), true),
+      "{got} {steps:?}"
     );
     let slot = path_of(&got);
     assert_eq!(std::fs::read_to_string(Path::new(&slot).join("model.bin")).unwrap(), POINTER);

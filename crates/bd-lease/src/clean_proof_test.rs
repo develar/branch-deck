@@ -180,12 +180,73 @@ fn a_change_since_the_return_runs_the_status() {
   }
 }
 
-/// The event id of the mark of the proof of the free slot `slot` of `fixture` set to `event_id` in its state
+/// A socket that listens where git's fsmonitor daemon of the slot `slot` listens, so `fsmonitor--daemon status` says
+/// that a daemon watches the slot; with the directory of the short link it is bound through, as the path of the git dir
+/// of a slot is longer than a socket address holds. A socket left there before goes first, as a daemon that starts
+/// makes its socket anew
 #[cfg(target_os = "macos")]
-fn set_mark(fixture: &Fixture, slot: &Path, event_id: u64) {
+fn listen_as_daemon(slot: &str) -> (std::os::unix::net::UnixListener, tempfile::TempDir) {
+  let git_dir = slot_git(slot, &["rev-parse", "--absolute-git-dir"]);
+  let link = tempfile::Builder::new().prefix("bd").tempdir_in("/tmp").unwrap();
+  std::os::unix::fs::symlink(git_dir.trim(), link.path().join("g")).unwrap();
+  let socket = link.path().join("g").join(git_ops::lease_slot::FSMONITOR_SOCKET);
+  let _ = std::fs::remove_file(&socket);
+  (std::os::unix::net::UnixListener::bind(&socket).unwrap(), link)
+}
+
+/// The proof of a return records the socket of git's fsmonitor daemon of the slot, and the token in the index is that
+/// daemon's. While that daemon listens the proof holds; a daemon that stopped (its socket left, as a reboot or a kill
+/// leaves it) or one that started anew (a new socket) refuses it, as another daemon answers the token with every file,
+/// and the get runs the `status`, which writes the index. So does a proof of a brd before the record, which names no
+/// socket
+#[cfg(target_os = "macos")]
+#[test_log::test]
+fn a_fsmonitor_daemon_that_stopped_or_started_anew_since_the_return_runs_the_status() {
+  let fixture = fixture_with_rules();
+  let path = path_of(&fixture.get(&[]));
+  let first = listen_as_daemon(&path);
+  fixture.give_back(&path);
+  let git = git_executor::git_command_executor::GitCommandExecutor::new();
+  let daemon_verdict = |proof: &CleanProof| proof.daemon_verdict(&git, &path).map_err(|refusal| refusal.to_string());
+  let names_a_socket = |proof: &CleanProof| proof.daemon.as_ref().is_some_and(|daemon| daemon.exists);
+
+  let proof = proof_of(&fixture, &path).expect("a proof of the return");
+  assert!(names_a_socket(&proof), "{proof:?}");
+  assert_eq!(daemon_verdict(&proof), Ok(()));
+  assert_eq!(get_steps(&fixture, "same daemon").0, ["reserve", "prove clean", "checkout"]);
+  fixture.give_back(&path);
+
+  let refused = Err("the fsmonitor daemon is not the one of the return".to_string());
+  drop(first);
+  let proof = proof_of(&fixture, &path).expect("a proof of the return");
+  assert_eq!(daemon_verdict(&proof), refused);
+  assert_eq!(get_steps(&fixture, "stopped daemon").0, ["reserve", "prove clean", "status", "checkout"]);
+  fixture.give_back(&path);
+
+  let proof = proof_of(&fixture, &path).expect("a proof of the return");
+  assert!(names_a_socket(&proof), "the return records the socket the stopped daemon left: {proof:?}");
+  let _second = listen_as_daemon(&path);
+  assert_eq!(daemon_verdict(&proof), refused);
+  assert_eq!(get_steps(&fixture, "new daemon").0, ["reserve", "prove clean", "status", "checkout"]);
+  fixture.give_back(&path);
+
+  edit_proof(&fixture, Path::new(&path), |proof| proof.daemon = None);
+  assert_eq!(daemon_verdict(&proof_of(&fixture, &path).expect("a proof of the return")), refused);
+  assert_eq!(get_steps(&fixture, "older proof").0, ["reserve", "prove clean", "status", "checkout"]);
+}
+
+/// The proof of the free slot `slot` of `fixture` changed by `change` in its state
+#[cfg(target_os = "macos")]
+fn edit_proof(fixture: &Fixture, slot: &Path, change: impl FnOnce(&mut CleanProof)) {
   let file = fixture.state_file();
   let mut store: LeaseStore = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
   let free = store.slots.iter_mut().find(|free| Path::new(&free.path) == slot).unwrap();
-  free.clean_proof.as_mut().unwrap().event_id = event_id;
+  change(free.clean_proof.as_mut().unwrap());
   std::fs::write(&file, serde_json::to_vec(&store).unwrap()).unwrap();
+}
+
+/// The event id of the mark of the proof of the free slot `slot` of `fixture` set to `event_id` in its state
+#[cfg(target_os = "macos")]
+fn set_mark(fixture: &Fixture, slot: &Path, event_id: u64) {
+  edit_proof(fixture, slot, |proof| proof.event_id = event_id);
 }

@@ -1,6 +1,6 @@
 use crate::clones_lock_test::{get_with_steps, kinds, new_slot_steps, printed};
 #[cfg(unix)]
-use crate::clones_lock_test::{reused_check, wait_for_the_slot};
+use crate::clones_lock_test::{reused_check, steps_of_reuse, wait_for_the_slot};
 use crate::lease_command::{LeaseContext, LeaseStatusArgs, lease_get_output, lease_status};
 use crate::takeover_test::mark_synced_in;
 use bd_cli::fixture_test::assert_covered;
@@ -1191,6 +1191,28 @@ fn a_clone_that_fails_falls_back_to_a_checkout() {
   let path = path_of(&got);
   assert_eq!(slot_git(&path, &["status", "--porcelain"]), "");
   assert_eq!(std::fs::read_to_string(Path::new(&path).join("b.txt")).unwrap(), "b\n");
+}
+
+/// A new slot by a full checkout (here the clone fails) ends with one `status` that writes the index, without the
+/// clones lock: the fsmonitor token of the checkout is older than the files it wrote, and its index has no untracked
+/// cache yet. The reuse of the slot by the diff, after its own check, runs no such `status`
+#[cfg(unix)]
+#[test_log::test]
+fn a_new_slot_by_a_full_checkout_writes_a_status_into_its_index() {
+  let fixture = Fixture::new();
+  let unreadable = UnreadableFile::new(&fixture.repo);
+  let steps = std::sync::Mutex::new(Vec::new());
+  let added = printed(&fixture, &get_with_steps(&fixture, "first", &steps).unwrap());
+  drop(unreadable);
+  assert_eq!(added["created_by"], json!("checkout"), "{added}");
+  let failed_clone: &[&str] = if cfg!(target_os = "macos") { &["clone"] } else { &[] };
+  assert_eq!(kinds(&steps), [&["reserve", "reserve adding"][..], failed_clone, &["checkout", "warm"]].concat());
+  let path = path_of(&added);
+  assert_eq!(
+    steps.lock().unwrap().last().map(ToString::to_string),
+    Some(format!("writing the stat data, the fsmonitor token and the untracked cache of {path} into its index"))
+  );
+  assert_eq!(steps_of_reuse(&fixture, &path, &steps), ["reserve", reused_check(), "checkout"]);
 }
 
 /// The trash of the pool of `fixture` is empty, and the log `text` has `freed.1` lines `freed.0`, one per slot a command

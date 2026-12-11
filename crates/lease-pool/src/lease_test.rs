@@ -776,6 +776,7 @@ fn an_event_refuses_the_proof_unless_the_return_left_its_path_ignored() {
     mark: SlotMark::default(),
     index: FileStat::default(),
     exclude: FileStat::default(),
+    daemon: Some(FileStat::default()),
     global_excludes: None,
     ignored: vec!["out/dev-run/".to_string(), "notes.local".to_string()],
   };

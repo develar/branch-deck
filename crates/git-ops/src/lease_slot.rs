@@ -223,6 +223,16 @@ fn slot_status(git_executor: &GitCommandExecutor, slot: &str, options: &[&str]) 
   Ok(status_entries(&output))
 }
 
+/// The socket of git's fsmonitor daemon of a worktree, in its git dir, where git puts it on a local volume. The daemon
+/// makes it anew as it starts and removes it as it stops; a daemon that was killed, or a reboot, leaves it in place
+pub const FSMONITOR_SOCKET: &str = "fsmonitor--daemon.ipc";
+
+/// Whether git's fsmonitor daemon of `slot` runs: `fsmonitor--daemon status` connects to its socket and exits 0 when a
+/// daemon listens there, 1 when none does
+pub fn fsmonitor_daemon_runs(git_executor: &GitCommandExecutor, slot: &str) -> Result<bool> {
+  Ok(git_executor.cmd(&["fsmonitor--daemon", "status"], slot).status()?.code == 0)
+}
+
 /// The paths of the entries of a `status`, without the notes of the lease (`NOTES_LINK`, what is in it)
 fn changed_paths(entries: Vec<([u8; 2], String)>) -> Vec<String> {
   entries

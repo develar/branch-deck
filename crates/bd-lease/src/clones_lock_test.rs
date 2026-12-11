@@ -82,6 +82,7 @@ pub(crate) fn kinds(steps: &Mutex<Vec<GetStep>>) -> Vec<&'static str> {
       GetStep::CheckoutEveryFile { .. } => "checkout every file",
       GetStep::LfsPull { .. } => "lfs pull",
       GetStep::Seed { .. } => "seed",
+      GetStep::WarmIndex { .. } => "warm",
       GetStep::TakeOver { .. } => "take over",
       GetStep::CleanTakenOver { .. } => "clean taken over",
       GetStep::PreserveChanges { .. } => "preserve changes",
@@ -91,19 +92,20 @@ pub(crate) fn kinds(steps: &Mutex<Vec<GetStep>>) -> Vec<&'static str> {
   kinds
 }
 
-/// The steps that add a new slot, after its reserve: on macOS an APFS clone of a template, its index refreshed, the
 /// The step that checks a free slot that its return proved clean: the replay of its file events on macOS
 /// (`CleanProof`), the `status` elsewhere, where no event log is
 pub(crate) const fn reused_check() -> &'static str {
   if cfg!(target_os = "macos") { "prove clean" } else { "status" }
 }
 
-/// checkout of the diff and the status of the clone; elsewhere a registration and a full checkout
+/// The steps that add a new slot, after its reserve, in a get without a seed: on macOS an APFS clone of a template, its
+/// index refreshed, the checkout of the diff and the status of the clone; elsewhere a registration, a full checkout and
+/// the `status` that writes the index after it (`WarmIndex`)
 pub(crate) fn new_slot_steps() -> &'static [&'static str] {
   if cfg!(target_os = "macos") {
     &["clone", "refresh", "checkout", "status"]
   } else {
-    &["checkout"]
+    &["checkout", "warm"]
   }
 }
 
@@ -398,7 +400,8 @@ fn add_a_seed(repo: &TestRepo) {
 }
 
 /// A get tells each step as it starts, in order: the reserve of a free slot, then under the clones lock of a new one,
-/// the steps of the new slot and the seed; the reuse of that slot: its status, the checkout of the diff and the seed.
+/// the steps of the new slot and the seed, and after a full checkout the `status` that writes the index; the reuse of
+/// that slot: its status, the checkout of the diff and the seed.
 /// A get that took the clones lock at once waited for nothing (`waited_for_clone_ms` omitted)
 #[test_log::test]
 fn the_steps_of_a_get_arrive_in_order() {
@@ -408,26 +411,41 @@ fn the_steps_of_a_get_arrive_in_order() {
   let steps = Mutex::new(Vec::new());
   let added = printed(&fixture, &get_with_steps(&fixture, "first", &steps).unwrap());
   assert_eq!((&added["reused"], &added.get("waited_for_clone_ms")), (&json!(false), &None), "{added}");
-  assert_eq!(kinds(&steps), [&["reserve", "reserve adding"][..], new_slot_steps(), &["seed"]].concat());
+  // the `status` after a full checkout comes after the seed
+  let new_slot: &[&str] = if cfg!(target_os = "macos") {
+    &["clone", "refresh", "checkout", "status", "seed"]
+  } else {
+    &["checkout", "seed", "warm"]
+  };
+  assert_eq!(kinds(&steps), [&["reserve", "reserve adding"][..], new_slot].concat());
   let path = path_of(&added);
   let checkout = GetStep::Checkout {
     slot: path.clone(),
     commit: repo.head(),
   };
   assert!(steps.lock().unwrap().contains(&checkout), "{:?}", steps.lock().unwrap());
-  assert_eq!(steps.lock().unwrap().last(), Some(&GetStep::Seed { slot: path.clone(), paths: 1 }));
+  assert!(
+    steps.lock().unwrap().contains(&GetStep::Seed { slot: path.clone(), paths: 1 }),
+    "{:?}",
+    steps.lock().unwrap()
+  );
   assert_eq!(checkout.to_string(), format!("checking out {} in {path}", &repo.head()[..8]));
   let told: Vec<String> = steps.lock().unwrap().iter().map(ToString::to_string).collect();
   let answered: Vec<&str> = added["steps"].as_array().unwrap().iter().map(|step| step["step"].as_str().unwrap()).collect();
   assert_eq!(answered, told, "{added}");
   let starts: Vec<u64> = added["steps"].as_array().unwrap().iter().map(|step| step["at_ms"].as_u64().unwrap()).collect();
   assert!(starts.is_sorted(), "{starts:?}");
+  assert_eq!(steps_of_reuse(&fixture, &path, &steps), ["reserve", reused_check(), "checkout", "seed"]);
+}
 
-  fixture.give_back(&path);
+/// The kinds of the steps of the next get of `fixture`, into `steps`, after the slot `path` is given back: that get
+/// reuses it
+pub(crate) fn steps_of_reuse(fixture: &Fixture, path: &str, steps: &Mutex<Vec<GetStep>>) -> Vec<&'static str> {
+  fixture.give_back(path);
   steps.lock().unwrap().clear();
-  let reused = printed(&fixture, &get_with_steps(&fixture, "second", &steps).unwrap());
-  assert_eq!((path_of(&reused), &reused["reused"]), (path, &json!(true)), "{reused}");
-  assert_eq!(kinds(&steps), ["reserve", reused_check(), "checkout", "seed"]);
+  let reused = printed(fixture, &get_with_steps(fixture, "second", steps).unwrap());
+  assert_eq!((path_of(&reused).as_str(), &reused["reused"]), (path, &json!(true)), "{reused}");
+  kinds(steps)
 }
 
 /// A get that takes the clones lock moves into the trash what gets killed during their clone left: a number directory
