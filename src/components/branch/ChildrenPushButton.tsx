@@ -109,7 +109,6 @@ export function ChildrenPushButton({ root, push, held, testId, descriptionTestId
     <HoverDescription lazy>
       <PopoverTrigger
         openOnHover
-        delay={300}
         render={
           <Button
             size="xs"

@@ -151,7 +151,6 @@ export function RowCard({
       <PopoverTrigger
         ref={markElement}
         openOnHover
-        delay={300}
         nativeButton={false}
         tabIndex={-1}
         aria-label={label}
