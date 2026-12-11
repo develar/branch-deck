@@ -43,6 +43,13 @@ test.describe("Operations of another process of the repository", () => {
     // the window watches the operations registry of the repository: the row shows what bd runs, busy, named by its pid
     await expect(slot).toHaveText("bd: Safe Push of JIRA-456…")
     await expect(slot).toHaveAttribute("aria-busy", "true")
+    // the long label truncates inside the step track and does not overlap the actions beside it
+    const slotBox = await slot.boundingBox()
+    const moreBox = await findBranchRow(page, "JIRA-456").getByRole("button", { name: "More actions for JIRA-456" }).boundingBox()
+    expect(slotBox).not.toBeNull()
+    expect(moreBox).not.toBeNull()
+    expect(slotBox!.width).toBeLessThanOrEqual(160)
+    expect(slotBox!.x + slotBox!.width).toBeLessThanOrEqual(moreBox!.x)
     await slot.hover()
     await expect(openTooltip(page)).toHaveText(`\`bd\` (pid ${agent!.pid}) runs the Safe Push of JIRA-456, which holds what it needs until it ends`)
 

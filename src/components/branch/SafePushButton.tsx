@@ -215,7 +215,7 @@ export function SafePushButton({
             data-status={lost ? "unknown" : undefined}
             // the push a compact label says by its percent only, the wait by whom it is for
             aria-label={waiting ?? (compact && pushing !== null && elsewhere === null ? pushing : undefined)}
-            className={cn("tabular-nums", compact && "h-[22px] min-w-26 justify-start", lost && "aria-disabled:not-aria-busy:opacity-100", className)}
+            className={cn("max-w-full min-w-0 tabular-nums", compact && "h-[22px] min-w-26 justify-start", lost && "aria-disabled:not-aria-busy:opacity-100", className)}
             data-testid="safe-push-button"
             ref={element => {
               buttonRef.current = element
@@ -242,7 +242,7 @@ export function SafePushButton({
         ) : (
           (hint ?? (icon && (item?.icon === undefined ? <ShieldCheckIcon data-icon="inline-start" /> : <item.icon data-icon="inline-start" />)))
         )}
-        {label}
+        {label !== null && <span className="truncate">{label}</span>}
       </TooltipTrigger>
       {tooltip}
     </Tooltip>
