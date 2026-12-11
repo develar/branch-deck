@@ -46,6 +46,9 @@ pub struct AgentFile {
   /// The text of the handoff request, instead of the built-in one
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub handoff_request: Option<PathBuf>,
+  /// The text before the prompt of the first run of a rotated session, instead of the built-in one
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub continuation: Option<PathBuf>,
   /// The binary a supervisor hands over to, and the subcommand before `agents` (`cli` of the app binary); each spawn
   /// and resume writes its own, so the binary installed last supervises the next run
   pub program: PathBuf,

@@ -2618,6 +2618,10 @@ newer `brd` wrote (a higher `schema`) is refused with `newer_state` (exit 4), ne
   the agent (`agent_exists` when the name is taken) and queues the brief; its supervisor, `brd agents supervise <name>`
   in a session of its own, runs it as `claude -p --session-id <id> --name <name>` in the checkout, then each later run
   as `--resume <id>`, each with `--output-format stream-json --verbose` appended to `gen<g>.jsonl` of the agent.
+  Past `--rotate-at` (450000) tokens of context of the last turn the next run first asks the session for a handoff
+  (`--handoff-request`, `@HANDOFF@` the file), then starts a fresh session after the continuation that names it
+  (`--continuation`); without a handoff it keeps the old one and says so ([The rotation](../design/agent-runs.md#the-rotation)).
+  `brd agents resume` takes the three options too, for the agent from then on.
 - `brd agents resume <name> --prompt <file> [--effort <e>] [--model <m>]` copies the text of the file into the queue
   of the agent and starts its supervisor, which exits at once when one runs: `started` on an idle agent, else `queued`
   with the runs ahead; the supervisor takes the next prompt as it ends a run, and no process waits for one.

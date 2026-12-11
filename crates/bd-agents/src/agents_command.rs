@@ -3,8 +3,8 @@
 
 use crate::agents_dir::{AgentDir, AgentsDir, is_valid_name};
 use crate::records::{
-  AgentFile, AgentLock, DEFAULT_EFFORT, DEFAULT_ROTATE_AT, EndLine, EnvVar, Generation, Prompt, RECORD_SCHEMA, RunKind, RunRecord, enqueue, last_run, now, queue, read_agent, runs,
-  write_json,
+  AgentFile, AgentLock, DEFAULT_EFFORT, DEFAULT_ROTATE_AT, EndLine, EnvVar, Generation, Prompt, RECORD_SCHEMA, Rotation, RunKind, RunRecord, enqueue, last_run, now, queue,
+  read_agent, runs, write_json,
 };
 use crate::supervisor::{Launch, is_alive, revive, start_supervisor, supervise};
 use crate::wait::{DEFAULT_CURSOR, Waited, is_valid_cursor, parse_duration, wait_for_ends};
@@ -23,11 +23,14 @@ use std::time::Duration;
 pub const AGENTS_HELP: &str = "\
 Commands (the agents directory: the option of each below, else BRD_AGENTS_DIR, else ~/.branch-deck/agents):
   `brd agents spawn <name> --brief <file>` [--effort <e>] [--model <m>] [--dir <checkout>] [--env KEY=VALUE]...
-      [--agents-dir <dir>] [--json]: makes the agent and runs the brief in a session of a fixed id in the checkout
-      (default: the current directory)
-  `brd agents resume <name> --prompt <file>` [--effort <e>] [--model <m>] [--agents-dir <dir>] [--json]: queues the
-      text of the file (as it is now) and runs it at once on an idle agent, else after the runs before it, each started
-      by the supervisor as it ends the run before; --effort and --model for this run only
+      [--rotate-at <tokens>] [--handoff-request <file>] [--continuation <file>] [--agents-dir <dir>] [--json]: makes
+      the agent and runs the brief in a session of a fixed id in the checkout (default: the current directory). Past
+      --rotate-at (450000) tokens of context the next run first asks the session for a handoff (@HANDOFF@ of the
+      request), then starts a fresh session after the continuation that names it; no handoff keeps the old session
+  `brd agents resume <name> --prompt <file>` [--effort <e>] [--model <m>] [--rotate-at <tokens>]
+      [--handoff-request <file>] [--continuation <file>] [--agents-dir <dir>] [--json]: queues the text of the file
+      (as it is now) and runs it at once on an idle agent, else after the runs before it, each started by the
+      supervisor as it ends the run before; --effort and --model for this run only, the rotation from now on
   `brd agents wait [<name>...]` [--timeout <duration>] [--cursor <c>] [--lines <n>] [--agents-dir <dir>] [--json]:
       blocks until a run of them (of every agent without names) ended that the cursor (`default`) was not told of,
       then prints each such end and exits; at once when none of them runs or has a prompt queued. A watch of the
@@ -126,7 +129,48 @@ pub struct SpawnArgs {
   #[arg(long = "env", value_name = "KEY=VALUE")]
   pub env: Vec<String>,
   #[command(flatten)]
+  pub rotation: RotationArgs,
+  #[command(flatten)]
   pub options: AgentsOptions,
+}
+
+/// How an agent rotates its session
+#[derive(Debug, Clone, Default, clap::Args)]
+pub struct RotationArgs {
+  /// The context of the last turn, in tokens, past which the next run first asks for a handoff and starts a fresh
+  /// session; default 450000
+  #[arg(long, value_name = "TOKENS")]
+  pub rotate_at: Option<u64>,
+  /// The text of the handoff request, `@HANDOFF@` the file to write; default the built-in one
+  #[arg(long, value_name = "FILE")]
+  pub handoff_request: Option<PathBuf>,
+  /// The text before the prompt of a rotated session, `@NAME@`, `@HANDOFF@` and `@TRANSCRIPT@` in it; default the
+  /// built-in one
+  #[arg(long, value_name = "FILE")]
+  pub continuation: Option<PathBuf>,
+}
+
+impl RotationArgs {
+  /// Write what it names into `agent`; a file is checked and kept by its absolute path
+  ///
+  /// # Errors
+  /// A file that cannot be read or is empty
+  pub fn apply(&self, cwd: &Path, agent: &mut AgentFile) -> Result<(), CliError> {
+    if let Some(rotate_at) = self.rotate_at {
+      agent.rotate_at = rotate_at;
+    }
+    let checked = |file: &Path, what: &str| -> Result<PathBuf, CliError> {
+      prompt_text(&cwd.join(file), what)?;
+      Ok(cwd.join(file))
+    };
+    if let Some(file) = &self.handoff_request {
+      agent.handoff_request = Some(checked(file, "handoff request")?);
+    }
+    if let Some(file) = &self.continuation {
+      agent.continuation = Some(checked(file, "continuation")?);
+    }
+    Ok(())
+  }
 }
 
 #[derive(Debug, clap::Args)]
@@ -151,6 +195,8 @@ pub struct ResumeArgs {
   /// The model of this run instead of the agent's
   #[arg(long)]
   pub model: Option<String>,
+  #[command(flatten)]
+  pub rotation: RotationArgs,
   #[command(flatten)]
   pub options: AgentsOptions,
 }
@@ -354,6 +400,9 @@ pub struct RunOutput {
   /// The context of the last turn of the session at its end, in tokens
   #[serde(skip_serializing_if = "Option::is_none")]
   pub context_tokens: Option<u64>,
+  /// What the rotation before it did: a fresh session after a handoff, or the old one kept
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub rotation: Option<Rotation>,
 }
 
 impl RunOutput {
@@ -376,7 +425,16 @@ impl RunOutput {
       is_error: end.is_some_and(|end| end.is_error),
       cost_usd: end.and_then(|end| end.cost_usd),
       context_tokens: end.and_then(|end| end.context_tokens),
+      rotation: record.rotation.clone(),
     }
+  }
+
+  /// `rotated the session: generation 1 to 2`, `rotation kept the session: no handoff written`
+  pub fn rotation_word(&self) -> Option<String> {
+    self.rotation.as_ref().map(|rotation| match rotation {
+      Rotation::Rotated { from, to, .. } => format!("rotated the session: generation {from} to {to}"),
+      Rotation::Kept { reason } => format!("rotation kept the session: {reason}"),
+    })
   }
 
   /// `exit 0`, `signal 15`, `lost`, `not started: …`
@@ -557,6 +615,7 @@ fn spawn_agent(context: &AgentsContext, agents: &AgentsDir, args: &SpawnArgs) ->
     env,
     rotate_at: DEFAULT_ROTATE_AT,
     handoff_request: None,
+    continuation: None,
     program: context.program.clone(),
     program_subcommand: context.program_subcommand.clone(),
     created_at: now(),
@@ -564,6 +623,8 @@ fn spawn_agent(context: &AgentsContext, agents: &AgentsDir, args: &SpawnArgs) ->
     generations: vec![generation.clone()],
     other: Map::new(),
   };
+  let mut agent = agent;
+  args.rotation.apply(&context.cwd, &mut agent)?;
   {
     let _lock = AgentLock::take(&dir).map_err(|error| io_error(&error))?;
     if dir.agent_file().exists() {
@@ -658,6 +719,11 @@ fn resume(context: &AgentsContext, agents: &AgentsDir, args: &ResumeArgs) -> Res
   let (dir, _) = known_agent(agents, &args.name)?;
   let text = prompt_text(&args.prompt, "prompt")?;
   let (state, _, _) = state_of(&dir).map_err(|error| io_error(&error))?;
+  // the files of the rotation are checked before anything is queued, then written with the entry
+  let mut rotation = read_agent(&dir)
+    .map_err(|error| io_error(&error))?
+    .ok_or_else(|| io_error(&std::io::Error::other("the agent went")))?;
+  args.rotation.apply(&context.cwd, &mut rotation)?;
   let prompt = Prompt {
     text,
     prompt_file: Some(context.cwd.join(&args.prompt)),
@@ -667,6 +733,9 @@ fn resume(context: &AgentsContext, agents: &AgentsDir, args: &ResumeArgs) -> Res
   let (entry, queued_before) = enqueue(&dir, prompt, |agent| {
     agent.program.clone_from(&context.program);
     agent.program_subcommand.clone_from(&context.program_subcommand);
+    agent.rotate_at = rotation.rotate_at;
+    agent.handoff_request = rotation.handoff_request;
+    agent.continuation = rotation.continuation;
   })
   .map_err(|error| io_error(&error))?;
   start_supervisor(agents, &args.name, &context.launch).map_err(|error| io_error(&error))?;
@@ -753,6 +822,9 @@ fn wait_text(output: &WaitOutput) -> String {
       end.run.exit_word(),
       duration_text(end.run.duration_seconds)
     );
+    if let Some(rotation) = end.run.rotation_word() {
+      let _ = writeln!(text, "  ({rotation})");
+    }
     for line in &end.result_head {
       let _ = writeln!(text, "  {line}");
     }

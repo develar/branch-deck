@@ -113,6 +113,22 @@ last assistant turn of the main thread (input, cache read and cache creation tok
 is a subagent's). The facts of a session now come from the end of the file read backwards in chunks of 1 MiB, so a
 transcript of hundreds of megabytes costs a read of its tail.
 
+### The rotation
+
+A session whose context grows past a few hundred thousand tokens gets slow and costly turns and loses its early facts,
+so the supervisor rotates it before a prompt (`rotation.rs`), as the scripts did. When the last assistant turn of the
+main thread had more context than `rotate_at` of the agent (450000 by default), it first runs a handoff run of kind
+`handoff` in the old session at effort `medium`: the handoff request (`--handoff-request`, else the built-in text the
+scripts' `handoff-request.md` had) with `@HANDOFF@` replaced by `gen<g>.handoff.md`. A handoff written, not empty and
+newer than the start of that run, makes generation g+1: the old session id, transcript and handoff stay in
+`agent.json`, a new session id and `gen<g+1>.jsonl` start, and the prompt runs after the continuation (`--continuation`,
+else a built-in text with `@NAME@`, `@HANDOFF@` and `@TRANSCRIPT@`). No handoff keeps the old session: the record of the
+prompt's run holds `rotation.kept` with the reason, the log a line, and the next prompt tries again. A handoff run is
+no end of a wait: the waiter learns of the rotation from the end of the prompt's run. The continuation comes from the
+state, not from the call that rotated (`rotation::pending_rotation`): while the current generation is past the first,
+made no session, and the one before it has its handoff, the next prompt that runs starts after it, so a supervisor
+that died between the rotation and the run of its prompt loses no continuation.
+
 ### The waiters
 
 `brd agents wait` tells a waiter of each end once per cursor. The supervisor appends `{"name","run","ended_at"}` to
