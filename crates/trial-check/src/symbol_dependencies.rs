@@ -453,6 +453,10 @@ pub fn compute_symbol_dependencies(commits: &[CommitDiff], input: &SymbolInput) 
         .collect()
     })
     .collect();
+  // the files whose side before names a name, so that a removal reads only those of the older commits for the uses it
+  // removed (`removed_uses`), not every file of every older commit: a commit that deletes a crate removes thousands of
+  // declarations
+  let named_before = names_before(&files);
   let mut index: Index<'_> = HashMap::new();
   let mut plain_imports = jvm_imports::JvmImports::default();
   // (from, to) -> links
@@ -689,7 +693,7 @@ pub fn compute_symbol_dependencies(commits: &[CommitDiff], input: &SymbolInput) 
 
     // a removal needs the older commits that removed the uses of the name
     for site in removed.iter().filter(|site| !site.ctx.summary.is_degraded()) {
-      for (earlier, earlier_files) in files.iter().enumerate().take(position) {
+      for (earlier, earlier_files) in files_naming(&named_before, &files, site.name(), position) {
         let Some(link) = removed_uses(input, earlier_files, site, None) else { continue };
         edges.entry((position, earlier)).or_default().push(link);
       }
@@ -716,7 +720,7 @@ pub fn compute_symbol_dependencies(commits: &[CommitDiff], input: &SymbolInput) 
       .filter(|(before, after)| !before.ctx.summary.is_degraded() && !after.ctx.summary.is_degraded())
     {
       let after = Site { older: true, ..after.clone() };
-      for (earlier, earlier_files) in files.iter().enumerate().take(position) {
+      for (earlier, earlier_files) in files_naming(&named_before, &files, before.name(), position) {
         let Some(link) = removed_uses(input, earlier_files, before, Some(&after)) else {
           continue;
         };
@@ -1728,13 +1732,41 @@ fn declared_sites<'a>(ctx: &'a FileCtx<'a>) -> Vec<Site<'a>> {
 /// Names shorter than this are everywhere
 const MIN_NAME_LENGTH: usize = 3;
 
+/// The commit and the file of each side before in `files` by the names its summary has, in the order of the commits and
+/// their files
+fn names_before<'a>(files: &[Vec<ChangedFile<'a>>]) -> HashMap<&'a str, Vec<(usize, usize)>> {
+  let mut named: HashMap<&'a str, Vec<(usize, usize)>> = HashMap::new();
+  for (commit, changed) in files.iter().enumerate() {
+    for (file, (_, before, _)) in changed.iter().enumerate() {
+      for name in before.iter().flat_map(|before| &before.summary.names) {
+        named.entry(name.as_str()).or_default().push((commit, file));
+      }
+    }
+  }
+  named
+}
+
+/// The files of the commits before `position` whose side before names `name` (`names_before`), by commit in their
+/// order: the only files of those commits where `removed_uses` can find a use of it
+fn files_naming<'f, 'a>(named: &HashMap<&str, Vec<(usize, usize)>>, files: &'f [Vec<ChangedFile<'a>>], name: &str, position: usize) -> Vec<(usize, Vec<&'f ChangedFile<'a>>)> {
+  let mut by_commit: Vec<(usize, Vec<&'f ChangedFile<'a>>)> = Vec::new();
+  for &(commit, file) in named.get(name).into_iter().flatten().take_while(|(commit, _)| *commit < position) {
+    match by_commit.last_mut() {
+      Some((last, group)) if *last == commit => group.push(&files[commit][file]),
+      _ => by_commit.push((commit, vec![&files[commit][file]])),
+    }
+  }
+  by_commit
+}
+
 /// The link of a use that the commit of `files` removed of the declaration `site`: a file whose before side has more
 /// uses that resolve to it than its after side; with `still`, the new form of a narrowed `site`, only the uses that
 /// `still` rejects count
-fn removed_uses(input: &SymbolInput, files: &[ChangedFile<'_>], site: &Site<'_>, still: Option<&Site<'_>>) -> Option<SymbolLink> {
+fn removed_uses<'f, 'a: 'f>(input: &SymbolInput, files: impl IntoIterator<Item = &'f ChangedFile<'a>>, site: &Site<'_>, still: Option<&Site<'_>>) -> Option<SymbolLink> {
   let name = site.name();
-  files.iter().find_map(|(_, before, after)| {
-    let before = before.as_ref().filter(|ctx| ctx.summary.name_id(name).is_some())?;
+  // a side without the name has no reference to it (`references_to`)
+  files.into_iter().find_map(|(_, before, after)| {
+    let before = before.as_ref()?;
     let count = |ctx: &FileCtx<'_>| {
       if ctx.summary.is_degraded() {
         return (0, None);
@@ -1750,7 +1782,10 @@ fn removed_uses(input: &SymbolInput, files: &[ChangedFile<'_>], site: &Site<'_>,
       (uses.len(), uses.first().map(|reference| reference.line))
     };
     let (removed_count, line) = count(before);
-    let kept = after.as_ref().filter(|ctx| ctx.summary.name_id(name).is_some()).map_or(0, |after| count(after).0);
+    if removed_count == 0 {
+      return None;
+    }
+    let kept = after.as_ref().map_or(0, |after| count(after).0);
     (removed_count > kept).then(|| SymbolLink {
       name: name.to_string(),
       declared_in: site.ctx.path.to_string(),
@@ -2771,9 +2806,6 @@ fn rust_path_through<'a>(input: &'a SymbolInput, use_site: &UseSite<'a>, segment
 fn resolve_rust(input: &SymbolInput, use_site: &UseSite<'_>, reference: &Reference, qualifier: Option<&[String]>, site: &Site<'_>) -> Option<Evidence> {
   let summary = use_site.summary;
   let same_crate = use_site.crate_root.is_some() && use_site.crate_root == site.ctx.crate_root;
-  // the module that holds the item, with the inline modules it is in
-  let mut item_module = site.ctx.namespace.clone();
-  let inline_modules: Vec<String> = site.containers.clone();
   let visible = rust_reaches(use_site, reference, site, same_crate);
   let name = site.name();
   if !visible {
@@ -2784,12 +2816,17 @@ fn resolve_rust(input: &SymbolInput, use_site: &UseSite<'_>, reference: &Referen
         && site.declaration.member == MemberKind::TopLevel
         && summary.imports.iter().zip(&use_site.import_paths).any(|(import, path)| {
           import.target == ImportTarget::All
-            && rust_path(input, use_site, path).is_some_and(|(root, module)| root == site.ctx.crate_root && module == [item_module.clone(), inline_modules.clone()].concat())
+            && rust_path(input, use_site, path)
+              .is_some_and(|(root, module)| root == site.ctx.crate_root && module == [site.ctx.namespace.as_slice(), site.containers.as_slice()].concat())
         })
     };
     let elsewhere = || summary.imports.iter().filter(|import| import.target == ImportTarget::All).nth(1).is_some() || in_rust_preludes(input, name);
     return (site.older && through_glob() && elsewhere()).then_some(Evidence::StarImport);
   }
+  // the module that holds the item, with the inline modules it is in; built only for a use that can see the item, as
+  // most uses of a removed name in a large commit can't
+  let mut item_module = site.ctx.namespace.clone();
+  let inline_modules: Vec<String> = site.containers.clone();
   match site.declaration.member {
     MemberKind::TopLevel => {
       // a top-level item is a member of inline modules only
@@ -2865,12 +2902,12 @@ fn rust_reaches(use_site: &UseSite<'_>, reference: &Reference, site: &Site<'_>, 
 
 /// The Rust module of the declaration of index `container` in `ctx` or of a reference inside it: the module of its file
 /// (`FileCtx::namespace`) and the inline modules around it, outermost first; the type that owns a member is no module
-fn rust_module_of(ctx: &FileCtx<'_>, container: Option<u32>) -> Vec<String> {
-  let mut module: Vec<String> = outward(ctx.summary, container)
+fn rust_module_of<'a>(ctx: &'a FileCtx<'_>, container: Option<u32>) -> Vec<&'a str> {
+  let mut module: Vec<&str> = outward(ctx.summary, container)
     .filter(|(_, declaration)| declaration.kind == DeclKind::Module)
-    .map(|(_, declaration)| ctx.summary.name(declaration.name).to_string())
+    .map(|(_, declaration)| ctx.summary.name(declaration.name))
     .collect();
-  module.extend(ctx.namespace.iter().rev().cloned());
+  module.extend(ctx.namespace.iter().rev().map(String::as_str));
   module.reverse();
   module
 }
