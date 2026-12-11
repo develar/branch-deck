@@ -91,7 +91,7 @@ function ContextMenuItem({
       data-inset={inset}
       data-variant={variant}
       className={cn(
-        "group/context-menu-item relative flex min-h-6.5 cursor-default items-center gap-2 rounded-lg px-2 py-0.5 text-sm outline-hidden select-none focus:bg-selection focus:text-selection-foreground data-inset:pl-8 data-[variant=destructive]:text-destructive data-[variant=destructive]:focus:bg-destructive/15 data-[variant=destructive]:focus:text-destructive data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg]:stroke-[1.6] [&_svg:not([class*='size-'])]:size-4 [&>svg]:text-muted-foreground focus:[&>svg]:text-selection-foreground/80 data-[variant=destructive]:[&>svg]:text-destructive data-[variant=destructive]:focus:[&>svg]:text-destructive",
+        "group/context-menu-item relative flex min-h-6.5 cursor-default items-center gap-2 rounded-lg px-2 py-0.5 text-sm outline-hidden select-none focus:bg-selection focus:text-selection-foreground data-inset:pl-8 data-[variant=destructive]:text-destructive data-[variant=destructive]:focus:bg-destructive/15 data-[variant=destructive]:focus:text-destructive data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg.lucide]:stroke-[1.5] [&_svg:not([class*='size-'])]:size-4 [&>svg]:text-icon-foreground focus:[&>svg]:text-selection-foreground/80 data-[variant=destructive]:[&>svg]:text-destructive data-[variant=destructive]:focus:[&>svg]:text-destructive",
         className,
       )}
       {...props}
@@ -116,13 +116,13 @@ function ContextMenuSubTrigger({
       data-slot="context-menu-sub-trigger"
       data-inset={inset}
       className={cn(
-        "flex min-h-6.5 cursor-default items-center gap-2 rounded-lg px-2 py-0.5 text-sm outline-hidden select-none focus:bg-selection focus:text-selection-foreground data-inset:pl-8 data-open:bg-selection data-open:text-selection-foreground data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg]:stroke-[1.6] [&_svg:not([class*='size-'])]:size-4 [&>svg]:text-muted-foreground focus:[&>svg]:text-selection-foreground/80 data-open:[&>svg]:text-selection-foreground/80",
+        "flex min-h-6.5 cursor-default items-center gap-2 rounded-lg px-2 py-0.5 text-sm outline-hidden select-none focus:bg-selection focus:text-selection-foreground data-inset:pl-8 data-open:bg-selection data-open:text-selection-foreground data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg.lucide]:stroke-[1.5] [&_svg:not([class*='size-'])]:size-4 [&>svg]:text-icon-foreground focus:[&>svg]:text-selection-foreground/80 data-open:[&>svg]:text-selection-foreground/80",
         className,
       )}
       {...props}
     >
       {children}
-      <ChevronRightIcon className="ml-auto size-3.5" />
+      <ChevronRightIcon className="ml-auto size-3.5 text-muted-foreground" />
     </ContextMenuPrimitive.SubmenuTrigger>
   )
 }
@@ -145,13 +145,13 @@ function ContextMenuCheckboxItem({
       data-slot="context-menu-checkbox-item"
       data-inset={inset}
       className={cn(
-        "group/context-menu-checkbox-item relative flex min-h-6.5 cursor-default items-center gap-2 rounded-lg px-2 py-0.5 text-sm outline-hidden select-none focus:bg-selection focus:text-selection-foreground data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg]:stroke-[1.6] [&_svg:not([class*='size-'])]:size-4",
+        "group/context-menu-checkbox-item relative flex min-h-6.5 cursor-default items-center gap-2 rounded-lg px-2 py-0.5 text-sm outline-hidden select-none focus:bg-selection focus:text-selection-foreground data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg.lucide]:stroke-[1.5] [&_svg:not([class*='size-'])]:size-4",
         className,
       )}
       checked={checked}
       {...props}
     >
-      <span className="pointer-events-none flex size-4 shrink-0 items-center justify-center text-muted-foreground group-focus/context-menu-checkbox-item:text-selection-foreground/80">
+      <span className="pointer-events-none flex size-4 shrink-0 items-center justify-center text-icon-foreground group-focus/context-menu-checkbox-item:text-selection-foreground/80">
         <ContextMenuPrimitive.CheckboxItemIndicator>
           <CheckIcon />
         </ContextMenuPrimitive.CheckboxItemIndicator>
@@ -178,12 +178,12 @@ function ContextMenuRadioItem({
       data-slot="context-menu-radio-item"
       data-inset={inset}
       className={cn(
-        "group/context-menu-radio-item relative flex min-h-6.5 cursor-default items-center gap-2 rounded-lg px-2 py-0.5 text-sm outline-hidden select-none focus:bg-selection focus:text-selection-foreground data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg]:stroke-[1.6] [&_svg:not([class*='size-'])]:size-4",
+        "group/context-menu-radio-item relative flex min-h-6.5 cursor-default items-center gap-2 rounded-lg px-2 py-0.5 text-sm outline-hidden select-none focus:bg-selection focus:text-selection-foreground data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg.lucide]:stroke-[1.5] [&_svg:not([class*='size-'])]:size-4",
         className,
       )}
       {...props}
     >
-      <span className="pointer-events-none flex size-4 shrink-0 items-center justify-center text-muted-foreground group-focus/context-menu-radio-item:text-selection-foreground/80">
+      <span className="pointer-events-none flex size-4 shrink-0 items-center justify-center text-icon-foreground group-focus/context-menu-radio-item:text-selection-foreground/80">
         <ContextMenuPrimitive.RadioItemIndicator>
           <CheckIcon />
         </ContextMenuPrimitive.RadioItemIndicator>
