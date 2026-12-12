@@ -1,5 +1,28 @@
 # Changelog
 
+## [1.45.0](https://github.com/develar/branch-deck/compare/v1.44.0...v1.45.0) (2026-12-12)
+
+
+### Features
+
+* **bd:** a branch another's running Safe Push lands says so in its Status cell, the robot on hover, with the commits it lacks ([f47c186](https://github.com/develar/branch-deck/commit/f47c186d07d577849f893338351418c1f07624cb))
+* **next-step:** the landing needs before stand while those of a moved baseline are computed, not only of tips that moved ([4736620](https://github.com/develar/branch-deck/commit/47366208487402cc2d50942fea43ba861f4fa775))
+* **next-step:** the restart of its own running Safe Push is the step where it helps, of a branch and of the header of an island ([7f5691e](https://github.com/develar/branch-deck/commit/7f5691e12b22a67b6866e86c1f353146c6a47903))
+* **push:** a push that the remote fails for a moment goes again while every lease holds, and a start goes again while Patronus lacks the pushed branch ([ab89a36](https://github.com/develar/branch-deck/commit/ab89a3697e306e64acb5fc70c846fefbb2ca741f))
+* **stack-island:** the header shows the running robot of the whole stack, its time and its actions, in place of its landing count ([7645e79](https://github.com/develar/branch-deck/commit/7645e796a585b02ec0443f29f074926de62463f2))
+
+
+### Bug Fixes
+
+* **log:** the parsers of rust-analyzer log only their warnings, and a span open a second or longer writes its close with elapsed_ms ([11cbca9](https://github.com/develar/branch-deck/commit/11cbca9b58264579e0871e2642e4ec505a1c226c))
+* **review:** a change of a Python file is read by its grammar, as psi-syntax now gives Python tokens ([a6419df](https://github.com/develar/branch-deck/commit/a6419dfac6d67bc9a2ffcec00561e580f2ad1747))
+* **specs:** the link of the tsconfig reader names the crate tsconfig of psi-syntax ([1478be1](https://github.com/develar/branch-deck/commit/1478be1ddcbe2c6a12cb1f2b86e66051b71f698f))
+
+
+### Performance Improvements
+
+* **trial-check:** a removal reads only the older files that name it, and a use the item can't reach allocates nothing ([8f76059](https://github.com/develar/branch-deck/commit/8f76059c132fd743212afe1b20473c6e5252a9b2))
+
 ## [1.44.0](https://github.com/develar/branch-deck/compare/v1.43.1...v1.44.0) (2026-12-11)
 
 
