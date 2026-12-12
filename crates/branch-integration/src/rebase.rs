@@ -4,7 +4,8 @@ use anyhow::Result;
 use domain_types::branch_integration::{BranchIntegrationStatus, IntegrationConfidence};
 use domain_types::upstream_commit::UpstreamCommit;
 use git_executor::git_command_executor::GitCommandExecutor;
-use std::collections::HashSet;
+use git_ops::patch_equivalents::patch_equivalents;
+use std::collections::{BTreeSet, HashMap, HashSet};
 use tracing::info;
 
 /// The revision arguments of the symmetric difference of `baseline` and the branch tip, without the commits below the
@@ -130,7 +131,8 @@ pub fn detect_rebase_status_with_marks(git: &GitCommandExecutor, repo: &str, bra
 /// Checks a `NotIntegrated` result again, against the baseline commits since `check.baseline` only (an ancestor of
 /// `baseline`): a commit still orphaned is one of `check.orphaned` without an equivalent among them. Other commits of
 /// the branch side (integrated before, or a parent's once the stack base is gone) are left alone. Returns the status
-/// and the commits still orphaned, newest first. `tip` is the tip of `branch_name`.
+/// and the commits still orphaned, newest first. `tip` is the tip of `branch_name`. One cherry-mark walk of its own;
+/// the rechecks of a detection share one walk instead (`RecheckMatches`, `recheck_rebase_status_with`)
 #[expect(clippy::too_many_arguments, reason = "the inputs of one recheck")]
 pub fn recheck_rebase_status(
   git: &GitCommandExecutor,
@@ -142,6 +144,108 @@ pub fn recheck_rebase_status(
   previous: &BranchIntegrationStatus,
   check: &Recheck,
 ) -> Result<(BranchIntegrationStatus, Vec<String>)> {
+  let since = Some(check.baseline.as_str());
+  let marks = scan_cherry_marks(git, repo, baseline, tip, stack_base, since)?;
+  // a commit that left the branch side is reachable from the baseline now (merged): integrated
+  let unmatched: HashSet<&str> = marks.right.orphaned.iter().map(String::as_str).collect();
+  let orphaned: Vec<String> = check.orphaned.iter().filter(|id| unmatched.contains(id.as_str())).cloned().collect();
+  rechecked_status(git, repo, branch_name, tip, previous, orphaned, marks.integration_commit)
+}
+
+/// What the one walk of the rechecks against one baseline found of their orphaned commits among the baseline commits
+/// since then (`patch_equivalents` of `<baseline> ^<since>`, limited to their paths): the newest baseline commit with
+/// the patch of each, and those the baseline has now itself (merged). The rechecks of a detection share it, one walk
+/// for all instead of a cherry-mark walk each, whose patch ids of the same new baseline commits cost seconds per branch
+/// in a monorepo
+#[derive(Debug, Default)]
+pub struct RecheckMatches {
+  /// By orphaned commit, the newest baseline commit since then with its patch
+  equivalents: HashMap<String, UpstreamCommit>,
+  /// The orphaned commits the baseline has now
+  merged: HashSet<String>,
+  /// The orphaned commits the walk could not look for (no path, `PatchEquivalents::unchecked`): their recheck scans
+  unchecked: HashSet<String>,
+}
+
+impl RecheckMatches {
+  /// The matches of `orphaned` among the commits of `baseline` since `since`: the processes of `patch_equivalents`
+  /// (at most four), and one `log --no-walk` of the newest equivalents, none without one
+  pub fn read(git: &GitCommandExecutor, repo: &str, baseline: &str, since: &str, orphaned: &[&str]) -> Result<Self> {
+    let since_exclusion = format!("^{since}");
+    let found = patch_equivalents(git, repo, orphaned, &[baseline, &since_exclusion])?;
+    // newest first: the first of each is its newest equivalent
+    let newest: BTreeSet<&str> = found.equivalents.values().filter_map(|ids| ids.first()).map(String::as_str).collect();
+    let commits = read_upstream_commits(git, repo, &newest)?;
+    let equivalents = found
+      .equivalents
+      .iter()
+      .filter_map(|(commit, ids)| Some((commit.clone(), commits.get(ids.first()?.as_str())?.clone())))
+      .collect();
+    Ok(Self {
+      equivalents,
+      merged: found.in_range,
+      unchecked: found.unchecked,
+    })
+  }
+
+  /// The walk looked for every orphaned commit of `check`
+  pub fn covers(&self, check: &Recheck) -> bool {
+    check.orphaned.iter().all(|commit| !self.unchecked.contains(commit))
+  }
+}
+
+/// The `UpstreamCommit` of each of `ids`: one `log --no-walk`, none without ids
+fn read_upstream_commits(git: &GitCommandExecutor, repo: &str, ids: &BTreeSet<&str>) -> Result<HashMap<String, UpstreamCommit>> {
+  if ids.is_empty() {
+    return Ok(HashMap::new());
+  }
+  let format = format!("--format={UPSTREAM_COMMIT_FORMAT}");
+  let mut args = vec!["log", "--no-walk", format.as_str(), "--end-of-options"];
+  args.extend(ids.iter().copied());
+  args.push("--");
+  let lines = git.execute_command_lines(&args, repo)?;
+  Ok(
+    lines
+      .iter()
+      .filter_map(|line| parse_upstream_commit(line))
+      .map(|commit| (commit.id.clone(), commit))
+      .collect(),
+  )
+}
+
+/// `recheck_rebase_status` from the matches of the shared walk (`RecheckMatches::covers` holds for `check`): a commit
+/// still orphaned is one of `check.orphaned` that neither has an equivalent nor is merged; the integration commit, when
+/// one more commit is integrated, the newest equivalent of an orphaned commit, else the tip once none is left
+pub fn recheck_rebase_status_with(
+  git: &GitCommandExecutor,
+  repo: &str,
+  branch_name: &str,
+  tip: &str,
+  previous: &BranchIntegrationStatus,
+  check: &Recheck,
+  matches: &RecheckMatches,
+) -> Result<(BranchIntegrationStatus, Vec<String>)> {
+  let orphaned: Vec<String> = check
+    .orphaned
+    .iter()
+    .filter(|id| !matches.merged.contains(*id) && !matches.equivalents.contains_key(*id))
+    .cloned()
+    .collect();
+  let integration_commit = check.orphaned.iter().filter_map(|id| matches.equivalents.get(id)).max_by_key(|commit| commit.time).cloned();
+  rechecked_status(git, repo, branch_name, tip, previous, orphaned, integration_commit)
+}
+
+/// The status of a recheck of the `NotIntegrated` result `previous` whose commits still orphaned are `orphaned`;
+/// `integration_commit` is the newest baseline commit since the last check equivalent to a commit of the branch
+fn rechecked_status(
+  git: &GitCommandExecutor,
+  repo: &str,
+  branch_name: &str,
+  tip: &str,
+  previous: &BranchIntegrationStatus,
+  orphaned: Vec<String>,
+  integration_commit: Option<UpstreamCommit>,
+) -> Result<(BranchIntegrationStatus, Vec<String>)> {
   let (previous_total, previous_orphaned, previous_integrated_at) = match previous {
     BranchIntegrationStatus::NotIntegrated {
       total_commit_count,
@@ -151,17 +255,12 @@ pub fn recheck_rebase_status(
     } => (*total_commit_count, *orphaned_count, *integrated_at),
     _ => return Err(anyhow::anyhow!("only a NotIntegrated result is rechecked")),
   };
-  let since = Some(check.baseline.as_str());
-  let marks = scan_cherry_marks(git, repo, baseline, tip, stack_base, since)?;
-  // a commit that left the branch side is reachable from the baseline now (merged): integrated
-  let unmatched: HashSet<&str> = marks.right.orphaned.iter().map(String::as_str).collect();
-  let orphaned: Vec<String> = check.orphaned.iter().filter(|id| unmatched.contains(id.as_str())).cloned().collect();
   let orphaned_count = u32::try_from(orphaned.len()).unwrap_or(u32::MAX);
   let total = previous_total.max(orphaned_count);
   let newly_integrated = orphaned_count < previous_orphaned;
   // the newest equivalent since the last check; without one, the commits left the branch side: the tip is in the baseline
   let commit = if newly_integrated {
-    marks.integration_commit.or_else(|| orphaned.is_empty().then(|| tip_commit(git, repo, tip)).flatten())
+    integration_commit.or_else(|| orphaned.is_empty().then(|| tip_commit(git, repo, tip)).flatten())
   } else {
     None
   };

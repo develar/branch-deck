@@ -1,4 +1,5 @@
 use super::detection_notes::{CacheOps, CachedDetection, Recheck, STACK_NOTES_REF};
+use super::rebase::RecheckMatches;
 use super::squash::SquashCheck;
 use super::{common, merge, rebase, strategy::DetectionStrategy};
 use anyhow::{Result, anyhow};
@@ -11,7 +12,7 @@ use git_ops::cat_file_batch::object_types;
 use git_ops::notes::read_notes;
 use git_ops::revs::{is_ancestor, resolve_commit};
 use indexmap::IndexMap;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::{Mutex, PoisonError};
 use sync_utils::issue_pattern::{find_issue_number, find_issue_range};
 use sync_utils::span::in_current_span;
@@ -565,6 +566,7 @@ fn detect_in_parallel(
     return Ok(Vec::new());
   }
 
+  let rechecks = read_recheck_matches(git, repo, baseline, &jobs);
   let worker_count = permits.capacity().min(jobs.len());
   let queue = Mutex::new(jobs.into_iter());
   let results = Mutex::new(Vec::new());
@@ -577,7 +579,8 @@ fn detect_in_parallel(
       };
       let subject = commit_subjects.get(&job.tip).map(String::as_str);
       let permit = permits.acquire();
-      let detection = perform_detection(git, repo, &job, baseline, strategy, &squash, subject);
+      let matches = job.previous.as_ref().and_then(|(_, check)| rechecks.get(&check.baseline));
+      let detection = perform_detection(git, repo, &job, baseline, strategy, &squash, subject, matches);
       drop(permit);
       let (status, check) = match detection {
         Ok(result) => result,
@@ -619,9 +622,34 @@ fn detect_in_parallel(
   Ok(results.into_inner().unwrap_or_else(PoisonError::into_inner))
 }
 
+/// The matches of the orphaned commits of the rechecks among `jobs` (`DetectionJob::previous`) in the baseline commits
+/// since their last check, by that baseline: one shared walk per baseline (`RecheckMatches::read`), usually one, as
+/// every result was checked against the baseline before. A walk that fails leaves its rechecks to scan on their own
+fn read_recheck_matches(git: &GitCommandExecutor, repo: &str, baseline: &str, jobs: &[DetectionJob]) -> HashMap<String, RecheckMatches> {
+  let mut orphaned_by_since: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+  for (_, check) in jobs.iter().filter_map(|job| job.previous.as_ref()) {
+    orphaned_by_since
+      .entry(check.baseline.as_str())
+      .or_default()
+      .extend(check.orphaned.iter().map(String::as_str));
+  }
+  orphaned_by_since
+    .into_iter()
+    .filter_map(|(since, orphaned)| {
+      let orphaned: Vec<&str> = orphaned.into_iter().collect();
+      RecheckMatches::read(git, repo, baseline, since, &orphaned)
+        .inspect_err(|e| warn!(since, error = %e, "cannot match the orphaned commits of the rechecks at once"))
+        .ok()
+        .map(|matches| (since.to_string(), matches))
+    })
+    .collect()
+}
+
 /// Detect one job with the specified strategy: in full, or for a cached `NotIntegrated` result against the baseline
-/// commits since its baseline. `subject` is the subject of the tip. Returns the status and, for a `NotIntegrated` one,
-/// what its note records for the next check.
+/// commits since its baseline, from the shared walk of the rechecks (`matches`) when it looked for all orphaned commits
+/// of the job, else by a walk of its own. `subject` is the subject of the tip. Returns the status and, for a
+/// `NotIntegrated` one, what its note records for the next check.
+#[expect(clippy::too_many_arguments, reason = "the inputs of one detection")]
 fn perform_detection(
   git: &GitCommandExecutor,
   repo: &str,
@@ -630,6 +658,7 @@ fn perform_detection(
   strategy: DetectionStrategy,
   squash: &SquashCheck<'_>,
   subject: Option<&str>,
+  matches: Option<&RecheckMatches>,
 ) -> Result<(BranchIntegrationStatus, Option<Recheck>)> {
   // git gets the tip the job was listed with, never the name: a tag of the same name wins when git resolves it, and
   // the branch may have moved since; the name is for the messages only
@@ -651,7 +680,10 @@ fn perform_detection(
       let status = rebase::detect_rebase_status_with_marks(git, repo, branch_name, tip, &marks)?;
       (status, marks.right.orphaned)
     }
-    Some((previous, check)) => rebase::recheck_rebase_status(git, repo, branch_name, tip, baseline, stack_base, previous, check)?,
+    Some((previous, check)) => match matches.filter(|matches| matches.covers(check)) {
+      Some(matches) => rebase::recheck_rebase_status_with(git, repo, branch_name, tip, previous, check, matches)?,
+      None => rebase::recheck_rebase_status(git, repo, branch_name, tip, baseline, stack_base, previous, check)?,
+    },
   };
 
   // 3) Squash detection fallback for branches with no integrated commits. It compares the whole branch with the baseline,

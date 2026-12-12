@@ -19,6 +19,9 @@ pub struct PatchEquivalents {
   pub equivalents: HashMap<String, Vec<String>>,
   /// The commits that the range itself has (merged), of those whose paths the walk was limited to
   pub in_range: HashSet<String>,
+  /// The commits it could not look for: without a path (a merge, an empty commit) or with one the stdin of
+  /// `log --stdin` cannot carry
+  pub unchecked: HashSet<String>,
 }
 
 /// `\x01` starts a commit; with `--name-only -z` its id is followed by a NUL, a newline and each path NUL-terminated
@@ -40,6 +43,11 @@ pub fn patch_equivalents(git_executor: &GitCommandExecutor, repo_path: &str, com
   }
   let commit_paths = changed_path_sets(git_executor, repo_path, commits)?;
   let commit_paths: PathSets = commit_paths.into_iter().filter(|(_, paths)| paths.iter().all(|path| fits_stdin(path))).collect();
+  let unchecked: HashSet<String> = commits
+    .iter()
+    .filter(|commit| !commit_paths.contains_key(**commit))
+    .map(|commit| (*commit).to_string())
+    .collect();
   // the longest path of each commit: a rarer name keeps the walk and the false hits of a Bloom filter small
   let limiting: BTreeSet<&[u8]> = commit_paths
     .values()
@@ -47,7 +55,10 @@ pub fn patch_equivalents(git_executor: &GitCommandExecutor, repo_path: &str, com
     .map(Vec::as_slice)
     .collect();
   if limiting.is_empty() {
-    return Ok(PatchEquivalents::default());
+    return Ok(PatchEquivalents {
+      unchecked,
+      ..PatchEquivalents::default()
+    });
   }
 
   let candidates = read_candidates(git_executor, repo_path, upstream_revs, &limiting)?;
@@ -58,6 +69,7 @@ pub fn patch_equivalents(git_executor: &GitCommandExecutor, repo_path: &str, com
     return Ok(PatchEquivalents {
       equivalents: HashMap::new(),
       in_range,
+      unchecked,
     });
   }
   let candidate_sets: HashSet<&BTreeSet<Vec<u8>>> = candidates.iter().map(|(_, paths)| paths).collect();
@@ -90,7 +102,7 @@ pub fn patch_equivalents(git_executor: &GitCommandExecutor, repo_path: &str, com
       (!equivalents.is_empty()).then(|| (commit.to_string(), equivalents))
     })
     .collect();
-  Ok(PatchEquivalents { equivalents, in_range })
+  Ok(PatchEquivalents { equivalents, in_range, unchecked })
 }
 
 /// A line of the stdin of `log --stdin`: git reads it up to the line end and drops a carriage return before it

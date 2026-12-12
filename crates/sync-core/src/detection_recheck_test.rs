@@ -70,8 +70,9 @@ async fn stale_parent_lands(upstream_repo: &TestRepo, local_repo: &TestRepo, git
   assert!(matches!(detection_note(local_repo, auth).info.status, BranchIntegrationStatus::Integrated { .. }));
 }
 
-/// Detects the archived branches against `origin/master` as a sync does; returns the events and the cherry-mark walks
-/// that ran (their trace2 start events)
+/// Detects the archived branches against `origin/master` as a sync does; returns the events and the walks that compared
+/// commits with the baseline (the trace2 start events of the cherry-mark walks and of the shared walk of the rechecks,
+/// `log --full-history` of `patch_equivalents`)
 fn detect(repo: &TestRepo) -> (Vec<SyncEvent>, Vec<String>) {
   let trace = repo.path().join(".git").join("trace2.json");
   let _ = std::fs::remove_file(&trace);
@@ -89,7 +90,7 @@ fn detect(repo: &TestRepo) -> (Vec<SyncEvent>, Vec<String>) {
   let scans = std::fs::read_to_string(&trace)
     .unwrap_or_default()
     .lines()
-    .filter(|line| line.contains("\"event\":\"start\"") && line.contains("\"--cherry-mark\""))
+    .filter(|line| line.contains("\"event\":\"start\"") && (line.contains("\"--cherry-mark\"") || line.contains("\"--full-history\"")))
     .map(str::to_string)
     .collect();
   (progress.get_events(), scans)
@@ -250,7 +251,7 @@ fn a_recheck_compares_only_the_baseline_commits_since_the_note() {
   local_repo.reset_hard(&base).unwrap();
   // the note says `one` had an equivalent in `base`: a full detection would find none, the recheck keeps it
   let check = Recheck {
-    baseline: base.clone(),
+    baseline: base,
     orphaned: vec![two.clone()],
   };
   write_not_integrated(&local_repo, &two, 2, 1, Some(check));
@@ -272,8 +273,10 @@ fn a_recheck_compares_only_the_baseline_commits_since_the_note() {
     ),
     "{rechecked:?}"
   );
+  // the shared walk of the rechecks, of the baseline commits since the note (its revisions on its stdin): no cherry-mark
+  // walk, whose patch ids of the whole symmetric difference a monorepo pays per branch
   assert_eq!(scans.len(), 1, "{scans:#?}");
-  assert!(scans[0].contains(&format!("\"^{base}\"")), "{scans:#?}");
+  assert!(scans[0].contains("\"--full-history\"") && !scans[0].contains("\"--cherry-mark\""), "{scans:#?}");
   let baseline = local_repo.rev_parse("origin/master").unwrap();
   assert_eq!(
     detection_note(&local_repo, &two).check,

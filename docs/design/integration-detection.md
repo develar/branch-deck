@@ -67,7 +67,7 @@ flowchart TB
 
 5. **Decision**: A result is cached on the tip; a `NotIntegrated` one also records the baseline commit it was checked
    against (`b`) and its orphaned commits (`u`), and is checked again against the baseline commits since then when the
-   baseline moved (`^<b>` in the cherry-mark scan)
+   baseline moved (one walk of the commits since `b`, shared by the rechecks of a detection)
    **Rationale**: `Integrated` and `Partial` are final for a tip, but "not integrated" is only true for one baseline:
    a note reused forever kept a merged branch "not integrated" in the archived card, and a stack parent "has no
    commits" instead of "landed" (a tip noted at 12:28, merged at 12:30, archived at 12:37 from the stale note). A full
@@ -75,12 +75,16 @@ flowchart TB
    patch ids of one day of upstream commits cost 0.15 s). So `detect_archived_branches`:
    - `Integrated` or `Partial`, or `NotIntegrated` with `b` equal to the baseline: reported from the note;
    - `NotIntegrated` with a `b` the baseline descends from (`merge-base --is-ancestor`, one process per distinct `b`):
-     the incremental recheck (`rebase::recheck_rebase_status`). The scan keeps the branch side as it is and shrinks
-     the baseline side to the new commits: a commit still orphaned is one of `u` marked `>` again; other commits of
-     the branch side (integrated before, or a parent's once the stack base of an archived child is gone) are left
-     alone; one that left the branch side is reachable from the baseline now. None left: `Integrated` with the
-     commit count of the note and the newest equivalent since the last check as the commit, or the tip itself when
-     the commits left the branch side (a fast-forward: the tip is the baseline commit that brought the branch in);
+     the incremental recheck. The rechecks of a detection are grouped by `b`, and each group is one walk
+     (`rebase::RecheckMatches`, before the workers start): `git_ops::patch_equivalents` of the `u` of its notes against
+     `<baseline> ^<b>`, one `log` limited to the longest path of each orphaned commit and the patch ids of the commits
+     with the same paths, then one `log --no-walk` of the newest equivalents. A cherry-mark scan per branch took the
+     patch ids of the same new baseline commits once per branch: 63 rechecks of a monorepo cost 29–118 s of a sync. A
+     commit still orphaned is one of `u` that neither has an equivalent nor is listed by the walk itself (merged:
+     reachable from the baseline now); other commits of the branch side (integrated before, or a parent's once the
+     stack base of an archived child is gone) are left alone. None left: `Integrated` with the commit count of the
+     note and the newest equivalent of a commit of `u` as the commit, or the tip itself when the commits left the
+     branch side (a fast-forward: the tip is the baseline commit that brought the branch in);
      else `NotIntegrated` with the new counts and the newer of the integration times. The merge check runs as for
      a fresh detection; the squash check compares the whole branch with the baseline, so a recheck runs it only
      for a branch archived within the retention period;
@@ -124,7 +128,8 @@ flowchart TB
      it. Without such a merge, or with one whose first parent has the tip already (the branch was fast-forwarded, the
      merge is a later one), the merge check has no result and the cherry-mark scan names the tip;
    - rebase: the newest baseline commit that `--cherry-mark` marks as equivalent, from the same walk that counts the
-     branch side (see "Implementation Notes");
+     branch side (see "Implementation Notes"); in a recheck, the newest equivalent of a commit the note listed as
+     orphaned, from the shared walk and one `log --no-walk` of the newest equivalents (Decision 5);
    - squash: the newest baseline commit whose message has the subject of the branch tip.
 
    The cache stores it as `"x": [id, author, committer]` (the time is `ia`); a note written before has no `x` and
@@ -277,10 +282,11 @@ flowchart TB
 
 Key optimizations:
 - Single `git log --no-walk` fetches all notes
-- One cherry-mark walk per detected tip, for the counts and the integration commit alike; the processes of a detection
-  by subcommand are pinned in `crates/branch-integration/src/process_budget_test.rs`
+- One cherry-mark walk per tip detected in full, for the counts and the integration commit alike, and one shared walk
+  limited to the paths of the orphaned commits for the rechecks of a baseline move; the processes of a detection by
+  subcommand are pinned in `crates/branch-integration/src/process_budget_test.rs`
 - Parallel detection with configurable concurrency
-- "Detect once, cache forever" for integrated branches; a not integrated one costs one scan of the new baseline
+- "Detect once, cache forever" for integrated branches; the not integrated ones share one walk of the new baseline
   commits per baseline move
 - Compact cache format reduces I/O
 

@@ -130,7 +130,13 @@ fn a_merge_or_no_commit_runs_no_walk() {
   repo.checkout("feature").unwrap();
   let merge = repo.merge_no_ff("side", "Merge side").unwrap();
   let git = counting();
-  assert_eq!(patch_equivalents(&git, repo.path_str(), &[&merge], &["master"]).unwrap(), PatchEquivalents::default());
+  assert_eq!(
+    patch_equivalents(&git, repo.path_str(), &[&merge], &["master"]).unwrap(),
+    PatchEquivalents {
+      unchecked: HashSet::from([merge.clone()]),
+      ..PatchEquivalents::default()
+    }
+  );
   // a merge has no paths against its first parent in `diff-tree --stdin`: no walk
   assert_processes(&git, &[("diff-tree", 1)]);
 }

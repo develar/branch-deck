@@ -4361,7 +4361,11 @@ baseline among it; in a monorepo six weeks of it are 180 000 commits, whose patc
    is reported as in it (merged).
 
 No author filter: a squash merge or a cherry-pick by someone else is found. The remote status of a branch looks for
-the copies of its remote commits in `<local> ^<remote>` this way (docs/design/remote-status.md, Decision 5).
+the copies of its remote commits in `<local> ^<remote>` this way (docs/design/remote-status.md, Decision 5), and the
+rechecks of the `NotIntegrated` archived branches of a detection for the equivalents of their orphaned commits in the
+baseline commits since their notes, one walk for all of them (`rebase::RecheckMatches`,
+docs/design/integration-detection.md, Decision 5); a commit it cannot look for (`PatchEquivalents::unchecked`) leaves
+its recheck to a cherry-mark scan of its own.
 
 #### Object cache
 

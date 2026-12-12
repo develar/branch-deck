@@ -1,4 +1,5 @@
-//! The git processes of a detection, by subcommand: one cherry-mark walk per branch, the batch reads once per detection
+//! The git processes of a detection, by subcommand: one cherry-mark walk per detected branch, one shared walk for the
+//! rechecks, the batch reads once per detection
 
 use crate::detector::{DetectConfig, detect_integrated_branches};
 use crate::strategy::DetectionStrategy;
@@ -102,6 +103,51 @@ fn detecting_archived_branches() {
   // every result is cached: nothing is scanned
   let (_, by_command) = detect(&local_repo, DetectionStrategy::Rebase);
   assert_eq!(by_command, processes(&[("for-each-ref", 1), ("log", 1), ("rev-parse", 1)]));
+}
+
+/// The rechecks of the `NotIntegrated` branches after the baseline moved share one walk of the baseline commits since
+/// their notes (`RecheckMatches`), limited to the paths of their orphaned commits, instead of a cherry-mark walk each:
+/// `partial` gets the equivalent of its last commit, named as its integration commit, `orphaned` stays
+#[test]
+fn rechecking_archived_branches() {
+  let (_upstream_repo, local_repo, _) = setup_test_repos();
+  let [_, partial, orphaned] = archived_branches(&local_repo);
+  detect(&local_repo, DetectionStrategy::Rebase);
+  local_repo.create_commit("Unrelated", "unrelated.rs", "// unrelated");
+  let three = local_repo.create_commit("Take three", "three.rs", "// three");
+  local_repo.git(&["update-ref", "refs/remotes/origin/master", "HEAD"]);
+
+  let (events, by_command) = detect(&local_repo, DetectionStrategy::Rebase);
+
+  let status = |name: &str| detected_branch_info(&events, name).status.clone();
+  let partial = status(&partial);
+  let BranchIntegrationStatus::Integrated {
+    commit_count: 2,
+    commit: Some(commit),
+    ..
+  } = &partial
+  else {
+    panic!("{partial:?}");
+  };
+  assert_eq!(commit.id, three);
+  assert!(matches!(status(&orphaned), BranchIntegrationStatus::NotIntegrated { orphaned_count: 1, .. }));
+  // the branches and their notes, the baseline, the stack notes, whether it moved on from the notes' baseline
+  // (`merge-base`); the shared walk: the paths of the orphaned commits, one `log` limited to them, the patch ids of the
+  // commits with their paths and the newest equivalent read (`log --no-walk`); the notes in one `fast-import`
+  assert_eq!(
+    by_command,
+    processes(&[
+      ("diff-tree", 2),
+      ("fast-import", 1),
+      ("for-each-ref", 1),
+      ("log", 4),
+      ("merge-base", 1),
+      ("patch-id", 1),
+      ("rev-parse", 1),
+      ("show-ref", 1),
+      ("var", 1),
+    ])
+  );
 }
 
 /// Two more archived branches without an equivalent commit, for the squash fallback: `unmerged` (its change is not in
