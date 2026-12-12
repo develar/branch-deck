@@ -1,6 +1,6 @@
 import { useEffect } from "react"
 import type { ReactNode, RefObject } from "react"
-import { ArrowDownIcon, ArrowUpIcon, RefreshCwIcon } from "lucide-react"
+import { ArrowDownIcon, ArrowUpIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { Spinner } from "@/components/ui/spinner"
@@ -16,6 +16,7 @@ import { LandingPlanSection } from "@/components/landing/LandingPlan"
 import { Callout } from "@/components/shared/Callout"
 import { ItemSelect } from "@/components/shared/ItemSelect"
 import { LoadingLine } from "@/components/shared/LoadingLine"
+import { RefreshIcon } from "@/components/shared/PlatformIcons"
 import { RelativeTime } from "@/components/shared/RelativeTime"
 import { useRobotStats } from "@/hooks/useRobotStats"
 import type { RobotStats, StatsPeriod } from "@/lib/bindings"
@@ -72,7 +73,7 @@ export function LandingView({ visible, headingRef }: { visible: boolean; heading
           <div className="ml-auto flex items-center gap-2">
             {loading && progress !== null && <span className="text-xs text-muted-foreground">{formatProgress(progress)}</span>}
             <Button variant="ghost" size="sm" disabled={loading} onClick={refresh} data-testid="landing-refresh">
-              {loading ? <Spinner data-icon="inline-start" /> : <RefreshCwIcon data-icon="inline-start" />}
+              {loading ? <Spinner data-icon="inline-start" /> : <RefreshIcon data-icon="inline-start" />}
               Refresh
             </Button>
           </div>

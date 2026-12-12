@@ -1,8 +1,8 @@
 import type { ReactNode } from "react"
 import { cn } from "cn"
-import { InfoIcon } from "lucide-react"
 import { Kbd, KbdGroup } from "@/components/ui/kbd"
 import { Popover, PopoverContent, PopoverDescription, PopoverHeader, PopoverSectionTitle, PopoverTitle, PopoverTrigger } from "@/components/ui/popover"
+import { InfoOutlineIcon } from "@/components/shared/PlatformIcons"
 
 export interface HelpPopoverProps {
   /** The name of what it explains, as its title reads ("Archived Branches"): the popup's title, the trigger "About …" */
@@ -14,7 +14,7 @@ export interface HelpPopoverProps {
 }
 
 /**
- * An `InfoIcon` button right after the title it explains (`SectionCardHeader` and `CollapsibleCard` take it as `help`),
+ * An `InfoOutlineIcon` button right after the title it explains (`SectionCardHeader` and `CollapsibleCard` take it as `help`),
  * opening on hover or click. Never put it inside another button.
  */
 export function HelpPopover({ title, "data-testid": testId, children }: HelpPopoverProps) {
@@ -26,7 +26,7 @@ export function HelpPopover({ title, "data-testid": testId, children }: HelpPopo
         data-testid={testId}
         className="inline-flex shrink-0 cursor-help rounded-sm text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:bd-focus"
       >
-        <InfoIcon className="size-3.5" />
+        <InfoOutlineIcon className="size-4" />
       </PopoverTrigger>
       <HelpPopoverContent title={title}>{children}</HelpPopoverContent>
     </Popover>

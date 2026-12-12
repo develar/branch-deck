@@ -7,7 +7,7 @@ import { test, expect } from "../fixtures/test-fixtures"
 import { findBranchRow, getRowWait } from "../helpers/branch-helpers"
 import { NOT_EVALUATED, availableRobots, expectPatronusStarts, robot, startRequest } from "../helpers/patronus-helpers"
 import { availablePullRequests, gitHubRequests, pullRequest, reviewer } from "../helpers/pull-request-helpers"
-import { landingRow, openLandingOverview } from "../helpers/review-status-helpers"
+import { landingRow, leaveLandingOverview, openLandingOverview } from "../helpers/review-status-helpers"
 import { chooseProfile, openSafePushWithKey, popoverStart, slotSafePush } from "../helpers/safe-push-helpers"
 import { openSubmenu } from "../helpers/selection-helpers"
 import { openSettingsWindow, recordWrites } from "../helpers/settings-helpers"
@@ -115,6 +115,8 @@ test.describe("Safe Push When Approved", () => {
     await expect(page.locator("[data-slot=toast]", { hasText: "Safe Push When Approved" })).toHaveCount(1)
     expect((await gitHubRequests(repo, "POST", "pulls")).map(it => markOf((it as { body?: unknown }).body))).toEqual(["own", "own"])
     expect(await gitHubRequests(repo, "POST", "issues", 1079, "comments")).toEqual([])
+    // the overview stays; in the branches both rows wait for the approval
+    await leaveLandingOverview(page)
     for (const name of [BRANCH, "feature-auth"]) {
       await expect(getRowWait(findBranchRow(page, name))).toHaveText("Starts once Code Insight approves")
     }

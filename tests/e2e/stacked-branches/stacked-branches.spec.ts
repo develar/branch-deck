@@ -48,7 +48,7 @@ import {
   stackBranchOf,
   virtualBranch,
 } from "../helpers/push-helpers"
-import { EARLIER_COMMIT, hoverStatusChip, landingRow, openBranchPreview, openLandingOverview } from "../helpers/review-status-helpers"
+import { EARLIER_COMMIT, hoverStatusChip, landingRow, leaveLandingOverview, openBranchPreview, openLandingOverview } from "../helpers/review-status-helpers"
 import { pressAndExpectReviewOpened } from "../helpers/review-window-helpers"
 import {
   closeRefusal,
@@ -240,7 +240,7 @@ test.describe("Stacked branches", () => {
     const overview = await openLandingOverview(page)
     await expect(landingRow(overview, "auth")).toContainText("4 branches")
     await expect(landingRow(overview, "login")).toHaveCount(0)
-    await page.keyboard.press("Escape")
+    await leaveLandingOverview(page)
     // session belongs to an issue that its parent doesn't: the chip says so
     await expect(findBranchRow(page, "session").getByTestId("branch-issue-key")).toHaveText("ABC-1")
     await expect(findBranchRow(page, "login").getByTestId("branch-issue-key")).toHaveCount(0)
@@ -353,7 +353,7 @@ test.describe("Stacked branches", () => {
     await expect(findBranchRow(page, "auth").getByTestId("lane-collapsed")).toBeVisible()
     // the header still has the whole stack, one row of its 4 branches
     await expect(landingRow(await openLandingOverview(page), "auth")).toContainText("4 branches")
-    await page.keyboard.press("Escape")
+    await leaveLandingOverview(page)
 
     // the repository remembers it (`collapsedStacks`): a new window starts with the stack collapsed
     await waitForStorePersistence(page, "recentProjects", projects => (projects as { collapsedStacks?: string[] }[] | undefined)?.[0]?.collapsedStacks?.includes("auth") === true)
@@ -1411,8 +1411,7 @@ test.describe("Stacked branches", () => {
       await expect(unit.getByTestId("next-step")).toHaveText("Safe Push · 4")
       const unitKind = await unit.getAttribute("data-kind")
       await expect(getLandingNode(row)).toHaveAttribute("data-kind", unitKind!)
-      await page.mouse.move(0, 0)
-      await expectClosed(overview)
+      await leaveLandingOverview(page)
 
       // a click on the slot: the popover of the whole stack at the root's row, what one robot lands; Enter starts it from
       // the stack branch

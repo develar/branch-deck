@@ -5,13 +5,13 @@ import { findBranchRow, getLandingNode, getRowWait } from "../helpers/branch-hel
 import { availableRobots, expectPatronusStarts, robot, startRequest, wholeStackStartRequest } from "../helpers/patronus-helpers"
 import { expectPushedToRemote, pushedBranches, remotePushes } from "../helpers/push-helpers"
 import { addRecentProject, switchRepository } from "../helpers/repository-switch-helpers"
-import { landingRow, openLandingOverview } from "../helpers/review-status-helpers"
+import { landingRow, leaveLandingOverview, openLandingOverview } from "../helpers/review-status-helpers"
 import { expectSafePushWaitingOnS, openSafePushWithKey, popoverStart, safePushPopover, slotSafePush, startAnyway, startAnywayFromMore } from "../helpers/safe-push-helpers"
 import { clickContextMenuItem, openContextMenu } from "../helpers/selection-helpers"
 import type { SetupRepoOptions } from "../helpers/setup-options"
 import { runAndWaitForAnswer, runAndWaitForSync, waitForSettledSession } from "../helpers/sync-helpers"
 import type { TestRepositoryBuilder } from "../helpers/test-repository"
-import { expectClosed, holdCommand, recordCommand } from "../helpers/wait-helpers"
+import { holdCommand, recordCommand } from "../helpers/wait-helpers"
 
 /** The step of the row's slot */
 function step(page: Page, branchName: string) {
@@ -456,8 +456,7 @@ test.describe("Landing needs", () => {
     const overview = await openLandingOverview(page)
     await expect(landingRow(overview, "lane-run").getByTestId("next-step")).toHaveText("Needs stills-codec")
     await expect(getLandingNode(row)).toHaveAttribute("data-kind", (await landingRow(overview, "lane-run").getAttribute("data-kind"))!)
-    await page.mouse.move(0, 0)
-    await expectClosed(overview)
+    await leaveLandingOverview(page)
     const starts = await recordCommand(page, "execute")
 
     // S: the popover of the whole stack says why its build fails before the start, its start Start Anyway

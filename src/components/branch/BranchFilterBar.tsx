@@ -1,9 +1,9 @@
-import { FoldVerticalIcon, UnfoldVerticalIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Kbd } from "@/components/ui/kbd"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { BranchGraphHelpPopover } from "@/components/branch/BranchGraphHelpPopover"
 import { FilterChip, FilterChips } from "@/components/shared/FilterChips"
+import { CollapseAllIcon, ExpandAllIcon } from "@/components/shared/PlatformIcons"
 import { SearchField } from "@/components/shared/SearchField"
 import { useChipCounts, useHasFilterBar } from "@/hooks/useBranchFilter"
 import type { BranchFilterChip } from "@/lib/branch-filter"
@@ -78,7 +78,7 @@ export function BranchFilterBar({ onFocusRows, onLeave, onExpandAll, onCollapseA
         {onExpandAll !== undefined && (
           <Tooltip>
             <TooltipTrigger render={<Button size="icon-xs" variant="ghost" aria-label="Expand all" data-testid="expand-all-branches" onClick={onExpandAll} />}>
-              <UnfoldVerticalIcon />
+              <ExpandAllIcon className="size-4 text-icon-foreground" />
             </TooltipTrigger>
             <TooltipContent description={false}>Expand all</TooltipContent>
           </Tooltip>
@@ -86,7 +86,7 @@ export function BranchFilterBar({ onFocusRows, onLeave, onExpandAll, onCollapseA
         {onCollapseAll !== undefined && (
           <Tooltip>
             <TooltipTrigger render={<Button size="icon-xs" variant="ghost" aria-label="Collapse all" data-testid="collapse-all-branches" onClick={onCollapseAll} />}>
-              <FoldVerticalIcon />
+              <CollapseAllIcon className="size-4 text-icon-foreground" />
             </TooltipTrigger>
             <TooltipContent description={false}>Collapse all</TooltipContent>
           </Tooltip>

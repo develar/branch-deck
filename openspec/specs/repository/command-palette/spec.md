@@ -289,7 +289,7 @@ branch or Activity.
 
 ### Requirement: Sources: The list shows the views and every command without a scroll
 
-The list MUST be as high as the window lets it below the search, at most 36rem and 4rem short of the 80% of the window
+The list MUST be as high as the window lets it below the search, at most 38rem and 4rem short of the 80% of the window
 under the top of the palette: in the window of the start (1024×900, and down to 720 px high) the views, Activity and
 every command show without a scroll, the actions of the branch and the branches below them; a lower window scrolls the
 rest. A list cut above them hides them: the scroll bars of macOS show only while a list scrolls.

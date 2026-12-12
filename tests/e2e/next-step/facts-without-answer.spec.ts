@@ -7,7 +7,7 @@ import { findBranchRow, getLandingNode } from "../helpers/branch-helpers"
 import { clearClipboard, readClipboard } from "../helpers/clipboard-helpers"
 import { APPROVED_BY_CODE_OWNER, AWAITING_CODE_OWNER, availableRobots, failedFastTests, robot, unavailableRobots } from "../helpers/patronus-helpers"
 import { availablePullRequests, createPullRequestDialog, gitHubRequests, pullRequest, reviewer, unavailablePullRequests } from "../helpers/pull-request-helpers"
-import { hoverStatusChip, landingRow, openLandingOverview } from "../helpers/review-status-helpers"
+import { hoverStatusChip, landingRow, leaveLandingOverview, openLandingOverview } from "../helpers/review-status-helpers"
 import {
   expectSafePushWaitingOnS,
   expectStatusAboveOneRowOfButtons,
@@ -57,8 +57,7 @@ async function failPatronusRefresh(page: Page, repo: TestRepositoryBuilder): Pro
   const overview = await openLandingOverview(page)
   await overview.getByTestId("patronus-refresh").click()
   await expect(overview.getByTestId("patronus-status-line")).toContainText("Patronus: ")
-  await page.keyboard.press("Escape")
-  await expectClosed(overview)
+  await leaveLandingOverview(page)
 }
 
 /**
@@ -130,8 +129,7 @@ async function expectRobotSurfacesWait(page: Page, branch: string, reason: strin
     await expect(robotRow.getByRole("button", { name: `Restart Safe Push of ${branch}` })).toBeDisabled()
     await expect(robotRow.getByRole("button", { name: `Copy Prompt for Agent of ${branch}` })).toBeDisabled()
   }
-  await page.mouse.move(0, 0)
-  await expectClosed(overview)
+  await leaveLandingOverview(page)
   const details = await hoverStatusChip(page, findBranchRow(page, branch).getByTestId("patronus-chip"), "patronus-popover")
   await expect(details.getByTestId("patronus-problems-unknown")).toHaveText(reason)
   await expect(details.getByRole("button", { name: "Restart Safe Push" })).toBeDisabled()

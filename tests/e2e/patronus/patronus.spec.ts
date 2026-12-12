@@ -316,9 +316,9 @@ baseTest.describe("Patronus robot timing", () => {
     await repo.advanceBackendClock(180_000)
     expect((await repo.getPatronusLog()).detailCalls).toBe(2)
 
-    // the robots of the landing overview asks while it is open
-    await page.getByTestId("landing-indicator").hover()
-    const row = page.getByTestId("landing-popover").locator("[data-testid=robots-row][data-branch-name=JIRA-456]")
+    // the robots of the landing overview ask while it shows
+    await page.getByTestId("landing-indicator").click()
+    const row = page.getByTestId("landing-overview").locator("[data-testid=robots-row][data-branch-name=JIRA-456]")
     await expect(row.getByTestId("robots-row-checks")).toHaveText("Unit Tests 93% · 1 check queued")
     await expect(row.getByTestId("robots-row-state")).toHaveText("24m · ~9m")
     expect((await repo.getPatronusLog()).detailCalls).toBe(3)
@@ -366,8 +366,8 @@ baseTest.describe("Patronus robot timing", () => {
     await expectClosed(popover)
 
     // the robots of the landing overview name the profile too, on hover of the time
-    await page.getByTestId("landing-indicator").hover()
-    const row = page.getByTestId("landing-popover").locator("[data-testid=robots-row][data-branch-name=JIRA-456]")
+    await page.getByTestId("landing-indicator").click()
+    const row = page.getByTestId("landing-overview").locator("[data-testid=robots-row][data-branch-name=JIRA-456]")
     await expect(row.getByTestId("robots-row-state")).toHaveText("18m · ~1h 32m")
     await row.getByTestId("robots-row-state").hover()
     await expect(openTooltip(page)).toHaveText("Safe Push · Broad Change")

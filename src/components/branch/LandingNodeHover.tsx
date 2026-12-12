@@ -26,7 +26,7 @@ export interface LandingNodeHoverProps {
   trigger: ReactElement
   /** The node itself (`LaneNodeDot`) */
   children: ReactNode
-  /** Shows the row of a branch the label names; `requestReveal` by default, the landing overview closes first */
+  /** Shows the row of a branch the label names; `requestReveal` by default, which shows the branches first */
   onReveal?: (name: string) => void
 }
 

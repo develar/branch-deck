@@ -1,7 +1,7 @@
-import { RefreshCwIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { RefreshIcon } from "@/components/shared/PlatformIcons"
 import { ShortcutHint } from "@/components/shared/ShortcutHint"
 import { useAppCommand } from "@/hooks/useAppCommand"
 import { useSyncAvailability } from "@/hooks/useSyncAvailability"
@@ -65,7 +65,7 @@ export function SyncButton() {
           />
         }
       >
-        {isSyncing ? <Spinner /> : <RefreshCwIcon />}
+        {isSyncing ? <Spinner /> : <RefreshIcon className={syncError ? undefined : "text-icon-foreground"} />}
       </TooltipTrigger>
       <TooltipContent
         data-testid="sync-tooltip"

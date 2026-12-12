@@ -53,12 +53,6 @@ export function setLandingSection(section: LandingSection): void {
   }
 }
 
-/** Shows the Landing view at `section`, committed at once: only from an event */
-export function showLanding(section: LandingSection): void {
-  landingSectionStore.setState({ section, edge: null })
-  showMainViewNow("landing")
-}
-
 /** Shows the plan of the Landing view with `edge` highlighted (the Status cell of a start that lands after another) */
 export function showLandingEdge(edge: ShownEdge): void {
   landingSectionStore.setState(state => ({ section: "plan", edge, shows: state.shows + 1 }))

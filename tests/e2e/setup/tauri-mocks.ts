@@ -582,23 +582,30 @@ export const tauriMockScript = (pageCommands: PageCommand[]) => {
     },
   }
 
-  // Name of a lucide-react icon. lucide-react renders `<svg class="lucide lucide-NAME [lucide-ALIAS...] ...">`,
-  // the canonical name is the first `lucide-*` class token (aliases of deprecated names follow it)
-  function iconName(element: Element): string {
+  // The family of an icon: lucide-react renders `<svg class="lucide lucide-NAME [lucide-ALIAS...] ...">`, the icons of
+  // the IntelliJ Platform `<svg class="platform-icon platform-icon-NAME ...">` (`PlatformIcons.tsx`)
+  function iconFamily(element: Element): "lucide" | "platform-icon" {
+    return element.classList.contains("lucide") ? "lucide" : "platform-icon"
+  }
+
+  // Name of an icon: the first `<family>-*` class token (aliases of deprecated lucide names follow it)
+  function iconName(element: Element, family: string): string {
     for (const token of element.classList) {
-      if (token.startsWith("lucide-")) {
-        return token.slice("lucide-".length)
+      if (token.startsWith(`${family}-`)) {
+        return token.slice(family.length + 1)
       }
     }
     return "unknown"
   }
 
-  // Icons are printed as one stable line: `<svg class="lucide lucide-NAME <own classes>" ... />`.
+  // Icons are printed as one stable line: `<svg class="lucide lucide-NAME <own classes>" ... />`, a platform icon as
+  // `<svg class="platform-icon platform-icon-NAME <own classes>" ... />`.
   // Paths, alias classes and SVG presentation attributes are dropped, own classes (size, colour, animation)
   // and data/aria attributes are kept
   const ICON_SVG_ATTRIBUTES = new Set(["fill", "height", "stroke", "stroke-linecap", "stroke-linejoin", "stroke-width", "viewBox", "width", "xmlns", "xmlns:xlink"])
   function formatIcon(element: Element, spaces: string): string {
-    const name = iconName(element)
+    const family = iconFamily(element)
+    const name = iconName(element, family)
     const attrs: Array<[string, string]> = []
     for (const attr of element.attributes) {
       if (ICON_SVG_ATTRIBUTES.has(attr.name)) {
@@ -606,8 +613,8 @@ export const tauriMockScript = (pageCommands: PageCommand[]) => {
       }
       let value = attr.value
       if (attr.name === "class") {
-        const ownClasses = attr.value.split(/\s+/).filter(token => token && token !== "lucide" && !token.startsWith("lucide-"))
-        value = ["lucide", `lucide-${name}`, ...ownClasses].join(" ")
+        const ownClasses = attr.value.split(/\s+/).filter(token => token && token !== family && !token.startsWith(`${family}-`))
+        value = [family, `${family}-${name}`, ...ownClasses].join(" ")
       } else if (attr.name !== "style") {
         value = applyNormalizationRules(value, NORMALIZATION_RULES.ids)
       }
@@ -666,15 +673,15 @@ export const tauriMockScript = (pageCommands: PageCommand[]) => {
     return filteredStyle || null // Return null for empty styles
   }
 
-  function isLucideIcon(element: Element): boolean {
-    return element.tagName.toLowerCase() === "svg" && element.classList.contains("lucide")
+  function isIcon(element: Element): boolean {
+    return element.tagName.toLowerCase() === "svg" && (element.classList.contains("lucide") || element.classList.contains("platform-icon"))
   }
 
   // Format and normalize HTML element in a single pass
   function formatElementWithNormalization(element: Element, indent = 0): string {
     const spaces = "  ".repeat(indent)
     const tagName = element.tagName.toLowerCase()
-    if (isLucideIcon(element)) {
+    if (isIcon(element)) {
       return formatIcon(element, spaces)
     }
     let result = `${spaces}<${tagName}`
@@ -721,7 +728,7 @@ export const tauriMockScript = (pageCommands: PageCommand[]) => {
     // Elements without text are printed self-closed, except that the icons inside them are kept
     // (icon-only buttons and triggers would otherwise lose their identity)
     if (!element.textContent?.trim()) {
-      const iconChildren = Array.from(element.children).filter(child => isLucideIcon(child) || child.querySelector("svg.lucide") !== null)
+      const iconChildren = Array.from(element.children).filter(child => isIcon(child) || child.querySelector("svg.lucide, svg.platform-icon") !== null)
       if (iconChildren.length === 0) {
         result += " />"
         return result

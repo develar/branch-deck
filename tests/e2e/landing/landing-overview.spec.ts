@@ -44,37 +44,37 @@ test.describe("Landing overview", () => {
     await expect(indicator).toHaveAttribute("data-urgent", "needsFix")
     await expect(indicator.getByTestId("robot-ring")).toBeVisible()
 
-    const popover = await openLandingOverview(page)
-    await expect(popover.getByRole("heading", { level: 2 })).toHaveText("On the way to master: 5 moves are yours · 1 landing · 1 in master")
+    // a click shows the Overview view, a tab of the switcher
+    const overview = await openLandingOverview(page)
+    await expect(page.getByTestId("main-view-overview")).toHaveAttribute("aria-pressed", "true")
+    await expect(overview.getByRole("heading", { level: 2 })).toHaveText("On the way to master: 5 moves are yours · 1 landing · 1 in master")
     // the most urgent first: the failed robot with its actions
-    const moves = popover.getByTestId("landing-your-move")
+    const moves = overview.getByTestId("landing-your-move")
     await expect(moves.getByTestId("robots-row").first()).toHaveAttribute("data-branch-name", "ABC-123")
     await expect(moves.getByTestId("robots-row").first().getByTestId("robots-row-state")).toHaveText("Failed · 50 minutes ago")
     await expect(moves.getByTestId("landing-row")).toHaveCount(4)
-    const running = popover.getByTestId("landing-running").getByTestId("robots-row")
+    const running = overview.getByTestId("landing-running").getByTestId("robots-row")
     await expect(running).toHaveAttribute("data-branch-name", "JIRA-456")
     await expect(running.getByTestId("robots-row-state")).toHaveText("18m · ~22m")
     await expect(running.getByTestId("robot-progress")).toHaveAttribute("aria-valuenow", "45")
-    await expect(landingRow(popover.getByTestId("landing-in-master"), "feature-db").getByTestId("landing-row-reason")).toHaveText("Merged by Patronus")
+    await expect(landingRow(overview.getByTestId("landing-in-master"), "feature-db").getByTestId("landing-row-reason")).toHaveText("Merged by Patronus")
     // the reason of a row is the hover of its node: the state in full, what it names opens from there
-    await landingRow(popover.getByTestId("landing-in-master"), "feature-db").getByTestId("landing-row-reason").hover()
+    await landingRow(overview.getByTestId("landing-in-master"), "feature-db").getByTestId("landing-row-reason").hover()
     await expect(page.getByTestId("lane-node-details")).toHaveText("Merged by Patronus")
     // the last day in one line, without what the In master row says: a branch archived since; its history is Activity
-    const finished = popover.getByTestId("landing-finished")
+    const finished = overview.getByTestId("landing-finished")
     await expect(finished).toContainText("billing merged in the last 24 hours")
-    await expect(popover.getByTestId("robots-row").filter({ hasText: "billing" })).toHaveCount(0)
-    // the title stays at the top, the line and the footer at the bottom, the sections scroll between them
-    await expect(popover.getByTestId("landing-sections")).toHaveCSS("overflow-y", "auto")
+    await expect(overview.getByTestId("robots-row").filter({ hasText: "billing" })).toHaveCount(0)
 
     // a branch name shows its row
     await running.getByRole("button", { name: "JIRA-456", exact: true }).click()
-    await expectClosed(popover)
+    await expectClosed(overview)
     await verifyBranchState(findBranchRow(page, "JIRA-456"), "open")
     await page.mouse.move(0, 0)
 
-    // Activity has the history of the robots: Show in Activity opens its side panel at its Robots
+    // Activity has the history of the robots: Show in Activity opens its side panel at its Robots, beside the overview
     await (await openLandingOverview(page)).getByTestId("landing-finished").getByRole("button", { name: "Show in Activity" }).click()
-    await expectClosed(popover)
+    await expect(overview).toBeVisible()
     await expect(
       activityPanel(page)
         .getByTestId("activity-filter")
@@ -82,10 +82,9 @@ test.describe("Landing overview", () => {
     ).toHaveAttribute("aria-pressed", "true")
   })
 
-  test("should queue the robots nearest to finishing first, and fit the window", async ({ page, setupRepo, syncAndWaitForBranches }) => {
+  test("should queue the robots nearest to finishing first", async ({ page, setupRepo, syncAndWaitForBranches }) => {
     // a Safe Push usually takes 40 minutes: ABC-123 has 10 left, JIRA-456 22; a Dry Run lands nothing, it comes last
     const history = [1, 2].map(n => robot(`merged-${n}`, `history-${n}`, { status: "success", startTime: NOW - minutes(60 * n + 40), finishTime: NOW - minutes(60 * n) }))
-    await page.setViewportSize({ width: 1280, height: 420 })
     await setupRobots(
       page,
       setupRepo,
@@ -95,59 +94,43 @@ test.describe("Landing overview", () => {
       robot("feature-auth", "dry-robot", { pushMode: "dryRun", startTime: NOW - minutes(35) }),
       ...history,
     )
-    const popover = await openLandingOverview(page)
-    const running = popover.getByTestId("landing-running")
+    const overview = await openLandingOverview(page)
+    const running = overview.getByTestId("landing-running")
     await expect(running.getByRole("heading")).toHaveText("Landing · 2 · 1 dry run")
     await expect(running.getByTestId("robots-row-state")).toHaveText(["30m · ~10m", "18m · ~22m", /^Dry Run · 35m/])
     await expect
       .poll(() => running.getByTestId("robots-row").evaluateAll(rows => rows.map(row => row.getAttribute("data-branch-name"))))
       .toEqual(["ABC-123", "JIRA-456", "feature-auth"])
-
-    // below its button, as a dropdown, never beside it, and above the bottom of the window: the line of the last day
-    // stays, the sections scroll
-    const box = await popover.boundingBox()
-    const button = await page.getByTestId("landing-indicator").boundingBox()
-    expect(box!.y).toBeGreaterThanOrEqual(button!.y + button!.height)
-    expect(box!.y + box!.height).toBeLessThanOrEqual(420)
-    await expect(popover.getByTestId("landing-finished")).toBeInViewport()
-    const sections = popover.getByTestId("landing-sections")
-    expect(await sections.evaluate(element => element.scrollHeight > element.clientHeight)).toBe(true)
-    await running.getByTestId("robots-row").last().scrollIntoViewIfNeeded()
-    await expect(running.getByTestId("robots-row").last()).toBeInViewport()
-    await expect(popover.getByTestId("landing-finished")).toBeInViewport()
   })
 
-  test(
-    "should close as the pointer leaves the button, after the work the button shows changed under the still pointer",
-    { tag: "@webkit" },
-    async ({ page, setupRepo, syncAndWaitForBranches }) => {
-      const repo = await setupRobots(page, setupRepo, syncAndWaitForBranches, RUNNING)
-      const indicator = page.getByTestId("landing-indicator")
-      const popover = await openLandingOverview(page)
-      await expect(indicator).toHaveAccessibleName("On the way to master: 6 moves are yours · 1 landing")
-      // the robot fails while the overview shows and the pointer rests on the button: its bar and its count change under it
-      await repo.setPatronus(availableRobots({ ...RUNNING, status: "failure", finishTime: RUNNING.startTime + 600 }))
-      await moveClockUntil(repo, 60_000, async () => (await indicator.getAttribute("aria-label")) === "On the way to master: 7 moves are yours")
-      await page.mouse.move(0, 0)
-      await expectClosed(popover)
-    },
-  )
+  test("should keep the overview while the work it shows changes, and say the new counts", async ({ page, setupRepo, syncAndWaitForBranches }) => {
+    const repo = await setupRobots(page, setupRepo, syncAndWaitForBranches, RUNNING)
+    const indicator = page.getByTestId("landing-indicator")
+    const overview = await openLandingOverview(page)
+    await expect(indicator).toHaveAccessibleName("On the way to master: 6 moves are yours · 1 landing")
+    // the robot fails while the overview shows: its rows and the button change, the overview stays
+    await repo.setPatronus(availableRobots({ ...RUNNING, status: "failure", finishTime: RUNNING.startTime + 600 }))
+    await moveClockUntil(repo, 60_000, async () => (await indicator.getAttribute("aria-label")) === "On the way to master: 7 moves are yours")
+    await expect(overview).toBeVisible()
+    await expect(overview.getByRole("heading", { level: 2 })).toHaveText("On the way to master: 7 moves are yours")
+    await expect(overview.getByTestId("landing-running")).toHaveCount(0)
+  })
 
   test("should cancel a running robot from the overview", async ({ page, setupRepo, syncAndWaitForBranches }) => {
     const repo = await setupRobots(page, setupRepo, syncAndWaitForBranches, RUNNING)
-    const popover = await openLandingOverview(page)
-    await popover.getByRole("button", { name: "Cancel Safe Push of JIRA-456" }).click()
+    const overview = await openLandingOverview(page)
+    await overview.getByRole("button", { name: "Cancel Safe Push of JIRA-456" }).click()
     // the toast comes with the answer of the cancel: the request reached Patronus by then
     await expect(page.locator("[data-slot=toast]", { hasText: "Safe Push is canceling" })).toBeVisible()
     expect((await repo.getPatronusLog()).cancels).toEqual(["running-robot"])
-    await expect(popover.getByTestId("landing-running").getByTestId("robots-row-state")).toHaveText("Canceling")
+    await expect(overview.getByTestId("landing-running").getByTestId("robots-row-state")).toHaveText("Canceling")
   })
 
   test("should restart a failed robot from the overview, and open the pull request it was started from", async ({ page, setupRepo, syncAndWaitForBranches }) => {
     const pullRequest = { number: 7, url: "https://github.com/acme/monorepo/pull/7" }
     const repo = await setupRobots(page, setupRepo, syncAndWaitForBranches, { ...FAILED, pullRequest })
-    const popover = await openLandingOverview(page)
-    const row = popover.getByTestId("landing-your-move").getByTestId("robots-row")
+    const overview = await openLandingOverview(page)
+    const row = overview.getByTestId("landing-your-move").getByTestId("robots-row")
     // the actions of the branch menu and the robot details, in their order and under their names
     await expect(row.getByRole("button", { name: "Restart Safe Push of ABC-123" })).toBeVisible()
     await expect
@@ -184,16 +167,14 @@ test.describe("Landing overview", () => {
     await expect(toast).toContainText("Community Build Aggregator · the Safe Push will fail")
     const indicator = page.getByTestId("landing-indicator")
     await expect(indicator).toHaveAttribute("data-urgent", "needsFix")
-    const popover = await openLandingOverview(page)
+    const overview = await openLandingOverview(page)
     // no use waiting for it: a move, not landing
-    await expect(popover.getByTestId("landing-running")).toHaveCount(0)
-    const running = popover.getByTestId("landing-your-move").getByTestId("robots-row")
+    await expect(overview.getByTestId("landing-running")).toHaveCount(0)
+    const running = overview.getByTestId("landing-your-move").getByTestId("robots-row")
     await expect(running).toHaveAttribute("data-branch-name", "JIRA-456")
     await expect(running.getByTestId("robots-row-state")).toHaveText("18m · Failing")
     await expect(running.getByTestId("robots-row-failed")).toHaveText("Failed: Community Build Aggregator")
     await expect(running.getByTestId("robot-progress")).toHaveAttribute("data-failing", "true")
-    await page.keyboard.press("Escape")
-    await expectClosed(popover)
 
     // no use waiting for it: the toast cancels it, and says so in place, the toast of the robot
     const held = await holdToast(toast)
@@ -209,17 +190,17 @@ test.describe("Landing overview", () => {
     const repo = await setupRepo("stacked_branches", { patronus: { ...availableRobots(), githubRepository: "acme/monorepo" }, pullRequests: availablePullRequests() })
     await repo.setReviewAnswers({ answers: { docs: NO_REVIEW_NEEDED, "stack:auth": AWAITING_CODE_OWNER } })
     await syncAndWaitForBranches()
-    let popover = await openLandingOverview(page)
-    await expect(landingRow(popover, "auth").getByText("4 branches · 4 commits")).toBeVisible()
-    await expect(landingRow(popover, "login")).toHaveCount(0)
+    let overview = await openLandingOverview(page)
+    await expect(landingRow(overview, "auth").getByText("4 branches · 4 commits")).toBeVisible()
+    await expect(landingRow(overview, "login")).toHaveCount(0)
     // the steps of the rows end in one column, as wide as the widest: "Safe Push" of docs, "Create Pull Request…" of the stack
-    await expectColumnAligned(popover.getByTestId("landing-row").getByTestId("next-step"), "right")
+    await expectColumnAligned(overview.getByTestId("landing-row").getByTestId("next-step"), "right")
 
     // the Safe Push of docs has nothing to ask: it pushes and starts at once, the row shown
-    const docs = landingRow(popover, "docs")
+    const docs = landingRow(overview, "docs")
     await expect(docs).toHaveAttribute("data-kind", "ready")
     await runAndWaitForAnswer(page, "execute", () => docs.getByTestId("next-step").click())
-    await expectClosed(popover)
+    await expectClosed(overview)
     await expectPatronusStarts(repo, [startRequest("docs")])
     // it pushed docs alone, before the start
     await expectPushedToRemote(repo, ["docs"])
@@ -228,8 +209,8 @@ test.describe("Landing overview", () => {
     await page.mouse.move(0, 0)
 
     // the step of the whole auth stack: its pull request, whose approvals its Safe Push counts
-    popover = await openLandingOverview(page)
-    const step = landingRow(popover, "auth").getByTestId("next-step")
+    overview = await openLandingOverview(page)
+    const step = landingRow(overview, "auth").getByTestId("next-step")
     // the step of the row of the whole stack, short in its column; its menus name it "Create Pull Request of the Stack…"
     await expect(step).toHaveText("Create Pull Request…")
     await step.click()
@@ -241,25 +222,25 @@ test.describe("Landing overview", () => {
     const failed = robot("perf-part-2", "leaf-failed", { status: "failure", startTime: NOW - minutes(180), finishTime: NOW - minutes(120) })
     const repo = await setupRepo("stack_push_alone", { patronus: availableRobots(failed) })
     await syncAndWaitForBranches()
-    let popover = await openLandingOverview(page)
+    let overview = await openLandingOverview(page)
     // the robot of the whole stack failed on it as it is: the user's move, its restart the step
-    const moves = popover.getByTestId("landing-your-move")
+    const moves = overview.getByTestId("landing-your-move")
     await expect(landingRow(moves, "IJPL-900006")).toBeVisible()
     await expect(landingRow(moves, "IJPL-900006").getByTestId("next-step")).toHaveText("Restart Safe Push")
 
     // the user started a Safe Push of the root outside the app: it lands a part of the stack
     await repo.setPatronus(availableRobots(failed, robot("IJPL-900006", "root-running", { startTime: NOW - minutes(8) })))
-    await popover.getByRole("button", { name: "Refresh Patronus" }).click()
+    await overview.getByRole("button", { name: "Refresh Patronus" }).click()
     await expect(page.getByTestId("landing-indicator")).toHaveAccessibleName("On the way to master: 1 landing · 1 waiting")
     // the sections changed under the pointer: open the overview again
     await page.mouse.move(0, 0)
-    popover = await openLandingOverview(page)
-    await expect(popover.getByTestId("landing-running").getByTestId("robots-row")).toHaveAttribute("data-branch-name", "IJPL-900006")
-    const waiting = landingRow(popover.getByTestId("landing-waiting"), "IJPL-900006")
+    overview = await openLandingOverview(page)
+    await expect(overview.getByTestId("landing-running").getByTestId("robots-row")).toHaveAttribute("data-branch-name", "IJPL-900006")
+    const waiting = landingRow(overview.getByTestId("landing-waiting"), "IJPL-900006")
     await expect(waiting.getByTestId("landing-row-reason")).toHaveText("A Safe Push of IJPL-900006 is running: wait until it merges, or Safe Push starts beside it")
-    await expect(popover.getByTestId("landing-your-move")).toHaveCount(0)
+    await expect(overview.getByTestId("landing-your-move")).toHaveCount(0)
     // the step of the stack is no restart: two robots would land the same commits; it lands after that robot, a wait,
-    // and its Safe Push starts beside it only from its popover, which asks
+    // and its Safe Push starts beside it only from its overview, which asks
     await expect(waiting.getByTestId("next-step")).toHaveCount(0)
   })
 

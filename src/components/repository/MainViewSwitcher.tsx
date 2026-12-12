@@ -7,7 +7,7 @@ import type { MainView } from "@/stores/main-view"
 import { MAIN_VIEWS, showMainView, useMainView } from "@/stores/main-view"
 
 /**
- * Branches · Reviews · Landing in the header strip (`openspec/specs/repository/main-views/spec.md`):
+ * Branches · Reviews · Landing · Overview in the header strip (`openspec/specs/repository/main-views/spec.md`):
  * styled as IntelliJ tool-window underline tabs while keeping `ToggleGroup` semantics (`aria-pressed`, roving arrow keys).
  * Shows the branch count beside `Branches` and collapses labels to icons on narrow header containers (`< @lg`) so
  * minimum-width toolbars never crowd or shift when async Patronus/GitHub answers arrive.
