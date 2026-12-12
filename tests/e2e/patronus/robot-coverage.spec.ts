@@ -4,7 +4,9 @@ import { test, expect } from "../fixtures/test-fixtures"
 import { expandBranch, findBranchRow, getBranchCommitRow, getBranchDetailsRow } from "../helpers/branch-helpers"
 import { expectOneLineAcross } from "../helpers/lane-pixels"
 import { availableRobots, robot, setupRobots, setupRobotsWith, willFail } from "../helpers/patronus-helpers"
+import { expectPushedToRemote, pushedBefore } from "../helpers/push-helpers"
 import { hoverStatusChip } from "../helpers/review-status-helpers"
+import { runAndWaitForAnswer } from "../helpers/sync-helpers"
 
 // the `issue_links` template, none pushed: JIRA-456 has three commits, newest first these
 const SUBJECTS = ["Add connection retry logic", "increase pool size to 50", "Fix database connection pool timeout"] as const
@@ -57,6 +59,25 @@ test.describe("Commits a running Safe Push covers", () => {
     // the actions of the robot, as its own details name them: the branch is not pushed, so the restart pushes first
     await expect(popover.getByRole("button", { name: "Restart Safe Push", exact: true })).toHaveAttribute("data-action", "push-and-restart-robot")
     await expect(popover.getByRole("button", { name: "Cancel Safe Push", exact: true })).toBeVisible()
+  })
+
+  test("should offer the restart of a running Safe Push whose branch got a commit since in its slot, and run it from there", async ({
+    page,
+    setupRepo,
+    syncAndWaitForBranches,
+  }) => {
+    // the robot started before the newest commit, which the remote lacks: it lands an older JIRA-456
+    const repo = await setupRobots(page, setupRepo, syncAndWaitForBranches, robot("JIRA-456", "running-robot", { sourceRevision: "~1" }))
+    await pushedBefore(page, repo, ["JIRA-456"], { lacking: 1 })
+    const row = findBranchRow(page, "JIRA-456")
+    const slot = row.getByTestId("next-step-slot")
+    // the Status cell keeps the robot; the slot offers its restart, which pushes the commit and restarts it
+    await expect(row.getByTestId("patronus-chip")).toHaveAttribute("data-kind", "running")
+    await expect(slot).toHaveAttribute("data-step", "restart")
+    await expect(slot.getByTestId("next-step")).toHaveText("Restart Safe Push")
+    await runAndWaitForAnswer(page, "execute", () => slot.getByTestId("next-step").click())
+    await expectPushedToRemote(repo, ["JIRA-456"])
+    expect((await repo.getPatronusLog()).restarts).toEqual(["running-robot"])
   })
 
   test("should draw the line of the robot over every commit while it took the branch as it is", async ({ page, setupRepo, syncAndWaitForBranches }) => {

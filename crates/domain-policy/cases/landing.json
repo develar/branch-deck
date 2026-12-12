@@ -197,8 +197,8 @@
     },
     "expect": {
       "step": {
-        "row": "1",
-        "kind": "settled"
+        "row": "1‴",
+        "kind": "restart"
       },
       "land": {
         "confirmations": ["cancelsRobot"],
@@ -223,8 +223,8 @@
     },
     "expect": {
       "step": {
-        "row": "1",
-        "kind": "settled"
+        "row": "1‴",
+        "kind": "restart"
       },
       "land": {
         "confirmations": ["cancelsRobot"],
@@ -523,8 +523,8 @@
     },
     "expect": {
       "step": {
-        "row": "1",
-        "kind": "settled"
+        "row": "1‴",
+        "kind": "restart"
       },
       "land": {
         "blockers": ["held"],

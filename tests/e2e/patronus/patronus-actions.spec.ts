@@ -2332,9 +2332,10 @@ test.describe("Patronus actions", () => {
     test("should offer no push: it won't land, and the menu says why", async ({ page }) => {
       const pushes = await recordCommand(page, "execute")
       const row = findBranchRow(page, "JIRA-456")
-      // no push, as the Safe Push slot has no step; the Status cell shows the robot
+      // no push: the Safe Push slot offers the restart of the robot of the older commit (row 1‴), which pushes first; the
+      // Status cell shows the robot
       await expectNothingToPush(row)
-      await expect(row.getByTestId("next-step-slot")).toHaveAttribute("data-step", "none")
+      await expect(row.getByTestId("next-step-slot")).toHaveAttribute("data-step", "restart")
       // P does nothing on the row
       await row.focus()
       await page.keyboard.press("p")

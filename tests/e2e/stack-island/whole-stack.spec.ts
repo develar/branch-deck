@@ -496,6 +496,25 @@ test.describe("Whole stack", () => {
     await expect(page.locator("[data-slot=toast]")).toHaveCount(1)
   })
 
+  test("should offer the restart of the running robot of the whole stack in the header's slot once its stack branch changed since, and run it from there", async ({
+    page,
+    setupRepo,
+    syncAndWaitForBranches,
+  }) => {
+    // the robot runs on the commit before the newest of the stack branch, which the remote lacks: it lands an older
+    // stack, its restart helps; the chip of the robot stays beside it
+    const repo = await setupRepo("stack_island", { patronus: availableRobots(wholeStackRobot("air", "whole", { sourceRevision: "~1" })) })
+    await syncAndWaitForBranches()
+    const header = island(page, "air")
+    const slot = header.getByTestId("stack-island-actions").getByTestId("next-step-slot")
+    await expect(header.getByTestId("stack-island-robot").getByTestId("patronus-chip")).toBeVisible()
+    await expect(slot).toHaveAttribute("data-step", "restart")
+    await expect(slot.getByTestId("next-step")).toHaveText("Restart Safe Push")
+    await runAndWaitForAnswer(page, "execute", () => slot.getByTestId("next-step").click())
+    await expectPushedToRemote(repo, [stackBranchOf("air")])
+    expect(await restartedRobots(repo)).toEqual(["whole"])
+  })
+
   test("should show the push of the stack branch alone in the header's push when Request Review… of its pull request pushes it, the stack waiting from the click", async ({
     page,
     setupRepo,

@@ -24,7 +24,7 @@ import { useRobotTiming } from "@/hooks/useRobotTiming"
 import { requestSafePush } from "@/hooks/useSafePush"
 import { useSettledStackLine } from "@/hooks/useSettledLayout"
 import { useSourceMemo } from "@/hooks/useSourceMemo"
-import { useStackStepWait } from "@/hooks/useStackNextStep"
+import { useStackNextStep, useStackStepWait } from "@/hooks/useStackNextStep"
 import { useStackStates } from "@/hooks/useStackStates"
 import { getWholeStackMenuItems } from "@/hooks/useWholeStackActions"
 import { useWholeStackRobot } from "@/hooks/useWholeStackRobot"
@@ -416,14 +416,17 @@ function describeStackSafePush(leaf: string, mainLine: readonly string[], member
  * The Safe Push of the stack, the whole stack in one robot: of a stack that forks, the slot of its stack branch
  * (`WholeStackSlot`); of a straight chain, which has none, the slot of the last branch of its main line
  * (`mainLineOf`), whose one robot lands it all, its hover saying whose it is and what it lands. Its popover opens
- * at the header's slot (placement `stack-header`). Empty while a Safe Push runs in the stack: the landing line and the
- * chip of its robot say it (`IslandRobot`).
+ * at the header's slot (placement `stack-header`). Empty while a Safe Push runs in the stack, the landing line and the
+ * chip of its robot saying it (`IslandRobot`), but the restart of the robot of the whole stack where it helps (row 1‴:
+ * it took an older stack branch, or it will fail).
  */
 function StackSafePushSlot({ root, summary }: { root: string; summary: IslandSummary }) {
   const forks = useBranchSync(state => isForkingRoot(state, root))
   const leaf = summary.mainLine.at(-1)
   const branch = useBranch(leaf ?? "")
-  if (summary.rootHeld || leaf === undefined || branch === undefined) {
+  // the restart of the robot of the whole stack where it helps (row 1‴): the one step while a Safe Push runs in it
+  const restarts = useStackNextStep(root)?.step.kind === "restart"
+  if ((summary.rootHeld && !restarts) || leaf === undefined || branch === undefined) {
     // the Request Review… of the whole stack still opens here, from the "⋯"
     return (
       <GaplessAnchors>

@@ -1957,3 +1957,54 @@ fn changes_requested(it: &mut Fixture) {
     }];
   }
 }
+
+/// Row 1‴ (`running_restart`): the restart of its own running Safe Push is the step where the robot offers it, which it
+/// does only while the restart helps (`holds::restart_action`: it took an older commit the remote lacks the work of, or
+/// it will fail); a robot on the subject as it is, a Dry Run, a canceling one and a subject something else holds still
+/// keep row 1, the Status cell saying why
+#[test]
+fn a_running_safe_push_restarts_as_the_step_where_its_restart_helps() {
+  let decide = |fixture: &Fixture, failing: bool| {
+    let standing = fixture.standing();
+    let mut facts = fixture.facts(&standing);
+    facts.robot = facts.robot.map(|robot| StepRobot { failing, ..robot });
+    let step = next_step(&facts);
+    (step.row, step.kind)
+  };
+  let running = |status: PatronusRobotStatus, mode: domain_types::patronus::PatronusPushMode, restart: bool| {
+    Fixture::branch().with(|it| {
+      let mut robot = robot_on_tip(status);
+      robot.push_mode = mode;
+      it.robot = Some((robot, None, None, restart));
+      // its own robot holds the push of the branch
+      it.held = true;
+    })
+  };
+  let restart = (StepRow::OneTriplePrime, StepKind::Restart { robot_id: "r1".to_string() });
+  let settled = (StepRow::One, StepKind::Settled);
+  let safe_push = running(PatronusRobotStatus::Running, domain_types::patronus::PatronusPushMode::RebaseAutosquash, true);
+  assert_eq!(decide(&safe_push, false), restart, "it took an older commit: the restart pushes and restarts");
+  assert_eq!(decide(&safe_push, true), restart, "it will fail");
+  let lands = running(PatronusRobotStatus::Running, domain_types::patronus::PatronusPushMode::RebaseAutosquash, false);
+  assert_eq!(decide(&lands, false), settled, "it lands the subject as it is: no restart helps");
+  assert_eq!(
+    decide(&running(PatronusRobotStatus::Running, domain_types::patronus::PatronusPushMode::DryRun, true), true),
+    settled,
+    "a Dry Run lands nothing"
+  );
+  assert_eq!(
+    decide(
+      &running(PatronusRobotStatus::Canceling, domain_types::patronus::PatronusPushMode::RebaseAutosquash, true),
+      false
+    ),
+    settled,
+    "it stops already"
+  );
+  for still in [
+    safe_push.clone().with(|it| it.blocked = true),
+    safe_push.clone().with(|it| it.syncing = true),
+    safe_push.with(|it| it.parked = Some(Parked { note: String::new(), with: None })),
+  ] {
+    assert_eq!(decide(&still, true), settled, "something else holds it still");
+  }
+}

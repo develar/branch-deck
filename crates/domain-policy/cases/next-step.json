@@ -211,9 +211,9 @@
   {
     "id": "row-1-running-robot-of-an-older-commit",
     "group": "next-step-rows",
-    "title": "a Safe Push of an older commit runs: the app's start replaces it after the popover, bd asks for --cancel-running",
+    "title": "a Safe Push of an older commit runs, the remote lacking the work of the branch: its restart is the step (row 1‴); the app's start replaces it after the popover, bd asks for --cancel-running",
     "spec": [
-      "openspec/specs/branch/next-step/spec.md#the-table:1",
+      "openspec/specs/branch/next-step/spec.md#the-table:1‴",
       "openspec/specs/branch/patronus/spec.md#starting-a-safe-push-or-a-dry-run",
       "openspec/specs/cli/agent-cli/spec.md#brd-safe-push"
     ],
@@ -225,8 +225,8 @@
     },
     "expect": {
       "step": {
-        "row": "1",
-        "kind": "settled"
+        "row": "1‴",
+        "kind": "restart"
       },
       "land": {
         "confirmations": ["cancelsRobot"],

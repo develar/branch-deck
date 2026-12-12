@@ -8,7 +8,8 @@
 //!   the subject (a sync, a failure, a block, parked, landed, a robot of a branch below) outranks it, a known landing
 //!   need too. A read that failed is an answer, never "no": the step is what helps (`StepHelp`), the starts disabled.
 //! - Row 1 has nothing to start: the Status cell says why; held only by the span hold of a robot a Safe Push starts
-//!   beside, its Safe Push asks to keep that robot running, held back by the rows past 1 only. Row 1′ needs a branch outside what the Safe Push lands. Row 1″
+//!   beside, its Safe Push asks to keep that robot running, held back by the rows past 1 only. Row 1‴ restarts its own
+//!   running robot where the restart helps: it took an older commit, or it will fail (`running_restart`). Row 1′ needs a branch outside what the Safe Push lands. Row 1″
 //!   takes in the commits someone else pushed to the remote branch, which a push would drop. Rows
 //!   2 and 3 restart a failed robot; 5 and 5′ a pull request into another base; 6 a draft; 7 to 10 the approvals that
 //!   count are missing; 8′ and 10′ the wait GitHub tells while Patronus can't judge them; 11 "Safe Push", 11′ "Lands
@@ -570,6 +571,31 @@ const fn is_settled(facts: &StepFacts<'_>, slot: Slot, landed: Option<&Landed>) 
   !matches!(facts.patronus, PatronusAnswer::Answers { .. }) || matches!(slot, Slot::None) || holds_still(facts, slot, landed)
 }
 
+/// Row 1‴: its own Safe Push runs (not a Dry Run, not canceling), and nothing but that robot holds the subject still,
+/// while its restart helps, which the robot offers only then (`holds::restart_action`): it took an older commit and the
+/// remote lacks the work of the subject (the restart cancels it, pushes, restarts), or a required check of it failed.
+/// The Status cell keeps the robot; a running robot on the subject as it is, which lands it, keeps row 1
+fn running_restart(facts: &StepFacts<'_>, slot: Slot, landed: Option<&Landed>, general: Option<&StepBlocker>, dry_run: Option<&StepBlocker>) -> Option<NextStep> {
+  let Slot::Running {
+    dry_run: false, canceling: false, ..
+  } = slot
+  else {
+    return None;
+  };
+  let robot = facts.robot.filter(|robot| robot.restart)?;
+  // its own robot holds it: that hold is the robot the restart replaces
+  let still = StepFacts { held: false, ..*facts };
+  let only_its_robot = !(still.syncing || still.sync_failed || still.commit_count == 0 || still.blocked || still.parked.is_some() || landed.is_some());
+  only_its_robot.then(|| {
+    step(
+      StepRow::OneTriplePrime,
+      StepKind::Restart { robot_id: robot.robot.id.clone() },
+      general.cloned(),
+      dry_run.cloned(),
+    )
+  })
+}
+
 /// What the Status cell says of a subject that lands nothing now, on every route: a sync, a failure, no commits, a block,
 /// a hold, parked, landed, its robot running
 const fn holds_still(facts: &StepFacts<'_>, slot: Slot, landed: Option<&Landed>) -> bool {
@@ -595,6 +621,11 @@ fn decide(facts: &StepFacts<'_>, slot: Slot, general: Option<StepBlocker>, dry_r
     PatronusAnswer::NotPatronus => None,
     PatronusAnswer::Answers { failure } => failure,
   };
+  if failure.is_none()
+    && let Some(restart) = running_restart(facts, slot, landed, general.as_ref(), dry_run.as_ref())
+  {
+    return restart;
+  }
   if is_settled(facts, slot, landed) {
     // held only by the span hold of a robot a Safe Push keeps running beside it: the Status cell says the hold, the
     // Safe Push asks to keep it running, held back by the rows past 1 only (the approvals, a draft, another base)

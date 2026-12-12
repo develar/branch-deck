@@ -88,6 +88,10 @@ pub enum StepRow {
   OnePrime,
   #[serde(rename = "1″")]
   OneDoublePrime,
+  /// Its own robot runs, and its restart helps: it took an older commit (the subject changed since, its remote lacks the
+  /// work) or a required check of it failed, so it will fail: "Restart Safe Push" cancels it first
+  #[serde(rename = "1‴")]
+  OneTriplePrime,
   #[serde(rename = "2")]
   Two,
   #[serde(rename = "3")]
@@ -161,6 +165,7 @@ impl StepRow {
       Self::One => "1",
       Self::OnePrime => "1′",
       Self::OneDoublePrime => "1″",
+      Self::OneTriplePrime => "1‴",
       Self::Two => "2",
       Self::Three => "3",
       Self::Five => "5",

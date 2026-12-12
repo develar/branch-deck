@@ -10847,7 +10847,12 @@ export type StepRetarget = {
  *  The row of the table that decided the step (openspec/specs/branch/next-step/spec.md, "The table"); `NoSlot` a repository that
  *  is off Patronus, which has no slot
  */
-export type StepRow = "noSlot" | "0" | "1" | "1′" | "1″" | "2" | "3" | "5" | "5′" | "6" | "7" | 
+export type StepRow = "noSlot" | "0" | "1" | "1′" | "1″" | 
+/**
+ *  Its own robot runs, and its restart helps: it took an older commit (the subject changed since, its remote lacks the
+ *  work) or a required check of it failed, so it will fail: "Restart Safe Push" cancels it first
+ */
+"1‴" | "2" | "3" | "5" | "5′" | "6" | "7" | 
 /**
  *  Rows 7, 10′ and 11 where every group whose approval is missing is one the user named
  *  (`branchdeck.autoSafePushGroups`) and no new approval of the head arrived: "Safe Push" opens the pull request (or
