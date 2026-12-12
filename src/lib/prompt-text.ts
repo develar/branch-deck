@@ -1,4 +1,6 @@
-/** Text helpers shared by the prompts for an external coding agent (`agent-prompt.ts`, `robot-prompt.ts`) */
+import type { AgentCliCommand } from "@/lib/bindings"
+
+/** Text helpers shared by the prompts for an external coding agent (`agent-prompt.ts`, `robot-prompt.ts`, `conflict-fix-prompt.ts`) */
 
 const MESSAGES = "Keep every commit message unchanged, including the `(prefix)` at the start of a subject: Branch Deck groups commits by it."
 const NO_PUSH = "Don't push."
@@ -16,6 +18,11 @@ export const UPDATE_RULES = [
   "Don't squash, reorder or split commits, and don't drop a commit yourself: brd drops a commit it proves landed, and `--landed` drops one after my yes.",
   NO_PUSH,
 ]
+
+/** The brd command once, then its short name: the rest of a prompt says `brd` */
+export function brdIntro(bd: AgentCliCommand): string {
+  return `brd is Branch Deck's CLI, \`${bd.command}\`${bd.powershell ? ", run in PowerShell" : ""}; below, \`brd\` stands for it.`
+}
 
 export function bullets(lines: readonly string[]): string {
   return lines.map(line => `- ${line}`).join("\n")

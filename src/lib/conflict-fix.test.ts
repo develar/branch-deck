@@ -78,7 +78,9 @@ describe("buildConflictPrompt", () => {
   it("hands a conflict without a fix to brd's trial builds and asks before a rewrite", () => {
     const prompt = buildConflictPrompt({ ...input, bd: { command: "brd -C /repo", powershell: false } })
     expect(prompt).toContain("The commit “Show the timeout” (abc1234) does not apply cleanly onto `origin/master`. 2 commits of api")
-    expect(prompt).toContain("`brd -C /repo check --fix`")
+    expect(prompt).toContain("brd is Branch Deck's CLI, `brd -C /repo`; below, `brd` stands for it.")
+    expect(prompt).toContain("1. `brd check --fix`: the trial builds of Branch Deck")
+    expect(prompt.split("brd -C /repo").length - 1).toBe(1)
     expect(prompt).toContain("Only when I approve: `brd group --expect-head <head> --sync --plan plan.json`")
     expect(prompt).toContain("- settings.js")
   })

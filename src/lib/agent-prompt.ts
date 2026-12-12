@@ -2,7 +2,6 @@ import type { AgentCliCommand, UpdateCheck, UpdateCommit } from "@/lib/bindings"
 import { formatShortHash } from "@/lib/hash"
 import { bullets, numbered, RULES, shellWord, UPDATE_RULES } from "@/lib/prompt-text"
 import { cutList } from "@/lib/text"
-import { groupConflictFiles } from "@/lib/update-conflict"
 import { describeLostBinding, lostBindingsOf } from "@/presenters/lost-bindings"
 
 export interface AgentPromptInput {
@@ -20,20 +19,6 @@ const MAX_BLOCKED_PATHS = 50
 
 type ConflictState = Extract<UpdateCheck["state"], { status: "conflict" }>
 type BlockedState = Extract<UpdateCheck["state"], { status: "blocked" }>
-
-/** `2026-10-14`, UTC, of Unix seconds */
-function formatDate(unixSeconds: number): string {
-  return new Date(unixSeconds * 1000).toISOString().slice(0, 10)
-}
-
-/**
- * `cccccccc Change line 2 (Dana Lee, authored 2026-10-01, in origin/master since 2026-10-14)`: the committer time is
- * about when the commit landed in the upstream
- */
-function upstreamCommitLine(commit: UpdateCommit, upstream: string): string {
-  const dates = `authored ${formatDate(commit.time)}, in ${upstream} since ${formatDate(commit.committerTime)}`
-  return `${formatShortHash(commit.id)} ${commit.subject} (${commit.author}, ${dates})`
-}
 
 function stateLines(check: UpdateCheck, fetchTime: number | null): string {
   const fetched = fetchTime === null ? "" : ` (fetched ${new Date(fetchTime).toISOString()})`
@@ -61,66 +46,11 @@ function blockedPrompt(repositoryPath: string, check: UpdateCheck, state: Blocke
 }
 
 /**
- * The likely conflicting files a prompt names. Both lists come from the backend (`update_branch.rs`), which attributes
- * commits only to its first 50 files (`MAX_ATTRIBUTED_FILES`); the rest of `files` is one line, counted as in the title
- * of the dialog. Without a limit a large conflict wrote each upstream subject once per file: hundreds of kilobytes. Each
- * limit cuts as `cutList` does: never a count of one where the item would stand
+ * The likely conflicting files a prompt names, then the count of the rest, as in the title of the dialog: the backend
+ * reports the first files and counts all. Each limit cuts as `cutList` does: never a count of one where the item would
+ * stand. Which commits change a file is git's to tell (`git log`), not a list of the prompt
  */
 const MAX_PROMPT_FILES = 20
-/** The commit ids of one side of a file, then `+N more`: mine the oldest (the first to stop a replay), upstream the newest */
-const MAX_FILE_COMMITS = 3
-/** The upstream commits the prompt without brd describes in full, once, newest first; with brd each round names those of its files */
-const MAX_DESCRIBED_UPSTREAM_COMMITS = 10
-/** `MAX_UPSTREAM_COMMITS` of `update_branch.rs`: a list this long may lack the older upstream commits of a file */
-const BACKEND_UPSTREAM_COMMITS = 50
-
-interface OutlinedFile {
-  path: string
-  /** `bbbbbbbb, dddddddd +4 more`, empty without local commits */
-  local: string
-  /** `cccccccc +2 more`, newest first, empty without upstream commits */
-  upstream: string
-}
-
-/** What a conflict prompt names: the first files, each with the ids of a few commits per side, and those commits */
-interface ConflictOutline {
-  files: OutlinedFile[]
-  /** The likely conflicting files left out */
-  moreFiles: number
-  /** The upstream commits the files name, newest first */
-  upstream: UpdateCommit[]
-}
-
-function commitIds(commits: readonly UpdateCommit[], rest: number, cut: boolean): string {
-  const ids = commits.map(commit => formatShortHash(commit.id)).join(", ")
-  return rest === 0 ? ids : `${ids} +${rest}${cut ? " or" : ""} more`
-}
-
-function conflictOutline(state: ConflictState): ConflictOutline {
-  // the first commit that conflicts, with the files of its merge: where the rebase stops first
-  const first = state.firstConflict
-  const cut = first.upstreamCommits.length >= BACKEND_UPSTREAM_COMMITS
-  const upstream = new Set<string>()
-  // the backend reports the first files and counts all
-  const { shown, more: moreFiles } = cutList(first.files, MAX_PROMPT_FILES, first.fileCount)
-  const files = groupConflictFiles(shown, [first.commit], first.upstreamCommits).map(file => {
-    const mine = cutList(file.local, MAX_FILE_COMMITS).shown
-    const theirs = cutList([...file.upstream].reverse(), MAX_FILE_COMMITS).shown
-    for (const commit of theirs) {
-      upstream.add(commit.id)
-    }
-    return {
-      path: file.path,
-      local: commitIds(mine, file.local.length - mine.length, false),
-      upstream: commitIds(theirs, file.upstream.length - theirs.length, cut),
-    }
-  })
-  return {
-    files,
-    moreFiles,
-    upstream: first.upstreamCommits.filter(commit => upstream.has(commit.id)).reverse(),
-  }
-}
 
 /**
  * `First conflict: bbbbbbbb (auth) Change line 2: src/app.txt, src/config.txt`: where brd opens its first round, the files
@@ -153,17 +83,6 @@ function lostBindingsSection(state: ConflictState, upstream: string): string | n
 }
 
 /**
- * The upstream commits the files name, each once, newest first: at most `MAX_DESCRIBED_UPSTREAM_COMMITS` lines, then the
- * `git log` that lists the rest
- */
-function upstreamCommitsSection(check: UpdateCheck, commits: readonly UpdateCommit[]): string {
-  const { shown, more } = cutList(commits, MAX_DESCRIBED_UPSTREAM_COMMITS)
-  const log = `\`git log --oneline ${check.base}..${check.upstreamHead} -- <path>\` lists the upstream commits of a file`
-  const lines = [...shown.map(commit => upstreamCommitLine(commit, check.upstream)), ...(more === 0 ? [] : [`… and ${more} more: ${log}`])]
-  return `Upstream commits of these files, newest first:\n${bullets(lines)}`
-}
-
-/**
  * The conflict prompt with brd: the agent updates with `brd update --no-fetch` (the baseline the user saw) and resolves
  * each round in the copies brd writes outside the working tree, never in the working tree itself; no `--expect-head`,
  * because peers commit meanwhile and become more rounds. The prompt holds only what brd doesn't know (the repository,
@@ -178,7 +97,7 @@ function conflictPromptWithBd(repositoryPath: string, check: UpdateCheck, state:
   const heads = `HEAD (${branch}) ${formatShortHash(check.head)}, ${upstream} ${formatShortHash(check.upstreamHead)}.`
   return [
     `Update the branch \`${branch}\` of the Git repository at ${repositoryPath} onto \`${upstream}\` with Branch Deck's brd, and resolve the conflicts. brd replays my commits outside the working tree.`,
-    `brd is \`${bd.command}\`${bd.powershell ? ", run in PowerShell" : ""}; below, \`brd\` stands for it. Run \`brd help update\` first and follow it: it explains each field, hint and error. Each run prints one JSON object.`,
+    `brd is \`${bd.command}\`${bd.powershell ? ", run in PowerShell" : ""}; below, \`brd\` stands for it. Run \`brd help update\` first and follow it: it explains each field, hint and error.`,
     [`State${fetched}: ${heads}`, lostBindingsSection(state, upstream) ?? firstConflictLine(state)].join("\n"),
     `Steps:\n${numbered([
       "`brd update --no-fetch`. When an output or its `error` has `ask_user: true`, show me its `reasons` (or the error's `message`) with `session.blocked_paths` and `session.landed_differs`, and ask me once. A later round of a commit I decided in `landed_differs` takes that answer.",
@@ -234,22 +153,17 @@ export function buildAgentPrompt({ repositoryPath, check, fetchTime, bd }: Agent
       ])}`,
     )
   } else if (state.status === "conflict") {
-    const outline = conflictOutline(state)
     sections.push(
       `Rebase the branch \`${branch}\` of the Git repository at ${repositoryPath} onto \`${upstream}\` and resolve the conflicts.`,
       stateLines(check, fetchTime),
       firstConflictSection(check, state.firstConflict.commit),
     )
-    if (outline.files.length > 0) {
-      const files = outline.files.map(({ path, local, upstream }) => {
-        const sides = [...(local === "" ? [] : [`changed by my ${local}`]), ...(upstream === "" ? [] : [`changed upstream by ${upstream}`])]
-        return [path, ...sides.map(side => `  - ${side}`)].join("\n")
-      })
-      const more = outline.moreFiles === 0 ? [] : [`… and ${outline.moreFiles} more files: \`git status\` names them when the rebase stops`]
-      sections.push(`Files of the first conflict:\n${bullets([...files, ...more])}`)
-    }
-    if (outline.upstream.length > 0) {
-      sections.push(upstreamCommitsSection(check, outline.upstream))
+    // the backend reports the first files and counts all
+    const { shown, more } = cutList(state.firstConflict.files, MAX_PROMPT_FILES, state.firstConflict.fileCount)
+    if (shown.length > 0) {
+      const rest = more === 0 ? [] : [`… and ${more} more files: \`git status\` names them when the rebase stops`]
+      const log = `\`git log --oneline ${check.base}..${check.upstreamHead} -- <path>\` lists the upstream commits of a file.`
+      sections.push(`Files of the first conflict:\n${bullets([...shown, ...rest])}\n${log}`)
     }
     sections.push(
       `Rules:\n${bullets([

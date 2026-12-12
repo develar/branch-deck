@@ -39,25 +39,14 @@ describe("buildAgentPrompt", () => {
     expect(prompt).not.toContain("fetched")
   })
 
-  it("names the commits on both sides of each likely conflicting file", () => {
+  it("names the likely conflicting files and where their upstream commits are", () => {
     const prompt = buildAgentPrompt({ repositoryPath: "/work/repo", check: conflict, fetchTime: null, bd: null })
-    // an upstream commit with its author, when it was written, and when it landed (the committer time)
-    const upstream = "cccccccc Change line 2 upstream (Dana Lee, authored 2023-11-14, in origin/master since 2023-11-16)"
     expect(prompt).toContain(
-      [
-        "Files of the first conflict:",
-        "- src/app.txt",
-        "  - changed by my bbbbbbbb",
-        "  - changed upstream by cccccccc",
-        "- src/config.txt",
-        "  - changed by my bbbbbbbb",
-        "",
-        "Upstream commits of these files, newest first:",
-        `- ${upstream}`,
-      ].join("\n"),
+      ["Files of the first conflict:", "- src/app.txt", "- src/config.txt", `\`git log --oneline ${B}..${U} -- <path>\` lists the upstream commits of a file.`].join("\n"),
     )
-    // each commit described once
-    expect(prompt.split("Change line 2 upstream").length - 1).toBe(1)
+    // which commits change a file is git's to tell
+    expect(prompt).not.toContain("Change line 2 upstream")
+    expect(prompt).not.toContain("changed upstream by")
   })
 
   it("states the rules and the steps", () => {
@@ -126,7 +115,7 @@ describe("buildAgentPrompt", () => {
       [
         "Update the branch `master` of the Git repository at /work/repo onto `origin/master` with Branch Deck's brd, and resolve the conflicts. brd replays my commits outside the working tree.",
         "",
-        `brd is \`${bd.command}\`; below, \`brd\` stands for it. Run \`brd help update\` first and follow it: it explains each field, hint and error. Each run prints one JSON object.`,
+        `brd is \`${bd.command}\`; below, \`brd\` stands for it. Run \`brd help update\` first and follow it: it explains each field, hint and error.`,
         "",
         "State (fetched 2026-10-14T07:30:00Z): HEAD (master) 11111111, origin/master 22222222.",
         "First conflict: bbbbbbbb (auth) Change line 2: src/app.txt, src/config.txt.",
@@ -214,16 +203,6 @@ describe("buildAgentPrompt", () => {
     const upstreamCommits = Array.from({ length: 50 }, (_, i) => ({ ...commit("0", `Upstream change number ${i} with a long enough subject`, `Author ${i}`, files), id: id(2, i) }))
     const large = check(conflictState(files, 300, first, upstreamCommits))
 
-    /** `described`: the prompt describes the upstream commits the files name, each once (without brd) */
-    function expectShort(prompt: string, lines: number, described: boolean) {
-      // 300 files with 50 upstream commits each were hundreds of kilobytes
-      expect(prompt.length).toBeLessThan(10_000)
-      expect(prompt.split("\n").filter(line => line.includes("Component")).length).toBe(lines)
-      for (let i = 0; i < 50; i++) {
-        expect(prompt.split(`Upstream change number ${i} `).length - 1).toBe(described && i >= 47 ? 1 : 0)
-      }
-    }
-
     it("with brd, names the first conflict with its first files", () => {
       const prompt = buildAgentPrompt({ repositoryPath: "/work/repo", check: large, fetchTime: null, bd })
       expect(prompt.length).toBeLessThan(10_000)
@@ -233,23 +212,14 @@ describe("buildAgentPrompt", () => {
       expect(prompt).not.toContain("and 0 more")
     })
 
-    it("without brd, names the first conflict and the commits of its files", () => {
+    it("without brd, names the first conflict and its first files", () => {
       const prompt = buildAgentPrompt({ repositoryPath: "/work/repo", check: large, fetchTime: null, bd: null })
-      expectShort(prompt, 20, true)
+      // 300 files with 50 upstream commits each were hundreds of kilobytes
+      expect(prompt.length).toBeLessThan(5_000)
+      expect(prompt.split("\n").filter(line => line.includes("Component")).length).toBe(20)
       expect(prompt).toContain("First conflict: my commit 10000000 (auth) Local change number 0 with a long enough subject, where the rebase stops first; ")
-      expect(prompt).toContain("  - changed by my 10000000\n  - changed upstream by 20000031, 20000030, 2000002f +47 or more")
       expect(prompt).toContain("- … and 280 more files: `git status` names them when the rebase stops")
-      expect(prompt).toContain("- 20000031 Upstream change number 49 with a long enough subject (Author 49, authored 2023-11-14, in origin/master since 2023-11-14)")
-    })
-
-    it("counts the rest exactly when the backend did not cut the upstream list", () => {
-      const prompt = buildAgentPrompt({
-        repositoryPath: "/work/repo",
-        check: check(conflictState(files, 300, first, upstreamCommits.slice(0, 49))),
-        fetchTime: null,
-        bd: null,
-      })
-      expect(prompt).toContain("  - changed upstream by 20000030, 2000002f, 2000002e +46 more\n")
+      expect(prompt).not.toContain("Upstream change number")
     })
 
     it("names the first conflict without known files", () => {
@@ -260,21 +230,19 @@ describe("buildAgentPrompt", () => {
         bd: null,
       })
       expect(prompt).toContain("First conflict: my commit 10000000 ")
-      expect(prompt).not.toContain("Upstream commits of these files")
+      expect(prompt).not.toContain("Files of the first conflict")
       const withBd = buildAgentPrompt({ repositoryPath: "/work/repo", check: check(conflictState([], 0, first)), fetchTime: null, bd })
       expect(withBd).toContain("First conflict: 10000000 (auth) Local change number 0 with a long enough subject.\n")
     })
 
     it("never counts one where the item would stand: a list one longer than its limit is given whole", () => {
-      // 21 files (the limit is 20), 4 upstream commits of each (3)
+      // 21 files (the limit is 20)
       const wide = check(conflictState(files.slice(0, 21), 21, first, upstreamCommits.slice(0, 4)))
       const prompt = buildAgentPrompt({ repositoryPath: "/work/repo", check: wide, fetchTime: null, bd })
       expect(prompt).toContain(`: ${files.slice(0, 21).join(", ")}.\n`)
       expect(prompt).not.toMatch(/\b1 more/)
       const withoutBd = buildAgentPrompt({ repositoryPath: "/work/repo", check: wide, fetchTime: null, bd: null })
-      for (let i = 0; i < 4; i++) {
-        expect(withoutBd).toContain(`Upstream change number ${i} `)
-      }
+      expect(withoutBd.split("\n").filter(line => line.includes("Component")).length).toBe(21)
       expect(withoutBd).not.toMatch(/\b1 more/)
       // 51 blocking paths (50)
       const blocked = buildAgentPrompt({

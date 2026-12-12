@@ -1,5 +1,5 @@
 import type { AgentCliCommand } from "@/lib/bindings"
-import { bullets, numbered } from "@/lib/prompt-text"
+import { brdIntro, bullets, numbered } from "@/lib/prompt-text"
 import { cutList } from "@/lib/text"
 
 export interface ConflictPromptInput {
@@ -40,12 +40,13 @@ export function buildConflictPrompt(input: ConflictPromptInput): string {
           "Propose a regroup so that the change and what it needs are in one branch or in the branch it is built on: a `(branch)` prefix for a commit, or a stack parent for a branch. Show it to me before you rewrite anything.",
         ]
       : [
-          `\`${bd.command} check --fix\`${bd.powershell ? " (in PowerShell)" : ""}: the trial builds of Branch Deck; \`${bd.command} check --help\` explains each field. Below, \`brd\` stands for this command.`,
+          "`brd check --fix`: the trial builds of Branch Deck; `brd check --help` explains each field.",
           "No fix is found: find the commits the change needs (`brd commits`), and try plans with `brd check --plan plan.json` until the branch is `ok`: move the change and what it needs into one branch or into the branch it is built on, or move the change of a file from one commit into another with `brd move-hunk`.",
           "Show me the plan and its `brd check` result. Only when I approve: `brd group --expect-head <head> --sync --plan plan.json`.",
         ]
+  const brd = bd === null ? "" : ` ${brdIntro(bd)}`
   return [
-    `Fix the merge conflict of the virtual branch \`${branch}\` of the Git repository at ${repositoryPath}. Branch Deck builds the branch from my commits by their \`(prefix)\`, issue key or issue group, on \`${builtOn}\`.`,
+    `Fix the merge conflict of the virtual branch \`${branch}\` of the Git repository at ${repositoryPath}. Branch Deck builds the branch from my commits by their \`(prefix)\`, issue key or issue group, on \`${builtOn}\`.${brd}`,
     `The commit “${commit.subject}” (${commit.hash}) does not apply cleanly onto \`${builtOn}\`. ${explanation}. Branch Deck found no regroup that applies it cleanly.`,
     `Conflicting files:\n${bullets(fileLines)}`,
     `Steps:\n${numbered(steps)}`,

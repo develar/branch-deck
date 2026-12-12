@@ -1,7 +1,7 @@
 import type { AgentCliCommand, FailedBuild, FailedCheck, RobotCommit, RobotCommitMap, RobotFailure, RobotFailureProblem, RobotFailureReport } from "@/lib/bindings"
 import { formatShortHash } from "@/lib/hash"
 import { formatPushMode } from "@/lib/patronus"
-import { bullets, numbered, RULES, shellWord } from "@/lib/prompt-text"
+import { brdIntro, bullets, numbered, RULES, shellWord } from "@/lib/prompt-text"
 
 export interface RobotPromptInput {
   repositoryPath: string
@@ -232,7 +232,7 @@ export function buildRobotPrompt({ repositoryPath, branchPrefix, report, bd }: R
   const fix = wholeStack
     ? `fix the commits of the stack's branches there, not the stack branch \`${branchPrefix}/stack/${branchName}\`.`
     : `fix the \`${branchName}\` commits there, not the virtual branch \`${branchPrefix}/virtual/${branchName}\`.`
-  const brd = bd === null ? "" : ` brd is Branch Deck's CLI, \`${bd.command}\`${bd.powershell ? ", run in PowerShell" : ""}; below, \`brd\` stands for it.`
+  const brd = bd === null ? "" : ` ${brdIntro(bd)}`
   sections.push(`Repository ${repositoryPath}, ${head}: ${fix}${brd}`)
 
   if (failure.checks.length > 0) {

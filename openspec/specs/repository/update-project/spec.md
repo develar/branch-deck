@@ -2724,7 +2724,7 @@ files and the upstream commits of each round, git the rest.
 - **GIVEN** a conflict of hundreds of files with 50 upstream commits each
 - **WHEN** the prompt is copied, with brd or without
 - **THEN** it stays a few kilobytes
-  [@test] src/lib/agent-prompt.test.ts (`with brd, names the first conflict with its first files`, `without brd, names the first conflict and the commits of its files`)
+  [@test] src/lib/agent-prompt.test.ts (`with brd, names the first conflict with its first files`, `without brd, names the first conflict and its first files`)
 
 ### Requirement: Conflict and blocked dialog: With brd the first conflict names at most 20 files
 
@@ -2739,33 +2739,6 @@ With brd the first conflict MUST name at most 20 files, then ", and <n> more fil
 - **WHEN** the first conflict has no known files
 - **THEN** the brd prompt names the first conflict without files
   [@test] src/lib/agent-prompt.test.ts (`names the first conflict without known files`)
-
-### Requirement: Conflict and blocked dialog: Without brd the prompt lists 20 files and 3 commits a side
-
-Without brd the prompt MUST list at most 20 files, then "… and <n> more files: `git status` names them when the rebase
-stops"; per file at most 3 commits a side, by id: mine the oldest (the first to stop a replay), upstream the newest,
-then "+<n> more", "+<n> or more" when the backend kept only the newest 50 upstream commits.
-
-#### Scenario: A wide conflict without brd
-- **WHEN** the first conflict has more than 20 files, and the backend kept only the newest 50 upstream commits
-- **THEN** the prompt lists 20 files, then "… and <n> more files: `git status` names them when the rebase stops"
-- **AND** per file at most 3 commits a side by id, mine the oldest and upstream the newest, then "+<n> or more"
-  [@test] src/lib/agent-prompt.test.ts (`without brd, names the first conflict and the commits of its files`)
-
-#### Scenario: The backend did not cut the upstream list
-- **WHEN** the backend kept every upstream commit of a file
-- **THEN** the rest is counted exactly, "+<n> more"
-  [@test] src/lib/agent-prompt.test.ts (`counts the rest exactly when the backend did not cut the upstream list`)
-
-### Requirement: Conflict and blocked dialog: Without brd each upstream commit is described once
-
-Without brd each upstream commit MUST be described once, at most the 10 newest, then "… and <n> more:" with where the
-rest are (`git log --oneline <base>..<upstream> -- <path>`).
-
-#### Scenario: More than 10 upstream commits
-- **WHEN** the files of the first conflict have more than 10 upstream commits
-- **THEN** the prompt describes the 10 newest, each once, then "… and <n> more:" with `git log --oneline <base>..<upstream> -- <path>`
-  [@test] src/lib/agent-prompt.test.ts (`without brd, names the first conflict and the commits of its files`)
 
 ### Requirement: Conflict and blocked dialog: A blocked prompt lists at most 50 paths
 
@@ -2783,7 +2756,7 @@ No list of a prompt MUST leave out only one: one more than its limit is given wh
 says "… and 1 more files".
 
 #### Scenario: A list one longer than its limit
-- **WHEN** a list of the prompt is one longer than its limit: 21 files, 4 upstream commits, 51 paths
+- **WHEN** a list of the prompt is one longer than its limit: 21 files, 51 paths
 - **THEN** it is given whole (`cutList`), and the prompt never says "… and 1 more files"
   [@test] src/lib/agent-prompt.test.ts (`never counts one where the item would stand: a list one longer than its limit is given whole`)
 
@@ -2800,9 +2773,9 @@ HEAD, the upstream and the merge base and the fetch time.
 
 ### Requirement: Conflict and blocked dialog: Without brd the prompt names the first conflict and its files
 
-Without a brd command, the conflict prompt MUST contain the first conflict ("First conflict: my commit <id> <subject>,
-where the rebase stops first", with `git log --reverse --oneline <base>..<head>` for the other commits) and the files
-of the first conflict ("Files of the first conflict").
+Without a brd command, the conflict prompt MUST contain the first conflict with the `git log` of the other commits,
+and the files of the first conflict, at most 20, with the `git log` of the upstream commits of a file; it names no
+commit of a file and describes no upstream commit: git tells them.
 
 #### Scenario: The first conflict without brd
 - **WHEN** the prompt of a conflict without brd is copied
@@ -2811,8 +2784,14 @@ of the first conflict ("Files of the first conflict").
 
 #### Scenario: The files of the first conflict
 - **WHEN** the files of the first conflict are known
-- **THEN** the prompt lists them under "Files of the first conflict"
-  [@test] src/lib/agent-prompt.test.ts (`names the commits on both sides of each likely conflicting file`)
+- **THEN** the prompt lists them under "Files of the first conflict", with `git log --oneline <base>..<upstream> -- <path>` for the upstream commits of a file
+- **AND** it names no commit of a file and describes no upstream commit
+  [@test] src/lib/agent-prompt.test.ts (`names the likely conflicting files and where their upstream commits are`)
+
+#### Scenario: A wide conflict without brd
+- **WHEN** the first conflict has more than 20 files
+- **THEN** the prompt lists 20 files, then "… and <n> more files: `git status` names them when the rebase stops"
+  [@test] src/lib/agent-prompt.test.ts (`without brd, names the first conflict and its first files`)
 
 #### Scenario: The conflicting files are unknown
 - **WHEN** the conflicting files are unknown
@@ -2831,19 +2810,6 @@ keeping the upstream change and the intent of the commit, build and test, contin
 - **THEN** it states the rules: keep every message with its `(prefix)`, don't squash, reorder, split or drop commits, don't push, and stop on uncommitted changes, ask the user and never stash, reset, check out or commit them
 - **AND** the steps: rebase, resolve keeping the upstream change and the intent of the commit, build and test, continue, report each resolution
   [@test] src/lib/agent-prompt.test.ts (`states the rules and the steps`)
-
-### Requirement: Conflict and blocked dialog: Without brd each file names the commits of both sides
-
-Without a brd command, each file of the first conflict MUST name the ids of the local commits and the upstream commits
-that change it; "Upstream commits of these files" SHALL describe each upstream one once, with its subject, author and
-both dates: "(Omar Haddad, authored 2026-10-01, in origin/master since 2026-10-14)".
-
-#### Scenario: The commits of each file
-- **WHEN** the prompt of a conflict without brd is copied
-- **THEN** each file names the ids of the local and the upstream commits that change it
-- **AND** "Upstream commits of these files" describes each upstream one once, "(Omar Haddad, authored 2026-10-01, in
-  origin/master since 2026-10-14)"
-  [@test] src/lib/agent-prompt.test.ts (`names the commits on both sides of each likely conflicting file`)
 
 ### Requirement: Conflict and blocked dialog: The blocked prompt never stashes
 
