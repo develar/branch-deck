@@ -17,7 +17,11 @@ async function openMenu(page: Page, branchName: string): Promise<void> {
 }
 
 test.describe("Prompt for an agent of a failed Safe Push", () => {
-  test("should copy the prompt from the menu of the branch, with the TeamCity build and the commits by their local hash", async ({ page, setupRepo, syncAndWaitForBranches }) => {
+  test("should copy the prompt from the menu of the branch, with the TeamCity build and the count of the commits the robot tested", async ({
+    page,
+    setupRepo,
+    syncAndWaitForBranches,
+  }) => {
     // the checks before the first sync: the service keeps what it read of a finished robot
     await setupRobotsWith(page, setupRepo, syncAndWaitForBranches, { patronusDetails: failedFastTests("failed-robot") }, RUNNING, FAILED)
 
@@ -31,12 +35,15 @@ test.describe("Prompt for an agent of a failed Safe Push", () => {
     await page.getByRole("menuitem", { name: "Copy Prompt for Agent" }).click()
     await expect.poll(() => readClipboard(page)).toContain("Safe Push of `ABC-123` into `master` failed: https://patronus.labs.jb.gg/robot/failed-robot")
     const prompt = await readClipboard(page)
-    expect(prompt).toContain("- Fast Tests (Fast_Aggregator): build 1095220100 https://ci.example/build/1095220100, attempt 1 of 2, 1 failed test")
-    expect(prompt).toContain("None of these hashes is in your branch")
-    // the robot ran on the branch as it is: each commit is listed as tested
-    expect(prompt).toMatch(/- [0-9a-f]{8} .+ — tested/)
-    // the fast version says how to read the details
-    expect(prompt).toContain("`teamcity run log 1095220100 --tail 200`")
+    expect(prompt).toContain("- Fast Tests: build 1095220100 https://ci.example/build/1095220100, attempt 1 of 2, 1 failed test")
+    // the problem of the check only restates it
+    expect(prompt).not.toContain("Problems:")
+    // the robot ran on the branch as it is: its commits are counted, none listed
+    expect(prompt).toMatch(/The robot tested these commits as they are now: \d+ of `ABC-123`\./)
+    expect(prompt).not.toContain("Since then:")
+    expect(prompt).toContain("TeamCity's hashes are not in your branch")
+    // the fast version sends the agent to brd for the details
+    expect(prompt).toContain("`brd robot ABC-123 --full`")
     expect(prompt).not.toContain("## Failed builds")
     // a menu copies without a toast
     await expect(page.locator("[data-slot=toast]")).toHaveCount(0)
@@ -78,19 +85,19 @@ test.describe("Prompt for an agent of a failed Safe Push", () => {
     })
   })
 
-  test("should list the commits of the whole stack for the robot of a stacked branch, each with its branch", async ({ page, setupRepo, syncAndWaitForBranches }) => {
+  test("should count the commits of the whole stack for the robot of a stacked branch, by their branch", async ({ page, setupRepo, syncAndWaitForBranches }) => {
     // `stacked_branches`: auth → login → oauth, and session on auth
     await setupRepo("stacked_branches", { patronus: availableRobots(robot("oauth", "failed-oauth", { status: "failure", finishTime: 1704142800 })) })
     await syncAndWaitForBranches()
     await expect(findBranchRow(page, "oauth").getByTestId("patronus-chip")).toHaveText("Failed")
     await openMenu(page, "oauth")
     await page.getByRole("menuitem", { name: "Copy Prompt for Agent" }).click()
-    await expect.poll(() => readClipboard(page)).toContain("The branch is stacked on `auth`, `login`: the robot built their commits too")
+    await expect.poll(() => readClipboard(page)).toContain("`oauth` is stacked on `auth`, `login`: a failure may come from their commits too.")
     const prompt = await readClipboard(page)
-    expect(prompt).toMatch(/- [0-9a-f]{8} \(login\/oauth\) Add OAuth provider — tested\n/)
-    expect(prompt).toMatch(/- [0-9a-f]{8} \(auth\/login\) Add login form — tested \(of `login`, which the branch is built on\)/)
-    expect(prompt).toMatch(/- [0-9a-f]{8} \(auth\) Add auth module — tested \(of `auth`, which the branch is built on\)/)
-    expect(prompt).not.toContain("Add session store")
+    expect(prompt).toMatch(/The robot tested these commits as they are now: \d+ of `oauth`, \d+ of `auth`, \d+ of `login`\./)
+    // the robot ran on the stack as it is: no commit is listed
+    expect(prompt).not.toContain("Add OAuth provider")
+    expect(prompt).not.toContain("`session`")
   })
 
   test("should offer both prompts in the details of the failed robot, the one with the CI details in the menu of its split button", async ({

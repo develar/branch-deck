@@ -1,4 +1,4 @@
-import type { AgentCliCommand, FailedBuild, FailedCheck, RobotCommit, RobotCommitMap, RobotFailure, RobotFailureReport } from "@/lib/bindings"
+import type { AgentCliCommand, FailedBuild, FailedCheck, RobotCommit, RobotCommitMap, RobotFailure, RobotFailureProblem, RobotFailureReport } from "@/lib/bindings"
 import { formatShortHash } from "@/lib/hash"
 import { formatPushMode } from "@/lib/patronus"
 import { bullets, numbered, RULES, shellWord } from "@/lib/prompt-text"
@@ -6,8 +6,6 @@ import { bullets, numbered, RULES, shellWord } from "@/lib/prompt-text"
 export interface RobotPromptInput {
   repositoryPath: string
   branchPrefix: string
-  /** As the sync detected it, e.g. `origin/master` */
-  baselineBranch: string
   report: RobotFailureReport
   /** How this app's brd runs in the repository (`agent_cli_command`); null when the app can't tell its binary */
   bd: AgentCliCommand | null
@@ -27,9 +25,8 @@ function plural(count: number, noun: string): string {
   return `${count} ${noun}${count === 1 ? "" : "s"}`
 }
 
-/** `Fast Tests (CommunityBuild_Aggregator): build 1095220100 <url>, attempt 2 of 2, 3 failed tests` */
+/** `Fast Tests: build 1095220100 <url>, attempt 2 of 2, 3 failed tests` */
 function checkLine(check: FailedCheck): string {
-  const name = check.buildConfigurationId === null ? check.name : `${check.name} (${check.buildConfigurationId})`
   const build = check.buildUrl === null ? `build ${check.buildId}` : `build ${check.buildId} ${check.buildUrl}`
   const attempt = check.attemptLimit === null ? `attempt ${check.attempt}` : `attempt ${check.attempt} of ${check.attemptLimit}`
   const counts = [
@@ -37,7 +34,19 @@ function checkLine(check: FailedCheck): string {
     ...(check.failedToStart === null || check.failedToStart === 0 ? [] : [`${plural(check.failedToStart, "build")} failed to start`]),
     ...(check.running ? ["still running"] : []),
   ]
-  return [`${name}: ${build}`, attempt, ...counts].join(", ")
+  return [`${check.name}: ${build}`, attempt, ...counts].join(", ")
+}
+
+/**
+ * The problems the prompt names: with failed checks, a problem of TeamCity's checks only restates one of them, unless
+ * the full version has its details
+ */
+function shownProblems(failure: RobotFailure): RobotFailureProblem[] {
+  if (failure.checks.length === 0) {
+    return failure.problems
+  }
+  const full = failure.builds !== null
+  return failure.problems.filter(problem => !(problem.subsystem?.startsWith("TEAMCITY") === true && !(full && problem.details !== null)))
 }
 
 /** What the kind of the failure means for the first step */
@@ -58,43 +67,6 @@ function kindNote(failure: RobotFailure, target: string, bd: string | null): str
   }
 }
 
-function commitLine(commit: RobotCommit, branchName: string, baseline: string, wholeStack: boolean): string {
-  const line = commitStateLine(commit, baseline)
-  if (commit.branch === null) {
-    return line
-  }
-  // the robot of the whole stack built the commits of every branch of it
-  if (wholeStack) {
-    return `${line} (of \`${commit.branch}\`)`
-  }
-  // a commit of an ancestor of a stacked branch: the robot built it too
-  return commit.branch === branchName ? line : `${line} (of \`${commit.branch}\`, which the branch is built on)`
-}
-
-function commitStateLine(commit: RobotCommit, baseline: string): string {
-  const id = commit.localId === null ? "" : `${formatShortHash(commit.localId)} `
-  switch (commit.state) {
-    case "tested":
-      return `${id}${commit.subject} — tested`
-    case "rebased":
-      return `${id}${commit.subject} — tested (the same changes, now on a newer baseline)`
-    case "changed":
-      return `${id}${commit.subject} — changed since the robot ran`
-    case "added":
-      return `${id}${commit.subject} — added after the robot ran, not tested`
-    case "removed":
-      return `${commit.subject} — removed since the robot ran`
-    case "landed":
-      return `${commit.subject} — in \`${baseline}\` now`
-    case "unknown":
-      return `${id}${commit.subject}`
-  }
-}
-
-/**
- * Which commits the robot checked, by the hashes of the checked-out branch: none of the hashes TeamCity shows is local
- * (the virtual branch copies the commits, Patronus rebases them)
- */
 /** The branches of the whole stack whose commits the map has, the root first; the root alone without a map */
 function stackMembers(commits: RobotCommitMap | null, root: string): string[] {
   const branches = (commits?.commits ?? []).map(commit => commit.branch).filter((branch): branch is string => branch !== null)
@@ -109,27 +81,70 @@ function stackedOn(commits: RobotCommitMap | null, branchName: string): string[]
   return [...new Set(branches)].reverse()
 }
 
-function commitSection(failure: RobotFailure, commits: RobotCommitMap | null, branchName: string, target: string, baseline: string, wholeStack: boolean): string {
-  const { robot } = failure
-  const built = [
-    `Patronus rebased ${robot.sourceRevision === null ? "the branch" : formatShortHash(robot.sourceRevision)} onto \`${target}\``,
-    failure.targetRevision === null ? "" : `@${formatShortHash(failure.targetRevision)}`,
-    failure.testRevision === null ? "" : ` and TeamCity built ${formatShortHash(failure.testRevision)}`,
-  ].join("")
-  const lines = [`What TeamCity built: ${built}. None of these hashes is in your branch: Branch Deck copies the commits into the virtual branch, and Patronus rebases them.`]
+/** A commit the robot tested as it is now: the same commit, or a copy with the same changes on a newer baseline */
+function isTested(commit: RobotCommit): boolean {
+  return commit.state === "tested" || commit.state === "rebased"
+}
+
+/** `3 of `core`, 1 of `ui``: the tested commits of each branch, in the order given */
+function countsOf(tested: readonly RobotCommit[], branches: readonly string[]): string {
+  return branches
+    .map(name => [name, tested.filter(commit => commit.branch === name).length] as const)
+    .filter(([, count]) => count > 0)
+    .map(([name, count]) => `${count} of \`${name}\``)
+    .join(", ")
+}
+
+/**
+ * What the robot tested as it is now, as a count per branch: the default the agent needs no list of. A tested commit
+ * without a branch (no local copy) counts as the branch's own; a stacked branch names the branches it is built on
+ */
+function testedLine(commits: readonly RobotCommit[], branchName: string, wholeStack: boolean, map: RobotCommitMap): string {
+  const tested = commits.filter(isTested).map(commit => (commit.branch === null ? { ...commit, branch: branchName } : commit))
+  const ancestors = wholeStack ? [] : stackedOn(map, branchName)
+  const counts = countsOf(tested, wholeStack ? stackMembers(map, branchName) : [branchName, ...ancestors])
+  const line = counts === "" ? "The robot tested none of the commits as they are now." : `The robot tested these commits as they are now: ${counts}.`
+  if (ancestors.length === 0) {
+    return line
+  }
+  return `${line} \`${branchName}\` is stacked on ${ancestors.map(name => `\`${name}\``).join(", ")}: a failure may come from their commits too.`
+}
+
+/** A commit changed or added since the robot ran: the agent must know the robot did not test it as it is */
+function changeLine(commit: RobotCommit, branchName: string): string {
+  const id = commit.localId === null ? "" : `${formatShortHash(commit.localId)} `
+  const what = commit.state === "added" ? "added after the robot ran: not tested" : "changed since the robot ran: it tested an older version"
+  const of = commit.branch === null || commit.branch === branchName ? "" : ` (of \`${commit.branch}\`)`
+  return `${id}${commit.subject}${of} — ${what}`
+}
+
+/**
+ * Which commits the robot tested: a count per branch of those it tested as they are now, then only what changed since
+ * (amended, added), a count of those no longer in the branch, and the one thing TeamCity's hashes mean: nothing local.
+ * Every commit by its local hash is `brd robot`'s
+ */
+function commitSection(commits: RobotCommitMap | null, branchName: string, wholeStack: boolean): string {
+  const hashes = "TeamCity's hashes are not in your branch: Patronus tested a rebased copy of the commits."
   if (commits === null || commits.commits.length === 0) {
-    lines.push("Match the commits by their subject in `git log`.")
-    return lines.join("\n")
+    return `${hashes} Match the commits by their subject in \`git log\`.`
   }
   if (commits.sourceMissing) {
-    lines.push("The robot's commit is not in this repository, so which commits it checked is unknown. The commits of the branch, newest first, by their local hash:")
-  } else {
-    lines.push("The commits, newest first, by their local hash:")
+    return `The robot's commit is not in this repository, so which commits it tested is unknown. ${hashes} Match the commits by their subject in \`git log\`.`
   }
-  lines.push(bullets(commits.commits.map(commit => commitLine(commit, branchName, baseline, wholeStack))))
+  const lines = [testedLine(commits.commits, branchName, wholeStack, commits)]
+  const changed = commits.commits.filter(commit => commit.state === "changed" || commit.state === "added")
+  if (changed.length > 0) {
+    lines.push(`Since then:\n${bullets(changed.map(commit => changeLine(commit, wholeStack ? "" : branchName)))}`)
+  }
+  const scope = wholeStack ? "stack" : "branch"
+  const gone = commits.commits.filter(commit => commit.state === "removed" || commit.state === "landed").length
+  if (gone > 0) {
+    lines.push(`${plural(gone, "commit")} it tested ${gone === 1 ? "is" : "are"} no longer in the ${scope}.`)
+  }
   if (commits.virtualBehindHead) {
-    lines.push(`The checked-out branch has newer commits of this ${wholeStack ? "stack" : "branch"} that Branch Deck has not synced yet: they are not listed and were not tested.`)
+    lines.push(`The checked-out branch also has commits of this ${scope} that Branch Deck has not synced yet: not tested.`)
   }
+  lines.push(hashes)
   return lines.join("\n")
 }
 
@@ -169,29 +184,32 @@ function fullSection(failure: RobotFailure, builds: readonly FailedBuild[]): str
   ].join("\n\n")
 }
 
-/** The commands that read the details the fast prompt leaves out */
+/**
+ * Where the details the fast prompt leaves out are: with brd, `brd robot --full` reads them all (it asks the `teamcity`
+ * CLI itself); without it, the commands of the `teamcity` CLI
+ */
 function detailCommands(failure: RobotFailure, branchName: string, bd: string | null, wholeStack: boolean): string | null {
+  if (bd !== null) {
+    return `Details: \`${bd} robot ${branchName}${wholeStack ? " --whole-stack" : ""} --full\` gives the failed tests with their messages, the build logs and every commit the robot tested.`
+  }
   const build = failure.checks[0]?.buildId
-  const robot = `${bd} robot ${branchName}${wholeStack ? " --whole-stack" : ""} --full`
-  const commands = [
-    ...(bd === null ? [] : [`The failed builds, their problems and failed tests with messages, and the commit map: \`${robot}\`.`]),
-    ...(build === undefined
-      ? []
-      : [
-          `The log of a build: \`teamcity run log ${build} --tail 200\`.`,
-          `Whether a test failed before this robot (\`firstFailed\` of an earlier build): \`teamcity run tests ${build} --failed --json\`.`,
-        ]),
-  ]
-  return commands.length === 0 ? null : `Details:\n${bullets(commands)}`
+  if (build === undefined) {
+    return null
+  }
+  return `Details:\n${bullets([
+    `The log of a build: \`teamcity run log ${build} --tail 200\`.`,
+    `Whether a test failed before this robot (\`firstFailed\` of an earlier build): \`teamcity run tests ${build} --failed --json\`.`,
+  ])}`
 }
 
 /**
  * The prompt for an external coding agent that fixes the branch whose robot failed (or fails while it runs): the robot,
- * its failed checks with the TeamCity builds, the problems, which commits it checked by their local hashes, and in the
- * full version the failed builds with their problems, failed tests and log tails. The agent fixes and verifies locally,
- * and leaves the push and the restart to the user (`openspec/specs/branch/safe-push-failure-prompt/spec.md`).
+ * its failed checks with the TeamCity builds, the problems that add to them, what of the branch the robot did not test
+ * as it is now, and in the full version the failed builds with their problems, failed tests and log tails. The agent
+ * fixes and verifies locally, and leaves the push and the restart to the user
+ * (`openspec/specs/branch/safe-push-failure-prompt/spec.md`).
  */
-export function buildRobotPrompt({ repositoryPath, branchPrefix, baselineBranch, report, bd }: RobotPromptInput): string {
+export function buildRobotPrompt({ repositoryPath, branchPrefix, report, bd }: RobotPromptInput): string {
   const { failure, commits, headBranch } = report
   const { robot } = failure
   const mode = formatPushMode(robot.pushMode)
@@ -210,39 +228,27 @@ export function buildRobotPrompt({ repositoryPath, branchPrefix, baselineBranch,
       ? `A required check of the ${mode} of ${subject} into \`${target}\` failed; the robot still runs, so more checks may fail: ${robot.url}`
       : `${mode} of ${subject} into \`${target}\` failed: ${robot.url}`,
   )
-  const head = headBranch === null ? "the checked-out commits" : `the checked-out branch \`${headBranch}\``
-  if (wholeStack) {
-    const members = stackMembers(commits, branchName)
-    sections.push(
-      `Repository: ${repositoryPath}. Branch Deck builds the stack branch \`${branchPrefix}/stack/${branchName}\` from the commits of every branch of the stack in ${head} (${members.map(name => `\`${name}\``).join(", ")}): the robot built them all, so a failure may come from any of them. Fix those commits, not the stack branch.`,
-    )
-  } else {
-    const ancestors = stackedOn(commits, branchName)
-    const stack =
-      ancestors.length === 0
-        ? ""
-        : ` The branch is stacked on ${ancestors.map(name => `\`${name}\``).join(", ")}: the robot built their commits too, so a failure may come from one of them.`
-    sections.push(
-      `Repository: ${repositoryPath}. Branch Deck builds the virtual branch \`${branchPrefix}/virtual/${branchName}\` from the \`(${branchName})\` commits of ${head}; fix those commits, not the virtual branch.${stack}`,
-    )
-  }
-  if (bd !== null) {
-    sections.push(`brd is Branch Deck's CLI, \`${bd.command}\`${bd.powershell ? ", run in PowerShell" : ""}; below, \`brd\` stands for it. Each run prints one JSON object.`)
-  }
+  const head = headBranch === null ? "the checked-out commits" : `checked-out branch \`${headBranch}\``
+  const fix = wholeStack
+    ? `fix the commits of the stack's branches there, not the stack branch \`${branchPrefix}/stack/${branchName}\`.`
+    : `fix the \`${branchName}\` commits there, not the virtual branch \`${branchPrefix}/virtual/${branchName}\`.`
+  const brd = bd === null ? "" : ` brd is Branch Deck's CLI, \`${bd.command}\`${bd.powershell ? ", run in PowerShell" : ""}; below, \`brd\` stands for it.`
+  sections.push(`Repository ${repositoryPath}, ${head}: ${fix}${brd}`)
 
   if (failure.checks.length > 0) {
     sections.push(`Failed checks:\n${bullets(failure.checks.map(checkLine))}`)
   }
-  if (failure.problems.length > 0) {
+  const problems = shownProblems(failure)
+  if (problems.length > 0) {
     const full = failure.builds !== null
-    sections.push(`Problems:\n${bullets(failure.problems.map(problem => (full && problem.details !== null ? `${problem.title}:\n${fence(problem.details)}` : problem.title)))}`)
+    sections.push(`Problems:\n${bullets(problems.map(problem => (full && problem.details !== null ? `${problem.title}:\n${fence(problem.details)}` : problem.title)))}`)
   }
   const note = kindNote(failure, target, bdCommand)
   if (note !== null) {
     sections.push(note)
   }
 
-  sections.push(commitSection(failure, commits, branchName, target, baselineBranch, wholeStack))
+  sections.push(commitSection(commits, branchName, wholeStack))
 
   if (failure.builds === null) {
     const details = detailCommands(failure, branchName, bdCommand, wholeStack)

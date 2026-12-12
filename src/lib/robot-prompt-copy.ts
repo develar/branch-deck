@@ -60,7 +60,7 @@ export async function readRobotPrompt(robot: PatronusRobot, full: boolean): Prom
     throw commandFailure(result.error)
   }
   const report = result.data
-  return { prompt: buildRobotPrompt({ repositoryPath, branchPrefix, baselineBranch, report, bd }), report }
+  return { prompt: buildRobotPrompt({ repositoryPath, branchPrefix, report, bd }), report }
 }
 
 function branchLabel(robot: PatronusRobot): string {

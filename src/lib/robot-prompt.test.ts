@@ -67,38 +67,65 @@ function report(value: RobotFailure, map: RobotCommitMap | null = commits): Robo
 const bd = { command: "brd -C /work/repo", powershell: false }
 
 function prompt(value: RobotFailureReport, withBd = true): string {
-  return buildRobotPrompt({ repositoryPath: "/work/repo", branchPrefix: "me", baselineBranch: "origin/master", report: value, bd: withBd ? bd : null })
+  return buildRobotPrompt({ repositoryPath: "/work/repo", branchPrefix: "me", report: value, bd: withBd ? bd : null })
 }
 
 describe("buildRobotPrompt", () => {
   it("names the robot, the virtual branch and the commits to fix", () => {
     const text = prompt(report(failure()))
     expect(text).toContain("Safe Push of `auth` into `master` failed: https://patronus/robot/r1")
-    expect(text).toContain("Branch Deck builds the virtual branch `me/virtual/auth` from the `(auth)` commits of the checked-out branch `master`")
+    expect(text).toContain("Repository /work/repo, checked-out branch `master`: fix the `auth` commits there, not the virtual branch `me/virtual/auth`.")
   })
 
   it("lists each failed check with its TeamCity build", () => {
-    expect(prompt(report(failure()))).toContain("- Fast Tests (Fast_Aggregator): build 1095220100 https://ci/build/1095220100, attempt 2 of 2, 3 failed tests")
+    expect(prompt(report(failure()))).toContain("- Fast Tests: build 1095220100 https://ci/build/1095220100, attempt 2 of 2, 3 failed tests")
   })
 
-  it("says that no hash TeamCity shows is local, and maps the commits by their local hash", () => {
+  it("drops a problem that only restates a failed check, and keeps one that adds to the checks", () => {
+    const restated = prompt(report(failure()))
+    expect(restated).not.toContain("Problems:")
+    expect(restated).not.toContain("Fast Tests failed")
+    const conflict = { title: "Cannot rebase onto master", subsystem: "GIT", details: null }
+    expect(prompt(report(failure({ problems: [...failure().problems, conflict] })))).toContain("Problems:\n- Cannot rebase onto master")
+  })
+
+  it("counts the commits the robot tested as they are now, and lists only what changed since, by the local hash", () => {
     const text = prompt(report(failure()))
-    expect(text).toContain("Patronus rebased 55555555 onto `master`@66666666 and TeamCity built 77777777. None of these hashes is in your branch")
-    expect(text).toContain("- aaaaaaaa (auth) Rename option — added after the robot ran, not tested")
-    expect(text).toContain("- bbbbbbbb (auth) Fix login form — changed since the robot ran")
-    expect(text).toContain("- cccccccc (auth) Add token refresh — tested (the same changes, now on a newer baseline)")
-    expect(text).toContain("- (auth) Old debug log — removed since the robot ran")
+    expect(text).toContain("The robot tested these commits as they are now: 1 of `auth`.")
+    expect(text).toContain(
+      [
+        "Since then:",
+        "- aaaaaaaa (auth) Rename option — added after the robot ran: not tested",
+        "- bbbbbbbb (auth) Fix login form — changed since the robot ran: it tested an older version",
+        "1 commit it tested is no longer in the branch.",
+        "TeamCity's hashes are not in your branch",
+      ].join("\n"),
+    )
+    expect(text).not.toContain("Add token refresh")
+    expect(text).not.toContain("Old debug log")
+    expect(text).not.toContain("55555555")
+  })
+
+  it("lists no commit when the robot tested the branch as it is", () => {
+    const tested: RobotCommitMap = { ...commits, commits: commits.commits.slice(2, 3) }
+    const text = prompt(report(failure(), tested))
+    expect(text).toContain("The robot tested these commits as they are now: 1 of `auth`.\nTeamCity's hashes are not in your branch")
+    expect(text).not.toContain("Since then:")
   })
 
   it("names the commits of the branches a stacked branch is built on: its robot built them too", () => {
     const stacked: RobotCommitMap = {
       ...commits,
-      commits: [...commits.commits.slice(0, 1), { localId: "d".repeat(40), subject: "(core) Change the cache", authorTime: 0, branch: "core", state: "changed" }],
+      commits: [
+        ...commits.commits.slice(0, 1),
+        { localId: "c".repeat(40), subject: "(core) Add the cache", authorTime: 0, branch: "core", state: "tested" },
+        { localId: "d".repeat(40), subject: "(core) Change the cache", authorTime: 0, branch: "core", state: "changed" },
+      ],
     }
     const text = prompt(report(failure(), stacked))
-    expect(text).toContain("The branch is stacked on `core`: the robot built their commits too, so a failure may come from one of them.")
-    expect(text).toContain("- dddddddd (core) Change the cache — changed since the robot ran (of `core`, which the branch is built on)")
-    expect(text).toContain("- aaaaaaaa (auth) Rename option — added after the robot ran, not tested\n")
+    expect(text).toContain("The robot tested these commits as they are now: 1 of `core`. `auth` is stacked on `core`: a failure may come from their commits too.")
+    expect(text).toContain("- dddddddd (core) Change the cache (of `core`) — changed since the robot ran: it tested an older version")
+    expect(text).not.toContain("Add the cache")
   })
 
   it("names the stack branch and every branch of the whole stack for its robot: it built them all", () => {
@@ -107,22 +134,29 @@ describe("buildRobotPrompt", () => {
       commits: [
         { localId: "e".repeat(40), subject: "(air/side) Add the side", authorTime: 0, branch: "side", state: "tested" },
         { localId: "d".repeat(40), subject: "(air) Change the cache", authorTime: 0, branch: "air", state: "changed" },
+        { localId: "f".repeat(40), subject: "(air) Add the cache", authorTime: 0, branch: "air", state: "rebased" },
       ],
     }
     const text = prompt(report(failure({ robot: { ...robot, branchName: null, stackRoot: "air" } }), whole))
     expect(text).toContain("Safe Push of the whole `air` stack into `master` failed: https://patronus/robot/r1")
-    expect(text).toContain("Branch Deck builds the stack branch `me/stack/air` from the commits of every branch of the stack")
-    expect(text).toContain("(`air`, `side`): the robot built them all, so a failure may come from any of them. Fix those commits, not the stack branch.")
-    expect(text).toContain("- eeeeeeee (air/side) Add the side — tested (of `side`)")
+    expect(text).toContain("fix the commits of the stack's branches there, not the stack branch `me/stack/air`.")
+    expect(text).toContain("The robot tested these commits as they are now: 1 of `air`, 1 of `side`.")
+    expect(text).toContain("- dddddddd (air) Change the cache (of `air`) — changed since the robot ran")
     expect(text).toContain("`brd robot air --whole-stack --full`")
   })
 
-  it("points the fast version to the commands that read the details", () => {
+  it("points the fast version to brd robot for the details", () => {
     const text = prompt(report(failure()))
     expect(text).toContain("brd is Branch Deck's CLI, `brd -C /work/repo`; below, `brd` stands for it.")
-    expect(text).toContain("`brd robot auth --full`")
-    expect(text).toContain("`teamcity run log 1095220100 --tail 200`")
+    expect(text).toContain("Details: `brd robot auth --full` gives the failed tests with their messages, the build logs and every commit the robot tested.")
+    expect(text).not.toContain("teamcity run")
     expect(text).not.toContain("## Failed builds")
+  })
+
+  it("points the fast version without brd to the commands of the teamcity CLI", () => {
+    const text = prompt(report(failure()), false)
+    expect(text).toContain("`teamcity run log 1095220100 --tail 200`")
+    expect(text).toContain("`teamcity run tests 1095220100 --failed --json`")
   })
 
   it("puts the CI output of the full version between fences, as data", () => {
@@ -165,7 +199,9 @@ describe("buildRobotPrompt", () => {
   })
 
   it("matches by subject when the robot's commit is not local", () => {
-    expect(prompt(report(failure(), { ...commits, sourceMissing: true }))).toContain("The robot's commit is not in this repository")
+    const missing = prompt(report(failure(), { ...commits, sourceMissing: true }))
+    expect(missing).toContain("The robot's commit is not in this repository, so which commits it tested is unknown.")
+    expect(missing).not.toContain("Rename option")
     expect(prompt(report(failure(), null))).toContain("Match the commits by their subject in `git log`.")
   })
 

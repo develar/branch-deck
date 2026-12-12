@@ -1,6 +1,6 @@
 ---
 name: Safe Push Failure Prompt
-description: Requirements for the prompt for an external coding agent that fixes a branch whose Patronus robot failed (or fails while it runs) — fast from the details the app has, or full with the failed builds, their problems, the failed tests with messages and the log tails of the `teamcity` CLI — with the commit map that names the commits the robot checked by the hashes of the checked-out branch; the actions that copy it (the branch menu, the robot details, the landing overview, the failed toast) and the toast's first step chosen by what failed.
+description: Requirements for the prompt for an external coding agent that fixes a branch whose Patronus robot failed (or fails while it runs) — fast from the details the app has, or full with the failed builds, their problems, the failed tests with messages and the log tails of the `teamcity` CLI — with what of the branch the robot did not test as it is now (the commits tested counted per branch, those changed or added since listed by the hashes of the checked-out branch); the actions that copy it (the branch menu, the robot details, the landing overview, the failed toast) and the toast's first step chosen by what failed.
 style: plain-1
 targets:
   - crates/domain-types/src/robot_failure.rs
@@ -34,16 +34,17 @@ TeamCity build from Patronus and asks the agent to fix "it"; the agent then gues
 cause. The hashes don't help it: Branch Deck copies the commits of the checked-out branch into the virtual branch, and
 Patronus rebases the virtual branch onto the target before TeamCity builds it, so no hash TeamCity shows is local.
 
-"Copy Prompt for Agent" puts everything into one prompt: the robot, its failed checks with their TeamCity builds, the
-problems, and which commits the robot checked, by their local hashes. "Copy Prompt with CI Details" also collects the
-failed builds with their problems, the failed tests with their messages and, through the `teamcity` CLI, the end of
-the log of a build that failed on more than tests. The agent fixes and verifies locally; the push and the restart stay
-with the user.
+"Copy Prompt for Agent" puts what the agent needs into one prompt: the robot, its failed checks with their TeamCity
+builds, the problems that add to them, and what of the branch the robot did not test as it is now: the commits it tested
+are counted, only those changed or added since are listed, by their local hashes; every commit is `brd robot`'s. "Copy
+Prompt with CI Details" also collects the failed builds with their problems, the failed tests with their messages and,
+through the `teamcity` CLI, the end of the log of a build that failed on more than tests. The agent fixes and verifies
+locally; the push and the restart stay with the user.
 
 ## Goals
 
 - From a failed toast to a fixing agent in one click, without a build number copied by hand.
-- The agent knows which local commit to fix, though no hash matches.
+- The agent knows what of the branch the robot did not test as it is now, though no hash matches, without a list of every commit.
 - A failure that is not the branch's (builds that never started, a test that failed before) is told as such.
 
 ## Non-goals
@@ -338,7 +339,7 @@ tested); `removed`; `landed` (in the baseline now).
 ### Requirement: The commit map: The robot of a stacked branch maps the commits of its ancestors
 
 The robot of a stacked branch builds the whole stack: the map MUST have the commits of its ancestors too, each with its
-branch, and the prompt MUST say the branch is stacked on them and name the branch of each such commit.
+branch, and the prompt MUST say the branch is stacked on them and count the commits it tested of each.
 
 #### Scenario: The commits of a stack parent
 - **GIVEN** a stacked branch whose robot ran
@@ -349,9 +350,10 @@ branch, and the prompt MUST say the branch is stacked on them and name the branc
 #### Scenario: The prompt of a stacked branch
 - **GIVEN** a stacked branch whose robot failed
 - **WHEN** its prompt is built
-- **THEN** it says the branch is stacked on its ancestors and names the branch of each such commit
+- **THEN** it says the branch is stacked on its ancestors and counts the commits it tested of each
+- **AND** a changed commit of an ancestor is listed with its branch
   [@test] src/lib/robot-prompt.test.ts (`names the commits of the branches a stacked branch is built on: its robot built them too`)
-  [@test] tests/e2e/patronus/robot-prompt.spec.ts (`should list the commits of the whole stack for the robot of a stacked branch, each with its branch`)
+  [@test] tests/e2e/patronus/robot-prompt.spec.ts (`should count the commits of the whole stack for the robot of a stacked branch, by their branch`)
 
 ### Requirement: The commit map: A source revision that is not local maps the commits as unknown
 
@@ -399,14 +401,14 @@ commit of a member the stack branch lacks MUST be told as not synced.
 ### Requirement: The commit map: The prompt of the whole stack names the stack and its branches
 
 The prompt of the robot of the whole stack MUST name the whole stack ("Safe Push of the whole `air` stack into
-`master` failed"), the stack branch and its branches, each commit with its branch, and `brd robot <root>
---whole-stack --full` for the details ([Whole Stack](../whole-stack/spec.md#the-whole-stack-in-the-app)).
+`master` failed"), the stack branch, the commits it tested of each branch, each changed commit with its branch, and
+`brd robot <root> --whole-stack --full` for the details ([Whole Stack](../whole-stack/spec.md#the-whole-stack-in-the-app)).
 
 #### Scenario: The prompt of a failed robot of the whole stack
 - **GIVEN** a failed robot of the whole `air` stack into `master`
 - **WHEN** its prompt is built
 - **THEN** it says "Safe Push of the whole `air` stack into `master` failed"
-- **AND** it names the stack branch and its branches, each commit with its branch
+- **AND** it names the stack branch and counts the commits it tested of each branch; a changed commit is listed with its branch
 - **AND** it names `brd robot <root> --whole-stack --full` for the details
   [@test] src/lib/robot-prompt.test.ts (`names the stack branch and every branch of the whole stack for its robot: it built them all`)
 
@@ -429,12 +431,12 @@ same code ([Agent CLI](../../cli/agent-cli/spec.md#brd-robot)); the fast prompt 
 #### Scenario: The fast prompt names it
 - **WHEN** the fast prompt is built
 - **THEN** it names `brd robot <branch> --full` for the details
-  [@test] src/lib/robot-prompt.test.ts (`points the fast version to the commands that read the details`)
+  [@test] src/lib/robot-prompt.test.ts (`points the fast version to brd robot for the details`)
 
 ### Requirement: The agent CLI: A newer robot of a branch stacked on it wins
 
 A newer robot of a branch stacked on it MUST win over the branch's own (`robot_branch` names that branch): it built
-this branch too. The app SHALL show a robot on its own branch's row, whose prompt has the commits of the whole stack.
+this branch too. The app SHALL show a robot on its own branch's row, whose prompt counts the commits of the whole stack.
 
 #### Scenario: A newer robot of the child
 - **GIVEN** a branch with a robot of its own and a newer one of a branch stacked on it
@@ -446,22 +448,22 @@ this branch too. The app SHALL show a robot on its own branch's row, whose promp
 #### Scenario: The app shows the robot on its own branch's row
 - **GIVEN** a failed robot of a stacked branch
 - **WHEN** the user copies its prompt from that branch's row
-- **THEN** the prompt has the commits of the whole stack
-  [@test] tests/e2e/patronus/robot-prompt.spec.ts (`should list the commits of the whole stack for the robot of a stacked branch, each with its branch`)
+- **THEN** the prompt counts the commits of the whole stack, by their branch
+  [@test] tests/e2e/patronus/robot-prompt.spec.ts (`should count the commits of the whole stack for the robot of a stacked branch, by their branch`)
 
 ### Requirement: The prompt: The prompt names the robot, the branches, the checks and the commits
 
-The prompt MUST name the robot and its page, the repository, the virtual branch and the checked-out branch whose
-commits to fix, each failed check with its TeamCity build, the problems, what the kind means for the first step, and
-what TeamCity built ("None of these hashes is in your branch") with the commit map.
+The prompt MUST name the robot and its page, the repository, the checked-out branch and the virtual branch whose
+commits to fix, each failed check with its TeamCity build (no build configuration), the problems, what the kind means
+for the first step, and the commits the robot tested.
 
 #### Scenario: The robot and the branches
 - **GIVEN** a failed Safe Push of `auth`
 - **WHEN** its prompt is built
 - **THEN** it says "Safe Push of `auth` into `master` failed" with the page of the robot
-- **AND** it names the repository, the virtual branch and the checked-out branch whose commits to fix
+- **AND** it names the repository, the checked-out branch and the virtual branch whose commits to fix
   [@test] src/lib/robot-prompt.test.ts (`names the robot, the virtual branch and the commits to fix`)
-  [@test] tests/e2e/patronus/robot-prompt.spec.ts (`should copy the prompt from the menu of the branch, with the TeamCity build and the commits by their local hash`)
+  [@test] tests/e2e/patronus/robot-prompt.spec.ts (`should copy the prompt from the menu of the branch, with the TeamCity build and the count of the commits the robot tested`)
 
 #### Scenario: A running robot
 - **GIVEN** a running robot whose required check failed
@@ -486,12 +488,27 @@ what TeamCity built ("None of these hashes is in your branch") with the commit m
 - **THEN** it says what the kind means for the first step: likely the CI, not the branch
   [@test] src/lib/robot-prompt.test.ts (`says builds that never started are likely the CI`)
 
-#### Scenario: What TeamCity built and the commit map
+### Requirement: The prompt: The commits the robot tested are counted, what changed since is listed
+
+The prompt MUST count per branch the commits the robot tested as they are now (`tested`, `rebased`), never list them;
+list only a commit `changed` or `added` since, by its local hash; count those `removed` or `landed`; and say that
+TeamCity's hashes are not in the branch, without the revisions Patronus and TeamCity built. Every commit by its local
+hash is `brd robot`'s.
+
+#### Scenario: What changed since the robot ran
+- **GIVEN** a branch with commits tested, changed, added and removed since the robot ran
 - **WHEN** the prompt is built
-- **THEN** it says what TeamCity built, "None of these hashes is in your branch"
-- **AND** it has the commit map, the commits by their local hash
-  [@test] src/lib/robot-prompt.test.ts (`says that no hash TeamCity shows is local, and maps the commits by their local hash`)
-  [@test] tests/e2e/patronus/robot-prompt.spec.ts (`should copy the prompt from the menu of the branch, with the TeamCity build and the commits by their local hash`)
+- **THEN** it counts the tested commits and lists none of them
+- **AND** it lists the changed and the added commits by their local hash, and counts the removed one
+- **AND** it says TeamCity's hashes are not in the branch, and names none of them
+  [@test] src/lib/robot-prompt.test.ts (`counts the commits the robot tested as they are now, and lists only what changed since, by the local hash`)
+
+#### Scenario: A branch the robot tested as it is
+- **GIVEN** a branch unchanged since the robot ran
+- **WHEN** the prompt is built
+- **THEN** it counts the commits and lists none
+  [@test] src/lib/robot-prompt.test.ts (`lists no commit when the robot tested the branch as it is`)
+  [@test] tests/e2e/patronus/robot-prompt.spec.ts (`should copy the prompt from the menu of the branch, with the TeamCity build and the count of the commits the robot tested`)
 
 #### Scenario: The robot's commit is not local
 - **GIVEN** the robot's commit is not local, or there is no commit map
@@ -501,15 +518,35 @@ what TeamCity built ("None of these hashes is in your branch") with the commit m
 
 ### Requirement: The prompt: The fast prompt says how to read the rest
 
-The fast prompt MUST say how to read the rest: `brd robot <branch> --full`, `teamcity run log <build> --tail 200`,
-`teamcity run tests <build> --failed --json`.
+The fast prompt MUST say how to read the rest: with brd, `brd robot <branch> --full` alone (it asks the `teamcity` CLI
+itself); without brd, `teamcity run log <build> --tail 200` and `teamcity run tests <build> --failed --json`.
 
-#### Scenario: The commands that read the details
+#### Scenario: The details with brd
+- **GIVEN** a prompt with brd
 - **WHEN** the fast prompt is built
-- **THEN** it names `brd robot <branch> --full`, `teamcity run log <build> --tail 200` and `teamcity run tests <build> --failed --json`
+- **THEN** it names `brd robot <branch> --full` and no command of the `teamcity` CLI
 - **AND** it has no failed builds
-  [@test] src/lib/robot-prompt.test.ts (`points the fast version to the commands that read the details`)
-  [@test] tests/e2e/patronus/robot-prompt.spec.ts (`should copy the prompt from the menu of the branch, with the TeamCity build and the commits by their local hash`)
+  [@test] src/lib/robot-prompt.test.ts (`points the fast version to brd robot for the details`)
+  [@test] tests/e2e/patronus/robot-prompt.spec.ts (`should copy the prompt from the menu of the branch, with the TeamCity build and the count of the commits the robot tested`)
+
+#### Scenario: The details without brd
+- **GIVEN** a prompt without brd
+- **WHEN** the fast prompt is built
+- **THEN** it names `teamcity run log <build> --tail 200` and `teamcity run tests <build> --failed --json`
+  [@test] src/lib/robot-prompt.test.ts (`points the fast version without brd to the commands of the teamcity CLI`)
+
+### Requirement: The prompt: A problem that restates a failed check is left out
+
+While a check failed, the prompt MUST leave out a problem of TeamCity's checks (subsystem `TEAMCITY…`): it restates
+the check. The full version keeps one with details; every other problem stays.
+
+#### Scenario: The problem of a failed check
+- **GIVEN** a failed check and the problem "Fast Tests failed" of TeamCity's checks
+- **WHEN** the prompt is built
+- **THEN** it has no problems
+- **AND** a problem of another subsystem, such as a conflict of the rebase, is listed
+  [@test] src/lib/robot-prompt.test.ts (`drops a problem that only restates a failed check, and keeps one that adds to the checks`)
+  [@test] tests/e2e/patronus/robot-prompt.spec.ts (`should copy the prompt from the menu of the branch, with the TeamCity build and the count of the commits the robot tested`)
 
 ### Requirement: The prompt: The full prompt has the failed builds, its CI output fenced as data
 
@@ -595,13 +632,13 @@ the robot details and the [landing overview](../../repository/landing-overview/s
 - **GIVEN** a running robot whose checks did not fail
 - **WHEN** the user opens the branch menu
 - **THEN** it has "Cancel Safe Push" and no "Copy Prompt for Agent"
-  [@test] tests/e2e/patronus/robot-prompt.spec.ts (`should copy the prompt from the menu of the branch, with the TeamCity build and the commits by their local hash`)
+  [@test] tests/e2e/patronus/robot-prompt.spec.ts (`should copy the prompt from the menu of the branch, with the TeamCity build and the count of the commits the robot tested`)
 
 #### Scenario: Every form of the robot's actions
 - **GIVEN** a failed robot
 - **WHEN** the user opens the branch menu, the robot details or the landing overview
 - **THEN** each offers the actions of the robot as Rust offers them (`getRobotActionItems`)
-  [@test] tests/e2e/patronus/robot-prompt.spec.ts (`should copy the prompt from the menu of the branch, with the TeamCity build and the commits by their local hash`, `should offer both prompts in the details of the failed robot, the one with the CI details in the menu of its split button`)
+  [@test] tests/e2e/patronus/robot-prompt.spec.ts (`should copy the prompt from the menu of the branch, with the TeamCity build and the count of the commits the robot tested`, `should offer both prompts in the details of the failed robot, the one with the CI details in the menu of its split button`)
   [@test] tests/e2e/landing/landing-overview.spec.ts (`should restart a failed robot from the overview, and open the pull request it was started from`)
 
 ### Requirement: Copying: Start in Air is the primary way to fix the failure
@@ -635,7 +672,7 @@ lets the page write the clipboard only within it.
 #### Scenario: A prompt built after the click
 - **WHEN** the user chooses a prompt
 - **THEN** its text is built after the click and written through the app's clipboard plugin (`copyTextLater`)
-  [@test] tests/e2e/patronus/robot-prompt.spec.ts (`should copy the prompt from the menu of the branch, with the TeamCity build and the commits by their local hash`)
+  [@test] tests/e2e/patronus/robot-prompt.spec.ts (`should copy the prompt from the menu of the branch, with the TeamCity build and the count of the commits the robot tested`)
 
 ### Requirement: Copying: The fast prompt copies without a toast, the full one tells what it copied
 
@@ -646,7 +683,7 @@ A failure MUST be "Cannot copy the prompt for auth" with the reason.
 #### Scenario: Copy Prompt for Agent
 - **WHEN** the user chooses "Copy Prompt for Agent"
 - **THEN** the prompt is copied without a toast
-  [@test] tests/e2e/patronus/robot-prompt.spec.ts (`should copy the prompt from the menu of the branch, with the TeamCity build and the commits by their local hash`)
+  [@test] tests/e2e/patronus/robot-prompt.spec.ts (`should copy the prompt from the menu of the branch, with the TeamCity build and the count of the commits the robot tested`)
 
 #### Scenario: Copy Prompt with CI Details
 - **WHEN** the user chooses "Copy Prompt with CI Details" for `auth`
