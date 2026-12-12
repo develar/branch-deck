@@ -2,6 +2,7 @@ use super::*;
 use lease_pool::host_turn::{RECHECK, TurnParams, TurnRequest, read_live};
 use pretty_assertions::assert_eq;
 use test_utils::git_test_utils::TestRepo;
+use test_utils::hermetic_git::HermeticGit;
 
 /// What `here` runs in `checkout`, with a wait of `max_wait` and the command `command`
 fn here_of<'a>(checkout: &'a Path, command: &'a [String], max_wait: Duration) -> Here<'a> {
@@ -18,13 +19,16 @@ fn here_of<'a>(checkout: &'a Path, command: &'a [String], max_wait: Duration) ->
   }
 }
 
-/// A checkout with a commit, and the home of an agent of its own
-fn checkout_and_home() -> (TestRepo, tempfile::TempDir, Home) {
+/// A checkout with a commit, and the home of an agent of its own. `here` runs in the test process, whose git reads the
+/// global config of the machine: hermetic, so `branchdeck.hostRamDisk` of a host (the Studio's `4G`) attaches no RAM disk
+/// in the home of the test, which nothing detaches once the home goes
+fn checkout_and_home() -> (HermeticGit, TestRepo, tempfile::TempDir, Home) {
+  let hermetic = HermeticGit::new();
   let repo = TestRepo::new();
   repo.create_commit("Add a", "a.txt", "a\n");
   let dir = tempfile::tempdir().unwrap();
   let home = Home::new(dir.path().to_path_buf());
-  (repo, dir, home)
+  (hermetic, repo, dir, home)
 }
 
 fn words(words: &[&str]) -> Vec<String> {
@@ -35,7 +39,7 @@ fn words(words: &[&str]) -> Vec<String> {
 /// and leaves the turn as it found it
 #[test]
 fn a_command_here_takes_the_turn_runs_in_its_checkout_and_gives_the_turn_back() {
-  let (repo, _dir, home) = checkout_and_home();
+  let (_hermetic, repo, _dir, home) = checkout_and_home();
   let command = words(&["sh", "-c", "pwd -P > ran.txt; exit 3"]);
   let mut said = Vec::new();
   let code = run(&home, &here_of(repo.path(), &command, Duration::from_secs(60)), &mut |line| said.push(line.to_owned())).unwrap();
@@ -101,7 +105,7 @@ fn never_ran_and_left_the_queue(checkout: &Path, heavy: &Path) {
 /// `heavy_timeout` and leaves the queue
 #[test]
 fn a_command_here_waits_for_a_holder_of_the_whole_host_until_its_time_is_up() {
-  let (repo, _dir, home) = checkout_and_home();
+  let (_hermetic, repo, _dir, home) = checkout_and_home();
   let heavy = hold_the_whole_host(&home);
   let command = words(&["sh", "-c", "touch ran.txt"]);
   let refusal = run(&home, &here_of(repo.path(), &command, Duration::ZERO), &mut |_| {}).unwrap_err();
@@ -112,7 +116,7 @@ fn a_command_here_waits_for_a_holder_of_the_whole_host_until_its_time_is_up() {
 /// A stop signal while the command waits for the turn (a Ctrl+C) leaves the queue and exits 130; the command never runs
 #[test]
 fn a_stop_signal_in_the_wait_leaves_the_queue_and_exits_130() {
-  let (repo, _dir, home) = checkout_and_home();
+  let (_hermetic, repo, _dir, home) = checkout_and_home();
   let heavy = hold_the_whole_host(&home);
   let pid = std::process::id().to_string();
   let interrupt = std::thread::spawn(move || {
@@ -130,7 +134,7 @@ fn a_stop_signal_in_the_wait_leaves_the_queue_and_exits_130() {
 /// `branchdeck.hostJobs`; the processes it leaves in its group end before `here` answers
 #[test]
 fn a_command_here_runs_in_the_working_directory_in_a_group_of_its_own_with_the_jobs_of_the_host() {
-  let (repo, _dir, home) = checkout_and_home();
+  let (_hermetic, repo, _dir, home) = checkout_and_home();
   test_utils::git_test_utils::append_config(repo.path(), &[("branchdeck.hostJobs", "3")]);
   let sub = repo.path().join("sub");
   std::fs::create_dir_all(&sub).unwrap();
