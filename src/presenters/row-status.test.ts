@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vite-plus/test"
 import type { PatronusRobot, RegenerateFile, RowFact, RowStatus } from "@/lib/bindings"
 import type { RowContext } from "@/presenters/row-status"
-import { presentPreviewStatus, presentRowCell, presentRowMark } from "@/presenters/row-status"
+import { presentLandsWith, presentPreviewStatus, presentRowCell, presentRowMark } from "@/presenters/row-status"
 import type { Branch } from "@/stores/branch-sync"
 import { CREATE, PUSH, forcePush, testBranch, testRemoteStatus } from "@/stores/test-branch"
 
@@ -70,6 +70,36 @@ describe("the Status cell of a branch row", () => {
     const syncing = { ...login, status: "Syncing" as const, processedCount: 1, commitCount: 2 }
     expect(presentRowCell(status, context(syncing, { robot }))).toMatchObject({ kind: "text", texts: { text: "syncing 1/2…" } })
     expect(presentRowMark(status, context(syncing, { robot }))).toBeNull()
+  })
+
+  it("says the Safe Push of another subject that lands the branch in place of its push state, what its commit lacks of it, and a failing check", () => {
+    const restacked = testBranch("genui", "air", { remoteStatus: testRemoteStatus({ commitsRestacked: 1, fastForward: false, action: forcePush({ replaces: true }) }) })
+    const whole: RowFact = { kind: "landsWith", by: { branch: "air", robotId: "w", wholeStack: true }, failing: false, after: 0 }
+    // the push state ("restacked") is no move while that robot holds the push: the cell says the landing
+    expect(presentRowCell(rowStatus(whole), context(restacked))).toEqual({ kind: "landsWith", fact: whole })
+    expect(presentLandsWith(whole as Extract<RowFact, { kind: "landsWith" }>, robot)).toEqual({
+      text: "lands with the whole air stack",
+      after: null,
+      failing: null,
+      label: "Safe Push: lands with the whole air stack",
+      tooltip: "A Safe Push of the whole air stack lands this branch with it",
+    })
+    const behind = { kind: "landsWith", by: { branch: "oauth", robotId: "r", wholeStack: false }, failing: true, after: 2 } as const
+    expect(presentLandsWith(behind, robot)).toEqual({
+      text: "lands with oauth",
+      after: " · 2 commits not in it",
+      failing: " · failing",
+      label: "Safe Push: lands with oauth · 2 commits not in it · failing",
+      tooltip:
+        "A Safe Push of oauth lands this branch with it\n2 commits of the branch came after it started: the next Safe Push lands them\nA required check of it failed: it won't merge",
+    })
+    // beside a conflict, the user's fix first: a mark in the colour of what it misses, the preview the conflict
+    const conflict: RowFact = { kind: "syncFailed", status: "MergeConflict" }
+    const auth = testBranch("auth", null, { status: "MergeConflict", statusText: "merge conflict" })
+    expect(presentRowMark(rowStatus(conflict, [{ ...behind, failing: false }]), context(auth, { robot }))).toEqual({
+      color: "warning",
+      lines: ["A Safe Push of oauth lands this branch with it\n2 commits of the branch came after it started: the next Safe Push lands them"],
+    })
   })
 
   it("says regenerate with each file, why it is generated and the commit its copy lacks", () => {

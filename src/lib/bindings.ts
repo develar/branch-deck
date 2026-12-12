@@ -9768,6 +9768,13 @@ export type RouteGate =
 export type RowFact = 
 /**  Its robot: `running`, or finished on the branch as it is (`failed`: failed, also for the approvals) */
 { kind: "robot"; running: boolean; failed: boolean } | 
+/**
+ *  A running Safe Push of another branch built on it, or of its whole stack (`by`), lands it with it: work in flight,
+ *  whose push the hold of that robot waits for; `failing`, a required check of it failed; `after`, how many commits
+ *  of the branch its commit lacks (added since it started; one changed since it has in an earlier version), unknown
+ *  while its content doesn't tell
+ */
+{ kind: "landsWith"; by: RobotOf; failing: boolean; after?: number | null } | 
 /**  The sync failed (`status`: an error, a conflict, its analysis) */
 { kind: "syncFailed"; status: BranchStatus } | 
 /**  Its parent `by` doesn't build */

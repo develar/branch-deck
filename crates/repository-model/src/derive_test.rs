@@ -2032,15 +2032,7 @@ fn the_view_says_whether_the_robot_that_holds_a_branch_of_a_fix_lands_it_or_fail
   let by = robot_of("auth", "r");
   let held = BranchPatronus {
     robot_id: Some("r".to_string()),
-    landing: BranchLanding {
-      hold: Some(HoldView {
-        kind: HoldKind::Own,
-        by: by.clone(),
-        carried: None,
-        started_by: None,
-      }),
-      ..BranchLanding::default()
-    },
+    landing: landing_held(HoldKind::Own, &by),
     ..BranchPatronus::default()
   };
   let view = PatronusView {
@@ -2051,6 +2043,69 @@ fn the_view_says_whether_the_robot_that_holds_a_branch_of_a_fix_lands_it_or_fail
   assert_eq!(merged_robot_steps_of(&state, &facts)["auth"].fix_hold.as_deref(), Some(&FixHold::Lands { by: by.clone() }));
   facts.apply(at(4), FactResult::Failing(Ok(vec!["r".to_string()])));
   assert_eq!(merged_robot_steps_of(&state, &facts)["auth"].fix_hold.as_deref(), Some(&FixHold::Failing { by }));
+}
+
+/// The landing of a branch whose push the robot `by` holds as `kind`
+fn landing_held(kind: HoldKind, by: &RobotOf) -> BranchLanding {
+  BranchLanding {
+    hold: Some(HoldView {
+      kind,
+      by: by.clone(),
+      carried: None,
+      started_by: None,
+    }),
+    ..BranchLanding::default()
+  }
+}
+
+/// The Status cell of a branch a running Safe Push of a branch built on it lands says so first (`RowFact::LandsWith`,
+/// openspec/specs/branch/branch-row/spec.md, "Status cell"), with how many of its commits the commit of that robot
+/// lacks as its content told (`SpanView.carried`): auth has a commit the Safe Push of login doesn't, unknown while the
+/// content doesn't tell
+#[test]
+fn the_status_cell_of_a_branch_a_safe_push_lands_says_so_with_the_commits_its_robot_lacks() {
+  use domain_types::fixtures::carried;
+  use domain_types::next_step::RowFact;
+  use domain_types::repository_view::SpanView;
+  let branches = vec![on_with("auth", None, &["auth-2", "auth-1"]), on("login", Some("auth"))];
+  let mut state = TableState::with_prefix("user");
+  run_sync(&mut state, vec![grouping(branches.clone(), &[], &[])]);
+  let table = BranchTable {
+    prefix: "user".to_string(),
+    baseline: "origin/master".to_string(),
+    branches,
+    ..BranchTable::default()
+  };
+  let by = robot_of("login", "r");
+  let lands = |carried| {
+    let mut facts = synced_facts(&table);
+    list_robots(&mut facts, 2, vec![running_on("r", "login")]);
+    let auth = BranchPatronus {
+      span: Some(SpanView {
+        by: by.clone(),
+        carried,
+        started_by: None,
+      }),
+      landing: landing_held(HoldKind::Span, &by),
+      ..BranchPatronus::default()
+    };
+    let view = PatronusView {
+      branches: BTreeMap::from([("auth".to_string(), auth)]),
+      ..PatronusView::default()
+    };
+    answer_patronus(&mut facts, 3, view, &table);
+    merged_robot_steps_of(&state, &facts)["auth"].status.main.clone()
+  };
+  let lands_with = |after| {
+    Some(RowFact::LandsWith {
+      by: by.clone(),
+      failing: false,
+      after,
+    })
+  };
+  assert_eq!(lands(Some(carried(&["auth-1"]))), lands_with(Some(1)), "auth-2 is not in it");
+  assert_eq!(lands(Some(carried(&["auth-2", "auth-1"]))), lands_with(Some(0)), "it took auth as it is");
+  assert_eq!(lands(None), lands_with(None), "its content doesn't tell");
 }
 
 /// The whole stack of air: air-child and air-side on air, newest first, the commits of each `<name>-1`, air-child with a

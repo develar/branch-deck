@@ -1100,7 +1100,7 @@
         "lands": ["auth"],
         "confirmations": ["keepsRobotRunning"]
       },
-      "status": ["merge_conflict"]
+      "status": ["merge_conflict", "lands_with"]
     },
     "asymmetry": {
       "kind": "byDesign",
@@ -1108,7 +1108,7 @@
     },
     "bd": {
       "error": "push_refused",
-      "status": []
+      "status": ["lands_with"]
     }
   },
   {

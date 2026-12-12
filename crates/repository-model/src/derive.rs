@@ -2026,6 +2026,7 @@ pub fn next_steps(sources: &StepSources<'_>) -> BTreeMap<String, NextStepView> {
       blocked_by: None,
       lands_with: None,
       lands_failing: false,
+      lands_after: None,
       push_pending: false,
       regenerate: &[],
       regenerate_fix: None,
@@ -2065,10 +2066,14 @@ pub fn next_steps(sources: &StepSources<'_>) -> BTreeMap<String, NextStepView> {
     let step = context.facts(&inputs, unit);
     let (facts, hold, remote) = (inputs.facts, inputs.hold, inputs.remote);
     // a canceling Safe Push lands nothing
-    let lands_with = facts
+    let lands_span = facts
       .and_then(|facts| facts.span.as_ref())
-      .filter(|span| sources.robot(Some(&span.by.robot_id)).is_some_and(holds_pushes))
-      .map(|span| &span.by);
+      .filter(|span| sources.robot(Some(&span.by.robot_id)).is_some_and(holds_pushes));
+    let lands_with = lands_span.map(|span| &span.by);
+    // the commits of the branch its commit lacks, as its content told
+    let lands_after = lands_span
+      .and_then(|span| span.carried.as_ref())
+      .map(|carried| u32::try_from(step.commit_count.saturating_sub(carried.commits.len())).unwrap_or(u32::MAX));
     // the generated files the words merged that its copy holds, and how what lands from its root gets the commit the copy
     // lacks
     let regenerate = sources.table.regenerate.get(name.as_str()).map_or(&[][..], Vec::as_slice);
@@ -2079,6 +2084,7 @@ pub fn next_steps(sources: &StepSources<'_>) -> BTreeMap<String, NextStepView> {
       blocked_by: row.blocked_by.as_deref(),
       lands_with,
       lands_failing: lands_with.is_some_and(|by| sources.robots.failing.contains(&by.robot_id)),
+      lands_after,
       push_pending: remote.is_some_and(|remote| !remote.up_to_date),
       regenerate,
       regenerate_fix: regenerate_fix.as_ref(),

@@ -7196,8 +7196,9 @@ own, for the groups the user named; its menu offers Safe Push When Approved and 
   than a spinner), `text-primary` (`text-destructive` while failing, `robotRingColor`), in the Status cell, in the chip
   and around its node in the stack graph; nothing pulses. The progress line is `h-0.5`, `bg-primary` on a
   `bg-primary/15` track, as wide as the first column, under the time in the padding of the cell, so the row keeps its
-  height; indeterminate, a third of it runs across (`animate-carousel`). "lands with oauth" is `text-xs
-  text-muted-foreground`.
+  height; indeterminate, a third of it runs across (`animate-carousel`). "lands with oauth" is `text-sm
+  text-muted-foreground` in the `state` track, " · 2 commits not in it" after it `text-warning`, " · failing"
+  `text-destructive`.
 - The notice of a changed branch is `text-xs text-warning` after the warning triangle; the line of a rebuilt one is
   `text-xs text-muted-foreground`, without an icon (`ReviewCommitNotice`, shared with the pull request details).
 - `info` is the merged colour, as for pull requests; push states never use it.

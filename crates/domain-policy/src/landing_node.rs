@@ -45,6 +45,9 @@ pub struct NodeFacts<'a> {
   pub lands_with: Option<&'a RobotOf>,
   /// That Safe Push will fail: a required check failed
   pub lands_failing: bool,
+  /// How many commits of the branch the commit of that Safe Push lacks (`SpanView.carried`); `None` while its content
+  /// doesn't tell
+  pub lands_after: Option<u32>,
   /// The remote lacks work of it: the step a repository without Patronus and GitHub shows. The page lays a push of it
   /// that runs over the node: it shows the pushed branch from the click on (`presentLandingNode`)
   pub push_pending: bool,

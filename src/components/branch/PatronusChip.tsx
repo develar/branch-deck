@@ -82,6 +82,8 @@ export interface RobotStatusChipProps {
   stackPath?: boolean
   /** The robot of the whole stack of this root (`PatronusRobotDetailsProps.stackRoot`) */
   stackRoot?: string
+  /** What the robot does to the row it shows on (`PatronusRobotDetailsProps.lands`) */
+  lands?: string
   /** The icon, the text and the dots */
   children: ReactNode
 }
@@ -90,7 +92,7 @@ export interface RobotStatusChipProps {
  * The `StatusChip` of a robot: hover opens its details (its actions, `getGatedRobotActions`), asked for while open; a
  * click opens the robot in Patronus. `patronus-chip` with its kind, colour and the outdated mark for the E2E tests.
  */
-export function RobotStatusChip({ branchName, robot, chip, label, className, stackPath = false, stackRoot, children }: RobotStatusChipProps) {
+export function RobotStatusChip({ branchName, robot, chip, label, className, stackPath = false, stackRoot, lands, children }: RobotStatusChipProps) {
   const [open, setOpen] = useState(false)
   return (
     <StatusChip
@@ -103,7 +105,16 @@ export function RobotStatusChip({ branchName, robot, chip, label, className, sta
         "data-outdated": chip.outdated || undefined,
         "data-stack-path": stackPath ? "landing" : undefined,
       }}
-      details={<PatronusRobotDetails key={robot.id} branchName={branchName} robot={robot} loadDetails={open} {...(stackRoot !== undefined && { stackRoot })} />}
+      details={
+        <PatronusRobotDetails
+          key={robot.id}
+          branchName={branchName}
+          robot={robot}
+          loadDetails={open}
+          {...(stackRoot !== undefined && { stackRoot })}
+          {...(lands !== undefined && { lands })}
+        />
+      }
       detailsTestId="patronus-popover"
       onActivate={() => openRobot(robot)}
       onOpenChange={setOpen}
@@ -125,16 +136,22 @@ export interface PatronusRobotDetailsProps {
    * branch's, and no Safe Push of a branch takes its place
    */
   stackRoot?: string
+  /**
+   * What the robot does to the branch of the row it shows on, when it is another's: "A Safe Push of oauth lands this
+   * branch with it", what its commit lacks of the branch, a failed check, a line each, below its name
+   */
+  lands?: string
 }
 
 /**
- * The mode and the state with "Open in Patronus" as an icon, the name, the target, the commit and the times, a notice
+ * The mode and the state with "Open in Patronus" as an icon, the name, what it does to the branch of the row it shows
+ * on when it is another's (`lands`), the target, the commit and the times, a notice
  * when the branch changed since the robot took its commit (a quiet line when it was only rebuilt on a newer baseline),
  * why a failed robot failed (its problems, the session read them ahead), then the actions of the robot as the branch
  * menu names them (`RobotActionRows`), then what its details tell once they come: the profile, the progress, the checks
  * and the problems not known as it opened. The chip popover and the branch preview show it, one per robot (`key`).
  */
-export function PatronusRobotDetails({ branchName, robot, loadDetails, stackRoot }: PatronusRobotDetailsProps) {
+export function PatronusRobotDetails({ branchName, robot, loadDetails, stackRoot, lands }: PatronusRobotDetailsProps) {
   const needsReview = useRobotNeedsReview(robot.id)
   const failing = useRobotFailing(robot.id)
   // a restart or a cancel that runs shows in its button
@@ -187,6 +204,11 @@ export function PatronusRobotDetails({ branchName, robot, loadDetails, stackRoot
         <p className="leading-snug font-medium break-words" data-testid="patronus-name">
           {robot.name}
         </p>
+        {lands !== undefined && (
+          <p className="text-xs leading-snug break-words whitespace-pre-line text-muted-foreground" data-testid="patronus-lands">
+            {lands}
+          </p>
+        )}
       </div>
 
       <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-xs">

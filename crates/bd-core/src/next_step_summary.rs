@@ -124,6 +124,7 @@ const fn row_fact_name(fact: &RowFact) -> &'static str {
     RowFact::Robot { running: true, .. } => "robot_running",
     RowFact::Robot { failed: true, .. } => "robot_failed",
     RowFact::Robot { .. } => "robot_finished",
+    RowFact::LandsWith { .. } => "lands_with",
     RowFact::Landed => "landed",
     RowFact::SyncFailed {
       status: BranchStatus::MergeConflict,

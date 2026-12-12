@@ -48,7 +48,7 @@ import {
   stackBranchOf,
   virtualBranch,
 } from "../helpers/push-helpers"
-import { EARLIER_COMMIT, landingRow, openBranchPreview, openLandingOverview } from "../helpers/review-status-helpers"
+import { EARLIER_COMMIT, hoverStatusChip, landingRow, openBranchPreview, openLandingOverview } from "../helpers/review-status-helpers"
 import { pressAndExpectReviewOpened } from "../helpers/review-window-helpers"
 import {
   closeRefusal,
@@ -453,12 +453,13 @@ test.describe("Stacked branches", () => {
       await expect(node.getByTestId("lane-node-robot")).toBeVisible()
       await page.mouse.move(0, 0)
 
-      // auth: its conflict is the user's fix, the Safe Push that lands it beside
+      // auth: its conflict is the user's fix, the Safe Push that lands it beside as the mark
       const authRow = findBranchRow(page, "auth")
       await expect(authRow.getByTestId("branch-status")).toHaveText("merge conflict")
       await expect(authRow.getByTestId("lane-node")).toHaveAttribute("data-kind", "needsFix")
-      await expect(authRow.getByTestId("landing-span")).toHaveText("lands with login")
-      await expect(authRow.getByTestId("row-status-mark")).toHaveCount(0)
+      await authRow.getByTestId("row-status-mark").hover()
+      await expect(openTooltip(page).filter({ hasText: "lands this branch" })).toHaveText("A Safe Push of login lands this branch with it")
+      await page.mouse.move(0, 0)
     },
   )
 
@@ -1790,13 +1791,18 @@ test.describe("Stacked branches", () => {
       await syncAndWaitForBranches()
       await expect(findBranchRow(page, "oauth").getByTestId("patronus-chip")).toHaveAttribute("data-kind", "running")
 
-      // oauth is built on login, built on auth: its Safe Push pushes their commits too
+      // oauth is built on login, built on auth: its Safe Push pushes their commits too, which their Status cell says in
+      // place of their push state; its hover is that robot, what it does to the branch below its name
       await expect(findBranchRow(page, "auth").getByTestId("landing-span")).toHaveText("lands with oauth")
       const label = findBranchRow(page, "login").getByTestId("landing-span")
       await expect(label).toHaveText("lands with oauth")
-      await label.hover()
-      await expect(openTooltip(page).filter({ hasText: "lands this branch" })).toHaveText("A Safe Push of oauth lands this branch with it")
+      await expect(findBranchRow(page, "login").getByTestId("branch-status")).toHaveCount(0)
+      const popover = await hoverStatusChip(page, findBranchRow(page, "login").getByTestId("patronus-chip"), "patronus-popover")
+      await expect(popover.getByTestId("patronus-name")).toHaveText("Safe Push of oauth")
+      await expect(popover.getByTestId("patronus-lands")).toHaveText("A Safe Push of oauth lands this branch with it")
+      await expect(popover.getByRole("button", { name: "Cancel Safe Push", exact: true })).toBeVisible()
       await page.mouse.move(0, 0)
+      await expectClosed(popover)
       await expect(findBranchRow(page, "session").getByTestId("landing-span")).toHaveCount(0)
       await expect(findBranchRow(page, "docs").getByTestId("landing-span")).toHaveCount(0)
       // in the graph: the ring of the robot around the node of oauth, the lines from auth down to it in its colour,

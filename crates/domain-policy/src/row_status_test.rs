@@ -158,6 +158,7 @@ impl Row {
       blocked_by: (self.status == BranchStatus::Blocked).then_some("core"),
       lands_with: (self.lands_with != LandsWith::None).then_some(&oauth),
       lands_failing: self.lands_with == LandsWith::Failing,
+      lands_after: None,
       push_pending: false,
       regenerate: &files,
       regenerate_fix: self.regenerate.then_some(&fix),
@@ -198,6 +199,15 @@ fn says(status: &RowStatus, fact: &RowFact) -> bool {
 
 const RUNNING: RowFact = RowFact::Robot { running: true, failed: false };
 
+/// The running Safe Push of oauth, built on the branch, lands it
+fn lands_with_oauth(failing: bool) -> RowFact {
+  RowFact::LandsWith {
+    by: robot_of("oauth", "r9"),
+    failing,
+    after: None,
+  }
+}
+
 /// Over every combination of the facts of a row: no exceptional fact drops from the row (a running robot, a failed
 /// sync, a block, what landed it, parked, a failed robot); the node and the cell tell one story (the ring with the
 /// running robot first in the cell, a node that needs a fix with the failed sync in the cell, a block only while no
@@ -221,6 +231,12 @@ fn no_fact_of_a_row_drops_and_the_node_and_the_cell_tell_one_story() {
     }
     if row.parked {
       assert!(says(&status, &RowFact::Parked), "parked shows: {context}");
+    }
+    if row.lands_with != LandsWith::None {
+      assert!(
+        says(&status, &lands_with_oauth(row.lands_with == LandsWith::Failing)),
+        "the Safe Push that lands it shows: {context}"
+      );
     }
     if row.robot == Robot::Failed && !row.conflict() {
       assert!(says(&status, &RowFact::Robot { running: false, failed: true }), "the failed robot shows: {context}");
@@ -291,7 +307,7 @@ fn a_safe_push_of_a_blocked_branch_is_landing_and_its_block_stays_beside_the_rob
       main: Some(RowFact::SyncFailed {
         status: BranchStatus::MergeConflict
       }),
-      also: Vec::new(),
+      also: vec![lands_with_oauth(false)],
     }
   );
   let member = Row {
@@ -388,6 +404,7 @@ fn a_robot_of_an_earlier_state_of_the_branch_gives_way_to_its_push_state_unless_
       blocked_by: None,
       lands_with: None,
       lands_failing: false,
+      lands_after: None,
       push_pending: true,
       regenerate: &[],
       regenerate_fix: None,
@@ -448,6 +465,7 @@ fn a_finished_robot_of_an_earlier_state_gives_way_where_no_start_is_offered() {
       blocked_by: None,
       lands_with: None,
       lands_failing: false,
+      lands_after: None,
       push_pending: false,
       regenerate: &[],
       regenerate_fix: None,
@@ -487,6 +505,7 @@ fn with_cell_facts<T>(fixture: &Fixture, read: impl FnOnce(&NodeFacts<'_>) -> T)
     blocked_by: None,
     lands_with: None,
     lands_failing: false,
+    lands_after: None,
     push_pending: false,
     regenerate: &[],
     regenerate_fix: None,
@@ -625,6 +644,7 @@ fn node_of(fixture: &Fixture) -> LandingNode {
     blocked_by: None,
     lands_with: None,
     lands_failing: false,
+    lands_after: None,
     push_pending: false,
     regenerate: &[],
     regenerate_fix: None,
@@ -705,6 +725,7 @@ fn a_shown_review_is_marked_beside_the_landing_never_in_its_place() {
     blocked_by: Some("core"),
     lands_with: None,
     lands_failing: false,
+    lands_after: None,
     push_pending: false,
     regenerate: &[],
     regenerate_fix: None,

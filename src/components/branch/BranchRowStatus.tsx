@@ -1,3 +1,4 @@
+import type { ReactNode } from "react"
 import { cn } from "cn"
 import { CirclePauseIcon } from "lucide-react"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
@@ -5,12 +6,13 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { BranchStatusBadge } from "@/components/branch/BranchStatusBadge"
 import { RobotStatusChip } from "@/components/branch/PatronusChip"
 import { RobotProgressBar, RobotRing } from "@/components/branch/RobotProgress"
+import { StackRunningRobot } from "@/components/branch/RunningRobotChip"
 import { StatusChipDot } from "@/components/branch/StatusChip"
 import { StepWaitStatus } from "@/components/branch/StepWaitStatus"
 import { LinkedText } from "@/components/commit/LinkedText"
 import { useLandedIn } from "@/hooks/useLandedIn"
 import { useRobotTiming } from "@/hooks/useRobotTiming"
-import { useRowRobotChip } from "@/hooks/useRowRobot"
+import { useRobotChip, useRowRobotChip } from "@/hooks/useRowRobot"
 import { rowStatusOf, useRowStepWait } from "@/hooks/useStackNextStep"
 import type { PatronusRobot } from "@/lib/bindings"
 import type { ParkedState } from "@/lib/parked"
@@ -22,11 +24,11 @@ import { sameJson } from "@/lib/record"
 import { countRender } from "@/lib/render-counts"
 import { formatRobotProgress, formatSpokenRobotProgress } from "@/lib/robot-eta"
 import { useRowPart } from "@/model/store"
-import type { RowMark } from "@/presenters/row-status"
-import { presentRowCell, presentRowMark } from "@/presenters/row-status"
+import type { LandsWithFact, RowMark } from "@/presenters/row-status"
+import { presentLandsWith, presentRowCell, presentRowMark } from "@/presenters/row-status"
 import type { Branch } from "@/stores/branch-sync"
-import { useBranch, useParkedState } from "@/stores/branch-sync"
-import { useBranchRobot } from "@/stores/patronus"
+import { useBranch, useParkedState, useStackBranch } from "@/stores/branch-sync"
+import { useBranchRobot, useLandingSpan } from "@/stores/patronus"
 
 /**
  * The robot reads as the status text it replaces: `text-sm`, its icon where the status dot is; the hover underline and
@@ -38,6 +40,9 @@ const ROW_ROBOT = "h-6 min-w-0 gap-2 px-0 text-sm"
 /**
  * The first column of the Status cell of a branch row, what happens to the branch, as Rust decides it (`RowStatus`,
  * `presentRowCell`): its robot while one runs (its ring, its time, the progress line under it; "Failing" in
+ * `destructive` for one that will fail), the running Safe Push of a branch built on it or of its whole stack that lands
+ * it ("lands with oauth · 2 commits not in it", that robot on hover; the root of a small stack shows the robot of its
+ * whole stack whole, as the header of an island does); its robot
  * `destructive` for one that will fail) or finished on the branch as it is ("Failed", "Needs review", "Merged", "Dry run
  * passed", "Canceled"), what landed it, a failed sync, parked, a block by its parent, the state its next step waits in
  * ("Awaiting review", "Changes requested", "Draft": no action, so the slot of the Actions shows none), else the push
@@ -47,9 +52,9 @@ const ROW_ROBOT = "h-6 min-w-0 gap-2 px-0 text-sm"
  * A leaf of its row: it reads the branch by its name, the status of its sync included, which the row leaves out
  * (`Branch.row`), so a sync that changes only the status of a branch renders this alone.
  */
-export function BranchRowStatus({ name }: { name: string }) {
+export function BranchRowStatus({ name, wholeStackInHeader = false }: { name: string; wholeStackInHeader?: boolean }) {
   const branch = useBranch(name)
-  return branch === undefined ? null : <RowStatusCell branch={branch} />
+  return branch === undefined ? null : <RowStatusCell branch={branch} wholeStackInHeader={wholeStackInHeader} />
 }
 
 /**
@@ -58,7 +63,7 @@ export function BranchRowStatus({ name }: { name: string }) {
  * says the same, so the patches of every next step after a sync (the landing needs) render none of the cells
  * (`status:<name>` of the render counter)
  */
-function RowStatusCell({ branch }: { branch: Branch }) {
+function RowStatusCell({ branch, wholeStackInHeader }: { branch: Branch; wholeStackInHeader: boolean }) {
   countRender(`status:${branch.name}`)
   const landedIn = useLandedIn(branch.name)
   const robot = useBranchRobot(branch.name)
@@ -71,6 +76,8 @@ function RowStatusCell({ branch }: { branch: Branch }) {
   const first =
     cell.kind === "robot" && robot !== undefined ? (
       <RobotRowStatus branch={branch} robot={robot} running={cell.running} />
+    ) : cell.kind === "landsWith" ? (
+      <LandsWithStatus branch={branch} fact={cell.fact} wholeStackInHeader={wholeStackInHeader} />
     ) : cell.kind === "parked" && parked !== null ? (
       <ParkedStatus state={parked} />
     ) : cell.kind === "wait" ? (
@@ -99,6 +106,77 @@ function RobotRowStatus({ branch, robot, running }: { branch: Branch; robot: Pat
       <FinishedRobotIcon chip={chip} />
       <span className="truncate">{chip.label}</span>
       {chip.outdated && <StatusChipDot color="warning" testId="patronus-outdated-dot" />}
+    </RobotStatusChip>
+  )
+}
+
+/**
+ * A running Safe Push of a branch built on it, or of its whole stack, lands the branch: "lands with oauth", muted, what
+ * its commit lacks of the branch in `warning` (" · 2 commits not in it"), a failed check in `destructive`; the chip of
+ * that robot, its details with its actions on hover, a click opens it in Patronus. The root of a small stack hosts its
+ * whole stack (no island header shows it, `wholeStackInHeader`): the robot of the whole stack whole, its ring and its
+ * time. The robot's hooks
+ * only for a row a Safe Push lands, a few of the rows.
+ */
+function LandsWithStatus({ branch, fact, wholeStackInHeader }: { branch: Branch; fact: LandsWithFact; wholeStackInHeader: boolean }) {
+  const span = useLandingSpan(branch.name)
+  const hosts = useRowPart(branch.name, "landing", step => step?.hosted != null)
+  const robot = span?.robot
+  if (robot !== undefined && hosts && !wholeStackInHeader && fact.by.wholeStack) {
+    return <StackRunningRobot root={fact.by.branch} robot={robot} />
+  }
+  const words = presentLandsWith(fact, robot)
+  const text = (
+    <>
+      <span className="truncate" data-testid="landing-span">
+        {words.text}
+      </span>
+      {words.after !== null && (
+        <span className="shrink-0 text-warning" data-testid="landing-span-after">
+          {words.after}
+        </span>
+      )}
+      {words.failing !== null && (
+        <span className="shrink-0 text-destructive" data-testid="landing-span-failing">
+          {words.failing}
+        </span>
+      )}
+    </>
+  )
+  if (robot === undefined) {
+    return (
+      <span className="flex h-6 min-w-0 items-center text-sm text-muted-foreground" aria-label={words.label}>
+        {text}
+      </span>
+    )
+  }
+  return (
+    <LandingRobotChip fact={fact} robot={robot} label={words.label} lands={words.tooltip}>
+      {text}
+    </LandingRobotChip>
+  )
+}
+
+/** The chip of the robot of another subject that lands the branch, its state of the subject it runs on (a branch, a stack branch) */
+function LandingRobotChip({ fact, robot, label, lands, children }: { fact: LandsWithFact; robot: PatronusRobot; label: string; lands: string; children: ReactNode }) {
+  const stack = useStackBranch(fact.by.wholeStack ? fact.by.branch : "")
+  const owner = useBranch(fact.by.wholeStack ? "" : fact.by.branch)
+  const chip = useRobotChip(
+    robot,
+    fact.by.wholeStack ? (stack?.tip ?? undefined) : owner?.commits[0]?.hash,
+    (fact.by.wholeStack ? stack?.remoteStatus : owner?.remoteStatus) ?? null,
+  )
+  return (
+    <RobotStatusChip
+      branchName={fact.by.branch}
+      robot={robot}
+      chip={chip}
+      label={label}
+      className={cn(ROW_ROBOT, "gap-0 text-muted-foreground")}
+      lands={lands}
+      {...(fact.by.wholeStack && { stackRoot: fact.by.branch })}
+    >
+      {children}
     </RobotStatusChip>
   )
 }

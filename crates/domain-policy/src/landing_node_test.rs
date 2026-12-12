@@ -26,6 +26,7 @@ fn with_node_facts<T>(fixture: &Fixture, status: BranchStatus, lands_with: Optio
     blocked_by: (status == BranchStatus::Blocked).then_some("core"),
     lands_with,
     lands_failing: false,
+    lands_after: None,
     push_pending: false,
     regenerate: &[],
     regenerate_fix: None,

@@ -290,7 +290,7 @@ export const BranchRow = memo(function BranchRow({
         <td className="hidden w-px px-4 py-(--bd-cell-y) whitespace-nowrap sm:table-cell">
           <div className={cn("flex items-center", TRACK_GROUP_CLASS.status)}>
             <ColumnTrack track="state">
-              <BranchRowStatus name={name} />
+              <BranchRowStatus name={name} wholeStackInHeader={stackPushInHeader} />
             </ColumnTrack>
             <ColumnTrack track="pr">
               <PullRequestChip branchName={name} />

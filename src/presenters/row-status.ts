@@ -4,10 +4,11 @@
 // they the robot. It decides nothing: a sync running lays over the cell as it passes, and a cell without a fact says
 // the push state of the branch or what its sync did.
 import type { PatronusRobot, RowFact, RowStatus, ShownState } from "@/lib/bindings"
+import { formatCommitCount } from "@/lib/commit"
 import { landedBranchDescription } from "@/lib/landed"
 import type { ParkedState } from "@/lib/parked"
 import { formatParkedLabel } from "@/lib/parked"
-import { formatPushMode } from "@/lib/patronus"
+import { formatLandingSubject, formatPushMode } from "@/lib/patronus"
 import { getPushColor } from "@/lib/push-summary"
 import { buildRemoteStatusTexts } from "@/lib/remote-status"
 import type { StatusTexts } from "@/lib/remote-status"
@@ -18,14 +19,52 @@ import type { StepWait } from "@/presenters/next-step"
 import type { Branch } from "@/stores/branch-sync"
 
 /**
- * What the first column of the cell shows: the robot of the row, its parked state, the state its next step waits in
- * (worded by the step, `BranchNextStep.wait`), or a status text
+ * What the first column of the cell shows: the robot of the row, the running Safe Push of another subject that lands it
+ * (`presentLandsWith`), its parked state, the state its next step waits in (worded by the step, `BranchNextStep.wait`),
+ * or a status text
  */
 export type RowCell =
   | { readonly kind: "robot"; readonly running: boolean }
+  | { readonly kind: "landsWith"; readonly fact: LandsWithFact }
   | { readonly kind: "parked" }
   | { readonly kind: "wait" }
   | { readonly kind: "text"; readonly texts: StatusTexts }
+
+/**
+ * "lands with oauth · 2 commits not in it": a running Safe Push of a branch built on the branch, or of its whole stack,
+ * lands it (`RowFact.landsWith`); what its commit lacks of the branch (`after`) and a failing check after it, each in its
+ * colour; `label` reads it aloud with the mode of the robot, `tooltip` says what it means
+ */
+export interface LandsWithWords {
+  /** "lands with oauth", "lands with the whole air stack" */
+  readonly text: string
+  /** " · 2 commits not in it", in `warning`; null when its commit has all of the branch or the content doesn't tell */
+  readonly after: string | null
+  /** " · failing", in `error`: a required check of it failed */
+  readonly failing: string | null
+  readonly label: string
+  readonly tooltip: string
+}
+
+/** A running Safe Push of another subject lands the branch */
+export type LandsWithFact = Extract<RowFact, { kind: "landsWith" }>
+
+/** The words of a running Safe Push of another subject that lands the branch (`RowFact.landsWith`) */
+export function presentLandsWith(fact: LandsWithFact, robot: PatronusRobot | undefined): LandsWithWords {
+  const subject = formatLandingSubject({ branch: fact.by.branch, wholeStack: fact.by.wholeStack })
+  const mode = robot === undefined ? "Safe Push" : formatPushMode(robot.pushMode)
+  const text = `lands with ${subject}`
+  const after = fact.after == null || fact.after === 0 ? null : ` · ${formatCommitCount(fact.after)} not in it`
+  const failing = fact.failing ? " · failing" : null
+  const lines = [`A ${mode} of ${subject} lands this branch with it`]
+  if (after !== null) {
+    lines.push(`${formatCommitCount(fact.after ?? 0)} of the branch came after it started: the next Safe Push lands ${fact.after === 1 ? "it" : "them"}`)
+  }
+  if (failing !== null) {
+    lines.push("A required check of it failed: it won't merge")
+  }
+  return { text, after, failing, label: `${mode}: ${text}${after ?? ""}${failing ?? ""}`, tooltip: lines.join("\n") }
+}
 
 /** The mark beside the first column: the colour of its strongest fact, and a line of each fact on its hover */
 export interface RowMark {
@@ -43,6 +82,8 @@ export interface RowContext {
   readonly robot: PatronusRobot | undefined
   readonly parked: ParkedState | null
   readonly wait: StepWait | null
+  /** The running robot of another subject that lands the branch (`useLandingSpan`), which `RowFact.landsWith` names */
+  readonly landing?: PatronusRobot
   /**
    * The baseline on the remote ("master" of "origin/master"), which the words of a remote on an older baseline name
    * (`RemoteStatus.olderBase`); "baseline" without it
@@ -59,6 +100,9 @@ export function presentRowCell(status: RowStatus | undefined, context: RowContex
   const main = status?.main ?? null
   if (main?.kind === "robot" && context.robot !== undefined) {
     return { kind: "robot", running: main.running }
+  }
+  if (main?.kind === "landsWith") {
+    return { kind: "landsWith", fact: main }
   }
   if (main?.kind === "parked" && context.parked !== null) {
     return { kind: "parked" }
@@ -122,8 +166,17 @@ function pushTexts(branch: Branch, target?: string): StatusTexts {
 }
 
 /** The words of a fact of the cell */
-function factTexts(fact: RowFact, { branch, landedIn, robot, parked, wait }: RowContext): StatusTexts {
+function factTexts(fact: RowFact, { branch, landedIn, robot, parked, wait, landing }: RowContext): StatusTexts {
   switch (fact.kind) {
+    // work in flight of another subject: its push waits for that robot
+    case "landsWith": {
+      const words = presentLandsWith(fact, landing)
+      return {
+        text: `${words.text}${words.after ?? ""}${words.failing ?? ""}`,
+        tooltip: words.tooltip,
+        color: fact.failing ? "error" : fact.after != null && fact.after > 0 ? "warning" : "primary",
+      }
+    }
     // the step it waits in: "Awaiting review", "Changes requested" in red; without its words yet, the push state
     case "wait":
       return wait === null ? pushTexts(branch) : { text: wait.label, tooltip: wait.description, color: wait.tone === "destructive" ? "error" : "neutral" }
@@ -211,6 +264,8 @@ function markColor(fact: RowFact): RowMark["color"] {
       return "error"
     case "robot":
       return fact.failed ? "error" : "success"
+    case "landsWith":
+      return fact.failing ? "error" : fact.after != null && fact.after > 0 ? "warning" : "success"
     case "blocked":
     case "parked":
     case "regenerate":

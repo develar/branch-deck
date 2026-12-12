@@ -957,9 +957,13 @@ test.describe("Whole stack", () => {
     const repo = await setupRepo("stacked_branches", { patronus: availableRobots(wholeStackRobot("auth", "whole")) })
     await syncAndWaitForBranches()
 
-    // every branch of the stack says what lands it; the branch outside it doesn't
-    for (const name of ["auth", "login", "oauth", "session"]) {
+    // the root hosts the whole stack, with no island to show it: its row shows the robot whole, its ring and its time;
+    // every other branch of the stack says what lands it in place of its push state; the branch outside it doesn't
+    await expect(findBranchRow(page, "auth").getByTestId("patronus-chip")).toHaveAccessibleName(/^Safe Push: Running, /)
+    await expect(findBranchRow(page, "auth").getByTestId("robot-time")).toBeVisible()
+    for (const name of ["login", "oauth", "session"]) {
       await expect(findBranchRow(page, name).getByTestId("landing-span")).toHaveText("lands with the whole auth stack")
+      await expect(findBranchRow(page, name).getByTestId("branch-status")).toHaveCount(0)
     }
     await expect(findBranchRow(page, "docs")).toBeVisible()
     await expect(findBranchRow(page, "docs").getByTestId("landing-span")).toHaveCount(0)
@@ -1015,6 +1019,27 @@ test.describe("Whole stack", () => {
     expect((await repo.getPatronusLog()).cancels).toEqual(["whole"])
     await expect(robotChip).toHaveText("Canceling")
     await expect(air.getByTestId("stack-island-landing")).toHaveText("Safe Push of the whole stack is canceling")
+  })
+
+  test("should say on the rows of an island that the whole stack lands them in place of their push state, its robot in their hover, and cancel it from there", async ({
+    page,
+    setupRepo,
+    syncAndWaitForBranches,
+  }) => {
+    const repo = await setupRepo("stack_island", { patronus: availableRobots(wholeStackRobot("air", "whole")) })
+    await syncAndWaitForBranches()
+    for (const name of ["air", "bazel", "deploy"]) {
+      await expect(findBranchRow(page, name).getByTestId("landing-span")).toHaveText("lands with the whole air stack")
+      await expect(findBranchRow(page, name).getByTestId("branch-status")).toHaveCount(0)
+    }
+    const popover = await hoverStatusChip(page, findBranchRow(page, "bazel").getByTestId("patronus-chip"), "patronus-popover")
+    await expect(popover.getByTestId("patronus-name")).toHaveText("Safe Push of the whole air stack")
+    await expect(popover.getByTestId("patronus-lands")).toHaveText("A Safe Push of the whole air stack lands this branch with it")
+    await runAndWaitForAnswer(page, "execute", () => popover.getByRole("button", { name: "Cancel Safe Push", exact: true }).click())
+    expect((await repo.getPatronusLog()).cancels).toEqual(["whole"])
+    // a canceling Safe Push lands nothing: the rows say their push state again
+    await expect(findBranchRow(page, "bazel").getByTestId("landing-span")).toHaveCount(0)
+    await expect(findBranchRow(page, "bazel").getByTestId("branch-status")).toBeVisible()
   })
 
   test("should close the pull requests of every branch of the whole stack once its Safe Push merged", async ({ page, setupRepo, syncAndWaitForBranches }) => {
