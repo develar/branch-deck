@@ -275,6 +275,9 @@ The syntax colours are the IntelliJ editor schemes: the `--syntax-*` tokens of `
   Inline/Unified/Split toggle is in the header of the block whose diffs it switches: the title bar of a window that
   is its diffs (the branch and the commit review), the end of the tabs of the pull request review, where it shows
   only with the changes and leaves the row to the decisions.
+- **Expanded toast stacks (`src/components/ui/toast.tsx`):** When hovered or focused (`data-expanded`), `ToastViewport`
+  switches from unbounded negative-translate stacking to a bottom-anchored `flex-col-reverse` scroll container capped to
+  `max-h-dvh`, so multiple tall action toasts in a short IDE tool window stay reachable and never clip past the top edge.
 - **An option set is the stock `ToggleGroup`** (`src/components/ui/toggle-group.tsx`), as the shadcn rule for 2 to 7
   choices asks: the views of the main window, the layouts of a diff (Inline · Unified · Split, the default first) and the scopes of the
   stack bar of a review (`outline`, `sm`, `spacing={0}`), the chips of a filter of a list (`FilterChips`: the state chips of the branch table, the kinds of
