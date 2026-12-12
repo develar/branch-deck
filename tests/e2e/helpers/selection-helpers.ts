@@ -117,13 +117,14 @@ export function getSelectedCommits(page: Page): Locator {
   return page.locator('[data-row-id][data-selected="true"]')
 }
 
-/** The `drop` and `dragend` events the page got since its first count (a capture listener the first call installs) */
-async function dragEnds(page: Page): Promise<{ drops: number; ends: number }> {
+/** The `dragstart`, `drop` and `dragend` events the page got since its first count (capture listeners the first call installs) */
+async function dragEnds(page: Page): Promise<{ starts: number; drops: number; ends: number }> {
   return page.evaluate(() => {
-    const target = window as unknown as { __e2eDragEnds?: { drops: number; ends: number } }
+    const target = window as unknown as { __e2eDragEnds?: { starts: number; drops: number; ends: number } }
     if (target.__e2eDragEnds === undefined) {
-      const counts = { drops: 0, ends: 0 }
+      const counts = { starts: 0, drops: 0, ends: 0 }
       target.__e2eDragEnds = counts
+      document.addEventListener("dragstart", () => counts.starts++, { capture: true })
       document.addEventListener("drop", () => counts.drops++, { capture: true })
       document.addEventListener("dragend", () => counts.ends++, { capture: true })
     }
@@ -137,32 +138,76 @@ async function dragEnds(page: Page): Promise<{ drops: number; ends: number }> {
  */
 const DROP_ATTEMPTS = 3
 
+/**
+ * How long a gesture waits for the page to answer it (a `dragstart`, the state of a target) before it is made again: an
+ * answer comes in milliseconds, under the load of a full run in hundreds of them
+ */
+const DRAG_ANSWER_MS = 2000
+
+/** Whether `check` holds within `timeout`, polled without failing the test */
+async function within(check: () => Promise<boolean>, timeout: number): Promise<boolean> {
+  return expect
+    .poll(check, { timeout })
+    .toBe(true)
+    .then(
+      () => true,
+      () => false,
+    )
+}
+
 /** The row of the drag `startDrag` started last, which `dropOn` drags again when its drop never reached the page */
 let draggedRow: Locator | null = null
 
-/** Starts a native drag of a commit or branch row and keeps the button pressed; finish it with `dropOn` */
+/**
+ * Starts a native drag of a commit or branch row and keeps the button pressed; finish it with `dropOn`. Under load the
+ * press and the move may start no drag: without a `dragstart` the gesture is made again (docs/contributing/e2e-tests.md,
+ * "A drop that never reached the page")
+ */
 export async function startDrag(page: Page, row: Locator): Promise<void> {
   draggedRow = row
-  await dragEnds(page)
-  await row.scrollIntoViewIfNeeded()
-  await row.hover()
-  await page.mouse.down()
-  const box = (await row.boundingBox())!
-  // the drag starts on the first move
-  await page.mouse.move(box.x + box.width / 2 + 10, box.y + box.height / 2 + 10, { steps: 4 })
+  for (let attempt = 1; ; attempt++) {
+    const before = await dragEnds(page)
+    await row.scrollIntoViewIfNeeded()
+    await row.hover()
+    await page.mouse.down()
+    const box = (await row.boundingBox())!
+    // the drag starts on the first move
+    await page.mouse.move(box.x + box.width / 2 + 10, box.y + box.height / 2 + 10, { steps: 4 })
+    if (attempt === DROP_ATTEMPTS || (await within(async () => (await dragEnds(page)).starts > before.starts, DRAG_ANSWER_MS))) {
+      return
+    }
+    await page.mouse.up()
+    await page.mouse.move(0, 0)
+  }
 }
 
 /**
- * Drops the drag of `startDrag` on `target`, and drags onto it once more when the drop never reached the page
- * (docs/contributing/e2e-tests.md, "A drop that never reached the page")
+ * Drops the drag of `startDrag` on `target`, and drags onto it once more when the drop never reached the page, or when
+ * the drag ended before the release (docs/contributing/e2e-tests.md, "A drop that never reached the page")
  */
 export async function dropOn(page: Page, target: Locator): Promise<void> {
   for (let attempt = 1; ; attempt++) {
     const before = await dragEnds(page)
+    // the row the target is in, read while it shows, and whether the target is the Stack on chip of that row, which shows
+    // only while the row is under the drag
+    const { rowName, chip } = await target.evaluate(element => ({
+      rowName: element.closest("[data-testid=branch-row]")?.getAttribute("data-branch-name") ?? null,
+      chip: element.getAttribute("data-testid") === "stack-on-drop-chip",
+    }))
+    // the element itself, read without waiting for it: a drag Chromium ended under the pointer takes the Stack on chip
+    // away with it ("detached")
+    const element = await target.elementHandle()
     await target.hover()
-    const took = (await target.getAttribute("data-drop-target")) === "over"
-    // the row the target is in, read while it shows: the Stack on chip shows only while its row is under the drag
-    const rowName = await target.evaluate(element => element.closest("[data-testid=branch-row]")?.getAttribute("data-branch-name") ?? null)
+    // of the drop target the element is, or is in (the trigger of a card)
+    const state = () =>
+      element?.evaluate(it => (it.isConnected ? (it.closest("[data-drop-target]")?.getAttribute("data-drop-target") ?? null) : "detached")) ?? Promise.resolve("detached")
+    const ended = async () => (await dragEnds(page)).ends > before.ends
+    // the target answers the drag over it ("over", or "refused")
+    await within(async () => (await ended()) || ["over", "refused", "detached"].includes((await state()) ?? ""), DRAG_ANSWER_MS)
+    const answer = await state()
+    await element?.dispose()
+    const took = answer === "over"
+    const endedEarly = answer === "detached" || (await ended())
     await page.mouse.up()
     // the drag ended: with a drop, or with its end alone
     await expect
@@ -171,7 +216,8 @@ export async function dropOn(page: Page, target: Locator): Promise<void> {
         return now.ends > before.ends || now.drops > before.drops
       })
       .toBe(true)
-    if (!took || attempt === DROP_ATTEMPTS || draggedRow === null || (await dragEnds(page)).drops > before.drops) {
+    const dropped = (await dragEnds(page)).drops > before.drops
+    if (dropped || attempt === DROP_ATTEMPTS || draggedRow === null || (!took && !endedEarly)) {
       return
     }
     // the gesture again: the drag of the row, the row of the target (a target in a row, the Stack on chip, shows while
@@ -179,8 +225,32 @@ export async function dropOn(page: Page, target: Locator): Promise<void> {
     await page.mouse.move(0, 0)
     await startDrag(page, draggedRow)
     if (rowName !== null) {
-      await page.locator(`[data-testid="branch-row"][data-branch-name="${rowName}"]`).hover()
+      const row = page.locator(`[data-testid="branch-row"][data-branch-name="${rowName}"]`)
+      await (chip ? dragOverRow(page, row) : row.hover())
     }
+    // the target of the gesture again shows (the Stack on chip under its row), else it says so, never a wait to the timeout
+    await expect(target).toBeVisible()
+  }
+}
+
+/**
+ * Brings the drag of `startDrag` over `row` and returns its Stack on chip, which shows while the row is under the drag.
+ * Under load Chromium ends some drags on the `dragenter` of the row, before the page answered it, and the chip never
+ * shows: the gesture is made again (docs/contributing/e2e-tests.md, "A drop that never reached the page")
+ */
+export async function dragOverRow(page: Page, row: Locator): Promise<Locator> {
+  const chip = row.getByTestId("stack-on-drop-chip")
+  for (let attempt = 1; ; attempt++) {
+    const before = await dragEnds(page)
+    await row.hover()
+    const shown = await within(async () => (await chip.count()) > 0 || (await dragEnds(page)).ends > before.ends, DRAG_ANSWER_MS)
+    if (attempt === DROP_ATTEMPTS || draggedRow === null || (shown && (await dragEnds(page)).ends === before.ends)) {
+      return chip
+    }
+    // the drag ended under the pointer, or the row never answered it: the gesture again
+    await page.mouse.up()
+    await page.mouse.move(0, 0)
+    await startDrag(page, draggedRow)
   }
 }
 

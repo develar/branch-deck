@@ -62,7 +62,18 @@ import {
   safePushPopover,
   slotSafePush,
 } from "../helpers/safe-push-helpers"
-import { clickContextMenuItem, clickGroupIntoBranchButton, closeMenus, dropAt, dropOn, openContextMenu, openSubmenu, selectCommit, startDrag } from "../helpers/selection-helpers"
+import {
+  clickContextMenuItem,
+  clickGroupIntoBranchButton,
+  closeMenus,
+  dragOverRow,
+  dropAt,
+  dropOn,
+  openContextMenu,
+  openSubmenu,
+  selectCommit,
+  startDrag,
+} from "../helpers/selection-helpers"
 import { getOpenedSubWindows, openLinkedSubWindow } from "../helpers/sub-window-helpers"
 import { emitTauriEvent, finishedSyncCount, runAndWaitForAnswer, runAndWaitForSync, syncBranches, syncFromMenu } from "../helpers/sync-helpers"
 import type { TestRepositoryBuilder } from "../helpers/test-repository"
@@ -520,13 +531,17 @@ test.describe("Stacked branches", () => {
     await expect(status).not.toHaveText("merge conflict")
 
     // back to the conflict, then the same restack by a drop
+    const stacked = page.locator("[data-slot=toast]").filter({ hasText: "Stacked ui on api" })
     await runAndWaitForSync(page, () => page.getByRole("button", { name: "Undo" }).click())
     await expect(status).toHaveText("merge conflict")
+    // the undo closes the toast of the stack: the one after the drop is the drop's
+    await expectClosed(stacked)
     await startDrag(page, findBranchRow(page, "ui"))
-    await findBranchRow(page, "api").hover()
-    const chip = findBranchRow(page, "api").getByTestId("stack-on-drop-chip")
+    const chip = await dragOverRow(page, findBranchRow(page, "api"))
     await expect(chip).toHaveText("Stack on api")
     await runAndWaitForSync(page, () => dropOn(page, chip))
+    // the toast comes once the sync showed the result: a sync of the undo the count took for the drop's is no answer
+    await expect(stacked).toBeVisible()
     await expect.poll(() => branchTree(page)).toEqual(["core@0", "api@1", "ui@2"])
     await expect(status).not.toHaveText("merge conflict")
   })
@@ -576,8 +591,7 @@ test.describe("Stacked branches", () => {
     // a lone root has nothing to leave
     await expect(page.getByTestId("new-branch-drop-zone")).toBeVisible()
     await expect(page.getByTestId("stack-off-drop-zone")).toHaveCount(0)
-    await findBranchRow(page, "oauth").hover()
-    const chip = findBranchRow(page, "oauth").getByTestId("stack-on-drop-chip")
+    const chip = await dragOverRow(page, findBranchRow(page, "oauth"))
     await expect(chip).toHaveText("Stack on oauth")
     await runAndWaitForSync(page, () => dropOn(page, chip))
     await expect(page.getByText("Stacked docs on oauth")).toBeVisible()
@@ -585,8 +599,7 @@ test.describe("Stacked branches", () => {
 
     // a branch stacked on the dragged one is refused, with the reason in the chip and in the drag bar
     await startDrag(page, findBranchRow(page, "auth"))
-    await findBranchRow(page, "oauth").hover()
-    const refused = findBranchRow(page, "oauth").getByTestId("stack-on-drop-chip")
+    const refused = await dragOverRow(page, findBranchRow(page, "oauth"))
     await expect(refused).toHaveAttribute("data-drop-target", "refused")
     await expect(refused).toHaveText("Cannot stack auth on oauth: oauth is stacked on it")
     await refused.hover()

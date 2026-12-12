@@ -305,7 +305,12 @@ rules in one line each and links here.
   `drop` it makes the gesture again, at most twice: the drag of the row of `startDrag`, the row of the target (the chip
   shows only under it), the target. With the first drop of every gesture lost on purpose (a probe that stops it and
   sends the `dragleave` and the `dragend` Chromium sends), 10 of 10 lost it without the repeat and 39 of 39 dropped
-  with it, 5 of them on the third gesture.
+  with it, 5 of them on the third gesture. Chromium also ends some drags before the release, on the `dragenter` of a
+  row or of its Stack on chip, which takes the chip away: a read that waits for it then hangs to the timeout of the
+  test. So no read of a drag waits for an element (`evaluateAll`), every gesture waits up to 2 s for the page's answer
+  (`startDrag` for its `dragstart`, `dropOn` for the target's "over" or "refused", `dragOverRow` for the Stack on chip of
+  the row) and makes the gesture again when the drag ended before. 18 workers of the restack-by-drop test, 120 runs
+  each: 10 of 360 failed before, 2 of 600 after; one first drop in six was lost, every one dropped on the second gesture.
 - **Throwaway Playwright specs** (screenshots, debugging) go into `shots.local/` of the worktree (`*.local` is
   ignored), with a config there that spreads `../playwright.config` and sets `testDir: "."`, `globalSetup:
   "../tests/e2e/setup/global-setup.ts"` and `webServer[].cwd: ".."`; run `npx playwright test --config
