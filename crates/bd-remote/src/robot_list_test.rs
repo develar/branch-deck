@@ -1,5 +1,5 @@
 use crate::landed_test::bd;
-use crate::robot_list::{IDLE_TTL_SECONDS, LIST_OVERLAP_SECONDS, RUNNING_TTL_SECONDS, RobotSource, read_robots_at};
+use crate::robot_list::{IDLE_TTL_SECONDS, LIST_OVERLAP_SECONDS, RUNNING_TTL_SECONDS, RobotSource, read_failing_checks_at, read_robots_at};
 use bd_cli::remote_fixture_test::{Space, robot};
 use object_cache::cache::ObjectCache;
 use patronus::client::PatronusClient;
@@ -48,17 +48,55 @@ impl Fixture {
 
   /// `read` of the pushed branches `sources`
   fn read_of(&self, now: u32, sources: &[String]) -> Vec<String> {
+    let service = self.service();
+    read_robots_at(&self.source(&service, sources), now)
+      .robots
+      .iter()
+      .map(|robot| format!("{} {:?}", robot.id, robot.status))
+      .collect()
+  }
+
+  /// A service of its own, as each `bd` process has, with the token of the test
+  fn service(&self) -> PatronusService {
     let token = Arc::clone(&self.token);
-    let service = PatronusService::new(self.client.clone(), move |_| token.lock().unwrap().clone());
-    let source = RobotSource {
+    PatronusService::new(self.client.clone(), move |_| token.lock().unwrap().clone())
+  }
+
+  /// Where a read of `service` asks and keeps, of the pushed branches `sources`
+  fn source<'a>(&'a self, service: &'a PatronusService, sources: &'a [String]) -> RobotSource<'a> {
+    RobotSource {
       runtime: &self.runtime,
-      service: &service,
+      service,
       space: &self.space,
       prefix: "test-user",
       cache: &self.cache,
       sources,
-    };
-    read_robots_at(&source, now).robots.iter().map(|robot| format!("{} {:?}", robot.id, robot.status)).collect()
+    }
+  }
+
+  /// The failing checks a read at `now` gives of the robots `ids`, `robot: check (failed attempts) tests` each
+  fn failing_of(&self, now: u32, ids: &[&str]) -> Vec<String> {
+    let service = self.service();
+    let ids: Vec<String> = ids.iter().map(ToString::to_string).collect();
+    let mut found: Vec<String> = read_failing_checks_at(&self.source(&service, &[]), &ids, now)
+      .into_iter()
+      .flat_map(|(robot, checks)| {
+        checks
+          .into_iter()
+          .map(move |check| format!("{robot}: {} ({}) {}", check.name, check.failed_attempts, check.failures.tests.join(", ")))
+      })
+      .collect();
+    found.sort();
+    found
+  }
+
+  /// The robots whose checks were asked, and the attempts whose failures were, each sorted
+  fn check_requests(&self) -> (Vec<String>, Vec<String>) {
+    let mut checks = self.fake.checks_calls.lock().unwrap().clone();
+    let mut attempts = self.fake.attempt_detail_calls.lock().unwrap().clone();
+    checks.sort();
+    attempts.sort();
+    (checks, attempts)
   }
 
   /// The list and poll requests so far
@@ -217,4 +255,31 @@ fn status_lists_a_newly_pushed_branch_for_the_whole_window_once() {
   assert_eq!(kinds(), ["everyone", "sourceBranch=test-user/virtual/login"]);
   fixture.read_of(later + IDLE_TTL_SECONDS, &[auth, login]);
   assert_eq!(kinds(), ["everyone"]);
+}
+
+/// The failing checks of a running robot are kept a minute, as its list is, the failures of an attempt for good: a
+/// status within the minute asks nothing, one after it asks the checks again but not the attempts it read
+#[test_log::test]
+fn the_failing_checks_are_kept_a_minute_and_the_failures_of_an_attempt_for_good() {
+  let fixture = Fixture::new();
+  let start = unix_now();
+  // the built-in checks: "Fast Tests" failed in its one attempt a0, "Unit Tests" failed in a1 and runs a2
+  let failing = [
+    "running: Fast Tests (1) com.intellij.FooTest.testBar, com.intellij.FooTest.testBaz",
+    "running: Unit Tests (1) com.intellij.FooTest.testBar, com.intellij.FooTest.testBaz",
+  ];
+  assert_eq!(fixture.failing_of(start, &["running"]), failing);
+  assert_eq!(fixture.check_requests(), (vec!["running".to_string()], vec!["a0".to_string(), "a1".to_string()]));
+
+  assert_eq!(fixture.failing_of(start + RUNNING_TTL_SECONDS - 1, &["running"]), failing);
+  assert_eq!(fixture.check_requests().0.len(), 1);
+
+  // a minute later the checks are asked again, the failures of the attempts are kept
+  assert_eq!(fixture.failing_of(start + RUNNING_TTL_SECONDS, &["running"]), failing);
+  assert_eq!(fixture.check_requests(), (vec!["running".to_string(); 2], vec!["a0".to_string(), "a1".to_string()]));
+
+  // a robot whose checks fail is left out, and the kept one is not asked again
+  fixture.fake.set_failing("GET", "/app/rest/v1/robots/broken/teamcity-checks", true);
+  assert_eq!(fixture.failing_of(start + RUNNING_TTL_SECONDS, &["running", "broken"]), failing);
+  assert_eq!(fixture.check_requests().0, ["running", "running"]);
 }

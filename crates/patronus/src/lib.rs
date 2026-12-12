@@ -5,6 +5,7 @@
 pub mod actions;
 pub mod ci_text;
 pub mod client;
+pub mod failing_checks;
 #[cfg(any(test, feature = "fake"))]
 pub mod fake_patronus;
 pub mod review;
@@ -18,6 +19,8 @@ pub mod token;
 mod actions_test;
 #[cfg(test)]
 mod ci_text_test;
+#[cfg(test)]
+mod failing_checks_test;
 #[cfg(test)]
 mod fake_patronus_test;
 #[cfg(test)]

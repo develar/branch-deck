@@ -5,6 +5,7 @@
 
 use crate::branch_view::block_reason_name;
 use crate::error::CliError;
+use crate::failing_check_summary::FailingCheckSummary;
 use crate::next_step_summary::NextStepSummary;
 use crate::output::ShortIds;
 use crate::sync_command::{ConflictSummary, RemoteSummary};
@@ -78,6 +79,10 @@ pub struct StackSummary {
   /// rows of its stack branch); omitted for one kept for its remote branch, and by `brd sync`
   #[serde(skip_serializing_if = "Option::is_none")]
   pub next_step: Option<NextStepSummary>,
+  /// `brd status`, also `--brief`: while the robot of the whole stack runs, each of its checks whose finished attempts
+  /// all failed (Patronus retries it); `[]` when none; omitted without a running robot or when its checks can't be read
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub failing_checks: Option<Vec<FailingCheckSummary>>,
 }
 
 impl StackSummary {
@@ -112,6 +117,7 @@ impl StackSummary {
         .as_ref()
         .map(|remote| RemoteSummary::new(remote, usize::try_from(update.commit_count).unwrap_or(usize::MAX), short)),
       next_step: None,
+      failing_checks: None,
     }
   }
 

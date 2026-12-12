@@ -76,6 +76,38 @@ pub struct FailedCheck {
   pub running: bool,
 }
 
+/// A check of a running robot whose finished attempts all failed (openspec/specs/branch/patronus/spec.md, "Failing"):
+/// Patronus retries it, so the robot runs on while the check fails, maybe for an hour
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FailingCheck {
+  /// The profile name of the check, else its build configuration name, e.g. "Fast Tests"
+  pub name: String,
+  /// The finished attempts, each of them failed
+  pub failed_attempts: u32,
+  pub attempt_limit: Option<u32>,
+  /// Another attempt runs or waits; false once the check failed for good
+  pub retrying: bool,
+  /// The `TeamCity` build of the last failed attempt
+  pub build_url: Option<String>,
+  /// What failed in the last failed attempt
+  pub failures: AttemptFailures,
+}
+
+/// What failed in a finished attempt of a check: the first failed tests and builds by name, and how many failed. The
+/// failures of an attempt never change once it finished, so they are kept by its id
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AttemptFailures {
+  /// Full names, e.g. `com.intellij.FooTest.testBar`
+  pub tests: Vec<String>,
+  pub test_count: u32,
+  /// The build configuration names of the failed builds (never a composite one), those that failed not only on tests
+  /// first
+  pub builds: Vec<String>,
+  pub build_count: u32,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]

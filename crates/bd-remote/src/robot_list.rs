@@ -13,6 +13,8 @@
 //! - `brd push`, `brd safe-push` and `brd robot` decide on the robots: they ask for the full list every time (through
 //!   their session, `session_facts`), of the branches that may hold them, and keep it (`keep_listed`) beside the robots
 //!   of someone else on the other branches.
+//! - The failing checks of each running robot of the table (`read_failing_checks_at`) are kept for a minute too, the
+//!   failures of a failed attempt for good, by its id: a finished attempt does not change.
 //!
 //! Off Patronus, without a Space token or with `--no-cache` nothing is kept.
 
@@ -22,12 +24,13 @@ use bd_core::services::patronus_service;
 use domain_types::branch_names::{to_final_branch_name, to_stack_branch_name};
 use domain_types::error::{ApiError, ErrorCode};
 use domain_types::patronus::{KnownRobotStatus, PatronusAvailability, PatronusRobot, RobotsAsk};
+use domain_types::robot_failure::{AttemptFailures, FailingCheck};
 use domain_types::session::{Fact, FactState, RobotsHead};
 use object_cache::cache::ObjectCache;
 use patronus::service::{FULL_LIST_DAYS, PatronusService};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use sync_core::patronus::PatronusRepository;
 use sync_utils::timestamp::unix_now;
 use tokio::runtime::Runtime;
@@ -256,6 +259,97 @@ pub fn read_robots_at(source: &RobotSource<'_>, now: u32) -> ReadRobots {
   ReadRobots::answered(next.listed.map_or_default(|listed| listed.robots), availability, listed_before, now)
 }
 
+/// The failing checks of a running robot as a read kept them (`read_failing_checks_at`)
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeptFailingChecks {
+  /// When its checks were asked, Unix seconds
+  pub at: u32,
+  pub checks: Vec<FailingCheck>,
+}
+
+/// The key of what is kept of `subject` (a robot id, an attempt id) under `kind`, of who asks (`identity`)
+fn kept_key(kind: &str, identity: &str, subject: &str) -> [u8; 32] {
+  let mut hasher = Sha256::new();
+  for part in [kind, identity, subject] {
+    hasher.update(part.as_bytes());
+    hasher.update([0]);
+  }
+  hasher.finalize().into()
+}
+
+/// The failing checks of each running robot of `robot_ids` for `brd status`, by robot id: kept for
+/// `RUNNING_TTL_SECONDS`, else asked of Patronus in one read (`PatronusService::failing_checks`), the failures of an
+/// attempt kept for good by its id. A robot whose checks can't be read is left out
+pub fn read_failing_checks_at(source: &RobotSource<'_>, robot_ids: &[String], now: u32) -> HashMap<String, Vec<FailingCheck>> {
+  let Some(identity) = source.service.identity() else {
+    return HashMap::new();
+  };
+  let robot_key = |id: &str| kept_key("patronus_failing_checks", &identity, id);
+  // an attempt is the same whoever asks: the server alone keys it
+  let attempt_key = |id: &str| kept_key("patronus_attempt_failures", source.service.base_url(), id);
+  let mut found = HashMap::new();
+  let mut ask = Vec::new();
+  for id in robot_ids {
+    let kept: Option<KeptFailingChecks> = source.cache.get_patronus_robots(&robot_key(id));
+    match kept {
+      Some(kept) if now.saturating_sub(kept.at) < RUNNING_TTL_SECONDS => {
+        found.insert(id.clone(), kept.checks);
+      }
+      _ => ask.push(id.clone()),
+    }
+  }
+  if ask.is_empty() {
+    return found;
+  }
+  let kept_attempt = |id: &str| source.cache.get_patronus_robots::<AttemptFailures>(&attempt_key(id));
+  match source.runtime.block_on(source.service.failing_checks(&ask, &kept_attempt)) {
+    Ok(read) => {
+      for (id, failures) in &read.read {
+        source.cache.put_patronus_robots(&attempt_key(id), failures);
+      }
+      for (id, checks) in read.robots {
+        source.cache.put_patronus_robots(&robot_key(&id), &KeptFailingChecks { at: now, checks: checks.clone() });
+        found.insert(id, checks);
+      }
+    }
+    Err(message) => tracing::debug!(%message, "no failing checks: Patronus is not asked now"),
+  }
+  found
+}
+
+/// `read_failing_checks_at` now, best effort: none without Space, a Space token or an answer of Patronus
+pub fn read_failing_checks(context: &RepoContext, environment: &Environment, robot_ids: &[String]) -> HashMap<String, Vec<FailingCheck>> {
+  if robot_ids.is_empty() {
+    return HashMap::new();
+  }
+  let read = with_source(context, environment, &[], |source| {
+    source.map_or_default(|source| read_failing_checks_at(source, robot_ids, unix_now()))
+  });
+  read.unwrap_or_else(|error| {
+    tracing::debug!(error = %error.message, "no failing checks: Patronus is not available");
+    HashMap::new()
+  })
+}
+
+/// `read` over the source of the robots of the repository of `context`, of the pushed branches `sources`; `None` off
+/// Patronus
+fn with_source<T>(context: &RepoContext, environment: &Environment, sources: &[String], read: impl FnOnce(Option<&RobotSource<'_>>) -> T) -> Result<T, CliError> {
+  let Some(space) = context.patronus_repository()? else {
+    return Ok(read(None));
+  };
+  let service = patronus_service(environment)?;
+  let cache = context.cache();
+  let source = RobotSource {
+    runtime: context.runtime()?,
+    service: &service,
+    space: &space,
+    prefix: &context.prefix,
+    cache: &cache,
+    sources,
+  };
+  Ok(read(Some(&source)))
+}
+
 /// The answered robots replace the kept ones of their ids; the others are added
 fn merge_robots(robots: &mut Vec<PatronusRobot>, answered: Vec<PatronusRobot>) {
   for robot in answered {
@@ -269,23 +363,11 @@ fn merge_robots(robots: &mut Vec<PatronusRobot>, answered: Vec<PatronusRobot>) {
 /// The robots of the repository for `brd status`, the user's and those of the pushed branches `sources`, best effort
 /// (`read_robots_at`): none without Space, a Space token or an answer of Patronus, the head saying which
 pub fn read_robots(context: &RepoContext, environment: &Environment, sources: &[String]) -> ReadRobots {
-  let read = || -> Result<ReadRobots, CliError> {
-    let Some(space) = context.patronus_repository()? else {
-      return Ok(ReadRobots::answered(Vec::new(), PatronusAvailability::NotPatronus, false, unix_now()));
-    };
-    let service = patronus_service(environment)?;
-    let cache = context.cache();
-    let source = RobotSource {
-      runtime: context.runtime()?,
-      service: &service,
-      space: &space,
-      prefix: &context.prefix,
-      cache: &cache,
-      sources,
-    };
-    Ok(read_robots_at(&source, unix_now()))
-  };
-  read().unwrap_or_else(|error| {
+  let read = with_source(context, environment, sources, |source| match source {
+    Some(source) => read_robots_at(source, unix_now()),
+    None => ReadRobots::answered(Vec::new(), PatronusAvailability::NotPatronus, false, unix_now()),
+  });
+  read.unwrap_or_else(|error| {
     tracing::debug!(error = %error.message, "no robots: Patronus is not available");
     ReadRobots::answered(Vec::new(), PatronusAvailability::Error { message: error.message }, false, unix_now())
   })

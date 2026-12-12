@@ -1,10 +1,11 @@
 use crate::branch_stats::{BranchInput, BranchStats, branch_stats};
 use crate::landed::{LandedBySummary, landed_branches};
-use crate::robot_list::read_robots;
+use crate::robot_list::{read_failing_checks, read_robots};
 use crate::session_facts::know_robots;
 use bd_core::branch_view::{ParentSourceName, StackBlockSummary, StackIssue, read_grouping, stack_issues};
 use bd_core::context::{Environment, RepoContext, RepoOptions};
 use bd_core::error::CliError;
+use bd_core::failing_check_summary::FailingCheckSummary;
 use bd_core::next_step_summary::NextStepSummary;
 use bd_core::output::{ResolvedByWords, SchemaVersion, ShortIds};
 use bd_core::services::session_key;
@@ -19,6 +20,7 @@ use domain_types::error::ErrorCode;
 use domain_types::landing::{LandingFix, LandingRefusal, NeedState, Subject};
 use domain_types::landing_route::{LandingRemote, LandingRoute, LandingSetting};
 use domain_types::next_step::StepKind;
+use domain_types::patronus::PatronusRobotStatus;
 use domain_types::repository_view::LandingNeeds;
 use domain_types::session::{Fact, FactState, LandedSection, PullRequestsView, RobotsHead, RobotsView, stack_readiness_key, stack_root_of_readiness_key};
 use domain_types::settings::PrefixSource;
@@ -289,6 +291,9 @@ pub struct BriefBranch {
   /// Why the branch can't be placed in the stack
   #[serde(default, skip_serializing_if = "Vec::is_empty")]
   pub problems: Vec<StackIssue>,
+  /// As in `brd status`: the checks of its running robot whose finished attempts all failed
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub failing_checks: Option<Vec<FailingCheckSummary>>,
 }
 
 /// `landed_by` of `brd status --brief`
@@ -472,6 +477,12 @@ pub struct BranchStatus {
   /// reads them. Omitted off Patronus (the row has no slot) and with --unassigned
   #[serde(skip_serializing_if = "Option::is_none")]
   pub next_step: Option<NextStepSummary>,
+  /// While its robot runs (`next_step.status` `robot_running`), each check of that robot whose finished attempts all
+  /// failed: Patronus retries it, so the robot runs on, maybe for an hour, and says only once no attempt is left that it
+  /// will fail. `[]` when none; omitted without a running robot, off Patronus, or when its checks can't be read. Also with
+  /// --brief. The checks are kept a minute, the failures of an attempt for good
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub failing_checks: Option<Vec<FailingCheckSummary>>,
   /// With --stats
   #[serde(skip_serializing_if = "Option::is_none")]
   pub stats: Option<BranchStats>,
@@ -597,7 +608,7 @@ pub fn status(context: &RepoContext, args: &StatusArgs, environment: &Environmen
   let all_stacks = read_stack_branches(&context.prefix, &grouping, &context.cache(), config.resolve_mode()?, config.signing()?);
   // what merged Safe Pushes landed, until the update archives it, by content: the robots kept in the object cache while
   // they hold, else one list and one poll (`robot_list`)
-  let (landed, landing_needs, mut steps) = if args.unassigned || grouping.branches.is_empty() {
+  let (landed, landing_needs, mut steps, mut failing) = if args.unassigned || grouping.branches.is_empty() {
     (
       HashMap::new(),
       LandingNeedsOf {
@@ -605,6 +616,7 @@ pub fn status(context: &RepoContext, args: &StatusArgs, environment: &Environmen
         refusals: HashMap::new(),
       },
       HashMap::new(),
+      FailingChecksOf::default(),
     )
   } else {
     let table = grouping_table(context, &grouping, &all_stacks);
@@ -636,7 +648,8 @@ pub fn status(context: &RepoContext, args: &StatusArgs, environment: &Environmen
     } else {
       next_steps_of_status(&grouping, &table, &facts, read.head, needs_known, &declared, &route_of_status(context, &grouping)?)
     };
-    (landed_branches(&facts), landing_needs, steps)
+    let failing = failing_checks_of_status(context, environment, &facts);
+    (landed_branches(&facts), landing_needs, steps, failing)
   };
   let stacks = if args.branch.is_some() || args.unassigned { Vec::new() } else { all_stacks };
   let descriptions = if args.brief { HashMap::new() } else { config.descriptions().clone() };
@@ -729,6 +742,7 @@ pub fn status(context: &RepoContext, args: &StatusArgs, environment: &Environmen
             with: parked.with,
           }),
           next_step: steps.remove(&branch.name),
+          failing_checks: failing.branches.remove(&branch.name),
           commits: page(&branch.commits, commit_page).map(summary).collect(),
         }
       })
@@ -756,6 +770,7 @@ pub fn status(context: &RepoContext, args: &StatusArgs, environment: &Environmen
       .iter()
       .map(|stack| StackSummary {
         next_step: steps.remove(&stack_readiness_key(&stack.root)),
+        failing_checks: failing.stacks.remove(&stack.root),
         ..StackSummary::new(stack, grouping.branches.iter().flat_map(|branch| &branch.commits), &short)
       })
       .collect(),
@@ -893,6 +908,38 @@ pub(crate) fn route_of_status(context: &RepoContext, grouping: &BranchGrouping) 
   }))
 }
 
+/// The failing checks of the running robots `brd status` names, by branch and by the root of a whole stack
+#[derive(Default)]
+struct FailingChecksOf {
+  branches: HashMap<String, Vec<FailingCheckSummary>>,
+  stacks: HashMap<String, Vec<FailingCheckSummary>>,
+}
+
+/// The failing checks of the running robot (not one that cancels) of each branch and whole stack of `facts`, as the
+/// Patronus view matches them (`BranchPatronus::robot_id`): one read for all of them (`read_failing_checks`)
+fn failing_checks_of_status(context: &RepoContext, environment: &Environment, facts: &OneShot) -> FailingChecksOf {
+  let running = |id: &Option<String>| {
+    id.as_ref()
+      .filter(|id| facts.robot(id).is_some_and(|robot| robot.status == PatronusRobotStatus::Running))
+      .cloned()
+  };
+  let view = facts.view();
+  let branches: Vec<(String, String)> = view.branches.iter().filter_map(|(name, branch)| Some((name.clone(), running(&branch.robot_id)?))).collect();
+  let stacks: Vec<(String, String)> = view.stacks.iter().filter_map(|(root, stack)| Some((root.clone(), running(&stack.robot_id)?))).collect();
+  let ids: Vec<String> = branches.iter().chain(&stacks).map(|(_, id)| id.clone()).collect::<BTreeSet<_>>().into_iter().collect();
+  let read = read_failing_checks(context, environment, &ids);
+  let summaries = |subjects: Vec<(String, String)>| -> HashMap<String, Vec<FailingCheckSummary>> {
+    subjects
+      .into_iter()
+      .filter_map(|(subject, id)| Some((subject, read.get(&id)?.iter().map(FailingCheckSummary::from).collect())))
+      .collect()
+  };
+  FailingChecksOf {
+    branches: summaries(branches),
+    stacks: summaries(stacks),
+  }
+}
+
 /// The next step of every branch and whole stack of `table`, as the app's rows show it, over what `brd status` read
 /// (`with_status_sources`)
 fn next_steps_of_status(
@@ -1023,6 +1070,7 @@ pub fn status_brief(context: &RepoContext, args: &StatusArgs, environment: &Envi
         blocked_by: branch.blocked_by,
         pr_base_changed: branch.pr_base_changed,
         problems: branch.problems,
+        failing_checks: branch.failing_checks,
       })
       .collect()
   });

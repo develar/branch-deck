@@ -434,3 +434,58 @@ fn status_gives_each_branch_and_whole_stack_the_next_step_of_the_apps_row() {
   assert_eq!(next_step_of(&status, "branches", "login"), &waits);
   assert_eq!(next_step_of(&status, "stacks", "auth"), &waits);
 }
+
+/// `brd status` names the checks of the running Safe Push of a branch whose finished attempts all failed, which Patronus
+/// retries while the robot runs on: the attempts, the build and the first failed tests and builds of the last one; `[]`
+/// for a running robot without one; `--brief` the same
+#[test_log::test]
+fn status_names_the_failing_checks_of_a_running_safe_push() {
+  let space = Space::new(&["(auth) Add auth", "(login) Add login"]);
+  sync(&space);
+  space.set_robots(vec![
+    robot("auth-robot", "RUNNING", "auth", &space.local_tip("test-user/virtual/auth")),
+    robot("login-robot", "RUNNING", "login", &space.local_tip("test-user/virtual/login")),
+  ]);
+  let attempt = |id: &str, number: u32, status: &str| {
+    json!({"id": id, "number": number, "buildId": id, "buildUrl": format!("https://ci.example/build/{id}"), "status": status,
+      "failedTestsNumber": 4, "failedBuildsNumber": 1})
+  };
+  let checks = json!([
+    {"name": "Air Plugin Tests Aggregator", "buildConfigurationName": "Aggregator", "status": "RUNNING", "attemptLimit": 3,
+     "attempts": [attempt("a1", 0, "FAILURE"), attempt("a2", 1, "FAILURE"), attempt("a3", 2, "RUNNING")]},
+    {"name": "Compilation", "buildConfigurationName": "Compile", "status": "SUCCESS", "attempts": [attempt("c1", 0, "SUCCESS")]},
+  ]);
+  space.fake.checks.lock().unwrap().insert("auth-robot".to_string(), checks);
+  space.fake.checks.lock().unwrap().insert(
+    "login-robot".to_string(),
+    json!([{"name": "Fast Tests", "buildConfigurationName": "Fast", "status": "RUNNING", "attempts": [attempt("f1", 0, "RUNNING")]}]),
+  );
+  let tests: Vec<Value> = (1..=4)
+    .map(|index| json!({"name": format!("com.intellij.CodeRulesTest.rule{index}"), "buildId": "r", "testId": format!("-{index}"), "testRunId": "1"}))
+    .collect();
+  space.fake.attempt_builds.lock().unwrap().insert(
+    "a2".to_string(),
+    json!([{"buildId": "r", "buildConfigurationName": "Code Rules", "isFailedTestsOnlyFailure": true, "failedTests": tests}]),
+  );
+
+  let status = covered_status(&space);
+  let failing = json!([{
+    "name": "Air Plugin Tests Aggregator",
+    "failed_attempts": 2,
+    "attempt_limit": 3,
+    "retrying": true,
+    "url": "https://ci.example/build/a2",
+    "failed_tests": ["com.intellij.CodeRulesTest.rule1", "com.intellij.CodeRulesTest.rule2", "com.intellij.CodeRulesTest.rule3", "com.intellij.CodeRulesTest.rule4"],
+    "failed_test_count": 4,
+    "failed_builds": ["Code Rules"],
+    "failed_build_count": 1,
+  }]);
+  assert_eq!(status_branch(&status, "auth")["failing_checks"], failing);
+  assert_eq!(status_branch(&status, "auth")["next_step"]["status"], json!(["robot_running"]));
+  assert_eq!(status_branch(&status, "login")["failing_checks"], json!([]));
+
+  let (exit_code, brief) = bd(&space, &["status", "--brief"]);
+  assert_eq!(exit_code, 0, "{brief}");
+  assert_eq!(status_branch(&brief, "auth")["failing_checks"], failing);
+  assert_eq!(status_branch(&brief, "login")["failing_checks"], json!([]));
+}

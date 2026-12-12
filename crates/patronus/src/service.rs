@@ -121,6 +121,8 @@ pub(crate) struct Caches {
   pub(crate) robot_progress: Cache<String, (Instant, Option<domain_types::patronus::PatronusRobotProgress>)>,
   /// By `robot id/with the teamcity CLI`, of finished robots: the failed builds of the full failure
   pub(crate) failed_builds: Cache<String, crate::actions::FailedBuilds>,
+  /// By attempt id: what failed in a finished attempt of a failing check (`failing_checks`), which never changes
+  pub(crate) attempt_failures: Cache<String, domain_types::robot_failure::AttemptFailures>,
 }
 
 impl Caches {
@@ -135,6 +137,7 @@ impl Caches {
       problem_reads: sync_utils::single_flight::SingleFlight::default(),
       robot_progress: Cache::new(200),
       failed_builds: Cache::new(50),
+      attempt_failures: Cache::new(500),
     }
   }
 }
