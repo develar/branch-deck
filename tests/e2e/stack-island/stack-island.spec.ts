@@ -1,17 +1,7 @@
 // @spec openspec/specs/branch/stack-island/spec.md
 import type { Locator, Page } from "@playwright/test"
 import { test, expect, allowErrorLog } from "../fixtures/test-fixtures"
-import {
-  expandBranch,
-  findBranchRow,
-  getBranchCells,
-  getBranchCommitRows,
-  getBranchDetailsRow,
-  getPushButton,
-  getRowWait,
-  getStackChip,
-  verifyBranchState,
-} from "../helpers/branch-helpers"
+import { expandBranch, findBranchRow, getBranchCommitRows, getBranchDetailsRow, getPushButton, getRowWait, getStackChip, verifyBranchState } from "../helpers/branch-helpers"
 import { pressCopyKey, readClipboard } from "../helpers/clipboard-helpers"
 import { columnLefts, expectColumnAligned } from "../helpers/column-helpers"
 import { availableRobots, expectPatronusStarts, mergeRunningRobots, robot, startRequest, wholeStackStartRequest } from "../helpers/patronus-helpers"
@@ -123,13 +113,13 @@ test.describe("Stack island", () => {
     // a click on the row shows its commits on its lane, oldest first, the push arrow on each the remote lacks
     const row = findBranchRow(page, "air")
     const commits = getBranchCommitRows(page, "air")
-    await getBranchCells(row).commits.click()
+    await row.getByTestId("branch-commit-count").click()
     await verifyBranchState(row, "open")
     await expect(commits).toHaveCount(2)
     await expect(commits).toContainText(["Add the agent, part 1", "Add the agent, part 2"])
     await expect(commits.getByTestId("commit-push-mark")).toHaveCount(2)
     // the next click hides them; the folder button, → and ← and Enter on the focused row show and hide them alike
-    await getBranchCells(row).commits.click()
+    await row.getByTestId("branch-commit-count").click()
     await verifyBranchState(row, "closed")
     await row.getByRole("button", { name: "Expand air" }).click()
     await expect(commits).toHaveCount(2)
@@ -164,7 +154,7 @@ test.describe("Stack island", () => {
     await expect(air.getByTestId("stack-island-actions").getByTestId("next-step-slot")).toHaveCount(0)
     const rowTrack = (track: string) => page.getByTestId("branch-row").locator(`[data-track=${track}]`)
     // the rows of the table and of the island
-    for (const track of ["commits", "state", "landed", "step", "more"]) {
+    for (const track of ["state", "landed", "step", "more"]) {
       await expectColumnAligned(rowTrack(track))
     }
     // the header's actions stand in the tracks of the rows' actions: its "⋯" over theirs, though its slot is empty

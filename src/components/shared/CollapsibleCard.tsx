@@ -28,6 +28,8 @@ export interface CollapsibleCardProps {
   /** Controlled: the open state, kept by the caller (e.g. per repository); `defaultOpen` is ignored then */
   open?: boolean
   onOpenChange?: (open: boolean) => void
+  /** Optional semantic tint for the header row (`warning`: full-bleed warm highlight, as IntelliJ's yellow tree rows) */
+  tone?: "default" | "warning"
   /** Of the card: its entrance animation, the ring of a drop target */
   className?: string
   "data-testid"?: string
@@ -55,6 +57,7 @@ export function CollapsibleCard({
   defaultOpen = false,
   open: controlledOpen,
   onOpenChange,
+  tone = "default",
   className,
   "data-testid": testId,
   "data-stack-root": stackRoot,
@@ -74,26 +77,33 @@ export function CollapsibleCard({
       data-stack-root={stackRoot}
       data-drop-target={dropTarget}
       {...dropProps}
-      // a divider between the header and the body; collapsed, the header is alone
-      render={<Card className={cn("gap-0 py-0", open && "divide-y divide-border", className)} />}
+      // flat tree-section divider; compact IDE density
+      render={<Card className={cn("gap-0 py-0", className)} />}
     >
-      <div className="relative isolate flex items-center gap-3 px-4 py-2.5 sm:px-6">
+      <div
+        className={cn(
+          "relative isolate flex items-center gap-2 transition-colors",
+          tone === "warning"
+            ? "min-h-[30px] bg-warning-surface px-3 py-1 group-data-[state=open]/card:border-b group-data-[state=open]/card:border-divider hover:bg-warning-surface-hover"
+            : "mx-1.5 my-0.5 min-h-[26px] rounded-[4px] px-1.5 py-0.5 hover:bg-action-hover",
+        )}
+      >
         <CollapsibleTrigger
           data-state={state}
           onKeyDown={onHeaderKeyDown}
-          className="group flex min-w-0 cursor-pointer items-start gap-2 text-left outline-none after:absolute after:inset-0 after:-z-10 after:rounded-t-4xl after:bd-focus-inset focus-visible:after:bd-focus data-[state=closed]:after:rounded-b-4xl"
+          className="group flex min-w-0 cursor-pointer items-center justify-start gap-1.5 text-left text-[13px] outline-none after:absolute after:inset-0 after:-z-10 after:bd-focus-inset focus-visible:after:bd-focus"
         >
-          <span className="flex h-5 shrink-0 items-center">
-            <ChevronRightIcon aria-hidden className="size-4 text-muted-foreground transition-transform duration-150 group-data-[state=open]:rotate-90" />
+          <span className="flex h-4 shrink-0 items-center">
+            <ChevronRightIcon aria-hidden className="size-3.5 text-muted-foreground group-data-[state=open]:rotate-90" />
           </span>
           {header}
         </CollapsibleTrigger>
         {help}
-        {actions !== undefined && <div className="ml-auto flex shrink-0 items-center gap-3">{actions}</div>}
+        {actions !== undefined && <div className="ml-auto flex shrink-0 items-center gap-1.5">{actions}</div>}
       </div>
 
       {open && (
-        <CollapsibleContent data-state={state} className="animate-in overflow-x-auto duration-150 fade-in-0">
+        <CollapsibleContent data-state={state} className="overflow-x-auto">
           {children}
         </CollapsibleContent>
       )}

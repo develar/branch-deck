@@ -4,7 +4,7 @@ import { cn } from "cn"
 import { WindowControls } from "@/components/repository/WindowControls"
 import { useWindowFrameState } from "@/hooks/useWindowFrameState"
 import { markWindowShellDrawn } from "@/lib/sub-window"
-import { drawsTitleBar, titleBar } from "@/lib/title-bar"
+import { drawsTitleBar, hasProgressText, titleBar } from "@/lib/title-bar"
 import { installTitleBarMouse } from "@/lib/title-bar-mouse"
 import { useAppSettings } from "@/stores/settings/appSettings"
 
@@ -43,7 +43,9 @@ export function WindowTitleBar({ children, end, className, style, ...props }: Wi
     }
   }, [cornerRadius])
   const controls = titleBar.kind === "custom" ? titleBar.controls : null
-  // a window of the IDE gives the row the height of its title bar; the row is 40 px (`h-10`) otherwise
+  // a window of the IDE gives the row the height of its title bar; a tool window of the IDE already has the IDE header
+  // above the page, so its row sits tighter (`h-8`, clearing `.ide-header`'s 36 px `min-height`); 40 px (`h-10`) otherwise
+  const compact = titleBar.kind === "native" && hasProgressText
   const height = titleBar.kind === "overlay" && titleBar.height !== undefined && titleBar.height !== 40 ? titleBar.height : undefined
   const chrome = height === undefined ? style : { ...style, height }
   const hasStart = controls !== null && controls.start.length > 0
@@ -51,10 +53,12 @@ export function WindowTitleBar({ children, end, className, style, ...props }: Wi
   return (
     <header
       className={cn(
-        // a container: its width at its own size, not the viewport of the zoomed page, hides the secondary texts
-        "@container flex h-10 shrink-0 items-center gap-4 select-none",
+        // a container: its width at its own size, not the viewport of the zoomed page, hides the secondary texts;
+        // `.ide-header` aligns header tabs/strips while the inset hairline keeps the inner box crisp
+        "ide-header @container relative flex shrink-0 flex-nowrap items-center gap-2 border-b-0 shadow-[inset_0_-1px_0_var(--divider)] select-none",
+        compact ? "h-8 min-h-0" : "h-10",
         hasStart ? "pl-0" : titleBar.kind === "overlay" && !frame.fullscreen ? "pl-22" : "pl-2",
-        hasEnd ? "pr-0" : "pr-2",
+        hasEnd ? "pr-0" : "pr-1.5",
         className,
       )}
       data-title-bar={titleBar.kind}
@@ -67,8 +71,8 @@ export function WindowTitleBar({ children, end, className, style, ...props }: Wi
     >
       {controls !== null && <WindowControls buttons={controls.start} style={controls.style} frame={frame} side="start" />}
       {/* the expanded main menu (☰) lies over the rest of the start, which hides meanwhile */}
-      <div className="flex min-w-0 flex-1 items-center gap-3 has-data-[main-menu=expanded]:*:not-data-main-menu:invisible">{children}</div>
-      {end !== undefined && <div className="flex shrink-0 items-center gap-3">{end}</div>}
+      <div className="flex h-full min-w-0 flex-1 items-center gap-2 overflow-x-clip has-data-[main-menu=expanded]:*:not-data-main-menu:invisible">{children}</div>
+      {end !== undefined && <div className="flex shrink-0 items-center gap-1">{end}</div>}
       {controls !== null && <WindowControls buttons={controls.end} style={controls.style} frame={frame} side="end" />}
     </header>
   )

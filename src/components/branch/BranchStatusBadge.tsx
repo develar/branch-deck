@@ -20,13 +20,12 @@ export function BranchStatusBadge({ status }: { status: StatusTexts }) {
     <div className="min-w-0">
       <Tooltip lazy>
         <TooltipTrigger
-          delay={300}
           // the texts are lower case already ("blocked by IJPL-123" keeps its issue key); E2E reads the `branch-status` test id
           render={
             exceptional ? (
               <Badge variant={subtleBadgeVariant(status.color)} className="block max-w-full truncate tabular-nums" data-testid="branch-status" />
             ) : (
-              <span className="flex max-w-full items-center gap-2 text-sm text-muted-foreground tabular-nums" />
+              <span className="flex max-w-full items-center gap-1.5 text-xs text-muted-foreground tabular-nums" />
             )
           }
         >

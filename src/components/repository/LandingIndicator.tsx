@@ -50,7 +50,6 @@ export function LandingIndicator({ renderPullRequest, footer }: LandingIndicator
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
         openOnHover
-        delay={300}
         render={
           <Button
             variant="ghost"
@@ -123,7 +122,7 @@ function LandingIndicatorPlace({ busy, label }: { busy: boolean; label: string }
       <span aria-hidden className="invisible tabular-nums">
         0
       </span>
-      <span aria-hidden className="h-1.5 w-16" />
+      <span aria-hidden className="h-1 w-10" />
     </Button>
   )
 }
@@ -132,14 +131,9 @@ function LandingIndicatorPlace({ busy, label }: { busy: boolean; label: string }
 function LandingBar({ overview }: { overview: LandingOverview }) {
   const segments = getLandingBarSegments(overview.onTheWay)
   return (
-    <span aria-hidden className="flex h-1.5 w-16 gap-0.5 overflow-hidden" data-testid="landing-bar">
+    <span aria-hidden className="flex h-1 w-10 gap-px overflow-hidden rounded-full bg-muted" data-testid="landing-bar">
       {segments.map(segment => (
-        <span
-          key={segment.kind}
-          data-kind={segment.kind}
-          className={cn("h-full min-w-0.5 basis-0 rounded-sm", landingBarFill(segment.kind))}
-          style={{ flexGrow: segment.weight }}
-        />
+        <span key={segment.kind} data-kind={segment.kind} className={cn("h-full min-w-0.5 basis-0", landingBarFill(segment.kind))} style={{ flexGrow: segment.weight }} />
       ))}
     </span>
   )

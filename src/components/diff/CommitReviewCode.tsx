@@ -576,7 +576,6 @@ function StoryMarkButton({ marks, name }: { marks: readonly StoryMark[]; name: s
     <HoverDescription lazy open={open} onOpenChange={setOpen}>
       <PopoverTrigger
         openOnHover
-        delay={300}
         render={
           <Button
             ref={trigger}

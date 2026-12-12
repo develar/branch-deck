@@ -36,13 +36,10 @@ async function trackPlace(locator: Locator): Promise<{ x: number; width: number 
  * Where the row of JIRA-456 is, and where its commits, its state, its pull request and its step stand: the step track
  * holds "Checking…" until the approvals come, nothing once they say it waits (a wait is the state of the Status cell)
  */
-async function rowLayout(
-  page: Page,
-): Promise<{ row: Box; commits: Box; state: { x: number; width: number }; pullRequest: { x: number; width: number }; step: { x: number; width: number } }> {
+async function rowLayout(page: Page): Promise<{ row: Box; state: { x: number; width: number }; pullRequest: { x: number; width: number }; step: { x: number; width: number } }> {
   const row = findBranchRow(page, BRANCH)
   return {
     row: await boxOf(row),
-    commits: await boxOf(row.locator("[data-track=commits]")),
     state: await trackPlace(row.locator("[data-track=state]")),
     pullRequest: await trackPlace(row.locator("[data-track=pr]")),
     step: await trackPlace(row.locator("[data-track=step]")),

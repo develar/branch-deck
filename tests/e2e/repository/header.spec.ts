@@ -98,7 +98,7 @@ test.describe("Header", () => {
     await page.getByTestId("sync-button").hover()
     await expect(page.getByTestId("sync-tooltip")).toHaveText(/^Sync branches(⌘R|Ctrl\+R)$/)
 
-    // with a tooltip delay of 0, a tooltip of the selector would open before the one of Sync is gone
+    // hovering the repository selector closes Sync's tooltip and opens no tooltip of its own
     await page.getByTestId("browse-repository-button").hover()
     await expectClosed(openTooltip(page))
   })
@@ -316,7 +316,7 @@ test.describe("Repository selector", () => {
     const wide = await expectFormOf(page, path)
 
     // a narrower window drops whole leading segments, and a wider one brings them back
-    await page.setViewportSize({ width: 350, height: MIN_WINDOW.height })
+    await page.setViewportSize({ width: 310, height: MIN_WINDOW.height })
     await expect.poll(async () => (await shown.textContent())!.length).toBeLessThan(wide.length)
     const narrow = await expectFormOf(page, path)
     expect(wide.endsWith(narrow.slice(1))).toBe(true)

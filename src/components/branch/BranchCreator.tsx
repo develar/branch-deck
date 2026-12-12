@@ -96,14 +96,14 @@ export function BranchCreator() {
     .filter(Boolean)
     .join("\n")
   return (
-    <div key={rowsGeneration} className="flex flex-col gap-2" data-testid="branch-creator-root">
+    <div key={rowsGeneration} className="flex flex-col gap-0" data-testid="branch-creator-root">
       <GitSetupAlert />
 
       {showWelcomeCard && <WelcomeCard repositoryPath={selectedPath} firstRun={firstRun} needsPrefix={noBranchPrefix} />}
 
       {showReadyToSync && <ReadyToSyncCard />}
 
-      <LandedCard />
+      {branchCount === 0 && <LandedCard />}
 
       {showDeferred && (
         <Alert variant={syncDeferred.tone} data-testid="sync-deferred-alert">
@@ -159,7 +159,7 @@ export function BranchCreator() {
       {/* with the rows, never after them: a card that came later moved the table away from the pointer */}
       {unassignedCommitCount > 0 && <UnassignedCommitListCard commits={unassignedCommits} />}
 
-      <BranchTableCard isLoadingRows={isLoadingRows} />
+      <BranchTableCard isLoadingRows={isLoadingRows} showLanded={branchCount > 0} />
 
       <UnappliedBranchTableCard />
 

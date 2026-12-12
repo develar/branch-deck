@@ -96,7 +96,7 @@ test.describe("Parked branches", () => {
     await expect(moves).toHaveText(String(movesBefore - 1))
 
     // F2 steps through the moves and never stops at it
-    await page.mouse.click(5, 300)
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
     const focused: string[] = []
     for (let i = 0; i < BRANCH_COUNT - 1; i++) {
       await page.keyboard.press("F2")
@@ -366,7 +366,7 @@ test.describe("Parked branches", () => {
   test("should keep the rows in place when a drag starts, show the drag bar in view at the bottom of a long list, and take no drop on the bar from a drag that started under it", async ({
     page,
   }) => {
-    await page.setViewportSize({ width: 1100, height: 420 })
+    await page.setViewportSize({ width: 1100, height: 320 })
     const rows = page.getByTestId("branch-row")
     const last = rows.last()
     await last.scrollIntoViewIfNeeded()
@@ -393,7 +393,7 @@ test.describe("Parked branches", () => {
     const row = rows.nth(2)
     const rowName = (await row.getAttribute("data-branch-name"))!
     const rowBox = (await row.boundingBox())!
-    const barBottomGap = 420 - (bar.y + bar.height)
+    const barBottomGap = 320 - (bar.y + bar.height)
     await page.setViewportSize({ width: 1100, height: Math.round(rowBox.y + rowBox.height / 2 + bar.height / 2 + barBottomGap) })
     await expect(row).toBeInViewport()
     // pressed where the middle of the bar will be

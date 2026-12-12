@@ -45,12 +45,14 @@ export function MenuItems({ groups, components }: { groups: MenuItemGroups; comp
     setOpened({ opening, groups })
   }
   const nonEmpty = frozenMenuGroups(opened.groups, groups).filter(group => group.length > 0)
+  // reserve the leading 16px icon rail when any item in this menu has a shown icon or checkmark so labels align vertically
+  const reserveIcon = nonEmpty.some(group => group.some(hasLeadingIndicator))
   return nonEmpty.map((group, groupIndex) => (
     <Fragment key={groupKey(group)}>
       {groupIndex > 0 && <Separator />}
       <Group>
         {group.map(item => (
-          <MenuEntry key={itemKey(item)} item={item} components={components} />
+          <MenuEntry key={itemKey(item)} item={item} components={components} reserveIcon={reserveIcon} />
         ))}
       </Group>
     </Fragment>
@@ -68,7 +70,17 @@ function itemKey(item: MenuItem): string {
   return menuItemKey(item)
 }
 
-function MenuEntry({ item, components }: { item: MenuItem; components: MenuComponents }) {
+/** Whether `item` shows its icon inside a menu: submenus never show leading icons, and secondary actions opt out via `menuIcon: false` */
+function showsMenuIcon(item: MenuItem): boolean {
+  return item.icon !== undefined && item.children === undefined && item.menuIcon !== false
+}
+
+/** Whether `item` occupies the leading 16px icon rail in a menu */
+function hasLeadingIndicator(item: MenuItem): boolean {
+  return showsMenuIcon(item) || item.running === true || item.checked !== undefined
+}
+
+function MenuEntry({ item, components, reserveIcon }: { item: MenuItem; components: MenuComponents; reserveIcon: boolean }) {
   const { Group, Label, Separator, Item, Shortcut, Sub, SubTrigger, SubContent, CheckboxItem } = components
   if (item.checked !== undefined && CheckboxItem !== undefined) {
     return (
@@ -78,13 +90,21 @@ function MenuEntry({ item, components }: { item: MenuItem; components: MenuCompo
       </CheckboxItem>
     )
   }
+  const leadingIcon =
+    item.running === true ? (
+      <Spinner />
+    ) : showsMenuIcon(item) && item.icon !== undefined ? (
+      <item.icon />
+    ) : reserveIcon ? (
+      <span aria-hidden="true" className="size-4 shrink-0" />
+    ) : null
   // a disabled submenu opens nothing: an item that says why on hover, as any disabled item
   if (item.children !== undefined && item.disabled !== true) {
+    const subReserveIcon = item.children.some(hasLeadingIndicator)
     return (
       <Sub>
-        {/* the generated context menu trigger has no gap between the icon and the label, unlike the items */}
-        <SubTrigger disabled={item.disabled} className="gap-2">
-          {item.icon && <item.icon />}
+        <SubTrigger disabled={item.disabled}>
+          {leadingIcon}
           <span className="truncate">{item.label}</span>
         </SubTrigger>
         <SubContent>
@@ -94,7 +114,7 @@ function MenuEntry({ item, components }: { item: MenuItem; components: MenuCompo
               <Group>
                 {section.title !== undefined && <Label>{section.title}</Label>}
                 {section.items.map(child => (
-                  <MenuEntry key={itemKey(child)} item={child} components={components} />
+                  <MenuEntry key={itemKey(child)} item={child} components={components} reserveIcon={subReserveIcon} />
                 ))}
               </Group>
             </Fragment>
@@ -107,9 +127,9 @@ function MenuEntry({ item, components }: { item: MenuItem; components: MenuCompo
   // a running action has the spinner in place of its icon
   const content = (
     <>
-      {item.running === true ? <Spinner /> : item.icon && <item.icon />}
+      {leadingIcon}
       <span className="truncate">{item.label}</span>
-      {item.children !== undefined && <ChevronRightIcon className="ml-auto" />}
+      {item.children !== undefined && <ChevronRightIcon className="ml-auto size-3.5 text-muted-foreground" />}
       {item.kbds && item.kbds.length > 0 && (
         <Shortcut>
           <KbdGroup>

@@ -3109,25 +3109,28 @@ The table header MUST be quiet: `text-xs font-medium text-muted-foreground` on t
 - **WHEN** the branch table shows
 - **THEN** its header is `text-xs font-medium text-muted-foreground`, with a bottom border and no fill
 
-### Requirement: Row: An expanded row fades its commits in
+### Requirement: Row: An expanded row opens its commits without animation
 
-An expanded row MUST fade its commits in (150ms, opacity only).
+An expanded row MUST show its commits immediately without an enter fade animation.
 
 #### Scenario: A row expands
 - **WHEN** the user expands a row
-- **THEN** its commits fade in over 150ms, opacity only
+- **THEN** its commits appear immediately with `animationName === "none"`
 
-### Requirement: Row: Under reduced motion nothing animates in or out
+### Requirement: Row: Popups and expanded rows open and close without animation, and reduced motion stops remaining transitions
 
-Under reduced motion (`prefers-reduced-motion: reduce`, `src/index.css`) nothing MUST animate in or out: the expanded rows,
-nor the menus, popovers, tooltips and dialogs, which zoom and slide by a variant of `animate-in` and `animate-out`
-(`data-open:animate-in`, `data-closed:animate-out`). The progress indicators keep running.
+Menus, tooltips, popovers, selects, comboboxes, dialogs, and expanded rows MUST open and close without animation even
+under normal motion. Tooltips MUST render as an IntelliJ native bordered popover card (`bg-popover`,
+`text-popover-foreground`, `border-button-border`, `shadow-menu`, `rounded-3xl`, no arrow). Under reduced motion
+(`prefers-reduced-motion: reduce`, `src/index.css`) any remaining enter/exit animations and transitions stop while the
+progress indicators keep running.
 
-#### Scenario: The branch menu under reduced motion
-- **GIVEN** reduced motion
-- **WHEN** the branch menu closes
-- **THEN** it closes without its zoom, and the progress indicators keep running
-  [@test] tests/e2e/branch-row-layout/branch-row-layout.spec.ts (`should close the branch menu without its zoom under reduced motion`)
+#### Scenario: Menus, tooltips, and expanded rows have no animation and reduced motion stops remaining transitions
+- **WHEN** the branch context menu, more-actions dropdown menu, tooltip, or expanded branch row opens and closes under normal motion
+- **THEN** each opens and closes with `animationName === "none"` (no zoom, slide, or fade)
+- **AND** the tooltip uses the native popover surface with a border and no arrow
+- **AND** under reduced motion, remaining transitions stop while progress indicators keep running
+  [@test] tests/e2e/branch-row-layout/branch-row-layout.spec.ts (`should open and close menus, tooltips, and expanded rows without animation and style tooltips like IntelliJ`)
 
 ### Requirement: Row: The folder button carries no accent
 

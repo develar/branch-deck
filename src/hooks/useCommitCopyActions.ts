@@ -31,18 +31,21 @@ function copyMenuItems(hashes: readonly string[], messages: readonly string[]): 
       id: "copy-commit-hash",
       label: isMultiple ? `Copy ${hashes.length} Commit Hashes` : "Copy Commit Hash",
       icon: CopyIcon,
+      menuIcon: false,
       onSelect: () => void copyText(hashes.join("\n")),
     },
     {
       id: "copy-commit-message",
       label: isMultiple ? `Copy ${hashes.length} Commit Messages` : "Copy Commit Message",
       icon: CopyIcon,
+      menuIcon: false,
       onSelect: () => void copyText(messages.filter(Boolean).join("\n")),
     },
     {
       id: "copy-changed-paths",
       label: isMultiple ? `Copy Changed Paths of ${hashes.length} Commits` : "Copy Changed Paths",
       icon: CopyIcon,
+      menuIcon: false,
       onSelect: () => void copyChangedPaths(hashes),
     },
   ]

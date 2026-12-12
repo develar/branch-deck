@@ -1,5 +1,9 @@
 import { useEffectEvent, useLayoutEffect, useRef } from "react"
 import type { ComponentType } from "react"
+import { FileDiffIcon } from "lucide-react"
+import { Button } from "@/components/ui/button"
+import { Kbd } from "@/components/ui/kbd"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { ActionTracks } from "@/components/branch/ActionTracks"
 import { ColumnTrack } from "@/components/branch/BranchColumns"
 import { BranchPushButton } from "@/components/branch/BranchPushButton"
@@ -9,6 +13,7 @@ import { DropdownMenuItems } from "@/components/shared/DropdownMenuItems"
 import { MoreActionsMenu } from "@/components/shared/MoreActionsMenu"
 import { useBranchMenu } from "@/hooks/useBranchContextActions"
 import { useChildrenPush, useStackBranchPushAlone } from "@/hooks/useBranchPushes"
+import { reviewBranchRow } from "@/hooks/useBranchRowKeys"
 import { useRowOperation, useUnclaimedOperation } from "@/hooks/useRowOperation"
 import type { MenuItemGroups } from "@/lib/menu"
 import { cancelIntent } from "@/model/intents"
@@ -67,7 +72,32 @@ export function BranchActions({ branch, setExpanded, stackPushInHeader = false }
       <ColumnTrack track="step">
         <NextStepSlot branch={branch} wholeStackInHeader={stackPushInHeader} />
       </ColumnTrack>
-      <ColumnTrack track="more">
+      <ColumnTrack track="more" className="gap-0.5">
+        {branch.commitCount > 0 && (
+          <Tooltip lazy>
+            <TooltipTrigger
+              render={
+                <Button
+                  size="icon-xs"
+                  variant="ghost"
+                  className="size-5.5 text-muted-foreground opacity-55 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 group-data-[active=true]:opacity-100 group-data-[selected=true]:opacity-100"
+                  aria-label={`Review Changes of ${branch.name}`}
+                  data-testid="branch-review-button"
+                  onClick={event => {
+                    event.stopPropagation()
+                    reviewBranchRow(branch.name)
+                  }}
+                />
+              }
+            >
+              <FileDiffIcon />
+            </TooltipTrigger>
+            <TooltipContent className="flex items-center gap-1.5" description="Shortcut: D">
+              Review Changes
+              <Kbd>D</Kbd>
+            </TooltipContent>
+          </Tooltip>
+        )}
         <MoreActionsMenu
           name={branch.name}
           disabled={processing}

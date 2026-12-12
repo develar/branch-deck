@@ -19,7 +19,7 @@ import { useIsPushedOnPath, useStackPathSegments } from "@/stores/stack-view"
  * non-scaling-stroke`).
  */
 const LANE = 16
-const ROW = 36
+const ROW = 26
 /** The radius of the node, `size-2`, in the units of a lane: the fork curve comes in horizontally to its edge */
 const NODE_RADIUS = 4
 

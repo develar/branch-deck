@@ -62,6 +62,12 @@ const PULL_REQUESTS: PullRequestsFixture = {
 
 /** Waits until the transitions and animations of the page end, the colours of a theme switch too (a spinner never does) */
 async function settled(page: Page): Promise<void> {
+  await page.evaluate(
+    () =>
+      new Promise<void>(resolve => {
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+      }),
+  )
   await page.evaluate(() =>
     Promise.all(
       document
@@ -124,6 +130,7 @@ test("README: the branches of a day of work", async ({ page, setupRepo, syncAndW
 
   for (const colorScheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme })
+    await expect(page.locator("html")).toHaveAttribute("data-theme", colorScheme)
     await settled(page)
     await page.screenshot({ path: path.join(SHOTS_DIR, `branch-deck-${colorScheme}.png`), clip })
   }

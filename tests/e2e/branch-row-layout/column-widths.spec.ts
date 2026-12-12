@@ -26,20 +26,18 @@ test.describe("Branch table column widths", { tag: "@webkit" }, () => {
     await waitForBranchSyncComplete(page, "IJPL-900003")
     await waitForBranchLayout(page, syncs)
 
-    const { branchName, commits, status, actions } = getBranchCells(branchRow)
+    const { branchName, status, actions } = getBranchCells(branchRow)
     const row = await branchRow.boundingBox()
     const name = await branchName.boundingBox()
-    const commitsBox = await commits.boundingBox()
     const statusBox = await status.boundingBox()
     const actionsBox = await actions.boundingBox()
-    expect(row && name && commitsBox && statusBox && actionsBox).toBeTruthy()
+    expect(row && name && statusBox && actionsBox).toBeTruthy()
 
     // the name column takes more than half of the table
     expect(name!.width).toBeGreaterThan(row!.width / 2)
     // the right columns are no wider than their content plus padding (px-4 = 16px each side)
     const padding = 2 * 16 + 1
     for (const [cell, box] of [
-      [commits, commitsBox],
       [status, statusBox],
       [actions, actionsBox],
     ] as const) {
@@ -49,7 +47,7 @@ test.describe("Branch table column widths", { tag: "@webkit" }, () => {
     }
     // the long subject is still truncated, not wrapped: the row stays a single line high
     expect(row!.height).toBeLessThan(80)
-    const summary = branchName.locator(".truncate")
+    const summary = branchName.getByTestId("branch-summary")
     await expect(summary).toContainText("add UI test that enables a plugin")
   })
 
@@ -212,7 +210,7 @@ test.describe("Branch table column widths", { tag: "@webkit" }, () => {
 
     // narrower than the window gets: the issue chips of feature-auth and feature-db leave too little for their subjects,
     // which drop out; a subject that shows has at least 6rem, never a letter or two
-    await page.setViewportSize({ width: 700, height: 800 })
+    await page.setViewportSize({ width: 420, height: 800 })
     await expect(findBranchRow(page, "feature-auth").getByTestId("branch-summary")).toBeHidden()
     // the subjects of the other rows as the observer reported the narrower view
     await resizeReportsDelivered(page)

@@ -1239,8 +1239,11 @@ its row fits one line.
 
 ### Requirement: Sub-windows: A narrow row shows the icons of its actions
 
-An action with an icon MUST show only the icon in a row narrower than 48rem (`ActionButton`), a decision of the pull
-request review its icon or its label without the key below 56rem (`MenuItemButton narrow`).
+An action with an icon MUST show only the icon in a row narrower than 48rem (`ActionButton`, or 72rem beside the diff
+controls of a branch review), a decision of the pull request review its icon or its label without the key below 56rem
+(`MenuItemButton narrow`). The diff controls in a review title bar (`DiffViewToggle responsive`) MUST collapse layout
+labels below 48rem and the Whitespace label below 56rem so the stack bar and actions keep one unclipped line down to
+640 CSS px.
 
 #### Scenario: A narrow row of a pull request review
 - **WHEN** the review of a pull request is at the minimum size of a sub-window
@@ -1250,6 +1253,11 @@ request review its icon or its label without the key below 56rem (`MenuItemButto
 #### Scenario: An action with an icon in a narrow row
 - **WHEN** a row is narrower than 48rem
 - **THEN** an action with an icon shows only the icon
+
+#### Scenario: A narrow branch review row keeps its stack bar and diff controls apart
+- **WHEN** a branch review opens at widths from 640px to 1200px
+- **THEN** its stack bar, diff layout controls, and actions stay on one 40px line with no overlap or clipping
+  [@test] tests/e2e/repository/title-bar.spec.ts (`should keep the stack bar and diff controls apart across narrow review widths`)
 
 ### Requirement: Sub-windows: Settings is at least 600×420
 

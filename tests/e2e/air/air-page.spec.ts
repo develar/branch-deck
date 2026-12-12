@@ -159,10 +159,11 @@ test.describe("Branch Deck in the IDE", () => {
     await ide.setTitleBar(instance, { kind: "overlay", height: 40, insetStart: 80 })
     await expect(row).toHaveCSS("padding-left", "88px")
 
-    // the tool window draws its own title: its row is no drag region
+    // the tool window draws its own title: its row is no drag region and sits tighter than a 40px window title bar
     const main = ide.frame("main:1").locator('header[data-title-bar="native"]')
     await expect(main).toBeVisible()
     await expect(main).not.toHaveAttribute("data-tauri-drag-region")
+    await expect(main).toHaveCSS("height", "32px")
   })
 
   test("the main view in the IDE offers no Open Repository, as the IDE has no folder dialog: the one root of the project is the text of the repository, without the menu of a selector", async ({
@@ -506,6 +507,46 @@ test.describe("Branch Deck in the IDE", () => {
     await expectPageToken(root, "--card", "--color-background-secondary")
     await expectPageToken(root, "--border", "--color-border-tertiary")
     expect(await tokenOf(root, "--air-host-color-background-primary")).toBe("")
+    await expect(root).toHaveAttribute("data-e2e-document", "first")
+  })
+
+  test("the page mounts html-kit.js in @layer air-kit, forwards com.jetbrains.air/variables, and switches sheets from Light to Dark without a reload", async ({ page, repo }) => {
+    const lightTheme: HostContextTheme = {
+      ...IDE_THEMES.light,
+      "com.jetbrains.air/variables": {
+        "--air-control-bg": "#f6f7fb",
+        "--air-selection-bg": "#d4e2ff",
+      },
+    }
+    const darkTheme: HostContextTheme = {
+      ...IDE_THEMES.dark,
+      "com.jetbrains.air/variables": {
+        "--air-control-bg": "#1e1f22",
+        "--air-selection-bg": "#2e436e",
+      },
+    }
+    const ide = await openFakeIde(page, { repoId: repo.id, repositoryPath: repo.path, theme: lightTheme })
+    const main = ide.frame("main:1")
+    const root = main.locator("html")
+    const sheetMedia = (mode: "light" | "dark") => main.locator(`head style[data-air-kit="${mode}"]`).evaluate(element => (element as HTMLStyleElement).media)
+
+    await expect(root).toHaveAttribute("data-air-theme", "light")
+    await expect.poll(() => sheetMedia("light")).toBe("all")
+    await expect.poll(() => sheetMedia("dark")).toBe("not all")
+    await expect.poll(() => tokenOf(root, "--control-bg")).toBe("#f6f7fb")
+    await expect.poll(() => tokenOf(root, "--selection-bg")).toBe("#d4e2ff")
+    await root.evaluate(element => element.setAttribute("data-e2e-document", "first"))
+
+    await ide.setTheme(darkTheme)
+    await expect(root).toHaveAttribute("data-theme", "dark")
+    await expect.poll(() => sheetMedia("dark")).toBe("all")
+    await expect.poll(() => sheetMedia("light")).toBe("not all")
+    await expect.poll(() => tokenOf(root, "--control-bg")).toBe("#1e1f22")
+    await expect.poll(() => tokenOf(root, "--selection-bg")).toBe("#2e436e")
+    await expect(root).toHaveAttribute("data-e2e-document", "first")
+
+    await ide.setTheme(themeFor(darkTheme, "none"))
+    await expect.poll(() => tokenOf(root, "--air-selection-bg")).toBe("")
     await expect(root).toHaveAttribute("data-e2e-document", "first")
   })
 })

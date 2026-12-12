@@ -374,7 +374,7 @@ function stepButton(action: MenuItem, tone: NextStepTone, onClick: () => void) {
       aria-busy={running || undefined}
       // the hover says why: Base UI keeps the button focusable, dimmed by `Button` unless it runs
       focusableWhenDisabled
-      className={cn("max-w-full min-w-0", toneClass[tone])}
+      className={cn("h-[22px] max-w-full min-w-0", toneClass[tone])}
       data-testid="next-step"
       data-tone={tone}
       onClick={event => {

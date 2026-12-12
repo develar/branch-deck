@@ -21,7 +21,7 @@ test.describe("The focus outline of a branch row", () => {
     const second = findBranchRow(page, "ABC-123")
 
     // the arrows move the focus from the table down the rows; a row draws it inside its box, the rows around in place
-    await page.getByRole("columnheader", { name: "Branch Name" }).click()
+    await page.getByTestId("branch-view").locator("table").first().focus()
     await page.keyboard.press("ArrowDown")
     await expect(first).toBeFocused()
     await expect.poll(() => outlineOf(first)).toEqual(INSIDE)

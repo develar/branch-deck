@@ -89,7 +89,7 @@ const UnappliedBranchRow = memo(function UnappliedBranchRow({ name, expanded, on
   const toggle = () => onToggleExpanded(name)
   return (
     <>
-      <BranchRowElement name={name} rowId={name} expanded={expanded} processing={working} className={cn(expanded && "bg-muted/50")} onToggle={toggle}>
+      <BranchRowElement name={name} rowId={name} expanded={expanded} processing={working} group className={cn(expanded && "bg-muted/50")} onToggle={toggle}>
         <BranchNameCell name={branch.branch} summary={branch.subject} expanded={expanded} onToggleExpanded={toggle} />
         <td className="hidden w-px px-4 py-(--bd-cell-y) whitespace-nowrap text-muted-foreground sm:table-cell" data-testid="unapplied-branch-remote">
           {remoteText(branch)}
@@ -133,7 +133,7 @@ function UnappliedBranchExpanded({ branch }: { branch: UnappliedBranch }) {
     void loadUnappliedCommits(name)
   }, [name])
   return (
-    <div className="ml-8 flex animate-in flex-col gap-2 border-l border-border pr-6 duration-150 fade-in-0">
+    <div className="ml-8 flex flex-col gap-2 border-l border-border pr-6">
       <KeptBranchCommits
         isLoading={branch.isLoadingCommits}
         loadError={branch.loadError}

@@ -1,5 +1,5 @@
-<div class="flex flex-col gap-2" data-testid="branch-creator-root">
-  <div class="alert group/alert relative grid w-full gap-0.5 rounded-2xl border px-4 py-3 text-left text-sm has-data-[slot=alert-action]:relative has-data-[slot=alert-action]:pr-18 has-[>svg]:grid-cols-[auto_1fr] has-[>svg]:gap-x-2.5 *:[svg]:row-span-2 *:[svg]:translate-y-0.5 *:[svg]:text-current *:[svg:not([class*='size-'])]:size-4 bg-card text-card-foreground" data-slot="alert" data-testid="empty-state-alert" role="alert">
+<div class="flex flex-col gap-0" data-testid="branch-creator-root">
+  <div class="alert group/alert relative grid w-full gap-0.5 border-b border-divider px-4 py-2.5 text-left text-sm has-data-[slot=alert-action]:relative has-data-[slot=alert-action]:pr-18 has-[>svg]:grid-cols-[auto_1fr] has-[>svg]:gap-x-2.5 *:[svg]:row-span-2 *:[svg]:translate-y-0.5 *:[svg]:text-current *:[svg:not([class*='size-'])]:size-4 bg-card text-card-foreground" data-slot="alert" data-testid="empty-state-alert" role="alert">
     <svg aria-hidden="true" class="lucide lucide-git-branch" />
     <div class="font-medium group-has-[>svg]/alert:col-start-2 [&_a]:underline [&_a]:underline-offset-3 [&_a]:hover:text-foreground" data-slot="alert-title">
       No active branches
@@ -30,7 +30,7 @@
         <div>
           You work in this checkout. With the Agent CLI, coding agents such as Claude Code lease worktrees of their own and land each commit on your branch.
         </div>
-        <button class="group/button inline-flex shrink-0 items-center justify-center rounded-2xl border bg-clip-padding whitespace-nowrap transition-all outline-none select-none focus-visible:bd-focus active:not-aria-[haspopup]:translate-y-px disabled:pointer-events-none disabled:opacity-50 aria-disabled:not-aria-busy:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 border-input bg-background font-normal hover:bg-[color-mix(in_oklch,var(--background),var(--foreground)_5%)] hover:text-foreground aria-expanded:bg-[color-mix(in_oklch,var(--background),var(--foreground)_5%)] aria-expanded:text-foreground dark:bg-transparent dark:hover:bg-input/30 h-6 gap-1 px-2.5 text-xs has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2 [&_svg:not([class*='size-'])]:size-3" data-slot="button" tabindex="0" type="button">
+        <button class="group/button inline-flex shrink-0 items-center justify-center rounded-2xl border bg-clip-padding whitespace-nowrap transition-all outline-none select-none focus-visible:bd-focus active:not-aria-[haspopup]:translate-y-px disabled:pointer-events-none disabled:opacity-50 aria-disabled:not-aria-busy:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 border-button-border bg-button-bg font-normal hover:bg-action-hover hover:text-foreground active:bg-action-pressed aria-expanded:bg-action-hover aria-expanded:text-foreground h-6 gap-1 px-2.5 text-xs has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2 [&_svg:not([class*='size-'])]:size-3" data-slot="button" tabindex="0" type="button">
           <svg aria-hidden="true" class="lucide lucide-terminal" data-icon="inline-start" />
           Install Agent CLI
         </button>
@@ -40,18 +40,18 @@
       </p>
     </div>
   </div>
-  <div class="group/card flex flex-col overflow-hidden rounded-[min(var(--radius-4xl),24px)] bg-card text-sm text-card-foreground ring-1 ring-foreground/5 [--card-spacing:--spacing(5)] has-[>img:first-child]:pt-0 data-[size=sm]:[--card-spacing:--spacing(4)] dark:ring-foreground/10 *:[img:first-child]:rounded-t-[min(var(--radius-4xl),24px)] *:[img:last-child]:rounded-b-[min(var(--radius-4xl),24px)] gap-0 py-0" data-closed="" data-size="default" data-slot="collapsible" data-state="closed" data-testid="archived-branches-card">
-    <div class="relative isolate flex items-center gap-3 px-4 py-2.5 sm:px-6">
-      <button aria-expanded="false" class="group flex min-w-0 cursor-pointer items-start gap-2 text-left outline-none after:absolute after:inset-0 after:-z-10 after:rounded-t-4xl after:bd-focus-inset focus-visible:after:bd-focus data-[state=closed]:after:rounded-b-4xl" data-slot="collapsible-trigger" data-state="closed" tabindex="0" type="button">
-        <span class="flex h-5 shrink-0 items-center">
-          <svg aria-hidden="true" class="lucide lucide-chevron-right size-4 text-muted-foreground transition-transform duration-150 group-data-[state=open]:rotate-90" />
+  <div class="group/card flex flex-col overflow-hidden border-b border-divider bg-card text-sm text-card-foreground [--card-spacing:--spacing(4)] has-[>img:first-child]:pt-0 data-[size=sm]:[--card-spacing:--spacing(3)] gap-0 py-0" data-closed="" data-size="default" data-slot="collapsible" data-state="closed" data-testid="archived-branches-card">
+    <div class="relative isolate flex items-center gap-2 transition-colors mx-1.5 my-0.5 min-h-[26px] rounded-[4px] px-1.5 py-0.5 hover:bg-action-hover">
+      <button aria-expanded="false" class="group flex min-w-0 cursor-pointer items-center justify-start gap-1.5 text-left text-[13px] outline-none after:absolute after:inset-0 after:-z-10 after:bd-focus-inset focus-visible:after:bd-focus" data-slot="collapsible-trigger" data-state="closed" tabindex="0" type="button">
+        <span class="flex h-4 shrink-0 items-center">
+          <svg aria-hidden="true" class="lucide lucide-chevron-right size-3.5 text-muted-foreground group-data-[state=open]:rotate-90" />
         </span>
         <div class="flex items-center justify-between">
           <div class="flex items-center gap-3">
             <h2 class="text-sm font-semibold text-foreground">
               Archived Branches
             </h2>
-            <span class="group/badge inline-flex h-5 w-fit shrink-0 items-center justify-center gap-1 overflow-hidden rounded-2xl border border-transparent px-2 py-0.5 text-xs font-normal whitespace-nowrap transition-all focus-visible:bd-focus has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 [&>svg]:pointer-events-none [&>svg]:size-3! bg-secondary text-secondary-foreground [a]:hover:bg-secondary/80" data-slot="badge" data-variant="secondary">
+            <span class="ide-chip group/badge inline-flex h-5 w-fit shrink-0 items-center justify-center gap-1 overflow-hidden border border-transparent px-1.5 py-0.5 text-xs font-normal whitespace-nowrap transition-all focus-visible:bd-focus has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 [&>svg]:pointer-events-none [&>svg]:size-3! bg-secondary text-secondary-foreground [a]:hover:bg-secondary/80" data-slot="badge" data-variant="secondary">
               3 branches
             </span>
             <span aria-describedby="[ID]" class="text-xs text-warning tabular-nums" data-base-ui-tooltip-trigger="" data-slot="tooltip-trigger" data-testid="archived-not-merged" id="base-ui-[ID]">

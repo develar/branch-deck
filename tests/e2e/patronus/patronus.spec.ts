@@ -110,7 +110,7 @@ test.describe("Patronus chip", () => {
     const restart = getSlot(page, "ABC-123").getByRole("button", { name: "Restart Safe Push" })
     // no hover swaps it: the failure stays where the eye reads the state
     await expect(restart).toBeVisible()
-    await findBranchRow(page, "ABC-123").locator("td").nth(1).hover()
+    await getStatusCell(page, "ABC-123").hover()
     await expect(getChip(page, "ABC-123")).toHaveText("Failed")
     await runAndWaitForAnswer(page, "execute", () => restart.click())
     expect((await repo.getPatronusLog()).restarts).toEqual([FAILED.id])
@@ -484,6 +484,57 @@ test.describe("Patronus failure", () => {
     await expect(toast.getByRole("button", { name: "Restart Safe Push" })).toHaveCount(0)
     await expect(page.locator("[data-slot=toast]")).toHaveCount(1)
     expect((await repo.getPatronusLog()).restarts).toEqual([RUNNING.id])
+  })
+})
+
+baseTest.describe("Patronus failure toast stack", () => {
+  baseTest("should keep an expanded stack of tall toasts inside a short window and scroll to reach the oldest toast", async ({ page, setupRepo, syncAndWaitForBranches }) => {
+    const first = robot("JIRA-456", "running-1", { name: "JIRA-456 fix database connection pool" })
+    const second = robot("feature-auth", "running-2", { name: "feature-auth harden session token check" })
+    const third = robot("feature-api", "running-3", { name: "feature-api validate pagination cursor" })
+    const repo = await setupRepo("issue_links", { patronus: availableRobots(first, second, third) })
+    await syncAndWaitForBranches()
+
+    // Short bottom tool window height where three expanded action toasts exceed the viewport
+    await page.setViewportSize({ width: 1000, height: 240 })
+
+    // Transition all three running Safe Pushes to failure together so three tall action toasts stack
+    await repo.setPatronus(
+      availableRobots(
+        { ...first, status: "failure", finishTime: 1704189000 },
+        { ...second, status: "failure", finishTime: 1704189060 },
+        { ...third, status: "failure", finishTime: 1704189120 },
+      ),
+    )
+    await emitTauriEvent(page, "tauri://focus")
+    const toasts = page.locator("[data-slot=toast]")
+    await expect(toasts).toHaveCount(3)
+    const front = toasts.first()
+    const oldest = toasts.last()
+    await expect(front).toBeVisible()
+
+    // Hover the frontmost toast to expand the stack inside the short viewport
+    await front.hover()
+    const viewport = page.locator("[data-slot=toast-viewport]")
+    await expect(viewport).toHaveAttribute("data-expanded", "")
+
+    const box = await viewport.boundingBox()
+    expect(box).not.toBeNull()
+    expect(box!.y).toBeGreaterThanOrEqual(0)
+    expect(box!.y + box!.height).toBeLessThanOrEqual(240.5)
+
+    // The stack overflows vertically inside the bounded viewport rather than clipping past y = 0
+    await expect.poll(() => viewport.evaluate(element => element.scrollHeight > element.clientHeight)).toBe(true)
+
+    // Scroll to the oldest toast at the top of the column-reverse list and verify its title, action, and close button are reachable
+    await oldest.scrollIntoViewIfNeeded()
+    const oldestTitle = await oldest.locator("[data-slot=toast-title]").innerText()
+    const oldestByTitle = toasts.filter({ hasText: oldestTitle })
+    await expect(oldestByTitle.locator("[data-slot=toast-title]")).toBeInViewport({ ratio: 1 })
+    await expect(oldestByTitle.locator("[data-slot=toast-close]")).toBeInViewport({ ratio: 1 })
+    await oldestByTitle.locator("[data-slot=toast-close]").click()
+    await expectClosed(oldestByTitle)
+    await expect(toasts).toHaveCount(2)
   })
 })
 

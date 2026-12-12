@@ -7,10 +7,23 @@ import { observeSize } from "@/lib/observe-size"
 import type { StatusChipColor } from "@/lib/status-chip"
 import { statusChipTextColors } from "@/lib/status-chip"
 
+export type StatusChipStripe = StatusChipColor | "primary"
+
+const stripeColors: Readonly<Record<StatusChipStripe, string>> = {
+  primary: "bg-primary",
+  success: "bg-success",
+  error: "bg-destructive",
+  info: "bg-info",
+  warning: "bg-warning",
+  neutral: "bg-muted-foreground",
+}
+
 export interface StatusChipProps {
   /** The accessible name, e.g. "Pull request #760: Approved" */
   label: string
   color: StatusChipColor
+  /** Renders the chip as an IntelliJ-style flat `.ide-chip` with a leading colored `.ide-chip-stripe` */
+  stripe?: StatusChipStripe
   /** `data-*` attributes of the trigger, read by E2E tests */
   data: Readonly<Record<`data-${string}`, string | boolean | undefined>>
   /** The icon, the text and the dots */
@@ -28,12 +41,11 @@ export interface StatusChipProps {
 }
 
 /**
- * A text-sized status after the branch status (pull request, Patronus robot, landed commits): a plain button that
- * underlines on hover, opens its details on hover and the item on click, which leaves the details as they are
- * (`HoverDescription`); a chip without an item opens them on a click. A click does not toggle the row. No chip has an
- * outline: the icon and the hue tell the state; the focus ring follows the `rounded-2xl` of buttons and badges.
+ * A text-sized status after the branch status (pull request, Patronus robot, landed commits): opens its details on hover
+ * and the item on click, which leaves the details as they are (`HoverDescription`); a chip without an item opens them on
+ * a click. A click does not toggle the row. With `stripe`, renders as a compact 3px `.ide-chip` with a leading tone stripe.
  */
-export function StatusChip({ label, color, data, children, details, detailsTestId, onActivate, onOpenChange, className, controlKey }: StatusChipProps) {
+export function StatusChip({ label, color, stripe, data, children, details, detailsTestId, onActivate, onOpenChange, className, controlKey }: StatusChipProps) {
   const Root = onActivate === undefined ? Popover : HoverDescription
   const trigger = useRef<HTMLButtonElement>(null)
   const held = useHeldAnchor(trigger)
@@ -50,7 +62,6 @@ export function StatusChip({ label, color, data, children, details, detailsTestI
     >
       <PopoverTrigger
         openOnHover
-        delay={300}
         render={
           <button
             ref={trigger}
@@ -58,8 +69,12 @@ export function StatusChip({ label, color, data, children, details, detailsTestI
             {...data}
             aria-label={label}
             className={cn(
-              "inline-flex h-5 shrink-0 items-center gap-1 rounded-2xl px-1 text-xs tabular-nums outline-none hover:underline focus-visible:bd-focus",
-              statusChipTextColors[color],
+              stripe !== undefined
+                ? "ide-chip inline-flex h-[19px] shrink-0 cursor-pointer items-center gap-1.5 rounded-[3px] border-0 bg-foreground/[0.07] px-1.5 text-xs font-normal text-foreground tabular-nums outline-none hover:bg-action-hover focus-visible:bd-focus"
+                : cn(
+                    "inline-flex h-5 shrink-0 items-center gap-1 rounded-2xl px-1 text-xs tabular-nums outline-none hover:underline focus-visible:bd-focus",
+                    statusChipTextColors[color],
+                  ),
               className,
             )}
             onClick={event => {
@@ -70,6 +85,7 @@ export function StatusChip({ label, color, data, children, details, detailsTestI
           />
         }
       >
+        {stripe !== undefined && <span aria-hidden className={cn("ide-chip-stripe h-2.5 w-[3px] shrink-0 rounded-[1px]", stripeColors[stripe])} />}
         {children}
       </PopoverTrigger>
       <PopoverContent
