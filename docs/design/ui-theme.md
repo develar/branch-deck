@@ -285,9 +285,11 @@ The syntax colours are the IntelliJ editor schemes: the `--syntax-*` tokens of `
   (`--control-bg`, `--button-bg`, `--button-border`, `--action-hover`, `--action-pressed`, `--selection-bg`,
   `--selection-fg`). `scripts/sync-html-kit.mjs` (`pnpm sync:html-kit`) copies `html-kit.js` and `ide-style-variables.js`
   from `ultimate` until `html-kit.js` is extracted into its own standalone package.
-- **Expanded toast stacks (`src/components/ui/toast.tsx`):** When hovered or focused (`data-expanded`), `ToastViewport`
-  switches from unbounded negative-translate stacking to a bottom-anchored `flex-col-reverse` scroll container capped to
-  `max-h-dvh`, so multiple tall action toasts in a short IDE tool window stay reachable and never clip past the top edge.
+- **Several toasts are one panel (`ToastStack` of `src/components/ui/toast.tsx`):** the open toasts are its rows, the
+  newest at the bottom, with a `divider` between them. One toast shows whole: the newest, or the one the user opened.
+  Each other toast is folded to one line of its icon, title and close button (`data-folded`), and a click on the line
+  opens it. So three toasts take the room of one and two lines in a short tool window of the IDE. A hover only pauses
+  their time. The viewport scrolls a panel taller than the window (`max-h-dvh`).
 - **An option set is the stock `ToggleGroup`** (`src/components/ui/toggle-group.tsx`), as the shadcn rule for 2 to 7
   choices asks: the views of the main window, the layouts of a diff (Inline · Unified · Split, the default first) and the scopes of the
   stack bar of a review (`outline`, `sm`, `spacing={0}`, `.segmented`), the chips of a filter of a list (`FilterChips`: the state chips of the branch table, the kinds of

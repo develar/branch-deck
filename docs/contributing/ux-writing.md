@@ -48,6 +48,9 @@ sticky and logged, others vanished after 5 s. The user read a toast, then could 
   actions (the merged robot: Fetch, then "Open in Patronus", `data.secondaryAction` of `src/components/ui/toast.tsx`),
   has its actions below the text, the primary one first: beside it, a button squeezes the title into a narrow column.
   A toast of a title alone keeps its action beside it.
+- **One toast shows whole**: with several open, the newest shows whole and each other one is a line of its title
+  (`ToastStack` of `src/components/ui/toast.tsx`). A click on the line opens it. So the title must say the event alone,
+  without its description.
 - **A precondition is `info`, not an error**: "No commits to unapply", "No changes to amend", "Nothing to change",
   "master is already up to date with origin/master". Nothing failed; nothing is logged.
 - **No toast for feedback in place**: a copy button says "Copied" in place (`CopyButton`, `useCopyToClipboard`), the

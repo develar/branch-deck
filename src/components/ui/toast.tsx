@@ -8,14 +8,14 @@
 // default); an action whose label ends with "…" (it opens a dialog or a popover) closes its toast when pressed
 // (`opensDialog`); `data.running` disables the primary action, `secondaryAction.disabled` the secondary one, while the
 // operation it started runs ("Updating…", `src/lib/event-toast.ts`); the icon, the action beside the text and the close
-// button align with the first line of the title (`items-start`), not with the middle of a long description; the content
-// keeps its own height in a box that the root's height clips (`ToastContent`), so the observer of Base UI never sees the
-// root's height animate; a description longer than 4 lines is clamped with "Show More", which shows the rest in a box of
-// at most half the window that scrolls, so a long error (the words of a remote that refused a push) never grows the toast
-// above the window, where its title and close button would be out of reach (`ClampedToastDescription`); when expanded
-// (`data-expanded`), `ToastViewport` switches from unbounded negative-translate stacking to a bottom-anchored scrollable
-// flex column capped to `max-h-dvh`, so multiple tall toasts in a short IDE tool window stay reachable and never clip
-// past the top edge
+// button align with the first line of the title (`items-start`), not with the middle of a long description; a
+// description longer than 4 lines is clamped with "Show More", which shows the rest in a box of at most half the window
+// that scrolls, so a long error (the words of a remote that refused a push) never grows the toast above the window, where
+// its title and close button would be out of reach (`ClampedToastDescription`); no stack of cards: the open toasts are
+// the rows of one panel (`ToastStack`), one of them open whole, the newest or the one the user opened, the others folded
+// to a line of their icon, title and close button that opens on a click (`data-folded`), so many toasts take the room of
+// one and a few lines in a short IDE tool window; a hover only pauses their time; the viewport scrolls a panel taller than
+// the window (`max-h-dvh`)
 "use client"
 
 import * as React from "react"
@@ -39,10 +39,8 @@ function ToastViewport({ className, ...props }: ToastPrimitive.Viewport.Props) {
     <ToastPrimitive.Viewport
       data-slot="toast-viewport"
       className={cn(
-        "pointer-events-none fixed inset-x-4 bottom-4 z-[60] mx-auto w-auto max-w-sm outline-none sm:right-4 sm:left-auto sm:mx-0 sm:w-full",
-        // expanded: bottom-anchored scrollable stack bounded to the viewport (`p-4` preserves the front toast's box and
-        // leaves room for shadows and `bd-focus` outlines without clipping)
-        "data-expanded:pointer-events-auto data-expanded:inset-x-0 data-expanded:bottom-0 data-expanded:flex data-expanded:max-h-dvh data-expanded:w-full data-expanded:max-w-[calc(var(--container-sm)+2rem)] data-expanded:flex-col-reverse data-expanded:gap-3 data-expanded:overflow-x-hidden data-expanded:overflow-y-auto data-expanded:overscroll-contain data-expanded:p-4 sm:data-expanded:right-0 sm:data-expanded:left-auto",
+        // `p-4` keeps the shadow and the `bd-focus` outlines of the panel inside the box that scrolls
+        "pointer-events-none fixed right-0 bottom-0 z-[60] flex max-h-dvh w-full max-w-[calc(var(--container-sm)+2rem)] flex-col-reverse overflow-x-hidden overflow-y-auto overscroll-contain p-4 outline-none",
         className,
       )}
       {...props}
@@ -55,22 +53,13 @@ function Toast({ className, ...props }: ToastPrimitive.Root.Props) {
     <ToastPrimitive.Root
       data-slot="toast"
       className={cn(
-        "group/toast pointer-events-auto absolute right-0 bottom-0 z-[calc(1000-var(--toast-index))] w-full origin-bottom rounded-2xl! border bg-popover text-popover-foreground shadow-lg will-change-transform outline-none select-text focus-visible:bd-focus",
-        "[--gap:0.75rem] [--height:var(--toast-frontmost-height,var(--toast-height))] [--offset-y:calc(var(--toast-offset-y)*-1+calc(var(--toast-index)*var(--gap)*-1)+var(--toast-swipe-movement-y))] [--peek:0.75rem] [--scale:calc(max(0,1-(var(--toast-index)*0.1)))] [--shrink:calc(1-var(--scale))]",
-        "h-(--height) [transform:translateX(var(--toast-swipe-movement-x))_translateY(calc(var(--toast-swipe-movement-y)-(var(--toast-index)*var(--peek))-(var(--shrink)*var(--height))))_scale(var(--scale))] [transition:transform_500ms_cubic-bezier(0.22,1,0.36,1),opacity_500ms,height_150ms]",
-        "after:absolute after:top-full after:left-0 after:h-[calc(var(--gap)+1px)] after:w-full after:content-['']",
-        "data-expanded:h-(--toast-height) data-expanded:[transform:translateX(var(--toast-swipe-movement-x))_translateY(var(--toast-swipe-movement-y))] data-expanded:not-data-limited:relative data-expanded:not-data-limited:shrink-0 data-expanded:after:hidden",
-        "data-limited:pointer-events-none data-limited:opacity-0 data-starting-style:[transform:translateY(150%)]",
-        "[&[data-ending-style]:not([data-limited]):not([data-swipe-direction])]:[transform:translateY(150%)]",
-        "data-expanded:[&[data-ending-style]:not([data-limited]):not([data-swipe-direction])]:[transform:translateX(120%)] data-expanded:[&[data-ending-style]:not([data-limited]):not([data-swipe-direction])]:opacity-0",
+        // a row of the panel (`ToastStack`): the newest at the bottom, a divider above each older one
+        "group/toast relative w-full border-divider outline-none select-text not-first:border-b focus-visible:bd-focus focus-visible:bd-focus-inset data-folded:hover:bg-action-hover data-limited:hidden",
+        "[transform:translateX(var(--toast-swipe-movement-x))_translateY(var(--toast-swipe-movement-y))] [transition:transform_200ms_cubic-bezier(0.22,1,0.36,1),opacity_150ms] data-ending-style:opacity-0 data-starting-style:opacity-0",
         "data-ending-style:data-[swipe-direction=down]:[transform:translateY(calc(var(--toast-swipe-movement-y)+150%))]",
-        "data-ending-style:data-[swipe-direction=left]:[transform:translateX(calc(var(--toast-swipe-movement-x)-150%))_translateY(var(--offset-y))]",
-        "data-ending-style:data-[swipe-direction=right]:[transform:translateX(calc(var(--toast-swipe-movement-x)+150%))_translateY(var(--offset-y))]",
+        "data-ending-style:data-[swipe-direction=left]:[transform:translateX(calc(var(--toast-swipe-movement-x)-150%))_translateY(var(--toast-swipe-movement-y))]",
+        "data-ending-style:data-[swipe-direction=right]:[transform:translateX(calc(var(--toast-swipe-movement-x)+150%))_translateY(var(--toast-swipe-movement-y))]",
         "data-ending-style:data-[swipe-direction=up]:[transform:translateY(calc(var(--toast-swipe-movement-y)-150%))]",
-        "data-expanded:data-ending-style:data-[swipe-direction=down]:[transform:translateY(calc(var(--toast-swipe-movement-y)+150%))]",
-        "data-expanded:data-ending-style:data-[swipe-direction=left]:[transform:translateX(calc(var(--toast-swipe-movement-x)-150%))_translateY(var(--toast-swipe-movement-y))]",
-        "data-expanded:data-ending-style:data-[swipe-direction=right]:[transform:translateX(calc(var(--toast-swipe-movement-x)+150%))_translateY(var(--toast-swipe-movement-y))]",
-        "data-expanded:data-ending-style:data-[swipe-direction=up]:[transform:translateY(calc(var(--toast-swipe-movement-y)-150%))]",
         className,
       )}
       {...props}
@@ -79,25 +68,11 @@ function Toast({ className, ...props }: ToastPrimitive.Root.Props) {
 }
 
 function ToastContent({ className, ...props }: ToastPrimitive.Content.Props) {
-  return (
-    // the height of the root clips the content, whose own height Base UI observes: content of the root's height followed
-    // its animated height as toasts stacked, and its observer saw that again in the frame it measured (a ResizeObserver
-    // loop, an uncaught error of the page)
-    <div className="h-full overflow-hidden">
-      <ToastPrimitive.Content
-        data-slot="toast-content"
-        className={cn(
-          "flex items-start gap-3 overflow-hidden p-4 transition-opacity duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] data-behind:opacity-0 data-expanded:opacity-100",
-          className,
-        )}
-        {...props}
-      />
-    </div>
-  )
+  return <ToastPrimitive.Content data-slot="toast-content" className={cn("flex items-start gap-3 p-4 group-data-folded/toast:py-2", className)} {...props} />
 }
 
 function ToastTitle({ className, ...props }: ToastPrimitive.Title.Props) {
-  return <ToastPrimitive.Title data-slot="toast-title" className={cn("text-sm font-medium wrap-break-word", className)} {...props} />
+  return <ToastPrimitive.Title data-slot="toast-title" className={cn("text-sm font-medium wrap-break-word group-data-folded/toast:truncate", className)} {...props} />
 }
 
 function ToastDescription({ className, ...props }: ToastPrimitive.Description.Props) {
@@ -162,27 +137,27 @@ const DESCRIPTION_LINES = "line-clamp-4"
 /**
  * The description of a toast in at most 4 lines; a longer one offers "Show More", which shows the rest in a box of at
  * most half the window that scrolls, and "Show Less". The toast keeps its title and close button in the window whatever
- * the length of the text. Measured once as it lays out (the width of a toast is that of the viewport, `max-w-sm`, not
- * of its text; no `ResizeObserver`, whose one maker, `observeSize`, imports the app this file must not); a toast updated
- * in place with other words mounts it anew (its `key`)
+ * the length of the text. Measured as it lays out open (the width of a toast is that of the viewport, `max-w-sm`, not
+ * of its text; no `ResizeObserver`, whose one maker, `observeSize`, imports the app this file must not), so again when
+ * a folded toast opens; a toast updated in place with other words mounts it anew (its `key`)
  */
-function ClampedToastDescription({ children }: { children: React.ReactNode }) {
+function ClampedToastDescription({ folded, children }: { folded: boolean; children: React.ReactNode }) {
   const ref = React.useRef<HTMLParagraphElement>(null)
   const [expanded, setExpanded] = React.useState(false)
   const [clamped, setClamped] = React.useState(false)
   React.useLayoutEffect(() => {
     const element = ref.current
-    if (element !== null && !expanded) {
+    if (element !== null && !expanded && !folded) {
       setClamped(element.scrollHeight > element.clientHeight)
     }
-  }, [expanded])
+  }, [expanded, folded])
   return (
     <>
-      <ToastDescription ref={ref} className={expanded ? "max-h-[50vh] overflow-y-auto" : DESCRIPTION_LINES}>
+      <ToastDescription ref={ref} className={cn(expanded ? "max-h-[50vh] overflow-y-auto" : DESCRIPTION_LINES, "group-data-folded/toast:hidden")}>
         {children}
       </ToastDescription>
       {(clamped || expanded) && (
-        <Button variant="link" size="xs" className="h-auto self-start p-0" onClick={() => setExpanded(!expanded)}>
+        <Button variant="link" size="xs" className="h-auto self-start p-0 group-data-folded/toast:hidden" onClick={() => setExpanded(!expanded)}>
           {expanded ? "Show Less" : "Show More"}
         </Button>
       )}
@@ -215,52 +190,116 @@ function opensDialog(label: React.ReactNode): boolean {
   return typeof label === "string" && label.endsWith("…")
 }
 
-function ToastList({ renderText }: { renderText?: ToastTextRenderer }) {
-  const { toasts, close } = ToastPrimitive.useToastManager<ToastData>()
+/** The toast the user opened from its folded row, while the newest toast is still `newestId` */
+interface OpenedToast {
+  id: string
+  newestId: string
+}
 
-  return toasts.map(toastItem => {
-    const closeOnPress = opensDialog(toastItem.actionProps?.children) ? () => close(toastItem.id) : undefined
-    const action = <ToastAction onClick={closeOnPress} disabled={toastItem.data?.running === true} />
-    const secondaryAction = toastItem.data?.secondaryAction
-    // an action beside a title and a description squeezes them into a narrow column: it goes below them, as two do
-    const stacked = secondaryAction !== undefined || (toastItem.description != null && toastItem.actionProps != null)
-    return (
-      <Toast key={toastItem.id} toast={toastItem}>
-        <ToastContent>
-          <ToastIcon type={toastItem.type} />
-          <div className="flex min-w-0 flex-1 flex-col gap-1">
-            <ToastTitle>{renderToastText(toastItem.title, "title", renderText)}</ToastTitle>
-            <ClampedToastDescription key={typeof toastItem.description === "string" ? toastItem.description : undefined}>
-              {renderToastText(toastItem.description, "description", renderText)}
-            </ClampedToastDescription>
-            {stacked && (
-              // the primary action first
-              <div className="flex gap-2 pt-1">
-                {action}
-                {secondaryAction !== undefined && (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    disabled={secondaryAction.disabled === true}
-                    onClick={() => {
-                      secondaryAction.onClick()
-                      if (opensDialog(secondaryAction.label)) {
-                        close(toastItem.id)
-                      }
-                    }}
-                  >
-                    {secondaryAction.label}
-                  </Button>
-                )}
-              </div>
-            )}
-          </div>
-          {!stacked && <ToastAction onClick={closeOnPress} disabled={toastItem.data?.running === true} className="-my-1" />}
-          <ToastClose />
-        </ToastContent>
-      </Toast>
-    )
-  })
+/**
+ * The toast shown whole: the one the user opened until a newer toast comes, else the newest one that shows. A toast
+ * that closes stays open while it fades out, and the next one opens once it is gone
+ */
+function openToastId(toasts: ToastPrimitive.Root.ToastObject[], newestId: string, opened: OpenedToast | null): string {
+  const stillOpened = opened !== null && opened.newestId === newestId && toasts.some(toastItem => toastItem.id === opened.id && toastItem.limited !== true)
+  return stillOpened ? opened.id : newestId
+}
+
+/**
+ * The open toasts as the rows of one panel, the newest at the bottom: one toast is open whole, each other one is folded
+ * to a line that opens it on a click. The panel fades in with its first toast and out with its last one
+ */
+function ToastStack({ renderText }: { renderText?: ToastTextRenderer }) {
+  const { toasts, close } = ToastPrimitive.useToastManager<ToastData>()
+  const [opened, setOpened] = React.useState<OpenedToast | null>(null)
+  if (toasts.length === 0) {
+    return null
+  }
+  // the newest toast that shows: one past the limit (`limited`) waits hidden for room; every toast keeps its root, which
+  // removes it once it closed
+  const newestId = toasts.find(toastItem => toastItem.limited !== true)?.id
+  const openId = newestId === undefined ? undefined : openToastId(toasts, newestId, opened)
+  return (
+    <div
+      data-slot="toast-stack"
+      data-starting={toasts.every(toastItem => toastItem.transitionStatus === "starting") ? "" : undefined}
+      data-ending={toasts.every(toastItem => toastItem.transitionStatus === "ending") ? "" : undefined}
+      className="pointer-events-auto flex flex-col-reverse overflow-hidden rounded-2xl! border bg-popover text-popover-foreground shadow-lg transition-opacity duration-150 data-ending:opacity-0 data-starting:opacity-0"
+    >
+      {toasts.map(toastItem => (
+        <ToastRow
+          key={toastItem.id}
+          toastItem={toastItem}
+          folded={toastItem.id !== openId}
+          onOpen={() => setOpened(newestId === undefined ? null : { id: toastItem.id, newestId })}
+          close={close}
+          renderText={renderText}
+        />
+      ))}
+    </div>
+  )
+}
+
+interface ToastRowProps {
+  toastItem: ToastPrimitive.Root.ToastObject<ToastData>
+  /** Only its icon, title and close button show, on one line; a click on the line opens it */
+  folded: boolean
+  onOpen: () => void
+  close: (id: string) => void
+  renderText: ToastTextRenderer | undefined
+}
+
+function ToastRow({ toastItem, folded, onOpen, close, renderText }: ToastRowProps) {
+  const closeOnPress = opensDialog(toastItem.actionProps?.children) ? () => close(toastItem.id) : undefined
+  const secondaryAction = toastItem.data?.secondaryAction
+  // an action beside a title and a description squeezes them into a narrow column: it goes below them, as two do
+  const stacked = secondaryAction !== undefined || (toastItem.description != null && toastItem.actionProps != null)
+  return (
+    <Toast toast={toastItem} data-folded={folded ? "" : undefined}>
+      {folded && (
+        // above the text and under the close button, which comes later: the whole line opens the toast
+        <button
+          type="button"
+          data-slot="toast-open"
+          aria-label="Open toast"
+          className="absolute inset-0 outline-none focus-visible:bd-focus focus-visible:bd-focus-inset"
+          onClick={onOpen}
+        />
+      )}
+      <ToastContent>
+        <ToastIcon type={toastItem.type} />
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
+          <ToastTitle>{renderToastText(toastItem.title, "title", renderText)}</ToastTitle>
+          <ClampedToastDescription folded={folded} key={typeof toastItem.description === "string" ? toastItem.description : undefined}>
+            {renderToastText(toastItem.description, "description", renderText)}
+          </ClampedToastDescription>
+          {stacked && (
+            // the primary action first
+            <div className="flex gap-2 pt-1 group-data-folded/toast:hidden">
+              <ToastAction onClick={closeOnPress} disabled={toastItem.data?.running === true} />
+              {secondaryAction !== undefined && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={secondaryAction.disabled === true}
+                  onClick={() => {
+                    secondaryAction.onClick()
+                    if (opensDialog(secondaryAction.label)) {
+                      close(toastItem.id)
+                    }
+                  }}
+                >
+                  {secondaryAction.label}
+                </Button>
+              )}
+            </div>
+          )}
+        </div>
+        {!stacked && <ToastAction onClick={closeOnPress} disabled={toastItem.data?.running === true} className="-my-1 group-data-folded/toast:hidden" />}
+        <ToastClose />
+      </ToastContent>
+    </Toast>
+  )
 }
 
 interface ToasterProps extends ToastPrimitive.Provider.Props {
@@ -273,7 +312,7 @@ function Toaster({ children, toastManager = toast, renderText, ...props }: Toast
       {children}
       <ToastPortal>
         <ToastViewport>
-          <ToastList renderText={renderText} />
+          <ToastStack renderText={renderText} />
         </ToastViewport>
       </ToastPortal>
     </ToastProvider>

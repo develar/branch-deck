@@ -22,7 +22,7 @@ import { openSettingsWindow } from "../helpers/settings-helpers"
 import { getEmittedEvents } from "../helpers/sub-window-helpers"
 import { emitTauriEvent, nextAnswer, pressSyncHeld, releaseHeldSync, runAndWaitForAnswer, syncFromMenu } from "../helpers/sync-helpers"
 import type { RemoteCommit, TestRepositoryBuilder } from "../helpers/test-repository"
-import { closeToast, holdToast } from "../helpers/toast-helpers"
+import { closeToast, holdToast, unfoldToast } from "../helpers/toast-helpers"
 import { recordCommand, expectClosed } from "../helpers/wait-helpers"
 
 // the `issue_links` template: 7 branches, none pushed; JIRA-456 has 3 commits, ABC-123 4, the others 1
@@ -288,8 +288,11 @@ test.describe("Push button", () => {
     const refused = nextAnswer(page, "execute", 2)
     await issueLinksRepo.holdRemoteAnswers({ release: ["sync"] })
     await refused
-    await expect(page.getByText("Nothing was pushed: JIRA-456 is not synced (a merge conflict)")).toBeVisible()
-    await expect(page.getByText("Nothing was pushed: ABC-123 is not synced (a merge conflict)")).toBeVisible()
+    // one toast each, the one shown whole by a click on its line
+    for (const branch of ["JIRA-456", "ABC-123"]) {
+      const toast = await unfoldToast(page.locator("[data-slot=toast]", { hasText: `Cannot push branch ${branch}` }))
+      await expect(toast.getByText(`Nothing was pushed: ${branch} is not synced (a merge conflict)`)).toBeVisible()
+    }
   })
 
   test("should push a branch pressed again during a sync once after it, in one toast", async ({ page, issueLinksRepo }) => {

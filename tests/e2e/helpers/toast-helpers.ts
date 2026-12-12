@@ -12,7 +12,7 @@ import { expectClosed } from "./wait-helpers"
 export async function closeToast(toast: Locator): Promise<void> {
   // Base UI hides the close button from the accessibility tree
   await toast.locator("[data-slot=toast-close]").click()
-  // its exit slides for 500 ms, which ends only as the window paints: closed by its state, the slide ended for it
+  // its exit fades for 150 ms, which ends only as the window paints: closed by its state, the fade ended for it
   await expectClosed(toast)
 }
 
@@ -57,4 +57,17 @@ export async function landPastTheTimeOfAToast(page: Page, repo: TestRepositoryBu
   await repo.holdRemoteAnswers({ release: ["sync"] })
   await answered
   return toasts
+}
+
+/**
+ * Shows `toast` whole, as the user does with a click on its line: of several open toasts only one shows whole, and each
+ * other one is a line of its icon, title and close button (`ToastStack` of `src/components/ui/toast.tsx`). A toast that
+ * shows whole stays so. Returns `toast`
+ */
+export async function unfoldToast(toast: Locator): Promise<Locator> {
+  if (await toast.evaluate(element => element.hasAttribute("data-folded"))) {
+    await toast.locator("[data-slot=toast-open]").click()
+  }
+  await expect(toast).not.toHaveAttribute("data-folded")
+  return toast
 }
