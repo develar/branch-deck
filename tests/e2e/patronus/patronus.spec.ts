@@ -22,7 +22,7 @@ import {
 } from "../helpers/review-status-helpers"
 import { emitTauriEvent, runAndWaitForAnswer } from "../helpers/sync-helpers"
 import type { TestRepositoryBuilder } from "../helpers/test-repository"
-import { holdToast } from "../helpers/toast-helpers"
+import { closeToast, holdToast } from "../helpers/toast-helpers"
 import { recordCommand, expectClosed, openTooltip, waitForStepFacts } from "../helpers/wait-helpers"
 
 // the `issue_links` template: 7 branches, none pushed; the page's clock is at 2024-01-02 10:00Z, the robots start 14 hours
@@ -487,55 +487,57 @@ test.describe("Patronus failure", () => {
   })
 })
 
-baseTest.describe("Patronus failure toast stack", () => {
-  baseTest("should keep an expanded stack of tall toasts inside a short window and scroll to reach the oldest toast", async ({ page, setupRepo, syncAndWaitForBranches }) => {
-    const first = robot("JIRA-456", "running-1", { name: "JIRA-456 fix database connection pool" })
-    const second = robot("feature-auth", "running-2", { name: "feature-auth harden session token check" })
-    const third = robot("feature-api", "running-3", { name: "feature-api validate pagination cursor" })
-    const repo = await setupRepo("issue_links", { patronus: availableRobots(first, second, third) })
-    await syncAndWaitForBranches()
+baseTest.describe("Patronus failure toasts", () => {
+  baseTest(
+    "should show the newest of several failure toasts whole and fold the others to lines that open on a click, inside a short window",
+    async ({ page, setupRepo, syncAndWaitForBranches }) => {
+      const first = robot("JIRA-456", "running-1", { name: "JIRA-456 fix database connection pool" })
+      const second = robot("feature-auth", "running-2", { name: "feature-auth harden session token check" })
+      const third = robot("feature-api", "running-3", { name: "feature-api validate pagination cursor" })
+      const repo = await setupRepo("issue_links", { patronus: availableRobots(first, second, third) })
+      await syncAndWaitForBranches()
+      // a short tool window of the IDE: three failure toasts shown whole would not fit
+      await page.setViewportSize({ width: 1000, height: 240 })
 
-    // Short bottom tool window height where three expanded action toasts exceed the viewport
-    await page.setViewportSize({ width: 1000, height: 240 })
+      await repo.setPatronus(
+        availableRobots(
+          { ...first, status: "failure", finishTime: 1704189000 },
+          { ...second, status: "failure", finishTime: 1704189060 },
+          { ...third, status: "failure", finishTime: 1704189120 },
+        ),
+      )
+      await emitTauriEvent(page, "tauri://focus")
+      const toasts = page.locator("[data-slot=toast]")
+      const folded = page.locator("[data-slot=toast][data-folded]")
+      await expect(toasts).toHaveCount(3)
+      // the newest, first in the panel and at its bottom, shows whole; each other one is a line of its title and close button
+      const newest = await holdToast(toasts.first())
+      const oldest = await holdToast(toasts.last())
+      await expect(newest.locator("[data-slot=toast-action]")).toBeVisible()
+      await expect(folded).toHaveCount(2)
+      await expect(oldest.locator("[data-slot=toast-action]")).toBeHidden()
+      await expect(oldest.locator("[data-slot=toast-description]")).toBeHidden()
+      await expect(oldest.locator("[data-slot=toast-title]")).toBeInViewport({ ratio: 1 })
+      await expect(oldest.locator("[data-slot=toast-close]")).toBeInViewport({ ratio: 1 })
 
-    // Transition all three running Safe Pushes to failure together so three tall action toasts stack
-    await repo.setPatronus(
-      availableRobots(
-        { ...first, status: "failure", finishTime: 1704189000 },
-        { ...second, status: "failure", finishTime: 1704189060 },
-        { ...third, status: "failure", finishTime: 1704189120 },
-      ),
-    )
-    await emitTauriEvent(page, "tauri://focus")
-    const toasts = page.locator("[data-slot=toast]")
-    await expect(toasts).toHaveCount(3)
-    const front = toasts.first()
-    const oldest = toasts.last()
-    await expect(front).toBeVisible()
+      // a hover only pauses their time: no line opens
+      await newest.hover()
+      await expect(folded).toHaveCount(2)
 
-    // Hover the frontmost toast to expand the stack inside the short viewport
-    await front.hover()
-    const viewport = page.locator("[data-slot=toast-viewport]")
-    await expect(viewport).toHaveAttribute("data-expanded", "")
+      // a click on a line opens its toast in the window and folds the one that was open
+      await oldest.locator("[data-slot=toast-open]").click()
+      await expect(oldest).not.toHaveAttribute("data-folded")
+      await expect(newest).toHaveAttribute("data-folded", "")
+      await expect(oldest.locator("[data-slot=toast-action]")).toBeInViewport({ ratio: 1 })
+      await expect(folded).toHaveCount(2)
 
-    const box = await viewport.boundingBox()
-    expect(box).not.toBeNull()
-    expect(box!.y).toBeGreaterThanOrEqual(0)
-    expect(box!.y + box!.height).toBeLessThanOrEqual(240.5)
-
-    // The stack overflows vertically inside the bounded viewport rather than clipping past y = 0
-    await expect.poll(() => viewport.evaluate(element => element.scrollHeight > element.clientHeight)).toBe(true)
-
-    // Scroll to the oldest toast at the top of the column-reverse list and verify its title, action, and close button are reachable
-    await oldest.scrollIntoViewIfNeeded()
-    const oldestTitle = await oldest.locator("[data-slot=toast-title]").innerText()
-    const oldestByTitle = toasts.filter({ hasText: oldestTitle })
-    await expect(oldestByTitle.locator("[data-slot=toast-title]")).toBeInViewport({ ratio: 1 })
-    await expect(oldestByTitle.locator("[data-slot=toast-close]")).toBeInViewport({ ratio: 1 })
-    await oldestByTitle.locator("[data-slot=toast-close]").click()
-    await expectClosed(oldestByTitle)
-    await expect(toasts).toHaveCount(2)
-  })
+      // once it closed, the newest opens again
+      await closeToast(oldest)
+      await expect(toasts).toHaveCount(2)
+      await expect(newest).not.toHaveAttribute("data-folded")
+      await expect(newest.locator("[data-slot=toast-action]")).toBeVisible()
+    },
+  )
 })
 
 baseTest.describe("Patronus unavailable", () => {

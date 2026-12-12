@@ -66,7 +66,7 @@ import {
   syncFromMenu,
 } from "../helpers/sync-helpers"
 import type { HeldAnswer, PatronusLog, RemoteCommit, SyncOverrides, TestRepositoryBuilder } from "../helpers/test-repository"
-import { closeToast } from "../helpers/toast-helpers"
+import { closeToast, unfoldToast } from "../helpers/toast-helpers"
 import { animationsEnded, expectClosed, holdIntent, recordCommand, recordRewrites, openTooltip, resizeReportsDelivered, waitForStepFacts } from "../helpers/wait-helpers"
 
 // the `issue_links` template: 7 branches, none pushed
@@ -1463,8 +1463,8 @@ test.describe("Patronus actions", () => {
     await expect(chip(page, "JIRA-456")).toHaveText("Canceling")
     expect((await repo.getPatronusLog()).cancels).toEqual([RUNNING.id])
 
-    // each toast names the branch and the target, and opens its robot
-    const restarted = page.locator("[data-slot=toast]", { hasText: "Safe Push restarted" })
+    // each toast names the branch and the target, and opens its robot; the older one shows whole from its line
+    const restarted = await unfoldToast(page.locator("[data-slot=toast]", { hasText: "Safe Push restarted" }))
     await expect(restarted.locator("[data-slot=toast-description]")).toHaveText("ABC-123 → master")
     await expect(restarted.getByRole("button", { name: "Open in Patronus" })).toHaveCount(1)
     const canceling = page.locator("[data-slot=toast]", { hasText: "Safe Push is canceling" })
