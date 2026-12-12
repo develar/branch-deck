@@ -1265,8 +1265,10 @@ fn an_atomic_push_whose_tracking_refs_git_left_behind() {
 /// The fetch of a remote branch whose pull request shows a head someone else pushed (`moved_remote`): the tips one
 /// `for-each-ref`, which heads are here one `cat-file`, the fetch one `fetch` into a temporary ref and the move of the
 /// remote-tracking ref from the tip read first one `update-ref`, then the status against the fetched tip:
-/// one `for-each-ref` of the tips, the two walks and, as a commit is left dropped, the walk of the baseline by its
-/// author that finds the landed ones (three `rev-list`), and the push time (`reflog`)
+/// one `for-each-ref` of the tips, the two walks, the paths of the commit no copy in the branch has and the walk of the
+/// local history limited to them that finds no copy of it (`patch_equivalents`: one `diff-tree`, one `log`) and, as it
+/// is left dropped, the walk of the baseline by its author that finds the landed ones (three `rev-list`), and the push
+/// time (`reflog`)
 #[test]
 fn a_fetch_of_a_moved_remote_branch() {
   let repo = stack_ahead_of_bare_origin();
@@ -1290,7 +1292,16 @@ fn a_fetch_of_a_moved_remote_branch() {
   assert!(fetched[0].settled);
   assert_processes(
     &git,
-    &[("cat-file", 1), ("fetch", 1), ("for-each-ref", 2), ("reflog", 1), ("rev-list", 3), ("update-ref", 1)],
+    &[
+      ("cat-file", 1),
+      ("diff-tree", 1),
+      ("fetch", 1),
+      ("for-each-ref", 2),
+      ("log", 1),
+      ("reflog", 1),
+      ("rev-list", 3),
+      ("update-ref", 1),
+    ],
   );
 }
 

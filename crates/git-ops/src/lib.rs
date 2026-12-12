@@ -70,6 +70,8 @@
 //! - `landed_pairing`: a local commit paired with the upstream commit that carries its change, by identity
 //!   (`CommitKey`, the walks by author), by patch id and by the ladder of proofs of an update, before its replay and
 //!   after a conflict (`pair_landed`); also for the landed report, the remote status, the robot commit map and the pick
+//! - `patch_equivalents`: the commits of a range with the patch id of given commits, found by one walk limited to their
+//!   paths, not by the patch ids of the whole range: the remote status and the recheck of archived branches
 //! - `autosquash_targets`: the target of each fixup with git's autosquash rules, pure
 //! - `pick`: the commits of another worktree landed on the checked out branch (`brd pick`), the worktree following
 //! - `unapply`: the commits of a virtual branch out of the checked out branch, the files following, and its undo
@@ -139,6 +141,7 @@ pub mod move_hunk;
 pub mod notes;
 pub mod object_texts;
 pub mod ownership;
+pub mod patch_equivalents;
 pub mod paths;
 pub mod pick;
 pub mod push_contents;

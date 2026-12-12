@@ -9,6 +9,7 @@ use domain_types::landed::LandedBranch;
 use domain_types::{DroppedCommit, LandedRemoteCommit, ProgressReporter, PushAction, RemoteStatusUpdate, SyncEvent};
 use git_executor::git_command_executor::GitCommandExecutor;
 use git_ops::landed_pairing::{CommitKey, WalkedCommit, ids_by_key, same_changes, walk_commits, walk_commits_with_messages};
+use git_ops::patch_equivalents::patch_equivalents;
 use git_ops::revs::{is_object_id, ref_tips};
 use object_cache::cache::ObjectCache;
 use serde::{Deserialize, Serialize};
@@ -222,18 +223,26 @@ struct RemoteCommits {
   fast_forward: bool,
 }
 
-/// One `rev-list --cherry-mark --left-only` of `range` (`<remote>...<local>`). `--cherry-mark` lists a remote commit
-/// patch-equivalent to a local one too, marked `=` (`%m`), so the same walk that finds the commits behind tells the
-/// fast-forward: no remote commit at all, and the version of each copy the branch has by content
-fn walk_remote(git_executor: &GitCommandExecutor, repository_path: &str, range: &str) -> Result<RemoteCommits> {
-  let commits = walk_commits_with_messages(git_executor, repository_path, &["--cherry-mark", "--left-only", "--date-order"], &[range])?;
+/// The remote side of `<remote>...<local>` (`<remote> ^<local>`, newest first by date) with the marks `--cherry-mark`
+/// gave it, without the patch ids of every baseline commit above the remote branch, which in a monorepo are a hundred
+/// thousand for a branch pushed weeks ago: one `rev-list` of the remote side, the copies the branch and its ancestors
+/// have above the baseline from the walk of the branch (`branch_copies`, its `=`), and the copies of the rest in the
+/// local history above the remote branch (`local ^<remote>`, the baseline among it) by `patch_equivalents`: one walk
+/// limited to their paths, none when every remote commit has a copy in the branch. A copy is marked `=`, so the same
+/// walk tells the fast-forward: no remote commit at all, and the version of each copy the branch has by content
+fn walk_remote(git_executor: &GitCommandExecutor, repository_path: &str, remote_tip: &str, local: &str, branch_copies: &HashSet<&str>) -> Result<RemoteCommits> {
+  let local_exclusion = format!("^{local}");
+  let commits = walk_commits_with_messages(git_executor, repository_path, &["--date-order"], &[remote_tip, &local_exclusion])?;
   let fast_forward = commits.is_empty();
+  let rest: Vec<&str> = commits.iter().map(|(commit, _)| commit.id.as_str()).filter(|id| !branch_copies.contains(id)).collect();
+  let remote_exclusion = format!("^{remote_tip}");
+  let in_local = patch_equivalents(git_executor, repository_path, &rest, &[local, &remote_exclusion])?.equivalents;
   let mut versions = HashSet::new();
   let mut behind = Vec::new();
   let mut copies = Vec::new();
   for (commit, message) in commits {
-    // `=`: the branch has the commit by content
-    if commit.mark == '=' {
+    // the branch has the commit by content
+    if branch_copies.contains(commit.id.as_str()) || in_local.contains_key(&commit.id) {
       versions.insert(CommitVersion::new(&commit, message));
       copies.push(BehindCommit::new(commit));
     } else {
@@ -527,7 +536,7 @@ const STATUS_CACHE_LIMIT: usize = 4096;
 /// the limit, `list_cut::kept`). Bump the high half when the status of the same commits changes: its fields, the options
 /// of its walks, `CommitKey`, `same_changes`
 fn cached_status_version() -> u32 {
-  (7 << 16) | count(DROPPED_COMMITS_LIMIT + 1)
+  (8 << 16) | count(DROPPED_COMMITS_LIMIT + 1)
 }
 
 /// A dropped commit in the object cache (`DroppedCommit`)
@@ -930,14 +939,16 @@ fn compute_listing(
     let bases: HashSet<&str> = boundary.iter().map(|(commit, _)| commit.id.as_str()).collect();
     // the baseline by its commit only: a status against a baseline by name (the refetch after a refused push) tells none
     let other_base = bases.len() > 1 && is_object_id(baseline_branch) && bases.contains(baseline_branch);
-    // the remote commits whose content the branch lacks. The baseline is not excluded here, so a remote commit that
-    // reached the baseline as a copy (cherry-pick, squash merge) is matched by that copy.
+    // the remote commits whose content the branch lacks. The baseline counts here, so a remote commit that reached
+    // the baseline as a copy (cherry-pick, squash merge) is matched by that copy. `%m` is `=` on both sides: the remote
+    // side's copies are the ids the walk of the remote side lists
+    let branch_copies: HashSet<&str> = walked.iter().filter(|(commit, _)| commit.mark == '=').map(|(commit, _)| commit.id.as_str()).collect();
     let RemoteCommits {
       behind,
       copies,
       versions,
       fast_forward,
-    } = walk_remote(git_executor, repository_path, &range)?;
+    } = walk_remote(git_executor, repository_path, remote_tip, local, &branch_copies)?;
     let remote_ids: HashSet<&str> = behind.iter().chain(&copies).map(|commit| commit.commit.id.as_str()).collect();
     let (remote_side, walked): (Vec<_>, Vec<_>) = walked.into_iter().partition(|(commit, _)| commit.mark == '<' || remote_ids.contains(commit.id.as_str()));
     let without_branch_copy: HashSet<&str> = remote_side.iter().filter(|(commit, _)| commit.mark != '=').map(|(commit, _)| commit.id.as_str()).collect();

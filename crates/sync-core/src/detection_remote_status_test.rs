@@ -941,6 +941,16 @@ async fn a_rebased_copy_whose_context_moved_is_not_amended() {
   assert!(!result.fast_forward, "the push replaces the remote copy");
 }
 
+/// The status of `user/virtual/feature` rebuilt on `origin/main` with one new commit, its only unpushed one
+fn rebuilt_with_a_new_commit(scenario: &TestScenario) -> domain_types::RemoteStatusUpdate {
+  scenario.local_repo.git(&["branch", "-f", "user/virtual/feature", "origin/main"]);
+  scenario.local_repo.checkout("user/virtual/feature").unwrap();
+  let second = scenario.local_repo.create_commit("(feature) Second", "second.txt", "second");
+  let result = feature_status(scenario);
+  assert_eq!(result.unpushed_commits, [second]);
+  result
+}
+
 /// A Safe Push landed a pushed commit rebuilt on a newer target, where a change below it changed its lines: the baseline
 /// has a commit with its author, author time and subject but another patch, so `--cherry-mark` misses it. The remote's
 /// copy is an older version of a landed commit, which a push replaces without --force; someone else's commit on the
@@ -957,14 +967,7 @@ async fn a_remote_commit_that_landed_in_the_baseline_with_other_changes_is_lande
     .local_repo
     .create_commit_with_timestamp("First", "first.txt", "first, rebuilt on a changed target", Some(FIRST_TIME));
   scenario.local_repo.push("origin", "main").unwrap();
-  // the branch rebuilt on the new baseline, with one new commit
-  scenario.local_repo.git(&["branch", "-f", "user/virtual/feature", "origin/main"]);
-  scenario.local_repo.checkout("user/virtual/feature").unwrap();
-  let second = scenario.local_repo.create_commit("(feature) Second", "second.txt", "second");
-
-  let result = feature_status(&scenario);
-
-  assert_eq!(result.unpushed_commits, [second]);
+  let result = rebuilt_with_a_new_commit(&scenario);
   assert_eq!(
     (result.commits_amended, result.commits_restacked, result.commits_landed, result.commits_behind),
     (0, 0, 1, 1)
@@ -978,6 +981,28 @@ async fn a_remote_commit_that_landed_in_the_baseline_with_other_changes_is_lande
     }]
   );
   assert_eq!(dropped_subjects(&result), ["Their fix 0"], "only someone else's commit is dropped");
+}
+
+/// A pushed commit that landed as a squash merge by someone else, between other baseline commits: the baseline has its
+/// patch under another identity. The copy is found by its paths and its patch id whoever wrote it, though no patch id
+/// of the other baseline commits above the remote branch is read: landed, counted and not listed (its baseline commit
+/// has another identity), nothing dropped
+#[test(tokio::test)]
+async fn a_remote_commit_squash_merged_by_someone_else_far_above_the_remote_base_is_landed() {
+  let (scenario, _) = pushed_feature();
+  push_baseline_change(&scenario);
+  scenario.local_repo.checkout("main").unwrap();
+  configure_test_author(&scenario.local_repo, "merger@example.com", "Merger");
+  scenario.local_repo.create_commit("Squashed feature (#12)", "first.txt", "first");
+  scenario.local_repo.create_commit("Later change", "later.txt", "later");
+  scenario.local_repo.push("origin", "main").unwrap();
+  scenario.configure_author();
+  let result = rebuilt_with_a_new_commit(&scenario);
+  assert_eq!(
+    (result.commits_landed, result.commits_behind, result.commits_amended, result.commits_restacked),
+    (1, 0, 0, 0)
+  );
+  assert!(result.landed_commits.is_empty(), "the squash merge has another identity: counted, not listed");
 }
 
 /// The stack `login` on `auth`, both pushed; then `auth` landed in `origin/main` as another commit with its patch (a
@@ -1128,9 +1153,17 @@ fn one_walk_tells_what_is_behind_and_the_fast_forward() {
   configure_test_author(&theirs.upstream_repo, "other@example.com", "Other User");
   theirs.upstream_repo.create_commit("Their fix", "theirs.txt", "theirs");
   theirs.local_repo.fetch_prune("origin").unwrap();
-  // a commit behind is looked for in the baseline by its identity (landed): one more `rev-list`, only then
+  // a commit without a copy in the branch is looked for in the local history by its paths (`patch_equivalents`: its
+  // paths, one `log` of the commits that change its file, none of the same paths, so no patch id), then in the
+  // baseline by its identity (landed): one more `rev-list`
   let dropped = RemoteSide {
-    processes: BTreeMap::from([("for-each-ref".to_string(), 1), ("reflog".to_string(), 1), ("rev-list".to_string(), 3)]),
+    processes: BTreeMap::from([
+      ("diff-tree".to_string(), 1),
+      ("for-each-ref".to_string(), 1),
+      ("log".to_string(), 1),
+      ("reflog".to_string(), 1),
+      ("rev-list".to_string(), 3),
+    ]),
     ..walked(Vec::new(), 1, false)
   };
   assert_eq!(counted_remote_side(&theirs), dropped, "the remote has a commit of another author");
@@ -1144,9 +1177,18 @@ fn one_walk_tells_what_is_behind_and_the_fast_forward() {
   landed.local_repo.checkout("user/virtual/feature").unwrap();
   landed.local_repo.reset_hard("origin/main").unwrap();
   let second = landed.local_repo.create_commit("(feature) Second", "second.txt", "second");
-  // a landed copy is looked for in the baseline by its identity, for the commit that has it: one more `rev-list`
+  // the copy in the baseline is found by the paths of the remote commit and its patch id (`patch_equivalents`: two
+  // `diff-tree`, one `log`, one `patch-id`), then looked for in the baseline by its identity, for the commit that has
+  // it: one more `rev-list`
   let landed_copy = RemoteSide {
-    processes: BTreeMap::from([("for-each-ref".to_string(), 1), ("reflog".to_string(), 1), ("rev-list".to_string(), 3)]),
+    processes: BTreeMap::from([
+      ("diff-tree".to_string(), 2),
+      ("for-each-ref".to_string(), 1),
+      ("log".to_string(), 1),
+      ("patch-id".to_string(), 1),
+      ("reflog".to_string(), 1),
+      ("rev-list".to_string(), 3),
+    ]),
     ..walked(vec![second], 0, false)
   };
   assert_eq!(counted_remote_side(&landed), landed_copy, "the remote commit is in the baseline as a copy");

@@ -23,6 +23,7 @@ targets:
   - src/stores/push-confirm.ts
   - src/lib/remote-status.ts
   - crates/sync-core/src/remote_status.rs
+  - crates/git-ops/src/patch_equivalents.rs
   - crates/object-cache/src/remote_status.rs
   - crates/git-ops/src/landed_pairing.rs
   - crates/sync-core/src/push.rs
@@ -296,14 +297,16 @@ the rest.
 ### Requirement: What is outgoing: A push outside the sync reads the ancestors only when needed
 
 The sync knows the commits of the ancestors; a push outside it MUST read them from the parent's virtual branch, only
-while the remote lacks a commit of the branch or of its ancestors or has one the branch lacks; the baseline MUST be
-read only while commits are left dropped, one walk more. A branch the sync built without a remote branch MUST take no
-walk: its unpushed commits are the commits the sync built.
+while the remote lacks a commit of the branch or of its ancestors or has one the branch lacks. A remote commit without a
+copy in the branch MUST be looked for above the remote branch by its paths, not by every baseline patch id; the
+baseline MUST be read by author only while commits are left dropped. A branch the sync built without a remote branch
+MUST take no walk.
 
 #### Scenario: The walks a remote status takes
 - **WHEN** the remote status of a branch is computed
 - **THEN** a remote branch that is the branch takes no walk but the push time
-- **AND** the baseline is read, one walk more, only while commits are left dropped
+- **AND** a remote commit without a copy in the branch is looked for above the remote branch by one walk limited to its paths
+- **AND** the baseline is read by author, one walk more, only while commits are left dropped
   [@test] crates/sync-core/src/detection_remote_status_test.rs (`one_walk_tells_what_is_behind_and_the_fast_forward`)
 
 #### Scenario: A branch the sync built without a remote branch takes no walk
@@ -340,10 +343,16 @@ or not.
 - **THEN** it stays up to date: the remote's copies of the parent's commits have their content in the parent, none landed
   [@test] crates/sync-core/src/detection_remote_status_test.rs (`a_child_of_a_reworded_parent_is_restacked`)
 
-#### Scenario: No walk more for the landed copies
+#### Scenario: The landed copies are found by their paths
 - **WHEN** the remote status tells such landed copies
-- **THEN** it takes no walk more; the baseline is read for the baseline commits of those copies, one walk, only when there are some
+- **THEN** they are found by one walk of the history above the remote branch limited to their paths and by the patch ids of the commits of it with their paths; the baseline is read for the baseline commits of those copies, one walk, only when there are some
   [@test] crates/sync-core/src/detection_remote_status_test.rs (`one_walk_tells_what_is_behind_and_the_fast_forward`)
+
+#### Scenario: A copy squash-merged by someone else far above the remote branch
+- **GIVEN** a pushed commit that landed as a squash merge by someone else, between other baseline commits, and the branch rebuilt on that baseline with a new commit
+- **WHEN** its remote status is computed
+- **THEN** the remote commit is landed, counted and not listed (its baseline commit has another identity), and nothing is dropped
+  [@test] crates/sync-core/src/detection_remote_status_test.rs (`a_remote_commit_squash_merged_by_someone_else_far_above_the_remote_base_is_landed`)
 
 ### Requirement: What is outgoing: New commits of a parent make the child replace its remote branch
 

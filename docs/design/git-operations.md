@@ -4339,6 +4339,30 @@ A sync reuses a virtual commit when the original's mapping note points to it; ot
 Code: `crates/git-ops/src/copy_commit.rs`, `crates/sync-core/src/branch_processor.rs`,
 `crates/git-ops/src/reword_commits.rs`, `crates/history-rewrite/src/reword.rs`.
 
+#### Patch equivalents
+
+`git_ops::patch_equivalents` answers what `--cherry-mark` of a symmetric difference answers for a few commits against a
+large range: which commits of the range carry the patch of each. The range is the history above an old base, the
+baseline among it; in a monorepo six weeks of it are 180 000 commits, whose patch ids `--cherry-mark` takes all
+(minutes). A commit with the patch of another changes the same set of paths, so any one of them:
+
+1. one `diff-tree --stdin -r -z --name-only --no-renames` of the commits (`changed_path_sets`): a commit without paths
+   (a merge, an empty commit) or with a path that holds a line break or ends with a carriage return has no
+   equivalent, and no walk runs when none is left;
+2. one `git --literal-pathspecs log --no-merges --full-history --full-diff --no-renames --name-only -z --stdin`, the
+   revisions, `--` and the longest path of each commit on its stdin (no limit of the command line): the commits of the
+   range that change one of them, newest first, each with all its paths. Git skips the others by the changed-path Bloom
+   filters of the commit graph where the repository has them (1.5 s for one path over 180 000 commits, 4 s without);
+   one path per commit keeps the false hits of a filter few. `--full-history`: a copy on a side branch of a merge that
+   the simplification of history would drop is a candidate too;
+3. one `diff-tree --stdin -p` and one `patch-id --stable` of the commits and the candidates with the same set of paths
+   (`landed_pairing::patch_ids`, git's default context; `patch-id` hashes the blobs of a binary file since git 2.40),
+   none without one. Many to one, as `--cherry-mark`; a commit is no equivalent of itself, and one the range has itself
+   is reported as in it (merged).
+
+No author filter: a squash merge or a cherry-pick by someone else is found. The remote status of a branch looks for
+the copies of its remote commits in `<local> ^<remote>` this way (docs/design/remote-status.md, Decision 5).
+
 #### Object cache
 
 `brd commits` and `brd status --stats` read the changes of each commit (files, statuses, line counts, the line ranges
@@ -7174,7 +7198,7 @@ history (`prepare_drop_commits`, `RewrittenHistory`) has no move of its own.
 | Update check inside a sync, p paths changed by the update | an index copy, a full `update-index --refresh` and a dry run: grows with the index | unchanged state: 2 `merge-base` and an `lstat` per path, the guards, the upstream and the commits from the sync's `RepoFacts`; new state: + `rev-list`, `replay`, `diff-tree`, `cat-file`, `hash-object` of the paths not seen yet |
 | The repository facts of a sync | the guards, the current branch, `remote`, the upstream and the baseline commit read again by the update check, the archive step and the detection, 15–17 processes | the directories (1 `rev-parse`, none under `brd` and in the app's session, whose git carries them) + 1 `symbolic-ref` + `remote` (none in the app's session while its config stays as it is) + 1 `for-each-ref`; 1 `rev-parse` more for an upstream that is no `master` or `main` |
 | Conflict view | `ls-tree` + `cat-file` per revision, 1 `show` per missing commit | 1 `merge-tree` + 5: 1 `rev-list` (merge base and divergence), 2 `log`, 1 `cat-file` for all contents, 1 `diff-tree --stdin -p` for all patches; none, not even the merge, for a view the object cache remembers (`conflict_info`) |
-| Remote status of a branch in a sync | 1 `rev-parse` + 1–6 walks and checks | none for a branch without a remote branch: its unpushed commits are the commits the sync built (`RemoteStatusMemo::status_of_built`); none when the branch, its remote and the baseline did not move since a status of this process; else none from the object cache for the same commits (`brd sync`), or 2 walks (the fast-forward from the walk of the remote commits), none when the remote branch is at the branch's tip, the remote tips read with the branches; 2 more to tell an amend from a rebased copy; 1 `reflog` per sync for the push times of all branches, read only when a status needs one |
+| Remote status of a branch in a sync | 1 `rev-parse` + 1–6 walks and checks | none for a branch without a remote branch: its unpushed commits are the commits the sync built (`RemoteStatusMemo::status_of_built`); none when the branch, its remote and the baseline did not move since a status of this process; else none from the object cache for the same commits (`brd sync`), or 2 walks (the fast-forward from the walk of the remote side), none when the remote branch is at the branch's tip, the remote tips read with the branches; for remote commits without a copy in the branch 2–4 more of `patch_equivalents` (their paths, one `log` limited to them, the patch ids of the commits with the same paths) instead of the patch ids of every baseline commit above the remote branch; 2 more to tell an amend from a rebased copy; 1 `reflog` per sync for the push times of all branches, read only when a status needs one |
 | A round of `brd update --continue`, n commits left | a terminal `rebase --continue` per commit | about 18 processes (guards, reads, 2 `fast-import`, 1 `update-ref`, 5 for `blocked_paths`; the planned 9 not reached) + 1 `replay`, ⌈log₂ n⌉ more only for a new conflict |
 | File counts of an expanded branch of n commits | not shown | 1 `diff-tree --stdin` for the commits the object cache misses, none for a branch seen before |
 | Patches of a list of n commits, before their review | 1 `diff-tree -p` per commit at its first diff | 1 background `diff-tree --stdin -p` for the commits the patch store misses, none for a list seen before |

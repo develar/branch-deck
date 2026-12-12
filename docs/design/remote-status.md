@@ -99,8 +99,15 @@ flowchart TD
 4. **Decision**: Pass baseline branch through sync pipeline
    **Rationale**: Consistent access to baseline reference for filtering operations
 
-5. **Decision**: Use patch equivalence (`--cherry-mark`) for commits behind calculation, without `^baseline`
-   **Rationale**: After rebasing, commits have different SHAs but same content. Patch equivalence correctly identifies patch-equivalent commits, preventing false "commits behind" counts that confuse users with messages about "commits you removed or changed locally". The baseline stays in the walk: a remote commit that reached the baseline as a copy (cherry-pick, squash merge) is matched by that copy, not reported as dropped. Such a copy is not on the branch as it is, though: it is landed (Decision 10).
+5. **Decision**: Use patch equivalence for commits behind calculation, the baseline included, found by paths first
+   **Rationale**: After rebasing, commits have different SHAs but same content. Patch equivalence correctly identifies patch-equivalent commits, preventing false "commits behind" counts that confuse users with messages about "commits you removed or changed locally". The baseline counts: a remote commit that reached the baseline as a copy (cherry-pick, squash merge) is matched by that copy, not reported as dropped. Such a copy is not on the branch as it is, though: it is landed (Decision 10).
+   The walk `--cherry-mark --left-only <remote>...<local>` that did this took the patch id of every baseline commit above
+   the remote branch: in a monorepo a remote branch pushed six weeks before had 180 000 of them, 48–243 s in
+   every sync, as the branch is rebuilt on each new baseline and no cached status holds. A copy changes the same paths
+   as the commit, so any one of them: the remote commits without a copy in the branch are looked for in `<local>
+   ^<remote>` by one walk limited to the longest path of each (`git_ops::patch_equivalents`, by the changed-path Bloom
+   filters of the commit graph where the repository has them: 1.5 s there), and only the commits of it with the same
+   set of paths get a patch id. No author filter, so a squash merge by someone else is found as before.
 
 6. **Decision**: Force push from the walk of the remote commits, not from the sync status
    **Rationale**: The sync reports a branch as rewritten only in the sync that rewrote it; the next sync or a restart
@@ -232,7 +239,7 @@ The remote status calculation uses git's cherry-pick algorithm for patch-equival
   from the baseline. A sync of n new branches cost n `rev-list` before; a stack branch and a push
   outside the sync walk as below.
 - **Commits ahead and mine**: one walk, `git rev-list --reverse --cherry-mark --left-right ^baseline
-  origin/branch...local`; the lines of the remote side (`<`, and the `=` ones whose ids the walk of the commits behind
+  origin/branch...local`; the lines of the remote side (`<`, and the `=` ones whose ids the walk of the remote side
   lists) are set apart first: a `<` one with a `=` in the walk behind is a landed copy (Decision 10). Of the branch's
   side, the lines marked `=` are copies the remote has by content, the rest is ahead. Of a stacked
   branch the walk holds its ancestors' commits too: those with the identity of an ancestor's commit (the stack
@@ -241,10 +248,14 @@ The remote status calculation uses git's cherry-pick algorithm for patch-equival
   commits are the ones whose author email matches, and the identity (`CommitKey`) of each unpushed commit is what an
   amended remote commit matches: the new version of an amended commit has other content, so it is unpushed. A copy
   whose version (author, email, author time, message) no remote copy has is reworded.
-- **Commits behind (patch-aware)**: `git rev-list --cherry-mark --left-only --date-order <remote tip>...local`, newest
-  first (a child before its parent). A line
-  marked `=` (`%m`) is patch-equivalent to a local commit: the branch has it by content, it is not behind. Of the
-  others, a line with the identity of an unpushed commit is an older version of it, one with the identity of a stack
+- **Commits behind (patch-aware)**: the remote side, `git rev-list --date-order <remote tip> ^local`, newest first (a
+  child before its parent); none is the fast-forward. A commit the walk of the commits ahead marks `=` has a copy in the
+  branch or its ancestors above the baseline. The rest go to `patch_equivalents` against `local ^<remote tip>`, the
+  baseline among it (Decision 5): one `diff-tree --stdin --name-only` of their paths, one `log --stdin
+  --full-history --name-only` limited to the longest path of each, then one `diff-tree --stdin -p` and one `patch-id`
+  of the commits with the same set of paths; no walk when every remote commit has a copy in the branch, no patch id
+  when no commit of the walk has the paths of one. A commit with a copy is patch-equivalent to a local commit: the
+  branch has it by content, it is not behind. Of the others, a line with the identity of an unpushed commit is an older version of it, one with the identity of a stack
   ancestor's commit restacked; of the rest, when there is any, or when there are landed copies (Decision 10), one more
   walk of the baseline above the remote tip by the authors of those commits finds the landed ones (Decision 8) and the
   baseline commits of the copies; what remains is `commits_behind`, and its first ten are `dropped_commits`.
@@ -290,7 +301,8 @@ The remote status calculation uses git's cherry-pick algorithm for patch-equival
 
 The cherry-pick algorithm ensures accurate comparison:
 1. `--cherry-pick` - Excludes commits that are patch-equivalent (same content, different SHA); `--cherry-mark`, in
-   the walk of the commits behind, marks them `=` instead
+   the walk of the commits ahead, marks them `=` instead; above the baseline only, the baseline's copies come from
+   `patch_equivalents`
 2. `--left-only` / `--right-only` - Shows commits unique to remote/local respectively
 3. `^baseline` - Excludes the baseline commits, which the remote has
 

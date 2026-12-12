@@ -1385,7 +1385,8 @@ fn a_pick_with_the_commit_rules() {
 }
 
 /// `brd pick --remote auth` of a commit someone else pushed: the sync of `brd sync` first, then the fetch of the branch
-/// before the lock (its remote-tracking ref moved from the tip read before: one `for-each-ref`, one `update-ref`), the walks of its remote status (the commits it lacks), the grouping inputs (whose subject groups
+/// before the lock (its remote-tracking ref moved from the tip read before: one `for-each-ref`, one `update-ref`), the walks of its remote status (the commits it lacks; their commit, without a copy in the branch, looked for by its paths:
+/// one `diff-tree`, one `log`), the grouping inputs (whose subject groups
 /// elsewhere), the check (the listed commits, one `replay`, the copies, one `cat-file` and one `fast-import` of the
 /// prefixed copies, whose temporary ref goes at once; the paths of the move by the config and `ls-files -u`, no dry run on
 /// a copy of the index), then the move under the lock and the grouping of the picked commit
@@ -1404,11 +1405,11 @@ fn a_remote_pick() {
     &[
       ("cat-file", 5),
       ("config", 3),
-      ("diff-tree", 1),
+      ("diff-tree", 2),
       ("fast-import", 1),
       ("fetch", 1),
       ("for-each-ref", 5),
-      ("log", 9),
+      ("log", 10),
       ("ls-files", 1),
       ("merge-base", 1),
       ("read-tree", 1),

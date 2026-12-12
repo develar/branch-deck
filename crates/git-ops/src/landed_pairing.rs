@@ -345,7 +345,7 @@ pub fn by_key(upstream: &[KeyedCommit]) -> HashMap<&CommitKey, &UpstreamCommit> 
 
 /// The context of the diffs a patch id is taken of
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum PatchContext {
+pub(crate) enum PatchContext {
   /// Git's default: as `git rebase` and `rev-list --cherry-mark` compare
   Default,
   /// None (`-U0`): only the changed lines, so a change rebuilt on a changed parent keeps its patch id
@@ -354,7 +354,7 @@ enum PatchContext {
 
 /// How `patch-id` hashes a diff
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum PatchIdMode {
+pub(crate) enum PatchIdMode {
   /// `--stable`: whitespace ignored
   Stable,
   /// `--verbatim`: every byte of the changed lines
@@ -363,7 +363,7 @@ enum PatchIdMode {
 
 /// The patch id of each commit (`patch-id` of one `diff-tree --stdin -p` of its diff against its first parent), by
 /// commit; a commit without changes has none
-fn patch_ids(
+pub(crate) fn patch_ids(
   git_executor: &GitCommandExecutor,
   repo_path: &str,
   commits: impl IntoIterator<Item = impl AsRef<str>>,
