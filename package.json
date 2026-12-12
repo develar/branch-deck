@@ -58,7 +58,7 @@
     "p-debounce": "6.0.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "react-resizable-panels": "4.27.0",
+    "react-resizable-panels": "4.27.1",
     "recharts": "3.11.3",
     "shadcn": "4.24.0",
     "shiki": "4.6.0",
