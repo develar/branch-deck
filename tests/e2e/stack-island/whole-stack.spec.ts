@@ -3,7 +3,7 @@ import type { Locator, Page } from "@playwright/test"
 import type { PatronusReviewRequirement, PatronusRobot } from "../../../src/lib/bindings"
 import type { BranchReviewWindowData } from "../../../src/types/sub-window"
 import { test, expect } from "../fixtures/test-fixtures"
-import { findBranchRow, getBranchDetailsRow, getLandingNode, getRowWait } from "../helpers/branch-helpers"
+import { findBranchRow, getLandingNode, getRowWait } from "../helpers/branch-helpers"
 import { expectWaitingForTheFirstSync, releaseTheFirstSync, reloadWarm } from "../helpers/common-setup"
 import {
   AWAITING_CODE_OWNER,
@@ -32,7 +32,7 @@ import {
   withStackPullRequests,
 } from "../helpers/pull-request-helpers"
 import { branchOf, expectPushedToRemote, holdRemotePushes, pushedBefore, pushedBranches, remotePushes, STACKED_BRANCHES, stackBranchOf } from "../helpers/push-helpers"
-import { landingRow, openBranchPreview, openLandingOverview, pushBranchFromRow } from "../helpers/review-status-helpers"
+import { clickStatusChipAfterHover, hoverStatusChip, landingRow, openBranchPreview, openLandingOverview, pushBranchFromRow } from "../helpers/review-status-helpers"
 import { openReviewWindow, pressAndExpectReviewOpened } from "../helpers/review-window-helpers"
 import { expectDisabledItems, expectLandedActions, expectPopoverAtSlot, popoverStart, safePushPopover, slotSafePush } from "../helpers/safe-push-helpers"
 import { closeMenus, openSubmenu } from "../helpers/selection-helpers"
@@ -854,7 +854,9 @@ test.describe("Whole stack", () => {
     )
     await setupRepo("stack_island", { patronus: availableRobots(whole, ...history) })
     await syncAndWaitForBranches()
-    await expect(island(page, "air").getByTestId("stack-island-landing")).toHaveText("Safe Push of the whole stack lands 7 branches · ~22m left")
+    // the header: what it lands in the line, its time in its chip
+    await expect(island(page, "air").getByTestId("stack-island-landing")).toHaveText("Safe Push of the whole stack lands 7 branches")
+    await expect(island(page, "air").getByTestId("stack-island-robot").getByTestId("robot-time")).toHaveText("18m · ~22m")
     const window = await openWholeStackReview(page)
     const status = window.getByTestId("review-robot")
     await expect(status.getByTestId("robot-time")).toHaveText("18m · ~22m")
@@ -982,25 +984,37 @@ test.describe("Whole stack", () => {
     await expect(page.locator("[data-slot=toast]").filter({ hasText: "Safe Push is canceling" })).toContainText("Whole auth stack → master")
   })
 
-  test("should count the robot of the whole stack in the header of its island, a click on it showing the root", async ({ page, setupRepo, syncAndWaitForBranches }) => {
-    await setupRepo("stack_island", { patronus: availableRobots(wholeStackRobot("air", "whole")) })
+  test("should show the running robot of the whole stack in the header of its island with its time and actions, in place of its count, collapsed too", async ({
+    page,
+    setupRepo,
+    syncAndWaitForBranches,
+  }) => {
+    const whole = wholeStackRobot("air", "whole")
+    const repo = await setupRepo("stack_island", { patronus: availableRobots(whole) })
     await syncAndWaitForBranches()
     const air = island(page, "air")
-    const states = air.getByTestId("stack-island-states")
+    const robotChip = air.getByTestId("stack-island-robot").getByTestId("patronus-chip")
 
-    // it runs on the stack branch, no branch's: every branch of the stack is landing, the ring on their count, and the
-    // line below the name says what it lands
+    // it runs on the stack branch, no branch's: its chip is the landing of the stack, its ring and its time, no
+    // "7 landing" beside it; the line below the name says what it lands, its time in the chip
     await expect(air.getByTestId("stack-island-landing")).toHaveText("Safe Push of the whole stack lands 7 branches")
-    await expect(states.getByRole("button")).toHaveText(["7 landing"])
-    await expect(states.getByTestId("robot-ring")).toHaveCount(1)
+    await expect(robotChip.getByTestId("robot-ring")).toHaveCount(1)
+    await expect(robotChip).toHaveAccessibleName(/^Safe Push: Running, /)
+    await expect(air.getByTestId("stack-island-states")).toHaveCount(0)
     await expect(air.getByTestId("stack-island-landing").getByTestId("robot-ring")).toHaveCount(0)
 
-    // collapsed, the island still tells it, and the count shows the root, whose stack it lands
+    // collapsed, the island still shows it: a click opens it in Patronus, its hover names it and offers its actions
     await air.getByTestId("stack-island-root").click()
     await expect(air).toHaveAttribute("data-state", "closed")
-    await states.getByRole("button", { name: "7 landing" }).click()
-    await expect(air).toHaveAttribute("data-state", "open")
-    await expect(getBranchDetailsRow(page, "air")).toBeVisible()
+    await clickStatusChipAfterHover(page, robotChip, "patronus-popover")
+    expect(await getOpenedUrls(page)).toEqual([whole.url])
+    await expect(air).toHaveAttribute("data-state", "closed")
+    const popover = await hoverStatusChip(page, robotChip, "patronus-popover")
+    await expect(popover.getByTestId("patronus-name")).toHaveText("Safe Push of the whole air stack")
+    await runAndWaitForAnswer(page, "execute", () => popover.getByRole("button", { name: "Cancel Safe Push", exact: true }).click())
+    expect((await repo.getPatronusLog()).cancels).toEqual(["whole"])
+    await expect(robotChip).toHaveText("Canceling")
+    await expect(air.getByTestId("stack-island-landing")).toHaveText("Safe Push of the whole stack is canceling")
   })
 
   test("should close the pull requests of every branch of the whole stack once its Safe Push merged", async ({ page, setupRepo, syncAndWaitForBranches }) => {

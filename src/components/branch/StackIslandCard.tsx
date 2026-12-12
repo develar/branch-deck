@@ -10,6 +10,7 @@ import { LandingNodeHover } from "@/components/branch/LandingNodeHover"
 import { GaplessAnchors, NextStepSlot, WholeStackRequestReviewAnchor } from "@/components/branch/NextStepSlot"
 import { ClosePullRequestButton, OrphanedStackPullRequestLine } from "@/components/branch/OrphanedStackPullRequest"
 import { RobotRing } from "@/components/branch/RobotProgress"
+import { BranchRunningRobot, StackRunningRobot } from "@/components/branch/RunningRobotChip"
 import { LaneNodeDot } from "@/components/branch/StackLanes"
 import { StepWaitStatus } from "@/components/branch/StepWaitStatus"
 import { WholeStackSlot } from "@/components/branch/WholeStackSlot"
@@ -26,6 +27,7 @@ import { useSourceMemo } from "@/hooks/useSourceMemo"
 import { useStackStepWait } from "@/hooks/useStackNextStep"
 import { useStackStates } from "@/hooks/useStackStates"
 import { getWholeStackMenuItems } from "@/hooks/useWholeStackActions"
+import { useWholeStackRobot } from "@/hooks/useWholeStackRobot"
 import type { PatronusRobot, PullRequest } from "@/lib/bindings"
 import { formatBranchCount, formatBranchesAndCommits } from "@/lib/branch"
 import type { MenuItem, MenuItemGroups } from "@/lib/menu"
@@ -108,7 +110,7 @@ export interface StackIslandCardProps {
 /**
  * A big stack (`stackIslandRoots`) as an island of its own below the branch table: a header that sizes the stack and
  * says what it holds, each state a link to its first branch ("1 failed", "23 to push"), its pull requests and what a
- * running Safe Push lands, then the actions of a branch row for the whole stack: the push ("↑ 41", Push with Children of
+ * running Safe Push lands, the running robot of the whole stack with its time and its actions, then the actions of a branch row for the whole stack: the push ("↑ 41", Push with Children of
  * the root), the Safe Push of the whole stack (one robot lands every branch of it) and "⋯"; none of the two while a Safe
  * Push runs in the stack. Its popover opens at the header, collapsed or not; S on the focused header opens it too. Then
  * the rows of the stack, the rows of the table: each shows its commits while expanded. It collapses into its header
@@ -145,6 +147,7 @@ export function StackIslandCard({ island, filtered, landing, children }: StackIs
         <>
           <StackPullRequestButton root={root} />
           <StackWaitStatus root={root} held={summary.rootHeld} />
+          <IslandRobot root={root} />
           <IslandStateChips root={root} />
           {/* the header has the card's wider padding: its actions stand where the Actions cell of the rows ends */}
           <div className="sm:-mr-2">
@@ -222,7 +225,7 @@ function IslandHeader({ root, summary, landing }: { root: string; summary: Islan
         <WholeStackPullRequestLine root={root} />
         <PullRequestSummary members={summary.members} />
         {[...landed].map(([branch, count]) => (
-          <LandingLine key={branch} branch={branch} count={count} />
+          <LandingLine key={branch} root={root} branch={branch} count={count} />
         ))}
         <WholeStackLandingLine root={root} />
         <OrphanedStackPullRequestLine root={root} />
@@ -292,58 +295,73 @@ function PullRequestSummary({ members }: { members: readonly string[] }) {
 
 /**
  * "Safe Push of oauth lands 4 branches · ~23m left": a running robot lands a part of the stack, how long it takes; no
- * ring, the "1 running" chip beside the name has it
+ * ring, the "4 landing" chip has it. The robot of the last branch of a straight chain lands the whole stack: its chip in
+ * the header has the time (`IslandRobot`), the line only what it lands
  */
-function LandingLine({ branch, count }: { branch: string; count: number }) {
+function LandingLine({ root, branch, count }: { root: string; branch: string; count: number }) {
   const robot = useBranchRobot(branch)
+  const whole = useWholeStackRobot(root)
   if (robot === undefined) {
     return null
   }
-  return <RunningLanding branch={branch} count={count} robot={robot} />
+  return <RunningLanding branch={branch} count={count} robot={robot} timed={whole?.kind !== "branch" || whole.name !== branch} />
 }
 
-function RunningLanding({ branch, count, robot }: { branch: string; count: number; robot: PatronusRobot }) {
+function RunningLanding({ branch, count, robot, timed }: { branch: string; count: number; robot: PatronusRobot; timed: boolean }) {
   const progress = formatRobotProgress(useRobotTiming(robot, true))
   return (
     <span data-testid="stack-island-landing">
       {`${formatPushMode(robot.pushMode)} of ${branch} lands ${formatBranchCount(count)}`}
-      {progress.etaAlone !== null && ` · ${progress.etaAlone}`}
+      {timed && progress.etaAlone !== null && ` · ${progress.etaAlone}`}
     </span>
   )
 }
 
 /**
- * "Safe Push of the whole stack lands 7 branches · ~23m left": the robot of the whole stack runs (on its stack branch),
- * and how long it takes; the "1 running" chip beside the name has its ring
+ * "Safe Push of the whole stack lands 7 branches": the robot of the whole stack runs (on its stack branch), "Safe Push of
+ * the whole stack is canceling" while it stops; its chip in the header has its ring, its time and its actions
+ * (`IslandRobot`)
  */
 function WholeStackLandingLine({ root }: { root: string }) {
   const robot = useStackRobot(root)
   const members = useStackBranch(root)?.members.length ?? 0
-  if (robot === undefined || members === 0 || robot.status !== "running") {
+  if (robot === undefined || members === 0 || (robot.status !== "running" && robot.status !== "canceling")) {
     return null
   }
-  return <RunningWholeStack count={members} robot={robot} />
+  const what = `${formatPushMode(robot.pushMode)} of the whole stack`
+  return <span data-testid="stack-island-landing">{robot.status === "canceling" ? `${what} is canceling` : `${what} lands ${formatBranchCount(members)}`}</span>
 }
 
-function RunningWholeStack({ count, robot }: { count: number; robot: PatronusRobot }) {
-  const progress = formatRobotProgress(useRobotTiming(robot, true))
+/**
+ * The robot that lands the whole stack while it runs (`useWholeStackRobot`: of its stack branch, else of the last
+ * branch of its chain), as the Status cell of a row shows the robot of its branch: the ring, how long it runs and still
+ * takes, the line under it, "Failing"; its details on hover with its actions (Restart, Cancel, Open in Patronus), a click
+ * opens it in Patronus. In place of the "7 landing" count, whose ring it is (`IslandStateChips`); a collapsed island
+ * shows it too.
+ */
+function IslandRobot({ root }: { root: string }) {
+  const whole = useWholeStackRobot(root)
+  if (whole === null) {
+    return null
+  }
   return (
-    <span data-testid="stack-island-landing">
-      {`${formatPushMode(robot.pushMode)} of the whole stack lands ${formatBranchCount(count)}`}
-      {progress.etaAlone !== null && ` · ${progress.etaAlone}`}
-    </span>
+    <div className="flex min-w-0 px-2" data-testid="stack-island-robot">
+      {whole.kind === "stack" ? <StackRunningRobot root={root} robot={whole.robot} /> : <BranchRunningRobot name={whole.name} robot={whole.robot} />}
+    </div>
   )
 }
 
 /**
  * Where the branches of the stack are on their way into master, by the nodes of their rows and a fix of the whole
- * stack (`useStackStates`), the strongest first in the colours of the nodes; a click shows the first branch in that state
+ * stack (`useStackStates`), the strongest first in the colours of the nodes; a click shows the first branch in that
+ * state. While the robot of the whole stack runs its chip says the landing (`IslandRobot`), no "7 landing" beside it
  */
 function IslandStateChips({ root }: { root: string }) {
   const states = useStackStates(root, { withRoot: true })
+  const whole = useWholeStackRobot(root)
   // the nodes keep the needs before while those of tips a sync moved are computed: the counts are of that answer
   const staleNeeds = useStaleNeeds()
-  const chips = states === null ? [] : getStackStateChips(states.state)
+  const chips = states === null ? [] : getStackStateChips(states.state).filter(chip => whole === null || chip.state !== "landing")
   if (states === null || chips.length === 0) {
     return null
   }
@@ -398,8 +416,8 @@ function describeStackSafePush(leaf: string, mainLine: readonly string[], member
  * The Safe Push of the stack, the whole stack in one robot: of a stack that forks, the slot of its stack branch
  * (`WholeStackSlot`); of a straight chain, which has none, the slot of the last branch of its main line
  * (`mainLineOf`), whose one robot lands it all, its hover saying whose it is and what it lands. Its popover opens
- * at the header's slot (placement `stack-header`). Empty while a Safe Push runs in the stack: the landing line and "1
- * running" say it.
+ * at the header's slot (placement `stack-header`). Empty while a Safe Push runs in the stack: the landing line and the
+ * chip of its robot say it (`IslandRobot`).
  */
 function StackSafePushSlot({ root, summary }: { root: string; summary: IslandSummary }) {
   const forks = useBranchSync(state => isForkingRoot(state, root))
