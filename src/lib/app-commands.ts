@@ -16,6 +16,7 @@ export type AppCommand =
   | "show_branches"
   | "show_reviews"
   | "show_landing"
+  | "show_overview"
   | "zoom"
   | "install_agent_cli"
   | "check_for_updates"

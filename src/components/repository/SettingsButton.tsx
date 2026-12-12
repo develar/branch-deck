@@ -1,9 +1,9 @@
 import { useState } from "react"
-import { SettingsIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { CliToolRunningLine } from "@/components/shared/CliToolRunningLine"
+import { SettingsIcon } from "@/components/shared/PlatformIcons"
 import { ShortcutHint } from "@/components/shared/ShortcutHint"
 import type { SetupEntry } from "@/lib/bindings"
 import { formatKbds } from "@/lib/menu"
@@ -29,7 +29,7 @@ export function SettingsButton() {
     return (
       <Tooltip>
         <TooltipTrigger render={<Button variant="ghost" size="icon-sm" aria-label={label} data-testid="settings-button" onClick={() => openSettings()} />}>
-          <SettingsIcon />
+          <SettingsIcon className="text-icon-foreground" />
         </TooltipTrigger>
         <TooltipContent description={`Shortcut: ${SETTINGS_KBD}`}>
           <ShortcutHint kbd={SETTINGS_KBD}>Settings</ShortcutHint>
@@ -40,7 +40,7 @@ export function SettingsButton() {
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger render={<Button variant="ghost" size="icon-sm" aria-label={label} data-testid="settings-button" className="relative" />}>
-        <SettingsIcon />
+        <SettingsIcon className="text-icon-foreground" />
         <span className="absolute top-[3px] right-[3px] size-1.5 rounded-full bg-primary ring-1 ring-canvas" data-testid="setup-dot" aria-hidden />
       </PopoverTrigger>
       <PopoverContent align="end" className="w-96 gap-3" data-testid="setup-popover">

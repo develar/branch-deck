@@ -1,6 +1,6 @@
 ---
 name: Main Views
-description: Requirements for the three views of the main window, Branches, Reviews (the pull requests the user takes part in) and Landing (where work goes into master: its plan ahead and its Safe Push statistics back): switched only by the user, the branches given back as they were left, a hidden view reading nothing, a calm view that tells a failed read as its state.
+description: Requirements for the four views of the main window, Branches, Reviews (the pull requests the user takes part in), Landing (where work goes into master: its plan ahead and its Safe Push statistics back) and Overview (the work on its way into master now): switched only by the user, the branches given back as they were left, a hidden view reading nothing, a calm view that tells a failed read as its state.
 style: plain-1
 targets:
   - src/stores/main-view.ts
@@ -15,7 +15,8 @@ targets:
   - src/components/repository/MainViewSwitcher.tsx
   - src/components/ui/toggle-group.tsx
   - src/components/repository/ConfigurationHeader.tsx
-  - src/components/repository/LandingPopover.tsx
+  - src/components/repository/LandingIndicator.tsx
+  - src/components/landing/OverviewView.tsx
   - src/components/landing/LandingView.tsx
   - src/stores/landing-section.ts
   - src/components/reviews/ReviewsView.tsx
@@ -50,12 +51,13 @@ Date: 2026-10-22
 
 ## Purpose
 
-The main window has three views of the repository: Branches, the branch tables where the work is cut into pieces;
-Reviews, every open pull request the user takes part in on GitHub ([Reviews](../reviews/spec.md)); and Landing, where
-work goes into master: its plan ahead ([Landing Plan](../../branch/landing-plan/spec.md), what lands now, next and after
-what) and its statistics back, how those pieces went ([Safe Push Statistics](../safe-push-statistics/spec.md)). The
-switcher in the title bar names where the user is; ⌘1, ⌘2 and ⌘3 switch, as the View menu, ☰ and the palette do. What
-runs now stays in the landing overview beside the table: its steps run at their rows. Landing is a deliberate look at
+The main window has four views of the repository: Branches, the branch tables where the work is cut into pieces;
+Reviews, every open pull request the user takes part in on GitHub ([Reviews](../reviews/spec.md)); Landing, where work
+goes into master: its plan ahead ([Landing Plan](../../branch/landing-plan/spec.md), what lands now, next and after
+what) and its statistics back, how those pieces went ([Safe Push Statistics](../safe-push-statistics/spec.md)); and
+Overview, the work on its way into master now ([Landing Overview](../landing-overview/spec.md)), which the landing
+indicator of the header shows. The switcher in the title bar names where the user is; ⌘1 to ⌘4 switch, as the View
+menu, ☰ and the palette do. The steps of the overview run at their rows, in the branches. Landing is a deliberate look at
 the whole way, so it takes nothing from the work: the view changes only when the user changes it, and the branches come
 back as they were left.
 
@@ -76,28 +78,28 @@ back as they were left.
 
 ### Requirement: Switching: The switcher in the title bar shows the view
 
-The switcher after the repository in the title bar (Branches · Reviews · Landing, one option set: the stock
+The switcher after the repository in the title bar (Branches · Reviews · Landing · Overview, one option set: the stock
 `ToggleGroup`) SHALL show the view, the shown one pressed.
 
 #### Scenario: The shown view is pressed
 - **WHEN** a view shows
 - **THEN** its option of the switcher after the repository in the title bar is pressed
-  [@test] tests/e2e/landing/statistics.spec.ts (`should open from the native View menu and Show Statistics, and give the branches back as they were`)
+  [@test] tests/e2e/landing/statistics.spec.ts (`should open from the native View menu and the landing indicator, and give the branches back as they were`)
 
 ### Requirement: Switching: A click, the keys, the menus and the palette switch the view
 
-A click, ⌘1, ⌘2 and ⌘3 of the native View menu, ☰ View → Branches / Reviews / Landing with Ctrl+1, Ctrl+2 and Ctrl+3
-of a custom title bar, and the palette's Views SHALL switch the view.
+A click, ⌘1 to ⌘4 of the native View menu, ☰ View → Branches / Reviews / Landing / Overview with Ctrl+1 to Ctrl+4 of
+a custom title bar, and the palette's Views SHALL switch the view.
 
 #### Scenario: The native View menu
-- **WHEN** the user presses ⌘1, ⌘2 or ⌘3 of the native View menu
-- **THEN** the view switches to Branches, Reviews or Landing
-  [@test] tests/e2e/landing/statistics.spec.ts (`should open from the native View menu and Show Statistics, and give the branches back as they were`)
+- **WHEN** the user presses ⌘1, ⌘2, ⌘3 or ⌘4 of the native View menu
+- **THEN** the view switches to Branches, Reviews, Landing or Overview
+  [@test] tests/e2e/landing/statistics.spec.ts (`should open from the native View menu and the landing indicator, and give the branches back as they were`)
   [@test] src/lib/main-menu.test.ts (`maps the accelerators of the native menu to their commands`)
 
 #### Scenario: A custom title bar
 - **GIVEN** a custom title bar
-- **WHEN** the user presses Ctrl+1, Ctrl+2 or Ctrl+3, or chooses ☰ View → Branches / Reviews / Landing
+- **WHEN** the user presses Ctrl+1 to Ctrl+4, or chooses ☰ View → Branches / Reviews / Landing / Overview
 - **THEN** the view switches
   [@test] tests/e2e/landing/statistics.spec.ts (`should open from Ctrl+3 and from View → Landing of ☰, and come back by Ctrl+1`)
   [@test] tests/e2e/reviews/reviews.spec.ts (`should open Reviews by its keys of a custom title bar: Ctrl+2`)
@@ -115,21 +117,16 @@ In the switcher the arrow keys SHALL move the focus between the views, and Enter
 - **GIVEN** the focus in the switcher
 - **WHEN** the user presses an arrow key, then Enter or Space
 - **THEN** the arrow moves the focus to the next view, and Enter or Space shows the focused one
-  [@test] tests/e2e/landing/statistics.spec.ts (`should open from the native View menu and Show Statistics, and give the branches back as they were`)
+  [@test] tests/e2e/landing/statistics.spec.ts (`should open from the native View menu and the landing indicator, and give the branches back as they were`)
 
-### Requirement: Switching: Show Statistics of the landing overview shows Landing
+### Requirement: Switching: The landing indicator shows the Overview
 
-"Show Statistics" of the landing overview SHALL close it and show the Statistics of Landing; "Show Plan" its Plan.
+A click on the landing indicator of the header SHALL show the Overview view.
 
-#### Scenario: Show Statistics
-- **WHEN** the user presses "Show Statistics" in the landing overview
-- **THEN** the landing overview closes and the Statistics of Landing show
-  [@test] tests/e2e/landing/statistics.spec.ts (`should open from the native View menu and Show Statistics, and give the branches back as they were`)
-
-#### Scenario: Show Plan
-- **WHEN** the user presses "Show Plan" in the landing overview
-- **THEN** the landing overview closes and the Plan of Landing shows
-  [@test] tests/e2e/landing/landing-plan.spec.ts (`should switch between Plan and Statistics, and open each from the landing overview`)
+#### Scenario: The landing indicator
+- **WHEN** the user clicks the landing indicator of the header
+- **THEN** the Overview view shows, Overview pressed in the switcher
+  [@test] tests/e2e/landing/statistics.spec.ts (`should open from the native View menu and the landing indicator, and give the branches back as they were`)
 
 ### Requirement: Switching: Only the user changes the view
 
@@ -158,7 +155,7 @@ row.
 - **GIVEN** a focused row of the branches, open or closed
 - **WHEN** the user switches to another view and back
 - **THEN** the branches keep their scroll position, and the row is focused, open or closed as before
-  [@test] tests/e2e/landing/statistics.spec.ts (`should open from the native View menu and Show Statistics, and give the branches back as they were`)
+  [@test] tests/e2e/landing/statistics.spec.ts (`should open from the native View menu and the landing indicator, and give the branches back as they were`)
 
 ### Requirement: Switching: A switch moves the focus to the heading of the other view
 
@@ -169,7 +166,7 @@ switcher keeps it there.
 - **GIVEN** the focus inside the branches
 - **WHEN** the view switches to Landing
 - **THEN** the focus moves to the heading of Landing
-  [@test] tests/e2e/landing/statistics.spec.ts (`should open from the native View menu and Show Statistics, and give the branches back as they were`)
+  [@test] tests/e2e/landing/statistics.spec.ts (`should open from the native View menu and the landing indicator, and give the branches back as they were`)
 
 #### Scenario: A click on the switcher
 - **WHEN** the user clicks a view of the switcher
@@ -241,12 +238,18 @@ The dialogs and the inline forms MUST stay as they were across a switch.
 Landing MUST have two sections, Plan (the plan of what goes into master ahead,
 [Landing Plan](../../branch/landing-plan/spec.md)) and Statistics (how the Safe Pushes went back), switched by the
 option set after its heading; every start of the window shows Plan first, and only the user changes the section (the
-switch, Show Plan or Show Statistics of the landing overview, a Status cell that opens an edge of the plan).
+switch, a Status cell that opens an edge of the plan). Another view keeps the section.
 
 #### Scenario: The switch of the sections
 - **WHEN** the user opens Landing, presses Statistics, then Plan
 - **THEN** the plan shows first, then the statistics, then the plan
-  [@test] tests/e2e/landing/landing-plan.spec.ts (`should switch between Plan and Statistics, and open each from the landing overview`)
+  [@test] tests/e2e/landing/landing-plan.spec.ts (`should switch between Plan and Statistics, and keep the section while another view shows`)
+
+#### Scenario: Another view keeps the section
+- **GIVEN** the Statistics of Landing show
+- **WHEN** the user shows the Overview, then Landing
+- **THEN** the Statistics of Landing show
+  [@test] tests/e2e/landing/landing-plan.spec.ts (`should switch between Plan and Statistics, and keep the section while another view shows`)
 
 ### Requirement: Landing: The Period of the header is the period every island counts
 
@@ -510,8 +513,8 @@ link SHALL happen in that page. Activity SHALL open as a window of the IDE where
 - In the IDE the tool window shows the title row of the main view with its switcher, as the desktop app does.
 - The switcher is the stock `ToggleGroup` (`outline`, `sm`, `spacing={0}`) on the canvas, the shown view in its
   pressed state, no colour of its own; the names give way to the icons where the room of the repository in the title
-  row is below `@md` (the three of them would crowd the repository selector; [Title Bar](../title-bar/spec.md)), the name then the accessible name
-  and the tooltip with ⌘1, ⌘2 and ⌘3.
+  row is below `@md` (the four of them would crowd the repository selector; [Title Bar](../title-bar/spec.md)), the name then the accessible name
+  and the tooltip with its key, ⌘1 to ⌘4.
 - The charts are shadcn Charts (Recharts, `src/components/ui/chart.tsx`), in a chunk of their own that loads the first
   time Landing shows. Their series take the chart palette `--chart-1…4` of `src/index.css` (blue, orange, a neutral,
   yellow: slots 1, 2 and 4 of the dataviz reference palette and a neutral for Canceled, which ended without an

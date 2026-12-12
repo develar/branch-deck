@@ -47,17 +47,23 @@ export async function clickStatusChipAfterHover(page: Page, chip: Locator, popov
   await expect(popover).toHaveAttribute("data-open", "")
 }
 
-/** Hovers the landing indicator of the header and returns its overview */
+/** Clicks the landing indicator of the header and returns the overview of the Overview view it shows */
 export async function openLandingOverview(page: Page): Promise<Locator> {
-  await page.getByTestId("landing-indicator").hover()
-  const popover = page.getByTestId("landing-popover")
-  await expect(popover).toBeVisible()
-  return popover
+  await page.getByTestId("landing-indicator").click()
+  const overview = page.getByTestId("landing-overview")
+  await expect(overview).toBeVisible()
+  return overview
+}
+
+/** Leaves the Overview view for the branches by Branches of the switcher */
+export async function leaveLandingOverview(page: Page): Promise<void> {
+  await page.getByTestId("main-view-branches").click()
+  await expect(page.getByTestId("overview-view")).toBeHidden()
 }
 
 /** The row of `name` in the landing overview: a branch, the root of a stack */
-export function landingRow(popover: Locator, name: string): Locator {
-  return popover.locator(`[data-testid="landing-row"][data-branch-name="${name}"]`)
+export function landingRow(overview: Locator, name: string): Locator {
+  return overview.locator(`[data-testid="landing-row"][data-branch-name="${name}"]`)
 }
 
 /**

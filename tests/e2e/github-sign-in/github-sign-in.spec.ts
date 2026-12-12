@@ -2,11 +2,11 @@
 import { test, expect } from "../fixtures/test-fixtures"
 import { readClipboard } from "../helpers/clipboard-helpers"
 import { availablePullRequests, getOpenedUrls, pullRequest, unavailablePullRequests, VIEWER_LOGIN } from "../helpers/pull-request-helpers"
-import { openLandingOverview } from "../helpers/review-status-helpers"
+import { leaveLandingOverview, openLandingOverview } from "../helpers/review-status-helpers"
 import { pressAndExpectSettingsOpened, openSettingsWindow } from "../helpers/settings-helpers"
 import { openLinkedSubWindow, reopenLinkedSubWindow } from "../helpers/sub-window-helpers"
 import { emitTauriEvent } from "../helpers/sync-helpers"
-import { pendingCommands, expectClosed } from "../helpers/wait-helpers"
+import { pendingCommands } from "../helpers/wait-helpers"
 
 /** The OAuth app of the build in these tests: the test server's build has none until a test names it */
 const CLIENT_ID = "client-1"
@@ -52,8 +52,7 @@ test.describe("GitHub sign-in", () => {
     await expect(github.getByTestId("github-approval-note")).toContainText("request it in Manage on GitHub")
     expect(await repo.getGitHubSignIn()).toMatchObject({ pending: false })
     // the overview the hint was in closes: the chip of the row
-    await page.keyboard.press("Escape")
-    await expectClosed(overview)
+    await leaveLandingOverview(page)
     await expect(page.getByTestId("pull-request-chip")).toHaveCount(1)
   })
 

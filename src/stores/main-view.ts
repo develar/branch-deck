@@ -1,11 +1,14 @@
 import { flushSync } from "react-dom"
 import type { LucideIcon } from "lucide-react"
-import { ChartColumnIcon, GitPullRequestIcon, ListTreeIcon } from "lucide-react"
+import { ChartColumnIcon, GitPullRequestIcon, ListTreeIcon, RouteIcon } from "lucide-react"
 import { useStore } from "zustand"
 import { createStore } from "zustand/vanilla"
 
-/** The views of the main window: the branch tables, the pull requests the user takes part in, the statistics of the landing into master */
-export type MainView = "branches" | "reviews" | "landing"
+/**
+ * The views of the main window: the branch tables, the pull requests the user takes part in, the plan and the statistics of
+ * the landing into master, the work on its way into master now (the header button opens it)
+ */
+export type MainView = "branches" | "reviews" | "landing" | "overview"
 
 /** A view as the surfaces that switch to it name it (the command palette) */
 export interface MainViewEntry {
@@ -21,6 +24,7 @@ export const MAIN_VIEWS: readonly MainViewEntry[] = [
   { view: "branches", label: "Branches", icon: ListTreeIcon, kbds: ["mod", "1"] },
   { view: "reviews", label: "Reviews", icon: GitPullRequestIcon, kbds: ["mod", "2"] },
   { view: "landing", label: "Landing", icon: ChartColumnIcon, kbds: ["mod", "3"] },
+  { view: "overview", label: "Overview", icon: RouteIcon, kbds: ["mod", "4"] },
 ]
 
 interface MainViewState {

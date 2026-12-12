@@ -142,7 +142,7 @@ export function CommandPaletteDialog({ open, onOpenChange, text, onTextChange, a
           <ComboboxInput showTrigger={false} placeholder="Type a command or a branch" aria-label="Command or branch" className="m-2 h-8" />
           <ComboboxEmpty>No command or branch matches</ComboboxEmpty>
           {/* as high as the window lets it below the search, so the views, Activity and the commands show before a branch */}
-          <ComboboxList className="max-h-[min(36rem,calc(80dvh-4rem))] border-t border-border">
+          <ComboboxList className="max-h-[min(38rem,calc(80dvh-4rem))] border-t border-border">
             {(group: PaletteCommandGroup) => (
               <ComboboxGroup key={group.value} items={group.items}>
                 <ComboboxLabel>{group.value === "Branch" && actionBranch !== null ? actionBranch : group.value}</ComboboxLabel>

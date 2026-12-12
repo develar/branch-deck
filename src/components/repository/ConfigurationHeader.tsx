@@ -1,19 +1,15 @@
 import { lazy, Suspense, useState } from "react"
 import { cn } from "cn"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
-import { PatronusChip } from "@/components/branch/PatronusChip"
-import { PullRequestChip } from "@/components/branch/PullRequestChip"
 import { ActivityButton } from "@/components/repository/ActivityButton"
 import { LandingIndicator } from "@/components/repository/LandingIndicator"
 import { MainMenuButton } from "@/components/repository/MainMenuButton"
 import { MainViewSwitcher } from "@/components/repository/MainViewSwitcher"
-import { PatronusStatusLine } from "@/components/repository/PatronusStatusLine"
-import { PullRequestStatusLine } from "@/components/repository/PullRequestStatusLine"
 import { RepositorySelector } from "@/components/repository/RepositorySelector"
 import { SettingsButton } from "@/components/repository/SettingsButton"
 import { SyncButton } from "@/components/repository/SyncButton"
 import { UnattendedModeButton } from "@/components/repository/UnattendedModeButton"
-import { UpdateProjectButton, UpdateStateLine } from "@/components/repository/UpdateProjectButton"
+import { UpdateProjectButton } from "@/components/repository/UpdateProjectButton"
 import { RelativeTime } from "@/components/shared/RelativeTime"
 import { WindowTitleBar } from "@/components/shared/WindowTitleBar"
 import { useAppCommand } from "@/hooks/useAppCommand"
@@ -26,16 +22,6 @@ import { useAppSettings } from "@/stores/settings/appSettings"
 import { closeRefusedUpdate, runUpdateProject, useRefusedUpdate } from "@/stores/update-project"
 
 const UpdateBlockedDialog = lazy(() => import("@/components/repository/UpdateBlockedDialog").then(it => ({ default: it.UpdateBlockedDialog })))
-
-/** The review status of a branch in the landing overview: its pull request and its Patronus robot (the shield only) */
-function renderReviewChips(branchName: string) {
-  return (
-    <>
-      <PullRequestChip branchName={branchName} />
-      <PatronusChip branchName={branchName} compact />
-    </>
-  )
-}
 
 /** The toolbar of the main window, its title bar (`WindowTitleBar`) */
 export function ConfigurationHeader() {
@@ -72,18 +58,7 @@ export function ConfigurationHeader() {
               <div className="flex items-center gap-1 empty:hidden">
                 <UpdateProjectButton />
                 {/* of the selected repository, as Activity: the Welcome screen has no work on its way */}
-                {hasSelectedProject && (
-                  <LandingIndicator
-                    renderPullRequest={renderReviewChips}
-                    footer={
-                      <>
-                        <UpdateStateLine />
-                        <PullRequestStatusLine />
-                        <PatronusStatusLine />
-                      </>
-                    }
-                  />
-                )}
+                {hasSelectedProject && <LandingIndicator />}
               </div>
             )}
             {pathValidation.valid && hasSelectedProject && <span aria-hidden className="mx-0.5 h-4 w-px shrink-0 bg-divider" />}
@@ -127,7 +102,7 @@ export function ConfigurationHeader() {
             the title bar takes of the row (the traffic lights, or ☰ and the window buttons) */}
         <div className="@container flex h-full min-w-0 flex-1 items-center gap-2">
           <RepositorySelector disabled={isSyncing} />
-          {/* where the user is: the view of the repository (Branches · Reviews · Landing), in the tool window of the IDE too */}
+          {/* where the user is: the view of the repository (Branches · Reviews · Landing · Overview), in the tool window of the IDE too */}
           {hasSelectedProject && pathValidation.valid && (
             <>
               <span aria-hidden className="h-4 w-px shrink-0 bg-divider" />

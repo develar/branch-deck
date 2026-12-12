@@ -3,10 +3,9 @@ import type { Page } from "@playwright/test"
 import { expect, test } from "../fixtures/test-fixtures"
 import { findBranchRow } from "../helpers/branch-helpers"
 import { availableRobots, expectPatronusStarts, startRequest } from "../helpers/patronus-helpers"
-import { landingRow, openLandingOverview } from "../helpers/review-status-helpers"
+import { landingRow, leaveLandingOverview, openLandingOverview } from "../helpers/review-status-helpers"
 import { openSafePushWithKey, popoverStart, safePushPopover } from "../helpers/safe-push-helpers"
 import { runAndWaitForAnswer, runAndWaitForSync } from "../helpers/sync-helpers"
-import { expectClosed } from "../helpers/wait-helpers"
 
 function step(page: Page, branchName: string) {
   return findBranchRow(page, branchName).getByTestId("next-step-slot")
@@ -22,8 +21,7 @@ async function expectOverviewUnits(page: Page, units: readonly string[]): Promis
     await expect(landingRow(popover, unit)).toBeVisible()
   }
   await expect(popover.getByTestId("landing-row")).toHaveCount(units.length)
-  await page.mouse.move(0, 0)
-  await expectClosed(popover)
+  await leaveLandingOverview(page)
 }
 
 test.describe("Land Together", () => {
@@ -53,8 +51,7 @@ test.describe("Land Together", () => {
       await expectOverviewUnits(page, ["stills-codec"])
       const overview = await openLandingOverview(page)
       await expect(landingRow(overview, "stills-codec")).toContainText("3 branches")
-      await page.mouse.move(0, 0)
-      await expectClosed(overview)
+      await leaveLandingOverview(page)
 
       // one undo puts the two units back, the need with them
       await runAndWaitForSync(page, () => toast.getByRole("button", { name: "Undo" }).click())

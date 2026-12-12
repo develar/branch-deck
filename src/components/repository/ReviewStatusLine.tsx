@@ -1,6 +1,6 @@
-import { RefreshCwIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
+import { RefreshIcon } from "@/components/shared/PlatformIcons"
 import { RelativeTime } from "@/components/shared/RelativeTime"
 
 export interface ReviewStatusLineProps {
@@ -53,7 +53,7 @@ export function ReviewStatusLine({
         </Button>
       )}
       <Button variant="ghost" size="xs" disabled={isRefreshing} aria-label={refreshLabel} data-testid={refreshTestId} onClick={onRefresh}>
-        {isRefreshing ? <Spinner data-icon="inline-start" /> : <RefreshCwIcon data-icon="inline-start" />}
+        {isRefreshing ? <Spinner data-icon="inline-start" /> : <RefreshIcon data-icon="inline-start" />}
         Refresh
       </Button>
     </div>

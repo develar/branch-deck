@@ -56,6 +56,7 @@ function openSettingsWindow(target: SettingsTarget): void {
 // the statistics and their charts (Recharts): loaded the first time Landing shows, then kept mounted
 const LandingView = lazy(() => import("@/components/landing/LandingView").then(it => ({ default: it.LandingView })))
 const ReviewsView = lazy(() => import("@/components/reviews/ReviewsView").then(it => ({ default: it.ReviewsView })))
+const OverviewView = lazy(() => import("@/components/landing/OverviewView").then(it => ({ default: it.OverviewView })))
 
 // loaded on the first open, then kept mounted (a dialog animates and returns the focus when it closes)
 const CreatePullRequestDialog = lazy(() => import("@/components/branch/CreatePullRequestDialog").then(it => ({ default: it.CreatePullRequestDialog })))
@@ -66,7 +67,7 @@ const DeniedRequestsDialog = lazy(() => import("@/components/unattended/DeniedRe
 const ACTIVITY_PANEL_WIDTH = "24rem"
 
 /**
- * The views keep what the user left (`openspec/specs/repository/main-views/spec.md`): both stay mounted (React's `Activity`, here
+ * The views keep what the user left (`openspec/specs/repository/main-views/spec.md`): each stays mounted (React's `Activity`, here
  * `KeepMounted`), so the rows, their forms and their selection live on; the scroll position and the focused element of
  * the branches are kept at the switch and given back on the return, as `display: none` drops the focus. The focus moves
  * into a view only when it was inside the one that hid, so a click on the switcher keeps it on the switcher. WebKit
@@ -81,6 +82,8 @@ function useKeptViewPlace() {
   const reviewsHeading = useRef<HTMLHeadingElement>(null)
   const landing = useRef<HTMLElement>(null)
   const landingHeading = useRef<HTMLHeadingElement>(null)
+  const overview = useRef<HTMLElement>(null)
+  const overviewHeading = useRef<HTMLHeadingElement>(null)
   const kept = useRef<{ element: HTMLElement | null; scrollTop: number; moveFocus: boolean }>({ element: null, scrollTop: 0, moveFocus: false })
   // at the switch, before React hides the view: what the user leaves
   useEffect(
@@ -90,7 +93,7 @@ function useKeptViewPlace() {
           return
         }
         const active = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null
-        const left = { branches, reviews, landing }[previous.view].current
+        const left = { branches, reviews, landing, overview }[previous.view].current
         const moveFocus = active === null || (left?.contains(active) ?? false)
         if (previous.view === "branches") {
           kept.current = { element: moveFocus ? active : kept.current.element, scrollTop: branches.current?.scrollTop ?? 0, moveFocus }
@@ -119,7 +122,7 @@ function useKeptViewPlace() {
         hidden?.blur()
       }
     } else if (kept.current.moveFocus || hidden !== null) {
-      const heading = (view === "reviews" ? reviewsHeading : landingHeading).current
+      const heading = { reviews: reviewsHeading, landing: landingHeading, overview: overviewHeading }[view].current
       if (heading === null) {
         hidden?.blur()
       } else {
@@ -127,7 +130,7 @@ function useKeptViewPlace() {
       }
     }
   }, [view])
-  return { view, branches, reviews, reviewsHeading, landing, landingHeading }
+  return { view, branches, reviews, reviewsHeading, landing, landingHeading, overview, overviewHeading }
 }
 
 /**
@@ -183,8 +186,8 @@ export function IndexPage() {
   const isActivityPanelShown = useActivityPanel(area)
   const { defaultLayout, onLayoutChanged } = useDefaultLayout({ id: "activity-panel", storage: localStorage, onlySaveAfterUserInteractions: true })
   useActivityWindowLink()
-  // Branches · Reviews · Landing (⌘1, ⌘2, ⌘3): the native View menu, ☰ and its keys, the palette
-  const { view, branches, reviews, reviewsHeading, landing, landingHeading } = useKeptViewPlace()
+  // Branches · Reviews · Landing · Overview (⌘1 to ⌘4): the native View menu, ☰ and its keys, the palette
+  const { view, branches, reviews, reviewsHeading, landing, landingHeading, overview, overviewHeading } = useKeptViewPlace()
   const [isLandingLoaded, setLandingLoaded] = useState(false)
   if (view === "landing" && !isLandingLoaded) {
     setLandingLoaded(true)
@@ -193,9 +196,14 @@ export function IndexPage() {
   if (view === "reviews" && !isReviewsLoaded) {
     setReviewsLoaded(true)
   }
+  const [isOverviewLoaded, setOverviewLoaded] = useState(false)
+  if (view === "overview" && !isOverviewLoaded) {
+    setOverviewLoaded(true)
+  }
   useAppCommand("show_branches", () => showMainView("branches"))
   useAppCommand("show_reviews", () => showMainView("reviews"))
   useAppCommand("show_landing", () => showMainView("landing"))
+  useAppCommand("show_overview", () => showMainView("overview"))
   // "Create Pull Request…" of a branch (the review window mounts the same dialog in its own window)
   const createPullRequestOpen = useCreatePullRequestBranch() !== null
   const [isCreatePullRequestLoaded, setCreatePullRequestLoaded] = useState(false)
@@ -222,7 +230,7 @@ export function IndexPage() {
       <div ref={area} className="min-h-0 flex-1">
         <ResizablePanelGroup orientation="horizontal" defaultLayout={isActivityPanelShown ? defaultLayout : undefined} onLayoutChanged={onLayoutChanged}>
           <ResizablePanel id="main" minSize={`${MIN_ISLANDS_WIDTH}px`}>
-            {/* each view in its own scroller, both kept mounted (`useKeptViewPlace`) */}
+            {/* each view in its own scroller, each kept mounted (`useKeptViewPlace`) */}
             <KeepMounted mode={view === "branches" ? "visible" : "hidden"}>
               <KeptViewContext value="branches">
                 <main ref={branches} className="h-full overflow-y-auto bg-card" data-testid="branches-view">
@@ -254,6 +262,19 @@ export function IndexPage() {
                     {isLandingLoaded && (
                       <Suspense fallback={null}>
                         <LandingView visible={view === "landing"} headingRef={landingHeading} />
+                      </Suspense>
+                    )}
+                  </Container>
+                </main>
+              </KeptViewContext>
+            </KeepMounted>
+            <KeepMounted mode={view === "overview" ? "visible" : "hidden"}>
+              <KeptViewContext value="overview">
+                <main ref={overview} className="h-full overflow-y-auto bg-card">
+                  <Container>
+                    {isOverviewLoaded && (
+                      <Suspense fallback={null}>
+                        <OverviewView visible={view === "overview"} headingRef={overviewHeading} />
                       </Suspense>
                     )}
                   </Container>

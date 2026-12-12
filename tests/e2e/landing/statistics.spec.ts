@@ -174,7 +174,7 @@ test.describe("Landing view", () => {
     expect(lists.every(query => !("owner" in query) && query.targetBranch === "master")).toBe(true)
   })
 
-  test("should open from the native View menu and Show Statistics, and give the branches back as they were", async ({ page, setupRepo, syncAndWaitForBranches }) => {
+  test("should open from the native View menu and the landing indicator, and give the branches back as they were", async ({ page, setupRepo, syncAndWaitForBranches }) => {
     await setupHistory(page, setupRepo, syncAndWaitForBranches)
     const row = findBranchRow(page, "ABC-123")
     await row.focus()
@@ -194,10 +194,19 @@ test.describe("Landing view", () => {
     await expect(row).toHaveAttribute("data-state", expanded ?? "")
     await expect(page.getByTestId("main-view-branches")).toHaveAttribute("aria-pressed", "true")
 
-    // Show Statistics of the landing overview
-    const popover = await openLandingOverview(page)
-    await popover.getByRole("button", { name: "Show Statistics" }).click()
-    await expectClosed(popover)
+    // the landing indicator shows the Overview view, as ⌘4 of the native menu does
+    await openLandingOverview(page)
+    await expect(page.getByTestId("main-view-overview")).toHaveAttribute("aria-pressed", "true")
+    await expect(row).toBeHidden()
+    await emitTauriEvent(page, "show_branches")
+    await expect(row).toBeVisible()
+    await waitForTauriListener(page, "show_overview")
+    await emitTauriEvent(page, "show_overview")
+    await expect(page.getByTestId("overview-view")).toBeVisible()
+    await expect(page.getByTestId("main-view-overview")).toHaveAttribute("aria-pressed", "true")
+
+    // the Statistics of Landing
+    await showLandingView(page)
     await expectStatisticsShown(page)
 
     // the switcher by its keys: an arrow moves the focus, Enter shows the focused view

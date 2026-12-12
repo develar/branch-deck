@@ -511,7 +511,7 @@ The syntax colours are the IntelliJ editor schemes: the `--syntax-*` tokens of `
   hover-opened popover as a toggle: within 500 ms of the open it pinned it, so it stayed after the pointer left; later
   it closed it, and the pointer that stayed on the button opened it no more. A click opens a popover only where that
   is the action: the question before a push that drops remote commits (opened by the click itself), a help icon, a
-  time, the landing overview, a chip without an item. A `Tooltip` closes on the click (`closeOnClick` of Base UI) and
+  time, a chip without an item. A `Tooltip` closes on the click (`closeOnClick` of Base UI) and
   opens again when the pointer comes back: the click of a button with a tooltip often opens what it would cover, a
   menu or a dialog.
 - **States**:

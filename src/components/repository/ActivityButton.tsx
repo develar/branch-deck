@@ -1,6 +1,6 @@
-import { HistoryIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { HistoryIcon } from "@/components/shared/PlatformIcons"
 import { openActivity } from "@/lib/activity-window"
 
 /**
@@ -12,7 +12,7 @@ export function ActivityButton() {
   return (
     <Tooltip>
       <TooltipTrigger render={<Button variant="ghost" size="icon-sm" aria-label="Activity" data-testid="activity-button" onClick={() => openActivity()} />}>
-        <HistoryIcon />
+        <HistoryIcon className="text-icon-foreground" />
       </TooltipTrigger>
       <TooltipContent description={false}>Activity</TooltipContent>
     </Tooltip>

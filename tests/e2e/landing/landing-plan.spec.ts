@@ -7,7 +7,6 @@ import { landingRow, openLandingOverview } from "../helpers/review-status-helper
 import { safePushPopover } from "../helpers/safe-push-helpers"
 import { runAndWaitForSync } from "../helpers/sync-helpers"
 import type { TestRepositoryBuilder } from "../helpers/test-repository"
-import { expectClosed } from "../helpers/wait-helpers"
 
 // The `landing_needs` template: lane-run (with ui-perf-nightly on it) uses Stills of stills-codec, whose Safe Push runs
 const STILLS = robot("stills-codec", "stills-robot")
@@ -46,9 +45,8 @@ async function waves(page: Page): Promise<string[]> {
 }
 
 async function showPlan(page: Page): Promise<void> {
-  const popover = await openLandingOverview(page)
-  await popover.getByRole("button", { name: "Show Plan" }).click()
-  await expectClosed(popover)
+  await page.getByTestId("main-view-landing").click()
+  await page.getByTestId("landing-section-plan").click()
   await expect(plan(page)).toBeVisible()
 }
 
@@ -64,7 +62,7 @@ test.describe("Landing plan", () => {
       await syncAndWaitForBranches()
       await expect(getRowWait(findBranchRow(page, "lane-run"))).toHaveText("Lands after stills-codec")
 
-      // Show Plan of the landing overview: Landing at its plan
+      // Landing at its plan
       await showPlan(page)
       await expect(page.getByTestId("main-view-landing")).toHaveAttribute("aria-pressed", "true")
       await expect(page.getByTestId("landing-section-plan")).toHaveAttribute("aria-pressed", "true")
@@ -142,7 +140,7 @@ test.describe("Landing plan", () => {
     await expect(edgeChip(page, "lane-run", "stills-codec")).not.toHaveAttribute("data-shown")
   })
 
-  test("should switch between Plan and Statistics, and open each from the landing overview", async ({ page, setupRepo, syncAndWaitForBranches }) => {
+  test("should switch between Plan and Statistics, and keep the section while another view shows", async ({ page, setupRepo, syncAndWaitForBranches }) => {
     await setupRepo("landing_needs", { patronus: availableRobots(STILLS) })
     await syncAndWaitForBranches()
     await page.getByTestId("main-view-landing").click()
@@ -154,14 +152,12 @@ test.describe("Landing plan", () => {
     await page.getByTestId("landing-section-plan").click()
     await expect(plan(page)).toBeVisible()
 
-    await page.getByTestId("main-view-branches").click()
-    const popover = await openLandingOverview(page)
-    await popover.getByRole("button", { name: "Show Statistics" }).click()
-    await expectClosed(popover)
+    // the Overview of the landing indicator is a view of its own: Landing keeps its section
+    await page.getByTestId("landing-section-statistics").click()
+    await openLandingOverview(page)
+    await expect(page.getByTestId("landing-view")).toBeHidden()
+    await page.getByTestId("main-view-landing").click()
     await expect(page.getByTestId("landing-view")).toHaveAttribute("data-section", "statistics")
-    await page.getByTestId("main-view-branches").click()
-    await showPlan(page)
-    await expect(page.getByTestId("landing-view")).toHaveAttribute("data-section", "plan")
   })
   test("should land a stack that forks together with the branch it needs, the Safe Push of the whole stack its next step and the action of its toast", async ({
     page,
@@ -184,8 +180,6 @@ test.describe("Landing plan", () => {
     const row = landingRow(overview, "stills-codec")
     await expect(row.getByTestId("landing-row-reason")).toHaveText("Safe Push lands 4 branches: Patronus checks the approvals when the robot starts")
     await expect(row.getByTestId("next-step")).toHaveText("Safe Push · 4")
-    await page.mouse.move(0, 0)
-    await expectClosed(overview)
     // the toast of the restack offers that start, as Rust offers it, beside its Undo
     const toast = page.locator("[data-slot=toast]", { hasText: "Stacked lane-run on stills-codec" })
     await expect(toast.getByRole("button", { name: "Undo" })).toBeVisible()

@@ -1,67 +1,49 @@
-import { lazy, Suspense, useState } from "react"
-import type { ReactNode } from "react"
 import { cn } from "cn"
 import { Button } from "@/components/ui/button"
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { RobotRing } from "@/components/branch/RobotProgress"
 import { LaneNodeDot } from "@/components/branch/StackLanes"
 import { useLandingOverview } from "@/hooks/useLandingOverview"
 import type { LandingOverview } from "@/lib/landing-overview"
 import { formatLandingTitle, getLandingBarSegments, isLandingOverviewEmpty, landingBarFill } from "@/lib/landing-overview"
 import { useBranchSync, useStaleNeeds } from "@/stores/branch-sync"
+import { showMainView } from "@/stores/main-view"
 import { useSelectedProjectPath, useSelectedRepositoryState } from "@/stores/repository"
-
-const loadLandingPopover = () => import("@/components/repository/LandingPopover")
-const LandingPopover = lazy(() => loadLandingPopover().then(it => ({ default: it.LandingPopover })))
-
-export interface LandingIndicatorProps {
-  /** The pull request chip of a row of the overview */
-  renderPullRequest: (branchName: string) => ReactNode
-  /** Below the rows of the overview: the update state of the baseline, the pull requests and Patronus checked */
-  footer: ReactNode
-}
 
 /**
  * The header button of the work on its way into master ([Landing Overview](../../../openspec/specs/repository/landing-overview/spec.md)):
  * the node of the most urgent move (in the ring of a running Safe Push), the moves that are the user's, a bar of the
- * work by where it is on its way. Hover or click opens the overview; empty and disabled while nothing is on the way
- * and nothing ran in the last day. As wide whatever the answers say: the place of the count stays at 0 and the bar
- * shows one kind too, so an answer of Patronus or GitHub moves no control of the header. It keeps its place while it
- * has nothing to open: the header stands at its end, so the first item that came (a robot or a pull request from
- * another window or from brd) moved Update and its Stop Waiting from under a still pointer
+ * work by where it is on its way. Its tooltip says the counts in words; a click shows the Overview view, which has the
+ * room of the window. Empty and disabled while nothing is on the way and nothing ran in the
+ * last day. As wide whatever the answers say: the place of the count stays at 0 and the bar shows one kind too, so an
+ * answer of Patronus or GitHub moves no control of the header. It keeps its place while it has nothing to open: the
+ * header stands at its end, so the first item that came (a robot or a pull request from another window or from brd)
+ * moved Update and its Stop Waiting from under a still pointer
  */
-export function LandingIndicator({ renderPullRequest, footer }: LandingIndicatorProps) {
+export function LandingIndicator() {
   const overview = useLandingOverview()
   // the needs of tips a sync moved are computed: the rows keep the nodes of the needs before, so the counts are of that
   // answer, which the button says is being checked again (no word: the number stays where it is)
   const staleNeeds = useStaleNeeds()
-  const [open, setOpen] = useState(false)
-  const empty = isLandingOverviewEmpty(overview)
   const loadingRows = useIsLoadingRows()
-  // nothing left to show: the next change must not reopen the popover
-  if (empty && open) {
-    setOpen(false)
-  }
-  if (empty) {
+  const title = formatLandingTitle(overview)
+  if (isLandingOverviewEmpty(overview)) {
     // the rows of a repository synced before are still to come, or nothing is on the way: the button holds its place
-    return <LandingIndicatorPlace busy={loadingRows} label={loadingRows ? "On the way to master: checking…" : formatLandingTitle(overview)} />
+    return <LandingIndicatorPlace busy={loadingRows} label={loadingRows ? "On the way to master: checking…" : title} />
   }
   return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger
-        openOnHover
+    <Tooltip>
+      <TooltipTrigger
         render={
           <Button
             variant="ghost"
             size="sm"
-            aria-label={formatLandingTitle(overview)}
+            aria-label={title}
             aria-busy={staleNeeds || undefined}
             data-testid="landing-indicator"
             data-landing-needs={staleNeeds ? "stale" : undefined}
             data-urgent={overview.urgent ?? undefined}
-            // the overview is loaded while the hover delay runs
-            onPointerEnter={() => void loadLandingPopover()}
-            onFocus={() => void loadLandingPopover()}
+            onClick={() => showMainView("overview")}
           />
         }
       >
@@ -80,22 +62,9 @@ export function LandingIndicator({ renderPullRequest, footer }: LandingIndicator
           </span>
         )}
         <LandingBar overview={overview} />
-      </PopoverTrigger>
-      {/*
-        at most the height left below the button, as a dropdown: the sections scroll, the title and the footer stay; it
-        never moves beside the button, where a tall overview would go
-      */}
-      <PopoverContent
-        align="end"
-        collisionAvoidance={{ fallbackAxisSide: "none" }}
-        className="max-h-(--available-height) w-auto max-w-2xl min-w-96 gap-3 p-3"
-        data-testid="landing-popover"
-      >
-        <Suspense fallback={null}>
-          <LandingPopover overview={overview} onClose={() => setOpen(false)} renderPullRequest={renderPullRequest} footer={footer} />
-        </Suspense>
-      </PopoverContent>
-    </Popover>
+      </TooltipTrigger>
+      <TooltipContent description={false}>{title}</TooltipContent>
+    </Tooltip>
   )
 }
 

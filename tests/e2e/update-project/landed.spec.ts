@@ -85,8 +85,8 @@ test.describe("Landed commits", () => {
     await expect(landedCard(page)).toHaveCount(0)
 
     // the footer line of the landing overview has the icon of the button
-    await page.getByTestId("landing-indicator").hover()
-    const line = page.getByTestId("landing-popover").getByTestId("update-state-line")
+    await page.getByTestId("landing-indicator").click()
+    const line = page.getByTestId("landing-overview").getByTestId("update-state-line")
     await expect(line.getByTestId("update-state-icon")).toHaveAttribute("data-landing", "true")
   })
 

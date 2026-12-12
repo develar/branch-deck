@@ -64,7 +64,7 @@ Date: 2026-10-27
 Your Turn ([Review Requests](../review-requests/spec.md)) tells what waits for the user by name. The rest of what the
 user takes part in on GitHub was told only by github.com/pulls: the requests of the user's teams (CODEOWNERS), the
 pull requests the user reviewed, the user's own pull requests and their reviewers. And sometimes the author forgets to
-ask the user: the user has only a link. Reviews is the second view of the main window (Branches · Reviews · Landing,
+ask the user: the user has only a link. Reviews is the second view of the main window (Branches · Reviews · Landing · Overview,
 [Main Views](../main-views/spec.md)): every open pull request of the selected repository the user takes part in, Your
 Turn's rows first, then the sections, each pull request once, and one field that filters them by the words typed and
 adds any pull request of the repository by its link, opening it in the review window; by its words GitHub is searched

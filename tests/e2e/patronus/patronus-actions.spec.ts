@@ -45,7 +45,7 @@ import {
 } from "../helpers/pull-request-helpers"
 import { confirmForcePush, expectPushedToRemote, holdRemotePushes, pushedBefore, pushedBranches, pushedToast, remotePushes, virtualBranch } from "../helpers/push-helpers"
 import { addRecentProject, switchRepository } from "../helpers/repository-switch-helpers"
-import { hoverStatusChip, openBranchPreview, openLandingOverview, pushBranchFromRow } from "../helpers/review-status-helpers"
+import { hoverStatusChip, leaveLandingOverview, openBranchPreview, openLandingOverview, pushBranchFromRow } from "../helpers/review-status-helpers"
 import { pressAndExpectReviewOpened } from "../helpers/review-window-helpers"
 import { chooseProfile, expectPopoverWithoutReview, openSafePushWithKey, openSafePushWithProfile, popoverStart, safePushPopover, slotSafePush } from "../helpers/safe-push-helpers"
 import { clickContextMenuItem, openContextMenu, openSubmenu } from "../helpers/selection-helpers"
@@ -2517,8 +2517,7 @@ test.describe("a Safe Push someone else started", () => {
     await repo.setPatronus(availableRobots(robot("JIRA-456", "reviewers-robot", { name: "JIRA-456 fix the pool", startedBy: "Jane Doe" })))
     const overview = await openLandingOverview(page)
     await runAndWaitForAnswer(page, "refresh_facts", () => overview.getByTestId("patronus-refresh").click())
-    await page.keyboard.press("Escape")
-    await expectClosed(overview)
+    await leaveLandingOverview(page)
     const queries = (await repo.getPatronusLog()).requests.listQueries
     expect(queries.some(query => query.sourceBranch === virtualBranch("JIRA-456") && query.owner === undefined)).toBe(true)
 

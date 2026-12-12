@@ -32,7 +32,15 @@ import {
   withStackPullRequests,
 } from "../helpers/pull-request-helpers"
 import { branchOf, expectPushedToRemote, holdRemotePushes, pushedBefore, pushedBranches, remotePushes, STACKED_BRANCHES, stackBranchOf } from "../helpers/push-helpers"
-import { clickStatusChipAfterHover, hoverStatusChip, landingRow, openBranchPreview, openLandingOverview, pushBranchFromRow } from "../helpers/review-status-helpers"
+import {
+  clickStatusChipAfterHover,
+  hoverStatusChip,
+  landingRow,
+  leaveLandingOverview,
+  openBranchPreview,
+  openLandingOverview,
+  pushBranchFromRow,
+} from "../helpers/review-status-helpers"
 import { openReviewWindow, pressAndExpectReviewOpened } from "../helpers/review-window-helpers"
 import { expectDisabledItems, expectLandedActions, expectPopoverAtSlot, popoverStart, safePushPopover, slotSafePush } from "../helpers/safe-push-helpers"
 import { closeMenus, openSubmenu } from "../helpers/selection-helpers"
@@ -996,9 +1004,9 @@ test.describe("Whole stack", () => {
     await page.keyboard.press("Escape")
 
     // the robots indicator names it as the whole stack
-    await page.getByTestId("landing-indicator").hover()
-    await expect(page.getByTestId("landing-popover").getByTestId("robots-row")).toHaveAttribute("data-branch-name", "Whole auth stack")
-    await page.keyboard.press("Escape")
+    await page.getByTestId("landing-indicator").click()
+    await expect(page.getByTestId("landing-overview").getByTestId("robots-row")).toHaveAttribute("data-branch-name", "Whole auth stack")
+    await leaveLandingOverview(page)
 
     // its actions are the whole stack's, in the root's menu
     await openWholeStackSubmenu(page, "auth")
@@ -1263,8 +1271,7 @@ test.describe("Whole stack", () => {
     const overview = await openLandingOverview(page)
     await overview.getByTestId("patronus-refresh").click()
     await expect.poll(async () => (await repo.getPatronusLog()).listCalls).toBe(listCalls + 1)
-    await page.mouse.move(0, 0)
-    await expectClosed(overview)
+    await leaveLandingOverview(page)
     // the robots as they are hold deploy and the branches its Safe Push lands, and the robot of the whole stack the rest
     await expect(push).toHaveAttribute("aria-disabled", "true")
     await push.hover()
@@ -1342,8 +1349,7 @@ test.describe("Whole stack", () => {
     const running = await openLandingOverview(page)
     await expect(running.getByTestId("landing-finished")).toContainText("the whole air stack failed")
     await expect(restartInOverview(running)).toHaveCount(0)
-    await page.mouse.move(0, 0)
-    await expectClosed(page.getByTestId("landing-popover"))
+    await leaveLandingOverview(page)
 
     // both merged: nothing of the stack is left to restart, with or without a push of its stack branch
     await mergeRunningRobots(page, repo, [deploy, sideTest], 1704142800, [failed])

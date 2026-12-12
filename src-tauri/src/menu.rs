@@ -99,12 +99,14 @@ pub fn configure_app_menu(app: &mut App, settings: &AppSettings) -> Result<(), B
   let show_branches = MenuItemBuilder::with_id(SHOW_BRANCHES, "Branches").accelerator("CmdOrCtrl+1").build(app)?;
   let show_reviews = MenuItemBuilder::with_id(SHOW_REVIEWS, "Reviews").accelerator("CmdOrCtrl+2").build(app)?;
   let show_landing = MenuItemBuilder::with_id(SHOW_LANDING, "Landing").accelerator("CmdOrCtrl+3").build(app)?;
+  let show_overview = MenuItemBuilder::with_id(SHOW_OVERVIEW, "Overview").accelerator("CmdOrCtrl+4").build(app)?;
   let view_menu_builder = SubmenuBuilder::new(app, VIEW)
     .item(&command_palette)
     .separator()
     .item(&show_branches)
     .item(&show_reviews)
     .item(&show_landing)
+    .item(&show_overview)
     .separator()
     .item(&actual_size)
     .item(&zoom_in)
@@ -231,6 +233,7 @@ const OPEN_COMMAND_PALETTE: &str = "open_command_palette";
 const SHOW_BRANCHES: &str = "show_branches";
 const SHOW_REVIEWS: &str = "show_reviews";
 const SHOW_LANDING: &str = "show_landing";
+const SHOW_OVERVIEW: &str = "show_overview";
 const SYNC_BRANCHES: &str = "sync_branches";
 const UPDATE_PROJECT: &str = "update_project";
 const INSTALL_AGENT_CLI: &str = "install_agent_cli";
@@ -327,8 +330,8 @@ pub fn handle_menu_event(app: &AppHandle, event: MenuEvent) {
   match event.id().as_ref() {
     "github_link" => open_url("https://github.com/develar/branch-deck"),
     "getting_started" => open_url("https://github.com/develar/branch-deck#getting-started"),
-    id @ (SYNC_BRANCHES | UPDATE_PROJECT | OPEN_SETTINGS | OPEN_ACTIVITY | OPEN_COMMAND_PALETTE | SHOW_BRANCHES | SHOW_REVIEWS | SHOW_LANDING | INSTALL_AGENT_CLI
-    | CHECK_FOR_UPDATES) => {
+    id @ (SYNC_BRANCHES | UPDATE_PROJECT | OPEN_SETTINGS | OPEN_ACTIVITY | OPEN_COMMAND_PALETTE | SHOW_BRANCHES | SHOW_REVIEWS | SHOW_LANDING | SHOW_OVERVIEW
+    | INSTALL_AGENT_CLI | CHECK_FOR_UPDATES) => {
       emit_to_main(app, id, ());
     }
     #[cfg(target_os = "macos")]
