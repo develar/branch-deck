@@ -477,8 +477,8 @@ pub struct BranchStatus {
   /// reads them. Omitted off Patronus (the row has no slot) and with --unassigned
   #[serde(skip_serializing_if = "Option::is_none")]
   pub next_step: Option<NextStepSummary>,
-  /// While its robot runs (`next_step.status` `robot_running`), each check of that robot whose finished attempts all
-  /// failed: Patronus retries it, so the robot runs on, maybe for an hour, and says only once no attempt is left that it
+  /// While its robot runs (`next_step.status` `robot_running`), else the Safe Push of another subject that lands it
+  /// (`lands_with`), each check of that robot whose finished attempts all failed: Patronus retries it, so the robot runs on, maybe for an hour, and says only once no attempt is left that it
   /// will fail. `[]` when none; omitted without a running robot, off Patronus, or when its checks can't be read. Also with
   /// --brief. The checks are kept a minute, the failures of an attempt for good
   #[serde(skip_serializing_if = "Option::is_none")]
@@ -916,7 +916,8 @@ struct FailingChecksOf {
 }
 
 /// The failing checks of the running robot (not one that cancels) of each branch and whole stack of `facts`, as the
-/// Patronus view matches them (`BranchPatronus::robot_id`): one read for all of them (`read_failing_checks`)
+/// Patronus view matches them (`BranchPatronus::robot_id`), of a branch without one the running Safe Push of another
+/// subject that lands it (`lands_with`, `BranchPatronus::span`): one read for all of them (`read_failing_checks`)
 fn failing_checks_of_status(context: &RepoContext, environment: &Environment, facts: &OneShot) -> FailingChecksOf {
   let running = |id: &Option<String>| {
     id.as_ref()
@@ -924,7 +925,14 @@ fn failing_checks_of_status(context: &RepoContext, environment: &Environment, fa
       .cloned()
   };
   let view = facts.view();
-  let branches: Vec<(String, String)> = view.branches.iter().filter_map(|(name, branch)| Some((name.clone(), running(&branch.robot_id)?))).collect();
+  let branches: Vec<(String, String)> = view
+    .branches
+    .iter()
+    .filter_map(|(name, branch)| {
+      let landing = branch.span.as_ref().map(|span| span.by.robot_id.clone());
+      Some((name.clone(), running(&branch.robot_id).or_else(|| running(&landing))?))
+    })
+    .collect();
   let stacks: Vec<(String, String)> = view.stacks.iter().filter_map(|(root, stack)| Some((root.clone(), running(&stack.robot_id)?))).collect();
   let ids: Vec<String> = branches.iter().chain(&stacks).map(|(_, id)| id.clone()).collect::<BTreeSet<_>>().into_iter().collect();
   let read = read_failing_checks(context, environment, &ids);

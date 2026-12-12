@@ -15,6 +15,7 @@ use domain_types::patronus::{
 };
 use domain_types::pull_request::{BranchRules, PullRequestAvailability, PullRequestsResult};
 use domain_types::review_request::{ClosedReviewsResult, ReviewRequestsResult};
+use domain_types::robot_failure::FailingCheck;
 use domain_types::sign_in::AuthStatus;
 use domain_types::{BranchOrigin, BranchSyncStatus, CommitSyncStatus, GroupedBranchInfo, SyncEvent};
 use git_executor::git_command_executor::GitCommandExecutor;
@@ -88,6 +89,10 @@ impl FactSources for Counted {
 
   fn failing<'a>(&'a self, _key: &'a SessionKey, _ids: Vec<String>) -> Read<'a, Result<Vec<String>, ApiError>> {
     self.answer("failing", Ok(Vec::new()))
+  }
+
+  fn failing_checks<'a>(&'a self, _key: &'a SessionKey, _ids: Vec<String>) -> Read<'a, Result<BTreeMap<String, Vec<FailingCheck>>, ApiError>> {
+    self.answer("failing_checks", Ok(BTreeMap::new()))
   }
 
   fn problems<'a>(&'a self, _key: &'a SessionKey, _id: String) -> Read<'a, Result<Vec<PatronusProblem>, ApiError>> {

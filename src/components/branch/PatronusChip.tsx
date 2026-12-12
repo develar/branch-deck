@@ -19,6 +19,7 @@ import { useRobotTiming } from "@/hooks/useRobotTiming"
 import { useEarlierRobot } from "@/hooks/useRowRobot"
 import type { PatronusProblem, PatronusRobot, PatronusRobotProfile, PatronusRobotProgress } from "@/lib/bindings"
 import { formatCheckCounts } from "@/lib/check-counts"
+import { formatFailingCheck } from "@/lib/failing-checks"
 import { formatShortHash } from "@/lib/hash"
 import type { MenuItem } from "@/lib/menu"
 import { FROM_MENU } from "@/lib/menu"
@@ -34,7 +35,17 @@ import type { RobotAction } from "@/presenters/actions"
 import { isRestart } from "@/presenters/actions"
 import { formatPendingFact } from "@/presenters/next-step"
 import { useBranch, useBranchRemoteStatus, useBranchTip, useRobotEstimate, useStackBranch } from "@/stores/branch-sync"
-import { patronusStore, useBranchRobot, usePatronusAvailable, usePatronusPending, useRobotFailing, useRobotNeedsReview, useRobotProblems, useRobotRestart } from "@/stores/patronus"
+import {
+  patronusStore,
+  useBranchRobot,
+  usePatronusAvailable,
+  usePatronusPending,
+  useRobotFailing,
+  useRobotFailingChecks,
+  useRobotNeedsReview,
+  useRobotProblems,
+  useRobotRestart,
+} from "@/stores/patronus"
 
 /**
  * The Patronus robot of the branch: the shield and the state ("Failed", "Merged", "Dry run passed"), in its hue, the
@@ -145,7 +156,8 @@ export interface PatronusRobotDetailsProps {
 
 /**
  * The mode and the state with "Open in Patronus" as an icon, the name, what it does to the branch of the row it shows
- * on when it is another's (`lands`), the target, the commit and the times, a notice
+ * on when it is another's (`lands`), the target, the commit and the times, the checks of a running robot that failed
+ * every attempt so far (which the session reads with each poll, a line each with its first failed tests), a notice
  * when the branch changed since the robot took its commit (a quiet line when it was only rebuilt on a newer baseline),
  * why a failed robot failed (its problems, the session read them ahead), then the actions of the robot as the branch
  * menu names them (`RobotActionRows`), then what its details tell once they come: the profile, the progress, the checks
@@ -154,6 +166,7 @@ export interface PatronusRobotDetailsProps {
 export function PatronusRobotDetails({ branchName, robot, loadDetails, stackRoot, lands }: PatronusRobotDetailsProps) {
   const needsReview = useRobotNeedsReview(robot.id)
   const failing = useRobotFailing(robot.id)
+  const failingChecks = useRobotFailingChecks(robot.id)
   // a restart or a cancel that runs shows in its button
   const branchTip = useBranchTip(branchName)
   const branchRemote = useBranchRemoteStatus(branchName)
@@ -253,6 +266,16 @@ export function PatronusRobotDetails({ branchName, robot, loadDetails, stackRoot
           <>
             <dt className="text-muted-foreground">Finished</dt>
             <dd className="text-muted-foreground">{formatTimestamp(robot.finishTime)}</dd>
+          </>
+        )}
+        {robot.status === "running" && failingChecks.length > 0 && (
+          <>
+            <dt className="text-muted-foreground">Failing</dt>
+            <dd className="flex flex-col gap-1 break-words text-warning" data-testid="patronus-failing-checks">
+              {failingChecks.map(check => (
+                <span key={check.name}>{formatFailingCheck(check)}</span>
+              ))}
+            </dd>
           </>
         )}
         {robot.cancellationReason !== null && (

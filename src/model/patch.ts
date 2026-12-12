@@ -180,6 +180,7 @@ function patchedRobots(robots: RobotsView, change: RobotsChange): RobotsView {
     needsReview: change.needsReview ?? robots.needsReview,
     problems: change.problems ?? robots.problems,
     problemsFailed: change.problemsFailed ?? robots.problemsFailed,
+    failingChecks: change.failingChecks ?? robots.failingChecks ?? {},
   }
 }
 

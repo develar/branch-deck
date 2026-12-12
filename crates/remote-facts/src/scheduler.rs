@@ -20,7 +20,9 @@
 //!   once unless the last poll is less than 50 s old (5 s while it polls a cancel); an earlier poll the rules ask
 //!   replaces a later one the timer waits for;
 //! - after each answer of a list or a poll: whether the running robots not known failing will fail (one read, one at a
-//!   time; for the robots asked before at most every 50 s, `robots_failing_read_due`), and the problems of the failed robots of the table not known yet (one read per robot, side by side; a read
+//!   time; for the robots asked before at most every 50 s, `robots_failing_read_due`), the failing checks of every running
+//!   robot as often (one read: the checks of each, then the failures of each new failed attempt once, kept by the
+//!   service by attempt id), and the problems of the failed robots of the table not known yet (one read per robot, side by side; a read
 //!   that failed again only after the next answer, `robot_problems_due`); a change of the table asks the problems of a
 //!   failed robot it matched anew, never the failing ones: a sync end or a focus whose list the rules hold back asks
 //!   nothing of Patronus.
@@ -329,6 +331,8 @@ enum Input {
 enum RobotRead {
   /// Whether the running robots not known failing will fail
   Failing,
+  /// The failing checks of the running robots
+  FailingChecks,
   /// The problems of a failed robot
   Problems(String),
   /// The details of a robot a window shows
@@ -386,6 +390,8 @@ struct RobotsSchedule {
   cancel: CancelWatch,
   /// When the last read whether the running robots will fail started, and the robots it asked
   failing_read: Option<(Duration, BTreeSet<String>)>,
+  /// When the last read of the failing checks of the running robots started, and the robots it asked
+  checks_read: Option<(Duration, BTreeSet<String>)>,
   /// When the timer polls next
   poll_at: Option<Duration>,
   /// The reads of what the session asks about its robots in flight
@@ -414,6 +420,28 @@ impl RobotsSchedule {
       None => (None, None),
     };
     let asks_new = self.digest.unknown_failing.iter().any(|id| asked.is_none_or(|asked| !asked.contains(id)));
+    robots_failing_read_due(now, started, asks_new)
+  }
+
+  /// The running robots of the digest (not one that cancels), whose failing checks are read
+  fn running(&self) -> Vec<String> {
+    self
+      .digest
+      .active
+      .iter()
+      .filter(|robot| robot.status == PatronusRobotStatus::Running)
+      .map(|robot| robot.id.clone())
+      .collect()
+  }
+
+  /// Whether the failing checks of `running` are read now: as often as whether they will fail
+  /// (`robots_failing_read_due`), a robot the last read didn't ask always
+  fn checks_read_due(&self, running: &[String], now: Duration) -> bool {
+    let (started, asked) = match &self.checks_read {
+      Some((started, asked)) => (Some(*started), Some(asked)),
+      None => (None, None),
+    };
+    let asks_new = running.iter().any(|id| asked.is_none_or(|asked| !asked.contains(id)));
     robots_failing_read_due(now, started, asks_new)
   }
 }
@@ -785,7 +813,8 @@ impl SessionFacts {
   }
 
   /// Reads what the session asks about its robots: after an answer (`after_answer`) whether the running ones not known
-  /// failing will fail, and the problems of the failed robots of the table by `robot_problems_due`
+  /// failing will fail and their failing checks, and the problems of the failed robots of the table by
+  /// `robot_problems_due`
   fn read_robot_facts(&mut self, after_answer: bool) {
     if !self.watched {
       return;
@@ -797,6 +826,14 @@ impl SessionFacts {
       robots.failing_read = Some((now, ids.iter().cloned().collect()));
       self.read(RobotRead::Failing, move |scheduler, key| {
         Box::pin(async move { FactResult::Failing(scheduler.sources.failing(key, ids).await) })
+      });
+    }
+    let robots = &mut self.robots;
+    let running = robots.running();
+    if after_answer && !robots.reading.contains(&RobotRead::FailingChecks) && !running.is_empty() && robots.checks_read_due(&running, now) {
+      robots.checks_read = Some((now, running.iter().cloned().collect()));
+      self.read(RobotRead::FailingChecks, move |scheduler, key| {
+        Box::pin(async move { FactResult::FailingChecks(scheduler.sources.failing_checks(key, running).await) })
       });
     }
     self.read_problems(after_answer);

@@ -79,6 +79,7 @@ pub struct FailedCheck {
 /// A check of a running robot whose finished attempts all failed (openspec/specs/branch/patronus/spec.md, "Failing"):
 /// Patronus retries it, so the robot runs on while the check fails, maybe for an hour
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct FailingCheck {
   /// The profile name of the check, else its build configuration name, e.g. "Fast Tests"
@@ -97,6 +98,7 @@ pub struct FailingCheck {
 /// What failed in a finished attempt of a check: the first failed tests and builds by name, and how many failed. The
 /// failures of an attempt never change once it finished, so they are kept by its id
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct AttemptFailures {
   /// Full names, e.g. `com.intellij.FooTest.testBar`

@@ -22,6 +22,7 @@ use domain_types::patronus::{
 };
 use domain_types::pull_request::{BranchRules, PullRequestAvailability, PullRequestsResult};
 use domain_types::review_request::{ClosedReviewsResult, LinkedPullRequest, ReviewRequestsResult, ReviewsAsk};
+use domain_types::robot_failure::FailingCheck;
 use domain_types::sign_in::AuthStatus;
 use git_executor::git_command_executor::GitCommandExecutor;
 use github::service::GitHubService;
@@ -29,6 +30,7 @@ use object_cache::cache::ObjectCache;
 use patronus::service::PatronusService;
 use repository_model::moved_remote::MovedRemoteAsk;
 use repository_model::session::SessionKey;
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use sync_core::github_repository::{GitHubRepository, parse_known_github_repository};
 use sync_core::patronus::{PatronusRepository, required_target_branch};
@@ -272,6 +274,14 @@ impl<H: ServiceHost> FactSources for ServiceFactSources<H> {
 
   fn failing<'a>(&'a self, key: &'a SessionKey, ids: Vec<String>) -> Read<'a, Result<Vec<String>, ApiError>> {
     Box::pin(async move { self.host.patronus(key)?.failing_robots(&ids).await.map_err(patronus_error) })
+  }
+
+  fn failing_checks<'a>(&'a self, key: &'a SessionKey, ids: Vec<String>) -> Read<'a, Result<BTreeMap<String, Vec<FailingCheck>>, ApiError>> {
+    Box::pin(async move {
+      // the failures of an attempt are kept by the service of the process
+      let read = self.host.patronus(key)?.failing_checks(&ids, &|_| None).await.map_err(patronus_error)?;
+      Ok(read.robots.into_iter().collect())
+    })
   }
 
   fn problems<'a>(&'a self, key: &'a SessionKey, id: String) -> Read<'a, Result<Vec<PatronusProblem>, ApiError>> {

@@ -6,7 +6,7 @@ import { approvalNewsOf } from "@/lib/approval-news"
 import { tellAutoMergedNews } from "@/lib/auto-merge-news"
 import { tellLandedNews } from "@/lib/landed-closes"
 import { isWindowFocused, setWindowFocus } from "@/lib/os-notification"
-import { tellRobotNews, watchFailingRobots } from "@/lib/patronus-failing"
+import { tellRobotNews, watchFailingChecks, watchFailingRobots } from "@/lib/patronus-failing"
 import { tellRemoteCommitsNews } from "@/lib/remote-commits-news"
 import { tellArmedStartedNews, tellPersonAskedNews } from "@/lib/safe-push-when-approved"
 import { tellShownNews } from "@/lib/shown-news"
@@ -66,6 +66,7 @@ export function useReviewStatusRefresh(): void {
   // the focus the window has now: the session polls by it until the window gains or loses it
   useEffect(() => setDemandFocused(isWindowFocused()), [])
   useEffect(() => watchFailingRobots(), [])
+  useEffect(() => watchFailingChecks(), [])
   useEffect(() => watchRobotCoverage(), [])
   useWindowFocus(
     () => {

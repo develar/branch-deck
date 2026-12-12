@@ -3,6 +3,7 @@ import { useStore } from "zustand"
 import { createStore } from "zustand/vanilla"
 import { getErrorDetails } from "@/lib/api-error"
 import type {
+  FailingCheck,
   Fact,
   FactState,
   HoldView,
@@ -81,6 +82,11 @@ export interface RepositoryPatronus {
    */
   readonly failing: Readonly<Record<string, true>>
   /**
+   * By robot id, the running robots whose checks the session read with each poll: their checks whose finished attempts
+   * all failed, which Patronus retries while the robot runs on (empty when none); gone once the robot finished
+   */
+  readonly failingChecks: Readonly<Record<string, readonly FailingCheck[]>>
+  /**
    * What the robots land, landed and hold of the branch table of the last sync, with the robot of each row and the
    * landing needs of each branch, as the session derives it for `bd` too (the part `patronus` of its view); null while
    * none is derived (Patronus has not answered, or the derivation failed without an earlier view)
@@ -123,6 +129,7 @@ const EMPTY: RepositoryPatronus = {
   githubRepository: null,
   watched: {},
   failing: {},
+  failingChecks: {},
   view: null,
   viewState: { kind: "loading" },
   problemsFailed: {},
@@ -515,6 +522,14 @@ export function useRobotFailing(robotId: string | undefined): boolean {
   return useStore(patronusStore, state => robotId !== undefined && state.repositories[key]?.failing[robotId] === true)
 }
 
+/** The checks of the running robot whose finished attempts all failed (see `RepositoryPatronus.failingChecks`) */
+export function useRobotFailingChecks(robotId: string | undefined): readonly FailingCheck[] {
+  const key = useRepositoryKey()
+  return useStore(patronusStore, state => (robotId === undefined ? undefined : state.repositories[key]?.failingChecks[robotId]) ?? NO_FAILING_CHECKS)
+}
+
+const NO_FAILING_CHECKS: readonly FailingCheck[] = []
+
 /** By robot id, the running robots that will fail; re-renders only when they change */
 export function useFailingRobots(): Readonly<Record<string, true>> {
   const key = useRepositoryKey()
@@ -725,7 +740,8 @@ export function applyRobotsFacts(repositoryPath: string, view: RobotsView, chang
   // a snapshot of a session Patronus has not answered yet (`Loading`) is no answer: the robots of the repository are
   // stored from the first answer on, and their view comes from then
   const answered = head.value !== null && (change === null || change.head != null)
-  const asked = change !== null && (change.failing != null || change.needsReview != null || change.problems != null || change.problemsFailed != null)
+  const asked =
+    change !== null && (change.failing != null || change.needsReview != null || change.problems != null || change.problemsFailed != null || change.failingChecks != null)
   if (robots === entry.robots && !answered && !asked) {
     return
   }
@@ -740,6 +756,7 @@ export function applyRobotsFacts(repositoryPath: string, view: RobotsView, chang
     needsReview: change === null ? view.needsReview : (change.needsReview ?? previous.needsReview),
     problems: change === null ? view.problems : (change.problems ?? previous.problems),
     problemsFailed: change === null ? view.problemsFailed : (change.problemsFailed ?? previous.problemsFailed),
+    failingChecks: change === null ? (view.failingChecks ?? EMPTY.failingChecks) : (change.failingChecks ?? previous.failingChecks),
   }))
 }
 

@@ -13,6 +13,7 @@ use domain_types::patronus::{
 };
 use domain_types::pull_request::{BranchRules, PullRequestAvailability, PullRequestsResult, TokenSource};
 use domain_types::review_request::{ClosedReviewsResult, ReviewRequestsResult};
+use domain_types::robot_failure::FailingCheck;
 use domain_types::session::{Demand, FactFamily, FactRefreshReason, Version};
 use domain_types::sign_in::AuthStatus;
 use pretty_assertions::assert_eq;
@@ -21,7 +22,7 @@ use repository_model::moved_remote::MovedRemoteAsk;
 use repository_model::pull_request_facts::{PullRequestSubject, PushedHead};
 use repository_model::readiness_facts::{ReadinessDigest, ReadinessSubject};
 use repository_model::session::{OneClock, SessionEvent, SessionEventKind, SessionKey};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -57,6 +58,8 @@ enum GitHubCall {
 #[derive(Default)]
 struct ScriptedSources {
   calls: Mutex<Vec<Call>>,
+  /// The robots of each read of the failing checks, apart from `calls`: it rides each answer of a list or a poll
+  checks_calls: Mutex<Vec<Vec<String>>>,
   /// The pushed branches of each list: whose robots it asks whoever started them, and of them those of the whole window
   list_sources: Mutex<Vec<(Vec<String>, Vec<String>)>>,
   github_calls: Mutex<Vec<GitHubCall>>,
@@ -139,6 +142,11 @@ impl FactSources for ScriptedSources {
   fn failing<'a>(&'a self, _key: &'a SessionKey, ids: Vec<String>) -> Read<'a, Result<Vec<String>, ApiError>> {
     lock(&self.calls).push(Call::Failing(ids));
     Box::pin(async move { Ok(Vec::new()) })
+  }
+
+  fn failing_checks<'a>(&'a self, _key: &'a SessionKey, ids: Vec<String>) -> Read<'a, Result<BTreeMap<String, Vec<FailingCheck>>, ApiError>> {
+    lock(&self.checks_calls).push(ids);
+    Box::pin(async move { Ok(BTreeMap::new()) })
   }
 
   fn problems<'a>(&'a self, _key: &'a SessionKey, id: String) -> Read<'a, Result<Vec<PatronusProblem>, ApiError>> {
@@ -2034,4 +2042,31 @@ async fn a_rate_limit_of_a_search_of_the_closed_pull_requests_holds_back_github_
   assert_eq!(session.closed_calls(), Vec::<String>::new(), "refused under the rate limit");
   session.send(SessionEventKind::Focus(true)).await;
   assert_eq!(session.review_request_calls(), Vec::<Option<String>>::new(), "the focus waits for the rate limit too");
+}
+
+/// After each answer of a list or a poll the failing checks of every running robot are read, failing or not, a cancel
+/// apart, at most every 50 s, as whether they fail; a robot the last read didn't ask at once
+#[tokio::test]
+async fn each_poll_reads_the_failing_checks_of_the_running_robots_at_most_every_fifty_seconds() {
+  use PatronusRobotStatus::{Canceling, Running};
+  let session = Harness::watched().await;
+  session.send(focused(true)).await;
+  session.send(told(robots_digest(&[("a", Canceling), ("b", Running), ("c", Running)], true))).await;
+  let checks = || std::mem::take(&mut *lock(&session.sources.checks_calls));
+  checks();
+  // the polls of a cancel every five seconds read them once in 50 s
+  session.advance(5).await;
+  assert_eq!(checks(), vec![names(&["b", "c"])]);
+  for _ in 0..9 {
+    session.advance(5).await;
+    assert_eq!(checks(), Vec::<Vec<String>>::new());
+  }
+  session.advance(5).await;
+  assert_eq!(checks(), vec![names(&["b", "c"])]);
+  // a robot that starts running is asked at the next answer
+  session
+    .send(told(robots_digest(&[("a", Canceling), ("b", Running), ("c", Running), ("d", Running)], true)))
+    .await;
+  session.advance(5).await;
+  assert_eq!(checks(), vec![names(&["b", "c", "d"])]);
 }

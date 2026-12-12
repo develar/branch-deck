@@ -32,6 +32,7 @@ use domain_types::patronus::{
   BranchReviewReadiness, KnownRobotStatus, PatronusAvailability, PatronusProblem, PatronusRobotDetails, PatronusRobotsResult, PatronusStartOptions, ReviewReadinessBranch,
 };
 use domain_types::pull_request::{BranchRules, PullRequestAvailability, PullRequestsResult};
+use domain_types::robot_failure::FailingCheck;
 use domain_types::session::{CachedModel, SyncReason};
 use domain_types::settings::GitBranchPrefix;
 use domain_types::{ProgressReporter, SyncEvent};
@@ -47,7 +48,7 @@ use repository_model::runtime::{RunSetup, SessionEnvironment};
 use repository_model::session::SessionKey;
 use repository_model::warm_start::{CachedSession, frame_of};
 use serde::Deserialize;
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
@@ -398,6 +399,10 @@ impl FactSources for TestFactSources {
 
   fn failing<'a>(&'a self, key: &'a SessionKey, ids: Vec<String>) -> Read<'a, Result<Vec<String>, ApiError>> {
     self.services.failing(key, ids)
+  }
+
+  fn failing_checks<'a>(&'a self, key: &'a SessionKey, ids: Vec<String>) -> Read<'a, Result<BTreeMap<String, Vec<FailingCheck>>, ApiError>> {
+    self.services.failing_checks(key, ids)
   }
 
   fn problems<'a>(&'a self, key: &'a SessionKey, id: String) -> Read<'a, Result<Vec<PatronusProblem>, ApiError>> {

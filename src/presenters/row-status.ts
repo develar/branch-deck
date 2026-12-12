@@ -3,8 +3,9 @@
 // facts that stay beside it as a mark whose hover names them, so a running robot never hides a block or a conflict, nor
 // they the robot. It decides nothing: a sync running lays over the cell as it passes, and a cell without a fact says
 // the push state of the branch or what its sync did.
-import type { PatronusRobot, RowFact, RowStatus, ShownState } from "@/lib/bindings"
+import type { FailingCheck, PatronusRobot, RowFact, RowStatus, ShownState } from "@/lib/bindings"
 import { formatCommitCount } from "@/lib/commit"
+import { formatFailingCheck, formatFailingChecksShort } from "@/lib/failing-checks"
 import { landedBranchDescription } from "@/lib/landed"
 import type { ParkedState } from "@/lib/parked"
 import { formatParkedLabel } from "@/lib/parked"
@@ -42,6 +43,11 @@ export interface LandsWithWords {
   readonly after: string | null
   /** " · failing", in `error`: a required check of it failed */
   readonly failing: string | null
+  /**
+   * " · Air Tests failing", " · 2 checks failing", in `warning`: checks of it failed every attempt so far, which
+   * Patronus retries; null when none, or when it is `failing`
+   */
+  readonly checks: string | null
   readonly label: string
   readonly tooltip: string
 }
@@ -49,13 +55,17 @@ export interface LandsWithWords {
 /** A running Safe Push of another subject lands the branch */
 export type LandsWithFact = Extract<RowFact, { kind: "landsWith" }>
 
-/** The words of a running Safe Push of another subject that lands the branch (`RowFact.landsWith`) */
-export function presentLandsWith(fact: LandsWithFact, robot: PatronusRobot | undefined): LandsWithWords {
+/**
+ * The words of a running Safe Push of another subject that lands the branch (`RowFact.landsWith`), with its checks that
+ * failed every attempt so far (`RepositoryPatronus.failingChecks`)
+ */
+export function presentLandsWith(fact: LandsWithFact, robot: PatronusRobot | undefined, failingChecks: readonly FailingCheck[] = []): LandsWithWords {
   const subject = formatLandingSubject({ branch: fact.by.branch, wholeStack: fact.by.wholeStack })
   const mode = robot === undefined ? "Safe Push" : formatPushMode(robot.pushMode)
   const text = `lands with ${subject}`
   const after = fact.after == null || fact.after === 0 ? null : ` · ${formatCommitCount(fact.after)} not in it`
   const failing = fact.failing ? " · failing" : null
+  const checks = fact.failing || failingChecks.length === 0 ? null : ` · ${formatFailingChecksShort(failingChecks)}`
   const lines = [`A ${mode} of ${subject} lands this branch with it`]
   if (after !== null) {
     lines.push(`${formatCommitCount(fact.after ?? 0)} of the branch came after it started: the next Safe Push lands ${fact.after === 1 ? "it" : "them"}`)
@@ -63,7 +73,10 @@ export function presentLandsWith(fact: LandsWithFact, robot: PatronusRobot | und
   if (failing !== null) {
     lines.push("A required check of it failed: it won't merge")
   }
-  return { text, after, failing, label: `${mode}: ${text}${after ?? ""}${failing ?? ""}`, tooltip: lines.join("\n") }
+  if (checks !== null) {
+    lines.push(...failingChecks.map(formatFailingCheck))
+  }
+  return { text, after, failing, checks, label: `${mode}: ${text}${after ?? ""}${failing ?? ""}${checks ?? ""}`, tooltip: lines.join("\n") }
 }
 
 /** The mark beside the first column: the colour of its strongest fact, and a line of each fact on its hover */

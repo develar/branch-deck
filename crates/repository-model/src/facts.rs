@@ -91,6 +91,7 @@ use domain_types::patronus::{
 use domain_types::pull_request::{BranchRules, PullRequestsResult};
 use domain_types::repository_view::{PatronusView, RobotLandedBranch};
 use domain_types::review_request::{ClosedReviewsResult, ReviewRequestsResult};
+use domain_types::robot_failure::FailingCheck;
 use domain_types::session::Version;
 use domain_types::session::{Fact, FactState, NEWS_KEPT, News, NewsEvent, PatronusPart, RobotsHead, RobotsView, SyncState};
 use domain_types::sign_in::AuthStatus;
@@ -351,6 +352,8 @@ pub enum FactResult {
   },
   /// Of the running robots asked, the ones a failed required check dooms
   Failing(Result<Vec<String>, ApiError>),
+  /// By id, the failing checks of the running robots whose checks Patronus answered
+  FailingChecks(Result<BTreeMap<String, Vec<FailingCheck>>, ApiError>),
   /// The problems of the failed robot `id`
   Problems {
     id: String,
@@ -658,6 +661,7 @@ impl FactStore {
         changed
       }
       FactResult::Failing(result) => self.robots.failing_answer(result),
+      FactResult::FailingChecks(result) => self.robots.failing_checks_answer(result),
       FactResult::Problems { id, result } => {
         let changed = self.robots.problems_answer(&id, result);
         if self.failures.remove(&id) {
@@ -1186,6 +1190,19 @@ impl RobotsFact {
     self.view.failing != before
   }
 
+  /// The failing checks of the running robots Patronus answered for: they replace what was known of each; a robot not
+  /// answered keeps its own, and a failure changes nothing
+  pub fn failing_checks_answer(&mut self, result: Result<BTreeMap<String, Vec<FailingCheck>>, ApiError>) -> bool {
+    let Ok(answered) = result else {
+      return false;
+    };
+    let before = self.view.failing_checks.clone();
+    let robots = &self.view.robots;
+    let running = |id: &String| robots.get(id).is_some_and(|robot| robot.status == PatronusRobotStatus::Running);
+    self.view.failing_checks.extend(answered.into_iter().filter(|(id, _)| running(id)));
+    self.view.failing_checks != before
+  }
+
   /// The problems of the failed robot `id`: kept for its card, and whether it failed for missing code-owner approvals,
   /// or why they weren't given
   pub fn problems_answer(&mut self, id: &str, result: Result<Vec<PatronusProblem>, ApiError>) -> bool {
@@ -1232,6 +1249,10 @@ impl RobotsFact {
       .view
       .failing
       .retain(|id| robots.get(id).is_some_and(|robot| robot.status == PatronusRobotStatus::Running));
+    self
+      .view
+      .failing_checks
+      .retain(|id, _| robots.get(id).is_some_and(|robot| robot.status == PatronusRobotStatus::Running));
     self.view.needs_review.retain(|id, _| robots.contains_key(id));
     self.view.problems.retain(|id, _| robots.contains_key(id));
     self.view.problems_failed.retain(|id, _| robots.contains_key(id));

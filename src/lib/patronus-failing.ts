@@ -1,9 +1,10 @@
 import { getPullRequestItem } from "@/hooks/useBranchContextActions"
 import { getWholeStackMenuItems } from "@/hooks/useWholeStackActions"
-import type { News, PatronusRobot, RobotFailureKind } from "@/lib/bindings"
+import type { FailingCheck, News, PatronusRobot, RobotFailureKind } from "@/lib/bindings"
 import { commands } from "@/lib/bindings"
 import { formatFailedCheckNames } from "@/lib/check-counts"
 import { closeEventToasts, isEventToastOpen, replaceEventToast, toastKeys } from "@/lib/event-toast"
+import { formatFailingCheckToast } from "@/lib/failing-checks"
 import type { MenuItem } from "@/lib/menu"
 import { announce } from "@/lib/os-notification"
 import { describeRobot, formatPushMode, formatRobotSubject } from "@/lib/patronus"
@@ -21,6 +22,8 @@ import { readRobotDetails } from "@/stores/robot-details"
 const announced = new Set<string>()
 /** The failed robots already told about, once each */
 const announcedFailures = new Set<string>()
+/** The failing checks already told about, `robot id\ncheck name`, once each */
+const announcedChecks = new Set<string>()
 
 /**
  * Tells once per robot that a running robot will fail (`RepositoryPatronus.failing`, which the session asks): a toast
@@ -44,6 +47,42 @@ export function watchFailingRobots(): () => void {
       }
     }
   })
+}
+
+/**
+ * Tells once per check of a running robot that it failed every attempt so far (`RepositoryPatronus.failingChecks`,
+ * which the session reads with each poll): a `warning` toast with "Cancel Safe Push" first, then "Open in Patronus",
+ * recorded in Activity; while no window is focused an OS notification at once, and the toast waits for the focus. A
+ * check is told no second time, also after a later attempt failed. The main window calls it once; it returns the
+ * unsubscribe.
+ */
+export function watchFailingChecks(): () => void {
+  return patronusStore.subscribe((state, previous) => {
+    for (const [key, repository] of Object.entries(state.repositories)) {
+      if (repository.failingChecks === previous.repositories[key]?.failingChecks) {
+        continue
+      }
+      for (const [id, checks] of Object.entries(repository.failingChecks)) {
+        const robot = repository.robots[id]
+        if (robot === undefined || robot.status !== "running") {
+          continue
+        }
+        for (const check of checks) {
+          const told = `${id}\n${check.name}`
+          if (!announcedChecks.has(told)) {
+            announcedChecks.add(told)
+            announceFailingCheck(key, robot, check, repository.watched[id])
+          }
+        }
+      }
+    }
+  })
+}
+
+function announceFailingCheck(key: string, robot: PatronusRobot, check: FailingCheck, label: string | undefined): void {
+  const [repositoryPath] = key.split("\n") as [string, string]
+  const { title, description } = formatFailingCheckToast(check, formatRobotSubject(robot, label), formatPushMode(robot.pushMode))
+  announceWillFail(repositoryPath, robot, title, description)
 }
 
 /**
@@ -218,6 +257,14 @@ async function announceFailing(key: string, robot: PatronusRobot, label: string 
   // the warning names no check: the details do (cached by the backend for a minute, so the popover reuses them)
   const failedChecks = await readFailedChecks(robot.id)
   const { title, description } = formatFailingRobotToast(robot, failedChecks, label)
+  announceWillFail(repositoryPath, robot, title, description)
+}
+
+/**
+ * A warning of a running robot: recorded in Activity, an OS notification while no window is focused, and a `warning`
+ * toast with "Cancel Safe Push" first, then "Open in Patronus"
+ */
+function announceWillFail(repositoryPath: string, robot: PatronusRobot, title: string, description: string): void {
   recordRobotNews(repositoryPath, title, description, robot)
   announce("patronusFailures", { title, body: description }, () =>
     // the robot as the store has it now: canceled meanwhile, it has nothing to cancel
@@ -259,4 +306,5 @@ async function readFailedChecks(robotId: string): Promise<string | null> {
 export function resetFailingAnnouncements(): void {
   announced.clear()
   announcedFailures.clear()
+  announcedChecks.clear()
 }

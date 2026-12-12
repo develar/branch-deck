@@ -55,6 +55,7 @@ import { getEmittedEvents } from "../helpers/sub-window-helpers"
 import {
   emitTauriEvent,
   intentAnswer,
+  moveClockUntil,
   nextAnswer,
   pressSyncHeld,
   pressUpdateUntilStep,
@@ -65,6 +66,7 @@ import {
   syncFromMenu,
 } from "../helpers/sync-helpers"
 import type { HeldAnswer, PatronusLog, RemoteCommit, SyncOverrides, TestRepositoryBuilder } from "../helpers/test-repository"
+import { closeToast } from "../helpers/toast-helpers"
 import { animationsEnded, expectClosed, holdIntent, recordCommand, recordRewrites, openTooltip, resizeReportsDelivered, waitForStepFacts } from "../helpers/wait-helpers"
 
 // the `issue_links` template: 7 branches, none pushed
@@ -1508,6 +1510,73 @@ test.describe("Patronus actions", () => {
       await runAndWaitForAnswer(page, "execute", () => pushAndRestartFromMenu(page))
       await expectCanceledAndRestarted(page)
     })
+  })
+
+  test("should name the check of a running Safe Push that failed every attempt so far on its row and in its card, and tell it once", async ({
+    page,
+    setupRepo,
+    syncAndWaitForBranches,
+  }) => {
+    // Air Tests failed in attempts 1 and 2 and runs attempt 3: Patronus retries it, so the robot runs on
+    const attempt = (id: string, number: number, status: string) => ({
+      id,
+      number,
+      buildId: id,
+      buildUrl: `https://ci.example/build/${id}`,
+      status,
+      failedTestsNumber: 2,
+      failedBuildsNumber: 1,
+    })
+    const checks = {
+      [RUNNING.id]: [
+        {
+          id: "1",
+          name: "Air Tests",
+          buildConfigurationName: "Air Tests Aggregator",
+          status: "RUNNING",
+          attemptLimit: 3,
+          attempts: [attempt("air-1", 0, "FAILURE"), attempt("air-2", 1, "FAILURE"), attempt("air-3", 2, "RUNNING")],
+        },
+        { id: "2", name: "Compilation", buildConfigurationName: "Compilation", status: "SUCCESS", attempts: [] },
+      ],
+    }
+    const failedTest = (name: string, testId: string) => ({ name, url: null, isIgnoredFailure: false, buildId: "rules", testId, testRunId: "1" })
+    const attemptBuilds = {
+      "air-2": [
+        {
+          buildId: "rules",
+          buildConfigurationName: "Code Rules",
+          isComposite: false,
+          isFailedTestsOnlyFailure: true,
+          problems: [],
+          failedTests: [failedTest("com.example.RulesTest.one", "1"), failedTest("com.example.RulesTest.two", "2")],
+        },
+      ],
+    }
+    const repo = await setupRobotsWith(page, setupRepo, syncAndWaitForBranches, { patronusDetails: { checks, attemptBuilds } }, RUNNING)
+
+    // the session reads the checks of the running robot after the answer of its list: the cell names the check
+    await expect(chip(page, "JIRA-456").getByTestId("robot-failing-checks")).toHaveText(" · Air Tests failing")
+    await expect(chip(page, "JIRA-456")).toHaveAccessibleName("Safe Push: Running, Air Tests failing")
+    const toast = toastWith(page, "Air Tests of JIRA-456 failed 2 of 3 attempts")
+    await expect(toast).toContainText("2 tests failed: com.example.RulesTest.one and com.example.RulesTest.two · Patronus retries it")
+    await expect(toast.getByRole("button", { name: "Cancel Safe Push" })).toBeVisible()
+
+    // the card lists it with its first failed tests
+    const popover = await hoverStatusChip(page, chip(page, "JIRA-456"), "patronus-popover")
+    await expect(popover.getByTestId("patronus-failing-checks")).toHaveText(
+      "Air Tests failed 2 of 3 attempts · 2 tests failed: com.example.RulesTest.one and com.example.RulesTest.two",
+    )
+    await page.keyboard.press("Escape")
+    await expectClosed(popover)
+
+    // told once: the next poll, a minute later, still has it failing
+    await closeToast(toast)
+    await expect(toast).toHaveCount(0)
+    const polls = (await repo.getPatronusLog()).pollCalls
+    await moveClockUntil(repo, 61_000, async () => (await repo.getPatronusLog()).pollCalls > polls, { focus: page })
+    await expect(chip(page, "JIRA-456").getByTestId("robot-failing-checks")).toHaveText(" · Air Tests failing")
+    await expect(toast).toHaveCount(0)
   })
 
   test("should push and restart a failed robot whose branch changed since, from the branch preview, landing from the click", async ({

@@ -175,6 +175,7 @@ function robotsChange(before: RobotsView, after: RobotsView): RobotsChange {
     needsReview: after.needsReview,
     problems: after.problems,
     problemsFailed: after.problemsFailed,
+    failingChecks: after.failingChecks ?? {},
   }
 }
 

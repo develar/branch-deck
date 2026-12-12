@@ -489,3 +489,22 @@ fn status_names_the_failing_checks_of_a_running_safe_push() {
   assert_eq!(status_branch(&brief, "auth")["failing_checks"], failing);
   assert_eq!(status_branch(&brief, "login")["failing_checks"], json!([]));
 }
+
+/// A branch a running Safe Push of a branch built on it lands (`lands_with`) names the failing checks of that robot
+#[test_log::test]
+fn status_names_the_failing_checks_of_the_safe_push_that_lands_a_branch() {
+  let space = Space::new(&["(auth) Add auth", "(auth/login) Add login"]);
+  sync(&space);
+  space.set_robots(vec![robot("login-robot", "RUNNING", "login", &space.local_tip("test-user/virtual/login"))]);
+  let attempt = json!({"id": "l1", "number": 0, "buildId": "l1", "status": "FAILURE", "failedTestsNumber": 1, "failedBuildsNumber": 1});
+  space.fake.checks.lock().unwrap().insert(
+    "login-robot".to_string(),
+    json!([{"name": "Fast Tests", "buildConfigurationName": "Fast", "status": "RUNNING", "attemptLimit": 2, "attempts": [attempt]}]),
+  );
+  let status = covered_status(&space);
+  let auth = status_branch(&status, "auth");
+  assert!(auth["next_step"]["status"].as_array().unwrap().contains(&json!("lands_with")), "{auth}");
+  assert_eq!(auth["failing_checks"], status_branch(&status, "login")["failing_checks"]);
+  assert_eq!(auth["failing_checks"][0]["name"], json!("Fast Tests"));
+  assert_eq!(auth["failing_checks"][0]["failed_attempts"], json!(1));
+}

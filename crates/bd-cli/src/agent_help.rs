@@ -496,9 +496,10 @@ branches `brd unapply` took out; `stacks`: the stack branch of each stack that f
 `prefix_source`: where the branch prefix came from. `next_step.status`: what the app's Status cell says of the branch,
 the main fact first (`robot_running` before `blocked`): a Safe Push that runs is said even where the step is `settled`;
 `lands_with`: a running Safe Push of a branch built on it or of its whole stack lands it (`brd robot <branch> --whole-stack`).
-`failing_checks`, of `brd status --brief` too: while its robot runs, each check whose attempts so far all failed, with
-the first failed tests and builds of the last attempt and its `url`. Patronus retries such a check and says that the
-robot fails only once no attempt is left: tell the user at once; `brd robot <branch>` gives the failure.
+`failing_checks`, of `brd status --brief` too: while its robot (or the one it `lands_with`) runs, each check whose
+attempts so far all failed, with the first failed tests and builds of the last attempt and its `url`. Patronus retries
+such a check and says that the robot fails only once no attempt is left: tell the user at once; `brd robot <branch>`
+gives the failure.
 `next_step.hosts_whole_stack`: the root of a stack that forks, whose whole stack lands it: the app's row shows the step
 of the whole stack (its `next_step` in `stacks`, `brd safe-push <root> --whole-stack`); the root's own step lands the
 root alone.

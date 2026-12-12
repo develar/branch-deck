@@ -12,9 +12,11 @@ use domain_types::patronus::{
 };
 use domain_types::pull_request::{BranchRules, PullRequestsResult};
 use domain_types::review_request::{ClosedReviewsResult, ReviewRequestsResult};
+use domain_types::robot_failure::FailingCheck;
 use domain_types::sign_in::AuthStatus;
 use repository_model::moved_remote::MovedRemoteAsk;
 use repository_model::session::SessionKey;
+use std::collections::BTreeMap;
 use std::future::Future;
 use std::pin::Pin;
 
@@ -33,6 +35,10 @@ pub trait FactSources: Send + Sync + 'static {
 
   /// Of the running robots `ids`, the ones a failed required check dooms (Patronus' warning `robot_is_failing`)
   fn failing<'a>(&'a self, key: &'a SessionKey, ids: Vec<String>) -> Read<'a, Result<Vec<String>, ApiError>>;
+
+  /// By id, the failing checks of the running robots `ids` whose checks Patronus answered
+  /// (`PatronusService::failing_checks`): their checks whose finished attempts all failed
+  fn failing_checks<'a>(&'a self, key: &'a SessionKey, ids: Vec<String>) -> Read<'a, Result<BTreeMap<String, Vec<FailingCheck>>, ApiError>>;
 
   /// The error problems of the finished robot `id`
   fn problems<'a>(&'a self, key: &'a SessionKey, id: String) -> Read<'a, Result<Vec<PatronusProblem>, ApiError>>;

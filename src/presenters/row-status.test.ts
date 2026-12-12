@@ -81,6 +81,7 @@ describe("the Status cell of a branch row", () => {
       text: "lands with the whole air stack",
       after: null,
       failing: null,
+      checks: null,
       label: "Safe Push: lands with the whole air stack",
       tooltip: "A Safe Push of the whole air stack lands this branch with it",
     })
@@ -89,9 +90,27 @@ describe("the Status cell of a branch row", () => {
       text: "lands with oauth",
       after: " · 2 commits not in it",
       failing: " · failing",
+      checks: null,
       label: "Safe Push: lands with oauth · 2 commits not in it · failing",
       tooltip:
         "A Safe Push of oauth lands this branch with it\n2 commits of the branch came after it started: the next Safe Push lands them\nA required check of it failed: it won't merge",
+    })
+    // a check of it failed every attempt so far, which Patronus retries
+    const retried = {
+      name: "Air Tests",
+      failedAttempts: 2,
+      attemptLimit: 3,
+      retrying: true,
+      buildUrl: null,
+      failures: { tests: ["a.T.one"], testCount: 1, builds: [], buildCount: 0 },
+    }
+    expect(presentLandsWith({ ...behind, failing: false, after: 0 }, robot, [retried])).toEqual({
+      text: "lands with oauth",
+      after: null,
+      failing: null,
+      checks: " · Air Tests failing",
+      label: "Safe Push: lands with oauth · Air Tests failing",
+      tooltip: "A Safe Push of oauth lands this branch with it\nAir Tests failed 2 of 3 attempts · 1 test failed: a.T.one",
     })
     // beside a conflict, the user's fix first: a mark in the colour of what it misses, the preview the conflict
     const conflict: RowFact = { kind: "syncFailed", status: "MergeConflict" }

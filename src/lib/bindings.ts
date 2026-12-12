@@ -993,6 +993,22 @@ export type ArmWait =
  */
 "needsPush";
 
+/**
+ *  What failed in a finished attempt of a check: the first failed tests and builds by name, and how many failed. The
+ *  failures of an attempt never change once it finished, so they are kept by its id
+ */
+export type AttemptFailures = {
+	/**  Full names, e.g. `com.intellij.FooTest.testBar` */
+	tests: string[],
+	testCount: number,
+	/**
+	 *  The build configuration names of the failed builds (never a composite one), those that failed not only on tests
+	 *  first
+	 */
+	builds: string[],
+	buildCount: number,
+};
+
 /**  The sign-ins of the app's accounts and where their tokens come from */
 export type AuthStatus = {
 	github: GitHubAuthStatus,
@@ -3622,6 +3638,24 @@ export type FailedTest = {
 	 *  null when unknown
 	 */
 	firstFailedBefore: boolean | null,
+};
+
+/**
+ *  A check of a running robot whose finished attempts all failed (openspec/specs/branch/patronus/spec.md, "Failing"):
+ *  Patronus retries it, so the robot runs on while the check fails, maybe for an hour
+ */
+export type FailingCheck = {
+	/**  The profile name of the check, else its build configuration name, e.g. "Fast Tests" */
+	name: string,
+	/**  The finished attempts, each of them failed */
+	failedAttempts: number,
+	attemptLimit: number | null,
+	/**  Another attempt runs or waits; false once the check failed for good */
+	retrying: boolean,
+	/**  The `TeamCity` build of the last failed attempt */
+	buildUrl: string | null,
+	/**  What failed in the last failed attempt */
+	failures: AttemptFailures,
 };
 
 /**  Why the user's robots of the runs window failed */
@@ -9684,6 +9718,7 @@ export type RobotsChange = {
 	needsReview?: { [key in string]: boolean } | null,
 	problems?: { [key in string]: PatronusProblem[] } | null,
 	problemsFailed?: { [key in string]: string } | null,
+	failingChecks?: { [key in string]: FailingCheck[] } | null,
 };
 
 /**  What the last answer of Patronus said of the repository */
@@ -9721,6 +9756,11 @@ export type RobotsView = {
 	problems: { [key in string]: PatronusProblem[] },
 	/**  By id, the failed robots of the table whose problems Patronus didn't give, with why */
 	problemsFailed: { [key in string]: string },
+	/**
+	 *  By id, the running robots whose checks were read, each with its checks whose finished attempts all failed
+	 *  (openspec/specs/branch/patronus/spec.md, "Failing"), empty when none; asked with each poll while they run
+	 */
+	failingChecks?: { [key in string]: FailingCheck[] },
 };
 
 /**  What is left to read of the changed files of one role */

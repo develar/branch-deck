@@ -240,6 +240,7 @@ pub(crate) fn apply_changes(view: &mut RepositoryView, next: Version, changes: T
       needs_review,
       problems,
       problems_failed,
+      failing_checks,
     } = robots;
     let view = &mut view.facts.robots;
     set_if_some(&mut view.head, head);
@@ -248,6 +249,7 @@ pub(crate) fn apply_changes(view: &mut RepositoryView, next: Version, changes: T
     set_if_some(&mut view.needs_review, needs_review);
     set_if_some(&mut view.problems, problems);
     set_if_some(&mut view.problems_failed, problems_failed);
+    set_if_some(&mut view.failing_checks, failing_checks);
   }
   view.news.extend(news);
   let excess = view.news.len().saturating_sub(NEWS_KEPT);
@@ -709,6 +711,7 @@ pub(crate) fn robots_change(last: &RobotsView, now: &RobotsView) -> Option<Robot
     needs_review: changed(&last.needs_review, &now.needs_review),
     problems: changed(&last.problems, &now.problems),
     problems_failed: changed(&last.problems_failed, &now.problems_failed),
+    failing_checks: changed(&last.failing_checks, &now.failing_checks),
   };
   (change != RobotsChange::default()).then_some(change)
 }

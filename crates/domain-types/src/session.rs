@@ -842,6 +842,10 @@ pub struct RobotsView {
   pub problems: BTreeMap<String, Vec<PatronusProblem>>,
   /// By id, the failed robots of the table whose problems Patronus didn't give, with why
   pub problems_failed: BTreeMap<String, String>,
+  /// By id, the running robots whose checks were read, each with its checks whose finished attempts all failed
+  /// (openspec/specs/branch/patronus/spec.md, "Failing"), empty when none; asked with each poll while they run
+  #[serde(default)]
+  pub failing_checks: BTreeMap<String, Vec<crate::robot_failure::FailingCheck>>,
 }
 
 /// What a news tells, as a client of the backend claims it before it tells it (`claim_news`,
@@ -1826,6 +1830,9 @@ pub struct RobotsChange {
   #[serde(default, skip_serializing_if = "Option::is_none")]
   #[cfg_attr(feature = "specta", specta(optional))]
   pub problems_failed: Option<BTreeMap<String, String>>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  #[cfg_attr(feature = "specta", specta(optional))]
+  pub failing_checks: Option<BTreeMap<String, Vec<crate::robot_failure::FailingCheck>>>,
 }
 
 impl TableChanges {

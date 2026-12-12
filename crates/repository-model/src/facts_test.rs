@@ -20,6 +20,7 @@ use domain_types::patronus::{
 use domain_types::pull_request::{PullRequest, PullRequestAvailability, PullRequestsResult};
 use domain_types::repository_view::{BranchPatronus, LandedByView, LandingNeeds, PatronusView, RobotLandedBranch};
 use domain_types::review_request::ReviewRequestsResult;
+use domain_types::robot_failure::{AttemptFailures, FailingCheck};
 use domain_types::session::{Fact, FactState, NewsEvent, PatronusPart, RobotsHead};
 use domain_types::{BranchSyncStatus, CommitSyncStatus, SyncEvent};
 use pretty_assertions::assert_eq;
@@ -1547,4 +1548,35 @@ fn a_shown_review_closed_elsewhere_is_told_an_hour_after_its_close_once_while_no
   let (observation, result) = listed_closed(7, closed_at, false, false);
   facts.apply(observation, result);
   assert_eq!(shown_news(&facts), [closed_elsewhere.clone(), closed_elsewhere]);
+}
+
+/// The failing checks of a running robot replace what was known of it, a robot not answered keeps its own, a failure
+/// changes nothing, and they go once the robot finished
+#[test]
+fn the_failing_checks_of_a_running_robot_are_kept_until_it_finishes() {
+  let mut facts = FactStore::new();
+  let list = |status| FactResult::Robots {
+    read: FULL_LIST,
+    result: listed(vec![robot("r", Some("auth"), status, 20), robot("s", Some("login"), PatronusRobotStatus::Running, 10)]),
+  };
+  facts.apply(at(1, 0, 1), list(PatronusRobotStatus::Running));
+  let check = |name: &str| FailingCheck {
+    name: name.to_owned(),
+    failed_attempts: 1,
+    attempt_limit: Some(3),
+    retrying: true,
+    build_url: None,
+    failures: AttemptFailures::default(),
+  };
+  let answer = BTreeMap::from([("r".to_owned(), vec![check("Air Tests")]), ("s".to_owned(), Vec::new())]);
+  assert!(facts.apply(at(2, 0, 2), FactResult::FailingChecks(Ok(answer.clone()))));
+  assert_eq!(facts.robots.view().failing_checks, answer);
+  assert!(!facts.apply(at(3, 0, 3), FactResult::FailingChecks(Err(ApiError::internal("down")))));
+  let only_r = BTreeMap::from([("r".to_owned(), vec![check("Air Tests"), check("UI Tests")])]);
+  assert!(facts.apply(at(4, 0, 4), FactResult::FailingChecks(Ok(only_r))));
+  assert_eq!(facts.robots.view().failing_checks["s"], []);
+  assert_eq!(facts.robots.view().failing_checks["r"].len(), 2);
+
+  facts.apply(at(5, 0, 5), list(PatronusRobotStatus::Failure));
+  assert_eq!(facts.robots.view().failing_checks.keys().collect::<Vec<_>>(), ["s"]);
 }

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import { internalError } from "@/lib/api-error"
 import type {
+  FailingCheck,
   FactState,
   GetRobotCommitMapParams,
   HoldView,
@@ -14,7 +15,7 @@ import type {
 } from "@/lib/bindings"
 import { resetEventToasts } from "@/lib/event-toast"
 import { setWindowFocus } from "@/lib/os-notification"
-import { formatFailedRobotToast, resetFailingAnnouncements, tellRobotNews, watchFailingRobots } from "@/lib/patronus-failing"
+import { formatFailedRobotToast, resetFailingAnnouncements, tellRobotNews, watchFailingChecks, watchFailingRobots } from "@/lib/patronus-failing"
 import { showRobotToast } from "@/lib/robot-toast"
 import { showRobotEventToast } from "@/lib/robot-toast"
 import { currentDemand, resetDemand } from "@/model/demand"
@@ -57,6 +58,8 @@ const { patronus, branches } = vi.hoisted(() => ({
     /** The robot ids of each ask whether robots will fail */
     failingCalls: [] as string[][],
     failing: [] as string[],
+    /** By robot id, the failing checks the session reads of each running robot with each answer */
+    failingChecks: {} as Record<string, FailingCheck[]>,
     /** What failed (`RobotFailureKind`), which decides the step of the failed toast */
     failureKind: "checks" as string,
     detailCalls: [] as string[],
@@ -329,6 +332,7 @@ function answerRobots(answer: RobotsAnswer, full: boolean, poll = false): void {
   const known = new Set(previous.failing)
   const running = Object.values(robots).filter(robot => robot.status === "running")
   const failing = isAvailable ? running.filter(robot => known.has(robot.id) || patronus.failing.includes(robot.id)).map(robot => robot.id) : previous.failing
+  const failingChecks = isAvailable ? Object.fromEntries(running.map(robot => [robot.id, patronus.failingChecks[robot.id] ?? []])) : (previous.failingChecks ?? {})
   const needsReview = { ...previous.needsReview }
   const problems = { ...previous.problems }
   const problemsFailed = { ...previous.problemsFailed }
@@ -351,7 +355,7 @@ function answerRobots(answer: RobotsAnswer, full: boolean, poll = false): void {
     }
     return robot.status === "failure" ? [{ id: ++lastNews, event: { kind: "robotFailed", robotId: robot.id, needsReview: needsReview[robot.id] ?? null } }] : []
   })
-  sessionRobots = { head, robots, failing, needsReview, problems, problemsFailed }
+  sessionRobots = { head, robots, failing, needsReview, problems, problemsFailed, failingChecks }
   applyRobotsFacts("/repo", sessionRobots, {
     head,
     robots: changed,
@@ -360,6 +364,7 @@ function answerRobots(answer: RobotsAnswer, full: boolean, poll = false): void {
     needsReview,
     problems,
     problemsFailed,
+    failingChecks,
   })
   // the session derives the view of the robots after their answer, which comes in the same patch as the news
   derive()
@@ -420,13 +425,18 @@ function offersRestart(robotId: string): void {
 /** A test watches the failing and the failed robots (`watchFailures`) */
 let failuresWatched = false
 
-/** Tells the failing robots (`watchFailingRobots`) and the failed ones of the news, as the main window does */
+/**
+ * Tells the failing robots (`watchFailingRobots`), their failing checks (`watchFailingChecks`) and the failed ones of the
+ * news, as the main window does
+ */
 function watchFailures(): () => void {
   failuresWatched = true
-  const stop = watchFailingRobots()
+  const stopRobots = watchFailingRobots()
+  const stopChecks = watchFailingChecks()
   return () => {
     failuresWatched = false
-    stop()
+    stopRobots()
+    stopChecks()
   }
 }
 
@@ -520,6 +530,7 @@ beforeEach(() => {
   patronus.problemsHeld = null
   patronus.failingCalls = []
   patronus.failing = []
+  patronus.failingChecks = {}
   patronus.failureKind = "checks"
   patronus.detailCalls = []
   resetRobotDetails()
@@ -978,6 +989,41 @@ describe("failing robots", () => {
     // still failing in the next answer: told once
     await list()
     expect(shownToasts).toHaveLength(1)
+    stop()
+  })
+
+  it("tells once per check of a running robot that it failed every attempt so far, with Cancel Safe Push", async () => {
+    const stop = watchFailures()
+    const airTests: FailingCheck = {
+      name: "Air Tests",
+      failedAttempts: 2,
+      attemptLimit: 3,
+      retrying: true,
+      buildUrl: null,
+      failures: { tests: ["a.T.one"], testCount: 1, builds: [], buildCount: 0 },
+    }
+    patronus.list = available(robot())
+    patronus.failingChecks = { r1: [airTests] }
+    await list()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(shownToasts.map(it => [it.title, it.description, it.actionProps?.children, it.data?.secondaryAction?.label])).toEqual([
+      ["Air Tests of auth failed 2 of 3 attempts", "1 test failed: a.T.one · Patronus retries it", "Cancel Safe Push", "Open in Patronus"],
+    ])
+    // the user closed it; a later attempt of it failed too: told no second time; a check that turned failing is told
+    toastModule.toast.close()
+    patronus.failingChecks = {
+      r1: [
+        { ...airTests, failedAttempts: 3, retrying: false },
+        { ...airTests, name: "UI Tests", failedAttempts: 1 },
+      ],
+    }
+    await list()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(shownToasts.map(it => [it.title, it.open])).toEqual([
+      ["Air Tests of auth failed 2 of 3 attempts", false],
+      ["UI Tests of auth failed 1 of 3 attempts", true],
+    ])
+    expect(patronusStore.getState().repositories["/repo\nuser"]?.failingChecks["r1"]?.map(check => check.name)).toEqual(["Air Tests", "UI Tests"])
     stop()
   })
 })

@@ -15,6 +15,7 @@ import { useRobotTiming } from "@/hooks/useRobotTiming"
 import { useRobotChip, useRowRobotChip } from "@/hooks/useRowRobot"
 import { rowStatusOf, useRowStepWait } from "@/hooks/useStackNextStep"
 import type { PatronusRobot } from "@/lib/bindings"
+import { formatFailingChecksShort } from "@/lib/failing-checks"
 import type { ParkedState } from "@/lib/parked"
 import { formatParkedLabel } from "@/lib/parked"
 import type { PatronusChipState } from "@/lib/patronus"
@@ -28,7 +29,7 @@ import type { LandsWithFact, RowMark } from "@/presenters/row-status"
 import { presentLandsWith, presentRowCell, presentRowMark } from "@/presenters/row-status"
 import type { Branch } from "@/stores/branch-sync"
 import { useBranch, useParkedState, useStackBranch } from "@/stores/branch-sync"
-import { useBranchRobot, useLandingSpan } from "@/stores/patronus"
+import { useBranchRobot, useLandingSpan, useRobotFailingChecks } from "@/stores/patronus"
 
 /**
  * The robot reads as the status text it replaces: `text-sm`, its icon where the status dot is; the hover underline and
@@ -122,10 +123,11 @@ function LandsWithStatus({ branch, fact, wholeStackInHeader }: { branch: Branch;
   const span = useLandingSpan(branch.name)
   const hosts = useRowPart(branch.name, "landing", step => step?.hosted != null)
   const robot = span?.robot
+  const failingChecks = useRobotFailingChecks(robot?.id)
   if (robot !== undefined && hosts && !wholeStackInHeader && fact.by.wholeStack) {
     return <StackRunningRobot root={fact.by.branch} robot={robot} />
   }
-  const words = presentLandsWith(fact, robot)
+  const words = presentLandsWith(fact, robot, failingChecks)
   const text = (
     <>
       <span className="truncate" data-testid="landing-span">
@@ -139,6 +141,11 @@ function LandsWithStatus({ branch, fact, wholeStackInHeader }: { branch: Branch;
       {words.failing !== null && (
         <span className="shrink-0 text-destructive" data-testid="landing-span-failing">
           {words.failing}
+        </span>
+      )}
+      {words.checks !== null && (
+        <span className="shrink-0 text-warning" data-testid="landing-span-checks">
+          {words.checks}
         </span>
       )}
     </>
@@ -267,17 +274,28 @@ export interface RunningRowRobotProps {
 /**
  * A running robot: the ring, how long it runs and how long it still takes ("18m · ~22m", past its usual time
  * "55m · usually ~40m"), and under it the line of the share of its usual time, indeterminate without history, past it
- * and while it cancels; one that will fail says so instead of the time left ("18m · Failing"), no use waiting for it.
- * Its own component, as its time ticks: the Status cell of a branch row and the title bar of the review window show it.
+ * and while it cancels; one that will fail says so instead of the time left ("18m · Failing"), no use waiting for it, and
+ * one with a check that failed every attempt so far, which Patronus retries, names it in `warning` instead ("18m · Air
+ * Tests failing", "18m · 2 checks failing"; the robot card lists them). Its own component, as its time ticks: the Status cell of a branch row and the title bar of the review window show it.
  */
 export function RunningRowRobot({ branchName, robot, chip, stackPath = true, stackRoot, titleBar }: RunningRowRobotProps) {
   const timing = useRobotTiming(robot, true)
   const canceling = robot.status === "canceling"
   const failing = isFailingChip(chip)
+  const failingChecks = useRobotFailingChecks(robot.id)
+  const checks = canceling || failing || failingChecks.length === 0 ? null : formatFailingChecksShort(failingChecks)
   const progress = formatRobotProgress(timing)
   // "Safe Push: Failing": the time left is no use for a robot that will fail
-  const label = canceling || failing ? formatRobotLabel(robot, chip) : `${formatRobotLabel(robot, chip)}, ${formatSpokenRobotProgress(timing)}`
-  const rest = failing ? ` · ${chip.label}` : progress.eta === null ? null : ` · ${progress.eta}`
+  const label = canceling || failing ? formatRobotLabel(robot, chip) : `${formatRobotLabel(robot, chip)}, ${checks ?? formatSpokenRobotProgress(timing)}`
+  const text = failing ? ` · ${chip.label}` : checks !== null ? ` · ${checks}` : progress.eta === null ? null : ` · ${progress.eta}`
+  const rest =
+    checks === null || text === null ? (
+      text
+    ) : (
+      <span className="text-warning" data-testid="robot-failing-checks">
+        {text}
+      </span>
+    )
   return (
     // as wide as "59m · ~1h 59m" while it runs, so its time ticks without moving the columns; a robot past its usual
     // time ("55m · usually ~40m") widens its column once: a live value, which the cap of the state track leaves whole
