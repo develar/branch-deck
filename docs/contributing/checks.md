@@ -160,6 +160,19 @@ builds every target of the workspace, so a selection is sound only beside it. On
 67d76488 the selection was the whole workspace for 19 (a lockfile or a manifest), nothing for 3, a light run for 17
 and on average 70 % of the summed seconds of the suite: `bd-*` depend on nearly every crate.
 
+### A test that hangs
+
+nextest kills a test still running after 5 minutes, and a test that hung once under load and passes every time after
+leaves nothing to tell why. `pnpm rust:affected` runs nextest through `scripts/nextest-watch.mjs`, here and on a host:
+it passes the output of the run through as it is, and at the last SLOW line before nextest kills a test (one period
+before the end of `slow-timeout`, 240 s) it writes the process tree of the test with their states and times
+(`processes.txt`) and samples the test and every process below it at once (`sample` for 3 s on macOS; the kernel stack
+and wait channel on Linux where it lets them be read) into `target/nextest-samples/<binary>__<test>/`, and says so in
+the log (`nextest-watch: … samples its 3 process(es) into …`). A run on a host fetches that directory back
+(`--fetch target/nextest-samples`). Any other run of nextest takes it by hand: `node scripts/nextest-watch.mjs --
+cargo nextest run …`. On the Studio, before calling a hang of a test that waits for FSEvents a regression, count the
+`git fsmonitor--daemon` processes there: orphans of the Bazel sandboxes of idea-1 (265 on 2026-12-12) load fseventsd.
+
 ## The affected E2E tests
 
 `pnpm e2e:affected` (`scripts/e2e-affected.mjs`, its selection `spec-links affected` of `crates/spec-links/src/affected.rs`,

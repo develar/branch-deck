@@ -18,6 +18,7 @@ import {
   firstTierTests,
   globMatches,
   hostCommand,
+  watched,
   nextestCommand,
   pointedPaths,
   ownersOf,
@@ -319,10 +320,15 @@ test("on a host both tiers are one run of a shell, the rest only once the first 
   const two = runs(["crates/core/src/lib.rs"])
   const [shell, flag, script] = hostCommand(two)
   assert.deepEqual([shell, flag], ["sh", "-c"])
-  assert.equal(script, `${shellLine(two[0].command)} && echo 'rust:affected: the first tier passed, the rest runs' >&2 && ${shellLine(two[1].command)}`)
+  assert.equal(script, `${shellLine(watched(two[0].command))} && echo 'rust:affected: the first tier passed, the rest runs' >&2 && ${shellLine(watched(two[1].command))}`)
   assert.equal(shellLine(["cargo", "-E", "test(/^a::(b|c)$/)", "it's"]), `cargo -E 'test(/^a::(b|c)$/)' 'it'\\''s'`)
   const one = runs(["docs/spec.md"])
-  assert.deepEqual(hostCommand(one), one[0].command)
+  assert.deepEqual(hostCommand(one), ["node", "scripts/nextest-watch.mjs", "--", ...one[0].command])
+})
+
+test("each run of nextest goes through the watch that samples a test that hangs, another command as it is", () => {
+  assert.deepEqual(watched(["cargo", "nextest", "run", "-p", "a"]), ["node", "scripts/nextest-watch.mjs", "--", "cargo", "nextest", "run", "-p", "a"])
+  assert.deepEqual(watched(["cargo", "nextest", "list", "-p", "a"]), ["cargo", "nextest", "list", "-p", "a"])
 })
 
 test("a change of the build runs the first tier over its packages and the rest as the whole workspace", () => {
@@ -387,7 +393,7 @@ test("a run of prebuilt binaries reuses the build of this machine and puts its p
   assert.deepEqual(hostCommand(one), [
     "sh",
     "-c",
-    `cargo nextest run --binaries-metadata "$BD_HOST_ARTIFACTS/nextest/binaries.json" --cargo-metadata "$BD_HOST_ARTIFACTS/nextest/cargo.json" --target-dir-remap "$BD_HOST_ARTIFACTS/target" --workspace-remap . -E 'package(=a)'`,
+    `node scripts/nextest-watch.mjs -- cargo nextest run --binaries-metadata "$BD_HOST_ARTIFACTS/nextest/binaries.json" --cargo-metadata "$BD_HOST_ARTIFACTS/nextest/cargo.json" --target-dir-remap "$BD_HOST_ARTIFACTS/target" --workspace-remap . -E 'package(=a)'`,
   ])
   // one build of the packages of both tiers, each once
   const tiers = [{ command: ["cargo", "nextest", "run", "-p", "b", "-p", "a", "-E", "test(/x/)"] }, { command: ["cargo", "nextest", "run", "-p", "c", "-p", "a"] }]

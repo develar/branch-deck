@@ -11,6 +11,7 @@
 import { execFileSync, spawnSync } from "node:child_process"
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
 import path from "node:path"
+import { SAMPLES_DIR } from "./nextest-watch.mjs"
 import { testCases } from "./slowest-tests.mjs"
 
 const INPUTS = ".config/rust-test-inputs.json"
@@ -350,9 +351,18 @@ export function shellLine(command) {
  */
 export function hostCommand(runs) {
   if (runs.length === 1) {
-    return runs[0].command.some(isArtifactsWord) ? ["sh", "-c", shellLine(runs[0].command)] : runs[0].command
+    const command = watched(runs[0].command)
+    return command.some(isArtifactsWord) ? ["sh", "-c", shellLine(command)] : command
   }
-  return ["sh", "-c", runs.map(it => shellLine(it.command)).join(" && echo 'rust:affected: the first tier passed, the rest runs' >&2 && ")]
+  return ["sh", "-c", runs.map(it => shellLine(watched(it.command))).join(" && echo 'rust:affected: the first tier passed, the rest runs' >&2 && ")]
+}
+
+/**
+ * A run of nextest through `scripts/nextest-watch.mjs`, which samples a test that hangs before nextest kills it into
+ * `target/nextest-samples/` (a host fetches them back); another command as it is
+ */
+export function watched(command) {
+  return command[0] === "cargo" && command[1] === "nextest" && command[2] === "run" ? ["node", "scripts/nextest-watch.mjs", "--", ...command] : command
 }
 
 /** The options after `--` that take the run as it is, in one run: a filter of their own, a build without a run */
@@ -853,7 +863,8 @@ function main() {
     say(`${label[it.tier]}, ~${Math.round(it.seconds)} s of tests: ${shellLine(it.command)}`)
   }
   const onHost = (it, more = []) => {
-    const run = ["brd-host", "run", it.target, "--max", "9m", ...(it.measureAs ? ["--measure-as", it.measureAs] : []), ...more]
+    // the samples of a test that hung come back with the run
+    const run = ["brd-host", "run", it.target, "--max", "9m", "--fetch", SAMPLES_DIR, ...(it.measureAs ? ["--measure-as", it.measureAs] : []), ...more]
     return { run, line: `→ brd-host ${it.target}${it.measureAs ? ` as ${it.measureAs}` : ", at once"}${runs.length > 1 ? ", both tiers in one run" : ""}` }
   }
   if (where.where === "host" && where.build === "here") {
@@ -878,7 +889,8 @@ function main() {
   }
   for (const it of runs) {
     const started = Date.now()
-    const status = spawnSync(it.command[0], it.command.slice(1), { cwd: root, stdio: "inherit" }).status ?? 1
+    const command = watched(it.command)
+    const status = spawnSync(command[0], command.slice(1), { cwd: root, stdio: "inherit" }).status ?? 1
     const took = Math.round((Date.now() - started) / 1000)
     if (it.tier === "first") {
       say(status === 0 ? `the first tier passed in ${took} s, its build included` : `the first tier failed in ${took} s, its build included: the rest does not run`)
@@ -902,7 +914,7 @@ function runPrebuilt({ root, runs, where, onHost, say, print }) {
   const build = buildCommand(runs)
   say(`--build here: ${shellLine(build)}, then the binaries go to the host`)
   for (const it of prebuilt) {
-    say(`  on the host: ${shellLine(it.command)}`)
+    say(`  on the host: ${shellLine(watched(it.command))}`)
   }
   if (print) {
     say(onHost(where).line)
