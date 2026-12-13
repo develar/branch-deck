@@ -1495,8 +1495,8 @@ fn a_lease_get_and_return() {
 
 /// `brd lease get --at origin/<branch>` that fetches the branch before it places the slot: one `fetch` of the one branch,
 /// the `remote` names (the one `status` is that of every full checkout), and two `rev-parse` more than a plain get (the full name of the rev, the commit it names; the
-/// `symbolic-ref` of `origin/HEAD` is no process: `--symbolic-full-name` names its target). A new slot, then the slot of
-/// its return, for `origin/HEAD`
+/// `symbolic-ref` of `origin/HEAD` is no process: `--symbolic-full-name` names its target). A new slot (on macOS a clone,
+/// as in `a_lease_get_of_a_new_slot_by_a_clone`), then the slot of its return, for `origin/HEAD`
 #[test]
 fn a_lease_get_at_a_remote_tracking_ref() {
   let repo = repo_with_branches();
@@ -1523,8 +1523,19 @@ fn a_lease_get_at_a_remote_tracking_ref() {
     ..LeaseGetArgs::default()
   };
   let got = lease_get(&context, &environment, &args(&format!("origin/{branch}"))).unwrap();
-  assert_git_processes(
-    &context.git,
+  // a new slot is an APFS clone on macOS: the refresh of the copied index and the unlock of the worktree beside its add
+  let new_slot: &[(&str, u32)] = if cfg!(target_os = "macos") {
+    &[
+      ("checkout", 1),
+      ("config", 1),
+      ("fetch", 1),
+      ("remote", 1),
+      ("rev-parse", 5),
+      ("status", 1),
+      ("update-index", 1),
+      ("worktree", 2),
+    ]
+  } else {
     &[
       ("checkout", 1),
       ("config", 1),
@@ -1533,8 +1544,9 @@ fn a_lease_get_at_a_remote_tracking_ref() {
       ("rev-parse", 5),
       ("status", 1),
       ("worktree", 1),
-    ],
-  );
+    ]
+  };
+  assert_git_processes(&context.git, new_slot);
   lease_return(
     &LeaseContext::resolve(&environment, Some(std::path::Path::new(&got.path))).unwrap(),
     &LeaseReturnArgs::default(),
