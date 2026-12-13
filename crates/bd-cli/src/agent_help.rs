@@ -264,7 +264,8 @@ which stays detached, and without a sync there (a sync needs a branch): with `br
 
 0. Lease your worktree when `brd workspace` says `lease.on` (`branchdeck.agentLease`, on by default; its `next` is the
    command): `brd lease get --holder <your name>` in the shared checkout (or -C <shared checkout>). It
-   prints `path`, a worktree of the pool at the HEAD of the shared checkout, detached, `lease_id`, `home` (the
+   prints `path`, a worktree of the pool at the HEAD of the shared checkout (`--at origin/main`: at the fetched tip of
+   that remote branch; `branchdeck.leaseAt` sets it), detached, `lease_id`, `home` (the
    `checkout` and the `branch` your commits land on), `notes` and `next` (the pick of step 2, with `pull_request.on` the
    push after it, the return of step 5, the notes command); work and commit only there, never `git worktree add`, never
    `git stash` (every worktree of the pool shares one stash). A free slot is moved to that HEAD (`reused`: only the diff is written); with

@@ -3605,6 +3605,22 @@ a lease got under it names none, and the reclaim names it `holder_unknown`.
 Code: `crates/git-ops/src/lease_slot.rs`, `crates/lease-pool/src/lease.rs`, `crates/lease-pool/src/clone_dir.rs`,
 `crates/lease-pool/src/free_space.rs`, `crates/sync-utils/src/process_scan.rs`, `crates/bd-lease/src/lease_command.rs`.
 
+##### Lease placement
+
+A get places its slot at the HEAD of the checkout that runs it, unless `--at <rev>` or `branchdeck.leaseAt` names another
+revision (`lease_pool::lease_at`; a host slot takes only the HEAD). The rev is resolved before the pool directory, the
+pool lock or the clones lock: `rev-parse --symbolic-full-name` says whether it is a remote-tracking ref
+(`refs/remotes/<remote>/<branch>`, the longest remote name of `remote` that fits; `origin/HEAD` names its target), and then
+`fetch_baseline` fetches that one branch under `fetch.lock` (the only fetch of a tracking ref, as for the baseline; no
+network call under a repository lock); `rev-parse --verify <rev>^{commit}` gives the id, which is the `source_head` of the
+lease. A failed fetch refuses the get (`FetchFailed`), so no slot stands at a stale copy; anything that is not a
+remote-tracking ref (`origin/main~1`, a local branch, a tag, an id) is not fetched and resolves from what the checkout has.
+The id is fixed at that moment: a get that then waits in the queue places the slot at a tip that may be older by then.
+`landed_work` reads `source_head` only as the base whose commits are never the lease's work, so a lease at a fetched tip
+counts the commits above it alone. The slot may stand on a newer baseline than its home branch, and then the first
+`brd lease pick` is `source_on_newer_baseline` (`git_ops::pick::worktree_base`) until the home checkout runs `brd update`.
+Code: `crates/lease-pool/src/lease_at.rs`.
+
 ##### Host slots
 
 `brd-host` (`crates/bd-host`, [Host Runs](host-runs.md)) runs a command of a checkout on another Mac in a slot of that

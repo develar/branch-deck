@@ -148,6 +148,7 @@ fn get_slot(git: &GitCommandExecutor, dirs: &RepositoryDirs, home: Option<&std::
       home,
       holder: Some(holder),
       branch,
+      at: None,
       min_free: Some(0),
       server_timeout: Duration::from_secs(5),
       bazel: None,

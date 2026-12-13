@@ -29,6 +29,8 @@
 //!   bytes of the slots (`pool-disk`)
 //! - `landed_work`: whether the work of a lease landed in its home branch, by the proofs of `brd update` and the
 //!   mapping notes of a sync: the one rule of the return, the takeover and `brd lease reclaim`
+//! - `lease_at`: the revision a get places a slot at (`--at`, `branchdeck.leaseAt`), fetched first when it names a
+//!   remote-tracking ref
 //! - `lease_clean`: the clean rules of `.branchdeck.toml` that a return and `brd lease clean` apply to a slot, and its
 //!   `pick_requires_check`
 //! - `idle_changes`: the quiet local changes of an idle lease, which a get or a reclaim preserves as patches in its
@@ -80,6 +82,7 @@ pub mod host_turn;
 pub mod idle_changes;
 pub mod landed_work;
 pub mod lease;
+pub mod lease_at;
 pub mod lease_clean;
 pub mod lease_notes;
 pub mod output_bases;

@@ -24,6 +24,7 @@ use crate::host_cancel::{HostCancel, HostRuns, cancel_unfinished_runs};
 use crate::host_slots::{HOST_HOLDER_PREFIX, RelievedHostSlot, host_slot_number};
 use crate::idle_changes::{ChangesVerdict, Preserve, PreserveConfig, Preserved, preserve_changes, preserves, withdraw_preserved};
 use crate::landed_work::{LandedCheck, LandedCommit, Purpose, landed_work};
+use crate::lease_at::{SOURCE_HEAD, resolve_at};
 use crate::lease_clean::{
   CleanMode, CleanOptions, CleanOverrides, Cleaned, Trash, apply_clean_rules, apply_clean_rules_with, clone_skips, describe_size, holds_gone_runs, read_clean_rules,
   remove_together, sweep_gone_until,
@@ -1242,6 +1243,12 @@ pub enum LeaseRefusal {
   BranchExists(String),
   #[error("{0:?} is not a valid branch name")]
   InvalidBranch(String),
+  /// `--at`, or `branchdeck.leaseAt`, that names no commit of the source (`--at HEAD` places the slot at its HEAD)
+  #[error("{0:?} names no commit (`--at`, `branchdeck.leaseAt`); `--at HEAD` places the slot at the HEAD of the checkout")]
+  UnknownAt(String),
+  /// The fetch of the remote branch `--at` names failed; the slot is not placed at a stale copy of it
+  #[error("Cannot fetch {rev} to place the lease there: {reason}; `--at HEAD` places the slot at the HEAD of the checkout without a fetch")]
+  FetchFailed { rev: String, reason: String },
   #[error("{path} is not a slot: {reason}")]
   NotASlot { path: String, reason: String },
   #[error("The pool holds {0} already")]
@@ -1591,8 +1598,11 @@ pub struct LeaseGetParams<'a> {
   pub home: Option<&'a Path>,
   /// Default: `agent-<uuid>`
   pub holder: Option<String>,
-  /// A new branch at the source HEAD, checked out in the slot
+  /// A new branch at the source HEAD (at `at`, if given), checked out in the slot
   pub branch: Option<String>,
+  /// Place the slot at this revision, fetched first when it names a remote-tracking ref, instead of the source HEAD
+  /// (`--at`); `None`: `branchdeck.leaseAt`, else the source HEAD
+  pub at: Option<&'a str>,
   /// The free space the volume of the pool must have, over `branchdeck.leaseMinFree` (`--min-free`; 0 checks nothing)
   pub min_free: Option<u64>,
   /// How long the get waits for the Bazel servers of a free slot it asked to exit
@@ -1973,6 +1983,15 @@ fn get_lease(git_executor: &GitCommandExecutor, params: &LeaseGetParams<'_>, tak
     }
   }
   let config = lease_config(git_executor, source)?;
+  // before any lock: the fetch of `--at` is a network call; a host slot keeps the checkout's HEAD, whatever the config says
+  let source_head = match params
+    .at
+    .or_else(|| (take_over == TakeOver::Idle).then_some(config.at.as_deref()).flatten())
+    .filter(|rev| *rev != SOURCE_HEAD)
+  {
+    Some(rev) => resolve_at(git_executor, source, rev)?,
+    None => source_head,
+  };
   let pool_dir = pool_dir(&config, source, &git_common_dir, params.home)?;
   std::fs::create_dir_all(&pool_dir).with_context(|| format!("Cannot create the pool directory {}", pool_dir.display()))?;
   let pool_dir = PathBuf::from(canonical_path(&pool_dir));
