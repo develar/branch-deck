@@ -22,6 +22,7 @@ use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use sync_utils::process_scan::{Ancestors, ProcessInfo, ProcessScan};
+#[cfg(unix)]
 use test_utils::fsmonitor_daemon::FsmonitorDaemon;
 use test_utils::git_test_utils::{TestRepo, TestWorktree, append_config};
 use test_utils::history::HistoryCommit;
