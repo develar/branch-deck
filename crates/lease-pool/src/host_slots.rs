@@ -53,7 +53,7 @@ use crate::trim::{Machine, RemovedBase, TrimParams, Trimmed, remove_all, trash_b
 use anyhow::{Result, bail};
 use git_executor::git_command_executor::GitCommandExecutor;
 use git_ops::lease_slot::{
-  LeaseConfig, LfsFiles, SlotMove, checkout_slot, discard_slot_changes, lease_config, linked_worktree, move_clean_slot, slot_changes, start_deferred_maintenance,
+  LeaseConfig, LfsFiles, SlotDaemon, SlotMove, checkout_slot, discard_slot_changes, lease_config, linked_worktree, move_clean_slot, slot_changes, start_deferred_maintenance,
 };
 use git_ops::revs::RepositoryDirs;
 use git_ops::worktree_snapshot::{CommitText, read_head_commit, worktree_commit, write_tree_patch};
@@ -1465,7 +1465,7 @@ pub fn checkout(git_executor: &GitCommandExecutor, params: &HostSlotsParams<'_>,
     bail!(HostSlotRefusal::NoSlot(run.to_string()));
   };
   let config = lease_config(git_executor, &path)?;
-  let moved = match move_clean_slot(git_executor, &path, commit, config.workers)? {
+  let moved = match move_clean_slot(git_executor, &path, commit, (config.workers, SlotDaemon::Repository))? {
     SlotMove::Kept => SlotCheckout::Kept,
     SlotMove::Switched => SlotCheckout::Switched,
     SlotMove::Refused(reason) => {
@@ -1475,7 +1475,7 @@ pub fn checkout(git_executor: &GitCommandExecutor, params: &HostSlotsParams<'_>,
         _ => bail!(HostSlotRefusal::NotLent { n, run: run.to_string() }),
       })?;
       debug!(slot = %path, %reason, "git refused the move by the diff: checking out every file");
-      checkout_slot(git_executor, &path, commit, config.workers, LfsFiles::Content)?;
+      checkout_slot(git_executor, &path, commit, (config.workers, SlotDaemon::Repository), LfsFiles::Content)?;
       SlotCheckout::Forced(reason)
     }
   };
@@ -1601,7 +1601,7 @@ fn give_back_core(git_executor: &GitCommandExecutor, params: &HostSlotsParams<'_
   }
   let reset = (|| {
     let config = lease_config(git_executor, &path)?;
-    let changes = slot_changes(git_executor, &path, config.untracked)?;
+    let changes = slot_changes(git_executor, &path, config.untracked, SlotDaemon::Repository)?;
     if !changes.is_empty() {
       // the new generation is written before the discard: a give-back that dies after the discard leaves a clean slot,
       // whose retry by `reclaim` discards nothing and would move no generation
@@ -2668,10 +2668,16 @@ fn return_slot(git_executor: &GitCommandExecutor, params: &HostSlotsParams<'_>, 
     });
   }
   let config = lease_config(git_executor, path)?;
-  if !slot_changes(git_executor, path, config.untracked)?.is_empty() {
+  if !slot_changes(git_executor, path, config.untracked, SlotDaemon::Repository)?.is_empty() {
     discard_slot_changes(git_executor, path, config.untracked)?;
   }
-  move_reused_slot(git_executor, path, &lease.source_head, config.workers, &|step| debug!(slot = %path, %step, "a shrink"))?;
+  move_reused_slot(
+    git_executor,
+    path,
+    &lease.source_head,
+    (config.workers, SlotDaemon::Repository),
+    &|step| debug!(slot = %path, %step, "a shrink"),
+  )?;
   let workspace = RepositoryDirs {
     top_level: path.to_string(),
     git_dir: linked_worktree(Path::new(path)).map_or_default(|worktree| display_path(&worktree.git_dir)),

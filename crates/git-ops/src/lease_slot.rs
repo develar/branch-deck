@@ -18,6 +18,7 @@ use anyhow::{Result, anyhow, bail};
 use domain_types::landing_route::LandingSetting;
 use git_executor::git_command_executor::GitCommandExecutor;
 use std::path::{Component, Path, PathBuf};
+use std::time::Duration;
 use sync_utils::fs_retry;
 use sync_utils::git_bool::parse_git_bool;
 
@@ -205,10 +206,10 @@ fn is_notes(path: &str) -> bool {
 /// The paths of the local changes of `slot`: staged, unstaged and untracked files, not the ignored ones nor the notes
 /// of the lease (`NOTES_LINK`, what is in it). One
 /// `status --porcelain=v1 -z` with the `untracked` mode of the repository; its own `core.fsmonitor` and
-/// `core.untrackedCache` apply. It may write the index (`slot_status`). Only a slot of the pool, with no other process
-/// in it, is asked
-pub fn slot_changes(git_executor: &GitCommandExecutor, slot: &str, untracked: UntrackedFiles) -> Result<Vec<String>> {
-  Ok(changed_paths(slot_status(git_executor, slot, &[untracked.arg()])?))
+/// `core.untrackedCache` apply, or the daemon the pool keeps (`daemon`). It may write the index (`slot_status`). Only a
+/// slot of the pool, with no other process in it, is asked
+pub fn slot_changes(git_executor: &GitCommandExecutor, slot: &str, untracked: UntrackedFiles, daemon: SlotDaemon) -> Result<Vec<String>> {
+  Ok(changed_paths(slot_status(git_executor, slot, daemon.config(), &[untracked.arg()])?))
 }
 
 /// The entries of one `status --porcelain=v1 -z` of `slot` with `options` (the `untracked` mode of the repository), a
@@ -217,8 +218,8 @@ pub fn slot_changes(git_executor: &GitCommandExecutor, slot: &str, untracked: Un
 /// Without the write, a slot of idea-1 (1.4M files) idle for days walked its whole tree on every `status`, 2-5 min
 /// each; after one write a `status` took 2 s and a checkout without changes 1-3 s instead of 4-10 s. Every `status` of
 /// this file runs here
-fn slot_status(git_executor: &GitCommandExecutor, slot: &str, options: &[&str]) -> Result<Vec<([u8; 2], String)>> {
-  let args = [&["status", "--porcelain=v1", "-z"][..], options].concat();
+fn slot_status(git_executor: &GitCommandExecutor, slot: &str, config: &[&str], options: &[&str]) -> Result<Vec<([u8; 2], String)>> {
+  let args = [config, &["status", "--porcelain=v1", "-z"][..], options].concat();
   let output = git_executor.cmd(&args, slot).env(&[("GIT_OPTIONAL_LOCKS", "1")]).bytes()?;
   Ok(status_entries(&output))
 }
@@ -273,6 +274,155 @@ impl CheckoutWorkers {
   }
 }
 
+/// `branchdeck.leaseFsmonitor`: whether the pool keeps git's fsmonitor daemon in its slots (`SlotDaemon`). `auto`, the
+/// default, keeps it on macOS in the slots of a repository of `FSMONITOR_FROM` index entries or more (`keeps_daemon`); a
+/// git boolean forces it on or off. A repository that sets `core.fsmonitor` decides for itself (`Repository`): its value
+/// applies, and the pool starts no daemon
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum LeaseFsmonitor {
+  #[default]
+  Auto,
+  On,
+  Off,
+  /// The config sets `core.fsmonitor`, to any value, whatever `branchdeck.leaseFsmonitor` says
+  Repository,
+}
+
+impl LeaseFsmonitor {
+  /// The value of the key: a git boolean, else `auto` (also for a value that is neither)
+  fn parse(value: Option<&str>) -> Self {
+    match parse_git_bool(value) {
+      Some(true) => Self::On,
+      Some(false) => Self::Off,
+      None => Self::Auto,
+    }
+  }
+}
+
+/// The index entries from which `LeaseFsmonitor::Auto` keeps the daemon: a `status` of a slot of 1.47 million entries
+/// (idea-1) took 11 s without the daemon on a Linux host at a load of 70, 3 s with it; one of 100 000 entries takes
+/// a fraction of a second either way
+pub const FSMONITOR_FROM: u32 = 100_000;
+
+/// Whether `LeaseFsmonitor::Auto` keeps a daemon on this platform: on macOS, where it watches with one `FSEvents` stream.
+/// Not on Linux, where it holds an inotify watch for each directory (323 000 in a slot of idea-1) from the user's one
+/// budget (`fs.inotify.max_user_watches`), and every process that reads the `fdinfo` of its inotify instance (a count of
+/// the watches in use, as accio's watcher made) waits for the instance's lock, in uninterruptible sleep while the daemon
+/// puts up or removes its watches: on app30 such a daemon held 800 processes so at a load of 1 100. Not on Windows,
+/// where no slot ran one yet
+pub const AUTO_DAEMON: bool = cfg!(target_os = "macos");
+
+/// Whether the pool keeps the daemon in a slot under `setting`, with `entries` in its index, on a platform where `auto`
+/// keeps it or not (`auto_daemon`)
+pub fn keeps_daemon(setting: LeaseFsmonitor, entries: Option<u32>, auto_daemon: bool) -> bool {
+  match setting {
+    LeaseFsmonitor::Repository | LeaseFsmonitor::Off => false,
+    LeaseFsmonitor::On => true,
+    LeaseFsmonitor::Auto => auto_daemon && entries.is_some_and(|entries| entries >= FSMONITOR_FROM),
+  }
+}
+
+/// The entries of the index of the worktree at `slot`, from the 12-byte header of `$GIT_DIR/index` (`DIRC`, the version,
+/// the count), no git. `None` without an index or with another header
+pub fn index_entries(slot: &Path) -> Option<u32> {
+  use std::io::Read;
+  let mut header = [0u8; 12];
+  std::fs::File::open(git_dir_of(slot)?.join("index")).ok()?.read_exact(&mut header).ok()?;
+  (&header[..4] == b"DIRC").then(|| u32::from_be_bytes([header[8], header[9], header[10], header[11]]))
+}
+
+/// Git's fsmonitor daemon of a slot, as the gits of the pool ask it (`slot_changes`, `move_clean_slot`, `checkout_slot`).
+/// A slot is a linked worktree whose config is the repository's, so the pool never writes `core.fsmonitor`: its own gits
+/// name the daemon with `-c` while it watches the slot, and the index they write keeps its token and the untracked cache,
+/// so the next `status` of the slot, Branch Deck's or a tool's that asks the daemon (accio), stats only the paths the
+/// daemon names and opens no directory. While the daemon starts, its gits run as configured: a git with
+/// `core.fsmonitor=true` and no daemon would start one and wait for its watches (13 s on idea-1), then stat every file
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum SlotDaemon {
+  /// The repository's own config applies: `branchdeck.leaseFsmonitor` keeps no daemon here, or the repository sets
+  /// `core.fsmonitor`
+  #[default]
+  Repository,
+  /// The pool keeps a daemon here and none watches the slot: the gits run as configured, and the end of the get or the
+  /// return starts one (`start_fsmonitor_daemon`)
+  Offline,
+  /// The daemon watches the slot; `untracked_cache`: the repository leaves `core.untrackedCache` unset, so the gits keep
+  /// the cache, whose directories the daemon names when they change
+  Online { untracked_cache: bool },
+}
+
+impl SlotDaemon {
+  /// The daemon of `slot` under `config`: one `fsmonitor--daemon status` where the pool keeps it (`keeps_daemon`), none
+  /// elsewhere
+  pub fn of(git_executor: &GitCommandExecutor, slot: &str, config: &LeaseConfig) -> Self {
+    let entries = (config.fsmonitor == LeaseFsmonitor::Auto && AUTO_DAEMON).then(|| index_entries(Path::new(slot))).flatten();
+    if !keeps_daemon(config.fsmonitor, entries, AUTO_DAEMON) {
+      return Self::Repository;
+    }
+    // a git that fails to start counts as no daemon
+    if fsmonitor_daemon_runs(git_executor, slot).unwrap_or(false) {
+      Self::Online {
+        untracked_cache: config.untracked_cache.is_none(),
+      }
+    } else {
+      Self::Offline
+    }
+  }
+
+  /// Whether a daemon watches the slot, as `of` asked it: `None` where the repository decides (`Repository`), which
+  /// asked nothing
+  pub const fn runs(self) -> Option<bool> {
+    match self {
+      Self::Repository => None,
+      Self::Offline => Some(false),
+      Self::Online { .. } => Some(true),
+    }
+  }
+
+  /// The `-c` options before the subcommand. `core.fscache=false` beside the untracked cache, as accio runs it: on
+  /// Windows the cache trusts the mtime of a directory, which git's fscache reads late from the listing of its parent;
+  /// git elsewhere has no such key
+  pub const fn config(self) -> &'static [&'static str] {
+    match self {
+      Self::Repository | Self::Offline => &[],
+      Self::Online { untracked_cache: false } => &["-c", "core.fsmonitor=true"],
+      Self::Online { untracked_cache: true } => &["-c", "core.fsmonitor=true", "-c", "core.untrackedCache=true", "-c", "core.fscache=false"],
+    }
+  }
+}
+
+/// Start git's fsmonitor daemon for `slot` without waiting for it: `fsmonitor--daemon start --start-timeout=0` returns
+/// at once, with 1 while the daemon puts up its watches ("not online yet": 13 s and 323 000 inotify watches for a slot of
+/// idea-1 on Linux), with 128 where one runs already (a start beside this one) or where git has no daemon, which the
+/// caller only logs: the next get or return tries again. The daemon moves to `$HOME`, so it keeps no slot busy; it
+/// outlives its worktree, so a removal of the slot stops it first (`stop_fsmonitor_daemon`)
+pub fn start_fsmonitor_daemon(git_executor: &GitCommandExecutor, slot: &str) -> Result<()> {
+  let output = git_executor.cmd(&["fsmonitor--daemon", "start", "--start-timeout=0"], slot).status()?;
+  match output.code {
+    0 | 1 => Ok(()),
+    code => bail!("git fsmonitor--daemon start in {slot} exited with {code}: {}", output.stderr.trim()),
+  }
+}
+
+/// How long `stop_fsmonitor_daemon` waits for `fsmonitor--daemon stop`: the daemon takes `quit` at once, and the stop
+/// then waits until the daemon no longer listens, which on Linux may come only after the removal of its watches (10-15
+/// min for a daemon of idea-1 at a high load); a daemon past it goes on exiting without the pool
+pub const FSMONITOR_STOP_WAIT: Duration = Duration::from_secs(10);
+
+/// Stop git's fsmonitor daemon of the worktree at `slot` before the pool moves or deletes it (the trim of a slot, an
+/// adopt): on Linux (git 2.56.1) the daemon of a linked worktree outlives a rename, a delete and a `worktree prune` of
+/// its worktree, and watches it until a reboot, whoever started it (the pool, `core.fsmonitor`). No git where the git
+/// dir holds no socket (`FSMONITOR_SOCKET`): no daemon ran there, or it stopped; a socket that a killed daemon left is a
+/// stop that exits with 1. With `fsmonitor.socketDir`, or a git dir on a network volume, git puts the socket under
+/// `$HOME`: no stop runs, and that daemon outlives the worktree. The answer: whether a stop ran
+pub fn stop_fsmonitor_daemon(git_executor: &GitCommandExecutor, slot: &str) -> Result<bool> {
+  if !git_dir_of(Path::new(slot)).is_some_and(|git_dir| git_dir.join(FSMONITOR_SOCKET).exists()) {
+    return Ok(false);
+  }
+  git_executor.cmd(&["fsmonitor--daemon", "stop"], slot).timeout(FSMONITOR_STOP_WAIT).status()?;
+  Ok(true)
+}
+
 /// What a checkout of the pool writes for a file that the filter of Git LFS (`filter=lfs`) converts (`checkout_slot`)
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LfsFiles {
@@ -298,13 +448,13 @@ impl LfsFiles {
 /// Write every file of `slot` at `commit`, detached: the checkout of a new slot,
 /// which `register_slot` left without an index or a clone brought with the files and the changes of its template, and
 /// the fallback of a move that git refused (`move_clean_slot`). It writes only the paths that differ, but it stats every
-/// file that `core.fsmonitor` does not vouch for: all of them in a slot without the daemon, 11-25 s in the IntelliJ
-/// monorepo (1.4M files). `--force` discards the local changes, which is what a clone needs, and is safe after
+/// file that `core.fsmonitor` (or the daemon the pool keeps, `daemon`) does not vouch for: all of them in a slot without
+/// the daemon, 11-25 s in the IntelliJ monorepo (1.4M files). `--force` discards the local changes, which is what a clone needs, and is safe after
 /// `slot_changes` found nothing: a case-insensitive file system hides a case-only rename from `status`, and a checkout
 /// without it then refuses. `lfs` says what a file of Git LFS gets. The branch of a get comes last, once the slot is
 /// ready (`attach_new_branch`), so a get that fails before leaves none
-pub fn checkout_slot(git_executor: &GitCommandExecutor, slot: &str, commit: &str, workers: CheckoutWorkers, lfs: LfsFiles) -> Result<()> {
-  let args = [workers.config(), lfs.config(), &["checkout", "--quiet", "--force", "--detach", commit]].concat();
+pub fn checkout_slot(git_executor: &GitCommandExecutor, slot: &str, commit: &str, (workers, daemon): (CheckoutWorkers, SlotDaemon), lfs: LfsFiles) -> Result<()> {
+  let args = [workers.config(), daemon.config(), lfs.config(), &["checkout", "--quiet", "--force", "--detach", commit]].concat();
   IndexLock::of(git_executor, slot).retry(INDEX_LOCK_WAIT, || git_executor.execute_command(&args, slot).map(drop))
 }
 
@@ -339,9 +489,9 @@ impl std::error::Error for MoveRefused {}
 /// fsmonitor: 1.5 s for one file and 6 s for 737 in the IntelliJ monorepo, where a `checkout --force` takes 14-25 s
 /// without the daemon. Not `reset --keep`, which then resets the index once more and reads every tree of the commit
 /// (`prime_cache_tree`, 7.5 s there). `--merge` keeps a local change outside the diff: the slot must be clean. The
-/// index keeps the token of the repository's `core.fsmonitor`, never overridden here: a git that writes the index
-/// without it drops the token, and the next `status` walks every file
-pub fn move_clean_slot(git_executor: &GitCommandExecutor, slot: &str, commit: &str, workers: CheckoutWorkers) -> Result<SlotMove> {
+/// index keeps the token of the repository's `core.fsmonitor`, which `daemon` overrides only where the repository sets
+/// none: a git that writes the index without it drops the token, and the next `status` walks every file
+pub fn move_clean_slot(git_executor: &GitCommandExecutor, slot: &str, commit: &str, (workers, daemon): (CheckoutWorkers, SlotDaemon)) -> Result<SlotMove> {
   let Some((head, branch)) = read_head(git_executor, slot)? else {
     bail!("The slot {slot} has no commit");
   };
@@ -351,7 +501,7 @@ pub fn move_clean_slot(git_executor: &GitCommandExecutor, slot: &str, commit: &s
   if head == commit {
     return Ok(SlotMove::Kept);
   }
-  let args = [workers.config(), &["reset", "--quiet", "--merge", commit]].concat();
+  let args = [workers.config(), daemon.config(), &["reset", "--quiet", "--merge", commit]].concat();
   let moved = IndexLock::of(git_executor, slot).retry(INDEX_LOCK_WAIT, || {
     let output = git_executor.cmd(&args, slot).status()?;
     match output.code {
@@ -466,7 +616,7 @@ const UNTRACKED_PASSES: usize = 4;
 fn remove_untracked(git_executor: &GitCommandExecutor, slot: &str, untracked: UntrackedFiles, nested: NestedRepositories) -> Result<Vec<String>> {
   let mut left = String::new();
   for _ in 0..UNTRACKED_PASSES {
-    let entries = slot_status(git_executor, slot, &[untracked.arg()])?;
+    let entries = slot_status(git_executor, slot, &[], &[untracked.arg()])?;
     let found: Vec<&str> = entries.iter().filter(|(code, _)| code == b"??").map(|(_, path)| path.as_str()).collect();
     let Some(first) = found.first() else {
       return Ok(changed_paths(entries));
@@ -628,7 +778,7 @@ impl SlotChange {
 /// untracked cache serves no such `status` and stays as it was
 pub fn slot_change_entries(git_executor: &GitCommandExecutor, slot: &str) -> Result<Vec<SlotChange>> {
   Ok(
-    slot_status(git_executor, slot, &[UntrackedFiles::All.arg(), "--no-renames"])?
+    slot_status(git_executor, slot, &[], &[UntrackedFiles::All.arg(), "--no-renames"])?
       .into_iter()
       .filter(|(code, path)| !(code == b"??" && is_notes(path)))
       .map(|(code, path)| SlotChange { code, path })
@@ -979,6 +1129,11 @@ pub struct LeaseConfig {
   pub agent_landing: AgentLanding,
   /// Git LFS: whether its smudge filter downloads, and where it keeps its objects
   pub lfs: LfsConfig,
+  /// `branchdeck.leaseFsmonitor`, or `Repository` where the config sets `core.fsmonitor`: whether the pool keeps git's
+  /// fsmonitor daemon in its slots (`SlotDaemon`)
+  pub fsmonitor: LeaseFsmonitor,
+  /// `core.untrackedCache` of the config (`true`, `false` or `keep`), which applies beside the daemon; `None` unset
+  pub untracked_cache: Option<String>,
 }
 
 /// How far the landing of a coding agent's commit goes (`branchdeck.agentPullRequest`, a git boolean, off when unset or
@@ -1003,7 +1158,8 @@ fn of_machine(scope: &str) -> bool {
 /// `branchdeck.leaseMaxSlots`, `branchdeck.leaseMaintenance`, `branchdeck.hostSlots`, `branchdeck.hostSlotMaxSize`,
 /// `branchdeck.hostSlotIdleClean`, `branchdeck.hostCores`, `branchdeck.hostUnmeasuredCores`, `branchdeck.hostLaneClasses`,
 /// `branchdeck.hostLaneCores`, `branchdeck.hostJobserver`, `branchdeck.hostJobs`, `branchdeck.hostRamDisk`, `branchdeck.hostObjectCacheMaxSize`, `branchdeck.leaseNotesKeep`,
-/// `branchdeck.leaseIdleChangesAfter`, `branchdeck.leasePreserveMax`, `branchdeck.agentPullRequest`, `branchdeck.landing`, `core.fileMode`, `core.symlinks`, the smudge commands of Git LFS
+/// `branchdeck.leaseIdleChangesAfter`, `branchdeck.leasePreserveMax`, `branchdeck.agentPullRequest`, `branchdeck.landing`,
+/// `branchdeck.leaseFsmonitor`, `core.fileMode`, `core.symlinks`, `core.fsmonitor`, `core.untrackedCache`, the smudge commands of Git LFS
 /// (`filter.lfs.process`, `filter.lfs.smudge`) and `lfs.storage`: one
 /// `config --type=path --show-scope --get-regexp`, which exits with 1 when no key is set
 pub fn lease_config(git_executor: &GitCommandExecutor, repository: &str) -> Result<LeaseConfig> {
@@ -1015,7 +1171,7 @@ pub fn lease_config(git_executor: &GitCommandExecutor, repository: &str) -> Resu
         "--show-scope",
         "--get-regexp",
         &format!(
-          r"^(branchdeck\.leasepool|branchdeck\.leaseminfree|branchdeck\.leaseat|branchdeck\.leasemaxslots|branchdeck\.leasemaintenance|branchdeck\.hostslots|branchdeck\.hostslotmaxsize|branchdeck\.hostslotidleclean|branchdeck\.hostslotsmax|branchdeck\.hostslotreserve|branchdeck\.hostcores|branchdeck\.hostunmeasuredcores|branchdeck\.hostlaneclasses|branchdeck\.hostlanecores|branchdeck\.hostjobserver|branchdeck\.hostjobs|branchdeck\.hostramdisk|branchdeck\.hostobjectcachemaxsize|branchdeck\.leasenoteskeep|branchdeck\.leaseidlechangesafter|branchdeck\.leasepreservemax|branchdeck\.agentpullrequest|branchdeck\.landing|checkout\.workers|status\.showuntrackedfiles|core\.excludesfile|core\.filemode|core\.symlinks|{LFS_KEYS})$"
+          r"^(branchdeck\.leasepool|branchdeck\.leaseminfree|branchdeck\.leaseat|branchdeck\.leasemaxslots|branchdeck\.leasemaintenance|branchdeck\.hostslots|branchdeck\.hostslotmaxsize|branchdeck\.hostslotidleclean|branchdeck\.hostslotsmax|branchdeck\.hostslotreserve|branchdeck\.hostcores|branchdeck\.hostunmeasuredcores|branchdeck\.hostlaneclasses|branchdeck\.hostlanecores|branchdeck\.hostjobserver|branchdeck\.hostjobs|branchdeck\.hostramdisk|branchdeck\.hostobjectcachemaxsize|branchdeck\.leasenoteskeep|branchdeck\.leaseidlechangesafter|branchdeck\.leasepreservemax|branchdeck\.agentpullrequest|branchdeck\.landing|branchdeck\.leasefsmonitor|checkout\.workers|status\.showuntrackedfiles|core\.excludesfile|core\.filemode|core\.symlinks|core\.fsmonitor|core\.untrackedcache|{LFS_KEYS})$"
         ),
       ],
       repository,
@@ -1064,6 +1220,14 @@ pub fn lease_config(git_executor: &GitCommandExecutor, repository: &str) -> Resu
       "core.excludesfile" => config.excludes_file = Some(value.to_string()).filter(|value| !value.is_empty()),
       "core.filemode" => config.no_file_mode = parse_git_bool(line.split_once(' ').map(|(_, value)| value)) == Some(false),
       "core.symlinks" => config.no_symlinks = parse_git_bool(line.split_once(' ').map(|(_, value)| value)) == Some(false),
+      // the last value wins; `auto` and a value that is no git boolean are the default; `core.fsmonitor` overrides it
+      "branchdeck.leasefsmonitor" => {
+        if config.fsmonitor != LeaseFsmonitor::Repository {
+          config.fsmonitor = LeaseFsmonitor::parse(line.split_once(' ').map(|(_, value)| value));
+        }
+      }
+      "core.fsmonitor" => config.fsmonitor = LeaseFsmonitor::Repository,
+      "core.untrackedcache" => config.untracked_cache = Some(value.to_string()),
       _ => {
         lfs.read(key, value);
       }

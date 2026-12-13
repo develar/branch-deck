@@ -1,8 +1,10 @@
 use crate::lease_slot::{
-  CHANGES_PATCH, CheckoutWorkers, LfsFiles, PreserveRefusal, STAGED_PATCH, SlotMove, UntrackedFiles, attach_new_branch, checkout_slot, clean_cloned_slot, discard_slot_changes,
-  linked_worktree, move_clean_slot, preserve_slot_changes, register_slot, slot_change_entries, unlock_slot, worktrees_under,
+  CHANGES_PATCH, CheckoutWorkers, FSMONITOR_FROM, LeaseFsmonitor, LfsFiles, PreserveRefusal, STAGED_PATCH, SlotDaemon, SlotMove, UntrackedFiles, attach_new_branch, checkout_slot,
+  clean_cloned_slot, discard_slot_changes, keeps_daemon, lease_config, linked_worktree, move_clean_slot, preserve_slot_changes, register_slot, slot_change_entries, slot_changes,
+  start_fsmonitor_daemon, unlock_slot, worktrees_under,
 };
 use std::path::{Path, PathBuf};
+use test_utils::fsmonitor_daemon::FsmonitorDaemon;
 use test_utils::git_test_utils::{TestRepo, append_config};
 use test_utils::process_budget::{assert_processes, counting};
 
@@ -113,11 +115,17 @@ fn a_clean_slot_moves_by_the_diff_and_one_at_the_commit_stays() {
   let a_mtime = std::fs::metadata(fixture.repo.path().join("a.txt")).unwrap().modified().unwrap();
 
   let git = counting();
-  assert_eq!(move_clean_slot(&git, slot, &fixture.first, CheckoutWorkers::default()).unwrap(), SlotMove::Kept);
+  assert_eq!(
+    move_clean_slot(&git, slot, &fixture.first, (CheckoutWorkers::default(), SlotDaemon::Repository)).unwrap(),
+    SlotMove::Kept
+  );
   assert_processes(&git, &[("rev-parse", 1)]);
 
   let git = counting();
-  assert_eq!(move_clean_slot(&git, slot, &fixture.second, CheckoutWorkers::default()).unwrap(), SlotMove::Switched);
+  assert_eq!(
+    move_clean_slot(&git, slot, &fixture.second, (CheckoutWorkers::default(), SlotDaemon::Repository)).unwrap(),
+    SlotMove::Switched
+  );
   assert_processes(&git, &[("reset", 1), ("rev-parse", 1)]);
   assert_eq!(fixture.head(), (fixture.second.clone(), "HEAD".to_string()));
   assert_eq!(std::fs::read_to_string(fixture.repo.path().join("b.txt")).unwrap(), "b\n");
@@ -138,7 +146,7 @@ fn a_slot_on_a_branch_is_detached_before_the_move_and_its_branch_stays() {
   fixture.repo.git(&["checkout", "--quiet", "-b", "kept", &fixture.first]);
 
   assert_eq!(
-    move_clean_slot(fixture.repo.git_executor(), slot, &fixture.second, CheckoutWorkers::default()).unwrap(),
+    move_clean_slot(fixture.repo.git_executor(), slot, &fixture.second, (CheckoutWorkers::default(), SlotDaemon::Repository)).unwrap(),
     SlotMove::Switched
   );
   assert_eq!(fixture.head(), (fixture.second.clone(), "HEAD".to_string()));
@@ -146,7 +154,7 @@ fn a_slot_on_a_branch_is_detached_before_the_move_and_its_branch_stays() {
 
   fixture.repo.git(&["checkout", "--quiet", "kept"]);
   assert_eq!(
-    move_clean_slot(fixture.repo.git_executor(), slot, &fixture.first, CheckoutWorkers::default()).unwrap(),
+    move_clean_slot(fixture.repo.git_executor(), slot, &fixture.first, (CheckoutWorkers::default(), SlotDaemon::Repository)).unwrap(),
     SlotMove::Kept
   );
   assert_eq!(fixture.head(), (fixture.first.clone(), "HEAD".to_string()));
@@ -159,7 +167,13 @@ fn an_untracked_file_in_a_path_of_the_diff_refuses_the_move() {
   let fixture = MoveFixture::new();
   std::fs::write(fixture.repo.path().join("b.txt"), "in the way\n").unwrap();
 
-  let moved = move_clean_slot(fixture.repo.git_executor(), fixture.repo.path_str(), &fixture.second, CheckoutWorkers::default()).unwrap();
+  let moved = move_clean_slot(
+    fixture.repo.git_executor(),
+    fixture.repo.path_str(),
+    &fixture.second,
+    (CheckoutWorkers::default(), SlotDaemon::Repository),
+  )
+  .unwrap();
   let SlotMove::Refused(reason) = moved else { panic!("{moved:?}") };
   assert!(reason.contains("b.txt"), "{reason}");
   assert_eq!(fixture.head(), (fixture.first.clone(), "HEAD".to_string()));
@@ -316,7 +330,7 @@ fn the_patches_of_a_slot_carry_its_files_and_its_index_and_leave_its_split_index
   fixture.register(false);
   let slot = fixture.slot.to_str().unwrap();
   let git = fixture.repo.git_executor();
-  checkout_slot(git, slot, &fixture.head, CheckoutWorkers::default(), LfsFiles::Content).unwrap();
+  checkout_slot(git, slot, &fixture.head, (CheckoutWorkers::default(), SlotDaemon::Repository), LfsFiles::Content).unwrap();
   std::fs::write(fixture.slot.join("README.md"), "# Staged\n").unwrap();
   git.execute_command(&["add", "README.md"], slot).unwrap();
   std::fs::write(fixture.slot.join("README.md"), "# In the file\n").unwrap();
@@ -363,16 +377,78 @@ fn the_keys_of_the_machine_come_from_the_global_config_alone() {
       ("branchdeck.hostJobserver", "16"),
     ],
   );
-  let config = crate::lease_slot::lease_config(repo.git_executor(), repo.path_str()).unwrap();
+  let config = lease_config(repo.git_executor(), repo.path_str()).unwrap();
   assert_eq!((config.host_lane_classes, config.host_lane_cores, config.host_jobserver), (None, None, None));
   std::fs::write(
     hermetic.global_config(),
     "[branchdeck]\n\thostLaneClasses = accio-land*\n\thostLaneCores = 6\n\thostJobserver = 16\n",
   )
   .unwrap();
-  let config = crate::lease_slot::lease_config(repo.git_executor(), repo.path_str()).unwrap();
+  let config = lease_config(repo.git_executor(), repo.path_str()).unwrap();
   assert_eq!(
     (config.host_lane_classes.as_deref(), config.host_lane_cores.as_deref(), config.host_jobserver.as_deref()),
     (Some("accio-land*"), Some("6"), Some("16"))
   );
+}
+
+/// `branchdeck.leaseFsmonitor=true`: a slot without a daemon runs its gits as configured until the started daemon
+/// watches it; then the `status` of the slot names the daemon with `-c` and leaves its token and the untracked cache in
+/// the index, which the next `status` of a tool asks. A repository that sets `core.fsmonitor` decides itself, and `auto`
+/// keeps no daemon in a small repository
+#[test]
+fn the_daemon_of_a_slot_is_named_with_c_once_it_watches_and_leaves_its_token_in_the_index() {
+  let repo = TestRepo::new();
+  repo.create_commit("Add a", "a.txt", "a\n");
+  let slot = repo.path_str();
+  let git = repo.git_executor();
+  let config = lease_config(git, slot).unwrap();
+  assert_eq!(SlotDaemon::of(git, slot, &config), SlotDaemon::Repository, "auto: a small repository keeps no daemon");
+
+  append_config(repo.path(), &[("branchdeck.leaseFsmonitor", "true")]);
+  let config = lease_config(git, slot).unwrap();
+  let offline = SlotDaemon::of(git, slot, &config);
+  assert_eq!(offline, SlotDaemon::Offline);
+  assert!(offline.config().is_empty(), "no git waits for a daemon that is not up");
+
+  start_fsmonitor_daemon(git, slot).unwrap();
+  // the start returns before the daemon watches
+  let _daemon = FsmonitorDaemon::watching(repo.path());
+  let online = SlotDaemon::of(git, slot, &config);
+  assert_eq!(online, SlotDaemon::Online { untracked_cache: true });
+  assert_eq!(online.config()[..4], ["-c", "core.fsmonitor=true", "-c", "core.untrackedCache=true"]);
+
+  std::fs::write(repo.path().join("a.txt"), "changed\n").unwrap();
+  std::fs::write(repo.path().join("new.txt"), "new\n").unwrap();
+  assert_eq!(slot_changes(git, slot, UntrackedFiles::Normal, online).unwrap(), ["a.txt", "new.txt"]);
+  let index = std::fs::read(repo.path().join(".git/index")).unwrap();
+  for extension in [&b"FSMN"[..], b"UNTR"] {
+    assert!(index.windows(4).any(|window| window == extension), "the index keeps {}", String::from_utf8_lossy(extension));
+  }
+
+  append_config(repo.path(), &[("core.fsmonitor", "false")]);
+  assert_eq!(
+    SlotDaemon::of(git, slot, &lease_config(git, slot).unwrap()),
+    SlotDaemon::Repository,
+    "the repository's core.fsmonitor decides"
+  );
+}
+
+/// `auto` keeps the daemon only where the platform watches without inotify (macOS) and only in a repository of
+/// `FSMONITOR_FROM` index entries or more; `true` keeps it everywhere, `false` and the repository's `core.fsmonitor` nowhere
+#[test]
+fn auto_keeps_the_daemon_only_on_a_platform_without_inotify_and_in_a_large_repository() {
+  let large = Some(FSMONITOR_FROM);
+  let small = Some(FSMONITOR_FROM - 1);
+  for (setting, entries, auto_daemon, kept) in [
+    (LeaseFsmonitor::Auto, large, true, true),
+    (LeaseFsmonitor::Auto, small, true, false),
+    (LeaseFsmonitor::Auto, None, true, false),
+    (LeaseFsmonitor::Auto, large, false, false),
+    (LeaseFsmonitor::On, None, false, true),
+    (LeaseFsmonitor::Off, large, true, false),
+    (LeaseFsmonitor::Repository, large, true, false),
+  ] {
+    assert_eq!(keeps_daemon(setting, entries, auto_daemon), kept, "{setting:?} {entries:?} {auto_daemon}");
+  }
+  assert_eq!(crate::lease_slot::AUTO_DAEMON, cfg!(target_os = "macos"));
 }

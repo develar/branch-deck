@@ -8,6 +8,7 @@ pub mod fake_executable;
 #[cfg(feature = "http")]
 pub mod fake_server;
 pub mod fs_fixture;
+pub mod fsmonitor_daemon;
 pub mod git_in_directory;
 pub mod git_test_utils;
 pub mod held_upload_pack;
