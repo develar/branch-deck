@@ -1,5 +1,29 @@
 # Changelog
 
+## [1.46.0](https://github.com/develar/branch-deck/compare/v1.45.0...v1.46.0) (2026-12-13)
+
+
+### Features
+
+* **bd:** brd status names the checks of a running Safe Push that failed every attempt so far ([d14905c](https://github.com/develar/branch-deck/commit/d14905c4513d9a5e54d21ba74a5df18fe8fd9c2f))
+* **checks:** a test still running a period before nextest kills it is sampled with every process below it ([5449f8e](https://github.com/develar/branch-deck/commit/5449f8e355e8c3e588e0a1f8c042e494c0fddc2d))
+* **lease:** brd lease get --at &lt;rev&gt; places the slot at a revision, fetched first when it names a remote-tracking ref, and branchdeck.leaseAt is its default ([b284c56](https://github.com/develar/branch-deck/commit/b284c56cae64f5fde1cbddf18b6b49171cb79508))
+* **patronus:** the app reads the failing checks of each running robot with its poll, names them on the row and tells each once ([e4d131e](https://github.com/develar/branch-deck/commit/e4d131e12c7cb54e44f7f5808abbfc4cf99f3425))
+
+
+### Bug Fixes
+
+* **e2e:** a drag Chromium ends before the release is made again, and no read of a drag waits for an element ([da28b41](https://github.com/develar/branch-deck/commit/da28b4164b6af2af4637484f1988a6640b5f33e0))
+* **host:** the tests of brd-host here read no global git config, so no RAM disk of the host leaks per run ([31fc452](https://github.com/develar/branch-deck/commit/31fc452ed9f9290371e847b5644145d9af9a5e8c))
+* **patronus:** the prompt for an agent counts the commits the robot tested and lists only what changed since ([bd16c7e](https://github.com/develar/branch-deck/commit/bd16c7e1481e02e09494889fa5db29d68efdfa5d))
+* **update:** the prompt of a rebase without brd names the files and the git log, not the commits of each file ([4ec76f2](https://github.com/develar/branch-deck/commit/4ec76f2af7f49a681ea0e5f15f53fd03f7068d5a))
+
+
+### Performance Improvements
+
+* **sync:** the rechecks of the archived branches share one walk of the baseline commits since their notes ([5001cf0](https://github.com/develar/branch-deck/commit/5001cf0e47ee7ef77b2cffebefe1e4b1c871c6e9))
+* **sync:** the remote status looks for the copies of remote commits above the remote branch by their paths, not by the patch id of every baseline commit ([01c0332](https://github.com/develar/branch-deck/commit/01c0332a20f2050ff31809d56fd8d2877c7c65bc))
+
 ## [1.45.0](https://github.com/develar/branch-deck/compare/v1.44.0...v1.45.0) (2026-12-12)
 
 
