@@ -22,6 +22,7 @@ use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use sync_utils::process_scan::{Ancestors, ProcessInfo, ProcessScan};
+use test_utils::fsmonitor_daemon::FsmonitorDaemon;
 use test_utils::git_test_utils::{TestRepo, TestWorktree, append_config};
 use test_utils::history::HistoryCommit;
 use test_utils::killed::Killed;
@@ -642,6 +643,43 @@ fn every_checkout_of_the_pool_runs_with_a_worker_per_core_unless_the_repository_
   let gits = started_gits(&trace);
   let resets = gits_of(&gits, "reset");
   assert!(moves(&gits) == 1 && !resets.iter().any(parallel), "{gits:?}");
+}
+
+/// `branchdeck.leaseFsmonitor=true` (`auto` in a repository of 100 000 index entries): the end of a get starts git's
+/// fsmonitor daemon of its slot without waiting for it, and the gits of the get ran as configured; once the daemon
+/// watches, the `status` of the return and the `status` and the move of the next get name it with `-c`, the return
+/// starts no other, and the daemon is no process of the slot that holds the return
+#[cfg(unix)]
+#[test_log::test]
+fn a_get_starts_the_fsmonitor_daemon_of_its_slot_and_the_gits_of_the_pool_name_it_once_it_watches() {
+  let fixture = Fixture::new();
+  fixture.repo.set_config("branchdeck.leaseFsmonitor", "true").unwrap();
+  let trace = fixture.home.path().join("trace2.json");
+  let _env = test_utils::env_vars::EnvVars::set(&[("GIT_TRACE2_EVENT", &trace)]);
+  let named = |argv: &&Vec<String>| argv.windows(2).any(|pair| pair[0] == "-c" && pair[1] == "core.fsmonitor=true");
+  let starts = |gits: &[Vec<String>]| gits_of(gits, "fsmonitor--daemon").into_iter().filter(|argv| argv.contains(&"start".to_string())).count();
+
+  let path = path_of(&fixture.get(&[]));
+  let gits = started_gits(&trace);
+  // before the asserts: a failed one stops the daemon too
+  let _daemon = FsmonitorDaemon::watching(Path::new(&path));
+  assert_eq!(starts(&gits), 1, "{gits:?}");
+  assert!(!gits.iter().any(|argv| named(&argv)), "no git of the get waits for the daemon: {gits:?}");
+
+  started_gits(&trace);
+  fixture.give_back(&path);
+  let gits = started_gits(&trace);
+  let statuses = gits_of(&gits, "status");
+  assert!(!statuses.is_empty() && statuses.iter().all(named), "{gits:?}");
+  assert_eq!(starts(&gits), 0, "the daemon watches already: {gits:?}");
+
+  fixture.repo.create_commit("Add c", "c.txt", "c\n");
+  started_gits(&trace);
+  assert_eq!(path_of(&fixture.get(&[])), path);
+  let gits = started_gits(&trace);
+  let moves = gits_of(&gits, "reset");
+  assert!(!moves.is_empty() && moves.iter().all(named), "the move names the daemon: {gits:?}");
+  assert!(gits_of(&gits, "status").iter().all(named), "{gits:?}");
 }
 
 /// Every `status` of the pool lists untracked files in the mode `status.showUntrackedFiles` configures, `all` or
@@ -3630,6 +3668,26 @@ fn adopt_with_move_moves_the_worktree_into_the_pool() {
   assert_eq!(slot_git(&path, &["status", "--porcelain"]), "");
   let got = fixture.get(&[]);
   assert_eq!((path_of(&got), &got["reused"]), (path, &json!(true)));
+}
+
+/// `brd lease adopt --move` stops git's fsmonitor daemon of the worktree before the move: on Linux the daemon of a
+/// linked worktree outlives a rename of its worktree and would watch the old path until a reboot
+#[cfg(unix)]
+#[test_log::test]
+fn adopt_with_move_stops_the_fsmonitor_daemon_of_the_worktree() {
+  let fixture = Fixture::new();
+  let lane = TestWorktree::detached(&fixture.repo);
+  let started = test_utils::git_test_utils::git_command()
+    .args(["fsmonitor--daemon", "start", "--start-timeout=0"])
+    .current_dir(&lane.path)
+    .output()
+    .unwrap();
+  assert!(matches!(started.status.code(), Some(0 | 1)), "{started:?}");
+  let daemon = FsmonitorDaemon::watching(Path::new(&lane.path));
+  let (exit_code, output) = fixture.run(&["lease", "adopt", "--move", &lane.path]);
+  assert_eq!(exit_code, 0, "{output}");
+  assert!(output["adopted"][0]["moved_from"].is_string(), "{output}");
+  assert!(!daemon.listens(), "the daemon of the moved worktree stopped");
 }
 
 /// The first record of an adopt with `--move`, written before the move, names its slot: an adopt killed during the move

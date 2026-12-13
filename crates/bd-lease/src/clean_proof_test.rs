@@ -207,7 +207,7 @@ fn a_fsmonitor_daemon_that_stopped_or_started_anew_since_the_return_runs_the_sta
   let first = listen_as_daemon(&path);
   fixture.give_back(&path);
   let git = git_executor::git_command_executor::GitCommandExecutor::new();
-  let daemon_verdict = |proof: &CleanProof| proof.daemon_verdict(&git, &path).map_err(|refusal| refusal.to_string());
+  let daemon_verdict = |proof: &CleanProof| proof.daemon_verdict(&git, &path, None).map_err(|refusal| refusal.to_string());
   let names_a_socket = |proof: &CleanProof| proof.daemon.as_ref().is_some_and(|daemon| daemon.exists);
 
   let proof = proof_of(&fixture, &path).expect("a proof of the return");
@@ -233,6 +233,24 @@ fn a_fsmonitor_daemon_that_stopped_or_started_anew_since_the_return_runs_the_sta
   edit_proof(&fixture, Path::new(&path), |proof| proof.daemon = None);
   assert_eq!(daemon_verdict(&proof_of(&fixture, &path).expect("a proof of the return")), refused);
   assert_eq!(get_steps(&fixture, "older proof").0, ["reserve", "prove clean", "status", "checkout"]);
+}
+
+/// A proof whose return saw no daemon holds while none runs, but not beside a daemon that came up since, as the pool
+/// starts it at the end of the return: the index holds no token of it, so the `status` of the get writes one. Where the
+/// get asked the daemon already (`SlotDaemon::runs`) the verdict takes that answer and asks no second time
+#[cfg(target_os = "macos")]
+#[test_log::test]
+fn a_daemon_that_came_up_after_the_return_refuses_a_proof_that_names_no_socket() {
+  let fixture = fixture_with_rules();
+  let path = path_of(&fixture.get(&[]));
+  fixture.give_back(&path);
+  let git = git_executor::git_command_executor::GitCommandExecutor::new();
+  let proof = proof_of(&fixture, &path).expect("a proof of the return");
+  assert!(proof.daemon.as_ref().is_some_and(|daemon| !daemon.exists), "{proof:?}");
+  let daemon_verdict = |runs: Option<bool>| proof.daemon_verdict(&git, &path, runs).map_err(|refusal| refusal.to_string());
+  assert_eq!(daemon_verdict(None), Ok(()));
+  assert_eq!(daemon_verdict(Some(false)), Ok(()));
+  assert_eq!(daemon_verdict(Some(true)), Err("the fsmonitor daemon is not the one of the return".to_string()));
 }
 
 /// The proof of the free slot `slot` of `fixture` changed by `change` in its state

@@ -1067,9 +1067,9 @@ delete every free slot of every pool. Its `low_disk_space` MUST say that the vol
 
 ### Requirement: Get: A free slot with local changes is skipped and marked dirty
 
-A free slot with local changes (one `status --porcelain=v1`, the repository's own `core.fsmonitor` applies) MUST be
-skipped (`skipped`, `reason: "dirty"`, `paths`), stay free, and be marked dirty; later gets MUST try a dirty slot after
-the clean ones. With no free slot left, the get MUST add a new slot (`reused: false`).
+A free slot with local changes (one `status --porcelain=v1`; the repository's own `core.fsmonitor` applies, or the
+daemon the pool keeps) MUST be skipped (`skipped`, `reason: "dirty"`, `paths`), stay free, and be marked dirty; later
+gets MUST try a dirty slot after the clean ones. With no free slot left, the get MUST add a new slot (`reused: false`).
 
 #### Scenario: A dirty free slot
 - **GIVEN** a free slot with local changes
@@ -1203,8 +1203,8 @@ every return writes its own; a clean of a free slot MUST drop it too.
 
 The proof MUST record the stat of the socket of git's fsmonitor daemon of the slot (`fsmonitor--daemon.ipc` in its git
 dir) after the `status` of the return, and MUST hold only while that socket did not move and a daemon listens on it
-(`git fsmonitor--daemon status`). Another daemon answers the token in the index with every file, so the get MUST run
-the `status`, which writes the index.
+(`git fsmonitor--daemon status`), and not where it recorded no socket and a daemon the pool keeps watches now. Another
+daemon answers the token in the index with every file, so the get MUST run the `status`, which writes the index.
 
 #### Scenario: The daemon of the return runs on
 - **GIVEN** git's fsmonitor daemon listened on its socket at the return of the slot
@@ -1217,6 +1217,14 @@ the `status`, which writes the index.
   started anew with a new socket, or the proof of an older brd names no socket
 - **THEN** the proof refuses ("the fsmonitor daemon is not the one of the return"), and the get runs the `status`
   [@test] crates/bd-lease/src/clean_proof_test.rs (`a_fsmonitor_daemon_that_stopped_or_started_anew_since_the_return_runs_the_status`)
+
+#### Scenario: A daemon that came up after the return
+- **GIVEN** no daemon ran at the `status` of the return, and the pool started one at its end
+- **WHEN** a get reserves the slot while that daemon watches it
+- **THEN** the proof refuses, and the get runs the `status`, which writes the daemon's token into the index
+- **AND** the get asks `fsmonitor--daemon status` once, for the proof and the `status` together
+  [@test] crates/bd-lease/src/clean_proof_test.rs (`a_daemon_that_came_up_after_the_return_refuses_a_proof_that_names_no_socket`)
+  [@test] crates/bd-cli/src/process_budget_test.rs (`a_lease_return_and_get_beside_the_fsmonitor_daemon_of_the_slot`)
 
 ### Requirement: Get: A slot whose add never finished is removed by the next get that adds a slot
 
@@ -1305,6 +1313,44 @@ when nothing untracked is left: the `status` of its clean also finds the local c
   [@test] crates/git-ops/src/lease_slot_test.rs (`the_clean_of_a_clone_and_a_discard_leave_the_untracked_cache_warm`)
   [@test] crates/bd-cli/src/process_budget_test.rs (`a_lease_get_of_a_new_slot_by_a_clone`)
 
+### Requirement: Get: The pool keeps git's fsmonitor daemon in the slots of a large repository
+
+With `branchdeck.leaseFsmonitor` `auto` (the default) the pool MUST keep git's fsmonitor daemon on macOS in the slots
+of a repository of 100 000 index entries or more, with `true` in every slot, with `false` in none; a repository's
+`core.fsmonitor` decides. The end of a get and of a return MUST start the daemon when none watches the slot,
+without waiting for it. While it watches, the gits of the pool there MUST name it with `-c`, else run as
+configured. The pool MUST write no git config.
+
+#### Scenario: A slot of a large repository
+- **GIVEN** `branchdeck.leaseFsmonitor` true, or `auto` (also a value that is no git boolean) and 100 000 index entries
+- **WHEN** no daemon watches the slot, and then one does (`fsmonitor--daemon status`)
+- **THEN** its gits run as configured first, as a git that names a daemon that is not up starts one and waits for it
+- **AND** then the `status` and the move name it (`-c core.fsmonitor=true`, and `-c core.untrackedCache=true` where
+  the repository leaves `core.untrackedCache` unset)
+- **AND** the `status` that names it finds an edit and a new file and leaves the token and the untracked cache in the
+  index
+- **AND** with the repository's `core.fsmonitor` set, or with `auto` in a small repository, the pool keeps no daemon
+  [@test] crates/git-ops/src/lease_slot_test.rs (`the_daemon_of_a_slot_is_named_with_c_once_it_watches_and_leaves_its_token_in_the_index`)
+
+#### Scenario: A get and a return
+- **GIVEN** `branchdeck.leaseFsmonitor` true
+- **WHEN** a get leases a slot that no daemon watches, and the slot is returned and leased again once it watches
+- **THEN** the end of the get starts the daemon once (`fsmonitor--daemon start --start-timeout=0`, which returns at
+  once and never fails the get), and no git of the get names it
+- **AND** the `status` of the return names it and starts no other, and the move of the next get names it
+- **AND** the daemon is no process of the slot that holds the return
+- **AND** with the daemon watching, the return and the get each ask it once (`fsmonitor--daemon status`) and start none
+  [@test] crates/bd-lease/src/lease_test.rs (`a_get_starts_the_fsmonitor_daemon_of_its_slot_and_the_gits_of_the_pool_name_it_once_it_watches`)
+  [@test] crates/bd-cli/src/process_budget_test.rs (`a_lease_return_and_get_beside_the_fsmonitor_daemon_of_the_slot`)
+
+#### Scenario: auto on Linux and Windows
+- **GIVEN** `branchdeck.leaseFsmonitor` `auto` and a slot of 100 000 index entries or more
+- **WHEN** a get or a return ends on Linux or Windows
+- **THEN** the pool starts no daemon: on Linux each daemon is another inotify group of about one watch for each four
+  index entries, whose fdinfo readers can block, and Windows is untested; `true` keeps it there too
+- **AND** on macOS (FSEvents, no inotify group) `auto` keeps it
+  [@test] crates/git-ops/src/lease_slot_test.rs (`auto_keeps_the_daemon_only_on_a_platform_without_inotify_and_in_a_large_repository`)
+
 ### Requirement: Get: The clean free slot returned last is leased first
 
 Among the clean free slots a get MUST take the one returned last first (by its number in the pool, `returned`, never
@@ -1362,7 +1408,7 @@ Every checkout and move of the pool (a reused slot, a clone, a new slot after it
 A get of a reused slot, after its clean `status`, MUST move the slot to the source HEAD by the diff of the two commits:
 `reset --merge` of its detached HEAD (a HEAD on a branch is detached first, the branch stays), which reads and writes
 only the paths of the diff; a slot at the source HEAD writes nothing. The move MUST keep the repository's
-`core.fsmonitor`.
+`core.fsmonitor`, or name the daemon the pool keeps.
 
 #### Scenario: A clean slot at another commit and one at the commit
 - **WHEN** a get moves a clean slot
@@ -1376,8 +1422,8 @@ only the paths of the diff; a slot at the source HEAD writes nothing. The move M
 
 #### Scenario: The fsmonitor token
 - **WHEN** the move writes the index
-- **THEN** it keeps `core.fsmonitor`, as a git that writes the index without it drops the token, and the next `status`
-  walks every file
+- **THEN** it keeps `core.fsmonitor`, or names the daemon the pool keeps, as a git that writes the index without it
+  drops the token, and the next `status` walks every file
 
 ### Requirement: Get: The new branch is attached in one transaction
 
@@ -3705,9 +3751,17 @@ as the eviction keeps them.
 ### Requirement: Trim: A slot goes only under the cleaning marker
 
 A slot MUST go only under the `cleaning` marker, set under the pool lock while it is free, so no get reserves it: its
-Bazel servers stopped as a get stops them. Then its directory moves into the trash of its pool, `git worktree remove
+Bazel servers stopped as a get stops them, and git's fsmonitor daemon of its worktree (`stop_fsmonitor_daemon`, where its
+git dir holds the socket). Then its directory moves into the trash of its pool, `git worktree remove
 --force` drops its admin directory (`forget_slot`, refused while the directory is there), and its entry leaves the
 state.
+
+#### Scenario: The fsmonitor daemon of a slot
+- **GIVEN** git's fsmonitor daemon watches two free slots
+- **WHEN** a trim removes one of them
+- **THEN** the daemon of the removed slot no longer listens, as it outlives the move and the delete of its worktree on
+  Linux, and the daemon of the kept slot watches on
+  [@test] crates/bd-lease/src/trim_test.rs (`a_trim_stops_the_fsmonitor_daemon_of_each_slot_it_removes`)
 
 #### Scenario: A busy slot
 - **WHEN** a slot has another process in it, or its server does not exit
@@ -3995,13 +4049,19 @@ every write, and a lease that a get is taking over every command.
 
 `brd lease adopt --move <dir>...` MUST, after the same checks, move each worktree to the next slot path
 `<pool>/<n>/<repository name>` with `git worktree move` (never a plain rename), report `moved_from`, and remove the old
-parent directory when it is left empty (`<treehouse pool>/<n>/`). The state file of Treehouse is not touched;
-Treehouse sees the old path as missing.
+parent directory when it is left empty (`<treehouse pool>/<n>/`). Before the move it MUST stop git's fsmonitor daemon of
+the worktree (`stop_fsmonitor_daemon`). The state file of Treehouse is not touched; Treehouse sees the old path as
+missing.
 
 #### Scenario: A move into the pool
 - **WHEN** `brd lease adopt --move` moves a worktree
 - **THEN** it is at the next slot path and the old empty parent directory is gone
   [@test] crates/bd-lease/src/lease_test.rs (`adopt_with_move_moves_the_worktree_into_the_pool`)
+
+#### Scenario: The fsmonitor daemon of a moved worktree
+- **WHEN** git's fsmonitor daemon watches the worktree that `brd lease adopt --move` moves
+- **THEN** the daemon no longer listens after the move, as it would watch the old path until a reboot
+  [@test] crates/bd-lease/src/lease_test.rs (`adopt_with_move_stops_the_fsmonitor_daemon_of_the_worktree`)
 
 #### Scenario: The output base of a moved slot
 - **WHEN** a slot was moved

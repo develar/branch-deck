@@ -1,5 +1,5 @@
 use crate::cloned_index::{IndexPatch, patch_cloned_index};
-use crate::lease_slot::{UntrackedFiles, linked_worktree, refresh_cloned_index, register_slot, slot_changes};
+use crate::lease_slot::{SlotDaemon, UntrackedFiles, linked_worktree, refresh_cloned_index, register_slot, slot_changes};
 use git_executor::git_command_executor::GitCommandExecutor;
 use pretty_assertions::assert_eq;
 use std::fs::{File, FileTimes};
@@ -122,7 +122,7 @@ impl Slot {
     }
     let before = self.index_bytes();
     assert_eq!(
-      slot_changes(&GitCommandExecutor::new(), self.path_str(), UntrackedFiles::Normal).unwrap(),
+      slot_changes(&GitCommandExecutor::new(), self.path_str(), UntrackedFiles::Normal, SlotDaemon::Repository).unwrap(),
       changes,
       "{context}"
     );
@@ -148,7 +148,7 @@ fn the_stat_data_of_the_copied_files_goes_into_the_index_without_a_hash() {
     let unpatched = template.clone_slot();
     let before = unpatched.index_bytes();
     assert_eq!(
-      slot_changes(template.repo.git_executor(), unpatched.path_str(), UntrackedFiles::Normal).unwrap(),
+      slot_changes(template.repo.git_executor(), unpatched.path_str(), UntrackedFiles::Normal, SlotDaemon::Repository).unwrap(),
       Vec::<String>::new()
     );
     assert!(unpatched.index_bytes() != before, "version {version}: without the patch the status refreshes the index");

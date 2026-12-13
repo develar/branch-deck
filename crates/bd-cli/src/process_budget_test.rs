@@ -1550,6 +1550,30 @@ fn a_lease_get_at_a_remote_tracking_ref() {
   );
 }
 
+/// `brd lease return` and `brd lease get` of a slot whose pool keeps git's fsmonitor daemon (`branchdeck.leaseFsmonitor`),
+/// once the daemon the first get started watches: the processes of `a_lease_get_and_return` and one `fsmonitor--daemon
+/// status` each, which finds it watching, so neither starts another
+#[test]
+fn a_lease_return_and_get_beside_the_fsmonitor_daemon_of_the_slot() {
+  let repo = repo_with_branches();
+  repo
+    .git_executor()
+    .execute_command(&["config", "branchdeck.leaseFsmonitor", "true"], repo.path().to_str().unwrap())
+    .unwrap();
+  let (_home, environment) = lease_environment(&repo);
+  let slot = leased_slot(&environment);
+  let _daemon = test_utils::fsmonitor_daemon::FsmonitorDaemon::watching(&slot);
+  let context = LeaseContext::resolve(&environment, Some(&slot)).unwrap();
+  lease_return(&context, &LeaseReturnArgs::default()).unwrap();
+  assert_git_processes(
+    &context.git,
+    &of_a_clean_return(&[("config", 1), ("fsmonitor--daemon", 1), ("log", 1), ("rev-parse", 2), ("show-ref", 1), ("status", 1)]),
+  );
+  let context = LeaseContext::resolve(&environment, None).unwrap();
+  lease_get(&context, &environment, &LeaseGetArgs::default()).unwrap();
+  assert_git_processes(&context.git, &of_a_proven_get(&[("config", 1), ("fsmonitor--daemon", 1), ("rev-parse", 3), ("status", 1)]));
+}
+
 /// `brd lease get` of a free slot whose tracked file was written since its return with the same content: the get of
 /// `a_lease_get_and_return` with the one `status` that the event of the write no longer spares on macOS either; the
 /// `status` finds the slot clean, and the get reuses it

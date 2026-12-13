@@ -2690,7 +2690,7 @@ nothing but LFS puts the content back after a checkout of the blobs.
    `cleaning` marker. A free slot marked dirty and a named one never returned stay, as the eviction keeps them (below),
    and so does a directory at the path of a slot that is no linked worktree of the pool's repository (its `.git` and
    admin directory, no git process), or, for a slot whose add never finished, one with a `.git`: two repositories can
-   reach one path, and a person can make a checkout where a slot was. A slot that goes: its Bazel servers stopped, its `<pool>/<n>` directory renamed into the trash, its admin directory
+   reach one path, and a person can make a checkout where a slot was. A slot that goes: its Bazel servers stopped, git's fsmonitor daemon of its worktree stopped (`stop_fsmonitor_daemon`, The fsmonitor daemon of a slot), its `<pool>/<n>` directory renamed into the trash, its admin directory
    dropped by `git worktree remove --force` once the directory is gone (`lease_slot::forget_slot`: with the directory
    there git would delete the files itself), its entry dropped, its output bases renamed into the trash. A return
    deletes the `bazel-*` links of a slot, so the output user roots come from the links of the source checkouts and of
@@ -2792,7 +2792,8 @@ nothing but LFS puts the content back after a checkout of the blobs.
    refuses the diff (exit 128: an untracked file or a local change in a path of it, which the clean `status` makes
    rare; a case-insensitive file system hides a case-only rename from `status`), the slot gets `checkout --force
    --detach <source HEAD>` and the get names git's reason among its steps. Neither move overrides
-   the repository's `core.fsmonitor`: a git that writes the index without it drops the token (Host slots, below). Both
+   the repository's `core.fsmonitor`, but names the daemon the pool keeps (The fsmonitor daemon of a slot, below): a
+   git that writes the index without it drops the token (Host slots, below). Both
    go through `IndexLock::retry`, so the `index.lock` a git killed in the slot left is removed, and a live one is
    waited for.
 3. No free slot: the clones lock (above), the free space again and the reserve again, then a new slot at
@@ -2822,6 +2823,44 @@ index. With the executor's `0` nothing stayed, and a slot of idea-1 idle for day
 `status`, 2-5 min each, and its checkout without changes lstat'ed every file (4-10 s); after one write a `status` took
 2 s and the checkout 1-3 s. The index is the slot's, and no other process works in the slot during a get, a return or
 an adopt (the process scan). git still leaves a directory changed in the second of the write out of the cache.
+
+**The fsmonitor daemon of a slot** (`SlotDaemon`, `crates/git-ops/src/lease_slot.rs`; JetBrains/accio#3196). A slot is
+a linked worktree that shares the repository's config, so the repository's `core.fsmonitor` decides for every slot, and
+idea-1 sets none: the first query of a code search in a fresh lease waited for a whole `status` of the slot, 11–14 s on
+app30, almost a minute on a loaded Mac, after the get had walked the tree once more for its own `status`.
+`branchdeck.leaseFsmonitor` (`auto`, the default: on macOS, a slot index of 100 000 entries or more, read from the
+header of the index, no git; a git boolean forces it on any platform) keeps git's own daemon in the slot, without a config write: the end of a get
+and of a return start it when none watches (`fsmonitor--daemon start --start-timeout=0`, which returns at once; 1 is
+"not online yet", 128 one already running or a git without the daemon, only logged), and while `fsmonitor--daemon
+status` says it watches, the `status` of the get and of the return and the move name it with `-c core.fsmonitor=true
+-c core.untrackedCache=true -c core.fscache=false`. The index they write keeps the token and the untracked cache, so
+the next `status` of the slot that names the daemon, the next get's or a tool's (accio names an unconfigured daemon
+that answers), stats only the paths it reports and opens no directory. Before the daemon watches, the gits run as
+configured: a git that names a daemon that is not up starts one and waits for its watches, 13 s, then stats every
+file, 21.6 s in all on app30. Correctness is git's token protocol: a daemon that died or restarted answers trivially,
+and git stats every file. A repository that sets `core.fsmonitor`, to any value, decides for itself, and the pool
+starts no daemon there.
+
+Measured on app30 with `true` (an idea-1 slot, 1.47 M entries, git 2.56.1, load 70): the daemon takes 12.6 s to
+start, 322 883 inotify watches and 112 MB; a `status` of the slot took 11.2 s without it and 2.9 s with it (0.35 s
+system time, no `opendir`; the rest is the walk of 319 604 directories of the untracked cache in memory, the floor of a
+`status` there). Its stop is slow: git removes its watches one by one, 10–15 min for that daemon in uninterruptible
+sleep (`fsnotify_destroy_mark`), so a get or a return never stops one; it moves to `$HOME` and is no process of the
+slot (`ProcessScan` leaves it out). It does not exit with its worktree: on Linux (git 2.56.1) the daemon of a linked
+worktree outlives a rename, a delete and a `worktree prune` of the worktree, and watches it until a reboot (only a main
+worktree's daemon exits, its `.git` gone). So whatever moves or deletes a worktree stops its daemon first
+(`lease_slot::stop_fsmonitor_daemon`: the trim of a slot, an adopt with `--move`), whoever started it, the pool or the
+repository's `core.fsmonitor`: one `fsmonitor--daemon stop` where the git dir holds the socket, no git elsewhere. The
+stop sends `quit`, which the daemon takes at once, and then waits until it no longer listens, which may come only
+after the removal of its watches: the pool waits at most 10 s (`FSMONITOR_STOP_WAIT`), and a daemon past that goes on
+exiting by itself, its socket no longer on any path. `auto` keeps none on Linux (`AUTO_DAEMON`): each
+daemon is another inotify group that takes from the user's one budget of watches (`fs.inotify.max_user_watches`, about
+one watch for each four index entries; on app30's 1 048 576 one daemon of idea-1 fits, a second does not), and a reader
+of the `fdinfo` of inotify groups (a watcher that counts the watches in use) blocks on a group that large: one daemon
+over idea-1 left about 800 such readers in uninterruptible sleep in `inotify_show_fdinfo` on app30, load 1100. Windows
+is untested, so `auto` keeps none there either. macOS watches by FSEvents, with no inotify group and no budget.
+A host slot keeps the
+repository's own config (Host slots, below).
 4. Seed: the ignored paths that `.worktreeinclude` at the source root names are copied into the slot. A pattern is a
    literal path or a glob in its last component, read from that one directory, never a walk of the tree; one
    `check-ignore -z --stdin` in the source keeps only the ignored ones. After a checkout of every file (a refused diff
@@ -2931,7 +2970,10 @@ return records the stat of the socket of the daemon of the slot (`fsmonitor--dae
 removes it as it stops; a kill or a reboot leaves it. The get, after the replay, compares that stat and asks
 `git fsmonitor--daemon status`, which connects to the socket. A socket that moved or that no daemon listens on refuses
 the proof, and the `status` of the get writes the index with the token of the daemon of now. A repository without the
-daemon has no socket, and the get asks nothing. A proof that names no socket, written by a brd before this record,
+daemon has no socket, and the get asks nothing. Where the pool keeps the daemon (The fsmonitor daemon of a slot), the
+get asks it once, before the replay (`SlotDaemon::of`), and the proof takes that answer (`SlotDaemon::runs`); a proof
+whose return saw no socket is refused beside a daemon that watches now, as the pool starts it at the end of the return
+and the index holds no token of it. A proof that names no socket, written by a brd before this record,
 is refused once. Not covered: a resync of a running daemon after it lost events, which
 also gives a new token.
 
@@ -3568,8 +3610,8 @@ against 0.87 ms for an unlink. A dry run counts an inode once, when every link o
 
 Status reads the state file only: one `rev-parse` and one `config` (`branchdeck.leasePool`), no git in any slot.
 Adopt registers existing linked worktrees (old Treehouse slots) where they are, after one `status` of each. With
-`--move` each goes to the next slot path by `git worktree move`, which fixes both links of the worktree (a rename on
-one volume; another volume, by `st_dev`, refuses, since git would copy every file). The path is reserved under the
+`--move` each goes to the next slot path by `git worktree move`, its fsmonitor daemon stopped first (`stop_fsmonitor_daemon`:
+it would watch the old path), which fixes both links of the worktree (a rename on one volume; another volume, by `st_dev`, refuses, since git would copy every file). The path is reserved under the
 pool lock by a `preparing` entry of the adopt, so no get or other adopt takes it; the move runs without the pool
 lock, under `worktrees.lock` only (a git under load held the pool lock for seconds against every get and return);
 the free slot then replaces the entry under the pool lock, or the entry goes when the move failed

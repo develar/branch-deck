@@ -445,7 +445,8 @@ which stays detached, and without a sync there (a sync needs a branch): with `br
    safe: it waits for the running return and answers `joined: true`. Not counted: your own session (brd, its ancestors
    and their process groups: the `jq` of `brd lease return | jq`), git's background maintenance (`maintenance`: a
    repack after a commit, which writes only the shared object store; `maintenance_started`: the return started it
-   between leases, `branchdeck.leaseMaintenance`) and `caffeinate`. The Bazel servers of the
+   between leases, `branchdeck.leaseMaintenance`), git's fsmonitor daemon (on macOS a get or a return starts it in a
+   worktree of a large repository, `branchdeck.leaseFsmonitor`; never stop it: a trim stops it) and `caffeinate`. The Bazel servers of the
    worktree (`--workspace_directory` in it, `kind: bazel_server`) serve only it, with an output base of their own: the
    return stops them with SIGTERM (`bazel shutdown` on Windows) once no other process is there (`stopped_servers`; their output bases stay), so
    never run `bazel shutdown` or kill one first. So it stops the daemons that `[slot] servers` of `.branchdeck.toml`

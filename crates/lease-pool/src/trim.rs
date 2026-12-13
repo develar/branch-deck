@@ -28,7 +28,7 @@ use crate::shrink::{next_free, shrink_order};
 use crate::slot_config::SlotConfig;
 use anyhow::{Result, anyhow};
 use git_executor::git_command_executor::GitCommandExecutor;
-use git_ops::lease_slot::{LEASE_NOTES_DIR, LeaseConfig, forget_slot, lease_config};
+use git_ops::lease_slot::{LEASE_NOTES_DIR, LeaseConfig, forget_slot, lease_config, stop_fsmonitor_daemon};
 use git_ops::revs::RepositoryDirs;
 use std::collections::{BTreeMap, HashMap};
 use std::ffi::OsStr;
@@ -634,6 +634,10 @@ impl SlotRemoval<'_> {
     if !running.is_empty() {
       release_marker(pool, timeout, &slot.path, &marker.id);
       return Removal::Skipped(busy(running));
+    }
+    // a daemon outlives the move and the delete of its worktree: stopped while its socket is still there
+    if let Err(error) = stop_fsmonitor_daemon(git_executor, &slot.path) {
+      warn!(slot = %slot.path, error = %format!("{error:#}"), "cannot stop git's fsmonitor daemon of a slot the trim removes");
     }
     let mut moved = match self.trash.move_in(&dir) {
       Ok(moved) => vec![(moved, Moved::Dir)],

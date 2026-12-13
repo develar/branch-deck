@@ -16,6 +16,8 @@ use pretty_assertions::assert_eq;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+#[cfg(unix)]
+use test_utils::fsmonitor_daemon::FsmonitorDaemon;
 use test_utils::links::directory_link;
 
 /// The bytes of the file in each fake output base: a delete that frees them counts them
@@ -133,6 +135,35 @@ fn a_trim_deletes_the_free_slots_past_the_limit_returned_longest_ago_first_with_
   assert_eq!(std::fs::read_dir(&trash).map_or(0, Iterator::count), 0);
   // the kept slot is leased as before
   assert_eq!(path_of(&fixture.get(&["--holder", "after"])), *third);
+}
+
+/// A trim stops git's fsmonitor daemon of each slot it removes, while its socket is still there: on Linux the daemon of
+/// a linked worktree outlives the move of its worktree into the trash, its delete and a `worktree prune`, and would
+/// watch a tree nobody reads until a reboot. The daemon of the slot the trim keeps watches on
+#[cfg(unix)]
+#[test_log::test]
+fn a_trim_stops_the_fsmonitor_daemon_of_each_slot_it_removes() {
+  let fixture = Fixture::new();
+  fixture.repo.set_config("branchdeck.leaseFsmonitor", "true").unwrap();
+  // the end of each get started the daemon of its slot, stopped by its guard, made at once, also when a later step fails
+  let (slots, daemons): (Vec<String>, Vec<FsmonitorDaemon>) = (1..=2)
+    .map(|n| {
+      let slot = path_of(&fixture.get(&["--holder", &format!("lane-{n}")]));
+      let daemon = FsmonitorDaemon::watching(Path::new(&slot));
+      (slot, daemon)
+    })
+    .unzip();
+  for slot in &slots {
+    fixture.give_back(slot);
+  }
+  assert!(daemons.iter().all(FsmonitorDaemon::listens), "the daemons outlive the returns");
+  git(&fixture.repo, &["config", "branchdeck.leaseMaxSlots", "1"]);
+  let (exit_code, output) = fixture.run(&["lease", "trim"]);
+  assert_eq!(exit_code, 0, "{output}");
+  assert_eq!(TrimFixture::named(&output, "removed"), [slots[0].clone()], "{output}");
+  assert!(!Path::new(&slots[0]).exists());
+  assert!(!daemons[0].listens(), "the daemon of the removed slot stopped");
+  assert!(daemons[1].listens(), "the daemon of the kept slot watches on");
 }
 
 #[test_log::test]
