@@ -23,30 +23,21 @@ impl FsmonitorDaemon {
   /// When the daemon does not watch within a minute
   #[must_use]
   pub fn watching(path: &Path) -> Self {
-    let mut daemon = Self {
-      worktree: path.to_path_buf(),
-      #[cfg(unix)]
-      link: None,
-    };
     let deadline = Instant::now() + Duration::from_mins(1);
-    while !daemon.watches() {
+    while !watches_at(path) {
       assert!(Instant::now() < deadline, "the fsmonitor daemon did not watch {} for a minute", path.display());
       std::thread::sleep(Duration::from_millis(10));
     }
-    #[cfg(unix)]
-    {
-      daemon.link = socket_link(path);
+    Self {
+      worktree: path.to_path_buf(),
+      #[cfg(unix)]
+      link: socket_link(path),
     }
-    daemon
   }
 
   /// Whether the daemon watches the worktree now
   pub fn watches(&self) -> bool {
-    git_command()
-      .args(["fsmonitor--daemon", "status"])
-      .current_dir(&self.worktree)
-      .output()
-      .is_ok_and(|output| output.status.success())
+    watches_at(&self.worktree)
   }
 
   /// Whether the daemon still takes a connection on its socket, also after its worktree is gone. Without the link of
@@ -58,6 +49,15 @@ impl FsmonitorDaemon {
     }
     self.watches()
   }
+}
+
+/// Whether a daemon watches the worktree at `path` (`fsmonitor--daemon status`)
+fn watches_at(path: &Path) -> bool {
+  git_command()
+    .args(["fsmonitor--daemon", "status"])
+    .current_dir(path)
+    .output()
+    .is_ok_and(|output| output.status.success())
 }
 
 /// A hard link of the socket of the daemon of the worktree at `path`, in a directory of its own
