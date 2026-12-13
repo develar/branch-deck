@@ -1493,6 +1493,63 @@ fn a_lease_get_and_return() {
   );
 }
 
+/// `brd lease get --at origin/<branch>` that fetches the branch before it places the slot: one `fetch` of the one branch,
+/// the `remote` names (the one `status` is that of every full checkout), and two `rev-parse` more than a plain get (the full name of the rev, the commit it names; the
+/// `symbolic-ref` of `origin/HEAD` is no process: `--symbolic-full-name` names its target). A new slot, then the slot of
+/// its return, for `origin/HEAD`
+#[test]
+fn a_lease_get_at_a_remote_tracking_ref() {
+  let repo = repo_with_branches();
+  let branch = repo
+    .git_executor()
+    .execute_command(&["rev-parse", "--abbrev-ref", "HEAD"], repo.path_str())
+    .unwrap()
+    .trim()
+    .to_string();
+  let beside = tempfile::tempdir().unwrap();
+  let bare = beside.path().join("origin.git");
+  let executor = repo.git_executor();
+  executor
+    .execute_command(&["clone", "-q", "--bare", repo.path_str(), bare.to_str().unwrap()], repo.path_str())
+    .unwrap();
+  executor.execute_command(&["remote", "set-url", "origin", bare.to_str().unwrap()], repo.path_str()).unwrap();
+  executor.execute_command(&["fetch", "-q", "origin"], repo.path_str()).unwrap();
+  executor.execute_command(&["remote", "set-head", "origin", &branch], repo.path_str()).unwrap();
+  let (_home, environment) = lease_environment(&repo);
+
+  let context = LeaseContext::resolve(&environment, None).unwrap();
+  let args = |rev: &str| LeaseGetArgs {
+    at: Some(rev.to_string()),
+    ..LeaseGetArgs::default()
+  };
+  let got = lease_get(&context, &environment, &args(&format!("origin/{branch}"))).unwrap();
+  assert_git_processes(
+    &context.git,
+    &[
+      ("checkout", 1),
+      ("config", 1),
+      ("fetch", 1),
+      ("remote", 1),
+      ("rev-parse", 5),
+      ("status", 1),
+      ("worktree", 1),
+    ],
+  );
+  lease_return(
+    &LeaseContext::resolve(&environment, Some(std::path::Path::new(&got.path))).unwrap(),
+    &LeaseReturnArgs::default(),
+  )
+  .unwrap();
+
+  let context = LeaseContext::resolve(&environment, None).unwrap();
+  let got = lease_get(&context, &environment, &args("origin/HEAD")).unwrap();
+  assert!(got.reused, "{got:?}");
+  assert_git_processes(
+    &context.git,
+    &of_a_proven_get(&[("config", 1), ("fetch", 1), ("remote", 1), ("rev-parse", 6), ("status", 1)]),
+  );
+}
+
 /// `brd lease get` of a free slot whose tracked file was written since its return with the same content: the get of
 /// `a_lease_get_and_return` with the one `status` that the event of the write no longer spares on macOS either; the
 /// `status` finds the slot clean, and the get reuses it
@@ -1709,6 +1766,7 @@ fn get_below_the_minimum(context: &LeaseContext, environment: &bd_core::context:
 
 /// A get of `context` against the minimum free space of 100 GiB on the volume that `space` tells
 fn get_on(context: &LeaseContext, environment: &bd_core::context::Environment, space: &lease_pool::free_space::SpaceOf<'_>) -> anyhow::Result<lease_pool::lease::LeaseGot> {
+  // jscpd:ignore-start: the parameters of a get, as the ones of `lease_test.rs` (`get_low_on`): a literal of every field
   lease_pool::lease::lease_get_core(
     &context.git,
     &lease_pool::lease::LeaseGetParams {
@@ -1716,6 +1774,7 @@ fn get_on(context: &LeaseContext, environment: &bd_core::context::Environment, s
       home: environment.home.as_deref(),
       holder: None,
       branch: None,
+      at: None,
       min_free: Some(100 * GIB),
       server_timeout: context.server_stop_timeout,
       bazel: None,
@@ -1728,6 +1787,7 @@ fn get_on(context: &LeaseContext, environment: &bd_core::context::Environment, s
       proof_deadline: context.proof_deadline,
     },
   )
+  // jscpd:ignore-end
 }
 
 /// A get below the minimum free space that reclaims an idle lease whose commit landed by a pick, which lifts the volume

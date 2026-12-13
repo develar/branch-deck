@@ -573,6 +573,7 @@ fn a_return_of_a_lease_cancels_only_its_runs_without_an_end_and_a_silent_host_ho
       home: Some(world.home.path()),
       holder: Some("agent".to_owned()),
       branch: None,
+      at: None,
       min_free: Some(0),
       server_timeout: Duration::from_secs(5),
       bazel: None,

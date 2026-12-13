@@ -48,7 +48,13 @@ Parallel work runs in a worktree of the `brd lease` pool (`~/.branch-deck/pool/<
 - **Acquire**: `brd lease get --holder <agent-name> -b <branch>` creates `<branch>` at the HEAD of the checkout that runs
   it (local `master` in the main checkout, which may be ahead of `origin/master`; `-C <worktree>` cuts from another
   branch; without `-b` the worktree is detached) and prints the lease as JSON (`path`, `lease_id`, `home`, `next`).
-  It does not fetch.
+  It does not fetch, unless `--at <rev>` (or `branchdeck.leaseAt`, the default of the machine or the repository) names a
+  remote-tracking ref such as `origin/main`: the get fetches it and places the slot, detached or on `-b`, at its tip
+  instead of the HEAD of the checkout, so no `git fetch && git switch` follows; `source_head` of the output is the commit
+  placed, `--at HEAD` the old way. A fetch that fails refuses the get. Only a remote-tracking ref is fetched (`origin/main~1`, a
+  local branch or a tag resolves from the checkout), and the tip is the one at the get's start, not after a wait in its queue.
+  A lease above a newer baseline than its home branch has an upstream, `brd lease pick` is `source_on_newer_baseline` until
+  `brd update` ran in the home checkout.
   A leased worktree is never handed out again.
 - **Inside**: the rules of the main checkout apply (`.githooks/` via the shared `core.hooksPath`, `cargo nextest`).
   `node_modules` and `target/` survive a reuse; on macOS a new slot is an APFS clone of a free slot or of the main

@@ -108,9 +108,14 @@ pub struct LeaseGetArgs {
   /// Who holds the lease, e.g. the agent's name; default `agent-<uuid>`
   #[arg(long, value_name = "LABEL")]
   pub holder: Option<String>,
-  /// Create this branch at the source HEAD and check it out in the slot; an existing branch refuses
+  /// Create this branch at the source HEAD (at `--at`, if given) and check it out in the slot; an existing branch refuses
   #[arg(short = 'b', long, value_name = "NAME")]
   pub branch: Option<String>,
+  /// Place the slot at this revision instead of the HEAD of the checkout; a remote-tracking ref (`origin/main`) is
+  /// fetched first, and `source_head` of the output is the commit placed; `HEAD` is the old way; default
+  /// `branchdeck.leaseAt`, else the HEAD of the checkout
+  #[arg(long, value_name = "REV")]
+  pub at: Option<String>,
   /// The free space the volume of the pool must have (`200G`, binary units; `0` checks nothing); default
   /// `branchdeck.leaseMinFree`, else no check
   #[arg(long, value_name = "SIZE")]
@@ -329,7 +334,7 @@ pub struct LeaseGetOutput {
   pub holder: String,
   /// The slot: its worktree id
   pub slot: String,
-  /// The commit the slot is at, a full id: the HEAD of the source
+  /// The commit the slot is at, a full id: the HEAD of the source, or the commit `--at` (`branchdeck.leaseAt`) named
   pub source_head: String,
   /// The branch created at `source_head` and checked out; without it HEAD is detached
   #[serde(skip_serializing_if = "Option::is_none")]
@@ -1025,6 +1030,7 @@ pub fn lease_get_reporting(context: &LeaseContext, environment: &Environment, ar
     home: environment.home.as_deref(),
     holder: args.holder.clone(),
     branch: args.branch.clone(),
+    at: args.at.as_deref(),
     min_free,
     server_timeout: context.server_stop_timeout,
     bazel: None,
@@ -2033,6 +2039,7 @@ pub(crate) fn refusal_error(refusal: &LeaseRefusal) -> CliError {
     LeaseRefusal::ResolveInProgress { .. } => ErrorCode::ResolveInProgress,
     LeaseRefusal::BranchExists(_) => ErrorCode::BranchExists,
     LeaseRefusal::InvalidBranch(_)
+    | LeaseRefusal::UnknownAt(_)
     | LeaseRefusal::InvalidSize { .. }
     | LeaseRefusal::ReservedHolder(_)
     | LeaseRefusal::InvalidNotesHolder(_)
@@ -2042,7 +2049,7 @@ pub(crate) fn refusal_error(refusal: &LeaseRefusal) -> CliError {
     LeaseRefusal::InPool(_) => ErrorCode::SlotInPool,
     LeaseRefusal::NoCommits(_) => ErrorCode::NoBaseline,
     LeaseRefusal::OtherVolume { .. } => ErrorCode::OtherVolume,
-    LeaseRefusal::CannotMove { .. } => ErrorCode::GitError,
+    LeaseRefusal::CannotMove { .. } | LeaseRefusal::FetchFailed { .. } => ErrorCode::GitError,
     LeaseRefusal::HostSlot { .. } => ErrorCode::HostSlot,
     LeaseRefusal::LeaseReclaimed { .. } => ErrorCode::LeaseReclaimed,
   };

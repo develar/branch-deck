@@ -913,6 +913,9 @@ pub struct LeaseConfig {
   pub excludes_file: Option<String>,
   /// `branchdeck.leaseMinFree`, as written (`200G`): the free space a get needs on the volume of the pool
   pub min_free: Option<String>,
+  /// `branchdeck.leaseAt`: the revision a get places a slot at in place of the HEAD of the checkout (`origin/main`, fetched
+  /// first); `HEAD` is the old way
+  pub at: Option<String>,
   /// `branchdeck.leaseMaintenance`: a return starts git's maintenance once the slot is free
   /// (`start_deferred_maintenance`), for a repository whose `maintenance.auto` is false, where no commit or fetch in a
   /// slot starts it
@@ -1012,7 +1015,7 @@ pub fn lease_config(git_executor: &GitCommandExecutor, repository: &str) -> Resu
         "--show-scope",
         "--get-regexp",
         &format!(
-          r"^(branchdeck\.leasepool|branchdeck\.leaseminfree|branchdeck\.leasemaxslots|branchdeck\.leasemaintenance|branchdeck\.hostslots|branchdeck\.hostslotmaxsize|branchdeck\.hostslotidleclean|branchdeck\.hostslotsmax|branchdeck\.hostslotreserve|branchdeck\.hostcores|branchdeck\.hostunmeasuredcores|branchdeck\.hostlaneclasses|branchdeck\.hostlanecores|branchdeck\.hostjobserver|branchdeck\.hostjobs|branchdeck\.hostramdisk|branchdeck\.hostobjectcachemaxsize|branchdeck\.leasenoteskeep|branchdeck\.leaseidlechangesafter|branchdeck\.leasepreservemax|branchdeck\.agentpullrequest|branchdeck\.landing|checkout\.workers|status\.showuntrackedfiles|core\.excludesfile|core\.filemode|core\.symlinks|{LFS_KEYS})$"
+          r"^(branchdeck\.leasepool|branchdeck\.leaseminfree|branchdeck\.leaseat|branchdeck\.leasemaxslots|branchdeck\.leasemaintenance|branchdeck\.hostslots|branchdeck\.hostslotmaxsize|branchdeck\.hostslotidleclean|branchdeck\.hostslotsmax|branchdeck\.hostslotreserve|branchdeck\.hostcores|branchdeck\.hostunmeasuredcores|branchdeck\.hostlaneclasses|branchdeck\.hostlanecores|branchdeck\.hostjobserver|branchdeck\.hostjobs|branchdeck\.hostramdisk|branchdeck\.hostobjectcachemaxsize|branchdeck\.leasenoteskeep|branchdeck\.leaseidlechangesafter|branchdeck\.leasepreservemax|branchdeck\.agentpullrequest|branchdeck\.landing|checkout\.workers|status\.showuntrackedfiles|core\.excludesfile|core\.filemode|core\.symlinks|{LFS_KEYS})$"
         ),
       ],
       repository,
@@ -1029,6 +1032,7 @@ pub fn lease_config(git_executor: &GitCommandExecutor, repository: &str) -> Resu
     let (key, value) = line.split_once(' ').unwrap_or((line, ""));
     match key {
       "branchdeck.leasepool" if !value.is_empty() => config.pool = Some(value.to_string()),
+      "branchdeck.leaseat" if !value.is_empty() => config.at = Some(value.to_string()),
       "branchdeck.leaseminfree" if !value.is_empty() => config.min_free = Some(value.to_string()),
       "branchdeck.leasemaxslots" if !value.is_empty() => config.max_slots = Some(value.to_string()),
       "branchdeck.hostslots" if !value.is_empty() => config.host_slots = Some(value.to_string()),

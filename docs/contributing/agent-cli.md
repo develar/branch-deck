@@ -1194,7 +1194,7 @@ pool, `brd lease pick` is this pick, run in the checkout the lease was cut from 
 - A pick or a follow killed between the move and its files leaves the mark `refs/branch-deck/update-pending/<worktree
   id>`, as an update does; the next pick, update or undo lets the files follow first.
 
-### `brd lease get [--holder <label>] [-b <branch>] [--min-free <size>]`, `pick`, `return`, `status`, `adopt`
+### `brd lease get [--holder <label>] [-b <branch>] [--at <rev>] [--min-free <size>]`, `pick`, `return`, `status`, `adopt`
 
 The pool of worktrees that agent sessions work in, one session per slot (`lease_pool::lease`, "Lease" in
 [Git Operations](../design/git-operations.md), the contract [brd lease](../../openspec/specs/cli/lease/spec.md)). A lease needs no
@@ -1221,7 +1221,8 @@ branch prefix. The state is `$GIT_COMMON_DIR/branch-deck/leases.json`, under the
   minimum past the size of the volume), and still less
   is `low_disk_space` (exit 4), the message naming both sizes, what the reclaim returned, what the trim and the
   eviction deleted and the shrink freed, the free slots and the leases whose holder process is gone. `brd lease trim [--max <n>] [--plan]` trims on demand; `brd lease disk [--all] [--fresh]` reports what the pool of the repository holds, `--all` every pool of the machine
-  (per slot the bytes of its build directories and its Bazel output bases, kept in `disk/` and refreshed by what changed). It leases a free slot at the exact HEAD of `-C`, detached (`-b <branch>` creates the branch
+  (per slot the bytes of its build directories and its Bazel output bases, kept in `disk/` and refreshed by what changed). It leases a free slot at the exact HEAD of `-C`, or at `--at <rev>` (default `git config branchdeck.leaseAt`; `HEAD`, with no setting; a remote-tracking ref such as `origin/main` is fetched first, a fetch that fails is `git_error`,
+  a rev that names no commit `invalid_arguments`; `source_head` is the commit placed), detached (`-b <branch>` creates the branch
   there): one `status` of the slot, then `checkout --force`, only the diff written (`reused: true`). A free slot with
   local changes is skipped and marked dirty, one with a process of another session in it is skipped as busy
   (`skipped`, `processes`); the Bazel servers of a free slot, and the daemons that `[slot] servers` declares, are stopped

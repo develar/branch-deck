@@ -57,6 +57,7 @@ impl Fixture {
         home: environment.home.as_deref(),
         holder: Some("low".to_string()),
         branch: None,
+        at: None,
         min_free: Some(100 * GIB),
         server_timeout: context.server_stop_timeout,
         bazel: None,
