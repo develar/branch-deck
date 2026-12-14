@@ -17,6 +17,9 @@ describe("applyHtmlKit", () => {
     expect(light.textContent).toContain(":where(.ide-header){")
     expect(light.textContent).toContain(":where(.ide-bar){")
     expect(light.textContent).toContain(":where(.ide-chip){")
+    // the scroll bars of the kit only in the IDE look: the classic look keeps those of the system
+    expect(light.textContent).toContain(':where([data-look="ide"], [data-look="ide"] *)::-webkit-scrollbar{')
+    expect(light.textContent).not.toContain(":where(*)::-webkit-scrollbar")
 
     applyHtmlKit(doc, true)
     expect(styles).toHaveLength(2)

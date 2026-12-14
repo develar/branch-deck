@@ -83,15 +83,21 @@
  * Hovering or focusing a branch row draws the path from the root of its stack down to it (`--bd-lane-path`, `bd-path-in`).
  *
  * An issue family is the one indent level: a member is --bd-family-step further in, with a guide over the whole row
- * height 0.5rem right of --bd-tree-x, under the icon of the issue row above. Without lanes --bd-tree-x is the px-6 cell
- * padding.
+ * height 0.5rem right of --bd-tree-x, under the icon of the issue row above. Without lanes --bd-tree-x is the
+ * padding of the cell. The family step is the slot of the branch icon (`size-5`) in both looks; the paddings, the start
+ * of the lanes and the gap after them are the look's: the classic values on `:root`, the IDE values under
+ * `[data-look="ide"]` (docs/design/ui-theme.md, "Looks").
  */
 :root {
-  --bd-cell-y: 0.125rem;
+  --bd-cell-y: 0.375rem;
   --bd-family-step: 1.25rem;
   --bd-lane-width: 1rem;
-  --bd-lane-start: 0.5rem;
-  --bd-tree-x: 0.5rem;
+  --bd-lane-start: 1.25rem;
+  --bd-tree-x: 1.5rem;
+  /* the gap between the lanes and the folder button of a row */
+  --bd-lane-gap: 0.5rem;
+  /* the middle of the first line of an expanded commit: its dot on the rail */
+  --bd-rail-dot-y: 1rem;
   /* the lines of the lanes, opaque (a fork overlaps the line it leaves) and stronger than a separator */
   --bd-lane-line: color-mix(in oklab, var(--muted-foreground) 40%, var(--card));
   /* the commit dots on a lane */
@@ -111,6 +117,14 @@
    */
   --bd-lane-line-width: 1px;
   --bd-lane-span-width: 2px;
+}
+
+:root[data-look="ide"] {
+  --bd-cell-y: 0.125rem;
+  --bd-lane-start: 0.5rem;
+  --bd-tree-x: 0.5rem;
+  --bd-lane-gap: 0.375rem;
+  --bd-rail-dot-y: 0.875rem;
 }
 
 @media (min-resolution: 2dppx) {
@@ -141,28 +155,51 @@
 }
 
 /*
- * Branch table rows, and those of the kept branches (`KeptBranchTable`): IntelliJ-style borderless tree rows with rounded
- * hover/selection highlight and crisp selected-row contrast for nested muted metadata, icons, and flat chips.
+ * Branch table rows, and those of the kept branches (`KeptBranchTable`).
+ *
+ * Classic: the dividers run full width between the top-level units (a stack, a lone branch, an issue family), from the
+ * tree inside one (`data-divider` of `branchRowDivider`), so a stack reads as one block and its lanes run on past the
+ * dividers. A 1px background at the top of each cell, not a border: a collapsed border can't start inside the row, and a
+ * background stays visible under the hover and the selection; a row of no height (the robot's progress) paints none.
+ *
+ * IDE: IntelliJ-style borderless tree rows with a rounded hover and selection highlight, and the nested muted metadata
+ * and flat chips of a selected row in the colour of the selection.
  */
 @utility bd-branch-rows {
-  & > tr[data-branch-name] > td:first-child {
-    border-top-left-radius: 4px;
-    border-bottom-left-radius: 4px;
-  }
-
-  & > tr[data-branch-name] > td:last-child {
-    border-top-right-radius: 4px;
-    border-bottom-right-radius: 4px;
-  }
-
-  & > tr:is([data-selected="true"], [data-active="true"]) {
-    & .text-muted-foreground {
-      color: color-mix(in oklab, var(--selection-fg) 78%, transparent);
+  &:where(:not([data-look="ide"] *)) {
+    & > tr + tr > td {
+      background: linear-gradient(to right, transparent var(--bd-divider-x, 0px), var(--border) 0) top / 100% 1px no-repeat;
     }
 
-    & .ide-chip {
-      background: color-mix(in oklab, var(--selection-fg) 12%, transparent);
-      color: var(--selection-fg);
+    & > tr[data-divider] > td:first-child {
+      --bd-divider-x: var(--bd-tree-x);
+    }
+
+    & > tr[data-divider="stack"][data-family] > td:first-child {
+      --bd-divider-x: calc(var(--bd-tree-x) + var(--bd-family-step));
+    }
+  }
+
+  &:where([data-look="ide"] *) {
+    & > tr[data-branch-name] > td:first-child {
+      border-top-left-radius: 4px;
+      border-bottom-left-radius: 4px;
+    }
+
+    & > tr[data-branch-name] > td:last-child {
+      border-top-right-radius: 4px;
+      border-bottom-right-radius: 4px;
+    }
+
+    & > tr:is([data-selected="true"], [data-active="true"]) {
+      & .text-muted-foreground {
+        color: color-mix(in oklab, var(--selection-fg) 78%, transparent);
+      }
+
+      & .ide-chip {
+        background: color-mix(in oklab, var(--selection-fg) 12%, transparent);
+        color: var(--selection-fg);
+      }
     }
   }
 }
@@ -178,7 +215,7 @@
 /* on the branch table, which sets --bd-lane-count */
 @utility bd-lanes {
   --bd-lane-column: calc(var(--bd-lane-count) * var(--bd-lane-width));
-  --bd-tree-x: calc(var(--bd-lane-start) + var(--bd-lane-column) + 0.375rem);
+  --bd-tree-x: calc(var(--bd-lane-start) + var(--bd-lane-column) + var(--bd-lane-gap));
 }
 
 /*
@@ -201,7 +238,7 @@
   .bd-lane-rail tr[data-row-id]:not(.bd-lane-rail td tr) > td::before {
     content: "";
     position: absolute;
-    top: calc(0.875rem - 2.5px);
+    top: calc(var(--bd-rail-dot-y) - 2.5px);
     left: calc(var(--bd-rail-dot-x) - 2.5px);
     width: 5px;
     height: 5px;
@@ -214,7 +251,7 @@
     content: "";
     position: absolute;
     top: -100000px;
-    bottom: calc(100% - 0.875rem);
+    bottom: calc(100% - var(--bd-rail-dot-y));
     left: calc(var(--bd-rail-dot-x) - var(--bd-lane-line-width) / 2);
     width: var(--bd-lane-line-width);
     background: var(--bd-lane-line);
@@ -229,8 +266,8 @@
     content: "";
     position: absolute;
     z-index: 1;
-    top: 0.875rem;
-    bottom: calc(100% - 0.875rem);
+    top: var(--bd-rail-dot-y);
+    bottom: calc(100% - var(--bd-rail-dot-y));
     left: calc(var(--bd-rail-dot-x) - var(--bd-lane-span-width) / 2);
     width: var(--bd-lane-span-width);
     background: var(--bd-robot-line);
@@ -419,13 +456,17 @@
   --color-foreground: var(--foreground);
   --color-background: var(--background);
   --shadow-menu: var(--menu-shadow);
-  --radius-sm: calc(var(--radius) * 0.75);
-  --radius-md: var(--radius);
+  /* the steps of the look (`--bd-radius-*`, "Looks" below), all of them from `--radius` */
+  --radius-sm: var(--bd-radius-sm);
+  --radius-md: var(--bd-radius-md);
   --radius-lg: var(--radius);
-  --radius-xl: var(--radius);
-  --radius-2xl: var(--radius);
-  --radius-3xl: calc(var(--radius) * 2);
-  --radius-4xl: calc(var(--radius) * 2);
+  --radius-xl: var(--bd-radius-xl);
+  --radius-2xl: var(--bd-radius-2xl);
+  --radius-3xl: var(--bd-radius-3xl);
+  --radius-4xl: var(--bd-radius-4xl);
+  --color-menu-focus: var(--bd-menu-focus);
+  --color-menu-focus-foreground: var(--bd-menu-focus-fg);
+  --color-card-ring: var(--bd-card-ring);
 }
 
 :root {
@@ -734,6 +775,80 @@
   --diff-header-shadow: oklch(0 0 0 / 0.55);
 }
 
+/*
+ * The looks of Settings → Appearance → Look (docs/design/ui-theme.md, "Looks"): the density and the surfaces as tokens,
+ * the classic values on `:root`, the IDE values under `[data-look="ide"]`; a component names a token once. The colours
+ * stay the theme's.
+ */
+:root {
+  /* the radius steps: the roomy shadcn scale */
+  --bd-radius-sm: calc(var(--radius) * 0.6);
+  --bd-radius-md: calc(var(--radius) * 0.8);
+  --bd-radius-xl: calc(var(--radius) * 1.4);
+  --bd-radius-2xl: calc(var(--radius) * 1.8);
+  --bd-radius-3xl: calc(var(--radius) * 2.2);
+  --bd-radius-4xl: calc(var(--radius) * 2.6);
+  /* a Card: an island with a ring on the canvas, its padding (`data-size="sm"` the smaller one) */
+  --bd-card-ring: color-mix(in oklab, var(--foreground) 5%, transparent);
+  --bd-card-ring-width: 1px;
+  --bd-card-radius: min(var(--radius-4xl), 24px);
+  --bd-card-divider-width: 0px;
+  --bd-card-spacing: calc(var(--spacing) * 5);
+  --bd-card-spacing-sm: calc(var(--spacing) * 4);
+  /* an item of a menu: its height, its vertical padding, its focus */
+  --bd-menu-item-h: calc(var(--spacing) * 7);
+  --bd-menu-item-y: calc(var(--spacing) * 1.5);
+  --bd-menu-focus: var(--accent);
+  --bd-menu-focus-fg: var(--accent-foreground);
+}
+
+:root[data-theme="dark"] {
+  --bd-card-ring: color-mix(in oklab, var(--foreground) 10%, transparent);
+}
+
+:root[data-look="ide"] {
+  --bd-radius-sm: calc(var(--radius) * 0.75);
+  --bd-radius-md: var(--radius);
+  --bd-radius-xl: var(--radius);
+  --bd-radius-2xl: var(--radius);
+  --bd-radius-3xl: calc(var(--radius) * 2);
+  --bd-radius-4xl: calc(var(--radius) * 2);
+  /* a Card: a flat strip with a divider under it */
+  --bd-card-ring: transparent;
+  --bd-card-ring-width: 0px;
+  --bd-card-radius: 0px;
+  --bd-card-divider-width: 1px;
+  --bd-card-spacing: calc(var(--spacing) * 4);
+  --bd-card-spacing-sm: calc(var(--spacing) * 3);
+  --bd-menu-item-h: calc(var(--spacing) * 6.5);
+  --bd-menu-item-y: calc(var(--spacing) * 0.5);
+  --bd-menu-focus: var(--selection-bg);
+  --bd-menu-focus-fg: var(--selection-fg);
+}
+
+/*
+ * The control tokens of `html-kit.js` in the classic look, per theme: they win over its `:where(:root)` in `@layer
+ * air-kit`. The outline button on the background (transparent in the dark theme), the hover a tint of the foreground
+ * (`muted`, half of it in the dark theme), the pressed state the hover, the selection `primary/15` with the text in the
+ * foreground, a field `input/50`, the primary's hover `primary/80`
+ */
+:root:not([data-look="ide"]) {
+  --button-bg: var(--background);
+  --action-hover: var(--muted);
+  --action-pressed: var(--muted);
+  --selection-bg: color-mix(in oklab, var(--primary) 15%, transparent);
+  --selection-fg: var(--foreground);
+  --control-bg: color-mix(in oklab, var(--input) 50%, transparent);
+  --primary-hover: color-mix(in oklab, var(--primary) 80%, transparent);
+  --primary-pressed: color-mix(in oklab, var(--primary) 80%, transparent);
+}
+
+:root[data-theme="dark"]:not([data-look="ide"]) {
+  --button-bg: transparent;
+  --action-hover: color-mix(in oklab, var(--muted) 50%, transparent);
+  --action-pressed: color-mix(in oklab, var(--muted) 50%, transparent);
+}
+
 @layer base {
   * {
     @apply border-border;
@@ -864,6 +979,29 @@
   }
   :where(button, input, select, textarea, summary, [role="treeitem"]):focus-visible {
     outline: none;
+  }
+
+  /*
+   * The classic look resets the rules of `html-kit.js` that are its look, not its structure: the height and the divider
+   * of a bar and a header, the divider under a tab list, the key caps; its scroll bars match only the IDE look
+   * (`scopeScrollbarsToIdeLook` of `src/lib/html-kit.ts`)
+   */
+  :where(:root:not([data-look="ide"])) {
+    & :where(.ide-bar, .ide-header) {
+      min-height: 0;
+      border-bottom-width: 0;
+    }
+    & :where([role="tablist"]) {
+      border-bottom-width: 0;
+    }
+    & :where(kbd) {
+      min-width: 0;
+      min-height: 0;
+      padding: 0;
+      border-width: 0;
+      box-shadow: none;
+      background: transparent;
+    }
   }
 }
 

@@ -5,13 +5,27 @@ const KIT_ATTR = "data-air-kit"
 const MEDIA_ON = "all"
 const MEDIA_OFF = "not all"
 
+/**
+ * The scroll bars of the kit only in the IDE look (`data-look="ide"`, docs/design/ui-theme.md, "Looks"): a rule of
+ * `::-webkit-scrollbar` that matches at all replaces the scroll bars of the system, which no later rule gives back, so the
+ * classic look keeps them only if the kit's never match
+ */
+export function scopeScrollbarsToIdeLook(css: string): string {
+  return css.replaceAll(":where(*)::-webkit-scrollbar", ':where([data-look="ide"], [data-look="ide"] *)::-webkit-scrollbar')
+}
+
+function kitSheet(dark: boolean): string {
+  return `${LAYER_DECLARATION}\n@layer air-kit {\n${scopeScrollbarsToIdeLook(htmlKitCss(dark))}\n}`
+}
+
 const cssByMode: Record<"light" | "dark", string> = {
-  light: `${LAYER_DECLARATION}\n@layer air-kit {\n${htmlKitCss(false)}\n}`,
-  dark: `${LAYER_DECLARATION}\n@layer air-kit {\n${htmlKitCss(true)}\n}`,
+  light: kitSheet(false),
+  dark: kitSheet(true),
 }
 
 /**
- * Mounts the vendored Air `html-kit.js` stylesheets (light and dark) into `doc.head` once, inside `@layer air-kit`
+ * Mounts the vendored Air `html-kit.js` stylesheets (light and dark) into `doc.head` once, inside `@layer air-kit`, its
+ * scroll bars only in the IDE look
  * (between Tailwind's `base` preflight and `components`/`utilities`), and activates the sheet for `dark` by toggling
  * `media` (`all` vs `not all`) with no CSS reparsing.
  */
