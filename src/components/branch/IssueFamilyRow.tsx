@@ -15,8 +15,8 @@ export function IssueFamilyRow({ issueKey, members }: IssueFamilyRowProps) {
   return (
     <tr data-testid="issue-family-row" data-issue-key={issueKey}>
       {/* the icon where the chevron buttons are (after the lanes of a table with stacks), its name at the branch names */}
-      <td colSpan={4} className="py-(--bd-cell-y) pr-2 pl-(--bd-tree-x)">
-        <div className="flex min-h-[22px] items-center gap-1.5">
+      <td colSpan={4} className="py-(--bd-cell-y) pr-(--bd-tree-end) pl-(--bd-tree-x)">
+        <div className="flex min-h-(--bd-row-control-h) items-center gap-(--bd-row-gap)">
           <span className="flex size-5 shrink-0 items-center justify-center text-muted-foreground">
             <FolderIcon className="size-3.5" />
           </span>

@@ -109,8 +109,15 @@ the theme's: a look is the density and the surfaces only.
   (`border-field-border`), the hover and the press of an outline and a secondary button (`outline-hover`,
   `secondary-hover`: solid in the classic look), a tooltip (`--bd-tooltip-*`), a menu (`--bd-popup-*`, `--bd-menu-*`;
   `--menu-separator` and `--menu-shadow` are the look's too).
-- **Now.** Default is the IDE look in the app too, until the classic look is complete: Classic has its tokens and the
-  controls of `src/components/ui/*`; the branch table and the rest of the window still show the IDE geometry.
+- **The branch table** and the tables of the kept branches name the row tokens: the height of the controls of a row
+  (`--bd-row-control-h`), the gap of its parts, the words of its Status cell (`--bd-row-text`), the padding of a cell
+  (`--bd-cell-x`, `--bd-actions-start`, `--bd-tree-end`), the inset of a table in its card (`--bd-table-*`), the bar of
+  the filter (`--bd-bar-*`); the gap between the cards of the window (`--bd-card-gap`). The column heads are a
+  structural swap: shown in the classic look, with the selection bar in their place while branches are selected, for
+  a screen reader only in the IDE look (`ide:sr-only`; `useShownLook` puts the selection bar). The IDE look
+  right-aligns the state and the push in their tracks (`ide:justify-end`).
+- **Now.** Default is the IDE look in the app too, until the classic look is complete: Classic has its tokens, the
+  controls of `src/components/ui/*` and the branch table; the rest of the window still shows the IDE geometry.
 
 ### Palette
 

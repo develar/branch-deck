@@ -2,7 +2,7 @@ import { useEffect } from "react"
 import { getCurrentWindow } from "@tauri-apps/api/window"
 import { logError } from "@/lib/errors"
 import { currentLookHost, showLook, shownLook, showTheme, shownTheme } from "@/lib/theme"
-import type { Look, Theme } from "@/lib/theme"
+import type { Look, ShownLook, Theme } from "@/lib/theme"
 import { appSettingsStore, useAppSettings } from "@/stores/settings/appSettings"
 
 const SYSTEM_DARK = "(prefers-color-scheme: dark)"
@@ -23,6 +23,17 @@ if (typeof document !== "undefined") {
   const { theme, look } = appSettingsStore.getState()
   show(theme)
   showLookOf(look)
+}
+
+/**
+ * The look this window shows (`data-look` of its root): for a structure the tokens and the `ide:` variant cannot swap
+ * (a bar that takes the place of the column heads in the classic look, which the IDE look hides)
+ */
+export function useShownLook(): ShownLook {
+  return shownLook(
+    useAppSettings(state => state.look),
+    currentLookHost(),
+  )
 }
 
 /**

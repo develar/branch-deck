@@ -25,7 +25,7 @@ export function BranchStatusBadge({ status }: { status: StatusTexts }) {
             exceptional ? (
               <Badge variant={subtleBadgeVariant(status.color)} className="block max-w-full truncate tabular-nums" data-testid="branch-status" />
             ) : (
-              <span className="flex max-w-full items-center gap-1.5 text-xs text-muted-foreground tabular-nums" />
+              <span className="flex max-w-full items-center gap-(--bd-row-gap) text-(length:--bd-row-text) leading-(--bd-row-leading) text-muted-foreground tabular-nums" />
             )
           }
         >

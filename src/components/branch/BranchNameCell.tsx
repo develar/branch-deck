@@ -59,9 +59,9 @@ export function BranchNameCell({
   const note = parkedNote === "" ? null : parkedNote
   const shownSummary = note === null ? getBranchSummary(summary, descriptionTitle, issueKey ?? nameIssueKey, descriptionLead) : null
   const content = (
-    <div className="flex min-h-[22px] min-w-0 items-center gap-1.5">
+    <div className="flex min-h-(--bd-row-control-h) min-w-0 items-center gap-(--bd-row-gap)">
       {lanes}
-      <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-clip">
+      <div className="flex min-w-0 flex-1 items-center gap-(--bd-row-gap) overflow-x-clip">
         {canExpand ? (
           <Tooltip lazy>
             <TooltipTrigger
@@ -126,10 +126,10 @@ export function BranchNameCell({
   )
   if (lanes !== undefined) {
     // the lane column starts at --bd-lane-start; its lines span the cell
-    return <td className="relative w-full max-w-0 py-(--bd-cell-y) pr-2 pl-(--bd-lane-start)">{content}</td>
+    return <td className="relative w-full max-w-0 py-(--bd-cell-y) pr-(--bd-tree-end) pl-(--bd-lane-start)">{content}</td>
   }
   // the archived table has no lanes
-  return <td className="w-full max-w-0 px-2 py-(--bd-cell-y)">{content}</td>
+  return <td className="w-full max-w-0 py-(--bd-cell-y) pr-(--bd-tree-end) pl-(--bd-tree-x)">{content}</td>
 }
 
 /** The issue of a branch as a chip next to its name. */

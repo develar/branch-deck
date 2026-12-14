@@ -36,7 +36,7 @@ import { useBranchRobot, useLandingSpan, useRobotFailingChecks } from "@/stores/
  * the details of a chip stay. It shrinks to its track: a finished robot's label truncates under the cap of the track
  * and never paints over the pull request chip after it
  */
-const ROW_ROBOT = "h-5 min-w-0 gap-1.5 px-0 text-xs"
+const ROW_ROBOT = "h-(--bd-row-status-h) min-w-0 gap-(--bd-row-gap) px-0 text-(length:--bd-row-text) leading-(--bd-row-leading)"
 
 /**
  * The first column of the Status cell of a branch row, what happens to the branch, as Rust decides it (`RowStatus`,
@@ -225,7 +225,7 @@ function ParkedStatus({ state }: { state: ParkedState }) {
       <Popover lazy>
         <PopoverTrigger
           openOnHover
-          className="flex h-5 max-w-full items-center gap-1.5 rounded-sm text-xs text-muted-foreground outline-none focus-visible:bd-focus"
+          className="flex h-(--bd-row-status-h) max-w-full items-center gap-(--bd-row-gap) rounded-sm text-(length:--bd-row-text) leading-(--bd-row-leading) text-muted-foreground outline-none focus-visible:bd-focus"
           data-testid="parked-status"
           // the press opens the note, not the row
           onClick={event => event.stopPropagation()}
@@ -299,7 +299,10 @@ export function RunningRowRobot({ branchName, robot, chip, stackPath = true, sta
     // as wide as "59m · ~1h 59m" while it runs, so its time ticks without moving the columns; a robot past its usual
     // time ("55m · usually ~40m") widens its column once: a live value, which the cap of the state track leaves whole
     // (`data-live-width`)
-    <div className={cn("relative flex h-[22px] items-center", titleBar === undefined ? "min-w-[13ch]" : "min-w-0")} data-live-width={titleBar === undefined || undefined}>
+    <div
+      className={cn("relative flex h-(--bd-row-control-h) items-center", titleBar === undefined ? "min-w-[13ch]" : "min-w-0")}
+      data-live-width={titleBar === undefined || undefined}
+    >
       <RobotStatusChip
         branchName={branchName}
         robot={robot}
@@ -322,8 +325,8 @@ export function RunningRowRobot({ branchName, robot, chip, stackPath = true, sta
         </span>
         {chip.outdated && <StatusChipDot color="warning" testId="patronus-outdated-dot" />}
       </RobotStatusChip>
-      {/* inside the bottom of the 22px row box: never overlaps the next compact tree row */}
-      <RobotProgressBar progress={canceling ? null : timing.progress} failing={failing && !canceling} className="absolute inset-x-0 bottom-0 h-0.5" />
+      {/* at the bottom of the row box, in the padding of the cell where the look has one (`--bd-robot-bar-bottom`): never over the next row */}
+      <RobotProgressBar progress={canceling ? null : timing.progress} failing={failing && !canceling} className="absolute inset-x-0 bottom-(--bd-robot-bar-bottom) h-0.5" />
     </div>
   )
 }

@@ -20,7 +20,7 @@ const InlineDeleteConfirmationInput = lazy(() => import("@/components/branch/Inl
 
 /**
  * The table of a card of kept branches (archived, unapplied), in the rows of the branch table: Branch Name, `columns`
- * (hidden on a narrow window), Actions, their heads for screen readers only; one menu for the right-click of its rows, `menu` the items of the row of a name. Space previews a row
+ * (hidden on a narrow window), Actions, their heads shown in the classic look and for screen readers only in the IDE look; one menu for the right-click of its rows, `menu` the items of the row of a name. Space previews a row
  * (`KeptBranchPreviewDialog`), D reviews it, as on a branch row.
  */
 export function KeptBranchTable({
@@ -53,18 +53,18 @@ export function KeptBranchTable({
   usePreviewHotkeys(tableRef, () => null, { review: onReview, preview: openPreview })
   return (
     <TableContextMenu menu={menu}>
-      {/* the rows of the branch table: borderless tree rows, the column heads for screen readers only (`BranchTableHead`) */}
-      <div className="px-1.5 py-1">
+      {/* the rows of the branch table (`bd-branch-rows`): their column heads as those of the branch table (`BranchTableHead`) */}
+      <div className="px-(--bd-table-x) py-(--bd-table-y)">
         <table ref={tableRef} className="w-full border-separate border-spacing-0" onKeyDown={copyFocusedBranchRow}>
-          <thead className="sr-only">
+          <thead className="ide:sr-only">
             <tr>
-              <TableHeader>Branch Name</TableHeader>
+              <TableHeader className="border-b border-border">Branch Name</TableHeader>
               {columns.map(column => (
-                <TableHeader key={column} className="hidden w-px px-4 whitespace-nowrap sm:table-cell">
+                <TableHeader key={column} className="hidden w-px border-b border-border px-4 whitespace-nowrap sm:table-cell">
                   {column}
                 </TableHeader>
               ))}
-              <TableHeader className="w-px px-4 whitespace-nowrap">Actions</TableHeader>
+              <TableHeader className="w-px border-b border-border px-4 whitespace-nowrap">Actions</TableHeader>
             </tr>
           </thead>
           <TableMenuBody className="bd-branch-rows">{children}</TableMenuBody>

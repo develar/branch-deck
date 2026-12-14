@@ -232,7 +232,7 @@ export const BranchRow = memo(function BranchRow({
         processing={processing}
         group
         className={cn(
-          expanded && !selected && !active && "data-[state=open]:bg-muted/40",
+          expanded && !selected && (active ? "not-ide:data-[state=open]:bg-muted/40" : "data-[state=open]:bg-muted/40"),
           // the dragged rows fade; of the targets only the one under the pointer shows, not every row of the table
           isDragged && "opacity-50",
           isDropOver && "bg-primary/10 outline-2 -outline-offset-2 outline-primary outline-solid hover:bg-primary/10",
@@ -294,7 +294,7 @@ export const BranchRow = memo(function BranchRow({
           the branch (its robot, else the status text), the pull request chip, then the Landed chip, the robot of a
           branch built on it that lands it, or "on master" of a branch built elsewhere
         */}
-        <td className="hidden w-px px-1.5 py-(--bd-cell-y) whitespace-nowrap sm:table-cell">
+        <td className="hidden w-px px-(--bd-cell-x) py-(--bd-cell-y) whitespace-nowrap sm:table-cell">
           <div className={cn("flex items-center", TRACK_GROUP_CLASS.status)}>
             <ColumnTrack track="state">
               <BranchRowStatus name={name} wholeStackInHeader={stackPushInHeader} />
@@ -302,13 +302,13 @@ export const BranchRow = memo(function BranchRow({
             <ColumnTrack track="pr">
               <PullRequestChip branchName={name} />
             </ColumnTrack>
-            <ColumnTrack track="landed" className="gap-1.5">
+            <ColumnTrack track="landed" className="gap-(--bd-row-gap)">
               <LandedChip branchName={name} />
               <LandingSpanLabel name={name} fallback={<PassedParentLabel branch={branch} />} />
             </ColumnTrack>
           </div>
         </td>
-        <td className="relative w-px py-(--bd-cell-y) pr-1.5 pl-1 whitespace-nowrap">
+        <td className="relative w-px py-(--bd-cell-y) pr-(--bd-cell-x) pl-(--bd-actions-start) whitespace-nowrap">
           <BranchActions branch={branch} setExpanded={setExpanded} stackPushInHeader={stackPushInHeader} />
           <StackOnDropChip name={name} rowOver={isDropOver} />
         </td>

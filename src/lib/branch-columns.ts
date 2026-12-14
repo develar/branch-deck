@@ -24,10 +24,11 @@ const GUTTER = "0.5rem"
 export const TRACK_ITEM_CLASS: Readonly<Record<BranchTrack, string>> = {
   // the counts right-aligned under their head, the digits in a column
   commits: "min-w-(--bd-track-commits) justify-end",
-  state: "min-w-(--bd-track-state) justify-end",
+  // the IDE look right-aligns the state and the push in their tracks, the classic look starts them at the track
+  state: "min-w-(--bd-track-state) ide:justify-end",
   pr: "ms-(--bd-gap-pr) min-w-(--bd-track-pr)",
   landed: "ms-(--bd-gap-landed) min-w-(--bd-track-landed)",
-  push: "me-(--bd-gap-push) min-w-(--bd-track-push) justify-end",
+  push: "me-(--bd-gap-push) min-w-(--bd-track-push) ide:justify-end",
   step: "me-(--bd-gap-step) min-w-(--bd-track-step)",
   more: "min-w-(--bd-track-more)",
 }

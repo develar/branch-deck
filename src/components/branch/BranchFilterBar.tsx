@@ -46,11 +46,11 @@ export function BranchFilterBar({ onFocusRows, onLeave, onExpandAll, onCollapseA
   return (
     <div
       data-testid="branch-filter"
-      className="ide-bar flex min-h-[34px] flex-wrap items-center gap-x-2 gap-y-1 px-2 py-1"
+      className="ide-bar flex min-h-(--bd-bar-h) flex-wrap items-center gap-x-(--bd-bar-gap-x) gap-y-(--bd-bar-gap-y) px-(--bd-bar-x) py-(--bd-bar-y) not-ide:border-b"
       aria-busy={staleNeeds || undefined}
       data-landing-needs={staleNeeds ? "stale" : undefined}
     >
-      <SearchField value={filter.text} onValueChange={setFilterText} label="Filter branches" onLeave={onLeave} onArrowDown={onFocusRows} className="w-52 max-w-60" />
+      <SearchField value={filter.text} onValueChange={setFilterText} label="Filter branches" onLeave={onLeave} onArrowDown={onFocusRows} className="w-(--bd-search-w) max-w-60" />
       <FilterChips label="Branch state" value={filter.chip} fallback="all" onValueChange={chip => toggleFilterChip(chip as BranchFilterChip)}>
         {CHIPS.filter(chip => chip === "all" || counts[chip] > 0 || filter.chip === chip).map(chip => {
           const choice = (
@@ -101,7 +101,7 @@ export function BranchFilterEmptyRow({ columnCount }: { columnCount: number }) {
   const filter = useBranchFilter()
   return (
     <tr data-testid="branch-filter-empty">
-      <td colSpan={columnCount} className="px-3 py-4">
+      <td colSpan={columnCount} className="px-(--bd-empty-x) py-4">
         <div className="flex items-center gap-3 text-[13px] text-muted-foreground">
           <span className="min-w-0 truncate">{formatNoMatch(filter)}</span>
           <Button variant="link" size="xs" className="h-auto px-0" onClick={clearBranchFilter}>

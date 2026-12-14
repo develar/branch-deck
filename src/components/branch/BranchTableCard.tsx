@@ -24,6 +24,7 @@ import { usePreviewHotkeys } from "@/hooks/usePreviewHotkeys"
 import type { PreviewHotkeys } from "@/hooks/usePreviewHotkeys"
 import { useRowExpansion } from "@/hooks/useRowExpansion"
 import { useStackPathPointer } from "@/hooks/useStackPathPointer"
+import { useShownLook } from "@/hooks/useTheme"
 import { FILTER_BAR_MIN_BRANCHES } from "@/lib/branch-filter"
 import { pruneSelection } from "@/lib/branch-selection"
 import { copyText, isCopyKey } from "@/lib/clipboard"
@@ -90,6 +91,7 @@ export function BranchTableCard({ isLoadingRows, showLanded = false }: { isLoadi
   const pathPointer = useStackPathPointer()
   const { expandedKeys, toggleExpanded: toggleRowExpanded, setExpanded, expandAll, collapseAll } = useRowExpansion()
   const [activeBranch, setActiveBranch] = useState<string | null>(null)
+  const look = useShownLook()
 
   // the fallback of Space while the table has the focus: the row last toggled or focused with the arrows
   const lastToggledRef = useRef<string | null>(null)
@@ -239,6 +241,9 @@ export function BranchTableCard({ isLoadingRows, showLanded = false }: { isLoadi
   const sideStackRoots = sideStackSizes([...tableAll, ...islands.flatMap(island => island.rows)])
   // the table without rows while islands or the Parked card show the rest: no "No branches match", unless a filter left it empty
   const showsTable = table.rows.length > 0 || (islands.length === 0 && (visible !== null || parkedRows.length === 0))
+  // the column heads show above rows only, in the classic look; a table the filter left empty has none. The selection's
+  // actions take their place there, so no row moves as they come and go; the IDE look, without heads, shows them above
+  const headsTable = table.rows.length > 0 && look === "classic"
 
   return (
     // the table and its islands: their columns line up (`ColumnTrack`); one menu for the rows of all of them
@@ -248,10 +253,11 @@ export function BranchTableCard({ isLoadingRows, showLanded = false }: { isLoadi
           <BranchFilterBar onFocusRows={focusFirstRow} onLeave={() => tableRef.current?.focus()} onExpandAll={() => expandAll(branchNames)} onCollapseAll={collapseAll} />
           {showLanded && <LandedCard />}
           <BranchSelectionForm />
-          <BranchSelectionBar overHead={false} />
+          {!headsTable && <BranchSelectionBar overHead={false} />}
           <NewBranchForm />
           {showsTable && (
-            <div className="relative overflow-x-auto px-1.5 py-1">
+            <div className="relative overflow-x-auto px-(--bd-table-x) py-(--bd-table-y)">
+              {headsTable && <BranchSelectionBar overHead />}
               {/* focusable, so a click on a row gives it the focus that Space falls back on */}
               <table
                 ref={tableRef}
@@ -323,7 +329,7 @@ function IslandTable({ rows, lastFocusedRef, hotkeys, onKeyDown, pathPointer, ch
   usePreviewHotkeys(tableRef, () => lastFocusedRef.current, hotkeys)
   const laneCount = laneCountOf(rows.map(row => (row.kind === "branch" ? row.lanes : null)))
   return (
-    <div className="px-1.5 pb-1">
+    <div className="px-(--bd-table-x) pb-(--bd-table-y)">
       <table
         ref={tableRef}
         tabIndex={-1}
@@ -400,17 +406,23 @@ function NewBranchForm() {
   )
 }
 
-/** Screen-reader column heads: visually omitted in the IDE tree layout while keeping table semantics */
+/**
+ * The column heads, 32px high (`h-8`) in the classic look, for a screen reader only in the IDE look (`ide:sr-only`, a
+ * structural swap: the tree of IntelliJ has none); `hidden` (branches are selected): the selection bar is in their place
+ */
 function BranchTableHead({ hidden }: { hidden: boolean }) {
+  // the line under the heads on their cells: the table separates its borders (`border-separate`)
+  const head = "border-b border-border"
   return (
-    <thead className="sr-only">
-      <tr className={cn(hidden && "invisible")}>
-        <TableHeader>Branch Name</TableHeader>
+    <thead className="ide:sr-only">
+      {/* invisible, not gone: the columns keep the widths the heads measure */}
+      <tr className={cn("h-8", hidden && "invisible")}>
+        <TableHeader className={head}>Branch Name</TableHeader>
         <TableHeader className="hidden">Commits</TableHeader>
-        <TableHeader>
+        <TableHeader className={cn("hidden w-px px-(--bd-cell-x) whitespace-nowrap sm:table-cell", head)}>
           <ColumnLabel group="status">Status</ColumnLabel>
         </TableHeader>
-        <TableHeader>
+        <TableHeader className={cn("w-px py-2 pr-(--bd-cell-x) pl-(--bd-actions-start) whitespace-nowrap", head)}>
           <ColumnLabel group="actions">Actions</ColumnLabel>
         </TableHeader>
       </tr>
@@ -433,19 +445,19 @@ function BranchTableLoading() {
     <BranchColumnsRoot>
       <Card className="gap-0 border-b-0 py-0" aria-busy="true" data-testid="branch-table-loading">
         {rowCount >= FILTER_BAR_MIN_BRANCHES && (
-          <div className="ide-bar min-h-[34px] px-2 py-1">
-            <div className="h-[26px]" />
+          <div className="ide-bar min-h-(--bd-bar-h) px-(--bd-bar-x) py-(--bd-bar-y) not-ide:border-b">
+            <div className="h-(--bd-bar-control-h)" />
           </div>
         )}
-        <div className="px-1.5 py-1">
+        <div className="px-(--bd-table-x) py-(--bd-table-y)">
           <table className="w-full border-separate border-spacing-0">
             <BranchTableHead hidden={false} />
             <tbody>
               {Array.from({ length: rowCount }, (_, index) => (
                 <tr key={index}>
-                  {/* as tall as a branch row: its cell padding around a line of 22px */}
-                  <td colSpan={4} className="px-2 py-(--bd-cell-y)">
-                    <div className="flex h-[22px] items-center">{index === 0 && <LoadingLine>{describeSyncStep(syncStep)}</LoadingLine>}</div>
+                  {/* as tall as a branch row: its cell padding around a line of its controls */}
+                  <td colSpan={4} className="px-(--bd-tree-x) py-(--bd-cell-y)">
+                    <div className="flex h-(--bd-row-control-h) items-center">{index === 0 && <LoadingLine>{describeSyncStep(syncStep)}</LoadingLine>}</div>
                   </td>
                 </tr>
               ))}

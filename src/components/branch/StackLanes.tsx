@@ -14,9 +14,9 @@ import { useRobotLineIntoRail } from "@/stores/robot-coverage"
 import { useIsPushedOnPath, useStackPathSegments } from "@/stores/stack-view"
 
 /**
- * A lane and a branch row in the units of the SVG of a fork curve: 16px and 36px at 100% zoom (`--bd-lane-width`, the
- * row around the folder button). The SVG stretches over the actual row; its stroke keeps its width (`vector-effect:
- * non-scaling-stroke`).
+ * A lane and a branch row in the units of the SVG of a fork curve: 16px and 26px at 100% zoom (`--bd-lane-width`, the
+ * row of the IDE look around the branch icon). The SVG stretches over the actual row, 36px in the classic look; its stroke
+ * keeps its width (`vector-effect: non-scaling-stroke`).
  */
 const LANE = 16
 const ROW = 26

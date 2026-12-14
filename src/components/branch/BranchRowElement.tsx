@@ -98,7 +98,9 @@ export function BranchRowElement({
       className={cn(
         group && "group",
         "cursor-pointer transition-[background-color,opacity] outline-none bd-focus-inset hover:bg-action-hover focus-visible:bd-focus",
-        highlighted && "bg-selection text-selection-foreground hover:bg-selection",
+        selected === true && "bg-selection text-selection-foreground hover:bg-selection-hover",
+        // the active row of the tree is highlighted in the IDE look only, as in IntelliJ; the classic look shows the focus
+        active && selected !== true && "ide:bg-selection ide:text-selection-foreground ide:hover:bg-selection-hover",
         dimmed && "opacity-55 hover:opacity-100 focus-visible:opacity-100",
         className,
         "select-none",

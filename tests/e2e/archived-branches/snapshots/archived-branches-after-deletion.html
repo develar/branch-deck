@@ -23,29 +23,29 @@
     </button>
   </div>
   <div class="overflow-x-auto" data-open="" data-slot="collapsible-content" data-state="open" id="base-ui-[ID]" style="--collapsible-panel-height: auto;  --collapsible-panel-width: auto">
-    <div class="px-1.5 py-1">
+    <div class="px-(--bd-table-x) py-(--bd-table-y)">
       <table class="w-full border-separate border-spacing-0" data-space-preview="">
-        <thead class="sr-only">
+        <thead class="ide:sr-only">
           <tr>
-            <th class="px-6 py-2 text-left text-xs font-medium text-muted-foreground">
+            <th class="px-6 py-2 text-left text-xs font-medium text-muted-foreground border-b border-border">
               Branch Name
             </th>
-            <th class="py-2 text-left text-xs font-medium text-muted-foreground hidden w-px px-4 whitespace-nowrap sm:table-cell">
+            <th class="py-2 text-left text-xs font-medium text-muted-foreground hidden w-px border-b border-border px-4 whitespace-nowrap sm:table-cell">
               Status
             </th>
-            <th class="py-2 text-left text-xs font-medium text-muted-foreground hidden w-px px-4 whitespace-nowrap sm:table-cell">
+            <th class="py-2 text-left text-xs font-medium text-muted-foreground hidden w-px border-b border-border px-4 whitespace-nowrap sm:table-cell">
               Integrated
             </th>
-            <th class="py-2 text-left text-xs font-medium text-muted-foreground w-px px-4 whitespace-nowrap">
+            <th class="py-2 text-left text-xs font-medium text-muted-foreground w-px border-b border-border px-4 whitespace-nowrap">
               Actions
             </th>
           </tr>
         </thead>
         <tbody class="bd-branch-rows">
           <tr class="group cursor-pointer transition-[background-color,opacity] outline-none bd-focus-inset hover:bg-action-hover focus-visible:bd-focus data-[state=open]:bg-muted/40 select-none" data-branch-name="user-name/archived/2025-01-11/feature-full" data-row-id="user-name/archived/2025-01-11/feature-full" data-state="closed" tabindex="-1">
-            <td class="w-full max-w-0 px-2 py-(--bd-cell-y)">
-              <div class="flex min-h-[22px] min-w-0 items-center gap-1.5">
-                <div class="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-clip">
+            <td class="w-full max-w-0 py-(--bd-cell-y) pr-(--bd-tree-end) pl-(--bd-tree-x)">
+              <div class="flex min-h-(--bd-row-control-h) min-w-0 items-center gap-(--bd-row-gap)">
+                <div class="flex min-w-0 flex-1 items-center gap-(--bd-row-gap) overflow-x-clip">
                   <button aria-expanded="false" aria-label="Expand user-name/archived/2025-01-11/feature-full" class="group/button inline-flex items-center justify-center rounded-2xl border border-transparent bg-clip-padding text-sm whitespace-nowrap transition-all outline-none select-none focus-visible:bd-focus active:not-aria-[haspopup]:translate-y-px disabled:pointer-events-none disabled:opacity-50 aria-disabled:not-aria-busy:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 font-normal [&_svg:not([class*='size-'])]:size-3 group/expand relative size-5 shrink-0 text-muted-foreground hover:bg-transparent hover:text-foreground active:bg-transparent aria-expanded:bg-transparent aria-expanded:text-foreground" data-slot="tooltip-trigger" tabindex="0" type="button">
                     <svg aria-hidden="true" class="platform-icon platform-icon-vcs shrink-0 size-4 text-muted-foreground transition-opacity duration-100 group-hover:opacity-0 group-focus-visible/expand:opacity-0" />
                     <svg aria-hidden="true" class="lucide lucide-chevron-right absolute size-3.5 text-foreground transition-[opacity,transform] duration-150 opacity-0 group-hover:opacity-100 group-focus-visible/expand:opacity-100" />
@@ -82,9 +82,9 @@
             </td>
           </tr>
           <tr class="group cursor-pointer transition-[background-color,opacity] outline-none bd-focus-inset hover:bg-action-hover focus-visible:bd-focus data-[state=open]:bg-muted/40 select-none" data-branch-name="user-name/archived/2025-01-11/feature-pending" data-row-id="user-name/archived/2025-01-11/feature-pending" data-state="closed" tabindex="-1">
-            <td class="w-full max-w-0 px-2 py-(--bd-cell-y)">
-              <div class="flex min-h-[22px] min-w-0 items-center gap-1.5">
-                <div class="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-clip">
+            <td class="w-full max-w-0 py-(--bd-cell-y) pr-(--bd-tree-end) pl-(--bd-tree-x)">
+              <div class="flex min-h-(--bd-row-control-h) min-w-0 items-center gap-(--bd-row-gap)">
+                <div class="flex min-w-0 flex-1 items-center gap-(--bd-row-gap) overflow-x-clip">
                   <button aria-expanded="false" aria-label="Expand user-name/archived/2025-01-11/feature-pending" class="group/button inline-flex items-center justify-center rounded-2xl border border-transparent bg-clip-padding text-sm whitespace-nowrap transition-all outline-none select-none focus-visible:bd-focus active:not-aria-[haspopup]:translate-y-px disabled:pointer-events-none disabled:opacity-50 aria-disabled:not-aria-busy:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 font-normal [&_svg:not([class*='size-'])]:size-3 group/expand relative size-5 shrink-0 text-muted-foreground hover:bg-transparent hover:text-foreground active:bg-transparent aria-expanded:bg-transparent aria-expanded:text-foreground" data-slot="tooltip-trigger" tabindex="0" type="button">
                     <svg aria-hidden="true" class="platform-icon platform-icon-vcs shrink-0 size-4 text-muted-foreground transition-opacity duration-100 group-hover:opacity-0 group-focus-visible/expand:opacity-0" />
                     <svg aria-hidden="true" class="lucide lucide-chevron-right absolute size-3.5 text-foreground transition-[opacity,transform] duration-150 opacity-0 group-hover:opacity-100 group-focus-visible/expand:opacity-100" />
