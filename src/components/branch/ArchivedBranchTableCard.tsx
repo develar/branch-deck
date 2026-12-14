@@ -1,6 +1,5 @@
 import { memo } from "react"
 import type { ComponentType } from "react"
-import { cn } from "cn"
 import { Badge } from "@/components/ui/badge"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { ArchivedBranchesHelpPopover } from "@/components/branch/ArchivedBranchesHelpPopover"
@@ -109,7 +108,7 @@ const ArchivedBranchRow = memo(function ArchivedBranchRow({ name, expanded, onTo
         processing={processing}
         group
         // "Loading commits…" below the row is the progress of its expansion
-        className={cn(expanded && "bg-muted/50")}
+        className="data-[state=open]:bg-muted/40"
         onToggle={toggle}
       >
         <BranchNameCell

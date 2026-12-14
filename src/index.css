@@ -134,16 +134,16 @@
 }
 
 /*
- * Branch table rows: IntelliJ-style borderless tree rows with rounded hover/selection highlight and crisp selected-row
- * contrast for nested muted metadata, icons, and flat chips.
+ * Branch table rows, and those of the kept branches (`KeptBranchTable`): IntelliJ-style borderless tree rows with rounded
+ * hover/selection highlight and crisp selected-row contrast for nested muted metadata, icons, and flat chips.
  */
 @utility bd-branch-rows {
-  & > tr[data-testid="branch-row"] > td:first-child {
+  & > tr[data-branch-name] > td:first-child {
     border-top-left-radius: 4px;
     border-bottom-left-radius: 4px;
   }
 
-  & > tr[data-testid="branch-row"] > td:last-child {
+  & > tr[data-branch-name] > td:last-child {
     border-top-right-radius: 4px;
     border-bottom-right-radius: 4px;
   }

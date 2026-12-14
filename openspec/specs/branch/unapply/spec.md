@@ -513,13 +513,16 @@ one whose remote branch exists; one without a remote branch costs no process.
 ### Requirement: The Unapplied card: The card lists the unapplied branches out of the branch table
 
 The app MUST list them in the Unapplied card, after the branch table and the Parked card, before the archived
-branches, open by default, its rows out of the branch table: the name, the subject, the Remote cell ("Not pushed",
-"Pushed", "2 commits to push", "Remote differs"), and its commits below an expanded row.
+branches, open by default, its rows out of the branch table but in its look: the name, the subject, the Remote cell as
+the Status of a branch row ("not pushed", "up to date", "2 commits to push", "remote differs"), and its commits below an
+expanded row.
 
 #### Scenario: An unapplied branch in its card
 - **WHEN** the repository has an unapplied branch
 - **THEN** the Unapplied card lists it, out of the branch table, with its name, its subject and its Remote cell
 - **AND** its commits show below its row when it is expanded, and a help popover says what an unapplied branch is
+- **AND** its rows look as those of the branch table: no line between them, the column heads for screen readers only,
+  the Remote cell muted after a dot in the push colour
   [@test] tests/e2e/unapplied-branches/unapplied-branches.spec.ts (`should list an unapplied branch in its own card with its commits, out of the branch table`)
 
 ### Requirement: The Unapplied card: The menu of a row offers its review, reapply, push and delete
@@ -759,7 +762,7 @@ dry run of the files, one move); its undo those of `an_undo_of_a_reapply`.
 - Unapply… → the confirmation below the row ("This removes 2 commits and their changes from HEAD"), Enter → the row
   leaves the table, the files with it → toast "Unapplied docs" · "Removed 1 commit from HEAD · kept in
   jane/unapplied/docs" · Undo.
-- The Unapplied card: "Unapplied · 1 branch", the row "docs · Document the API · Not pushed"; Push Branch → toast "Pushed branch docs"
+- The Unapplied card: "Unapplied · 1 branch", the row "docs · Document the API · not pushed"; Push Branch → toast "Pushed branch docs"
   · "The remote keeps it as jane/unapplied/docs"; Reapply → the row back in the branch table → toast "Reapplied docs"
   · "1 commit back on top of HEAD" · Undo.
 - `brd unapply docs` → `{"unapplied_branch":"jane/unapplied/docs",…,"undo_token":"unapply:…"}`; `brd undo unapply:…`;

@@ -15,7 +15,10 @@ import { useRowBusy } from "@/hooks/useRowOperation"
 import { formatCommitCount } from "@/lib/commit"
 import { deleteKeptBranch } from "@/lib/git/delete-kept-branch"
 import type { MenuItemGroups } from "@/lib/menu"
+import { getPushColor } from "@/lib/push-summary"
 import { keptReviewOpener, openKeptReviewWindow } from "@/lib/review-window"
+import type { UIColor } from "@/lib/ui-types"
+import { statusDotClassName } from "@/lib/ui-types"
 import { useSurfaceBusy } from "@/stores/indicators"
 import { inlineSurface, useActiveInlineForRow, withRowProgress } from "@/stores/inline-row-action"
 import type { UnappliedBranch } from "@/stores/unapplied-branches"
@@ -89,10 +92,14 @@ const UnappliedBranchRow = memo(function UnappliedBranchRow({ name, expanded, on
   const toggle = () => onToggleExpanded(name)
   return (
     <>
-      <BranchRowElement name={name} rowId={name} expanded={expanded} processing={working} group className={cn(expanded && "bg-muted/50")} onToggle={toggle}>
+      <BranchRowElement name={name} rowId={name} expanded={expanded} processing={working} group className="data-[state=open]:bg-muted/40" onToggle={toggle}>
         <BranchNameCell name={branch.branch} summary={branch.subject} expanded={expanded} onToggleExpanded={toggle} />
-        <td className="hidden w-px px-4 py-(--bd-cell-y) whitespace-nowrap text-muted-foreground sm:table-cell" data-testid="unapplied-branch-remote">
-          {remoteText(branch)}
+        <td className="hidden w-px px-4 py-(--bd-cell-y) whitespace-nowrap sm:table-cell" data-testid="unapplied-branch-remote">
+          {/* as the routine Status of a branch row (`BranchStatusBadge`): muted text with a dot in the push colour */}
+          <span className="flex items-center gap-1.5 text-xs text-muted-foreground tabular-nums">
+            <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", statusDotClassName(remoteColor(branch)))} />
+            {remoteText(branch)}
+          </span>
         </td>
         <KeptBranchActionsCell label={branch.branch} disabled={working} busy={busy} menu={<UnappliedBranchMenuItems name={name} Items={DropdownMenuItems} />} />
       </BranchRowElement>
@@ -112,17 +119,22 @@ const UnappliedBranchRow = memo(function UnappliedBranchRow({ name, expanded, on
   )
 })
 
-/** "Not pushed", "Pushed", "2 commits to push", "Remote differs": what a push of it would do */
+/** The colour of the push of it, as on a branch row: a first push is `primary` */
+function remoteColor(branch: UnappliedBranch): UIColor {
+  return branch.remoteStatus === null ? "primary" : (getPushColor(branch) ?? "neutral")
+}
+
+/** "not pushed", "up to date", "2 commits to push", "remote differs": what a push of it would do, worded as the Status of a branch row */
 function remoteText(branch: UnappliedBranch): string {
   switch (branch.remoteStatus?.action.kind ?? "create") {
     case "create":
-      return "Not pushed"
+      return "not pushed"
     case "upToDate":
-      return "Pushed"
+      return "up to date"
     case "push":
       return `${formatCommitCount(branch.remoteStatus?.commitsAhead ?? 0)} to push`
     case "force":
-      return "Remote differs"
+      return "remote differs"
   }
 }
 

@@ -465,10 +465,9 @@ The syntax colours are the IntelliJ editor schemes: the `--syntax-*` tokens of `
 - **Density** is the IntelliJ list density:
   - a branch row is 36px: every cell of the branch tables has the vertical padding `--bd-cell-y` (6px), which the lanes
     of the graph and the family guide span (`StackLanes`, `FamilyGuide`);
-  - the dividers of the branch table group its rows: full width between the top-level units (a stack, a lone branch,
-    an issue family), from the tree (`--bd-tree-x`) inside one, so a long stack reads as one block and still has a
-    line per row to follow across (`bd-branch-rows`, a 1px cell background: a collapsed border can't start inside a
-    row). The archived table and the lists inside a row keep `divide-y`;
+  - the rows of the branch table and of the kept branches (Unapplied, Archived: `KeptBranchTable`) are IntelliJ tree
+    rows (`bd-branch-rows`): no line between them, a highlight with rounded ends on hover and selection, the column
+    heads for screen readers only (`sr-only`), the table inset by `px-1.5 py-1`. The lists inside a row keep `divide-y`;
   - a two-line commit row is 50px (`bd-padding-list-item`, `py-1.5`, the subject 2px above the meta line);
   - island header rows are 40px; the table header is `text-xs font-medium text-muted-foreground` without a fill;
   - the name cell starts its lane column at 1.25rem, so a lane-0 node lines up with the header text; every other cell

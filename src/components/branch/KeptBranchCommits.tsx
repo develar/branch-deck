@@ -19,8 +19,8 @@ const KeptBranchPreviewDialog = lazy(() => import("@/components/branch/KeptBranc
 const InlineDeleteConfirmationInput = lazy(() => import("@/components/branch/InlineDeleteConfirmationInput").then(it => ({ default: it.InlineDeleteConfirmationInput })))
 
 /**
- * The table of a card of kept branches (archived, unapplied): Branch Name, `columns` (hidden on a narrow window),
- * Actions; one menu for the right-click of its rows, `menu` the items of the row of a name. Space previews a row
+ * The table of a card of kept branches (archived, unapplied), in the rows of the branch table: Branch Name, `columns`
+ * (hidden on a narrow window), Actions, their heads for screen readers only; one menu for the right-click of its rows, `menu` the items of the row of a name. Space previews a row
  * (`KeptBranchPreviewDialog`), D reviews it, as on a branch row.
  */
 export function KeptBranchTable({
@@ -53,20 +53,23 @@ export function KeptBranchTable({
   usePreviewHotkeys(tableRef, () => null, { review: onReview, preview: openPreview })
   return (
     <TableContextMenu menu={menu}>
-      <table ref={tableRef} className="w-full" onKeyDown={copyFocusedBranchRow}>
-        <thead className="border-b border-border">
-          <tr>
-            <TableHeader>Branch Name</TableHeader>
-            {columns.map(column => (
-              <TableHeader key={column} className="hidden w-px px-4 whitespace-nowrap sm:table-cell">
-                {column}
-              </TableHeader>
-            ))}
-            <TableHeader className="w-px px-4 whitespace-nowrap">Actions</TableHeader>
-          </tr>
-        </thead>
-        <TableMenuBody className="divide-y divide-border">{children}</TableMenuBody>
-      </table>
+      {/* the rows of the branch table: borderless tree rows, the column heads for screen readers only (`BranchTableHead`) */}
+      <div className="px-1.5 py-1">
+        <table ref={tableRef} className="w-full border-separate border-spacing-0" onKeyDown={copyFocusedBranchRow}>
+          <thead className="sr-only">
+            <tr>
+              <TableHeader>Branch Name</TableHeader>
+              {columns.map(column => (
+                <TableHeader key={column} className="hidden w-px px-4 whitespace-nowrap sm:table-cell">
+                  {column}
+                </TableHeader>
+              ))}
+              <TableHeader className="w-px px-4 whitespace-nowrap">Actions</TableHeader>
+            </tr>
+          </thead>
+          <TableMenuBody className="bd-branch-rows">{children}</TableMenuBody>
+        </table>
+      </div>
       {isPreviewLoaded && (
         <Suspense fallback={null}>
           <KeptBranchPreviewDialog kind={kind} names={names} name={preview} onNameChange={setPreview} onClose={() => setPreview(null)} />

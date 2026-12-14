@@ -133,8 +133,11 @@ test.describe("Unapplied branches", () => {
     await expect(unappliedCard(page)).toContainText("1 branch")
     const row = unappliedRow(page, "docs")
     await expect(row).toContainText("Document the API")
-    await expect(row.getByTestId("unapplied-branch-remote")).toHaveText("Not pushed")
+    await expect(row.getByTestId("unapplied-branch-remote")).toHaveText("not pushed")
     await expect(findBranchRow(page, "docs")).toHaveCount(0)
+    // the rows of the branch table: the row of the column heads is for screen readers only, a box of one pixel
+    const heads = unappliedCard(page).getByRole("rowgroup").filter({ has: page.getByRole("columnheader", { name: "Remote" }) })
+    expect((await heads.boundingBox())?.height).toBeLessThanOrEqual(1)
 
     // the row expands to its commits
     await row.click()
@@ -177,7 +180,7 @@ test.describe("Unapplied branches", () => {
 
     test("should push an unapplied branch under its own name from both menus, its status shown with no sync, and refuse its Safe Push with why", async ({ page, repo }) => {
       const row = unappliedRow(page, "docs")
-      await expect(row.getByTestId("unapplied-branch-remote")).toHaveText("Not pushed")
+      await expect(row.getByTestId("unapplied-branch-remote")).toHaveText("not pushed")
       const syncs = await recordCommand(page, "sync")
       const synced = await finishedSyncCount(page)
 
@@ -194,7 +197,7 @@ test.describe("Unapplied branches", () => {
       await expectPushedToRemote(repo, ["unapplied:docs"])
       expect(await remotePushes(repo)).toEqual([["unapplied:docs"]])
       // the session shows the status the push left: no sync runs for it
-      await expect(row.getByTestId("unapplied-branch-remote")).toHaveText("Pushed")
+      await expect(row.getByTestId("unapplied-branch-remote")).toHaveText("up to date")
       expect(syncs).toEqual([])
       await expect(page.getByTestId("sync-button")).toHaveAttribute("data-sync-count", String(synced))
 
