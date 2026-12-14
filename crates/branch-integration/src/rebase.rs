@@ -39,7 +39,7 @@ pub struct CherryMarks {
 }
 
 /// Read the branch side, then find its equivalents among baseline commits that change the same paths.
-/// Only those candidates need patch ids. Empty commits and paths that cannot use `log --stdin` use the full scan.
+/// Only those candidates need patch ids. Empty commits and paths the lookup format cannot carry use the full scan.
 pub fn scan_cherry_marks(git: &GitCommandExecutor, repo: &str, baseline: &str, tip: &str, stack_base: Option<&str>, since: Option<&str>) -> Result<CherryMarks> {
   let range = symmetric_range(baseline, tip, stack_base, since);
   let revs: Vec<&str> = range.iter().map(String::as_str).collect();
@@ -314,3 +314,7 @@ fn rechecked_status(
   };
   Ok((status, orphaned))
 }
+
+#[cfg(test)]
+#[path = "rebase_test.rs"]
+mod rebase_test;

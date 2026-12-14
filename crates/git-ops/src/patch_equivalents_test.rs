@@ -153,3 +153,19 @@ fn no_candidate_with_the_paths_reads_no_patch() {
   assert_eq!(found_now, PatchEquivalents::default());
   assert_processes(&git, &[("diff-tree", 1), ("log", 1)]);
 }
+
+#[test]
+fn a_path_with_a_record_delimiter_is_unchecked() {
+  let (repo, _) = base();
+  let [own] = repo.commits_on("refs/heads/feature", &[change("Control path", &[("a\u{1}b.txt", "new\n")])]);
+  let git = counting();
+  let result = patch_equivalents(&git, repo.path_str(), &[&own], &["master", "^feature"]).unwrap();
+  assert_eq!(
+    result,
+    PatchEquivalents {
+      unchecked: HashSet::from([own]),
+      ..PatchEquivalents::default()
+    }
+  );
+  assert_processes(&git, &[("diff-tree", 1)]);
+}

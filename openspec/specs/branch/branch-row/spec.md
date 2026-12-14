@@ -2897,6 +2897,12 @@ Commits without usable paths MUST retain the full cherry-mark check.
 - **THEN** the full check preserves its integration result
   [@test] crates/branch-integration/src/process_budget_test.rs (`empty_commits_keep_the_full_check`)
 
+#### Scenario: A path contains the candidate record delimiter
+- **WHEN** an archive changes a path that contains `0x01`
+- **THEN** the full check preserves its integration result
+  [@test] crates/branch-integration/src/rebase_test.rs (`path_lookup_matches_git_for_unusual_path_bytes`)
+  [@test] crates/git-ops/src/patch_equivalents_test.rs (`a_path_with_a_record_delimiter_is_unchecked`)
+
 ### Requirement: Archived table: The table has four columns and shows the last segment
 
 The archived table MUST have the columns Branch Name, Status, Integrated and Actions. The name shows the last segment of

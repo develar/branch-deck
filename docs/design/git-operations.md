@@ -4411,8 +4411,8 @@ baseline among it; in a monorepo six weeks of it are 180 000 commits, whose patc
 (minutes). A commit with the patch of another changes the same set of paths, so any one of them:
 
 1. one `diff-tree --stdin -r -z --name-only --no-renames` of the commits (`changed_path_sets`): a commit without paths
-   (a merge, an empty commit) or with a path that holds a line break or ends with a carriage return has no
-   equivalent, and no walk runs when none is left;
+   (a merge, an empty commit) or with a path that holds a line break, holds `0x01`, or ends with a carriage return
+   is left unchecked. The candidate format uses `0x01` as its record delimiter. No walk runs when none is left;
 2. one `git --literal-pathspecs log --no-merges --full-history --full-diff --no-renames --name-only -z --stdin`, the
    revisions, `--` and the longest path of each commit on its stdin (no limit of the command line): the commits of the
    range that change one of them, newest first, each with all its paths. Git skips the others by the changed-path Bloom
