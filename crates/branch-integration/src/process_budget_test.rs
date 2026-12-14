@@ -1,5 +1,4 @@
-//! The git processes of a detection, by subcommand: one cherry-mark walk per detected branch, one shared walk for the
-//! rechecks, the batch reads once per detection
+//! The git processes of a detection: path-limited checks for new results, one shared walk for rechecks, and batch reads.
 
 use crate::detector::{DetectConfig, detect_integrated_branches};
 use crate::strategy::DetectionStrategy;
@@ -93,11 +92,20 @@ fn detecting_archived_branches() {
     }
   ));
   assert!(matches!(status(&orphaned), BranchIntegrationStatus::NotIntegrated { integrated_count: 0, .. }));
-  // the branches and their notes, the baseline, the stack notes; one cherry-mark walk per branch, which finds the
-  // integration commit too; the notes in one `fast-import` with the committer of `var`
+  // Each branch reads its own commits and finds baseline candidates by path. The notes use one `fast-import`.
   assert_eq!(
     by_command,
-    processes(&[("fast-import", 1), ("for-each-ref", 1), ("log", 5), ("rev-parse", 1), ("show-ref", 1), ("var", 1)])
+    processes(&[
+      ("diff-tree", 5),
+      ("fast-import", 1),
+      ("for-each-ref", 1),
+      ("log", 7),
+      ("patch-id", 2),
+      ("rev-list", 3),
+      ("rev-parse", 1),
+      ("show-ref", 1),
+      ("var", 1)
+    ])
   );
 
   // every result is cached: nothing is scanned
@@ -196,13 +204,34 @@ fn detecting_archived_branches_in_full() {
   assert_eq!(
     by_command,
     processes(&[
+      ("diff-tree", 7),
       ("fast-import", 1),
       ("for-each-ref", 2),
-      ("log", 8),
+      ("log", 10),
       ("merge-tree", 3),
+      ("patch-id", 2),
+      ("rev-list", 5),
       ("rev-parse", 2),
       ("show-ref", 1),
       ("var", 1),
     ])
   );
+}
+
+/// An empty branch commit has no usable path and retains the full cherry-mark check.
+#[test]
+fn empty_commits_keep_the_full_check() {
+  let (_upstream_repo, local_repo, _) = setup_test_repos();
+  let base = local_repo.head();
+  local_repo.git(&["commit", "--allow-empty", "-m", "Empty"]);
+  let tip = local_repo.head();
+  local_repo.reset_hard(&base).unwrap();
+  let baseline = local_repo.create_commit("Unrelated", "unrelated.rs", "// unrelated");
+  let git = GitCommandExecutor::new().with_process_stats("test");
+  let marks = crate::rebase::scan_cherry_marks(&git, local_repo.path().to_str().unwrap(), &baseline, &tip, None, None).unwrap();
+  assert_eq!(marks.right.total, 1);
+  assert_eq!(marks.right.orphaned, vec![tip]);
+  assert_eq!(marks.right.integrated, 0);
+  assert_eq!(marks.integration_commit, None);
+  test_utils::process_budget::assert_processes(&git, &[("diff-tree", 1), ("log", 1), ("rev-list", 1)]);
 }

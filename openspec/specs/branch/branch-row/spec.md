@@ -3,6 +3,7 @@ name: Branch Row
 description: Requirements for a row of the branch table and of the archived table, the name cell with the stack graph and the issue family indent, the commit count, the Status cell with the status text and the pull request and Landed chips in columns shared by the table and its stack islands, the Actions cell with the compact push button, the Safe Push slot (the robot of the branch, or "Safe Push" with its popover) and the "⋯" menu, hover and click, the keys of the focused row, the dimmed row of the filter, the branch menu and the inline forms below a row (title, progress, focus); and for the archived table, its status words and colours, the merged-by line and the "New" mark.
 style: plain-1
 targets:
+  - crates/git-ops/src/patch_equivalents.rs
   - crates/domain-policy/src/push_slot.rs
   - src/components/branch/BranchTableCard.tsx
   - crates/sync-core/src/delete_archived_branch.rs
@@ -2880,6 +2881,22 @@ A dimmed row MUST be `opacity-55`, full on hover or focus.
 - **WHEN** a row is dimmed
 - **THEN** it is `opacity-55`, full on hover or focus
 
+### Requirement: Archived table: Initial checks limit patch IDs to matching paths
+
+An initial integration check MUST compute patch IDs only for branch commits and baseline commits with the same changed paths.
+Commits without usable paths MUST retain the full cherry-mark check.
+
+#### Scenario: An archive has no cached integration result
+- **WHEN** a sync checks archived branches for the first time
+- **THEN** it finds baseline candidates by path and preserves the branch counts and the newest equivalent
+  [@test] crates/branch-integration/src/process_budget_test.rs (`detecting_archived_branches`, `detecting_archived_branches_in_full`)
+  [@test] crates/sync-core/src/detection_rebase_test.rs (`matching_by_path_preserves_the_branch_counts_and_the_newest_equivalent`)
+
+#### Scenario: A branch commit has no usable path
+- **WHEN** an archive contains an empty commit
+- **THEN** the full check preserves its integration result
+  [@test] crates/branch-integration/src/process_budget_test.rs (`empty_commits_keep_the_full_check`)
+
 ### Requirement: Archived table: The table has four columns and shows the last segment
 
 The archived table MUST have the columns Branch Name, Status, Integrated and Actions. The name shows the last segment of
@@ -3419,6 +3436,7 @@ The rows MUST use only shadcn semantic tokens and no `dark:` variants.
 #### Scenario: The dark theme
 - **WHEN** the app shows in the dark theme
 - **THEN** the rows take their colours from the shadcn semantic tokens, with no `dark:` variants
+
 
 ## Testing / Local Run
 

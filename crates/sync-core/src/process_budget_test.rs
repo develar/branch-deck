@@ -1642,3 +1642,63 @@ fn an_extend_of_a_shown_review_by_a_fix_that_conflicts() {
   extend_review(&git, repo.path_str(), "origin", "test", "auth", fixes).unwrap();
   assert_processes(&git, &[("cat-file", 1), ("ls-remote", 1), ("replay", 2), ("rev-list", 2)]);
 }
+
+/// The events of a sync limited to archives named by metadata.
+async fn safe_push_sync_events(git: &GitCommandExecutor, repo: &TestRepo) -> Vec<SyncEvent> {
+  let progress = TestReporter::new();
+  let options = SyncOptions {
+    check_all_archives: false,
+    ..SyncOptions::default()
+  };
+  sync_branches(git, &path(repo), PREFIX, progress.clone(), options).await.unwrap();
+  progress.get_events()
+}
+
+/// A Safe Push builds active branches without scanning unrelated cold archives.
+#[tokio::test]
+async fn safe_push_sync_leaves_unrelated_archives_unchecked() {
+  let (repo, _) = alpha_and_beta_on_origin();
+  let archived = format!("{PREFIX}/archived/{}/unrelated", sync_utils::timestamp::utc_today());
+  repo.create_branch_at(&archived, &repo.head()).unwrap();
+  let git = counting();
+  let events = safe_push_sync_events(&git, &repo).await;
+  assert!(!events.iter().any(|event| matches!(event, SyncEvent::BranchIntegrationDetected { .. })));
+  assert_processes(&git, &with_added_processes(FIRST_SYNC, &[("log", 1)]));
+  let progress = TestReporter::new();
+  sync_branches(repo.git_executor(), &path(&repo), PREFIX, progress.clone(), SyncOptions::default())
+    .await
+    .unwrap();
+  assert!(
+    progress
+      .get_events()
+      .iter()
+      .any(|event| matches!(event, SyncEvent::BranchIntegrationDetected { info } if info.name == archived))
+  );
+}
+
+/// The limited check keeps required archives and their numeric name suffixes.
+#[tokio::test]
+async fn safe_push_sync_still_checks_archives_needed_for_landing() {
+  let (repo, _) = alpha_and_beta_on_origin();
+  let prefix = format!("{PREFIX}/archived/{}/", sync_utils::timestamp::utc_today());
+  let unrelated = format!("{prefix}unrelated");
+  let required = format!("{prefix}required");
+  let suffixed = format!("{prefix}required-10");
+  repo.create_branch_at(&unrelated, "HEAD^").unwrap();
+  repo.create_branch_at(&required, "HEAD^").unwrap();
+  repo.create_branch_at(&suffixed, &repo.head()).unwrap();
+  need_core(repo.git_executor(), &path(&repo), "alpha", &["required"], &RewriteOptions::default()).unwrap();
+  let git = counting();
+  let events = safe_push_sync_events(&git, &repo).await;
+  let detected: Vec<String> = events
+    .into_iter()
+    .filter_map(|event| match event {
+      SyncEvent::BranchIntegrationDetected { info } => Some(info.name),
+      _ => None,
+    })
+    .collect();
+  assert!(detected.contains(&required));
+  assert!(detected.contains(&suffixed));
+  assert!(!detected.contains(&unrelated));
+  assert_eq!(git.process_stats().unwrap().by_command()["rev-list"].count, 2);
+}

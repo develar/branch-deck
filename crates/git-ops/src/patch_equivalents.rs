@@ -17,6 +17,8 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 pub struct PatchEquivalents {
   /// By commit, the commits of the range with its patch id, newest first; never the commit itself
   pub equivalents: HashMap<String, Vec<String>>,
+  /// The first equivalent in the upstream walk, including when commit times are equal
+  pub newest_equivalent: Option<String>,
   /// The commits that the range itself has (merged), of those whose paths the walk was limited to
   pub in_range: HashSet<String>,
   /// The commits it could not look for: without a path (a merge, an empty commit) or with one the stdin of
@@ -68,6 +70,7 @@ pub fn patch_equivalents(git_executor: &GitCommandExecutor, repo_path: &str, com
   if candidates.is_empty() {
     return Ok(PatchEquivalents {
       equivalents: HashMap::new(),
+      newest_equivalent: None,
       in_range,
       unchecked,
     });
@@ -93,7 +96,7 @@ pub fn patch_equivalents(git_executor: &GitCommandExecutor, repo_path: &str, com
       by_patch.entry(patch.as_str()).or_default().push(candidate.clone());
     }
   }
-  let equivalents = matched
+  let equivalents: HashMap<String, Vec<String>> = matched
     .into_iter()
     .filter_map(|commit| {
       let equivalents = by_patch.get(patch_of.get(commit)?.as_str())?;
@@ -102,7 +105,14 @@ pub fn patch_equivalents(git_executor: &GitCommandExecutor, repo_path: &str, com
       (!equivalents.is_empty()).then(|| (commit.to_string(), equivalents))
     })
     .collect();
-  Ok(PatchEquivalents { equivalents, in_range, unchecked })
+  let equivalent_ids: HashSet<&str> = equivalents.values().flatten().map(String::as_str).collect();
+  let newest_equivalent = candidates.into_iter().map(|(id, _)| id).find(|id| equivalent_ids.contains(id.as_str()));
+  Ok(PatchEquivalents {
+    equivalents,
+    newest_equivalent,
+    in_range,
+    unchecked,
+  })
 }
 
 /// A line of the stdin of `log --stdin`: git reads it up to the line end and drops a carriage return before it

@@ -4397,6 +4397,12 @@ A sync reuses a virtual commit when the original's mapping note points to it; ot
 Code: `crates/git-ops/src/copy_commit.rs`, `crates/sync-core/src/branch_processor.rs`,
 `crates/git-ops/src/reword_commits.rs`, `crates/history-rewrite/src/reword.rs`.
 
+The Safe Push preflight selects `SyncOptions::check_all_archives = false` through `bd_core::sync_command::sync_for_safe_push`.
+It checks only archives named by idle stack, parked, or landing metadata, including their numeric suffixes (`history_rewrite::stack::name_suffix`).
+The archive listing retains its shared tip metadata for unapplied branches.
+Housekeeping and companion needs keep their checks.
+Explicit `brd sync` and the app use the default full archive check.
+
 #### Patch equivalents
 
 `git_ops::patch_equivalents` answers what `--cherry-mark` of a symmetric difference answers for a few commits against a
@@ -4417,6 +4423,10 @@ baseline among it; in a monorepo six weeks of it are 180 000 commits, whose patc
    (`landed_pairing::patch_ids`, git's default context; `patch-id` hashes the blobs of a binary file since git 2.40),
    none without one. Many to one, as `--cherry-mark`; a commit is no equivalent of itself, and one the range has itself
    is reported as in it (merged).
+
+The result keeps the first equivalent in upstream walk order, including when commit times are equal.
+The first archive check reads the branch side, then looks for its equivalents in `<baseline> ^<tip>` with the same exclusions.
+It uses the full cherry-mark scan for commits without usable paths.
 
 No author filter: a squash merge or a cherry-pick by someone else is found. The remote status of a branch looks for
 the copies of its remote commits in `<local> ^<remote>` this way (docs/design/remote-status.md, Decision 5), and the

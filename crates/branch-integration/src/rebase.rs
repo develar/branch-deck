@@ -4,16 +4,16 @@ use anyhow::Result;
 use domain_types::branch_integration::{BranchIntegrationStatus, IntegrationConfidence};
 use domain_types::upstream_commit::UpstreamCommit;
 use git_executor::git_command_executor::GitCommandExecutor;
+use git_ops::landed_pairing::walk_commits;
 use git_ops::patch_equivalents::patch_equivalents;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use tracing::info;
 
 /// The revision arguments of the symmetric difference of `baseline` and the branch tip, without the commits below the
 /// stack base of a stacked branch (its parent's) and, for a recheck, without the baseline commits up to `since`: the
-/// branch side stays the same, the baseline side shrinks to the commits since the last check. They start with
-/// `--end-of-options`: `since` comes from a note.
+/// branch side stays the same, the baseline side shrinks to the commits since the last check.
 fn symmetric_range(baseline: &str, tip: &str, stack_base: Option<&str>, since: Option<&str>) -> Vec<String> {
-  let mut range = vec!["--end-of-options".to_string(), format!("{baseline}...{tip}")];
+  let mut range = vec![format!("{baseline}...{tip}")];
   range.extend(stack_base.map(|base| format!("^{base}")));
   range.extend(since.map(|since| format!("^{since}")));
   range
@@ -38,15 +38,40 @@ pub struct CherryMarks {
   pub integration_commit: Option<UpstreamCommit>,
 }
 
-/// Marks both sides with one cherry-mark walk, which computes the patch ids of both sides anyway: the counts of the
-/// branch side and the newest equivalent on the baseline side. `%m` is `=` for an equivalent commit of either side, so
-/// the side of one comes from `%S`, the revision it was reached from (`log --source`, which `rev-list` rejects): the tip
-/// for the branch side. With `since`, the branch commits are compared only with the baseline commits after it. The
-/// format has no placeholder that `log.*`, `notes.*` or `.mailmap` change.
+/// Read the branch side, then find its equivalents among baseline commits that change the same paths.
+/// Only those candidates need patch ids. Empty commits and paths that cannot use `log --stdin` use the full scan.
 pub fn scan_cherry_marks(git: &GitCommandExecutor, repo: &str, baseline: &str, tip: &str, stack_base: Option<&str>, since: Option<&str>) -> Result<CherryMarks> {
   let range = symmetric_range(baseline, tip, stack_base, since);
+  let revs: Vec<&str> = range.iter().map(String::as_str).collect();
+  let branch = walk_commits(git, repo, &["--no-merges", "--right-only"], &revs)?;
+  let commits: Vec<&str> = branch.iter().map(|commit| commit.id.as_str()).collect();
+  let mut upstream = vec![baseline.to_string(), format!("^{tip}")];
+  upstream.extend(stack_base.map(|base| format!("^{base}")));
+  upstream.extend(since.map(|since| format!("^{since}")));
+  let upstream: Vec<&str> = upstream.iter().map(String::as_str).collect();
+  let found = patch_equivalents(git, repo, &commits, &upstream)?;
+  if !found.unchecked.is_empty() {
+    return scan_cherry_marks_in_full(git, repo, tip, &range);
+  }
+  let newest: BTreeSet<&str> = found.newest_equivalent.iter().map(String::as_str).collect();
+  let integration_commit = read_upstream_commits(git, repo, &newest)?.into_values().next();
+  let orphaned: Vec<String> = branch
+    .iter()
+    .filter(|commit| !found.equivalents.contains_key(&commit.id))
+    .map(|commit| commit.id.clone())
+    .collect();
+  let total = u32::try_from(branch.len()).unwrap_or(u32::MAX);
+  let integrated = total.saturating_sub(u32::try_from(orphaned.len()).unwrap_or(u32::MAX));
+  Ok(CherryMarks {
+    right: RightSideMarks { total, orphaned, integrated },
+    integration_commit,
+  })
+}
+
+/// The full cherry-mark scan for commits the path-limited lookup cannot check.
+fn scan_cherry_marks_in_full(git: &GitCommandExecutor, repo: &str, tip: &str, range: &[String]) -> Result<CherryMarks> {
   let format = format!("--format=%m%x00%S%x00{UPSTREAM_COMMIT_FORMAT}");
-  let mut args = vec!["log", "--no-merges", "--left-right", "--cherry-mark", "--source", &format];
+  let mut args = vec!["log", "--no-merges", "--left-right", "--cherry-mark", "--source", &format, "--end-of-options"];
   args.extend(range.iter().map(String::as_str));
   let lines = git.execute_command_lines(&args, repo)?;
 

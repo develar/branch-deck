@@ -53,6 +53,7 @@ fn a_copy_by_another_author_has_the_patch_and_one_of_other_paths_has_not() {
   let git = counting();
   let found_now = patch_equivalents(&git, repo.path_str(), &[&own], &["master", "^feature"]).unwrap();
   assert_eq!(found_now.equivalents, found(&[(&own, &[&newer_copy])]));
+  assert_eq!(found_now.newest_equivalent.as_deref(), Some(newer_copy.as_str()));
   assert!(found_now.in_range.is_empty());
   assert_processes(&git, &[("diff-tree", 2), ("log", 1), ("patch-id", 1)]);
 }
@@ -72,6 +73,7 @@ fn every_copy_is_listed_newest_first_and_the_commit_itself_is_in_the_range() {
   );
   let found_now = equivalents(&repo, &[&own], &["master", "^feature"]);
   assert_eq!(found_now.equivalents, found(&[(&own, &[&second, &first])]));
+  assert_eq!(found_now.newest_equivalent.as_deref(), Some(second.as_str()));
 
   // merged: the range has the commit itself, which is no equivalent of itself
   let merged = equivalents(&repo, &[&own], &[&own, &format!("^{base}")]);
