@@ -136,7 +136,9 @@ test.describe("Unapplied branches", () => {
     await expect(row.getByTestId("unapplied-branch-remote")).toHaveText("not pushed")
     await expect(findBranchRow(page, "docs")).toHaveCount(0)
     // the rows of the branch table: the row of the column heads is for screen readers only, a box of one pixel
-    const heads = unappliedCard(page).getByRole("rowgroup").filter({ has: page.getByRole("columnheader", { name: "Remote" }) })
+    const heads = unappliedCard(page)
+      .getByRole("rowgroup")
+      .filter({ has: page.getByRole("columnheader", { name: "Remote" }) })
     expect((await heads.boundingBox())?.height).toBeLessThanOrEqual(1)
 
     // the row expands to its commits
