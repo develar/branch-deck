@@ -1,9 +1,9 @@
 <body>
   <div class="isolate" id="root">
     <div class="flex h-dvh flex-col" data-testid="app-container">
-      <header class="ide-header @container relative flex shrink-0 flex-nowrap items-center gap-2 border-b-0 shadow-[inset_0_-1px_0_var(--divider)] select-none h-10 pl-2 pr-1.5" data-testid="configuration-header" data-title-bar="native">
-        <div class="flex h-full min-w-0 flex-1 items-center gap-2 overflow-x-clip has-data-[main-menu=expanded]:*:not-data-main-menu:invisible">
-          <div class="@container flex h-full min-w-0 flex-1 items-center gap-2">
+      <header class="ide-header @container relative flex shrink-0 flex-nowrap items-center gap-(--bd-title-gap) border-b-0 select-none ide:shadow-[inset_0_-1px_0_var(--divider)] h-10 pl-2 pr-(--bd-title-end-x)" data-testid="configuration-header" data-title-bar="native">
+        <div class="flex h-full min-w-0 flex-1 items-center gap-(--bd-title-start-gap) overflow-x-clip has-data-[main-menu=expanded]:*:not-data-main-menu:invisible">
+          <div class="@container flex h-full min-w-0 flex-1 items-center gap-(--bd-title-start-gap)">
             <div aria-describedby="[ID]" class="relative inline-flex items-center *:not-first:-ml-px *:not-first:rounded-l-none *:not-last:rounded-r-none *:focus-visible:z-10 min-w-0" data-base-ui-tooltip-trigger="" data-slot="tooltip-trigger" id="base-ui-[ID]">
               <button aria-expanded="false" aria-haspopup="listbox" aria-invalid="true" aria-label="Repository" class="flex items-center justify-between gap-1.5 rounded-2xl border px-3 py-2 text-sm whitespace-nowrap transition-[color,box-shadow] duration-200 outline-none bd-focus-inset focus-visible:bd-focus disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 aria-invalid:[--bd-focus-color:var(--destructive)] data-placeholder:text-muted-foreground data-[size=default]:h-8 data-[size=sm]:h-7 *:data-[slot=select-value]:line-clamp-1 *:data-[slot=select-value]:flex *:data-[slot=select-value]:items-center *:data-[slot=select-value]:gap-1.5 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 w-3xs min-w-0 border-input bg-background" data-size="sm" data-slot="tooltip-trigger" data-trigger-disabled="" id="base-ui-[ID]" role="combobox" tabindex="0" type="button">
                 <span class="flex flex-1 text-left" data-slot="select-value">
@@ -22,7 +22,7 @@
             </div>
           </div>
         </div>
-        <div class="flex shrink-0 items-center gap-1">
+        <div class="flex shrink-0 items-center gap-(--bd-title-end-gap)">
           <button aria-describedby="[ID]" aria-disabled="true" aria-label="Sync" class="group/button inline-flex shrink-0 items-center justify-center rounded-2xl border border-transparent bg-clip-padding text-sm whitespace-nowrap transition-all outline-none select-none focus-visible:bd-focus active:not-aria-[haspopup]:translate-y-px disabled:pointer-events-none disabled:opacity-50 aria-disabled:not-aria-busy:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 font-normal hover:bg-action-hover hover:text-foreground active:bg-action-pressed aria-expanded:bg-action-hover aria-expanded:text-foreground size-7" data-base-ui-tooltip-trigger="" data-disabled="" data-slot="tooltip-trigger" data-testid="sync-button" id="base-ui-[ID]" tabindex="0" type="button">
             <svg aria-hidden="true" class="platform-icon platform-icon-refresh shrink-0 text-icon-foreground" />
           </button>
@@ -35,8 +35,8 @@
         <div class="flex h-full w-full aria-[orientation=vertical]:flex-col" data-group="true" data-slot="resizable-panel-group" id="[ID]" style="height: 100%;  width: 100%;  overflow: hidden;  display: flex;  flex-flow: row;  touch-action: pan-y">
           <div data-panel="true" data-slot="resizable-panel" data-testid="main" id="main" style="min-height: 0px;  max-height: 100%;  height: auto;  min-width: 0px;  max-width: 100%;  width: auto;  border: 0px;  padding: 0px;  margin: 0px;  display: flex;  flex: 1.001 1 0px;  overflow: visible">
             <div style="max-height: 100%;  max-width: 100%;  flex-grow: 1;  overflow: auto;  touch-action: pan-y">
-              <main class="h-full overflow-y-auto bg-card" data-testid="branches-view">
-                <div class="w-full">
+              <main class="h-full overflow-y-auto bg-view" data-testid="branches-view">
+                <div class="w-full px-(--bd-canvas-x) pb-(--bd-canvas-bottom)">
                   <div class="flex flex-col gap-(--bd-card-gap)" data-testid="branch-creator-root">
                     <div class="alert group/alert relative grid w-full gap-0.5 rounded-2xl border px-4 py-(--bd-alert-y) text-left text-sm has-data-[slot=alert-action]:relative has-data-[slot=alert-action]:pr-18 has-[>svg]:grid-cols-[auto_1fr] has-[>svg]:gap-x-2.5 ide:rounded-none ide:border-x-0 ide:border-t-0 *:[svg]:row-span-2 *:[svg]:translate-y-0.5 *:[svg]:text-current *:[svg:not([class*='size-'])]:size-4 border-destructive/25 bg-destructive/10 text-destructive *:data-[slot=alert-description]:text-destructive/90" data-slot="alert" data-testid="error-alert" role="alert">
                       <svg aria-hidden="true" class="lucide lucide-circle-x" />
@@ -47,9 +47,9 @@
                   </div>
                 </div>
               </main>
-              <main class="h-full overflow-y-auto bg-card" style="display: none !important" />
-              <main class="h-full overflow-y-auto bg-card" style="display: none !important" />
-              <main class="h-full overflow-y-auto bg-card" style="display: none !important" />
+              <main class="h-full overflow-y-auto bg-view" style="display: none !important" />
+              <main class="h-full overflow-y-auto bg-view" style="display: none !important" />
+              <main class="h-full overflow-y-auto bg-view" style="display: none !important" />
             </div>
           </div>
         </div>
