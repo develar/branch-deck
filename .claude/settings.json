@@ -4,5 +4,29 @@
   },
   "worktree": {
     "bgIsolation": "none"
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "command": "a=\"$HOME/.local/bin/accio\"; [ -x \"$a\" ] || a=$(command -v accio) || exit 0; \"$a\" hook --route",
+            "type": "command"
+          }
+        ],
+        "matcher": "Bash"
+      }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "command": "a=\"$HOME/.local/bin/accio\"; [ -x \"$a\" ] || a=$(command -v accio) || exit 0; \"$a\" hook --cut-note || true",
+            "type": "command"
+          }
+        ],
+        "matcher": "Bash"
+      }
+    ]
   }
 }
