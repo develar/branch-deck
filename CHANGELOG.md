@@ -1,5 +1,33 @@
 # Changelog
 
+## [1.47.0](https://github.com/develar/branch-deck/compare/v1.46.0...v1.47.0) (2026-12-14)
+
+
+### Features
+
+* **ui:** apply Air html-kit.js with flat IDE layout and periodic sync script ([aa37c8a](https://github.com/develar/branch-deck/commit/aa37c8a5f06c443c86a330dfae995e13ab525e80))
+* **ui:** apply IntelliJ-style branch tree, instant menus, and refreshed E2E snapshots ([10570e5](https://github.com/develar/branch-deck/commit/10570e50dac1ae9e217a27359b05bae2a6d36fd0))
+* **ui:** show several toasts as one panel, the newest whole and the others folded to a line ([247c15e](https://github.com/develar/branch-deck/commit/247c15e951b4ca5f7139e1d722382e5a8f2742fd))
+* **ui:** show the landing overview as the Overview view, with the IntelliJ New UI icons ([b7b192c](https://github.com/develar/branch-deck/commit/b7b192ce8efbcc703fbbf12ef9ca7d64f363c0d5))
+
+
+### Bug Fixes
+
+* **e2e:** lease_test imports the fsmonitor daemon guard only on unix, where its tests are ([b4c920a](https://github.com/develar/branch-deck/commit/b4c920a866e8267d83362e5cf0391e5ce38f53a9))
+* **e2e:** refresh remaining amend and branch-row snapshots and narrow column-width probe ([c354c77](https://github.com/develar/branch-deck/commit/c354c77a32a787aab1d52d892ba8db01c856d0b1))
+* **e2e:** the process count of a get at a remote-tracking ref counts the clone of a new slot on macOS ([baaff25](https://github.com/develar/branch-deck/commit/baaff259a01442d3346229e58ef044d984771580))
+* **e2e:** the test guard of git's fsmonitor daemon builds on Windows, where it keeps no socket link ([0f51e85](https://github.com/develar/branch-deck/commit/0f51e85ef9a729dc4dc0bb367ebd8512edeeb611))
+* **ui:** align tooltip and hover-popover open delay to 500 ms ([1064d85](https://github.com/develar/branch-deck/commit/1064d854d20227ad542e85b3d589870c802cfd86))
+* **ui:** keep expanded toast stacks inside the viewport and scrollable ([94c781b](https://github.com/develar/branch-deck/commit/94c781b29db7a699ed1d728f2be32425eb315176))
+* **ui:** limit menu icons to landmark actions and match IntelliJ icon color and stroke ([588b97c](https://github.com/develar/branch-deck/commit/588b97c24ff95fcc1f66a42785a5213ace393f76))
+* **ui:** remove chevron hover box and tighten IDE tool window header ([41c4395](https://github.com/develar/branch-deck/commit/41c4395d6adc7098763db72fcd2be14ed5b090cd))
+* **ui:** truncate long SafePushButton labels inside the step track ([0320a98](https://github.com/develar/branch-deck/commit/0320a987f7aa616b895dc28fe124f807e3f45d26))
+
+
+### Performance Improvements
+
+* **lease:** on macOS a slot of a large repository keeps git's fsmonitor daemon, named by the pool's gits ([d1393f3](https://github.com/develar/branch-deck/commit/d1393f3280684eff01b09f9fa2850c35138e2748))
+
 ## [1.46.0](https://github.com/develar/branch-deck/compare/v1.45.0...v1.46.0) (2026-12-13)
 
 
