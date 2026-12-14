@@ -3,6 +3,7 @@ import type { ComponentProps, ReactNode, RefObject } from "react"
 import { cn } from "cn"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { HoverDescription } from "@/components/shared/HoverDescription"
+import { useShownLook } from "@/hooks/useTheme"
 import { observeSize } from "@/lib/observe-size"
 import type { StatusChipColor } from "@/lib/status-chip"
 import { statusChipTextColors } from "@/lib/status-chip"
@@ -22,11 +23,13 @@ export interface StatusChipProps {
   /** The accessible name, e.g. "Pull request #760: Approved" */
   label: string
   color: StatusChipColor
-  /** Renders the chip as an IntelliJ-style flat `.ide-chip` with a leading colored `.ide-chip-stripe` */
+  /** The icon before the text in the classic look; the IDE look shows the `stripe` in its place */
+  icon?: ReactNode
+  /** In the IDE look: an IntelliJ-style flat `.ide-chip` with a leading coloured `.ide-chip-stripe` in place of the icon */
   stripe?: StatusChipStripe
   /** `data-*` attributes of the trigger, read by E2E tests */
   data: Readonly<Record<`data-${string}`, string | boolean | undefined>>
-  /** The icon, the text and the dots */
+  /** The text and the dots */
   children: ReactNode
   /** The hover popover */
   details: ReactNode
@@ -41,11 +44,15 @@ export interface StatusChipProps {
 }
 
 /**
- * A text-sized status after the branch status (pull request, Patronus robot, landed commits): opens its details on hover
- * and the item on click, which leaves the details as they are (`HoverDescription`); a chip without an item opens them on
- * a click. A click does not toggle the row. With `stripe`, renders as a compact 3px `.ide-chip` with a leading tone stripe.
+ * A text-sized status after the branch status (pull request, Patronus robot, landed commits): a plain button that
+ * underlines on hover, opens its details on hover and the item on click, which leaves the details as they are
+ * (`HoverDescription`); a chip without an item opens them on a click. A click does not toggle the row. No chip has an
+ * outline: the icon and the hue tell the state; the focus ring follows the `rounded-2xl` of buttons and badges. In the
+ * IDE look a chip with a `stripe` is a compact flat `.ide-chip` with the stripe of its tone in place of the icon (a
+ * structural swap, docs/design/ui-theme.md "Looks").
  */
-export function StatusChip({ label, color, stripe, data, children, details, detailsTestId, onActivate, onOpenChange, className, controlKey }: StatusChipProps) {
+export function StatusChip({ label, color, icon, stripe, data, children, details, detailsTestId, onActivate, onOpenChange, className, controlKey }: StatusChipProps) {
+  const striped = useShownLook() === "ide" && stripe !== undefined
   const Root = onActivate === undefined ? Popover : HoverDescription
   const trigger = useRef<HTMLButtonElement>(null)
   const held = useHeldAnchor(trigger)
@@ -69,7 +76,7 @@ export function StatusChip({ label, color, stripe, data, children, details, deta
             {...data}
             aria-label={label}
             className={cn(
-              stripe !== undefined
+              striped
                 ? "ide-chip inline-flex h-[19px] shrink-0 cursor-pointer items-center gap-1.5 rounded-[3px] border-0 bg-foreground/[0.07] px-1.5 text-xs font-normal text-foreground tabular-nums outline-none hover:bg-action-hover focus-visible:bd-focus"
                 : cn(
                     "inline-flex h-5 shrink-0 items-center gap-1 rounded-2xl px-1 text-xs tabular-nums outline-none hover:underline focus-visible:bd-focus",
@@ -85,7 +92,7 @@ export function StatusChip({ label, color, stripe, data, children, details, deta
           />
         }
       >
-        {stripe !== undefined && <span aria-hidden className={cn("ide-chip-stripe h-2.5 w-[3px] shrink-0 rounded-[1px]", stripeColors[stripe])} />}
+        {striped ? <span aria-hidden className={cn("ide-chip-stripe h-2.5 w-[3px] shrink-0 rounded-[1px]", stripeColors[stripe])} /> : icon}
         {children}
       </PopoverTrigger>
       <PopoverContent

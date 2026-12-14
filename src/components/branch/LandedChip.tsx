@@ -48,6 +48,7 @@ export function LandedChip({ branchName }: { branchName: string }) {
     <StatusChip
       label={text === "Landed" ? `Landed in ${upstream}` : `${count} landed in ${upstream}${stays}`}
       color="info"
+      icon={<PackageCheckIcon className="size-3.5" />}
       stripe="info"
       data={{ "data-testid": "landed-chip", "data-incoming": incoming || undefined }}
       details={
@@ -96,6 +97,7 @@ export function LandedWithChip({ landed }: { landed: LandedBy }) {
     <StatusChip
       label={label}
       color="info"
+      icon={<PackageCheckIcon className="size-3.5" />}
       stripe="info"
       data={{ "data-testid": "landed-with", "data-landed-by": landed.branch }}
       onActivate={() => openRobot(robot)}

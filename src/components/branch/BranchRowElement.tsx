@@ -1,5 +1,6 @@
 import type { DragEvent, MouseEvent, ReactNode } from "react"
 import { cn } from "cn"
+import { useShownLook } from "@/hooks/useTheme"
 import type { RowDivider } from "@/lib/stack-lanes"
 import { dividerAttributes } from "@/lib/stack-lanes"
 
@@ -76,7 +77,10 @@ export function BranchRowElement({
   onToggle,
   children,
 }: BranchRowElementProps) {
-  const highlighted = selected === true || active
+  // the active row of the tree is a selected row of IntelliJ in the IDE look only: `aria-selected` paints it (the rows of
+  // `html-kit.js`), and the classic look shows the focus
+  const tree = useShownLook() === "ide"
+  const highlighted = selected === true || (active && tree)
   return (
     <tr
       data-testid={testId}

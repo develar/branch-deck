@@ -188,7 +188,14 @@ export function InlineForm({
       onKeyDown={handleKeyDown}
     >
       {processing ? (
-        <div key="progress" className={cn("border-b border-border bg-muted/50 bd-padding-content py-3", className)} data-testid={dataTestId ? `${dataTestId}-progress` : undefined}>
+        <div
+          key="progress"
+          className={cn(
+            "border-b border-border bg-muted/50 bd-padding-content py-3 not-ide:animate-in not-ide:duration-200 not-ide:fade-in-0 not-ide:slide-in-from-top-1",
+            className,
+          )}
+          data-testid={dataTestId ? `${dataTestId}-progress` : undefined}
+        >
           {heading}
           <div className="flex items-center gap-3">
             <Spinner className="size-4 shrink-0 text-primary" />

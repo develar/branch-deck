@@ -1,4 +1,5 @@
 import { useEffect } from "react"
+import { cn } from "cn"
 import { GitCommitHorizontalIcon } from "lucide-react"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { KeptBranchCommits } from "@/components/branch/KeptBranchCommits"
@@ -7,6 +8,7 @@ import { InlineCode } from "@/components/shared/InlineCode"
 import type { UpstreamCommit } from "@/lib/bindings"
 import { formatShortHash } from "@/lib/hash"
 import { describeIntegrationCommit } from "@/lib/integration-commit"
+import { EXPAND_MOTION } from "@/lib/popup-motion"
 import { openKeptReviewWindow } from "@/lib/review-window"
 import type { ArchivedBranch } from "@/stores/archived-branches"
 import { loadCommitsForBranch } from "@/stores/archived-branches"
@@ -21,7 +23,7 @@ export function ArchivedBranchExpanded({ branch }: { branch: ArchivedBranch }) {
 
   return (
     // neutral rule under the folder icon; the subjects start at the branch name x
-    <div className="ml-8 flex flex-col gap-2 border-l border-border pr-6">
+    <div className={cn("ml-8 flex flex-col gap-2 border-l border-border pr-6", EXPAND_MOTION)}>
       {branch.integrationCommit !== undefined && <IntegrationCommitLine commit={branch.integrationCommit} />}
       <KeptBranchCommits
         isLoading={branch.isLoadingCommits}

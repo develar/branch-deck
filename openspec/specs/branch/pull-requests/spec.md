@@ -810,14 +810,22 @@ name as the same object.
 ### Requirement: Chip: The Status cell shows the chip after the status text
 
 The Status cell of a branch row MUST show the chip in its second column, after the status text
-([Branch Row](../branch-row/spec.md)): the pull request icon and `#760`. A branch without a pull request MUST show
-nothing.
+([Branch Row](../branch-row/spec.md)): the pull request icon and `#760`. In the IDE look the chip is the flat chip of
+IntelliJ with a stripe in the tone of the pull request in place of the icon (`destructive` for failing checks, the
+primary for an open one waiting for its review), a structural swap of the look. A branch without a pull request MUST
+show nothing.
 
 #### Scenario: A branch with a pull request and one without
 - **WHEN** the branch table shows a branch with a pull request and one without
 - **THEN** the Status cell of the first shows the pull request icon and `#760` after the status text
 - **AND** the second shows nothing
   [@test] tests/e2e/pull-requests/pull-requests.spec.ts (`should show each pull request state in the status cell`)
+
+#### Scenario: The chip in each look
+- **WHEN** a branch has a pull request whose checks fail, in the classic look, then in the IDE look
+- **THEN** its chip shows the pull request icon before the number in the classic look
+- **AND** a stripe in the destructive tone and no icon in the IDE look, the stripe of an approved one in the success tone
+  [@test] tests/e2e/pull-requests/pull-requests.spec.ts (`should show the icon of the pull request before its number in the classic look and the stripe of its tone in the IDE look`)
 
 ### Requirement: Chip: The hue follows the review decision or the state
 
@@ -2184,7 +2192,9 @@ MUST have no line.
 
 - The chip is text-sized (`text-xs`, `size-3.5` icon in the hue, the number `text-muted-foreground` in tabular
   figures), a plain button that underlines on hover, with the `rounded-2xl` focus outline of buttons and badges. No chip has an outline: a draft shows by its icon and its muted
-  hue. The dots are `size-1.5 rounded-full shrink-0`, as the status dot of the row.
+  hue. The dots are `size-1.5 rounded-full shrink-0`, as the status dot of the row. In the IDE look the chip is the
+  flat `.ide-chip` of IntelliJ (19px, a 3px radius, the tint of the foreground) with a 3px stripe of its tone in place of
+  the icon (`StatusChip` `stripe`), as the Landed chips.
 - The notice of a changed branch is `text-xs text-warning` after the warning triangle; the line of a rebuilt one is
   `text-xs text-muted-foreground`, without an icon (`ReviewCommitNotice`, shared with the Patronus details).
 - `info` is the merged colour; push states never use it ([Outgoing Commits](../../repository/outgoing/spec.md)).

@@ -1,4 +1,5 @@
-// local customisation: inherits the menu of the look and instant open/close (no animation) from `dropdown-menu.tsx`
+// local customisation: inherits the menu of the look from `dropdown-menu.tsx`; the check of an item before its text in a
+// slot of its padding in the classic look, as the menubar of shadcn, in a slot of its row in the IDE look
 "use client"
 
 import * as React from "react"
@@ -21,6 +22,7 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import { useShownLook } from "@/hooks/useTheme"
 
 function Menubar({ className, ...props }: MenubarPrimitive.Props) {
   return <MenubarPrimitive data-slot="menubar" className={cn("flex h-8 items-center rounded-2xl border p-[3px]", className)} {...props} />
@@ -48,8 +50,18 @@ function MenubarTrigger({ className, ...props }: React.ComponentProps<typeof Dro
   )
 }
 
-function MenubarContent({ className, align = "start", alignOffset = -4, sideOffset = 6, ...props }: React.ComponentProps<typeof DropdownMenuContent>) {
-  return <DropdownMenuContent data-slot="menubar-content" align={align} alignOffset={alignOffset} sideOffset={sideOffset} className={cn("min-w-40", className)} {...props} />
+function MenubarContent({ className, align = "start", alignOffset = -4, sideOffset, ...props }: React.ComponentProps<typeof DropdownMenuContent>) {
+  const ide = useShownLook() === "ide"
+  return (
+    <DropdownMenuContent
+      data-slot="menubar-content"
+      align={align}
+      alignOffset={alignOffset}
+      sideOffset={sideOffset ?? (ide ? 6 : 8)}
+      className={cn("min-w-(--bd-context-menu-min-w)", className)}
+      {...props}
+    />
+  )
 }
 
 function MenubarItem({ className, inset, variant = "default", ...props }: React.ComponentProps<typeof DropdownMenuItem>) {
@@ -70,13 +82,13 @@ function MenubarCheckboxItem({
       data-slot="menubar-checkbox-item"
       data-inset={inset}
       className={cn(
-        "group/menubar-checkbox-item relative flex min-h-(--bd-menu-item-h) cursor-default items-center gap-2 rounded-xl px-2 py-(--bd-menu-item-y) text-sm outline-hidden select-none focus:bg-menu-focus focus:text-menu-focus-foreground data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg.lucide]:stroke-[1.5] [&_svg:not([class*='size-'])]:size-4",
+        "group/menubar-checkbox-item relative flex min-h-(--bd-menu-item-h) cursor-default items-center gap-2 rounded-xl px-2 py-(--bd-menu-item-y) text-sm outline-hidden select-none not-ide:pr-1.5 not-ide:pl-7 focus:bg-menu-focus focus:text-menu-focus-foreground not-ide:focus:**:text-accent-foreground data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg.lucide]:[stroke-width:var(--bd-icon-stroke)] [&_svg:not([class*='size-'])]:size-4",
         className,
       )}
       checked={checked}
       {...props}
     >
-      <span className="pointer-events-none flex size-4 shrink-0 items-center justify-center text-icon-foreground group-focus/menubar-checkbox-item:text-menu-focus-foreground/80">
+      <span className="pointer-events-none flex size-4 shrink-0 items-center justify-center text-icon-foreground not-ide:absolute not-ide:left-1.5 group-focus/menubar-checkbox-item:text-menu-focus-icon">
         <MenuPrimitive.CheckboxItemIndicator>
           <CheckIcon />
         </MenuPrimitive.CheckboxItemIndicator>
@@ -103,12 +115,12 @@ function MenubarRadioItem({
       data-slot="menubar-radio-item"
       data-inset={inset}
       className={cn(
-        "group/menubar-radio-item relative flex min-h-(--bd-menu-item-h) cursor-default items-center gap-2 rounded-xl px-2 py-(--bd-menu-item-y) text-sm outline-hidden select-none focus:bg-menu-focus focus:text-menu-focus-foreground data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg.lucide]:stroke-[1.5] [&_svg:not([class*='size-'])]:size-4",
+        "group/menubar-radio-item relative flex min-h-(--bd-menu-item-h) cursor-default items-center gap-2 rounded-xl px-2 py-(--bd-menu-item-y) text-sm outline-hidden select-none not-ide:pr-1.5 not-ide:pl-7 focus:bg-menu-focus focus:text-menu-focus-foreground not-ide:focus:**:text-accent-foreground data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg.lucide]:[stroke-width:var(--bd-icon-stroke)] [&_svg:not([class*='size-'])]:size-4",
         className,
       )}
       {...props}
     >
-      <span className="pointer-events-none flex size-4 shrink-0 items-center justify-center text-icon-foreground group-focus/menubar-radio-item:text-menu-focus-foreground/80">
+      <span className="pointer-events-none flex size-4 shrink-0 items-center justify-center text-icon-foreground not-ide:absolute not-ide:left-1.5 group-focus/menubar-radio-item:text-menu-focus-icon">
         <MenuPrimitive.RadioItemIndicator>
           <CheckIcon />
         </MenuPrimitive.RadioItemIndicator>
@@ -125,7 +137,7 @@ function MenubarLabel({
 }: React.ComponentProps<typeof DropdownMenuLabel> & {
   inset?: boolean
 }) {
-  return <DropdownMenuLabel data-slot="menubar-label" inset={inset} className={className} {...props} />
+  return <DropdownMenuLabel data-slot="menubar-label" inset={inset} className={cn("not-ide:text-sm not-ide:font-normal", className)} {...props} />
 }
 
 function MenubarSeparator({ className, ...props }: React.ComponentProps<typeof DropdownMenuSeparator>) {
@@ -133,7 +145,7 @@ function MenubarSeparator({ className, ...props }: React.ComponentProps<typeof D
 }
 
 function MenubarShortcut({ className, ...props }: React.ComponentProps<typeof DropdownMenuShortcut>) {
-  return <DropdownMenuShortcut data-slot="menubar-shortcut" className={cn("group-focus/menubar-item:text-menu-focus-foreground/75", className)} {...props} />
+  return <DropdownMenuShortcut data-slot="menubar-shortcut" className={cn("group-focus/menubar-item:text-menu-focus-shortcut", className)} {...props} />
 }
 
 function MenubarSub({ ...props }: React.ComponentProps<typeof DropdownMenuSub>) {
@@ -151,7 +163,7 @@ function MenubarSubTrigger({
 }
 
 function MenubarSubContent({ className, ...props }: React.ComponentProps<typeof DropdownMenuSubContent>) {
-  return <DropdownMenuSubContent data-slot="menubar-sub-content" className={className} {...props} />
+  return <DropdownMenuSubContent data-slot="menubar-sub-content" className={cn("not-ide:min-w-32", className)} {...props} />
 }
 
 export {

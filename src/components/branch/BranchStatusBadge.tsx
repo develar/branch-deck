@@ -1,6 +1,7 @@
 import { cn } from "cn"
 import { Badge } from "@/components/ui/badge"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { useRowTooltipDelay } from "@/hooks/useTheme"
 import type { StatusTexts } from "@/lib/remote-status"
 import { statusDotClassName, subtleBadgeVariant } from "@/lib/ui-types"
 
@@ -12,6 +13,7 @@ import { statusDotClassName, subtleBadgeVariant } from "@/lib/ui-types"
  */
 export function BranchStatusBadge({ status }: { status: StatusTexts }) {
   const exceptional = status.badge === true
+  const delay = useRowTooltipDelay()
   if (status.quiet === true) {
     return null
   }
@@ -20,6 +22,7 @@ export function BranchStatusBadge({ status }: { status: StatusTexts }) {
     <div className="min-w-0">
       <Tooltip lazy>
         <TooltipTrigger
+          delay={delay}
           // the texts are lower case already ("blocked by IJPL-123" keeps its issue key); E2E reads the `branch-status` test id
           render={
             exceptional ? (

@@ -6,6 +6,7 @@ import { Kbd, KbdGroup } from "@/components/ui/kbd"
 import { Spinner } from "@/components/ui/spinner"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { MenuOpeningContext } from "@/hooks/useMenuOpenings"
+import { useShownLook } from "@/hooks/useTheme"
 import { FROM_MENU, frozenMenuGroups, hasMenuItems, kbdLabel, menuItemKey, menuSections } from "@/lib/menu"
 import type { MenuItem, MenuItemGroups } from "@/lib/menu"
 
@@ -45,14 +46,16 @@ export function MenuItems({ groups, components }: { groups: MenuItemGroups; comp
     setOpened({ opening, groups })
   }
   const nonEmpty = frozenMenuGroups(opened.groups, groups).filter(group => group.length > 0)
-  // reserve the leading 16px icon rail when any item in this menu has a shown icon or checkmark so labels align vertically
-  const reserveIcon = nonEmpty.some(group => group.some(hasLeadingIndicator))
+  // every item shows its icon in the classic look; the IDE look shows only the icons of the landmark actions, as an
+  // IntelliJ popup, and reserves their 16px rail when any item of the menu has one, so the labels line up
+  const landmarks = useShownLook() === "ide"
+  const reserveIcon = landmarks && nonEmpty.some(group => group.some(item => hasLeadingIndicator(item, landmarks)))
   return nonEmpty.map((group, groupIndex) => (
     <Fragment key={groupKey(group)}>
       {groupIndex > 0 && <Separator />}
       <Group>
         {group.map(item => (
-          <MenuEntry key={itemKey(item)} item={item} components={components} reserveIcon={reserveIcon} />
+          <MenuEntry key={itemKey(item)} item={item} components={components} landmarks={landmarks} reserveIcon={reserveIcon} />
         ))}
       </Group>
     </Fragment>
@@ -70,17 +73,20 @@ function itemKey(item: MenuItem): string {
   return menuItemKey(item)
 }
 
-/** Whether `item` shows its icon inside a menu: submenus never show leading icons, and secondary actions opt out via `menuIcon: false` */
-function showsMenuIcon(item: MenuItem): boolean {
-  return item.icon !== undefined && item.children === undefined && item.menuIcon !== false
+/**
+ * Whether `item` shows its icon inside a menu: every icon in the classic look; with `landmarks` (the IDE look) a submenu
+ * shows none and a secondary action opts out with `menuIcon: false`
+ */
+function showsMenuIcon(item: MenuItem, landmarks: boolean): boolean {
+  return item.icon !== undefined && (!landmarks || (item.children === undefined && item.menuIcon !== false))
 }
 
 /** Whether `item` occupies the leading 16px icon rail in a menu */
-function hasLeadingIndicator(item: MenuItem): boolean {
-  return showsMenuIcon(item) || item.running === true || item.checked !== undefined
+function hasLeadingIndicator(item: MenuItem, landmarks: boolean): boolean {
+  return showsMenuIcon(item, landmarks) || item.running === true || item.checked !== undefined
 }
 
-function MenuEntry({ item, components, reserveIcon }: { item: MenuItem; components: MenuComponents; reserveIcon: boolean }) {
+function MenuEntry({ item, components, landmarks, reserveIcon }: { item: MenuItem; components: MenuComponents; landmarks: boolean; reserveIcon: boolean }) {
   const { Group, Label, Separator, Item, Shortcut, Sub, SubTrigger, SubContent, CheckboxItem } = components
   if (item.checked !== undefined && CheckboxItem !== undefined) {
     return (
@@ -93,14 +99,14 @@ function MenuEntry({ item, components, reserveIcon }: { item: MenuItem; componen
   const leadingIcon =
     item.running === true ? (
       <Spinner />
-    ) : showsMenuIcon(item) && item.icon !== undefined ? (
+    ) : showsMenuIcon(item, landmarks) && item.icon !== undefined ? (
       <item.icon />
     ) : reserveIcon ? (
       <span aria-hidden="true" className="size-4 shrink-0" />
     ) : null
   // a disabled submenu opens nothing: an item that says why on hover, as any disabled item
   if (item.children !== undefined && item.disabled !== true) {
-    const subReserveIcon = item.children.some(hasLeadingIndicator)
+    const subReserveIcon = landmarks && item.children.some(child => hasLeadingIndicator(child, landmarks))
     return (
       <Sub>
         <SubTrigger disabled={item.disabled}>
@@ -114,7 +120,7 @@ function MenuEntry({ item, components, reserveIcon }: { item: MenuItem; componen
               <Group>
                 {section.title !== undefined && <Label>{section.title}</Label>}
                 {section.items.map(child => (
-                  <MenuEntry key={itemKey(child)} item={child} components={components} reserveIcon={subReserveIcon} />
+                  <MenuEntry key={itemKey(child)} item={child} components={components} landmarks={landmarks} reserveIcon={subReserveIcon} />
                 ))}
               </Group>
             </Fragment>
@@ -129,7 +135,7 @@ function MenuEntry({ item, components, reserveIcon }: { item: MenuItem; componen
     <>
       {leadingIcon}
       <span className="truncate">{item.label}</span>
-      {item.children !== undefined && <ChevronRightIcon className="ml-auto size-3.5 text-muted-foreground" />}
+      {item.children !== undefined && <ChevronRightIcon className="ml-auto size-(--bd-menu-chevron) text-menu-chevron" />}
       {item.kbds && item.kbds.length > 0 && (
         <Shortcut>
           <KbdGroup>

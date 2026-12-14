@@ -1,7 +1,7 @@
 // local customisation: `role="tooltip"` on the popup; its surface is tokens of the look (`--bd-tooltip-*`, src/index.css,
-// "Looks"): the inverted chip with an arrow in the classic look, the IntelliJ tooltip (a popup, no arrow: `ide:hidden`)
-// in the IDE look; instant open/close (no animation), 500 ms default open delay matching IntelliJ Platform `ide.tooltip.initialReshowDelay`, and `timeout = 0` so
-// moving between tooltips never skips the delay; `disableHoverablePopup` by default: a text tooltip closes when the pointer
+// "Looks"): the inverted chip with an arrow that zooms in at once in the classic look, the IntelliJ tooltip in the IDE
+// look (a popup, no arrow: `ide:hidden`, no animation, the 500 ms open delay of IntelliJ Platform
+// `ide.tooltip.initialReshowDelay` and `timeout = 0`, so moving between tooltips never skips the delay); `disableHoverablePopup` by default: a text tooltip closes when the pointer
 // leaves its trigger and never blocks what is under it (a tooltip over the submit of the form above it stayed open while
 // hovered and swallowed the click); `lazy`
 // on `Tooltip`: the root mounts at the first hover or focus of its trigger, a plain element until then (`useLazyRoot`), for
@@ -21,13 +21,16 @@ import { cn } from "cn"
 import { useCloseWhenViewHides } from "@/hooks/useCloseWhenViewHides"
 import { ControlKeyContext, useControlKey, useControlRef } from "@/hooks/useControlKey"
 import { childNodes, LazyRootContext, PlainTrigger, useLazyRoot } from "@/hooks/useLazyRoot"
+import { useShownLook } from "@/hooks/useTheme"
 import { hoverAgain, hoverOpensOnMove } from "@/lib/pointer-moves"
+import { POPUP_MOTION } from "@/lib/popup-motion"
 
-/** IntelliJ Platform `ide.tooltip.initialReshowDelay` (500 ms), used by `HelpTooltip` and Jewel tooltips */
-const TOOLTIP_OPEN_DELAY_MS = 500
+/** IntelliJ Platform `ide.tooltip.initialReshowDelay` (500 ms), used by `HelpTooltip` and Jewel tooltips: the IDE look's */
+const IDE_TOOLTIP_OPEN_DELAY_MS = 500
 
-function TooltipProvider({ delay = TOOLTIP_OPEN_DELAY_MS, timeout = 0, ...props }: TooltipPrimitive.Provider.Props) {
-  return <TooltipPrimitive.Provider data-slot="tooltip-provider" delay={delay} timeout={timeout} {...props} />
+function TooltipProvider({ delay, timeout, ...props }: TooltipPrimitive.Provider.Props) {
+  const ide = useShownLook() === "ide"
+  return <TooltipPrimitive.Provider data-slot="tooltip-provider" delay={delay ?? (ide ? IDE_TOOLTIP_OPEN_DELAY_MS : 0)} timeout={timeout ?? (ide ? 0 : undefined)} {...props} />
 }
 
 /**
@@ -224,7 +227,8 @@ function TooltipContent({ className, side = "top", sideOffset = 4, align = "cent
           // Base UI sets no role on the popup
           role="tooltip"
           className={cn(
-            "z-50 inline-flex w-fit max-w-xs items-center gap-1.5 rounded-(--bd-tooltip-radius) border-(length:--bd-tooltip-border-width) border-tooltip-border bg-tooltip px-3 py-(--bd-tooltip-y) text-left text-(length:--bd-tooltip-text) leading-(--bd-tooltip-leading) text-tooltip-foreground shadow-tooltip has-data-[slot=kbd]:pr-(--bd-tooltip-y) **:data-[slot=kbd]:relative **:data-[slot=kbd]:isolate **:data-[slot=kbd]:z-50",
+            "z-50 inline-flex w-fit max-w-xs items-center gap-1.5 rounded-(--bd-tooltip-radius) border-(length:--bd-tooltip-border-width) border-tooltip-border bg-tooltip px-3 py-(--bd-tooltip-y) text-left text-(length:--bd-tooltip-text) leading-(--bd-tooltip-leading) text-tooltip-foreground shadow-tooltip has-data-[slot=kbd]:pr-(--bd-tooltip-y) **:data-[slot=kbd]:relative **:data-[slot=kbd]:isolate **:data-[slot=kbd]:z-50 not-ide:data-[state=delayed-open]:animate-in not-ide:data-[state=delayed-open]:fade-in-0 not-ide:data-[state=delayed-open]:zoom-in-95",
+            POPUP_MOTION,
             className,
           )}
           {...props}

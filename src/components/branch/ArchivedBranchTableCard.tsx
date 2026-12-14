@@ -108,7 +108,7 @@ const ArchivedBranchRow = memo(function ArchivedBranchRow({ name, expanded, onTo
         processing={processing}
         group
         // "Loading commits…" below the row is the progress of its expansion
-        className="data-[state=open]:bg-muted/40"
+        className="data-[state=open]:bg-open-row"
         onToggle={toggle}
       >
         <BranchNameCell

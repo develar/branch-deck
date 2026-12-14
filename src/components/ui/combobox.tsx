@@ -1,5 +1,6 @@
 // local customisation: the focus is the `bd-focus` token of src/index.css, an outline (no ring, no `border-ring`),
 // inside the field (`bd-focus-inset`), destructive when invalid
+// local customisation: the popup zooms in the classic look and opens at once in the IDE look (`POPUP_MOTION`)
 "use client"
 
 import * as React from "react"
@@ -8,6 +9,7 @@ import { cn } from "cn"
 import { ChevronDownIcon, XIcon, CheckIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@/components/ui/input-group"
+import { POPUP_MOTION } from "@/lib/popup-motion"
 
 const Combobox = ComboboxPrimitive.Root
 
@@ -81,6 +83,7 @@ function ComboboxContent({
           data-chips={!!anchor}
           className={cn(
             "group/combobox-content relative max-h-(--available-height) w-(--anchor-width) max-w-(--available-width) min-w-[calc(var(--anchor-width)+--spacing(7))] overflow-hidden rounded-2xl bg-popover text-popover-foreground shadow-lg ring-1 ring-foreground/5 data-[chips=true]:min-w-(--anchor-width) *:data-[slot=input-group]:m-1 *:data-[slot=input-group]:mb-0 *:data-[slot=input-group]:h-8 *:data-[slot=input-group]:border-input/30 *:data-[slot=input-group]:bg-input/50 *:data-[slot=input-group]:shadow-none dark:ring-foreground/10",
+            POPUP_MOTION,
             className,
           )}
           {...props}

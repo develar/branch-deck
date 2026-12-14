@@ -12,6 +12,7 @@ import { useBaselineOnRemote } from "@/hooks/useBaselineOnRemote"
 import { getBranchUnstackItem } from "@/hooks/useBranchContextActions"
 import { useCommitMoveList } from "@/hooks/useCommitMoveList"
 import { getCommitHash } from "@/lib/commit"
+import { EXPAND_MOTION } from "@/lib/popup-motion"
 import { robotRailMarks } from "@/lib/robot-coverage"
 import { blockingBranchOf, describeParentState, passedParentOf, stackProblemOf } from "@/lib/stack"
 import type { LaneSegments, StackLanes } from "@/lib/stack-lanes"
@@ -99,7 +100,7 @@ function CommitRail({ name, familyIndent, familyBelow, lanes, landing, children 
       <LanesBelow name={name} lanes={lanes} commitsBelow={false} landing={landing} />
       {(familyIndent === 1 || familyBelow) && <FamilyGuide />}
       <div
-        className={cn("bd-lane-rail py-(--bd-cell-y)", failing && "bd-robot-failing", laneContentInsetClass(familyIndent))}
+        className={cn("bd-lane-rail py-(--bd-cell-y)", EXPAND_MOTION, failing && "bd-robot-failing", laneContentInsetClass(familyIndent))}
         style={{ "--bd-rail-lane": lanes.lane } as CSSProperties}
         data-lane-end={lanes.down ? undefined : ""}
         data-robot-failing={failing || undefined}

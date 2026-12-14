@@ -1,11 +1,12 @@
 import type { ReactNode } from "react"
 import { cn } from "cn"
-import { ChevronRightIcon } from "lucide-react"
+import { ChevronRightIcon, FolderClosedIcon, FolderOpenIcon } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { LinkedText } from "@/components/commit/LinkedText"
 import { BranchIcon } from "@/components/shared/PlatformIcons"
+import { useRowTooltipDelay, useShownLook } from "@/hooks/useTheme"
 import type { IssueLead } from "@/lib/bindings"
 import { getBranchSummary, getSimpleBranchName } from "@/lib/branch"
 import { formatCommitCount } from "@/lib/commit"
@@ -58,11 +59,38 @@ export function BranchNameCell({
 }: BranchNameCellProps) {
   const note = parkedNote === "" ? null : parkedNote
   const shownSummary = note === null ? getBranchSummary(summary, descriptionTitle, issueKey ?? nameIssueKey, descriptionLead) : null
+  // the folder that opens the commits in the classic look; the merged branch icon and chevron of an IntelliJ tree row in
+  // the IDE look, which a row without commits keeps as its icon (a structural swap, docs/design/ui-theme.md "Looks")
+  const tree = useShownLook() === "ide"
+  const FolderIcon = expanded ? FolderOpenIcon : FolderClosedIcon
   const content = (
     <div className="flex min-h-(--bd-row-control-h) min-w-0 items-center gap-(--bd-row-gap)">
       {lanes}
       <div className="flex min-w-0 flex-1 items-center gap-(--bd-row-gap) overflow-x-clip">
-        {canExpand ? (
+        {canExpand && !tree && (
+          <Tooltip lazy>
+            <TooltipTrigger
+              render={
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  className="shrink-0 text-muted-foreground aria-expanded:text-foreground"
+                  // every row has one: the label names the branch
+                  aria-label={`${expanded ? "Collapse" : "Expand"} ${name}`}
+                  aria-expanded={expanded}
+                  onClick={event => {
+                    event.stopPropagation()
+                    onToggleExpanded()
+                  }}
+                />
+              }
+            >
+              <FolderIcon />
+            </TooltipTrigger>
+            <TooltipContent description={false}>{expanded ? "Collapse" : "Expand"}</TooltipContent>
+          </Tooltip>
+        )}
+        {canExpand && tree && (
           <Tooltip lazy>
             <TooltipTrigger
               render={
@@ -92,7 +120,8 @@ export function BranchNameCell({
             </TooltipTrigger>
             <TooltipContent description={false}>{expanded ? "Collapse" : "Expand"}</TooltipContent>
           </Tooltip>
-        ) : (
+        )}
+        {!canExpand && tree && (
           <span className="flex size-5 shrink-0 items-center justify-center text-muted-foreground">
             <BranchIcon />
           </span>
@@ -100,7 +129,7 @@ export function BranchNameCell({
         {/* an issue key in the name is a link, but the name keeps the foreground colour */}
         <LinkedText
           text={simplified ? getSimpleBranchName(name) : name}
-          className="max-w-full shrink-0 truncate text-[13px] font-medium"
+          className="max-w-full shrink-0 truncate text-(length:--bd-row-name-text) leading-(--bd-row-name-leading) font-medium"
           linkClassName="text-foreground hover:underline"
         />
         {commitCount !== undefined && (
@@ -147,6 +176,7 @@ export function BranchIssueBadge({ issueKey }: { issueKey: string }) {
  * one opens none
  */
 function ParkedNoteSummary({ note, className }: { note: string; className: string }) {
+  const delay = useRowTooltipDelay()
   return (
     <Tooltip
       lazy
@@ -157,7 +187,7 @@ function ParkedNoteSummary({ note, className }: { note: string; className: strin
         }
       }}
     >
-      <TooltipTrigger render={<span className={cn("truncate text-xs text-muted-foreground", className)} data-testid="branch-summary" />}>
+      <TooltipTrigger delay={delay} render={<span className={cn("truncate text-xs text-muted-foreground", className)} data-testid="branch-summary" />}>
         <LinkedText text={note} />
       </TooltipTrigger>
       <TooltipContent className="max-w-sm break-words">{note}</TooltipContent>

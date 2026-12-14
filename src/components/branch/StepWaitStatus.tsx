@@ -1,6 +1,7 @@
 import { cn } from "cn"
 import { Kbd } from "@/components/ui/kbd"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { useRowTooltipDelay } from "@/hooks/useTheme"
 import { formatKbds, FROM_MENU } from "@/lib/menu"
 import type { NextStepTone, StepWait } from "@/presenters/next-step"
 
@@ -22,10 +23,12 @@ const toneClass: Readonly<Record<NextStepTone, string>> = {
  */
 export function StepWaitStatus({ wait, showKeys }: { wait: StepWait; showKeys: boolean }) {
   const Icon = wait.icon
+  const delay = useRowTooltipDelay()
   return (
     <div className="min-w-0">
       <Tooltip lazy>
         <TooltipTrigger
+          delay={delay}
           render={
             <button
               type="button"

@@ -14,6 +14,7 @@ import { RelativeTime } from "@/components/shared/RelativeTime"
 import { WindowTitleBar } from "@/components/shared/WindowTitleBar"
 import { useAppCommand } from "@/hooks/useAppCommand"
 import { useHasFilterBar } from "@/hooks/useBranchFilter"
+import { useShownLook } from "@/hooks/useTheme"
 import { readsLater } from "@/lib/time"
 import { hasCustomTitleBar } from "@/lib/title-bar"
 import { useBranchSync } from "@/stores/branch-sync"
@@ -33,6 +34,7 @@ export function ConfigurationHeader() {
   const lastSyncTime = useSelectedRepositoryState("lastSyncTime")
   const refusedUpdate = useRefusedUpdate()
   const unattended = useAppSettings(state => state.unattended)
+  const ide = useShownLook() === "ide"
   // mounted on the first refusal and kept, so the dialog animates and returns the focus when it closes
   const [isRefusedDialogMounted, setRefusedDialogMounted] = useState(false)
   if (refusedUpdate !== null && !isRefusedDialogMounted) {
@@ -50,8 +52,8 @@ export function ConfigurationHeader() {
       <WindowTitleBar
         data-testid="configuration-header"
         end={
-          // actions: incoming and the way into master together, separated from sync status and the utility icons (Sync,
-          // Activity, Unattended, Settings) by a toolbar divider in the IDE look
+          // actions: incoming and the way into master together, with Activity in the classic look; the IDE look separates
+          // them from the sync status and the utility icons (Sync, Activity, Unattended, Settings) by a toolbar divider
           <>
             {pathValidation.valid && (
               // hidden while empty: an empty flex item would still take a gap
@@ -59,6 +61,8 @@ export function ConfigurationHeader() {
                 <UpdateProjectButton />
                 {/* of the selected repository, as Activity: the Welcome screen has no work on its way */}
                 {hasSelectedProject && <LandingIndicator />}
+                {/* the log of the selected repository, empty or not */}
+                {hasSelectedProject && !ide && <ActivityButton />}
               </div>
             )}
             {pathValidation.valid && hasSelectedProject && <span aria-hidden className="mx-0.5 h-4 w-px shrink-0 bg-divider not-ide:hidden" />}
@@ -74,8 +78,9 @@ export function ConfigurationHeader() {
               // there, the mark of the mode beside Settings takes its room, which the minimum window lacks for both
               <span
                 className={cn(
-                  "hidden px-1 text-xs whitespace-nowrap text-muted-foreground tabular-nums after:invisible after:col-start-1 after:row-start-1 after:content-['Last_synced_00_minutes_ago']",
+                  "hidden text-xs whitespace-nowrap text-muted-foreground tabular-nums after:invisible after:col-start-1 after:row-start-1 after:content-['Last_synced_00_minutes_ago']",
                   unattended && hasCustomTitleBar ? "@min-[62rem]:grid" : "@3xl:grid",
+                  ide && "px-1",
                 )}
               >
                 {lastSyncTime && (
@@ -87,8 +92,8 @@ export function ConfigurationHeader() {
             )}
             {/* a failed sync shows as the red Sync with the error in its tooltip, next to the page alert */}
             <SyncButton />
-            {/* the log of the selected repository, empty or not */}
-            {pathValidation.valid && hasSelectedProject && <ActivityButton />}
+            {/* among the utility icons in the IDE look */}
+            {pathValidation.valid && hasSelectedProject && ide && <ActivityButton />}
             {/* of the app, not of the repository: the mark of the mode while it is on, in every state of the window */}
             <UnattendedModeButton />
             <SettingsButton />

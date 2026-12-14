@@ -4,15 +4,18 @@
 // the roots in `PopoverContent` mount with their triggers (`EagerRootsContext`); a popover closes when its view of the
 // main window hides (`useCloseWhenViewHides`), and its hover opens it only with a move of the pointer (`hoverOpensOnMove`);
 // `controlKey` on `Popover`, the trigger named as the control of its root (`useControlRef`); the content of a trigger that
-// opens on hover takes no pointer events (`HOVER_TRIGGER`) and defaults to a 500 ms open delay matching IntelliJ Platform
-// `ide.tooltip.initialReshowDelay`
+// opens on hover takes no pointer events (`HOVER_TRIGGER`) and, in the IDE look, defaults to the 500 ms open delay of
+// IntelliJ Platform `ide.tooltip.initialReshowDelay` (the classic look keeps the 300 ms of Base UI); the popup zooms in
+// the classic look and opens at once in the IDE look (`POPUP_MOTION`)
 import * as React from "react"
 import { Popover as PopoverPrimitive } from "@base-ui/react/popover"
 import { cn } from "cn"
 import { useCloseWhenViewHides } from "@/hooks/useCloseWhenViewHides"
 import { ControlKeyContext, useControlKey, useControlRef } from "@/hooks/useControlKey"
 import { childNodes, EagerRootsContext, LazyRootContext, PlainTrigger, useLazyRoot } from "@/hooks/useLazyRoot"
+import { useShownLook } from "@/hooks/useTheme"
 import { hoverOpensOnMove } from "@/lib/pointer-moves"
+import { POPUP_MOTION } from "@/lib/popup-motion"
 
 /** The props of a popover trigger that only Base UI reads: a plain trigger leaves them out */
 const POPOVER_TRIGGER_ONLY = ["openOnHover", "delay", "closeDelay", "handle", "payload", "nativeButton"]
@@ -49,18 +52,19 @@ function Popover({ lazy = false, controlKey, open, onOpenChange, ...props }: Omi
  * trigger no leave, so the popover its hover opened stayed open (the Landing overview, 2 of 20 runs under load)
  */
 const HOVER_TRIGGER = "*:pointer-events-none"
-/** IntelliJ Platform `ide.tooltip.initialReshowDelay` (500 ms), matching `TooltipProvider` and `IssueHoverHost` */
-const HOVER_OPEN_DELAY_MS = 500
+/** IntelliJ Platform `ide.tooltip.initialReshowDelay` (500 ms), matching `TooltipProvider` and `IssueHoverHost`: the IDE look's */
+const IDE_HOVER_OPEN_DELAY_MS = 500
 
 function PopoverTrigger({ ref, ...givenProps }: PopoverPrimitive.Trigger.Props) {
   const lazy = React.use(LazyRootContext)
   const controlRef = useControlRef(ref)
+  const ide = useShownLook() === "ide"
   const given = givenProps.className
   const props: PopoverPrimitive.Trigger.Props =
     givenProps.openOnHover !== true
       ? givenProps
       : {
-          delay: HOVER_OPEN_DELAY_MS,
+          ...(ide && { delay: IDE_HOVER_OPEN_DELAY_MS }),
           ...givenProps,
           className: typeof given === "function" ? state => cn(given(state), HOVER_TRIGGER) : cn(given, HOVER_TRIGGER),
         }
@@ -115,6 +119,7 @@ function PopoverContent({
           data-slot="popover-content"
           className={cn(
             "z-50 flex w-72 flex-col gap-4 rounded-3xl bg-popover p-4 text-sm text-popover-foreground shadow-lg ring-1 ring-foreground/5 outline-hidden dark:ring-foreground/10",
+            POPUP_MOTION,
             className,
           )}
           {...props}

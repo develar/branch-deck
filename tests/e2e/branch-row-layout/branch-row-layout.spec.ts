@@ -115,44 +115,125 @@ test.describe("Branch Row Layout and Copy Functionality", () => {
     await expect(page.getByRole("menuitem", { name: "Copy Full Branch Name" })).toBeVisible()
   })
 
-  test("should open and close menus, tooltips, and expanded rows without animation, a tooltip the chip of the classic look", async ({ page }) => {
+  test("should zoom the branch menu out as it closes, fade the commits of an expanded row in and show the tooltip as a chip in the classic look, none of it under reduced motion", async ({
+    page,
+  }) => {
     const branchRow = findBranchRow(page, "test-branch")
     await waitForBranchSyncComplete(page, "test-branch")
+    await showEnterAnimations(page)
+    // the animation of each menu as it starts to close
+    await page.evaluate(() => {
+      const target = window as unknown as { __closingAnimations: string[] }
+      target.__closingAnimations = []
+      new MutationObserver(records => {
+        for (const record of records) {
+          if (record.target instanceof Element && record.target.matches("[data-slot=context-menu-content][data-closed]")) {
+            target.__closingAnimations.push(getComputedStyle(record.target).animationName)
+          }
+        }
+      }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ["data-closed"] })
+    })
+    const openAndClose = async () => {
+      await openContextMenu(page, branchRow)
+      await expect(page.getByRole("menu")).toBeVisible()
+      await page.keyboard.press("Escape")
+      await expectClosed(page.getByRole("menu"))
+      return page.evaluate(() => (window as unknown as { __closingAnimations: string[] }).__closingAnimations)
+    }
+
+    // the menu zooms out as it closes
+    expect(await openAndClose()).toEqual(["exit"])
+    // the tooltip of the classic look: a chip in the foreground colour with its arrow, no border, zoomed in
+    await expectTooltip(page, getMoreButton(branchRow), { anim: "enter", borderWidth: "0px", arrows: 1 })
+    // the commits of an expanded row fade in
+    await branchRow.click()
+    const rail = page.locator(".bd-lane-rail").first()
+    await expect(rail).toBeVisible()
+    expect(await rail.evaluate(el => getComputedStyle(el).animationName)).toBe("enter")
+    await branchRow.click()
+    await expect(rail).toHaveCount(0)
+
+    // the OS asks for reduced motion: the menu goes without its zoom, the commits come without their fade
+    await page.emulateMedia({ reducedMotion: "reduce" })
+    expect(await openAndClose()).toEqual(["exit", "none"])
+    await branchRow.click()
+    await expect(rail).toBeVisible()
+    expect(await rail.evaluate(el => getComputedStyle(el).animationName)).toBe("none")
+  })
+
+  test("should open and close menus, tooltips, and expanded rows without animation in the IDE look", async ({ page, testStore }) => {
+    await reloadInLook(page, testStore, "ide")
+    const branchRow = findBranchRow(page, "test-branch")
+    await waitForBranchSyncComplete(page, "test-branch")
+    await showEnterAnimations(page)
 
     const expectInstantMenu = async (slot: string) => {
       const menu = page.locator(`[data-slot=${slot}]`)
       await expect(menu).toBeVisible()
-      expect(await menu.evaluate(el => ({ anim: getComputedStyle(el).animationName, cls: el.className }))).toEqual({
-        anim: "none",
-        cls: expect.not.stringMatching(/animate-(?:in|out)/),
-      })
+      expect(await menu.evaluate(el => getComputedStyle(el).animationName)).toBe("none")
       await page.keyboard.press("Escape")
       await expect(menu).toHaveCount(0)
     }
 
-    // Context menu and more-actions dropdown menu carry no enter/exit animation classes and close immediately
+    // the context menu and the more-actions dropdown menu open without their zoom and close at once
     await openContextMenu(page, branchRow)
     await expectInstantMenu("context-menu-content")
-
     const moreButton = getMoreButton(branchRow)
     await moreButton.click()
     await expectInstantMenu("dropdown-menu-content")
 
-    // the tooltip of the classic look: a chip in the foreground colour with its arrow, no border; no enter/exit animation
-    await expectTooltip(page, moreButton, { borderWidth: "0px", arrows: 1 })
-
-    // Expanded branch row commits appear without enter animation
+    // the commits of an expanded row come without a fade
     await branchRow.click()
     const rail = page.locator(".bd-lane-rail").first()
     await expect(rail).toBeVisible()
-    expect(await rail.evaluate(el => ({ anim: getComputedStyle(el).animationName, cls: el.className }))).toEqual({
-      anim: "none",
-      cls: expect.not.stringMatching(/animate-(?:in|out)/),
-    })
+    expect(await rail.evaluate(el => getComputedStyle(el).animationName)).toBe("none")
 
-    // Under reduced motion, remaining CSS transitions drop to 0s
+    // under reduced motion the remaining CSS transitions drop to 0s
     await page.emulateMedia({ reducedMotion: "reduce" })
     expect(await moreButton.evaluate(el => getComputedStyle(el).transitionDuration)).toBe("0s")
+  })
+
+  test("should open the commits by the folder button in the classic look and by the branch icon that turns into a chevron in the IDE look", async ({ page, testStore }) => {
+    const branchRow = findBranchRow(page, "test-branch")
+    await waitForBranchSyncComplete(page, "test-branch")
+    const commits = page.locator(".bd-lane-rail")
+    const toggle = getBranchCells(branchRow).branchName.getByRole("button", { name: "Expand test-branch" })
+
+    // the folder, closed until it opens the commits
+    await expect(toggle.locator("svg.lucide-folder-closed")).toBeVisible()
+    await toggle.click()
+    await expect(commits).toBeVisible()
+    await expect(getBranchCells(branchRow).branchName.getByRole("button", { name: "Collapse test-branch" }).locator("svg.lucide-folder-open")).toBeVisible()
+    await collapseBranch(page, branchRow)
+    await expect(commits).toHaveCount(0)
+
+    // the branch icon of an IntelliJ tree row, a chevron under the pointer
+    await reloadInLook(page, testStore, "ide")
+    await waitForBranchSyncComplete(page, "test-branch")
+    await expect(toggle.locator("svg.platform-icon-vcs")).toBeAttached()
+    await expect(toggle.locator("svg.lucide-folder-closed")).toHaveCount(0)
+    await toggle.click()
+    await expect(commits).toBeVisible()
+    await expect(getBranchCells(branchRow).branchName.getByRole("button", { name: "Collapse test-branch" }).locator("svg.lucide-chevron-right")).toBeVisible()
+  })
+
+  test("should show the icon of every item of the branch menu in the classic look and only those of the landmark actions in the IDE look", async ({ page, testStore }) => {
+    const branchRow = findBranchRow(page, "test-branch")
+    await waitForBranchSyncComplete(page, "test-branch")
+    const item = (name: string) => page.getByRole("menuitem", { name, exact: true })
+
+    await openContextMenu(page, branchRow)
+    await expect(item("Rename…").locator("svg")).toHaveCount(1)
+    await expect(item("Copy").locator("svg")).toHaveCount(2)
+    await closeMenus(page)
+
+    await reloadInLook(page, testStore, "ide")
+    await waitForBranchSyncComplete(page, "test-branch")
+    await openContextMenu(page, branchRow)
+    // Push Branch is a landmark action; Rename… and the submenu Copy › show no icon
+    await expect(page.getByRole("menuitem").first().locator("svg")).toHaveCount(1)
+    await expect(item("Rename…").locator("svg")).toHaveCount(0)
+    await expect(item("Copy").locator("svg")).toHaveCount(1)
   })
 
   test("should style tooltips as the native popover of IntelliJ in the IDE look", async ({ page, testStore }) => {
@@ -160,7 +241,7 @@ test.describe("Branch Row Layout and Copy Functionality", () => {
     const branchRow = findBranchRow(page, "test-branch")
     await waitForBranchSyncComplete(page, "test-branch")
     // the popover surface, a border, no arrow, and no enter/exit animation
-    await expectTooltip(page, getMoreButton(branchRow), { borderWidth: "1px", arrows: 0 })
+    await expectTooltip(page, getMoreButton(branchRow), { anim: "none", borderWidth: "1px", arrows: 0 })
   })
 
   test("should copy branch name via context menu", async ({ page }) => {
@@ -547,7 +628,8 @@ test.describe("Hover back over a trigger whose popup closed", () => {
       await setupRepo("stacked_branches")
       await syncAndWaitForBranches()
       const docs = findBranchRow(page, "docs")
-      // Menus close without animation in the app; give the submenu a synthetic exit animation here so the test still exercises Base UI's delayed-unmount reopen patch
+      // the IDE look closes menus without animation, the classic look with its zoom: a synthetic exit animation of the
+      // submenu keeps the test of Base UI's delayed-unmount reopen patch the same in both
       await page.addStyleTag({
         content:
           "@keyframes bd-hold-exit { from { opacity: 1; } to { opacity: 0; } } [data-slot=context-menu-sub-content][data-closed] { animation: bd-hold-exit 100ms !important; }",
@@ -699,7 +781,17 @@ test.describe("A branch menu that changes while it shows", () => {
 })
 
 /** The tooltip of `trigger` on hover: no enter/exit animation, the popover surface or the chip, its border and its arrows */
-async function expectTooltip(page: Page, trigger: Locator, look: { borderWidth: string; arrows: number }): Promise<void> {
+/**
+ * The harness keeps every zoom and fade in off (`tests/e2e/fixtures/base-test.ts`), so a popup is in place from its first
+ * frame: a test of the motion of a look turns them back on in its page
+ */
+async function showEnterAnimations(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    document.adoptedStyleSheets = document.adoptedStyleSheets.filter(sheet => ![...sheet.cssRules].some(rule => rule.cssText.includes("animate-in")))
+  })
+}
+
+async function expectTooltip(page: Page, trigger: Locator, look: { anim: string; borderWidth: string; arrows: number }): Promise<void> {
   await page.mouse.move(0, 0)
   await trigger.hover()
   const tooltip = page.locator("[data-slot=tooltip-content][data-open]")
@@ -709,15 +801,15 @@ async function expectTooltip(page: Page, trigger: Locator, look: { borderWidth: 
       const style = getComputedStyle(el)
       return {
         anim: style.animationName,
-        cls: el.className,
         borderWidth: style.borderTopWidth,
         // the arrow of the classic chip is in the popup of every look, hidden in the IDE look
         arrows: [...el.querySelectorAll("[data-side]")].filter(arrow => getComputedStyle(arrow).display !== "none").length,
       }
     }),
-  ).toEqual({ anim: "none", cls: expect.not.stringMatching(/animate-(?:in|out)/), ...look })
+  ).toEqual(look)
   await page.mouse.move(0, 0)
-  await expect(page.locator("[data-slot=tooltip-content]")).toHaveCount(0)
+  // closed, its exit (the zoom out of the classic chip) still running or not
+  await expectClosed(page.locator("[data-slot=tooltip-content]"))
 }
 
 test.describe("Issue family", () => {

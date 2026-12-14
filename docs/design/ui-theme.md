@@ -108,23 +108,38 @@ the theme's: a look is the density and the surfaces only.
   (`--bd-alert-y`, a box versus a strip), a badge (`--bd-chip-*`), a key cap (`--bd-kbd-*`), a field
   (`border-field-border`), the hover and the press of an outline and a secondary button (`outline-hover`,
   `secondary-hover`: solid in the classic look), a tooltip (`--bd-tooltip-*`), a menu (`--bd-popup-*`, `--bd-menu-*`;
-  `--menu-separator` and `--menu-shadow` are the look's too).
+  `--menu-separator` and `--menu-shadow` are the look's too), the stroke and the colour of an icon (`--bd-icon-stroke`,
+  `--icon-foreground`: the colour of its text in the classic look, the muted icon colour of IntelliJ in the IDE look).
+  Structural swaps of the controls: a popup zooms and fades in the classic look and opens at once in the IDE look
+  (`POPUP_MOTION` of `src/lib/popup-motion.ts`, all `not-ide:`, with the fade of expanded content and of the rows of a
+  list), the check of a menu item after its text (classic) or in a slot before it (IDE), the shortcut of a menu item in
+  key caps (classic) or as text (IDE), the hover delays (300 ms of a hover popover and a status of a row in the classic
+  look, the 500 ms of IntelliJ in the IDE look: `useRowTooltipDelay`). `MenuItems` shows every icon of a menu in the
+  classic look and only those of the landmark actions in the IDE look (`menuIcon`).
 - **The branch table** and the tables of the kept branches name the row tokens: the height of the controls of a row
   (`--bd-row-control-h`), the gap of its parts, the words of its Status cell (`--bd-row-text`), the padding of a cell
   (`--bd-cell-x`, `--bd-actions-start`, `--bd-tree-end`), the inset of a table in its card (`--bd-table-*`), the bar of
   the filter (`--bd-bar-*`); the gap between the cards of the window (`--bd-card-gap`). The column heads are a
   structural swap: shown in the classic look, with the selection bar in their place while branches are selected, for
-  a screen reader only in the IDE look (`ide:sr-only`; `useShownLook` puts the selection bar). The IDE look
-  right-aligns the state and the push in their tracks (`ide:justify-end`).
+  a screen reader only in the IDE look (`ide:sr-only`; `useShownLook` puts the selection bar), the help of the graph
+  after the head "Branch Name" in the classic look and in the filter bar in the IDE look. The IDE look right-aligns the
+  state and the push in their tracks (`ide:justify-end`). The toggle of a row is the folder button (classic) or the
+  branch icon that turns into a chevron (IDE), the name of a branch `--bd-row-name-text`, the tint of an expanded row
+  `--bd-open-row`; the active row is highlighted (`aria-selected`) only in the IDE look. A status chip shows its icon
+  (classic) or the stripe of its tone (IDE, `StatusChip` `stripe`); an issue row its dot or its folder.
 - **The window** names the window tokens: the views on the canvas with a margin in the classic look, edge to edge on
   the card colour in the IDE look (`--bd-view-bg`, `--bd-canvas-*`, `--bd-island-gap*`), the gaps of the title bar
   (`--bd-title-*`), the head of a view (`--bd-view-head-*`), the header of a collapsible card (`--bd-section-*`), a row of
   a list of pull requests (`--bd-list-row-*`). Structural swaps: the views as pills (classic) or underline tabs (IDE),
-  Sync with its label (classic) or the icon alone (IDE), filter chips apart or segmented, the toolbar dividers and the
-  hairline under the title bar only in the IDE look (`useShownLook` where the swap is a prop).
-- **Default** is the classic look in the app, the roomy islands of 1.46 with what both looks share since (the tree
-  rows with the merged branch icon, instant menus, the stripes of the status chips, the Overview, the toast panel, the
-  landed group in the branch card); a view of the IDE shows the IDE look.
+  Sync with its label (classic) or the icon alone (IDE), Activity beside the landing indicator (classic) or after Sync
+  (IDE), the icons of lucide (classic) or of the IntelliJ New UI (IDE, `PlatformIcons.tsx`), filter chips apart or
+  segmented, the toolbar dividers and the hairline under the title bar only in the IDE look, What Landed as an island
+  above the branches (classic) or a group at the top of the branch card (IDE), Your Turn and Waiting for You as the
+  other islands (classic) or in the warning tone (IDE) (`useShownLook` where the swap is a prop).
+- **Default** is the classic look in the app: the window of 1.46, with the functions both looks share since (the
+  Overview view, the toast panel, Expand all and Collapse all, Review Changes in a row, the count of the commits beside
+  the name and of the branches in the view switcher, the review title bar that drops its labels when narrow); a view of
+  the IDE shows the IDE look, the layout of 1.47.
 
 ### Palette
 
@@ -510,22 +525,28 @@ The syntax colours are the IntelliJ editor schemes: the `--syntax-*` tokens of `
   - island header rows are 40px; the table header is `text-xs font-medium text-muted-foreground` without a fill;
   - the name cell starts its lane column at 1.25rem, so a lane-0 node lines up with the header text; every other cell
     keeps `px-6` or `px-4`.
-- **Menus** (`context-menu.tsx`, `dropdown-menu.tsx`, `menubar.tsx`, `MenuItems.tsx`): IntelliJ popup geometry and tokens:
-  `rounded-3xl` (8 px), `border-button-border`, `shadow-menu`, `p-1.5` padding, `min-h-6.5` (26 px) `rounded-lg` items
-  with `focus:bg-selection focus:text-selection-foreground`, `16px` `text-icon-foreground` (`#6C707E` light / `#CED0D6`
-  dark) `stroke-[1.5]` (1 px at 16×16) leading icons shown only on landmark actions (never on submenus) with a reserved
-  icon column whenever any item in that menu level has a shown icon or checkmark, inset `bg-menu-separator` dividers,
-  and flat borderless `text-sm` muted shortcuts. Menus open and close instantly with no animation.
-- **Tooltips** (`tooltip.tsx`, `kbd.tsx`): IntelliJ native tooltip surface: `rounded-3xl` (8 px), `border-button-border`,
-  `bg-popover` with `text-popover-foreground`, `shadow-menu`, `px-3 py-2` padding, `text-sm leading-snug` left-aligned
-  text, and no arrow. Keycaps (`Kbd`) inside a tooltip use the standard muted keycap styling on the popover surface.
-  Tooltips and hover-opened popovers wait 500 ms before opening (matching IntelliJ Platform
-  `ide.tooltip.initialReshowDelay`) with `timeout = 0` so moving between triggers never skips the delay, and open and
-  close instantly with no animation.
-- **Motion**: menus, tooltips, popovers, selects, comboboxes, dialogs, accordions, expanded rows, and collapsible cards
-  open and close without animation. Under `prefers-reduced-motion` any remaining enter and exit animations and transitions
-  are off (`[class*="animate-in"]`, `[class*="animate-out"]`, `transition-duration: 0s`). The progress indicators
-  (`animate-spin`, `animate-carousel`, `animate-robot-ring` of a running Patronus robot, `animate-pulse`) keep running.
+- **Menus** (`context-menu.tsx`, `dropdown-menu.tsx`, `menubar.tsx`, `MenuItems.tsx`): in the classic look the shadcn
+  menu of 1.46: `rounded-2xl`, a ring of the card, `shadow-lg`, `p-1`, 28px items with `focus:bg-accent`, an icon on
+  every item and on a submenu, the check after the text, key caps for the shortcuts, separators from edge to edge, a zoom
+  in and out. In the IDE look the IntelliJ popup: `rounded-3xl` (8 px), `ring-popup-border`, `shadow-menu`, `p-1.5`
+  padding, 26px `rounded-lg` items with `focus:bg-selection focus:text-selection-foreground`, `16px`
+  `text-icon-foreground` (`#6C707E` light / `#CED0D6` dark) leading icons of 1.5 stroke (1 px at 16×16) shown only on
+  landmark actions (never on submenus) with a reserved icon column whenever any item in that menu level has a shown icon
+  or checkmark, the check in a slot before the text, inset `bg-menu-separator` dividers, flat borderless `text-sm`
+  muted shortcuts, no animation.
+- **Tooltips** (`tooltip.tsx`, `kbd.tsx`): in the classic look the inverted chip with its arrow, open at once (300 ms on
+  a status of a row, as a hover popover) and zoomed in. In the IDE look the IntelliJ native tooltip surface:
+  `rounded-3xl` (8 px), `border-button-border`, `bg-popover` with `text-popover-foreground`, `shadow-menu`, `px-3 py-2`
+  padding, `text-sm leading-snug` left-aligned text, and no arrow; keycaps (`Kbd`) inside it use the standard muted
+  keycap styling on the popover surface. In the IDE look tooltips and hover-opened popovers wait 500 ms before opening
+  (matching IntelliJ Platform `ide.tooltip.initialReshowDelay`) with `timeout = 0` so moving between triggers never skips
+  the delay, and open and close instantly with no animation.
+- **Motion**: in the classic look menus, tooltips, popovers, selects, comboboxes and dialogs zoom and fade, the
+  accordion slides, expanded rows, collapsible cards, the rows of a list of pull requests and the Landed and Your Turn
+  islands fade or slide in (`src/lib/popup-motion.ts`); in the IDE look all of them open and close without animation.
+  Under `prefers-reduced-motion` any enter and exit animations and transitions are off (`[class*="animate-in"]`,
+  `[class*="animate-out"]`, `transition-duration: 0s`). The progress indicators (`animate-spin`, `animate-carousel`,
+  `animate-robot-ring` of a running Patronus robot, `animate-pulse`) keep running.
 - **Live counters are `tabular-nums`** ("Pushing 45%", the fetch percent, "syncing 3/10", download bytes, "3 / 12", the
   time of a running robot "18m · ~22m"), so
   the text does not jitter while it counts. A hash inside a sentence is in the monospace font (`InlineCode plain`).

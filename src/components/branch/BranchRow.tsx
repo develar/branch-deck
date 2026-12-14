@@ -232,7 +232,7 @@ export const BranchRow = memo(function BranchRow({
         processing={processing}
         group
         className={cn(
-          expanded && !selected && (active ? "not-ide:data-[state=open]:bg-muted/40" : "data-[state=open]:bg-muted/40"),
+          expanded && !selected && (active ? "not-ide:data-[state=open]:bg-open-row" : "data-[state=open]:bg-open-row"),
           // the dragged rows fade; of the targets only the one under the pointer shows, not every row of the table
           isDragged && "opacity-50",
           isDropOver && "bg-primary/10 outline-2 -outline-offset-2 outline-primary outline-solid hover:bg-primary/10",

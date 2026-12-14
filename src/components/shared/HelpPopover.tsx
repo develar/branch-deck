@@ -26,7 +26,7 @@ export function HelpPopover({ title, "data-testid": testId, children }: HelpPopo
         data-testid={testId}
         className="inline-flex shrink-0 cursor-help rounded-sm text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:bd-focus"
       >
-        <InfoOutlineIcon className="size-4" />
+        <InfoOutlineIcon className="size-(--bd-help-icon)" />
       </PopoverTrigger>
       <HelpPopoverContent title={title}>{children}</HelpPopoverContent>
     </Popover>

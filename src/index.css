@@ -466,6 +466,11 @@
   --radius-4xl: var(--bd-radius-4xl);
   --color-menu-focus: var(--bd-menu-focus);
   --color-menu-focus-foreground: var(--bd-menu-focus-fg);
+  --color-menu-focus-icon: var(--bd-menu-focus-icon);
+  --color-menu-focus-shortcut: var(--bd-menu-focus-shortcut);
+  --color-menu-chevron: var(--bd-menu-chevron-fg);
+  --color-menu-destructive-focus: var(--bd-menu-destructive-focus);
+  --color-open-row: var(--bd-open-row);
   --color-card-ring: var(--bd-card-ring);
   --color-popup-border: var(--bd-popup-border);
   --color-field-border: var(--bd-field-border);
@@ -818,6 +823,20 @@
   --bd-menu-item-y: calc(var(--spacing) * 1.5);
   --bd-menu-focus: var(--accent);
   --bd-menu-focus-fg: var(--accent-foreground);
+  /* the icons of a menu: the stroke of a lucide icon, the colour of the icon and of the shortcut of the focused item, the
+     chevron of a submenu; the focus of a destructive item */
+  --bd-icon-stroke: 2;
+  --bd-menu-focus-icon: var(--accent-foreground);
+  --bd-menu-focus-shortcut: var(--accent-foreground);
+  --bd-menu-chevron: 1rem;
+  --bd-menu-chevron-fg: currentColor;
+  --bd-menu-destructive-focus: color-mix(in oklab, var(--destructive) 10%, transparent);
+  /* the least width of a context menu, a dropdown and a submenu; the inset of an item without an icon; a group label */
+  --bd-context-menu-min-w: 9rem;
+  --bd-dropdown-min-w: 8rem;
+  --bd-submenu-min-w: 96px;
+  --bd-menu-inset: 1.75rem;
+  --bd-menu-label-weight: 400;
   /* a menu: the padding of its popup, the separator from edge to edge, a shortcut in small spaced letters */
   --bd-menu-pad: calc(var(--spacing) * 1);
   --bd-menu-separator-x: calc(var(--spacing) * -1);
@@ -867,16 +886,21 @@
   --bd-row-text: var(--text-sm);
   --bd-row-leading: var(--text-sm--line-height);
   --bd-row-status-h: 1.5rem;
+  /* the name of a branch in its row */
+  --bd-row-name-text: var(--text-sm);
+  --bd-row-name-leading: var(--text-sm--line-height);
   --bd-cell-x: 1rem;
   --bd-actions-start: 1rem;
   --bd-tree-end: 1.5rem;
   --bd-empty-x: 1.5rem;
   --bd-table-x: 0px;
   --bd-table-y: 0px;
-  /* the commits of an expanded row start at the branch name: past the 20px chevron slot and the gap of a row, less the
+  /* the commits of an expanded row start at the branch name: past the 24px folder button and the gap of a row, less the
      24px the rail puts before a subject */
-  --bd-rail-inset: calc(var(--bd-row-gap) - 0.25rem);
+  --bd-rail-inset: 0.5rem;
   --bd-robot-bar-bottom: -0.25rem;
+  /* the tint of an expanded row */
+  --bd-open-row: color-mix(in oklab, var(--muted) 50%, transparent);
   /* the selected row under the pointer, a step of the selection */
   --bd-selection-hover: color-mix(in oklab, var(--primary) 20%, transparent);
   /* the cards of the main window, one under the other */
@@ -938,6 +962,9 @@
   --bd-list-row-x: 1rem;
   --bd-list-row-text: var(--text-sm);
   --bd-list-row-indent: 2.5rem;
+  /* the info icon of a help popover beside a title; the inset of the dot of a setup step on Settings */
+  --bd-help-icon: 0.875rem;
+  --bd-setup-dot-inset: 0.25rem;
   /* an icon action of a row (More Actions, Review Changes): its opacity until the row is hovered, focused or selected */
   --bd-idle-icon-opacity: 1;
   /* the bar of the work on its way into master in the title bar (`LandingIndicator`) */
@@ -958,6 +985,7 @@
 
 :root[data-theme="dark"] {
   --bd-card-ring: color-mix(in oklab, var(--foreground) 10%, transparent);
+  --bd-menu-destructive-focus: color-mix(in oklab, var(--destructive) 20%, transparent);
   --bd-tooltip-kbd-bg: color-mix(in oklab, var(--background) 10%, transparent);
   --bd-outline-hover: color-mix(in oklab, var(--input) 30%, transparent);
 }
@@ -980,6 +1008,18 @@
   --bd-menu-item-y: calc(var(--spacing) * 0.5);
   --bd-menu-focus: var(--selection-bg);
   --bd-menu-focus-fg: var(--selection-fg);
+  /* the icons of a menu: the 1.5 stroke of IntelliJ, muted on the focused item, a small muted chevron */
+  --bd-icon-stroke: 1.5;
+  --bd-menu-focus-icon: color-mix(in oklab, var(--selection-fg) 80%, transparent);
+  --bd-menu-focus-shortcut: color-mix(in oklab, var(--selection-fg) 75%, transparent);
+  --bd-menu-chevron: 0.875rem;
+  --bd-menu-chevron-fg: var(--muted-foreground);
+  --bd-menu-destructive-focus: color-mix(in oklab, var(--destructive) 15%, transparent);
+  --bd-context-menu-min-w: 10rem;
+  --bd-dropdown-min-w: 9rem;
+  --bd-submenu-min-w: 9rem;
+  --bd-menu-inset: 2rem;
+  --bd-menu-label-weight: 500;
   /* a menu: an IntelliJ popup, its separators inset, its shortcuts in the size of the text */
   --bd-menu-pad: calc(var(--spacing) * 1.5);
   --bd-menu-separator-x: calc(var(--spacing) * 1.5);
@@ -1018,6 +1058,8 @@
   --bd-row-text: 0.75rem;
   --bd-row-leading: 1rem;
   --bd-row-status-h: 1.25rem;
+  --bd-row-name-text: 13px;
+  --bd-row-name-leading: inherit;
   --bd-cell-x: 0.375rem;
   --bd-actions-start: 0.25rem;
   --bd-tree-end: 0.5rem;
@@ -1025,7 +1067,10 @@
   --bd-table-x: 0.375rem;
   --bd-table-y: 0.25rem;
   --bd-robot-bar-bottom: 0px;
+  /* past the 20px chevron slot and the gap of a row, less the 24px the rail puts before a subject */
+  --bd-rail-inset: calc(var(--bd-row-gap) - 0.25rem);
   --bd-selection-hover: var(--selection-bg);
+  --bd-open-row: color-mix(in oklab, var(--muted) 40%, transparent);
   --bd-card-gap: 0px;
   /* a bar: the 34px toolbar of IntelliJ */
   --bd-bar-h: 34px;
@@ -1076,6 +1121,8 @@
   --bd-list-row-text: 13px;
   --bd-list-row-indent: 2rem;
   --bd-idle-icon-opacity: 0.55;
+  --bd-help-icon: 1rem;
+  --bd-setup-dot-inset: 3px;
   --bd-landing-bar-w: 2.5rem;
   --bd-landing-bar-h: 0.25rem;
   --bd-landing-bar-gap: 1px;
@@ -1088,6 +1135,8 @@
  * foreground, a field `input/50`, the primary's hover `primary/80`
  */
 :root:not([data-look="ide"]) {
+  /* an icon has the colour of its text, as lucide's: the muted icon colour of IntelliJ is the IDE look's */
+  --icon-foreground: currentColor;
   --button-bg: var(--background);
   --action-hover: var(--muted);
   --action-pressed: var(--muted);

@@ -1387,8 +1387,10 @@ Escape that nothing in the page handled and ⌘W MUST close a sub-window.
   8px from the window edges like the islands below (`pl-2 pr-2`). A sub-window's title is `text-sm`, the parts before
   the last muted, separated by `›`.
 - The look (Settings → Appearance → Look) sets its gaps (`--bd-title-*`): in the classic look the views are one row of
-  pills and Sync has its label; in the IDE look, the look of a view of the IDE, a hairline lies under the row, the
-  views are the underline tabs of a tool window, Sync is its icon alone and toolbar dividers part the groups.
+  pills, Sync has its label and Activity stands beside the landing indicator, the icons those of lucide; in the IDE
+  look, the look of a view of the IDE, a hairline lies under the row, the views are the underline tabs of a tool
+  window, Sync is its icon alone, Activity stands among the utility icons after Sync, the icons are those of the
+  IntelliJ New UI (`PlatformIcons.tsx`) and toolbar dividers part the groups.
 - The islands scroll in their own container under the toolbar (`main`, `overflow-y-auto`): the toolbar stays where the
   title bar is, and a row scrolled into view never lands under it.
 - The toolbar text is not selectable (`select-none`), as a title bar's.

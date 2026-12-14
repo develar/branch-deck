@@ -1,8 +1,11 @@
+// local customisation: the backdrop fades and the popup zooms in the classic look, both at once in the IDE look
+// (`BACKDROP_MOTION`, `DIALOG_MOTION` of `src/lib/popup-motion.ts`)
 import * as React from "react"
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog"
 import { cn } from "cn"
 import { XIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { BACKDROP_MOTION, DIALOG_MOTION } from "@/lib/popup-motion"
 
 function Dialog({ ...props }: DialogPrimitive.Root.Props) {
   return <DialogPrimitive.Root data-slot="dialog" {...props} />
@@ -22,7 +25,11 @@ function DialogClose({ ...props }: DialogPrimitive.Close.Props) {
 
 function DialogOverlay({ className, ...props }: DialogPrimitive.Backdrop.Props) {
   return (
-    <DialogPrimitive.Backdrop data-slot="dialog-overlay" className={cn("fixed inset-0 isolate z-50 bg-black/30 supports-backdrop-filter:backdrop-blur-sm", className)} {...props} />
+    <DialogPrimitive.Backdrop
+      data-slot="dialog-overlay"
+      className={cn("fixed inset-0 isolate z-50 bg-black/30 supports-backdrop-filter:backdrop-blur-sm", BACKDROP_MOTION, className)}
+      {...props}
+    />
   )
 }
 
@@ -41,6 +48,7 @@ function DialogContent({
         data-slot="dialog-content"
         className={cn(
           "fixed top-1/2 left-1/2 z-50 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-6 rounded-[min(var(--radius-4xl),24px)] bg-popover p-6 text-sm text-popover-foreground shadow-xl ring-1 ring-foreground/5 outline-none sm:max-w-md dark:ring-foreground/10",
+          DIALOG_MOTION,
           className,
         )}
         {...props}

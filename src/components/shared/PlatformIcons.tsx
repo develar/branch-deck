@@ -1,13 +1,22 @@
-import type { SVGProps } from "react"
+import type { ComponentType, SVGProps } from "react"
 import { cn } from "cn"
+import { ChevronsDownUpIcon, ChevronsUpDownIcon, GitBranchIcon, HistoryIcon as LucideHistoryIcon, InfoIcon, RefreshCwIcon, SettingsIcon as LucideSettingsIcon } from "lucide-react"
+import { useShownLook } from "@/hooks/useTheme"
 
 /*
- * Icons of the IntelliJ Platform New UI (`platform/icons/src/expui/` of intellij-community), so the controls that the
- * IDE also has look as they do there: the 16 px grid, 1 px strokes, `currentColor` for `#6C707E`. Each takes the size
- * of its place (`size-4` in a button) and the colour of its text; `text-icon-foreground` gives the colour of the IDE.
+ * Icons of the IntelliJ Platform New UI (`platform/icons/src/expui/` of intellij-community) in the IDE look, so the
+ * controls that the IDE also has look as they do there: the 16 px grid, 1 px strokes, `currentColor` for `#6C707E`; in
+ * the classic look the lucide icon of the same control, as everywhere else in the app (a structural swap,
+ * docs/design/ui-theme.md "Looks"). Each takes the size of its place (`size-4` in a button) and the colour of its text;
+ * `text-icon-foreground` gives the colour of the IDE in the IDE look and the colour of the text in the classic look.
  */
 
 type PlatformIconProps = SVGProps<SVGSVGElement>
+
+/** The icon of the look: `ide` in the IDE look, `classic` (lucide) in the classic look */
+function LookIcon({ ide: Ide, classic: Classic, ...props }: PlatformIconProps & { ide: ComponentType<PlatformIconProps>; classic: ComponentType<PlatformIconProps> }) {
+  return useShownLook() === "ide" ? <Ide {...props} /> : <Classic {...props} />
+}
 
 /** The icon named `name`, its file name in kebab case: `platform-icon platform-icon-<name>` say which one it is in the DOM */
 function PlatformIcon({ name, className, children, ...props }: PlatformIconProps & { name: string }) {
@@ -19,7 +28,7 @@ function PlatformIcon({ name, className, children, ...props }: PlatformIconProps
 }
 
 /** `expui/general/vcs.svg`: a branch */
-export function BranchIcon({ className, ...props }: PlatformIconProps) {
+function IdeBranchIcon({ className, ...props }: PlatformIconProps) {
   return (
     <PlatformIcon name="vcs" className={cn("size-4", className)} {...props}>
       <circle cx="4.5" cy="4" r="2" stroke="currentColor" />
@@ -31,7 +40,7 @@ export function BranchIcon({ className, ...props }: PlatformIconProps) {
 }
 
 /** `expui/general/refresh.svg`: Sync, Refresh */
-export function RefreshIcon(props: PlatformIconProps) {
+function IdeRefreshIcon(props: PlatformIconProps) {
   return (
     <PlatformIcon name="refresh" {...props}>
       <path d="M2.5 9V8C2.5 4.96243 4.96243 2.5 8 2.5C9.10679 2.5 10.1372 2.82692 11 3.38947" stroke="currentColor" strokeLinecap="round" />
@@ -43,7 +52,7 @@ export function RefreshIcon(props: PlatformIconProps) {
 }
 
 /** `expui/general/history.svg`: Activity */
-export function HistoryIcon(props: PlatformIconProps) {
+function IdeHistoryIcon(props: PlatformIconProps) {
   return (
     <PlatformIcon name="history" {...props}>
       <circle cx="8" cy="8" r="6.5" stroke="currentColor" />
@@ -53,7 +62,7 @@ export function HistoryIcon(props: PlatformIconProps) {
 }
 
 /** `expui/general/settings.svg`: Settings */
-export function SettingsIcon(props: PlatformIconProps) {
+function IdeSettingsIcon(props: PlatformIconProps) {
   return (
     <PlatformIcon name="settings" {...props}>
       <path
@@ -67,7 +76,7 @@ export function SettingsIcon(props: PlatformIconProps) {
 }
 
 /** `expui/status/infoOutline.svg`: the trigger of a help popover */
-export function InfoOutlineIcon(props: PlatformIconProps) {
+function IdeInfoOutlineIcon(props: PlatformIconProps) {
   return (
     <PlatformIcon name="info-outline" {...props}>
       <path
@@ -83,7 +92,7 @@ export function InfoOutlineIcon(props: PlatformIconProps) {
 }
 
 /** `expui/general/expandAll.svg`: Expand all */
-export function ExpandAllIcon(props: PlatformIconProps) {
+function IdeExpandAllIcon(props: PlatformIconProps) {
   return (
     <PlatformIcon name="expand-all" {...props}>
       <path d="M4.5 5.5L8 2L11.5 5.5" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" />
@@ -93,11 +102,46 @@ export function ExpandAllIcon(props: PlatformIconProps) {
 }
 
 /** `expui/general/collapseAll.svg`: Collapse all */
-export function CollapseAllIcon(props: PlatformIconProps) {
+function IdeCollapseAllIcon(props: PlatformIconProps) {
   return (
     <PlatformIcon name="collapse-all" {...props}>
       <path d="M4.5 2.5L8 6L11.5 2.5" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" />
       <path d="M4.5 13.5L8 10L11.5 13.5" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" />
     </PlatformIcon>
   )
+}
+
+/** A branch: the name cell of a row without commits, the slot of a collapsed row of the IDE look */
+export function BranchIcon(props: PlatformIconProps) {
+  return <LookIcon ide={IdeBranchIcon} classic={GitBranchIcon} {...props} />
+}
+
+/** Sync, Refresh */
+export function RefreshIcon(props: PlatformIconProps) {
+  return <LookIcon ide={IdeRefreshIcon} classic={RefreshCwIcon} {...props} />
+}
+
+/** Activity */
+export function HistoryIcon(props: PlatformIconProps) {
+  return <LookIcon ide={IdeHistoryIcon} classic={LucideHistoryIcon} {...props} />
+}
+
+/** Settings */
+export function SettingsIcon(props: PlatformIconProps) {
+  return <LookIcon ide={IdeSettingsIcon} classic={LucideSettingsIcon} {...props} />
+}
+
+/** The trigger of a help popover */
+export function InfoOutlineIcon(props: PlatformIconProps) {
+  return <LookIcon ide={IdeInfoOutlineIcon} classic={InfoIcon} {...props} />
+}
+
+/** Expand all */
+export function ExpandAllIcon(props: PlatformIconProps) {
+  return <LookIcon ide={IdeExpandAllIcon} classic={ChevronsUpDownIcon} {...props} />
+}
+
+/** Collapse all */
+export function CollapseAllIcon(props: PlatformIconProps) {
+  return <LookIcon ide={IdeCollapseAllIcon} classic={ChevronsDownUpIcon} {...props} />
 }

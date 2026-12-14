@@ -37,6 +37,14 @@ export function useShownLook(): ShownLook {
 }
 
 /**
+ * The delay of a text tooltip on a status of a row (its words, a dot, a wait): the 300 ms of a hover popover in the
+ * classic look, where a plain tooltip opens at once; undefined in the IDE look, whose tooltips all wait its 500 ms
+ */
+export function useRowTooltipDelay(): number | undefined {
+  return useShownLook() === "ide" ? undefined : 300
+}
+
+/**
  * The theme and the look of Settings → Appearance in this window: the tokens of the page (`data-theme`), following the
  * system while the setting is System, the frame of the window (the theme of Tauri, which a sub-window's background reads
  * too), and the look of the page (`data-look`), always the IDE's in a view of the IDE

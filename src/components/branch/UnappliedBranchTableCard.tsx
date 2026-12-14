@@ -15,6 +15,7 @@ import { useRowBusy } from "@/hooks/useRowOperation"
 import { formatCommitCount } from "@/lib/commit"
 import { deleteKeptBranch } from "@/lib/git/delete-kept-branch"
 import type { MenuItemGroups } from "@/lib/menu"
+import { EXPAND_MOTION } from "@/lib/popup-motion"
 import { getPushColor } from "@/lib/push-summary"
 import { keptReviewOpener, openKeptReviewWindow } from "@/lib/review-window"
 import type { UIColor } from "@/lib/ui-types"
@@ -92,7 +93,7 @@ const UnappliedBranchRow = memo(function UnappliedBranchRow({ name, expanded, on
   const toggle = () => onToggleExpanded(name)
   return (
     <>
-      <BranchRowElement name={name} rowId={name} expanded={expanded} processing={working} group className="data-[state=open]:bg-muted/40" onToggle={toggle}>
+      <BranchRowElement name={name} rowId={name} expanded={expanded} processing={working} group className="data-[state=open]:bg-open-row" onToggle={toggle}>
         <BranchNameCell name={branch.branch} summary={branch.subject} expanded={expanded} onToggleExpanded={toggle} />
         <td className="hidden w-px px-4 py-(--bd-cell-y) whitespace-nowrap sm:table-cell" data-testid="unapplied-branch-remote">
           {/* as the routine Status of a branch row (`BranchStatusBadge`): muted text with a dot in the push colour */}
@@ -145,7 +146,7 @@ function UnappliedBranchExpanded({ branch }: { branch: UnappliedBranch }) {
     void loadUnappliedCommits(name)
   }, [name])
   return (
-    <div className="ml-8 flex flex-col gap-2 border-l border-border pr-6">
+    <div className={cn("ml-8 flex flex-col gap-2 border-l border-border pr-6", EXPAND_MOTION)}>
       <KeptBranchCommits
         isLoading={branch.isLoadingCommits}
         loadError={branch.loadError}

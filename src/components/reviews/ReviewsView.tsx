@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 import type { KeyboardEvent, ReactNode, RefObject } from "react"
+import { cn } from "cn"
 import { ExternalLinkIcon, GitPullRequestClosedIcon, GitPullRequestIcon, RefreshCwIcon, UserCheckIcon } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -16,6 +17,7 @@ import { MoreActionsMenu } from "@/components/shared/MoreActionsMenu"
 import { SearchField } from "@/components/shared/SearchField"
 import { useAvailabilityAction } from "@/hooks/useAvailabilityAction"
 import { useReturnedToYou } from "@/hooks/useReturnedToYou"
+import { useShownLook } from "@/hooks/useTheme"
 import type { ClosedSearchView, PullRequestAvailability, ReviewEntry, ReviewRequest, ReviewSection } from "@/lib/bindings"
 import { describeError } from "@/lib/errors"
 import { formatKbds } from "@/lib/menu"
@@ -62,6 +64,8 @@ export function ReviewsView({ visible, headingRef }: { visible: boolean; heading
   const returned = useReturnedToYou()
   const availability = useReviewRequestsAvailability()
   const viewRef = useRef<HTMLDivElement>(null)
+  // the IDE look tints Waiting for You as the yellow tree rows of IntelliJ; the classic look keeps it as the other sections
+  const ide = useShownLook() === "ide"
   // the session reads the rest of Reviews while the view shows, focused or not
   useEffect(() => (visible ? showReviews() : undefined), [visible])
   // the first show loads this chunk after the switch: the focus the hidden branches dropped comes to the heading here
@@ -226,15 +230,15 @@ export function ReviewsView({ visible, headingRef }: { visible: boolean; heading
       {repositoryPath !== undefined && (shownRequests.length > 0 || shownReturned.length > 0) && (
         <CollapsibleCard
           data-testid="reviews-section-waiting"
-          tone="warning"
+          tone={ide ? "warning" : "default"}
           open={isOpen("waiting")}
           onOpenChange={open => setOpen("waiting", open)}
           header={
             <SectionHeader
-              icon={<UserCheckIcon className="size-4 shrink-0 text-warning" />}
+              icon={<UserCheckIcon className={cn("size-4 shrink-0", ide ? "text-warning" : "text-muted-foreground")} />}
               title="Waiting for You"
               count={filtering ? `${shownRequests.length + shownReturned.length} of ${requests.length + returned.length}` : requests.length + returned.length}
-              badgeVariant="warning"
+              badgeVariant={ide ? "warning" : "secondary"}
             />
           }
         >

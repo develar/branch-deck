@@ -17,6 +17,7 @@ import { useAvailabilityAction } from "@/hooks/useAvailabilityAction"
 import { RELATIVE_TIME_TICK_MS, useNow } from "@/hooks/useNow"
 import { useReturnedToYou } from "@/hooks/useReturnedToYou"
 import { saveSettledLayout, useLayoutSettled, useSettledLayout } from "@/hooks/useSettledLayout"
+import { useShownLook } from "@/hooks/useTheme"
 import type { ReviewRequest } from "@/lib/bindings"
 import { neighbourRow } from "@/lib/branch-row-keys"
 import type { ReturnedPullRequest } from "@/lib/outgoing-attention"
@@ -105,6 +106,10 @@ export function YourTurnCard({ checking = false, cardRef }: { checking?: boolean
   const returned = useReturnedToYou()
   const repositoryPath = useSelectedProjectPath()
   const collapsed = useRecentProjects(projects => projects[0]?.reviewRequestsCollapsed === true)
+  // the IDE look tints the header as the yellow tree rows of IntelliJ; the classic look keeps the island as the others
+  const ide = useShownLook() === "ide"
+  // the first entrance slides in, as the Landed island, in the classic look; later the rows only fade
+  const [entered] = useState(() => requests.length > 0 || returned.length > 0)
   if ((requests.length === 0 && returned.length === 0) || repositoryPath === undefined) {
     // its place is held while GitHub checks: the header says so
     return checking ? <YourTurnChecking /> : null
@@ -113,10 +118,11 @@ export function YourTurnCard({ checking = false, cardRef }: { checking?: boolean
     <CollapsibleCard
       ref={cardRef}
       data-testid="your-turn-card"
-      tone="warning"
+      tone={ide ? "warning" : "default"}
       open={!collapsed}
       onOpenChange={open => setReviewRequestsCollapsed(repositoryPath, !open)}
-      header={<YourTurnHeader requests={requests} returned={returned.length} />}
+      className={cn(!entered && "not-ide:animate-in not-ide:duration-300 not-ide:fade-in-0 not-ide:slide-in-from-top-2")}
+      header={<YourTurnHeader requests={requests} returned={returned.length} warning={ide} />}
       help={<YourTurnHelpPopover />}
       actions={<MoreActionsMenu name="Your Turn" menu={<YourTurnMenu requests={requests} returned={returned} />} />}
     >
@@ -129,14 +135,14 @@ export function YourTurnCard({ checking = false, cardRef }: { checking?: boolean
  * The title and the count of both kinds (the requests that wait, which may be more than GitHub lists), open or
  * collapsed, as every island keeps its count; collapsed, "oldest waiting 4 days · 1 returned" after it
  */
-function YourTurnHeader({ requests, returned }: { requests: readonly ReviewRequest[]; returned: number }) {
+function YourTurnHeader({ requests, returned, warning }: { requests: readonly ReviewRequest[]; returned: number; warning: boolean }) {
   const totalCount = useReviewRequestsTotalCount()
   const oldest = requests[0]
   return (
     <div className="flex min-w-0 items-center gap-2" data-testid="your-turn-header">
-      <UserCheckIcon className="size-4 shrink-0 text-warning" />
+      <UserCheckIcon className={cn("size-4 shrink-0", warning ? "text-warning" : "text-muted-foreground")} />
       <h2 className="shrink-0 text-sm font-semibold text-foreground">Your Turn</h2>
-      <Badge variant="warning" data-testid="your-turn-count">
+      <Badge variant={warning ? "warning" : "secondary"} data-testid="your-turn-count">
         {(oldest === undefined ? 0 : totalCount) + returned}
       </Badge>
       <span className="hidden min-w-0 truncate text-xs text-muted-foreground group-data-[state=closed]:inline" data-testid="your-turn-summary">

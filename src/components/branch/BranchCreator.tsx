@@ -12,6 +12,7 @@ import { WelcomeCard } from "@/components/repository/WelcomeCard"
 import { YourTurnSlot } from "@/components/repository/YourTurnCard"
 import { InlineCode } from "@/components/shared/InlineCode"
 import { UnassignedCommitListCard } from "@/components/unassigned/UnassignedCommitListCard"
+import { useShownLook } from "@/hooks/useTheme"
 import { markWindowContentReady } from "@/lib/sub-window"
 import { useArchivedBranchCount } from "@/stores/archived-branches"
 import { useBranchSync, useUnassignedCommits } from "@/stores/branch-sync"
@@ -37,6 +38,8 @@ export function BranchCreator() {
   // a sync of the window ended: also one that git deferred (a rebase in progress), which leaves no rows
   const hasSyncEnded = useBranchSync(state => state.syncCount > 0)
   const branchCount = useBranchSync(state => state.branchOrder.length)
+  // what landed: an island above the branches in the classic look, a group at the top of the branch table in the IDE look
+  const landedInTable = useShownLook() === "ide" && branchCount > 0
   const unassignedCommits = useUnassignedCommits()
   const unassignedCommitCount = unassignedCommits.length
   const archivedBranchCount = useArchivedBranchCount()
@@ -103,7 +106,7 @@ export function BranchCreator() {
 
       {showReadyToSync && <ReadyToSyncCard />}
 
-      {branchCount === 0 && <LandedCard />}
+      {!landedInTable && <LandedCard />}
 
       {showDeferred && (
         <Alert variant={syncDeferred.tone} data-testid="sync-deferred-alert">
@@ -159,7 +162,7 @@ export function BranchCreator() {
       {/* with the rows, never after them: a card that came later moved the table away from the pointer */}
       {unassignedCommitCount > 0 && <UnassignedCommitListCard commits={unassignedCommits} />}
 
-      <BranchTableCard isLoadingRows={isLoadingRows} showLanded={branchCount > 0} />
+      <BranchTableCard isLoadingRows={isLoadingRows} showLanded={landedInTable} />
 
       <UnappliedBranchTableCard />
 

@@ -5,6 +5,7 @@ import { Card } from "@/components/ui/card"
 import { BranchMenuItems } from "@/components/branch/BranchActions"
 import { BranchColumnsRoot, ColumnLabel } from "@/components/branch/BranchColumns"
 import { BranchFilterBar, BranchFilterEmptyRow } from "@/components/branch/BranchFilterBar"
+import { BranchGraphHelpPopover } from "@/components/branch/BranchGraphHelpPopover"
 import { BranchRow } from "@/components/branch/BranchRow"
 import { BranchSelectionBar, BranchSelectionForm } from "@/components/branch/BranchSelectionBar"
 import { IssueFamilyRow } from "@/components/branch/IssueFamilyRow"
@@ -407,17 +408,28 @@ function NewBranchForm() {
 }
 
 /**
- * The column heads, 32px high (`h-8`) in the classic look, for a screen reader only in the IDE look (`ide:sr-only`, a
- * structural swap: the tree of IntelliJ has none); `hidden` (branches are selected): the selection bar is in their place
+ * The column heads, 32px high (`h-8`) in the classic look, the help of the graph after "Branch Name"; for a screen reader
+ * only in the IDE look (`ide:sr-only`, a structural swap: the tree of IntelliJ has none, its filter bar has the help);
+ * `hidden` (branches are selected): the selection bar is in their place
  */
 function BranchTableHead({ hidden }: { hidden: boolean }) {
+  const help = useShownLook() === "classic"
   // the line under the heads on their cells: the table separates its borders (`border-separate`)
   const head = "border-b border-border"
   return (
     <thead className="ide:sr-only">
       {/* invisible, not gone: the columns keep the widths the heads measure */}
       <tr className={cn("h-8", hidden && "invisible")}>
-        <TableHeader className={head}>Branch Name</TableHeader>
+        <TableHeader className={head}>
+          {help ? (
+            <span className="inline-flex items-center gap-1">
+              Branch Name
+              <BranchGraphHelpPopover />
+            </span>
+          ) : (
+            "Branch Name"
+          )}
+        </TableHeader>
         <TableHeader className="hidden">Commits</TableHeader>
         <TableHeader className={cn("hidden w-px px-(--bd-cell-x) whitespace-nowrap sm:table-cell", head)}>
           <ColumnLabel group="status">Status</ColumnLabel>

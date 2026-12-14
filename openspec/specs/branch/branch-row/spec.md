@@ -15,6 +15,7 @@ targets:
   - patches/@base-ui__react@1.9.0.patch
   - src/components/ui/tooltip.tsx
   - src/components/ui/context-menu.tsx
+  - src/lib/popup-motion.ts
   - src/hooks/useBranchContextActions.ts
   - src/hooks/useSourceMemo.ts
   - crates/domain-policy/src/actions.rs
@@ -271,13 +272,22 @@ stays at the end of the row whatever the rows of the view show.
 ### Requirement: Name cell: The cell shows its parts in a fixed order
 
 The name cell MUST show, in this order: the stack graph (in a table with stacks, [Tree](#tree)), the folder button
-that expands the commits, the branch name with its issue keys as links, the issue chip of a branch whose issue has no
-row above it, the fixup count, a mark (the archived "New", the stack chip of a stack root), then the summary, muted.
+that expands the commits, the branch name with its issue keys as links, the count of its commits ("4 commits",
+muted), the issue chip of a branch whose issue has no row above it, the fixup count, a mark (the archived "New", the
+stack chip of a stack root), then the summary, muted. The IDE look swaps the folder for the branch icon.
 
 #### Scenario: The structure of a row
 - **WHEN** a branch row shows
-- **THEN** its name cell has the folder button, the branch name and then the summary, muted, in this order
+- **THEN** its name cell has the folder button, the branch name, the count of its commits and then the summary, muted,
+  in this order
   [@test] tests/e2e/branch-row-layout/branch-row-layout.spec.ts (`should display correct branch row structure`)
+
+#### Scenario: The toggle of each look
+- **WHEN** the user clicks the toggle of a row in the classic look, then in the IDE look
+- **THEN** the commits open in both: the classic toggle is the folder, closed then open; the IDE toggle is the branch
+  icon of an IntelliJ tree row, which turns into a chevron under the pointer, on the focus and while the row is
+  expanded ([UI Theme](../../../../docs/design/ui-theme.md#looks))
+  [@test] tests/e2e/branch-row-layout/branch-row-layout.spec.ts (`should open the commits by the folder button in the classic look and by the branch icon that turns into a chevron in the IDE look`)
 
 #### Scenario: Issue keys in the name
 - **WHEN** the branch name holds issue keys
@@ -375,7 +385,8 @@ key the name starts with (`nameIssueKey`); the page compares keys, no grammar of
 
 ### Requirement: Name cell: A branch without commits has no folder button
 
-A branch without commits and without an error MUST have no folder button.
+A branch without commits and without an error MUST have no folder button. In the IDE look the slot of the toggle
+holds the branch icon, so its name stands at the names of the other rows.
 
 #### Scenario: A branch without commits
 - **WHEN** a branch has no commits and no error
@@ -3119,28 +3130,38 @@ The table header MUST be quiet: `text-xs font-medium text-muted-foreground` on t
 - **WHEN** the branch table shows
 - **THEN** its header is `text-xs font-medium text-muted-foreground`, with a bottom border and no fill
 
-### Requirement: Row: An expanded row opens its commits without animation
+### Requirement: Row: An expanded row fades its commits in the classic look
 
-An expanded row MUST show its commits immediately without an enter fade animation.
+An expanded row MUST fade its commits in, in the classic look (150ms, opacity only); in the IDE look they show at
+once.
 
 #### Scenario: A row expands
-- **WHEN** the user expands a row
-- **THEN** its commits appear immediately with `animationName === "none"`
+- **WHEN** the user expands a row in the classic look
+- **THEN** its commits fade in (`animationName === "enter"`)
+- **AND** in the IDE look they come without a fade (`animationName === "none"`)
+  [@test] tests/e2e/branch-row-layout/branch-row-layout.spec.ts (`should zoom the branch menu out as it closes, fade the commits of an expanded row in and show the tooltip as a chip in the classic look, none of it under reduced motion`)
+  [@test] tests/e2e/branch-row-layout/branch-row-layout.spec.ts (`should open and close menus, tooltips, and expanded rows without animation in the IDE look`)
 
-### Requirement: Row: Popups and expanded rows open and close without animation, and reduced motion stops remaining transitions
+### Requirement: Row: Popups zoom in the classic look and open at once in the IDE look, and reduced motion stops every animation
 
-Menus, tooltips, popovers, selects, comboboxes, dialogs, and expanded rows MUST open and close without animation even
-under normal motion. A tooltip has the look's tokens (`--bd-tooltip-*`): a chip in the foreground colour with its
-arrow (classic), the bordered popover card of IntelliJ without one (IDE). Under reduced motion
-(`prefers-reduced-motion: reduce`, `src/index.css`) any remaining enter/exit animations and transitions stop while the
-progress indicators keep running.
+In the classic look menus, tooltips, popovers, selects, comboboxes and dialogs MUST zoom and fade in and out, the
+accordion slide; in the IDE look they open and close at once, as IntelliJ does (`POPUP_MOTION`). A tooltip is a chip
+with its arrow (classic) or the bordered popover card of IntelliJ (IDE, `--bd-tooltip-*`). Under reduced motion
+(`prefers-reduced-motion: reduce`) nothing animates and the transitions stop; the progress indicators keep running.
 
-#### Scenario: Menus, tooltips, and expanded rows have no animation and reduced motion stops remaining transitions
-- **WHEN** the branch context menu, more-actions dropdown menu, tooltip, or expanded branch row opens and closes under normal motion
-- **THEN** each opens and closes with `animationName === "none"` (no zoom, slide, or fade)
-- **AND** the tooltip is the chip of the classic look, with its arrow and no border
-- **AND** under reduced motion, remaining transitions stop while progress indicators keep running
-  [@test] tests/e2e/branch-row-layout/branch-row-layout.spec.ts (`should open and close menus, tooltips, and expanded rows without animation, a tooltip the chip of the classic look`)
+#### Scenario: The motion of the classic look and reduced motion
+- **WHEN** the branch menu closes, a tooltip opens and a row expands in the classic look
+- **THEN** the menu zooms out (`exit`), the tooltip is the chip with its arrow and no border, zoomed in (`enter`), the
+  commits fade in (`enter`)
+- **AND** under reduced motion the menu closes without its zoom and the commits come without their fade
+  [@test] tests/e2e/branch-row-layout/branch-row-layout.spec.ts (`should zoom the branch menu out as it closes, fade the commits of an expanded row in and show the tooltip as a chip in the classic look, none of it under reduced motion`)
+
+#### Scenario: Menus and expanded rows in the IDE look
+- **GIVEN** the IDE look
+- **WHEN** the branch context menu, the more-actions dropdown menu or an expanded branch row opens
+- **THEN** each opens with `animationName === "none"` (no zoom, slide, or fade)
+- **AND** under reduced motion the remaining transitions stop while the progress indicators keep running
+  [@test] tests/e2e/branch-row-layout/branch-row-layout.spec.ts (`should open and close menus, tooltips, and expanded rows without animation in the IDE look`)
 
 #### Scenario: A tooltip in the IDE look
 - **GIVEN** the IDE look
@@ -3151,8 +3172,9 @@ progress indicators keep running.
 ### Requirement: Row: The folder button carries no accent
 
 The folder button MUST be a ghost `icon-xs` button in `text-muted-foreground`, `text-foreground` while expanded: it repeats
-on every row, so it carries no accent. The name is `text-sm font-medium`, the summary `text-xs text-muted-foreground`, the
-prefix of a subject `font-mono`, muted as the summary.
+on every row, so it carries no accent. The name is `text-sm font-medium` (13px in the IDE look, `--bd-row-name-text`),
+the summary `text-xs text-muted-foreground`, the prefix of a subject `font-mono`, muted as the summary. The branch icon
+of the IDE look is muted as the folder; its chevron is in the foreground.
 
 #### Scenario: The folder button, the name and the summary
 - **WHEN** a row shows, collapsed and expanded

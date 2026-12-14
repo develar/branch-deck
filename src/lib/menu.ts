@@ -24,7 +24,10 @@ export interface MenuItem {
    */
   compactLabel?: string
   icon?: LucideIcon
-  /** When false, `MenuItems` omits the icon in context and dropdown menus while buttons and the command palette still use `icon` */
+  /**
+   * When false, `MenuItems` omits the icon in context and dropdown menus of the IDE look (only landmark actions carry one
+   * there) while buttons, the command palette and the menus of the classic look still use `icon`
+   */
   menuIcon?: boolean
   disabled?: boolean
   /** Keyboard shortcut hints, e.g. `["mod", "c"]` */

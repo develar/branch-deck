@@ -1147,8 +1147,10 @@ archive, marked "New".
 
 ## User Experience
 
-- `info` (the hue of merged) everywhere, `PackageCheckIcon`; the island is a stock `Card` with a one-time
-  `animate-in fade-in-0 slide-in-from-top-2`, no celebration beyond it.
+- `info` (the hue of merged) everywhere, `PackageCheckIcon`; the island is a stock `Card` above the branches with a
+  one-time `animate-in fade-in-0 slide-in-from-top-2`, no celebration beyond it. In the IDE look it is a collapsible
+  tree group at the top of the branch card under its filter bar (`bg-info/6`), its rows the tree rows of IntelliJ and
+  those the filter matches; its chips are flat with a stripe of `info` in place of `PackageCheckIcon`.
 - The chip and the marker are `StatusChip`s without a click action: hover or a click opens the details.
 
 ## Testing / Local Run

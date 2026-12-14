@@ -14,6 +14,7 @@ import { useLandedIn } from "@/hooks/useLandedIn"
 import { useRobotTiming } from "@/hooks/useRobotTiming"
 import { useRobotChip, useRowRobotChip } from "@/hooks/useRowRobot"
 import { rowStatusOf, useRowStepWait } from "@/hooks/useStackNextStep"
+import { useRowTooltipDelay } from "@/hooks/useTheme"
 import type { PatronusRobot } from "@/lib/bindings"
 import { formatFailingChecksShort } from "@/lib/failing-checks"
 import type { ParkedState } from "@/lib/parked"
@@ -201,9 +202,10 @@ function RowWaitStatus({ name }: { name: string }) {
 /** The facts the first column covers ("blocked by auth" beside a running Safe Push): a dot, their lines on hover */
 function RowStatusMark({ mark }: { mark: RowMark }) {
   const label = mark.lines.join("\n")
+  const delay = useRowTooltipDelay()
   return (
     <Tooltip lazy>
-      <TooltipTrigger render={<span role="img" aria-label={label} className="flex size-4 shrink-0 items-center justify-center" data-testid="row-status-mark" />}>
+      <TooltipTrigger delay={delay} render={<span role="img" aria-label={label} className="flex size-4 shrink-0 items-center justify-center" data-testid="row-status-mark" />}>
         <StatusChipDot color={mark.color} testId="row-status-mark-dot" />
       </TooltipTrigger>
       <TooltipContent className="max-w-sm break-words whitespace-pre-line" description={false}>

@@ -3,6 +3,7 @@ import type { KeyboardEvent, ReactNode } from "react"
 import { cn } from "cn"
 import { ChevronRightIcon, FileDiffIcon, GitBranchIcon, PackageCheckIcon, UserPlusIcon, XIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { Card } from "@/components/ui/card"
 import { Kbd } from "@/components/ui/kbd"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { PatronusChip } from "@/components/branch/PatronusChip"
@@ -10,6 +11,7 @@ import { PullRequestChip } from "@/components/branch/PullRequestChip"
 import { CommitSubject, CommitSubjectLine } from "@/components/commit/CommitSubject"
 import { CopyButton } from "@/components/shared/CopyButton"
 import { RelativeTime } from "@/components/shared/RelativeTime"
+import { useShownLook } from "@/hooks/useTheme"
 import { useWindowFocus } from "@/hooks/useWindowFocus"
 import type { LandedBranch, LandedCommit } from "@/lib/bindings"
 import { formatShortHash } from "@/lib/hash"
@@ -28,13 +30,18 @@ import { useSelectedProjectPath } from "@/stores/repository"
 const InlineMarkShownReview = lazy(() => import("@/components/branch/InlineMarkShownReview").then(it => ({ default: it.InlineMarkShownReview })))
 
 /**
- * Collapsible IDE tree group of what landed in the baseline with an update (here or elsewhere), pinned at the top of
- * the branch tree under `BranchFilterBar`. Stays until seen or dismissed; Activity keeps it.
+ * What landed in the baseline with an update (here or elsewhere): a toast passes, the news stays until the user has seen
+ * it, through the next sync at least 10 s later (the session decides it), or dismissed it; Activity keeps it. A row per
+ * branch with the count, the robot or pull request that merged it and the committer (once in the header when every
+ * branch has the same one); it expands to the commits, each with the baseline commit that carries it. In the classic
+ * look an island above the branches; in the IDE look a collapsible tree group pinned at the top of the branch tree under
+ * `BranchFilterBar`, its rows those the filter matches (a structural swap, docs/design/ui-theme.md "Looks").
  */
 export function LandedCard() {
   const report = useLandedIsland()
   const repositoryPath = useSelectedProjectPath()
   const status = useBaselineStatus()
+  const tree = useShownLook() === "ide"
   const filterText = useBranchFilter().text.trim().toLowerCase()
   const [groupOpen, setGroupOpen] = useState(true)
   const landedAt = report.length === 0 ? 0 : Math.max(...report.map(branch => branch.landedAt))
@@ -52,13 +59,16 @@ export function LandedCard() {
   if (report.length === 0 || repositoryPath === undefined) {
     return null
   }
+  if (!tree) {
+    return <LandedIsland report={report} landedAt={landedAt} upstream={upstreamOf(status)} onDismiss={() => void dismissLanded(repositoryPath)} />
+  }
 
   const visibleRows = filterText === "" ? report : report.filter(branch => landedBranchName(branch).toLowerCase().includes(filterText))
   if (visibleRows.length === 0) {
     return null
   }
 
-  const upstream = status?.update?.upstream ?? status?.baselineBranch ?? "the baseline"
+  const upstream = upstreamOf(status)
   const committer = sharedCommitter(visibleRows)
   const dismiss = () => void dismissLanded(repositoryPath)
   const isOpen = groupOpen || filterText !== ""
@@ -109,6 +119,41 @@ export function LandedCard() {
   )
 }
 
+/** The branch the report landed in: the upstream of the update, else the baseline */
+function upstreamOf(status: ReturnType<typeof useBaselineStatus>): string {
+  return status?.update?.upstream ?? status?.baselineBranch ?? "the baseline"
+}
+
+/** The island of the classic look above the branches: the header, then a row per branch between dividers */
+function LandedIsland({ report, landedAt, upstream, onDismiss }: { report: readonly LandedBranch[]; landedAt: number; upstream: string; onDismiss: () => void }) {
+  const committer = sharedCommitter(report)
+  return (
+    <Card className="animate-in gap-0 divide-y divide-border py-0 duration-300 fade-in-0 slide-in-from-top-2" data-testid="landed-card">
+      <div className="flex items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
+        <div className="flex min-w-0 items-center gap-2" data-testid="landed-header">
+          <PackageCheckIcon className="size-4 shrink-0 text-info" />
+          <h2 className="truncate text-sm font-semibold text-foreground">{`Landed in ${upstream}`}</h2>
+          <span className="shrink-0 text-xs text-muted-foreground">
+            {`· ${committer === undefined ? "" : `by ${committer} · `}`}
+            <RelativeTime time={landedAt * 1000} />
+          </span>
+        </div>
+        <Tooltip>
+          <TooltipTrigger render={<Button size="icon-xs" variant="ghost" aria-label="Dismiss" data-testid="landed-dismiss" onClick={onDismiss} />}>
+            <XIcon />
+          </TooltipTrigger>
+          <TooltipContent description={false}>Dismiss</TooltipContent>
+        </Tooltip>
+      </div>
+      <ul className="divide-y divide-border">
+        {report.map(branch => (
+          <LandedBranchRow key={branch.name ?? ""} branch={branch} showCommitter={committer === undefined} onReview={index => void reviewLanded(branch, index)} />
+        ))}
+      </ul>
+    </Card>
+  )
+}
+
 export interface LandedBranchRowProps {
   branch: LandedBranch
   showCommitter: boolean
@@ -147,41 +192,71 @@ function reviewKey(onReview: (() => void) | undefined): ((event: KeyboardEvent) 
 /** A branch of a landed report: the count, the review chips and the committer; it expands to the commits */
 export function LandedBranchRow({ branch, showCommitter, compact = false, renderLinks = renderChips, onReview }: LandedBranchRowProps) {
   const [expanded, setExpanded] = useState(false)
+  // a row of an island in the classic look, a tree row of IntelliJ in the IDE look
+  const tree = useShownLook() === "ide"
   const committer = showCommitter ? landedCommitter(branch) : undefined
+  const links = branch.name !== null && <div className={cn("flex shrink-0 items-center", tree ? "gap-1" : "gap-2")}>{renderLinks(branch.name)}</div>
+  const actions = (
+    <>
+      {onReview !== undefined && <ReviewChangesButton label={`Review Changes of ${landedBranchName(branch)}`} testId="landed-branch-review" onClick={() => onReview(0)} />}
+      {/* the island's rows only: Activity keeps what landed before */}
+      {onReview !== undefined && branch.name !== null && <MarkShownReviewButton name={branch.name} />}
+      {committer !== undefined && <span className={cn("hidden shrink-0 text-xs text-muted-foreground sm:inline", tree && "pl-1")}>{`by ${committer}`}</span>}
+    </>
+  )
   return (
     <li data-testid="landed-branch" data-branch-name={branch.name ?? undefined}>
       <div
-        className={cn(
-          "group flex min-h-(--bd-row-h) items-center gap-1.5 rounded-(--bd-section-head-radius) transition-colors hover:bg-action-hover",
-          compact ? "px-2 py-(--bd-cell-y)" : "py-(--bd-cell-y) pr-1.5 pl-6",
-          expanded && "bg-muted/40",
-        )}
+        className={
+          tree
+            ? cn(
+                "group flex min-h-(--bd-row-h) items-center gap-1.5 rounded-(--bd-section-head-radius) transition-colors hover:bg-action-hover",
+                compact ? "px-2 py-(--bd-cell-y)" : "py-(--bd-cell-y) pr-1.5 pl-6",
+                expanded && "bg-muted/40",
+              )
+            : cn("flex items-center gap-3", compact ? "px-3 py-2" : "px-4 py-2.5 sm:px-6")
+        }
       >
         <button
           type="button"
-          className="flex min-w-0 flex-1 cursor-pointer items-center justify-start gap-1.5 rounded-[4px] text-left outline-none focus-visible:bd-focus"
+          className={cn(
+            "flex min-w-0 flex-1 cursor-pointer items-center text-left outline-none focus-visible:bd-focus",
+            tree ? "justify-start gap-1.5 rounded-[4px]" : "gap-2 rounded-lg",
+          )}
           aria-expanded={expanded}
           onClick={() => setExpanded(!expanded)}
           onKeyDown={reviewKey(onReview === undefined ? undefined : () => onReview(0))}
         >
-          <ChevronRightIcon className={cn("size-3.5 shrink-0 text-muted-foreground transition-transform duration-150", expanded && "rotate-90")} />
-          <GitBranchIcon className="size-3.5 shrink-0 text-muted-foreground" />
-          <span className={cn("truncate text-[13px] font-medium", branch.name === null && "text-muted-foreground")}>{landedBranchName(branch)}</span>
-          <span className="shrink-0 text-xs text-muted-foreground tabular-nums" data-testid="landed-count">
+          <ChevronRightIcon
+            className={cn("shrink-0 text-muted-foreground transition-transform", tree ? "size-3.5 duration-150" : "size-4 duration-200", expanded && "rotate-90")}
+          />
+          {tree && <GitBranchIcon className="size-3.5 shrink-0 text-muted-foreground" />}
+          <span className={cn("truncate font-medium", tree && "text-[13px]", branch.name === null && "text-muted-foreground")}>{landedBranchName(branch)}</span>
+          <span className={cn("shrink-0 text-muted-foreground", tree && "text-xs tabular-nums")} data-testid="landed-count">
             {landedCountLabel(branch)}
           </span>
         </button>
-        <div className="ml-auto flex shrink-0 items-center gap-1">
-          {branch.name !== null && <div className="flex shrink-0 items-center gap-1">{renderLinks(branch.name)}</div>}
-          {onReview !== undefined && <ReviewChangesButton label={`Review Changes of ${landedBranchName(branch)}`} testId="landed-branch-review" onClick={() => onReview(0)} />}
-          {/* the island's rows only: Activity keeps what landed before */}
-          {onReview !== undefined && branch.name !== null && <MarkShownReviewButton name={branch.name} />}
-          {committer !== undefined && <span className="hidden shrink-0 pl-1 text-xs text-muted-foreground sm:inline">{`by ${committer}`}</span>}
-        </div>
+        {tree ? (
+          <div className="ml-auto flex shrink-0 items-center gap-1">
+            {links}
+            {actions}
+          </div>
+        ) : (
+          <>
+            {links}
+            {actions}
+          </>
+        )}
       </div>
       {onReview !== undefined && branch.name !== null && <LandedInlineForm name={branch.name} />}
       {expanded && (
-        <ul className={cn("flex flex-col gap-0.5 py-1", compact ? "pr-2 pl-7" : "pr-2 pl-11")} data-testid="landed-commits">
+        <ul
+          className={cn(
+            "flex flex-col",
+            tree ? cn("gap-0.5 py-1", compact ? "pr-2 pl-7" : "pr-2 pl-11") : cn("gap-1 bg-muted/50 py-2", compact ? "pr-3 pl-9" : "pr-4 pl-12 sm:pr-6"),
+          )}
+          data-testid="landed-commits"
+        >
           {branch.commits.map((commit, index) => (
             <LandedCommitRow key={commit.id} commit={commit} compact={compact} onReview={onReview === undefined ? undefined : () => onReview(index)} />
           ))}
@@ -214,7 +289,7 @@ function MarkShownReviewButton({ name }: { name: string }) {
           <Button
             size="icon-xs"
             variant="ghost"
-            className="size-(--bd-row-control-h) shrink-0 text-muted-foreground opacity-(--bd-idle-icon-opacity) transition-opacity group-focus-within:opacity-100 group-hover:opacity-100"
+            className={ROW_ICON_ACTION}
             aria-label={`${item.label} of ${name}`}
             data-testid="landed-branch-mark-review"
             disabled={item.disabled === true}
@@ -229,6 +304,10 @@ function MarkShownReviewButton({ name }: { name: string }) {
     </Tooltip>
   )
 }
+
+/** An icon action of a landed row, in the height of the controls of a row; quiet until the row is hovered in the IDE look */
+const ROW_ICON_ACTION =
+  "size-(--bd-row-control-h) shrink-0 text-muted-foreground opacity-(--bd-idle-icon-opacity) transition-opacity group-focus-within:opacity-100 group-hover:opacity-100"
 
 /** The form under the row of a branch of the island: Request Review After Landing… of it */
 function LandedInlineForm({ name }: { name: string }) {
@@ -256,18 +335,7 @@ function renderChips(name: string): ReactNode {
 function ReviewChangesButton({ label, testId, onClick }: { label: string; testId: string; onClick: () => void }) {
   return (
     <Tooltip>
-      <TooltipTrigger
-        render={
-          <Button
-            size="icon-xs"
-            variant="ghost"
-            className="size-(--bd-row-control-h) shrink-0 text-muted-foreground opacity-(--bd-idle-icon-opacity) transition-opacity group-focus-within:opacity-100 group-hover:opacity-100"
-            aria-label={label}
-            data-testid={testId}
-            onClick={onClick}
-          />
-        }
-      >
+      <TooltipTrigger render={<Button size="icon-xs" variant="ghost" className={ROW_ICON_ACTION} aria-label={label} data-testid={testId} onClick={onClick} />}>
         <FileDiffIcon />
       </TooltipTrigger>
       <TooltipContent className="flex items-center gap-1.5" description="Shortcut: D">

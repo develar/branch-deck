@@ -2811,7 +2811,11 @@ wait, each time that set changes: a change of the windows and a listing alike.
 
 ## User Experience
 
-- The card is a `Card` island (`CollapsibleCard` with `tone="warning"`), its header row tinted edge-to-edge with `--warning-surface` (`hover:bg-warning-surface-hover`), a `text-warning` `UserCheckIcon`, and a `warning` count chip so waiting reviews stand out like IntelliJ's yellow-highlighted tree rows across light and dark themes; its rows are `divide-y`, the hover `bg-muted`; the focus outline of a row is
+- The card is a `Card` island (`CollapsibleCard`), a muted `UserCheckIcon` and a `secondary` count chip as the other
+  islands, sliding in at its first entrance, its rows fading in; in the IDE look (`tone="warning"`) its header row is
+  tinted edge-to-edge with `--warning-surface` (`hover:bg-warning-surface-hover`), with a `text-warning` `UserCheckIcon`
+  and a `warning` count chip, so waiting reviews stand out like IntelliJ's yellow-highlighted tree rows, and nothing
+  animates. Its rows are `divide-y`, the hover `bg-muted`; the focus outline of a row is
   inside it (`bd-focus-inset`), without the hover tint. The unread dot is `size-1.5 bg-primary`, the checks dots are `StatusChipDot`. The status line of a failure is
   the footer, `text-xs`.
 - `UserCheckIcon` means "a review for the user" (the card, the Activity entry, the Review menu item).

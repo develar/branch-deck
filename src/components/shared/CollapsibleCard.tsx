@@ -4,6 +4,7 @@ import { cn } from "cn"
 import { ChevronRightIcon } from "lucide-react"
 import { Card } from "@/components/ui/card"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
+import { EXPAND_MOTION } from "@/lib/popup-motion"
 
 export interface CollapsibleCardProps {
   /** Inside the toggle, after the chevron: the title, its count and note; no chevron of its own */
@@ -105,7 +106,7 @@ export function CollapsibleCard({
       </div>
 
       {open && (
-        <CollapsibleContent data-state={state} className="overflow-x-auto">
+        <CollapsibleContent data-state={state} className={cn("overflow-x-auto", EXPAND_MOTION)}>
           {children}
         </CollapsibleContent>
       )}

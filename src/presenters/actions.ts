@@ -85,7 +85,7 @@ export interface ActionLook {
   readonly label: string
   readonly icon: LucideIcon
   readonly kbds?: readonly string[]
-  /** Shows `icon` inside context and dropdown menus; omitted hides it in menus so only landmark actions carry icons */
+  /** Shows `icon` inside context and dropdown menus of the IDE look; omitted hides it there, so only landmark actions carry icons */
   readonly menuIcon?: boolean
 }
 

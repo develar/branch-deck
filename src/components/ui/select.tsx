@@ -2,6 +2,7 @@
 // inside the trigger (`bd-focus-inset`), destructive when invalid
 // local customisation: `Select` closes when its view of the main window hides (`useCloseWhenViewHides`)
 // local customisation: an optional footer stays outside the scrolling list of options
+// local customisation: the popup zooms in the classic look and opens at once in the IDE look (`POPUP_MOTION`)
 "use client"
 
 import * as React from "react"
@@ -9,6 +10,7 @@ import { Select as SelectPrimitive } from "@base-ui/react/select"
 import { cn } from "cn"
 import { ChevronDownIcon, CheckIcon, ChevronUpIcon } from "lucide-react"
 import { useCloseWhenViewHides } from "@/hooks/useCloseWhenViewHides"
+import { POPUP_MOTION } from "@/lib/popup-motion"
 
 function Select<Value, Multiple extends boolean | undefined = false>({ open, onOpenChange, ...props }: Omit<SelectPrimitive.Root.Props<Value, Multiple>, "actionsRef">) {
   const closing = useCloseWhenViewHides(open, onOpenChange)
@@ -73,6 +75,8 @@ function SelectContent({
           data-align-trigger={alignItemWithTrigger}
           className={cn(
             "relative isolate z-50 max-h-(--available-height) w-(--anchor-width) min-w-36 overflow-x-hidden rounded-2xl bg-popover text-popover-foreground shadow-lg ring-1 ring-foreground/5 dark:ring-foreground/10",
+            POPUP_MOTION,
+            "not-ide:data-[align-trigger=true]:animate-none",
             footer == null ? "overflow-y-auto" : "flex flex-col overflow-y-hidden",
             className,
           )}

@@ -1,3 +1,4 @@
+// local customisation: the panel slides open and closed in the classic look, at once in the IDE look (`not-ide:`)
 import { Accordion as AccordionPrimitive } from "@base-ui/react/accordion"
 import { cn } from "cn"
 import { ChevronDownIcon, ChevronUpIcon } from "lucide-react"
@@ -30,9 +31,21 @@ function AccordionTrigger({ className, children, ...props }: AccordionPrimitive.
 }
 
 function AccordionContent({ className, children, ...props }: AccordionPrimitive.Panel.Props) {
+  // the panel slides open in the classic look, at once in the IDE look
   return (
-    <AccordionPrimitive.Panel data-slot="accordion-content" className="overflow-hidden px-4 text-sm" {...props}>
-      <div className={cn("pt-0 pb-4 [&_a]:underline [&_a]:underline-offset-3 [&_a]:hover:text-foreground [&_p:not(:last-child)]:mb-4", className)}>{children}</div>
+    <AccordionPrimitive.Panel
+      data-slot="accordion-content"
+      className="overflow-hidden px-4 text-sm not-ide:data-open:animate-accordion-down not-ide:data-closed:animate-accordion-up"
+      {...props}
+    >
+      <div
+        className={cn(
+          "pt-0 pb-4 not-ide:h-(--accordion-panel-height) not-ide:data-ending-style:h-0 not-ide:data-starting-style:h-0 [&_a]:underline [&_a]:underline-offset-3 [&_a]:hover:text-foreground [&_p:not(:last-child)]:mb-4",
+          className,
+        )}
+      >
+        {children}
+      </div>
     </AccordionPrimitive.Panel>
   )
 }

@@ -53,11 +53,13 @@ export function PullRequestChip({ branchName }: { branchName: string }) {
   }
 
   const chip = getPullRequestChipState(pullRequest, localTip, remote)
+  const Icon = icons[chip.icon]
   const stripe = chip.checksFailing ? "error" : chip.icon === "open" && chip.color === "neutral" ? "primary" : chip.color
   return (
     <StatusChip
       label={`Pull request #${pullRequest.number}: ${chip.label}`}
       color="neutral"
+      icon={<Icon className={cn("size-3.5", statusChipTextColors[chip.color])} />}
       stripe={stripe}
       data={{
         "data-testid": "pull-request-chip",

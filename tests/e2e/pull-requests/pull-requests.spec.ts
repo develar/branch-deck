@@ -29,6 +29,7 @@ import {
 } from "../helpers/review-status-helpers"
 import { expectPopoverAtSlot } from "../helpers/safe-push-helpers"
 import { openSubmenu } from "../helpers/selection-helpers"
+import { reloadInLook } from "../helpers/settings-helpers"
 import { intentAnswer, moveClockUntil, pressSyncHeld, releaseHeldSync, runAndWaitForAnswer } from "../helpers/sync-helpers"
 import type { TestRepositoryBuilder } from "../helpers/test-repository"
 import { recordCommand, expectClosed, openTooltip } from "../helpers/wait-helpers"
@@ -120,6 +121,18 @@ function hoverChip(page: Page, branchName: string): Promise<Locator> {
 }
 
 test.describe("Pull request chip", () => {
+  test("should show the icon of the pull request before its number in the classic look and the stripe of its tone in the IDE look", async ({ page, testStore }) => {
+    const changesRequested = getChip(page, "ABC-123")
+    await expect(changesRequested.locator("svg.lucide-git-pull-request")).toBeVisible()
+    await expect(changesRequested.locator(".ide-chip-stripe")).toHaveCount(0)
+
+    await reloadInLook(page, testStore, "ide")
+    // failing checks: the stripe in the destructive tone, no icon
+    await expect(changesRequested.locator(".ide-chip-stripe")).toHaveClass(/\bbg-destructive\b/)
+    await expect(changesRequested.locator("svg")).toHaveCount(0)
+    await expect(getChip(page, "JIRA-456").locator(".ide-chip-stripe")).toHaveClass(/\bbg-success\b/)
+  })
+
   test("should show each pull request state in the status cell", async ({ page }) => {
     const approved = getChip(page, "JIRA-456")
     await expect(approved).toHaveText("#760")

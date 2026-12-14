@@ -6,6 +6,7 @@ import { FilterChip, FilterChips } from "@/components/shared/FilterChips"
 import { CollapseAllIcon, ExpandAllIcon } from "@/components/shared/PlatformIcons"
 import { SearchField } from "@/components/shared/SearchField"
 import { useChipCounts, useHasFilterBar } from "@/hooks/useBranchFilter"
+import { useShownLook } from "@/hooks/useTheme"
 import type { BranchFilterChip } from "@/lib/branch-filter"
 import { CHIP_LABELS, CHIPS, formatNoMatch } from "@/lib/branch-filter"
 import { formatKbds } from "@/lib/menu"
@@ -39,6 +40,7 @@ export function BranchFilterBar({ onFocusRows, onLeave, onExpandAll, onCollapseA
   const isShown = useHasFilterBar(counts.all)
   // the nodes keep the needs before while those of tips a sync moved are computed: the counts are of that answer
   const staleNeeds = useStaleNeeds()
+  const ide = useShownLook() === "ide"
 
   if (!isShown) {
     return null
@@ -74,7 +76,8 @@ export function BranchFilterBar({ onFocusRows, onLeave, onExpandAll, onCollapseA
         })}
       </FilterChips>
       <div className="ml-auto flex shrink-0 items-center gap-0.5">
-        <BranchGraphHelpPopover />
+        {/* the help of the graph: here in the IDE look, after the column head "Branch Name" in the classic look */}
+        {ide && <BranchGraphHelpPopover />}
         {onExpandAll !== undefined && (
           <Tooltip>
             <TooltipTrigger render={<Button size="icon-xs" variant="ghost" aria-label="Expand all" data-testid="expand-all-branches" onClick={onExpandAll} />}>
@@ -102,7 +105,7 @@ export function BranchFilterEmptyRow({ columnCount }: { columnCount: number }) {
   return (
     <tr data-testid="branch-filter-empty">
       <td colSpan={columnCount} className="px-(--bd-empty-x) py-4">
-        <div className="flex items-center gap-3 text-[13px] text-muted-foreground">
+        <div className="flex items-center gap-3 text-(length:--bd-row-name-text) text-muted-foreground">
           <span className="min-w-0 truncate">{formatNoMatch(filter)}</span>
           <Button variant="link" size="xs" className="h-auto px-0" onClick={clearBranchFilter}>
             Clear Filter

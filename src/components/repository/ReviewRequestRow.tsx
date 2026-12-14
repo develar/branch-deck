@@ -23,6 +23,7 @@ import type { MenuItemGroups } from "@/lib/menu"
 import type { ReturnedPullRequest } from "@/lib/outgoing-attention"
 import { formatReturnedMeta } from "@/lib/outgoing-attention"
 import { isMac } from "@/lib/platform"
+import { EXPAND_MOTION } from "@/lib/popup-motion"
 import { openPullRequest } from "@/lib/pull-request"
 import type { ReviewSource } from "@/lib/pull-request-review"
 import { getReviewRequestActions, reviewRequestMenu } from "@/lib/review-request-actions"
@@ -188,6 +189,7 @@ export const ReviewRequestRow = memo(function ReviewRequestRow({
             aria-label={`Review #${request.number} ${request.title}`}
             className={cn(
               "group flex h-(--bd-list-row-h) cursor-pointer items-center gap-2 px-(--bd-list-row-x) text-(length:--bd-list-row-text) outline-none bd-focus-inset hover:bg-action-hover focus-visible:bd-focus",
+              EXPAND_MOTION,
               inStack && "pl-(--bd-list-row-indent)",
             )}
             onClick={onClick}
@@ -307,7 +309,10 @@ export const ReviewStackHeader = memo(function ReviewStackHeader({ stackKey, lay
             tabIndex={tabStop ? 0 : -1}
             aria-expanded={open}
             aria-label={`${formatStackTitle(size)} ${formatStackMeta(layers)}`}
-            className="group flex h-(--bd-list-row-h) cursor-pointer items-center gap-2 px-(--bd-list-row-x) text-(length:--bd-list-row-text) outline-none bd-focus-inset hover:bg-action-hover focus-visible:bd-focus"
+            className={cn(
+              "group flex h-(--bd-list-row-h) cursor-pointer items-center gap-2 px-(--bd-list-row-x) text-(length:--bd-list-row-text) outline-none bd-focus-inset hover:bg-action-hover focus-visible:bd-focus",
+              EXPAND_MOTION,
+            )}
             onClick={() => onOpenChange(!open)}
           />
         }

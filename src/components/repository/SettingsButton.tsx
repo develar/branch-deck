@@ -41,7 +41,11 @@ export function SettingsButton() {
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger render={<Button variant="ghost" size="icon-sm" aria-label={label} data-testid="settings-button" className="relative" />}>
         <SettingsIcon className="text-icon-foreground" />
-        <span className="absolute top-[3px] right-[3px] size-1.5 rounded-full bg-primary ring-1 ring-canvas" data-testid="setup-dot" aria-hidden />
+        <span
+          className="absolute top-(--bd-setup-dot-inset) right-(--bd-setup-dot-inset) size-1.5 rounded-full bg-primary ide:ring-1 ide:ring-canvas"
+          data-testid="setup-dot"
+          aria-hidden
+        />
       </PopoverTrigger>
       <PopoverContent align="end" className="w-96 gap-3" data-testid="setup-popover">
         <ul className="flex flex-col gap-3">
