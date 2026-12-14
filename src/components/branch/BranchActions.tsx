@@ -80,7 +80,7 @@ export function BranchActions({ branch, setExpanded, stackPushInHeader = false }
                 <Button
                   size="icon-xs"
                   variant="ghost"
-                  className="size-5.5 text-muted-foreground opacity-55 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 group-data-[active=true]:opacity-100 group-data-[selected=true]:opacity-100"
+                  className="size-(--bd-row-control-h) text-muted-foreground opacity-(--bd-idle-icon-opacity) transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 group-data-[active=true]:opacity-100 group-data-[selected=true]:opacity-100"
                   aria-label={`Review Changes of ${branch.name}`}
                   data-testid="branch-review-button"
                   onClick={event => {

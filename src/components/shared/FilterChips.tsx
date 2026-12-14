@@ -3,6 +3,7 @@ import type { ComponentProps, ReactNode } from "react"
 import { cn } from "cn"
 import { Toggle } from "@/components/ui/toggle"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { useShownLook } from "@/hooks/useTheme"
 
 export interface FilterChipsProps {
   /** The accessible name of the group ("Branch state", "Kind", "Files of") */
@@ -25,15 +26,17 @@ const ChosenChip = createContext<string | null>(null)
 /**
  * The chips of a filter of a list, one chosen at a time (the state chips of the branch table, the kinds of Activity, the
  * owners of the files of a review): the stock `ToggleGroup`, outlined, the chosen chip in its pressed state; the chips
- * wrap where the row is narrow
+ * wrap where the row is narrow. Apart in the classic look, joined into the segmented control of IntelliJ (`.segmented`
+ * of `html-kit.js`) in the IDE look
  */
 export function FilterChips({ label, value, onValueChange, fallback, onChosenPress, className, "data-testid": testId, children }: FilterChipsProps) {
+  const segmented = useShownLook() === "ide"
   return (
     <ToggleGroup
       aria-label={label}
       variant="outline"
       size="sm"
-      spacing={0}
+      spacing={segmented ? 0 : 1}
       value={[value]}
       onValueChange={next => {
         const chosen = next.find(it => it !== value) ?? fallback
@@ -43,7 +46,7 @@ export function FilterChips({ label, value, onValueChange, fallback, onChosenPre
           onChosenPress?.()
         }
       }}
-      className={cn("segmented flex-wrap", className)}
+      className={cn(segmented && "segmented", "flex-wrap", className)}
       data-testid={testId}
     >
       <ChosenChip value={value}>{children}</ChosenChip>

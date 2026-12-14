@@ -63,8 +63,8 @@ export function OverviewView({ visible, headingRef }: { visible: boolean; headin
     }
   }, [headingRef])
   return (
-    <div className="flex flex-col gap-0" data-testid="overview-view">
-      <div className="ide-bar flex min-h-[34px] items-center gap-3 px-3 py-1">
+    <div className="flex flex-col gap-(--bd-card-gap)" data-testid="overview-view">
+      <div className="ide-bar flex min-h-(--bd-view-head-h) items-center gap-3 px-(--bd-view-head-x) py-(--bd-view-head-y)">
         <h1 ref={headingRef} tabIndex={-1} className="text-sm font-semibold text-foreground outline-none">
           Overview
         </h1>

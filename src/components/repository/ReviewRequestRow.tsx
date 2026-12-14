@@ -187,8 +187,8 @@ export const ReviewRequestRow = memo(function ReviewRequestRow({
             tabIndex={tabStop ? 0 : -1}
             aria-label={`Review #${request.number} ${request.title}`}
             className={cn(
-              "group flex h-7 cursor-pointer items-center gap-2 px-3 text-[13px] outline-none bd-focus-inset hover:bg-action-hover focus-visible:bd-focus",
-              inStack && "pl-8",
+              "group flex h-(--bd-list-row-h) cursor-pointer items-center gap-2 px-(--bd-list-row-x) text-(length:--bd-list-row-text) outline-none bd-focus-inset hover:bg-action-hover focus-visible:bd-focus",
+              inStack && "pl-(--bd-list-row-indent)",
             )}
             onClick={onClick}
           />
@@ -307,7 +307,7 @@ export const ReviewStackHeader = memo(function ReviewStackHeader({ stackKey, lay
             tabIndex={tabStop ? 0 : -1}
             aria-expanded={open}
             aria-label={`${formatStackTitle(size)} ${formatStackMeta(layers)}`}
-            className="group flex h-7 cursor-pointer items-center gap-2 px-3 text-[13px] outline-none bd-focus-inset hover:bg-action-hover focus-visible:bd-focus"
+            className="group flex h-(--bd-list-row-h) cursor-pointer items-center gap-2 px-(--bd-list-row-x) text-(length:--bd-list-row-text) outline-none bd-focus-inset hover:bg-action-hover focus-visible:bd-focus"
             onClick={() => onOpenChange(!open)}
           />
         }
@@ -604,7 +604,7 @@ export const ReturnedPullRequestRow = memo(function ReturnedPullRequestRow({ ite
             data-returned-branch={branchName}
             tabIndex={tabStop ? 0 : -1}
             aria-label={`Show ${branchName}: #${pullRequest.number} ${pullRequest.title}, changes requested`}
-            className="group flex h-7 cursor-pointer items-center gap-2 px-3 text-[13px] outline-none bd-focus-inset hover:bg-action-hover focus-visible:bd-focus"
+            className="group flex h-(--bd-list-row-h) cursor-pointer items-center gap-2 px-(--bd-list-row-x) text-(length:--bd-list-row-text) outline-none bd-focus-inset hover:bg-action-hover focus-visible:bd-focus"
             onClick={event => {
               if (isMac ? event.metaKey : event.ctrlKey) {
                 openPullRequest(pullRequest)

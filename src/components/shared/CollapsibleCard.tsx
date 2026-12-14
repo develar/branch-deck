@@ -77,29 +77,31 @@ export function CollapsibleCard({
       data-stack-root={stackRoot}
       data-drop-target={dropTarget}
       {...dropProps}
-      // flat tree-section divider; compact IDE density
-      render={<Card className={cn("gap-0 py-0", className)} />}
+      // a divider between the header and the body in the classic look (collapsed, the header is alone); the IDE look keeps
+      // the header a tree row on the flat card (a structural swap)
+      render={<Card className={cn("gap-0 py-0", open && "not-ide:divide-y not-ide:divide-border", className)} />}
     >
       <div
         className={cn(
-          "relative isolate flex items-center gap-2 transition-colors",
+          // the geometry is the look's (`--bd-section-*`): a header of an island in the classic look, a tree row in the IDE look
+          "relative isolate flex items-center gap-(--bd-section-head-gap) transition-colors",
           tone === "warning"
-            ? "min-h-[30px] bg-warning-surface px-3 py-1 group-data-[state=open]/card:border-b group-data-[state=open]/card:border-divider hover:bg-warning-surface-hover"
-            : "mx-1.5 my-0.5 min-h-[26px] rounded-[4px] px-1.5 py-0.5 hover:bg-action-hover",
+            ? "min-h-(--bd-section-warn-h) bg-warning-surface px-(--bd-section-warn-x) py-(--bd-section-warn-y) hover:bg-warning-surface-hover ide:group-data-[state=open]/card:border-b ide:group-data-[state=open]/card:border-divider"
+            : "mx-(--bd-section-head-mx) my-(--bd-section-head-my) min-h-(--bd-section-head-h) rounded-(--bd-section-head-radius) px-(--bd-section-head-x) py-(--bd-section-head-y) hover:bg-section-head-hover",
         )}
       >
         <CollapsibleTrigger
           data-state={state}
           onKeyDown={onHeaderKeyDown}
-          className="group flex min-w-0 cursor-pointer items-center justify-start gap-1.5 text-left text-[13px] outline-none after:absolute after:inset-0 after:-z-10 after:bd-focus-inset focus-visible:after:bd-focus"
+          className="group flex min-w-0 cursor-pointer items-center justify-start gap-(--bd-section-trigger-gap) text-left text-(length:--bd-section-head-text) outline-none after:absolute after:inset-0 after:-z-10 after:rounded-t-(--bd-card-radius) after:bd-focus-inset focus-visible:after:bd-focus data-[state=closed]:after:rounded-b-(--bd-card-radius)"
         >
-          <span className="flex h-4 shrink-0 items-center">
-            <ChevronRightIcon aria-hidden className="size-3.5 text-muted-foreground group-data-[state=open]:rotate-90" />
+          <span className="flex h-(--bd-chevron-box) shrink-0 items-center">
+            <ChevronRightIcon aria-hidden className="size-(--bd-chevron) text-muted-foreground group-data-[state=open]:rotate-90" />
           </span>
           {header}
         </CollapsibleTrigger>
         {help}
-        {actions !== undefined && <div className="ml-auto flex shrink-0 items-center gap-1.5">{actions}</div>}
+        {actions !== undefined && <div className="ml-auto flex shrink-0 items-center gap-(--bd-section-actions-gap)">{actions}</div>}
       </div>
 
       {open && (

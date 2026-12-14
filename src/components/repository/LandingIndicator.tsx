@@ -91,18 +91,30 @@ function LandingIndicatorPlace({ busy, label }: { busy: boolean; label: string }
       <span aria-hidden className="invisible tabular-nums">
         0
       </span>
-      <span aria-hidden className="h-1 w-10" />
+      <span aria-hidden className="h-(--bd-landing-bar-h) w-(--bd-landing-bar-w)" />
     </Button>
   )
 }
 
-/** A segment per kind of the work on its way, its width the commits; one kind fills it, nothing on the way leaves it empty */
+/**
+ * A segment per kind of the work on its way, its width the commits; one kind fills it, nothing on the way leaves it
+ * empty. Separate rounded segments in the classic look, one track in the IDE look (a structural swap)
+ */
 function LandingBar({ overview }: { overview: LandingOverview }) {
   const segments = getLandingBarSegments(overview.onTheWay)
   return (
-    <span aria-hidden className="flex h-1 w-10 gap-px overflow-hidden rounded-full bg-muted" data-testid="landing-bar">
+    <span
+      aria-hidden
+      className="flex h-(--bd-landing-bar-h) w-(--bd-landing-bar-w) gap-(--bd-landing-bar-gap) overflow-hidden ide:rounded-full ide:bg-muted"
+      data-testid="landing-bar"
+    >
       {segments.map(segment => (
-        <span key={segment.kind} data-kind={segment.kind} className={cn("h-full min-w-0.5 basis-0", landingBarFill(segment.kind))} style={{ flexGrow: segment.weight }} />
+        <span
+          key={segment.kind}
+          data-kind={segment.kind}
+          className={cn("h-full min-w-0.5 basis-0 not-ide:rounded-sm", landingBarFill(segment.kind))}
+          style={{ flexGrow: segment.weight }}
+        />
       ))}
     </span>
   )

@@ -5,6 +5,7 @@ import { RefreshIcon } from "@/components/shared/PlatformIcons"
 import { ShortcutHint } from "@/components/shared/ShortcutHint"
 import { useAppCommand } from "@/hooks/useAppCommand"
 import { useSyncAvailability } from "@/hooks/useSyncAvailability"
+import { useShownLook } from "@/hooks/useTheme"
 import { formatKbds } from "@/lib/menu"
 import { describeSyncStep } from "@/lib/sync-step"
 import { viewVersionKey } from "@/model/store"
@@ -16,7 +17,8 @@ const SYNC_KBD = formatKbds(["mod", "r"])
  * Header button of Sync (⌘R), the one indicator of a running sync: its spinner, and its tooltip names the step. A
  * failed sync turns it `destructive` with the error as its tooltip, next to the page alert; an invalid repository or a
  * missing branch prefix disables it with the reason as its tooltip. The menu item (⌘R) does what the button does:
- * nothing it can't, and while a sync runs only a check once it is done.
+ * nothing it can't, and while a sync runs only a check once it is done. Its label shows in the classic look; the IDE look
+ * shows the icon alone, as a toolbar of IntelliJ does.
  */
 export function SyncButton() {
   const isSyncing = useBranchSync(state => state.isSyncing)
@@ -26,6 +28,7 @@ export function SyncButton() {
   const syncError = useBranchSync(state => state.syncError)
   const syncStep = useBranchSync(state => state.syncStep)
   const { canSync, reason } = useSyncAvailability()
+  const labelled = useShownLook() === "classic"
 
   // "Sync" menu item (⌘R); the store, not the render: the handler is replaced after a render
   useAppCommand("sync_branches", () => {
@@ -45,7 +48,7 @@ export function SyncButton() {
       <TooltipTrigger
         render={
           <Button
-            size="icon-sm"
+            size={labelled ? "sm" : "icon-sm"}
             variant={syncError ? "destructive" : "ghost"}
             aria-label="Sync"
             // a running sync keeps the full colour beside its spinner, as Update does; a repository that can't sync dims it
@@ -65,7 +68,12 @@ export function SyncButton() {
           />
         }
       >
-        {isSyncing ? <Spinner /> : <RefreshIcon className={syncError ? undefined : "text-icon-foreground"} />}
+        {isSyncing ? (
+          <Spinner data-icon={labelled ? "inline-start" : undefined} />
+        ) : (
+          <RefreshIcon data-icon={labelled ? "inline-start" : undefined} className={syncError ? undefined : "text-icon-foreground"} />
+        )}
+        {labelled && "Sync"}
       </TooltipTrigger>
       <TooltipContent
         data-testid="sync-tooltip"

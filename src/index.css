@@ -482,6 +482,9 @@
   --color-kbd: var(--bd-kbd-bg);
   --color-kbd-field: var(--bd-kbd-field-bg);
   --color-selection-hover: var(--bd-selection-hover);
+  --color-view: var(--bd-view-bg);
+  --color-island-gap: var(--bd-island-gap-bg);
+  --color-section-head-hover: var(--bd-section-head-hover);
 }
 
 :root {
@@ -858,6 +861,8 @@
    * of an expanded row after the lanes, and the progress bar of a robot in the padding under the row
    */
   --bd-row-control-h: 1.5rem;
+  /* the height of a row of a tree beside the table (what landed): its controls in the padding of a cell */
+  --bd-row-h: calc(var(--bd-row-control-h) + 2 * var(--bd-cell-y));
   --bd-row-gap: 0.5rem;
   --bd-row-text: var(--text-sm);
   --bd-row-leading: var(--text-sm--line-height);
@@ -882,6 +887,71 @@
   --bd-bar-gap-y: 0.5rem;
   --bd-bar-control-h: 1.75rem;
   --bd-search-w: 15rem;
+  /* the search field: its text and icon, the inset of its end */
+  --bd-search-text: var(--text-sm);
+  --bd-search-icon: 1rem;
+  --bd-search-end: 0.5rem;
+  /*
+   * The window: the views of the main window on the canvas (`view`: none) with a margin, the gap between them and the
+   * Activity panel (`island-gap`); the gaps of the title bar (`title-*`: between its start and its end, of the parts of
+   * each, the inset of its end)
+   */
+  --bd-view-bg: transparent;
+  --bd-canvas-x: 0.5rem;
+  --bd-canvas-bottom: 0.5rem;
+  --bd-island-gap: 0.5rem;
+  --bd-island-gap-bg: transparent;
+  --bd-title-gap: 1rem;
+  --bd-title-start-gap: 0.75rem;
+  --bd-title-end-gap: 0.75rem;
+  --bd-title-end-x: 0.5rem;
+  /* the head of a view (Reviews, Landing, Overview): its height and padding, the padding of a line of its state */
+  --bd-view-head-h: 2.25rem;
+  --bd-view-head-x: 0.25rem;
+  --bd-view-head-y: 0px;
+  --bd-view-note-x: 0.25rem;
+  --bd-view-note-y: 0px;
+  /*
+   * The header of a collapsible card (`CollapsibleCard`): its margin, height, padding, radius and hover, the gaps of its
+   * parts, its words and its chevron; the header of a card in the warning tone (`warn`)
+   */
+  --bd-section-head-mx: 0px;
+  --bd-section-head-my: 0px;
+  --bd-section-head-h: 0px;
+  --bd-section-head-x: 1rem;
+  --bd-section-head-y: 0.625rem;
+  --bd-section-head-radius: 0px;
+  --bd-section-head-hover: transparent;
+  --bd-section-head-gap: 0.75rem;
+  --bd-section-trigger-gap: 0.5rem;
+  --bd-section-actions-gap: 0.75rem;
+  --bd-section-head-text: var(--text-sm);
+  --bd-chevron-box: 1.25rem;
+  --bd-chevron: 1rem;
+  --bd-section-warn-h: 0px;
+  --bd-section-warn-x: 1rem;
+  --bd-section-warn-y: 0.625rem;
+  /* a row of a list of pull requests (Your Turn, Reviews): its height, padding and words, the indent of a stacked one */
+  --bd-list-row-h: 2.25rem;
+  --bd-list-row-x: 1rem;
+  --bd-list-row-text: var(--text-sm);
+  --bd-list-row-indent: 2.5rem;
+  /* an icon action of a row (More Actions, Review Changes): its opacity until the row is hovered, focused or selected */
+  --bd-idle-icon-opacity: 1;
+  /* the bar of the work on its way into master in the title bar (`LandingIndicator`) */
+  --bd-landing-bar-w: 4rem;
+  --bd-landing-bar-h: 0.375rem;
+  --bd-landing-bar-gap: 0.125rem;
+}
+
+/* the classic header of a card and a row of a list follow `sm:px-6` of the islands */
+@media (width >= 40rem) {
+  :root {
+    --bd-section-head-x: 1.5rem;
+    --bd-section-warn-x: 1.5rem;
+    --bd-list-row-x: 1.5rem;
+    --bd-list-row-indent: 3rem;
+  }
 }
 
 :root[data-theme="dark"] {
@@ -964,6 +1034,50 @@
   --bd-bar-gap-y: 0.25rem;
   --bd-bar-control-h: 26px;
   --bd-search-w: 13rem;
+  --bd-search-text: 13px;
+  --bd-search-icon: 0.875rem;
+  --bd-search-end: 0.375rem;
+  /* the window: the views on the card colour, edge to edge, a hairline before the Activity panel; a tighter title bar */
+  --bd-view-bg: var(--card);
+  --bd-canvas-x: 0px;
+  --bd-canvas-bottom: 0px;
+  --bd-island-gap: 1px;
+  --bd-island-gap-bg: var(--divider);
+  --bd-title-gap: 0.5rem;
+  --bd-title-start-gap: 0.5rem;
+  --bd-title-end-gap: 0.25rem;
+  --bd-title-end-x: 0.375rem;
+  /* the head of a view: a 34px toolbar of IntelliJ */
+  --bd-view-head-h: 34px;
+  --bd-view-head-x: 0.75rem;
+  --bd-view-head-y: 0.25rem;
+  --bd-view-note-x: 0.75rem;
+  --bd-view-note-y: 0.5rem;
+  /* the header of a collapsible card: a 26px tree row of IntelliJ with a rounded hover; the warning one full width */
+  --bd-section-head-mx: 0.375rem;
+  --bd-section-head-my: 0.125rem;
+  --bd-section-head-h: 26px;
+  --bd-section-head-x: 0.375rem;
+  --bd-section-head-y: 0.125rem;
+  --bd-section-head-radius: var(--radius);
+  --bd-section-head-hover: var(--action-hover);
+  --bd-section-head-gap: 0.5rem;
+  --bd-section-trigger-gap: 0.375rem;
+  --bd-section-actions-gap: 0.375rem;
+  --bd-section-head-text: 13px;
+  --bd-chevron-box: 1rem;
+  --bd-chevron: 0.875rem;
+  --bd-section-warn-h: 30px;
+  --bd-section-warn-x: 0.75rem;
+  --bd-section-warn-y: 0.25rem;
+  --bd-list-row-h: 1.75rem;
+  --bd-list-row-x: 0.75rem;
+  --bd-list-row-text: 13px;
+  --bd-list-row-indent: 2rem;
+  --bd-idle-icon-opacity: 0.55;
+  --bd-landing-bar-w: 2.5rem;
+  --bd-landing-bar-h: 0.25rem;
+  --bd-landing-bar-gap: 1px;
 }
 
 /*

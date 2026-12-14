@@ -185,8 +185,8 @@ export function ReviewsView({ visible, headingRef }: { visible: boolean; heading
   }
 
   return (
-    <div ref={viewRef} className="flex flex-col gap-0" data-testid="reviews-view" aria-busy={loading}>
-      <div className="ide-bar flex min-h-[34px] flex-wrap items-center gap-3 px-3 py-1">
+    <div ref={viewRef} className="flex flex-col gap-(--bd-card-gap)" data-testid="reviews-view" aria-busy={loading}>
+      <div className="ide-bar flex min-h-(--bd-view-head-h) flex-wrap items-center gap-3 px-(--bd-view-head-x) py-(--bd-view-head-y)">
         <h1 ref={headingRef} tabIndex={-1} className="text-sm font-semibold text-foreground outline-none">
           Reviews
         </h1>
@@ -210,7 +210,7 @@ export function ReviewsView({ visible, headingRef }: { visible: boolean; heading
       </div>
       {/* under the header, not under the field: the header keeps its height */}
       {linkError !== null && (
-        <p id="reviews-link-error" className="px-3 py-1 text-xs text-destructive" data-testid="reviews-link-error">
+        <p id="reviews-link-error" className="px-(--bd-view-note-x) py-(--bd-view-head-y) text-xs text-destructive" data-testid="reviews-link-error">
           {linkError}
         </p>
       )}
@@ -411,7 +411,7 @@ function ReviewsHelpPopover() {
  */
 function NoMatch({ text, onAdd, searchUrl, onClear }: { text: string; onAdd: (() => void) | null; searchUrl: string | null; onClear: () => void }) {
   return (
-    <div className="flex flex-wrap items-center gap-3 px-3 py-2 text-sm text-muted-foreground" data-testid="reviews-filter-empty">
+    <div className="flex flex-wrap items-center gap-3 px-(--bd-view-note-x) py-(--bd-view-note-y) text-sm text-muted-foreground" data-testid="reviews-filter-empty">
       <span className="min-w-0 truncate">{formatReviewsNoMatch(text)}</span>
       {onAdd !== null && (
         <Button variant="link" size="xs" className="h-auto px-0" onClick={onAdd}>
@@ -486,7 +486,7 @@ function ReviewsState({ availability, empty, repository }: { availability: PullR
   }
   if (empty && repository !== null) {
     return (
-      <p className="px-3 py-2 text-sm text-muted-foreground" data-testid="reviews-empty">
+      <p className="px-(--bd-view-note-x) py-(--bd-view-note-y) text-sm text-muted-foreground" data-testid="reviews-empty">
         {`No open pull requests involve you in ${repository.owner}/${repository.name}`}
       </p>
     )

@@ -149,18 +149,22 @@ export function StackIslandCard({ island, filtered, landing, children }: StackIs
           <StackWaitStatus root={root} held={summary.rootHeld} />
           <IslandRobot root={root} />
           <IslandStateChips root={root} />
-          {/* in the tracks of the Actions column: the push, the step and "⋯" stand where those of the rows stand */}
-          <ActionTracks data-testid="stack-island-actions">
-            <ColumnTrack track="push">
-              <ChildrenPushButton root={root} push={summary} held={summary.rootHeld} testId="stack-island-push" descriptionTestId="stack-island-push-description" />
-            </ColumnTrack>
-            <ColumnTrack track="step">
-              <StackSafePushSlot root={root} summary={summary} />
-            </ColumnTrack>
-            <ColumnTrack track="more">
-              <MoreActionsMenu name={`the ${root} stack`} menu={<StackIslandMenu root={root} collapsed={island.collapsed} />} />
-            </ColumnTrack>
-          </ActionTracks>
+          {/* the header has the padding of the look (`--bd-section-head-*`): its actions end where the Actions cell of the
+              rows ends (the inset of the table and the padding of a cell), wider in the classic look */}
+          <div className="mr-[calc(var(--bd-table-x)+var(--bd-cell-x)-var(--bd-section-head-mx)-var(--bd-section-head-x))]">
+            {/* in the tracks of the Actions column: the push, the step and "⋯" stand where those of the rows stand */}
+            <ActionTracks data-testid="stack-island-actions">
+              <ColumnTrack track="push">
+                <ChildrenPushButton root={root} push={summary} held={summary.rootHeld} testId="stack-island-push" descriptionTestId="stack-island-push-description" />
+              </ColumnTrack>
+              <ColumnTrack track="step">
+                <StackSafePushSlot root={root} summary={summary} />
+              </ColumnTrack>
+              <ColumnTrack track="more">
+                <MoreActionsMenu name={`the ${root} stack`} menu={<StackIslandMenu root={root} collapsed={island.collapsed} />} />
+              </ColumnTrack>
+            </ActionTracks>
+          </div>
         </>
       }
     >

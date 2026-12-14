@@ -50,8 +50,8 @@ export function ConfigurationHeader() {
       <WindowTitleBar
         data-testid="configuration-header"
         end={
-          // actions: incoming and the way into master together, separated by an IDE toolbar divider from sync status and
-          // utility icons (Sync, Activity, Unattended, Settings)
+          // actions: incoming and the way into master together, separated from sync status and the utility icons (Sync,
+          // Activity, Unattended, Settings) by a toolbar divider in the IDE look
           <>
             {pathValidation.valid && (
               // hidden while empty: an empty flex item would still take a gap
@@ -61,7 +61,7 @@ export function ConfigurationHeader() {
                 {hasSelectedProject && <LandingIndicator />}
               </div>
             )}
-            {pathValidation.valid && hasSelectedProject && <span aria-hidden className="mx-0.5 h-4 w-px shrink-0 bg-divider" />}
+            {pathValidation.valid && hasSelectedProject && <span aria-hidden className="mx-0.5 h-4 w-px shrink-0 bg-divider not-ide:hidden" />}
             {pathValidation.valid && hasSelectedProject && (
               // stays as it is while a sync runs, so nothing moves: the spinner of Sync next to it says the sync. In the
               // room of its widest text, its digits of one width, so its aging moves nothing either: the repository
@@ -100,12 +100,12 @@ export function ConfigurationHeader() {
         {/* repository info: gives way to the actions on a narrow window, the repository selector first. A container of
             its own: the names of the views and the count show where its room holds them beside the selector, whatever
             the title bar takes of the row (the traffic lights, or ☰ and the window buttons) */}
-        <div className="@container flex h-full min-w-0 flex-1 items-center gap-2">
+        <div className="@container flex h-full min-w-0 flex-1 items-center gap-(--bd-title-start-gap)">
           <RepositorySelector disabled={isSyncing} />
           {/* where the user is: the view of the repository (Branches · Reviews · Landing · Overview), in the tool window of the IDE too */}
           {hasSelectedProject && pathValidation.valid && (
             <>
-              <span aria-hidden className="h-4 w-px shrink-0 bg-divider" />
+              <span aria-hidden className="h-4 w-px shrink-0 bg-divider not-ide:hidden" />
               <MainViewSwitcher />
             </>
           )}

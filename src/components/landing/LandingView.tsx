@@ -57,8 +57,8 @@ export function LandingView({ visible, headingRef }: { visible: boolean; heading
   const availability = result?.availability.status
   const choosable = stats !== null || (availability !== "notPatronus" && availability !== "notLoggedIn")
   return (
-    <div className="@container flex flex-col gap-0" data-testid="landing-view" data-section={section} aria-busy={statistics && loading}>
-      <div className="ide-bar flex min-h-[34px] items-center gap-3 px-3 py-1">
+    <div className="@container flex flex-col gap-(--bd-card-gap)" data-testid="landing-view" data-section={section} aria-busy={statistics && loading}>
+      <div className="ide-bar flex min-h-(--bd-view-head-h) items-center gap-3 px-(--bd-view-head-x) py-(--bd-view-head-y)">
         <h1 ref={headingRef} tabIndex={-1} className="text-sm font-semibold text-foreground outline-none">
           Landing
         </h1>
@@ -178,7 +178,7 @@ function LandingState({ stats, result, loading, error, period }: Pick<ReturnType
     )
   }
   if (result === null) {
-    return loading ? <LoadingLine className="px-3 py-2">{`Reading the robots of the last ${formatStatsPeriod(period)}…`}</LoadingLine> : null
+    return loading ? <LoadingLine className="px-(--bd-view-note-x) py-(--bd-view-note-y)">{`Reading the robots of the last ${formatStatsPeriod(period)}…`}</LoadingLine> : null
   }
   switch (result.availability.status) {
     case "notPatronus":

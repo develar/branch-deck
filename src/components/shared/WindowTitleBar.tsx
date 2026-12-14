@@ -54,11 +54,12 @@ export function WindowTitleBar({ children, end, className, style, ...props }: Wi
     <header
       className={cn(
         // a container: its width at its own size, not the viewport of the zoomed page, hides the secondary texts;
-        // `.ide-header` aligns header tabs/strips while the inset hairline keeps the inner box crisp
-        "ide-header @container relative flex shrink-0 flex-nowrap items-center gap-2 border-b-0 shadow-[inset_0_-1px_0_var(--divider)] select-none",
+        // `.ide-header` aligns header tabs/strips; in the IDE look an inset hairline under it keeps the inner box crisp,
+        // the classic title bar lies on the canvas without one (a structural swap)
+        "ide-header @container relative flex shrink-0 flex-nowrap items-center gap-(--bd-title-gap) border-b-0 select-none ide:shadow-[inset_0_-1px_0_var(--divider)]",
         compact ? "h-8 min-h-0" : "h-10",
         hasStart ? "pl-0" : titleBar.kind === "overlay" && !frame.fullscreen ? "pl-22" : "pl-2",
-        hasEnd ? "pr-0" : "pr-1.5",
+        hasEnd ? "pr-0" : "pr-(--bd-title-end-x)",
         className,
       )}
       data-title-bar={titleBar.kind}
@@ -71,8 +72,10 @@ export function WindowTitleBar({ children, end, className, style, ...props }: Wi
     >
       {controls !== null && <WindowControls buttons={controls.start} style={controls.style} frame={frame} side="start" />}
       {/* the expanded main menu (☰) lies over the rest of the start, which hides meanwhile */}
-      <div className="flex h-full min-w-0 flex-1 items-center gap-2 overflow-x-clip has-data-[main-menu=expanded]:*:not-data-main-menu:invisible">{children}</div>
-      {end !== undefined && <div className="flex shrink-0 items-center gap-1">{end}</div>}
+      <div className="flex h-full min-w-0 flex-1 items-center gap-(--bd-title-start-gap) overflow-x-clip has-data-[main-menu=expanded]:*:not-data-main-menu:invisible">
+        {children}
+      </div>
+      {end !== undefined && <div className="flex shrink-0 items-center gap-(--bd-title-end-gap)">{end}</div>}
       {controls !== null && <WindowControls buttons={controls.end} style={controls.style} frame={frame} side="end" />}
     </header>
   )

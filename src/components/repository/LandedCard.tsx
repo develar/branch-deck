@@ -64,7 +64,7 @@ export function LandedCard() {
   const isOpen = groupOpen || filterText !== ""
   return (
     <div className="border-b border-divider px-1.5 py-1" data-testid="landed-card">
-      <div className="group flex min-h-[26px] items-center justify-between gap-2 rounded-[4px] bg-info/6 px-1.5 py-0.5 transition-colors hover:bg-info/10">
+      <div className="group flex min-h-(--bd-row-h) items-center justify-between gap-2 rounded-(--bd-section-head-radius) bg-info/6 px-1.5 py-(--bd-cell-y) transition-colors hover:bg-info/10">
         <button
           type="button"
           className="flex min-w-0 flex-1 cursor-pointer items-center justify-start gap-1.5 text-left outline-none focus-visible:bd-focus"
@@ -86,7 +86,7 @@ export function LandedCard() {
               <Button
                 size="icon-xs"
                 variant="ghost"
-                className="size-5.5 text-muted-foreground opacity-60 group-hover:opacity-100 focus-visible:opacity-100"
+                className="size-(--bd-row-control-h) text-muted-foreground opacity-(--bd-idle-icon-opacity) group-hover:opacity-100 focus-visible:opacity-100"
                 aria-label="Dismiss"
                 data-testid="landed-dismiss"
                 onClick={dismiss}
@@ -152,8 +152,8 @@ export function LandedBranchRow({ branch, showCommitter, compact = false, render
     <li data-testid="landed-branch" data-branch-name={branch.name ?? undefined}>
       <div
         className={cn(
-          "group flex min-h-[26px] items-center gap-1.5 rounded-[4px] transition-colors hover:bg-action-hover",
-          compact ? "px-2 py-0.5" : "py-[2px] pr-1.5 pl-6",
+          "group flex min-h-(--bd-row-h) items-center gap-1.5 rounded-(--bd-section-head-radius) transition-colors hover:bg-action-hover",
+          compact ? "px-2 py-(--bd-cell-y)" : "py-(--bd-cell-y) pr-1.5 pl-6",
           expanded && "bg-muted/40",
         )}
       >
@@ -214,7 +214,7 @@ function MarkShownReviewButton({ name }: { name: string }) {
           <Button
             size="icon-xs"
             variant="ghost"
-            className="size-5.5 shrink-0 text-muted-foreground opacity-55 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100"
+            className="size-(--bd-row-control-h) shrink-0 text-muted-foreground opacity-(--bd-idle-icon-opacity) transition-opacity group-focus-within:opacity-100 group-hover:opacity-100"
             aria-label={`${item.label} of ${name}`}
             data-testid="landed-branch-mark-review"
             disabled={item.disabled === true}
@@ -261,7 +261,7 @@ function ReviewChangesButton({ label, testId, onClick }: { label: string; testId
           <Button
             size="icon-xs"
             variant="ghost"
-            className="size-5.5 shrink-0 text-muted-foreground opacity-55 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100"
+            className="size-(--bd-row-control-h) shrink-0 text-muted-foreground opacity-(--bd-idle-icon-opacity) transition-opacity group-focus-within:opacity-100 group-hover:opacity-100"
             aria-label={label}
             data-testid={testId}
             onClick={onClick}

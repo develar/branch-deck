@@ -233,7 +233,7 @@ export function IndexPage() {
             {/* each view in its own scroller, each kept mounted (`useKeptViewPlace`) */}
             <KeepMounted mode={view === "branches" ? "visible" : "hidden"}>
               <KeptViewContext value="branches">
-                <main ref={branches} className="h-full overflow-y-auto bg-card" data-testid="branches-view">
+                <main ref={branches} className="h-full overflow-y-auto bg-view" data-testid="branches-view">
                   <Container>
                     <BranchCreator />
                   </Container>
@@ -244,7 +244,7 @@ export function IndexPage() {
             </KeepMounted>
             <KeepMounted mode={view === "reviews" ? "visible" : "hidden"}>
               <KeptViewContext value="reviews">
-                <main ref={reviews} className="h-full overflow-y-auto bg-card">
+                <main ref={reviews} className="h-full overflow-y-auto bg-view">
                   <Container>
                     {isReviewsLoaded && (
                       <Suspense fallback={null}>
@@ -257,7 +257,7 @@ export function IndexPage() {
             </KeepMounted>
             <KeepMounted mode={view === "landing" ? "visible" : "hidden"}>
               <KeptViewContext value="landing">
-                <main ref={landing} className="h-full overflow-y-auto bg-card">
+                <main ref={landing} className="h-full overflow-y-auto bg-view">
                   <Container>
                     {isLandingLoaded && (
                       <Suspense fallback={null}>
@@ -270,7 +270,7 @@ export function IndexPage() {
             </KeepMounted>
             <KeepMounted mode={view === "overview" ? "visible" : "hidden"}>
               <KeptViewContext value="overview">
-                <main ref={overview} className="h-full overflow-y-auto bg-card">
+                <main ref={overview} className="h-full overflow-y-auto bg-view">
                   <Container>
                     {isOverviewLoaded && (
                       <Suspense fallback={null}>
@@ -284,10 +284,10 @@ export function IndexPage() {
           </ResizablePanel>
           {isActivityPanelShown && (
             <>
-              {/* hairline divider between the main pane and the Activity side panel */}
-              <ResizableHandle className="w-px bg-divider" />
+              {/* the gap between the islands in the classic look, a hairline in the IDE look */}
+              <ResizableHandle className="w-(--bd-island-gap) bg-island-gap" />
               <ResizablePanel id="activity" defaultSize={ACTIVITY_PANEL_WIDTH} minSize={`${ACTIVITY_PANEL_MIN_WIDTH}px`} maxSize="50">
-                <div className="h-full">
+                <div className="h-full pr-(--bd-canvas-x) pb-(--bd-canvas-bottom)">
                   <ActivityPanel />
                 </div>
               </ResizablePanel>

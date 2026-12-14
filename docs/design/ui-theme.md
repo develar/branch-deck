@@ -116,8 +116,14 @@ the theme's: a look is the density and the surfaces only.
   structural swap: shown in the classic look, with the selection bar in their place while branches are selected, for
   a screen reader only in the IDE look (`ide:sr-only`; `useShownLook` puts the selection bar). The IDE look
   right-aligns the state and the push in their tracks (`ide:justify-end`).
-- **Now.** Default is the IDE look in the app too, until the classic look is complete: Classic has its tokens, the
-  controls of `src/components/ui/*` and the branch table; the rest of the window still shows the IDE geometry.
+- **The window** names the window tokens: the views on the canvas with a margin in the classic look, edge to edge on
+  the card colour in the IDE look (`--bd-view-bg`, `--bd-canvas-*`, `--bd-island-gap*`), the gaps of the title bar
+  (`--bd-title-*`), the head of a view (`--bd-view-head-*`), the header of a collapsible card (`--bd-section-*`), a row of
+  a list of pull requests (`--bd-list-row-*`). Structural swaps: the views as pills (classic) or underline tabs (IDE),
+  Sync with its label (classic) or the icon alone (IDE), filter chips apart or segmented, the toolbar dividers and the
+  hairline under the title bar only in the IDE look (`useShownLook` where the swap is a prop).
+- **Now.** Default is the IDE look in the app too, until the switch of the default: Classic has its tokens, the
+  controls of `src/components/ui/*`, the branch table and the window.
 
 ### Palette
 
