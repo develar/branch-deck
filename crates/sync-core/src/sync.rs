@@ -54,7 +54,7 @@ use history_rewrite::commit_grouper::{CommitGrouper, GroupedCommits, GroupingInp
 use history_rewrite::needs::{companion_targets, local_targets, needs_drop};
 use history_rewrite::parked::parked_drop;
 use history_rewrite::snapshot::read_grouping_inputs;
-use history_rewrite::stack::{PendingDetection, StackForest, describe_block, describe_problem, empty_parent_states_listed, place_branches};
+use history_rewrite::stack::{PendingDetection, StackForest, describe_block, describe_problem, empty_parent_states_listed, name_suffix, place_branches};
 use history_rewrite::stack_parents::{integrated_children, stack_parents_drop};
 use history_rewrite::store_lines::drop_store_lines;
 use indexmap::IndexMap;
@@ -84,6 +84,8 @@ pub struct SyncOptions {
   pub detection_strategy: DetectionStrategy,
   /// Archive cleanup retention in days (older fully integrated archived branches are deleted)
   pub archive_retention_days: u64,
+  /// Check every archive. False limits detection to archives named by stack, parked, or landing metadata.
+  pub check_all_archives: bool,
   /// Check every mapping note against the tree of its virtual commit, not only by the source it records (`bd --no-cache`)
   pub verify_mapping_notes: bool,
   /// The object cache of the repository, shared by the app and `bd`: the sync reads and writes the conflict views
@@ -122,6 +124,7 @@ impl Default for SyncOptions {
       issue_config: IssueConfigSource::Load,
       detection_strategy: branch_integration::strategy::get_detection_strategy(),
       archive_retention_days: ARCHIVE_RETENTION_DAYS,
+      check_all_archives: true,
       verify_mapping_notes: false,
       object_cache: ObjectCache::disabled(),
       config: None,
@@ -1125,6 +1128,7 @@ pub async fn sync_branches<P: ProgressReporter + Clone + 'static>(
     issue_config,
     detection_strategy,
     archive_retention_days,
+    check_all_archives,
     verify_mapping_notes,
     object_cache,
     config,
@@ -1232,12 +1236,25 @@ pub async fn sync_branches<P: ProgressReporter + Clone + 'static>(
   let detection_permits = permits.clone();
   let config = report.config.clone();
   let detection = task.spawn(move |git_executor, repository_path, branch_prefix, progress| {
+    let mut archived = archived?;
+    if !check_all_archives {
+      archived.retain(|full_name| {
+        let Some((_, name)) = strip_branch_namespace(full_name, branch_prefix, BranchKind::Archived).and_then(|name| name.split_once('/')) else {
+          return false;
+        };
+        idle_stack_parents
+          .iter()
+          .chain(&idle_parked)
+          .chain(&idle_needs)
+          .any(|needed| name_suffix(name, needed).is_some())
+      });
+    }
     let reported = detect_archived_branches(
       git_executor,
       repository_path,
       branch_prefix,
       &baseline_commit,
-      archived?,
+      archived,
       detection_strategy,
       archive_retention_days,
       progress,

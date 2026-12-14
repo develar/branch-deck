@@ -491,7 +491,7 @@ fn a_tag_with_the_name_of_an_archived_branch_does_not_change_its_detection() {
   );
 }
 
-/// The marks of the cherry-mark walk of `tip` against the baseline `baseline`
+/// The branch marks of `tip` against the baseline `baseline`
 fn marks(repo: &TestRepo, baseline: &str, tip: &str, stack_base: Option<&str>, since: Option<&str>) -> CherryMarks {
   scan_cherry_marks(repo.git_executor(), repo.path().to_str().unwrap(), baseline, tip, stack_base, since).unwrap()
 }
@@ -505,10 +505,9 @@ fn right(total: u32, orphaned: &[&str], integrated: u32) -> RightSideMarks {
   }
 }
 
-/// One walk marks both sides: an equivalent commit is `=` on either side, so the side comes from the revision it was
-/// reached from; the branch side keeps its counts, the baseline side gives the newest equivalent
+/// Matching by path preserves the branch counts and the newest baseline equivalent, including when commit times match.
 #[test]
-fn one_cherry_mark_walk_tells_the_equivalent_commits_of_both_sides_apart() {
+fn matching_by_path_preserves_the_branch_counts_and_the_newest_equivalent() {
   let (_upstream_repo, local_repo, _) = setup_test_repos();
   let base = local_repo.head();
   let a = local_repo.create_commit("Add a", "a.rs", "// a");

@@ -17,10 +17,12 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 pub struct PatchEquivalents {
   /// By commit, the commits of the range with its patch id, newest first; never the commit itself
   pub equivalents: HashMap<String, Vec<String>>,
+  /// The first equivalent in the upstream walk, including when commit times are equal
+  pub newest_equivalent: Option<String>,
   /// The commits that the range itself has (merged), of those whose paths the walk was limited to
   pub in_range: HashSet<String>,
-  /// The commits it could not look for: without a path (a merge, an empty commit) or with one the stdin of
-  /// `log --stdin` cannot carry
+  /// The commits it could not look for: without a path (a merge, an empty commit) or with a path
+  /// that the lookup format cannot carry
   pub unchecked: HashSet<String>,
 }
 
@@ -30,8 +32,7 @@ const CANDIDATE_FORMAT: &str = "--format=%x01%H";
 /// For each of `commits` that has one, the non-merge commits of `upstream_revs` (revisions as `rev-list` reads them, an
 /// exclusion as `^<rev>`) with its patch id (`patch-id --stable` of the diff with git's default context, which hashes
 /// the blobs of a binary file since git 2.40), newest first; many to one, as `--cherry-mark` marks. A commit that
-/// changes no path (a merge, an empty commit) or a path with a line break, which the stdin of `log --stdin` cannot
-/// carry, has none.
+/// changes no path (a merge, an empty commit) or a path the lookup format cannot carry has none.
 ///
 /// At most four processes: one `diff-tree --stdin --name-only` of `commits`, one `log --stdin` of `upstream_revs` limited
 /// to the longest path of each commit, with the paths of each candidate, and one `diff-tree --stdin -p` and one
@@ -42,7 +43,7 @@ pub fn patch_equivalents(git_executor: &GitCommandExecutor, repo_path: &str, com
     return Ok(PatchEquivalents::default());
   }
   let commit_paths = changed_path_sets(git_executor, repo_path, commits)?;
-  let commit_paths: PathSets = commit_paths.into_iter().filter(|(_, paths)| paths.iter().all(|path| fits_stdin(path))).collect();
+  let commit_paths: PathSets = commit_paths.into_iter().filter(|(_, paths)| paths.iter().all(|path| fits_lookup(path))).collect();
   let unchecked: HashSet<String> = commits
     .iter()
     .filter(|commit| !commit_paths.contains_key(**commit))
@@ -68,6 +69,7 @@ pub fn patch_equivalents(git_executor: &GitCommandExecutor, repo_path: &str, com
   if candidates.is_empty() {
     return Ok(PatchEquivalents {
       equivalents: HashMap::new(),
+      newest_equivalent: None,
       in_range,
       unchecked,
     });
@@ -93,7 +95,7 @@ pub fn patch_equivalents(git_executor: &GitCommandExecutor, repo_path: &str, com
       by_patch.entry(patch.as_str()).or_default().push(candidate.clone());
     }
   }
-  let equivalents = matched
+  let equivalents: HashMap<String, Vec<String>> = matched
     .into_iter()
     .filter_map(|commit| {
       let equivalents = by_patch.get(patch_of.get(commit)?.as_str())?;
@@ -102,12 +104,19 @@ pub fn patch_equivalents(git_executor: &GitCommandExecutor, repo_path: &str, com
       (!equivalents.is_empty()).then(|| (commit.to_string(), equivalents))
     })
     .collect();
-  Ok(PatchEquivalents { equivalents, in_range, unchecked })
+  let equivalent_ids: HashSet<&str> = equivalents.values().flatten().map(String::as_str).collect();
+  let newest_equivalent = candidates.into_iter().map(|(id, _)| id).find(|id| equivalent_ids.contains(id.as_str()));
+  Ok(PatchEquivalents {
+    equivalents,
+    newest_equivalent,
+    in_range,
+    unchecked,
+  })
 }
 
-/// A line of the stdin of `log --stdin`: git reads it up to the line end and drops a carriage return before it
-fn fits_stdin(path: &[u8]) -> bool {
-  !path.contains(&b'\n') && !path.ends_with(b"\r")
+/// The path fits the line-based input and does not contain the output record delimiter.
+fn fits_lookup(path: &[u8]) -> bool {
+  !path.contains(&b'\n') && !path.contains(&b'\x01') && !path.ends_with(b"\r")
 }
 
 /// The non-merge commits of `revs` that change any of `paths`, newest first, each with every path it changes

@@ -44,7 +44,7 @@ use bd_core::output::SchemaVersion;
 use bd_core::review_summary::{MergeRequestSummary, PersonSummary, ReviewGroupSummary, ReviewSummary, ReviewerSummary};
 use bd_core::services::{BdServices, cli_user_agent, github_service, patronus_service, session_key};
 use bd_core::stack_summary::{WholeStackSummary, stack_branch_of, whole_stack, whole_stack_summary};
-use bd_core::sync_command::{LandedRemoteCommitSummary, RemoteSummary, SyncOutput, landed_commits, sync};
+use bd_core::sync_command::{LandedRemoteCommitSummary, RemoteSummary, SyncOutput, landed_commits, sync_for_safe_push};
 use domain_policy::facts::{Repository, Robots};
 use domain_policy::land::{SubjectFacts, TargetConflictFact, allows_mode, table_blocker, unaccepted};
 use domain_policy::landed::LandedFacts;
@@ -672,7 +672,7 @@ pub fn safe_push(context: &RepoContext, args: &SafePushArgs, environment: &Envir
       "--reviewer and --no-assign need --create-pull-request, --when-approved or --request-review",
     ));
   }
-  let synced = sync(context)?;
+  let synced = sync_for_safe_push(context)?;
   let whole_stack = whole_stack_arg(context, args, &synced)?;
   let start = start_of(args, &synced, whole_stack.as_ref());
   let show = if args.request_review {

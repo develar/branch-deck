@@ -239,6 +239,11 @@ pub struct ArchivedBranches {
 }
 
 impl ArchivedBranches {
+  /// Keep only archive names that match `keep`. Retain the shared tip metadata.
+  pub fn retain(&mut self, mut keep: impl FnMut(&str) -> bool) {
+    self.names.retain(|name| keep(name));
+  }
+
   /// The subject of `tip`, the tip of a branch under the prefix (not of a stack branch) as the archive step read it with
   /// its notes: the listing reads no commit
   pub fn subject(&self, tip: &str) -> Option<&str> {

@@ -127,8 +127,8 @@ flowchart TB
      it brought in (`rev-list --count <tip> ^<merge>^1`, and `^<stack base>`), not the baseline commits before or after
      it. Without such a merge, or with one whose first parent has the tip already (the branch was fast-forwarded, the
      merge is a later one), the merge check has no result and the cherry-mark scan names the tip;
-   - rebase: the newest baseline commit that `--cherry-mark` marks as equivalent, from the same walk that counts the
-     branch side (see "Implementation Notes"); in a recheck, the newest equivalent of a commit the note listed as
+   - rebase: the first equivalent in the baseline walk of candidates with matching paths, including when commit times
+     are equal (see "Implementation Notes"); in a recheck, the newest equivalent of a commit the note listed as
      orphaned, from the shared walk and one `log --no-walk` of the newest equivalents (Decision 5);
    - squash: the newest baseline commit whose message has the subject of the branch tip.
 
@@ -222,12 +222,13 @@ flowchart TB
 
 - **Detection Strategies**: 
   - Merge: `for-each-ref --merged=<baseline>`, then the merge that brought the tip in (see `crates/branch-integration/src/merge.rs`)
-  - Rebase: one walk of both sides, `log --no-merges --left-right --cherry-mark --source
-    --format=%m%x00%S%x00<UPSTREAM_COMMIT_FORMAT> --end-of-options <baseline>...<tip> [^<stack base>] [^<b>]`
-    (`rebase::scan_cherry_marks`): the patch ids of both sides are the cost of a cherry-mark walk, so the counts of the
-    branch side and the integration commit come from one. `%m` is `=` for an equivalent commit of either side, so the
-    side of one is `%S`, the revision it was reached from (the tip for the branch side; `rev-list` has no `--source`).
-    The format has no placeholder that `log.*`, `notes.*` or a `.mailmap` change (`%an`, not `%aN`)
+  - Rebase: read the branch side with `rev-list --no-merges --right-only`, then use `git_ops::patch_equivalents`
+    against `<baseline> ^<tip> [^<stack base>] [^<b>]` (`rebase::scan_cherry_marks`).
+    Only baseline candidates with the same changed paths need patch IDs.
+    The first equivalent in the upstream walk supplies the integration commit, including when commit times are equal.
+    One `log --no-walk` reads its metadata.
+    Empty commits and paths the lookup format cannot carry retain the full cherry-mark scan, including paths with `0x01`.
+    The formats use placeholders that `log.*`, `notes.*` and a `.mailmap` do not change (`%an`, not `%aN`).
   - Squash: one `merge-tree --write-tree` of the tip into the baseline (with `--merge-base=<stack base>` for a stacked
     branch, else git finds the merge base) is clean and gives the baseline's tree: every change of the branch is in the
     baseline, an empty one too (`squash::SquashCheck`). The baseline tree is read once per detection, the tip subject
@@ -278,12 +279,12 @@ flowchart TB
 
 - **Constraint**: Must handle 10,000+ archived branches
 - **Solution**: Parallel detection, git notes for O(1) lookups
-- **Measurement**: Detection + caching for 1000 branches < 5 seconds
+- **Work**: Cached checks read the notes in one batch. The first check depends on the paths in each branch.
 
 Key optimizations:
 - Single `git log --no-walk` fetches all notes
-- One cherry-mark walk per tip detected in full, for the counts and the integration commit alike, and one shared walk
-  limited to the paths of the orphaned commits for the rechecks of a baseline move; the processes of a detection by
+- The first check limits patch IDs to candidates with matching paths. Rechecks share one walk
+  limited to the paths of orphaned commits after a baseline move; the processes of a detection by
   subcommand are pinned in `crates/branch-integration/src/process_budget_test.rs`
 - Parallel detection with configurable concurrency
 - "Detect once, cache forever" for integrated branches; the not integrated ones share one walk of the new baseline
