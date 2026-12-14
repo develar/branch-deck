@@ -1305,7 +1305,10 @@ and the opening of each step (below). Each item but those has a known height:
   first N scrolled only as far as the end of the cards. The read at the mount is the report's own arithmetic
   (`observedContentBox` of src/lib/laid-out.ts: the border box over the zoom of the element, floored to 1/64 px), so the
   first report says the same size at any zoom of the app: the computed style says the size before that floor (WebKit
-  680.894897 for a report of 680.890625 at 110%), which laid the document out again once the report came. A diff that is a block of another scroller (the preview of a commit, the
+  680.894897 for a report of 680.890625 at 110%), which laid the document out again once the report came. Under a CSS
+  zoom Chromium 160 reports the quotient unfloored, in a float (618.991455 where the floor says 618.984375), which no
+  read in a double matches exactly: a report within a layout unit of the size the view has is that size (`sameSize`,
+  `SAME_SIZE`), only a report a unit away lays the document out again. A diff that is a block of another scroller (the preview of a commit, the
   conflict viewer: `scroll: "parent"`) and the view of a file outside the review end at their end: their scroller
   holds other content, and a file shown at a declaration needs no stop past its end.
 

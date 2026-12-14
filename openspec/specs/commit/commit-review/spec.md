@@ -530,8 +530,10 @@ at their end.
 #### Scenario: The height read as the view mounts is the one its observer reports
 - **WHEN** the diffs mount at a zoom of the app (110%, where the computed style says a size before the floor of the report)
 - **THEN** they read the content box as their `ResizeObserver` reports it, by its arithmetic (`observedContentBox`): its first report changes no size of theirs, and a later resize does
+- **AND** a report within a layout unit of the size they have, as Chromium 160 reports under a CSS zoom (the quotient unfloored), is that size (`sameSize`)
   [@test] src/lib/laid-out.test.ts (`reads the box by the arithmetic of the report at a zoom, where the computed style says the size before its floor`)
   [@test] src/lib/laid-out.test.ts (`reads the box at the page zoom of the webview, where the zoom of the element is 1 and its border box carries the fraction`)
+  [@test] src/lib/laid-out.test.ts (`takes a report a fraction of a layout unit off the read for the same size, as Chromium 160 reports under a CSS zoom`)
   [@test] tests/e2e/commit-files/quiet-changes.spec.ts (`the diffs read as they mount the size their observer reports, at a zoom of 110% too: its first report changes no size of theirs, a later one does`)
 
 #### Scenario: A view that ends at its end

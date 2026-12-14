@@ -56,7 +56,7 @@ import type { FileRows, FoldKey, FoldRow, NoteRow, SectionUnits } from "@/lib/di
 import { blobText, fileNotice, isEmptyNotice, languageOf, mergeNotice, startsCollapsed } from "@/lib/diff/view-files"
 import { visualLineCount } from "@/lib/diff/wrap"
 import type { TextMetrics } from "@/lib/diff/wrap"
-import { observedContentBox } from "@/lib/laid-out"
+import { observedContentBox, sameSize } from "@/lib/laid-out"
 import type { MenuItem } from "@/lib/menu"
 import { isMenuKey, openMenuByKey } from "@/lib/menu-key"
 import { observeSize } from "@/lib/observe-size"
@@ -1516,9 +1516,12 @@ export function DiffView({
     void document.fonts.load(ROWS_FONT).then(measure, measure)
     const resolution = matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`)
     resolution.addEventListener("change", measure)
+    // a report within a layout unit of the size the view has is that size (`sameSize`): under a CSS zoom Chromium 160+
+    // reports the quotient unfloored, a fraction of a unit off the read below
     const resize = observeSize(([entry]) => {
-      setWidth(entry?.contentRect.width ?? 0)
-      setViewHeight(entry?.contentRect.height ?? 0)
+      const reported = entry?.contentRect ?? { width: 0, height: 0 }
+      setWidth(width => (sameSize(width, reported.width) ? width : reported.width))
+      setViewHeight(height => (sameSize(height, reported.height) ? height : reported.height))
     })
     resize.observe(element)
     // the size now, the content box its observer reports, by its arithmetic (`observedContentBox`): its first report can

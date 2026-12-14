@@ -29,8 +29,12 @@ export interface Layout {
 /** Two sizes this close are the same: less than a layout unit (1/64 px), more than the rounding of a computed style */
 const SAME_SIZE = 0.01
 
+export function sameSize(one: number, other: number): boolean {
+  return Math.abs(one - other) <= SAME_SIZE
+}
+
 export function sameBox(one: Box, other: Box): boolean {
-  return Math.abs(one.inline - other.inline) <= SAME_SIZE && Math.abs(one.block - other.block) <= SAME_SIZE
+  return sameSize(one.inline, other.inline) && sameSize(one.block, other.block)
 }
 
 /** The layout of `element` now, which no transform changes; null without a box */
@@ -106,7 +110,7 @@ export function sameBoxOf(one: Layout, other: Layout, box: keyof Boxes): boolean
   return sameBox(boxesOf(one)[box], boxesOf({ ...other, bars })[box])
 }
 
-/** The layout units of a CSS pixel: a size a `ResizeObserver` reports is a whole number of them */
+/** The layout units of a CSS pixel: a size a `ResizeObserver` reports is a whole number of them, but in Chromium 160+ under a CSS zoom */
 const LAYOUT_UNITS = 64
 
 /**
@@ -118,7 +122,9 @@ const LAYOUT_UNITS = 64
  * carries the fraction, in CSS pixels unzoomed: the division is by 1, the floor does it all. Either way at 110% the
  * computed style says the size before that floor (WebKit 680.894897, Chromium 680.895, for a report of 680.890625), which
  * a read as an element mounts must not take for the report's. Exact where the borders, the padding and the bars are none
- * (the scroller of the diffs); null without a box
+ * (the scroller of the diffs), but under a CSS zoom in Chromium 160+: it reports the quotient unfloored, in a float
+ * (618.991455 for a border box of 680.890625 at 110%, where the floor says 618.984375), so a reader takes a report
+ * within a layout unit of its read for the same size (`sameSize`); null without a box
  */
 export function observedContentBox(element: Element): Box | null {
   const layout = layoutOf(element)

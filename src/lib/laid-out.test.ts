@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test"
 import type { Layout } from "@/lib/laid-out"
-import { laidOutBoxes, observedContentBox, sameBoxOf } from "@/lib/laid-out"
+import { laidOutBoxes, observedContentBox, sameBoxOf, sameSize } from "@/lib/laid-out"
 
 /** A scroller of 300 px, padding 4 and border 1 on each side, with a scroll bar `bar` px wide, in a box sizing */
 function scroller(boxSizing: "border-box" | "content-box", bar: number): Element {
@@ -99,7 +99,7 @@ describe("the content box of an element as its observer reports it", () => {
   }
 
   it("reads the box by the arithmetic of the report at a zoom, where the computed style says the size before its floor", () => {
-    // what WebKit and Chromium reported at 110%, 90% and 100%: the border box over the zoom, floored to 1/64 px
+    // what WebKit and Chromium up to 159 reported at 110%, 90% and 100%: the border box over the zoom, floored to 1/64 px
     const at110 = zoomed(1.1, { width: 748.984375, height: 686.40625 }, { width: "680.894897px", height: "624.005676px" })
     expect(observedContentBox(at110)).toEqual({ inline: 680.890625, block: 624 })
     expect(laidOutBoxes(at110)?.content).toEqual({ inline: 680.894897, block: 624.005676 })
@@ -118,5 +118,14 @@ describe("the content box of an element as its observer reports it", () => {
       inline: 368.625,
       block: 629.0625,
     })
+  })
+
+  it("takes a report a fraction of a layout unit off the read for the same size, as Chromium 160 reports under a CSS zoom", () => {
+    // Chromium 160 at 110%: the border box 680.890625 over the zoom, unfloored in a float, against the floor of the read
+    const read = observedContentBox(zoomed(1.1, { width: 748.984375, height: 680.890625 }, { width: "680.894897px", height: "618.991px" }))
+    expect(read?.block).toBe(618.984375)
+    expect(sameSize(618.984375, 618.991455078125)).toBe(true)
+    // a size a layout unit away is another size
+    expect(sameSize(618.984375, 619)).toBe(false)
   })
 })
