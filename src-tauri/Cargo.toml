@@ -103,7 +103,7 @@ tempfile.workspace = true
 
 # the system menu of the window for a right click on the title bar (`show_window_menu`), the version tauri uses
 [target.'cfg(target_os = "windows")'.dependencies]
-windows = { version = "0.62", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
+windows = { version = "0.101", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
 
 [dev-dependencies]
 # the export of src/lib/bindings.ts, which only `bindings_test` runs
