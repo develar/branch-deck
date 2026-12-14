@@ -132,6 +132,18 @@ test.describe("Branch Deck in the IDE", () => {
     await expect(settings.getByTestId("ide-app")).toHaveCount(0)
   })
 
+  test("a view of the IDE keeps the IDE look when Appearance → Look is Classic", async ({ ide }) => {
+    const main = ide.frame("main:1").locator("html")
+    await expect(main).toHaveAttribute("data-look", "ide")
+    const instance = await ide.openView("settings", { data: { page: "appearance" } })
+    const settings = ide.frame(instance)
+    const classic = settings.getByTestId("setting-look").getByRole("button", { name: "Classic" })
+    await classic.click()
+    await expect(classic).toHaveAttribute("aria-pressed", "true")
+    await expect(settings.locator("html")).toHaveAttribute("data-look", "ide")
+    await expect(main).toHaveAttribute("data-look", "ide")
+  })
+
   test("the row of the Settings window is in the title bar of the IDE: it starts after the traffic lights, a press on its empty parts moves the window and a double click is the double click of the system, full screen moves it to the edge, and the row of the tool window is no drag region", async ({
     ide,
   }) => {

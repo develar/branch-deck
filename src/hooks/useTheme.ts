@@ -1,8 +1,8 @@
 import { useEffect } from "react"
 import { getCurrentWindow } from "@tauri-apps/api/window"
 import { logError } from "@/lib/errors"
-import { showTheme, shownTheme } from "@/lib/theme"
-import type { Theme } from "@/lib/theme"
+import { currentLookHost, showLook, shownLook, showTheme, shownTheme } from "@/lib/theme"
+import type { Look, Theme } from "@/lib/theme"
 import { appSettingsStore, useAppSettings } from "@/stores/settings/appSettings"
 
 const SYSTEM_DARK = "(prefers-color-scheme: dark)"
@@ -14,17 +14,26 @@ function show(theme: Theme): void {
   showTheme(document.documentElement, shownTheme(theme, matchMedia(SYSTEM_DARK).matches))
 }
 
-// before the first render, from the snapshot the page starts from: no frame of the other theme
+function showLookOf(look: Look): void {
+  showLook(document.documentElement, shownLook(look, currentLookHost()))
+}
+
+// before the first render, from the snapshot the page starts from: no frame of the other theme or look
 if (typeof document !== "undefined") {
-  show(appSettingsStore.getState().theme)
+  const { theme, look } = appSettingsStore.getState()
+  show(theme)
+  showLookOf(look)
 }
 
 /**
- * The theme of Settings → Appearance in this window: the tokens of the page (`data-theme`), following the system while
- * the setting is System, and the frame of the window (the theme of Tauri, which a sub-window's background reads too)
+ * The theme and the look of Settings → Appearance in this window: the tokens of the page (`data-theme`), following the
+ * system while the setting is System, the frame of the window (the theme of Tauri, which a sub-window's background reads
+ * too), and the look of the page (`data-look`), always the IDE's in a view of the IDE
  */
 export function useTheme(): void {
   const theme = useAppSettings(state => state.theme)
+  const look = useAppSettings(state => state.look)
+  useEffect(() => showLookOf(look), [look])
   useEffect(() => {
     show(theme)
     const media = matchMedia(SYSTEM_DARK)

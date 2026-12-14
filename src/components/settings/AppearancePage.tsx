@@ -10,17 +10,20 @@ import { formatKbds, FROM_MENU, kbdLabel } from "@/lib/menu"
 import type { MenuItem } from "@/lib/menu"
 import { isMac } from "@/lib/platform"
 import { restartBranchDeck } from "@/lib/restart"
-import type { Theme } from "@/lib/theme"
+import type { Look, Theme } from "@/lib/theme"
 import { titleBar } from "@/lib/title-bar"
 import type { NativeTitleBarReason } from "@/lib/title-bar"
-import { setSystemTitleBar, setTheme, useAppSettings } from "@/stores/settings/appSettings"
+import { setLook, setSystemTitleBar, setTheme, useAppSettings } from "@/stores/settings/appSettings"
 
-/** Settings → Appearance: the theme and the zoom of every window; off macOS, the system title bar */
+/** Settings → Appearance: the theme, the look and the zoom of every window; off macOS, the system title bar */
 export function AppearancePage() {
   return (
     <>
       <SettingsSection title="Theme" description="The colours of every window: as the system, light or dark">
         <ThemePicker />
+      </SettingsSection>
+      <SettingsSection title="Look" description="The density and the surfaces of the windows of the app; a view of the IDE always shows IDE">
+        <LookPicker />
       </SettingsSection>
       <SettingsSection title="Zoom" description="The size of the text and the controls in every window, also in the View menu">
         <ZoomStepper />
@@ -34,35 +37,71 @@ export function AppearancePage() {
   )
 }
 
-const themes: Array<{ theme: Theme; label: string; icon: typeof SunIcon }> = [
-  { theme: "system", label: "System", icon: MonitorIcon },
-  { theme: "light", label: "Light", icon: SunIcon },
-  { theme: "dark", label: "Dark", icon: MoonIcon },
+const themes: ReadonlyArray<Choice<Theme>> = [
+  { value: "system", label: "System", icon: MonitorIcon },
+  { value: "light", label: "Light", icon: SunIcon },
+  { value: "dark", label: "Dark", icon: MoonIcon },
 ]
 
 /** System · Light · Dark: every window changes at once (`useTheme`) */
 function ThemePicker() {
   const current = useAppSettings(state => state.theme)
+  return <ChoicePicker label="Theme" testId="setting-theme" choices={themes} current={current} onChoose={setTheme} />
+}
+
+const looks: ReadonlyArray<Choice<Look>> = [
+  { value: "auto", label: "Default" },
+  { value: "classic", label: "Classic" },
+  { value: "ide", label: "IDE" },
+]
+
+/** Default · Classic · IDE: every window of the app changes at once (`useTheme`); a view of the IDE keeps the IDE look */
+function LookPicker() {
+  const current = useAppSettings(state => state.look)
+  return <ChoicePicker label="Look" testId="setting-look" choices={looks} current={current} onChoose={setLook} />
+}
+
+/** A choice of a picker: its value, its label, its icon */
+interface Choice<T extends string> {
+  readonly value: T
+  readonly label: string
+  readonly icon?: typeof SunIcon
+}
+
+/** One of a few values as pressed buttons; a press of the pressed one keeps it */
+function ChoicePicker<T extends string>({
+  label,
+  testId,
+  choices,
+  current,
+  onChoose,
+}: {
+  label: string
+  testId: string
+  choices: ReadonlyArray<Choice<T>>
+  current: T
+  onChoose: (value: T) => void
+}) {
   return (
     <ToggleGroup
-      aria-label="Theme"
-      data-testid="setting-theme"
+      aria-label={label}
+      data-testid={testId}
       className="self-start"
       variant="outline"
       size="sm"
       spacing={0}
       value={[current]}
       onValueChange={next => {
-        const chosen = next.find(it => it !== current)
+        const chosen = choices.find(choice => choice.value !== current && next.includes(choice.value))
         if (chosen !== undefined) {
-          setTheme(chosen as Theme)
+          onChoose(chosen.value)
         }
       }}
     >
-      {themes.map(({ theme, label, icon: Icon }) => (
-        <ToggleGroupItem key={theme} value={theme}>
-          <Icon data-icon="inline-start" />
-          {label}
+      {choices.map(({ value, label: choiceLabel, icon: Icon }) => (
+        <ToggleGroupItem key={value} value={value}>
+          {Icon !== undefined && <Icon data-icon="inline-start" />}
+          {choiceLabel}
         </ToggleGroupItem>
       ))}
     </ToggleGroup>

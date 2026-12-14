@@ -5,8 +5,8 @@ import type { AppSettings as RustAppSettings, StatsPeriod } from "@/lib/bindings
 import { STATS_PERIODS } from "@/lib/robot-stats"
 import { currentSettingsPage, SETTINGS_PAGES } from "@/lib/settings-pages"
 import type { SettingsPageId } from "@/lib/settings-pages"
-import { THEMES } from "@/lib/theme"
-import type { Theme } from "@/lib/theme"
+import { LOOKS, THEMES } from "@/lib/theme"
+import type { Look, Theme } from "@/lib/theme"
 import { createPersistentStore, snapshotValueOf } from "./persistent-store"
 
 /**
@@ -38,6 +38,8 @@ const AppSettingsSchema = z.object({
   settingsPage: z.preprocess(currentSettingsPage, z.enum(SETTINGS_PAGES)).catch("general"),
   // Settings → Appearance → Theme: the system's, Light or Dark, in every window (`useTheme`)
   theme: z.enum(THEMES).catch("system"),
+  // Settings → Appearance → Look: the density and surfaces of the windows of the app, a view of the IDE always the IDE's (`useTheme`)
+  look: z.enum(LOOKS).catch("auto"),
   // Settings → Notifications: the OS notifications in the background (`src/lib/os-notification.ts`)
   notifyReviewRequests: z.boolean().default(true),
   notifyPatronusMerges: z.boolean().default(true),
@@ -107,6 +109,10 @@ export function setAppSettingsSwitch(name: AppSettingsSwitch, value: boolean): v
 
 export function setTheme(theme: Theme): void {
   appSettingsStore.setState({ theme })
+}
+
+export function setLook(look: Look): void {
+  appSettingsStore.setState({ look })
 }
 
 export function setSystemTitleBar(systemTitleBar: boolean): void {

@@ -5,6 +5,7 @@
  * follows once the page listens (`whenPageStarted`)
  */
 import { whenPageStarted } from "@/lib/page-start"
+import { setLookHost } from "@/lib/theme"
 import { applyBootstrap, pagePathOf } from "@/platform/air/bootstrap"
 import type { Bootstrap } from "@/platform/air/bootstrap"
 import { FrameLink, parentEndpoint } from "@/platform/air/frame-link"
@@ -29,6 +30,8 @@ interface InitializeResult {
 
 /** Starts the page of the view the host names on `target`; resolves once the page may run its main */
 export async function startAirPage(target: Window, endpoint: FrameEndpoint = parentEndpoint(target)): Promise<AirPage> {
+  // before the main of the page: its first render has the IDE look (`shownLook`)
+  setLookHost("ide")
   const link = new FrameLink(endpoint)
   const theme = new AirTheme(target)
   let page: AirPage | null = null

@@ -90,6 +90,20 @@ list scrolls. The full-width, left-aligned ghost button uses the compact 24px `x
 it is a separate Tab stop outside the listbox, activated by Enter or Space. Escape returns focus to the selector.
 The existing adjacent folder button remains another entry point to the same folder dialog and validation flow.
 
+### Looks
+Settings → Appearance → Look picks the look of every window of the app: Default, Classic or IDE
+(`appSettings.look`). `useTheme` sets it as `data-look` on the root before the first render and on every change; a view
+of the IDE always shows the IDE look, since `startAirPage` reports its host (`setLookHost`) before the main of the page
+and `shownLook` resolves the setting ([Settings](../../openspec/specs/repository/settings/spec.md)). The colours stay
+the theme's: a look is the density and the surfaces only.
+
+- **Tokens per look.** A density or a surface is a token with its classic value on `:root` and its IDE value under
+  `[data-look="ide"]`; a component names the token once.
+- **The `ide:` variant** (`@custom-variant ide` of `src/index.css`) is only for a structural swap: a ring versus a
+  divider, pills versus tabs, a head shown versus `sr-only`. Never an `ide:` twin of a utility, which a caller's class
+  could not beat through `cn`.
+- **Now.** Default is the IDE look in the app too, and Classic shows the same look, until the classic tokens are back.
+
 ### Palette
 
 `src/index.css` holds the IntelliJ Islands values (`ManyIslandsLight.theme.json`, `ManyIslandsDark.theme.json`), each

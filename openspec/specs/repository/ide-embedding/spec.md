@@ -913,6 +913,17 @@ that a later set lacks leaves the page.
   [@test] src/platform/air/theme.test.ts (`writes standard style variables (except bundled fonts), Air extension variables, and switches html-kit sheets`)
   [@test] tests/e2e/air/air-page.spec.ts (`the page mounts html-kit.js in @layer air-kit, forwards com.jetbrains.air/variables, and switches sheets from Light to Dark without a reload`)
 
+### Requirement: Page: A view of the IDE shows the IDE look
+
+The page MUST report that it runs in a view of the IDE before its main runs (`setLookHost` of `startAirPage`), so its
+first render and every later one show the IDE look (`data-look="ide"`), whatever Settings → Appearance → Look says.
+
+#### Scenario: Look is Classic
+- **GIVEN** Settings → Appearance → Look is Classic
+- **WHEN** the user chooses it in the Settings view of the IDE
+- **THEN** the Settings view and the tool window keep the IDE look
+  [@test] tests/e2e/air/air-page.spec.ts (`a view of the IDE keeps the IDE look when Appearance → Look is Classic`)
+
 ### Requirement: Page: The IDE moves a window whose row is in its title bar
 
 Where the host context names an overlay title bar, a left press on the empty parts of the row MUST send

@@ -18,6 +18,13 @@
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
 /*
+ * The IDE look of Settings → Appearance → Look (always in a view of the IDE): `data-look` of the root (`useTheme`). Only
+ * for a structural swap (a ring versus a divider, pills versus tabs, a head shown versus `sr-only`); a density or a surface
+ * is a token per look, never an `ide:` twin of a utility (docs/design/ui-theme.md, "Looks")
+ */
+@custom-variant ide (&:where([data-look="ide"], [data-look="ide"] *));
+
+/*
  * A disabled control that keeps the focus (`aria-disabled="true"`: `focusableWhenDisabled` of Base UI, which leaves out
  * `disabled` and with it the `pointer-events-none` of `disabled:`, so its tooltip opens) takes no hover and no press, its
  * own nor one a caller gives (`ghostButtonColorClass`): Tailwind's `hover` and `active` with a `:where` that leaves the

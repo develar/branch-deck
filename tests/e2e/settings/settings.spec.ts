@@ -354,6 +354,30 @@ test.describe("Settings window", () => {
     await expect(page.locator("html")).toHaveAttribute("data-theme", "light")
   })
 
+  test("should set the look of every window from Appearance", async ({ page, testStore }) => {
+    const settings = await openSettingsWindow(page, { page: "appearance" })
+    const picker = settings.getByTestId("setting-look")
+    await expect(picker.getByRole("button")).toHaveText(["Default", "Classic", "IDE"])
+    await expect(picker.getByRole("button", { name: "Default" })).toHaveAttribute("aria-pressed", "true")
+    // Default is the IDE look in the app until the classic look is complete
+    await expect(page.locator("html")).toHaveAttribute("data-look", "ide")
+
+    await picker.getByRole("button", { name: "Classic" }).click()
+    await expect(picker.getByRole("button", { name: "Classic" })).toHaveAttribute("aria-pressed", "true")
+    // both windows change at once, and the main window saves the choice
+    await expect(settings.locator("html")).toHaveAttribute("data-look", "classic")
+    await expect(page.locator("html")).toHaveAttribute("data-look", "classic")
+    await expect.poll(async () => ((await testStore.get("appSettings")) as { look?: string } | null)?.look).toBe("classic")
+
+    await picker.getByRole("button", { name: "IDE" }).click()
+    await expect(page.locator("html")).toHaveAttribute("data-look", "ide")
+    await expect.poll(async () => ((await testStore.get("appSettings")) as { look?: string } | null)?.look).toBe("ide")
+
+    await picker.getByRole("button", { name: "Default" }).click()
+    await expect(picker.getByRole("button", { name: "Default" })).toHaveAttribute("aria-pressed", "true")
+    await expect(page.locator("html")).toHaveAttribute("data-look", "ide")
+  })
+
   test("should set every diff from Diffs, the Whitespace menu naming its choice", { tag: "@webkit" }, async ({ page, testStore }) => {
     const window = await openSettingsWindow(page, { page: "diffs" })
     // the layouts from the most compact one, Inline, the default, pressed
