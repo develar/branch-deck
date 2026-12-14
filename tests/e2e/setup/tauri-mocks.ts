@@ -643,7 +643,9 @@ export const tauriMockScript = (pageCommands: PageCommand[]) => {
     paths: [
       // The mock server names a repository `repo-<22 digits>` in the order the tests create them; may follow `NO_REPO_`
       { pattern: /(?<![A-Za-z0-9-])repo-\d{22}(?![A-Za-z0-9-])/g, replacement: "[REPO_ID]" },
-      { pattern: /\/var\/folders\/\S+\/\.tmp\S+\/\S+/g, replacement: "[TEMP_PATH]" },
+      // a temporary directory of the test server (`tempfile`: `.tmpXXXXXX`) under any `TMPDIR`: `/var/folders/…` here,
+      // the RAM disk of brd-host on a host (`~/.cache/brd-host/ram-tmp/<run>/…`)
+      { pattern: /(?:\/[^\s/"]+)+?\/\.tmp[A-Za-z0-9]+\/\S+/g, replacement: "[TEMP_PATH]" },
     ],
 
     // Inline styles - filters for consistency
