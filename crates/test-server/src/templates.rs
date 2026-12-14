@@ -73,6 +73,7 @@ const TEMPLATES: &[(&str, TemplateBuild)] = &[
   ("branch_table_large", |path| templates::branch_table_large().build(path)),
   ("stack_side_conflict", |path| templates::stack_side_conflict().build(path)),
   ("stacked_issues", |path| templates::stacked_issues().build(path)),
+  ("issue_family", |path| templates::issue_family().build(path)),
   ("stacked_conflict", |path| templates::stacked_conflict().build(path)),
   ("conflict_fix", |path| templates::conflict_fix().build(path)),
   ("conflict_words", |path| templates::conflict_words().build(path)),

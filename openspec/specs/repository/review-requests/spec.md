@@ -859,10 +859,10 @@ search of the repository, while requests wait), "Show All Reviews" (⌘2, [Revie
 
 ### Requirement: Card: A row shows the unread dot, the title and the meta
 
-A row, 36 px, MUST show the unread dot, the title (`font-medium`, the issue key it starts with muted and regular, where
-Rust split the title, `titleLead`), the labels of its pull request as muted chips (`Badge variant="secondary"`, the
+A row (36 px, 28 px in the IDE look) MUST show the unread dot, the title (`font-medium`, the issue key it starts with muted and regular, where
+Rust split the title, `titleLead`), its labels as muted chips (`Badge variant="secondary"`, the
 first two, then "+2"), and the meta "#101 · carol · 2 files · +12 −3", which gives way before the title: the title is
-cut only once the meta has no room left, the labels after it (muted line counts, as in every row); the labels and the
+cut only once the meta has no room left, the labels after it (muted line counts); the labels and the
 meta are hidden below `sm`.
 
 #### Scenario: Someone else than the author asked
@@ -1119,7 +1119,7 @@ elsewhere, and a pull request has none.
 ### Requirement: Card: The own pull requests a reviewer handed back are rows after the requests
 
 The user's own open pull requests with changes requested (`collectReturnedToYou`, in the table order; failing checks
-are the chip's and the landing overview's) MUST be rows after the requests, 36 px as theirs: the node of the branch in
+are the chip's and the landing overview's) MUST be rows after the requests, as high as theirs: the node of the branch in
 the place of the unread dot (its hover the branch row's), the title (its issue key muted), the meta and the branch,
 muted.
 

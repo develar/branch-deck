@@ -102,3 +102,20 @@ export function recordWrites(window: Page): Array<Record<string, unknown>> {
   })
   return writes
 }
+
+/** The settings of the test server's store, as the `testStore` fixture reads and writes them */
+interface SettingsStore {
+  get(key: string): Promise<unknown>
+  set(key: string, value: unknown): Promise<void>
+}
+
+/**
+ * Stores Settings → Appearance → Look and loads the page again in it: a check of the geometry of both looks. The look
+ * of a swap that is a prop (`useShownLook`) follows the setting, not `data-look` alone, so the setting is what changes
+ */
+export async function reloadInLook(page: Page, store: SettingsStore, look: "classic" | "ide"): Promise<void> {
+  const current = ((await store.get("appSettings")) as Record<string, unknown> | null) ?? {}
+  await store.set("appSettings", { ...current, look })
+  await page.reload()
+  await expect(page.locator("html")).toHaveAttribute("data-look", look)
+}

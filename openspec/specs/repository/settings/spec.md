@@ -448,7 +448,7 @@ differs from the frame's.
 
 Appearance SHALL have "Look", Default · Classic · IDE (`appSettings.look`, Default by default): every window of the app
 MUST show the look of the choice at once (`data-look` of the root, `useTheme`, set before the first render too); Default
-is the IDE look in the app until the classic look is complete. A view of the IDE MUST show the IDE look whatever the
+is the classic look in the app. A view of the IDE MUST show the IDE look whatever the
 choice (`shownLook`).
 
 #### Scenario: A choice of the look

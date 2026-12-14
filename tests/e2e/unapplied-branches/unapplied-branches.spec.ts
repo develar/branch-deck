@@ -135,11 +135,12 @@ test.describe("Unapplied branches", () => {
     await expect(row).toContainText("Document the API")
     await expect(row.getByTestId("unapplied-branch-remote")).toHaveText("not pushed")
     await expect(findBranchRow(page, "docs")).toHaveCount(0)
-    // the rows of the branch table: the row of the column heads is for screen readers only, a box of one pixel
+    // the rows of the branch table: in the classic look the column heads show (the IDE look keeps them for screen readers)
+    // (a box of one pixel there, which Playwright counts visible: the height says it)
     const heads = unappliedCard(page)
       .getByRole("rowgroup")
       .filter({ has: page.getByRole("columnheader", { name: "Remote" }) })
-    expect((await heads.boundingBox())?.height).toBeLessThanOrEqual(1)
+    expect((await heads.boundingBox())?.height).toBeGreaterThan(16)
 
     // the row expands to its commits
     await row.click()

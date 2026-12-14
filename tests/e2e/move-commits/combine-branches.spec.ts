@@ -103,10 +103,11 @@ test.describe("Combine branches", () => {
     expect(actionsBox).not.toBeNull()
     expect(actionsBox!.y + actionsBox!.height).toBeLessThanOrEqual(selected[0]!)
 
-    // the form above the table replaces the selection bar while open; canceling restores it
+    // the form above the table takes the actions of the selection bar while open (over the column heads of the classic
+    // look the bar keeps the count, so no row moves); canceling restores them
     await actions.getByRole("button", { name: "Move to…" }).click()
     await inlineBranchCreator.waitForVisible(page)
-    await expect(actions).toHaveCount(0)
+    await expect(actions.getByRole("button", { name: "Move to…" })).toHaveCount(0)
     await inlineBranchCreator.getCancelButton(page).click()
     await inlineBranchCreator.waitForHidden(page)
     await expect(actions).toContainText("1 branch selected")

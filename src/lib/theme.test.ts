@@ -15,7 +15,7 @@ describe("shownLook", () => {
   it("shows the chosen look in the app, and the look of the app for Default", () => {
     expect(shownLook("classic", "app")).toBe("classic")
     expect(shownLook("ide", "app")).toBe("ide")
-    expect(shownLook("auto", "app")).toBe("ide")
+    expect(shownLook("auto", "app")).toBe("classic")
   })
 
   it("shows the IDE look in a view of the IDE whatever the setting", () => {

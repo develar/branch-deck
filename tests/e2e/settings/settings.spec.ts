@@ -359,8 +359,8 @@ test.describe("Settings window", () => {
     const picker = settings.getByTestId("setting-look")
     await expect(picker.getByRole("button")).toHaveText(["Default", "Classic", "IDE"])
     await expect(picker.getByRole("button", { name: "Default" })).toHaveAttribute("aria-pressed", "true")
-    // Default is the IDE look in the app until the classic look is complete
-    await expect(page.locator("html")).toHaveAttribute("data-look", "ide")
+    // Default is the classic look in the app
+    await expect(page.locator("html")).toHaveAttribute("data-look", "classic")
 
     await picker.getByRole("button", { name: "Classic" }).click()
     await expect(picker.getByRole("button", { name: "Classic" })).toHaveAttribute("aria-pressed", "true")
@@ -375,7 +375,7 @@ test.describe("Settings window", () => {
 
     await picker.getByRole("button", { name: "Default" }).click()
     await expect(picker.getByRole("button", { name: "Default" })).toHaveAttribute("aria-pressed", "true")
-    await expect(page.locator("html")).toHaveAttribute("data-look", "ide")
+    await expect(page.locator("html")).toHaveAttribute("data-look", "classic")
   })
 
   test("should set every diff from Diffs, the Whitespace menu naming its choice", { tag: "@webkit" }, async ({ page, testStore }) => {

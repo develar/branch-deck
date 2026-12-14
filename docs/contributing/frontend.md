@@ -23,6 +23,13 @@ imports and naming, the patched dependencies, and the React and WebKit behaviour
     (`ConfigurationHeader`) lies on the canvas as the title bar ([Title Bar](../../openspec/specs/repository/title-bar/spec.md));
   - never put `bg-muted`/`bg-background` divs on the canvas, and never recolour a top-level `Card` with `bg-muted`;
   - nested panels inside a card use `rounded-lg` (`rounded-xl` at most).
+- **Two looks** (Settings → Appearance → Look, [UI Theme → Looks](../design/ui-theme.md#looks)): classic, the default
+  of the app, and IDE, always in a view of the IDE. A density or a surface value is a token per look in `src/index.css`
+  (the classic value on `:root`, the IDE value under `[data-look="ide"]`) that a component names once
+  (`py-(--bd-cell-y)`); the `ide:` variant only for a structural swap (a ring versus a divider, pills versus tabs, a
+  head shown versus `sr-only`), its classic side `not-ide:` where both sides are utilities; never an `ide:` twin of a
+  utility, which a caller's class could not beat through `cn`. A swap that is a prop (a variant, a size) reads
+  `useShownLook()`. Check both looks: a screenshot spec sets `appSettings.look`, not only `data-look`.
 - **Radii** come only from `--radius` (`0.25rem`) in `src/index.css`. Never add radius classes to `src/components/ui/*`
   or hardcode `rounded-[…]`. To change the feel, change the token. Prefer a coherent token-driven scale over copying
   IntelliJ pixel values.

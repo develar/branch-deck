@@ -40,8 +40,8 @@ export type ShownLook = Exclude<Look, "auto">
 /** Where the page runs: a window of the app, or a view of the IDE (`src/platform/air/start.ts`) */
 export type LookHost = "app" | "ide"
 
-/** What Default shows in a window of the app, while the classic look is being brought back */
-const APP_DEFAULT_LOOK: ShownLook = "ide"
+/** What Default shows in a window of the app: the classic look; a view of the IDE shows the IDE look (`shownLook`) */
+const APP_DEFAULT_LOOK: ShownLook = "classic"
 
 let lookHost: LookHost = "app"
 

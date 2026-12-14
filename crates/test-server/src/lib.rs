@@ -582,6 +582,8 @@ pub enum RepositoryTemplate {
   StackSideConflict,
   #[serde(rename = "stacked_issues")]
   StackedIssues,
+  #[serde(rename = "issue_family")]
+  IssueFamily,
   #[serde(rename = "stacked_conflict")]
   StackedConflict,
   #[serde(rename = "conflict_fix")]
@@ -687,6 +689,7 @@ impl RepositoryTemplate {
       Self::BranchTableLarge => "branch_table_large",
       Self::StackSideConflict => "stack_side_conflict",
       Self::StackedIssues => "stacked_issues",
+      Self::IssueFamily => "issue_family",
       Self::StackedConflict => "stacked_conflict",
       Self::ConflictFix => "conflict_fix",
       Self::ConflictWords => "conflict_words",

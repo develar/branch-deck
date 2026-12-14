@@ -1,7 +1,7 @@
 # UI Theme: Islands Layering, Palette and the Radius Scale
 
 **Status:** Implemented  
-**Updated:** 2026-11-16  
+**Updated:** 2026-12-14  
 **Tags:** [ui, theme, shadcn, tailwind, radius, palette]
 
 ## Problem
@@ -122,8 +122,9 @@ the theme's: a look is the density and the surfaces only.
   a list of pull requests (`--bd-list-row-*`). Structural swaps: the views as pills (classic) or underline tabs (IDE),
   Sync with its label (classic) or the icon alone (IDE), filter chips apart or segmented, the toolbar dividers and the
   hairline under the title bar only in the IDE look (`useShownLook` where the swap is a prop).
-- **Now.** Default is the IDE look in the app too, until the switch of the default: Classic has its tokens, the
-  controls of `src/components/ui/*`, the branch table and the window.
+- **Default** is the classic look in the app, the roomy islands of 1.46 with what both looks share since (the tree
+  rows with the merged branch icon, instant menus, the stripes of the status chips, the Overview, the toast panel, the
+  landed group in the branch card); a view of the IDE shows the IDE look.
 
 ### Palette
 
@@ -497,12 +498,14 @@ The syntax colours are the IntelliJ editor schemes: the `--syntax-*` tokens of `
   stays two characters; `body` is `antialiased`. JetBrains Mono, not the system `ui-monospace`: it is the same on every platform,
   matches Inter's metrics (SF Mono is 4% lower and exists only on macOS), and is the font of the IntelliJ editor the
   code comes from.
-- **Density** is the IntelliJ list density:
-  - a branch row is 36px: every cell of the branch tables has the vertical padding `--bd-cell-y` (6px), which the lanes
-    of the graph and the family guide span (`StackLanes`, `FamilyGuide`);
-  - the rows of the branch table and of the kept branches (Unapplied, Archived: `KeptBranchTable`) are IntelliJ tree
-    rows (`bd-branch-rows`): no line between them, a highlight with rounded ends on hover and selection, the column
-    heads for screen readers only (`sr-only`), the table inset by `px-1.5 py-1`. The lists inside a row keep `divide-y`;
+- **Density** is the density of the look ("Looks" above):
+  - a branch row is 36px in the classic look, 26px in the IDE look: every cell of the branch tables has the vertical
+    padding `--bd-cell-y` (6px, 2px), which the lanes of the graph and the family guide span (`StackLanes`,
+    `FamilyGuide`);
+  - the rows of the branch table and of the kept branches (Unapplied, Archived: `KeptBranchTable`, `bd-branch-rows`):
+    in the classic look a divider between them and the column heads shown; in the IDE look IntelliJ tree rows, no line
+    between them, a highlight with rounded ends on hover and selection, the column heads for screen readers only
+    (`sr-only`), the table inset by `px-1.5 py-1`. The lists inside a row keep `divide-y`;
   - a two-line commit row is 50px (`bd-padding-list-item`, `py-1.5`, the subject 2px above the meta line);
   - island header rows are 40px; the table header is `text-xs font-medium text-muted-foreground` without a fill;
   - the name cell starts its lane column at 1.25rem, so a lane-0 node lines up with the header text; every other cell

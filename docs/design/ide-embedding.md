@@ -376,6 +376,10 @@ sequenceDiagram
     every subscription that joined. One of another
     repository sends its `x-air-app/subscribe` once the view before it answered and was unsubscribed or ended. The last subscription that leaves the view unsubscribes the frame. So the frame never
     subscribes to the view it holds, and no answer is `held`.
+  - **The look**: a view of the IDE always shows the IDE look (`setLookHost("ide")` before the main of the page,
+    `shownLook`), whatever Settings → Appearance → Look says; the desktop app shows the classic look by default
+    ([UI Theme → Looks](ui-theme.md#looks)). The kit stays mounted in both looks: the classic look sets its control
+    tokens and resets its look-only rules (`:root:not([data-look="ide"])`, `scopeScrollbarsToIdeLook`).
   - `src/platform/air/theme.ts` and `src/lib/html-kit.ts`: both the desktop app and the IDE page mount the vendored Air
     `html-kit.js` stylesheets (`src/platform/air/vendor/html-kit.js` and `ide-style-variables.js`) inside
     `@layer air-kit` between Tailwind's `base` and `components`/`utilities` layers, toggling `media` (`all` vs

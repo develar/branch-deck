@@ -17,8 +17,8 @@ const SYNC_KBD = formatKbds(["mod", "r"])
  * Header button of Sync (⌘R), the one indicator of a running sync: its spinner, and its tooltip names the step. A
  * failed sync turns it `destructive` with the error as its tooltip, next to the page alert; an invalid repository or a
  * missing branch prefix disables it with the reason as its tooltip. The menu item (⌘R) does what the button does:
- * nothing it can't, and while a sync runs only a check once it is done. Its label shows in the classic look; the IDE look
- * shows the icon alone, as a toolbar of IntelliJ does.
+ * nothing it can't, and while a sync runs only a check once it is done. Its label shows in the classic look from 1152px
+ * of the header; the IDE look shows the icon alone, as a toolbar of IntelliJ does.
  */
 export function SyncButton() {
   const isSyncing = useBranchSync(state => state.isSyncing)
@@ -49,6 +49,8 @@ export function SyncButton() {
         render={
           <Button
             size={labelled ? "sm" : "icon-sm"}
+            // a narrow header (its `@container`) keeps the icon alone, as an action of the title bar does (`ActionButton`)
+            className={labelled ? "w-7 px-0 has-data-[icon=inline-start]:pl-0 @6xl:w-auto @6xl:px-3 @6xl:has-data-[icon=inline-start]:pl-2" : undefined}
             variant={syncError ? "destructive" : "ghost"}
             aria-label="Sync"
             // a running sync keeps the full colour beside its spinner, as Update does; a repository that can't sync dims it
@@ -73,7 +75,7 @@ export function SyncButton() {
         ) : (
           <RefreshIcon data-icon={labelled ? "inline-start" : undefined} className={syncError ? undefined : "text-icon-foreground"} />
         )}
-        {labelled && "Sync"}
+        {labelled && <span className="sr-only @6xl:not-sr-only">Sync</span>}
       </TooltipTrigger>
       <TooltipContent
         data-testid="sync-tooltip"

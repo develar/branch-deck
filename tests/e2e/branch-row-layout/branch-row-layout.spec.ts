@@ -22,6 +22,7 @@ import { boxOf } from "../helpers/header-helpers"
 import { openBranchPreview } from "../helpers/review-status-helpers"
 import { pressAndExpectReviewOpened } from "../helpers/review-window-helpers"
 import { closeMenus, openContextMenu, openSubmenu } from "../helpers/selection-helpers"
+import { reloadInLook } from "../helpers/settings-helpers"
 import { emitTauriEvent, pushedRemote, runAndWaitForSync, syncFromMenu, waitForBranchSyncComplete, waitForTauriListener } from "../helpers/sync-helpers"
 import type { TestRepositoryBuilder } from "../helpers/test-repository"
 import { expectClosed, openTooltip } from "../helpers/wait-helpers"
@@ -114,7 +115,7 @@ test.describe("Branch Row Layout and Copy Functionality", () => {
     await expect(page.getByRole("menuitem", { name: "Copy Full Branch Name" })).toBeVisible()
   })
 
-  test("should open and close menus, tooltips, and expanded rows without animation and style tooltips like IntelliJ", async ({ page }) => {
+  test("should open and close menus, tooltips, and expanded rows without animation, a tooltip the chip of the classic look", async ({ page }) => {
     const branchRow = findBranchRow(page, "test-branch")
     await waitForBranchSyncComplete(page, "test-branch")
 
@@ -137,32 +138,8 @@ test.describe("Branch Row Layout and Copy Functionality", () => {
     await moreButton.click()
     await expectInstantMenu("dropdown-menu-content")
 
-    // Native IntelliJ tooltip: popover surface, border, no arrow, and no enter/exit animation
-    await page.mouse.move(0, 0)
-    await moreButton.hover()
-    const tooltip = page.locator("[data-slot=tooltip-content][data-open]")
-    await expect(tooltip).toBeVisible()
-    expect(
-      await tooltip.evaluate(el => {
-        const style = getComputedStyle(el)
-        return {
-          anim: style.animationName,
-          cls: el.className,
-          borderWidth: style.borderTopWidth,
-          bgEqualsPopover: style.backgroundColor === getComputedStyle(document.documentElement).getPropertyValue("--popover") || style.backgroundColor !== "rgb(0, 0, 0)",
-          // the arrow of the classic chip is in the popup of every look, hidden in the IDE look
-          arrows: [...el.querySelectorAll("[data-side]")].filter(arrow => getComputedStyle(arrow).display !== "none").length,
-        }
-      }),
-    ).toEqual({
-      anim: "none",
-      cls: expect.not.stringMatching(/animate-(?:in|out)/),
-      borderWidth: "1px",
-      bgEqualsPopover: true,
-      arrows: 0,
-    })
-    await page.mouse.move(0, 0)
-    await expect(page.locator("[data-slot=tooltip-content]")).toHaveCount(0)
+    // the tooltip of the classic look: a chip in the foreground colour with its arrow, no border; no enter/exit animation
+    await expectTooltip(page, moreButton, { borderWidth: "0px", arrows: 1 })
 
     // Expanded branch row commits appear without enter animation
     await branchRow.click()
@@ -176,6 +153,14 @@ test.describe("Branch Row Layout and Copy Functionality", () => {
     // Under reduced motion, remaining CSS transitions drop to 0s
     await page.emulateMedia({ reducedMotion: "reduce" })
     expect(await moreButton.evaluate(el => getComputedStyle(el).transitionDuration)).toBe("0s")
+  })
+
+  test("should style tooltips as the native popover of IntelliJ in the IDE look", async ({ page, testStore }) => {
+    await reloadInLook(page, testStore, "ide")
+    const branchRow = findBranchRow(page, "test-branch")
+    await waitForBranchSyncComplete(page, "test-branch")
+    // the popover surface, a border, no arrow, and no enter/exit animation
+    await expectTooltip(page, getMoreButton(branchRow), { borderWidth: "1px", arrows: 0 })
   })
 
   test("should copy branch name via context menu", async ({ page }) => {
@@ -712,3 +697,59 @@ test.describe("A branch menu that changes while it shows", () => {
     },
   )
 })
+
+/** The tooltip of `trigger` on hover: no enter/exit animation, the popover surface or the chip, its border and its arrows */
+async function expectTooltip(page: Page, trigger: Locator, look: { borderWidth: string; arrows: number }): Promise<void> {
+  await page.mouse.move(0, 0)
+  await trigger.hover()
+  const tooltip = page.locator("[data-slot=tooltip-content][data-open]")
+  await expect(tooltip).toBeVisible()
+  expect(
+    await tooltip.evaluate(el => {
+      const style = getComputedStyle(el)
+      return {
+        anim: style.animationName,
+        cls: el.className,
+        borderWidth: style.borderTopWidth,
+        // the arrow of the classic chip is in the popup of every look, hidden in the IDE look
+        arrows: [...el.querySelectorAll("[data-side]")].filter(arrow => getComputedStyle(arrow).display !== "none").length,
+      }
+    }),
+  ).toEqual({ anim: "none", cls: expect.not.stringMatching(/animate-(?:in|out)/), ...look })
+  await page.mouse.move(0, 0)
+  await expect(page.locator("[data-slot=tooltip-content]")).toHaveCount(0)
+}
+
+test.describe("Issue family", () => {
+  test("should line the name of an issue row up with the branch names, its members one step in, in the classic look", async ({ page, setupRepo, syncAndWaitForBranches }) => {
+    await setupRepo("issue_family", { initialStoreValues: { appSettings: { look: "classic" } } })
+    await syncAndWaitForBranches()
+    await expectFamilyNamesInLine(page, "classic")
+  })
+
+  test("should line the name of an issue row up with the branch names, its members one step in, in the ide look", async ({ page, setupRepo, syncAndWaitForBranches }) => {
+    await setupRepo("issue_family", { initialStoreValues: { appSettings: { look: "ide" } } })
+    await syncAndWaitForBranches()
+    await expectFamilyNamesInLine(page, "ide")
+  })
+})
+
+/**
+ * ABC-7 has no branch of its own: an issue row heads parser and lexer; cli-docs is under the issue branch ABC-8. The name
+ * of the issue row stands at the name of ABC-8, a member one `--bd-family-step` further in
+ */
+async function expectFamilyNamesInLine(page: Page, look: "classic" | "ide"): Promise<void> {
+  await expect(page.locator("html")).toHaveAttribute("data-look", look)
+  const nameX = async (row: Locator, name: string) => (await boxOf(row.getByText(name, { exact: true }))).x
+  const issueName = await nameX(page.getByTestId("issue-family-row"), "ABC-7")
+  const issueBranch = await nameX(findBranchRow(page, "ABC-8"), "ABC-8")
+  const step = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--bd-family-step")) * 16)
+  expect(Math.abs(issueName - issueBranch)).toBeLessThanOrEqual(0.5)
+  for (const [member, under] of [
+    ["parser", issueName],
+    ["lexer", issueName],
+    ["cli-docs", issueBranch],
+  ] as const) {
+    expect(Math.abs((await nameX(findBranchRow(page, member), member)) - (under + step)), member).toBeLessThanOrEqual(0.5)
+  }
+}

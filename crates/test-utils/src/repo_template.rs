@@ -1242,6 +1242,19 @@ pub mod templates {
       .stack_parent("docs", "ABC-1")
   }
 
+  /// An issue family without a branch of its own (two prefix branches of `ABC-7`, under an issue row) and an issue
+  /// branch with a prefix branch of its issue under it
+  pub fn issue_family() -> RepoTemplate {
+    // Use fixed timestamps: Jan 1, 2024 starting at 14:00:00 UTC, incrementing by 30 minutes
+    RepoTemplate::new("issue_family")
+      .branch_prefix("user-name")
+      .commit_with_timestamp("Initial project setup", &[("README.md", "# Parser\n")], Some(1704117600))
+      .commit_with_timestamp("(parser) ABC-7 Add the parser", &[("parser.js", "export function parse() {}\n")], Some(1704119400))
+      .commit_with_timestamp("(lexer) ABC-7 Add the lexer", &[("lexer.js", "export function lex() {}\n")], Some(1704121200))
+      .commit_with_timestamp("ABC-8: Add the command line", &[("cli.js", "export function main() {}\n")], Some(1704123000))
+      .commit_with_timestamp("(cli-docs) ABC-8 Document the command line", &[("cli.md", "# CLI\n")], Some(1704124800))
+  }
+
   /// Three issue branches, one with two commits, that ship together, and a prefix branch
   pub fn issue_combine() -> RepoTemplate {
     // Use fixed timestamps: Jan 1, 2024 starting at 14:00:00 UTC, incrementing by 30 minutes
