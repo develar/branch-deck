@@ -100,9 +100,17 @@ the theme's: a look is the density and the surfaces only.
 - **Tokens per look.** A density or a surface is a token with its classic value on `:root` and its IDE value under
   `[data-look="ide"]`; a component names the token once.
 - **The `ide:` variant** (`@custom-variant ide` of `src/index.css`) is only for a structural swap: a ring versus a
-  divider, pills versus tabs, a head shown versus `sr-only`. Never an `ide:` twin of a utility, which a caller's class
-  could not beat through `cn`.
-- **Now.** Default is the IDE look in the app too, and Classic shows the same look, until the classic tokens are back.
+  divider, pills versus tabs, a head shown versus `sr-only`, the arrow of a tooltip. Never an `ide:` twin of a utility,
+  which a caller's class could not beat through `cn`. Where both sides of a swap are sets of utilities (a joined
+  `ToggleGroup`: one outlined row in the classic look, the segmented control of IntelliJ in the IDE look), the classic
+  side is `not-ide:`, so neither beats the other by the order of the stylesheet.
+- **The controls** of `src/components/ui/*` name the tokens of the look: a `Card` (`--bd-card-*`), an alert
+  (`--bd-alert-y`, a box versus a strip), a badge (`--bd-chip-*`), a key cap (`--bd-kbd-*`), a field
+  (`border-field-border`), the hover and the press of an outline and a secondary button (`outline-hover`,
+  `secondary-hover`: solid in the classic look), a tooltip (`--bd-tooltip-*`), a menu (`--bd-popup-*`, `--bd-menu-*`;
+  `--menu-separator` and `--menu-shadow` are the look's too).
+- **Now.** Default is the IDE look in the app too, until the classic look is complete: Classic has its tokens and the
+  controls of `src/components/ui/*`; the branch table and the rest of the window still show the IDE geometry.
 
 ### Palette
 

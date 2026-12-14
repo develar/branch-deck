@@ -1,8 +1,10 @@
 // local customisation: `ContextMenu` closes when its view of the main window hides (`useCloseWhenViewHides`) and counts
 // its openings for the items it shows (`useMenuOpenings`); the hover of a submenu opens it only with a move of the
 // pointer (`hoverOpensOnMove`), and its trigger moved from under a still pointer closes it only at the next move
-// (`hoverClosesOnMove`); IntelliJ popup styling (8px radius, crisp border + elevation shadow, 26px rows with selection
-// highlight, inset dividers, muted icons and flat shortcuts) with instant open/close (no animation)
+// (`hoverClosesOnMove`); instant open/close (no animation), the check of an item in a slot before its text, muted icons;
+// the radius, edge, shadow and padding of the popup, the height, padding and focus of an item, the separators and the
+// shortcuts are tokens of the look (src/index.css, "Looks"): the shadcn menu in the classic look, the IntelliJ popup
+// (8px radius, crisp border + elevation shadow, 26px rows with selection highlight, inset dividers) in the IDE look
 "use client"
 
 import * as React from "react"
@@ -45,7 +47,7 @@ function ContextMenuContent({
         <ContextMenuPrimitive.Popup
           data-slot="context-menu-content"
           className={cn(
-            "z-50 max-h-(--available-height) min-w-40 overflow-x-hidden overflow-y-auto rounded-3xl border border-button-border bg-popover p-1.5 text-popover-foreground shadow-menu outline-none",
+            "z-50 max-h-(--available-height) min-w-40 overflow-x-hidden overflow-y-auto rounded-(--bd-popup-radius) border border-popup-border bg-popover p-(--bd-menu-pad) text-popover-foreground shadow-menu outline-none",
             className,
           )}
           {...props}
@@ -91,7 +93,7 @@ function ContextMenuItem({
       data-inset={inset}
       data-variant={variant}
       className={cn(
-        "group/context-menu-item relative flex min-h-6.5 cursor-default items-center gap-2 rounded-lg px-2 py-0.5 text-sm outline-hidden select-none focus:bg-selection focus:text-selection-foreground data-inset:pl-8 data-[variant=destructive]:text-destructive data-[variant=destructive]:focus:bg-destructive/15 data-[variant=destructive]:focus:text-destructive data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg.lucide]:stroke-[1.5] [&_svg:not([class*='size-'])]:size-4 [&>svg]:text-icon-foreground focus:[&>svg]:text-selection-foreground/80 data-[variant=destructive]:[&>svg]:text-destructive data-[variant=destructive]:focus:[&>svg]:text-destructive",
+        "group/context-menu-item relative flex min-h-(--bd-menu-item-h) cursor-default items-center gap-2 rounded-xl px-2 py-(--bd-menu-item-y) text-sm outline-hidden select-none focus:bg-menu-focus focus:text-menu-focus-foreground data-inset:pl-8 data-[variant=destructive]:text-destructive data-[variant=destructive]:focus:bg-destructive/15 data-[variant=destructive]:focus:text-destructive data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg.lucide]:stroke-[1.5] [&_svg:not([class*='size-'])]:size-4 [&>svg]:text-icon-foreground focus:[&>svg]:text-menu-focus-foreground/80 data-[variant=destructive]:[&>svg]:text-destructive data-[variant=destructive]:focus:[&>svg]:text-destructive",
         className,
       )}
       {...props}
@@ -116,7 +118,7 @@ function ContextMenuSubTrigger({
       data-slot="context-menu-sub-trigger"
       data-inset={inset}
       className={cn(
-        "flex min-h-6.5 cursor-default items-center gap-2 rounded-lg px-2 py-0.5 text-sm outline-hidden select-none focus:bg-selection focus:text-selection-foreground data-inset:pl-8 data-open:bg-selection data-open:text-selection-foreground data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg.lucide]:stroke-[1.5] [&_svg:not([class*='size-'])]:size-4 [&>svg]:text-icon-foreground focus:[&>svg]:text-selection-foreground/80 data-open:[&>svg]:text-selection-foreground/80",
+        "flex min-h-(--bd-menu-item-h) cursor-default items-center gap-2 rounded-xl px-2 py-(--bd-menu-item-y) text-sm outline-hidden select-none focus:bg-menu-focus focus:text-menu-focus-foreground data-inset:pl-8 data-open:bg-menu-focus data-open:text-menu-focus-foreground data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg.lucide]:stroke-[1.5] [&_svg:not([class*='size-'])]:size-4 [&>svg]:text-icon-foreground focus:[&>svg]:text-menu-focus-foreground/80 data-open:[&>svg]:text-menu-focus-foreground/80",
         className,
       )}
       {...props}
@@ -145,13 +147,13 @@ function ContextMenuCheckboxItem({
       data-slot="context-menu-checkbox-item"
       data-inset={inset}
       className={cn(
-        "group/context-menu-checkbox-item relative flex min-h-6.5 cursor-default items-center gap-2 rounded-lg px-2 py-0.5 text-sm outline-hidden select-none focus:bg-selection focus:text-selection-foreground data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg.lucide]:stroke-[1.5] [&_svg:not([class*='size-'])]:size-4",
+        "group/context-menu-checkbox-item relative flex min-h-(--bd-menu-item-h) cursor-default items-center gap-2 rounded-xl px-2 py-(--bd-menu-item-y) text-sm outline-hidden select-none focus:bg-menu-focus focus:text-menu-focus-foreground data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg.lucide]:stroke-[1.5] [&_svg:not([class*='size-'])]:size-4",
         className,
       )}
       checked={checked}
       {...props}
     >
-      <span className="pointer-events-none flex size-4 shrink-0 items-center justify-center text-icon-foreground group-focus/context-menu-checkbox-item:text-selection-foreground/80">
+      <span className="pointer-events-none flex size-4 shrink-0 items-center justify-center text-icon-foreground group-focus/context-menu-checkbox-item:text-menu-focus-foreground/80">
         <ContextMenuPrimitive.CheckboxItemIndicator>
           <CheckIcon />
         </ContextMenuPrimitive.CheckboxItemIndicator>
@@ -178,12 +180,12 @@ function ContextMenuRadioItem({
       data-slot="context-menu-radio-item"
       data-inset={inset}
       className={cn(
-        "group/context-menu-radio-item relative flex min-h-6.5 cursor-default items-center gap-2 rounded-lg px-2 py-0.5 text-sm outline-hidden select-none focus:bg-selection focus:text-selection-foreground data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg.lucide]:stroke-[1.5] [&_svg:not([class*='size-'])]:size-4",
+        "group/context-menu-radio-item relative flex min-h-(--bd-menu-item-h) cursor-default items-center gap-2 rounded-xl px-2 py-(--bd-menu-item-y) text-sm outline-hidden select-none focus:bg-menu-focus focus:text-menu-focus-foreground data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg.lucide]:stroke-[1.5] [&_svg:not([class*='size-'])]:size-4",
         className,
       )}
       {...props}
     >
-      <span className="pointer-events-none flex size-4 shrink-0 items-center justify-center text-icon-foreground group-focus/context-menu-radio-item:text-selection-foreground/80">
+      <span className="pointer-events-none flex size-4 shrink-0 items-center justify-center text-icon-foreground group-focus/context-menu-radio-item:text-menu-focus-foreground/80">
         <ContextMenuPrimitive.RadioItemIndicator>
           <CheckIcon />
         </ContextMenuPrimitive.RadioItemIndicator>
@@ -194,7 +196,13 @@ function ContextMenuRadioItem({
 }
 
 function ContextMenuSeparator({ className, ...props }: ContextMenuPrimitive.Separator.Props) {
-  return <ContextMenuPrimitive.Separator data-slot="context-menu-separator" className={cn("mx-1.5 my-1.5 h-px bg-menu-separator", className)} {...props} />
+  return (
+    <ContextMenuPrimitive.Separator
+      data-slot="context-menu-separator"
+      className={cn("mx-(--bd-menu-separator-x) my-(--bd-menu-pad) h-px bg-menu-separator", className)}
+      {...props}
+    />
+  )
 }
 
 function ContextMenuShortcut({ className, ...props }: React.ComponentProps<"span">) {
@@ -202,7 +210,7 @@ function ContextMenuShortcut({ className, ...props }: React.ComponentProps<"span
     <span
       data-slot="context-menu-shortcut"
       className={cn(
-        "ml-auto pl-6 text-sm font-normal tracking-normal text-muted-foreground group-focus/context-menu-item:text-selection-foreground/75 [&_[data-slot=kbd-group]]:gap-0.5 [&_kbd]:h-auto [&_kbd]:min-h-0 [&_kbd]:min-w-0 [&_kbd]:border-0 [&_kbd]:bg-transparent [&_kbd]:p-0 [&_kbd]:text-sm [&_kbd]:font-normal [&_kbd]:text-inherit [&_kbd]:shadow-none",
+        "ml-auto pl-6 text-(length:--bd-menu-shortcut-text) font-normal tracking-(--bd-menu-shortcut-tracking) text-muted-foreground group-focus/context-menu-item:text-menu-focus-foreground/75 [&_[data-slot=kbd-group]]:gap-0.5 [&_kbd]:h-auto [&_kbd]:min-h-0 [&_kbd]:min-w-0 [&_kbd]:border-0 [&_kbd]:bg-transparent [&_kbd]:p-0 [&_kbd]:text-(length:--bd-menu-shortcut-text) [&_kbd]:font-normal [&_kbd]:text-inherit [&_kbd]:shadow-none",
         className,
       )}
       {...props}

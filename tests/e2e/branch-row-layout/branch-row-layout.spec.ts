@@ -150,7 +150,8 @@ test.describe("Branch Row Layout and Copy Functionality", () => {
           cls: el.className,
           borderWidth: style.borderTopWidth,
           bgEqualsPopover: style.backgroundColor === getComputedStyle(document.documentElement).getPropertyValue("--popover") || style.backgroundColor !== "rgb(0, 0, 0)",
-          arrows: el.querySelectorAll("[data-side]").length,
+          // the arrow of the classic chip is in the popup of every look, hidden in the IDE look
+          arrows: [...el.querySelectorAll("[data-side]")].filter(arrow => getComputedStyle(arrow).display !== "none").length,
         }
       }),
     ).toEqual({

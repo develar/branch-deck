@@ -1,6 +1,6 @@
-// local customisation: `role="tooltip"` on the popup; IntelliJ native tooltip surface (`rounded-3xl`, `border-button-border`,
-// `bg-popover`, `text-popover-foreground`, `shadow-menu`, `px-3 py-2`, `text-sm`, no arrow) with instant open/close (no
-// animation), 500 ms default open delay matching IntelliJ Platform `ide.tooltip.initialReshowDelay`, and `timeout = 0` so
+// local customisation: `role="tooltip"` on the popup; its surface is tokens of the look (`--bd-tooltip-*`, src/index.css,
+// "Looks"): the inverted chip with an arrow in the classic look, the IntelliJ tooltip (a popup, no arrow: `ide:hidden`)
+// in the IDE look; instant open/close (no animation), 500 ms default open delay matching IntelliJ Platform `ide.tooltip.initialReshowDelay`, and `timeout = 0` so
 // moving between tooltips never skips the delay; `disableHoverablePopup` by default: a text tooltip closes when the pointer
 // leaves its trigger and never blocks what is under it (a tooltip over the submit of the form above it stayed open while
 // hovered and swallowed the click); `lazy`
@@ -224,12 +224,14 @@ function TooltipContent({ className, side = "top", sideOffset = 4, align = "cent
           // Base UI sets no role on the popup
           role="tooltip"
           className={cn(
-            "z-50 inline-flex w-fit max-w-xs items-center gap-1.5 rounded-3xl border border-button-border bg-popover px-3 py-2 text-left text-sm leading-snug text-popover-foreground shadow-menu has-data-[slot=kbd]:pr-2",
+            "z-50 inline-flex w-fit max-w-xs items-center gap-1.5 rounded-(--bd-tooltip-radius) border-(length:--bd-tooltip-border-width) border-tooltip-border bg-tooltip px-3 py-(--bd-tooltip-y) text-left text-(length:--bd-tooltip-text) leading-(--bd-tooltip-leading) text-tooltip-foreground shadow-tooltip has-data-[slot=kbd]:pr-(--bd-tooltip-y) **:data-[slot=kbd]:relative **:data-[slot=kbd]:isolate **:data-[slot=kbd]:z-50",
             className,
           )}
           {...props}
         >
           {children}
+          {/* the arrow of the classic chip; the IDE tooltip has none (a structural swap of src/index.css, "Looks") */}
+          <TooltipPrimitive.Arrow className="z-50 size-2.5 translate-y-[calc(-50%-2px)] rotate-45 rounded-xs bg-tooltip fill-tooltip data-[side=bottom]:top-1 data-[side=inline-end]:top-1/2! data-[side=inline-end]:-left-1 data-[side=inline-end]:translate-x-[1.5px] data-[side=inline-end]:-translate-y-1/2 data-[side=inline-start]:top-1/2! data-[side=inline-start]:-right-1 data-[side=inline-start]:translate-x-[-1.5px] data-[side=inline-start]:-translate-y-1/2 data-[side=left]:top-1/2! data-[side=left]:-right-1 data-[side=left]:translate-x-[-1.5px] data-[side=left]:-translate-y-1/2 data-[side=right]:top-1/2! data-[side=right]:-left-1 data-[side=right]:translate-x-[1.5px] data-[side=right]:-translate-y-1/2 data-[side=top]:-bottom-2.5 ide:hidden" />
         </TooltipPrimitive.Popup>
       </TooltipPrimitive.Positioner>
     </TooltipPrimitive.Portal>

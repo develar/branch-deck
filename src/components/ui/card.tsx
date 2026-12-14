@@ -1,4 +1,6 @@
-// local customisation: flat IDE surface separated by hairline `--divider` borders instead of floating rounded islands
+// local customisation: no `shadow-sm` on `Card`: Islands separates an island from the canvas by colour, not by a shadow;
+// its ring, radius, divider and padding are tokens of the look (`--bd-card-*`, src/index.css, "Looks"): an island with a
+// ring in the classic look, a flat strip with a divider under it in the IDE look
 import * as React from "react"
 import { cn } from "cn"
 
@@ -8,7 +10,7 @@ function Card({ className, size = "default", ...props }: React.ComponentProps<"d
       data-slot="card"
       data-size={size}
       className={cn(
-        "group/card flex flex-col gap-(--card-spacing) overflow-hidden border-b border-divider bg-card py-(--card-spacing) text-sm text-card-foreground [--card-spacing:--spacing(4)] has-[>img:first-child]:pt-0 data-[size=sm]:[--card-spacing:--spacing(3)]",
+        "group/card flex flex-col gap-(--card-spacing) overflow-hidden rounded-(--bd-card-radius) border-b-(length:--bd-card-divider-width) border-divider bg-card py-(--card-spacing) text-sm text-card-foreground ring-(length:--bd-card-ring-width) ring-card-ring [--card-spacing:var(--bd-card-spacing)] has-[>img:first-child]:pt-0 data-[size=sm]:[--card-spacing:var(--bd-card-spacing-sm)]",
         className,
       )}
       {...props}
