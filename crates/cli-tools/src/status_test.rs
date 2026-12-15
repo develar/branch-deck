@@ -89,14 +89,18 @@ fn the_skill_of_each_cli_is_the_oldest_copy_of_the_agents_against_the_bundled_on
   // the skill has a line of its own: no action of the row
   assert_eq!(status.action, None);
 
-  for (dir, version) in [(".claude/skills/teamcity-cli", "1.4.0"), (".agents/skills/teamcity-cli", "1.0.0")] {
+  for (dir, version) in [
+    (".claude/skills/teamcity-cli", "1.4.0"),
+    (".agents/skills/teamcity-cli", "1.0.0"),
+    (".junie/skills/teamcity-cli", "0.5.0"),
+  ] {
     let dir = fakes.home().join(dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("SKILL.md"), format!("---\nname: teamcity-cli\nversion: {version}\n---\n")).unwrap();
   }
   let status = read_status(&environment, CliTool::Teamcity, &latest("1.6.0"));
   let skill = status.skill.unwrap();
-  assert_eq!((skill.installed.as_deref(), skill.action), (Some("1.0.0"), Some(CliToolAction::UpdateSkill)));
+  assert_eq!((skill.installed.as_deref(), skill.action), (Some("0.5.0"), Some(CliToolAction::UpdateSkill)));
 
   fakes.install("youtrack", "0.7.0");
   fakes.set("youtrack.skill", "0.2.0");

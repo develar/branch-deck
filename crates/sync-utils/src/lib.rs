@@ -1,8 +1,8 @@
 //! The small utilities every crate of Branch Deck may use, with no git process and no remote service:
-//! - the files: `atomic_file` (a file other processes read at any time), `private_file` (0600 in the app data
-//!   directory), `secret_store` (the tokens of the sign-ins), `fs_retry` (the removals and renames Windows refuses for a
-//!   while), `paths` (as the shell and git take them), `dir_watch` (the watch of a directory, a hint with a look of its
-//!   own)
+//! - the files: `agent_skills` (the user skill directories of the agents), `atomic_file` (a file other processes read at
+//!   any time), `private_file` (0600 in the app data directory), `secret_store` (the tokens of the sign-ins), `fs_retry`
+//!   (the removals and renames Windows refuses for a while), `paths` (as the shell and git take them), `dir_watch` (the
+//!   watch of a directory, a hint with a look of its own)
 //! - the processes that are not git: `child_process`, `known_tools` (where each is looked for), `process_scan` (the
 //!   processes inside a directory, the CPU of a process and of its reaped children), `host_cpu` (the busy cores of the
 //!   whole host), `open_files` (the open-files limit every child inherits)
@@ -13,6 +13,7 @@
 //!   `page_writes` (the order of the writes of the pages, which a writer applies only newest first)
 //! - the values as a setting or a service writes them: `cores` (a count of CPU cores in tenths), `git_bool`, `host_ref_name`, `list_cut`, `size`, `timestamp`
 
+pub mod agent_skills;
 pub mod atomic_file;
 pub mod child_process;
 pub mod clock;
@@ -45,6 +46,8 @@ pub mod size;
 pub mod span;
 pub mod timestamp;
 
+#[cfg(test)]
+mod agent_skills_test;
 #[cfg(test)]
 mod atomic_file_test;
 #[cfg(test)]

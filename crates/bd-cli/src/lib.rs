@@ -320,7 +320,7 @@ enum Command {
   /// Let coding agents find brd: the `brd` command and the skill of `brd help skill`
   ///
   /// A `brd` symlink in ~/.local/bin (macOS, Linux; on Windows `brd.exe` is next to the app), the skill in
-  /// ~/.claude/skills and ~/.agents/skills
+  /// ~/.claude/skills and ~/.agents/skills, and ~/.junie/skills when ~/.junie exists as a directory
   Install(InstallArgs),
   /// Unattended Mode of Branch Deck, while the user is away: on, off, or its status. The user's switch: an agent never
   /// turns it off

@@ -478,8 +478,9 @@ an upgrade the runs in slots on another volume (below `/Volumes/`) hang in their
 `~/.local/bin/brd-host` Full Disk Access again in System Settings → Privacy & Security on the host. `upgrade` and
 `setup` warn of such slots.
 
-`brd-host skill install` writes the agent skill of this build to `~/.claude/skills/brd-host/`, so a coding agent knows
-how to use the host. `upgrade` refreshes a copy that you did not edit.
+`brd-host skill install` writes the agent skill of this build to `~/.claude/skills/brd-host/` and
+`~/.agents/skills/brd-host/`, and to `~/.junie/skills/brd-host/` when `~/.junie` exists as a directory, so a coding
+agent knows how to use the host. `upgrade` refreshes every unedited copy of another build.
 
 ## When a run is refused
 

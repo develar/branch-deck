@@ -7,11 +7,9 @@ use crate::parse::{compare_versions, parse_skill_list, parse_skill_version, pars
 use domain_types::cli_tools::{CliTool, CliToolAction, CliToolServer, CliToolSignInState, CliToolSkill, CliToolStatus, PackageManager};
 use std::cmp::Ordering;
 use std::path::Path;
+use sync_utils::agent_skills::skill_dirs;
 use sync_utils::span::in_current_span;
 use tracing::instrument;
-
-/// The directories of the agents a CLI writes its skill for
-const SKILL_DIRS: &[&str] = &[".claude/skills", ".agents/skills"];
 
 /// The first `teamcity` that signs in through the browser without a terminal (`auth login --web --json`)
 pub const TEAMCITY_WEB_SIGN_IN: &str = "1.6.2";
@@ -253,7 +251,7 @@ pub fn installed_skill(environment: &ToolEnvironment, tool: CliTool) -> Option<S
   environment
     .home
     .iter()
-    .flat_map(|home| SKILL_DIRS.iter().map(move |dir| home.join(dir).join(name).join("SKILL.md")))
+    .flat_map(|home| skill_dirs(home).into_iter().map(move |dir| dir.join(name).join("SKILL.md")))
     .filter_map(|file| std::fs::read_to_string(file).ok())
     .filter_map(|text| parse_skill_version(&text))
     .min_by(|a, b| compare_versions(a, b))

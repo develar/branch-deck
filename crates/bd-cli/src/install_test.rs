@@ -7,7 +7,7 @@ use crate::install::{
   IDE_APPS_DIR, IdeAppStatus, IdeAppStyles, ide_app_args, ide_app_binary, ide_app_status, ide_app_text, install_ide_app, refuse_temporary_location, uninstall_ide_app,
 };
 #[cfg(unix)]
-use crate::install::{InstallStatus, SKILL_DIRS, SKILL_NAME, install_status};
+use crate::install::{InstallStatus, SKILL_NAME, install_status};
 use bd_core::bd_command::app_binary_path;
 #[cfg(unix)]
 use bd_core::bd_command::{BdCommand, bd_command};
@@ -91,9 +91,9 @@ fn assert_legacy_file_preserved(home: &Path, app: &Path, path: &Path, contents: 
 
 #[cfg(unix)]
 fn skill_files(home: &Path) -> Vec<String> {
-  SKILL_DIRS
-    .iter()
-    .map(|dir| home.join(dir).join(SKILL_NAME).join("SKILL.md").to_string_lossy().into_owned())
+  sync_utils::agent_skills::skill_dirs(home)
+    .into_iter()
+    .map(|dir| dir.join(SKILL_NAME).join("SKILL.md").to_string_lossy().into_owned())
     .collect()
 }
 
@@ -174,6 +174,62 @@ fn installs_the_command_and_the_skills_and_uninstalls_them() {
   assert!(
     !home.join(".claude/settings.json").exists(),
     "the mode never on: the settings of Claude Code are never written"
+  );
+}
+
+#[cfg(unix)]
+#[test_log::test]
+fn installs_the_branch_deck_skill_for_junie_when_its_configuration_exists() {
+  let (home, app) = home_with_app();
+  let home = std::fs::canonicalize(home.path()).unwrap();
+  std::fs::create_dir_all(home.join(".junie")).unwrap();
+  let junie_skill = home.join(".junie/skills/branch-deck/SKILL.md");
+
+  let (exit_code, output) = run_install(&home, &app, &["install"]);
+  assert_eq!(exit_code, 0, "{output}");
+  assert_eq!(
+    output["skills"],
+    json!([
+      home.join(".claude/skills/branch-deck/SKILL.md").to_str().unwrap(),
+      home.join(".agents/skills/branch-deck/SKILL.md").to_str().unwrap(),
+      junie_skill.to_str().unwrap(),
+    ])
+  );
+  assert_eq!(
+    std::fs::read_to_string(&junie_skill).unwrap(),
+    std::fs::read_to_string(home.join(".claude/skills/branch-deck/SKILL.md")).unwrap()
+  );
+
+  let (exit_code, output) = run_install(&home, &app, &["install", "--uninstall"]);
+  assert_eq!(exit_code, 0, "{output}");
+  assert!(!junie_skill.exists(), "uninstall removes Junie's skill");
+  assert!(output["skills"].as_array().unwrap().iter().any(|file| file == junie_skill.to_str().unwrap()));
+}
+
+#[cfg(unix)]
+#[test_log::test]
+fn uninstalls_a_junie_symlink_to_the_agents_skill() {
+  let (home, app) = home_with_app();
+  let home = std::fs::canonicalize(home.path()).unwrap();
+  let agents_skill = home.join(".agents/skills/branch-deck");
+  std::fs::create_dir_all(&agents_skill).unwrap();
+  std::fs::write(agents_skill.join("SKILL.md"), "skill").unwrap();
+  let junie_skill = home.join(".junie/skills/branch-deck");
+  std::fs::create_dir_all(junie_skill.parent().unwrap()).unwrap();
+  std::os::unix::fs::symlink(&agents_skill, &junie_skill).unwrap();
+
+  let (exit_code, output) = run_install(&home, &app, &["install", "--uninstall"]);
+
+  assert_eq!(exit_code, 0, "{output}");
+  assert!(!agents_skill.exists(), "uninstall removes the installed target");
+  assert!(std::fs::symlink_metadata(&junie_skill).is_err(), "uninstall removes the Junie symlink");
+  assert!(
+    output["skills"]
+      .as_array()
+      .unwrap()
+      .iter()
+      .any(|file| file == home.join(".junie/skills/branch-deck/SKILL.md").to_str().unwrap()),
+    "uninstall reports Junie's destination"
   );
 }
 

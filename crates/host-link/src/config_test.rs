@@ -308,8 +308,10 @@ fn the_host_table_of_this_repository_parses() {
   ];
   let light_scripts = [
     "dev",
+    "dev:air",
     "build",
     "build:air",
+    "sync:html-kit",
     "test:unit",
     "test:perf",
     "test:scripts",

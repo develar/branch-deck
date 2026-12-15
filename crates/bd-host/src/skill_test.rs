@@ -18,6 +18,56 @@ fn text(dir: &Path, path: &str) -> String {
   fs::read_to_string(dir.join(path)).expect("readable")
 }
 
+#[test]
+fn junie_is_only_included_when_its_configuration_directory_exists() {
+  let home = tempfile::tempdir().expect("a temporary home");
+  let claude = home.path().join(".claude/skills/brd-host");
+  let agents = home.path().join(".agents/skills/brd-host");
+  let junie = home.path().join(".junie/skills/brd-host");
+
+  assert_eq!(user_dirs_at(home.path()), [claude.clone(), agents.clone()]);
+  assert!(!home.path().join(".junie").exists(), "skill discovery does not create Junie's configuration");
+
+  fs::create_dir_all(home.path().join(".junie")).expect("Junie's configuration directory");
+  assert_eq!(user_dirs_at(home.path()), [claude, agents, junie]);
+}
+
+#[test]
+fn install_attempts_every_agent_directory_after_an_edited_copy() {
+  let home = tempfile::tempdir().expect("a temporary home");
+  fs::create_dir_all(home.path().join(".junie")).expect("Junie's configuration directory");
+  let dirs = user_dirs_at(home.path());
+  fs::create_dir_all(&dirs[0]).expect("Claude skill directory");
+  fs::write(dirs[0].join("SKILL.md"), "my own words").expect("edited skill");
+
+  let results = install_all(&dirs, false);
+
+  assert_eq!(results.len(), 3);
+  assert!(matches!(&results[0].1, Err(refusal) if refusal.code == Code::SkillEdited));
+  assert_eq!(results[1].1, Ok(Installed::Fresh));
+  assert_eq!(results[2].1, Ok(Installed::Fresh));
+  assert_eq!(text(&dirs[0], "SKILL.md"), "my own words");
+  assert_eq!(text(&dirs[1], "SKILL.md"), SKILL);
+  assert_eq!(text(&dirs[2], "SKILL.md"), SKILL);
+}
+
+#[test]
+fn refresh_updates_each_agent_directory() {
+  let home = tempfile::tempdir().expect("a temporary home");
+  fs::create_dir_all(home.path().join(".junie")).expect("Junie's configuration directory");
+  let dirs = user_dirs_at(home.path());
+  for dir in &dirs {
+    install_other(dir, &[("SKILL.md", "old")]);
+  }
+
+  let said = refresh_all(&dirs);
+
+  assert_eq!(said.len(), 3);
+  for dir in &dirs {
+    assert_eq!(text(dir, "SKILL.md"), SKILL);
+  }
+}
+
 /// A fresh install writes each file and the marker; an install of another build replaces it and removes the files of
 /// that build only; a copy with local edits refuses with `skill_edited`, and `--force` replaces it
 #[test]

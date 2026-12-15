@@ -1,6 +1,7 @@
 # Coding Agents and the Agent CLI (`brd`)
 
-**Updated:** 2026-11-21  
+**Updated:** 2026-12-15
+
 **Tags:** [brd, agents, cli, worktrees, setup]
 
 `brd` is the command line of Branch Deck for coding agents such as Claude Code and Codex. It gives an agent what the
@@ -31,11 +32,12 @@ It writes two things:
 - **the command**: on macOS and Linux `~/.local/bin/brd`, a link to the app binary (`branch-deck cli`); on Windows
   `brd.exe` next to the app, which the installer puts there. `brd` is always the version of the app, so an update of
   the app updates it.
-- **the skill** `branch-deck` into `~/.claude/skills/` (Claude Code) and `~/.agents/skills/` (Codex and others), so an
-  agent knows when to use `brd`: before its first edit or commit, to group or stack commits, to update or rebase, to
-  land the commits of a worktree. `brd help skill` prints it for an agent that reads skills from elsewhere.
+- **the skill** `branch-deck` into `~/.claude/skills/` (Claude Code) and `~/.agents/skills/` (Codex and others), and
+  into `~/.junie/skills/` when `~/.junie` exists as a directory (Junie), so an agent knows when to use `brd`: before its
+  first edit or commit, to group or stack commits, to update or rebase, to land the commits of a worktree. `brd help skill`
+  prints it for an agent that reads skills from elsewhere.
 
-`brd install --uninstall` removes both. Settings → Tools shows the skill as installed.
+`brd install --uninstall` removes the skill from the same directories. Settings → Tools shows the skill as installed.
 
 ## Leaving agents alone: Unattended Mode
 

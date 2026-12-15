@@ -30,11 +30,10 @@ use lease_pool::agent_workspace::{AgentDefaults, agent_defaults};
 use schemars::JsonSchema;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
+use sync_utils::agent_skills::skill_dirs;
 use sync_utils::atomic_file::{AtomicWrite, write_atomically};
 use sync_utils::fs_retry;
 
-/// The skill directories under the home directory: Claude Code's, and the one Codex and other agents read
-pub const SKILL_DIRS: [&str; 2] = [".claude/skills", ".agents/skills"];
 /// The name of the skill: its directory and its `name`
 pub const SKILL_NAME: &str = "branch-deck";
 const SKILL_FILE_NAME: &str = "SKILL.md";
@@ -88,16 +87,25 @@ pub struct InstallOutput {
 pub fn install(environment: &Environment, args: &InstallArgs) -> Result<InstallOutput, CliError> {
   let home = home_of(environment)?;
   let target = app_binary(environment)?;
-  let skill_files: Vec<PathBuf> = SKILL_DIRS.iter().map(|dir| home.join(dir).join(SKILL_NAME).join(SKILL_FILE_NAME)).collect();
+  let skill_files: Vec<PathBuf> = skill_dirs(home).into_iter().map(|dir| dir.join(SKILL_NAME).join(SKILL_FILE_NAME)).collect();
   let hook_file = claude_settings_file(home);
 
   if args.uninstall {
     let mut removed = Vec::new();
     for file in &skill_files {
+      let skill_dir = file.parent().unwrap_or(file);
+      let skill_dir_type = std::fs::symlink_metadata(skill_dir).ok().map(|metadata| metadata.file_type());
       if file.exists() {
         fs_retry::remove_file(file).map_err(|e| io_error(file, &e))?;
-        // the directory is the skill's own
-        let _ = fs_retry::remove_dir(file.parent().unwrap_or(file));
+        if let Some(file_type) = skill_dir_type.as_ref().filter(|file_type| file_type.is_symlink()) {
+          fs_retry::remove_entry(skill_dir, file_type).map_err(|e| io_error(skill_dir, &e))?;
+        } else {
+          // the directory is the skill's own
+          let _ = fs_retry::remove_dir(skill_dir);
+        }
+        removed.push(display(file));
+      } else if let Some(file_type) = skill_dir_type.as_ref().filter(|file_type| file_type.is_symlink()) {
+        fs_retry::remove_entry(skill_dir, file_type).map_err(|e| io_error(skill_dir, &e))?;
         removed.push(display(file));
       }
     }
@@ -223,9 +231,9 @@ pub struct InstallStatus {
 
 pub fn install_status(environment: &Environment) -> InstallStatus {
   let skills: Vec<String> = environment.home.as_deref().map_or_default(|home| {
-    SKILL_DIRS
-      .iter()
-      .map(|dir| home.join(dir).join(SKILL_NAME).join(SKILL_FILE_NAME))
+    skill_dirs(home)
+      .into_iter()
+      .map(|dir| dir.join(SKILL_NAME).join(SKILL_FILE_NAME))
       .filter(|file| file.is_file())
       .map(|file| display(&file))
       .collect()

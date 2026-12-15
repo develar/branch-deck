@@ -565,9 +565,9 @@ impl SetupArgs {
 
 #[derive(Debug, Subcommand)]
 enum SkillCommand {
-  /// Writes the skill into `~/.claude/skills/brd-host/`. A copy with local edits stays, unless `--force`
+  /// Writes the skill into each installed agent's skill directory. A copy with local edits stays, unless `--force`
   Install {
-    /// The skill directory (default: `~/.claude/skills/brd-host`)
+    /// The skill directory (default: `~/.claude/skills/brd-host`, `~/.agents/skills/brd-host`, and `~/.junie/skills/brd-host` when `~/.junie` exists)
     #[arg(long)]
     dir: Option<PathBuf>,
     /// Replace a copy with local edits too
@@ -1031,7 +1031,7 @@ fn execute(command: Command, out: &Out) -> Result<u8, Refusal> {
     Command::Upgrade { alias, binary, force } => {
       end_on_interrupt("Ctrl+C, SIGTERM or SIGHUP ends this process; the host goes on with an upgrade whose binary came whole");
       // the skill is local, so its refresh comes first and does not wait for the host
-      if let Some(said) = skill::user_dir().as_deref().and_then(skill::refresh) {
+      for said in skill::refresh_all(&skill::user_dirs().unwrap_or_default()) {
         say(&said);
       }
       let named = binary.is_some();
@@ -1059,12 +1059,19 @@ fn execute(command: Command, out: &Out) -> Result<u8, Refusal> {
     Command::Skill {
       command: SkillCommand::Install { dir, force },
     } => {
-      let dir = dir
-        .or_else(skill::user_dir)
-        .ok_or_else(|| Refusal::new(Code::Config, "this process has no home directory for ~/.claude/skills"))?;
-      let installed = skill::install(&dir, force)?;
-      out.line(&skill::installed_text(&dir, &installed));
-      Ok(0)
+      let dirs = match dir {
+        Some(dir) => vec![dir],
+        None => skill::user_dirs().ok_or_else(|| Refusal::new(Code::Config, "this process has no home directory for agent skill directories"))?,
+      };
+      let mut refusal = None;
+      for (dir, installed) in skill::install_all(&dirs, force) {
+        match installed {
+          Ok(installed) => out.line(&skill::installed_text(&dir, &installed)),
+          Err(error) if refusal.is_none() => refusal = Some(error),
+          Err(_) => {}
+        }
+      }
+      refusal.map_or(Ok(0), Err)
     }
     Command::Skill { command: SkillCommand::Print } => {
       out.line(skill::SKILL.trim_end());

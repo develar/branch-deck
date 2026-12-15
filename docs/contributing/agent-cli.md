@@ -2509,8 +2509,9 @@ How an agent learns that brd exists. `brd install`, or Help → Install Agent CL
   Applications, then install the Agent CLI". On Windows `brd.exe` is next to the app already, and a symlink would need
   developer mode;
 - the skill `branch-deck` (`SKILL.md`, the Agent Skills format) into `~/.claude/skills/branch-deck/` (Claude Code) and
-  `~/.agents/skills/branch-deck/` (Codex and others). Its description tells an agent when to use brd (`brd help skill`
-  prints it), first of all before the first edit or commit in a Git repository, for `brd workspace`; then grouping or
+  `~/.agents/skills/branch-deck/` (Codex and others), and into `~/.junie/skills/branch-deck/` when `~/.junie` exists
+  as a directory (Junie). Its description tells an agent when to use brd (`brd help skill` prints it), first of all
+  before the first edit or commit in a Git repository, for `brd workspace`; then grouping or
   splitting commits into branches or pull requests, stacked branches, fixups, a change in the wrong commit, an update
   or rebase onto the baseline and its conflicts, landing the commits of a worktree onto a shared branch, the lease of a
   worktree, a Safe Push or Dry Run and why it failed, the review of a commit, a branch or a range, a review request,

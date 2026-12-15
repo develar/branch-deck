@@ -1,6 +1,6 @@
 //! The agent skill of brd-host (openspec/specs/cli/host/spec.md, "version, schema, skill"): `skill/SKILL.md`, the spec and the
-//! design doc of this build, which `brd-host skill install` writes into `~/.claude/skills/brd-host/`. The binary carries
-//! the files, so the install works outside this repository.
+//! design doc of this build, which `brd-host skill install` writes into the agent skill directories under the user's
+//! home. The binary carries the files, so the install works outside this repository.
 //!
 //! The marker `.brd-host-skill.sha256` in the skill directory lists the SHA-256 of each file as the install wrote it, in
 //! the format of `shasum -a 256`. So an install tells a copy of another build, which it replaces, from a copy with
@@ -14,6 +14,7 @@ use std::fmt::Write as _;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use sync_utils::agent_skills::skill_dirs;
 use sync_utils::fs_retry;
 
 /// The files of the skill: the path in the skill directory and the text of this build
@@ -38,11 +39,13 @@ const BUILD_DIGITS: usize = 12;
 /// The text of `SKILL.md` of this build
 pub(crate) const SKILL: &str = FILES[0].1;
 
-/// The skill directory of the user: `~/.claude/skills/brd-host`, or `None` without a home directory
-pub(crate) fn user_dir() -> Option<PathBuf> {
-  std::env::home_dir()
-    .filter(|home| !home.as_os_str().is_empty())
-    .map(|home| home.join(".claude").join("skills").join("brd-host"))
+/// The skill directories of the user, including Junie only when `~/.junie` exists as a directory
+pub(crate) fn user_dirs() -> Option<Vec<PathBuf>> {
+  std::env::home_dir().filter(|home| !home.as_os_str().is_empty()).map(|home| user_dirs_at(&home))
+}
+
+fn user_dirs_at(home: &Path) -> Vec<PathBuf> {
+  skill_dirs(home).into_iter().map(|dir| dir.join("brd-host")).collect()
 }
 
 /// The build of the skill of this binary: the first hex digits of the SHA-256 of its marker
@@ -87,6 +90,11 @@ pub(crate) fn install(dir: &Path, force: bool) -> Result<Installed, Refusal> {
   }
 }
 
+/// Attempts an install in every selected directory, so an edited copy does not block the others.
+pub(crate) fn install_all(dirs: &[PathBuf], force: bool) -> Vec<(PathBuf, Result<Installed, Refusal>)> {
+  dirs.iter().map(|dir| (dir.clone(), install(dir, force))).collect()
+}
+
 /// Replaces a copy of another build in `dir` with the one of this build, for `brd-host upgrade`. A missing copy stays
 /// missing, and a copy with local edits stays. Answers the line to say, or `None` when nothing changed
 pub(crate) fn refresh(dir: &Path) -> Option<String> {
@@ -99,6 +107,11 @@ pub(crate) fn refresh(dir: &Path) -> Option<String> {
     Ok(Found::Edited(edits)) => Some(format!("brd-host: {}", edited_text(dir, &edits))),
     Err(error) => Some(warning(&file_refusal(dir, &error).message)),
   }
+}
+
+/// Refreshes each selected directory without installing a missing copy.
+pub(crate) fn refresh_all(dirs: &[PathBuf]) -> Vec<String> {
+  dirs.iter().filter_map(|dir| refresh(dir)).collect()
 }
 
 /// The answer of `brd-host skill install`

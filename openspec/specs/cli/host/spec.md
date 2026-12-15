@@ -37,6 +37,7 @@ targets:
   - crates/host-agent/src/supervise.rs
   - crates/host-agent/src/ram_tmp.rs
   - crates/host-agent/src/cores.rs
+  - crates/sync-utils/src/agent_skills.rs
   - crates/lease-pool/src/host_cores.rs
   - crates/lease-pool/src/host_history.rs
   - crates/host-agent/src/history.rs
@@ -3208,12 +3209,12 @@ runs on such a volume hang in their checkout. A failed look says nothing.
 
 ### Requirement: upgrade: upgrade replaces an unedited copy of the skill
 
-`upgrade` MUST also replace an installed copy of the skill of another build that has no local edits, and say so.
+`upgrade` MUST refresh every installed copy of the skill from another build that has no local edits, and say so; missing copies and copies with local edits stay.
 
 #### Scenario: A copy of the skill of another build
-- **WHEN** `upgrade` finds an installed copy of the skill of another build without local edits
-- **THEN** it replaces the copy and says so
-  [@test] crates/bd-host/src/skill_test.rs (`a_refresh_replaces_only_an_unedited_copy_of_another_build`)
+- **WHEN** `upgrade` finds installed copies of another build without local edits
+- **THEN** it replaces each copy and says so
+  [@test] crates/bd-host/src/skill_test.rs (`a_refresh_replaces_only_an_unedited_copy_of_another_build`, `refresh_updates_each_agent_directory`)
 
 ### Requirement: serve: The commands of the agent are commands of brd-host
 
@@ -4625,16 +4626,17 @@ its exit code and words, the exit codes, and the JSON schemas of the report and 
 
 ### Requirement: version, schema, skill: skill install writes the skill from the binary
 
-`brd-host skill install [--dir <dir>] [--force]` MUST write the skill `brd-host` into `~/.claude/skills/brd-host/`
-from the files that the binary carries: `SKILL.md` (`crates/bd-host/skill/SKILL.md`), and this spec and
-[Host Runs](../../../../docs/design/host-runs.md) as `references/spec.md` and `references/design.md`. The marker
-`.brd-host-skill.sha256` lists the SHA-256 of each file.
+`brd-host skill install [--dir <dir>] [--force]` MUST write the files carried by the binary into `~/.claude/skills/brd-host/` and `~/.agents/skills/brd-host/`, and into `~/.junie/skills/brd-host/` only when `~/.junie` is a directory. `--dir` MUST target only the named directory; otherwise every selected directory is attempted, and the command returns the first refusal after all attempts. The marker lists each file's SHA-256.
 
 #### Scenario: An install of the skill
 - **WHEN** `brd-host skill install` runs
-- **THEN** `~/.claude/skills/brd-host/` gets `SKILL.md`, `references/spec.md` and `references/design.md` of this
-  build, and the marker `.brd-host-skill.sha256` with the SHA-256 of each file
-  [@test] crates/bd-host/src/skill_test.rs (`skill_install_replaces_a_copy_of_another_build_and_keeps_local_edits`)
+- **THEN** each selected directory gets `SKILL.md`, `references/spec.md`, `references/design.md` of this build, and the marker `.brd-host-skill.sha256` with the SHA-256 of each file
+  [@test] crates/bd-host/src/skill_test.rs (`skill_install_replaces_a_copy_of_another_build_and_keeps_local_edits`, `junie_is_only_included_when_its_configuration_directory_exists`)
+
+#### Scenario: An edited copy does not block the others
+- **WHEN** a default destination has local edits and `brd-host skill install` runs without `--force`
+- **THEN** the other selected directories are still installed, and the command returns the refusal for the edited copy
+  [@test] crates/bd-host/src/skill_test.rs (`install_attempts_every_agent_directory_after_an_edited_copy`)
 
 ### Requirement: version, schema, skill: The frontmatter of the skill is YAML
 

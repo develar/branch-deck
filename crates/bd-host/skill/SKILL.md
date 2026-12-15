@@ -10,7 +10,8 @@ description: Use to run a command, a build or a test on another machine of the u
 streams back, and the exit code is the one of the command. Use it for heavy work: a long test suite, flake trials with
 many runs, or a measurement that needs a quiet machine.
 
-`brd-host skill install` writes this skill into `~/.claude/skills/brd-host/`. The full documents of this build are in
+`brd-host skill install` writes this skill into `~/.claude/skills/brd-host/` and `~/.agents/skills/brd-host/`, and into
+`~/.junie/skills/brd-host/` when `~/.junie` exists as a directory. The full documents of this build are in
 `references/`: `spec.md` (the contract: every command, the files, `[host]`, the refusal codes, the report of a run)
 and `design.md` (why, the slot model, the processes and the upgrade).
 
@@ -482,8 +483,8 @@ means: macOS keeps Full Disk Access for the code identity of a binary, and the a
 after each upgrade, so its runs in those slots hang in their checkout. Tell the user: the pools go to the home volume, or
 the agent gets Full Disk Access again in System Settings on the host.
 
-`brd-host upgrade` also replaces this skill in `~/.claude/skills/brd-host/` when the installed copy is unedited and comes
-from another build. An edited copy stays: `brd-host skill install --force` replaces it.
+`brd-host upgrade` also replaces this skill in each selected agent directory when its copy is unedited and comes from
+another build. An edited copy stays: `brd-host skill install --force` replaces it.
 
 ## The files
 
