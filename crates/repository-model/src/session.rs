@@ -47,7 +47,7 @@ use history_rewrite::store_lines::StoreLines;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 use sync_core::lease_state::LeaseGuard;
@@ -308,6 +308,7 @@ pub trait SessionHost: Send + Sync + 'static {
 pub struct RunReporter {
   pub(crate) run: u64,
   pub(crate) mailbox: mpsc::UnboundedSender<Message>,
+  pub(crate) archive_active: Arc<AtomicBool>,
 }
 
 impl domain_types::ProgressReporter for RunReporter {
@@ -319,6 +320,59 @@ impl domain_types::ProgressReporter for RunReporter {
         event: Box::new(event),
       })
       .map_err(|_closed| anyhow::anyhow!("The session of the sync is closed"))
+  }
+}
+
+impl RunReporter {
+  /// A reporter for archive checks that can finish after this run. A new run or a closed session cancels it.
+  pub(crate) fn archive_reporter(&self) -> Arc<ArchiveReporter> {
+    Arc::new(ArchiveReporter {
+      mailbox: self.mailbox.downgrade(),
+      active: Arc::clone(&self.archive_active),
+    })
+  }
+}
+
+pub(crate) struct ArchiveReporter {
+  mailbox: mpsc::WeakUnboundedSender<Message>,
+  active: Arc<AtomicBool>,
+}
+
+impl ArchiveReporter {
+  /// Mark the archives that this background check will report.
+  pub(crate) fn start(&self, names: &[String]) -> anyhow::Result<()> {
+    anyhow::ensure!(self.active.load(Ordering::Acquire), "The archive checks were cancelled");
+    let mailbox = self.mailbox.upgrade().ok_or_else(|| anyhow::anyhow!("The session of the archive checks is closed"))?;
+    mailbox
+      .send(Message::ArchivePending {
+        active: Arc::clone(&self.active),
+        names: names.to_vec(),
+      })
+      .map_err(|_closed| anyhow::anyhow!("The session of the archive checks is closed"))
+  }
+}
+
+impl Drop for ArchiveReporter {
+  fn drop(&mut self) {
+    if let Some(mailbox) = self.mailbox.upgrade() {
+      let _ = mailbox.send(Message::ArchivesFinished { active: Arc::clone(&self.active) });
+    }
+  }
+}
+
+impl domain_types::ProgressReporter for ArchiveReporter {
+  fn send(&self, event: domain_types::SyncEvent) -> anyhow::Result<()> {
+    anyhow::ensure!(self.active.load(Ordering::Acquire), "The archive checks were cancelled");
+    let domain_types::SyncEvent::BranchIntegrationDetected { info } = event else {
+      return Ok(());
+    };
+    let mailbox = self.mailbox.upgrade().ok_or_else(|| anyhow::anyhow!("The session of the archive checks is closed"))?;
+    mailbox
+      .send(Message::ArchiveDetected {
+        active: Arc::clone(&self.active),
+        info: Box::new(info),
+      })
+      .map_err(|_closed| anyhow::anyhow!("The session of the archive checks is closed"))
   }
 }
 

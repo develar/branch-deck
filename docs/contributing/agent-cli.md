@@ -2028,6 +2028,7 @@ the last robot.
 The sync before the start checks only the archives that stack, parked or landing metadata names, as the sync before
 every command but `brd sync` ([Git Operations](../design/git-operations.md)): unrelated cold archives do not delay the
 Safe Push preview or start.
+Explicit `brd sync` retains the full archive check. App Sync checks unrelated archives in the background.
 
 A stacked branch lands with every branch it is built on, in one robot, as the app's Safe Push of a piece
 ([Landing](../design/landing.md)): its virtual branch carries their commits, so the robot starts on it and Patronus

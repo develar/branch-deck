@@ -13,7 +13,8 @@ use git_ops::notes::read_notes;
 use git_ops::revs::{is_ancestor, resolve_commit};
 use indexmap::IndexMap;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use std::sync::{Mutex, PoisonError};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, PoisonError, mpsc};
 use sync_utils::issue_pattern::{find_issue_number, find_issue_range};
 use sync_utils::span::in_current_span;
 use sync_utils::timestamp::{days_ago, parse_utc_date};
@@ -165,8 +166,8 @@ fn compute_summary(branch: &str, subject: Option<&str>) -> String {
 }
 
 /// Write all detection results with one notes commit
-fn write_caches(git_executor: &GitCommandExecutor, repo_path: &str, detected: Vec<Detected>) -> Result<()> {
-  let caches_to_write: Vec<(String, CachedDetection)> = detected.into_iter().map(|result| (result.tip, result.detection)).collect();
+fn write_caches(git_executor: &GitCommandExecutor, repo_path: &str, detected: &[Detected]) -> Result<()> {
+  let caches_to_write: Vec<(String, CachedDetection)> = detected.iter().map(|result| (result.tip.clone(), result.detection.clone())).collect();
   if !caches_to_write.is_empty() {
     CacheOps::new(git_executor, repo_path)
       .write_all(&caches_to_write)
@@ -227,6 +228,7 @@ fn archive_inactive_branches(
 }
 
 /// The archived branches after the archive step of a sync, which `detect_archived_branches` detects
+#[derive(Clone)]
 pub struct ArchivedBranches {
   /// The newly archived branches first, then the earlier ones, newest first
   names: Vec<String>,
@@ -239,6 +241,11 @@ pub struct ArchivedBranches {
 }
 
 impl ArchivedBranches {
+  /// The full names of the archived branches in this check.
+  pub fn names(&self) -> &[String] {
+    &self.names
+  }
+
   /// Keep only archive names that match `keep`. Retain the shared tip metadata.
   pub fn retain(&mut self, mut keep: impl FnMut(&str) -> bool) {
     self.names.retain(|name| keep(name));
@@ -471,14 +478,12 @@ pub fn detect_archived_branches(
     }
   }
 
-  let detected = detect_in_parallel(git_executor, repo_path, baseline, strategy, Some(progress), jobs, &commit_subjects, permits)?;
+  let detected = detect_in_parallel(git_executor, repo_path, baseline, strategy, Some(progress), jobs, &commit_subjects, permits, true)?;
   for result in &detected {
     let integrated = matches!(result.detection.info.status, BranchIntegrationStatus::Integrated { .. });
     reported.extend(result.branches.iter().map(|branch| (branch.clone(), integrated)));
   }
 
-  // Write all caches sequentially to avoid notes ref races
-  write_caches(git_executor, repo_path, detected)?;
   Ok(reported)
 }
 
@@ -535,11 +540,8 @@ pub fn detect_pending_branches(
     .collect();
   let subjects: HashMap<String, String> = branches.iter().map(|branch| (branch.tip.to_string(), branch.subject.to_string())).collect();
 
-  let detected = detect_in_parallel(git, repo, baseline, strategy, None, jobs, &subjects, &ProcessPermits::for_operation())?;
+  let detected = detect_in_parallel(git, repo, baseline, strategy, None, jobs, &subjects, &ProcessPermits::for_operation(), cache)?;
   let statuses = detected.iter().map(|result| (result.tip.clone(), result.detection.info.status.clone())).collect();
-  if cache {
-    write_caches(git, repo, detected)?;
-  }
   Ok(statuses)
 }
 
@@ -554,7 +556,7 @@ struct Detected {
 }
 
 /// Run detection for `jobs` on a bounded pool of scoped threads, each job in a slot of `permits`, sending each result to
-/// `progress` as soon as it is known.
+/// `progress` after its cache checkpoint.
 #[expect(clippy::too_many_arguments, reason = "the inputs of a detection and the slots it shares")]
 #[instrument(skip_all, fields(job_count = jobs.len()))]
 fn detect_in_parallel(
@@ -566,6 +568,7 @@ fn detect_in_parallel(
   jobs: Vec<DetectionJob>,
   commit_subjects: &HashMap<String, String>,
   permits: &ProcessPermits,
+  cache: bool,
 ) -> Result<Vec<Detected>> {
   if jobs.is_empty() {
     return Ok(Vec::new());
@@ -574,16 +577,20 @@ fn detect_in_parallel(
   let rechecks = read_recheck_matches(git, repo, baseline, &jobs);
   let worker_count = permits.capacity().min(jobs.len());
   let queue = Mutex::new(jobs.into_iter());
-  let results = Mutex::new(Vec::new());
+  let stopped = AtomicBool::new(false);
   let squash = SquashCheck::new(git, repo, baseline);
+  let (sender, receiver) = mpsc::sync_channel(worker_count);
 
-  let worker = || -> Result<()> {
-    loop {
+  let worker = |sender: mpsc::SyncSender<Detected>| {
+    while !stopped.load(Ordering::Acquire) {
       let Some(job) = queue.lock().unwrap_or_else(PoisonError::into_inner).next() else {
-        return Ok(());
+        break;
       };
       let subject = commit_subjects.get(&job.tip).map(String::as_str);
       let permit = permits.acquire();
+      if stopped.load(Ordering::Acquire) {
+        break;
+      }
       let matches = job.previous.as_ref().and_then(|(_, check)| rechecks.get(&check.baseline));
       let detection = perform_detection(git, repo, &job, baseline, strategy, &squash, subject, matches);
       drop(permit);
@@ -594,37 +601,73 @@ fn detect_in_parallel(
           continue;
         }
       };
-      let infos: Vec<BranchIntegrationInfo> = job
-        .branches
-        .iter()
-        .map(|branch| BranchIntegrationInfo {
-          summary: compute_summary(branch, subject),
-          name: branch.clone(),
-          status: status.clone(),
+      let info = BranchIntegrationInfo {
+        summary: compute_summary(&job.branches[0], subject),
+        name: job.branches[0].clone(),
+        status,
+      };
+      if sender
+        .send(Detected {
+          tip: job.tip,
+          detection: CachedDetection { info, check },
+          branches: job.branches,
         })
-        .collect();
-      // Send unified event immediately as each branch completes detection
-      if let Some(progress) = progress {
-        for info in &infos {
-          progress.send(SyncEvent::BranchIntegrationDetected { info: info.clone() })?;
-        }
+        .is_err()
+      {
+        break;
       }
-      let info = infos.into_iter().next().expect("a job has a branch");
-      results.lock().unwrap_or_else(PoisonError::into_inner).push(Detected {
-        tip: job.tip,
-        detection: CachedDetection { info, check },
-        branches: job.branches,
-      });
     }
   };
 
   std::thread::scope(|scope| {
-    (0..worker_count)
-      .map(|_| scope.spawn(in_current_span(worker)))
-      .try_for_each(|handle| handle.join().unwrap_or_else(|_| Err(anyhow!("integration detection worker panicked"))))
-  })?;
-
-  Ok(results.into_inner().unwrap_or_else(PoisonError::into_inner))
+    let workers: Vec<_> = (0..worker_count)
+      .map(|_| {
+        let sender = sender.clone();
+        let worker = &worker;
+        scope.spawn(in_current_span(move || worker(sender)))
+      })
+      .collect();
+    drop(sender);
+    let mut results = Vec::new();
+    let mut error = None;
+    while let Ok(first) = receiver.recv() {
+      let mut batch = vec![first];
+      batch.extend(receiver.try_iter().take(worker_count - 1));
+      let checkpoint = if cache {
+        let _permit = permits.acquire();
+        write_caches(git, repo, &batch)
+      } else {
+        Ok(())
+      };
+      if let Err(failed) = checkpoint {
+        stopped.store(true, Ordering::Release);
+        error.get_or_insert(failed);
+      }
+      if error.is_none()
+        && let Some(progress) = progress
+      {
+        'report: for result in &batch {
+          for branch in &result.branches {
+            let mut info = result.detection.info.clone();
+            info.name.clone_from(branch);
+            info.summary = compute_summary(branch, commit_subjects.get(&result.tip).map(String::as_str));
+            if let Err(failed) = progress.send(SyncEvent::BranchIntegrationDetected { info }) {
+              stopped.store(true, Ordering::Release);
+              error = Some(failed);
+              break 'report;
+            }
+          }
+        }
+      }
+      results.extend(batch);
+    }
+    for handle in workers {
+      if handle.join().is_err() {
+        error.get_or_insert_with(|| anyhow!("integration detection worker panicked"));
+      }
+    }
+    error.map_or_else(|| Ok(results), Err)
+  })
 }
 
 /// The matches of the orphaned commits of the rechecks among `jobs` (`DetectionJob::previous`) in the baseline commits
