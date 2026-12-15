@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.48.1](https://github.com/develar/branch-deck/compare/v1.48.0...v1.48.1) (2026-12-15)
+
+
+### Bug Fixes
+
+* **sync:** finish app Sync before unrelated archive checks ([a2120b9](https://github.com/develar/branch-deck/commit/a2120b96069f04c7b66c661d06271573fb759a6f))
+
+
+### Performance Improvements
+
+* **sync:** one notes write per short detection again, and one choice of the archives a sync checks ([197d80b](https://github.com/develar/branch-deck/commit/197d80b7707f27a1972e31954236696325bfa575))
+
 ## [1.48.0](https://github.com/develar/branch-deck/compare/v1.47.0...v1.48.0) (2026-12-15)
 
 
