@@ -272,8 +272,8 @@ async fn synced_window(template: &str, channel: u32) -> (reqwest::Client, Socket
 
 /// The version of the view once what the first sync of the session at `path` asks is answered: the robots, the pull
 /// requests and the review requests (the lists after it), the view of what the robots hold derived of them, and the
-/// landing needs of the table, which are computed after that view and come in a patch of their own. Until a test asks
-/// for something again, no patch follows this version
+/// landing needs of the table, which are computed after that view and come in a patch of their own.
+/// Background archive checks can send later patches.
 async fn listed(client: &reqwest::Client, addr: SocketAddr, path: &str) -> Value {
   let settled = |view: &Value| {
     let answered = |state: &Value| state["kind"] != "loading";
@@ -316,10 +316,12 @@ async fn a_deletion_of_an_archived_branch_answers_the_version_of_its_patch_and_r
   let deleted = outcome["versionAfter"].clone();
   let patches = patches_up_to(&mut messages, &synced, &deleted).await;
   // the operation shows in the part `operations` while it runs; one patch removes the row
-  let removals: Vec<&Value> = patches.iter().filter(|patch| patch["changes"].get("archived").is_some()).collect();
+  let removals: Vec<&Value> = patches
+    .iter()
+    .filter(|patch| patch["changes"]["archived"]["names"].as_array().is_some_and(|names| !names.contains(&archived)))
+    .collect();
   assert_eq!(removals.len(), 1, "{patches:?}");
-  let names = removals[0]["changes"]["archived"]["names"].as_array().unwrap();
-  assert!(!names.contains(&archived), "{patches:?}");
+  assert_eq!(removals[0]["next"], deleted, "the answer names the patch that removes the row");
   assert!(patches.iter().all(|patch| patch["changes"].get("sync").is_none()), "no sync ran: {patches:?}");
   // the end of the operation follows as a patch of the part `operations`
   let view = post(&client, addr, "/invoke/get_snapshot", json!({ "repositoryPath": path })).await;

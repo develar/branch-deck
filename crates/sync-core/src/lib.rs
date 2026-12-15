@@ -156,6 +156,8 @@ mod branch_prefix_test;
 #[cfg(test)]
 mod conflict_report_test;
 #[cfg(test)]
+mod deferred_archives_test;
+#[cfg(test)]
 mod detection_archive_step_test;
 #[cfg(test)]
 mod detection_integration_test;

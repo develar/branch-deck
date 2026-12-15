@@ -28,6 +28,8 @@ pub mod strategy;
 #[cfg(test)]
 mod archive_cleanup_test;
 #[cfg(test)]
+mod detection_checkpoint_test;
+#[cfg(test)]
 mod detection_notes_test;
 #[cfg(test)]
 mod process_budget_test;

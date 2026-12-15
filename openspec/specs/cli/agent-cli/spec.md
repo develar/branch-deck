@@ -4878,7 +4878,8 @@ them.
 
 The sync that `brd push`, `brd safe-push`, `brd land`, `brd request-review`, `brd pick`, `brd shown` and a rewrite run
 first MUST check only the archived branches that stack, parked or landing metadata names, including their numeric name
-suffixes. `brd sync` and the app MUST keep the full archive check.
+suffixes. Explicit `brd sync` MUST keep the full archive check.
+App Sync MUST check unrelated archives in the background.
 
 #### Scenario: An unrelated archive has no cached result
 - **WHEN** a command syncs a repository with unrelated cold archives

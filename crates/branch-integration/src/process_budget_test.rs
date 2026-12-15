@@ -1,8 +1,9 @@
 //! The git processes of a detection: path-limited checks for new results, one shared walk for rechecks, and batch reads.
 
-use crate::detector::{DetectConfig, detect_integrated_branches};
+use crate::detector::{archive_and_clean_up, detect_archived_branches, resolve_baseline};
 use crate::strategy::DetectionStrategy;
 use domain_types::branch_integration::BranchIntegrationStatus;
+use git_executor::concurrency::ProcessPermits;
 use git_executor::git_command_executor::GitCommandExecutor;
 use pretty_assertions::assert_eq;
 use std::collections::{BTreeMap, HashSet};
@@ -18,13 +19,11 @@ fn detect(repo: &TestRepo, strategy: DetectionStrategy) -> (Vec<domain_types::Sy
   let git = GitCommandExecutor::new().with_process_stats("test");
   let progress = TestReporter::new();
   let active_branches = HashSet::new();
-  let config = DetectConfig {
-    active_branches: &active_branches,
-    progress: &progress,
-    strategy,
-    retention_days: 7,
-  };
-  detect_integrated_branches(&git, repo.path().to_str().unwrap(), "user", "origin/master", config).unwrap();
+  let path = repo.path_str();
+  let archived = archive_and_clean_up(&git, path, "user", &active_branches, 7, &progress).unwrap();
+  let baseline = resolve_baseline(&git, path, "origin/master").unwrap();
+  // One worker pins the maximum checkpoint count. Parallel workers can combine completed checks in one write.
+  detect_archived_branches(&git, path, "user", &baseline, archived, strategy, 7, &progress, &ProcessPermits::new(1)).unwrap();
   let processes = git
     .process_stats()
     .unwrap()
@@ -92,19 +91,19 @@ fn detecting_archived_branches() {
     }
   ));
   assert!(matches!(status(&orphaned), BranchIntegrationStatus::NotIntegrated { integrated_count: 0, .. }));
-  // Each branch reads its own commits and finds baseline candidates by path. The notes use one `fast-import`.
+  // Each branch reads its own commits and finds baseline candidates by path. Each completed check has a checkpoint.
   assert_eq!(
     by_command,
     processes(&[
       ("diff-tree", 5),
-      ("fast-import", 1),
+      ("fast-import", 3),
       ("for-each-ref", 1),
       ("log", 7),
       ("patch-id", 2),
       ("rev-list", 3),
       ("rev-parse", 1),
-      ("show-ref", 1),
-      ("var", 1)
+      ("show-ref", 3),
+      ("var", 3)
     ])
   );
 
@@ -141,19 +140,19 @@ fn rechecking_archived_branches() {
   assert!(matches!(status(&orphaned), BranchIntegrationStatus::NotIntegrated { orphaned_count: 1, .. }));
   // the branches and their notes, the baseline, the stack notes, whether it moved on from the notes' baseline
   // (`merge-base`); the shared walk: the paths of the orphaned commits, one `log` limited to them, the patch ids of the
-  // commits with their paths and the newest equivalent read (`log --no-walk`); the notes in one `fast-import`
+  // commits with their paths and the newest equivalent read (`log --no-walk`); each completed check has a checkpoint
   assert_eq!(
     by_command,
     processes(&[
       ("diff-tree", 2),
-      ("fast-import", 1),
+      ("fast-import", 2),
       ("for-each-ref", 1),
       ("log", 4),
       ("merge-base", 1),
       ("patch-id", 1),
       ("rev-parse", 1),
-      ("show-ref", 1),
-      ("var", 1),
+      ("show-ref", 2),
+      ("var", 2),
     ])
   );
 }
@@ -205,15 +204,15 @@ fn detecting_archived_branches_in_full() {
     by_command,
     processes(&[
       ("diff-tree", 7),
-      ("fast-import", 1),
+      ("fast-import", 5),
       ("for-each-ref", 2),
       ("log", 10),
       ("merge-tree", 3),
       ("patch-id", 2),
       ("rev-list", 5),
       ("rev-parse", 2),
-      ("show-ref", 1),
-      ("var", 1),
+      ("show-ref", 5),
+      ("var", 5),
     ])
   );
 }

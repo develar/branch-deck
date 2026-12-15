@@ -39,6 +39,7 @@
 use crate::derive;
 use crate::facts::{Seq, Sequence};
 use crate::warm_start::{CachedTable, CommitIdentity};
+use domain_types::branch_integration::BranchIntegrationInfo;
 use domain_types::branch_names::{BranchKind, qualified_branch_name, to_final_branch_name, to_stack_branch_name};
 use domain_types::commit::Commit;
 use domain_types::error::{ApiError, ErrorCode};
@@ -447,6 +448,23 @@ impl TableState {
         write_into(&mut self.parts, write);
       }
       self.commit_index = index_commits(&self.parts.branches);
+    }
+  }
+
+  /// Keep checks that continue after Sync pending in the archive table.
+  pub(crate) fn archives_pending(&mut self, names: &[String]) {
+    self.parts.sections.archived.unchecked.retain(|name| !names.contains(name));
+  }
+
+  /// The background scan ended. Archives without a result are unchecked.
+  pub(crate) fn finish_archives(&mut self) {
+    settle_unchecked(&mut self.parts.sections.archived);
+  }
+
+  /// Apply a background result only while the archive remains in the table.
+  pub(crate) fn apply_archive_detection(&mut self, info: BranchIntegrationInfo) {
+    if self.parts.sections.archived.names.contains(&info.name) {
+      self.apply(SyncEvent::BranchIntegrationDetected { info });
     }
   }
 

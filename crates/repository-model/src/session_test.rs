@@ -46,6 +46,9 @@ use test_utils::git_test_utils::{TestRepo, TestWorktree};
 use tokio::sync::Notify;
 use tokio::time::Instant;
 
+#[path = "session_test/archive_test.rs"]
+mod archive_test;
+
 /// The patches a window got
 #[derive(Clone, Default)]
 struct Window {

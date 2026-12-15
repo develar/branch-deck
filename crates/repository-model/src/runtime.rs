@@ -62,6 +62,7 @@ use crate::table::{RemoteSubject, TableState};
 use crate::warm_start::{CachedSession, frame_of};
 use domain_policy::landed_island::{Seen, hidden_by_sync, seen, stays_seen};
 use domain_policy::landing_route::rules_target;
+use domain_types::branch_integration::BranchIntegrationInfo;
 use domain_types::error::{ApiError, ErrorCode};
 use domain_types::landing_route::LocalGitHub;
 use domain_types::patronus::{FinishedRobot, PatronusAvailability, PatronusRobot, PatronusRobotsResult};
@@ -76,6 +77,7 @@ use domain_types::worktree_epoch::WorktreeEpoch;
 use domain_types::{ProgressReporter, RemoteStatusUpdate, SyncEvent};
 use git_executor::git_command_executor::GitCommandExecutor;
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, PoisonError};
 use std::time::Duration;
 use sync_core::lease_state::LeaseGuard;
@@ -291,6 +293,18 @@ pub(crate) enum Message {
     run: RunId,
     event: Box<SyncEvent>,
   },
+  ArchivePending {
+    active: Arc<AtomicBool>,
+    names: Vec<String>,
+  },
+  ArchivesFinished {
+    active: Arc<AtomicBool>,
+  },
+  /// A durable archive result of the current run, including after its foreground sync ended.
+  ArchiveDetected {
+    active: Arc<AtomicBool>,
+    info: Box<BranchIntegrationInfo>,
+  },
   /// The inputs a check read
   InputsRead(Option<SyncInputs>),
   /// The derivation of the Patronus view of `inputs`, numbered `seq` when it started, answered
@@ -473,6 +487,19 @@ impl ReviewPrunes {
   }
 }
 
+/// Dropping the owner stops reports from its background archive checks.
+#[derive(Default)]
+struct ArchiveRun {
+  active: Arc<AtomicBool>,
+  pending: Vec<String>,
+}
+
+impl Drop for ArchiveRun {
+  fn drop(&mut self) {
+    self.active.store(false, Ordering::Release);
+  }
+}
+
 struct Actor {
   key: SessionKey,
   host: Arc<dyn SessionHost>,
@@ -483,6 +510,7 @@ struct Actor {
   facts: FactStore,
   /// The number of the run in flight (`TableState::begin_sync`), which its answer is applied with
   run_seq: Seq,
+  archive_run: ArchiveRun,
   view: View,
   scheduler: SyncScheduler<Waiter>,
   subscribers: Vec<(SubscriptionId, Box<dyn Subscriber>)>,
@@ -556,6 +584,7 @@ impl Actor {
       state,
       facts: FactStore::new(),
       run_seq: Seq::default(),
+      archive_run: ArchiveRun::default(),
       view: View::new(new_epoch()),
       scheduler: SyncScheduler::new(),
       subscribers: Vec::new(),
@@ -847,6 +876,7 @@ impl Actor {
       }
       Message::Read(read) => read(&self.state, &self.facts),
       Message::Close => {
+        self.archive_run.active.store(false, Ordering::Release);
         // the registry told the scheduler that the session closed
         for _ in self.subscribers.drain(..) {
           self.life.subscriber_left();
@@ -1133,6 +1163,27 @@ impl Actor {
         self.flush();
       }
       Message::Event { run, event } => self.apply_event(run, *event),
+      Message::ArchivePending { active, names } => {
+        if Arc::ptr_eq(&active, &self.archive_run.active) && active.load(Ordering::Acquire) {
+          self.state.archives_pending(&names);
+          self.archive_run.pending = names;
+        }
+      }
+      Message::ArchivesFinished { active } => {
+        if Arc::ptr_eq(&active, &self.archive_run.active) && active.load(Ordering::Acquire) {
+          self.archive_run.pending.clear();
+          self.state.finish_archives();
+          self.flush();
+        }
+      }
+      Message::ArchiveDetected { active, info } => {
+        if Arc::ptr_eq(&active, &self.archive_run.active) && active.load(Ordering::Acquire) {
+          self.state.apply_archive_detection(*info);
+          if self.flush_at.is_none() {
+            self.flush_at = Some(Instant::now());
+          }
+        }
+      }
       Message::InputsRead(inputs) => {
         // the answer of a check of a session this one replaced (`reopened`) is no answer of a check of its own
         if !self.scheduler.is_checking() {
@@ -1437,6 +1488,9 @@ impl Actor {
     if self.scheduler.running() != Some(run) {
       return;
     }
+    if !matches!(&result, Ok(Ran::Synced(_))) {
+      self.archive_run.active.store(false, Ordering::Release);
+    }
     let end = match &result {
       Ok(Ran::Synced(synced)) => RunEnd::Succeeded { retry: synced.report.retry },
       Ok(Ran::AnotherLease) => RunEnd::Succeeded { retry: false },
@@ -1495,6 +1549,7 @@ impl Actor {
       }
       (_, Ok(synced)) => {
         self.state.finish_sync(Ok(()));
+        self.state.archives_pending(&self.archive_run.pending);
         self.hide_seen();
         let table = Arc::new(synced.table);
         let baseline = table.baseline.clone();
@@ -1634,6 +1689,11 @@ impl Actor {
       return;
     };
     self.in_flight = Some(Busy::new(&self.life));
+    self.archive_run = ArchiveRun {
+      active: Arc::new(AtomicBool::new(true)),
+      pending: Vec::new(),
+    };
+    let archive_active = Arc::clone(&self.archive_run.active);
     // the end of the run before goes in a patch of its own
     self.end_held();
     self.run_seq = self.state.begin_sync();
@@ -1650,7 +1710,11 @@ impl Actor {
           Some(inputs) => Some(inputs),
           None => read_inputs(Arc::clone(&host), key.clone()).await,
         };
-        let reporter = RunReporter { run, mailbox: mailbox.clone() };
+        let reporter = RunReporter {
+          run,
+          mailbox: mailbox.clone(),
+          archive_active,
+        };
         let result = host.run(&key, opened, merged, reporter).await;
         let _ = mailbox.send(Message::RunFinished {
           run,
@@ -1982,12 +2046,25 @@ impl<E: SessionEnvironment> SessionHost for GitSessionHost<E> {
         LeaseGuard::while_held(move || lease_writes(&began_under, &environment.epoch(&key)))
       };
       options.merged_pull_requests = Some(merged);
+      let background = reporter.archive_reporter();
+      let (deferred, mut archives) = oneshot::channel();
+      options.deferred_archives = Some(deferred);
       // the remote statuses and the landing report among the events are kept for the table
       let collector = RemoteStatusCollector::new(reporter);
       let reporter = environment.reporter(&key, Arc::new(collector.clone()));
       let report = sync_branches(&git, &key.worktree, &key.prefix, reporter, options)
         .await
         .map_err(|error| environment.api_error(error))?;
+      if let Ok(archives) = archives.try_recv()
+        && background.start(archives.names()).is_ok()
+      {
+        let (git, key) = (git.clone(), key.clone());
+        tokio::task::spawn_blocking(in_current_span(move || {
+          if let Err(error) = archives.run(&git, &key.worktree, &key.prefix, background.as_ref()) {
+            debug!(worktree = %key.worktree, "The background archive checks ended: {error:#}");
+          }
+        }));
+      }
       let table = BranchTable::from_report(&key.prefix, &report, &collector.take_statuses(), &collector.take_landing());
       // the time of the sync and the count of its branches, of the lease the session opened under, as the mark of
       // `sync_branches`

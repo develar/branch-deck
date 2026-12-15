@@ -4402,7 +4402,14 @@ first (`bd_core::sync_command::sync`) sets `SyncOptions::check_all_archives` fal
 idle stack parent, parked branch or need names, with any suffix `-N` (`history_rewrite::stack_parents::may_archive_any`),
 whose results `integrated_children` reads. An archive no check reached yet would hold the command for its first check.
 The archive listing keeps the subjects of the unapplied tips; the cleanup of old archives and companion needs keep their
-checks. `brd sync` (`sync_in_full`) and the app check every archive.
+checks. Explicit `brd sync` (`sync_in_full`) checks every archive.
+App sessions set `SyncOptions::deferred_archives`. The foreground checks only the archives its metadata requires.
+It hands the remaining checks to `GitSessionHost` as `DeferredArchiveDetection`, with the same baseline commit.
+The host runs them after Sync finishes. Pending archive rows keep their loading state and receive later patches.
+The actor accepts results only from the current run. A new run or a closed session cancels the previous reporter.
+Late results cannot restore a deleted archive.
+Detection workers send completed checks to one collector through a bounded channel.
+The collector saves available batches before publishing results and drains completed work when the reporter stops.
 
 #### Patch equivalents
 

@@ -14,7 +14,7 @@ Detecting integration is expensive - it requires analyzing commit history for ev
 
 By default, detect branch integration using only the rebase/cherry-pick strategy for optimal performance. This fast detection covers most common workflows where commits are cherry-picked or rebased onto the baseline. Full detection including merge and squash strategies is available via environment variable when needed.
 
-Results are cached as git notes on branch tip commits, providing instant lookups for unchanged branches while automatically invalidating when branches receive new commits or the baseline moves: a `NotIntegrated` result holds only for the baseline it was checked against, and is checked again against the baseline commits added since. The system runs detection in parallel for performance, writes cache entries sequentially to avoid races, and uses compact JSON encoding to minimize storage overhead.
+Results are cached as git notes on branch tip commits, providing instant lookups for unchanged branches while automatically invalidating when branches receive new commits or the baseline moves: a `NotIntegrated` result holds only for the baseline it was checked against, and is checked again against the baseline commits added since. The system runs detection in parallel. One collector saves completed batches before reporting their results. Compact JSON reduces storage overhead.
 
 ## Design
 
@@ -51,13 +51,24 @@ flowchart TB
     end
 ```
 
+### App background checks
+
+App Sync checks archives required by stack, parked, or landing metadata before it finishes.
+It defers other archives through `SyncOptions::deferred_archives`. The deferred work uses the baseline commit read by that sync.
+`GitSessionHost` runs it after the foreground sync. Archive results patch the table while Sync stays idle.
+Pending names keep their loading state. Missing results become unchecked when the background scan ends.
+The session actor rejects results from old runs and closed sessions. A result cannot restore an archive the user deleted.
+Explicit `brd sync` still waits for the full check. Safe Push checks only the archives its metadata requires.
+
 ### Key Decisions
 
 1. **Decision**: Use git notes for caching
    **Rationale**: Travels with repo, survives rebases, automatic invalidation when tip changes
 
-2. **Decision**: Parallel detection with sequential cache writes
-   **Rationale**: Maximizes performance while avoiding git notes write races
+2. **Decision**: Parallel detection with durable checkpoints
+   **Rationale**: Workers send completed checks through a bounded channel. One collector saves available batches before it reports their results.
+   A reporter error stops new work. The collector drains and saves completed checks before it returns the error.
+   Writes stay sequential. An interrupted scan can reuse completed checks.
 
 3. **Decision**: Compact JSON with abbreviated field names
    **Rationale**: 15-85% smaller cache entries, significant with thousands of branches

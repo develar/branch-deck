@@ -23,7 +23,7 @@ use anyhow::{Result, anyhow};
 use branch_integration::archive::ARCHIVE_RETENTION_DAYS;
 use branch_integration::common::ListedBranch;
 use branch_integration::detection_notes::STACK_NOTES_REF;
-use branch_integration::detector::{archive_and_clean_up_listed, detect_archived_branches};
+use branch_integration::detector::{ArchivedBranches, archive_and_clean_up_listed, detect_archived_branches};
 use branch_integration::strategy::DetectionStrategy;
 use domain_types::branch_names::{BranchKind, managed_branch_kind, strip_branch_namespace, to_final_branch_name};
 use domain_types::commit::Commit;
@@ -65,6 +65,7 @@ use std::sync::{Arc, Mutex};
 use sync_utils::commit_subject::{first_marker, parse_subject};
 use sync_utils::issue_pattern::{find_issue_number, find_issue_range, has_issue_reference};
 use sync_utils::span::in_current_span;
+use tokio::sync::oneshot;
 use tokio::task::JoinSet;
 use tracing::{debug, error, info, instrument, warn};
 
@@ -86,6 +87,8 @@ pub struct SyncOptions {
   pub archive_retention_days: u64,
   /// Check every archive. False limits detection to archives named by stack, parked, or landing metadata.
   pub check_all_archives: bool,
+  /// Hand unrelated archive checks to the caller. The sync still checks archives required by its metadata.
+  pub deferred_archives: Option<oneshot::Sender<DeferredArchiveDetection>>,
   /// Check every mapping note against the tree of its virtual commit, not only by the source it records (`bd --no-cache`)
   pub verify_mapping_notes: bool,
   /// The object cache of the repository, shared by the app and `bd`: the sync reads and writes the conflict views
@@ -125,6 +128,7 @@ impl Default for SyncOptions {
       detection_strategy: branch_integration::strategy::get_detection_strategy(),
       archive_retention_days: ARCHIVE_RETENTION_DAYS,
       check_all_archives: true,
+      deferred_archives: None,
       verify_mapping_notes: false,
       object_cache: ObjectCache::disabled(),
       config: None,
@@ -134,6 +138,40 @@ impl Default for SyncOptions {
       lost_bindings: None,
       merged_pull_requests: None,
     }
+  }
+}
+
+/// Archive checks that the caller can run after the foreground sync ends.
+pub struct DeferredArchiveDetection {
+  archived: ArchivedBranches,
+  baseline: String,
+  strategy: DetectionStrategy,
+  retention_days: u64,
+}
+
+impl DeferredArchiveDetection {
+  /// The archives whose results can arrive after the foreground sync.
+  pub fn names(&self) -> &[String] {
+    self.archived.names()
+  }
+
+  /// Check the remaining archives against the baseline read by the sync. Blocking.
+  ///
+  /// # Errors
+  /// The detection or its reporter failed. Completed checks remain cached.
+  pub fn run(self, git: &GitCommandExecutor, repo: &str, prefix: &str, progress: &dyn ProgressReporter) -> Result<()> {
+    detect_archived_branches(
+      git,
+      repo,
+      prefix,
+      &self.baseline,
+      self.archived,
+      self.strategy,
+      self.retention_days,
+      progress,
+      &ProcessPermits::for_operation(),
+    )?;
+    Ok(())
   }
 }
 
@@ -1129,6 +1167,7 @@ pub async fn sync_branches<P: ProgressReporter + Clone + 'static>(
     detection_strategy,
     archive_retention_days,
     check_all_archives,
+    deferred_archives,
     verify_mapping_notes,
     object_cache,
     config,
@@ -1237,9 +1276,19 @@ pub async fn sync_branches<P: ProgressReporter + Clone + 'static>(
   let config = report.config.clone();
   let detection = task.spawn(move |git_executor, repository_path, branch_prefix, progress| {
     let mut archived = archived?;
-    // only these archives change what the sync drops below
-    if !check_all_archives {
-      archived.retain(|full_name| may_archive_any(full_name, idle_stack_parents.iter().chain(&idle_parked).chain(&idle_needs), branch_prefix));
+    if !check_all_archives || deferred_archives.is_some() {
+      let required = |full_name: &str| may_archive_any(full_name, idle_stack_parents.iter().chain(&idle_parked).chain(&idle_needs), branch_prefix);
+      if let Some(deferred) = deferred_archives {
+        let mut remaining = archived.clone();
+        remaining.retain(|name| !required(name));
+        let _ = deferred.send(DeferredArchiveDetection {
+          archived: remaining,
+          baseline: baseline_commit.clone(),
+          strategy: detection_strategy,
+          retention_days: archive_retention_days,
+        });
+      }
+      archived.retain(required);
     }
     let reported = detect_archived_branches(
       git_executor,
