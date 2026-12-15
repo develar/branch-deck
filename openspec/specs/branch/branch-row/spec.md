@@ -2897,11 +2897,11 @@ Commits without usable paths MUST retain the full cherry-mark check.
 - **THEN** the full check preserves its integration result
   [@test] crates/branch-integration/src/process_budget_test.rs (`empty_commits_keep_the_full_check`)
 
-#### Scenario: A path contains the candidate record delimiter
-- **WHEN** an archive changes a path that contains `0x01`
-- **THEN** the full check preserves its integration result
+#### Scenario: A path holds control bytes
+- **WHEN** an archive or a baseline commit changes a path that holds `0x01`
+- **THEN** the lookup by path finds its equivalents, with the result of the full check
   [@test] crates/branch-integration/src/rebase_test.rs (`path_lookup_matches_git_for_unusual_path_bytes`)
-  [@test] crates/git-ops/src/patch_equivalents_test.rs (`a_path_with_a_record_delimiter_is_unchecked`)
+  [@test] crates/git-ops/src/patch_equivalents_test.rs (`a_path_with_control_bytes_is_looked_for`)
 
 ### Requirement: Archived table: The table has four columns and shows the last segment
 
@@ -3442,7 +3442,6 @@ The rows MUST use only shadcn semantic tokens and no `dark:` variants.
 #### Scenario: The dark theme
 - **WHEN** the app shows in the dark theme
 - **THEN** the rows take their colours from the shadcn semantic tokens, with no `dark:` variants
-
 
 ## Testing / Local Run
 

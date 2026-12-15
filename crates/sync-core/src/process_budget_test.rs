@@ -1644,7 +1644,7 @@ fn an_extend_of_a_shown_review_by_a_fix_that_conflicts() {
 }
 
 /// The events of a sync limited to archives named by metadata.
-async fn safe_push_sync_events(git: &GitCommandExecutor, repo: &TestRepo) -> Vec<SyncEvent> {
+async fn limited_sync_events(git: &GitCommandExecutor, repo: &TestRepo) -> Vec<SyncEvent> {
   let progress = TestReporter::new();
   let options = SyncOptions {
     check_all_archives: false,
@@ -1654,14 +1654,14 @@ async fn safe_push_sync_events(git: &GitCommandExecutor, repo: &TestRepo) -> Vec
   progress.get_events()
 }
 
-/// A Safe Push builds active branches without scanning unrelated cold archives.
+/// The sync before a command builds the branches without checking unrelated cold archives, which a full sync checks.
 #[tokio::test]
-async fn safe_push_sync_leaves_unrelated_archives_unchecked() {
+async fn the_sync_before_a_command_leaves_unrelated_archives_unchecked() {
   let (repo, _) = alpha_and_beta_on_origin();
   let archived = format!("{PREFIX}/archived/{}/unrelated", sync_utils::timestamp::utc_today());
   repo.create_branch_at(&archived, &repo.head()).unwrap();
   let git = counting();
-  let events = safe_push_sync_events(&git, &repo).await;
+  let events = limited_sync_events(&git, &repo).await;
   assert!(!events.iter().any(|event| matches!(event, SyncEvent::BranchIntegrationDetected { .. })));
   assert_processes(&git, &with_added_processes(FIRST_SYNC, &[("log", 1)]));
   let progress = TestReporter::new();
@@ -1678,7 +1678,7 @@ async fn safe_push_sync_leaves_unrelated_archives_unchecked() {
 
 /// The limited check keeps required archives and their numeric name suffixes.
 #[tokio::test]
-async fn safe_push_sync_still_checks_archives_needed_for_landing() {
+async fn the_sync_before_a_command_still_checks_archives_needed_for_landing() {
   let (repo, _) = alpha_and_beta_on_origin();
   let prefix = format!("{PREFIX}/archived/{}/", sync_utils::timestamp::utc_today());
   let unrelated = format!("{prefix}unrelated");
@@ -1689,7 +1689,7 @@ async fn safe_push_sync_still_checks_archives_needed_for_landing() {
   repo.create_branch_at(&suffixed, &repo.head()).unwrap();
   need_core(repo.git_executor(), &path(&repo), "alpha", &["required"], &RewriteOptions::default()).unwrap();
   let git = counting();
-  let events = safe_push_sync_events(&git, &repo).await;
+  let events = limited_sync_events(&git, &repo).await;
   let detected: Vec<String> = events
     .into_iter()
     .filter_map(|event| match event {

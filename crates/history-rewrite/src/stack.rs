@@ -501,7 +501,7 @@ fn parent_states<'a>(
 
 /// The `-N` suffix of a name conflict with which an archived or unapplied branch name is `branch`, 0 for the plain
 /// name; `None` for another name
-pub fn name_suffix(name: &str, branch: &str) -> Option<u32> {
+pub(crate) fn name_suffix(name: &str, branch: &str) -> Option<u32> {
   let rest = name.strip_prefix(branch)?;
   if rest.is_empty() {
     return Some(0);

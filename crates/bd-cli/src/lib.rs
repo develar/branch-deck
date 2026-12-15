@@ -26,7 +26,7 @@ use bd_core::context::{Environment, RepoContext, RepoOptions};
 use bd_core::error::{CONFLICT_EXIT, CliError};
 use bd_core::output::{WithOperation, write_json};
 use bd_core::progress::{CommandSteps, lock_wait_of};
-use bd_core::sync_command::sync;
+use bd_core::sync_command::sync_in_full;
 use bd_core::version::{VERSION, version};
 use bd_lease::lease_command::{
   LeaseAdoptOutput, LeaseArgs, LeaseCommand, LeaseContext, LeaseFollowArgs, LeasePickArgs, lease_adopt, lease_clean, lease_get, lease_home, lease_home_ref, lease_reclaim,
@@ -864,7 +864,7 @@ fn dispatch(cli: &Cli, environment: &Environment, out: &mut Out<'_>, common_dir:
     Command::Pick(args) => print_summary(out, context().and_then(|context| pick(&context, args, environment)), PickOutput::exit_code),
     Command::MoveHunk(args) => print_summary(out, context().and_then(|context| move_hunk(&context, args)), MoveHunkOutput::exit_code),
     // the summary is the output either way; a branch that was not built only changes the exit code
-    Command::Sync => print_summary(out, context().and_then(|context| sync(&context)), |output| conflict_if(output.has_unbuilt())),
+    Command::Sync => print_summary(out, context().and_then(|context| sync_in_full(&context)), |output| conflict_if(output.has_unbuilt())),
     Command::Suggest(args) if args.dump_input => context().and_then(|context| suggest_input_dump(&context)).and_then(|output| printed(out, &output)),
     Command::Suggest(args) => print_summary(out, context().and_then(|context| suggest(&context, args)), |output| conflict_if(!output.check.ok)),
     Command::Check(args) => print_summary(out, context().and_then(|context| check(&context, args)), |output| conflict_if(!output.ok)),

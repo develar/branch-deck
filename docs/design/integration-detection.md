@@ -227,7 +227,8 @@ flowchart TB
     Only baseline candidates with the same changed paths need patch IDs.
     The first equivalent in the upstream walk supplies the integration commit, including when commit times are equal.
     One `log --no-walk` reads its metadata.
-    Empty commits and paths the lookup format cannot carry retain the full cherry-mark scan, including paths with `0x01`.
+    Empty commits and paths with a line break, which the stdin of the lookup cannot carry, retain the full cherry-mark
+    scan.
     The formats use placeholders that `log.*`, `notes.*` and a `.mailmap` do not change (`%an`, not `%aN`).
   - Squash: one `merge-tree --write-tree` of the tip into the baseline (with `--merge-base=<stack base>` for a stacked
     branch, else git finds the merge base) is clean and gives the baseline's tree: every change of the branch is in the

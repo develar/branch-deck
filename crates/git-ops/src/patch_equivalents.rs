@@ -8,6 +8,7 @@
 //! way, the paths first. No author filter: a squash merge or a cherry-pick by another author is found.
 
 use crate::landed_pairing::{PatchContext, PatchIdMode, PathSets, changed_path_sets, patch_ids};
+use crate::paths::name_only_records;
 use anyhow::Result;
 use git_executor::git_command_executor::GitCommandExecutor;
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -21,18 +22,19 @@ pub struct PatchEquivalents {
   pub newest_equivalent: Option<String>,
   /// The commits that the range itself has (merged), of those whose paths the walk was limited to
   pub in_range: HashSet<String>,
-  /// The commits it could not look for: without a path (a merge, an empty commit) or with a path
-  /// that the lookup format cannot carry
+  /// The commits it could not look for: without a path (a merge, an empty commit) or with one the stdin of
+  /// `log --stdin` cannot carry
   pub unchecked: HashSet<String>,
 }
 
-/// `\x01` starts a commit; with `--name-only -z` its id is followed by a NUL, a newline and each path NUL-terminated
-const CANDIDATE_FORMAT: &str = "--format=%x01%H";
+/// The id after an empty field, as `name_only_records` reads it: a path may hold any byte but NUL
+const CANDIDATE_FORMAT: &str = "--format=%x00%H";
 
 /// For each of `commits` that has one, the non-merge commits of `upstream_revs` (revisions as `rev-list` reads them, an
 /// exclusion as `^<rev>`) with its patch id (`patch-id --stable` of the diff with git's default context, which hashes
 /// the blobs of a binary file since git 2.40), newest first; many to one, as `--cherry-mark` marks. A commit that
-/// changes no path (a merge, an empty commit) or a path the lookup format cannot carry has none.
+/// changes no path (a merge, an empty commit) or a path with a line break, which the stdin of `log --stdin` cannot
+/// carry, has none.
 ///
 /// At most four processes: one `diff-tree --stdin --name-only` of `commits`, one `log --stdin` of `upstream_revs` limited
 /// to the longest path of each commit, with the paths of each candidate, and one `diff-tree --stdin -p` and one
@@ -43,7 +45,7 @@ pub fn patch_equivalents(git_executor: &GitCommandExecutor, repo_path: &str, com
     return Ok(PatchEquivalents::default());
   }
   let commit_paths = changed_path_sets(git_executor, repo_path, commits)?;
-  let commit_paths: PathSets = commit_paths.into_iter().filter(|(_, paths)| paths.iter().all(|path| fits_lookup(path))).collect();
+  let commit_paths: PathSets = commit_paths.into_iter().filter(|(_, paths)| paths.iter().all(|path| fits_stdin(path))).collect();
   let unchecked: HashSet<String> = commits
     .iter()
     .filter(|commit| !commit_paths.contains_key(**commit))
@@ -114,9 +116,9 @@ pub fn patch_equivalents(git_executor: &GitCommandExecutor, repo_path: &str, com
   })
 }
 
-/// The path fits the line-based input and does not contain the output record delimiter.
-fn fits_lookup(path: &[u8]) -> bool {
-  !path.contains(&b'\n') && !path.contains(&b'\x01') && !path.ends_with(b"\r")
+/// A line of the stdin of `log --stdin`: git reads it up to the line end and drops a carriage return before it
+fn fits_stdin(path: &[u8]) -> bool {
+  !path.contains(&b'\n') && !path.ends_with(b"\r")
 }
 
 /// The non-merge commits of `revs` that change any of `paths`, newest first, each with every path it changes
@@ -153,25 +155,12 @@ fn read_candidates(git_executor: &GitCommandExecutor, repo_path: &str, revs: &[&
     )
     .stdin(&input)
     .bytes()?;
-  Ok(parse_candidates(&output))
-}
-
-/// `\x01<id>\0\n<path>\0<path>\0…` per commit
-fn parse_candidates(output: &[u8]) -> Vec<(String, BTreeSet<Vec<u8>>)> {
-  output
-    .split(|&b| b == b'\x01')
-    .filter(|record| !record.is_empty())
-    .filter_map(|record| {
-      let mut fields = record.split(|&b| b == 0);
-      let id = String::from_utf8_lossy(fields.next()?).into_owned();
-      let paths = fields
-        .map(|field| field.strip_prefix(b"\n").unwrap_or(field))
-        .filter(|field| !field.is_empty())
-        .map(<[u8]>::to_vec)
-        .collect();
-      Some((id, paths))
-    })
-    .collect()
+  Ok(
+    name_only_records(&output, 1)
+      .into_iter()
+      .map(|(fields, paths)| (String::from_utf8_lossy(fields[0]).into_owned(), paths.into_iter().map(<[u8]>::to_vec).collect()))
+      .collect(),
+  )
 }
 
 #[cfg(test)]

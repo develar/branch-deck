@@ -15,23 +15,75 @@ pub(crate) const MAX_ATTRIBUTED_FILES: usize = 50;
 /// `\x01` starts a commit, NUL ends a field; `%s` holds neither
 pub(crate) const COMMIT_FORMAT: &str = "--format=%x01%H%x00%an%x00%at%x00%cn%x00%ct%x00%s";
 
+/// The fields of `COMMIT_FORMAT` after an empty one, as `name_only_records` reads them: a path may hold `\x01`
+const TOUCHING_FORMAT: &str = "--format=%x00%H%x00%an%x00%at%x00%cn%x00%ct%x00%s";
+
 /// The non-merge commits of `revs` that change any of `files` (the first `MAX_ATTRIBUTED_FILES`, cut as a check cuts
 /// them), oldest first, each
 /// with the files of the list it changes; the newest `limit` only, if given
 pub(crate) fn commits_touching(git_executor: &GitCommandExecutor, repo_path: &str, revs: &[&str], files: &[String], limit: Option<usize>) -> Result<Vec<UpdateCommit>> {
   let max_count = limit.map(|limit| format!("--max-count={limit}"));
   // the paths are names, not globs
-  let mut args = vec!["--literal-pathspecs", "log", "--reverse", "--no-merges", "--no-renames", "--name-only", "-z", COMMIT_FORMAT];
+  let mut args = vec![
+    "--literal-pathspecs",
+    "log",
+    "--reverse",
+    "--no-merges",
+    "--no-renames",
+    "--name-only",
+    "-z",
+    TOUCHING_FORMAT,
+  ];
   args.extend(max_count.as_deref());
   args.extend_from_slice(revs);
   args.push("--");
   args.extend(files.iter().take(kept(files.len(), MAX_ATTRIBUTED_FILES)).map(String::as_str));
-  let output = git_executor.execute_command(&args, repo_path)?;
-  Ok(parse_commits(&output))
+  let output = git_executor.cmd(&args, repo_path).bytes()?;
+  let text = |field: &[u8]| String::from_utf8_lossy(field).into_owned();
+  Ok(
+    name_only_records(&output, 6)
+      .into_iter()
+      .map(|(fields, files)| UpdateCommit {
+        id: text(fields[0]),
+        subject: text(fields[5]),
+        author: text(fields[1]),
+        time: text(fields[2]).parse().unwrap_or_default(),
+        committer: text(fields[3]),
+        committer_time: text(fields[4]).parse().unwrap_or_default(),
+        files: files.into_iter().map(text).collect(),
+      })
+      .collect(),
+  )
 }
 
-/// `\x01<id>\0<author>\0<author time>\0<committer>\0<committer time>\0<subject>\0`, then with `--name-only` a newline
-/// and `<file>\0` per file, per commit
+/// The fields of a commit of `name_only_records` and the paths it changes
+pub(crate) type NameOnlyRecord<'a> = (Vec<&'a [u8]>, Vec<&'a [u8]>);
+
+/// The commits of a `log -z --name-only` whose format is `fields` fields, each after `%x00`, newest first as the walk
+/// prints them, each with its fields and the paths it changes. Git ends each field and each path with NUL and puts a
+/// newline before the first path; a path is never empty, so the empty field before the first one starts a commit, and a
+/// path may hold any byte but NUL
+pub(crate) fn name_only_records(output: &[u8], fields: usize) -> Vec<NameOnlyRecord<'_>> {
+  let mut records: Vec<NameOnlyRecord<'_>> = Vec::new();
+  let mut tokens = output.split(|&b| b == 0);
+  while let Some(token) = tokens.next() {
+    if token.is_empty() {
+      // the end of the output reads no field
+      let header: Vec<&[u8]> = tokens.by_ref().take(fields).collect();
+      if header.len() == fields {
+        records.push((header, Vec::new()));
+      }
+    } else if let Some((_, paths)) = records.last_mut() {
+      let path = if paths.is_empty() { token.strip_prefix(b"\n").unwrap_or(token) } else { token };
+      if !path.is_empty() {
+        paths.push(path);
+      }
+    }
+  }
+  records
+}
+
+/// `\x01<id>\0<author>\0<author time>\0<committer>\0<committer time>\0<subject>\0` per commit, without paths
 pub(crate) fn parse_commits(output: &str) -> Vec<UpdateCommit> {
   output
     .split('\x01')
@@ -40,11 +92,6 @@ pub(crate) fn parse_commits(output: &str) -> Vec<UpdateCommit> {
       let mut fields = record.split('\0');
       let mut next = || fields.next().unwrap_or_default().to_string();
       let (id, author, time, committer, committer_time, subject) = (next(), next(), next(), next(), next(), next());
-      let files = fields
-        .map(|file| file.trim_start_matches('\n'))
-        .filter(|file| !file.is_empty())
-        .map(str::to_string)
-        .collect();
       UpdateCommit {
         id,
         subject,
@@ -52,7 +99,7 @@ pub(crate) fn parse_commits(output: &str) -> Vec<UpdateCommit> {
         time: time.parse().unwrap_or_default(),
         committer,
         committer_time: committer_time.parse().unwrap_or_default(),
-        files,
+        files: Vec::new(),
       }
     })
     .collect()

@@ -49,7 +49,7 @@ pub fn integrated_children<'a>(children: &'a [String], archived: &[(String, bool
   let archives: Vec<(&str, &str, bool)> = archived
     .iter()
     .filter_map(|(full_name, integrated)| {
-      let (date, name) = strip_branch_namespace(full_name, branch_prefix, BranchKind::Archived)?.split_once('/')?;
+      let (date, name) = archive_date_and_name(full_name, branch_prefix)?;
       Some((date, name, *integrated))
     })
     .collect();
@@ -68,6 +68,17 @@ pub fn integrated_children<'a>(children: &'a [String], archived: &[(String, bool
     })
     .map(String::as_str)
     .collect()
+}
+
+/// Whether the archived branch `full_name` may be an archive of one of `children`, with any suffix `-N`: the archives
+/// whose detection `integrated_children` reads
+pub fn may_archive_any<'a>(full_name: &str, mut children: impl Iterator<Item = &'a String>, branch_prefix: &str) -> bool {
+  archive_date_and_name(full_name, branch_prefix).is_some_and(|(_, name)| children.any(|child| name_suffix(name, child).is_some()))
+}
+
+/// `(date, name)` of the archived branch `full_name`
+fn archive_date_and_name<'a>(full_name: &'a str, branch_prefix: &str) -> Option<(&'a str, &'a str)> {
+  strip_branch_namespace(full_name, branch_prefix, BranchKind::Archived)?.split_once('/')
 }
 
 /// The drop of the lines of `integrated` children from the stack parents (`drop_integrated_stack_parents`)

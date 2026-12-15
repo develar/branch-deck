@@ -445,16 +445,18 @@ impl ProgressReporter for TableReporter {
   }
 }
 
-/// `brd sync`, and the sync `brd push`, `brd safe-push`, `brd land` and `brd request-review` run first: without the
-/// repository lock, as the app's sync, since each ref moves only from the tip it listed; a push takes the lock after it
-/// only for the witness of the tips it pushes, which a writer that moved them since fails as `plan_changed`
+/// The sync `brd push`, `brd safe-push`, `brd land`, `brd request-review`, a pick and a rewrite run first: it checks only
+/// the archived branches that a stack parent, a parked branch or a need names, since only they change what the command
+/// does; an archive no check reached yet would hold it for its first check. Without the repository lock, as the app's
+/// sync, since each ref moves only from the tip it listed; a push takes the lock after it only for the witness of the
+/// tips it pushes, which a writer that moved them since fails as `plan_changed`
 pub fn sync(context: &RepoContext) -> Result<SyncOutput, CliError> {
-  sync_with_archives(context, true)
+  sync_with_archives(context, false)
 }
 
-/// The Safe Push sync checks archives that its metadata needs. Unrelated archive checks belong to a full sync.
-pub fn sync_for_safe_push(context: &RepoContext) -> Result<SyncOutput, CliError> {
-  sync_with_archives(context, false)
+/// `brd sync`: as `sync`, with every archived branch checked, as the app's sync
+pub fn sync_in_full(context: &RepoContext) -> Result<SyncOutput, CliError> {
+  sync_with_archives(context, true)
 }
 
 fn sync_with_archives(context: &RepoContext, check_all_archives: bool) -> Result<SyncOutput, CliError> {

@@ -29,6 +29,15 @@ fn copies_on_master(repo: &TestRepo, own: &str) -> HashMap<String, Vec<String>> 
   equivalents(repo, &[own], &["master", "^feature"]).equivalents
 }
 
+/// What `own` of `feature` finds among the commits of `master` above it, with a candidate of its paths: the four
+/// processes of a match
+fn matched_on_master(repo: &TestRepo, own: &str) -> PatchEquivalents {
+  let git = counting();
+  let found_now = patch_equivalents(&git, repo.path_str(), &[own], &["master", "^feature"]).unwrap();
+  assert_processes(&git, &[("diff-tree", 2), ("log", 1), ("patch-id", 1)]);
+  found_now
+}
+
 fn found(pairs: &[(&str, &[&str])]) -> HashMap<String, Vec<String>> {
   pairs
     .iter()
@@ -50,12 +59,10 @@ fn a_copy_by_another_author_has_the_patch_and_one_of_other_paths_has_not() {
       change("Squashed again", &[("f.txt", &lines)]).by(OTHER),
     ],
   );
-  let git = counting();
-  let found_now = patch_equivalents(&git, repo.path_str(), &[&own], &["master", "^feature"]).unwrap();
+  let found_now = matched_on_master(&repo, &own);
   assert_eq!(found_now.equivalents, found(&[(&own, &[&newer_copy])]));
   assert_eq!(found_now.newest_equivalent.as_deref(), Some(newer_copy.as_str()));
   assert!(found_now.in_range.is_empty());
-  assert_processes(&git, &[("diff-tree", 2), ("log", 1), ("patch-id", 1)]);
 }
 
 #[test]
@@ -154,18 +161,20 @@ fn no_candidate_with_the_paths_reads_no_patch() {
   assert_processes(&git, &[("diff-tree", 1), ("log", 1)]);
 }
 
+/// A path may hold any byte but NUL and a line break: `\x01` neither ends nor starts a commit of the walk, on either side
 #[test]
-fn a_path_with_a_record_delimiter_is_unchecked() {
+fn a_path_with_control_bytes_is_looked_for() {
   let (repo, _) = base();
   let [own] = repo.commits_on("refs/heads/feature", &[change("Control path", &[("a\u{1}b.txt", "new\n")])]);
-  let git = counting();
-  let result = patch_equivalents(&git, repo.path_str(), &[&own], &["master", "^feature"]).unwrap();
-  assert_eq!(
-    result,
-    PatchEquivalents {
-      unchecked: HashSet::from([own]),
-      ..PatchEquivalents::default()
-    }
+  let [copy, _wider] = repo.commits_on(
+    "refs/heads/master",
+    &[
+      change("Copy", &[("a\u{1}b.txt", "new\n")]),
+      // a newer candidate whose other path reads as a commit of the walk when `\x01` starts one
+      change("Wider", &[("a\u{1}b.txt", "wider\n"), (&format!("\u{1}{own}"), "x\n")]),
+    ],
   );
-  assert_processes(&git, &[("diff-tree", 1)]);
+  let found_now = matched_on_master(&repo, &own);
+  assert_eq!(found_now.equivalents, found(&[(&own, &[&copy])]));
+  assert!(found_now.unchecked.is_empty());
 }

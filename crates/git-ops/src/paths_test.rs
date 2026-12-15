@@ -1,4 +1,4 @@
-use crate::paths::{ChangedPath, changed_paths, changed_paths_since_fork};
+use crate::paths::{ChangedPath, changed_paths, changed_paths_since_fork, commits_touching};
 use bstr::ByteSlice;
 use pretty_assertions::assert_eq;
 use test_log::test;
@@ -46,4 +46,19 @@ fn the_paths_changed_since_the_fork_name_both_blobs_and_no_fork_is_an_error() {
   let other = repo.create_commit("other", "other.txt", "o\n");
   let error = changed_paths_since_fork(git, path, &other, &home, |_| true).unwrap_err();
   assert!(format!("{error:#}").contains("diff-tree"), "{error:#}");
+}
+
+/// A file may hold any byte but NUL: `\x01`, which started a commit of the log before, neither ends nor starts one
+#[test]
+fn the_commits_touching_files_keep_a_file_with_control_bytes() {
+  let repo = TestRepo::new();
+  let file = "a\u{1}b.txt";
+  let first = repo.create_commit_with_files("first", &[(file, "1\n")]);
+  let second = repo.create_commit_with_files("second", &[(file, "2\n"), ("\u{1}other.txt", "o\n")]);
+  let commits = commits_touching(repo.git_executor(), repo.path_str(), &["HEAD"], &[file.to_string(), "\u{1}other.txt".to_string()], None).unwrap();
+  let read: Vec<(&str, &str, Vec<&str>)> = commits
+    .iter()
+    .map(|commit| (commit.id.as_str(), commit.subject.as_str(), commit.files.iter().map(String::as_str).collect()))
+    .collect();
+  assert_eq!(read, [(first.as_str(), "first", vec![file]), (second.as_str(), "second", vec!["\u{1}other.txt", file])]);
 }

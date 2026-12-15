@@ -4397,11 +4397,12 @@ A sync reuses a virtual commit when the original's mapping note points to it; ot
 Code: `crates/git-ops/src/copy_commit.rs`, `crates/sync-core/src/branch_processor.rs`,
 `crates/git-ops/src/reword_commits.rs`, `crates/history-rewrite/src/reword.rs`.
 
-The Safe Push preflight selects `SyncOptions::check_all_archives = false` through `bd_core::sync_command::sync_for_safe_push`.
-It checks only archives named by idle stack, parked, or landing metadata, including their numeric suffixes (`history_rewrite::stack::name_suffix`).
-The archive listing retains its shared tip metadata for unapplied branches.
-Housekeeping and companion needs keep their checks.
-Explicit `brd sync` and the app use the default full archive check.
+The sync that `brd push`, `brd safe-push`, `brd land`, `brd request-review`, `brd pick`, `brd shown` and a rewrite run
+first (`bd_core::sync_command::sync`) sets `SyncOptions::check_all_archives` false: it checks only the archives that an
+idle stack parent, parked branch or need names, with any suffix `-N` (`history_rewrite::stack_parents::may_archive_any`),
+whose results `integrated_children` reads. An archive no check reached yet would hold the command for its first check.
+The archive listing keeps the subjects of the unapplied tips; the cleanup of old archives and companion needs keep their
+checks. `brd sync` (`sync_in_full`) and the app check every archive.
 
 #### Patch equivalents
 
@@ -4411,8 +4412,8 @@ baseline among it; in a monorepo six weeks of it are 180 000 commits, whose patc
 (minutes). A commit with the patch of another changes the same set of paths, so any one of them:
 
 1. one `diff-tree --stdin -r -z --name-only --no-renames` of the commits (`changed_path_sets`): a commit without paths
-   (a merge, an empty commit) or with a path that holds a line break, holds `0x01`, or ends with a carriage return
-   is left unchecked. The candidate format uses `0x01` as its record delimiter. No walk runs when none is left;
+   (a merge, an empty commit) or with a path that holds a line break or ends with a carriage return has no
+   equivalent, and no walk runs when none is left;
 2. one `git --literal-pathspecs log --no-merges --full-history --full-diff --no-renames --name-only -z --stdin`, the
    revisions, `--` and the longest path of each commit on its stdin (no limit of the command line): the commits of the
    range that change one of them, newest first, each with all its paths. Git skips the others by the changed-path Bloom
@@ -4427,6 +4428,10 @@ baseline among it; in a monorepo six weeks of it are 180 000 commits, whose patc
 The result keeps the first equivalent in upstream walk order, including when commit times are equal.
 The first archive check reads the branch side, then looks for its equivalents in `<baseline> ^<tip>` with the same exclusions.
 It uses the full cherry-mark scan for commits without usable paths.
+
+The walks of `log -z --name-only` (the candidates, `paths::commits_touching`, the missing commits of a conflict view)
+put an empty field before each commit (`git_ops::paths::name_only_records`): no path is empty, so a path may hold any
+byte but NUL, `0x01` too.
 
 No author filter: a squash merge or a cherry-pick by someone else is found. The remote status of a branch looks for
 the copies of its remote commits in `<local> ^<remote>` this way (docs/design/remote-status.md, Decision 5), and the

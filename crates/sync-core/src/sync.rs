@@ -54,8 +54,8 @@ use history_rewrite::commit_grouper::{CommitGrouper, GroupedCommits, GroupingInp
 use history_rewrite::needs::{companion_targets, local_targets, needs_drop};
 use history_rewrite::parked::parked_drop;
 use history_rewrite::snapshot::read_grouping_inputs;
-use history_rewrite::stack::{PendingDetection, StackForest, describe_block, describe_problem, empty_parent_states_listed, name_suffix, place_branches};
-use history_rewrite::stack_parents::{integrated_children, stack_parents_drop};
+use history_rewrite::stack::{PendingDetection, StackForest, describe_block, describe_problem, empty_parent_states_listed, place_branches};
+use history_rewrite::stack_parents::{integrated_children, may_archive_any, stack_parents_drop};
 use history_rewrite::store_lines::drop_store_lines;
 use indexmap::IndexMap;
 use object_cache::cache::ObjectCache;
@@ -1237,17 +1237,9 @@ pub async fn sync_branches<P: ProgressReporter + Clone + 'static>(
   let config = report.config.clone();
   let detection = task.spawn(move |git_executor, repository_path, branch_prefix, progress| {
     let mut archived = archived?;
+    // only these archives change what the sync drops below
     if !check_all_archives {
-      archived.retain(|full_name| {
-        let Some((_, name)) = strip_branch_namespace(full_name, branch_prefix, BranchKind::Archived).and_then(|name| name.split_once('/')) else {
-          return false;
-        };
-        idle_stack_parents
-          .iter()
-          .chain(&idle_parked)
-          .chain(&idle_needs)
-          .any(|needed| name_suffix(name, needed).is_some())
-      });
+      archived.retain(|full_name| may_archive_any(full_name, idle_stack_parents.iter().chain(&idle_parked).chain(&idle_needs), branch_prefix));
     }
     let reported = detect_archived_branches(
       git_executor,

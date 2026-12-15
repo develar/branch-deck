@@ -4,17 +4,19 @@
 
 use crate::commit_files::MAX_BLOB_BYTES;
 use crate::object_texts::read_texts;
-use crate::revs::{is_object_id, merge_base};
+use crate::paths::name_only_records;
+use crate::revs::merge_base;
 use anyhow::{Result, anyhow};
 use domain_types::conflict::{DivergenceSummary, MissingCommit};
 use git_executor::git_command_executor::GitCommandExecutor;
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use sync_utils::commit_body::has_body;
 use sync_utils::commit_subject::subject_parts;
 use tracing::{debug, instrument};
 
-/// `\x01` starts a commit, NUL ends a field; `%B` is the last one, so a message may hold anything but NUL
-const MISSING_COMMIT_FORMAT: &str = "--format=%x01%H%x00%at%x00%ct%x00%an%x00%s%x00%B";
+/// Six fields, each after an empty one (`name_only_records`): a message and a path may hold anything but NUL
+const MISSING_COMMIT_FORMAT: &str = "--format=%x00%H%x00%at%x00%ct%x00%an%x00%s%x00%B";
 
 /// The commits of `source` that `target` lacks and that change one of `conflicting_files`, newest first, from one
 /// `log -z --name-only`: the paths verbatim and the whole message of each. Their diffs are not read: the views read them
@@ -40,7 +42,6 @@ pub(crate) fn list_missing_commits(git_executor: &GitCommandExecutor, repo_path:
   ];
   args.extend(conflicting_files.iter().map(String::as_str));
   let output = git_executor.cmd(&args, repo_path).bytes()?;
-  let output = String::from_utf8(output).unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned());
   let conflicting: HashSet<&str> = conflicting_files.iter().map(String::as_str).collect();
   let listed = parse_missing_commits(&output, &conflicting);
   for commit in &listed {
@@ -50,41 +51,32 @@ pub(crate) fn list_missing_commits(git_executor: &GitCommandExecutor, repo_path:
 }
 
 /// The commits of `log -z --name-only` with `MISSING_COMMIT_FORMAT` that change a `conflicting` path, without their
-/// diffs. A commit is `\x01<id>`, its fields and its message,
-/// each ended by NUL, then a newline before the first path and `<path>\0` per changed path
-fn parse_missing_commits(output: &str, conflicting: &HashSet<&str>) -> Vec<MissingCommit> {
-  let is_commit_start = |field: &str| field.strip_prefix('\x01').is_some_and(is_object_id);
-  let mut commits = Vec::new();
-  let mut fields = output.split('\0').peekable();
-  while let Some(hash) = fields.next().and_then(|field| field.strip_prefix('\x01')) {
-    let [author_time, committer_time, author, subject, message] = std::array::from_fn(|_| fields.next().unwrap_or_default());
-    let mut files_touched = Vec::new();
-    let mut first = true;
-    while let Some(path) = fields.next_if(|field| !is_commit_start(field)) {
-      let path = if first { path.strip_prefix('\n').unwrap_or(path) } else { path };
-      first = false;
-      if conflicting.contains(path) {
-        files_touched.push(path.to_string());
-      }
-    }
-    if files_touched.is_empty() {
-      continue;
-    }
-    let commit = MissingCommit {
-      hash: hash.to_string(),
-      subject: subject.to_string(),
-      message: message.trim().to_string(),
-      has_body: has_body(message),
-      author_time: author_time.parse().unwrap_or(0),
-      committer_time: committer_time.parse().unwrap_or(0),
-      author: author.to_string(),
-      files_touched,
-      branch: None,
-      subject_parts: subject_parts(subject),
-    };
-    commits.push(commit);
-  }
-  commits
+/// diffs
+fn parse_missing_commits(output: &[u8], conflicting: &HashSet<&str>) -> Vec<MissingCommit> {
+  name_only_records(output, 6)
+    .into_iter()
+    .filter_map(|(fields, paths)| {
+      let [hash, author_time, committer_time, author, subject, message] = std::array::from_fn(|index| String::from_utf8_lossy(fields[index]));
+      let files_touched: Vec<String> = paths
+        .into_iter()
+        .map(String::from_utf8_lossy)
+        .filter(|path| conflicting.contains(path.as_ref()))
+        .map(Cow::into_owned)
+        .collect();
+      (!files_touched.is_empty()).then(|| MissingCommit {
+        hash: hash.into_owned(),
+        subject: subject.to_string(),
+        message: message.trim().to_string(),
+        has_body: has_body(&message),
+        author_time: author_time.parse().unwrap_or(0),
+        committer_time: committer_time.parse().unwrap_or(0),
+        author: author.into_owned(),
+        files_touched,
+        branch: None,
+        subject_parts: subject_parts(&subject),
+      })
+    })
+    .collect()
 }
 
 /// Where two commits diverged: their merge base, and the commits each has that the other lacks
