@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test"
 import type { FailingCheck } from "@/lib/bindings"
-import { formatFailingCheck, formatFailingChecksShort, formatFailingCheckToast } from "@/lib/failing-checks"
+import { formatAttemptsLeft, formatFailingCheck, formatFailingCheckCard, formatFailingChecksShort, formatFailingCheckToast, shortTestName } from "@/lib/failing-checks"
 
 function check(patch: Partial<FailingCheck> & { tests?: string[]; testCount?: number; builds?: string[]; buildCount?: number } = {}): FailingCheck {
   const { tests = [], testCount = tests.length, builds = [], buildCount = builds.length, ...rest } = patch
@@ -21,15 +21,31 @@ describe("failing checks", () => {
     expect(formatFailingChecksShort([check(), check({ name: "UI Tests" })])).toBe("2 checks failing")
   })
 
-  it("says the attempts and the first failed tests of the last one, else its builds, else the counts", () => {
+  it("splits the attempts left from the failures of the last failed attempt", () => {
     const tests = ["a.T.one", "a.T.two", "a.T.three", "a.T.four", "a.T.five"]
     expect(formatFailingCheck(check({ tests, testCount: 12, builds: ["Code Rules"] }))).toBe(
       "Air Tests failed 2 of 3 attempts · 12 tests failed: a.T.one, a.T.two, a.T.three and 9 more",
     )
-    expect(formatFailingCheck(check({ tests: tests.slice(0, 4) }))).toBe("Air Tests failed 2 of 3 attempts · 4 tests failed: a.T.one, a.T.two, a.T.three and a.T.four")
-    expect(formatFailingCheck(check({ builds: ["Compile"], attemptLimit: null, failedAttempts: 1 }))).toBe("Air Tests failed 1 attempt · 1 build failed: Compile")
-    expect(formatFailingCheck(check({ testCount: 4 }))).toBe("Air Tests failed 2 of 3 attempts · 4 tests failed")
-    expect(formatFailingCheck(check())).toBe("Air Tests failed 2 of 3 attempts")
+    expect(formatFailingCheckCard(check({ tests, testCount: 12, builds: ["Code Rules"] }))).toEqual({
+      attempts: "failed 2 of 3 attempts",
+      attemptsLeft: "1 attempt left",
+      failures: "12 tests failed: T.one, T.two, T.three and 9 more",
+    })
+    expect(formatFailingCheckCard(check({ tests: tests.slice(0, 4) })).failures).toBe("4 tests failed: T.one, T.two, T.three and T.four")
+    expect(formatFailingCheckCard(check({ builds: ["Compile"], attemptLimit: null, failedAttempts: 1 }))).toEqual({
+      attempts: "failed 1 attempt",
+      attemptsLeft: "retrying",
+      failures: "1 build failed: Compile",
+    })
+    expect(formatFailingCheckCard(check({ testCount: 4 })).failures).toBe("4 tests failed")
+    expect(formatFailingCheckCard(check()).failures).toBeNull()
+  })
+
+  it("keeps parameters in short test names and distinguishes retries from exhausted attempts", () => {
+    expect(shortTestName("com.example.Test.testOne(java.lang.String)")).toBe("Test.testOne(java.lang.String)")
+    expect(formatAttemptsLeft(check())).toBe("1 attempt left")
+    expect(formatAttemptsLeft(check({ attemptLimit: null }))).toBe("retrying")
+    expect(formatAttemptsLeft(check({ failedAttempts: 3, retrying: false }))).toBe("no attempts left")
   })
 
   it("tells in the toast that Patronus retries it, or that the robot will fail once no attempt is left", () => {

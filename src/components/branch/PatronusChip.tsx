@@ -19,7 +19,8 @@ import { useRobotTiming } from "@/hooks/useRobotTiming"
 import { useEarlierRobot } from "@/hooks/useRowRobot"
 import type { PatronusProblem, PatronusRobot, PatronusRobotProfile, PatronusRobotProgress } from "@/lib/bindings"
 import { formatCheckCounts } from "@/lib/check-counts"
-import { formatFailingCheck } from "@/lib/failing-checks"
+import { openExternalUrl } from "@/lib/external-url"
+import { formatFailingCheckCard } from "@/lib/failing-checks"
 import { formatShortHash } from "@/lib/hash"
 import type { MenuItem } from "@/lib/menu"
 import { FROM_MENU } from "@/lib/menu"
@@ -272,9 +273,41 @@ export function PatronusRobotDetails({ branchName, robot, loadDetails, stackRoot
           <>
             <dt className="text-muted-foreground">Failing</dt>
             <dd className="flex flex-col gap-1 break-words text-warning" data-testid="patronus-failing-checks">
-              {failingChecks.map(check => (
-                <span key={check.name}>{formatFailingCheck(check)}</span>
-              ))}
+              {failingChecks.map(check => {
+                const { attempts, attemptsLeft, failures } = formatFailingCheckCard(check)
+                const buildUrl = check.buildUrl
+                return (
+                  <div key={check.name} className="flex flex-col gap-0.5" data-testid="patronus-failing-check">
+                    <div className="flex flex-wrap gap-x-1">
+                      {buildUrl === null ? (
+                        check.name
+                      ) : (
+                        <button
+                          type="button"
+                          className="underline underline-offset-2 outline-none focus-visible:bd-focus"
+                          aria-label={`Open ${check.name} build`}
+                          onClick={() => openExternalUrl(buildUrl, "the CI build")}
+                        >
+                          {check.name}
+                        </button>
+                      )}
+                      <span data-testid="patronus-failing-check-attempts">{attempts}</span>
+                      <span className={attemptsLeft === "no attempts left" ? "text-destructive" : undefined} data-testid="patronus-failing-check-attempts-left">
+                        · {attemptsLeft}
+                      </span>
+                    </div>
+                    {failures !== null && (
+                      <span
+                        className="text-muted-foreground"
+                        data-testid="patronus-failing-check-failures"
+                        title={check.failures.tests.length > 0 ? check.failures.tests.join("\n") : undefined}
+                      >
+                        {failures}
+                      </span>
+                    )}
+                  </div>
+                )
+              })}
             </dd>
           </>
         )}

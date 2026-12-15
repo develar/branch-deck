@@ -1,4 +1,6 @@
-use crate::actions::{BranchFacts, Children, Problems, RobotFacts, Row, StackFacts, StackShape, branch_actions, on_cached_frame, robot_actions, stack_actions, start_actions};
+use crate::actions::{
+  BranchFacts, Children, Problems, RequiredCheckState, RobotFacts, Row, StackFacts, StackShape, branch_actions, on_cached_frame, robot_actions, stack_actions, start_actions,
+};
 use crate::land::{merges_on_github, patronus_lands};
 use crate::landing_route::{GitHubFacts, RouteFacts, TargetRules, route};
 use crate::next_step::{Listing, PatronusAnswer, PatronusStanding};
@@ -1079,7 +1081,8 @@ fn robot_facts<'a>(robot: &'a domain_types::patronus::PatronusRobot, restart: Op
     restart,
     pushes: true,
     needs_review: Some(false),
-    failing: false,
+    required_check: RequiredCheckState::Clear,
+    failing_checks: false,
     problems: Problems::Known,
     step: None,
     cached: false,
@@ -1160,7 +1163,7 @@ fn a_robot_restarts_once_patronus_tells_why_it_failed_and_its_approvals_count() 
   let push_and_restart = restart(RestartAction::PushAndRestart, None);
   assert_eq!(
     ids(&robot_actions(&RobotFacts {
-      failing: true,
+      required_check: RequiredCheckState::Failed,
       ..robot_facts(&running, Some(&push_and_restart))
     })),
     [
@@ -1177,7 +1180,7 @@ fn a_robot_restarts_once_patronus_tells_why_it_failed_and_its_approvals_count() 
   let again_running = restart(RestartAction::Restart, None);
   assert_eq!(
     table(&robot_actions(&RobotFacts {
-      failing: true,
+      required_check: RequiredCheckState::Failed,
       ..robot_facts(&running, Some(&again_running))
     })),
     [
@@ -1196,6 +1199,18 @@ fn a_robot_restarts_once_patronus_tells_why_it_failed_and_its_approvals_count() 
       ..robot_facts(&running, Some(&push_and_restart))
     })),
     [CancelRobot, OpenRobot, OpenRobotPullRequest]
+  );
+}
+
+#[test]
+fn a_running_robot_with_a_failing_check_offers_the_prompts() {
+  let running = robot("r", Some("auth"), PatronusRobotStatus::Running, 1);
+  assert_eq!(
+    ids(&robot_actions(&RobotFacts {
+      failing_checks: true,
+      ..robot_facts(&running, None)
+    })),
+    [CancelRobot, StartRobotInAir, CopyRobotPrompt, CopyRobotFullPrompt, OpenRobot]
   );
 }
 

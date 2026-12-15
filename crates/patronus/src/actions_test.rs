@@ -585,6 +585,40 @@ async fn a_running_robot_fails_also_by_the_running_checks_with_a_failed_build() 
 }
 
 #[tokio::test]
+async fn a_running_robot_retried_check_has_its_last_failed_attempt() {
+  let (fake, client) = start_fake().await;
+  fake.checks.lock().unwrap().insert(
+    "retried".to_string(),
+    serde_json::json!([
+      {"id": "air", "name": "Air Tests", "buildConfigurationId": "air", "buildConfigurationName": "Air Tests", "status": "RUNNING", "attemptLimit": 3, "attempts": [
+        {"id": "air-1", "number": 0, "buildId": "401", "buildUrl": "https://ci.example/build/401", "status": "FAILURE", "failedTestsNumber": 2, "failedBuildsNumber": 1},
+        {"id": "air-2", "number": 1, "buildId": "402", "status": "RUNNING", "failedTestsNumber": 0, "failedBuildsNumber": 0}
+      ]}
+    ]),
+  );
+  let (service, _) = service(client, token("t"));
+
+  let failure = service.robot_failure("me", "retried").await.unwrap();
+
+  assert_eq!(failure.checks.len(), 1);
+  assert_eq!(
+    failure.checks[0],
+    FailedCheck {
+      name: "Air Tests".to_string(),
+      build_configuration_id: Some("air".to_string()),
+      attempt: 1,
+      attempt_limit: Some(3),
+      build_id: "401".to_string(),
+      build_url: Some("https://ci.example/build/401".to_string()),
+      failed_tests: Some(2),
+      failed_builds: Some(1),
+      failed_to_start: None,
+      running: true,
+    }
+  );
+}
+
+#[tokio::test]
 async fn the_full_failure_has_the_failed_builds_without_composite_and_ignored_ones_asked_once() {
   let (fake, client) = start_fake().await;
   let (service, _) = service(client, token("t"));

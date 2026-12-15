@@ -17,11 +17,32 @@ export function formatFailedAttempts(check: FailingCheck): string {
   return `failed ${attempts} ${last === 1 ? "attempt" : "attempts"}`
 }
 
+/** "2 attempts left", "retrying" without a limit, "no attempts left" */
+export function formatAttemptsLeft(check: FailingCheck): string {
+  if (!check.retrying) {
+    return "no attempts left"
+  }
+  if (check.attemptLimit === null) {
+    return "retrying"
+  }
+  const left = Math.max(0, check.attemptLimit - check.failedAttempts)
+  return left === 0 ? "no attempts left" : `${left} ${left === 1 ? "attempt" : "attempts"} left`
+}
+
+/** The class and method of a test, with its parameters, without the package */
+export function shortTestName(name: string): string {
+  const opening = name.indexOf("(")
+  const callable = opening === -1 ? name : name.slice(0, opening)
+  const parameters = opening === -1 ? "" : name.slice(opening)
+  const parts = callable.split(".")
+  return parts.length > 2 ? `${parts.slice(-2).join(".")}${parameters}` : name
+}
+
 /**
  * What failed in the last failed attempt: "4 tests failed: a, b, c and 1 more", else its builds "1 build failed: Code
  * Rules"; the counts alone when Patronus named none; null when it counted none
  */
-export function formatAttemptFailures(check: FailingCheck): string | null {
+export function formatAttemptFailures(check: FailingCheck, shortNames = false): string | null {
   const { tests, testCount, builds, buildCount } = check.failures
   const [names, count, noun] = testCount > 0 ? [tests, testCount, "test"] : [builds, buildCount, "build"]
   if (count === 0) {
@@ -31,15 +52,25 @@ export function formatAttemptFailures(check: FailingCheck): string | null {
   if (names.length === 0) {
     return what
   }
-  const { shown, more } = cutList(names, NAMED, count)
+  const shownNames = shortNames ? names.map(shortTestName) : names
+  const { shown, more } = cutList(shownNames, NAMED, count)
   return `${what}: ${more > 0 ? `${shown.join(", ")} and ${more} more` : joinNames(shown)}`
 }
 
-/** A line of the robot card: "Air Tests failed 2 of 3 attempts · 4 tests failed: a, b, c and 1 more" */
+/** A check of a row tooltip: "Air Tests failed 2 of 3 attempts · 4 tests failed: a, b and 2 more" */
 export function formatFailingCheck(check: FailingCheck): string {
   const failures = formatAttemptFailures(check)
   const head = `${check.name} ${formatFailedAttempts(check)}`
   return failures === null ? head : `${head} · ${failures}`
+}
+
+/** The attempts and failures of one check in a robot card */
+export function formatFailingCheckCard(check: FailingCheck): { attempts: string; attemptsLeft: string; failures: string | null } {
+  return {
+    attempts: formatFailedAttempts(check),
+    attemptsLeft: formatAttemptsLeft(check),
+    failures: formatAttemptFailures(check, true),
+  }
 }
 
 /**

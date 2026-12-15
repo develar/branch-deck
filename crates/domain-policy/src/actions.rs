@@ -778,6 +778,15 @@ pub enum Problems<'a> {
   Failed(&'a str),
 }
 
+/// Whether any required check of a running robot failed
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RequiredCheckState {
+  /// No required check failed
+  Clear,
+  /// A required check failed
+  Failed,
+}
+
 /// The facts the actions of a robot are decided on
 #[derive(Clone, Debug)]
 pub struct RobotFacts<'a> {
@@ -789,7 +798,9 @@ pub struct RobotFacts<'a> {
   /// It failed for missing approvals; `None` while Patronus didn't tell
   pub needs_review: Option<bool>,
   /// A required check of the running robot failed
-  pub failing: bool,
+  pub required_check: RequiredCheckState,
+  /// A check of the running robot failed every attempt so far and is retried
+  pub failing_checks: bool,
   pub problems: Problems<'a>,
   /// The next step of the row of its branch: a restart of a robot that failed for the approvals its step still misses
   /// fails again
@@ -831,7 +842,7 @@ pub fn robot_actions(facts: &RobotFacts<'_>) -> Vec<ActionState> {
   let prompt = if robot.status == PatronusRobotStatus::Failure {
     facts.needs_review != Some(true)
   } else {
-    facts.failing && robot.status == PatronusRobotStatus::Running
+    (facts.required_check == RequiredCheckState::Failed || facts.failing_checks) && robot.status == PatronusRobotStatus::Running
   };
   if prompt {
     // "Start in Air" first: it opens the New Session tab in the IDE to fix the failure (the primary proposal), the prompts

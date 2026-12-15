@@ -14,8 +14,8 @@ use crate::derive::{Holds, landing_route_of, live_hold, row_of_view, stack_push_
 use crate::facts::{FactStore, TableFacts, listed_robots};
 use crate::table::TableState;
 use domain_policy::actions::{
-  BranchFacts, Children, LandedBranchFacts, Of, Problems, RobotFacts, Row, StackFacts, StackShape, branch_actions, landed_actions, on_cached_frame, review_blocker, robot_actions,
-  stack_actions, start_actions, with_operations,
+  BranchFacts, Children, LandedBranchFacts, Of, Problems, RequiredCheckState, RobotFacts, Row, StackFacts, StackShape, branch_actions, landed_actions, on_cached_frame,
+  review_blocker, robot_actions, stack_actions, start_actions, with_operations,
 };
 use domain_policy::github_stack::stack_writes;
 use domain_policy::kept::{KeptFacts, KeptKind, kept_actions};
@@ -455,7 +455,12 @@ fn actions_of_robot(state: &TableState, facts: &FactStore, robot: &PatronusRobot
     restart: part.view.restarts.get(&robot.id),
     pushes: row.is_some() || (robot.branch_name.is_none() && robot.stack_root.is_some()),
     needs_review: robots.needs_review.get(&robot.id).copied(),
-    failing: robots.failing.contains(&robot.id),
+    required_check: if robots.failing.contains(&robot.id) {
+      RequiredCheckState::Failed
+    } else {
+      RequiredCheckState::Clear
+    },
+    failing_checks: robots.failing_checks.get(&robot.id).is_some_and(|checks| !checks.is_empty()),
     problems,
     step: row.and_then(|name| steps.get(name)).map(|view| &view.step),
     cached,

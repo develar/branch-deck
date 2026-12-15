@@ -1,7 +1,7 @@
-use crate::branch_table::{BranchTable, RemoteFact};
+use crate::branch_table::{BranchTable, RemoteFact, RemoteFacts};
 use crate::facts::{
   Applied, AskedRobots, FactRecord, FactResult, FactStore, Finished, Needs, NeedsBasis, Observation, PatronusFact, ProblemsRead, RobotsDigest, RobotsFact, RobotsRead, Seq,
-  Sequence, landed_inputs, landing_inputs, robots_digest, session_remote,
+  Sequence, landed_inputs, landing_inputs, patronus_inputs, robots_digest, session_remote,
 };
 use crate::patronus_view::patronus_view_test::{chain, table};
 use crate::state::View;
@@ -1579,4 +1579,31 @@ fn the_failing_checks_of_a_running_robot_are_kept_until_it_finishes() {
 
   facts.apply(at(5, 0, 5), list(PatronusRobotStatus::Failure));
   assert_eq!(facts.robots.view().failing_checks.keys().collect::<Vec<_>>(), ["s"]);
+}
+
+/// A new failing check changes the inputs of the Patronus derivation, so its actions cannot stay stale
+#[test]
+fn the_patronus_inputs_change_when_a_running_robot_has_a_failing_check() {
+  let robot = robot("r", Some("auth"), PatronusRobotStatus::Running, 20);
+  let robots = [robot];
+  let remote = RemoteFacts::default();
+  let needs_review = BTreeMap::new();
+  let failing = Vec::new();
+  let no_checks = BTreeMap::new();
+  let failing_checks = BTreeMap::from([(
+    "r".to_owned(),
+    vec![FailingCheck {
+      name: "Air Tests".to_owned(),
+      failed_attempts: 1,
+      attempt_limit: Some(3),
+      retrying: true,
+      build_url: Some("https://ci.example/build/401".to_owned()),
+      failures: AttemptFailures::default(),
+    }],
+  )]);
+
+  assert_ne!(
+    patronus_inputs(1, &remote, &robots, &needs_review, &failing, &no_checks),
+    patronus_inputs(1, &remote, &robots, &needs_review, &failing, &failing_checks)
+  );
 }

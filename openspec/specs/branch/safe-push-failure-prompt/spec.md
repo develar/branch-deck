@@ -605,10 +605,9 @@ The rules of every hand-off (`RULES`, `prompt-text.ts`) MUST follow the steps.
 
 ### Requirement: Copying: A failed or failing robot offers Start in Air and both prompts
 
-A failed robot (not for missing approvals) and a running one whose required check failed MUST have "Start in Air"
-first, then "Copy Prompt for Agent" and "Copy Prompt with CI Details", after the restart or the cancel and before
-"Open in Patronus", in every form of the robot's actions (`getRobotActionItems`, as Rust offers them): the branch menu,
-the robot details and the [landing overview](../../repository/landing-overview/spec.md#overview).
+A failed robot (not for missing approvals) and a running robot whose required check failed or is retrying a check whose
+finished attempts all failed MUST offer "Start in Air" first, then both prompts, after its restart or cancel and before
+"Open in Patronus", on the branch menu, robot details and the [landing overview](../../repository/landing-overview/spec.md#overview).
 
 #### Scenario: The actions of a failed robot
 - **GIVEN** a failed robot, not for missing approvals
@@ -627,6 +626,13 @@ the robot details and the [landing overview](../../repository/landing-overview/s
 - **WHEN** Rust offers its actions
 - **THEN** "Start in Air" and both prompts come after the cancel
   [@test] crates/domain-policy/src/actions_test.rs (`a_robot_restarts_once_patronus_tells_why_it_failed_and_its_approvals_count`)
+
+#### Scenario: A running robot retries a check that failed every attempt so far
+- **GIVEN** a running robot whose required check has failed on every finished attempt and is being retried
+- **WHEN** Rust offers its actions and the user opens the robot details
+- **THEN** "Start in Air" and both prompts come after the cancel, and the card can open the failed build
+  [@test] crates/domain-policy/src/actions_test.rs (`a_running_robot_with_a_failing_check_offers_the_prompts`)
+  [@test] tests/e2e/patronus/patronus-actions.spec.ts (`should name the check of a running Safe Push that failed every attempt so far on its row and in its card, and tell it once`)
 
 #### Scenario: A running robot whose checks did not fail
 - **GIVEN** a running robot whose checks did not fail

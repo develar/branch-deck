@@ -16,6 +16,7 @@ import {
   verifyBranchState,
   verifyCommitCount,
 } from "../helpers/branch-helpers"
+import { readClipboard } from "../helpers/clipboard-helpers"
 import type { Box } from "../helpers/header-helpers"
 import { boxOf } from "../helpers/header-helpers"
 import {
@@ -1564,17 +1565,30 @@ test.describe("Patronus actions", () => {
     const toast = toastWith(page, "Air Tests of JIRA-456 failed 2 of 3 attempts")
     await expect(toast).toContainText("2 tests failed: com.example.RulesTest.one and com.example.RulesTest.two · Patronus retries it")
     await expect(toast.getByRole("button", { name: "Cancel Safe Push" })).toBeVisible()
+    await closeToast(toast)
 
-    // the card lists it with its first failed tests
+    // the card links the last failed build, names the attempts left, and lists shortened failures below
     const popover = await hoverStatusChip(page, chip(page, "JIRA-456"), "patronus-popover")
-    await expect(popover.getByTestId("patronus-failing-checks")).toHaveText(
-      "Air Tests failed 2 of 3 attempts · 2 tests failed: com.example.RulesTest.one and com.example.RulesTest.two",
-    )
+    const failingCheck = popover.getByTestId("patronus-failing-check")
+    await expect(failingCheck.getByRole("button", { name: "Open Air Tests build" })).toBeVisible()
+    await expect(failingCheck.getByTestId("patronus-failing-check-attempts")).toHaveText("failed 2 of 3 attempts")
+    await expect(failingCheck.getByTestId("patronus-failing-check-attempts-left")).toHaveText("· 1 attempt left")
+    await expect(failingCheck.getByTestId("patronus-failing-check-failures")).toHaveText("2 tests failed: RulesTest.one and RulesTest.two")
+    await expect(failingCheck.getByTestId("patronus-failing-check-failures")).toHaveAttribute("title", "com.example.RulesTest.one\ncom.example.RulesTest.two")
+    await failingCheck.getByRole("button", { name: "Open Air Tests build" }).click()
+    expect(await getOpenedUrls(page)).toEqual(["https://ci.example/build/air-2"])
+
+    // Start in Air and Copy Prompt for Agent are available on the failing robot itself
+    await popover.getByRole("button", { name: "Copy Prompt for Agent" }).click()
+    await expect.poll(() => readClipboard(page)).toContain("Safe Push of `JIRA-456` into `master` failed")
+    await popover.getByRole("button", { name: "Start in Air" }).click()
+    const noAir = page.locator("[data-slot=toast]").filter({ hasText: /No IDE with Air has .+ open/ })
+    await expect(noAir).toContainText("Open the repository in an IDE with Air and try again, or copy the prompt")
+    await closeToast(noAir)
     await page.keyboard.press("Escape")
     await expectClosed(popover)
 
     // told once: the next poll, a minute later, still has it failing
-    await closeToast(toast)
     await expect(toast).toHaveCount(0)
     const polls = (await repo.getPatronusLog()).pollCalls
     await moveClockUntil(repo, 61_000, async () => (await repo.getPatronusLog()).pollCalls > polls, { focus: page })

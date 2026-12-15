@@ -1,7 +1,6 @@
-import { openUrl } from "@tauri-apps/plugin-opener"
 import type { ChecksSummary, GitHubAuthStatus, PullRequest, PullRequestAvailability, Reviewer, ReviewerState, TokenSource } from "@/lib/bindings"
 import { formatCheckCounts } from "@/lib/check-counts"
-import { notifyError } from "@/lib/errors"
+import { openExternalUrl } from "@/lib/external-url"
 import { formatShortHash } from "@/lib/hash"
 import type { ReviewCommitState } from "@/lib/review-commit"
 import { getReviewCommitState, isReviewCommitOutdated } from "@/lib/review-commit"
@@ -212,7 +211,7 @@ export function getAvailabilityAction(
 }
 
 function openUrlAction(label: string, url: string | null): { label: string; onClick: () => void } | null {
-  return url === null ? null : { label, onClick: () => void openUrl(url).catch((error: unknown) => notifyError("Cannot open GitHub", error)) }
+  return url === null ? null : { label, onClick: () => openExternalUrl(url, "GitHub") }
 }
 
 /** Where a GitHub token came from, as `TokenSource::label` says it */
@@ -236,5 +235,5 @@ export function openPullRequest(pullRequest: PullRequest): void {
 
 /** Opens a pull request by its URL, e.g. the one a Patronus robot belongs to */
 export function openPullRequestUrl(url: string): void {
-  openUrl(url).catch((error: unknown) => notifyError("Cannot open the pull request", error))
+  openExternalUrl(url, "the pull request")
 }

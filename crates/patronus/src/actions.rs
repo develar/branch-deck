@@ -9,6 +9,7 @@ use crate::client::{
   BranchRobotStartRequest, BuildDto, MergeProfileDto, PatronusError, ProblemDto, RobotDto, RobotProgressDto, SpaceReviewDto, StartSupportedDto, TeamCityCheckAttemptDetailsDto,
   TeamCityCheckAttemptDto, TeamCityCheckDto,
 };
+use crate::failing_checks::failing_checks_of;
 use crate::service::{PatronusService, parse_push_mode, parse_status, robot_profile, to_robot};
 use crate::teamcity_cli::{TeamCityCli, server_of};
 use crate::token::Token;
@@ -220,7 +221,10 @@ impl PatronusService {
     let failed = if let Some(failed) = self.caches.failed_builds.get(&key).filter(|_| finished) {
       failed
     } else {
-      let attempts: Vec<&str> = failed_attempts(checks, failure.running).filter_map(|(_, attempt)| attempt.id.as_deref()).collect();
+      let attempts: Vec<&str> = failed_attempts(checks, failure.running)
+        .into_iter()
+        .filter_map(|(_, attempt)| attempt.id.as_deref())
+        .collect();
       let failed = self.failed_builds(&attempts, teamcity).await?;
       if finished {
         self.caches.failed_builds.insert(key, failed.clone());
@@ -614,7 +618,10 @@ fn failure_checks(details: &CachedDetails) -> Result<&[TeamCityCheckDto], Action
 pub fn robot_failure_of(robot: PatronusRobot, dto: &RobotDto, checks: &[TeamCityCheckDto], problems: &[ProblemDto]) -> RobotFailure {
   let running = robot.status == PatronusRobotStatus::Running;
   let mut omitted = OmittedFailures::default();
-  let checks: Vec<FailedCheck> = failed_attempts(checks, running).map(|(check, attempt)| to_failed_check(check, attempt)).collect();
+  let checks: Vec<FailedCheck> = failed_attempts(checks, running)
+    .into_iter()
+    .map(|(check, attempt)| to_failed_check(check, attempt))
+    .collect();
   let problems = error_problems(problems, |details| {
     let (details, cut) = cut_head(details, usize::MAX, MAX_DETAILS_BYTES);
     omitted.truncated |= cut;
@@ -636,7 +643,7 @@ pub fn robot_failure_of(robot: PatronusRobot, dto: &RobotDto, checks: &[TeamCity
 
 /// What failed a finished robot, as `robot_failure_of` decides it: the kind and the names of the failed checks
 pub fn finished_failure(checks: &[TeamCityCheckDto], problems: &[ProblemDto]) -> (RobotFailureKind, Vec<String>) {
-  let checks: Vec<FailedCheck> = failed_attempts(checks, false).map(|(check, attempt)| to_failed_check(check, attempt)).collect();
+  let checks: Vec<FailedCheck> = failed_attempts(checks, false).into_iter().map(|(check, attempt)| to_failed_check(check, attempt)).collect();
   let problems = error_problems(problems, |_| None);
   (failure_kind(&checks, &problems), checks.into_iter().map(|check| check.name).collect())
 }
@@ -669,18 +676,28 @@ fn to_failed_check(check: &TeamCityCheckDto, attempt: &TeamCityCheckAttemptDto) 
   }
 }
 
-/// The checks that failed with their last attempt; of a running robot also the running checks whose current attempt
-/// has a failed build or test already
-fn failed_attempts(checks: &[TeamCityCheckDto], running: bool) -> impl Iterator<Item = (&TeamCityCheckDto, &TeamCityCheckAttemptDto)> {
-  checks.iter().filter_map(move |check| {
-    let attempt = check.last_attempt()?;
-    let failed = match check.status.as_str() {
-      "FAILURE" => true,
-      "RUNNING" => running && (attempt.failed_builds_number.unwrap_or(0) > 0 || attempt.failed_tests_number.unwrap_or(0) > 0),
-      _ => false,
-    };
-    failed.then_some((check, attempt))
-  })
+/// The checks that failed with their last attempt; of a running robot also the running checks whose current attempt has
+/// a failed build or test already, or whose previous attempts all failed (`failing_checks_of`)
+fn failed_attempts(checks: &[TeamCityCheckDto], running: bool) -> Vec<(&TeamCityCheckDto, &TeamCityCheckAttemptDto)> {
+  let failing = failing_checks_of(checks);
+  checks
+    .iter()
+    .filter_map(|check| {
+      let current = check.last_attempt()?;
+      let attempt = match check.status.as_str() {
+        "FAILURE" => Some(current),
+        "RUNNING" if running => {
+          if current.failed_builds_number.unwrap_or(0) > 0 || current.failed_tests_number.unwrap_or(0) > 0 {
+            Some(current)
+          } else {
+            failing.iter().find(|failed| std::ptr::eq(failed.check, check)).map(|failed| failed.attempt)
+          }
+        }
+        _ => None,
+      }?;
+      Some((check, attempt))
+    })
+    .collect()
 }
 
 /// What failed: builds that never started (and no test) in every failed check, a massive failure Patronus detected,

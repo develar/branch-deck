@@ -994,7 +994,7 @@ impl FactStore {
     let needs_review = self.robots.view().needs_review.clone();
     let failing = self.robots.view().failing.clone();
     let remote = session_remote(&table, state);
-    let inputs = patronus_inputs(self.table.fact().seq, &remote, &robots, &needs_review, &failing);
+    let inputs = patronus_inputs(self.table.fact().seq, &remote, &robots, &needs_review, &failing, &self.robots.view().failing_checks);
     Some(PatronusDerivation {
       table,
       remote,
@@ -1876,9 +1876,33 @@ pub fn listed_robots(robots: &RobotsView) -> Vec<PatronusRobot> {
 /// What the Patronus view of a session is of, as one hash: the table (by the observation that answered it), the remote
 /// branches the session knows, what the view reads of each robot and which robots failed for missing approvals
 #[must_use]
-pub fn patronus_inputs(table: u32, remote: &RemoteFacts, robots: &[PatronusRobot], needs_review: &BTreeMap<String, bool>, failing: &[String]) -> u64 {
+pub fn patronus_inputs(
+  table: u32,
+  remote: &RemoteFacts,
+  robots: &[PatronusRobot],
+  needs_review: &BTreeMap<String, bool>,
+  failing: &[String],
+  failing_checks: &BTreeMap<String, Vec<FailingCheck>>,
+) -> u64 {
   let mut hasher = DefaultHasher::new();
   (table, remote, needs_review, failing).hash(&mut hasher);
+  for (robot_id, checks) in failing_checks {
+    robot_id.hash(&mut hasher);
+    for check in checks {
+      (
+        &check.name,
+        check.failed_attempts,
+        check.attempt_limit,
+        check.retrying,
+        &check.build_url,
+        &check.failures.tests,
+        check.failures.test_count,
+        &check.failures.builds,
+        check.failures.build_count,
+      )
+        .hash(&mut hasher);
+    }
+  }
   for robot in robots {
     (
       &robot.id,
