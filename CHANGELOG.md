@@ -1,5 +1,31 @@
 # Changelog
 
+## [1.48.0](https://github.com/develar/branch-deck/compare/v1.47.0...v1.48.0) (2026-12-15)
+
+
+### Features
+
+* **cli:** share skill destinations across agents ([1fd6efd](https://github.com/develar/branch-deck/commit/1fd6efdd4e88d0b68dc2b325deabc3a26ecdb89a))
+* **ui:** Settings → Appearance → Look, Default · Classic · IDE, a view of the IDE always in the IDE look ([29dd6cd](https://github.com/develar/branch-deck/commit/29dd6cd4ef778e9b9e57593481fe9f9cb3928218))
+* **ui:** the branch table in the tokens of the look ([4aaedc5](https://github.com/develar/branch-deck/commit/4aaedc591d959ed8f8305ed486379e78116ae8af))
+* **ui:** the classic look by default in the app, the IDE look in a view of the IDE ([cf0efc5](https://github.com/develar/branch-deck/commit/cf0efc5a9a65811ae71e21884b4f300247f850bc))
+* **ui:** the controls of src/components/ui in the tokens of the look ([12a2756](https://github.com/develar/branch-deck/commit/12a275609bbe81ba0502b1b72b3e63104ace5cb0))
+* **ui:** the tokens of the classic and the IDE look in src/index.css ([ee4d829](https://github.com/develar/branch-deck/commit/ee4d82992603d75632eac84079a860c3c67267ce))
+* **ui:** the window around the branch table in the tokens of the look ([bef79b5](https://github.com/develar/branch-deck/commit/bef79b5f6cf07561c1063c6f0f956c375d6df4b7))
+
+
+### Bug Fixes
+
+* **e2e:** a snapshot names a temporary directory of the test server under any TMPDIR, also the RAM disk of a host run ([ad0ac7f](https://github.com/develar/branch-deck/commit/ad0ac7f844ec6f8527e4ef82b0adc59fac8f7cb3))
+* **ui:** show the unapplied and archived branches in the rows of the branch table, the Remote cell as its Status ([c41781f](https://github.com/develar/branch-deck/commit/c41781f99dfe9d589117b8c2b8afd7e0dcffad9c))
+* **ui:** the classic look is the window before 1.47, the IDE layout of 1.47 only in the IDE look ([aa05ed6](https://github.com/develar/branch-deck/commit/aa05ed64b2b4d76fa67197ec47939a1578395080))
+
+
+### Performance Improvements
+
+* **sync:** every command but brd sync leaves unrelated archives out of its sync, and a path of log -z --name-only may hold 0x01 ([84f663e](https://github.com/develar/branch-deck/commit/84f663ef49f936f6ff86e659fcbd5f67b4ef203d))
+* **sync:** keep unrelated archives out of Safe Push ([5fda916](https://github.com/develar/branch-deck/commit/5fda91602f68af08879d6aca33d6ec3515048352))
+
 ## [1.47.0](https://github.com/develar/branch-deck/compare/v1.46.0...v1.47.0) (2026-12-14)
 
 
