@@ -28,7 +28,7 @@ use schemars::JsonSchema;
 use serde::Serialize;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
-use sync_core::sync::{SyncOptions, SyncReport, sync_branches};
+use sync_core::sync::{ArchiveChecks, SyncOptions, SyncReport, sync_branches};
 
 /// `brd sync`
 #[derive(Debug, Serialize, JsonSchema)]
@@ -451,21 +451,21 @@ impl ProgressReporter for TableReporter {
 /// sync, since each ref moves only from the tip it listed; a push takes the lock after it only for the witness of the
 /// tips it pushes, which a writer that moved them since fails as `plan_changed`
 pub fn sync(context: &RepoContext) -> Result<SyncOutput, CliError> {
-  sync_with_archives(context, false)
+  sync_with_archives(context, ArchiveChecks::Needed)
 }
 
-/// `brd sync`: as `sync`, with every archived branch checked, as the app's sync
+/// `brd sync`: as `sync`, with every archived branch checked, which the app's session checks after its sync
 pub fn sync_in_full(context: &RepoContext) -> Result<SyncOutput, CliError> {
-  sync_with_archives(context, true)
+  sync_with_archives(context, ArchiveChecks::All)
 }
 
-fn sync_with_archives(context: &RepoContext, check_all_archives: bool) -> Result<SyncOutput, CliError> {
+fn sync_with_archives(context: &RepoContext, archive_checks: ArchiveChecks) -> Result<SyncOutput, CliError> {
   let reporter = TableReporter::new();
   let runtime = context.runtime()?;
   // `--no-cache` trusts no mapping note either: each is checked against the tree of its virtual commit; its cache is
   // disabled, so every conflict is analysed again
   let options = SyncOptions {
-    check_all_archives,
+    archive_checks,
     verify_mapping_notes: !context.use_cache,
     object_cache: context.cache(),
     config: Some(context.config()?),

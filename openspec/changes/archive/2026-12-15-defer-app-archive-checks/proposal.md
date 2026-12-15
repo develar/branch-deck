@@ -9,7 +9,7 @@ The detector saves result notes only after the whole scan. An interrupted scan c
 
 - Check archives required by metadata before app Sync finishes.
 - Run unrelated checks after Sync and keep their pending states visible.
-- Save completed checks before reporting them. Drain completed work when the reporter stops.
+- Save the checks of a long scan every 16 results and once at the end. Drain and save completed work when the reporter stops.
 - Cancel old reporters when another Sync starts or the session closes. Keep deleted archives deleted.
 
 ## Impact

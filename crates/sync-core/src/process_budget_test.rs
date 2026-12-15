@@ -17,7 +17,7 @@ use crate::review_fetch::{fetch_review_pairs, fetch_review_stack, local_review_p
 use crate::review_target::ReviewMemo;
 use crate::robot_landing::{robot_landings, robot_spans};
 use crate::stack_branch::forget_builds;
-use crate::sync::{SyncDeferred, SyncOptions, sync_branches};
+use crate::sync::{ArchiveChecks, SyncDeferred, SyncOptions, sync_branches};
 use crate::target_conflict::{TargetConflictParams, TargetOutcome, check_branch_target};
 use crate::unapply_branch::{UnapplyBranchParams, UnapplyUndoToken, unapply_branch_core, undo_unapply_core};
 use domain_types::review::{GetReviewParams, ReviewTarget};
@@ -1647,7 +1647,7 @@ fn an_extend_of_a_shown_review_by_a_fix_that_conflicts() {
 async fn limited_sync_events(git: &GitCommandExecutor, repo: &TestRepo) -> Vec<SyncEvent> {
   let progress = TestReporter::new();
   let options = SyncOptions {
-    check_all_archives: false,
+    archive_checks: ArchiveChecks::Needed,
     ..SyncOptions::default()
   };
   sync_branches(git, &path(repo), PREFIX, progress.clone(), options).await.unwrap();

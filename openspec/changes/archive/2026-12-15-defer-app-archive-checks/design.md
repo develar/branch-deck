@@ -8,5 +8,7 @@ The session actor owns each background reporter. A new run or a closed session c
 Only the current token can update archive rows. A result cannot restore a deleted archive.
 Pending names keep their loading state after foreground Sync ends. Missing results become unchecked when the background scan ends.
 
-Detection workers send results through a bounded channel. One collector saves available batches before it publishes them.
-The collector drains completed work after a reporter error. This preserves results without concurrent writes to the notes ref.
+Detection workers send results through a bounded channel. One collector reports each at once and writes the notes every
+16 results and at the end, so a short scan keeps the one write of the process budget and a long one survives the end of
+the process but for its last results. The collector drains and writes completed work after a reporter error. This
+preserves results without concurrent writes to the notes ref.

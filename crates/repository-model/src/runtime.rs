@@ -83,7 +83,7 @@ use std::time::Duration;
 use sync_core::lease_state::LeaseGuard;
 use sync_core::remote_status::RemoteStatusCollector;
 use sync_core::review_fetch::prune_review_refs;
-use sync_core::sync::{SyncOptions, sync_branches};
+use sync_core::sync::{ArchiveChecks, SyncOptions, sync_branches};
 use sync_core::sync_inputs::{SyncInputs, read_sync_inputs};
 use sync_utils::clock::{Clock, Wait};
 use sync_utils::span::in_current_span;
@@ -2046,16 +2046,20 @@ impl<E: SessionEnvironment> SessionHost for GitSessionHost<E> {
         LeaseGuard::while_held(move || lease_writes(&began_under, &environment.epoch(&key)))
       };
       options.merged_pull_requests = Some(merged);
-      let background = reporter.archive_reporter();
+      // the archives no metadata names are checked after the sync, so that a cold one never holds it
       let (deferred, mut archives) = oneshot::channel();
-      options.deferred_archives = Some(deferred);
+      options.archive_checks = ArchiveChecks::Deferred(deferred);
+      let run_reporter = reporter.clone();
       // the remote statuses and the landing report among the events are kept for the table
       let collector = RemoteStatusCollector::new(reporter);
       let reporter = environment.reporter(&key, Arc::new(collector.clone()));
       let report = sync_branches(&git, &key.worktree, &key.prefix, reporter, options)
         .await
         .map_err(|error| environment.api_error(error))?;
+      // a reporter that ends reports the end of its checks, so it exists only for checks that start
       if let Ok(archives) = archives.try_recv()
+        && !archives.names().is_empty()
+        && let background = run_reporter.archive_reporter()
         && background.start(archives.names()).is_ok()
       {
         let (git, key) = (git.clone(), key.clone());

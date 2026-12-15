@@ -54,20 +54,22 @@ flowchart TB
 ### App background checks
 
 App Sync checks archives required by stack, parked, or landing metadata before it finishes.
-It defers other archives through `SyncOptions::deferred_archives`. The deferred work uses the baseline commit read by that sync.
+It defers other archives through `ArchiveChecks::Deferred`. The deferred work uses the baseline commit read by that sync.
 `GitSessionHost` runs it after the foreground sync. Archive results patch the table while Sync stays idle.
 Pending names keep their loading state. Missing results become unchecked when the background scan ends.
 The session actor rejects results from old runs and closed sessions. A result cannot restore an archive the user deleted.
-Explicit `brd sync` still waits for the full check. Safe Push checks only the archives its metadata requires.
+Explicit `brd sync` still waits for the full check. The sync before every other command of `brd` checks only the
+archives its metadata requires and leaves the others for a later check.
 
 ### Key Decisions
 
 1. **Decision**: Use git notes for caching
    **Rationale**: Travels with repo, survives rebases, automatic invalidation when tip changes
 
-2. **Decision**: Parallel detection with durable checkpoints
-   **Rationale**: Workers send completed checks through a bounded channel. One collector saves available batches before it reports their results.
-   A reporter error stops new work. The collector drains and saves completed checks before it returns the error.
+2. **Decision**: Parallel detection with checkpoints every `CHECKPOINT_SIZE` results
+   **Rationale**: Workers send completed checks through a bounded channel. One collector reports each at once and writes
+   the notes every 16 results and at the end: a short scan writes once, a long one loses only its last results when the
+   process ends. A reporter error stops new work; the collector writes every completed check before it returns the error.
    Writes stay sequential. An interrupted scan can reuse completed checks.
 
 3. **Decision**: Compact JSON with abbreviated field names

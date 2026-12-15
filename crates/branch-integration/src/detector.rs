@@ -555,8 +555,24 @@ struct Detected {
   branches: Vec<String>,
 }
 
+/// The results a detection writes to the notes at once, before the rest at its end: a long scan that the end of the
+/// process stops keeps all but its last ones, at three git processes per write
+pub(crate) const CHECKPOINT_SIZE: usize = 16;
+
+/// Send `result` to `progress` for each branch of its tip
+fn report(progress: &dyn ProgressReporter, result: &Detected, commit_subjects: &HashMap<String, String>) -> Result<()> {
+  for branch in &result.branches {
+    let mut info = result.detection.info.clone();
+    info.name.clone_from(branch);
+    info.summary = compute_summary(branch, commit_subjects.get(&result.tip).map(String::as_str));
+    progress.send(SyncEvent::BranchIntegrationDetected { info })?;
+  }
+  Ok(())
+}
+
 /// Run detection for `jobs` on a bounded pool of scoped threads, each job in a slot of `permits`, sending each result to
-/// `progress` after its cache checkpoint.
+/// `progress` as soon as it is known; with `cache`, the results go to the notes every `CHECKPOINT_SIZE` and at the end,
+/// a stopped scan's too.
 #[expect(clippy::too_many_arguments, reason = "the inputs of a detection and the slots it shares")]
 #[instrument(skip_all, fields(job_count = jobs.len()))]
 fn detect_in_parallel(
@@ -628,38 +644,43 @@ fn detect_in_parallel(
       })
       .collect();
     drop(sender);
-    let mut results = Vec::new();
+    let mut results: Vec<Detected> = Vec::new();
+    // the results before it are in the notes; a write that failed ends the writes
+    let mut written = 0;
+    let mut writes = cache;
     let mut error = None;
-    while let Ok(first) = receiver.recv() {
-      let mut batch = vec![first];
-      batch.extend(receiver.try_iter().take(worker_count - 1));
-      let checkpoint = if cache {
-        let _permit = permits.acquire();
-        write_caches(git, repo, &batch)
-      } else {
-        Ok(())
-      };
-      if let Err(failed) = checkpoint {
-        stopped.store(true, Ordering::Release);
-        error.get_or_insert(failed);
-      }
+    let stop = |failed: anyhow::Error, error: &mut Option<anyhow::Error>| {
+      stopped.store(true, Ordering::Release);
+      error.get_or_insert(failed);
+    };
+    let checkpoint = |results: &[Detected]| {
+      let _permit = permits.acquire();
+      write_caches(git, repo, results)
+    };
+    // the workers stop after a failure and finish the jobs they hold, so a stopped scan keeps every completed result
+    for result in receiver {
       if error.is_none()
         && let Some(progress) = progress
+        && let Err(failed) = report(progress, &result, commit_subjects)
       {
-        'report: for result in &batch {
-          for branch in &result.branches {
-            let mut info = result.detection.info.clone();
-            info.name.clone_from(branch);
-            info.summary = compute_summary(branch, commit_subjects.get(&result.tip).map(String::as_str));
-            if let Err(failed) = progress.send(SyncEvent::BranchIntegrationDetected { info }) {
-              stopped.store(true, Ordering::Release);
-              error = Some(failed);
-              break 'report;
-            }
+        stop(failed, &mut error);
+      }
+      results.push(result);
+      if writes && results.len() - written >= CHECKPOINT_SIZE {
+        match checkpoint(&results[written..]) {
+          Ok(()) => written = results.len(),
+          Err(failed) => {
+            writes = false;
+            stop(failed, &mut error);
           }
         }
       }
-      results.extend(batch);
+    }
+    if writes
+      && written < results.len()
+      && let Err(failed) = checkpoint(&results[written..])
+    {
+      error.get_or_insert(failed);
     }
     for handle in workers {
       if handle.join().is_err() {

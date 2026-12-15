@@ -2911,14 +2911,20 @@ Background checks MUST use the baseline read by that Sync and update the archive
 
 ### Requirement: Archived table: Completed checks survive interruption
 
-The detector MUST save completed checks before it reports their results. It MUST serialize writes and save completed work when its reporter interrupts the scan.
+The detector MUST save every completed check when its reporter interrupts the scan, and MUST save the checks of a long
+scan as it goes, a fixed number at a time, with one write for a short scan. It MUST serialize writes.
 A later scan MUST reuse those saved results when they remain valid.
 
 #### Scenario: The session stops accepting results
 - **WHEN** a reporter interrupts detection after a completed check
-- **THEN** that check already has a detection note
+- **THEN** that check has a detection note once the detection returns the error
 - **AND** a later scan reports it without another history check
-  [@test] crates/branch-integration/src/detection_checkpoint_test.rs (`a_completed_detection_is_cached_before_its_reporter_can_interrupt_the_scan`)
+  [@test] crates/branch-integration/src/detection_checkpoint_test.rs (`a_completed_detection_stays_cached_when_its_reporter_interrupts_the_scan`)
+
+#### Scenario: A long scan
+- **WHEN** a scan checks one archive more than a checkpoint holds
+- **THEN** it writes the detection notes twice, and every check has its note
+  [@test] crates/branch-integration/src/detection_checkpoint_test.rs (`a_long_detection_writes_its_results_every_checkpoint`)
 
 ### Requirement: Archived table: Initial checks limit patch IDs to matching paths
 

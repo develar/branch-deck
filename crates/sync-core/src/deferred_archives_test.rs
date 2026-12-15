@@ -1,4 +1,4 @@
-use crate::sync::{SyncOptions, sync_branches};
+use crate::sync::{ArchiveChecks, DeferredArchiveDetection, SyncOptions, sync_branches};
 use branch_integration::detection_notes::{NOTES_REF, deserialize_from_cache};
 use domain_types::SyncEvent;
 use domain_types::branch_integration::BranchIntegrationStatus;
@@ -9,6 +9,16 @@ use test_utils::process_budget::{FIRST_SYNC, alpha_and_beta_on_origin, assert_pr
 use test_utils::sync_fixtures::TestReporter;
 use tokio::sync::oneshot;
 
+/// The options of the app's sync, and the archive checks it hands over
+fn deferring() -> (SyncOptions, oneshot::Receiver<DeferredArchiveDetection>) {
+  let (deferred, pending) = oneshot::channel();
+  let options = SyncOptions {
+    archive_checks: ArchiveChecks::Deferred(deferred),
+    ..SyncOptions::default()
+  };
+  (options, pending)
+}
+
 #[tokio::test]
 async fn app_sync_defers_unrelated_archives_without_scanning_them() {
   let (repo, _) = alpha_and_beta_on_origin();
@@ -17,11 +27,7 @@ async fn app_sync_defers_unrelated_archives_without_scanning_them() {
   repo.create_branch_at(&archived, &tip).unwrap();
   let git = counting();
   let progress = TestReporter::new();
-  let (deferred, pending) = oneshot::channel();
-  let options = SyncOptions {
-    deferred_archives: Some(deferred),
-    ..SyncOptions::default()
-  };
+  let (options, pending) = deferring();
 
   let report = sync_branches(&git, repo.path_str(), "test", progress.clone(), options).await.unwrap();
   assert_eq!(report.branches.len(), 2);
@@ -48,11 +54,7 @@ async fn app_sync_checks_required_archives_before_deferring_the_rest() {
   repo.create_branch_at(&unrelated, &repo.head()).unwrap();
   need_core(repo.git_executor(), repo.path_str(), "alpha", &["required"], &RewriteOptions::default()).unwrap();
   let progress = TestReporter::new();
-  let (deferred, pending) = oneshot::channel();
-  let options = SyncOptions {
-    deferred_archives: Some(deferred),
-    ..SyncOptions::default()
-  };
+  let (options, pending) = deferring();
 
   sync_branches(repo.git_executor(), repo.path_str(), "test", progress.clone(), options).await.unwrap();
   let names = |events: Vec<SyncEvent>| {

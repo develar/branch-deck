@@ -85,10 +85,8 @@ pub struct SyncOptions {
   pub detection_strategy: DetectionStrategy,
   /// Archive cleanup retention in days (older fully integrated archived branches are deleted)
   pub archive_retention_days: u64,
-  /// Check every archive. False limits detection to archives named by stack, parked, or landing metadata.
-  pub check_all_archives: bool,
-  /// Hand unrelated archive checks to the caller. The sync still checks archives required by its metadata.
-  pub deferred_archives: Option<oneshot::Sender<DeferredArchiveDetection>>,
+  /// Which archived branches the sync checks
+  pub archive_checks: ArchiveChecks,
   /// Check every mapping note against the tree of its virtual commit, not only by the source it records (`bd --no-cache`)
   pub verify_mapping_notes: bool,
   /// The object cache of the repository, shared by the app and `bd`: the sync reads and writes the conflict views
@@ -127,8 +125,7 @@ impl Default for SyncOptions {
       issue_config: IssueConfigSource::Load,
       detection_strategy: branch_integration::strategy::get_detection_strategy(),
       archive_retention_days: ARCHIVE_RETENTION_DAYS,
-      check_all_archives: true,
-      deferred_archives: None,
+      archive_checks: ArchiveChecks::All,
       verify_mapping_notes: false,
       object_cache: ObjectCache::disabled(),
       config: None,
@@ -139,6 +136,18 @@ impl Default for SyncOptions {
       merged_pull_requests: None,
     }
   }
+}
+
+/// Which archived branches a sync checks; the archives that a stack parent, a parked branch or a need names, whose
+/// results change what the sync drops, always
+pub enum ArchiveChecks {
+  /// Every archive: `brd sync`
+  All,
+  /// Only the archives the metadata names: the sync before a command of `brd`, which an archive no check reached yet
+  /// would hold for its first check
+  Needed,
+  /// The archives the metadata names, the others handed to the caller to check after the sync: the app's session
+  Deferred(oneshot::Sender<DeferredArchiveDetection>),
 }
 
 /// Archive checks that the caller can run after the foreground sync ends.
@@ -1166,8 +1175,7 @@ pub async fn sync_branches<P: ProgressReporter + Clone + 'static>(
     issue_config,
     detection_strategy,
     archive_retention_days,
-    check_all_archives,
-    deferred_archives,
+    archive_checks,
     verify_mapping_notes,
     object_cache,
     config,
@@ -1276,19 +1284,22 @@ pub async fn sync_branches<P: ProgressReporter + Clone + 'static>(
   let config = report.config.clone();
   let detection = task.spawn(move |git_executor, repository_path, branch_prefix, progress| {
     let mut archived = archived?;
-    if !check_all_archives || deferred_archives.is_some() {
-      let required = |full_name: &str| may_archive_any(full_name, idle_stack_parents.iter().chain(&idle_parked).chain(&idle_needs), branch_prefix);
-      if let Some(deferred) = deferred_archives {
+    // only the archives the metadata names change what the sync drops below
+    let needed = |full_name: &str| may_archive_any(full_name, idle_stack_parents.iter().chain(&idle_parked).chain(&idle_needs), branch_prefix);
+    match archive_checks {
+      ArchiveChecks::All => {}
+      ArchiveChecks::Needed => archived.retain(needed),
+      ArchiveChecks::Deferred(deferred) => {
         let mut remaining = archived.clone();
-        remaining.retain(|name| !required(name));
+        remaining.retain(|name| !needed(name));
         let _ = deferred.send(DeferredArchiveDetection {
           archived: remaining,
           baseline: baseline_commit.clone(),
           strategy: detection_strategy,
           retention_days: archive_retention_days,
         });
+        archived.retain(needed);
       }
-      archived.retain(required);
     }
     let reported = detect_archived_branches(
       git_executor,

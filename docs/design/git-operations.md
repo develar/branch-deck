@@ -4398,18 +4398,20 @@ Code: `crates/git-ops/src/copy_commit.rs`, `crates/sync-core/src/branch_processo
 `crates/git-ops/src/reword_commits.rs`, `crates/history-rewrite/src/reword.rs`.
 
 The sync that `brd push`, `brd safe-push`, `brd land`, `brd request-review`, `brd pick`, `brd shown` and a rewrite run
-first (`bd_core::sync_command::sync`) sets `SyncOptions::check_all_archives` false: it checks only the archives that an
+first (`bd_core::sync_command::sync`) sets `SyncOptions::archive_checks` to `ArchiveChecks::Needed`: it checks only the archives that an
 idle stack parent, parked branch or need names, with any suffix `-N` (`history_rewrite::stack_parents::may_archive_any`),
 whose results `integrated_children` reads. An archive no check reached yet would hold the command for its first check.
 The archive listing keeps the subjects of the unapplied tips; the cleanup of old archives and companion needs keep their
-checks. Explicit `brd sync` (`sync_in_full`) checks every archive.
-App sessions set `SyncOptions::deferred_archives`. The foreground checks only the archives its metadata requires.
-It hands the remaining checks to `GitSessionHost` as `DeferredArchiveDetection`, with the same baseline commit.
-The host runs them after Sync finishes. Pending archive rows keep their loading state and receive later patches.
-The actor accepts results only from the current run. A new run or a closed session cancels the previous reporter.
-Late results cannot restore a deleted archive.
-Detection workers send completed checks to one collector through a bounded channel.
-The collector saves available batches before publishing results and drains completed work when the reporter stops.
+checks. Explicit `brd sync` (`sync_in_full`, `ArchiveChecks::All`) checks every archive.
+The app's session sets `ArchiveChecks::Deferred`: its sync checks the same archives as the sync before a command and
+hands the others to `GitSessionHost` as `DeferredArchiveDetection`, with the baseline commit it read. The host checks
+them after the sync, only when there are any; their rows stay loading and later patches fill them. The actor accepts
+results only from the current run: a new run or a closed session cancels the reporter, and a late result cannot restore
+a deleted archive.
+Detection workers send completed checks to one collector through a bounded channel. The collector reports each at once
+and writes the notes every `CHECKPOINT_SIZE` (16) results and at the end, so a short scan writes once (three processes)
+and a scan the end of the process stops keeps all but its last results. When the reporter fails, the workers finish the
+jobs they hold and the collector writes every completed check before it returns the error.
 
 #### Patch equivalents
 
