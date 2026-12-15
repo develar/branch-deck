@@ -668,7 +668,7 @@ switch MUST be on, disabled, and say why.
 
 ### Requirement: Every platform: The switcher of the views follows the repository
 
-After the repository the row MUST hold the switcher of the views, Branches · Reviews · Landing · Overview
+After the repository the row MUST hold the switcher of the views, Branches · Reviews · Landing
 ([Main Views](../main-views/spec.md)): where the user is, as the left side of the row says; its names MUST give way to
 the icons on a narrow window.
 

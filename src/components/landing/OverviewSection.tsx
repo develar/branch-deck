@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react"
-import type { ReactNode, RefObject } from "react"
+import { useState } from "react"
+import type { ReactNode } from "react"
 import { cn } from "cn"
 import { ShieldCheckIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -47,31 +47,16 @@ function renderPullRequest(branchName: string): ReactNode {
 }
 
 /**
- * The Overview view of the main window, which the header button shows (openspec/specs/repository/landing-overview/spec.md):
+ * The Now section of Landing, opened by the header button (openspec/specs/repository/landing-overview/spec.md):
  * the user's moves with the next step of each (the same as the slot of its row), the robots that land as a queue, what
  * waits for others, what is in master until the update; a stack is one row, its next step that of the whole stack. Only
  * the present: the robots of the last day are one line, their history is Activity. Below them, the update state of the
  * baseline and when the pull requests and Patronus were checked. A step and a click on a name show the row in the
- * branches, where the step runs. The view stays mounted while hidden, its card only while it shows: the card tells the
- * present, so the hidden view keeps no rows of it, and each show orders the robots again.
+ * branches, where the step runs. The section stays mounted while hidden, its card only while it shows: the card tells the
+ * present, so the hidden section keeps no rows of it, and each show orders the robots again.
  */
-export function OverviewView({ visible, headingRef }: { visible: boolean; headingRef: RefObject<HTMLHeadingElement | null> }) {
-  // the first show loads this chunk after the switch: the focus the hidden branches dropped comes to the heading here
-  useEffect(() => {
-    if (document.activeElement === null || document.activeElement === document.body) {
-      headingRef.current?.focus({ preventScroll: true })
-    }
-  }, [headingRef])
-  return (
-    <div className="flex flex-col gap-(--bd-card-gap)" data-testid="overview-view">
-      <div className="ide-bar flex min-h-(--bd-view-head-h) items-center gap-3 px-(--bd-view-head-x) py-(--bd-view-head-y)">
-        <h1 ref={headingRef} tabIndex={-1} className="text-sm font-semibold text-foreground outline-none">
-          Overview
-        </h1>
-      </div>
-      {visible && <OverviewCard />}
-    </div>
-  )
+export function OverviewSection({ visible }: { visible: boolean }) {
+  return visible ? <OverviewCard /> : null
 }
 
 /** The work on its way into master, in its sections, and the state of the baseline and of the checks below them */

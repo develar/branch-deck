@@ -140,11 +140,15 @@ test.describe("Landing plan", () => {
     await expect(edgeChip(page, "lane-run", "stills-codec")).not.toHaveAttribute("data-shown")
   })
 
-  test("should switch between Plan and Statistics, and keep the section while another view shows", async ({ page, setupRepo, syncAndWaitForBranches }) => {
+  test("should show Now first, switch between Plan and Statistics, and keep the section while another view shows", async ({ page, setupRepo, syncAndWaitForBranches }) => {
     await setupRepo("landing_needs", { patronus: availableRobots(STILLS) })
     await syncAndWaitForBranches()
     await page.getByTestId("main-view-landing").click()
-    // the plan first
+    // Now first; the user chooses the plan
+    await expect(page.getByTestId("landing-view")).toHaveAttribute("data-section", "now")
+    await expect(page.getByTestId("landing-overview")).toBeVisible()
+    await expect(plan(page)).toHaveCount(0)
+    await page.getByTestId("landing-section-plan").click()
     await expect(plan(page)).toBeVisible()
     await page.getByTestId("landing-section-statistics").click()
     await expect(page.getByTestId("landing-view")).toHaveAttribute("data-section", "statistics")
@@ -152,9 +156,9 @@ test.describe("Landing plan", () => {
     await page.getByTestId("landing-section-plan").click()
     await expect(plan(page)).toBeVisible()
 
-    // the Overview of the landing indicator is a view of its own: Landing keeps its section
+    // Landing keeps Statistics while another view shows
     await page.getByTestId("landing-section-statistics").click()
-    await openLandingOverview(page)
+    await page.getByTestId("main-view-branches").click()
     await expect(page.getByTestId("landing-view")).toBeHidden()
     await page.getByTestId("main-view-landing").click()
     await expect(page.getByTestId("landing-view")).toHaveAttribute("data-section", "statistics")
@@ -168,6 +172,7 @@ test.describe("Landing plan", () => {
     await setupRepo("landing_needs_fork", { patronus: availableRobots() })
     await syncAndWaitForBranches()
     await page.getByTestId("main-view-landing").click()
+    await page.getByTestId("landing-section-plan").click()
     const proposal = plan(page).locator('[data-testid="plan-proposal"][data-from="lane-run"]')
     await expect(proposal).toHaveAttribute("data-onto", "stills-codec")
     await expect(proposal.getByTestId("plan-price")).toContainText("1 robot instead of 2, the whole stack")

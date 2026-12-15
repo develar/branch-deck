@@ -84,11 +84,11 @@ async function statisticsLists(repo: TestRepositoryBuilder): Promise<Record<stri
   return (await repo.getPatronusLog()).requests.listQueries.filter(query => "end" in query)
 }
 
-/** Landing shows, at its plan, the first section of every start: no statistics are read until they show */
+/** Landing shows at Now by default: no statistics are read until their section shows */
 async function expectLandingShown(page: Page): Promise<void> {
   await expect(landingView(page)).toBeVisible()
   await expect(page.getByTestId("main-view-landing")).toHaveAttribute("aria-pressed", "true")
-  await expect(landingView(page)).toHaveAttribute("data-section", "plan")
+  await expect(landingView(page)).toHaveAttribute("data-section", "now")
 }
 
 async function expectStatisticsShown(page: Page): Promise<void> {
@@ -181,7 +181,7 @@ test.describe("Landing view", () => {
     await expect(row).toBeFocused()
     const expanded = await row.getAttribute("data-state")
 
-    // ⌘2 of the native menu: the focus was in the branches, it moves to the heading of the view
+    // ⌘3 of the native menu: the focus was in the branches, it moves to the heading of the view
     await waitForTauriListener(page, "show_landing")
     await emitTauriEvent(page, "show_landing")
     await expectLandingShown(page)
@@ -194,16 +194,23 @@ test.describe("Landing view", () => {
     await expect(row).toHaveAttribute("data-state", expanded ?? "")
     await expect(page.getByTestId("main-view-branches")).toHaveAttribute("aria-pressed", "true")
 
-    // the landing indicator shows the Overview view, as ⌘4 of the native menu does
+    // the landing indicator switches from Plan to Now
+    await emitTauriEvent(page, "show_landing")
+    await expectLandingShown(page)
+    await page.getByTestId("landing-section-plan").click()
+    await expect(landingView(page)).toHaveAttribute("data-section", "plan")
+    await emitTauriEvent(page, "show_branches")
+
     await openLandingOverview(page)
-    await expect(page.getByTestId("main-view-overview")).toHaveAttribute("aria-pressed", "true")
+    await expectLandingShown(page)
     await expect(row).toBeHidden()
+
+    // ⌘3 of the native View menu opens the same section
     await emitTauriEvent(page, "show_branches")
     await expect(row).toBeVisible()
-    await waitForTauriListener(page, "show_overview")
-    await emitTauriEvent(page, "show_overview")
-    await expect(page.getByTestId("overview-view")).toBeVisible()
-    await expect(page.getByTestId("main-view-overview")).toHaveAttribute("aria-pressed", "true")
+    await waitForTauriListener(page, "show_landing")
+    await emitTauriEvent(page, "show_landing")
+    await expectLandingShown(page)
 
     // the Statistics of Landing
     await showLandingView(page)
@@ -338,11 +345,11 @@ test.describe("Landing view", () => {
     const repo = await setupHistory(page, setupRepo, syncAndWaitForBranches)
     // the branches show: a focus of the window reads no statistics (the same focus reads them below, once they show)
     await emitTauriEvent(page, "tauri://focus")
-    // the plan of Landing shows first: no statistics are read until they show
+    // Now of Landing shows first: no statistics are read until Statistics shows
     await page.getByTestId("main-view-landing").click()
     await expectLandingShown(page)
     await emitTauriEvent(page, "tauri://focus")
-    await expect(landingView(page).getByTestId("landing-plan")).toBeVisible()
+    await expect(landingView(page).getByTestId("landing-overview")).toBeVisible()
     expect(await statisticsLists(repo)).toHaveLength(0)
     await showStatistics(page)
     await expectStatisticsShown(page)

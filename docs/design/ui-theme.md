@@ -136,8 +136,8 @@ the theme's: a look is the density and the surfaces only.
   segmented, the toolbar dividers and the hairline under the title bar only in the IDE look, What Landed as an island
   above the branches (classic) or a group at the top of the branch card (IDE), Your Turn and Waiting for You as the
   other islands (classic) or in the warning tone (IDE) (`useShownLook` where the swap is a prop).
-- **Default** is the classic look in the app: the window of 1.46, with the functions both looks share since (the
-  Overview view, the toast panel, Expand all and Collapse all, Review Changes in a row, the count of the commits beside
+- **Default** is the classic look in the app: the window of 1.46, with the functions both looks share since (Landing's
+  Now section, the toast panel, Expand all and Collapse all, Review Changes in a row, the count of the commits beside
   the name and of the branches in the view switcher, the review title bar that drops its labels when narrow); a view of
   the IDE shows the IDE look, the layout of 1.47.
 

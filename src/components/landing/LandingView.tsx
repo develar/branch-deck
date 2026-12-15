@@ -13,6 +13,7 @@ import { Sparkline } from "@/components/landing/charts/Sparkline"
 import { TimeChart } from "@/components/landing/charts/TimeChart"
 import { WeekChart } from "@/components/landing/charts/WeekChart"
 import { LandingPlanSection } from "@/components/landing/LandingPlan"
+import { OverviewSection } from "@/components/landing/OverviewSection"
 import { Callout } from "@/components/shared/Callout"
 import { ItemSelect } from "@/components/shared/ItemSelect"
 import { LoadingLine } from "@/components/shared/LoadingLine"
@@ -33,13 +34,14 @@ import type { RobotStatsProgress } from "@/stores/robot-stats"
 
 /**
  * The Landing view of the main window (`openspec/specs/repository/main-views/spec.md`): where work goes into master, its
- * plan ahead (Plan, the first section: `LandingPlanSection`) and its statistics back (Statistics: how the Safe Pushes of
- * the repository went in the chosen period, from `get_robot_stats`). The statistics are read only while their section
+ * current work (Now), its plan ahead (Plan: `LandingPlanSection`) and its statistics back (Statistics: how the Safe Pushes
+ * of the repository went in the chosen period, from `get_robot_stats`). The statistics are read only while their section
  * shows; a new answer replaces the numbers whole, nothing moves while it loads (the numbers of another period stay dimmed
  * until those of the chosen one come), and a read nobody asked for fails as a state of the view, not a toast.
  */
 export function LandingView({ visible, headingRef }: { visible: boolean; headingRef: RefObject<HTMLHeadingElement | null> }) {
   const section = useLandingSection()
+  const now = section === "now"
   const statistics = section === "statistics"
   const { result, partial, progress, loading, error, period, setPeriod, refresh } = useRobotStats(visible && statistics)
   // the first show loads this chunk after the switch: the focus the hidden branches dropped comes to the heading here
@@ -79,7 +81,9 @@ export function LandingView({ visible, headingRef }: { visible: boolean; heading
           </div>
         )}
       </div>
-      {statistics ? (
+      {now ? (
+        <OverviewSection visible={visible} />
+      ) : statistics ? (
         <StatisticsSection stats={stats} result={result} loading={loading} error={error} period={period} current={current} dimmed={dimmed} partial={partial} />
       ) : (
         <LandingPlanSection />
@@ -88,7 +92,7 @@ export function LandingView({ visible, headingRef }: { visible: boolean; heading
   )
 }
 
-/** Plan · Statistics: the section of Landing, one option set as the switcher of the views */
+/** Now · Plan · Statistics: the sections of Landing */
 function SectionSwitch({ section }: { section: LandingSection }) {
   return (
     <ToggleGroup
@@ -106,6 +110,9 @@ function SectionSwitch({ section }: { section: LandingSection }) {
       className="shrink-0"
       data-testid="landing-section"
     >
+      <ToggleGroupItem value="now" data-testid="landing-section-now">
+        Now
+      </ToggleGroupItem>
       <ToggleGroupItem value="plan" data-testid="landing-section-plan">
         Plan
       </ToggleGroupItem>

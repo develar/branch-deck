@@ -3,8 +3,8 @@ import { createStore } from "zustand/vanilla"
 import { mainViewStore, showMainViewNow } from "@/stores/main-view"
 import { onRowsForgotten } from "@/stores/view-rows"
 
-/** The sections of the Landing view: the plan of what goes into master next, and how the Safe Pushes went */
-export type LandingSection = "plan" | "statistics"
+/** The sections of Landing: what is on its way into master now, the plan ahead, and how the Safe Pushes went */
+export type LandingSection = "now" | "plan" | "statistics"
 
 /** The edge of the plan a surface shows (the Status cell of "Lands after codec"): of the start of `branch`, to `needed` */
 export interface ShownEdge {
@@ -22,9 +22,9 @@ interface LandingSectionState {
 
 /**
  * The section of the Landing view and the edge its plan highlights (openspec/specs/repository/main-views/spec.md). A state of
- * the window's session, never persisted: every start shows the plan first. Only an action of the user changes it
+ * the window's session, never persisted: every start shows Now first. Only an action of the user changes it
  */
-const landingSectionStore = createStore<LandingSectionState>(() => ({ section: "plan", edge: null, shows: 0 }))
+const landingSectionStore = createStore<LandingSectionState>(() => ({ section: "now", edge: null, shows: 0 }))
 
 // the rows are of another session of the repository: the edge of its branches goes
 onRowsForgotten(() => landingSectionStore.setState({ edge: null }))
@@ -51,6 +51,12 @@ export function setLandingSection(section: LandingSection): void {
   if (landingSectionStore.getState().section !== section) {
     landingSectionStore.setState({ section })
   }
+}
+
+/** Shows `section` of Landing in the main window */
+export function showLandingSection(section: LandingSection): void {
+  setLandingSection(section)
+  showMainViewNow("landing")
 }
 
 /** Shows the plan of the Landing view with `edge` highlighted (the Status cell of a start that lands after another) */

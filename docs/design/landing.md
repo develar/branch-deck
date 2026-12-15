@@ -168,9 +168,9 @@ The contract is [Landing Routes](../../openspec/specs/branch/landing-routes/spec
   header count the rows of the stack by their nodes alike ("· 1 to fix", "4 landing", "2 waiting").
 - **The header.** One button says where the work is on its way into master: the node of the most urgent move, the
   number of the user's moves, a bar of the way ([Landing Overview](../../openspec/specs/repository/landing-overview/spec.md)). A
-  stack is one move, as it lands in one robot; a click shows its overview, the Overview view of the main window with
-  the room of the window: it runs the next step of a move at its row, lists the robots that land, what waits, what is
-  in master until the update. It replaced the count of the commits to push and the
+  stack is one move, as it lands in one robot; a click opens the Now section of Landing in the room of the window: it
+  runs the next step of a move at its row, lists the robots that land, what waits, what is in master until the update.
+  It replaced the count of the commits to push and the
   robots indicator: a push is a step of a move, never a move of its own.
 - **Next step.** A stacked branch has no row of its own in the [Next Step](../../openspec/specs/branch/next-step/spec.md) table
   (row 4, "Safe Push ‹root›…", is removed). It takes the rows of its own pull request into master: its approvals, its

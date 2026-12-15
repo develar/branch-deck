@@ -25,7 +25,7 @@ targets:
   - src/components/branch/BranchRow.tsx
   - src/components/branch/BranchPreviewDialog.tsx
   - src/components/repository/LandingIndicator.tsx
-  - src/components/landing/OverviewView.tsx
+  - src/components/landing/OverviewSection.tsx
   - src/components/repository/PullRequestStatusLine.tsx
   - src/components/repository/ReviewStatusLine.tsx
   - src/hooks/useBranchContextActions.ts

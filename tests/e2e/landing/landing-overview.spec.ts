@@ -44,9 +44,9 @@ test.describe("Landing overview", () => {
     await expect(indicator).toHaveAttribute("data-urgent", "needsFix")
     await expect(indicator.getByTestId("robot-ring")).toBeVisible()
 
-    // a click shows the Overview view, a tab of the switcher
+    // a click opens the Now section of Landing
     const overview = await openLandingOverview(page)
-    await expect(page.getByTestId("main-view-overview")).toHaveAttribute("aria-pressed", "true")
+    await expect(page.getByTestId("main-view-landing")).toHaveAttribute("aria-pressed", "true")
     await expect(overview.getByRole("heading", { level: 2 })).toHaveText("On the way to master: 5 moves are yours · 1 landing · 1 in master")
     // the most urgent first: the failed robot with its actions
     const moves = overview.getByTestId("landing-your-move")

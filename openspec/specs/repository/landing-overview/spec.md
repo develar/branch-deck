@@ -1,10 +1,10 @@
 ---
 name: Landing Overview
-description: Requirements for the header button of the work on its way into master and its overview: the units of the table (a lone branch, a stack) by their landing nodes, the moves that are the user's (their count, the node of the most urgent one, a bar of the way), the next step of each run from the overview at its row, the robots that land as a queue with their time and actions, what waits for others, what is in master until the update, the robots of the last day in one line that opens Activity, and the footer of the update state, the pull requests and Patronus; it shows as the Overview view of the main window.
+description: Requirements for the header button of the work on its way into master and its overview: the units of the table (a lone branch, a stack) by their landing nodes, the moves that are the user's (their count, the node of the most urgent one, a bar of the way), the next step of each run from the overview at its row, the robots that land as a queue with their time and actions, what waits for others, what is in master until the update, the robots of the last day in one line that opens Activity, and the footer of the update state, the pull requests and Patronus; it shows in Landing's Now section.
 style: plain-1
 targets:
   - src/components/repository/LandingIndicator.tsx
-  - src/components/landing/OverviewView.tsx
+  - src/components/landing/OverviewSection.tsx
   - src/components/repository/RobotRows.tsx
   - src/components/repository/ConfigurationHeader.tsx
   - src/lib/activity-window.ts
@@ -37,8 +37,8 @@ Date: 2026-10-18
 The work of the branch is done when it is in master ([Landing](../../../../docs/design/landing.md)). The header says where
 it is on that way, in the words of the node of each row ([Branch Row](../../branch/branch-row/spec.md#tree)): the node of
 the most urgent move that is the user's, how many there are, a bar of the work from landing to waiting to the user's
-moves. A click on it shows the overview, the Overview view of the main window ([Main Views](../main-views/spec.md)): a
-tab with the room of the window, beside Landing with its plan and statistics. The overview tells only the present: the user's moves with the next step of each, the
+moves. A click on it shows the overview card in Landing's Now section ([Main Views](../main-views/spec.md)), with the
+room of the main window. The overview tells only the present: the user's moves with the next step of each, the
 robots that land as a queue (the nearest to finishing first), what waits for others, what is in master until the
 update; the robots of the last day are one line, their history is [Activity](../activity/spec.md). As IntelliJ's
 background tasks show only what runs, and Chrome's downloads the latest with the rest on a page, the overview stays
@@ -341,15 +341,15 @@ it lands in one robot. A branch of it that needs a fix counts on its own." (`for
 - **THEN** the line under the title says "A stack counts as one move: it lands in one robot. A branch of it that needs a fix counts on its own."
   [@test] src/lib/landing-overview.test.ts (`counts the user's moves by unit, a ready stack of 22 branches one move, the most urgent first`)
 
-### Requirement: Overview: A click opens the overview as a tab
+### Requirement: Overview: A click opens the overview in Landing
 
-A click on the button MUST show the Overview view, a tab with the room of the window, not a popup; a hover SHALL show
-the counts of the button in words as its tooltip. The overview MUST stay while the work it shows changes, and
-SHALL show the new counts.
+A click on the button MUST show the overview card in the Now section of Landing, in the room of the view, not a popup;
+a hover SHALL show the counts of the button in words as its tooltip. The overview MUST stay while the work it shows
+changes, and SHALL show the new counts.
 
 #### Scenario: A click on the button
 - **WHEN** the user clicks the button
-- **THEN** the Overview view shows, Overview pressed in the switcher of the views
+- **THEN** Landing shows in its Now section, with the overview card visible
   [@test] tests/e2e/landing/landing-overview.spec.ts (`should count the user's moves, put the most urgent node in the header and group the work by where it is`)
 
 #### Scenario: The pointer rests on the button
@@ -357,7 +357,7 @@ SHALL show the new counts.
 - **THEN** its tooltip says its counts in words: "On the way to master: 5 moves are yours · 1 landing · 1 in master"
 
 #### Scenario: The work changes while the overview shows
-- **GIVEN** the overview shows
+- **GIVEN** the Now section shows
 - **WHEN** a robot fails, so the count and the bar of the button change
 - **THEN** the overview stays, with the new counts as its title
   [@test] tests/e2e/landing/landing-overview.spec.ts (`should keep the overview while the work it shows changes, and say the new counts`)
@@ -798,10 +798,10 @@ toast MUST name the pull requests it marked ("Safe Push When Approved of 2 pull 
 
 - The button is `ghost` `sm`, the number in tabular figures, the bar `w-16 h-1.5` of `rounded-sm` segments 2px apart;
   the node is the `LaneNodeDot` of the table, the ring the `RobotRing` of a running robot.
-- The overview is the Overview view of the main window, a flat card under the bar of the view (its heading, Overview):
-  the title, the sections, the line of the last day and the footer, one below the other, each at most `max-w-4xl` wide
-  so a step stays near its name; the view scrolls, as the branches do. The hidden view keeps no rows: each show builds
-  the card again from the present.
+- The overview is the Now section of Landing: a flat card under the heading and section switcher, with the title, the
+  sections, the line of the last day and the footer, one below the other, each at most `max-w-4xl` wide so a step stays
+  near its name; the view scrolls, as the branches do. The hidden section keeps no rows: each show builds the card again
+  from the present.
   [@test] tests/e2e/landing/landing-overview.spec.ts (`should count the user's moves, put the most urgent node in the header and group the work by where it is`)
 - Its sections are titled in muted `text-xs`. A row is two lines: the name (`text-sm`, underlined on hover, "Show
   auth" as its tooltip) and its size, below them the reason in muted `text-xs`; the step is the ghost `xs` button of
@@ -818,7 +818,7 @@ toast MUST name the pull requests it marked ("Safe Push When Approved of 2 pull 
   (`landing_node_test.rs`, `next_step_test.rs`, `derive_test.rs`).
 - `pnpm e2e`: `tests/e2e/landing/landing-overview.spec.ts`; the footer in `tests/e2e/update-project`,
   `tests/e2e/github-sign-in` and `tests/e2e/pull-requests`. Test ids: `landing-indicator` (`data-urgent`),
-  `landing-moves`, `landing-bar`, the view `overview-view`, its card `landing-overview` with its title `landing-overview-title` and its footer
+  `landing-moves`, `landing-bar`, the view `landing-view` (`data-section="now"`), its card `landing-overview` with its title `landing-overview-title` and its footer
   `landing-overview-footer`, `landing-sections`, the sections
   `landing-your-move`, `landing-running`, `landing-waiting`, `landing-in-master`, the line of the last day
   `landing-finished`, the rows `landing-row` (`data-branch-name`, `data-kind`) with `landing-row-reason`, the robot
@@ -829,7 +829,7 @@ toast MUST name the pull requests it marked ("Safe Push When Approved of 2 pull 
 
 - A unit's node is as fresh as the readiness of its branch: a branch no surface showed yet waits for its first answer
   until the overview opens.
-- The overview of a big repository can be long: a stack is one row, but every lone branch is one; the Overview view
+- The overview of a big repository can be long: a stack is one row, but every lone branch is one; the Now section
   scrolls, the moves first.
 - The line of the last day counts the robots of Patronus; Activity has those the app told about, so a robot that merged
   while the app was closed is in the line, not in Activity.

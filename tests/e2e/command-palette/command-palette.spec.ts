@@ -95,7 +95,6 @@ testWithIssueLinks.describe("Command palette", () => {
       "Branches",
       "Reviews",
       "Landing",
-      "Overview",
       "Activity Panel",
       "Activity Window",
       "Add Pull Request by Link…",
@@ -113,7 +112,7 @@ testWithIssueLinks.describe("Command palette", () => {
       .getByRole("group")
       .filter({ hasText: /^Commands/ })
       .getByRole("option")
-    await expect(commands).toHaveText(shown.slice(6).map(label => new RegExp(`^${label}`)))
+    await expect(commands).toHaveText(shown.slice(5).map(label => new RegExp(`^${label}`)))
     for (const label of shown) {
       await expect(
         palette(page)

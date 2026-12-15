@@ -7,14 +7,14 @@ import { useLandingOverview } from "@/hooks/useLandingOverview"
 import type { LandingOverview } from "@/lib/landing-overview"
 import { formatLandingTitle, getLandingBarSegments, isLandingOverviewEmpty, landingBarFill } from "@/lib/landing-overview"
 import { useBranchSync, useStaleNeeds } from "@/stores/branch-sync"
-import { showMainView } from "@/stores/main-view"
+import { showLandingSection } from "@/stores/landing-section"
 import { useSelectedProjectPath, useSelectedRepositoryState } from "@/stores/repository"
 
 /**
  * The header button of the work on its way into master ([Landing Overview](../../../openspec/specs/repository/landing-overview/spec.md)):
  * the node of the most urgent move (in the ring of a running Safe Push), the moves that are the user's, a bar of the
- * work by where it is on its way. Its tooltip says the counts in words; a click shows the Overview view, which has the
- * room of the window. Empty and disabled while nothing is on the way and nothing ran in the
+ * work by where it is on its way. Its tooltip says the counts in words; a click shows the Now section of Landing.
+ * Empty and disabled while nothing is on the way and nothing ran in the
  * last day. As wide whatever the answers say: the place of the count stays at 0 and the bar shows one kind too, so an
  * answer of Patronus or GitHub moves no control of the header. It keeps its place while it has nothing to open: the
  * header stands at its end, so the first item that came (a robot or a pull request from another window or from brd)
@@ -43,7 +43,7 @@ export function LandingIndicator() {
             data-testid="landing-indicator"
             data-landing-needs={staleNeeds ? "stale" : undefined}
             data-urgent={overview.urgent ?? undefined}
-            onClick={() => showMainView("overview")}
+            onClick={() => showLandingSection("now")}
           />
         }
       >
