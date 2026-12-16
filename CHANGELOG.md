@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.49.0](https://github.com/develar/branch-deck/compare/v1.48.1...v1.49.0) (2026-12-16)
+
+
+### Features
+
+* **bd:** surface retry details and prompts ([fe68123](https://github.com/develar/branch-deck/commit/fe681239a9ae8fa9a254e3919ba5d76c8d6af4dd))
+* **bd:** the commit row says when the content of a commit changed ([b58237a](https://github.com/develar/branch-deck/commit/b58237a3ee4f5ff90bf1f984a06ab024d2a81b23))
+* **ui:** make overview a Landing section ([4e6a787](https://github.com/develar/branch-deck/commit/4e6a787d54cf6d7b13e167daa6136115ba5598ad))
+
+
+### Bug Fixes
+
+* **trial-check:** a Rust crate without a manifest is the directory above its src ([f6c803b](https://github.com/develar/branch-deck/commit/f6c803b88880627384d239b8f7588b178b97d786))
+
 ## [1.48.1](https://github.com/develar/branch-deck/compare/v1.48.0...v1.48.1) (2026-12-15)
 
 
