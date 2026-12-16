@@ -543,7 +543,8 @@ flowchart TD
     never an item (`..` is a range), a rule of the lines that holds with the symbols off. With `branchdeck.symbols on`
     the module roots know the crate of each path of the commits (`ModuleRoots::read_crate_of`, the nearest
     `Cargo.toml`; a module a commit deletes, which HEAD lacks, is in the crate of its nearest directory HEAD has) and
-    `SymbolInput::crates` its name: a `pub(crate)`, `pub(super)` or `pub(in …)` item is searched in
+    `SymbolInput::crates` its name; a path of no known `Cargo.toml` is in the crate of the directory above its `src`,
+    named by that directory (`rust_crate_of`): a `pub(crate)`, `pub(super)` or `pub(in …)` item is searched in
     its own crate only, `pub(self)` as a private one, and a file of another crate uses a `pub` item only through its
     crate (`Reached`): a path that starts with the crate's name or with a name a `use` of the crate binds, or a bare
     name where such a `use` names the item or a glob. A Kotlin top-level function that is no extension (no receiver
@@ -556,9 +557,14 @@ flowchart TD
     read already, so the rule costs no process. The dot rule is Rust's only: `com.x.f()` in the JVM languages and
     `pkg.f()` in Go are calls of `f`, and Kotlin's receiver is told by the tree, where an expression has an empty
     qualifier, not by the text. A Rust qualifier in the summary doesn't tell `self.collect()` from `module::collect`
-    (both have segments), so the dot rule is of the text. Limits: a crate renamed in `Cargo.toml` (`package = …`) and
-    `extern crate … as …` are not followed; without the symbols, or for a path of no known crate (Bazel without a
-    `Cargo.toml`, the baseline after the base), every file of the language is searched, the dot rule kept.
+    (both have segments), so the dot rule is of the text. A crate Bazel builds without a `Cargo.toml` has the layout of
+    Cargo's, its target named as its directory: #346 was a `pub(crate) fn check` that a branch deleted from such a crate
+    (`community/tools/code-gates`), searched in every Rust file, so the calls of another crate's `check`, in files a
+    branch outside moved away from HEAD, were taken for its uses and that branch for their fix, a build edge between
+    branches that share no symbol; the directory above `src` costs no read. Limits: a crate renamed in `Cargo.toml`
+    (`package = …`), a Bazel `crate_name` other than its directory and `extern crate … as …` are not followed; without
+    the symbols, or for a path of no known crate (outside a `src`, of no `Cargo.toml`), every file of the language is
+    searched, the dot rule kept.
 
 17. **Decision**: the body of a Rust macro in item position (in a file, a module or an impl, never in a function)
     declares the `pub` items at its top level by their tokens: `pub`, its `(…)`, the modifiers and the keyword

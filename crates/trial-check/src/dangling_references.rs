@@ -392,17 +392,17 @@ struct Search<'a> {
   moved: Option<Moved>,
   /// A Kotlin top-level function that is no extension: by the syntax trees, a call on an expression is none
   receiverless: bool,
-  /// A Rust item of a known crate (`branchdeck.symbols on`): which files of other crates reach it
+  /// A Rust item of a known crate (`branchdeck.symbols on`, `rust_crate_of`): which files of other crates reach it
   rust: Option<RustScope<'a>>,
 }
 
 /// The crate of a removed Rust item, which a file of another crate must name to use it
 struct RustScope<'a> {
   symbols: &'a SymbolInput,
-  /// The directory of its crate
-  home: &'a str,
+  /// The directory of its crate (`rust_crate_of`)
+  home: String,
   /// The name of its crate, as Rust code names it
-  crate_name: &'a str,
+  crate_name: String,
   /// `pub(crate)`, `pub(super)`, `pub(in …)`: no file of another crate uses it
   crate_only: bool,
   /// A `use` of the crate, its tree in `tree`
@@ -471,10 +471,10 @@ impl Search<'_> {
   }
 
   /// How the file `path` of `text` reaches the removed item: of another crate only for a Rust item of a known crate,
-  /// and a file whose crate is known
+  /// and a file whose crate is known (`rust_crate_of`)
   fn reached(&self, path: &str, text: &str) -> Reached {
     let Some(rust) = &self.rust else { return Reached::Anywhere };
-    match rust.symbols.roots.read_crate_of(path) {
+    match rust_crate_of(rust.symbols, path) {
       Some(home) if home != rust.home => {}
       _ => return Reached::Anywhere,
     }
@@ -997,20 +997,37 @@ pub fn find_dangling_references(
   Ok(result)
 }
 
-/// The crate of the Rust item a commit removed from `file`, when `symbols` knows it: the crate of a path of a commit is
-/// read (`ModuleRoots::read`)
+/// The crate of the Rust item a commit removed from `file` (`rust_crate_of`), named by its manifest, else by its
+/// directory, as Bazel names a crate by its target
 fn rust_scope<'a>(symbols: &'a SymbolInput, file: &str, crate_only: bool) -> Option<RustScope<'a>> {
-  let (home, crate_name) = symbols.crates.get_key_value(symbols.roots.read_crate_of(file)?)?;
+  let home = rust_crate_of(symbols, file)?;
+  let crate_name = match symbols.crates.get(home) {
+    Some(name) => name.clone(),
+    None => home.rsplit('/').next().unwrap_or(home).replace('-', "_"),
+  };
   // a virtual manifest of the workspace root names no crate
   if crate_name.is_empty() {
     return None;
   }
   Some(RustScope {
     symbols,
-    home,
+    use_of_crate: Regex::new(&format!(r"\buse\s+(?:::\s*)?{}\s*::(?P<tree>[^;]*);", regex::escape(&crate_name))).expect("an escaped name is a valid regex"),
+    home: home.to_string(),
     crate_name,
     crate_only,
-    use_of_crate: Regex::new(&format!(r"\buse\s+(?:::\s*)?{}\s*::(?P<tree>[^;]*);", regex::escape(crate_name))).expect("an escaped name is a valid regex"),
+  })
+}
+
+/// The crate directory of the Rust file `path`: of its manifest, when the commits read the directories above it
+/// (`ModuleRoots::read`), else the directory above its `src`, the layout of a crate Bazel builds without a manifest;
+/// `None` for a file outside a `src` of no known crate
+fn rust_crate_of<'a>(symbols: &'a SymbolInput, path: &'a str) -> Option<&'a str> {
+  symbols.roots.read_crate_of(path).or_else(|| {
+    if path.starts_with("src/") {
+      Some("")
+    } else {
+      path.rfind("/src/").map(|end| &path[..end])
+    }
   })
 }
 
