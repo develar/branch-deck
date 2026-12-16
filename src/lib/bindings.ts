@@ -1787,6 +1787,13 @@ export type Commit = {
 	 *  it; the commit list writes it with `subject`
 	 */
 	subjectParts: SubjectParts,
+	/**
+	 *  When the content or the message of the commit last changed as a sync saw it: the committer time of the version
+	 *  that changed it, or of a later one (`sync_core::commit_changes`; openspec/specs/commit/commit-row/spec.md); `None`
+	 *  for a commit no sync saw change, which a rebase does not. Optional in TypeScript, so code that builds a `Commit`
+	 *  needn't know about it
+	 */
+	changedTime?: number | null,
 };
 
 /**  The body of a commit message, the lines after its subject line */

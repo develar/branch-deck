@@ -2102,6 +2102,7 @@ fn listed_commit(id: &str, subject: &str) -> Commit {
     mapped_source: None,
     mapped_resolution: None,
     mapped_signed: false,
+    changed_time: None,
     subject_parts: domain_types::commit::SubjectParts::default(),
   }
 }

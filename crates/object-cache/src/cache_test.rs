@@ -1,4 +1,5 @@
 use crate::cache::{CacheConfig, Environment, ObjectCache, STORES, Store};
+use crate::commit_changes::CommitChangeRecord;
 use crate::commit_diff::{FileChange, Hunk};
 use crate::commit_files::{CommitFile, FileStatus};
 use crate::conflict_info::{ConflictKey, MAX_CONFLICT_INFO_BYTES};
@@ -676,6 +677,37 @@ fn session_frames_are_read_by_their_schema_and_replaced_by_the_next_save() {
   cache.put_session_frame(2, &[2; 32], "{\"seq\":4}");
   assert_eq!(cache.get_session_frame(1, &[2; 32]), None);
   assert_eq!(cache.get_session_frame(2, &[2; 32]).as_deref(), Some("{\"seq\":4}"));
+}
+
+/// The records of a worktree and its branch are read by the version that saved them, one value per key: the next save
+/// replaces it whole, and the first save of another version clears the records of the old one
+#[test_log::test]
+fn commit_changes_are_replaced_by_the_next_save_of_their_key() {
+  let dir = tempfile::tempdir().unwrap();
+  let cache = open(dir.path());
+  let record = |hash: &str, changed_at: Option<u32>| CommitChangeRecord {
+    hash: hash.to_string(),
+    email: "a@example.com".to_string(),
+    author_time: 100,
+    subject: "Fix".to_string(),
+    change_id: None,
+    message_hash: [7; 32],
+    changed_at,
+  };
+  cache.put_commit_changes(1, &[1; 32], &[record("c1", None), record("c2", None)]);
+  cache.put_commit_changes(1, &[1; 32], &[record("c3", Some(200))]);
+  cache.put_commit_changes(1, &[2; 32], &[record("c4", None)]);
+  assert_eq!(
+    cache.get_commit_changes(1, &[1; 32]),
+    Some(vec![record("c3", Some(200))]),
+    "the last save of the key, whole"
+  );
+  assert_eq!(cache.get_commit_changes(1, &[2; 32]), Some(vec![record("c4", None)]));
+  assert_eq!(cache.get_commit_changes(2, &[1; 32]), None, "records of another version are never read");
+
+  cache.put_commit_changes(2, &[2; 32], &[record("c5", None)]);
+  assert_eq!(cache.get_commit_changes(1, &[1; 32]), None);
+  assert_eq!(cache.get_commit_changes(2, &[2; 32]), Some(vec![record("c5", None)]));
 }
 
 /// A reading of a range is read by its version and its whitespace policy, in the order asked; the first write of another

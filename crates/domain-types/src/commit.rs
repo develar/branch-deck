@@ -61,6 +61,13 @@ pub struct Commit {
   /// `subject` as the grouping reads it (`sync_utils::commit_subject::subject_parts`), for the page that shows and words
   /// it; the commit list writes it with `subject`
   pub subject_parts: SubjectParts,
+  /// When the content or the message of the commit last changed as a sync saw it: the committer time of the version
+  /// that changed it, or of a later one (`sync_core::commit_changes`; openspec/specs/commit/commit-row/spec.md); `None`
+  /// for a commit no sync saw change, which a rebase does not. Optional in TypeScript, so code that builds a `Commit`
+  /// needn't know about it
+  #[serde(default)]
+  #[cfg_attr(feature = "specta", specta(optional))]
+  pub changed_time: Option<u32>,
 }
 
 /// A commit subject split by the grammar of the grouping (`sync_utils::commit_subject`), so the page shows its parts
@@ -158,6 +165,7 @@ impl Commit {
       && self.author_name == other.author_name
       && self.author_timestamp == other.author_timestamp
       && self.committer_timestamp == other.committer_timestamp
+      && self.changed_time == other.changed_time
   }
 }
 

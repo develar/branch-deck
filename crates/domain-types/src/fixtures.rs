@@ -465,6 +465,7 @@ pub fn commit(id: &str) -> crate::commit::Commit {
     mapped_source: None,
     mapped_resolution: None,
     mapped_signed: false,
+    changed_time: None,
     subject_parts: crate::commit::SubjectParts::default(),
   }
 }

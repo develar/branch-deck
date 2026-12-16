@@ -17,7 +17,7 @@ import { KeyHint, PreviewDialogBody, PreviewDialogFooter, PreviewDialogFrame, Pr
 import { useCommitFileStats } from "@/hooks/useCommitFiles"
 import { REWORD_SURFACE } from "@/hooks/useRewordCommit"
 import type { CommitUnion } from "@/lib/commit"
-import { getCommitFileCount, getCommitHash, getCommitSubject } from "@/lib/commit"
+import { getCommitTimes, getCommitFileCount, getCommitHash, getCommitSubject } from "@/lib/commit"
 import { formatShortHash } from "@/lib/hash"
 import type { MenuItemGroups } from "@/lib/menu"
 import { formatKbds, toPreviewMenu } from "@/lib/menu"
@@ -216,8 +216,7 @@ export function CommitPreviewDialog({
               hash={hash}
               newHash={showNewHash && "hash" in commit ? commit.hash : undefined}
               author={showAuthor ? commit.author : undefined}
-              authorTime={commit.authorTime}
-              committerTime={commit.committerTime}
+              {...getCommitTimes(commit)}
               fileCount={showFileCount ? getCommitFileCount(commit) : undefined}
               fileStats={fileStats}
               // the menu of the row at the end of the meta line, as every header of a commit has it; the footer keeps the keyed actions

@@ -15,6 +15,15 @@ export function getCommitHash(commit: CommitUnion): string {
   return ""
 }
 
+/**
+ * The times of a commit its meta line shows: authored, committed, and when a sync saw its content change
+ * (`Commit.changedTime`; none for a `MissingCommit`)
+ */
+export function getCommitTimes(commit: CommitUnion): { authorTime: number; committerTime: number; changedTime?: number } {
+  const changedTime = "changedTime" in commit ? (commit.changedTime ?? undefined) : undefined
+  return { authorTime: commit.authorTime, committerTime: commit.committerTime, changedTime }
+}
+
 /** Subject line to display: stripped subject (without the grouping prefix), else the subject, else the whole message. */
 export function getCommitSubject(commit: CommitUnion): string {
   if ("strippedSubject" in commit && commit.strippedSubject) {

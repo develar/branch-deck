@@ -3958,6 +3958,25 @@ a focus without a fetch reads the inputs only. No limit on the count of commits 
 HEAD (an upstream of a release branch for work on master) is a choice of the user, not a history that breaks the
 model. A fetch of the baseline that takes a forced update logs it (`the baseline was force-pushed`).
 
+**When the content of a commit changed** (`crates/sync-core/src/commit_changes.rs`, `Commit.changed_time`,
+[Commit Row](../../openspec/specs/commit/commit-row/spec.md)): after the walk, before the grouping, the sync compares the
+commits ahead with the records the last sync of the same worktree and branch saved (`commit_changes` of the object
+cache, keyed by a hash of the worktree's own git directory and the branch: a lease starts with the commits of the main
+checkout in other versions, and a slot leased again under a new branch starts clean). Never with the virtual copies,
+whose diffs change with a resolve by words or another base. A commit whose id the records hold keeps its record; a new
+one is the new version of the record of the same author email, author time and subject without the `(prefix)`, else
+(a reword) of the same email and time, each only when one commit and one record on each side have that key: agents
+make several commits in one second. A new message is a change; the same one compares the changed lines of both
+versions (`landed_pairing::change_ids`: `patch-id --verbatim` of the diff without context), so a rebase keeps the time
+and an amend, a fold or a squash takes the committer time of the new version. The committer date alone cannot tell it:
+the replay of Update Project writes it into every commit. Processes: none when no commit has a new version with the
+same message (the first sync, new commits, a reword), else one `diff-tree --stdin -p -U0` and one `patch-id` for those
+pairs, the changed lines of a record read once and kept in it (`process_budget_test.rs`:
+`a_sync_after_a_fold_reads_the_changed_lines_of_the_new_versions_once`). A disabled cache (`brd --no-cache`, the E2E
+server) knows no previous version and marks nothing; a failure of git keeps the times of the previous versions. Each
+sync replaces the value of its key whole, so it holds only the commits ahead and needs no clean rule; a write lost to a
+race of the app and `brd` is computed again by the next sync from the same records.
+
 **The unapplied branches** (`{prefix}/unapplied/<name>`, "Drop and unapply") are in the same listing. A sync never
 writes them; after the stack branches it sends them once, also an empty list, in `UnappliedBranchesFound`: the name,
 the tip, its subject (from the archive step, which read it with the notes), the worktree that has it, and the remote

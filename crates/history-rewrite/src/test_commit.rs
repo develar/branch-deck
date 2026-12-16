@@ -31,6 +31,7 @@ pub fn commit(id: &str, message: &str) -> Commit {
     mapped_source: None,
     mapped_resolution: None,
     mapped_signed: false,
+    changed_time: None,
   }
 }
 

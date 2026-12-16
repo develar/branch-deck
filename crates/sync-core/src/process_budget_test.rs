@@ -313,6 +313,38 @@ async fn a_sync_after_a_fold_below_a_branch_writes_only_the_folded_branch() {
   );
 }
 
+/// The commits a fold rewrote are new versions of those the last sync saw (`commit_changes`): their changed lines and
+/// those of their previous versions are one `diff-tree --stdin` and one `patch-id` for the sync, beside what the same
+/// sync costs when the cache knows no previous version. A sync that sees no new version runs none
+#[tokio::test]
+async fn a_sync_after_a_fold_reads_the_changed_lines_of_the_new_versions_once() {
+  let fold_and_count = |forget: bool| async move {
+    let (repo, _) = alpha_and_beta_on_origin();
+    repo.create_commit("fixup! (alpha) Alpha 1", "alpha-1.txt", "alpha fixed\n");
+    let (_dir, cache) = empty_cache();
+    sync_with_cache(&GitCommandExecutor::new(), &repo, &cache).await;
+    fold_fixups(&GitCommandExecutor::new(), &path(&repo));
+    if forget {
+      let git = git_ops::revs::with_dirs_of(repo.git_executor(), &path(&repo)).unwrap();
+      let branch = repo.git(&["symbolic-ref", "--short", "HEAD"]).trim().to_string();
+      let key = crate::commit_changes::records_key(&git, &path(&repo), &branch);
+      cache.put_commit_changes(crate::commit_changes::RECORDS_VERSION, &key, &[]);
+    }
+    let git = counting();
+    sync_with_cache(&git, &repo, &cache).await;
+    let counted = processes(&git);
+    let git = counting();
+    sync_with_cache(&git, &repo, &cache).await;
+    assert_processes(&git, &UNCHANGED_SYNC);
+    counted
+  };
+  let mut expected: BTreeMap<String, u32> = fold_and_count(true).await.into_iter().collect();
+  for command in ["diff-tree", "patch-id"] {
+    *expected.entry(command.to_string()).or_default() += 1;
+  }
+  assert_eq!(fold_and_count(false).await.into_iter().collect::<BTreeMap<_, _>>(), expected);
+}
+
 /// A copy that an older resolve by words wrote is checked once by its tree: its merge (the chain's `merge-tree` and the
 /// merge with the messages of its conflict), the resolve (`check-attr`, `cat-file`) and its note, which takes this
 /// resolve (`show-ref`, `var`, `fast-import`, `notes`), as a commit that conflicts and resolves costs. Once its note

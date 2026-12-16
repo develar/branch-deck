@@ -6,6 +6,7 @@
 use crate::baseline::{BaselineCheck, BaselineUpstream, CheckInputs, KnownBaseline, check_known_baseline_update};
 use crate::branch_processor::{BranchJob, BranchNotes, BranchSyncContext, BuildOutcome, BuiltBranch, ExistingCommits, build_branch, finish_branch};
 use crate::cache_memo::ConflictMemo;
+use crate::commit_changes::record_commit_changes;
 use crate::commit_owners::CommitOwners;
 use crate::companions::{CompanionNeed, read_companion_needs};
 use crate::config_snapshot::ConfigSnapshot;
@@ -581,16 +582,12 @@ fn prepare_sync<P: ProgressReporter + Clone + 'static>(
   };
   // Use streaming commit processing, and the order of the history, for the stack branches
   let mut grouper = CommitGrouper::new_with(&grouping);
-  let mut commit_ids = Vec::new();
-  // a fixup among them: only then is the plan of the fixups computed, of what the walk read
-  let mut has_fixups = false;
+  let mut ahead: Vec<Commit> = Vec::new();
   // the ids the facts froze, not the names: a fetch or a commit meanwhile changes nothing of what this sync groups
   let on_local_baseline = facts.is_on_local_baseline();
   // a root ahead of the baseline refuses the walk at once: the range would be the whole history of HEAD
   get_frozen_commit_list_with_handler(git_executor, repository_path, &facts.baseline_commit, &facts.head, on_local_baseline, |commit| {
-    commit_ids.push(commit.id.clone());
-    has_fixups |= first_marker(&commit.subject).is_some();
-    grouper.add_commit(commit);
+    ahead.push(commit);
     Ok(())
   })
   .map_err(|error| match error.downcast::<UnrelatedHistory>() {
@@ -603,6 +600,14 @@ fn prepare_sync<P: ProgressReporter + Clone + 'static>(
     .into(),
     Err(error) => error,
   })?;
+  // when the content of each commit last changed, from the versions the last sync of this worktree saw
+  record_commit_changes(git_executor, repository_path, object_cache, &current_branch, &mut ahead);
+  let commit_ids: Vec<String> = ahead.iter().map(|commit| commit.id.clone()).collect();
+  // a fixup among them: only then is the plan of the fixups computed, of what the walk read
+  let has_fixups = ahead.iter().any(|commit| first_marker(&commit.subject).is_some());
+  for commit in ahead {
+    grouper.add_commit(commit);
+  }
 
   progress.send(SyncEvent::IssueNavigationConfig { config: issue_config })?;
   // the temporary refs of a process killed in a write (and the shared ref of Branch Deck 0.21 and earlier) keep their

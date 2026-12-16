@@ -36,6 +36,12 @@ export function formatTimestamp(unixSeconds: number): string {
   }
 }
 
+/** "today 2:32 PM", "yesterday 9:10 AM", "Oct 3, 2026, 2:32 PM": `formatTimestamp` after a word, "changed today 2:32 PM" */
+export function formatInlineTimestamp(unixSeconds: number): string {
+  const text = formatTimestamp(unixSeconds)
+  return text.startsWith("Today ") || text.startsWith("Yesterday ") ? text.charAt(0).toLowerCase() + text.slice(1) : text
+}
+
 /**
  * "Today 2:32 PM", "Yesterday", "Oct 3", "Oct 3, 2025": the time of a commit in a one-line list (the commits of a pull
  * request, the stack island), as short as its day allows; the meta line and its popover say it whole (`formatTimestamp`)

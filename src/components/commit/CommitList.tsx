@@ -22,7 +22,7 @@ import { useRowCardHover } from "@/hooks/useRowCardHover"
 import type { RowSelection } from "@/hooks/useRowSelection"
 import { describeFixupTarget, getFixupTarget } from "@/lib/autosquash"
 import type { CommitUnion } from "@/lib/commit"
-import { getCommitFileCount, getCommitHash, getShownSubject, toCardCommit, toReviewCommit } from "@/lib/commit"
+import { getCommitTimes, getCommitFileCount, getCommitHash, getShownSubject, toCardCommit, toReviewCommit } from "@/lib/commit"
 import { formatShortHash } from "@/lib/hash"
 import type { MenuItemGroups } from "@/lib/menu"
 import { KEY_OWNERS } from "@/lib/preview-keys"
@@ -580,8 +580,7 @@ function CommitCellContent({
         hash={hash}
         newHash={statusHash}
         author={showAuthor ? commit.author : undefined}
-        authorTime={commit.authorTime}
-        committerTime={commit.committerTime}
+        {...getCommitTimes(commit)}
         fileCount={showFileCount ? getCommitFileCount(commit) : undefined}
         fileStats={fileStats}
         subjectPrefix={autosquash !== "" && <FixupMarker marker={autosquash.trim()} commitId={hash} />}

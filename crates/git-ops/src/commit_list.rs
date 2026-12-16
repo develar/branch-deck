@@ -324,6 +324,8 @@ pub fn parse_single_commit(record: &str) -> Result<Commit> {
     mapped_resolution,
     mapped_signed,
     subject_parts: subject_parts(&subject),
+    // the sync sets it (`sync_core::commit_changes`)
+    changed_time: None,
   })
 }
 

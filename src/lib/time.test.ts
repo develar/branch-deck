@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test"
-import { formatCompactTimestamp, formatRelativeTime, readsLater } from "@/lib/time"
+import { formatCompactTimestamp, formatInlineTimestamp, formatRelativeTime, readsLater } from "@/lib/time"
 
 /** Unix seconds of a local date and time */
 function at(year: number, month: number, day: number, hours = 12): number {
@@ -17,6 +17,16 @@ describe("formatCompactTimestamp", () => {
   it("leaves the year out within the year of now", () => {
     expect(formatCompactTimestamp(at(2026, 10, 3), now)).not.toContain("2026")
     expect(formatCompactTimestamp(at(2025, 10, 3), now)).toContain("2025")
+  })
+})
+
+describe("formatInlineTimestamp", () => {
+  it('lowercases today and yesterday after a word, "changed today 9:20 AM", and keeps a date as it is', () => {
+    const today = new Date()
+    const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1, 12)
+    expect(formatInlineTimestamp(today.getTime() / 1000)).toMatch(/^today \d/)
+    expect(formatInlineTimestamp(yesterday.getTime() / 1000)).toMatch(/^yesterday \d/)
+    expect(formatInlineTimestamp(at(2025, 10, 3))).toContain("2025")
   })
 })
 

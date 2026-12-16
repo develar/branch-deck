@@ -15,6 +15,8 @@ export interface CommitMetadataProps {
   author?: string
   authorTime?: number
   committerTime?: number
+  /** When a sync saw the content of the commit change (`Commit.changedTime`); "changed <time>" after the time */
+  changedTime?: number | null
   fileCount?: number
   /** The changed files with their line counts, "3 files · +42 −7"; shown instead of `fileCount` */
   fileStats?: CommitFileStats
@@ -36,6 +38,7 @@ export function CommitMetadata({
   author,
   authorTime,
   committerTime,
+  changedTime,
   fileCount,
   fileStats,
   coloredLineCounts = false,
@@ -47,7 +50,13 @@ export function CommitMetadata({
     items.push(<span>{author}</span>)
   }
   if (authorTime) {
-    items.push(committerTime ? <TimeWithPopover authorTime={authorTime} committerTime={committerTime} /> : <span>{formatTimestamp(authorTime)}</span>)
+    items.push(
+      committerTime || changedTime ? (
+        <TimeWithPopover authorTime={authorTime} committerTime={committerTime} changedTime={changedTime} />
+      ) : (
+        <span>{formatTimestamp(authorTime)}</span>
+      ),
+    )
   }
   const count = fileStats?.count ?? fileCount
   if (count) {

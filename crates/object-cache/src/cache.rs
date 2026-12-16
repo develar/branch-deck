@@ -24,7 +24,9 @@
 //!   `robot_list`, `remote_facts::robot_stats`). A passed build of `brd check --build` (the command, the branch, the ids of what it
 //!   extracts), which what the build reads outside the tree (a JDK, a toolchain) can outdate: `--rebuild` runs it
 //!   anyway. `session_frame` is keyed by a hash of a worktree: its value is the last frame of the worktree's session,
-//!   which the next save replaces and whose reader checks its key. `remote_status` is keyed by a hash too, of commit ids and the user's email: its value is what walks
+//!   which the next save replaces and whose reader checks its key. `commit_changes` is keyed by a hash of a worktree and
+//!   its branch: its value is the records of the commits ahead the last sync saw, which the next sync replaces whole
+//!   (`sync_core::commit_changes`). `remote_status` is keyed by a hash too, of commit ids and the user's email: its value is what walks
 //!   between those commits find, so it holds as long as the commit graph does (a `git replace` of a commit in that
 //!   range would outdate it). `stack_branch` is keyed by a hash of the base and the original commits of a stack
 //!   branch: its value is what their build gave (the tip, or the conflict), a function of those commits.
@@ -123,10 +125,11 @@ pub(crate) enum Store {
   FileLeftovers,
   RangeReading,
   RobotHistory,
+  CommitChanges,
 }
 
 /// How many stores there are
-const STORE_COUNT: usize = 21;
+const STORE_COUNT: usize = 22;
 
 /// The stores that no binary writes any more: `commit_patch`, the patches of the old diff views (now `file_diff`)
 const RETIRED_STORES: [&str; 1] = ["commit_patch"];
@@ -156,6 +159,7 @@ pub(crate) const STORES: [Store; STORE_COUNT] = [
   Store::FileLeftovers,
   Store::RangeReading,
   Store::RobotHistory,
+  Store::CommitChanges,
 ];
 
 impl Store {
@@ -177,7 +181,7 @@ impl Store {
       Self::CommitDiff => 7,
       // a new extractor needs no bump: its version is part of each key (`blob_summary`, `conflict_info`,
       // `remote_status`, `build_result`, `conflict_chain`, `stack_branch`, `word_resolution`, the schema of
-      // `session_frame`, the version of the readings of `range_reading`)
+      // `session_frame`, the version of the readings of `range_reading`, of the records of `commit_changes`)
       Self::CommitTree
       | Self::MergeResult
       | Self::BlobSummary
@@ -195,7 +199,8 @@ impl Store {
       | Self::SessionFrame
       | Self::FileLeftovers
       | Self::RangeReading
-      | Self::RobotHistory => 1,
+      | Self::RobotHistory
+      | Self::CommitChanges => 1,
     }
   }
 
@@ -216,7 +221,8 @@ impl Store {
       | Self::PatronusHistory
       | Self::SessionFrame
       | Self::RangeReading
-      | Self::RobotHistory => Environment::Main,
+      | Self::RobotHistory
+      | Self::CommitChanges => Environment::Main,
     }
   }
 
@@ -248,6 +254,7 @@ impl Store {
       Self::FileLeftovers => "file_leftovers",
       Self::RangeReading => "range_reading",
       Self::RobotHistory => "robot_history",
+      Self::CommitChanges => "commit_changes",
     }
   }
 }
