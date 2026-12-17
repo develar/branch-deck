@@ -102,6 +102,19 @@ pub struct WorktreeMove {
   pub branch: Option<String>,
 }
 
+impl WorktreeMove {
+  /// Builds the move when `files_change` is true; `None` when the index and working tree stay as they are
+  #[must_use]
+  pub fn if_changed(files_change: bool, worktree: &str, from: &str, to: &str, branch: Option<&str>) -> Option<Self> {
+    files_change.then(|| Self {
+      worktree: worktree.to_string(),
+      from: from.to_string(),
+      to: to.to_string(),
+      branch: branch.map(str::to_string),
+    })
+  }
+}
+
 /// Fetch, before the repository lock, the objects of Git LFS that `moves` need and the store lacks, so the smudge
 /// filter of their moves under the lock reads the store only. Nothing without `$GIT_COMMON_DIR/lfs/objects` (or the
 /// `objects` of `LfsStorage`, a fact of the executor), no process then; else one `diff-tree` of each move, one `check-attr` of its changed paths at `to` and one `cat-file` of the

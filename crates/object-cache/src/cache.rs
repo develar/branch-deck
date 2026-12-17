@@ -46,6 +46,7 @@
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -388,6 +389,22 @@ impl ObjectCache {
     };
     let keys: Vec<&[u8]> = keys.iter().map(Vec::as_slice).collect();
     env.contains_all(table, &keys)
+  }
+
+  /// The cached values of string `ids` in `store`, by id; missing ids are absent
+  pub(crate) fn get_by_ids<V: DeserializeOwned>(&self, store: Store, ids: &[String]) -> HashMap<String, V> {
+    let keys: Vec<Vec<u8>> = ids.iter().map(|id| id.as_bytes().to_vec()).collect();
+    ids
+      .iter()
+      .zip(self.get_many::<V>(store, &keys))
+      .filter_map(|(id, value)| value.map(|value| (id.clone(), value)))
+      .collect()
+  }
+
+  /// Write `(id, value)` entries into `store` in one transaction
+  pub(crate) fn put_by_ids<'a, V: Serialize + 'a>(&self, store: Store, entries: impl IntoIterator<Item = (&'a str, &'a V)>) {
+    let entries: Vec<(Vec<u8>, &V)> = entries.into_iter().map(|(id, value)| (id.as_bytes().to_vec(), value)).collect();
+    self.put_many(store, &entries);
   }
 
   /// The value of `hash` in a store keyed by a hash the caller makes (`hashed_key`), written by `version`

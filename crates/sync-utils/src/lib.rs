@@ -26,6 +26,7 @@ pub mod fs_retry;
 pub mod git_bool;
 pub mod host_cpu;
 pub mod host_ref_name;
+pub mod http_error;
 pub mod issue_pattern;
 pub mod known_tools;
 pub mod list_cut;

@@ -349,6 +349,7 @@ pub struct UsagesOutput {
   pub unbroken: bool,
 }
 
+// accio:duplicates-off CLI JSON output uses snake_case + JsonSchema while review_plan::files::FileFacts uses camelCase + specta
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct FileFactsOutput {
   pub path: String,
@@ -382,6 +383,7 @@ pub struct FileFactsOutput {
   /// `src/ui/embeds/View.kt` and of `testSrc/ui/embeds/ViewTest.kt`; "" when that is its own directory
   pub folder: String,
 }
+// accio:duplicates-on
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct FileLinkOutput {

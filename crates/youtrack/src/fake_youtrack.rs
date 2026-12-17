@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
 use sync_utils::timestamp::unix_now;
-use test_utils::fake_server::{FakeGate, route_matches};
+use test_utils::fake_server::{FakeGate, RecordedRequest, RequestLog, route_matches};
 
 /// The id of the YouTrack service in its Hub: the scope of a token
 pub const FAKE_SERVICE_ID: &str = "fake-youtrack-service";
@@ -58,6 +58,16 @@ pub struct FakeRequest {
   pub token: Option<String>,
   /// The body as text: JSON for the API, form fields for the Hub
   pub body: String,
+}
+
+impl RecordedRequest for FakeRequest {
+  fn method(&self) -> &str {
+    &self.method
+  }
+
+  fn path(&self) -> &str {
+    &self.path
+  }
 }
 
 /// A command YouTrack applied (`POST /api/commands`): its query and the keys of its issues
@@ -147,10 +157,12 @@ impl Data {
 #[derive(Default)]
 pub struct FakeYouTrack {
   data: Mutex<Data>,
-  requests: Mutex<Vec<FakeRequest>>,
+  requests: RequestLog<FakeRequest>,
   /// The routes a test holds (`method path`, a `*` segment for any one) and their gates
   holds: Mutex<Vec<(String, Arc<FakeGate>)>>,
 }
+
+test_utils::impl_request_log_methods!(FakeYouTrack, requests, FakeRequest);
 
 impl FakeYouTrack {
   /// Holds the requests to `method path` (without the query; a `*` segment matches any one) until the gate it returns
@@ -213,15 +225,6 @@ impl FakeYouTrack {
     self.data.lock().unwrap().commands.clone()
   }
 
-  pub fn requests(&self) -> Vec<FakeRequest> {
-    self.requests.lock().unwrap().clone()
-  }
-
-  /// The requests to `method path` (without the query), in order
-  pub fn requests_to(&self, method: &str, path: &str) -> Vec<FakeRequest> {
-    self.requests().into_iter().filter(|request| request.method == method && request.path == path).collect()
-  }
-
   fn respond(&self, method: &Method, uri: &Uri, headers: &HeaderMap, body: &Bytes) -> Response {
     let authorization = headers.get("authorization").and_then(|value| value.to_str().ok());
     let request = FakeRequest {
@@ -231,7 +234,7 @@ impl FakeYouTrack {
       token: authorization.and_then(|value| value.strip_prefix("Bearer ")).map(str::to_string),
       body: String::from_utf8_lossy(body).into_owned(),
     };
-    self.requests.lock().unwrap().push(request.clone());
+    self.requests.push(request.clone());
     let segments: Vec<&str> = request.path.trim_start_matches('/').split('/').collect();
     match (request.method.as_str(), segments.as_slice()) {
       ("GET", ["api", "config"]) => json_answer(StatusCode::OK, &json!({"ring": {"url": "/hub", "serviceId": FAKE_SERVICE_ID}})),

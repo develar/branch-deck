@@ -138,3 +138,68 @@ impl FakeGate {
     let _ = self.semaphore.acquire().await;
   }
 }
+
+/// A recorded HTTP request of a fake service (`FakeGitHub`, `FakeYouTrack`)
+pub trait RecordedRequest {
+  fn method(&self) -> &str;
+  fn path(&self) -> &str;
+}
+
+/// Thread-safe log of recorded requests for an in-process fake HTTP service
+pub struct RequestLog<T> {
+  items: std::sync::Mutex<Vec<T>>,
+}
+
+impl<T> Default for RequestLog<T> {
+  fn default() -> Self {
+    Self {
+      items: std::sync::Mutex::new(Vec::new()),
+    }
+  }
+}
+
+impl<T> RequestLog<T> {
+  pub fn push(&self, request: T) {
+    self.items.lock().unwrap().push(request);
+  }
+
+  pub fn all(&self) -> Vec<T>
+  where
+    T: Clone,
+  {
+    self.items.lock().unwrap().clone()
+  }
+
+  /// The recorded requests to `method path`, in order
+  pub fn to(&self, method: &str, path: &str) -> Vec<T>
+  where
+    T: Clone + RecordedRequest,
+  {
+    self
+      .items
+      .lock()
+      .unwrap()
+      .iter()
+      .filter(|request| request.method() == method && request.path() == path)
+      .cloned()
+      .collect()
+  }
+}
+
+/// Implements `requests(&self)` and `requests_to(&self, method, path)` on a fake HTTP service that stores a
+/// `RequestLog<$request>` in `self.$field`.
+#[macro_export]
+macro_rules! impl_request_log_methods {
+  ($ty:ty, $field:ident, $request:ty) => {
+    impl $ty {
+      pub fn requests(&self) -> Vec<$request> {
+        self.$field.all()
+      }
+
+      /// The requests to `method path` (without the query), in order
+      pub fn requests_to(&self, method: &str, path: &str) -> Vec<$request> {
+        self.$field.to(method, path)
+      }
+    }
+  };
+}

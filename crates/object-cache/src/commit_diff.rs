@@ -44,16 +44,10 @@ pub struct FileChange {
 impl ObjectCache {
   /// The cached changes of `ids`, by id; missing ids are absent
   pub fn get_commit_diffs(&self, ids: &[String]) -> HashMap<String, Vec<FileChange>> {
-    let keys: Vec<Vec<u8>> = ids.iter().map(|id| id.as_bytes().to_vec()).collect();
-    ids
-      .iter()
-      .zip(self.get_many::<Vec<FileChange>>(Store::CommitDiff, &keys))
-      .filter_map(|(id, files)| files.map(|files| (id.clone(), files)))
-      .collect()
+    self.get_by_ids(Store::CommitDiff, ids)
   }
 
   pub fn put_commit_diffs<'a>(&self, diffs: impl IntoIterator<Item = (&'a str, &'a Vec<FileChange>)>) {
-    let entries: Vec<(Vec<u8>, &Vec<FileChange>)> = diffs.into_iter().map(|(id, files)| (id.as_bytes().to_vec(), files)).collect();
-    self.put_many(Store::CommitDiff, &entries);
+    self.put_by_ids(Store::CommitDiff, diffs);
   }
 }

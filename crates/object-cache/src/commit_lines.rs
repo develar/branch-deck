@@ -16,16 +16,10 @@ pub struct FileLines {
 impl ObjectCache {
   /// The cached lines of `ids`, by id; missing ids are absent
   pub fn get_commit_lines(&self, ids: &[String]) -> HashMap<String, Vec<FileLines>> {
-    let keys: Vec<Vec<u8>> = ids.iter().map(|id| id.as_bytes().to_vec()).collect();
-    ids
-      .iter()
-      .zip(self.get_many::<Vec<FileLines>>(Store::CommitLines, &keys))
-      .filter_map(|(id, files)| files.map(|files| (id.clone(), files)))
-      .collect()
+    self.get_by_ids(Store::CommitLines, ids)
   }
 
   pub fn put_commit_lines<'a>(&self, lines: impl IntoIterator<Item = (&'a str, &'a Vec<FileLines>)>) {
-    let entries: Vec<(Vec<u8>, &Vec<FileLines>)> = lines.into_iter().map(|(id, files)| (id.as_bytes().to_vec(), files)).collect();
-    self.put_many(Store::CommitLines, &entries);
+    self.put_by_ids(Store::CommitLines, lines);
   }
 }

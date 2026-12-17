@@ -106,12 +106,7 @@ impl DropPlan {
 
   /// The move of the working tree of `worktree` that the drop applies, when its files follow
   pub fn worktree_move(&self, worktree: &str) -> Option<WorktreeMove> {
-    self.files_change.then(|| WorktreeMove {
-      worktree: worktree.to_string(),
-      from: self.head().to_string(),
-      to: self.new_head().to_string(),
-      branch: HeadRef::of(&self.branch).branch().map(str::to_string),
-    })
+    WorktreeMove::if_changed(self.files_change, worktree, self.head(), self.new_head(), HeadRef::of(&self.branch).branch())
   }
 
   /// Write the mapping notes the replayed commits keep, before the lock and the move, so a sync that the move wakes

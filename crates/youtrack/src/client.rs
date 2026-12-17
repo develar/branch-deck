@@ -7,6 +7,7 @@ use reqwest::{Method, StatusCode, Url};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use std::time::Duration;
+use sync_utils::http_error::HttpFailureKind;
 use tracing::{debug, instrument, warn};
 
 /// The connection is reused: a popover's lookup is one small request on a kept-alive TLS connection
@@ -34,15 +35,25 @@ pub enum YouTrackError {
 }
 
 impl YouTrackError {
+  const fn failure_kind(&self) -> HttpFailureKind {
+    match self {
+      Self::Http { status, .. } => HttpFailureKind::HttpStatus(*status),
+      Self::Timeout => HttpFailureKind::Timeout,
+      Self::Network(_) => HttpFailureKind::Network,
+      Self::InvalidResponse(_) => HttpFailureKind::InvalidResponse,
+      Self::Unauthorized | Self::NotFound => HttpFailureKind::Rejected,
+    }
+  }
+
   /// Worth asking again right away: the server or the network failed, not the request
   pub const fn is_transient(&self) -> bool {
-    matches!(self, Self::Timeout | Self::Network(_) | Self::Http { status: 500.., .. })
+    self.failure_kind().is_transient()
   }
 
   /// A read is asked once more after it: the server failed, or the connection did (refused, reset); never after a
   /// timeout, which already waited all the time a read has
   pub const fn is_asked_again(&self) -> bool {
-    self.is_transient() && !matches!(self, Self::Timeout)
+    self.failure_kind().is_asked_again()
   }
 
   /// For the user: YouTrack's message when it gave one, else what failed

@@ -1884,12 +1884,7 @@ impl UpdateUndo {
 
   /// The move of the working tree of `worktree` that the undo applies, when its files follow
   pub fn worktree_move(&self, worktree: &str) -> Option<WorktreeMove> {
-    self.files_change.then(|| WorktreeMove {
-      worktree: worktree.to_string(),
-      from: self.head.clone(),
-      to: self.new_head.clone(),
-      branch: self.head_ref.branch().map(str::to_string),
-    })
+    WorktreeMove::if_changed(self.files_change, worktree, &self.head, &self.new_head, self.head_ref.branch())
   }
 
   /// The local paths that stop the files from following, as `UpdateState::Blocked` lists them; empty if they can

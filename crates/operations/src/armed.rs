@@ -15,18 +15,18 @@
 //!   makes the approval old. A plan that asks the user (a robot it would cancel or start beside), waits, refuses or
 //!   would push new commits starts nothing: the row says why, the user's press starts it.
 
-use crate::engine::{Hosts, check_admitted, execute_land, outcome_of, run};
+use crate::engine::{Hosts, execute_land};
 use crate::events::{EventSink, NoEvents};
 use crate::land::prepare_planned;
 use crate::land_execute::Accepted;
-use crate::pull_request::{find, github_of, write_plan};
+use crate::pull_request::{field_write_request, find, github_of, run_single_effect, write_plan};
 use crate::registry::{Answer, OperationRequest, Registry};
 use crate::rewrite::RewriteHost;
 use crate::robot_start::github_failure;
 use domain_policy::armed::{Fire, accepted_confirmations, approval_is_new, fire_plan, last_safe_push, missing_groups, scope_holds};
 use domain_types::error::{ApiError, ErrorCode};
 use domain_types::landing::{Land, PlannedEffect, ProfileChoice, Subject};
-use domain_types::operation::{EffectRecord, EffectStatus, Intent, OperationResult, OperationStep, Plan, PullRequestField, Resource};
+use domain_types::operation::{Intent, Plan, PullRequestField};
 use domain_types::patronus::{LandingAllowances, PatronusPushMode, ReviewReadiness};
 use domain_types::pull_request::{ArmScope, PullRequest, PullRequestState, ReviewerState};
 use domain_types::session::{FactState, NewsEvent, PullRequestsView, ViewPatch};
@@ -57,15 +57,7 @@ pub async fn prepare_disarm(sessions: &Sessions, key: &SessionKey, number: u32) 
 
 /// What a cancel of the mark asks the registry for: the mark of the pull request
 pub(crate) fn disarm_request(number: u32) -> OperationRequest {
-  OperationRequest {
-    intent: Intent::DisarmPullRequest { number },
-    resources: vec![Resource::PullRequest {
-      number,
-      field: PullRequestField::Mark,
-    }],
-    step: OperationStep::Writing,
-    moves: Vec::new(),
-  }
+  field_write_request(Intent::DisarmPullRequest { number }, number, PullRequestField::Mark)
 }
 
 /// Runs Cancel Safe Push When Approved of the pull request `number` in the session of `key` on the plan its caller
@@ -77,27 +69,19 @@ pub(crate) fn disarm_request(number: u32) -> OperationRequest {
 #[instrument(skip_all, fields(number))]
 pub async fn execute_disarm(registry: &Registry, key: &SessionKey, number: u32, accepted: Accepted, services: &dyn ServiceHost, events: Arc<dyn EventSink>) -> Answer {
   let sessions = registry.sessions();
-  run(registry, key, disarm_request(number), events, async |guard| {
-    let plan = prepare_disarm(sessions, key, number)
-      .await
-      .ok_or_else(|| ApiError::new(ErrorCode::NoPullRequest, format!("Nothing was canceled: the session lists no open pull request #{number}")))?;
-    check_admitted(guard, &accepted, &plan)?;
-    // one effect at most: the mark off, none of a pull request without one
-    let Some(effect) = plan.effects.first().cloned() else {
-      return Ok(outcome_of(guard.id().clone(), Vec::new(), None, None, OperationResult::None));
-    };
-    let (status, version) = match write_mark(sessions, services, key, number, None).await {
-      Ok(version) => (EffectStatus::Done, version),
-      Err(error) => (EffectStatus::Failed { error }, None),
-    };
-    Ok(outcome_of(
-      guard.id().clone(),
-      vec![EffectRecord::new(effect, status)],
-      None,
-      version,
-      OperationResult::None,
-    ))
-  })
+  run_single_effect(
+    registry,
+    key,
+    disarm_request(number),
+    accepted,
+    events,
+    || async {
+      prepare_disarm(sessions, key, number)
+        .await
+        .ok_or_else(|| ApiError::new(ErrorCode::NoPullRequest, format!("Nothing was canceled: the session lists no open pull request #{number}")))
+    },
+    || write_mark(sessions, services, key, number, None),
+  )
   .await
 }
 

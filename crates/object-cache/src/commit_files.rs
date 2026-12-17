@@ -61,16 +61,10 @@ pub struct CommitFile {
 impl ObjectCache {
   /// The cached files of `ids`, by id; missing ids are absent
   pub fn get_commit_files(&self, ids: &[String]) -> HashMap<String, Vec<CommitFile>> {
-    let keys: Vec<Vec<u8>> = ids.iter().map(|id| id.as_bytes().to_vec()).collect();
-    ids
-      .iter()
-      .zip(self.get_many::<Vec<CommitFile>>(Store::CommitFiles, &keys))
-      .filter_map(|(id, files)| files.map(|files| (id.clone(), files)))
-      .collect()
+    self.get_by_ids(Store::CommitFiles, ids)
   }
 
   pub fn put_commit_files<'a>(&self, files: impl IntoIterator<Item = (&'a str, &'a Vec<CommitFile>)>) {
-    let entries: Vec<(Vec<u8>, &Vec<CommitFile>)> = files.into_iter().map(|(id, files)| (id.as_bytes().to_vec(), files)).collect();
-    self.put_many(Store::CommitFiles, &entries);
+    self.put_by_ids(Store::CommitFiles, files);
   }
 }

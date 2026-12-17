@@ -121,6 +121,28 @@ struct ClosedData {
   authored: Option<GhSearch>,
 }
 
+/// Runs a Reviews GraphQL query against `full_name`, retrying without team slugs when the token lacks `read:org`
+async fn ask_reviews_graphql<T: serde::de::DeserializeOwned>(
+  github: &GitHubService,
+  repository_path: &str,
+  full_name: &str,
+  variables: &serde_json::Value,
+  build_query: fn(bool) -> String,
+  has_repository: fn(&T) -> bool,
+) -> Result<T, GitHubFailure> {
+  github
+    .ask(repository_path, full_name, RequestKind::Listing, |client, token| async move {
+      let teams = !github.lacks_read_org(&token);
+      let mut response = client.graphql::<T>(&token, &build_query(teams), variables).await?;
+      if teams && response.errors.iter().any(|error| error.kind.as_deref() == Some("INSUFFICIENT_SCOPES")) {
+        github.note_lacks_read_org(&token);
+        response = client.graphql::<T>(&token, &build_query(false), variables).await?;
+      }
+      visible_data(response, full_name, has_repository)
+    })
+    .await
+}
+
 /// The closed pull requests of `repository` the user reviewed or opened whose titles have `words`, through one GraphQL
 /// request of two searches (`closed_reviews_searches`), the first 20 of each; `repository_path` is where git reads the
 /// credential config. Every failure is the availability of the answer
@@ -131,18 +153,7 @@ pub async fn search_closed_reviews(github: &GitHubService, repository_path: &str
   for (key, search) in closed_reviews_searches(repository, words) {
     variables[key] = serde_json::Value::String(search);
   }
-  let (variables, full_name_ref) = (&variables, full_name.as_str());
-  let answer = github
-    .ask(repository_path, &full_name, RequestKind::Listing, |client, token| async move {
-      let teams = !github.lacks_read_org(&token);
-      let mut response = client.graphql::<ClosedData>(&token, &closed_reviews_query(teams), variables).await?;
-      if teams && response.errors.iter().any(|error| error.kind.as_deref() == Some("INSUFFICIENT_SCOPES")) {
-        github.note_lacks_read_org(&token);
-        response = client.graphql::<ClosedData>(&token, &closed_reviews_query(false), variables).await?;
-      }
-      visible_data(response, full_name_ref, |data| data.repository.is_some())
-    })
-    .await;
+  let answer = ask_reviews_graphql::<ClosedData>(github, repository_path, &full_name, &variables, closed_reviews_query, |data| data.repository.is_some()).await;
   match answer {
     Ok(data) => ClosedReviewsResult {
       availability: PullRequestAvailability::Available {
@@ -363,18 +374,7 @@ pub async fn read_linked_pull_request(
 ) -> Result<Option<ReviewEntry>, ApiError> {
   let full_name = repository.full_name();
   let variables = serde_json::json!({"owner": repository.owner, "name": repository.name, "number": link.number});
-  let (variables, full_name_ref) = (&variables, full_name.as_str());
-  let answer = github
-    .ask(repository_path, &full_name, RequestKind::Listing, |client, token| async move {
-      let teams = !github.lacks_read_org(&token);
-      let mut response = client.graphql::<LinkedData>(&token, &linked_query(teams), variables).await?;
-      if teams && response.errors.iter().any(|error| error.kind.as_deref() == Some("INSUFFICIENT_SCOPES")) {
-        github.note_lacks_read_org(&token);
-        response = client.graphql::<LinkedData>(&token, &linked_query(false), variables).await?;
-      }
-      visible_data(response, full_name_ref, |data| data.repository.is_some())
-    })
-    .await;
+  let answer = ask_reviews_graphql::<LinkedData>(github, repository_path, &full_name, &variables, linked_query, |data| data.repository.is_some()).await;
   match answer {
     Ok(data) => Ok(linked_entry(link, data.repository.and_then(|repository| repository.pull_request))),
     Err(failure) => {

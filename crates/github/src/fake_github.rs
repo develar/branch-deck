@@ -11,7 +11,7 @@ use axum::http::{HeaderMap, Method, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
-use test_utils::fake_server::{FakeGate, route_matches};
+use test_utils::fake_server::{FakeGate, RecordedRequest, RequestLog, route_matches};
 
 /// One answer: a status, a JSON body and extra headers
 #[derive(Clone, Debug)]
@@ -61,6 +61,16 @@ impl FakeRequest {
   }
 }
 
+impl RecordedRequest for FakeRequest {
+  fn method(&self) -> &str {
+    &self.method
+  }
+
+  fn path(&self) -> &str {
+    &self.path
+  }
+}
+
 #[derive(Default)]
 pub struct FakeGitHub {
   /// By `METHOD /path`: the answers still to give; the last one is given again and again
@@ -68,7 +78,7 @@ pub struct FakeGitHub {
   /// The answers to a `METHOD /path` whose body has a text (one GraphQL query or mutation: `POST /graphql` serves them
   /// all), before those by `METHOD /path` alone
   body_answers: Mutex<Vec<(String, String, FakeAnswer)>>,
-  requests: Mutex<Vec<FakeRequest>>,
+  requests: RequestLog<FakeRequest>,
   /// Answers what no answer is scripted for
   repository: Option<Arc<FakeGitHubRepository>>,
   device_flow: Mutex<DeviceFlow>,
@@ -107,6 +117,8 @@ enum DeviceCodeState {
 pub const FAKE_USER_CODE: &str = "WDJB-MJHT";
 /// Where GitHub asks for the code
 pub const DEVICE_VERIFICATION_URI: &str = "https://github.com/login/device";
+
+test_utils::impl_request_log_methods!(FakeGitHub, requests, FakeRequest);
 
 impl FakeGitHub {
   /// A fake that answers from `repository` what no answer is scripted for
@@ -174,15 +186,6 @@ impl FakeGitHub {
       .iter()
       .find(|hold| route_matches(&hold.key, &key) && hold.body.as_ref().is_none_or(|marker| text.contains(marker.as_str())))
       .map(|hold| Arc::clone(&hold.gate))
-  }
-
-  pub fn requests(&self) -> Vec<FakeRequest> {
-    self.requests.lock().unwrap().clone()
-  }
-
-  /// The requests to `method path`, in order
-  pub fn requests_to(&self, method: &str, path: &str) -> Vec<FakeRequest> {
-    self.requests().into_iter().filter(|request| request.method == method && request.path == path).collect()
   }
 
   /// The user entered every device code issued so far on GitHub: the next poll of each gets `token`
@@ -265,7 +268,7 @@ impl FakeGitHub {
       api_version: header("x-github-api-version"),
       body: String::from_utf8_lossy(body).into_owned(),
     };
-    self.requests.lock().unwrap().push(request.clone());
+    self.requests.push(request.clone());
     let key = format!("{method} {}", uri.path());
     let by_body = self
       .body_answers

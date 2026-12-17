@@ -64,33 +64,12 @@ pub enum GitHubError {
   InvalidResponse(String),
 }
 
+sync_utils::impl_http_error_classification!(
+  GitHubError,
+  rejected: Self::Unauthorized | Self::RateLimited { .. } | Self::SsoRequired { .. } | Self::NoAccess { .. }
+);
+
 impl GitHubError {
-  /// Worth asking again right away: the server or the network failed, not the request
-  pub const fn is_transient(&self) -> bool {
-    match self {
-      Self::Http { status, .. } => *status >= 500,
-      Self::Timeout | Self::Network(_) | Self::Dropped(_) => true,
-      Self::Unauthorized | Self::RateLimited { .. } | Self::SsoRequired { .. } | Self::NoAccess { .. } | Self::InvalidResponse(_) => false,
-    }
-  }
-
-  /// A read is asked once more after it: the server failed, or the connection did (refused, reset); never after a
-  /// timeout, which already waited all the time a read has
-  pub const fn is_asked_again(&self) -> bool {
-    self.is_transient() && !matches!(self, Self::Timeout)
-  }
-
-  /// Of a write (the `/patronus` comment of a start): it went out and its answer was lost, so whether GitHub did it is
-  /// not known. A timeout after the connect, a connection that broke off, a success whose body doesn't read, the 504 of a
-  /// gateway; never a refusal of GitHub or a request that never went out
-  pub const fn answer_lost(&self) -> bool {
-    match self {
-      Self::Timeout | Self::Dropped(_) | Self::InvalidResponse(_) => true,
-      Self::Http { status, .. } => *status == 504,
-      Self::Unauthorized | Self::RateLimited { .. } | Self::SsoRequired { .. } | Self::NoAccess { .. } | Self::Network(_) => false,
-    }
-  }
-
   /// For the user: GitHub's message when it gave one, else what failed
   pub fn message(&self) -> String {
     match self {

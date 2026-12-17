@@ -41,7 +41,7 @@ use domain_types::operation::{
 use domain_types::patronus::{PatronusPushMode, PatronusRobot};
 use domain_types::pull_request::{PullRequest, PullRequestBase, PullRequestState};
 use domain_types::reason::Reason;
-use domain_types::session::PullRequestsView;
+use domain_types::session::{PullRequestsView, Version};
 use github::service::GitHubService;
 use remote_facts::patronus_command::UNKNOWN_GITHUB_REPOSITORY_MESSAGE;
 use remote_facts::pull_request_writes::retarget_pull_request;
@@ -75,6 +75,55 @@ pub(crate) fn find(pull_requests: &PullRequestsView, number: u32) -> Option<(&st
     .chain(&pull_requests.stack_pull_requests)
     .find(|(_, pull_request)| pull_request.number == number)
     .map(|(name, pull_request)| (name.as_str(), pull_request))
+}
+
+/// What a write of one field of pull request `number` asks the registry for
+pub(crate) fn field_write_request(intent: Intent, number: u32, field: PullRequestField) -> OperationRequest {
+  OperationRequest {
+    intent,
+    resources: vec![Resource::PullRequest { number, field }],
+    step: OperationStep::Writing,
+    moves: Vec::new(),
+  }
+}
+
+/// Runs a single-effect pull-request operation (`execute_disarm`, `execute_disable`): admits `request`, validates the
+/// prepared plan against `accepted`, returns an empty outcome when the plan has no effect, otherwise executes `write`
+/// and records its single effect
+pub(crate) async fn run_single_effect<P, PFut, W, WFut>(
+  registry: &Registry,
+  key: &SessionKey,
+  request: OperationRequest,
+  accepted: Accepted,
+  events: Arc<dyn EventSink>,
+  prepare: P,
+  write: W,
+) -> Answer
+where
+  P: FnOnce() -> PFut,
+  PFut: Future<Output = Result<Plan, ApiError>>,
+  W: FnOnce() -> WFut,
+  WFut: Future<Output = Result<Option<Version>, ApiError>>,
+{
+  run(registry, key, request, events, async |guard| {
+    let plan = prepare().await?;
+    check_admitted(guard, &accepted, &plan)?;
+    let Some(effect) = plan.effects.first().cloned() else {
+      return Ok(outcome_of(guard.id().clone(), Vec::new(), None, None, OperationResult::None));
+    };
+    let (status, version) = match write().await {
+      Ok(version) => (EffectStatus::Done, version),
+      Err(error) => (EffectStatus::Failed { error }, None),
+    };
+    Ok(outcome_of(
+      guard.id().clone(),
+      vec![EffectRecord::new(effect, status)],
+      None,
+      version,
+      OperationResult::None,
+    ))
+  })
+  .await
 }
 
 /// The plan of the retarget of the pull request `number` into `target` ("master") over `pull_requests`, the listing of
@@ -224,7 +273,7 @@ async fn write_retarget(services: &dyn ServiceHost, key: &SessionKey, number: u3
 }
 
 /// The outcome of a retarget: the retarget of the user's own pull request is no event of an object with a toast of its own
-fn retarget_outcome(op: OperationId, effects: Vec<EffectRecord>, version: Option<domain_types::session::Version>) -> Outcome {
+fn retarget_outcome(op: OperationId, effects: Vec<EffectRecord>, version: Option<Version>) -> Outcome {
   outcome_of(op, effects, None, version, OperationResult::None)
 }
 

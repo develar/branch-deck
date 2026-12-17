@@ -53,33 +53,9 @@ pub enum PatronusError {
   InvalidResponse(String),
 }
 
+sync_utils::impl_http_error_classification!(PatronusError, rejected: Self::Unauthorized);
+
 impl PatronusError {
-  /// Worth asking again later: the server or the network failed, not the request
-  pub const fn is_transient(&self) -> bool {
-    match self {
-      Self::Http { status, .. } => *status >= 500,
-      Self::Timeout | Self::Network(_) | Self::Dropped(_) => true,
-      Self::Unauthorized | Self::InvalidResponse(_) => false,
-    }
-  }
-
-  /// A read is asked once more after it: the server failed, or the connection did (refused, reset); never after a
-  /// timeout, which already waited all the time a read has (a timeout still backs the background requests off)
-  pub const fn is_asked_again(&self) -> bool {
-    self.is_transient() && !matches!(self, Self::Timeout)
-  }
-
-  /// Of a request that changes something (a start): it went out and its answer was lost, so whether Patronus did it is
-  /// not known. A timeout after the connect, a connection that broke off, a success whose body doesn't read, the 504 of a
-  /// gateway that gave up waiting for Patronus; never a refusal of Patronus or a request that never went out
-  pub const fn answer_lost(&self) -> bool {
-    match self {
-      Self::Timeout | Self::Dropped(_) | Self::InvalidResponse(_) => true,
-      Self::Http { status, .. } => *status == 504,
-      Self::Unauthorized | Self::Network(_) => false,
-    }
-  }
-
   /// A refusal of a start because the copy of the source branch on the side of Patronus does not have the pushed commit
   /// yet (a mirror copies the push a moment later): 400 with `rev-parse failed: <ref> is not an object`. Nothing
   /// started, so the same start may go again
@@ -670,11 +646,7 @@ impl PatronusClient {
       RobotListFilter::SourceBranch(branch) => query.push(("sourceBranch", branch)),
       RobotListFilter::Everyone => {}
     }
-    let url = reqwest::Url::parse_with_params(&format!("{}/app/rest/v1/robots", self.base_url), query).map_err(|e| PatronusError::InvalidResponse(e.to_string()))?;
-    let started = Instant::now();
-    let robots: RobotsDto = self.get_json(|| self.http.get(url.clone()).bearer_auth(token), LIST_TIMEOUT).await?;
-    info!(count = robots.robots.len(), elapsed_ms = started.elapsed().as_millis(), "listed Patronus robots");
-    Ok((robots.me, robots.robots))
+    self.fetch_robot_list(token, &query, LIST_TIMEOUT, "listed Patronus robots").await
   }
 
   /// Everyone's robots into `target` of `repository` started in `[start, end)`, and who asks: no owner filter, a window
@@ -683,10 +655,14 @@ impl PatronusClient {
   pub async fn list_target_robots(&self, token: &str, repository: &str, target: &str, start: u32, end: u32) -> Result<(Option<RobotOwnerDto>, Vec<RobotDto>), PatronusError> {
     let (start, end) = (format_utc_timestamp(start), format_utc_timestamp(end));
     let query = [("repository", repository), ("targetBranch", target), ("start", start.as_str()), ("end", end.as_str())];
+    self.fetch_robot_list(token, &query, HISTORY_LIST_TIMEOUT, "listed everyone's Patronus robots").await
+  }
+
+  async fn fetch_robot_list(&self, token: &str, query: &[(&str, &str)], timeout: Duration, log_message: &str) -> Result<(Option<RobotOwnerDto>, Vec<RobotDto>), PatronusError> {
     let url = reqwest::Url::parse_with_params(&format!("{}/app/rest/v1/robots", self.base_url), query).map_err(|e| PatronusError::InvalidResponse(e.to_string()))?;
     let started = Instant::now();
-    let robots: RobotsDto = self.get_json(|| self.http.get(url.clone()).bearer_auth(token), HISTORY_LIST_TIMEOUT).await?;
-    info!(count = robots.robots.len(), elapsed_ms = started.elapsed().as_millis(), "listed everyone's Patronus robots");
+    let robots: RobotsDto = self.get_json(|| self.http.get(url.clone()).bearer_auth(token), timeout).await?;
+    info!(count = robots.robots.len(), elapsed_ms = started.elapsed().as_millis(), "{log_message}");
     Ok((robots.me, robots.robots))
   }
 
