@@ -135,7 +135,6 @@ pub struct RobotStatsInput {
   pub weeks_missing: u32,
 }
 
-// jscpd:ignore-start: the output types, each with the same derives (serde, specta, schemars), which only a macro would share
 /// `brd robot-stats` and the Landing view
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
@@ -372,8 +371,6 @@ pub struct Coverage {
   /// The weeks Patronus did not list
   pub weeks_missing: u32,
 }
-
-// jscpd:ignore-end
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]

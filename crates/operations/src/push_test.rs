@@ -281,8 +281,6 @@ pub(crate) struct Services {
 /// Off Patronus and off GitHub
 pub(crate) const OFFLINE: Services = Services { patronus: None, github: None };
 
-// jscpd:ignore-start: the test host of the engine, as the one of `remote-facts` (`service_sources_test.rs`): a test
-// module of another crate shares no code
 impl ServiceHost for Services {
   fn git(&self) -> GitCommandExecutor {
     GitCommandExecutor::new()
@@ -321,7 +319,6 @@ impl ServiceHost for Services {
     Box::pin(async {})
   }
 }
-// jscpd:ignore-end
 
 impl Services {
   /// These services as the hosts of the engine, of its rewrites too

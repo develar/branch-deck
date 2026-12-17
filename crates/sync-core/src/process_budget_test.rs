@@ -61,10 +61,7 @@ async fn a_first_sync() {
   let (repo, _) = alpha_and_beta_on_origin();
   let git = counting();
   sync(&git, &repo).await;
-  // jscpd:ignore-start: the sync of `brd sync`, `brd push` and the Safe Push check (crates/bd-cli/src/process_budget_test.rs),
-  // so their budgets end in the same processes: a change of one count shows in both
   assert_processes(&git, FIRST_SYNC);
-  // jscpd:ignore-end
 }
 
 /// A sync whose baseline is a history unrelated to HEAD (a server served another repository) reads what the walk needs
@@ -493,8 +490,6 @@ async fn a_first_sync_of_a_forking_stack() {
   let git = counting();
   sync(&git, &repo).await;
   assert!(repo.branch_exists("test/stack/alpha"));
-  // jscpd:ignore-start: the sync of `brd sync` and the Safe Push check of a stack (crates/bd-cli/src/process_budget_test.rs),
-  // so their budgets end in the same processes: a change of one count shows in both
   assert_processes(
     &git,
     &[
@@ -515,7 +510,6 @@ async fn a_first_sync_of_a_forking_stack() {
       ("var", 1),
     ],
   );
-  // jscpd:ignore-end
 }
 
 /// An unchanged sync of a stack that forks runs no git for its stack branch: the build of the same commits is
@@ -1069,8 +1063,6 @@ fn the_app_reword() {
   };
   let result = reword_request_core(&git, &request, &RegroupOptions::default()).unwrap();
   assert!(result.undo_token.is_some());
-  // jscpd:ignore-start: the same core as `brd reword` (crates/bd-cli/src/process_budget_test.rs, `a_reword`), so the same
-  // processes: a change of one count shows in both
   assert_processes(
     &git,
     &[
@@ -1084,7 +1076,6 @@ fn the_app_reword() {
       ("update-ref", 1),
     ],
   );
-  // jscpd:ignore-end
 }
 
 /// A park of alpha and beta, then their unpark: no rewrite, one store write each, whatever the number of branches; the

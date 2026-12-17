@@ -26,8 +26,6 @@ pub(crate) struct HeldSyncHost {
 }
 
 impl SessionHost for HeldSyncHost {
-  // jscpd:ignore-start: the held-sync SessionHost delegates to its host, as the seeded-session test host of
-  // `rewrite_test.rs` does: the signatures of the trait, and a gate of its own around the run
   fn inputs(&self, key: &SessionKey) -> Option<SyncInputs> {
     self.host.inputs(key)
   }
@@ -52,7 +50,6 @@ impl SessionHost for HeldSyncHost {
   fn landing_needs(&self, key: &SessionKey, landed: &HashSet<String>) -> Result<Needs, ApiError> {
     self.host.landing_needs(key, landed)
   }
-  // jscpd:ignore-end
 }
 
 struct RunningSync {

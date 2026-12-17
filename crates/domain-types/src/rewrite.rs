@@ -706,7 +706,6 @@ pub struct SquashCommitsResult {
   pub squashed_count: u32,
 }
 
-// jscpd:ignore-start: plain data, whose derives and closing fields repeat those of the other answers
 /// A fixup without a target among the older commits of the range: it is not squashed
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
@@ -784,7 +783,6 @@ pub struct SquashedTarget {
   /// The fixups folded into it, oldest first
   pub fixups: Vec<String>,
 }
-// jscpd:ignore-end
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]

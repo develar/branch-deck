@@ -13,8 +13,6 @@ use crate::{Cli, Command};
 use bd_core::context::{RepoContext, RepoOptions, counted_git};
 use bd_core::progress::{CommandSteps, DEFAULT_LOCK_WAIT};
 use bd_core::sync_command::sync;
-use clap::Parser;
-// jscpd:ignore-start: the budgets run the commands that lib.rs dispatches, so they import the same ones
 use bd_lease::lease_command::{
   LeaseCleanArgs, LeaseContext, LeaseGetArgs, LeaseReclaimArgs, LeaseReturnArgs, lease_clean, lease_get, lease_get_reporting, lease_reclaim, lease_return,
 };
@@ -29,7 +27,6 @@ use bd_remote::safe_push_command::{SafePushArgs, safe_push};
 use bd_remote::status::{StatusArgs, status};
 use bd_rewrite::check_command::{CheckArgs, check};
 use bd_rewrite::commits::commits;
-// jscpd:ignore-end
 use bd_rewrite::fixup_command::{FixupArgs, fixup};
 use bd_rewrite::fold_command::{FoldArgs, fold};
 use bd_rewrite::mark_reviewed_command::{MarkReviewedArgs, mark_reviewed};
@@ -41,6 +38,7 @@ use bd_rewrite::rewrite::{GroupArgs, RestackArgs, RewriteArgs, StackTogetherArgs
 use bd_rewrite::squash_command::{SquashArgs, squash};
 use bd_update::drop_command::{DropArgs, drop_commits};
 use bd_update::pick_command::{PickArgs, PickOutput, pick};
+use clap::Parser;
 use domain_types::{ProgressReporter, SyncEvent};
 use git_executor::git_command_executor::GitCommandExecutor;
 use git_ops::lease_slot::STATE_DIR;
@@ -1802,7 +1800,6 @@ fn get_below_the_minimum(context: &LeaseContext, environment: &bd_core::context:
 
 /// A get of `context` against the minimum free space of 100 GiB on the volume that `space` tells
 fn get_on(context: &LeaseContext, environment: &bd_core::context::Environment, space: &lease_pool::free_space::SpaceOf<'_>) -> anyhow::Result<lease_pool::lease::LeaseGot> {
-  // jscpd:ignore-start: the parameters of a get, as the ones of `lease_test.rs` (`get_low_on`): a literal of every field
   lease_pool::lease::lease_get_core(
     &context.git,
     &lease_pool::lease::LeaseGetParams {
@@ -1823,7 +1820,6 @@ fn get_on(context: &LeaseContext, environment: &bd_core::context::Environment, s
       proof_deadline: context.proof_deadline,
     },
   )
-  // jscpd:ignore-end
 }
 
 /// A get below the minimum free space that reclaims an idle lease whose commit landed by a pick, which lifts the volume

@@ -359,8 +359,6 @@ fn bench_moves_limits(c: &mut Criterion) {
 /// move, such a chain cost seconds; it is read once for all of them (`Finder::many_moves`)
 fn bench_moves_short(c: &mut Criterion) {
   const LINES: usize = 65_000;
-  // jscpd:ignore-start: the files of `a_chain_of_many_short_moves_is_read_once_for_all_of_them` of text-diff, whose
-  // tests a benchmark of another crate cannot share
   // a list of YAML, each item of five lines, indented again by two columns a level in place of four
   let items = |step: usize| -> Vec<String> {
     (0..LINES / 5)
@@ -400,7 +398,6 @@ fn bench_moves_short(c: &mut Criterion) {
       })
       .collect()
   };
-  // jscpd:ignore-end
   let cases = [
     ("a list of YAML indented again, 13,000 items of five lines", items(4), items(2), true),
     ("every second line under another parent", alternate(""), alternate("  "), true),

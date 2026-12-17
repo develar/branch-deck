@@ -12,8 +12,6 @@
 
 use serde::{Deserialize, Serialize};
 
-// jscpd:ignore-start: the wire model describes the values of line-diff and diff-marks field by field, on purpose: the
-// bindings and the stored layout change here alone
 /// The diff of two texts
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
@@ -424,8 +422,6 @@ pub enum LineEndKind {
   /// More than one kind
   Mixed,
 }
-
-// jscpd:ignore-end
 
 impl From<line_diff::model::LineDiff> for TextDiff {
   /// The diff of the comparison alone: no scopes, no blocks of the imports alone, and of the marks only where the

@@ -22,7 +22,6 @@
     "pnpm-lock.yaml",
     "pnpm-workspace.yaml",
     ".node-version",
-    ".jscpd.json",
     ".editorconfig",
     ".gitignore",
     ".git-blame-ignore-revs",

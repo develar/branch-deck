@@ -118,8 +118,6 @@ fn named_holder(output: &Value) -> (Value, Value, Value, Value, Value) {
   )
 }
 
-// jscpd:ignore-start: the test host of the app's sessions and its window, as the ones of `operations` (`push_test.rs`,
-// `registry_watch_test.rs`): a test module of another crate shares no code
 /// The syncs of the app's session: the options of a sync of the app, under the prefix of its key
 struct AppEnvironment;
 
@@ -164,7 +162,6 @@ impl operations::rewrite::RewriteHost for Rewrites {
     ApiError::internal(format!("{error:#}")).in_undo()
   }
 }
-// jscpd:ignore-end
 
 /// The services of the app's session in the repository of `space`: its fake Patronus with the Space token of its home,
 /// no GitHub repository, the target `master`

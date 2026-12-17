@@ -24,7 +24,6 @@ use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use cli_tools::environment::ToolEnvironment;
-// jscpd:ignore-start: the implementation of `AppHost` imports the types of its signature, as `transport.rs` does
 use domain_types::branch_name_suggestion::{BranchNameSuggestionOutcome, SuggestBranchNamesParams};
 use domain_types::calendar::Calendar;
 use domain_types::cli_tools::CliTool;
@@ -35,7 +34,6 @@ use git_executor::git_command_executor::GitCommandExecutor;
 use patronus::teamcity_cli::TeamCityCli;
 use remote_facts::fact_sources::Read;
 use remote_facts::sign_in::SignIns;
-// jscpd:ignore-end
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};

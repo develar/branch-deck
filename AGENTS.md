@@ -108,7 +108,7 @@ Homebrew `cargo` before rustup in `PATH`: prefix `PATH=$HOME/.cargo/bin:$PATH`.
 | a git operation | also its test in `process_budget_test.rs`, the scan tests (`cargo nextest run -p git-executor`), a core under the repository lock its row of [Lock spans](docs/design/git-operations.md#lock-spans) and its test |
 | a command of app-api or a type it passes | `UPDATE_BINDINGS=1 cargo nextest run -p branch-deck -E 'test(/the_bindings_are_what_the_export_writes/)'` (`src/lib/bindings.ts`), `UPDATE_COMMANDS=1 cargo nextest run -p app-api -E 'test(/commands_json/)'`; a new command raises `COMMAND_COUNT` |
 | frontend | `pnpm lint:frontend`, `pnpm test:unit`, `pnpm e2e:affected` while iterating, `pnpm e2e` before landing; `pnpm e2e-up` when the HTML changes; an E2E spec or helper: also `pnpm lint:e2e-pins` |
-| code anywhere | `pnpm lint:cpd` (fix a clone; `jscpd:ignore` only with the reason) and `pnpm lint:arch` (an exception is an `ALLOWLIST` entry with its reason) |
+| code anywhere | `pnpm lint:cpd` (fix a clone; `accio:duplicates-off` with reason) and `pnpm lint:arch` (an exception is an `ALLOWLIST` entry with its reason) |
 | a fact of the session, its refresh, the scheduler | `cargo nextest run -p domain-policy -p remote-facts -p repository-model`; its e2e moves the clock with `repo.advanceBackendClock(ms)` |
 | the frame of a session or the start of the main window | bump `FRAME_SCHEMA` when a type a frame holds changes; `cargo nextest run -p repository-model -p operations`, `pnpm e2e tests/e2e/startup/`, `pnpm lint:arch` |
 | the next step, the Safe Push decision, `plan()`, `repository_model::derive` | `cargo nextest run -p bd-remote -E 'test(/scenario/)'`, the cases in `crates/domain-policy/cases/` in the same commit |
