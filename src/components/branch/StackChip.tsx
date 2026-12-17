@@ -48,16 +48,30 @@ function useStackSummary(root: string): StackSummary | null {
   return key === "" ? null : (JSON.parse(key) as StackSummary)
 }
 
-function ParkedChipLink({ root, count, target }: { root: string; count: number; target: string }) {
-  const text = `${count} parked`
+function ParkedStackLink({
+  target,
+  label,
+  ariaLabel,
+  testId,
+  stack,
+  tooltip,
+}: {
+  target: string
+  label: string
+  ariaLabel: string
+  testId: string
+  stack?: string
+  tooltip: string
+}) {
   return (
     <Tooltip lazy>
       <TooltipTrigger
         render={
           <button
             type="button"
-            aria-label={`Show ${text} of ${root} in Parked`}
-            data-testid="stack-chip-parked"
+            aria-label={ariaLabel}
+            data-testid={testId}
+            data-stack={stack}
             className="inline-flex h-5 shrink-0 items-center rounded-2xl px-1 text-xs text-muted-foreground tabular-nums outline-none hover:text-foreground focus-visible:bd-focus"
             onClick={event => {
               event.stopPropagation()
@@ -66,9 +80,9 @@ function ParkedChipLink({ root, count, target }: { root: string; count: number; 
           />
         }
       >
-        {`· ${text}`}
+        {label}
       </TooltipTrigger>
-      <TooltipContent>{`Show ${target} in Parked`}</TooltipContent>
+      <TooltipContent>{tooltip}</TooltipContent>
     </Tooltip>
   )
 }
@@ -101,61 +115,38 @@ export function StackChip({ root, collapsed, shown, filtered, onToggle }: StackC
     return null
   }
   if (!hasActiveDescendants) {
+    if (summary.firstParked === null) {
+      return null
+    }
     const totalSize = formatBranchesAndCommits(summary.totalBranchCount, summary.totalCommitCount)
     const parkedText = `${summary.parkedCount} parked`
     return (
-      <Tooltip lazy>
-        <TooltipTrigger
-          render={
-            <button
-              type="button"
-              aria-label={`Stack of ${root}: ${parkedText}`}
-              data-testid="stack-chip"
-              data-stack="parked"
-              className="inline-flex h-5 shrink-0 items-center rounded-2xl px-1 text-xs text-muted-foreground tabular-nums outline-none hover:text-foreground focus-visible:bd-focus"
-              onClick={event => {
-                event.stopPropagation()
-                if (summary.firstParked !== null) {
-                  requestReveal({ branchName: summary.firstParked, commitIds: [] })
-                }
-              }}
-            />
-          }
-        >
-          {parkedText}
-        </TooltipTrigger>
-        <TooltipContent>{`Stack of ${root} · ${totalSize} · ${parkedText} · Show in Parked`}</TooltipContent>
-      </Tooltip>
+      <ParkedStackLink
+        target={summary.firstParked}
+        label={parkedText}
+        ariaLabel={`Stack of ${root}: ${parkedText}`}
+        testId="stack-chip"
+        stack="parked"
+        tooltip={`Stack of ${root} · ${totalSize} · ${parkedText} · Show in Parked`}
+      />
     )
   }
   const size = formatBranchesAndCommits(summary.activeBranchCount, summary.activeCommitCount)
   const chips = states === null ? [] : getStackStateChips(states.state)
   const description = [`Stack of ${root}`, size, ...chips.map(chip => chip.text)].join(" · ")
-  const parkedLink = summary.parkedCount > 0 && summary.firstParked !== null ? <ParkedChipLink root={root} count={summary.parkedCount} target={summary.firstParked} /> : null
-  if (filtered) {
-    const chip = (
-      <Tooltip lazy>
-        <TooltipTrigger
-          render={<span className="inline-flex h-5 shrink-0 items-center px-1 text-xs text-muted-foreground tabular-nums" data-testid="stack-chip" data-stack="filtered" />}
-        >
-          {`${shown} of ${formatBranchCount(summary.activeBranchCount)}`}
-        </TooltipTrigger>
-        <TooltipContent>{`${description} · The filter shows the matches of the stack`}</TooltipContent>
-      </Tooltip>
-    )
-    return parkedLink === null ? (
-      chip
-    ) : (
-      <span className="inline-flex shrink-0 items-center">
-        {chip}
-        {parkedLink}
-      </span>
-    )
-  }
   const attention = collapsed ? (chips[0] ?? null) : null
   // work in flight never hides behind a stronger state: a fix of one branch beside the landing of another
   const landing = collapsed ? (chips.find(chip => chip.ring && chip !== attention) ?? null) : null
-  const chip = (
+  const chip = filtered ? (
+    <Tooltip lazy>
+      <TooltipTrigger
+        render={<span className="inline-flex h-5 shrink-0 items-center px-1 text-xs text-muted-foreground tabular-nums" data-testid="stack-chip" data-stack="filtered" />}
+      >
+        {`${shown} of ${formatBranchCount(summary.activeBranchCount)}`}
+      </TooltipTrigger>
+      <TooltipContent>{`${description} · The filter shows the matches of the stack`}</TooltipContent>
+    </Tooltip>
+  ) : (
     <Tooltip lazy>
       <TooltipTrigger
         render={
@@ -199,12 +190,20 @@ export function StackChip({ root, collapsed, shown, filtered, onToggle }: StackC
       </TooltipContent>
     </Tooltip>
   )
-  return parkedLink === null ? (
-    chip
-  ) : (
+  if (summary.parkedCount === 0 || summary.firstParked === null) {
+    return chip
+  }
+  const parkedText = `${summary.parkedCount} parked`
+  return (
     <span className="inline-flex shrink-0 items-center">
       {chip}
-      {parkedLink}
+      <ParkedStackLink
+        target={summary.firstParked}
+        label={`· ${parkedText}`}
+        ariaLabel={`Show ${parkedText} of ${root} in Parked`}
+        testId="stack-chip-parked"
+        tooltip={`Show ${summary.firstParked} in Parked`}
+      />
     </span>
   )
 }

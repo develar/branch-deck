@@ -435,13 +435,18 @@ test.describe("Parked branches", () => {
     await expect(chip).toHaveText("3 branches")
     await expect(parkedLink).toHaveText("· 1 parked")
 
-    // collapsing hides only active descendants and summarizes only hidden active states
+    // collapsing hides only active descendants and summarizes only hidden active states (excluding parked)
     await chip.click()
     await expect(chip).toHaveAttribute("data-stack", "collapsed")
     await expect(chip).toHaveAttribute("aria-expanded", "false")
     await expect(findBranchRow(page, "api")).toHaveCount(0)
     await expect(findBranchRow(page, "web")).toHaveCount(0)
     await expect(chip.getByTestId("stack-chip-attention")).toHaveText("· 2 your step")
+    await parkedHeader(page).hover()
+    await chip.hover()
+    const collapsedTooltip = openTooltip(page)
+    await expect(collapsedTooltip).toContainText("2 your step")
+    await expect(collapsedTooltip).not.toContainText("parked")
 
     // clicking · 1 parked opens the collapsed Parked card and reveals cli without expanding the stack
     await parkedHeader(page).click()
@@ -495,6 +500,7 @@ test.describe("Parked branches", () => {
     await chip.click()
     await expect(parkedCard(page)).toHaveAttribute("data-state", "open")
     await expect(coreRow).toHaveAttribute("data-state", "closed")
+    await expect(findBranchRow(page, "cli")).toHaveAttribute("data-state", "open")
     await expect(parkedCard(page).getByTestId("branch-row").and(page.locator("[data-state=open]"))).toHaveCount(1)
 
     // under a filter, clicking 3 parked keeps the filter and still opens Parked
