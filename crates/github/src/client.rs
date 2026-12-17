@@ -64,6 +64,8 @@ pub enum GitHubError {
   InvalidResponse(String),
 }
 
+// Retryability and lost-write classification (`answer_lost` applies to writes like the `/patronus` comment of a start:
+// whether GitHub applied it is not known after a timeout, dropped connection, unreadable body, or 504 gateway timeout)
 sync_utils::impl_http_error_classification!(
   GitHubError,
   rejected: Self::Unauthorized | Self::RateLimited { .. } | Self::SsoRequired { .. } | Self::NoAccess { .. }

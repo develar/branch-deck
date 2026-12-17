@@ -53,6 +53,8 @@ pub enum PatronusError {
   InvalidResponse(String),
 }
 
+// Retryability and lost-write classification (a timeout still backs background requests off; `answer_lost` applies to
+// a start where a timeout, dropped connection, unreadable body, or 504 gateway timeout leaves the outcome unknown)
 sync_utils::impl_http_error_classification!(PatronusError, rejected: Self::Unauthorized);
 
 impl PatronusError {

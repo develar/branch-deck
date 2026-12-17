@@ -64,6 +64,8 @@ mod fs_retry_test;
 #[cfg(test)]
 mod host_ref_name_test;
 #[cfg(test)]
+mod http_error_test;
+#[cfg(test)]
 mod list_cut_test;
 #[cfg(test)]
 mod operation_id_test;
