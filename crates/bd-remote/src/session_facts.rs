@@ -10,7 +10,7 @@ use bd_core::error::CliError;
 use bd_core::services::session_key;
 use domain_types::error::ErrorCode;
 use domain_types::landing::Land;
-use domain_types::patronus::{PatronusAvailability, PatronusRobot, PatronusRobotsResult, RobotsAsk};
+use domain_types::patronus::{PatronusAvailability, PatronusRobot, PatronusRobotsResult};
 use git_executor::git_command_executor::GitCommandExecutor;
 use operations::facts::fill;
 use operations::land::{LandHost, prepare_one_shot};
@@ -64,16 +64,6 @@ impl SessionFacts {
     self.session.derive_patronus(&self.git);
   }
 
-  /// The robots of a list the command read before its sync (`brd push`, before its lock), as `read` of the robots puts
-  /// them into the session, then the Patronus view over them
-  pub fn know_listed(&mut self, result: PatronusRobotsResult) {
-    self.session.apply(FactResult::Robots {
-      read: RobotsRead::List { full: true },
-      result,
-    });
-    self.derive();
-  }
-
   /// The robots `robots` as the session knows them now, then the Patronus view over them (`know_robots`)
   pub fn know_robots(&mut self, robots: Vec<PatronusRobot>) {
     know_robots(&mut self.session, &self.git, robots);
@@ -100,14 +90,6 @@ pub fn know_robots(session: &mut OneShot, git: &GitCommandExecutor, robots: Vec<
 pub fn listed_robots(session: &OneShot) -> Result<&[PatronusRobot], CliError> {
   available(session.facts().robots.view().head.value.as_ref().map(|head| &head.availability))?;
   Ok(session.robots())
-}
-
-/// The robots started since `since` (Unix seconds), asked now through `sources` (the robot a `/patronus` comment
-/// started), or why Patronus listed none
-pub fn robots_since(context: &RepoContext, sources: &dyn FactSources, since: u32) -> Result<Vec<PatronusRobot>, CliError> {
-  let result = context.runtime()?.block_on(sources.robots(&session_key(context), RobotsAsk::mine_since(since), false));
-  available(Some(&result.availability))?;
-  Ok(result.robots)
 }
 
 fn available(availability: Option<&PatronusAvailability>) -> Result<(), CliError> {

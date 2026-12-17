@@ -13,8 +13,6 @@ use git_executor::git_command_executor::GitCommandExecutor;
 use std::io::Read;
 use sync_utils::git_bool::parse_git_bool;
 
-/// The namespace of the refs of the host
-pub const HOST_REFS: &str = "refs/branch-deck/host/";
 /// The ref of a run, `refs/branch-deck/host/run/<id>`: its commit until the give-back of the run
 pub const RUN_REFS: &str = "refs/branch-deck/host/run/";
 /// The ref of a base, `refs/branch-deck/host/base/<name>`: the commit the later packs of a client are thin against

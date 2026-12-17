@@ -1,5 +1,7 @@
-import type { FileFacts, ModuleShape, ReviewPlan, ReviewStep, ShownForm, StepCommit, StepGroup, StepTests } from "@/lib/bindings"
+import type { ConcernName, FileFacts, ModuleShape, ReviewPlan, ReviewStep, ShownForm, StepCommit, StepGroup, StepTests } from "@/lib/bindings"
 import { plainTitle } from "@/lib/commit"
+import { formatConcernEvidence, presentConcernTitle } from "@/presenters/review-concerns"
+import type { Chapter } from "@/presenters/review-steps"
 
 /** A form of an API entry of one line and no parameters, as Rust shows a header without them */
 export function shownForm(text: string): ShownForm {
@@ -112,4 +114,34 @@ export function reviewPlan(more: Partial<ReviewPlan> = {}): ReviewPlan {
 /** The steps of a plan by its commits, `steps` (`ReviewPlan.steps`), told as steps or not (`told`), of no coverage counted and no story */
 export function commitSteps(steps: ReviewStep[], told = true): ReviewPlan["steps"] {
   return { source: { kind: "commits" }, told, steps, coverage: { blocks: 0, inStops: 0, mechanical: 0, missing: 0, twice: 0 }, commits: [] }
+}
+
+function isConcernCodeName(name: ConcernName): boolean {
+  return name.source !== "rest" && !(name.source === "directory" && name.directory === "") && !(name.source === "declaration" && name.name.includes(" "))
+}
+
+/** The chapters of `concerns` alone, each named by its evidence (for tests of the tree and story without steps) */
+export function concernChapters(concerns: Pick<ReviewPlan, "concerns">["concerns"]): Chapter[] {
+  return concerns.map((concern, index) => {
+    const named = presentConcernTitle(concern)
+    const label = named.label
+    const rest = concern.name.source === "rest"
+    return {
+      id: concern.id,
+      number: index + 1,
+      title: plainTitle(label),
+      label,
+      heading: label,
+      reference: label,
+      hover: formatConcernEvidence(concern.evidence),
+      rest,
+      told: !rest,
+      code: !named.sentence && isConcernCodeName(concern.name),
+      titleInBody: false,
+      parts: concern.parts.map(part => ({ ...part, joined: [], marks: [], groupHeading: null, groupOpening: null })),
+      paths: concern.paths,
+      elsewhere: concern.elsewhere,
+      groups: [],
+    }
+  })
 }

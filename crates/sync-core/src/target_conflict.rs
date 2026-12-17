@@ -6,18 +6,21 @@
 
 use crate::baseline_fetch::{FetchBaselineParams, fetch_baseline_core, fetch_baseline_of};
 use crate::repo_facts::Baseline;
+#[cfg(test)]
 use anyhow::{Result, anyhow};
+#[cfg(test)]
 use domain_types::branch_names::{to_final_branch_name, to_stack_branch_name};
 use domain_types::update_project::UpdateCommit;
 use git_executor::git_command_executor::GitCommandExecutor;
 use git_ops::trial_rebase::{TrialRebase, trial_rebase};
-use serde::{Deserialize, Serialize};
-use tracing::{instrument, warn};
+use serde::Serialize;
+#[cfg(test)]
+use tracing::instrument;
+use tracing::warn;
 
-#[derive(Debug, Clone, Deserialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
-#[serde(rename_all = "camelCase")]
-pub struct TargetConflictParams {
+#[cfg(test)]
+#[derive(Debug, Clone)]
+pub(crate) struct TargetConflictParams {
   pub repository_path: String,
   /// As the sync detected it, e.g. `origin/master`: the robot pushes into the branch it tracks
   pub baseline_branch: String,
@@ -25,8 +28,6 @@ pub struct TargetConflictParams {
   /// stack
   pub branch_name: String,
   /// The whole stack of the root `branch_name`: the robot starts from its stack branch `{prefix}/stack/<root>`
-  #[serde(default)]
-  #[cfg_attr(feature = "specta", specta(optional))]
   pub stack: bool,
 }
 
@@ -171,15 +172,17 @@ pub fn check_target(git_executor: &GitCommandExecutor, repository_path: &str, ba
 }
 
 /// The check of the app's Safe Push start: the fetch of the target, then `check_branch_target`
+#[cfg(test)]
 #[instrument(skip(git_executor))]
-pub fn target_conflict_core(git_executor: &GitCommandExecutor, branch_prefix: &str, params: &TargetConflictParams) -> TargetCheck {
+pub(crate) fn target_conflict_core(git_executor: &GitCommandExecutor, branch_prefix: &str, params: &TargetConflictParams) -> TargetCheck {
   let fetch_error = fetch_target(git_executor, &params.repository_path, None).into_error();
   check_branch_target(git_executor, branch_prefix, params, fetch_error)
 }
 
 /// The check of the branch the robot starts from against the baseline as it is now (one `rev-parse`, then
 /// `check_target`), the branch named under `branch_prefix`; a branch or a baseline that does not resolve is `NotRun`
-pub fn check_branch_target(git_executor: &GitCommandExecutor, branch_prefix: &str, params: &TargetConflictParams, fetch_error: Option<String>) -> TargetCheck {
+#[cfg(test)]
+pub(crate) fn check_branch_target(git_executor: &GitCommandExecutor, branch_prefix: &str, params: &TargetConflictParams, fetch_error: Option<String>) -> TargetCheck {
   let baseline = params.baseline_branch.as_str();
   match resolve_tips(git_executor, branch_prefix, params) {
     Ok((target_tip, tip)) => check_target(git_executor, &params.repository_path, baseline, &target_tip, &tip, fetch_error),
@@ -192,6 +195,7 @@ pub fn check_branch_target(git_executor: &GitCommandExecutor, branch_prefix: &st
 }
 
 /// The commits of the baseline and of the branch the robot starts from
+#[cfg(test)]
 fn resolve_tips(git_executor: &GitCommandExecutor, branch_prefix: &str, params: &TargetConflictParams) -> Result<(String, String)> {
   let source = if params.stack {
     to_stack_branch_name(branch_prefix, &params.branch_name)?

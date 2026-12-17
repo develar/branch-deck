@@ -532,35 +532,6 @@ export function formatCommitRole(role: CommitRole | null): string | null {
   return role === "followsUp" ? "follows up" : role === "noStory" ? "no story" : null
 }
 
-/** The chapters of `concerns` alone, each named by its evidence (the tests of the tree and the story without steps) */
-export function concernChapters(concerns: Pick<ReviewPlan, "concerns">["concerns"]): Chapter[] {
-  return concerns.map((concern, index) => {
-    const named = presentConcernTitle(concern)
-    const label = named.label
-    const rest = concern.name.source === "rest"
-    return {
-      id: concern.id,
-      number: index + 1,
-      title: plainTitle(label),
-      label,
-      heading: label,
-      reference: label,
-      hover: formatConcernEvidence(concern.evidence),
-      rest,
-      told: !rest,
-      code: !named.sentence && isCodeName(concern.name),
-      titleInBody: false,
-      parts: concern.parts.map(part => ({ ...part, joined: NOT_JOINED, marks: NO_MARKS, groupHeading: null, groupOpening: null })),
-      paths: concern.paths,
-      elsewhere: concern.elsewhere,
-      groups: NO_GROUPS,
-    }
-  })
-}
-
-const NOT_JOINED: readonly JoinedUnit[] = []
-const NO_MARKS: readonly StoryRef[] = []
-
 /** Whether the name of a concern is an identifier the code spells: a token, a declaration, a replacement, a file, the name of files or a directory */
 function isCodeName(name: ConcernName): boolean {
   return name.source !== "rest" && !(name.source === "directory" && name.directory === "") && !(name.source === "declaration" && name.name.includes(" "))

@@ -33,7 +33,6 @@ import {
   patronusStore,
   resetPatronus,
   watchRobot,
-  whenRepositoryViewCurrent,
 } from "@/stores/patronus"
 import { robotCoverageStore, watchRobotCoverage } from "@/stores/robot-coverage"
 import { applyRobotDetailsFacts, resetRobotDetails } from "@/stores/robot-details"
@@ -482,6 +481,31 @@ async function listOauthStack(): Promise<PatronusRobot> {
   patronus.list = available(oauth)
   await list()
   return oauth
+}
+
+/** Waits until the view of the selected repository in `patronusStore` is current (fresh, unavailable, or stale with reason) */
+async function whenRepositoryViewCurrent(): Promise<void> {
+  await branches.synced
+  const key = `${branches.selected}\nuser`
+  const isCurrent = () => {
+    const repository = patronusStore.getState().repositories[key]
+    if (repository === undefined || Object.keys(repository.robots).length === 0) {
+      return true
+    }
+    const state = repository.viewState
+    return state.kind === "fresh" || state.kind === "unavailable" || (state.kind === "stale" && state.reason != null)
+  }
+  if (isCurrent()) {
+    return
+  }
+  await new Promise<void>(resolve => {
+    const unsubscribe = patronusStore.subscribe(() => {
+      if (isCurrent()) {
+        unsubscribe()
+        resolve()
+      }
+    })
+  })
 }
 
 /** The view the session derives from now on, derived now, and the store once it took it */

@@ -1495,7 +1495,7 @@ are.
 - `rebuilt_branches`: the branch of the squashed commit and those of the commits between it and the newest squashed
   one, whose files change, so the next sync builds them anew (a pushed one needs a push again). The commits after
   the newest squashed one keep their mapping notes, so a branch of only those keeps its virtual branch.
-- `--dry-run` builds the squash and drops it (`check_squash_commits_core`): a conflict shows before the user approves.
+- `--dry-run` builds the squash and drops it (`check_squash_commits_on`): a conflict shows before the user approves.
 - Refused with nothing changed: `not_ahead_of_baseline`; `invalid_arguments` for an ambiguous id, fewer than two
   commits, an `<into>` that is not the oldest, a commit of another branch, a message that moves the commit to another
   branch; `squash_conflict` (exit 4, `commits`, `paths`), `squash_empty` (exit 4: the commits cancel each other, or a

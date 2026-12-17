@@ -94,7 +94,8 @@ impl Outbox {
   }
 
   /// Whether the actions of `of` are dropped until its resync
-  pub fn is_stale(&self, of: &WindowOf) -> bool {
+  #[cfg(test)]
+  pub(crate) fn is_stale(&self, of: &WindowOf) -> bool {
     self.state().stale.contains(of)
   }
 
@@ -143,10 +144,6 @@ impl Outbox {
   pub fn close(&self) {
     self.state().closed = true;
     self.ready.notify_one();
-  }
-
-  pub fn is_closed(&self) -> bool {
-    self.state().closed
   }
 }
 

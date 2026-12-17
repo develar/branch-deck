@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test"
 import type { Landed, Reason } from "@/lib/bindings"
 import { testRobot } from "@/lib/test-robot"
-import { describeKeptRobot, formatLanded, formatLandedWhole, formatPushHoldReason, formatReason, formatStackHold, startCheck } from "@/presenters/reasons"
+import { describeKeptRobot, formatLanded, formatLandedWhole, formatPushHoldReason, formatReason, formatStackHold } from "@/presenters/reasons"
 
 /** Every code Rust gives, with an example (`reason_catalog_test.rs` writes it) */
 const CATALOG = Object.values(import.meta.glob<Reason[]>("/crates/domain-policy/reasons.json", { eager: true, import: "default" }))[0]!
@@ -95,11 +95,6 @@ describe("formatReason", () => {
     expect(formatStackHold(landed)).toBe("Landed in master with deploy and the whole auth stack: nothing of it is left to push")
     expect(formatStackHold(CATALOG.find(reason => reason.code === "stackParked"))).toBe("Holds parked login: land the stack in pieces")
     expect(formatStackHold(null)).toBeNull()
-  })
-
-  it("starts without a reason and refuses with its words", () => {
-    expect(startCheck(null)).toEqual({ ok: true })
-    expect(startCheck(CATALOG[2])).toEqual({ ok: false, reason: "A Dry Run of the last commit is running" })
   })
 })
 

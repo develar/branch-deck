@@ -81,16 +81,3 @@ export function ReadFailure({ title, message, testId, onRetry }: { title: string
     </Callout>
   )
 }
-
-/** A failed read of the git config under a setting, with Retry */
-export function ConfigReadError({ testId, message, onRetry }: { testId: string; message: string; onRetry: () => void }) {
-  return (
-    <p className="flex items-center gap-2 text-destructive" data-testid={testId}>
-      {`Cannot read the git config: ${message}`}
-      <Button size="xs" variant="outline" onClick={onRetry}>
-        <RotateCwIcon data-icon="inline-start" />
-        Retry
-      </Button>
-    </p>
-  )
-}

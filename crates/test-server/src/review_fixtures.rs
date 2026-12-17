@@ -261,12 +261,6 @@ pub async fn set_github_answer(Path(id): Path<String>, State(state): State<Arc<A
   Ok(StatusCode::OK)
 }
 
-/// The pull requests of the review requests as the fake GitHub holds them, open, of their authors, the user asked to
-/// review; an empty head is the tip of the branch the request names when GitHub is asked
-pub fn review_request_pulls(result: &ReviewRequestsResult) -> Vec<FakePull> {
-  result.requests.iter().map(review_request_pull).collect()
-}
-
 /// Every pull request of the fixture the fake GitHub has: the requests, the rest of Reviews and those a link can name,
 /// with the node GraphQL answers for each asked by its number
 pub fn fixture_pulls(fixture: &ReviewRequestsFixture) -> (Vec<FakePull>, BTreeMap<u32, Value>) {

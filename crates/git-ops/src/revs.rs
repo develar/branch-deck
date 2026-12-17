@@ -266,12 +266,8 @@ pub fn checked_out_ref(branch: &str) -> String {
 }
 
 /// The branch HEAD is on and its commit, from one `rev-parse` (`read_head`): the target of a rewrite of the checked out
-/// branch. A detached HEAD is the error `DetachedHead`, a branch without commits an error too
-pub fn checked_out_head(git_executor: &GitCommandExecutor, repo_path: &str) -> Result<(String, String)> {
-  checked_out_target(git_executor, repo_path, false)
-}
-
-/// `checked_out_head`; with `detached`, a detached HEAD is the branch [`DETACHED`] instead of the error
+/// branch. With `detached`, a detached HEAD is the branch [`DETACHED`] instead of the error `DetachedHead`; a branch
+/// without commits is an error
 pub fn checked_out_target(git_executor: &GitCommandExecutor, repo_path: &str, detached: bool) -> Result<(String, String)> {
   match read_head(git_executor, repo_path)? {
     Some((head, Some(branch))) => Ok((branch, head)),

@@ -30,7 +30,8 @@ impl InProcess {
   }
 
   /// Sends the line `line` as it is
-  pub fn send_line(&self, line: &str) {
+  #[cfg(test)]
+  pub(crate) fn send_line(&self, line: &str) {
     self.connection.receive(line);
   }
 

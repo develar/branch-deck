@@ -110,19 +110,13 @@ impl BridgeConnections {
 }
 
 /// The main window of the shell, for the host of the socket: `x-branch-deck/showMain` of a second start of the app
-/// shows it (`shows_main`), and a stale backend without a window exits at the answer of another build
+/// shows it, and a stale backend without a window exits at the answer of another build
 pub trait MainWindowHost: Send + Sync {
   /// Builds the main window, or brings it to the front when it is open; the app comes back to the Dock on macOS
   fn show_main(&self);
 
   /// A window of the app is open
   fn has_window(&self) -> bool;
-}
-
-/// A second start of the app with `args` (without the program) shows the main window, but a start with
-/// `--background`: a bridge that starts the app asks for the backend, not for a window
-pub fn shows_main<A: AsRef<OsStr>>(args: &[A]) -> bool {
-  !is_background_start(args)
 }
 
 /// The event the main window of the app tells as "A newer Branch Deck is installed" with Restart to Update

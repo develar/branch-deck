@@ -89,13 +89,6 @@ export function describeTogetherPrice(price: TogetherPrice, forks = false): Pric
   return risks
 }
 
-/** The price in one line: "1 robot instead of 2 · same 7 checks · a failure holds both" */
-export function formatTogetherPrice(price: TogetherPrice, forks = false): string {
-  return describeTogetherPrice(price, forks)
-    .map(risk => risk.text)
-    .join(" · ")
-}
-
 /**
  * The state of an edge in a few words, as its chip in the plan says it beside its evidence: "landing", "robot failed",
  * "declared", "nothing lands it"; of an unassigned commit or a cycle none: their line on the card says it

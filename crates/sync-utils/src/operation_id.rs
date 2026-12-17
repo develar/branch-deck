@@ -36,8 +36,9 @@ impl OperationId {
   }
 
   /// When the operation started, in milliseconds since the Unix epoch
+  #[cfg(test)]
   #[must_use]
-  pub const fn timestamp_ms(self) -> u64 {
+  pub(crate) const fn timestamp_ms(self) -> u64 {
     (self.0 >> RANDOM_BITS) as u64
   }
 

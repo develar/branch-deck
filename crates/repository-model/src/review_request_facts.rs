@@ -95,11 +95,10 @@ pub struct ReviewRequestsFact {
   closed: BTreeMap<String, ClosedAnswer>,
 }
 
-/// What a search of the closed pull requests found, and when
+/// What a search of the closed pull requests found
 #[derive(Clone, Debug)]
 struct ClosedAnswer {
   found: Option<ClosedReviewsResult>,
-  observed_at: u32,
   /// Unix seconds when the last window stopped filtering by its words; `None` while one does
   unwanted_at: Option<u32>,
 }
@@ -367,11 +366,11 @@ impl ReviewRequestsFact {
     reviews.linked.len() != before
   }
 
-  /// What the search of the closed pull requests by `words` found at `observed_at` (unix seconds): kept by its words
+  /// What the search of the closed pull requests by `words` found: kept by its words
   /// while a window filters by them, its pull requests remembered, so the review window of one fetches it; GitHub
   /// unavailable keeps that it failed. An answer of words no window filters by any more is dropped. Whether it changed
   /// what the session knows
-  pub fn closed_answer(&mut self, words: String, result: ClosedReviewsResult, observed_at: u32) -> bool {
+  pub fn closed_answer(&mut self, words: String, result: ClosedReviewsResult) -> bool {
     if !self.closed_wanted.contains(&words) {
       return false;
     }
@@ -381,14 +380,7 @@ impl ReviewRequestsFact {
     }
     let before = self.closed.get(&words).map(|answer| answer.found.clone());
     let changed = before.as_ref() != Some(&found);
-    self.closed.insert(
-      words,
-      ClosedAnswer {
-        found,
-        observed_at,
-        unwanted_at: None,
-      },
-    );
+    self.closed.insert(words, ClosedAnswer { found, unwanted_at: None });
     changed
   }
 
@@ -399,12 +391,6 @@ impl ReviewRequestsFact {
       .closed_wanted
       .iter()
       .map(|words| (words.as_str(), self.closed.get(words).map(|answer| answer.found.as_ref())))
-  }
-
-  /// When the search by `words` was answered last (unix seconds); `None` for words never answered or no longer kept
-  #[must_use]
-  pub fn closed_observed_at(&self, words: &str) -> Option<u32> {
-    self.closed.get(words).map(|answer| answer.observed_at)
   }
 
   /// The review the user submitted from the app on `commit`; whether it changed what the session knows

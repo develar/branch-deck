@@ -27,7 +27,6 @@ use crate::footprint::landing_footprints;
 use crate::lost_bindings::{self, LostBinding};
 use crate::missing_declarations::{MissingDeclaration, missing_declarations};
 use domain_types::landing::{BindingKind, FoundNeeds, LandingFix, LandingRefusal, ReferenceKind, StackCommit, Subject};
-use domain_types::patronus::LandingAllowances;
 use git_executor::git_command_executor::GitCommandExecutor;
 use history_rewrite::regroup::RegroupError;
 use object_cache::cache::ObjectCache;
@@ -173,21 +172,6 @@ impl LandingGate {
       chains: &self.chains,
     }
     .refusals(session)
-  }
-
-  /// The refusals that hold the start back after the user's overrides
-  pub fn blocking(&self, session: &CheckSession, allow: LandingAllowances) -> Vec<LandingRefusal> {
-    self
-      .refusals(session)
-      .into_iter()
-      .filter(|refusal| match refusal {
-        // a lost binding is a dangling use the commit itself leaves: the same confirmation lets it start
-        LandingRefusal::DanglingReference { .. } | LandingRefusal::LostBinding { .. } => !allow.allow_dangling,
-        LandingRefusal::MissingDeclaration { .. } => !allow.allow_missing,
-        // the gate never builds one: a declared need is a fact of the session, not of a trial build
-        LandingRefusal::UnlandedNeed { .. } => !allow.allow_unlanded,
-      })
-      .collect()
   }
 }
 

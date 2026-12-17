@@ -309,8 +309,6 @@ pub struct BuildProblemDto {
   #[serde(default, rename = "type")]
   pub kind: Option<String>,
   #[serde(default)]
-  pub problem_id: Option<String>,
-  #[serde(default)]
   pub is_ignored_problem: bool,
 }
 
@@ -355,8 +353,6 @@ pub struct RobotProgressDto {
   pub queued_checks: u32,
   #[serde(default)]
   pub running_checks: u32,
-  #[serde(default)]
-  pub finished_checks: u32,
   #[serde(default)]
   pub probably_hanging: bool,
 }

@@ -119,11 +119,6 @@ impl Fallback {
     Ok(Self { ctx, host })
   }
 
-  /// A backend of the fallback on `ctx`, the context of the fixtures of a test
-  pub fn of_context(ctx: Arc<AppContext>) -> Self {
-    Self::of_host(Host::new(ctx, HostHooks::default()))
-  }
-
   /// The backend `host` serves, the host of a test repository of the e2e server that its page shares
   pub fn of_host(host: Arc<Host>) -> Self {
     Self {

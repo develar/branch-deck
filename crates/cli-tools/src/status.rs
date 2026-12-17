@@ -92,7 +92,8 @@ pub fn find_statuses(environment: &ToolEnvironment) -> Vec<FoundTool> {
 }
 
 /// The status of every tool (`find_statuses`) with the facts of each
-pub fn read_statuses(environment: &ToolEnvironment, facts: &dyn Fn(CliTool) -> KnownFacts) -> Vec<CliToolStatus> {
+#[cfg(test)]
+pub(crate) fn read_statuses(environment: &ToolEnvironment, facts: &dyn Fn(CliTool) -> KnownFacts) -> Vec<CliToolStatus> {
   find_statuses(environment)
     .into_iter()
     .map(|found| {
@@ -103,8 +104,9 @@ pub fn read_statuses(environment: &ToolEnvironment, facts: &dyn Fn(CliTool) -> K
 }
 
 /// The status of `tool`: its version, sign-ins and skill, read at once
+#[cfg(test)]
 #[instrument(skip(environment, facts))]
-pub fn read_status(environment: &ToolEnvironment, tool: CliTool, facts: &KnownFacts) -> CliToolStatus {
+pub(crate) fn read_status(environment: &ToolEnvironment, tool: CliTool, facts: &KnownFacts) -> CliToolStatus {
   find_status(environment, tool).status(facts)
 }
 

@@ -1,6 +1,5 @@
 use crate::app::life::{
-  BUILD_REPLACED_EVENT, BridgeConnections, BuildReplaced, WINDOWLESS_GRACE, WindowsClosed, exit_deadline, is_background_kill, is_background_start, restart_args, shows_main,
-  when_windows_close,
+  BUILD_REPLACED_EVENT, BridgeConnections, BuildReplaced, WINDOWLESS_GRACE, WindowsClosed, exit_deadline, is_background_kill, is_background_start, restart_args, when_windows_close,
 };
 use std::ffi::OsString;
 use std::time::{Duration, Instant};
@@ -51,7 +50,6 @@ fn only_the_background_argument_starts_without_a_window_and_a_second_start_with_
     (&["--background=1"][..], false),
   ] {
     assert_eq!(is_background_start(args), background, "{args:?}");
-    assert_eq!(shows_main(args), !background, "{args:?}");
   }
 }
 

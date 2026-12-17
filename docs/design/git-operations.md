@@ -1401,7 +1401,7 @@ text or the target's own message and encoding):
 `brd squash <into> <commit>…` finds its commits first (`select_squash`: the commits ahead of the baseline with one
 `log` and the grouping stores, no lock): all ahead of the baseline, `<into>` the oldest, every one in its branch, and a
 message that keeps the squashed commit there (the message of `<into>` by default). Its `--dry-run` runs steps 1 to 6
-and drops the commits (`check_squash_commits_core`). `brd fold` runs the same plan, so its conflicts have the same codes.
+and drops the commits (`check_squash_commits_on`). `brd fold` runs the same plan, so its conflicts have the same codes.
 
 **Undo** moves the branch back to the old HEAD with a CAS on the new one (`branch-deck: undo squash`), its checks
 before the lock and the witness of HEAD under it (`check_restore`, `CheckedRestore`). It is refused if
@@ -6636,8 +6636,8 @@ it computed before the push nor a branch it listed before the deletion, and a ru
 the table of before with the writes since. While a push of a subject runs (from its command on, so also while it
 waits for the lock or for another push of its ref; a push the page holds back until a sync ends does not run yet), a
 sync's remote status of it is kept aside: the push's outcome replaces it, and a push that fails, or whose command
-went away, leaves it. The page writes no remote status: it waits for the version its command answers (`ViewAnswer`,
-`whenSessionViewAt` in `src/model/store.ts`) and keeps no state of a push: its spinner is the operation of the view (`pushOperationIn`).
+went away, leaves it. The page writes no remote status: it waits for the version its command answers
+(`whenSessionViewAt` in `src/model/store.ts`) and keeps no state of a push: its spinner is the operation of the view (`pushOperationIn`).
 No sync follows a push, an unapplied branch's push or a deletion (C3, C12 of [Rust as the Domain
 Authority](rust-domain-authority.md#бюджеты-конкурентности)). An E2E test pushes to the remote of its repository
 through the same core ([The remote of a repository](e2e-testing.md#the-remote-of-a-repository)).

@@ -108,8 +108,8 @@ imports and naming, the patched dependencies, and the React and WebKit behaviour
   appropriate (`p-debounce`). An export of `src/` that no page code calls is deleted with the tests of it alone; the
   seams of the unit tests stay, which no page code calls by design: the `reset…` of a module, its state between tests
   (`resetPatronus`, `resetPullRequests`, `resetReviewReadiness`, `resetReviewRequests`, `resetRobotDetails`,
-  `resetDemand`, `resetDock`, `resetEventToasts`, `resetFailingAnnouncements`), and the waits `whenRepositoryViewCurrent`
-  and `whenSessionReady` (a test waits for the session or the view it answered).
+  `resetDemand`, `resetDock`, `resetEventToasts`, `resetFailingAnnouncements`), and the wait `whenSessionReady`
+  (a test waits for the session it answered).
 - **Base UI**: compose with the `render` prop (`<TooltipTrigger render={<Button />} />`), not `asChild`. Base UI emits
   `data-open`/`data-closed`; set `data-state` manually where E2E tests read it.
 - **shadcn workflow**: components are generated into `src/components/ui/` (`components.json`, style `base-rhea`). Run

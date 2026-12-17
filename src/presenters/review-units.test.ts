@@ -2,10 +2,10 @@ import { describe, expect, it } from "vite-plus/test"
 import type { ApiChange, Concern, ConcernName, ConcernPart, FileFacts, GeneratedBy, ReviewStep, ReviewUnit, UnitBlock, UnitKind } from "@/lib/bindings"
 import { plainTitle } from "@/lib/commit"
 import { foldWords, headingText } from "@/lib/diff/rows"
-import { concernChapters, presentChapters } from "@/presenters/review-steps"
+import { presentChapters } from "@/presenters/review-steps"
 import { formatPart, formatUnitHeading, presentNarrative, presentStepBar } from "@/presenters/review-units"
 import type { NarrativeFile } from "@/presenters/review-units"
-import { commitSteps, reviewStep, stepCommit } from "@/test-support/review-step"
+import { commitSteps, concernChapters, reviewStep, stepCommit } from "@/test-support/review-step"
 
 /** Block `index` of a file: one line changed at `line` on each side */
 function block(index: number, line: number): UnitBlock {

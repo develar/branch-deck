@@ -581,7 +581,8 @@ pub(crate) struct GhReviewRequest {
 }
 
 /// Parses the `data` of `PULL_REQUESTS_QUERY`: the pull requests of the virtual branches, see `to_pull_requests`
-pub fn parse_pull_requests(json: &[u8], branch_prefix: &str, owner: &str) -> serde_json::Result<BTreeMap<String, PullRequest>> {
+#[cfg(test)]
+pub(crate) fn parse_pull_requests(json: &[u8], branch_prefix: &str, owner: &str) -> serde_json::Result<BTreeMap<String, PullRequest>> {
   Ok(parse_pull_request_maps(json, branch_prefix, owner)?.branches)
 }
 

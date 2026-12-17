@@ -36,7 +36,7 @@ import { watchRobotInDemand } from "@/model/demand"
 import { getRowPart, refreshSessionFacts, useRowPart } from "@/model/store"
 import { describeLandedCloses } from "@/presenters/news"
 import { recordRobotNews } from "@/stores/activity"
-import { branchSyncStore, getStackAncestors, useLandedState, whenSynced } from "@/stores/branch-sync"
+import { branchSyncStore, getStackAncestors, useLandedState } from "@/stores/branch-sync"
 import { getStackPullRequest, refreshPullRequests } from "@/stores/pull-requests"
 import { getEffectiveBranchPrefix, getSelectedProject, useEffectiveBranchPrefix, useSelectedProjectPath } from "@/stores/repository"
 
@@ -428,32 +428,6 @@ function isViewCurrentIn(repository: RepositoryPatronus | undefined): boolean {
 export function useRepositoryViewCurrent(): boolean {
   const key = useRepositoryKey()
   return useStore(patronusStore, state => isViewCurrentIn(state.repositories[key]))
-}
-
-/**
- * Resolves once the view of the session is of the robots, the remote branches and the table as the sync leaves them
- * (the session derives it again after a sync, a change of the robots and a push). Nothing changed: at once; another
- * repository selected meanwhile: at once. A seam of the unit tests, which wait for the view they answered: a push and a
- * start decide on the view in Rust
- */
-export async function whenRepositoryViewCurrent(): Promise<void> {
-  await whenSynced()
-  const key = currentKey()
-  if (key === null) {
-    return
-  }
-  const current = () => key !== currentKey() || isViewCurrentIn(patronusStore.getState().repositories[key])
-  if (current()) {
-    return
-  }
-  await new Promise<void>(resolve => {
-    const unsubscribe = patronusStore.subscribe(() => {
-      if (current()) {
-        unsubscribe()
-        resolve()
-      }
-    })
-  })
 }
 
 /** The hold `hold` of a branch (`NextStepView.hold`) as the rows name it, with `robot`, its robot */

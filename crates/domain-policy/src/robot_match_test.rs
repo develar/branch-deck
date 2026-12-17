@@ -1,6 +1,5 @@
-use crate::robot_match::{RobotIndex, RobotMatches, Tips, is_started_on, match_table};
+use crate::robot_match::{RobotIndex, RobotMatches, Tips, match_table};
 use domain_types::fixtures::{robot, stack_robot};
-use domain_types::landing::Subject;
 use domain_types::patronus::{PatronusRobot, PatronusRobotStatus};
 use pretty_assertions::assert_eq;
 use std::collections::BTreeMap;
@@ -54,13 +53,6 @@ fn the_robot_of_the_whole_stack_belongs_to_its_root_and_to_no_branch() {
   assert_eq!(whole_stack_robot(&robots[..1], "auth", Some("tip"), None), None, "a branch's robot is not the stack's");
   let temporary = vec![robot("cli", None, PatronusRobotStatus::Running, 5)];
   assert_eq!(whole_stack_robot(&temporary, "auth", Some("fixed"), Some("tip")), Some("cli"));
-
-  assert!(is_started_on(&robots[1], &Subject::WholeStack { root: "auth".to_string() }));
-  assert!(!is_started_on(&robots[1], &Subject::Branch { name: "auth".to_string() }));
-  assert!(
-    !is_started_on(&temporary[0], &Subject::Branch { name: "auth".to_string() }),
-    "a temporary ref is no branch's start"
-  );
 }
 
 /// One index answers every branch and whole stack of a table: the ids of those that have a robot, by name and by root

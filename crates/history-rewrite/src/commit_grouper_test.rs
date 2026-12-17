@@ -1,4 +1,4 @@
-use crate::commit_grouper::{CommitGrouper, GroupedCommits, GroupingInputs, branch_name_of, group_of};
+use crate::commit_grouper::{CommitGrouper, GroupedCommits, GroupingInputs, group_of};
 use crate::stack::StackForest;
 use crate::store_lines::StoreLines;
 use domain_types::commit::{Commit, GroupOrigin};
@@ -667,14 +667,6 @@ fn a_syntax_error_is_reported_on_the_last_level() {
   assert_eq!(ids(&grouped, "ABC-1"), ["c3"]);
   assert_eq!(forest.declared_parent("ABC-1"), None);
   assert_eq!(forest.order, ["b", "ABC-1"]);
-}
-
-#[test]
-fn branch_names_are_leaves() {
-  assert_eq!(branch_name_of("(auth/login) Add form").as_deref(), Some("login"));
-  assert_eq!(branch_name_of("fixup! (auth/login) Add form").as_deref(), Some("login"));
-  assert_eq!(branch_name_of("ABC-1 Fix bug").as_deref(), Some("ABC-1"));
-  assert_eq!(branch_name_of("Plain"), None);
 }
 
 #[test]

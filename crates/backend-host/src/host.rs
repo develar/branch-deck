@@ -143,15 +143,6 @@ impl Host {
     self.clients.subscribe()
   }
 
-  /// The connections open now that initialized
-  pub fn connection_count(&self) -> usize {
-    lock(&self.connections)
-      .values()
-      .filter_map(Weak::upgrade)
-      .filter(|connection| connection.id().is_some())
-      .count()
-  }
-
   /// The channel of the repository `path` (as its window names it): the same for the life of the host
   pub(crate) fn channel_of_path(&self, path: &str) -> Arc<Channel> {
     let path = repository_path(path);

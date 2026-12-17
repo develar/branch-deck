@@ -1,7 +1,7 @@
 // The page's words of the reasons Rust decides (`Reason` of `domain_policy`: holds, starts, restarts): one formatter per
 // code, so a code Rust gives is one the page words (`crates/domain-policy/reasons.json`, `reasons.test.ts`). The field a
 // reason is read from adds the words of its context: a hold of a stack branch says "nothing of it is left to push"
-// (`formatStackHold`), a start check carries the reason of a disabled action (`startCheck`).
+// (`formatStackHold`).
 import type { HoldKind, Landed, PatronusPushMode, Reason, RobotOf } from "@/lib/bindings"
 import { formatCommitCount } from "@/lib/commit"
 import { formatShortHash } from "@/lib/hash"
@@ -11,14 +11,6 @@ import { formatLandingSubject, formatPushMode } from "@/lib/patronus"
 import { joinNames } from "@/lib/text"
 import { formatStackBranchConflict, formatWholeStack } from "@/lib/whole-stack"
 import { describeLandingRefusal } from "@/presenters/landing"
-
-/** Whether a Safe Push or a Dry Run can start; `reason` says why not, for the hover of a disabled action */
-export type RobotStartCheck = { ok: true } | { ok: false; reason: string }
-
-/** A start check of a reason Rust gave (`landing.start`, `landing.dryRun`, a restart's `refusal`): none starts */
-export function startCheck(reason: Reason | null | undefined): RobotStartCheck {
-  return reason == null ? { ok: true } : { ok: false, reason: formatReason(reason) }
-}
 
 /** The words of a reason, or null without one */
 export function formatReasonOrNull(reason: Reason | null | undefined, statusText?: (branch: string) => string): string | null {

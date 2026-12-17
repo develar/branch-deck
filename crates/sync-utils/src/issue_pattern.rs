@@ -267,11 +267,6 @@ const fn is_scope_punctuation(c: char) -> bool {
   matches!(c, '-' | '_' | '.' | '/')
 }
 
-/// The scope of the conventional commit prefix of `subject`: `vm` of `setup vm: x` and of `fix(vm): x`
-pub fn conventional_scope(subject: &str) -> Option<&str> {
-  parse_semantic_prefix(subject)?.scope
-}
-
 /// Every issue key (`ABC-123` at word boundaries, as `find_issue_number` reads one) in `text`, any line, in order and
 /// with repeats. A key after a hyphen is part of a longer id (`PROJ-CR-1234`), not a key
 pub fn issue_keys_in(text: &str) -> impl Iterator<Item = &str> {
@@ -453,10 +448,6 @@ mod tests {
     assert_eq!(parsed("setup Vm: uppercase scope"), None);
     assert_eq!(parsed("setup vm and more: words"), None);
     assert_eq!(parsed(""), None);
-
-    assert_eq!(conventional_scope("setup build: Bazel starts"), Some("build"));
-    assert_eq!(conventional_scope("refactor(vm): one reader"), Some("vm"));
-    assert_eq!(conventional_scope("fix: x"), None);
   }
 
   #[test]

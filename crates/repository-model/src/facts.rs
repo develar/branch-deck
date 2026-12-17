@@ -715,7 +715,7 @@ impl FactStore {
         }
         changed
       }
-      FactResult::ClosedReviews { words, result } => self.review_requests.closed_answer(words, result, observation.observed_at),
+      FactResult::ClosedReviews { words, result } => self.review_requests.closed_answer(words, result),
       FactResult::RobotDetails { id, result } => {
         // the answer of a robot no window demands any more is dropped with its record
         let Some(record) = self.robot_details.get_mut(&id) else {

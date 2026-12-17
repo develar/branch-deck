@@ -84,18 +84,6 @@ pub struct RegenerateFile {
   pub lacks: Option<StackCommit>,
 }
 
-impl RegenerateFile {
-  /// The one text form of a list for a record that `postcard` keeps (the build of a stack branch), as `GeneratedFile::encode`
-  pub fn encode(files: &[Self]) -> String {
-    encode_list(files)
-  }
-
-  /// The list `encode` wrote; `None` for a text it did not write
-  pub fn decode(text: &str) -> Option<Vec<Self>> {
-    decode_list(text)
-  }
-}
-
 /// A file of `WordResolutionSummary`
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]

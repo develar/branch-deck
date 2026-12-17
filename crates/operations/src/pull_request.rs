@@ -66,16 +66,6 @@ pub async fn retarget(github: &GitHubService, repository_path: &str, repository:
   retarget_pull_request(github, repository_path, repository, number, base).await
 }
 
-/// Each of `retargets` (the number of a pull request and its new base), one `PATCH` each, in their order, with how each
-/// went: one GitHub refuses stops none of the others
-pub async fn retarget_each(github: &GitHubService, repository_path: &str, repository: &GitHubRepository, retargets: &[(u32, &str)]) -> Vec<Result<(), GitHubWriteError>> {
-  let mut answers = Vec::with_capacity(retargets.len());
-  for (number, base) in retargets {
-    answers.push(retarget(github, repository_path, repository, *number, base).await);
-  }
-  answers
-}
-
 /// The pull request `number` among `pull_requests` (of a virtual branch, or of the stack branch of a whole stack) with
 /// the branch or the root it is of
 pub(crate) fn find(pull_requests: &PullRequestsView, number: u32) -> Option<(&str, &PullRequest)> {

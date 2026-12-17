@@ -6,7 +6,6 @@
 //! the newest, then the first of the list. The session names the robot of each row with it (`robotId` of the Patronus
 //! view), so the page matches none itself; the cases of `robot_match_cases.json` pin the rule.
 
-use domain_types::landing::Subject;
 use domain_types::patronus::{PatronusRobot, PatronusRobotStatus};
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, HashMap};
@@ -83,16 +82,6 @@ impl<'a> RobotIndex<'a> {
       .chain(own)
       .max_by_key(|ranked| ranked.rank())
       .map(|ranked| ranked.robot)
-  }
-}
-
-/// The robot was started on the branch of `subject`: the virtual branch `{prefix}/virtual/<name>` of a branch, the
-/// stack branch `{prefix}/stack/<root>` of the whole stack of a root (every branch of the stack in one robot); a robot
-/// of a temporary ref was started on neither
-pub fn is_started_on(robot: &PatronusRobot, subject: &Subject) -> bool {
-  match subject {
-    Subject::Branch { name } => robot.branch_name.as_deref() == Some(name),
-    Subject::WholeStack { root } => robot.stack_root.as_deref() == Some(root),
   }
 }
 

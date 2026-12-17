@@ -119,7 +119,6 @@ fn the_progress_patronus_folded_reads_against_now() {
     }),
     queued_checks: queued,
     running_checks: running,
-    finished_checks: 3,
     probably_hanging: true,
   };
   let now = 1_792_000_000;

@@ -88,12 +88,6 @@ impl GroupingInputs {
   }
 }
 
-/// The virtual branch a commit with this subject is grouped into: the leaf of its `(prefix)`, so `(auth/login) X` is
-/// in `login`, else the issue key of the subject; `None` for an unassigned commit
-pub fn branch_name_of(subject: &str) -> Option<String> {
-  branch_of(&parse_subject(subject), &BTreeMap::new())
-}
-
 /// The leaf of the prefix, else the issue group of the issue key, else the key
 fn branch_of(parsed: &ParsedSubject<'_>, issue_groups: &BTreeMap<String, String>) -> Option<String> {
   match parsed.prefix {

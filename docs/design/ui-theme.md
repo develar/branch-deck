@@ -632,9 +632,8 @@ The syntax colours are the IntelliJ editor schemes: the `--syntax-*` tokens of `
   - line counts are coloured (`text-success`, `text-destructive`) for one file wherever it is listed and for a commit
     or a pull request where it is the heading (every `CommitHeader` but a row's: the preview headers, the commit card, a commit as a heading; the chips of a pull request); a
     row of a list and a sum (a directory, a section) keeps them muted;
-  - the time of a commit is absolute: the meta line says it with the committer time on hover (`TimeWithPopover`), a
-    one-line list (the commits of a pull request) says it short (`formatCompactTimestamp`: "Today
-    2:32 PM", "Yesterday", "Oct 3"); only the age of an event is relative ("waiting 2 days", "landed 2 hours ago");
+  - the time of a commit is absolute: the meta line says it with the committer time on hover (`TimeWithPopover`);
+    only the age of an event is relative ("waiting 2 days", "landed 2 hours ago");
   - a hash is `font-mono` and muted, in a window title too (`WindowTitle` part `{ text, mono: true }`); in a narrow
     list where the subject needs the width (the commits of the review sidebar) it shows on hover only, as the heading
     of the shown commit has it;

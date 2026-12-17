@@ -195,8 +195,9 @@ pub fn get_stack_independence(git_executor: &GitCommandExecutor, cache: &ObjectC
 }
 
 /// Check `plan` (or the current grouping without one): would every branch build?
+#[cfg(test)]
 #[instrument(skip(git_executor, plan, cache))]
-pub fn check_plan(
+pub(crate) fn check_plan(
   git_executor: &GitCommandExecutor,
   repository_path: &str,
   branch_prefix: &str,

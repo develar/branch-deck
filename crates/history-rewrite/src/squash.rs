@@ -1,6 +1,6 @@
 //! The squash of commits into the oldest of them, which keeps its place and its author (`git_ops::squash_commits`):
 //! the app's and `brd squash`'s, whose commits `select_squash` finds among the commits ahead of the baseline; its trial
-//! (`check_squash_commits_core`) and its undo, a move of the branch back. The squash and the undo compute before the
+//! (`check_squash_commits_on`) and its undo, a move of the branch back. The squash and the undo compute before the
 //! repository lock and hold it for the witness of HEAD and the move only.
 
 use crate::commit_ids::resolve_commit_ids;
@@ -82,14 +82,9 @@ pub fn squash_commits_on(git_executor: &GitCommandExecutor, params: &SquashCommi
   })
 }
 
-/// The trial of `squash_commits_core`: the same history, merges and new commits, then dropped, with no lock and no move.
+/// The trial of `squash_commits_on`: the same history, merges and new commits, then dropped, with no lock and no move.
 /// Refused as the squash would be (`RewriteRefused`, `HeadMoved` on another HEAD than `options` expects); answers the
-/// HEAD it was made on
-pub fn check_squash_commits_core(git_executor: &GitCommandExecutor, params: &SquashCommitsParams, options: &RewriteOptions) -> Result<String> {
-  check_squash_commits_on(git_executor, params, options, false)
-}
-
-/// `check_squash_commits_core`; `detached` as for `squash_commits_on`
+/// HEAD it was made on. `detached` as for `squash_commits_on`
 #[instrument(skip(git_executor, params, options), fields(count = params.commit_ids.len()))]
 pub fn check_squash_commits_on(git_executor: &GitCommandExecutor, params: &SquashCommitsParams, options: &RewriteOptions, detached: bool) -> Result<String> {
   let message = checked_message(params)?;
