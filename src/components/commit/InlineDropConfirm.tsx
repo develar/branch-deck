@@ -1,12 +1,11 @@
 import { Trash2Icon } from "lucide-react"
-import { CommitSubject } from "@/components/commit/CommitSubject"
+import { CommitSummaryList } from "@/components/commit/CommitSummaryList"
 import { Callout } from "@/components/shared/Callout"
 import { InlineForm } from "@/components/shared/InlineForm"
 import { LockWaitNotice } from "@/components/shared/LockWaitNotice"
 import { dropCommits } from "@/hooks/useDropCommits"
 import type { Commit } from "@/lib/bindings"
-import { formatCommitCount, getCommitHash, getCommitSubject } from "@/lib/commit"
-import { formatShortHash } from "@/lib/hash"
+import { formatCommitCount } from "@/lib/commit"
 import { useIndicatorClaim, useSurfaceBusy } from "@/stores/indicators"
 
 /** The surface of the drop this form starts */
@@ -48,19 +47,7 @@ export function InlineDropConfirm({ commits, onCancel, onDropped }: InlineDropCo
         })
       }}
     >
-      <ul data-testid="drop-commits" className="flex max-h-32 flex-col gap-1 overflow-y-auto">
-        {commits.map(commit => {
-          const hash = getCommitHash(commit)
-          return (
-            <li key={hash} className="flex min-w-0 items-baseline gap-2">
-              <span className="shrink-0 font-mono text-xs text-muted-foreground">{formatShortHash(hash)}</span>
-              <span className="min-w-0 truncate">
-                <CommitSubject subject={getCommitSubject(commit)} clamp={false} />
-              </span>
-            </li>
-          )
-        })}
-      </ul>
+      <CommitSummaryList commits={commits} testId="drop-commits" />
       <Callout tone="warning" title={`This removes ${count} and ${commits.length === 1 ? "its" : "their"} changes from HEAD`}>
         <p>
           The files they changed go back to how they are without them, unless the commits cancel each other (a commit and its revert); uncommitted changes to those files stop the

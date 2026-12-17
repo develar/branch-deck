@@ -89,22 +89,33 @@ export function useRepositoryPullRequestMap(): RepositoryPullRequests["pullReque
   return useStore(pullRequestsStore, state => state.repositories[key]?.pullRequests ?? NO_PULL_REQUESTS)
 }
 
+function useBranchEntry<T>(select: (entry: RepositoryPullRequests) => T | undefined): T | undefined {
+  const key = useRepositoryKey()
+  return useStore(pullRequestsStore, state => {
+    const entry = state.repositories[key]
+    return entry === undefined ? undefined : select(entry)
+  })
+}
+
+function getBranchEntry<T>(select: (entry: RepositoryPullRequests) => T | undefined): T | undefined {
+  const key = currentKey()
+  const entry = key === null ? undefined : pullRequestsStore.getState().repositories[key]
+  return entry === undefined ? undefined : select(entry)
+}
+
 /** Re-renders only when the pull request of the branch changes, not on every refresh */
 export function usePullRequest(branchName: string): PullRequest | undefined {
-  const key = useRepositoryKey()
-  return useStore(pullRequestsStore, state => state.repositories[key]?.pullRequests[branchName])
+  return useBranchEntry(entry => entry.pullRequests[branchName])
 }
 
 /** Non-hook variant of `usePullRequest`, for menus built on open */
 export function getPullRequest(branchName: string): PullRequest | undefined {
-  const key = currentKey()
-  return key === null ? undefined : pullRequestsStore.getState().repositories[key]?.pullRequests[branchName]
+  return getBranchEntry(entry => entry.pullRequests[branchName])
 }
 
 /** The pull request of the whole stack of `root` (its stack branch); re-renders only when it changes */
 export function useStackPullRequest(root: string): PullRequest | undefined {
-  const key = useRepositoryKey()
-  return useStore(pullRequestsStore, state => state.repositories[key]?.stackPullRequests[root])
+  return useBranchEntry(entry => entry.stackPullRequests[root])
 }
 
 /** The open reviews after landing of the selected repository, by branch; re-renders only when they change */
@@ -115,20 +126,17 @@ export function useRepositoryShownReviews(): Readonly<Record<string, ShownReview
 
 /** The open review after landing of `branchName` (a draft too); re-renders only when it changes */
 export function useShownReview(branchName: string): ShownReview | undefined {
-  const key = useRepositoryKey()
-  return useStore(pullRequestsStore, state => state.repositories[key]?.shownReviews[branchName])
+  return useBranchEntry(entry => entry.shownReviews[branchName])
 }
 
 /** Non-hook variant of `useShownReview`, for menus built on open */
 export function getShownReview(branchName: string): ShownReview | undefined {
-  const key = currentKey()
-  return key === null ? undefined : pullRequestsStore.getState().repositories[key]?.shownReviews[branchName]
+  return getBranchEntry(entry => entry.shownReviews[branchName])
 }
 
 /** Non-hook variant of `useStackPullRequest`, for menus built on open */
 export function getStackPullRequest(root: string): PullRequest | undefined {
-  const key = currentKey()
-  return key === null ? undefined : pullRequestsStore.getState().repositories[key]?.stackPullRequests[root]
+  return getBranchEntry(entry => entry.stackPullRequests[root])
 }
 
 /**

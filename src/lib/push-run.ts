@@ -169,12 +169,7 @@ async function runPush(repositoryPath: string, branchName: string, intent: Inten
       : { kind: "failed", error: runFailure(run, `${branchName} is no longer in the branch list`) ?? "" }
   }
   const outcome = run.outcome
-  for (const { effect, status } of outcome.effects) {
-    if (effect.kind === "retarget" && status.kind === "failed") {
-      // the push went on without it: its toast offers the command
-      notifyError(`Cannot retarget pull request #${effect.number}`, status.error)
-    }
-  }
+  notifyFailedRetargets(outcome)
   const push = outcome.effects.find(({ effect }) => effect.kind === "push")
   if (push?.status.kind === "failed") {
     if (getErrorCode(push.status.error) === "lease_rejected" && intent.kind === "push" && intent.scope.kind === "alone") {
@@ -227,6 +222,16 @@ function targetOnRemote(): string {
 /** The Safe Push the push restarted on the pushed commit; undefined for none */
 function restartedOf(outcome: Outcome): PatronusRobot | undefined {
   return outcome.result.kind === "push" ? (outcome.result.restarted ?? undefined) : undefined
+}
+
+/** Reports any failed PR retarget effects in a push outcome; the push itself proceeded without them */
+function notifyFailedRetargets(outcome: Outcome): void {
+  for (const { effect, status } of outcome.effects) {
+    if (effect.kind === "retarget" && status.kind === "failed") {
+      // the push went on without it: its toast offers the command
+      notifyError(`Cannot retarget pull request #${effect.number}`, status.error)
+    }
+  }
 }
 
 /** The pull request the push retargeted first (of `branch`, else of any branch it sent), as its toast names it */
@@ -539,12 +544,7 @@ function isAccepted(confirmation: Confirmation, accepted: readonly Confirmation[
 /** What the outcome of a push of a stack says (`runStackPush`); whether it pushed */
 async function toldStackPush(startedFrom: string, repositoryPath: string, outcome: Outcome, options: StackPushOptions): Promise<boolean> {
   const failure = formatPushFailure(startedFrom)
-  for (const { effect, status } of outcome.effects) {
-    if (effect.kind === "retarget" && status.kind === "failed") {
-      // the push went on without it: its toast offers the command
-      notifyError(`Cannot retarget pull request #${effect.number}`, status.error)
-    }
-  }
+  notifyFailedRetargets(outcome)
   const record = outcome.effects.find(({ effect }) => effect.kind === "push")
   if (record?.status.kind === "failed") {
     const error = record.status.error

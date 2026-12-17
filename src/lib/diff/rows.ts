@@ -11,6 +11,7 @@ import {
   partsRow,
   partsRowOfLine,
   partsStopRow,
+  rangeAt,
   renameNotesOf,
   stopsOf,
 } from "@/lib/diff/block-parts"
@@ -720,17 +721,7 @@ function innermostScope(scopes: readonly Scope[], start: number, end: number): S
 
 /** The index of the segment that holds row `row` */
 function segmentAt(rows: FileRows, row: number): number {
-  let low = 0
-  let high = rows.segments.length - 1
-  while (low < high) {
-    const middle = (low + high + 1) >> 1
-    if (rows.segmentStarts[middle]! <= row) {
-      low = middle
-    } else {
-      high = middle - 1
-    }
-  }
-  return low
+  return rangeAt(rows.segmentStarts, rows.segments.length, row)
 }
 
 /** Row `row` of a file, made when it is asked for */

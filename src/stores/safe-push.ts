@@ -5,7 +5,7 @@ import { stackReadinessKey, stackRootOfReadinessKey } from "@/lib/whole-stack"
 import { presentOperationLockWait } from "@/presenters/lock-wait"
 import type { OtherProcessRun } from "@/presenters/operations"
 import { presentOtherProcess } from "@/presenters/operations"
-import { branchSyncStore, getStackIslandRoots, structureIn, useBranchSyncField } from "@/stores/branch-sync"
+import { branchSyncStore, getStackIslandRoots, pushedBranchesOf, structureIn, useBranchSyncField } from "@/stores/branch-sync"
 import { getSelectedRepositoryPath, useSelectedProjectPath } from "@/stores/repository"
 import { onRowsForgotten } from "@/stores/view-rows"
 
@@ -164,14 +164,6 @@ function slotStep(step: OperationStep): LandRun["step"] {
   }
 }
 
-/** The virtual branches the operation pushes: the refs it reserves, by their names after `{prefix}/virtual/` */
-function pushedBranches(operation: RunningOperation): string[] {
-  return operation.resources.flatMap(resource => {
-    const at = resource.kind === "ref" ? resource.name.indexOf("/virtual/") : -1
-    return resource.kind === "ref" && at !== -1 ? [resource.name.slice(at + "/virtual/".length)] : []
-  })
-}
-
 /** The start of `key` as the operation of the view and the click have it */
 function landRunOf(operation: RunningOperation | undefined, asking: LandAsking | undefined): LandRun | null {
   if (operation !== undefined && operation.intent.kind === "land") {
@@ -181,7 +173,7 @@ function landRunOf(operation: RunningOperation | undefined, asking: LandAsking |
       step: slotStep(operation.step),
       waitingFor: presentOperationLockWait(operation),
       queued: operation.step.kind === "queued" ? operation : null,
-      pushes: pushedBranches(operation),
+      pushes: pushedBranchesOf(operation),
       by: presentOtherProcess(operation),
       operation,
       waitsForPlan: false,

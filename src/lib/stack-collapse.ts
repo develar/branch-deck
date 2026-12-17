@@ -42,11 +42,11 @@ export function stackRootOf(rows: readonly BranchTableRow[], name: string): stri
   return null
 }
 
-/** The size of the stack on each root among `rows` that has a branch stacked on it, the root included */
-export function stackSizes(rows: readonly BranchTableRow[]): Map<string, number> {
+/** The size of each run headed by a row matching `heads` that has at least one branch stacked on it, the root included */
+function runSizes(rows: readonly BranchTableRow[], heads: (row: BranchTableRow) => row is BranchRowOf): Map<string, number> {
   const sizes = new Map<string, number>()
   rows.forEach((row, index) => {
-    if (isStackRoot(row)) {
+    if (heads(row)) {
       const size = stackEnd(rows, index) - index
       if (size > 1) {
         sizes.set(row.name, size)
@@ -54,6 +54,11 @@ export function stackSizes(rows: readonly BranchTableRow[]): Map<string, number>
     }
   })
   return sizes
+}
+
+/** The size of the stack on each root among `rows` that has a branch stacked on it, the root included */
+export function stackSizes(rows: readonly BranchTableRow[]): Map<string, number> {
+  return runSizes(rows, isStackRoot)
 }
 
 /** The branches of the stack on `root` among `rows`, the root first; empty for a branch that isn't a root here */
@@ -161,16 +166,7 @@ export function stackIslandRoots(rows: readonly BranchTableRow[], commitCountOf:
  * stacked on them, with the count of their rows, the root included: what a click on their chip collapses
  */
 export function sideStackSizes(rows: readonly BranchTableRow[]): Map<string, number> {
-  const sizes = new Map<string, number>()
-  rows.forEach((row, index) => {
-    if (isSideRoot(row)) {
-      const size = stackEnd(rows, index) - index
-      if (size > 1) {
-        sizes.set(row.name, size)
-      }
-    }
-  })
-  return sizes
+  return runSizes(rows, isSideRoot)
 }
 
 /** A branch of a stack forked off the lane of its parent: the root of a side stack when a branch is stacked on it */

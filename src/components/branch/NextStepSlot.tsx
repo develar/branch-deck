@@ -17,7 +17,7 @@ import { formatKbds, FROM_MENU } from "@/lib/menu"
 import { isStartItem } from "@/lib/push-to-baseline"
 import { countRender } from "@/lib/render-counts"
 import { stackReadinessKey } from "@/lib/whole-stack"
-import type { NextStepTone } from "@/presenters/next-step"
+import type { BranchNextStep, NextStepTone } from "@/presenters/next-step"
 import type { Branch } from "@/stores/branch-sync"
 import { useStackBranch, useWholeStack } from "@/stores/branch-sync"
 import { usePullRequest, useStackPullRequest } from "@/stores/pull-requests"
@@ -83,7 +83,6 @@ function OwnStepSlot({ branch, stackHeader, wholeStackInHeader = false }: NextSt
   const wholeStackAsk = useSafePushAsk(stackReadinessKey(branch.name), "row")
   // the start of the branch, or of the whole stack of a small stack (no island), asked here: its steps show here
   const running = useSlotStart(branch.name, stackHeader === undefined && !wholeStackInHeader ? branch.name : "")
-  const slotRef = useRef<HTMLDivElement>(null)
   const shown = step === null || step.kind === "hidden" ? null : step
   if (shown === null && running === null) {
     // no step where Patronus doesn't answer; Request Review… of an open pull request asks GitHub, from the menus
@@ -91,31 +90,22 @@ function OwnStepSlot({ branch, stackHeader, wholeStackInHeader = false }: NextSt
   }
   const { button, requestReview } = slotItems(shown, running)
   return (
-    <div
-      ref={slotRef}
-      className="flex min-w-0 items-center"
-      data-testid="next-step-slot"
-      data-step={shown?.kind}
-      data-waits-for={shown?.waitsFor ?? undefined}
-      data-stack-path="landing"
+    <StepSlotFrame
+      branch={branch}
+      step={shown}
+      running={running}
+      button={button}
+      placement={placement}
+      shortcut={stackHeader === undefined ? "S" : undefined}
+      description={stackHeader?.description}
+      showKeys={stackHeader === undefined}
+      stackPath="landing"
+      asks={stackHeader === undefined ? [ask, wholeStackAsk] : [ask]}
     >
-      <SlotAction
-        branch={branch}
-        running={running}
-        item={button}
-        tone={shown?.tone ?? "default"}
-        placement={placement}
-        shortcut={stackHeader === undefined ? "S" : undefined}
-        description={stackHeader?.description}
-        showKeys={stackHeader === undefined}
-      />
       {stackHeader === undefined && <RequestReview branch={branch} step={requestReview} />}
-      <SafePushAskPopover ask={ask} anchor={slotRef} />
-      {/* the start of the whole stack of a small stack (no island): from the root's menu, at the root's row */}
-      {stackHeader === undefined && <SafePushAskPopover ask={wholeStackAsk} anchor={slotRef} />}
       {/* and the Request Review… of its pull request, from "Whole Stack ›" of the root's menu */}
       {stackHeader === undefined && !wholeStackInHeader && <WholeStackRequestReviewAnchor root={branch.name} />}
-    </div>
+    </StepSlotFrame>
   )
 }
 
@@ -141,7 +131,6 @@ function HostedStackSlot({ branch, inIsland }: { branch: SlotBranch; inIsland: b
   const running = useSlotStart(root, inIsland ? "" : root)
   const stack = useStackBranch(root)
   const pullRequest = useStackPullRequest(root)
-  const slotRef = useRef<HTMLDivElement>(null)
   const step = next?.leaf === null && next.step.kind !== "hidden" ? next.step : null
   if (step === null && running === null && ask === null) {
     // no step where Patronus doesn't answer; Request Review… of an open pull request asks GitHub, from the menus
@@ -149,22 +138,58 @@ function HostedStackSlot({ branch, inIsland }: { branch: SlotBranch; inIsland: b
   }
   const { button, requestReview } = slotItems(step, running)
   return (
+    <StepSlotFrame branch={branch} wholeStack={root} step={step} running={running} button={button} placement="row" shortcut="S" showKeys stackPath="landing" asks={[ask, stackAsk]}>
+      {/* the Request Review… of its own pull request, from its "⋯" */}
+      <RequestReview branch={branch} step={null} />
+      {/* and of the pull request of its whole stack: the step's, else from "Whole Stack ›" of its "⋯" */}
+      {!inIsland && <RequestReviewSlot owner={{ name: key, remoteStatus: stack?.remoteStatus ?? null }} pullRequest={pullRequest} step={requestReview} />}
+    </StepSlotFrame>
+  )
+}
+
+export interface StepSlotFrameProps {
+  branch: SlotBranch
+  wholeStack?: string
+  step: BranchNextStep | null
+  running: SlotStart
+  button: MenuItem | null
+  placement: SafePushPlacement
+  shortcut?: string
+  description?: string
+  showKeys: boolean
+  stackPath?: "landing"
+  asks: readonly (SafePushAsk | null)[]
+  children?: ReactNode
+}
+
+/** The container of a next-step slot: its `SlotAction`, its review anchors/popovers, and its Safe Push ask popovers */
+export function StepSlotFrame({ branch, wholeStack, step, running, button, placement, shortcut, description, showKeys, stackPath, asks, children }: StepSlotFrameProps) {
+  const slotRef = useRef<HTMLDivElement>(null)
+  return (
     <div
       ref={slotRef}
       className="flex min-w-0 items-center"
       data-testid="next-step-slot"
       data-step={step?.kind}
       data-waits-for={step?.waitsFor ?? undefined}
-      data-stack-path="landing"
-      data-whole-stack={root}
+      data-stack-path={stackPath}
+      data-whole-stack={wholeStack}
     >
-      <SlotAction branch={branch} wholeStack={root} running={running} item={button} tone={step?.tone ?? "default"} placement="row" shortcut="S" showKeys />
-      {/* the Request Review… of its own pull request, from its "⋯" */}
-      <RequestReview branch={branch} step={null} />
-      {/* and of the pull request of its whole stack: the step's, else from "Whole Stack ›" of its "⋯" */}
-      {!inIsland && <RequestReviewSlot owner={{ name: key, remoteStatus: stack?.remoteStatus ?? null }} pullRequest={pullRequest} step={requestReview} />}
-      <SafePushAskPopover ask={ask} anchor={slotRef} />
-      <SafePushAskPopover ask={stackAsk} anchor={slotRef} />
+      <SlotAction
+        branch={branch}
+        wholeStack={wholeStack}
+        running={running}
+        item={button}
+        tone={step?.tone ?? "default"}
+        placement={placement}
+        shortcut={shortcut}
+        description={description}
+        showKeys={showKeys}
+      />
+      {children}
+      {asks.map((ask, index) => (
+        <SafePushAskPopover key={index} ask={ask} anchor={slotRef} />
+      ))}
     </div>
   )
 }
@@ -175,7 +200,7 @@ function HostedStackSlot({ branch, inIsland }: { branch: SlotBranch; inIsland: b
  * else the start of the step ("Safe Push · 3", of `wholeStack` where the slot's step is a whole stack's); else the other
  * action of the step (`StepButton`); nothing without an item (a wait, the Request Review… whose popover holds its button)
  */
-export function SlotAction({
+function SlotAction({
   branch,
   wholeStack,
   running,
@@ -221,7 +246,7 @@ export function SlotAction({
 }
 
 /** The popover of a start asked at a slot (`useSafePushAsk`); nothing without one */
-export function SafePushAskPopover({ ask, anchor }: { ask: SafePushAsk | null; anchor: RefObject<HTMLElement | null> }) {
+function SafePushAskPopover({ ask, anchor }: { ask: SafePushAsk | null; anchor: RefObject<HTMLElement | null> }) {
   if (ask === null) {
     return null
   }

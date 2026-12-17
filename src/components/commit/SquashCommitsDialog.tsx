@@ -6,13 +6,13 @@ import { DialogTitle } from "@/components/ui/dialog"
 import { Kbd } from "@/components/ui/kbd"
 import { Spinner } from "@/components/ui/spinner"
 import { Textarea } from "@/components/ui/textarea"
-import { CommitSubject } from "@/components/commit/CommitSubject"
+import { CommitSummaryList } from "@/components/commit/CommitSummaryList"
 import { PrefixChangeHint } from "@/components/commit/PrefixChangeHint"
 import { LinesUnderLockWait } from "@/components/shared/LockWaitNotice"
 import { KeyHint, PreviewDialogBody, PreviewDialogFooter, PreviewDialogFrame, PreviewDialogHeader } from "@/components/shared/PreviewDialogFrame"
 import { squashCommits } from "@/hooks/useSquashCommits"
 import type { Commit } from "@/lib/bindings"
-import { getCommitHash, getCommitSubject } from "@/lib/commit"
+import { getCommitHash } from "@/lib/commit"
 import { formatShortHash } from "@/lib/hash"
 import { formatKbds } from "@/lib/menu"
 import { buildSquashMessage, countPushedCommits } from "@/lib/squash-message"
@@ -110,19 +110,7 @@ export function SquashCommitsDialog({ commits, branchName, onClose, onSquashed }
               <span className="font-mono">{formatShortHash(getCommitHash(target))}</span>, which keeps its place and its author
             </p>
           )}
-          <ul data-testid="squash-commits" className="flex max-h-32 flex-col gap-1 overflow-y-auto">
-            {shown.map(commit => {
-              const hash = getCommitHash(commit)
-              return (
-                <li key={hash} className="flex min-w-0 items-baseline gap-2">
-                  <span className="shrink-0 font-mono text-xs text-muted-foreground">{formatShortHash(hash)}</span>
-                  <span className="min-w-0 truncate">
-                    <CommitSubject subject={getCommitSubject(commit)} clamp={false} />
-                  </span>
-                </li>
-              )
-            })}
-          </ul>
+          <CommitSummaryList commits={shown} testId="squash-commits" />
         </div>
       </PreviewDialogHeader>
 

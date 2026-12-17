@@ -75,3 +75,48 @@ export function fileDiffSubjectId(subject: FileDiffSubject): string {
       return `uncommitted:${subject.repositoryPath}`
   }
 }
+
+/**
+ * A synthetic `FileDiff` for a file outside the change, opened on purpose (a declaration target or a ghost review
+ * file): never starts collapsed and is excluded from the reading counts
+ */
+export function outsideFileDiff(options: {
+  readonly path: string
+  readonly status: "added" | "modified"
+  readonly oldId: string | null
+  readonly newId: string
+  readonly oldLineCount: number
+  readonly newLineCount: number
+  readonly additions: number
+  readonly block: { readonly oldStart: number; readonly oldEnd: number; readonly newStart: number; readonly newEnd: number }
+  readonly importBlocks: number[]
+  readonly starts: number[]
+}): FileDiff {
+  return {
+    path: options.path,
+    oldPath: null,
+    status: options.status,
+    oldId: options.oldId,
+    newId: options.newId,
+    // a view of one file opened on purpose: it never starts collapsed
+    collapse: null,
+    // no file of the counts
+    reading: null,
+    content: {
+      kind: "text",
+      oldLineCount: options.oldLineCount,
+      newLineCount: options.newLineCount,
+      additions: options.additions,
+      deletions: 0,
+      lineEnds: null,
+      finalNewline: null,
+      emptyLastLine: { old: true, new: true },
+      lineLevelOnly: false,
+      blocks: [{ ...options.block, kind: "changed", inlinePairs: false, oldRanges: [], newRanges: [] }],
+      oldScopes: [],
+      newScopes: [],
+      importBlocks: options.importBlocks,
+      marks: { runs: [], moves: [], renames: [], starts: options.starts },
+    },
+  }
+}

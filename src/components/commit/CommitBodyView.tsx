@@ -325,6 +325,23 @@ function removedAt(removed: readonly RemovedBlocks[] | undefined, before: number
   return (removed ?? []).filter(run => run.before === before).map(run => <RemovedBlocksView key={run.key} removed={run} />)
 }
 
+/** A list of body blocks with their inline code spans, as removed and added review-diff runs render them */
+function DiffBlocksList({ blocks, code }: Pick<RemovedBlocks, "blocks" | "code">) {
+  return (
+    <>
+      {blocks.map((block, index) =>
+        block.type === "label" || block.type === "heading" ? (
+          <div key={index} className="font-semibold">
+            <CodeText text={block.text} spans={codeOf(code, index, 0)} />
+          </div>
+        ) : (
+          <CommitBodyBlockView key={index} block={block} text={(line, item) => <CodeText text={line} spans={codeOf(code, index, item)} />} />
+        ),
+      )}
+    </>
+  )
+}
+
 /**
  * Blocks of the reviewed body removed since the review: muted and struck through, a bar in the tone of a removal in the
  * gutter, so their text stays at the edge of the others; a label or a heading as the caption it was
@@ -336,15 +353,7 @@ export function RemovedBlocksView({ removed }: { removed: Pick<RemovedBlocks, "b
       className="-ml-3 flex min-w-0 flex-col gap-2 border-l-2 border-destructive/70 pl-2.5 text-muted-foreground line-through decoration-muted-foreground/70"
     >
       <span className="sr-only">Removed since your review:</span>
-      {removed.blocks.map((block, index) =>
-        block.type === "label" || block.type === "heading" ? (
-          <div key={index} className="font-semibold">
-            <CodeText text={block.text} spans={codeOf(removed.code, index, 0)} />
-          </div>
-        ) : (
-          <CommitBodyBlockView key={index} block={block} text={(line, item) => <CodeText text={line} spans={codeOf(removed.code, index, item)} />} />
-        ),
-      )}
+      <DiffBlocksList blocks={removed.blocks} code={removed.code} />
     </div>
   )
 }
@@ -354,15 +363,7 @@ export function AddedBlocksView({ added }: { added: Pick<RemovedBlocks, "blocks"
   return addedMark(
     true,
     <div className="flex min-w-0 flex-col gap-2">
-      {added.blocks.map((block, index) =>
-        block.type === "label" || block.type === "heading" ? (
-          <div key={index} className="font-semibold">
-            <CodeText text={block.text} spans={codeOf(added.code, index, 0)} />
-          </div>
-        ) : (
-          <CommitBodyBlockView key={index} block={block} text={(line, item) => <CodeText text={line} spans={codeOf(added.code, index, item)} />} />
-        ),
-      )}
+      <DiffBlocksList blocks={added.blocks} code={added.code} />
     </div>,
   )
 }

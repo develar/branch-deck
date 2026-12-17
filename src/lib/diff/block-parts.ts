@@ -845,19 +845,24 @@ function cutAt(part: LinesPart, oldLine: number, newLine: number): [LinesPart, L
   return [before, { ...part, oldStart: part.oldStart + oldCut, oldCount: part.oldCount - oldCut, newStart: part.newStart + newCut, newCount: part.newCount - newCut }]
 }
 
-/** The index of the part that holds row `row` */
-function partAt(parts: BlockParts, row: number): number {
+/** Binary search for the last index in `[0, count)` whose start in `starts` is `<= row` */
+export function rangeAt(starts: Uint32Array, count: number, row: number): number {
   let low = 0
-  let high = parts.parts.length - 1
+  let high = count - 1
   while (low < high) {
     const middle = (low + high + 1) >> 1
-    if (parts.starts[middle]! <= row) {
+    if (starts[middle]! <= row) {
       low = middle
     } else {
       high = middle - 1
     }
   }
   return low
+}
+
+/** The index of the part that holds row `row` */
+function partAt(parts: BlockParts, row: number): number {
+  return rangeAt(parts.starts, parts.parts.length, row)
 }
 
 /** The lines a note stands for: the old lines of its run, or of the move that left, that have no row (`Remark.open` false), none else */

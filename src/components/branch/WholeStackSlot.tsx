@@ -1,5 +1,4 @@
-import { useRef } from "react"
-import { GaplessAnchors, RequestReviewSlot, SafePushAskPopover, SlotAction } from "@/components/branch/NextStepSlot"
+import { GaplessAnchors, RequestReviewSlot, StepSlotFrame } from "@/components/branch/NextStepSlot"
 import { slotItems, useSlotStart } from "@/hooks/useSlotStart"
 import { useStackNextStep } from "@/hooks/useStackNextStep"
 import { stackReadinessKey } from "@/lib/whole-stack"
@@ -35,7 +34,6 @@ export function WholeStackSlot({ root, leaf }: WholeStackSlotProps) {
   const rootBranch = useBranch(root)
   const stack = useStackBranch(root)
   const pullRequest = useStackPullRequest(root)
-  const slotRef = useRef<HTMLDivElement>(null)
   const step = next?.leaf === null ? next.step : null
   if (rootBranch === undefined || (step === null && running === null)) {
     return null
@@ -52,17 +50,8 @@ export function WholeStackSlot({ root, leaf }: WholeStackSlotProps) {
   const shown = step?.kind === "hidden" ? null : step
   const { button, requestReview } = slotItems(shown, running)
   return (
-    <div
-      ref={slotRef}
-      className="flex min-w-0 items-center"
-      data-testid="next-step-slot"
-      data-step={shown?.kind}
-      data-waits-for={shown?.waitsFor ?? undefined}
-      data-whole-stack={root}
-    >
-      <SlotAction branch={rootBranch} wholeStack={root} running={running} item={button} tone={shown?.tone ?? "default"} placement="stack-header" showKeys={false} />
+    <StepSlotFrame branch={rootBranch} wholeStack={root} step={shown} running={running} button={button} placement="stack-header" showKeys={false} asks={[stackAsk ?? pieceAsk]}>
       <RequestReviewSlot owner={owner} pullRequest={pullRequest} step={requestReview} />
-      <SafePushAskPopover ask={stackAsk ?? pieceAsk} anchor={slotRef} />
-    </div>
+    </StepSlotFrame>
   )
 }

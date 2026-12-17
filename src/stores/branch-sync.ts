@@ -1370,7 +1370,7 @@ function stackPushOperationIn(operations: Readonly<Record<OperationId, RunningOp
 }
 
 /** The virtual branches the refs of an operation name, in their order: what a push of a stack sends, parents first */
-function pushedBranchesOf(operation: RunningOperation): readonly string[] {
+export function pushedBranchesOf(operation: RunningOperation): readonly string[] {
   return operation.resources.flatMap(resource => {
     const at = resource.kind === "ref" ? resource.name.indexOf("/virtual/") : -1
     return resource.kind === "ref" && at >= 0 ? [resource.name.slice(at + "/virtual/".length)] : []

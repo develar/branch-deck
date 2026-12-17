@@ -4,7 +4,7 @@ import { Kbd } from "@/components/ui/kbd"
 import { DiffView } from "@/components/diff/DiffView"
 import type { DeclarationPlace, DiffViewFile } from "@/components/diff/DiffView"
 import type { DeclarationSite, DeclarationTarget } from "@/lib/bindings"
-import type { FileDiff } from "@/lib/diff/file-diff-model"
+import { outsideFileDiff } from "@/lib/diff/file-diff-model"
 import { formatKbds } from "@/lib/menu"
 import { isMac } from "@/lib/platform"
 import { useDiffSoftWraps } from "@/stores/settings/diff-view-settings"
@@ -12,34 +12,19 @@ import { useDiffSoftWraps } from "@/stores/settings/diff-view-settings"
 /** A file outside the review: a diff that adds it whole, which the view shows plain */
 function fileOf(target: DeclarationTarget): DiffViewFile {
   const { blobId, lineCount } = target.outside!
-  const diff: FileDiff = {
+  const diff = outsideFileDiff({
     path: target.path,
-    oldPath: null,
     status: "added",
     oldId: null,
     newId: blobId,
-    // a view of one file opened on purpose: it never starts collapsed
-    collapse: null,
-    // no file of the counts
-    reading: null,
-    content: {
-      kind: "text",
-      oldLineCount: 1,
-      newLineCount: lineCount,
-      additions: lineCount,
-      deletions: 0,
-      lineEnds: null,
-      finalNewline: null,
-      emptyLastLine: { old: true, new: true },
-      lineLevelOnly: false,
-      blocks: [{ oldStart: 0, oldEnd: 0, newStart: 0, newEnd: lineCount, kind: "changed", inlinePairs: false, oldRanges: [], newRanges: [] }],
-      oldScopes: [],
-      newScopes: [],
-      importBlocks: [],
-      // as the engine gives them: the reading of the one block starts at its first line
-      marks: { runs: [], moves: [], renames: [], starts: [0, 1, 0] },
-    },
-  }
+    oldLineCount: 1,
+    newLineCount: lineCount,
+    additions: lineCount,
+    block: { oldStart: 0, oldEnd: 0, newStart: 0, newEnd: lineCount },
+    importBlocks: [],
+    // as the engine gives them: the reading of the one block starts at its first line
+    starts: [0, 1, 0],
+  })
   return {
     file: { path: target.path, status: "added", oldPath: null, additions: lineCount, deletions: 0, binary: false, oldId: null, newId: blobId, submodule: false },
     diff,

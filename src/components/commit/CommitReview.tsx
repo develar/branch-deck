@@ -22,6 +22,7 @@ import type { StoryHighlight } from "@/hooks/useStoryHighlight"
 import type { CommitFile, DeclarationTarget, DiffRevisions, MechanicalKind } from "@/lib/bindings"
 import type { DiffSubject } from "@/lib/commit-files"
 import { diffSubjectId, parseDiffSubjectId } from "@/lib/commit-files"
+import { outsideFileDiff } from "@/lib/diff/file-diff-model"
 import type { FileDiff } from "@/lib/diff/file-diff-model"
 import { getHighlightClient } from "@/lib/diff/highlight/highlighter"
 import { PROLOGUE_KEY } from "@/lib/diff/layout"
@@ -750,34 +751,19 @@ function ghostFile(key: string, path: string, ghost: { line: number; heading: He
   if (target === undefined || blobId === null) {
     return { file, diff: undefined, pending: true, section }
   }
-  const diff: FileDiff = {
+  const diff = outsideFileDiff({
     path,
-    oldPath: null,
     status: "modified",
     oldId: blobId,
     newId: blobId,
-    // a view of one file opened on purpose: it never starts collapsed
-    collapse: null,
-    // no file of the counts: N and P pass it, as its empty start says
-    reading: null,
-    content: {
-      kind: "text",
-      oldLineCount: lineCount,
-      newLineCount: lineCount,
-      additions: 0,
-      deletions: 0,
-      lineEnds: null,
-      finalNewline: null,
-      emptyLastLine: { old: true, new: true },
-      lineLevelOnly: false,
-      blocks: [{ oldStart: at, oldEnd: at, newStart: at, newEnd: at, kind: "changed", inlinePairs: false, oldRanges: [], newRanges: [] }],
-      oldScopes: [],
-      newScopes: [],
-      importBlocks: [0],
-      // nothing to read: no start
-      marks: { runs: [], moves: [], renames: [], starts: [] },
-    },
-  }
+    oldLineCount: lineCount,
+    newLineCount: lineCount,
+    additions: 0,
+    block: { oldStart: at, oldEnd: at, newStart: at, newEnd: at },
+    importBlocks: [0],
+    // nothing to read: no start
+    starts: [],
+  })
   return { file, diff, quietImports: true, section }
 }
 
