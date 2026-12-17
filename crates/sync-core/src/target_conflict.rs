@@ -171,7 +171,7 @@ pub fn check_target(git_executor: &GitCommandExecutor, repository_path: &str, ba
   }
 }
 
-/// The check of the app's Safe Push start: the fetch of the target, then `check_branch_target`
+/// The fetch of the target and `check_branch_target` as the app's Safe Push start runs them, for tests
 #[cfg(test)]
 #[instrument(skip(git_executor))]
 pub(crate) fn target_conflict_core(git_executor: &GitCommandExecutor, branch_prefix: &str, params: &TargetConflictParams) -> TargetCheck {

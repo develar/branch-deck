@@ -23,6 +23,7 @@ import { formatPushHoldReason } from "@/presenters/reasons"
 import {
   applyRobotsFacts,
   applySessionFacts,
+  currentKey,
   getBranchRobot,
   getRobot,
   getLandingSpan,
@@ -483,36 +484,11 @@ async function listOauthStack(): Promise<PatronusRobot> {
   return oauth
 }
 
-/** Waits until the view of the selected repository in `patronusStore` is current (fresh, unavailable, or stale with reason) */
-async function whenRepositoryViewCurrent(): Promise<void> {
-  await branches.synced
-  const key = `${branches.selected}\nuser`
-  const isCurrent = () => {
-    const repository = patronusStore.getState().repositories[key]
-    if (repository === undefined || Object.keys(repository.robots).length === 0) {
-      return true
-    }
-    const state = repository.viewState
-    return state.kind === "fresh" || state.kind === "unavailable" || (state.kind === "stale" && state.reason != null)
-  }
-  if (isCurrent()) {
-    return
-  }
-  await new Promise<void>(resolve => {
-    const unsubscribe = patronusStore.subscribe(() => {
-      if (isCurrent()) {
-        unsubscribe()
-        resolve()
-      }
-    })
-  })
-}
-
 /** The view the session derives from now on, derived now, and the store once it took it */
 async function answerView(view: Partial<PatronusView>): Promise<void> {
   patronus.view = { branches: {}, stacks: {}, restarts: {}, ...view }
   derive()
-  await whenRepositoryViewCurrent()
+  await vi.advanceTimersByTimeAsync(0)
 }
 
 const START = 1_000_000_000
@@ -679,19 +655,16 @@ describe("holds", () => {
   it("waits for the view of the robots as they are while the session derives it, then takes it", async () => {
     patronus.list = available(robot({ branchName: "auth", sourceRevision: "auth-tip" }))
     await list()
+    const key = currentKey()!
+    expect(patronusStore.getState().repositories[key]?.viewState).toEqual({ kind: "fresh" })
     patronus.viewHeld = true
     patronus.list = available(robot({ branchName: "auth", sourceRevision: "auth-tip", status: "canceling" }))
     await list()
-    let current = false
-    void whenRepositoryViewCurrent().then(() => {
-      current = true
-    })
-    await vi.advanceTimersByTimeAsync(0)
-    expect(current).toBe(false)
+    expect(patronusStore.getState().repositories[key]?.viewState).toEqual({ kind: "stale" })
+    expect(isPatronusPending()).toBe(false)
     patronus.viewHeld = false
     await answerView({})
-    await vi.advanceTimersByTimeAsync(0)
-    expect(current).toBe(true)
+    expect(patronusStore.getState().repositories[key]?.viewState).toEqual({ kind: "fresh" })
   })
 
   it("holds nothing for a dry run of the whole stack", async () => {

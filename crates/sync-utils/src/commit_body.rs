@@ -365,14 +365,8 @@ fn index(place: usize) -> u32 {
   u32::try_from(place).unwrap_or(u32::MAX)
 }
 
-/// The lines `body` reads in, as its fold counts them (`FOLD_LINES`): a line of prose or an item by `LINE_CHARS`
-/// characters, a line of code, a label or a heading one
-pub fn reading_lines(body: &CommitBody) -> u32 {
-  body.blocks.iter().map(lines_of).sum()
-}
-
-/// The lines the story of `body` reads in (`reading_lines`), its verification sections left out: how the author checked
-/// the change tells no story
+/// The lines the story of `body` reads in (as its fold counts them, `FOLD_LINES`), its verification sections left out:
+/// how the author checked the change tells no story
 pub fn story_lines(body: &CommitBody) -> u32 {
   body
     .parts
