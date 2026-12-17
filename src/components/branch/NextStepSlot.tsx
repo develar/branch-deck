@@ -147,7 +147,7 @@ function HostedStackSlot({ branch, inIsland }: { branch: SlotBranch; inIsland: b
   )
 }
 
-export interface StepSlotFrameProps {
+interface StepSlotFrameProps {
   branch: SlotBranch
   wholeStack?: string
   step: BranchNextStep | null

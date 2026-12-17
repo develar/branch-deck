@@ -3,7 +3,7 @@ import type { Commit } from "@/lib/bindings"
 import { getCommitHash, getCommitSubject } from "@/lib/commit"
 import { formatShortHash } from "@/lib/hash"
 
-export interface CommitSummaryListProps {
+interface CommitSummaryListProps {
   commits: readonly Commit[]
   testId: string
 }

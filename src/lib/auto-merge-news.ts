@@ -28,14 +28,15 @@ export function tellAutoMergedNews(repositoryPath: string, news: readonly News[]
   }
 }
 
+type CancelPullRequestAutomationIntent = Extract<Intent, { kind: "disableAutoMerge" | "disarmPullRequest" }>
+
 /**
  * Runs a pull request cancel intent (`DisableAutoMerge` or `DisarmPullRequest`), notifying on failure and updating the
  * pull request's auto-merge toast in place on success
  */
 export async function cancelPullRequestAutomation(
   repositoryPath: string,
-  number: number,
-  intent: Intent,
+  intent: CancelPullRequestAutomationIntent,
   copy: { readonly failureTitle: string; readonly title: string; readonly description: string },
 ): Promise<void> {
   const run = await runIntent(repositoryPath, intent)
@@ -45,7 +46,7 @@ export async function cancelPullRequestAutomation(
     return
   }
   showEventToast({
-    key: toastKeys.autoMerge(repositoryPath, number),
+    key: toastKeys.autoMerge(repositoryPath, intent.number),
     render: () => ({ type: "info", title: copy.title, description: copy.description }),
   })
 }
@@ -57,7 +58,6 @@ export async function cancelPullRequestAutomation(
 export async function cancelAutoMerge(repositoryPath: string, number: number, subject: string): Promise<void> {
   await cancelPullRequestAutomation(
     repositoryPath,
-    number,
     { kind: "disableAutoMerge", number },
     {
       failureTitle: `Cannot cancel the auto-merge of #${number}`,

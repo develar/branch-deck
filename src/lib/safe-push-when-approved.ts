@@ -22,7 +22,6 @@ export function formatApprovingGroups(groups: readonly string[]): string {
 export async function cancelSafePushWhenApproved(repositoryPath: string, number: number, subject: string): Promise<void> {
   await cancelPullRequestAutomation(
     repositoryPath,
-    number,
     { kind: "disarmPullRequest", number },
     {
       failureTitle: `Cannot cancel Safe Push When Approved of #${number}`,

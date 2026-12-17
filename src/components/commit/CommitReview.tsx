@@ -761,7 +761,7 @@ function ghostFile(key: string, path: string, ghost: { line: number; heading: He
     additions: 0,
     block: { oldStart: at, oldEnd: at, newStart: at, newEnd: at },
     importBlocks: [0],
-    // nothing to read: no start
+    // nothing to read: no start; reading is null so N and P pass it
     starts: [],
   })
   return { file, diff, quietImports: true, section }
