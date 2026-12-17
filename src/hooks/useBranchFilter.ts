@@ -64,9 +64,9 @@ export function useFilteredBranches(): ReadonlySet<string> | null {
  */
 export function useRevealClearsFilter(shownNames: readonly string[]): void {
   const target = useCommitMove(state => state.reveal?.branchName ?? null)
-  // a branch a move creates has no row before the next sync
-  const exists = useBranchSync(state => target !== null && state.branches[target] !== undefined)
-  const isHidden = exists && !shownNames.includes(target!)
+  // a branch a move creates has no row before the next sync; parked branches live in the Parked card, which the filter never filters
+  const existsInMain = useBranchSync(state => target !== null && state.branches[target]?.structure.section === "main")
+  const isHidden = existsInMain && !shownNames.includes(target!)
   useEffect(() => {
     if (isHidden) {
       clearBranchFilter()

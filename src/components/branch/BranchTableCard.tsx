@@ -204,7 +204,7 @@ export function BranchTableCard({ isLoadingRows, showLanded = false }: { isLoadi
     }
   }
 
-  const renderRows = (shownRows: readonly BranchTableRow[], islandRoot: string | null): ReactNode =>
+  const renderRows = (shownRows: readonly BranchTableRow[], islandRoot: string | null, inParked = false): ReactNode =>
     shownRows.map((row, rowIndex) => {
       const inIsland = islandRoot !== null
       if (row.kind === "issue") {
@@ -220,8 +220,8 @@ export function BranchTableCard({ isLoadingRows, showLanded = false }: { isLoadi
           depth={row.depth}
           familyIndent={row.familyIndent}
           lanes={collapsed ? collapsedLanes(row.lanes) : row.lanes}
-          // the header of an island sizes its stack
-          stackShown={!inIsland && isStackRoot(row) ? (stackShown.get(name) ?? 1) : sideStackRoots.has(name) ? (sideStackShown.get(name) ?? 1) : undefined}
+          // the header of an island sizes its stack; parked stacks never collapse
+          stackShown={inParked ? undefined : !inIsland && isStackRoot(row) ? (stackShown.get(name) ?? 1) : sideStackRoots.has(name) ? (sideStackShown.get(name) ?? 1) : undefined}
           stackKind={isStackRoot(row) ? "stack" : "side"}
           stackCollapsed={collapsed}
           stackFiltered={visible !== null}
@@ -303,7 +303,7 @@ export function BranchTableCard({ isLoadingRows, showLanded = false }: { isLoadi
         {parkedRows.length > 0 && (
           <ParkedBranchesCard count={parkedRows.filter(row => row.kind === "branch").length}>
             <IslandTable rows={parkedRows} lastFocusedRef={lastToggledRef} hotkeys={previewHotkeys} onKeyDown={onTableKeyDown} pathPointer={pathPointer}>
-              {renderRows(parkedRows, null)}
+              {renderRows(parkedRows, null, true)}
             </IslandTable>
           </ParkedBranchesCard>
         )}

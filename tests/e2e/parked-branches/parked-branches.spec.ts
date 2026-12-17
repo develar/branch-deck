@@ -421,4 +421,91 @@ test.describe("Parked branches", () => {
     await runAndWaitForSync(page, () => dropAt(page, dragBar(page).getByTestId("park-drop-zone")))
     await expect(toast(page, `Parked ${rowName}`)).toBeVisible()
   })
+
+  test("should show only active branches on the stack chip of a mixed stack, link parked descendants without collapsing or clearing a filter", async ({ page }) => {
+    // park cli (one fork off core): core → api → web stay active (3 branches), cli moves to Parked
+    await parkWithForm(page, () => findBranchRow(page, "cli").click({ button: "right" }), "")
+    await expect.poll(() => parkedRows(page)).toEqual(["cli"])
+
+    const coreRow = findBranchRow(page, "core")
+    const chip = coreRow.getByTestId("stack-chip")
+    const parkedLink = coreRow.getByTestId("stack-chip-parked")
+    await expect(chip).toHaveAttribute("data-stack", "expanded")
+    await expect(chip).toHaveAttribute("aria-expanded", "true")
+    await expect(chip).toHaveText("3 branches")
+    await expect(parkedLink).toHaveText("· 1 parked")
+
+    // collapsing hides only active descendants and summarizes only hidden active states
+    await chip.click()
+    await expect(chip).toHaveAttribute("data-stack", "collapsed")
+    await expect(chip).toHaveAttribute("aria-expanded", "false")
+    await expect(findBranchRow(page, "api")).toHaveCount(0)
+    await expect(findBranchRow(page, "web")).toHaveCount(0)
+    await expect(chip.getByTestId("stack-chip-attention")).toHaveText("· 2 your step")
+
+    // clicking · 1 parked opens the collapsed Parked card and reveals cli without expanding the stack
+    await parkedHeader(page).click()
+    await expect(parkedCard(page)).toHaveAttribute("data-state", "closed")
+    await parkedLink.click()
+    await expect(parkedCard(page)).toHaveAttribute("data-state", "open")
+    await expect(findBranchRow(page, "cli")).toHaveAttribute("data-state", "open")
+    await expect(chip).toHaveAttribute("data-stack", "collapsed")
+
+    // under a filter the chip counts active branches, and revealing Parked keeps the filter active
+    const filterInput = page.getByRole("textbox", { name: "Filter branches" })
+    await filterInput.fill("api")
+    await expect(chip).toHaveAttribute("data-stack", "filtered")
+    await expect(chip).toHaveText("2 of 3 branches")
+    await expect(parkedLink).toHaveText("· 1 parked")
+
+    await parkedHeader(page).click()
+    await expect(parkedCard(page)).toHaveAttribute("data-state", "closed")
+    await parkedLink.click()
+    await expect(parkedCard(page)).toHaveAttribute("data-state", "open")
+    await expect(filterInput).toHaveValue("api")
+    await expect(chip).toHaveText("2 of 3 branches")
+  })
+
+  test("should show a parked link without a collapse chevron when all descendants are parked, and omit the stack chip inside Parked", async ({ page }) => {
+    // park cli and api (which parks web with it): all 3 descendants of core are parked
+    await parkWithForm(page, () => findBranchRow(page, "cli").click({ button: "right" }), "")
+    await parkWithForm(page, () => findBranchRow(page, "api").click({ button: "right" }), "")
+    await expect.poll(async () => (await parkedRows(page)).toSorted()).toEqual(["api", "cli", "web"])
+
+    const coreRow = findBranchRow(page, "core")
+    const chip = coreRow.getByTestId("stack-chip")
+    await expect(chip).toHaveAttribute("data-stack", "parked")
+    await expect(chip).not.toHaveAttribute("aria-expanded")
+    await expect(chip).toHaveText("3 parked")
+    await expect(coreRow.getByTestId("stack-chip-parked")).toHaveCount(0)
+
+    await chip.hover()
+    const tooltip = openTooltip(page)
+    await expect(tooltip).toContainText("Stack of core · 4 branches ·")
+    await expect(tooltip).toContainText("3 parked · Show in Parked")
+    await expect(tooltip).not.toContainText("Collapse Stack")
+
+    // inside Parked, a parked stack root (api → web) has no stack-chip
+    await expect(findBranchRow(page, "api").getByTestId("stack-chip")).toHaveCount(0)
+
+    // clicking 3 parked opens the collapsed Parked card and reveals the first parked descendant without expanding core
+    await parkedHeader(page).click()
+    await expect(parkedCard(page)).toHaveAttribute("data-state", "closed")
+    await expect(parkedCard(page).getByTestId("branch-row")).toHaveCount(0)
+    await chip.click()
+    await expect(parkedCard(page)).toHaveAttribute("data-state", "open")
+    await expect(coreRow).toHaveAttribute("data-state", "closed")
+    await expect(parkedCard(page).getByTestId("branch-row").and(page.locator("[data-state=open]"))).toHaveCount(1)
+
+    // under a filter, clicking 3 parked keeps the filter and still opens Parked
+    const filterInput = page.getByRole("textbox", { name: "Filter branches" })
+    await filterInput.fill("core")
+    await expect(chip).toHaveAttribute("data-stack", "parked")
+    await expect(chip).toHaveText("3 parked")
+    await parkedHeader(page).click()
+    await expect(parkedCard(page)).toHaveAttribute("data-state", "closed")
+    await chip.click()
+    await expect(parkedCard(page)).toHaveAttribute("data-state", "open")
+    await expect(filterInput).toHaveValue("core")
+  })
 })

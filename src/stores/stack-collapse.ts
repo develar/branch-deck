@@ -17,7 +17,7 @@ import {
   useVisibleBranchTableRows,
 } from "@/stores/branch-sync"
 import { closeInline, inlineRowActionStore } from "@/stores/inline-row-action"
-import { getRecentProjects, setCollapsedStacks, useRecentProjects } from "@/stores/settings/repositorySettings"
+import { getRecentProjects, setCollapsedStacks, setParkedCollapsed, useRecentProjects } from "@/stores/settings/repositorySettings"
 import { onRowsForgotten } from "@/stores/view-rows"
 
 const NONE: readonly string[] = []
@@ -105,7 +105,7 @@ export function getStackCollapse(name: string): { root: string; collapsed: boole
 
 /**
  * Expands the stack that hides `name`, if one does, and the side stacks: a reveal, an inline form opened elsewhere. A
- * collapsed island hides its root too.
+ * collapsed island hides its root too, and a collapsed Parked card hides its parked branches.
  */
 export function expandStackOf(name: string): void {
   const root = stackRootOf(getBranchTableRows(null), name)
@@ -113,6 +113,12 @@ export function expandStackOf(name: string): void {
     setStackCollapsed(root, false)
   }
   expandSideStacksOf(name)
+  if (getParkedTableRows().some(row => row.kind === "branch" && row.name === name)) {
+    const project = getRecentProjects()[0]
+    if (project !== undefined && project.parkedCollapsed === true) {
+      setParkedCollapsed(project.path, false)
+    }
+  }
 }
 
 /** A collapsed root was renamed: its stack stays collapsed under the new name */
