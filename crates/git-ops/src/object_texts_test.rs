@@ -1,4 +1,4 @@
-use crate::object_texts::{TreeEntry, read_blob_bytes, read_texts, read_trees};
+use crate::object_texts::{BlobText, TreeEntry, read_blob_bytes, read_texts, read_texts_or_missing, read_trees};
 use pretty_assertions::assert_eq;
 use test_utils::git_test_utils::TestRepo;
 
@@ -21,6 +21,17 @@ fn blobs_by_id_or_by_path_and_only_text_ones() {
     [Some(b"one\n".to_vec()), None, None, None, None]
   );
   assert_eq!(read_texts(repo.git_executor(), repo.path_str(), &names[..1], 8).unwrap(), [Some("one\n".to_string())]);
+  assert_eq!(
+    read_texts_or_missing(repo.git_executor(), repo.path_str(), &names, 8).unwrap(),
+    [
+      BlobText::Text("one\n".to_string()),
+      BlobText::Unreadable,
+      BlobText::Unreadable,
+      BlobText::Missing,
+      BlobText::Unreadable,
+    ]
+  );
+  assert_eq!(read_texts_or_missing(repo.git_executor(), repo.path_str(), &[], 8).unwrap(), []);
 }
 
 #[test]

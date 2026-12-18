@@ -22,6 +22,8 @@ targets:
   - crates/lease-pool/src/agent_workspace.rs
   - crates/bd-lease/src/workspace_command.rs
   - crates/git-ops/src/landed_pairing.rs
+  - crates/git-ops/src/autosquash_targets.rs
+  - crates/git-ops/src/object_texts.rs
   - crates/lease-pool/src/host_slots.rs
   - crates/lease-pool/src/host_refs.rs
   - crates/lease-pool/src/host_git.rs
@@ -2240,11 +2242,23 @@ same identity, the twin of `brd update`, the same author and subject, the folded
   [@test] crates/bd-lease/src/lease_test.rs (`a_return_finds_a_commit_made_anew_by_its_author_and_subject`)
 
 #### Scenario: A folded fixup
-- **WHEN** a remaining `fixup! <subject>` has a newest matching subject commit on the branch after the lease source
-  head that has every changed line of the fixup
+- **WHEN** a remaining autosquash commit (`fixup!`, `squash!`, or `amend!`, before or after a `(prefix)`, including
+  chained markers, stacked prefixes whose leaf agrees, subject prefixes, and hash-prefix fixups whose pre-fold target is
+  in `HEAD ^tip`) has a newest matching non-autosquash target on the branch after the lease source head
+- **AND** that target covers every changed line of the fixup (or of a group of 2+ unproven fixups targeting it, none
+  empty and requiring exact counts on lines touched in both directions or reverted modes) relative to its pre-fold
+  target in `HEAD ^tip` when present, or by direct containment with unmatched removals on paths the target touched
+  absent from both the target and its parent (when readable text up to 8 MiB, the parent allowed missing for a new file)
 - **THEN** it is landed as `folded_fixup`, as `brd fold` leaves it
-  [@test] crates/bd-lease/src/lease_test.rs (`a_return_counts_two_folded_fixups_as_landed_without_confirmation`, `a_folded_fixup_stays_unlanded_when_its_target_lacks_a_changed_line`, `a_folded_fixup_proof_is_named_in_the_return_output`)
-  [@test] crates/lease-pool/src/landed_work.rs (`newest_target_that_holds_every_changed_line_proves_a_folded_fixup`, `a_target_missing_a_changed_line_does_not_prove_a_folded_fixup`, `an_older_target_with_the_fixup_line_does_not_override_a_newer_target`)
+- **AND** an unfolded fixup that edits or deletes lines of its target, or an older target with the line when a newer
+  matching target lacks it, stays unlanded; when no remaining commit is an autosquash commit the check runs no git
+  process
+  [@test] crates/bd-lease/src/lease_test.rs (`a_return_counts_two_folded_fixups_as_landed_without_confirmation`, `a_folded_fixup_stays_unlanded_when_its_target_lacks_a_changed_line`, `a_folded_fixup_proof_is_named_in_the_return_output`, `a_return_counts_a_prefixed_fixup_picked_and_folded_into_its_target_as_landed`, `a_return_refuses_an_unfolded_prefixed_fixup_that_deletes_a_target_line`)
+  [@test] crates/lease-pool/src/landed_work.rs (`newest_target_that_holds_every_changed_line_proves_a_folded_fixup`, `a_target_missing_a_changed_line_does_not_prove_a_folded_fixup`, `an_older_target_with_the_fixup_line_does_not_override_a_newer_target`, `prefixed_and_stacked_fixups_match_their_folded_target`, `hash_prefix_chained_squash_and_amend_fixups_resolve_and_prove`, `folded_fixup_editing_or_deleting_target_lines_and_shared_lines_is_proven`, `unfolded_deletion_or_edit_of_target_lines_stays_unlanded`, `partial_multi_fixup_folding_proves_only_the_folded_fixup`, `combined_multi_fixup_proves_when_second_fixup_edits_first_fixups_lines`, `multi_fixup_group_rejects_unfolded_cancellations_reverted_mode_and_empty_fixups`, `no_pre_fold_target_proves_removal_absent_from_target_and_parent`, `non_fixup_candidates_run_no_git_processes`)
+  [@test] crates/git-ops/src/autosquash_targets_test.rs (`fixup_targets_by_subject_resolves_markers_prefixes_hashes_and_chains`, `fixup_targets_by_subject_requires_unique_four_digit_hash_prefix`, `find_folded_target_prefers_newest_matching_priority_and_skips_autosquash_commits`)
+  [@test] crates/git-ops/src/landed_pairing_test.rs (`folded_fixup_diffs_with_pre_fold_target_handles_edits_deletions_shared_lines_and_groups`, `folded_fixup_diffs_without_pre_fold_distinguishes_covered_unmatched_removals_and_missing`, `folded_fixup_diffs_handles_mode_binary_and_empty_commits_conservatively`, `folded_fixup_diffs_handles_edge_cases_for_t_old`, `folded_fixup_diffs_rejects_multi_fixup_cancellations_reverted_modes_and_empty_piggybacks`)
+  [@test] crates/git-ops/src/object_texts_test.rs (`blobs_by_id_or_by_path_and_only_text_ones`)
+  [@test] crates/bd-cli/src/process_budget_test.rs (`a_lease_return_whose_prefixed_fixup_was_folded`)
 
 #### Scenario: The mapping note of a sync
 - **WHEN** the mapping note of a sync names a virtual copy of the commit on the branch, or one proven there so

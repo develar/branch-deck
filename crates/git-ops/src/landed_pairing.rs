@@ -1040,6 +1040,11 @@ impl PathNet {
   pub(crate) fn lines(&self) -> impl Iterator<Item = (&str, i64)> {
     self.order.iter().map(|key| (key.as_str(), self.count(key))).filter(|(_, count)| *count != 0)
   }
+
+  /// The composed mode change (`mode <old> <new>`), if any
+  fn mode(&self) -> Option<&str> {
+    self.lines().find_map(|(key, _)| key.starts_with("mode ").then_some(key))
+  }
 }
 
 /// Whether two sides change the same lines: every path with the same counts
@@ -1062,6 +1067,205 @@ pub fn interdiffs(git_executor: &GitCommandExecutor, repo_path: &str, pairs: &[(
 /// `interdiffs` with every path and every line of each side: what a check reads line by line, not what a person reads
 pub fn full_interdiffs(git_executor: &GitCommandExecutor, repo_path: &str, pairs: &[(Vec<&str>, &str)]) -> Result<Vec<Interdiff>> {
   interdiffs_cut(git_executor, repo_path, pairs, (usize::MAX, usize::MAX))
+}
+
+/// Whether a folded target commit covers the net changed lines of one or more fixups (`folded_fixup_diffs`)
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FoldedFixupDiff {
+  /// Every net change of the fixups is covered by the folded target
+  Covered,
+  /// Only when no pre-fold target is given: every addition, mode and binary change is covered, and the only uncovered
+  /// changes are removed text lines (`-<line>`) on paths the folded target touched. All paths and lines are listed
+  /// without truncation so the caller can verify each line is absent from the folded target and its parent
+  UnmatchedRemovals(Vec<PathLines>),
+  /// At least one change of the fixups is not covered, or the fixups have no net change
+  Missing,
+}
+
+/// Checks each `(fixups, pre_fold, folded)` entry in one `diff-tree --stdin -p -U0 --full-index` (none without checks):
+/// whether `folded` covers the net changed lines of `fixups` (summed in order, oldest first).
+///
+/// Every commit in `fixups` must have at least one non-zero net change, and the combined net must have at least one
+/// non-zero change, or `FoldedFixupDiff::Missing` is returned. With `pre_fold` (`T_old`), each `(path, key)` expects
+/// `net(T_old, key) + net_f`; without `pre_fold`, it expects `net_f`. Keys touched in only one direction across
+/// `fixups` use one-sided bounds (`net(folded) >= expected` for additions, modes and binaries; `net(folded) <= expected`
+/// for removals, falling back to `FoldedFixupDiff::UnmatchedRemovals` for text removals on paths `folded` touched when
+/// `pre_fold` is `None`). Keys touched in both directions across `fixups` (cancelled to 0 or partially cancelled,
+/// including reverted mode changes) require exact equality (`net(folded) == expected`) so an unfolded fixup cannot hide
+/// behind cancellation
+pub fn folded_fixup_diffs(git_executor: &GitCommandExecutor, repo_path: &str, checks: &[(Vec<&str>, Option<&str>, &str)]) -> Result<Vec<FoldedFixupDiff>> {
+  if checks.is_empty() {
+    return Ok(Vec::new());
+  }
+  let mut seen = HashSet::new();
+  let commits: Vec<&str> = checks
+    .iter()
+    .flat_map(|(fixups, pre_fold, folded)| fixups.iter().copied().chain(*pre_fold).chain([*folded]))
+    .filter(|commit| seen.insert(*commit))
+    .collect();
+  let changes = read_changed_lines(git_executor, repo_path, &commits)?;
+  Ok(
+    checks
+      .iter()
+      .map(|(fixups, pre_fold, folded)| {
+        let Some(fixup_net) = fixup_net_of(&changes, fixups) else {
+          return FoldedFixupDiff::Missing;
+        };
+        let target_net = net_of(&changes, &[folded]);
+        let pre_net = pre_fold.map(|commit| net_of(&changes, &[commit]));
+        check_folded_fixup(&fixup_net, pre_net.as_ref(), &target_net)
+      })
+      .collect(),
+  )
+}
+
+/// Per-key net count and contribution directions across the commits of one `folded_fixup_diffs` check
+#[derive(Debug, Clone, Copy, Default)]
+struct FixupLine {
+  net: i64,
+  added: bool,
+  removed: bool,
+}
+
+/// Summed changes of one path across a `folded_fixup_diffs` fixup slice, keeping bidirectional and reverted changes
+#[derive(Debug, Clone, Default)]
+struct FixupPathNet {
+  order: Vec<String>,
+  lines: HashMap<String, FixupLine>,
+  mode: Option<(String, String)>,
+  mode_reverted: bool,
+  binary: Option<String>,
+}
+
+impl FixupPathNet {
+  fn add_commit(&mut self, commit: &PathNet) {
+    for (key, count) in commit.lines() {
+      if key.starts_with("binary ") {
+        self.binary = Some(key.to_string());
+      } else if let Some(change) = key.strip_prefix("mode ") {
+        let (old, new) = change.split_once(' ').unwrap_or((change, ""));
+        let first_old = match self.mode.take() {
+          Some((first, _)) => first,
+          None => old.to_string(),
+        };
+        if first_old == new {
+          self.mode_reverted = true;
+        } else {
+          self.mode = Some((first_old, new.to_string()));
+          self.mode_reverted = false;
+        }
+      } else {
+        let entry = if let Some(entry) = self.lines.get_mut(key) {
+          entry
+        } else {
+          self.order.push(key.to_string());
+          self.lines.entry(key.to_string()).or_default()
+        };
+        entry.net += count;
+        if count > 0 {
+          entry.added = true;
+        } else {
+          entry.removed = true;
+        }
+      }
+    }
+  }
+}
+
+/// Sums each commit's net diff in order; returns `None` when `fixups` is empty or any commit has no non-zero net diff
+/// (so an empty or net-zero commit cannot piggyback on a multi-fixup group)
+fn fixup_net_of(changes: &ChangedLines, fixups: &[&str]) -> Option<BTreeMap<String, FixupPathNet>> {
+  if fixups.is_empty() {
+    return None;
+  }
+  let mut net: BTreeMap<String, FixupPathNet> = BTreeMap::new();
+  for commit in fixups {
+    let commit_net = net_of(changes, &[commit]);
+    if !commit_net.values().any(|entries| entries.lines().next().is_some()) {
+      return None;
+    }
+    for (path, entries) in &commit_net {
+      net.entry(path.clone()).or_default().add_commit(entries);
+    }
+  }
+  Some(net)
+}
+
+/// Evaluates one `folded_fixup_diffs` check over already-summed nets
+fn check_folded_fixup(fixup_net: &BTreeMap<String, FixupPathNet>, pre_net: Option<&NetLines>, target_net: &NetLines) -> FoldedFixupDiff {
+  let mut has_nonzero_net = false;
+  let mut unmatched_removals = Vec::new();
+  for (path, entries) in fixup_net {
+    let target_entries = target_net.get(path);
+    let pre_entries = pre_net.and_then(|net| net.get(path));
+    let net_t_of = |key: &str| target_entries.map_or(0, |entries| entries.count(key));
+    let net_old_of = |key: &str| pre_entries.map_or(0, |entries| entries.count(key));
+
+    if let Some(binary) = &entries.binary {
+      has_nonzero_net = true;
+      if net_t_of(binary) < net_old_of(binary) + 1 {
+        return FoldedFixupDiff::Missing;
+      }
+    }
+    if let Some((old, new)) = &entries.mode {
+      has_nonzero_net = true;
+      let key = format!("mode {old} {new}");
+      if net_t_of(&key) < net_old_of(&key) + 1 {
+        return FoldedFixupDiff::Missing;
+      }
+    } else if entries.mode_reverted && target_entries.and_then(PathNet::mode) != pre_entries.and_then(PathNet::mode) {
+      return FoldedFixupDiff::Missing;
+    }
+
+    let mut path_removals = Vec::new();
+    for key in &entries.order {
+      let Some(&entry) = entries.lines.get(key) else {
+        continue;
+      };
+      let net_f = entry.net;
+      if net_f != 0 {
+        has_nonzero_net = true;
+      }
+      let net_t = net_t_of(key);
+      let expected = net_old_of(key) + net_f;
+      if entry.added && entry.removed {
+        if net_t != expected {
+          return FoldedFixupDiff::Missing;
+        }
+      } else if pre_net.is_some() {
+        let covered = if net_f > 0 { net_t >= expected } else { net_t <= expected };
+        if !covered {
+          return FoldedFixupDiff::Missing;
+        }
+      } else if net_f > 0 {
+        if net_t < net_f {
+          return FoldedFixupDiff::Missing;
+        }
+      } else if net_t > net_f {
+        if target_entries.is_some()
+          && let Some(text) = key.strip_prefix('+')
+        {
+          path_removals.push(format!("-{text}"));
+        } else {
+          return FoldedFixupDiff::Missing;
+        }
+      }
+    }
+    if !path_removals.is_empty() {
+      unmatched_removals.push(PathLines {
+        path: path.clone(),
+        lines: path_removals,
+      });
+    }
+  }
+  if !has_nonzero_net {
+    return FoldedFixupDiff::Missing;
+  }
+  if unmatched_removals.is_empty() {
+    FoldedFixupDiff::Covered
+  } else {
+    FoldedFixupDiff::UnmatchedRemovals(unmatched_removals)
+  }
 }
 
 /// `interdiffs` with at most `limits` (paths, lines of a path) per side

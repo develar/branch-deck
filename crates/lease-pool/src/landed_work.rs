@@ -15,8 +15,10 @@
 //!    loses nothing: the line is gone);
 //! 5. a commit of the same author and subject at another author time (a commit made anew, a rebase that reset the
 //!    author), whose change passes the twin check of the rung before: the content decides, the subject only picks it;
-//! 6. a `fixup! <subject>` commit: the newest commit of `<subject>` on the branch after the source head has every
-//!    changed line of the fixup (`interdiffs`, `local_only` empty), as a fold leaves it;
+//! 6. a folded autosquash commit (`fixup!`, `squash!`, `amend!`, before or after a `(prefix)`): the newest matching
+//!    non-autosquash commit on the branch after the source head covers its changed lines (`folded_fixup_diffs`,
+//!    relative to the pre-fold target in `HEAD ^tip` when present, else by direct containment and a blob check of
+//!    unmatched removals), as `brd fold` leaves it;
 //! 7. the mapping note of a sync (`v-commit-v1`): its virtual copy, which a robot rebased and landed, is on the branch
 //!    or proven there by the same rungs.
 //!
@@ -30,19 +32,20 @@
 
 use anyhow::Result;
 use git_executor::git_command_executor::GitCommandExecutor;
-use git_ops::autosquash_targets::{fixups_by_target, target_of_each_fixup};
+use git_ops::autosquash_targets::{FixupTarget, find_folded_target, fixup_targets_by_subject, fixups_by_target, target_of_each_fixup};
 use git_ops::commit_utils::get_commits_info;
 use git_ops::landed_pairing::{
-  CandidateBy, CommitKey, LandedCandidate, LandedPairing, LandedProof, LandedReads, PathLines, full_interdiffs, interdiffs, pair_by_patch_id, pair_twins, present_by_patch_id,
-  read_local, read_upstream,
+  CandidateBy, CommitKey, FoldedFixupDiff, LandedCandidate, LandedPairing, LandedProof, LandedReads, PathLines, folded_fixup_diffs, full_interdiffs, interdiffs, pair_by_patch_id,
+  pair_twins, present_by_patch_id, read_local, read_upstream,
 };
 use git_ops::lease_slot::{UnlandedCommit, commits_beyond_branch, commits_since, unlanded_commits};
-use git_ops::object_texts::read_texts;
+use git_ops::object_texts::{BlobText, read_texts, read_texts_or_missing};
 use git_ops::pick::pick_dry_run;
 use git_ops::revs::{is_ancestor, merge_base, ref_exists, resolve_commit};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use sync_core::baseline::baseline_tracking_ref;
 use sync_core::robot_commits::mapped_virtual;
+use sync_utils::commit_subject::autosquash_subject;
 use tracing::debug;
 
 /// How many candidates a check proves; a lease with more is unlanded without a proof, as no session lands that many
@@ -84,7 +87,7 @@ pub enum Proof {
   TwinRemovedBefore,
   /// A commit of the branch of the same author and subject, at another author time, passes the twin check
   SubjectTwin,
-  /// The newest commit with the target subject after the lease source head holds every line the fixup changes
+  /// The newest matching target commit after the lease source head covers the fixup's changed lines
   FoldedFixup { target: String },
   /// Its virtual copy (`v-commit-v1`) landed on the branch
   Note { virtual_commit: String },
@@ -287,7 +290,7 @@ fn prove(git_executor: &GitCommandExecutor, slot: &str, branch: &str, base: Opti
   let Some(merge_base) = merge_base(git_executor, slot, &head, &tip)? else {
     return Ok(());
   };
-  let mut revs = vec![head, format!("^{tip}")];
+  let mut revs = vec![head.clone(), format!("^{tip}")];
   revs.extend(base.map(|base| format!("^{base}")));
   let local = read_local(git_executor, slot, &revs)?;
   if local.is_empty() {
@@ -310,8 +313,8 @@ fn prove(git_executor: &GitCommandExecutor, slot: &str, branch: &str, base: Opti
     return Ok(());
   }
 
-  // 6. a folded fixup: the newest commit of its target subject after the lease source head holds its changed lines
-  folded_fixups(git_executor, slot, &tip, base, proofs)?;
+  // 6. a folded fixup: the newest matching target commit after the lease source head covers its changed lines
+  folded_fixups(git_executor, slot, &head, &tip, base, proofs)?;
   if proofs.is_done() {
     return Ok(());
   }
@@ -364,50 +367,214 @@ fn prove(git_executor: &GitCommandExecutor, slot: &str, branch: &str, base: Opti
   Ok(())
 }
 
-/// Prove each remaining `fixup! <subject>` from the newest commit of that subject after the lease source head, if its
-/// change holds every changed line of the fixup
-fn folded_fixups(git_executor: &GitCommandExecutor, slot: &str, tip: &str, base: Option<&str>, proofs: &mut Proofs<'_>) -> Result<()> {
+/// One unproven autosquash candidate paired with its pre-fold target in `HEAD ^tip` (when present) and newest matching
+/// folded target in `tip ^base`
+struct PairedFixup<'a> {
+  commit: &'a str,
+  pre_fold: Option<&'a str>,
+  target: &'a str,
+}
+
+/// Prove each remaining autosquash candidate (`fixup!`, `squash!`, `amend!`, before or after a `(prefix)`) from the
+/// newest matching non-autosquash target after the lease source head: relative to its pre-fold target in `HEAD ^tip`
+/// when present, else by direct containment and a blob check of unmatched removals on paths the target touched
+fn folded_fixups(git_executor: &GitCommandExecutor, slot: &str, head: &str, tip: &str, base: Option<&str>, proofs: &mut Proofs<'_>) -> Result<()> {
   let left: HashSet<&str> = proofs.left().into_iter().collect();
-  let fixups: Vec<(&str, &str)> = proofs
+  let fixups: Vec<(&str, String)> = proofs
     .candidates
     .iter()
     .filter(|candidate| left.contains(candidate.id.as_str()))
     .filter_map(|candidate| {
-      let target = candidate.subject.strip_prefix("fixup! ")?;
-      (!target.is_empty()).then_some((candidate.id.as_str(), target))
+      let parsed = autosquash_subject(&candidate.subject)?;
+      (!parsed.after_markers.is_empty()).then(|| (candidate.id.as_str(), parsed.names.into_owned()))
     })
     .collect();
   if fixups.is_empty() {
     return Ok(());
   }
-  let subjects: HashSet<&str> = fixups.iter().map(|(_, subject)| *subject).collect();
-  let mut args = vec!["log", "--no-merges", "--topo-order", "--format=%H%x00%s", tip];
-  let excluded = base.map(|base| format!("^{base}"));
-  if let Some(excluded) = excluded.as_deref() {
-    args.push(excluded);
-  }
-  let log = git_executor.execute_command(&args, slot)?;
-  let mut targets = HashMap::new();
-  for record in log.split_terminator('\n') {
-    let Some((id, subject)) = record.split_once('\0') else { continue };
-    if subjects.contains(subject) && !targets.contains_key(subject) {
-      targets.insert(subject.to_string(), id.to_string());
-    }
-  }
-  let pairing: Vec<(&str, &str, &str)> = fixups
+
+  let exclude_tip = format!("^{tip}");
+  let local_commits = log_id_subjects(git_executor, slot, &["--reverse", "--no-merges", "--topo-order", head, &exclude_tip])?;
+  let local_refs: Vec<(&str, &str)> = local_commits.iter().map(|(id, subject)| (id.as_str(), subject.as_str())).collect();
+  let local_order: HashMap<&str, usize> = local_refs.iter().enumerate().map(|(index, (id, _))| (*id, index)).collect();
+  let pre_fold_by_fixup: HashMap<&str, (&str, &str)> = local_refs
     .iter()
-    .filter_map(|(commit, subject)| targets.get(*subject).map(|target| (*commit, *subject, target.as_str())))
+    .zip(fixup_targets_by_subject(&local_refs))
+    .filter_map(|((id, _), resolution)| match resolution {
+      FixupTarget::Fixup(target) => Some((*id, local_refs[target])),
+      FixupTarget::Commit | FixupTarget::Orphan => None,
+    })
     .collect();
-  if pairing.is_empty() {
+
+  let exclude_base = base.map(|base| format!("^{base}"));
+  let mut home_args = vec!["--no-merges", "--topo-order", tip];
+  if let Some(excluded) = exclude_base.as_deref() {
+    home_args.push(excluded);
+  }
+  let home_commits = log_id_subjects(git_executor, slot, &home_args)?;
+  let home_refs: Vec<(&str, &str)> = home_commits.iter().map(|(id, subject)| (id.as_str(), subject.as_str())).collect();
+
+  let paired: Vec<PairedFixup<'_>> = fixups
+    .iter()
+    .filter_map(|(commit, fallback_wanted)| {
+      let (pre_fold, wanted) = match pre_fold_by_fixup.get(commit) {
+        Some(&(pre_id, pre_subject)) => (Some(pre_id), pre_subject),
+        None => (None, fallback_wanted.as_str()),
+      };
+      let target = find_folded_target(&home_refs, wanted)?;
+      Some(PairedFixup { commit, pre_fold, target })
+    })
+    .collect();
+  if paired.is_empty() {
     return Ok(());
   }
-  let pairs: Vec<(Vec<&str>, &str)> = pairing.iter().map(|(commit, _, target)| (vec![*commit], *target)).collect();
-  for ((commit, _, target), interdiff) in pairing.into_iter().zip(interdiffs(git_executor, slot, &pairs)?) {
-    if interdiff.local_only.is_empty() {
-      proofs.add(commit, Proof::FoldedFixup { target: target.to_string() });
+
+  let groups = group_paired_fixups(&paired, &local_order);
+  let mut checks: Vec<(Vec<&str>, Option<&str>, &str)> = Vec::with_capacity(paired.len() + groups.len());
+  checks.extend(paired.iter().map(|item| (vec![item.commit], item.pre_fold, item.target)));
+  checks.extend(groups.iter().map(|(commits, pre_fold, target)| (commits.clone(), *pre_fold, *target)));
+  let results = folded_fixup_diffs(git_executor, slot, &checks)?;
+  let (individual_results, group_results) = results.split_at(paired.len());
+
+  for (item, diff) in paired.iter().zip(individual_results) {
+    if matches!(diff, FoldedFixupDiff::Covered) {
+      proofs.add(item.commit, Proof::FoldedFixup { target: item.target.to_string() });
+    }
+  }
+
+  let blobs = read_removal_blobs(git_executor, slot, &paired, individual_results, &groups, group_results, proofs)?;
+
+  for (item, diff) in paired.iter().zip(individual_results) {
+    if !proofs.proven.contains_key(item.commit)
+      && let FoldedFixupDiff::UnmatchedRemovals(removals) = diff
+      && removals_absent_from_target(item.target, removals, &blobs)
+    {
+      proofs.add(item.commit, Proof::FoldedFixup { target: item.target.to_string() });
+    }
+  }
+
+  // group proofs apply only when 2+ members remain unproven individually, so a folded F1 cannot cancel an unfolded F2
+  for ((commits, _, target), diff) in groups.iter().zip(group_results) {
+    if commits.iter().filter(|commit| !proofs.proven.contains_key(**commit)).count() < 2 {
+      continue;
+    }
+    let proven = match diff {
+      FoldedFixupDiff::Covered => true,
+      FoldedFixupDiff::UnmatchedRemovals(removals) => removals_absent_from_target(target, removals, &blobs),
+      FoldedFixupDiff::Missing => false,
+    };
+    if proven {
+      for commit in commits {
+        proofs.add(commit, Proof::FoldedFixup { target: (*target).to_string() });
+      }
     }
   }
   Ok(())
+}
+
+/// Commits of `git log --format=%H%x00%s <args>` as `(id, subject)` pairs
+fn log_id_subjects(git_executor: &GitCommandExecutor, slot: &str, args: &[&str]) -> Result<Vec<(String, String)>> {
+  let mut command = Vec::with_capacity(args.len() + 2);
+  command.extend(["log", "--format=%H%x00%s"]);
+  command.extend_from_slice(args);
+  let output = git_executor.execute_command(&command, slot)?;
+  Ok(
+    output
+      .split_terminator('\n')
+      .filter_map(|record| {
+        let (id, subject) = record.split_once('\0')?;
+        Some((id.to_string(), subject.to_string()))
+      })
+      .collect(),
+  )
+}
+
+/// Groups of 2+ paired fixups sharing `(pre_fold, target)`, ordered oldest first
+fn group_paired_fixups<'a>(paired: &[PairedFixup<'a>], local_order: &HashMap<&str, usize>) -> Vec<(Vec<&'a str>, Option<&'a str>, &'a str)> {
+  let mut order: Vec<(Option<&str>, &str)> = Vec::new();
+  let mut by_group: HashMap<(Option<&str>, &str), Vec<&str>> = HashMap::new();
+  for item in paired.iter().rev() {
+    let key = (item.pre_fold, item.target);
+    let commits = by_group.entry(key).or_insert_with(|| {
+      order.push(key);
+      Vec::new()
+    });
+    commits.push(item.commit);
+  }
+  order
+    .into_iter()
+    .filter_map(|key| {
+      let mut commits = by_group.remove(&key)?;
+      if commits.len() < 2 {
+        return None;
+      }
+      commits.sort_by_key(|commit| local_order.get(commit).copied().unwrap_or(usize::MAX));
+      Some((commits, key.0, key.1))
+    })
+    .collect()
+}
+
+/// Reads deduplicated `<target>^:<path>` and `<target>:<path>` blobs in one `cat-file --batch` for every still-relevant
+/// `FoldedFixupDiff::UnmatchedRemovals`
+fn read_removal_blobs(
+  git_executor: &GitCommandExecutor,
+  slot: &str,
+  paired: &[PairedFixup<'_>],
+  individual_results: &[FoldedFixupDiff],
+  groups: &[(Vec<&str>, Option<&str>, &str)],
+  group_results: &[FoldedFixupDiff],
+  proofs: &Proofs<'_>,
+) -> Result<HashMap<String, BlobText>> {
+  let mut blob_names: BTreeSet<String> = BTreeSet::new();
+  let mut add_paths = |target: &str, removals: &[PathLines]| {
+    for path in removals {
+      blob_names.insert(format!("{target}^:{}", path.path));
+      blob_names.insert(format!("{target}:{}", path.path));
+    }
+  };
+  for (item, diff) in paired.iter().zip(individual_results) {
+    if !proofs.proven.contains_key(item.commit)
+      && let FoldedFixupDiff::UnmatchedRemovals(removals) = diff
+    {
+      add_paths(item.target, removals);
+    }
+  }
+  for ((commits, _, target), diff) in groups.iter().zip(group_results) {
+    if commits.iter().filter(|commit| !proofs.proven.contains_key(**commit)).count() >= 2
+      && let FoldedFixupDiff::UnmatchedRemovals(removals) = diff
+    {
+      add_paths(target, removals);
+    }
+  }
+  if blob_names.is_empty() {
+    return Ok(HashMap::new());
+  }
+  let names: Vec<String> = blob_names.into_iter().collect();
+  let texts = read_texts_or_missing(git_executor, slot, &names, REMOVED_BEFORE_MAX_BYTES)?;
+  Ok(names.into_iter().zip(texts).collect())
+}
+
+/// Whether every removed text line of `removals` is absent from both `target^:path` (allowed to be missing when
+/// `target` created the file) and `target:path` (which must exist as readable text)
+fn removals_absent_from_target(target: &str, removals: &[PathLines], blobs: &HashMap<String, BlobText>) -> bool {
+  removals.iter().all(|path| {
+    let before = blobs.get(&format!("{target}^:{}", path.path));
+    let after = blobs.get(&format!("{target}:{}", path.path));
+    let (Some(before), Some(BlobText::Text(after))) = (before, after) else {
+      return false;
+    };
+    let before_text = match before {
+      BlobText::Text(text) => Some(text.as_str()),
+      BlobText::Missing => None,
+      BlobText::Unreadable => return false,
+    };
+    // by `\n` alone (without a spurious trailing empty line): a line of the patch keeps its `\r`
+    path.lines.iter().all(|line| {
+      line.strip_prefix('-').is_some_and(|removed| {
+        !before_text.is_some_and(|text| text.split_terminator('\n').any(|held| held == removed)) && !after.split_terminator('\n').any(|held| held == removed)
+      })
+    })
+  })
 }
 
 /// The pairs of each commit no rung proved yet with the commits of the branch of its author and subject at another
@@ -507,20 +674,23 @@ fn removed_before<'a>(git_executor: &GitCommandExecutor, slot: &str, candidates:
 mod folded_fixup_tests {
   use super::{Proof, Proofs, folded_fixups};
   use git_ops::lease_slot::UnlandedCommit;
+  use std::collections::HashMap;
   use test_utils::git_test_utils::TestRepo;
+  use test_utils::history::HistoryCommit;
+  use test_utils::process_budget::{assert_processes, counting};
 
-  fn proof_at(repo: &TestRepo, source: &str, target: &str, fixup_content: &str) -> Option<Proof> {
+  fn proof_at(repo: &TestRepo, source: &str, target: &str, subject: &str, fixup_content: &str) -> Option<Proof> {
     repo.git(&["checkout", "-q", "--detach", source]);
     std::fs::write(repo.path().join("folded.txt"), fixup_content).unwrap();
     repo.git(&["add", "folded.txt"]);
-    repo.git(&["commit", "-q", "-m", "fixup! (lane) X"]);
+    repo.git(&["commit", "-q", "-m", subject]);
     let candidate = repo.git(&["rev-parse", "HEAD"]);
     let commits = vec![UnlandedCommit {
       id: candidate.clone(),
-      subject: "fixup! (lane) X".to_string(),
+      subject: subject.to_string(),
     }];
     let mut proofs = Proofs::new(&commits);
-    folded_fixups(repo.git_executor(), repo.path_str(), target, Some(source), &mut proofs).unwrap();
+    folded_fixups(repo.git_executor(), repo.path_str(), &candidate, target, Some(source), &mut proofs).unwrap();
     proofs.proven.remove(&candidate)
   }
 
@@ -529,7 +699,20 @@ mod folded_fixup_tests {
     let source = repo.create_commit("base", "base.txt", "base\n");
     repo.create_commit("(lane) X", "folded.txt", target_content);
     let target = repo.git(&["rev-parse", "HEAD"]);
-    (target.clone(), proof_at(&repo, &source, &target, fixup_content))
+    (target.clone(), proof_at(&repo, &source, &target, "fixup! (lane) X", fixup_content))
+  }
+
+  fn run_folded(repo: &TestRepo, head: &str, tip: &str, base: Option<&str>, candidates: &[(&str, &str)]) -> HashMap<String, Proof> {
+    let commits: Vec<UnlandedCommit> = candidates
+      .iter()
+      .map(|(id, subject)| UnlandedCommit {
+        id: (*id).to_string(),
+        subject: (*subject).to_string(),
+      })
+      .collect();
+    let mut proofs = Proofs::new(&commits);
+    folded_fixups(repo.git_executor(), repo.path_str(), head, tip, base, &mut proofs).unwrap();
+    proofs.proven
   }
 
   #[test]
@@ -552,8 +735,447 @@ mod folded_fixup_tests {
     let older = repo.git(&["rev-parse", "HEAD"]);
     repo.create_commit("(lane) X", "folded.txt", "newest\n");
     let newest = repo.git(&["rev-parse", "HEAD"]);
-    let proof = proof_at(&repo, &source, &newest, "first\n");
+    let proof = proof_at(&repo, &source, &newest, "fixup! (lane) X", "first\n");
     assert_ne!(older, newest);
     assert!(proof.is_none());
+  }
+
+  #[test]
+  fn prefixed_and_stacked_fixups_match_their_folded_target() {
+    let repo = TestRepo::new();
+    let source = repo.create_commit("base", "base.txt", "base\n");
+    repo.git(&["branch", "home", &source]);
+    let target = repo.commit_history("refs/heads/home", &[HistoryCommit::new("(b) Add login", &[("a.txt", "one\ntwo\nthree\nfour\n")])])[0].clone();
+
+    repo.git(&["branch", "lease", &source]);
+    let local = repo.commit_history(
+      "refs/heads/lease",
+      &[
+        HistoryCommit::new("(b) fixup! Add login", &[("a.txt", "one\n")]),
+        HistoryCommit::new("fixup! (b) Add login", &[("a.txt", "one\ntwo\n")]),
+        HistoryCommit::new("(auth/b) fixup! Add login", &[("a.txt", "one\ntwo\nthree\n")]),
+        HistoryCommit::new("(other) fixup! Add login", &[("a.txt", "one\ntwo\nthree\nfour\n")]),
+      ],
+    );
+    let proven = run_folded(
+      &repo,
+      &local[3],
+      &target,
+      Some(&source),
+      &[
+        (&local[3], "(other) fixup! Add login"),
+        (&local[2], "(auth/b) fixup! Add login"),
+        (&local[1], "fixup! (b) Add login"),
+        (&local[0], "(b) fixup! Add login"),
+      ],
+    );
+    let expected = Proof::FoldedFixup { target };
+    assert_eq!(proven.get(&local[0]), Some(&expected));
+    assert_eq!(proven.get(&local[1]), Some(&expected));
+    assert_eq!(proven.get(&local[2]), Some(&expected));
+    assert_eq!(proven.get(&local[3]), None);
+  }
+
+  #[test]
+  fn hash_prefix_chained_squash_and_amend_fixups_resolve_and_prove() {
+    let repo = TestRepo::new();
+    let base = repo.create_commit("base", "base.txt", "base\n");
+    repo.git(&["branch", "lease", &base]);
+    let t_old = repo.commit_history("refs/heads/lease", &[HistoryCommit::new("(b) Add login", &[("login.rs", "old\n")])])[0].clone();
+    let hash_subject = format!("(b) fixup! {}", &t_old[..8]);
+    let fixups = repo.commit_history(
+      "refs/heads/lease",
+      &[
+        HistoryCommit::new(&hash_subject, &[("login.rs", "old\nhash\n")]),
+        HistoryCommit::new("fixup! fixup! (b) Add login", &[("login.rs", "old\nhash\nchained\n")]),
+        HistoryCommit::new("(b) squash! Add login", &[("login.rs", "old\nhash\nchained\nsquashed\n")]),
+        HistoryCommit::new("(b) amend! Add login", &[("login.rs", "old\nhash\nchained\nsquashed\namended\n")]),
+      ],
+    );
+
+    repo.git(&["branch", "home", &base]);
+    let target = repo.commit_history(
+      "refs/heads/home",
+      &[HistoryCommit::new("(b) Add login", &[("login.rs", "old\nhash\nchained\nsquashed\namended\n")])],
+    )[0]
+      .clone();
+
+    let proven = run_folded(
+      &repo,
+      &fixups[3],
+      &target,
+      Some(&t_old),
+      &[
+        (&fixups[3], "(b) amend! Add login"),
+        (&fixups[2], "(b) squash! Add login"),
+        (&fixups[1], "fixup! fixup! (b) Add login"),
+        (&fixups[0], &hash_subject),
+      ],
+    );
+    let expected = Proof::FoldedFixup { target };
+    for id in &fixups {
+      assert_eq!(proven.get(id), Some(&expected), "fixup {id} should be proven");
+    }
+  }
+
+  #[test]
+  fn folded_fixup_editing_or_deleting_target_lines_and_shared_lines_is_proven() {
+    let repo = TestRepo::new();
+    let base = repo.create_commit("base", "base.txt", "base\n");
+    repo.git(&["branch", "lease", &base]);
+    let lease = repo.commit_history(
+      "refs/heads/lease",
+      &[
+        HistoryCommit::new("(b) Add login", &[("login.rs", "fn login() {\n  old();\n  drop_me();\n\n}\n")]),
+        HistoryCommit::new("(b) fixup! Add login", &[("login.rs", "fn login() {\n  new();\n  drop_me();\n\n}\n\nfn helper() {\n}\n")]),
+        HistoryCommit::new("(b) fixup! Add login", &[("login.rs", "fn login() {\n  new();\n\n}\n\nfn helper() {\n}\n")]),
+      ],
+    );
+    let (t_old, f_edit, f_delete) = (&lease[0], &lease[1], &lease[2]);
+
+    repo.git(&["branch", "home", &base]);
+    let target = repo.commit_history(
+      "refs/heads/home",
+      &[HistoryCommit::new("(b) Add login", &[("login.rs", "fn login() {\n  new();\n\n}\n\nfn helper() {\n}\n")])],
+    )[0]
+      .clone();
+
+    let git = counting();
+    let commits = vec![
+      UnlandedCommit {
+        id: f_delete.clone(),
+        subject: "(b) fixup! Add login".to_string(),
+      },
+      UnlandedCommit {
+        id: f_edit.clone(),
+        subject: "(b) fixup! Add login".to_string(),
+      },
+    ];
+    let mut proofs = Proofs::new(&commits);
+    folded_fixups(&git, repo.path_str(), f_delete, &target, Some(t_old), &mut proofs).unwrap();
+    let expected = Proof::FoldedFixup { target };
+    assert_eq!(proofs.proven.get(f_edit), Some(&expected));
+    assert_eq!(proofs.proven.get(f_delete), Some(&expected));
+    // two `log` walks + one batched `diff-tree`, no `cat-file` needed when `T_old` is present
+    assert_processes(&git, &[("diff-tree", 1), ("log", 2)]);
+  }
+
+  #[test]
+  fn unfolded_deletion_or_edit_of_target_lines_stays_unlanded() {
+    let repo = TestRepo::new();
+    let base = repo.create_commit("base", "base.txt", "base\n");
+    repo.git(&["branch", "lease", &base]);
+    let lease = repo.commit_history(
+      "refs/heads/lease",
+      &[
+        HistoryCommit::new("(b) Add login", &[("login.rs", "fn login() {\n  dbg!(user);\n\n}\n")]),
+        HistoryCommit::new("(b) fixup! Add login", &[("login.rs", "fn login() {\n\n}\n")]),
+        HistoryCommit::new("(b) fixup! Add login", &[("login.rs", "fn login() {\n\n\n}\n")]),
+      ],
+    );
+    let (t_old, f_del, f_blank) = (&lease[0], &lease[1], &lease[2]);
+
+    // `T_old` was amended on home with an unrelated line, without folding either fixup
+    repo.git(&["branch", "home", &base]);
+    let target = repo.commit_history(
+      "refs/heads/home",
+      &[HistoryCommit::new(
+        "(b) Add login",
+        &[("login.rs", "fn login() {\n  dbg!(user);\n\n}\n"), ("other.txt", "ok\n")],
+      )],
+    )[0]
+      .clone();
+
+    let proven = run_folded(&repo, f_blank, &target, Some(t_old), &[(f_blank, "(b) fixup! Add login"), (f_del, "(b) fixup! Add login")]);
+    assert!(proven.is_empty(), "neither unfolded fixup should be proven: {proven:?}");
+  }
+
+  #[test]
+  fn partial_multi_fixup_folding_proves_only_the_folded_fixup() {
+    let repo = TestRepo::new();
+    let base = repo.create_commit("base", "base.txt", "base\n");
+
+    // Case 1: F1 folded, F2 adds unpicked line
+    repo.git(&["branch", "lease1", &base]);
+    let l1 = repo.commit_history(
+      "refs/heads/lease1",
+      &[
+        HistoryCommit::new("(b) Feature", &[("f.txt", "base\n")]),
+        HistoryCommit::new("(b) fixup! Feature", &[("f.txt", "base\na\nb\n")]),
+        HistoryCommit::new("(b) fixup! Feature", &[("f.txt", "base\na\nb\nc\n")]),
+      ],
+    );
+    repo.git(&["branch", "home1", &base]);
+    let t1 = repo.commit_history("refs/heads/home1", &[HistoryCommit::new("(b) Feature", &[("f.txt", "base\na\nb\n")])])[0].clone();
+    let p1 = run_folded(&repo, &l1[2], &t1, Some(&l1[0]), &[(&l1[2], "(b) fixup! Feature"), (&l1[1], "(b) fixup! Feature")]);
+    assert_eq!(p1.get(&l1[1]), Some(&Proof::FoldedFixup { target: t1 }));
+    assert_eq!(p1.get(&l1[2]), None);
+
+    // Case 2: F1 adds a+b (folded), F2 deletes b (NOT folded): F1 must not cancel F2 via the group check
+    repo.git(&["branch", "lease2", &base]);
+    let l2 = repo.commit_history(
+      "refs/heads/lease2",
+      &[
+        HistoryCommit::new("(b) Feature", &[("f.txt", "base\n")]),
+        HistoryCommit::new("(b) fixup! Feature", &[("f.txt", "base\na\nb\n")]),
+        HistoryCommit::new("(b) fixup! Feature", &[("f.txt", "base\na\n")]),
+      ],
+    );
+    repo.git(&["branch", "home2", &base]);
+    let t2 = repo.commit_history("refs/heads/home2", &[HistoryCommit::new("(b) Feature", &[("f.txt", "base\na\nb\n")])])[0].clone();
+    let p2 = run_folded(&repo, &l2[2], &t2, Some(&l2[0]), &[(&l2[2], "(b) fixup! Feature"), (&l2[1], "(b) fixup! Feature")]);
+    assert_eq!(p2.get(&l2[1]), Some(&Proof::FoldedFixup { target: t2 }));
+    assert_eq!(p2.get(&l2[2]), None, "unfolded deletion F2 must not be proven via cancellation with folded F1");
+  }
+
+  #[test]
+  fn combined_multi_fixup_proves_when_second_fixup_edits_first_fixups_lines() {
+    let repo = TestRepo::new();
+    let base = repo.create_commit("base", "base.txt", "base\n");
+    repo.git(&["branch", "lease", &base]);
+    let lease = repo.commit_history(
+      "refs/heads/lease",
+      &[
+        HistoryCommit::new("(b) Feature", &[("f.txt", "base\n")]),
+        HistoryCommit::new("(b) fixup! Feature", &[("f.txt", "base\nv1\n")]),
+        HistoryCommit::new("(b) fixup! Feature", &[("f.txt", "base\nv2\n")]),
+      ],
+    );
+    repo.git(&["branch", "home", &base]);
+    let target = repo.commit_history("refs/heads/home", &[HistoryCommit::new("(b) Feature", &[("f.txt", "base\nv2\n")])])[0].clone();
+
+    let proven = run_folded(
+      &repo,
+      &lease[2],
+      &target,
+      Some(&lease[0]),
+      &[(&lease[2], "(b) fixup! Feature"), (&lease[1], "(b) fixup! Feature")],
+    );
+    let expected = Proof::FoldedFixup { target };
+    assert_eq!(proven.get(&lease[1]), Some(&expected));
+    assert_eq!(proven.get(&lease[2]), Some(&expected));
+  }
+
+  #[test]
+  fn multi_fixup_group_rejects_unfolded_cancellations_reverted_mode_and_empty_fixups() {
+    let repo = TestRepo::new();
+    let base = repo.create_commit("base", "base.txt", "base\n");
+
+    // 1. 3 fixups: F1 folded (a, b, c), F2 & F3 unfolded deletions (a, b) -> only F1 proven
+    repo.git(&["branch", "l1", &base]);
+    let l1 = repo.commit_history(
+      "refs/heads/l1",
+      &[
+        HistoryCommit::new("(b) Feature", &[("f.txt", "base\n")]),
+        HistoryCommit::new("(b) fixup! Feature", &[("f.txt", "base\na\nb\nc\n")]),
+        HistoryCommit::new("(b) fixup! Feature", &[("f.txt", "base\nb\nc\n")]),
+        HistoryCommit::new("(b) fixup! Feature", &[("f.txt", "base\nc\n")]),
+      ],
+    );
+    repo.git(&["branch", "h1", &base]);
+    let t1 = repo.commit_history("refs/heads/h1", &[HistoryCommit::new("(b) Feature", &[("f.txt", "base\na\nb\nc\n")])])[0].clone();
+    let p1 = run_folded(
+      &repo,
+      &l1[3],
+      &t1,
+      Some(&l1[0]),
+      &[(&l1[3], "(b) fixup! Feature"), (&l1[2], "(b) fixup! Feature"), (&l1[1], "(b) fixup! Feature")],
+    );
+    assert_eq!(p1.get(&l1[1]), Some(&Proof::FoldedFixup { target: t1 }));
+    assert_eq!(p1.get(&l1[2]), None);
+    assert_eq!(p1.get(&l1[3]), None);
+
+    // 2. 3 fixups: F1 & F2 folded (edit x -> y), F3 unfolded deletion of a -> F3 stays unlanded
+    repo.git(&["branch", "l2", &base]);
+    let l2 = repo.commit_history(
+      "refs/heads/l2",
+      &[
+        HistoryCommit::new("(b) Feature", &[("f.txt", "base\n")]),
+        HistoryCommit::new("(b) fixup! Feature", &[("f.txt", "base\na\nx\n")]),
+        HistoryCommit::new("(b) fixup! Feature", &[("f.txt", "base\na\ny\n")]),
+        HistoryCommit::new("(b) fixup! Feature", &[("f.txt", "base\ny\n")]),
+      ],
+    );
+    repo.git(&["branch", "h2", &base]);
+    let t2 = repo.commit_history("refs/heads/h2", &[HistoryCommit::new("(b) Feature", &[("f.txt", "base\na\ny\n")])])[0].clone();
+    let p2 = run_folded(
+      &repo,
+      &l2[3],
+      &t2,
+      Some(&l2[0]),
+      &[(&l2[3], "(b) fixup! Feature"), (&l2[2], "(b) fixup! Feature"), (&l2[1], "(b) fixup! Feature")],
+    );
+    assert_eq!(p2.get(&l2[3]), None);
+
+    // 3. Symmetric re-addition: T_old has a; F1 deletes a & adds x, F2 edits x -> y (folded); F3 re-adds a (unfolded)
+    repo.git(&["branch", "l3", &base]);
+    let l3 = repo.commit_history(
+      "refs/heads/l3",
+      &[
+        HistoryCommit::new("(b) Feature", &[("f.txt", "base\na\n")]),
+        HistoryCommit::new("(b) fixup! Feature", &[("f.txt", "base\nx\n")]),
+        HistoryCommit::new("(b) fixup! Feature", &[("f.txt", "base\ny\n")]),
+        HistoryCommit::new("(b) fixup! Feature", &[("f.txt", "base\na\ny\n")]),
+      ],
+    );
+    repo.git(&["branch", "h3", &base]);
+    let t3 = repo.commit_history("refs/heads/h3", &[HistoryCommit::new("(b) Feature", &[("f.txt", "base\ny\n")])])[0].clone();
+    let p3 = run_folded(
+      &repo,
+      &l3[3],
+      &t3,
+      Some(&l3[0]),
+      &[(&l3[3], "(b) fixup! Feature"), (&l3[2], "(b) fixup! Feature"), (&l3[1], "(b) fixup! Feature")],
+    );
+    assert_eq!(p3.get(&l3[3]), None);
+
+    // 4. Partial cancellation (+2 - 1): F1 adds a, a, x; F2 edits x -> y (folded); F3 deletes one a (unfolded)
+    repo.git(&["branch", "l4", &base]);
+    let l4 = repo.commit_history(
+      "refs/heads/l4",
+      &[
+        HistoryCommit::new("(b) Feature", &[("f.txt", "base\n")]),
+        HistoryCommit::new("(b) fixup! Feature", &[("f.txt", "base\na\na\nx\n")]),
+        HistoryCommit::new("(b) fixup! Feature", &[("f.txt", "base\na\na\ny\n")]),
+        HistoryCommit::new("(b) fixup! Feature", &[("f.txt", "base\na\ny\n")]),
+      ],
+    );
+    repo.git(&["branch", "h4", &base]);
+    let t4 = repo.commit_history("refs/heads/h4", &[HistoryCommit::new("(b) Feature", &[("f.txt", "base\na\na\ny\n")])])[0].clone();
+    let p4 = run_folded(
+      &repo,
+      &l4[3],
+      &t4,
+      Some(&l4[0]),
+      &[(&l4[3], "(b) fixup! Feature"), (&l4[2], "(b) fixup! Feature"), (&l4[1], "(b) fixup! Feature")],
+    );
+    assert_eq!(p4.get(&l4[3]), None);
+
+    // 5. Reverted mode change: F1 sets +x & edits text (folded), F2 reverts -x (unfolded), T' still has +x
+    repo.git(&["checkout", "-q", "-f", &base]);
+    let m_base = repo.create_commit("mode-base", "m.txt", "init\n");
+    let m_t_old = repo.create_commit("(b) Mode", "m.txt", "init\nbase\n");
+    std::fs::write(repo.path().join("m.txt"), "init\nbase\nadded\n").unwrap();
+    repo.git(&["add", "m.txt"]);
+    repo.git(&["update-index", "--chmod=+x", "m.txt"]);
+    let m_f1 = repo.commit_with(&["-m", "(b) fixup! Mode"], &[]);
+    repo.git(&["update-index", "--chmod=-x", "m.txt"]);
+    let m_f2 = repo.commit_with(&["-m", "(b) fixup! Mode"], &[]);
+    repo.git(&["checkout", "-q", "-f", &m_base]);
+    std::fs::write(repo.path().join("m.txt"), "init\nbase\nadded\n").unwrap();
+    repo.git(&["add", "m.txt"]);
+    repo.git(&["update-index", "--chmod=+x", "m.txt"]);
+    let m_t_prime = repo.commit_with(&["-m", "(b) Mode"], &[]);
+    let p_mode = run_folded(&repo, &m_f2, &m_t_prime, Some(&m_t_old), &[(&m_f2, "(b) fixup! Mode"), (&m_f1, "(b) fixup! Mode")]);
+    assert_eq!(p_mode.get(&m_f1), Some(&Proof::FoldedFixup { target: m_t_prime }));
+    assert_eq!(p_mode.get(&m_f2), None);
+
+    // 6. Empty fixup (--allow-empty) cannot piggyback on folded [F1, F2] editing x -> y
+    repo.git(&["branch", "l6", &base]);
+    let l6 = repo.commit_history(
+      "refs/heads/l6",
+      &[
+        HistoryCommit::new("(b) Feature", &[("f.txt", "base\n")]),
+        HistoryCommit::new("(b) fixup! Feature", &[("f.txt", "base\nx\n")]),
+        HistoryCommit::new("(b) fixup! Feature", &[("f.txt", "base\ny\n")]),
+      ],
+    );
+    repo.git(&["checkout", "-q", "-f", "l6"]);
+    let f_empty = repo.commit_with(&["--allow-empty", "-m", "(b) squash! Feature"], &[]);
+    repo.git(&["branch", "h6", &base]);
+    let t6 = repo.commit_history("refs/heads/h6", &[HistoryCommit::new("(b) Feature", &[("f.txt", "base\ny\n")])])[0].clone();
+    let p6 = run_folded(
+      &repo,
+      &f_empty,
+      &t6,
+      Some(&l6[0]),
+      &[(&f_empty, "(b) squash! Feature"), (&l6[2], "(b) fixup! Feature"), (&l6[1], "(b) fixup! Feature")],
+    );
+    assert_eq!(p6.get(&f_empty), None, "empty fixup must never piggyback on a multi-fixup group");
+  }
+
+  #[test]
+  fn no_pre_fold_target_proves_removal_absent_from_target_and_parent() {
+    let repo = TestRepo::new();
+    let source = repo.create_commit_with_files("base", &[("existing.txt", "keep\n"), ("other.txt", "gone\n")]);
+
+    // T' created `created.txt` after `source`, without `T_old` in `HEAD ^tip`
+    repo.git(&["branch", "home", &source]);
+    let target = repo.commit_history("refs/heads/home", &[HistoryCommit::new("(b) Add login", &[("created.txt", "new_line\nstill_here\n")])])[0].clone();
+
+    // Positive: F removes `old_line` (absent from T'^ and T') and adds `new_line` (present in T')
+    repo.git(&["branch", "lease-ok", &source]);
+    let ok = repo.commit_history(
+      "refs/heads/lease-ok",
+      &[
+        HistoryCommit::new("setup", &[("created.txt", "old_line\n")]),
+        HistoryCommit::new("(b) fixup! Add login", &[("created.txt", "new_line\n")]),
+      ],
+    );
+    let git = counting();
+    let commits = vec![UnlandedCommit {
+      id: ok[1].clone(),
+      subject: "(b) fixup! Add login".to_string(),
+    }];
+    let mut proofs = Proofs::new(&commits);
+    folded_fixups(&git, repo.path_str(), &ok[1], &target, Some(&source), &mut proofs).unwrap();
+    assert_eq!(proofs.proven.get(&ok[1]), Some(&Proof::FoldedFixup { target: target.clone() }));
+    assert_processes(&git, &[("cat-file", 1), ("diff-tree", 1), ("log", 2)]);
+
+    // Negative 1: F removes `still_here`, which T' still holds
+    repo.git(&["branch", "lease-kept", &source]);
+    let kept = repo.commit_history(
+      "refs/heads/lease-kept",
+      &[
+        HistoryCommit::new("setup", &[("created.txt", "still_here\n")]),
+        HistoryCommit::new("(b) fixup! Add login", &[("created.txt", "new_line\n")]),
+      ],
+    );
+    let proven_kept = run_folded(&repo, &kept[1], &target, Some(&source), &[(&kept[1], "(b) fixup! Add login")]);
+    assert!(proven_kept.is_empty());
+
+    // Negative 2: F deletes a line from `other.txt`, which T' did not touch
+    repo.git(&["branch", "lease-untouched", &source]);
+    let untouched = repo.commit_history("refs/heads/lease-untouched", &[HistoryCommit::new("(b) fixup! Add login", &[("other.txt", "")])]);
+    let proven_untouched = run_folded(&repo, &untouched[0], &target, Some(&source), &[(&untouched[0], "(b) fixup! Add login")]);
+    assert!(proven_untouched.is_empty());
+
+    // Negative 3: T' deleted `other.txt` (`T':other.txt` is Missing) while F removes a line not in `T'^:other.txt`
+    repo.git(&["branch", "home-del", &source]);
+    let del_target = repo.commit_history("refs/heads/home-del", &[HistoryCommit::new("(b) Delete other", &[]).deleting(&["other.txt"])])[0].clone();
+    repo.git(&["branch", "lease-del", &source]);
+    let del_fixup = repo.commit_history(
+      "refs/heads/lease-del",
+      &[
+        HistoryCommit::new("setup", &[("other.txt", "gone\nextra\n")]),
+        HistoryCommit::new("(b) fixup! Delete other", &[("other.txt", "gone\n")]),
+      ],
+    );
+    let proven_del = run_folded(&repo, &del_fixup[1], &del_target, Some(&source), &[(&del_fixup[1], "(b) fixup! Delete other")]);
+    assert!(proven_del.is_empty());
+  }
+
+  #[test]
+  fn non_fixup_candidates_run_no_git_processes() {
+    let repo = TestRepo::new();
+    let source = repo.create_commit("base", "base.txt", "base\n");
+    let commit = repo.create_commit("(b) Regular commit", "a.txt", "a\n");
+    let empty_marker = repo.create_commit("(b) fixup! ", "b.txt", "b\n");
+
+    let git = counting();
+    let commits = vec![
+      UnlandedCommit {
+        id: empty_marker,
+        subject: "(b) fixup! ".to_string(),
+      },
+      UnlandedCommit {
+        id: commit,
+        subject: "(b) Regular commit".to_string(),
+      },
+    ];
+    let mut proofs = Proofs::new(&commits);
+    folded_fixups(&git, repo.path_str(), &commits[0].id, &source, Some(&source), &mut proofs).unwrap();
+    assert!(proofs.proven.is_empty());
+    assert_processes(&git, &[]);
   }
 }

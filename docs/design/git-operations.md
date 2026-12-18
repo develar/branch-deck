@@ -3008,8 +3008,22 @@ the commits the one before left:
    commits the ladder read, no process), through the twin check of the rung before: four commits of a dead lease of
    idea-1 were made anew a day after the versions master had, with the same lines, and no identity paired them. The
    subject only picks the pair; the lines decide;
-6. a remaining `fixup! <subject>` whose newest matching subject commit on the branch after the lease's source head
-   holds every changed line of the fixup (`interdiffs`, `local_only` empty), the proof `folded_fixup` of `brd fold`;
+6. a remaining autosquash commit (`sync_utils::commit_subject::autosquash_subject`: `fixup!`, `squash!`, `amend!`,
+   before or after a `(prefix)`, chained markers, non-empty target text; 0 git processes when none remains), the proof
+   `folded_fixup` of `brd fold`: `folded_fixups` walks `HEAD ^tip` oldest-first to resolve each fixup's pre-fold target
+   `T_old` via `git_ops::autosquash_targets::fixup_targets_by_subject` (handling exact prefix, stacked `leaf_of`
+   agreement, subject-prefix, hash-prefix, and chained fixups), then walks `tip ^base` newest-first via
+   `find_folded_target` to pick the newest matching non-autosquash target `T'` (by `T_old`'s subject when found, else
+   the fixup's target subject). One batched `git_ops::landed_pairing::folded_fixup_diffs` (`diff-tree --stdin`) checks
+   every individual fixup and every oldest-first group of 2+ fixups sharing `(T_old, T')`, rejecting any slice with an
+   empty or net-zero commit, requiring exact net counts on keys touched in both directions and matching modes on
+   reverted mode changes: with `T_old`, `net(T') >= net(T_old) + net(F)` for pure additions and
+   `net(T') <= net(T_old) + net(F)` for pure removals (handling edits and deletions of `T_old`'s lines and shared common
+   lines while catching unfolded cancellations); without `T_old`, direct containment plus at most one batched
+   `git_ops::object_texts::read_texts_or_missing` (`cat-file --batch`, 8 MiB limit) checking that unmatched removals on
+   paths `T'` touched appear in neither `T'^:path` (allowed missing for a new file) nor `T':path` (must be readable
+   text). A multi-fixup group proof applies only when 2+ members remain unproven individually
+   (`a_lease_return_whose_prefixed_fixup_was_folded`);
 7. the mapping note of a sync (`v-commit-v1`, not stale by its source tree, `mapped_virtual`): the virtual copy on the
    branch, or proven there by the patch id or the rungs above, the copy a resolve by words made of the commit.
 

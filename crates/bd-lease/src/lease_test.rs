@@ -1433,6 +1433,59 @@ fn a_folded_fixup_proof_is_named_in_the_return_output() {
   assert_eq!(serde_json::to_value(output).unwrap()[0]["proof"], json!("folded_fixup"));
 }
 
+/// Issue #351: a prefixed `(b) fixup! <subject>` commit made in a lease that modifies and deletes lines introduced by
+/// its target `(b) <subject>` (plus shared blank and brace lines), picked with `brd lease pick` and folded on master
+/// with `brd fold --branch b`, is proven as `folded_fixup` on `brd lease return` without `--confirm-preserved`
+#[test_log::test]
+fn a_return_counts_a_prefixed_fixup_picked_and_folded_into_its_target_as_landed() {
+  let fixture = Fixture::new();
+  fixture
+    .repo
+    .create_commit("(b) Add login", "login.rs", "fn login() {\n  old_check();\n  debug_log();\n\n}\n");
+  fixture.repo.create_commit("(peer) Unrelated", "peer.txt", "peer\n");
+  let path = path_of(&fixture.get(&[]));
+
+  commit_content(&path, "(b) fixup! Add login", "login.rs", "fn login() {\n  new_check();\n\n}\n\nfn helper() {\n}\n");
+  let (pick_code, picked) = fixture.run_in(Path::new(&path), &["--prefix", PREFIX, "lease", "pick"]);
+  assert_eq!(pick_code, 0, "{picked}");
+  let fixup = slot_git(&path, &["rev-parse", "HEAD"]);
+
+  let (fold_code, folded) = fixture.run(&["--prefix", PREFIX, "fold", "--branch", "b"]);
+  assert_eq!(fold_code, 0, "{folded}");
+  assert_eq!(folded["folded"].as_array().map(Vec::len), Some(1), "{folded}");
+  assert_eq!(
+    std::fs::read_to_string(fixture.repo.path().join("login.rs")).unwrap(),
+    "fn login() {\n  new_check();\n\n}\n\nfn helper() {\n}\n"
+  );
+
+  let returned = fixture.give_back(&path);
+  assert_eq!(
+    (proofs(&returned["landed"]), &returned["landed_check"]),
+    (vec![(fixup, "folded_fixup".to_string())], &json!("content")),
+    "{returned}"
+  );
+  assert_eq!(returned.get("given_up"), None, "{returned}");
+}
+
+/// An unfolded prefixed `(b) fixup! <subject>` that deletes a line its target introduced stays unlanded even when the
+/// target commit on master was rewritten without folding the fixup in
+#[test_log::test]
+fn a_return_refuses_an_unfolded_prefixed_fixup_that_deletes_a_target_line() {
+  let fixture = Fixture::new();
+  fixture.repo.create_commit("(b) Add login", "login.rs", "fn login() {\n  dbg!(user);\n}\n");
+  let path = path_of(&fixture.get(&[]));
+  let fixup = commit_content(&path, "(b) fixup! Add login", "login.rs", "fn login() {\n}\n");
+
+  // Rewrite `(b) Add login` on master without folding `fixup` in: `login.rs` still keeps `dbg!(user);`
+  std::fs::write(fixture.repo.path().join("other.txt"), "other\n").unwrap();
+  git(&fixture.repo, &["add", "other.txt"]);
+  git(&fixture.repo, &["commit", "-q", "--amend", "--no-edit"]);
+
+  let (exit_code, output) = fixture.run_in(Path::new(&path), &["lease", "return"]);
+  assert_error(&output, exit_code, (4, "unlanded_commits"));
+  assert_eq!(output["error"]["commits"], json!([fixup]), "{output}");
+}
+
 /// A commit of the slot removes a line that master rewrote meanwhile, and the robot's resolution removed the rewritten
 /// one: its twin lacks the removal of the old line, which the twin's parent no longer had, so nothing is lost. A commit
 /// whose twin lacks the removal of a line the parent of the twin still holds is unlanded

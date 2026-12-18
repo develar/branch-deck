@@ -1,7 +1,7 @@
 use crate::landed_by_lines::squashes_of_gone;
 use crate::landed_pairing::{
-  CandidateBy, CommitKey, Interdiff, LandedCandidate, LandedDrop, LandedPairing, LandedProof, LandedScope, PathLines, interdiffs, pair_after_conflict, pair_before_replay,
-  pair_landed, pair_twins, read_landed, read_landed_with_paths, walk_commits,
+  CandidateBy, CommitKey, FoldedFixupDiff, Interdiff, LandedCandidate, LandedDrop, LandedPairing, LandedProof, LandedScope, PathLines, folded_fixup_diffs, interdiffs,
+  pair_after_conflict, pair_before_replay, pair_landed, pair_twins, read_landed, read_landed_with_paths, walk_commits,
 };
 use pretty_assertions::assert_eq;
 use std::collections::{HashMap, HashSet};
@@ -720,4 +720,432 @@ fn the_gone_commits_read_no_diff_without_a_baseline_commit_of_their_author() {
   assert_eq!(squashes_naming(&repo, &local, &[]), (HashMap::new(), Vec::new()));
   squash(&repo, HistoryCommit::new("Other file (#2)", &[("g.txt", "g\n")]).at(900));
   assert_eq!(squashes_naming(&repo, &local, &[]), (HashMap::new(), vec![("diff-tree".to_string(), 1)]));
+}
+
+/// With a pre-fold target `T_old`, `folded_fixup_diffs` verifies fixups that modify, delete or cancel `T_old`'s lines,
+/// share common lines (`}`, blank lines) with `T_old` and external fixups, or edit each other in a multi-fixup slice,
+/// while catching unfolded deletions and empty/cancelling fixup nets, in one `diff-tree`
+#[test]
+fn folded_fixup_diffs_with_pre_fold_target_handles_edits_deletions_shared_lines_and_groups() {
+  let repo = sides();
+  // T_old adds new.txt with `old`, `dbg!(x);`, `}` and a blank line; F1 replaces `old` -> `new` and adds another `}` + blank line;
+  // F2 deletes `dbg!(x);` and edits `new` -> `final`; F_cancel adds then removes a line in a pair
+  let local = repo.commit_history(
+    "refs/heads/local",
+    &[
+      HistoryCommit::new("(b) Target", &[("new.txt", "old\ndbg!(x);\n\n}\n")]).at(100),
+      HistoryCommit::new("(b) fixup! Target", &[("new.txt", "new\ndbg!(x);\n\n\n}\n}\n")]).at(200),
+      HistoryCommit::new("(b) fixup! Target", &[("new.txt", "final\n\n\n}\n}\n")]).at(300),
+      HistoryCommit::new("(b) fixup! Target", &[("new.txt", "final\ntemp\n\n\n}\n}\n")]).at(400),
+      HistoryCommit::new("(b) fixup! Target", &[("new.txt", "final\n\n\n}\n}\n")]).at(500),
+    ],
+  );
+  // T' folded F1 + F2 + an unrelated external fixup (`extra` + another `}`)
+  let folded = repo.commit_history(
+    "refs/heads/upstream",
+    &[HistoryCommit::new("(b) Target", &[("new.txt", "final\nextra\n\n\n}\n}\n}\n")]).at(600)],
+  );
+  let (t_old, f1, f2, f_add, f_rem, t_prime) = (
+    local[0].as_str(),
+    local[1].as_str(),
+    local[2].as_str(),
+    local[3].as_str(),
+    local[4].as_str(),
+    folded[0].as_str(),
+  );
+
+  let git = counting();
+  assert_eq!(folded_fixup_diffs(&git, repo.path_str(), &[]).unwrap(), []);
+  assert_eq!(processes(&git), []);
+
+  let checks = [
+    // F1 alone is Missing because F2 rewrote `new` -> `final`
+    (vec![f1], Some(t_old), t_prime),
+    // F2 alone is Missing because `-new` wasn't in T_old
+    (vec![f2], Some(t_old), t_prime),
+    // Combined [F1, F2] cancels `new` and proves both against T'
+    (vec![f1, f2], Some(t_old), t_prime),
+    // Unfolded: comparing against T_old itself fails for F1, F2 (deletion of dbg!(x);), and [F1, F2]
+    (vec![f1], Some(t_old), t_old),
+    (vec![f2], Some(t_old), t_old),
+    (vec![f1, f2], Some(t_old), t_old),
+    // Cancelling pair [f_add, f_rem] has an empty net and is never vacuously Covered
+    (vec![f_add, f_rem], Some(t_old), t_prime),
+  ];
+  let results = folded_fixup_diffs(&git, repo.path_str(), &checks).unwrap();
+  assert_eq!(
+    results,
+    [
+      FoldedFixupDiff::Missing,
+      FoldedFixupDiff::Missing,
+      FoldedFixupDiff::Covered,
+      FoldedFixupDiff::Missing,
+      FoldedFixupDiff::Missing,
+      FoldedFixupDiff::Missing,
+      FoldedFixupDiff::Missing,
+    ]
+  );
+  assert_eq!(processes(&git), [("diff-tree".to_string(), 1)]);
+}
+
+/// Without a pre-fold target, `folded_fixup_diffs` returns `Covered` for direct containment, `UnmatchedRemovals` only
+/// when every uncovered change is a text removal on a path the folded target touched, and `Missing` otherwise
+#[test]
+fn folded_fixup_diffs_without_pre_fold_distinguishes_covered_unmatched_removals_and_missing() {
+  let repo = sides();
+  let local = repo.commit_history(
+    "refs/heads/local",
+    &[
+      HistoryCommit::new("(b) Target", &[("new.txt", "old\nkeep\n")]).at(100),
+      // replaces `old` with `new` in `new.txt`
+      HistoryCommit::new("(b) fixup! Target", &[("new.txt", "new\nkeep\n")]).at(200),
+      // deletes a line only from `f.txt` (which T' does not touch)
+      HistoryCommit::new(
+        "(b) fixup! Target",
+        &[("new.txt", "new\nkeep\n"), ("f.txt", &numbered_lines(&[]).replacen("line 1\n", "", 1))],
+      )
+      .at(300),
+      // pure addition covered directly by T'
+      HistoryCommit::new(
+        "(b) fixup! Target",
+        &[("new.txt", "new\nkeep\nadded\n"), ("f.txt", &numbered_lines(&[]).replacen("line 1\n", "", 1))],
+      )
+      .at(400),
+    ],
+  );
+  let folded = repo.commit_history("refs/heads/upstream", &[HistoryCommit::new("(b) Target", &[("new.txt", "new\nkeep\nadded\n")]).at(500)]);
+  let (f_edit, f_other_file, f_add_only, t_prime) = (local[1].as_str(), local[2].as_str(), local[3].as_str(), folded[0].as_str());
+
+  let checks = [
+    (vec![f_add_only], None, t_prime),
+    (vec![f_edit], None, t_prime),
+    // Pure deletion on an untouched file must be Missing, never UnmatchedRemovals
+    (vec![f_other_file], None, t_prime),
+    // Missing addition (`new` not in local[0]) takes precedence over unmatched removal
+    (vec![f_edit], None, local[0].as_str()),
+  ];
+  let results = folded_fixup_diffs(repo.git_executor(), repo.path_str(), &checks).unwrap();
+  assert_eq!(
+    results,
+    [
+      FoldedFixupDiff::Covered,
+      FoldedFixupDiff::UnmatchedRemovals(vec![PathLines {
+        path: "new.txt".to_string(),
+        lines: vec!["-old".to_string()],
+      }]),
+      FoldedFixupDiff::Missing,
+      FoldedFixupDiff::Missing,
+    ]
+  );
+}
+
+/// Mode changes, binary edits and empty commits never false-positive as `Covered` or `UnmatchedRemovals`
+#[test]
+fn folded_fixup_diffs_handles_mode_binary_and_empty_commits_conservatively() {
+  let repo = sides();
+  // T_old touches f.txt only; F_mode sets +x on f.txt; F_bin updates bin.dat; F_empty changes nothing
+  let t_old = repo.commit_history("refs/heads/local", &[at("(b) Target", &[(5, "five")], 100)])[0].clone();
+  repo.git(&["reset", "-q", "--hard", "local"]);
+  repo.git(&["update-index", "--chmod=+x", "f.txt"]);
+  let f_mode = repo.commit_with(&["-m", "(b) fixup! Target"], &[]);
+  std::fs::write(repo.path().join("bin.dat"), b"\0fixed").unwrap();
+  repo.git(&["add", "bin.dat"]);
+  let f_bin = repo.commit_with(&["-m", "(b) fixup! Target"], &[]);
+  let f_empty = repo.commit_with(&["--allow-empty", "-m", "(b) fixup! Target"], &[]);
+
+  // T'_folded has f.txt edited with +x and bin.dat set to `\0fixed`
+  repo.git(&["checkout", "-q", "-f", "upstream"]);
+  std::fs::write(repo.path().join("f.txt"), numbered_lines(&[(5, "five")])).unwrap();
+  std::fs::write(repo.path().join("bin.dat"), b"\0fixed").unwrap();
+  repo.git(&["add", "f.txt", "bin.dat"]);
+  repo.git(&["update-index", "--chmod=+x", "f.txt"]);
+  let t_folded = repo.commit_with(&["-m", "(b) Target"], &[]);
+
+  // T'_other has f.txt edited without +x and a different binary blob
+  repo.git(&["checkout", "-q", "-f", "upstream^"]);
+  std::fs::write(repo.path().join("f.txt"), numbered_lines(&[(5, "five")])).unwrap();
+  std::fs::write(repo.path().join("bin.dat"), b"\0different").unwrap();
+  repo.git(&["add", "f.txt", "bin.dat"]);
+  let t_other = repo.commit_with(&["-m", "(b) Target"], &[]);
+
+  let checks = [
+    (vec![f_mode.as_str()], Some(t_old.as_str()), t_folded.as_str()),
+    (vec![f_mode.as_str()], Some(t_old.as_str()), t_other.as_str()),
+    (vec![f_mode.as_str()], None, t_other.as_str()),
+    (vec![f_bin.as_str()], Some(t_old.as_str()), t_folded.as_str()),
+    (vec![f_bin.as_str()], Some(t_old.as_str()), t_other.as_str()),
+    (vec![f_bin.as_str()], None, t_other.as_str()),
+    (vec![f_empty.as_str()], Some(t_old.as_str()), t_folded.as_str()),
+    (vec![f_empty.as_str()], None, t_folded.as_str()),
+  ];
+  assert_eq!(
+    folded_fixup_diffs(repo.git_executor(), repo.path_str(), &checks).unwrap(),
+    [
+      FoldedFixupDiff::Covered,
+      FoldedFixupDiff::Missing,
+      FoldedFixupDiff::Missing,
+      FoldedFixupDiff::Covered,
+      FoldedFixupDiff::Missing,
+      FoldedFixupDiff::Missing,
+      FoldedFixupDiff::Missing,
+      FoldedFixupDiff::Missing,
+    ]
+  );
+}
+
+/// Isolated `pre_fold` count checks (`expected = net(T_old) + net(F)`): pure deletion of a line `T_old` introduced,
+/// partial removal of a duplicated line `T_old` introduced, and shared-line addition, all verified in one `diff-tree`
+#[test]
+fn folded_fixup_diffs_handles_edge_cases_for_t_old() {
+  let repo = sides();
+  let branch_commits = |name: &str, commits: &[HistoryCommit]| {
+    repo.git(&["branch", name, "master"]);
+    repo.commit_history(&format!("refs/heads/{name}"), commits)
+  };
+
+  // Case 1: Pure deletion of a line T_old introduced (net(T_old) = +1, net(F) = -1, expected = 0)
+  let c1_local = branch_commits(
+    "c1-local",
+    &[
+      HistoryCommit::new("(b) Target", &[("f1.txt", "line1\n")]).at(100),
+      HistoryCommit::new("(b) fixup! Target", &[("f1.txt", "")]).at(200),
+    ],
+  );
+  let t_prime_empty = branch_commits("c1-up", &[HistoryCommit::new("(b) Target", &[("f1.txt", "")]).at(300)])[0].clone();
+
+  // Case 2: Partial removal of a duplicated line T_old introduced (net(T_old) = +2, net(F) = -1, expected = +1)
+  let c2_local = branch_commits(
+    "c2-local",
+    &[
+      HistoryCommit::new("(b) Dup", &[("f2.txt", "line1\nline1\n")]).at(400),
+      HistoryCommit::new("(b) fixup! Dup", &[("f2.txt", "line1\n")]).at(500),
+    ],
+  );
+  let t_prime_dup2 = branch_commits("c2-up-2", &[HistoryCommit::new("(b) Dup", &[("f2.txt", "line1\nline1\n")]).at(600)])[0].clone();
+  let t_prime_dup1 = branch_commits("c2-up-1", &[HistoryCommit::new("(b) Dup", &[("f2.txt", "line1\n")]).at(700)])[0].clone();
+
+  // Case 3: Shared-line addition count check (net(T_old) = +1, net(F) = +1, expected = +2)
+  let c3_local = branch_commits(
+    "c3-local",
+    &[
+      HistoryCommit::new("(b) Add", &[("f3.txt", "line1\n")]).at(800),
+      HistoryCommit::new("(b) fixup! Add", &[("f3.txt", "line1\nline1\n")]).at(900),
+    ],
+  );
+  let t_prime_add1 = branch_commits("c3-up-1", &[HistoryCommit::new("(b) Add", &[("f3.txt", "line1\n")]).at(1000)])[0].clone();
+  let t_prime_add2 = branch_commits("c3-up-2", &[HistoryCommit::new("(b) Add", &[("f3.txt", "line1\nline1\n")]).at(1100)])[0].clone();
+
+  let checks = [
+    // Case 1: T' keeps +1 -> Missing; T' drops to 0 -> Covered
+    (vec![c1_local[1].as_str()], Some(c1_local[0].as_str()), c1_local[0].as_str()),
+    (vec![c1_local[1].as_str()], Some(c1_local[0].as_str()), t_prime_empty.as_str()),
+    // Case 2: T' keeps +2 -> Missing; T' drops to +1 -> Covered
+    (vec![c2_local[1].as_str()], Some(c2_local[0].as_str()), t_prime_dup2.as_str()),
+    (vec![c2_local[1].as_str()], Some(c2_local[0].as_str()), t_prime_dup1.as_str()),
+    // Case 3: T' keeps +1 -> Missing; T' has +2 -> Covered
+    (vec![c3_local[1].as_str()], Some(c3_local[0].as_str()), t_prime_add1.as_str()),
+    (vec![c3_local[1].as_str()], Some(c3_local[0].as_str()), t_prime_add2.as_str()),
+  ];
+
+  let git = counting();
+  assert_eq!(
+    folded_fixup_diffs(&git, repo.path_str(), &checks).unwrap(),
+    [
+      FoldedFixupDiff::Missing,
+      FoldedFixupDiff::Covered,
+      FoldedFixupDiff::Missing,
+      FoldedFixupDiff::Covered,
+      FoldedFixupDiff::Missing,
+      FoldedFixupDiff::Covered,
+    ]
+  );
+  assert_eq!(processes(&git), [("diff-tree".to_string(), 1)]);
+}
+
+/// Multi-fixup slices reject unfolded cancellations, symmetric re-additions, partial cancellations (`+2 - 1`),
+/// reverted mode changes, and piggybacking empty commits, while still proving genuinely folded editing pairs both with
+/// and without `pre_fold`
+#[test]
+fn folded_fixup_diffs_rejects_multi_fixup_cancellations_reverted_modes_and_empty_piggybacks() {
+  let repo = sides();
+  let branch_commits = |name: &str, commits: &[HistoryCommit]| {
+    repo.git(&["branch", name, "master"]);
+    repo.commit_history(&format!("refs/heads/{name}"), commits)
+  };
+
+  // Case 1: 3 fixups — F1 folded (adds a, b, c), F2 & F3 unfolded deletions (a, b); T' still holds a, b, c
+  let c1_local = branch_commits(
+    "mc1-local",
+    &[
+      HistoryCommit::new("(b) Target", &[("f.txt", "base\n")]).at(100),
+      HistoryCommit::new("(b) fixup! Target", &[("f.txt", "base\na\nb\nc\n")]).at(200),
+      HistoryCommit::new("(b) fixup! Target", &[("f.txt", "base\nb\nc\n")]).at(300),
+      HistoryCommit::new("(b) fixup! Target", &[("f.txt", "base\nc\n")]).at(400),
+    ],
+  );
+  let c1_folded = branch_commits("mc1-up", &[HistoryCommit::new("(b) Target", &[("f.txt", "base\na\nb\nc\n")]).at(500)])[0].clone();
+
+  // Case 2: 3 fixups — F1 & F2 folded editing x -> y, F3 unfolded deletion of a; T' still holds a, y
+  // Also tests 2-fixup cancellation (F1 adds a+x, F_both edits x->y & deletes a) and positive [F1, F2] sanity check
+  let c2_local = branch_commits(
+    "mc2-local",
+    &[
+      HistoryCommit::new("(b) Target", &[("f.txt", "base\n")]).at(600),
+      HistoryCommit::new("(b) fixup! Target", &[("f.txt", "base\na\nx\n")]).at(700),
+      HistoryCommit::new("(b) fixup! Target", &[("f.txt", "base\na\ny\n")]).at(800),
+      HistoryCommit::new("(b) fixup! Target", &[("f.txt", "base\ny\n")]).at(900),
+    ],
+  );
+  let c2_two = branch_commits(
+    "mc2-two",
+    &[
+      HistoryCommit::new("(b) Target", &[("f.txt", "base\n")]).at(1000),
+      HistoryCommit::new("(b) fixup! Target", &[("f.txt", "base\na\nx\n")]).at(1100),
+      HistoryCommit::new("(b) fixup! Target", &[("f.txt", "base\ny\n")]).at(1200),
+    ],
+  );
+  let c2_folded = branch_commits("mc2-up", &[HistoryCommit::new("(b) Target", &[("f.txt", "base\na\ny\n")]).at(1300)])[0].clone();
+
+  // Case 3: Symmetric re-addition — T_old has a; F1 deletes a & adds x, F2 edits x -> y (both folded), F3 re-adds a (unfolded)
+  let c3_local = branch_commits(
+    "mc3-local",
+    &[
+      HistoryCommit::new("(b) Target", &[("f.txt", "base\na\n")]).at(1400),
+      HistoryCommit::new("(b) fixup! Target", &[("f.txt", "base\nx\n")]).at(1500),
+      HistoryCommit::new("(b) fixup! Target", &[("f.txt", "base\ny\n")]).at(1600),
+      HistoryCommit::new("(b) fixup! Target", &[("f.txt", "base\na\ny\n")]).at(1700),
+    ],
+  );
+  let c3_folded = branch_commits("mc3-up", &[HistoryCommit::new("(b) Target", &[("f.txt", "base\ny\n")]).at(1800)])[0].clone();
+
+  // Case 4: Partial cancellation (+2 - 1) — F1 adds a, a, x; F2 edits x -> y (both folded); F3 deletes one a (unfolded)
+  let c4_local = branch_commits(
+    "mc4-local",
+    &[
+      HistoryCommit::new("(b) Target", &[("f.txt", "base\n")]).at(1900),
+      HistoryCommit::new("(b) fixup! Target", &[("f.txt", "base\na\na\nx\n")]).at(2000),
+      HistoryCommit::new("(b) fixup! Target", &[("f.txt", "base\na\na\ny\n")]).at(2100),
+      HistoryCommit::new("(b) fixup! Target", &[("f.txt", "base\na\ny\n")]).at(2200),
+    ],
+  );
+  let c4_folded = branch_commits("mc4-up", &[HistoryCommit::new("(b) Target", &[("f.txt", "base\na\na\ny\n")]).at(2300)])[0].clone();
+
+  // Case 5: Positive sanity check without pre_fold (T_old = None): F1 adds x, F2 edits x -> y, T' has base, y
+  let c5_local = branch_commits(
+    "mc5-local",
+    &[
+      HistoryCommit::new("(b) Target", &[("f.txt", "base\n")]).at(2400),
+      HistoryCommit::new("(b) fixup! Target", &[("f.txt", "base\nx\n")]).at(2500),
+      HistoryCommit::new("(b) fixup! Target", &[("f.txt", "base\ny\n")]).at(2600),
+    ],
+  );
+  let c5_folded = branch_commits("mc5-up", &[HistoryCommit::new("(b) Target", &[("f.txt", "base\ny\n")]).at(2700)])[0].clone();
+
+  // Case 6: Reverted mode change (chmod +x folded, chmod -x unfolded) + empty commit piggyback
+  repo.git(&["checkout", "-q", "-f", "mc5-local"]);
+  let f_empty = repo.commit_with(&["--allow-empty", "-m", "(b) fixup! Target"], &[]);
+
+  let master_id = repo.rev_parse("master").unwrap();
+  repo.git(&["checkout", "-q", "-f", &master_id]);
+  let mode_base = repo.create_commit("base-mode", "m.txt", "init\n");
+  let mode_t_old = repo.create_commit("(b) Mode", "m.txt", "init\nbase\n");
+  std::fs::write(repo.path().join("m.txt"), "init\nbase\nadded\n").unwrap();
+  repo.git(&["add", "m.txt"]);
+  repo.git(&["update-index", "--chmod=+x", "m.txt"]);
+  let mode_f1 = repo.commit_with(&["-m", "(b) fixup! Mode"], &[]);
+  repo.git(&["update-index", "--chmod=-x", "m.txt"]);
+  let mode_f2 = repo.commit_with(&["-m", "(b) fixup! Mode"], &[]);
+
+  repo.git(&["checkout", "-q", "-f", &mode_base]);
+  std::fs::write(repo.path().join("m.txt"), "init\nbase\nadded\n").unwrap();
+  repo.git(&["add", "m.txt"]);
+  repo.git(&["update-index", "--chmod=+x", "m.txt"]);
+  let mode_t_exec = repo.commit_with(&["-m", "(b) Mode"], &[]);
+
+  repo.git(&["checkout", "-q", "-f", &mode_base]);
+  let mode_t_plain = repo.create_commit("(b) Mode", "m.txt", "init\nbase\nadded\n");
+
+  // Case 7: Symmetric mode revert — T_old has +x, F1 does -x + text (folded), F2 re-applies +x (unfolded), T' lacks +x
+  repo.git(&["checkout", "-q", "-f", &master_id]);
+  let sym_base = repo.create_commit("base-sym-mode", "s.txt", "base\n");
+  repo.git(&["update-index", "--chmod=+x", "s.txt"]);
+  let sym_t_old = repo.commit_with(&["-m", "(b) SymMode"], &[]);
+  std::fs::write(repo.path().join("s.txt"), "base\nadded\n").unwrap();
+  repo.git(&["add", "s.txt"]);
+  repo.git(&["update-index", "--chmod=-x", "s.txt"]);
+  let sym_f1 = repo.commit_with(&["-m", "(b) fixup! SymMode"], &[]);
+  repo.git(&["update-index", "--chmod=+x", "s.txt"]);
+  let sym_f2 = repo.commit_with(&["-m", "(b) fixup! SymMode"], &[]);
+  repo.git(&["checkout", "-q", "-f", &sym_base]);
+  let sym_t_plain = repo.create_commit("(b) SymMode", "s.txt", "base\nadded\n");
+
+  let checks = [
+    // Case 1: F1 Covered, combined [F1, F2, F3] Missing
+    (vec![c1_local[1].as_str()], Some(c1_local[0].as_str()), c1_folded.as_str()),
+    (
+      vec![c1_local[1].as_str(), c1_local[2].as_str(), c1_local[3].as_str()],
+      Some(c1_local[0].as_str()),
+      c1_folded.as_str(),
+    ),
+    // Case 2: [F1, F2] Covered, [F1, F2, F3] Missing, 2-fixup [F1, F_both] Missing
+    (vec![c2_local[1].as_str(), c2_local[2].as_str()], Some(c2_local[0].as_str()), c2_folded.as_str()),
+    (
+      vec![c2_local[1].as_str(), c2_local[2].as_str(), c2_local[3].as_str()],
+      Some(c2_local[0].as_str()),
+      c2_folded.as_str(),
+    ),
+    (vec![c2_two[1].as_str(), c2_two[2].as_str()], Some(c2_two[0].as_str()), c2_folded.as_str()),
+    // Case 3: Symmetric re-addition -> Missing
+    (
+      vec![c3_local[1].as_str(), c3_local[2].as_str(), c3_local[3].as_str()],
+      Some(c3_local[0].as_str()),
+      c3_folded.as_str(),
+    ),
+    // Case 4: Partial cancellation (+2 - 1) -> Missing (both with and without pre_fold)
+    (
+      vec![c4_local[1].as_str(), c4_local[2].as_str(), c4_local[3].as_str()],
+      Some(c4_local[0].as_str()),
+      c4_folded.as_str(),
+    ),
+    (vec![c4_local[1].as_str(), c4_local[2].as_str(), c4_local[3].as_str()], None, c4_folded.as_str()),
+    // Case 5: Positive [F1, F2] editing x -> y Covered with and without pre_fold; empty commit piggyback Missing
+    (vec![c5_local[1].as_str(), c5_local[2].as_str()], Some(c5_local[0].as_str()), c5_folded.as_str()),
+    (vec![c5_local[1].as_str(), c5_local[2].as_str()], None, c5_folded.as_str()),
+    (
+      vec![c5_local[1].as_str(), c5_local[2].as_str(), f_empty.as_str()],
+      Some(c5_local[0].as_str()),
+      c5_folded.as_str(),
+    ),
+    (vec![c5_local[1].as_str(), c5_local[2].as_str(), f_empty.as_str()], None, c5_folded.as_str()),
+    // Case 6: Reverted mode change fails when T' still has +x, passes when T' reverted to 100644 too
+    (vec![mode_f1.as_str(), mode_f2.as_str()], Some(mode_t_old.as_str()), mode_t_exec.as_str()),
+    (vec![mode_f1.as_str(), mode_f2.as_str()], None, mode_t_exec.as_str()),
+    (vec![mode_f1.as_str(), mode_f2.as_str()], Some(mode_t_old.as_str()), mode_t_plain.as_str()),
+    // Case 7: Symmetric mode revert (T_old had +x, T' lost +x because F2 was unfolded) -> Missing
+    (vec![sym_f1.as_str(), sym_f2.as_str()], Some(sym_t_old.as_str()), sym_t_plain.as_str()),
+  ];
+
+  let git = counting();
+  assert_eq!(
+    folded_fixup_diffs(&git, repo.path_str(), &checks).unwrap(),
+    [
+      FoldedFixupDiff::Covered,
+      FoldedFixupDiff::Missing,
+      FoldedFixupDiff::Covered,
+      FoldedFixupDiff::Missing,
+      FoldedFixupDiff::Missing,
+      FoldedFixupDiff::Missing,
+      FoldedFixupDiff::Missing,
+      FoldedFixupDiff::Missing,
+      FoldedFixupDiff::Covered,
+      FoldedFixupDiff::Covered,
+      FoldedFixupDiff::Missing,
+      FoldedFixupDiff::Missing,
+      FoldedFixupDiff::Missing,
+      FoldedFixupDiff::Missing,
+      FoldedFixupDiff::Covered,
+      FoldedFixupDiff::Missing,
+    ]
+  );
+  assert_eq!(processes(&git), [("diff-tree".to_string(), 1)]);
 }

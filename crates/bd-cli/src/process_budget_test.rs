@@ -1665,6 +1665,46 @@ fn a_lease_return_whose_commit_landed_by_the_ladder() {
   );
 }
 
+/// `brd lease return` of a picked `(b) fixup! <subject>` commit folded into its target on master: rungs 1-5 find no
+/// match, then rung 6 (`folded_fixups`) walks `HEAD ^tip` and `tip ^base` (`log` twice) and verifies the fixup against
+/// the pre-fold and folded targets in one batched `diff-tree` (no `cat-file` needed)
+#[test]
+fn a_lease_return_whose_prefixed_fixup_was_folded() {
+  let repo = repo_with_branches();
+  repo.create_commit("(b) Add login", "login.rs", "fn login() {\n  old();\n}\n");
+  let (_home, environment) = lease_environment(&repo);
+  let slot = leased_slot(&environment);
+  let slot_text = slot.to_string_lossy().into_owned();
+  let in_slot = |args: &[&str]| GitCommandExecutor::new().execute_command(args, &slot_text).unwrap();
+  std::fs::write(slot.join("login.rs"), "fn login() {\n  new();\n}\n").unwrap();
+  in_slot(&["commit", "-q", "-a", "-m", "(b) fixup! Add login"]);
+  let (pick_code, picked) = run_in(&repo, &["pick", "--from", &slot_text, "--follow"]);
+  assert_eq!(pick_code, 0, "{picked}");
+  let (fold_code, folded) = run_in(&repo, &["fold", "--branch", "b"]);
+  assert_eq!(fold_code, 0, "{folded}");
+
+  let context = LeaseContext::resolve(&environment, Some(&slot)).unwrap();
+  let returned = lease_return(&context, &LeaseReturnArgs::default()).unwrap();
+  assert_eq!(returned.landed.len(), 1, "{returned:?}");
+  assert_eq!(serde_json::to_value(&returned.landed[0]).unwrap()["proof"], "folded_fixup");
+  assert_git_processes(
+    &context.git,
+    &of_a_clean_return(&[
+      ("config", 1),
+      ("diff-tree", 1),
+      ("for-each-ref", 1),
+      ("log", 8),
+      ("merge-base", 5),
+      ("remote", 1),
+      ("rev-list", 2),
+      ("rev-parse", 6),
+      ("show-ref", 2),
+      ("status", 1),
+      ("symbolic-ref", 1),
+    ]),
+  );
+}
+
 /// A repository and the pool of its lease, whose commit landed on master by a pick without a follow, onto a commit of a
 /// peer, then idle (`make_lease_idle`); with the context of a lease command in the repository
 fn idle_landed_lease() -> (TestRepo, tempfile::TempDir, bd_core::context::Environment, LeaseContext) {

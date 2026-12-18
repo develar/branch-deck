@@ -40,6 +40,28 @@ pub fn read_texts(git: &GitCommandExecutor, repository_path: &str, names: &[Stri
   )
 }
 
+/// What `read_texts_or_missing` read for one name: text, missing, or an object that is no readable text blob
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BlobText {
+  /// A text blob within `max_bytes`, invalid UTF-8 replaced
+  Text(String),
+  /// Git cannot resolve the name (`missing` or `ambiguous`)
+  Missing,
+  /// Not a blob, a binary blob (`is_binary`), or a blob larger than `max_bytes`
+  Unreadable,
+}
+
+/// Like `read_texts`, distinguishing a missing name (`BlobText::Missing`) from a non-blob, binary or oversized object
+/// (`BlobText::Unreadable`), from one `cat-file --batch -Z`
+#[instrument(skip(git, names), fields(names = names.len()))]
+pub fn read_texts_or_missing(git: &GitCommandExecutor, repository_path: &str, names: &[String], max_bytes: usize) -> Result<Vec<BlobText>> {
+  read_objects(git, repository_path, names, max_bytes, |entry| match entry {
+    BatchEntry::Object { kind: "blob", content, .. } if !is_binary(&content) => BlobText::Text(into_text(content)),
+    BatchEntry::Missing => BlobText::Missing,
+    BatchEntry::Object { .. } | BatchEntry::TooLarge { .. } => BlobText::Unreadable,
+  })
+}
+
 /// One entry of a tree object
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TreeEntry {
