@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.50.0](https://github.com/develar/branch-deck/compare/v1.49.0...v1.50.0) (2026-12-19)
+
+
+### Features
+
+* **lease:** add isolated commit series and brd lease park ([ef5551f](https://github.com/develar/branch-deck/commit/ef5551fb012241937ad1eca4e60d02fd7bc5ca04))
+
+
+### Bug Fixes
+
+* **lease:** recognize prefixed and line-editing folded fixups on return ([ff5ee47](https://github.com/develar/branch-deck/commit/ff5ee473ca00e3142b483b55707eaaf8264cfb31)), closes [#351](https://github.com/develar/branch-deck/issues/351)
+* **ui:** show parked link on StackChip and reveal in Parked ([53f3225](https://github.com/develar/branch-deck/commit/53f3225fdb838653c1189be87270c9ba5bfd6a94))
+
 ## [1.49.0](https://github.com/develar/branch-deck/compare/v1.48.1...v1.49.0) (2026-12-16)
 
 
