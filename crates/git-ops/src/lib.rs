@@ -33,6 +33,8 @@
 //! - `commit_signing`: the repository's `commit.gpgsign` and the signature header of a rewritten commit
 //! - `commit_writer`: commits, store commits and notes from one `fast-import`, with exact metadata, and temporary refs
 //! - `reviewed_refs`: the base and the tip a local branch had when the user marked it reviewed
+//! - `series`: isolated commit series (`refs/branch-deck/series/<name>`, `series-history/`, `archive/`), annotated
+//!   tag objects with trailers written atomically through `RefTransaction`
 //! - `carried_review`: the reviewed change of a branch carried onto its base now, for the diff since the review
 //!   (`refs/branch-deck/reviewed/`), listed with the branches and written with compare-and-swap
 //!
@@ -157,6 +159,7 @@ pub mod revs;
 pub mod reword_commits;
 pub mod rewrite_guard;
 pub mod rewrite_plan;
+pub mod series;
 pub mod squash_commits;
 pub mod tree_archive;
 pub mod tree_id_cache;
@@ -246,6 +249,9 @@ mod rewrite_plan_test;
 
 #[cfg(test)]
 mod rewrite_test_utils;
+
+#[cfg(test)]
+mod series_test;
 
 #[cfg(test)]
 mod squash_commits_test;

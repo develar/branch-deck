@@ -50,6 +50,7 @@
 //!   output base its `bazel-out` link leads to, and their stop with `bazel shutdown`
 //! - `output_bases`: the Bazel output bases of the workspaces of the pool, outside the slots, by the `bazel-out` links
 //!   of the checkouts and the `DO_NOT_BUILD_HERE` of each output base
+//! - `series`: isolated commit series (`brd lease park`, `brd series list/drop/archive/import`) over `git_ops::series`
 //! - `slot_config`: the processes of a slot that its repository declares (`[slot]` of `.branchdeck.toml`): the servers
 //!   that a return, a get, a reclaim and a trim stop as they stop the Bazel servers, and the daemons that keep no slot busy
 //! - `shrink`: the free slots of the pools of the machine that a get below the minimum free space deep-cleans, in the
@@ -86,6 +87,7 @@ pub mod lease_at;
 pub mod lease_clean;
 pub mod lease_notes;
 pub mod output_bases;
+pub mod series;
 pub mod shrink;
 pub mod slot_config;
 pub mod state_file;

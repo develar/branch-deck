@@ -32,6 +32,7 @@ use bd_lease::lease_command::{
   LeaseAdoptOutput, LeaseArgs, LeaseCommand, LeaseContext, LeaseFollowArgs, LeasePickArgs, lease_adopt, lease_clean, lease_get, lease_home, lease_home_ref, lease_reclaim,
   lease_return, lease_status, lease_status_brief, rebind_holder_of_command, refuse_drop_of_home_commits, refuse_reclaimed, refuse_update_in_lease,
 };
+use bd_lease::series_command::{LeaseParkOutput, SERIES_HELP, SeriesArgs, SeriesCommand, lease_park, series_archive, series_drop, series_import, series_list};
 use bd_lease::workspace_command::workspace;
 use bd_remote::land_command::{LandArgs, land};
 use bd_remote::operation_command::{OperationArgs, OperationCommand, forget};
@@ -310,6 +311,9 @@ enum Command {
   /// already picked. `brd undo` of its `undo_token` brings them back with their files
   #[command(after_help = "Outputs and refusals: `brd drop --help`", after_long_help = DROP_HELP)]
   Drop(DropArgs),
+  /// Isolated commit series (`refs/branch-deck/series/<name>`): list, drop, archive, import
+  #[command(after_help = "Outputs and refusals: `brd series --help`", after_long_help = SERIES_HELP)]
+  Series(SeriesArgs),
   /// The JSON Schema of the output of a command: `brd schema status`; without a name, the index of the commands
   ///
   /// `brd schema <command>...` prints the schema of every output of those commands (`brd schema group`: `rewrite`, the
@@ -815,6 +819,9 @@ fn dispatch(cli: &Cli, environment: &Environment, out: &mut Out<'_>, common_dir:
       UpdateOutput::exit_code,
     ),
     Command::Lease(LeaseArgs {
+      command: LeaseCommand::Park(args),
+    }) => print_summary(out, lease_context(None).and_then(|context| lease_park(&context, args)), LeaseParkOutput::exit_code),
+    Command::Lease(LeaseArgs {
       command: LeaseCommand::Return(args),
     }) => lease_context(args.workspace.as_deref())
       .and_then(|context| lease_return(&context, args))
@@ -907,6 +914,22 @@ fn dispatch(cli: &Cli, environment: &Environment, out: &mut Out<'_>, common_dir:
     Command::Notes(args) => lease_context(None)
       .and_then(|context| bd_lease::notes_command::notes(&context, environment, args))
       .and_then(|output| printed(out, &output)),
+    Command::Series(SeriesArgs {
+      command: SeriesCommand::List(args),
+    }) => lease_context(None).and_then(|context| series_list(&context, args)).and_then(|output| printed(out, &output)),
+    Command::Series(SeriesArgs {
+      command: SeriesCommand::Drop(args),
+    }) => lease_context(None).and_then(|context| series_drop(&context, args)).and_then(|output| printed(out, &output)),
+    Command::Series(SeriesArgs {
+      command: SeriesCommand::Archive(args),
+    }) => lease_context(None)
+      .and_then(|context| series_archive(&context, args))
+      .and_then(|output| printed(out, &output)),
+    Command::Series(SeriesArgs {
+      command: SeriesCommand::Import(args),
+    }) => lease_context(None)
+      .and_then(|context| series_import(&context, args))
+      .and_then(|output| printed(out, &output)),
     Command::Schema(args) => schema(args).and_then(|output| printed(out, &output)),
     Command::Version => printed(out, &version(environment)),
     Command::Install(args) => install(environment, args).and_then(|output| printed(out, &output)),
@@ -983,6 +1006,9 @@ const fn reads_only(command: &Command) -> bool {
     | Command::Help { .. }
     | Command::Lease(LeaseArgs {
       command: LeaseCommand::Status(_) | LeaseCommand::Disk(_) | LeaseCommand::Notes(_),
+    })
+    | Command::Series(SeriesArgs {
+      command: SeriesCommand::List(_),
     }) => true,
     Command::Describe(args) => args.title.is_none() && args.body.is_none() && args.body_file.is_none() && !args.clear,
     Command::Companion(args) => matches!(args.command, CompanionCommand::List),
@@ -1002,6 +1028,9 @@ const fn reads_only(command: &Command) -> bool {
     Command::Pick(args) => args.dry_run,
     Command::Lease(LeaseArgs {
       command: LeaseCommand::Pick(args),
+    }) => args.dry_run,
+    Command::Lease(LeaseArgs {
+      command: LeaseCommand::Park(args),
     }) => args.dry_run,
     Command::Lease(LeaseArgs {
       command: LeaseCommand::Clean(args),
@@ -1024,6 +1053,7 @@ fn reclaim_guard(command: &Command) -> Option<(bool, Option<&str>)> {
     Command::Lease(LeaseArgs {
       command: LeaseCommand::Status(_) | LeaseCommand::Notes(_),
     })
+    | Command::Series(SeriesArgs { command: SeriesCommand::List(_) })
     | Command::Notes(_)
     | Command::Agents(_) => None,
     Command::Lease(LeaseArgs {
@@ -1042,9 +1072,9 @@ const fn rebinds_holder(command: &Command) -> bool {
       command: LeaseCommand::Return(args),
     }) => args.lease_id.is_none() && args.holder.is_none(),
     Command::Lease(LeaseArgs {
-      command: LeaseCommand::Pick(_) | LeaseCommand::Follow(_),
+      command: LeaseCommand::Pick(_) | LeaseCommand::Park(_) | LeaseCommand::Follow(_),
     }) => true,
-    Command::Lease(_) | Command::Notes(_) | Command::Agents(_) => false,
+    Command::Lease(_) | Command::Series(_) | Command::Notes(_) | Command::Agents(_) => false,
     _ => true,
   }
 }

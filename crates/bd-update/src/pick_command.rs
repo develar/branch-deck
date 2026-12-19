@@ -35,7 +35,6 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use sync_utils::timestamp::format_utc_timestamp;
 use update_core::pick::{
   BaselineParentRefused, DependencyFix, GroupedBy, MessageFormatRefused, MessageGate, MessageVerdict, PickDependency, PickFrom, PickParams, PickResult, PickStep, PickUndoToken,
   RemotePick, UncheckedTreeRefused, UndonePick, pick_core, undo_pick_core,
@@ -462,20 +461,8 @@ fn unchecked_tree(context: &RepoContext, dir: &str, check: &TreeCheck, args: &Pi
     short_id(&check.tree),
     short_id(&check.head)
   );
-  if let Some(record) = &check.record {
-    let at = format_utc_timestamp(u32::try_from(record.at / 1000).unwrap_or(0));
-    let _ = write!(message, " The last check ran on tree {} at {at} (`{}`)", short_id(&record.tree), record.describe());
-    match check.changed_paths.as_deref() {
-      Some(paths) => {
-        let count = paths.len();
-        let named = paths.iter().take(NAMED_PATHS).map(String::as_str).collect::<Vec<_>>().join(", ");
-        let more = count.saturating_sub(NAMED_PATHS);
-        let more = if more == 0 { String::new() } else { format!(" and {more} more") };
-        let files = if count == 1 { "file" } else { "files" };
-        let _ = write!(message, ", and {count} {files} changed since, which no check saw as they are in HEAD: {named}{more}.");
-      }
-      None => message.push('.'),
-    }
+  if let Some(stale) = check.describe_stale_record() {
+    let _ = write!(message, " {stale}");
   } else if let Some(other) = newest_repository_record(&context.git_common_dir) {
     let _ = write!(
       message,

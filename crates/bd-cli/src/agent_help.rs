@@ -3,7 +3,7 @@ macro_rules! read_only {
   () => {
     "Read only: `brd status`, `brd plan`, `brd commits`, `brd suggest`, `brd check`, `brd robot`, `brd robot-stats`, `brd schema`,
 `brd version`, `brd describe <branch>` with no setter, `brd update --status` without
---materialize, `brd lease status`, `brd workspace`, and
+--materialize, `brd lease status`, `brd series list`, `brd workspace`, and
 `brd group`, `brd rename`, `brd restack`, `brd unstack`, `brd take-out`, `brd stack-together`, `brd update` (also --continue),
 `brd pick`, `brd fold`, `brd fixup`,
 `brd drop`, `brd unapply`, `brd reapply`, `brd move-hunk` and `brd reword` with --dry-run
@@ -91,7 +91,7 @@ Global options: -C <repo>, --prefix <p> (else `branchdeck.branchPrefix` of the g
   read_only!(),
   "
 `brd schema <command>` prints the JSON Schema of its outputs (every `state` with its values), `brd schema` the index of
-commands, `brd version` the version of brd and git.
+commands, `brd version` the versions.
 
 Workflow: the commits into pull requests
 1. Look. `brd suggest` prints a plan checked by a trial sync (exit 1: edit the plan): quote the `why` of a cluster to
@@ -131,8 +131,8 @@ Other tasks
 - A message to change: `brd reword <commit> --subject '<subject>'`, its `(prefix)` kept; never an empty `amend!` commit
   or plumbing for it (`brd reword --help`).
 - A change in the wrong commit: `brd move-hunk <from> <to> <path>` (`brd move-hunk --help`).
-- `brd install` puts `brd` on PATH and the skill (`brd help skill`); the night: `brd unattended --help`; the
-  headless agents of a lead: `brd agents --help`.
+- `brd install` installs `brd` and the skill (`brd help skill`); `brd unattended --help`; `brd agents --help`;
+  `brd series --help`.
 "
 );
 

@@ -6,6 +6,7 @@
 pub mod disk_command;
 pub mod lease_command;
 pub mod notes_command;
+pub mod series_command;
 pub mod trim_command;
 pub mod workspace_command;
 
@@ -35,6 +36,8 @@ mod lfs_test;
 mod notes_test;
 #[cfg(test)]
 mod preserve_test;
+#[cfg(test)]
+mod series_test;
 #[cfg(test)]
 mod takeover_test;
 #[cfg(test)]

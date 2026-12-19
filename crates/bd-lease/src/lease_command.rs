@@ -51,6 +51,9 @@ pub enum LeaseCommand {
   /// --return the lease does not follow and is returned once its commits landed: the end of a session. To bring
   /// unlanded commits onto the tip without landing them: `brd lease follow`
   Pick(LeasePickArgs),
+  /// Park the commits of this lease into an isolated series (`refs/branch-deck/series/<name>`) without touching the
+  /// shared checkout; with --return, also return the lease in the same call
+  Park(crate::series_command::LeaseParkArgs),
   /// Move this lease onto the tip of the branch it was leased from without landing anything: its commits that the branch
   /// lacks are replayed onto the tip, as `brd update` replays them onto the baseline, without a fetch. A conflict opens
   /// a resolve session in the lease (`brd update --continue`, `--abort`), as the conflict of `brd lease pick` does

@@ -10,7 +10,7 @@ publish = false
 bd-core = { path = "../bd-core" }
 domain-types = { path = "../domain-types" }
 git-executor = { path = "../git-executor" }
-git-ops = { path = "../git-ops" }
+git-ops = { path = "../git-ops", features = ["schemars"] }
 history-rewrite = { path = "../history-rewrite" }
 lease-pool = { path = "../lease-pool", features = ["schemars"] }
 pool-disk = { path = "../pool-disk" }

@@ -685,26 +685,29 @@ pub struct UnlandedCommit {
   pub subject: String,
 }
 
-/// Up to `limit` commits of the HEAD of `slot` that no branch, tag or remote-tracking ref holds and that `base` (the
-/// commit the slot was leased at) does not have, newest first: one `log HEAD --not --branches --tags --remotes <base>`.
+/// Up to `limit` commits of the HEAD of `slot` that no branch, tag, remote-tracking ref or active series holds and
+/// that `base` (the commit the slot was leased at) does not have, newest first: one
+/// `log HEAD --not --branches --tags --remotes --glob=refs/branch-deck/series/* <base>`.
 /// Not `--all`, which holds the HEAD of every worktree, this one too. `base` keeps out the commits the slot started
 /// with, which a rewrite of master may have left unreachable
 pub fn unlanded_commits(git_executor: &GitCommandExecutor, slot: &str, base: Option<&str>, limit: usize) -> Result<Vec<UnlandedCommit>> {
-  head_commits_without(git_executor, slot, &["--branches", "--tags", "--remotes"], base, limit)
+  head_commits_without(git_executor, slot, &["--branches", "--tags", "--remotes", crate::series::SERIES_GLOB], base, limit)
 }
 
-/// Up to `limit` commits of the HEAD of `slot` that `branch` and `base` (the commit the slot was leased at) do not have,
-/// newest first: one `log HEAD --not refs/heads/<branch> <base>`. The commits of a lease that its home branch lacks,
-/// whatever other branch holds them (its own, made by the get)
+/// Up to `limit` commits of the HEAD of `slot` that `branch`, active series and `base` (the commit the slot was leased
+/// at) do not have, newest first: one `log HEAD --not refs/heads/<branch> --glob=refs/branch-deck/series/* <base>`.
+/// The commits of a lease that its home branch and active series lack, whatever other branch holds them (its own, made
+/// by the get)
 pub fn commits_beyond_branch(git_executor: &GitCommandExecutor, slot: &str, branch: &str, base: Option<&str>, limit: usize) -> Result<Vec<UnlandedCommit>> {
   let branch = format!("refs/heads/{branch}");
-  head_commits_without(git_executor, slot, &[&branch], base, limit)
+  head_commits_without(git_executor, slot, &[&branch, crate::series::SERIES_GLOB], base, limit)
 }
 
-/// Up to `limit` commits of the HEAD of `slot` that `base` (the commit the slot was leased at) does not have, newest
-/// first: one `log HEAD --not <base>`. Every commit of a lease, whatever branch holds it
+/// Up to `limit` commits of the HEAD of `slot` that no active series and `base` (the commit the slot was leased at)
+/// have, newest first: one `log HEAD --not --glob=refs/branch-deck/series/* <base>`. Every unparked commit of a lease
+/// without a home branch, whatever local branch holds it
 pub fn commits_since(git_executor: &GitCommandExecutor, slot: &str, base: Option<&str>, limit: usize) -> Result<Vec<UnlandedCommit>> {
-  head_commits_without(git_executor, slot, &[], base, limit)
+  head_commits_without(git_executor, slot, &[crate::series::SERIES_GLOB], base, limit)
 }
 
 /// The commits of HEAD of `slot` without those of `not` and `base` (an id from the state file, never an option), newest

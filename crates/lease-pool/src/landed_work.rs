@@ -61,11 +61,12 @@ const REMOVED_BEFORE_MAX_BYTES: usize = 8 << 20;
 /// Who asks whether the work of a lease landed
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Purpose {
-  /// The return of the lease by its holder: work that a branch, a tag or a remote branch holds is not lost, so the
-  /// candidates are the commits none holds
+  /// The return of the lease by its holder: work that a branch, a tag, a remote branch or an active series
+  /// (`refs/branch-deck/series/*`) holds is not lost, so the candidates are the commits none holds
   Return,
-  /// The takeover of an idle lease, by a get or `brd lease reclaim`: its work must be in the home branch, so the
-  /// candidates are the commits the home branch lacks, whatever other branch holds them
+  /// The takeover of an idle lease, by a get or `brd lease reclaim`: its work must be in the home branch or parked in
+  /// an active series (`refs/branch-deck/series/*`), so the candidates are the commits neither holds, whatever other
+  /// branch holds them
   TakeOver,
 }
 

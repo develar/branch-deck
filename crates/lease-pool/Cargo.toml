@@ -7,6 +7,7 @@ description = "The lease pool of agent worktrees (`brd lease`), its clean rules 
 publish = false
 
 [dependencies]
+commit-rules = { path = "../commit-rules" }
 sync-core = { path = "../sync-core" }
 domain-types = { path = "../domain-types" }
 history-rewrite = { path = "../history-rewrite" }

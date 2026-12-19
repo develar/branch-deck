@@ -16,6 +16,7 @@ use bd_core::sync_command::sync;
 use bd_lease::lease_command::{
   LeaseCleanArgs, LeaseContext, LeaseGetArgs, LeaseReclaimArgs, LeaseReturnArgs, lease_clean, lease_get, lease_get_reporting, lease_reclaim, lease_return,
 };
+use bd_lease::series_command::{SeriesArchiveArgs, SeriesDropArgs, SeriesImportArgs, SeriesListArgs, series_archive, series_drop, series_import, series_list};
 use bd_lease::trim_command::{LeaseTrimArgs, lease_trim};
 use bd_lease::workspace_command::workspace_with;
 use bd_remote::land_command::{LandArgs, LandOutput, land};
@@ -3254,4 +3255,69 @@ fn a_conflicting_brd_update_of_a_pull_request_squashed_under_a_noreply_address_a
   assert_eq!(fake.requests_to("POST", "/graphql").len(), 1);
   // the config of the ask
   assert_processes(&context, &with_process_deltas(NOREPLY_SQUASH_UPDATE, &[("config", 1)]));
+}
+
+/// `brd series list --base master`, `import`, `archive`, and `drop`: `list` reads only `refs/branch-deck/series/*`
+/// (ignoring `refs/tags/*`) and skips merge-base/patch-equivalence when `behind == 0`; `drop` and `archive` each do
+/// one `for-each-ref` and one `update-ref` transaction
+#[test]
+fn series_list_import_archive_and_drop() {
+  let repo = repo_with_baseline(&[("a.txt", "a\n")]);
+  let base = git(&repo, &["rev-parse", "HEAD"]);
+  write(&repo, "b.txt", "b\n");
+  commit_all(&repo, "Add b", 1_700_000_100);
+  let tip = git(&repo, &["rev-parse", "HEAD"]);
+  let env = environment(repo.path());
+
+  // Empty list: 1 rev-parse (LeaseContext) + 1 rev-parse (--base) + 1 for-each-ref
+  let list_empty = LeaseContext::resolve(&env, None).unwrap();
+  let listed = series_list(&list_empty, &SeriesListArgs { base: Some(base.clone()) }).unwrap();
+  assert_eq!(listed.series.len(), 0);
+  assert_git_processes(&list_empty.git, &[("for-each-ref", 1), ("rev-parse", 2)]);
+
+  // Import one series
+  let import_ctx = LeaseContext::resolve(&env, None).unwrap();
+  let imported = series_import(
+    &import_ctx,
+    &SeriesImportArgs {
+      name: "task-1".to_string(),
+      rev_spec: tip.clone(),
+      rev: Some(1),
+      base: Some(base.clone()),
+    },
+  )
+  .unwrap();
+  assert_eq!(imported.rev, 1);
+  assert_git_processes(
+    &import_ctx.git,
+    &[("for-each-ref", 1), ("merge-base", 1), ("mktag", 1), ("rev-parse", 3), ("update-ref", 1), ("var", 1)],
+  );
+
+  // List 1 active unlanded series with behind == 0: no merge-base or patch_equivalents call needed
+  let list_one = LeaseContext::resolve(&env, None).unwrap();
+  let listed = series_list(&list_one, &SeriesListArgs { base: Some(base.clone()) }).unwrap();
+  assert_eq!(listed.series.len(), 1);
+  assert_git_processes(&list_one.git, &[("for-each-ref", 1), ("rev-list", 1), ("rev-parse", 2)]);
+
+  // Archive: 1 rev-parse (LeaseContext) + 1 for-each-ref (active, history, archive target) + 1 update-ref
+  let archive_ctx = LeaseContext::resolve(&env, None).unwrap();
+  let archived = series_archive(&archive_ctx, &SeriesArchiveArgs { name: "task-1".to_string() }).unwrap();
+  assert_eq!(archived.commit_sha, tip);
+  assert_git_processes(&archive_ctx.git, &[("for-each-ref", 1), ("rev-parse", 1), ("update-ref", 1)]);
+
+  // Re-import and Drop: 1 rev-parse (LeaseContext) + 1 for-each-ref + 1 update-ref
+  let _ = series_import(
+    &LeaseContext::resolve(&env, None).unwrap(),
+    &SeriesImportArgs {
+      name: "task-2".to_string(),
+      rev_spec: tip,
+      rev: Some(1),
+      base: Some(base),
+    },
+  )
+  .unwrap();
+  let drop_ctx = LeaseContext::resolve(&env, None).unwrap();
+  let dropped = series_drop(&drop_ctx, &SeriesDropArgs { name: "task-2".to_string() }).unwrap();
+  assert_eq!(dropped.name, "task-2");
+  assert_git_processes(&drop_ctx.git, &[("for-each-ref", 1), ("rev-parse", 1), ("update-ref", 1)]);
 }

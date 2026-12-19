@@ -421,6 +421,7 @@ fn read_only_commands_write_no_ref_config_index_or_working_tree() {
     &["move-hunk", &change, &first, "shared.txt", "--dry-run"],
     &["reword", &change, "--subject", "ABC-1 Change the shared file", "--dry-run"],
     &["lease", "status"],
+    &["series", "list"],
     &["workspace"],
     &["notes", "--holder", "probe"],
   ];

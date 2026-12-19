@@ -143,6 +143,31 @@ pub struct TreeCheck {
 /// How many changed paths a refusal and an answer name; the rest is a count
 pub const NAMED_PATHS: usize = 10;
 
+impl TreeCheck {
+  /// Human-readable summary of a stale check record and any paths that changed since it ran
+  #[must_use]
+  pub fn describe_stale_record(&self) -> Option<String> {
+    let record = self.record.as_ref()?;
+    let at = sync_utils::timestamp::format_utc_timestamp(u32::try_from(record.at / 1000).unwrap_or(0));
+    let mut text = format!("The last check ran on tree {} at {at} (`{}`)", git_ops::revs::short_id(&record.tree), record.describe());
+    match self.changed_paths.as_deref() {
+      Some(paths) => {
+        let count = paths.len();
+        let named = paths.iter().take(NAMED_PATHS).map(String::as_str).collect::<Vec<_>>().join(", ");
+        let more = count.saturating_sub(NAMED_PATHS);
+        let more = if more == 0 { String::new() } else { format!(" and {more} more") };
+        let files = if count == 1 { "file" } else { "files" };
+        let _ = std::fmt::Write::write_fmt(
+          &mut text,
+          format_args!(", and {count} {files} changed since, which no check saw as they are in HEAD: {named}{more}."),
+        );
+      }
+      None => text.push('.'),
+    }
+    Some(text)
+  }
+}
+
 /// The check of HEAD of the worktree of `dir` against the records in its git dir: one `rev-parse` (the git dir, HEAD
 /// and its tree). For a stale tree, with a target branch from `carry_onto` (a ref the worktree reads, `None` to carry
 /// nothing, asked only then), whether the newest record carries over (`carried_over`: two `merge-base`, one
