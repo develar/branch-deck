@@ -1156,6 +1156,16 @@ The agent links `lease-pool`, so the host needs no `brd` binary of the same vers
   read `.branchdeck.toml` and any shell script inspected for `heavy` via `show_commit` from that commit's tree rather
   than from a possibly dirty working tree. This lets queue orchestrators test materialized candidate commits directly
   without creating temporary detached worktrees.
+- **Caller-chosen run ids (`--run-id <id>`)**: `RunRequest::run_id` lets an orchestrator pass a deterministic id
+  validated by `host_link::proto::is_run_id` (1–128 bytes of `[A-Za-z0-9._-]`, alphanumeric first, no `..`, not ending
+  in `.lock`; forbidden on host sets with `usage`, exit 2). `Client::execute_run` sets `facts.run` before sending
+  `Request::Start` and defers writing local `<run>.json`, `<run>.host`, `<alias>.pin`, and `runs/<run>.json` until
+  `Start` succeeds, reusing `host-agent`'s atomic `Runs::create` / `Code::RunExists` (exit 75) check. A duplicate start
+  reports `run: "<id>"` in `RunReport` without overwriting existing local `RunRecord`/`RunEnd` files or leaving stale
+  records behind, so the caller can immediately attach with `brd-host wait <host> <id>`. If the reply to `Start` is
+  lost over the link when `--run-id` was given, `Client::start` skips `abandon` (never sending `Request::Cancel`, since
+  the lost reply may have been `RunExists` for a live job) and fails at `Reached::Started` (exit 255) with `run: "<id>"`
+  so the caller can safely probe with `wait` or retry `run --run-id`.
 
 ### The migration from yonderd
 

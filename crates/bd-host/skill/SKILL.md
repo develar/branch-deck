@@ -50,7 +50,7 @@ brd-host run <host|set> [--no-repo [--cwd <dir>]] [--head | --commit <rev>] [--f
                         [--heavy] [--exclusive] [--measure-as <class>] [--group <group>]
                         [--priority high|normal|low] [--nice <0-19>] [--repo <path>] [--affinity <key>]
                         [--no-pin] [--max <duration>] [--max-queue <duration>] [--artifacts <manifest>]
-                        [--expect-commit <commit>] [--report-fd <n>] -- <command> <args>
+                        [--expect-commit <commit>] [--run-id <id>] [--report-fd <n>] -- <command> <args>
 brd-host snapshot
 ```
 
@@ -81,7 +81,9 @@ Key flags (full details in `references/spec.md`):
 - **`--artifacts <manifest>`**: uploads prebuilt files not yet cached on the host (available under `$BD_HOST_ARTIFACTS`).
   Pair `brd-host snapshot` with `--expect-commit <commit>` so a changed tree refuses `tree_changed` (75).
 - **`--nice <0-19>`**: defaults to 10 (0 for heavy runs and `bt --host`). **`--repo <path>`**: overrides default
-  same-name repo on the host. **`--report-fd <n>`**: writes one JSON report (`brd-host schema`) to fd `n`.
+  same-name repo on the host. **`--run-id <id>`**: caller-chosen run id (`is_run_id`, single host only) for idempotent
+  starts; a duplicate returns `run_exists` (75) with `run` in `RunReport` without touching local files.
+  **`--report-fd <n>`**: writes one JSON report (`brd-host schema`) to fd `n`.
 - **Environment**: runs with the host user's login environment, 65536 open files, `BD_HOST_RUN`, `BD_HOST_AFFINITY`,
   (`BD_HOST_COMMIT`, `BD_HOST_SLOT` in repo mode), and `BD_HOST_ARTIFACTS`. Use `zsh -c` for shell lines — **never**
   `bash -lc` or `sh -lc` on macOS (`/etc/profile` puts Apple's old `/usr/bin/git` ahead of Homebrew).

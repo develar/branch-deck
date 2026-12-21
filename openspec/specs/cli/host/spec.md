@@ -546,7 +546,7 @@ wait` takes it, and `--cwd` MUST come only with `--no-repo`.
 brd-host run <alias|set> [--no-repo [--cwd <dir>]] [--head | --commit <rev>] [--apply] [--fetch <dir>]... [--no-outputs] [--heavy] [--exclusive]
                   [--measure-as <class>] [--group <group>] [--priority high|normal|low] [--nice <0-19>] [--repo <path>]
                   [--affinity <key>] [--no-pin] [--max <duration>] [--max-queue <duration>] [--artifacts <manifest>]
-                  [--expect-commit <commit>] [--report-fd <n>] -- <command> <args>
+                  [--expect-commit <commit>] [--run-id <id>] [--report-fd <n>] -- <command> <args>
 brd-host snapshot
 ```
 
@@ -607,6 +607,32 @@ With `--commit <rev>`, `run` MUST peel `<rev>^{commit}` and ship that commit wit
   refuse with `git_failed` (exit 75)
   [@test] crates/host-client/src/run_test.rs (`commit_option_ships_arbitrary_commit_from_dirty_tree_reads_its_config_and_refuses_conflicts`)
   [@test] crates/bd-host/src/cli_test.rs (`commit_flag_parses_disables_working_tree_and_refuses_incompatible_flags`)
+
+### Requirement: run: With --run-id a run uses a caller-chosen id for idempotent starts
+
+With `--run-id <id>`, `run` MUST validate `<id>` by `is_run_id`, refuse invalid ids and host sets with `usage` (exit 2),
+and send `<id>` as `RunSpec::run`. On a duplicate id (`run_exists`, exit 75), `run` MUST report `run: "<id>"` in
+`RunReport` and MUST neither overwrite existing local run files nor leave new local records behind. On a lost `Start`
+reply, it MUST NOT send `Cancel` and MUST exit 255 with `run: "<id>"`.
+
+#### Scenario: --run-id starts with the chosen id and deduplicates repeats without clobbering local files
+- **WHEN** `run --run-id <id>` starts a run on a host, and a second `run --run-id <id>` targets the same host
+- **THEN** the first run sends `<id>` as `spec.run` and writes local run files only after `Start` succeeds
+- **AND** the second run refuses with `run_exists` (exit 75) with `run: "<id>"` in `RunReport`, leaving any existing
+  `<id>.json`, `<id>.host`, `<id>.end.json`, and client origin untouched and creating no local record if none existed
+  [@test] crates/host-client/src/run_test.rs (`run_id_option_sets_spec_run_validates_format_and_preserves_local_files_on_run_exists`)
+
+#### Scenario: --run-id refuses invalid ids and host sets with usage
+- **WHEN** `--run-id` is invalid (`!is_run_id`) or passed to a host set
+- **THEN** `run` refuses with `usage` (exit 2) before contacting the host and writes `RunReport` to `--report-fd`
+  [@test] crates/host-client/src/run_test.rs (`run_id_option_sets_spec_run_validates_format_and_preserves_local_files_on_run_exists`)
+  [@test] crates/bd-host/src/cli_test.rs (`run_id_flag_parses_validates_format_and_reports_usage_on_report_fd`)
+
+#### Scenario: Lost Start reply with --run-id does not cancel the run and exits 255
+- **WHEN** `run --run-id <id>` sends `Request::Start` and the reply is lost due to a link drop or timeout
+- **THEN** the client does not send `Request::Cancel`, exits 255 (`Refused`), and populates `run: "<id>"` in `RunReport`
+  so the caller can probe with `wait` or retry `run --run-id`
+  [@test] crates/host-client/src/run_test.rs (`run_id_lost_start_reply_does_not_cancel_and_exits_refused`)
 
 ### Requirement: run: The client asks the host which commits it has
 
@@ -1189,7 +1215,7 @@ Ctrl+C keeps `interrupted` (exit 130).
 A run to the name of a set MUST ask every member at once what it would meet there (`Request::Estimate`), 3 s each,
 and MUST run on the member that ranks first by `start_in_ms + unknown_ahead × 10 min + expected_wall_ms`, a tie going to
 the earlier member, after one line of the plan on the stderr. Its report MUST name the member that ran it.
-`--exclusive` with a set MUST refuse with `usage`.
+`--exclusive` and `--run-id` with a set MUST refuse with `usage`.
 
 #### Scenario: The rank of the members
 - **WHEN** a run goes to a set of hosts

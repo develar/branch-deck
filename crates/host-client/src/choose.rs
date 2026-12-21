@@ -344,6 +344,15 @@ impl Client<'_> {
         ),
       ));
     }
+    if request.run_id.is_some() {
+      return before(Refusal::new(
+        Code::Usage,
+        format!(
+          "--run-id names one host, not the set {}: pass a host alias such as `brd-host run {first} --run-id <id>`",
+          set.name
+        ),
+      ));
+    }
     let (ask, heavy) = match self.ask_of(request, options) {
       Ok(ask) => ask,
       Err(refusal) => return before(refusal),

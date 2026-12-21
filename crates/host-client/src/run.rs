@@ -69,7 +69,7 @@ use crate::record::{RunEnd, RunFiles, RunLock, RunRecord, RunWorkspace};
 use crate::{Client, short};
 use git_ops::host_client::{FARTHEST, Scan};
 use host_link::heavy::{is_group_name, is_measure_class, script_in};
-use host_link::proto::{EstimateAsk, PackTarget, Phase, Priority, Reply, Request, RunInfo, RunSpec, Stream, feature};
+use host_link::proto::{EstimateAsk, PackTarget, Phase, Priority, Reply, Request, RunInfo, RunSpec, Stream, feature, is_run_id};
 use host_link::refusal::{Code, Exit, Reached, Refusal};
 use std::fmt::Write as _;
 use std::fs::File;
@@ -125,6 +125,9 @@ pub struct RunRequest<'a> {
   /// An arbitrary revision to resolve (`<rev>^{commit}`) and ship directly without touching or scanning the working tree
   /// (`--commit`). Incompatible with `--head`, `--apply`, `--no-repo` and `--expect-commit`
   pub commit: Option<&'a str>,
+  /// Caller-chosen run identifier (`--run-id`, validated by `is_run_id`) for idempotent starts: a duplicate id on the
+  /// host refuses with `run_exists` (exit 75) without touching local run files. Incompatible with host sets
+  pub run_id: Option<&'a str>,
   /// Working directory on the host for a `--no-repo` run (`--cwd`); `None` runs in the host user's home directory
   pub cwd: Option<&'a str>,
 }
@@ -140,6 +143,12 @@ impl RunRequest<'_> {
       return Err(Refusal::new(
         Code::Usage,
         format!("--measure-as {class:?} cannot name a class of measures: 1 to 128 letters, digits, `.`, `_` and `-`, the first a letter or a digit"),
+      ));
+    }
+    if let Some(id) = self.run_id.filter(|id| !is_run_id(id)) {
+      return Err(Refusal::new(
+        Code::Usage,
+        format!("--run-id {id:?} cannot name a run: 1 to 128 letters, digits, `.`, `_` and `-`, the first a letter or a digit, no `..` and not ending in `.lock`"),
       ));
     }
     match self.group {
@@ -449,7 +458,7 @@ impl Client<'_> {
       facts.phases.push(phase("hash", self.step_time.unwrap_or(artifacts.hashed)));
     }
     let mut host = self.host(alias).map_err(|refusal| before(refusal, &facts))?;
-    let run = run_id();
+    let run = request.run_id.map_or_else(run_id, str::to_owned);
     let prepared = if options.no_repo {
       self.prepare_no_repo(alias, &run, request, options).map_err(|refusal| before(refusal, &facts))?
     } else {
@@ -600,25 +609,42 @@ impl Client<'_> {
       heavy,
       repo_plan,
     } = prepared;
-    files.write(&run, &record).map_err(|refusal| before(refusal, &facts))?;
-    if spec.pin.is_some() {
-      // the end of the lease unpins it on this host
-      files.write_pin(alias, request.affinity).map_err(|refusal| before(refusal, &facts))?;
-    }
-    // the host of the run, by which a wait, a cancel or a fetch to the name of a set goes to it
-    files.write_host(&run, alias).map_err(|refusal| before(refusal, &facts))?;
-    // and of the client, by which a wait from another directory finds the host and the workspace of the run
-    let origin = crate::config::RunOrigin {
-      alias: alias.to_owned(),
-      checkout: workspace.root().to_path_buf(),
-      no_repo: workspace.is_no_repo(),
+    let pinned = spec.pin.is_some();
+    let write_local_files = || -> Result<(), Refusal> {
+      files.write(&run, &record)?;
+      if pinned {
+        // the end of the lease unpins it on this host
+        files.write_pin(alias, request.affinity)?;
+      }
+      // the host of the run, by which a wait, a cancel or a fetch to the name of a set goes to it
+      files.write_host(&run, alias)?;
+      // and of the client, by which a wait from another directory finds the host and the workspace of the run
+      let origin = crate::config::RunOrigin {
+        alias: alias.to_owned(),
+        checkout: workspace.root().to_path_buf(),
+        no_repo: workspace.is_no_repo(),
+      };
+      if let Err(refusal) = self.config.write_run(&run, &origin) {
+        (self.say)(&format!("brd-host: {refusal}; a wait of the run finds it only in this checkout"));
+      }
+      Ok(())
     };
-    if let Err(refusal) = self.config.write_run(&run, &origin) {
-      (self.say)(&format!("brd-host: {refusal}; a wait of the run finds it only in this checkout"));
-    }
+    let explicit_run_id = request.run_id.is_some();
     facts.run = Some(run.clone());
-    // A start whose reply did not come is cancelled, and the checkout of the run waits for a pack that never comes
-    self.start(&mut host, spec, &needs).await.map_err(|refusal| before(refusal, &facts))?;
+    if !explicit_run_id {
+      write_local_files().map_err(|refusal| before(refusal, &facts))?;
+    }
+    // A start whose reply did not come is cancelled for generated ids (the checkout waits for a pack that never comes),
+    // but left uncancelled for caller-chosen `--run-id` because the lost reply could be `RunExists` for a live job
+    self
+      .start(&mut host, spec, &needs, explicit_run_id)
+      .await
+      .map_err(|(refusal, reached)| RunFailure::at(refusal, reached, &facts))?;
+    if explicit_run_id {
+      // Wait for the agent's atomic acceptance before writing local files so a duplicate `--run-id` (`run_exists`)
+      // neither overwrites an existing RunRecord/RunEnd nor leaves a stale record behind
+      write_local_files().map_err(|refusal| RunFailure::at(refusal, Reached::Started, &facts))?;
+    }
     (self.say)(&run_line);
     if let Some(max) = options.max {
       (self.say)(&format!(
@@ -957,65 +983,85 @@ impl Client<'_> {
 
   /// Sends `Start`, unless the agent lacks a feature of `needs`, which `[host]` of the commit needs: such an agent refuses
   /// every run of the commit, so the start refuses with `bad_config` (exit 75) and names the upgrade. A reply that does
-  /// not come can still leave the run on the agent, so the client cancels it then
-  async fn start(&self, host: &mut Host, mut spec: RunSpec, needs: &[&str]) -> Result<(), Refusal> {
+  /// not come can still leave the run on the agent: for generated ids the client cancels it (`Reached::Nothing`), while
+  /// for caller-chosen `--run-id` it skips `Cancel` (the lost reply may have been `RunExists` for an already-running job)
+  /// and returns `Reached::Started` (exit 255)
+  async fn start(&self, host: &mut Host, mut spec: RunSpec, needs: &[&str], explicit_run_id: bool) -> Result<(), (Refusal, Reached)> {
     let run = spec.run.clone();
-    let (mut channel, agent) = host.connect().await?;
+    let (mut channel, agent) = host.connect().await.map_err(|refusal| (refusal, Reached::Nothing))?;
     if let Some(hint) = another_build_hint(host.alias(), &agent, self.build.sha256.as_deref()) {
       (self.say)(&hint);
     }
     if let Some(lacking) = needs.iter().find(|needed| !agent.features.iter().any(|known| known == *needed)) {
-      return Err(Refusal::new(
-        Code::BadConfig,
-        format!(
-          "the agent on {alias} predates `{lacking}` of [host] of .branchdeck.toml, so it refuses every run of this commit: `brd-host upgrade {alias}` sends this build",
-          alias = host.alias()
+      return Err((
+        Refusal::new(
+          Code::BadConfig,
+          format!(
+            "the agent on {alias} predates `{lacking}` of [host] of .branchdeck.toml, so it refuses every run of this commit: `brd-host upgrade {alias}` sends this build",
+            alias = host.alias()
+          ),
         ),
+        Reached::Nothing,
       ));
     }
     if spec.no_repo && !agent.features.iter().any(|known| known == feature::NO_REPO) {
-      return Err(Refusal::new(
-        Code::Predates,
-        format!("the agent on {alias} predates --no-repo: `brd-host upgrade {alias}` sends this build", alias = host.alias()),
+      return Err((
+        Refusal::new(
+          Code::Predates,
+          format!("the agent on {alias} predates --no-repo: `brd-host upgrade {alias}` sends this build", alias = host.alias()),
+        ),
+        Reached::Nothing,
       ));
     }
     if spec.artifacts.is_some() {
-      Artifacts::fits(host.alias(), &agent)?;
+      Artifacts::fits(host.alias(), &agent).map_err(|refusal| (refusal, Reached::Nothing))?;
     }
     if spec.exclusive && !agent.features.iter().any(|known| known == feature::EXCLUSIVE) {
-      return Err(Refusal::new(
-        Code::BadConfig,
-        format!(
-          "the agent on {alias} predates exclusive runs, so it would run this measurement beside the others: `brd-host upgrade {alias}` sends this build",
-          alias = host.alias()
+      return Err((
+        Refusal::new(
+          Code::BadConfig,
+          format!(
+            "the agent on {alias} predates exclusive runs, so it would run this measurement beside the others: `brd-host upgrade {alias}` sends this build",
+            alias = host.alias()
+          ),
         ),
+        Reached::Nothing,
       ));
     }
     if spec.measure_as.is_some() && !agent.features.iter().any(|known| known == feature::MEASURE_AS) {
-      return Err(Refusal::new(
-        Code::BadConfig,
-        format!(
-          "the agent on {alias} predates --measure-as, so it would measure this run by its command and give it the whole host every time: `brd-host upgrade {alias}` sends this build",
-          alias = host.alias()
+      return Err((
+        Refusal::new(
+          Code::BadConfig,
+          format!(
+            "the agent on {alias} predates --measure-as, so it would measure this run by its command and give it the whole host every time: `brd-host upgrade {alias}` sends this build",
+            alias = host.alias()
+          ),
         ),
+        Reached::Nothing,
       ));
     }
     if spec.priority.is_some() && !agent.features.iter().any(|known| known == feature::PRIORITY) {
-      return Err(Refusal::new(
-        Code::BadConfig,
-        format!(
-          "the agent on {alias} predates the priorities of the heavy queue, so it would queue this run first come first: `brd-host upgrade {alias}` sends this build",
-          alias = host.alias()
+      return Err((
+        Refusal::new(
+          Code::BadConfig,
+          format!(
+            "the agent on {alias} predates the priorities of the heavy queue, so it would queue this run first come first: `brd-host upgrade {alias}` sends this build",
+            alias = host.alias()
+          ),
         ),
+        Reached::Nothing,
       ));
     }
     if spec.admit_now && !agent.features.iter().any(|known| known == feature::ESTIMATE) {
-      return Err(Refusal::new(
-        Code::Busy,
-        format!(
-          "the agent on {alias} predates the start that admits at once or refuses, so it would queue the run: `brd-host upgrade {alias}` sends this build",
-          alias = host.alias()
+      return Err((
+        Refusal::new(
+          Code::Busy,
+          format!(
+            "the agent on {alias} predates the start that admits at once or refuses, so it would queue the run: `brd-host upgrade {alias}` sends this build",
+            alias = host.alias()
+          ),
         ),
+        Reached::Nothing,
       ));
     }
     let turns = agent.features.iter().any(|known| known == feature::HEAVY);
@@ -1035,16 +1081,29 @@ impl Client<'_> {
         alias = host.alias()
       ));
     }
-    channel.send(&Request::Start(spec)).await.map_err(|error| host.link_refusal(&error))?;
+    channel.send(&Request::Start(spec)).await.map_err(|error| (host.link_refusal(&error), Reached::Nothing))?;
     match host.recv(&mut channel, self.timing.read).await {
       Ok(Reply::Started { .. }) => Ok(()),
-      Ok(Reply::Refused { code, message }) => Err(host.agent_refusal(&code, &message)),
-      Ok(reply) => Err(host.unexpected(&reply)),
+      Ok(Reply::Refused { code, message }) => Err((host.agent_refusal(&code, &message), Reached::Nothing)),
+      Ok(reply) => Err((host.unexpected(&reply), Reached::Nothing)),
+      Err(refusal) if is_link(&refusal) && explicit_run_id => {
+        let alias = host.alias();
+        Err((
+          Refusal::new(
+            refusal.code,
+            format!(
+              "the start of the run {run} got no reply from {alias}: {}; left uncancelled because --run-id was given (`brd-host wait {alias} {run}` checks it)",
+              refusal.message
+            ),
+          ),
+          Reached::Started,
+        ))
+      }
       Err(refusal) if is_link(&refusal) => {
         let what = format!("the start of the run {run} got no reply from {}", host.alias());
-        Err(self.abandon(host, &run, &what, &refusal).await)
+        Err((self.abandon(host, &run, &what, &refusal).await, Reached::Nothing))
       }
-      Err(refusal) => Err(refusal),
+      Err(refusal) => Err((refusal, Reached::Nothing)),
     }
   }
 

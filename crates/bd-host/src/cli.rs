@@ -24,7 +24,7 @@ use host_client::wait::{DEFAULT_MAX, WaitRequest};
 use host_client::{Build, Client, OutputSink, affinity, request_exit};
 use host_link::digest::sha256_file;
 use host_link::identity::Fingerprint;
-use host_link::proto::{DEFAULT_PORT, Priority, RepositorySlots, RunInfo, Stream};
+use host_link::proto::{DEFAULT_PORT, Priority, RepositorySlots, RunInfo, Stream, is_run_id};
 use host_link::refusal::{Code, Exit, Reached, Refusal};
 use serde::Serialize;
 use std::ffi::OsString;
@@ -340,6 +340,10 @@ struct RunArgs {
   /// affinity used last first
   #[arg(long)]
   affinity: Option<String>,
+  /// Caller-chosen run id (1 to 128 bytes of `[A-Za-z0-9._-]`, alphanumeric first, no `..`, not ending in `.lock`) for
+  /// idempotent starts: a duplicate id on the host refuses with `run_exists` (exit 75). Names one host, not a set
+  #[arg(long, value_name = "ID")]
+  run_id: Option<String>,
   /// Write one JSON report of the run to this open descriptor on every way out
   #[arg(long, value_name = "N")]
   report_fd: Option<i32>,
@@ -419,6 +423,12 @@ impl RunArgs {
       if self.expect_commit.is_some() {
         return Err(Refusal::new(Code::Usage, "--commit cannot be used with --expect-commit"));
       }
+    }
+    if let Some(id) = self.run_id.as_deref().filter(|id| !is_run_id(id)) {
+      return Err(Refusal::new(
+        Code::Usage,
+        format!("--run-id {id:?} cannot name a run: 1 to 128 letters, digits, `.`, `_` and `-`, the first a letter or a digit, no `..` and not ending in `.lock`"),
+      ));
     }
     Ok(())
   }
@@ -868,6 +878,7 @@ fn run_command(args: &RunArgs, out: &Out) -> u8 {
     artifacts: artifacts.as_ref(),
     expect_commit: args.expect_commit.as_deref(),
     commit: args.commit.as_deref(),
+    run_id: args.run_id.as_deref(),
     cwd: args.cwd.as_deref(),
   };
   // a name of a set goes to the member that its estimates rank first, and the report names that member

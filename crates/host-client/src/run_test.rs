@@ -186,6 +186,7 @@ async fn run_by(client: &Client<'_>, setup: &Setup, fetch: &[String], options: R
     artifacts: None,
     expect_commit: None,
     commit: None,
+    run_id: None,
     cwd: None,
   };
   client.run(ALIAS, &request, options).await
@@ -1166,6 +1167,7 @@ async fn a_refusal_of_the_agent_exits_by_how_far_the_run_came() {
     artifacts: None,
     expect_commit: None,
     commit: None,
+    run_id: None,
     cwd: None,
   };
   let no_host = Client::new(crate::config::Config::new(dir.path().join("config")), crate::testkit::build(), &processes, &|_| {}, &calm)
@@ -1403,6 +1405,7 @@ fn plain_request<'a>(setup: &'a Setup, command: &'a [String]) -> RunRequest<'a> 
     artifacts: None,
     expect_commit: None,
     commit: None,
+    run_id: None,
     cwd: None,
   }
 }
@@ -2291,6 +2294,7 @@ async fn no_repo_run_works_outside_git_fetches_finds_from_another_dir_and_refuse
     artifacts: None,
     expect_commit: None,
     commit: None,
+    run_id: None,
     cwd: Some("~/work"),
   };
   let options = RunOptions {
@@ -2520,4 +2524,202 @@ async fn commit_option_ships_arbitrary_commit_from_dirty_tree_reads_its_config_a
     let err = client.run(ALIAS, &req, opts).await.unwrap_err();
     assert_eq!((err.refusal.code, err.exit), (Code::Usage, Exit::Usage));
   }
+}
+
+/// `--run-id <id>` sets `spec.run`, validates format (`is_run_id` -> `usage` exit 2), refuses host sets (`usage`
+/// exit 2), and on duplicate `Start` (`run_exists`, exit 75) populates `run` in `RunReport` without overwriting
+/// existing local `RunRecord`/`RunEnd` files or leaving new local records behind
+#[tokio::test(start_paused = true)]
+async fn run_id_option_sets_spec_run_validates_format_and_preserves_local_files_on_run_exists() {
+  use crate::report::RunReport;
+  use std::collections::HashSet;
+
+  let repo = TestRepo::new();
+  let head = repo.create_commit("Initial", "a.txt", "a\n");
+  let started_ids: Arc<Mutex<HashSet<String>>> = Arc::new(Mutex::new(HashSet::new()));
+  let ids_for_script = Arc::clone(&started_ids);
+  let known_head = head.clone();
+  let (setup, _) = agent_with(repo, Hello::here(&["upgrade", "no_repo"]), known(vec![known_head]), move |request, channel| {
+    let ids = Arc::clone(&ids_for_script);
+    Box::pin(async move {
+      match request {
+        Request::Start(spec) => {
+          let is_new = ids.lock().unwrap().insert(spec.run.clone());
+          if is_new {
+            let _ = channel.send(&Reply::Started { run: spec.run.clone() }).await;
+          } else {
+            let _ = channel.send(&Reply::refused(Code::RunExists, format!("the agent keeps a run {} already", spec.run))).await;
+          }
+          true
+        }
+        Request::Follow { .. } => exited(channel, 0).await,
+        _ => false,
+      }
+    })
+  });
+
+  let processes = FakeProcesses::default();
+  let client = setup.client(&processes, &|_: &str| {}, &calm);
+  let cmd = command();
+  let custom_id = "queue-item.42_a";
+
+  // First start with `--run-id` succeeds and writes local run files
+  let first = RunRequest {
+    run_id: Some(custom_id),
+    ..plain_request(&setup, &cmd)
+  };
+  let outcome = client.run(ALIAS, &first, RunOptions::default()).await.unwrap();
+  assert_eq!(outcome.code, 0);
+  assert_eq!(outcome.facts.run.as_deref(), Some(custom_id));
+  assert_eq!(start_spec(&setup).run, custom_id);
+
+  let checkout = Checkout::open(&client.git, setup.repo.path()).unwrap();
+  let files = RunFiles::of(&checkout).unwrap();
+  let record_path = files.dir().join(format!("{custom_id}.json"));
+  let host_path = files.dir().join(format!("{custom_id}.host"));
+  let end_path = files.dir().join(format!("{custom_id}.end.json"));
+  let record_before = std::fs::read(&record_path).expect("RunRecord written");
+  let host_before = std::fs::read(&host_path).expect("host note written");
+  let end_before = std::fs::read(&end_path).expect("RunEnd written");
+  let origin_before = setup.config.run_origin(custom_id).expect("RunOrigin written");
+
+  // Duplicate `--run-id` in the same checkout returns `run_exists` (exit 75) with `run` in RunReport
+  // and leaves existing local files completely untouched
+  let fetch_other = vec!["different/dir".to_owned()];
+  let duplicate = RunRequest {
+    run_id: Some(custom_id),
+    fetch: &fetch_other,
+    ..plain_request(&setup, &cmd)
+  };
+  let failure = client.run(ALIAS, &duplicate, RunOptions::default()).await.unwrap_err();
+  assert_eq!((failure.refusal.code, failure.exit), (Code::RunExists, Exit::NotRun));
+  assert_eq!(failure.facts.run.as_deref(), Some(custom_id));
+  let report = RunReport::of_failure(ALIAS, &failure);
+  assert_eq!(report.run.as_deref(), Some(custom_id));
+  assert_eq!(report.exit, 75);
+  assert_eq!(report.refusal.as_ref().map(|r| r.code), Some(Code::RunExists));
+  assert_eq!(std::fs::read(&record_path).unwrap(), record_before, "existing RunRecord must not be overwritten");
+  assert_eq!(std::fs::read(&host_path).unwrap(), host_before, "existing host note must not be overwritten");
+  assert_eq!(std::fs::read(&end_path).unwrap(), end_before, "existing RunEnd must not be overwritten");
+  assert_eq!(
+    setup.config.run_origin(custom_id).as_ref(),
+    Some(&origin_before),
+    "existing RunOrigin must not be overwritten"
+  );
+
+  // Duplicate `--run-id` from another checkout where no local files exist must not leave a new local record behind
+  let other_repo = TestRepo::new();
+  other_repo.create_commit("Other", "b.txt", "b\n");
+  // Add the commit known to the fake agent so `Have` succeeds
+  let other_checkout = Checkout::open(&client.git, other_repo.path()).unwrap();
+  let other_files = RunFiles::of(&other_checkout).unwrap();
+  let other_dup = RunRequest {
+    checkout: other_repo.path(),
+    run_id: Some(custom_id),
+    ..plain_request(&setup, &cmd)
+  };
+  let other_failure = client
+    .run(
+      ALIAS,
+      &other_dup,
+      RunOptions {
+        no_repo: true,
+        ..RunOptions::default()
+      },
+    )
+    .await
+    .unwrap_err();
+  assert_eq!((other_failure.refusal.code, other_failure.exit), (Code::RunExists, Exit::NotRun));
+  assert_eq!(other_failure.facts.run.as_deref(), Some(custom_id));
+  assert!(!other_files.dir().join(format!("{custom_id}.json")).exists());
+  assert!(!setup.config.client_runs_dir().join(format!("{custom_id}.json")).exists());
+
+  // Invalid `--run-id` values refuse with Usage (exit 2) before contacting the host
+  let too_long = "a".repeat(129);
+  for invalid in ["", "-leading", ".leading", "a..b", "run.lock", "run.LOCK", "dir/run", too_long.as_str()] {
+    let bad = RunRequest {
+      run_id: Some(invalid),
+      ..plain_request(&setup, &cmd)
+    };
+    let err = client.run(ALIAS, &bad, RunOptions::default()).await.unwrap_err();
+    assert_eq!((err.refusal.code, err.exit), (Code::Usage, Exit::Usage), "invalid id: {invalid:?}");
+  }
+
+  // Host set with `--run-id` refuses with Usage (exit 2)
+  let set = crate::config::HostSet {
+    name: "any".to_owned(),
+    members: vec![crate::config::SetMember {
+      alias: ALIAS.to_owned(),
+      idle_only: false,
+    }],
+  };
+  let (_, set_res) = client.run_on_set(&set, &first, RunOptions::default()).await;
+  let set_err = set_res.unwrap_err();
+  assert_eq!((set_err.refusal.code, set_err.exit), (Code::Usage, Exit::Usage));
+}
+
+/// When `Start` with `--run-id` loses its reply (link drop), the client MUST NOT send `Cancel` (the lost reply could
+/// be `RunExists` for an already-running job), populates `facts.run`, and exits `Exit::Refused` (255). Without
+/// `--run-id`, a lost `Start` reply still sends `Cancel` and exits `Exit::NotRun` (75)
+#[tokio::test(start_paused = true)]
+async fn run_id_lost_start_reply_does_not_cancel_and_exits_refused() {
+  use crate::report::RunReport;
+
+  let repo = TestRepo::new();
+  let head = repo.create_commit("Initial", "a.txt", "a\n");
+  let cancelled: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+  let cancelled_for_script = Arc::clone(&cancelled);
+  let (setup, _) = agent_with(repo, Hello::here(&["upgrade"]), known(vec![head]), move |request, channel| {
+    let cancelled = Arc::clone(&cancelled_for_script);
+    Box::pin(async move {
+      match request {
+        // Drop the channel without replying to simulate a lost Start reply
+        Request::Start(_) => true,
+        Request::Cancel { run } => {
+          cancelled.lock().unwrap().push(run.clone());
+          let _ = channel
+            .send(&Reply::Done {
+              message: format!("cancelled {run}"),
+            })
+            .await;
+          true
+        }
+        _ => false,
+      }
+    })
+  });
+
+  let processes = FakeProcesses::default();
+  let client = setup.client(&processes, &|_: &str| {}, &calm);
+  let cmd = command();
+  let custom_id = "queue-lost-reply.1";
+
+  let with_id = RunRequest {
+    run_id: Some(custom_id),
+    ..plain_request(&setup, &cmd)
+  };
+  let failure = client.run(ALIAS, &with_id, RunOptions::default()).await.unwrap_err();
+  assert_eq!((failure.refusal.code, failure.exit), (Code::Link, Exit::Refused));
+  assert_eq!(failure.facts.run.as_deref(), Some(custom_id));
+  let report = RunReport::of_failure(ALIAS, &failure);
+  assert_eq!(report.run.as_deref(), Some(custom_id));
+  assert_eq!(report.exit, 255);
+  assert!(
+    cancelled.lock().unwrap().is_empty(),
+    "lost Start reply with --run-id must not send Request::Cancel: {:?}",
+    cancelled.lock().unwrap()
+  );
+  let checkout = Checkout::open(&client.git, setup.repo.path()).unwrap();
+  let files = RunFiles::of(&checkout).unwrap();
+  assert!(!files.dir().join(format!("{custom_id}.json")).exists());
+
+  // Without `--run-id`, a lost Start reply still cancels the generated run id and exits 75 (`NotRun`)
+  let without_id = plain_request(&setup, &cmd);
+  let plain_failure = client.run(ALIAS, &without_id, RunOptions::default()).await.unwrap_err();
+  assert_eq!((plain_failure.refusal.code, plain_failure.exit), (Code::Link, Exit::NotRun));
+  assert_eq!(
+    cancelled.lock().unwrap().len(),
+    1,
+    "lost Start reply without --run-id should still cancel the generated run"
+  );
 }

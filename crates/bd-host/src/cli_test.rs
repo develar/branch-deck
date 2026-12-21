@@ -407,3 +407,38 @@ fn commit_flag_parses_disables_working_tree_and_refuses_incompatible_flags() {
     assert_eq!(args.check_flags().unwrap_err().code, Code::Usage, "{bad:?}");
   }
 }
+
+#[test]
+fn run_id_flag_parses_validates_format_and_reports_usage_on_report_fd() {
+  use std::os::fd::IntoRawFd as _;
+
+  let parse = |argv: &[&str]| {
+    let Cli { command: Command::Run(args) } = Cli::try_parse_from(argv).expect("parsed") else {
+      panic!("not run: {argv:?}");
+    };
+    args
+  };
+
+  let ok = parse(&["brd-host", "run", "studio", "--run-id", "queue-item.42_a", "--", "make"]);
+  assert_eq!(ok.run_id.as_deref(), Some("queue-item.42_a"));
+  ok.check_flags().unwrap();
+
+  let too_long = "a".repeat(129);
+  for bad_id in ["", "-bad", ".bad", "a..b", "foo.lock", "a/b", too_long.as_str()] {
+    let flag = format!("--run-id={bad_id}");
+    let args = parse(&["brd-host", "run", "studio", &flag, "--", "make"]);
+    assert_eq!(args.check_flags().unwrap_err().code, Code::Usage, "bad_id: {bad_id:?}");
+  }
+
+  // Invalid `--run-id` exits 2 and still writes RunReport JSON to `--report-fd`
+  let dir = tempfile::tempdir().expect("tempdir");
+  let report_path = dir.path().join("report.json");
+  let fd = std::fs::File::create(&report_path).expect("create").into_raw_fd();
+  let exit = run(["brd-host", "run", "studio", "--run-id", "bad..id", "--report-fd", &fd.to_string(), "--", "true"]);
+  assert_eq!(exit, Exit::Usage.code());
+  let report: RunReport = serde_json::from_str(&std::fs::read_to_string(&report_path).expect("read report")).expect("json");
+  assert_eq!(report.schema, REPORT_SCHEMA);
+  assert_eq!(report.exit, 2);
+  assert_eq!(report.run, None);
+  assert_eq!(report.refusal.as_ref().map(|r| r.code), Some(Code::Usage));
+}
