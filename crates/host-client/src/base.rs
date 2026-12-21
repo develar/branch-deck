@@ -57,7 +57,7 @@ impl Client<'_> {
       return Ok(Some(base));
     }
     let extra = [Some(base.as_str()), Some(sync.commit), sync.recorded];
-    let present = self.present(host, sync.repo, sync.checkout, &sync.snapshot.candidates, &extra).await?;
+    let present = self.present(host, sync.repo, sync.checkout, sync.snapshot, &extra).await?;
     if present.contains(&base) {
       return Ok(Some(base));
     }

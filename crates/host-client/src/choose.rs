@@ -403,15 +403,23 @@ impl Client<'_> {
   /// What the members are asked of the run: its command and fetch, the class of its measures, its affinity, HEAD of the
   /// checkout, and whether it is heavy by `--heavy` or `--measure-as`, or by `heavy` of `[host]` of HEAD
   fn ask_of(&self, request: &RunRequest<'_>, options: RunOptions) -> Result<(EstimateAsk, bool), Refusal> {
-    request.check()?;
+    request.check_with(options)?;
     let checkout = Checkout::open(&self.git, request.checkout)?;
-    let head = checkout.snapshot(Scan::Head, 1)?.head;
-    let config = checkout.host_config(&head)?;
-    let heavy = request.heavy_flag(options).is_some() || config.heavy_reason(request.command, &|path| script_in(checkout.root(), path)).is_some();
+    let commit = match request.commit {
+      Some(rev) => checkout.snapshot_commit(rev, 1)?.commit,
+      None => checkout.snapshot(Scan::Head, 1)?.head,
+    };
+    let config = checkout.host_config(&commit)?;
+    let heavy = request.heavy_flag(options).is_some()
+      || if request.commit.is_some() {
+        config.heavy_reason(request.command, &|path| checkout.script_in_commit(&commit, path)).is_some()
+      } else {
+        config.heavy_reason(request.command, &|path| script_in(checkout.root(), path)).is_some()
+      };
     let ask = EstimateAsk {
       repo: String::new(),
       affinity: request.affinity.to_owned(),
-      commit: head,
+      commit,
       command: request.command.to_vec(),
       fetch: request.fetch.to_vec(),
       heavy,

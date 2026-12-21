@@ -6,7 +6,7 @@
 //! index left alone (`worktree_safety_test.rs` counts it)
 
 use crate::lease_slot::{LeaseConfig, lease_config};
-use crate::revs::{is_object_id, merge_base};
+use crate::revs::{is_object_id, merge_base, resolve_commit};
 use crate::worktree_snapshot::{CommitText, Head, StatusEntry, WorktreeCommit, local_changes, read_head_commit, worktree_commit};
 use anyhow::{Context, Result, anyhow, bail};
 use git_executor::git_command_executor::{GitCommandExecutor, ProgressStop, StoppedCommand};
@@ -24,7 +24,7 @@ const SHIPPER_EMAIL: &str = "bd-host@bd-host.invalid";
 
 /// The refs whose merge bases with HEAD the host may have, and whose tip is the base of the later packs, first found
 /// first
-const BASE_REFS: [&str; 2] = ["refs/remotes/origin/master", "refs/heads/master"];
+const BASE_REFS: [&str; 4] = ["refs/remotes/origin/master", "refs/heads/master", "refs/remotes/origin/main", "refs/heads/main"];
 /// The farthest first-parent distance from HEAD of a candidate by default: the powers of two up to it, so a host some
 /// thousand commits behind still has one of them
 pub const FARTHEST: usize = 65_536;
@@ -94,13 +94,30 @@ pub fn snapshot(git: &GitCommandExecutor, repo: &str, git_dir: &Path, scan: Scan
   })
 }
 
+/// The commit that `snapshot_commit` resolved from a revision, and what its client asks the host about
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommitSnapshot {
+  /// The full commit id that the revision peeled to
+  pub commit: String,
+  /// The candidates of `commit` up to the farthest distance, and the base
+  pub candidates: Candidates,
+}
+
+/// The snapshot of an arbitrary revision `rev` (peeled as `<rev>^{commit}`) with its candidates up to `farthest`,
+/// without reading or touching the working tree
+pub fn snapshot_commit(git: &GitCommandExecutor, repo: &str, rev: &str, farthest: usize) -> Result<CommitSnapshot> {
+  let commit = resolve_commit(git, repo, rev)?.ok_or_else(|| anyhow!("{rev:?} names no commit"))?;
+  let candidates = candidates(git, repo, &commit, farthest)?;
+  Ok(CommitSnapshot { commit, candidates })
+}
+
 /// The commits a host may have and the base of the later packs
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Candidates {
-  /// HEAD, its first-parent ancestors at the distances 1, 2, 4 … `farthest`, then the merge bases of HEAD with
-  /// `origin/master` and `master`; each once
+  /// The commit, its first-parent ancestors at the distances 1, 2, 4 … `farthest`, then its merge bases with
+  /// `origin/master`, `master`, `origin/main` and `main`; each once
   pub commits: Vec<String>,
-  /// The tip of `origin/master`, else of `master`
+  /// The tip of `origin/master`, else `master`, else `origin/main`, else `main`
   pub base: Option<String>,
 }
 

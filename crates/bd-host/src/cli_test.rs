@@ -360,7 +360,7 @@ fn no_repo_and_cwd_flags_validate_combinations_and_hint_outside_git() {
     let Cli { command: Command::Run(args) } = Cli::try_parse_from(argv).expect("parsed") else {
       panic!("not run: {argv:?}");
     };
-    args.check_no_repo()
+    args.check_flags()
   };
 
   check(&["brd-host", "run", "studio", "--no-repo", "--", "uname", "-a"]).unwrap();
@@ -380,4 +380,30 @@ fn no_repo_and_cwd_flags_validate_combinations_and_hint_outside_git() {
   let refusal = checkout_root_for_run(outside.path(), "app30").unwrap_err();
   assert_eq!(refusal.code, Code::Usage);
   assert!(refusal.message.contains("pass --no-repo to run on app30 without a repository"), "{}", refusal.message);
+}
+
+#[test]
+fn commit_flag_parses_disables_working_tree_and_refuses_incompatible_flags() {
+  let parse = |argv: &[&str]| {
+    let Cli { command: Command::Run(args) } = Cli::try_parse_from(argv).expect("parsed") else {
+      panic!("not run: {argv:?}");
+    };
+    args
+  };
+
+  let ok = parse(&["brd-host", "run", "studio", "--commit", "abc123", "--", "make"]);
+  assert_eq!(ok.commit.as_deref(), Some("abc123"));
+  assert!(!run_options(&ok).working_tree);
+  ok.check_flags().unwrap();
+
+  for bad in [
+    &["brd-host", "run", "studio", "--commit", "abc123", "--head", "--", "make"][..],
+    &["brd-host", "run", "studio", "--commit", "abc123", "--apply", "--", "make"][..],
+    &["brd-host", "run", "studio", "--commit", "abc123", "--no-repo", "--", "make"][..],
+    &["brd-host", "run", "studio", "--commit", "abc123", "--expect-commit", "def456", "--", "make"][..],
+    &["brd-host", "run", "studio", "--commit", "", "--", "make"][..],
+  ] {
+    let args = parse(bad);
+    assert_eq!(args.check_flags().unwrap_err().code, Code::Usage, "{bad:?}");
+  }
 }

@@ -266,6 +266,7 @@ fn request_of<'a>(checkout: &'a Path, command: &'a [String]) -> RunRequest<'a> {
     pin: None,
     artifacts: None,
     expect_commit: None,
+    commit: None,
     cwd: None,
   }
 }

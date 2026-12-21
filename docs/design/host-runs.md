@@ -1149,6 +1149,13 @@ The agent links `lease-pool`, so the host needs no `brd` binary of the same vers
   `execute_run`. On the agent, `supervise.rs` splits into `prepare_repo_run` and `prepare_no_repo_run` (defaulting
   `cwd` to `~`) while sharing `artifacts`, heavy turn / `exclusive`, sampling, `run_group`, `stage`, and cleanup
   (`give_back` runs only when a repository slot was lent, and `keeper::seed_repos` skips `no_repo` runs).
+- **Arbitrary commit runs (`--commit <rev>`) and `main` base refs**: `git_ops::host_client::snapshot_commit` peels
+  `<rev>^{commit}` and computes `candidates()` (recognizing `origin/master`, `master`, `origin/main`, and `main` in
+  `BASE_REFS`) without calling `git status` or touching the working tree. `Client::find`, `Client::present` (for far
+  candidates), `Client::prepare_repo`, and `Client::ask_of` (host-set estimates) all operate on the resolved commit and
+  read `.branchdeck.toml` and any shell script inspected for `heavy` via `show_commit` from that commit's tree rather
+  than from a possibly dirty working tree. This lets queue orchestrators test materialized candidate commits directly
+  without creating temporary detached worktrees.
 
 ### The migration from yonderd
 

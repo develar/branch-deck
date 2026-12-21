@@ -6,7 +6,7 @@
 //! such as the status of a checkout or the build of a pack, runs it on the blocking pool (`blocking`)
 
 use git_executor::git_command_executor::{GitCommandExecutor, StoppedCommand};
-use git_ops::host_client::{Scan, apply_patch, pack_commit_until, repository_name, snapshot, working_tree_commit};
+use git_ops::host_client::{Scan, apply_patch, pack_commit_until, repository_name, snapshot, snapshot_commit, working_tree_commit};
 use git_ops::host_objects::show_commit;
 use git_ops::lease_slot::{HOST_DIR, NOTES_LINK, host_runs_dir, lease_config, links_to_lease_notes, state_dir};
 use git_ops::revs::{commit_count, repository_dirs, with_repository_dirs};
@@ -28,10 +28,10 @@ pub(crate) struct Snapshot {
   pub(crate) head: String,
   /// The lines of the status beyond HEAD (`XY path`); empty for `Scan::Head`
   pub(crate) changed: Vec<String>,
-  /// The base of the later packs: `origin/master`, else `master`
+  /// The base of the later packs: `origin/master`, else `master`, else `origin/main`, else `main`
   pub(crate) base: Option<String>,
-  /// HEAD, its first-parent ancestors at the distances 1, 2, 4 … up to the farthest, and the merge bases with `master`
-  /// and `origin/master`
+  /// The commit, its first-parent ancestors at the distances 1, 2, 4 … up to the farthest, and its merge bases with
+  /// `origin/master`, `master`, `origin/main` and `main`
   pub(crate) candidates: Vec<String>,
 }
 
@@ -116,6 +116,27 @@ impl Checkout {
       base: read.candidates.base,
       candidates: read.candidates.commits,
     })
+  }
+
+  /// The snapshot of an arbitrary revision `rev` (`<rev>^{commit}`) with its candidates up to `farthest`, without
+  /// scanning the working tree
+  pub(crate) fn snapshot_commit(&self, rev: &str, farthest: usize) -> Result<Snapshot, Refusal> {
+    let read = snapshot_commit(&self.git, &self.top_level, rev, farthest).map_err(|error| git_failed(&format!("cannot resolve the commit {rev:?}"), &error))?;
+    Ok(Snapshot {
+      commit: read.commit.clone(),
+      head: read.commit,
+      changed: Vec::new(),
+      base: read.candidates.base,
+      candidates: read.candidates.commits,
+    })
+  }
+
+  /// Reads a script file from `commit` (never from the working tree) for `heavy_reason`
+  pub(crate) fn script_in_commit(&self, commit: &str, path: &str) -> Option<String> {
+    if !host_link::config::is_inner_path(path) {
+      return None;
+    }
+    show_commit(&self.git, &self.top_level, commit, Some(path), &[]).ok()?.blob.map(|blob| blob.text)
   }
 
   /// The commit that a run of the working tree ships (`brd-host snapshot`): HEAD, else the commit of the working tree on

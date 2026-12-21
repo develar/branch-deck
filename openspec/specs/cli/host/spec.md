@@ -75,7 +75,7 @@ agent call the lease pool and git in process, so no `brd` child runs on either e
 only. A set of hosts (`brd-host set`) names several hosts: a run to its name goes to the member where it would end
 first by what each member tells of it, and a member that a person works on takes a run only at once.
 
-A run ships the working tree as one commit, or the committed HEAD with `--head`. Only the commits that the host lacks
+A run ships the working tree as one commit, the committed HEAD with `--head`, or an arbitrary commit with `--commit`. Only the commits that the host lacks
 travel, as a thin pack. The output streams back. The exit code is the one of the command, or 75 when the host did not
 run it. A caller such as bt reads one JSON report of the run on a descriptor of its choice, so stdout carries only
 the stdout of the command.
@@ -543,7 +543,7 @@ wait` takes it, and `--cwd` MUST come only with `--no-repo`.
 - **THEN** it takes this command line
 
 ```sh
-brd-host run <alias|set> [--no-repo [--cwd <dir>]] [--head] [--apply] [--fetch <dir>]... [--no-outputs] [--heavy] [--exclusive]
+brd-host run <alias|set> [--no-repo [--cwd <dir>]] [--head | --commit <rev>] [--apply] [--fetch <dir>]... [--no-outputs] [--heavy] [--exclusive]
                   [--measure-as <class>] [--group <group>] [--priority high|normal|low] [--nice <0-19>] [--repo <path>]
                   [--affinity <key>] [--no-pin] [--max <duration>] [--max-queue <duration>] [--artifacts <manifest>]
                   [--expect-commit <commit>] [--report-fd <n>] -- <command> <args>
@@ -585,17 +585,41 @@ With `--head`, `run` MUST ship the committed HEAD and refuse a checkout with tra
 - **THEN** it refuses with `local_changes`, exit 75
   [@test] crates/host-client/src/run_test.rs (`head_refuses_a_checkout_with_local_changes`)
 
+### Requirement: run: With --commit a run ships an arbitrary commit without scanning the working tree
+
+With `--commit <rev>`, `run` MUST peel `<rev>^{commit}` and ship that commit without scanning the working tree, reading
+`.branchdeck.toml` and `heavy` scripts from that commit's tree. Incompatible flags (`--head`, `--apply`, `--no-repo`,
+`--expect-commit`) and empty revisions MUST refuse with `usage` (exit 2), and unknown or non-commit revisions with
+`git_failed` (exit 75).
+
+#### Scenario: --commit resolves revisions from a dirty working tree and reads target commit config
+- **WHEN** `run --commit <rev>` starts in a checkout with tracked and untracked changes, naming a SHA, short SHA, ref,
+  or annotated tag
+- **THEN** it resolves `<rev>^{commit}` without running `git status`, ships that commit, and reads `.branchdeck.toml`
+  and any script inspected for `heavy` from that commit's tree
+  [@test] crates/git-ops/src/host_client_test.rs (`snapshot_commit_resolves_revisions_without_scanning_a_dirty_working_tree`)
+  [@test] crates/host-client/src/run_test.rs (`commit_option_ships_arbitrary_commit_from_dirty_tree_reads_its_config_and_refuses_conflicts`)
+
+#### Scenario: --commit refuses incompatible flags and invalid revisions
+- **WHEN** `--commit` is combined with `--head`, `--apply`, `--no-repo`, or `--expect-commit`, or given an empty
+  revision, or given an unknown/non-commit revision
+- **THEN** incompatible flags and empty revisions refuse with `usage` (exit 2), and unknown or non-commit revisions
+  refuse with `git_failed` (exit 75)
+  [@test] crates/host-client/src/run_test.rs (`commit_option_ships_arbitrary_commit_from_dirty_tree_reads_its_config_and_refuses_conflicts`)
+  [@test] crates/bd-host/src/cli_test.rs (`commit_flag_parses_disables_working_tree_and_refuses_incompatible_flags`)
+
 ### Requirement: run: The client asks the host which commits it has
 
-The client MUST ask the host which commits it has (`Have`): HEAD and its first-parent ancestors at the distances 1,
-2, 4 … 16 first, then up to 65536 only when the host has none of them, and the merge bases of HEAD with `master` and
-`origin/master`.
+The client MUST ask the host which commits it has (`Have`): the shipped commit (HEAD or `--commit`) and its first-parent
+ancestors at the distances 1, 2, 4 … 16 first, then up to 65536 only when the host has none of them, and its merge bases
+with `origin/master`, `master`, `origin/main` and `main`.
 
 #### Scenario: A host without a near commit
-- **WHEN** the host has none of HEAD and its ancestors at the distances 1, 2, 4 … 16
-- **THEN** the client asks again with the ancestors up to 65536 and the merge bases of HEAD with `master` and
-  `origin/master`
+- **WHEN** the host has none of the commit and its ancestors at the distances 1, 2, 4 … 16
+- **THEN** the client asks again with the ancestors up to 65536 and the merge bases with `origin/master`, `master`,
+  `origin/main` and `main`
   [@test] crates/host-client/src/run_test.rs (`a_host_without_a_near_commit_gets_the_far_candidates_then_refuses_behind`)
+  [@test] crates/git-ops/src/host_client_test.rs (`candidates_finds_merge_bases_for_origin_main_and_main`)
 
 ### Requirement: run: A host without a candidate commit refuses the run with behind
 
@@ -626,13 +650,14 @@ on a connection of its own, with an empty chunk every 15 s while it builds; the 
 
 ### Requirement: run: The base syncs once per run after the pack
 
-The base sync MUST send the local `origin/master`, else `master`, once per run after the pack. A failure of the base
-sync MUST be only one warning line.
+The base sync MUST send the local `origin/master`, else `master`, else `origin/main`, else `main`, once per run after
+the pack. A failure of the base sync MUST be only one warning line.
 
 #### Scenario: The base of a run
 - **WHEN** the pack of a run went
-- **THEN** the base sync sends the local `origin/master`, else `master`, once
+- **THEN** the base sync sends the local `origin/master`, else `master`, else `origin/main`, else `main`, once
   [@test] crates/host-client/src/run_test.rs (`a_run_starts_follows_packs_syncs_the_base_and_fetches_in_order`)
+  [@test] crates/git-ops/src/host_client_test.rs (`candidates_finds_merge_bases_for_origin_main_and_main`)
 
 #### Scenario: A failed base sync
 - **WHEN** the base sync fails
@@ -1259,10 +1284,10 @@ environment, streaming, `--max`, `wait`/`follow`/`cancel`/`withdraw`, `--heavy`/
 
 ### Requirement: run: --no-repo enforces host, flag, and compatibility rules
 
-`--no-repo` MUST refuse host sets and repository-only flags (`--head`, `--apply`, `--repo`, `--no-pin`, `--expect-commit`)
-with `usage` (exit 2), and `run <alias>` outside a git repository without `--no-repo` MUST refuse with a hint naming
-`--no-repo`. An agent without `feature::NO_REPO` MUST refuse with `predates` (exit 75), and invalid agent specs with
-`bad_request`.
+`--no-repo` MUST refuse host sets and repository-only flags (`--head`, `--commit`, `--apply`, `--repo`, `--no-pin`,
+`--expect-commit`) with `usage` (exit 2), and `run <alias>` outside a git repository without `--no-repo` MUST refuse
+with a hint naming `--no-repo`. An agent without `feature::NO_REPO` MUST refuse with `predates` (exit 75), and invalid
+agent specs with `bad_request`.
 
 #### Scenario: Invalid flags, sets, missing flag outside git, and older agents are refused
 - **WHEN** `--no-repo` is used on a set or with repository-only flags, `--cwd` is passed without `--no-repo`, `run` is

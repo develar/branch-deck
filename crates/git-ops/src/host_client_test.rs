@@ -1,4 +1,4 @@
-use crate::host_client::{FARTHEST, Scan, apply_patch, candidates, pack_commit_until, repository_name, snapshot as snapshot_of, working_tree_commit};
+use crate::host_client::{FARTHEST, Scan, apply_patch, candidates, pack_commit_until, repository_name, snapshot as snapshot_of, snapshot_commit, working_tree_commit};
 use crate::host_objects::ingest_pack;
 use crate::lease_slot::LeaseConfig;
 use crate::revs::commit_count;
@@ -216,4 +216,52 @@ fn the_patch_of_a_run_applies_to_the_files_all_or_nothing() {
   apply_patch(repo.git_executor(), repo.path_str(), &patch).unwrap_err();
   assert!(!repo.path().join("c.txt").exists(), "nothing applied");
   assert!(apply_patch(repo.git_executor(), repo.path_str(), Path::new("run.patch")).is_err(), "a relative path");
+}
+
+/// `snapshot_commit` peels a full SHA, short SHA, branch or annotated tag to a commit and computes its candidates
+/// without scanning a dirty working tree; non-commit or unknown revisions fail
+#[test]
+fn snapshot_commit_resolves_revisions_without_scanning_a_dirty_working_tree() {
+  let repo = TestRepo::new();
+  let first = repo.create_commit("First", "a.txt", "a\n");
+  repo.git(&["tag", "-a", "v1.0", "-m", "release v1.0", &first]);
+  repo.git(&["branch", "side", &first]);
+  let _head = repo.create_commit("Second", "a.txt", "b\n");
+  // dirty the working tree (tracked + untracked)
+  std::fs::write(repo.path().join("a.txt"), "dirty\n").unwrap();
+  std::fs::write(repo.path().join("untracked.txt"), "new\n").unwrap();
+
+  let short = &first[..10];
+  for rev in [first.as_str(), short, "v1.0", "side", "HEAD~1"] {
+    let git = counting();
+    let snap = snapshot_commit(&git, repo.path_str(), rev, 16).unwrap();
+    assert_processes(&git, &[("for-each-ref", 1), ("merge-base", 1), ("rev-list", 1), ("rev-parse", 1)]);
+    assert_eq!(snap.commit, first, "revision {rev}");
+    assert_eq!(snap.candidates.commits, std::slice::from_ref(&first), "revision {rev}");
+  }
+
+  snapshot_commit(repo.git_executor(), repo.path_str(), "no-such-rev", 16).unwrap_err();
+  snapshot_commit(repo.git_executor(), repo.path_str(), "HEAD^{tree}", 16).unwrap_err();
+}
+
+/// `candidates` recognizes `origin/main` and `main` as base refs when `origin/master` and `master` are absent
+#[test]
+fn candidates_finds_merge_bases_for_origin_main_and_main() {
+  let commits: Vec<HistoryCommit> = (0..6).map(|n| HistoryCommit::new(format!("Commit {n}"), &[("n.txt", &format!("{n}\n"))])).collect();
+  let (repo, ids) = TestRepo::with_history(&commits);
+  repo.git(&["branch", "-m", "feature"]);
+  repo.git(&["branch", "main", &ids[2]]);
+  let head = ids[5].clone();
+
+  let found_main = candidates(repo.git_executor(), repo.path_str(), &head, 1).unwrap();
+  assert_eq!(found_main.base.as_deref(), Some(ids[2].as_str()), "falls back to local main");
+  assert!(found_main.commits.contains(&ids[2]), "{:?}", found_main.commits);
+
+  repo.git(&["update-ref", "refs/remotes/origin/main", &ids[1]]);
+  let git = counting();
+  let found_origin_main = candidates(&git, repo.path_str(), &head, 1).unwrap();
+  assert_processes(&git, &[("for-each-ref", 1), ("merge-base", 2), ("rev-list", 1)]);
+  assert_eq!(found_origin_main.base.as_deref(), Some(ids[1].as_str()), "prefers origin/main over main");
+  assert!(found_origin_main.commits.contains(&ids[1]), "{:?}", found_origin_main.commits);
+  assert!(found_origin_main.commits.contains(&ids[2]), "{:?}", found_origin_main.commits);
 }

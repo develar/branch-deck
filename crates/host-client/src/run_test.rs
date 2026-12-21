@@ -185,6 +185,7 @@ async fn run_by(client: &Client<'_>, setup: &Setup, fetch: &[String], options: R
     pin: None,
     artifacts: None,
     expect_commit: None,
+    commit: None,
     cwd: None,
   };
   client.run(ALIAS, &request, options).await
@@ -1164,6 +1165,7 @@ async fn a_refusal_of_the_agent_exits_by_how_far_the_run_came() {
     pin: None,
     artifacts: None,
     expect_commit: None,
+    commit: None,
     cwd: None,
   };
   let no_host = Client::new(crate::config::Config::new(dir.path().join("config")), crate::testkit::build(), &processes, &|_| {}, &calm)
@@ -1400,6 +1402,7 @@ fn plain_request<'a>(setup: &'a Setup, command: &'a [String]) -> RunRequest<'a> 
     pin: None,
     artifacts: None,
     expect_commit: None,
+    commit: None,
     cwd: None,
   }
 }
@@ -2287,6 +2290,7 @@ async fn no_repo_run_works_outside_git_fetches_finds_from_another_dir_and_refuse
     pin: None,
     artifacts: None,
     expect_commit: None,
+    commit: None,
     cwd: Some("~/work"),
   };
   let options = RunOptions {
@@ -2408,4 +2412,112 @@ async fn no_repo_refuses_host_set_and_incompatible_options() {
       .code,
     Code::Usage
   );
+}
+
+/// `--commit <rev>` ships an arbitrary commit even with a dirty working tree, reads `.branchdeck.toml` and scripts from
+/// that commit's tree (never from the dirty working tree), refuses unknown revisions with `git_failed`, and refuses
+/// incompatible options with `usage`
+#[tokio::test(start_paused = true)]
+async fn commit_option_ships_arbitrary_commit_from_dirty_tree_reads_its_config_and_refuses_conflicts() {
+  let repo = TestRepo::new();
+  let target = repo.create_commit_with_files(
+    "Target commit with heavy config and script",
+    &[
+      (".branchdeck.toml", "[host]\nheavy = [\"my-heavy-tool*\"]\n"),
+      ("scripts/run.sh", "#!/bin/sh\nmy-heavy-tool --all\n"),
+      ("a.txt", "target\n"),
+    ],
+  );
+  repo.git(&["tag", "-a", "v-target", "-m", "target tag", &target]);
+  let _head = repo.create_commit_with_files(
+    "HEAD without heavy config",
+    &[(".branchdeck.toml", "[host]\n"), ("scripts/run.sh", "#!/bin/sh\necho light\n"), ("a.txt", "head\n")],
+  );
+  // Dirty the working tree with both tracked edits and an untracked file
+  std::fs::write(repo.path().join(".branchdeck.toml"), "[host]\n").unwrap();
+  std::fs::write(repo.path().join("scripts/run.sh"), "#!/bin/sh\necho dirty-light\n").unwrap();
+  std::fs::write(repo.path().join("untracked.txt"), "dirty\n").unwrap();
+
+  let setup = fetching_agent_with(repo, Hello::here(&["upgrade", "heavy"]), Vec::new());
+  let processes = FakeProcesses::default();
+  let client = setup.client(&processes, &|_: &str| {}, &calm);
+  let cmd = vec!["sh".to_owned(), "scripts/run.sh".to_owned()];
+
+  // Run by annotated tag from a dirty working tree
+  let request = RunRequest {
+    commit: Some("v-target"),
+    ..plain_request(&setup, &cmd)
+  };
+  let outcome = client.run(ALIAS, &request, RunOptions::default()).await.unwrap();
+  assert_eq!(outcome.code, 0);
+  assert_eq!(outcome.facts.commit.as_deref(), Some(target.as_str()));
+  assert_eq!(outcome.facts.head.as_deref(), Some(target.as_str()));
+  assert!(!outcome.facts.working_tree);
+  let spec = start_spec(&setup);
+  assert_eq!(spec.commit, target);
+  assert!(
+    spec.heavy,
+    "must read [host].heavy and scripts/run.sh from the target commit, not HEAD or dirty working tree"
+  );
+  assert!(haves(&setup).iter().any(|(_, commits)| commits.contains(&target)), "Have must ask about the target commit");
+
+  // Unknown revision refuses with GitFailed (exit 75)
+  let bad_rev = RunRequest {
+    commit: Some("no-such-revision"),
+    ..plain_request(&setup, &cmd)
+  };
+  let failure = client.run(ALIAS, &bad_rev, RunOptions::default()).await.unwrap_err();
+  assert_eq!((failure.refusal.code, failure.exit), (Code::GitFailed, Exit::NotRun));
+
+  // Incompatible options refuse with Usage (exit 2)
+  for (req, opts) in [
+    (
+      RunRequest {
+        commit: Some("v-target"),
+        ..plain_request(&setup, &cmd)
+      },
+      RunOptions {
+        working_tree: true,
+        ..RunOptions::default()
+      },
+    ),
+    (
+      RunRequest {
+        commit: Some("v-target"),
+        ..plain_request(&setup, &cmd)
+      },
+      RunOptions {
+        apply: true,
+        ..RunOptions::default()
+      },
+    ),
+    (
+      RunRequest {
+        commit: Some("v-target"),
+        ..plain_request(&setup, &cmd)
+      },
+      RunOptions {
+        no_repo: true,
+        ..RunOptions::default()
+      },
+    ),
+    (
+      RunRequest {
+        commit: Some("v-target"),
+        expect_commit: Some(&target),
+        ..plain_request(&setup, &cmd)
+      },
+      RunOptions::default(),
+    ),
+    (
+      RunRequest {
+        commit: Some("  "),
+        ..plain_request(&setup, &cmd)
+      },
+      RunOptions::default(),
+    ),
+  ] {
+    let err = client.run(ALIAS, &req, opts).await.unwrap_err();
+    assert_eq!((err.refusal.code, err.exit), (Code::Usage, Exit::Usage));
+  }
 }

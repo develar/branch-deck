@@ -288,6 +288,9 @@ struct RunArgs {
   /// Run the committed HEAD only, and refuse a checkout with local changes
   #[arg(long)]
   head: bool,
+  /// Run an arbitrary revision (`<rev>^{commit}`) directly without touching or scanning the working tree
+  #[arg(long, value_name = "REV")]
+  commit: Option<String>,
   /// Apply the changes that the command made to the files, such as a formatter or new snapshots, to this working tree
   #[arg(long)]
   apply: bool,
@@ -378,14 +381,17 @@ impl RunArgs {
     self.group.as_deref().filter(|group| !group.is_empty())
   }
 
-  /// Validates `--no-repo` and `--cwd` flag combinations, refusing incompatible flags with `usage` (exit 2)
-  fn check_no_repo(&self) -> Result<(), Refusal> {
+  /// Validates `--no-repo`, `--cwd` and `--commit` flag combinations, refusing incompatible flags with `usage` (exit 2)
+  fn check_flags(&self) -> Result<(), Refusal> {
     if self.cwd.is_some() && !self.no_repo {
       return Err(Refusal::new(Code::Usage, "--cwd can only be used with --no-repo"));
     }
     if self.no_repo {
       if self.head {
         return Err(Refusal::new(Code::Usage, "--no-repo cannot be used with --head"));
+      }
+      if self.commit.is_some() {
+        return Err(Refusal::new(Code::Usage, "--no-repo cannot be used with --commit"));
       }
       if self.apply {
         return Err(Refusal::new(Code::Usage, "--no-repo cannot be used with --apply"));
@@ -398,6 +404,20 @@ impl RunArgs {
       }
       if self.expect_commit.is_some() {
         return Err(Refusal::new(Code::Usage, "--no-repo cannot be used with --expect-commit"));
+      }
+    }
+    if let Some(rev) = self.commit.as_deref() {
+      if rev.trim().is_empty() {
+        return Err(Refusal::new(Code::Usage, "--commit cannot be empty"));
+      }
+      if self.head {
+        return Err(Refusal::new(Code::Usage, "--commit cannot be used with --head"));
+      }
+      if self.apply {
+        return Err(Refusal::new(Code::Usage, "--commit cannot be used with --apply"));
+      }
+      if self.expect_commit.is_some() {
+        return Err(Refusal::new(Code::Usage, "--commit cannot be used with --expect-commit"));
       }
     }
     Ok(())
@@ -764,7 +784,7 @@ pub(crate) fn block_on<F: Future>(request: F) -> Result<F::Output, Refusal> {
 /// The options of a run from its command line
 const fn run_options(args: &RunArgs) -> RunOptions {
   RunOptions {
-    working_tree: !args.no_repo && !args.head,
+    working_tree: !args.no_repo && !args.head && args.commit.is_none(),
     nice: args.nice,
     outputs: !args.no_repo && !args.no_outputs,
     apply: args.apply,
@@ -787,7 +807,7 @@ fn run_command(args: &RunArgs, out: &Out) -> u8 {
       return refusal.code.exit(Reached::Nothing).code();
     }
   };
-  let working_tree = !args.no_repo && !args.head;
+  let working_tree = !args.no_repo && !args.head && args.commit.is_none();
   let mut write_report = |report: &RunReport| {
     if let Some(mut file) = report_file.take()
       && let Err(error) = file.write_all(report.line().as_bytes())
@@ -801,7 +821,7 @@ fn run_command(args: &RunArgs, out: &Out) -> u8 {
     RunReport::of_refusal(&args.alias, working_tree, refusal, refusal.code.exit(Reached::Nothing))
   };
 
-  if let Err(refusal) = args.check_no_repo() {
+  if let Err(refusal) = args.check_flags() {
     return write_report(&refused(&refusal));
   }
   let dir = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
@@ -847,6 +867,7 @@ fn run_command(args: &RunArgs, out: &Out) -> u8 {
     pin: pin.as_deref(),
     artifacts: artifacts.as_ref(),
     expect_commit: args.expect_commit.as_deref(),
+    commit: args.commit.as_deref(),
     cwd: args.cwd.as_deref(),
   };
   // a name of a set goes to the member that its estimates rank first, and the report names that member

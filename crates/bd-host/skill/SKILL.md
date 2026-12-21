@@ -46,7 +46,7 @@ The host `local` is this machine (`brd-host setup --local`): a run there uses a 
 ## Run a command
 
 ```sh
-brd-host run <host|set> [--no-repo [--cwd <dir>]] [--head] [--fetch <dir>]... [--apply] [--no-outputs]
+brd-host run <host|set> [--no-repo [--cwd <dir>]] [--head | --commit <rev>] [--fetch <dir>]... [--apply] [--no-outputs]
                         [--heavy] [--exclusive] [--measure-as <class>] [--group <group>]
                         [--priority high|normal|low] [--nice <0-19>] [--repo <path>] [--affinity <key>]
                         [--no-pin] [--max <duration>] [--max-queue <duration>] [--artifacts <manifest>]
@@ -68,7 +68,9 @@ never poll `brd-host runs`, marker files, `follow` loops, or background wait out
 
 Key flags (full details in `references/spec.md`):
 - **Working tree**: ships HEAD plus non-ignored tracked/untracked changes as one commit (local index/refs untouched).
-  `--head` ships committed HEAD only and refuses dirty trees (`local_changes`).
+  `--head` ships committed HEAD only and refuses dirty trees (`local_changes`). `--commit <rev>` peels `<rev>^{commit}`
+  and ships that commit directly without scanning the working tree (works even with a dirty tree; incompatible with
+  `--head`, `--apply`, `--no-repo`, `--expect-commit`).
 - **`--max <dur>`**: waits at most `<dur>` (quiet state-change lines, full output to run log, summary at end); past it
   exits 124 without cancelling. Ctrl+C still cancels.
 - **`--max-queue <dur>`**: refuses immediately with `long_queue` (75) if estimated start exceeds `<dur>` (skips slow
@@ -100,7 +102,7 @@ brd-host run app30 --no-repo --cwd ~/work --fetch out -- zsh -c 'mkdir -p out &&
   `--artifacts`, and `--fetch` (records stored in `~/.config/brd-host/client-runs/`, so `wait`/`follow`/`fetch`/`cancel`
   find the run by id from any directory).
 - **Restrictions**: must name a concrete host alias, never a set (exit 2, `usage`); incompatible with `--head`,
-  `--apply`, `--repo`, `--no-pin`, `--expect-commit`; `--cwd` requires `--no-repo`.
+  `--commit`, `--apply`, `--repo`, `--no-pin`, `--expect-commit`; `--cwd` requires `--no-repo`.
 - Calling `brd-host run <alias> -- <cmd>` outside a git repository without `--no-repo` refuses with a hint instead of
   silently switching. On an older agent without `no_repo`, it refuses with `predates` (75).
 

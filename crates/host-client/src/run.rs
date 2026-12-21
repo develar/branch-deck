@@ -122,6 +122,9 @@ pub struct RunRequest<'a> {
   /// The commit that the snapshot of the run must be (`--expect-commit`, `brd-host snapshot`): the tree that the
   /// artifacts were built of. Another one refuses with `tree_changed` before anything goes to the host
   pub expect_commit: Option<&'a str>,
+  /// An arbitrary revision to resolve (`<rev>^{commit}`) and ship directly without touching or scanning the working tree
+  /// (`--commit`). Incompatible with `--head`, `--apply`, `--no-repo` and `--expect-commit`
+  pub commit: Option<&'a str>,
   /// Working directory on the host for a `--no-repo` run (`--cwd`); `None` runs in the host user's home directory
   pub cwd: Option<&'a str>,
 }
@@ -166,6 +169,23 @@ impl RunRequest<'_> {
       }
       if self.expect_commit.is_some() {
         return Err(Refusal::new(Code::Usage, "--no-repo cannot be used with --expect-commit"));
+      }
+      if self.commit.is_some() {
+        return Err(Refusal::new(Code::Usage, "--no-repo cannot be used with --commit"));
+      }
+    }
+    if let Some(rev) = self.commit {
+      if rev.trim().is_empty() {
+        return Err(Refusal::new(Code::Usage, "--commit cannot be empty"));
+      }
+      if options.working_tree {
+        return Err(Refusal::new(Code::Usage, "--commit cannot be used with the working tree"));
+      }
+      if options.apply {
+        return Err(Refusal::new(Code::Usage, "--commit cannot be used with --apply"));
+      }
+      if self.expect_commit.is_some() {
+        return Err(Refusal::new(Code::Usage, "--commit cannot be used with --expect-commit"));
       }
     }
     Ok(())
@@ -418,7 +438,7 @@ impl Client<'_> {
   pub async fn run(&self, alias: &str, request: &RunRequest<'_>, options: RunOptions) -> Result<RunOutcome, RunFailure> {
     let started = Instant::now();
     let mut facts = RunFacts {
-      working_tree: !options.no_repo && options.working_tree,
+      working_tree: !options.no_repo && options.working_tree && request.commit.is_none(),
       ..RunFacts::default()
     };
     if let Err(refusal) = request.check_with(options) {
@@ -455,8 +475,13 @@ impl Client<'_> {
     let checkout = workspace.checkout().expect("checkout workspace");
     let config = checkout.host_config(&commit)?;
     let heavy = request.heavy_flag(options).map(str::to_owned).or_else(|| {
-      // a shell may run a heavy command in its script, or in a script file of the working tree that the run ships
-      config.heavy_reason(request.command, &|path| script_in(checkout.root(), path))
+      if request.commit.is_some() {
+        // read scripts only from the shipped commit tree, never from a possibly dirty working tree
+        config.heavy_reason(request.command, &|path| checkout.script_in_commit(&commit, path))
+      } else {
+        // a shell may run a heavy command in its script, or in a script file of the working tree that the run ships
+        config.heavy_reason(request.command, &|path| script_in(checkout.root(), path))
+      }
     });
     let needs = config.needs_features();
     if let Some(max) = options.max_queue {
@@ -821,6 +846,14 @@ impl Client<'_> {
   /// checkout with local changes refuses at once: the status runs on the blocking pool beside the `Have`, and its
   /// refusal stops the `Have` and its connection
   async fn find(&self, host: &mut Host, checkout: &Checkout, request: &RunRequest<'_>, options: RunOptions, recorded: Option<&str>) -> Result<Found, Refusal> {
+    if let Some(rev) = request.commit {
+      let scanned = checkout.clone();
+      let rev = rev.to_owned();
+      let snapshot = blocking(move || scanned.snapshot_commit(&rev, NEAR)).await?;
+      self.refuse_interrupt()?;
+      let (repo, present) = self.present_in_repo(host, checkout, request, options, &snapshot, recorded).await?;
+      return Ok(Found { snapshot, repo, present });
+    }
     if options.working_tree {
       let scanned = checkout.clone();
       let snapshot = blocking(move || scanned.snapshot(Scan::WorkingTree, NEAR)).await?;
@@ -878,7 +911,7 @@ impl Client<'_> {
     // The commit of the working tree is a candidate too: a host that ran the same tree on the same HEAD has it
     let extra = [Some(snapshot.commit.as_str()), recorded];
     let asked = match &named {
-      Some(named) => match self.present(host, named, checkout, &snapshot.candidates, &extra).await {
+      Some(named) => match self.present(host, named, checkout, snapshot, &extra).await {
         Err(refusal) if refusal.code == Code::RepoMissing && request.repo.is_none() => {
           (self.say)(&format!(
             "brd-host: {} has no {named}; the run goes to {default}, the repository of its host file. --repo names another one",
@@ -892,7 +925,7 @@ impl Client<'_> {
     };
     match asked {
       Some(found) => found,
-      None => Ok((default.clone(), self.present(host, &default, checkout, &snapshot.candidates, &extra).await?)),
+      None => Ok((default.clone(), self.present(host, &default, checkout, snapshot, &extra).await?)),
     }
   }
 
@@ -1375,7 +1408,7 @@ impl Client<'_> {
   /// The commits of `near` and `extra` that the host has. `near` are the candidates of the snapshot, which git finds at
   /// once. Only a host that has none of them gets a second `Have` with the first-parent walk up to `FARTHEST`, which
   /// reads up to 65537 commits
-  pub(crate) async fn present(&self, host: &mut Host, repo: &str, checkout: &Checkout, near: &[String], extra: &[Option<&str>]) -> Result<Vec<String>, Refusal> {
+  pub(crate) async fn present(&self, host: &mut Host, repo: &str, checkout: &Checkout, snapshot: &Snapshot, extra: &[Option<&str>]) -> Result<Vec<String>, Refusal> {
     let candidates = |of: &[String]| {
       let mut found = Vec::new();
       for candidate in of.iter().map(String::as_str).map(Some).chain(extra.iter().copied()) {
@@ -1383,12 +1416,13 @@ impl Client<'_> {
       }
       found
     };
-    let present = self.have(host, repo, candidates(near)).await?;
+    let present = self.have(host, repo, candidates(&snapshot.candidates)).await?;
     if !present.is_empty() {
       return Ok(present);
     }
     let scanned = checkout.clone();
-    let far = blocking(move || scanned.snapshot(Scan::Head, FARTHEST)).await?;
+    let head = snapshot.head.clone();
+    let far = blocking(move || scanned.snapshot_commit(&head, FARTHEST)).await?;
     self.have(host, repo, candidates(&far.candidates)).await
   }
 
