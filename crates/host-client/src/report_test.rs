@@ -100,6 +100,13 @@ fn the_hello_is_the_golden_json_of_the_spec() {
     features: vec!["upgrade".to_owned(), "disk".to_owned(), "trim".to_owned()],
     build: Some(build.to_owned()),
     address: "192.168.1.20:7742".parse().unwrap(),
+    profile: Some(HostProfile {
+      cores: Some(24),
+      memory_mib: Some(196_608),
+      summary: Some("Mac Studio".to_owned()),
+      capabilities: vec!["macos".to_owned(), "xcode".to_owned()],
+      notes: None,
+    }),
   };
   let client = Build {
     version: "0.37.0".to_owned(),
@@ -109,6 +116,12 @@ fn the_hello_is_the_golden_json_of_the_spec() {
   let expected = golden("hello");
   assert_eq!(serde_json::to_value(&hello).unwrap(), expected);
   assert_eq!(serde_json::from_value::<HelloReport>(expected).unwrap(), hello);
+
+  // Older agent without profile: `profile` is omitted from JSON and deserializes cleanly
+  let older = HelloReport::new("studio", &AgentInfo { profile: None, ..agent.clone() }, &client);
+  let older_json = serde_json::to_value(&older).unwrap();
+  assert!(older_json["agent"].get("profile").is_none(), "omitted when None: {older_json}");
+  assert_eq!(serde_json::from_value::<HelloReport>(older_json).unwrap(), older);
 
   let other = HelloReport::new("studio", &agent, &Build { sha256: None, ..client });
   assert!(!other.same_build, "an unknown build is no same build");

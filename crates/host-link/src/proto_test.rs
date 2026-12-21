@@ -8,7 +8,7 @@ use pretty_assertions::assert_eq;
 #[test]
 fn an_agent_on_macos_has_the_upgrade_and_every_agent_the_disk_the_trim_and_the_heavy_turn() {
   // the names as the hello carries them, in their order
-  let everywhere = "disk,trim,heavy,exclusive,stats,estimate,measure_as,group,priority,withdraw,watch,pin,artifacts";
+  let everywhere = "disk,trim,heavy,exclusive,stats,estimate,measure_as,group,priority,withdraw,watch,pin,artifacts,profile,no_repo";
   let expected = if cfg!(target_os = "macos") {
     format!("upgrade,{everywhere}")
   } else if cfg!(target_os = "linux") {
@@ -268,7 +268,18 @@ fn the_optional_fields_of_a_start_stay_out_of_the_json_and_a_spec_without_them_p
 #[test]
 fn a_hello_without_features_and_a_file_without_a_kind_parse() {
   let hello: Reply = serde_json::from_str(r#"{"reply":"hello","schema_version":1,"agent_version":"0.37.0","os":"linux","arch":"x86_64"}"#).expect("a hello without features");
-  assert!(matches!(&hello, Reply::Hello { features, binary_sha256: None, .. } if features.is_empty()), "{hello:?}");
+  assert!(
+    matches!(
+      &hello,
+      Reply::Hello {
+        features,
+        binary_sha256: None,
+        profile: None,
+        ..
+      } if features.is_empty()
+    ),
+    "{hello:?}"
+  );
 
   let file: Reply = serde_json::from_str(r#"{"reply":"file","path":"out/a","size":1,"executable":false}"#).expect("a file");
   assert!(matches!(&file, Reply::File { kind: FileKind::Staged, .. }), "{file:?}");
@@ -318,6 +329,25 @@ fn a_hello_names_the_binary_and_the_features_of_this_build() {
 }
 
 #[test]
+fn a_hello_round_trips_an_optional_host_profile() {
+  let profile = crate::profile::HostProfile {
+    cores: Some(128),
+    memory_mib: Some(773_120),
+    summary: Some("Linux build server".to_owned()),
+    capabilities: vec!["fast-net".to_owned(), "windows-vm".to_owned()],
+    notes: Some("SSH winvm via 127.0.0.1:2222".to_owned()),
+  };
+  let hello = Reply::hello_with_profile("0.37.0", None, Some(profile));
+  let json = serde_json::to_string(&hello).expect("json");
+  assert!(json.contains(r#""profile":{"cores":128,"memory_mib":773120"#), "{json}");
+  assert_eq!(serde_json::from_str::<Reply>(&json).expect("parsed"), hello);
+
+  let without_profile = Reply::hello("0.37.0", None);
+  let json_without = serde_json::to_string(&without_profile).expect("json");
+  assert!(!json_without.contains("\"profile\":"), "{json_without}");
+}
+
+#[test]
 fn an_upgrade_and_its_reply_have_a_tagged_json_shape() {
   let request = Request::Upgrade {
     size: 9,
@@ -358,11 +388,11 @@ fn the_version_line_names_the_build_and_a_check_adds_the_launch_agent() {
   let line = VersionLine::of_this_build("0.37.0", Some("ab".repeat(32)));
   let json = serde_json::to_string(&line).expect("json");
   let features = if cfg!(target_os = "macos") {
-    r#"["upgrade","disk","trim","heavy","exclusive","stats","estimate","measure_as","group","priority","withdraw","watch","pin","artifacts"]"#
+    r#"["upgrade","disk","trim","heavy","exclusive","stats","estimate","measure_as","group","priority","withdraw","watch","pin","artifacts","profile","no_repo"]"#
   } else if cfg!(target_os = "linux") {
-    r#"["upgrade","disk","trim","heavy","exclusive","stats","estimate","measure_as","group","priority","withdraw","watch","pin","artifacts","systemd","package_upgrade"]"#
+    r#"["upgrade","disk","trim","heavy","exclusive","stats","estimate","measure_as","group","priority","withdraw","watch","pin","artifacts","profile","no_repo","systemd","package_upgrade"]"#
   } else {
-    r#"["disk","trim","heavy","exclusive","stats","estimate","measure_as","group","priority","withdraw","watch","pin","artifacts"]"#
+    r#"["disk","trim","heavy","exclusive","stats","estimate","measure_as","group","priority","withdraw","watch","pin","artifacts","profile","no_repo"]"#
   };
   assert_eq!(json, format!(r#"{{"version":"0.37.0","schema":1,"features":{features},"sha256":"{}"}}"#, "ab".repeat(32)));
   let checked: VersionLine = serde_json::from_str(r#"{"version":"0.37.0","schema":1,"features":["upgrade"],"sha256":null,"plist":"same"}"#).expect("a check line");
@@ -727,4 +757,26 @@ fn an_artifact_set_names_inner_paths_once_and_its_objects_once_each() {
   assert!(problem(vec![artifact("a", 'a', MAX_OBJECT + 1)]).contains("more than the"));
   let many = (0..=MAX_ARTIFACTS).map(|index| artifact(&format!("f{index}"), 'a', 1)).collect();
   assert!(problem(many).contains("more than the 4096 of a set"));
+}
+
+#[test]
+fn no_repo_and_cwd_are_optional_fields_of_a_start_and_a_spec_without_them_parses() {
+  assert!(features().contains(&feature::NO_REPO));
+  let old = r#"{"run":"1-2","repo":"r","affinity":"a","commit":"c","command":["true"],"fetch":[]}"#;
+  let spec: RunSpec = serde_json::from_str(old).expect("a spec of an older client");
+  assert!(!spec.no_repo);
+  assert_eq!(spec.cwd, None);
+  assert_eq!(serde_json::to_string(&spec).expect("json"), old, "no_repo false and cwd None stay out of JSON");
+
+  let no_repo = RunSpec {
+    run: "1-2".to_owned(),
+    affinity: "checkout-0123456789ab".to_owned(),
+    command: vec!["uname".to_owned(), "-a".to_owned()],
+    no_repo: true,
+    cwd: Some("~/work".to_owned()),
+    ..RunSpec::default()
+  };
+  let json = serde_json::to_string(&Request::Start(no_repo.clone())).expect("json");
+  assert!(json.ends_with(r#","no_repo":true,"cwd":"~/work"}"#), "{json}");
+  assert_eq!(serde_json::from_str::<Request>(&json).expect("parsed"), Request::Start(no_repo));
 }

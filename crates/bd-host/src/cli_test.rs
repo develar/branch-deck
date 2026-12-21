@@ -34,6 +34,7 @@ fn the_command_line_of_bt_gives_niceness_0_and_no_outputs() {
       max: None,
       admit_now: false,
       max_queue: None,
+      no_repo: false,
     }
   );
   assert_eq!(
@@ -49,6 +50,7 @@ fn the_command_line_of_bt_gives_niceness_0_and_no_outputs() {
       max: None,
       admit_now: false,
       max_queue: None,
+      no_repo: false,
     }
   );
   assert!(options_of(&["brd-host", "run", "studio", "--heavy", "--", "make"]).heavy, "--heavy");
@@ -240,4 +242,142 @@ fn a_run_takes_its_group_from_the_lease_and_names_its_priority() {
     Ok(Command::Prioritize { alias, run, priority }) => assert_eq!((alias.as_str(), run.as_str(), priority), ("studio", "1-2", PriorityArg::Low)),
     other => panic!("{other:?}"),
   }
+}
+
+/// `brd-host hosts [--refresh] [--json]` parses flags and formats sets, cached/uncached hosts, profiles, and errors
+#[test]
+fn hosts_command_parses_flags_and_formats_report_and_hello_profile() {
+  use host_client::config::{HostSet, SetMember};
+  use host_client::hosts::{HostEntry, HostsReport};
+  use host_client::report::{AgentHello, ClientHello, HelloReport};
+  use host_link::profile::HostProfile;
+
+  for (argv, expected) in [
+    (&["brd-host", "hosts"][..], (false, false)),
+    (&["brd-host", "hosts", "--refresh"][..], (true, false)),
+    (&["brd-host", "hosts", "--json"][..], (false, true)),
+    (&["brd-host", "hosts", "--refresh", "--json"][..], (true, true)),
+  ] {
+    match Cli::try_parse_from(argv).map(|cli| cli.command) {
+      Ok(Command::Hosts { refresh, json }) => assert_eq!((refresh, json), expected, "{argv:?}"),
+      other => panic!("{argv:?}: {other:?}"),
+    }
+  }
+
+  let empty = HostsReport {
+    schema: REPORT_SCHEMA,
+    sets: Vec::new(),
+    hosts: Vec::new(),
+  };
+  assert_eq!(hosts_cli::hosts_lines(&empty), ["no host: `brd-host setup <alias>` makes one ready"]);
+
+  let report = HostsReport {
+    schema: REPORT_SCHEMA,
+    sets: vec![HostSet {
+      name: "any".to_owned(),
+      members: vec![
+        SetMember {
+          alias: "studio".to_owned(),
+          idle_only: false,
+        },
+        SetMember {
+          alias: "app30".to_owned(),
+          idle_only: true,
+        },
+      ],
+    }],
+    hosts: vec![
+      HostEntry {
+        alias: "app30".to_owned(),
+        hostname: "app30.example".to_owned(),
+        repo: "~/projects/idea-1".to_owned(),
+        via: Via::Ssh,
+        os: None,
+        arch: None,
+        version: None,
+        profile: None,
+        refusal: Some(Refusal::new(Code::Unreachable, "no agent answers")),
+      },
+      HostEntry {
+        alias: "studio".to_owned(),
+        hostname: "studio.local".to_owned(),
+        repo: "~/projects/idea-1".to_owned(),
+        via: Via::Tcp,
+        os: Some("macos".to_owned()),
+        arch: Some("aarch64".to_owned()),
+        version: Some("0.37.0".to_owned()),
+        profile: Some(HostProfile {
+          cores: Some(24),
+          memory_mib: Some(196_608),
+          summary: Some("Mac Studio".to_owned()),
+          capabilities: vec!["macos".to_owned(), "xcode".to_owned()],
+          notes: Some("line one\nline two".to_owned()),
+        }),
+        refusal: None,
+      },
+    ],
+  };
+  let text = hosts_cli::hosts_lines(&report).join("\n");
+  assert!(text.contains("sets:\n  any: studio, app30 (only at once)"), "{text}");
+  assert!(
+    text.contains("  app30  (not yet probed — run `brd-host hosts --refresh`)  app30.example (via ssh)"),
+    "{text}"
+  );
+  assert!(text.contains("    error: no agent answers"), "{text}");
+  assert!(text.contains("  studio  macos/aarch64  24 cores, 192 GiB  studio.local"), "{text}");
+  assert!(text.contains("    Mac Studio"), "{text}");
+  assert!(text.contains("    capabilities: macos, xcode"), "{text}");
+  assert!(text.contains("    notes:\n      line one\n      line two"), "{text}");
+
+  let hello = HelloReport {
+    schema: REPORT_SCHEMA,
+    alias: "studio".to_owned(),
+    address: "192.168.1.20:7742".to_owned(),
+    agent: AgentHello {
+      version: "0.37.0".to_owned(),
+      build: Some("abcdef1234567890".to_owned()),
+      schema: 1,
+      os: "macos".to_owned(),
+      arch: "aarch64".to_owned(),
+      features: vec!["profile".to_owned()],
+      profile: report.hosts[1].profile.clone(),
+    },
+    client: ClientHello {
+      version: "0.37.0".to_owned(),
+      build: Some("abcdef1234567890".to_owned()),
+      schema: 1,
+    },
+    same_build: true,
+  };
+  let hello_out = hosts_cli::hello_text(&hello);
+  assert!(hello_out.contains("hardware: 24 cores, 192 GiB"), "{hello_out}");
+  assert!(hello_out.contains("capabilities: macos, xcode"), "{hello_out}");
+}
+
+#[test]
+fn no_repo_and_cwd_flags_validate_combinations_and_hint_outside_git() {
+  let check = |argv: &[&str]| {
+    let Cli { command: Command::Run(args) } = Cli::try_parse_from(argv).expect("parsed") else {
+      panic!("not run: {argv:?}");
+    };
+    args.check_no_repo()
+  };
+
+  check(&["brd-host", "run", "studio", "--no-repo", "--", "uname", "-a"]).unwrap();
+  check(&["brd-host", "run", "studio", "--no-repo", "--cwd", "/tmp", "--", "pwd"]).unwrap();
+  assert_eq!(check(&["brd-host", "run", "studio", "--cwd", "/tmp", "--", "pwd"]).unwrap_err().code, Code::Usage);
+  for bad in [
+    &["brd-host", "run", "studio", "--no-repo", "--head", "--", "true"][..],
+    &["brd-host", "run", "studio", "--no-repo", "--apply", "--", "true"][..],
+    &["brd-host", "run", "studio", "--no-repo", "--repo", "~/r", "--", "true"][..],
+    &["brd-host", "run", "studio", "--no-repo", "--no-pin", "--", "true"][..],
+    &["brd-host", "run", "studio", "--no-repo", "--expect-commit", "abc", "--", "true"][..],
+  ] {
+    assert_eq!(check(bad).unwrap_err().code, Code::Usage, "{bad:?}");
+  }
+
+  let outside = tempfile::tempdir().expect("tempdir");
+  let refusal = checkout_root_for_run(outside.path(), "app30").unwrap_err();
+  assert_eq!(refusal.code, Code::Usage);
+  assert!(refusal.message.contains("pass --no-repo to run on app30 without a repository"), "{}", refusal.message);
 }

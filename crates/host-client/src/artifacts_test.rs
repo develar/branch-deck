@@ -77,6 +77,7 @@ fn agent(features: &[&str], os: &str, arch: &str) -> AgentInfo {
     features: features.iter().map(|feature| (*feature).to_owned()).collect(),
     build: None,
     address: "127.0.0.1:7742".parse().unwrap(),
+    profile: None,
   }
 }
 

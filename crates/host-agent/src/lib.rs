@@ -50,6 +50,7 @@ pub mod login_env;
 mod objects;
 mod outsiders;
 mod prepare;
+mod profile;
 mod ram_tmp;
 mod repo;
 mod run;

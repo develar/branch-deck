@@ -35,8 +35,8 @@ pub(crate) struct PackOf<'a> {
 }
 
 /// The pack of a target against the commits that the host has: what `plan_pack` answers
-pub(crate) struct PackPlan<'a> {
-  present: &'a [String],
+pub(crate) struct PackPlan {
+  present: Vec<String>,
 }
 
 /// How long the two halves of a sent pack took
@@ -49,7 +49,7 @@ impl Client<'_> {
   /// Opens the connection of the pack, builds the pack while an empty chunk keeps the connection alive, and sends it.
   /// The agent points the ref of the target at the commit. `steps` takes the step lines. Ctrl+C stops the build, and
   /// the upload at the next chunk
-  pub(crate) async fn send_pack(&self, host: &mut Host, pack: &PackOf<'_>, plan: &PackPlan<'_>, steps: &(dyn Fn(&str) + Sync)) -> Result<PackSteps, Refusal> {
+  pub(crate) async fn send_pack(&self, host: &mut Host, pack: &PackOf<'_>, plan: &PackPlan, steps: &(dyn Fn(&str) + Sync)) -> Result<PackSteps, Refusal> {
     let alias = host.alias().to_owned();
     steps(&format!("> {alias}: pack the commits that {alias} lacks"));
     let building = Instant::now();
@@ -60,7 +60,7 @@ impl Client<'_> {
       target: pack.target.clone(),
     };
     channel.send(&request).await.map_err(|error| host.link_refusal(&error))?;
-    let built = self.build_beside(&mut channel, pack, plan.present).await;
+    let built = self.build_beside(&mut channel, pack, &plan.present).await;
     let file = match built.map_err(|failed| match failed {
       Built::Refused(refusal) => refusal,
       Built::Link(error) => host.link_refusal(&error),
@@ -162,7 +162,7 @@ impl Client<'_> {
 
 /// The pack of the objects of the commit that the host lacks. Refuses with `behind` when the host has none of the
 /// candidates; the message gives the commit count of the history, when the client knows it
-pub(crate) fn plan_pack<'a>(alias: &str, present: &'a [String], history: Option<u64>) -> Result<PackPlan<'a>, Refusal> {
+pub(crate) fn plan_pack(alias: &str, present: &[String], history: Option<u64>) -> Result<PackPlan, Refusal> {
   if present.is_empty() {
     let count = history.map_or_else(String::new, |count| format!(" of {count} commits"));
     return Err(Refusal::new(
@@ -172,7 +172,7 @@ pub(crate) fn plan_pack<'a>(alias: &str, present: &'a [String], history: Option<
       ),
     ));
   }
-  Ok(PackPlan { present })
+  Ok(PackPlan { present: present.to_vec() })
 }
 
 /// Why the build of a pack gave no file

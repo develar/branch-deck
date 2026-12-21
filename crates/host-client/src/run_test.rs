@@ -185,6 +185,7 @@ async fn run_by(client: &Client<'_>, setup: &Setup, fetch: &[String], options: R
     pin: None,
     artifacts: None,
     expect_commit: None,
+    cwd: None,
   };
   client.run(ALIAS, &request, options).await
 }
@@ -837,6 +838,7 @@ const APPLY: RunOptions = RunOptions {
   max: None,
   admit_now: false,
   max_queue: None,
+  no_repo: false,
 };
 
 /// The patch of the changes of a command applies to the files of the working tree, not to the index, and stays in the
@@ -1162,6 +1164,7 @@ async fn a_refusal_of_the_agent_exits_by_how_far_the_run_came() {
     pin: None,
     artifacts: None,
     expect_commit: None,
+    cwd: None,
   };
   let no_host = Client::new(crate::config::Config::new(dir.path().join("config")), crate::testkit::build(), &processes, &|_| {}, &calm)
     .run(ALIAS, &request, RunOptions::default())
@@ -1397,6 +1400,7 @@ fn plain_request<'a>(setup: &'a Setup, command: &'a [String]) -> RunRequest<'a> 
     pin: None,
     artifacts: None,
     expect_commit: None,
+    cwd: None,
   }
 }
 
@@ -2254,4 +2258,154 @@ async fn a_run_of_another_tree_than_its_expected_commit_refuses_with_tree_change
     failure.refusal.message
   );
   assert_eq!(kinds(&setup).len(), asked, "nothing went to the host");
+}
+
+#[tokio::test(start_paused = true)]
+async fn no_repo_run_works_outside_git_fetches_finds_from_another_dir_and_refuses_older_agent() {
+  let staged = vec![("out/file.txt".to_owned(), FileKind::Staged, b"fetched bytes\n".to_vec())];
+  let repo = TestRepo::new();
+  repo.create_commit("init", "a.txt", "a\n");
+  let setup = fetching_agent_with(repo, Hello::here(&["upgrade", "heavy", "no_repo"]), staged);
+  let processes = FakeProcesses::default();
+  let said = Said::default();
+  let say = |line: &str| said.push(line);
+  let client = setup.client(&processes, &say, &calm);
+
+  // Plain directory outside any git repo
+  let local_dir = tempfile::tempdir().unwrap();
+  let fetch_dirs = vec!["out".to_owned()];
+  let cmd = vec!["uname".to_owned(), "-a".to_owned()];
+  let request = RunRequest {
+    checkout: local_dir.path(),
+    repo: None,
+    affinity: AFFINITY,
+    command: &cmd,
+    fetch: &fetch_dirs,
+    measure_as: None,
+    group: None,
+    priority: None,
+    pin: None,
+    artifacts: None,
+    expect_commit: None,
+    cwd: Some("~/work"),
+  };
+  let options = RunOptions {
+    no_repo: true,
+    heavy: true,
+    ..RunOptions::default()
+  };
+  let outcome = client.run(ALIAS, &request, options).await.unwrap();
+  assert_eq!(outcome.code, 0);
+  assert_eq!(outcome.facts.fetched, ["out/file.txt"]);
+  assert_eq!(std::fs::read_to_string(local_dir.path().join("out/file.txt")).unwrap(), "fetched bytes\n");
+
+  // No git Have/Pack requests were sent; Start carried no_repo + cwd
+  let sent_kinds = kinds(&setup);
+  assert!(!sent_kinds.contains(&"have"), "{sent_kinds:?}");
+  assert!(!sent_kinds.contains(&"pack"), "{sent_kinds:?}");
+  let spec = start_spec(&setup);
+  assert!(spec.no_repo);
+  assert_eq!(spec.cwd.as_deref(), Some("~/work"));
+  assert_eq!(spec.repo, "");
+  assert_eq!(spec.commit, "");
+  assert!(spec.heavy);
+
+  // Origin recorded no_repo: true and place_of_run finds it from another directory
+  let run_id = run_of(&outcome);
+  let origin = setup.config.run_origin(run_id).expect("origin");
+  assert!(origin.no_repo);
+  assert_eq!(origin.checkout, local_dir.path());
+  let elsewhere = tempfile::tempdir().unwrap();
+  let placed = client.place_of_run(None, run_id, Some(elsewhere.path()), "wait", true).unwrap();
+  assert_eq!(placed.alias, ALIAS);
+  assert_eq!(placed.checkout.as_deref(), Some(local_dir.path()));
+  assert!(placed.no_repo);
+
+  // Agent without feature::NO_REPO refuses with Code::Predates (exit 75) before Start
+  let repo = TestRepo::new();
+  repo.create_commit("init", "a.txt", "a\n");
+  let old_setup = fetching_agent_with(repo, Hello::here(&["upgrade", "heavy"]), Vec::new());
+  let old_client = old_setup.client(&processes, &|_: &str| {}, &calm);
+  let failure = old_client.run(ALIAS, &request, options).await.unwrap_err();
+  assert_eq!((failure.refusal.code, failure.exit), (Code::Predates, Exit::NotRun));
+  assert!(!kinds(&old_setup).contains(&"start"), "{:?}", kinds(&old_setup));
+}
+
+#[tokio::test(start_paused = true)]
+async fn no_repo_refuses_host_set_and_incompatible_options() {
+  let repo = TestRepo::new();
+  repo.create_commit("init", "a.txt", "a\n");
+  let setup = fetching_agent_with(repo, Hello::here(&["upgrade", "no_repo"]), Vec::new());
+  let processes = FakeProcesses::default();
+  let client = setup.client(&processes, &|_: &str| {}, &calm);
+  let cmd = vec!["true".to_owned()];
+
+  // Host set refused with Usage
+  let set = crate::config::HostSet {
+    name: "any".to_owned(),
+    members: vec![crate::config::SetMember {
+      alias: ALIAS.to_owned(),
+      idle_only: false,
+    }],
+  };
+  let no_repo_req = RunRequest {
+    cwd: None,
+    ..plain_request(&setup, &cmd)
+  };
+  let (_, ran) = client
+    .run_on_set(
+      &set,
+      &no_repo_req,
+      RunOptions {
+        no_repo: true,
+        ..RunOptions::default()
+      },
+    )
+    .await;
+  let failure = ran.unwrap_err();
+  assert_eq!((failure.refusal.code, failure.exit), (Code::Usage, Exit::Usage));
+
+  // Incompatible request/options combinations refused with Usage
+  let cwd_without_no_repo = RunRequest {
+    cwd: Some("/tmp"),
+    ..plain_request(&setup, &cmd)
+  };
+  assert_eq!(client.run(ALIAS, &cwd_without_no_repo, RunOptions::default()).await.unwrap_err().refusal.code, Code::Usage);
+  assert_eq!(
+    client
+      .run(
+        ALIAS,
+        &no_repo_req,
+        RunOptions {
+          no_repo: true,
+          apply: true,
+          ..RunOptions::default()
+        }
+      )
+      .await
+      .unwrap_err()
+      .refusal
+      .code,
+    Code::Usage
+  );
+  let with_repo = RunRequest {
+    repo: Some("~/repo"),
+    ..no_repo_req
+  };
+  assert_eq!(
+    client
+      .run(
+        ALIAS,
+        &with_repo,
+        RunOptions {
+          no_repo: true,
+          ..RunOptions::default()
+        }
+      )
+      .await
+      .unwrap_err()
+      .refusal
+      .code,
+    Code::Usage
+  );
 }

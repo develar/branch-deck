@@ -6,6 +6,7 @@
 use crate::Build;
 use crate::host::AgentInfo;
 use crate::run::{RunFacts, RunFailure, RunOutcome};
+use host_link::profile::HostProfile;
 use host_link::proto::{Phase, SCHEMA_VERSION};
 use host_link::refusal::{Exit, Refusal};
 use serde::{Deserialize, Serialize};
@@ -121,6 +122,9 @@ pub struct AgentHello {
   pub os: String,
   pub arch: String,
   pub features: Vec<String>,
+  /// Hardware facts and optional user profile of the host; omitted for older agents
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub profile: Option<HostProfile>,
 }
 
 /// What this client is
@@ -145,6 +149,7 @@ impl HelloReport {
         os: agent.os.clone(),
         arch: agent.arch.clone(),
         features: agent.features.clone(),
+        profile: agent.profile.clone(),
       },
       client: ClientHello {
         version: client.version.clone(),

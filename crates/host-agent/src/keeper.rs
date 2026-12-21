@@ -112,14 +112,19 @@ pub(crate) fn start(home: Home) -> mpsc::Sender<PathBuf> {
   wake
 }
 
-fn keep(home: &Home, woken: &mpsc::Receiver<PathBuf>) {
-  let mut repos: BTreeSet<PathBuf> = Runs::new(home.runs_dir())
+fn seed_repos(home: &Home) -> BTreeSet<PathBuf> {
+  Runs::new(home.runs_dir())
     .list()
     .iter()
     .filter_map(|run| run.spec().ok())
+    .filter(|spec| !spec.no_repo && !spec.repo.is_empty())
     .map(|spec| home.expand(&spec.repo))
     .chain(cleanup::repos(home))
-    .collect();
+    .collect()
+}
+
+fn keep(home: &Home, woken: &mpsc::Receiver<PathBuf>) {
+  let mut repos = seed_repos(home);
   let fills: Arc<Mutex<HashMap<PathBuf, Fill>>> = Arc::default();
   let relief: Arc<Mutex<Relief>> = Arc::default();
   let mut said: HashMap<PathBuf, String> = HashMap::new();

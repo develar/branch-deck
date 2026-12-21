@@ -9,6 +9,7 @@
 //! - `relay`: the connection through `/usr/bin/nc` that Local Network privacy of macOS lets pass (`disclaim`), its pipes
 //!   as one stream, and the same stream through `ssh -W` for a host of `"via": "ssh"`
 //! - `proto`: the protocol host-link, its schema, its port, its requests and replies, and the features of an agent
+//! - `profile`: the hardware facts and optional user profile of a host (`profile.toml`)
 //! - `refusal`: the refusal codes of brd-host and their exit codes
 //! - `config`: `[host]` of `.branchdeck.toml` of a commit, which both ends parse
 //! - `heavy`: what the command of a run runs, through the script of a shell, for `heavy` of `[host]`
@@ -24,6 +25,7 @@ pub mod digest;
 mod disclaim;
 pub mod heavy;
 pub mod identity;
+pub mod profile;
 pub mod proto;
 pub mod refusal;
 pub mod relay;
@@ -33,6 +35,8 @@ pub mod tls;
 mod digest_test;
 #[cfg(test)]
 mod heavy_test;
+#[cfg(test)]
+mod profile_test;
 #[cfg(test)]
 mod proto_test;
 #[cfg(test)]

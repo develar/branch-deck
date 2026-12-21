@@ -194,6 +194,7 @@ fn the_origin_of_a_run_reads_back_and_an_old_one_goes() {
   let origin = RunOrigin {
     alias: "studio".to_owned(),
     checkout: PathBuf::from("/tmp/checkout"),
+    no_repo: false,
   };
   config.write_run("1-2", &origin).unwrap();
   assert_eq!(config.run_origin("1-2"), Some(origin.clone()));
@@ -208,4 +209,61 @@ fn the_origin_of_a_run_reads_back_and_an_old_one_goes() {
     .unwrap();
   config.write_run("1-5", &origin).unwrap();
   assert_eq!((config.run_origin("1-2"), config.run_origin("1-5")), (None, Some(origin)));
+}
+
+#[test]
+fn cached_profile_reads_writes_with_0600_and_skips_unchanged_writes() {
+  use std::os::unix::fs::PermissionsExt as _;
+
+  let dir = tempfile::tempdir().unwrap();
+  let config = Config::new(dir.path().join("brd-host"));
+  config.write_host(&host()).unwrap();
+  let host_before = std::fs::read_to_string(config.host_path("studio")).unwrap();
+
+  assert_eq!(config.read_profile("studio"), None);
+  let cached = CachedProfile {
+    os: "macos".to_owned(),
+    arch: "aarch64".to_owned(),
+    version: Some("0.37.0".to_owned()),
+    profile: Some(HostProfile {
+      cores: Some(32),
+      memory_mib: Some(262_144),
+      summary: Some("Mac Studio".to_owned()),
+      capabilities: vec!["macos".to_owned(), "arm64".to_owned()],
+      notes: Some("Use /Volumes/ssd".to_owned()),
+    }),
+  };
+  assert!(config.write_profile("studio", &cached).unwrap());
+  assert_eq!(config.read_profile("studio"), Some(cached.clone()));
+
+  let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+  assert_eq!((mode(&config.dir().join("profiles")), mode(&config.profile_path("studio"))), (0o700, 0o600));
+  assert!(!config.write_profile("studio", &cached).unwrap(), "unchanged profile must not rewrite");
+
+  let updated = CachedProfile {
+    version: Some("0.38.0".to_owned()),
+    ..cached
+  };
+  assert!(config.write_profile("studio", &updated).unwrap());
+  assert_eq!(config.read_profile("studio"), Some(updated));
+  assert_eq!(std::fs::read_to_string(config.host_path("studio")).unwrap(), host_before, "host file stays untouched");
+
+  std::fs::write(config.profile_path("studio"), "{broken").unwrap();
+  assert_eq!(config.read_profile("studio"), None);
+  assert_eq!(config.read_profile("../bad"), None);
+  assert_eq!(
+    config
+      .write_profile(
+        "../bad",
+        &CachedProfile {
+          os: "linux".to_owned(),
+          arch: "x86_64".to_owned(),
+          version: None,
+          profile: None
+        }
+      )
+      .unwrap_err()
+      .code,
+    Code::Usage
+  );
 }

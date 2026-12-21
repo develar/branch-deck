@@ -7,6 +7,7 @@
 
 use crate::setup_hint;
 use host_link::identity::{Fingerprint, Identity, create_private_dir};
+use host_link::profile::HostProfile;
 use host_link::proto::is_run_id;
 use host_link::refusal::{Code, Refusal};
 use serde::{Deserialize, Serialize};
@@ -34,7 +35,7 @@ pub struct HostFile {
 }
 
 /// How the client reaches the agent of a host
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum Via {
   /// Over TCP to the cached addresses and the addresses of the host name, or through the relay of `nc`
@@ -54,7 +55,7 @@ impl Via {
 /// A set of hosts, `sets/<name>.json`: a run to its name goes to the member that the estimates of the members choose
 /// (`crate::choose`). The file of a set, not the host file, says how a member takes runs, as `write_host` writes the
 /// host file whole and a client of an older build would drop a field there
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct HostSet {
   /// The name of the set and of its file
   pub name: String,
@@ -64,7 +65,7 @@ pub struct HostSet {
 }
 
 /// A member of a set of hosts
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct SetMember {
   /// The alias of its host file
   pub alias: String,
@@ -75,11 +76,26 @@ pub struct SetMember {
 }
 
 /// Where a run of this client went, `runs/<run>.json`: the alias of the host that took it, the member of a set too, and
-/// the root of the checkout that started it, whose records finish it
+/// the root of the checkout (or working directory for `--no-repo`) that started it, whose records finish it
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RunOrigin {
   pub alias: String,
   pub checkout: PathBuf,
+  /// Whether the run was started with `--no-repo`, so its run files live in `client-runs/` instead of a git directory
+  #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+  pub no_repo: bool,
+}
+
+/// What the client cached from the last hello of one host, `profiles/<alias>.json`.
+/// Kept apart from `hosts/<alias>.json` so `write_host` and older clients never drop it
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CachedProfile {
+  pub os: String,
+  pub arch: String,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub version: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub profile: Option<HostProfile>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -116,15 +132,30 @@ impl Config {
 
   /// The aliases of the host files (`hosts/<alias>.json`), sorted: every host that `setup` made ready
   pub fn aliases(&self) -> Vec<String> {
-    let mut aliases: Vec<String> = std::fs::read_dir(self.dir.join("hosts"))
+    self.json_names("hosts")
+  }
+
+  /// The names of the host sets (`sets/<name>.json`), sorted
+  pub fn set_names(&self) -> Vec<String> {
+    self.json_names("sets")
+  }
+
+  /// Every readable host set (`sets/<name>.json`), sorted by name
+  pub fn sets(&self) -> Vec<HostSet> {
+    self.set_names().into_iter().filter_map(|name| self.read_set(&name).ok().flatten()).collect()
+  }
+
+  /// Valid alias/set stems of `<sub >/*.json`, sorted
+  fn json_names(&self, sub: &str) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(self.dir.join(sub))
       .into_iter()
       .flatten()
       .flatten()
       .filter_map(|entry| entry.file_name().to_str()?.strip_suffix(".json").map(str::to_owned))
-      .filter(|alias| check_alias(alias).is_ok())
+      .filter(|name| check_alias(name).is_ok())
       .collect();
-    aliases.sort();
-    aliases
+    names.sort();
+    names
   }
 
   pub fn host_path(&self, alias: &str) -> PathBuf {
@@ -232,23 +263,17 @@ impl Config {
     self.dir.join("runs").join(format!("{run}.json"))
   }
 
+  /// The directory of local run files for `--no-repo` runs: `~/.config/brd-host/client-runs/`
+  pub fn client_runs_dir(&self) -> PathBuf {
+    self.dir.join("client-runs")
+  }
+
   /// Notes where the run `run` went, before its start; the notes older than 7 days go first
   pub fn write_run(&self, run: &str, origin: &RunOrigin) -> Result<(), Refusal> {
     if !is_run_id(run) {
       return Err(Refusal::new(Code::Usage, format!("{run:?} cannot name a run")));
     }
-    let dir = self.dir.join("runs");
-    for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
-      let old = entry
-        .metadata()
-        .and_then(|metadata| metadata.modified())
-        .ok()
-        .and_then(|modified| modified.elapsed().ok())
-        .is_some_and(|age| age >= crate::record::KEEP);
-      if old {
-        let _ = sync_utils::fs_retry::remove_file(entry.path());
-      }
-    }
+    prune_older_than(&self.dir.join("runs"), crate::record::KEEP, &[]);
     let path = self.run_path(run);
     let mut text = serde_json::to_string_pretty(origin).map_err(|error| Refusal::new(Code::Config, format!("cannot write {}: {error}", path.display())))?;
     text.push('\n');
@@ -287,6 +312,54 @@ impl Config {
       return Err(Refusal::new(Code::Usage, format!("the affinity {affinity:?} cannot name a file")));
     }
     write_private(&self.base_path(alias, affinity), &format!("{commit}\n"))
+  }
+
+  /// The cached profile file of `alias`: `profiles/<alias>.json`
+  pub fn profile_path(&self, alias: &str) -> PathBuf {
+    self.dir.join("profiles").join(format!("{alias}.json"))
+  }
+
+  /// The cached profile of `alias`, or `None` when missing, invalid alias, or unreadable/corrupt JSON
+  pub fn read_profile(&self, alias: &str) -> Option<CachedProfile> {
+    check_alias(alias).ok()?;
+    let text = std::fs::read_to_string(self.profile_path(alias)).ok()?;
+    serde_json::from_str(&text).ok()
+  }
+
+  /// Writes `profiles/<alias>.json` (0600) only when its content actually changed; returns whether the file was written
+  pub fn write_profile(&self, alias: &str, cached: &CachedProfile) -> Result<bool, Refusal> {
+    check_alias(alias)?;
+    if self.read_profile(alias).as_ref() == Some(cached) {
+      return Ok(false);
+    }
+    let path = self.profile_path(alias);
+    let mut text = serde_json::to_string_pretty(cached).map_err(|error| Refusal::new(Code::Config, format!("cannot write {}: {error}", path.display())))?;
+    text.push('\n');
+    write_private(&path, &text)?;
+    Ok(true)
+  }
+}
+
+/// Removes files in `dir` whose modification time is at least `max_age` old. When `suffixes` is non-empty, only files
+/// whose name ends with one of `suffixes` are removed
+pub(crate) fn prune_older_than(dir: &Path, max_age: std::time::Duration, suffixes: &[&str]) {
+  for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+    let old = entry
+      .metadata()
+      .and_then(|metadata| metadata.modified())
+      .ok()
+      .and_then(|modified| modified.elapsed().ok())
+      .is_some_and(|age| age >= max_age);
+    if !old {
+      continue;
+    }
+    if suffixes.is_empty() || {
+      let name = entry.file_name();
+      let name = name.to_string_lossy();
+      suffixes.iter().any(|suffix| name.ends_with(suffix))
+    } {
+      let _ = sync_utils::fs_retry::remove_file(entry.path());
+    }
   }
 }
 

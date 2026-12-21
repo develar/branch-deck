@@ -118,6 +118,37 @@ pub(crate) fn load() -> Option<f64> {
   (count >= 1).then_some(loads[0])
 }
 
+/// Total physical memory of this host in MiB, or `None` when the platform does not report it
+#[cfg(target_os = "macos")]
+pub(crate) fn total_memory_mib() -> Option<u64> {
+  let mut bytes: u64 = 0;
+  let mut size = size_of::<u64>();
+  // SAFETY: `hw.memsize` is a static NUL-terminated C string; `bytes` is a valid u64 buffer and `size` holds its byte length.
+  let result = unsafe { libc::sysctlbyname(c"hw.memsize".as_ptr(), (&raw mut bytes).cast::<libc::c_void>(), &raw mut size, std::ptr::null_mut(), 0) };
+  (result == 0 && size == size_of::<u64>() && bytes > 0).then_some(bytes / (1024 * 1024))
+}
+
+/// Total physical memory of this host in MiB from `/proc/meminfo`, or `None` when unreadable
+#[cfg(target_os = "linux")]
+pub(crate) fn total_memory_mib() -> Option<u64> {
+  let text = std::fs::read_to_string("/proc/meminfo").ok()?;
+  parse_proc_meminfo_mib(&text)
+}
+
+/// Total physical memory of this host in MiB: unsupported on this platform
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+pub(crate) const fn total_memory_mib() -> Option<u64> {
+  None
+}
+
+/// Parses `MemTotal: <N> kB` from Linux `/proc/meminfo` into MiB
+#[cfg(any(target_os = "linux", test))]
+pub(crate) fn parse_proc_meminfo_mib(text: &str) -> Option<u64> {
+  let line = text.lines().find(|line| line.starts_with("MemTotal:"))?;
+  let kib: u64 = line.split_whitespace().nth(1)?.parse().ok()?;
+  (kib > 0).then_some(kib / 1024)
+}
+
 /// Makes a FIFO at `path` that only its user reads and writes
 pub(crate) fn make_fifo(path: &Path) -> io::Result<()> {
   let path = std::ffi::CString::new(path.as_os_str().as_encoded_bytes()).map_err(io::Error::other)?;

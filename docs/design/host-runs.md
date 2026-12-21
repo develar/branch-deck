@@ -1,7 +1,7 @@
 # Host Runs
 
 **Status:** Draft
-**Updated:** 2026-12-07
+**Updated:** 2026-12-21
 **Tags:** [host, remote-run, lease, brd-host, yonder]
 
 ## Problem
@@ -1126,6 +1126,29 @@ keeps its flag for the binaries of earlier builds and reads a unit too.
 
 The agent links `lease-pool`, so the host needs no `brd` binary of the same version. The strict gates of revision 5
 (an installed app only, `origin/master` only) are left out: the user installs local builds.
+
+### Host profiles, `brd-host hosts`, and `--no-repo`
+
+- **Host profiles (`feature::PROFILE`)**: `Reply::Hello` carries an optional `profile: Option<HostProfile>` without
+  bumping `SCHEMA_VERSION`, keeping wire compatibility in both directions. On each `Hello`, the agent reads
+  `~/.config/brd-host/agent/profile.toml` (`summary`, `capabilities`, `notes`, validated with `deny_unknown_fields`,
+  `[a-z0-9][a-z0-9._-]*` capability tags, and a 32 KiB limit on `notes`) on the blocking pool and merges it with
+  auto-detected `cores` (`available_parallelism`) and `memory_mib` (`sysctlbyname("hw.memsize")` on macOS,
+  `/proc/meminfo` on Linux). A missing or malformed `profile.toml` logs a warning and falls back to hardware facts so
+  `Hello` never fails on a typo.
+- **Client profile cache and `brd-host hosts`**: Every successful `Hello` caches `os`, `arch`, `version`, and `profile`
+  in `~/.config/brd-host/profiles/<alias>.json` (mode 0600, written only on change), separate from `hosts/<alias>.json`
+  so host-file rewrites never overwrite cached profiles. `brd-host hosts` reads sets and cached profiles locally with
+  no network calls; `brd-host hosts --refresh` and the other multi-host commands (`runs`, `disk`, `trim`, `stats`)
+  share `host_client::hosts::for_each_host` over `futures_util::future::join_all` in one Tokio runtime, preserving
+  deterministic sorted alias order and reporting unreachable hosts without aborting the rest.
+- **Non-repository runs (`feature::NO_REPO`)**: `RunSpec` adds optional `no_repo: bool` and `cwd: Option<String>`. On
+  the client, `RunWorkspace` (`Checkout` | `Directory`) unifies repository and directory workspaces, storing `--no-repo`
+  run records/logs under `~/.config/brd-host/client-runs/` so `wait`, `follow`, `fetch`, `cancel`, and `withdraw` find
+  them by run id from any directory; `Client::run` splits into `prepare_repo` / `prepare_no_repo` + unified
+  `execute_run`. On the agent, `supervise.rs` splits into `prepare_repo_run` and `prepare_no_repo_run` (defaulting
+  `cwd` to `~`) while sharing `artifacts`, heavy turn / `exclusive`, sampling, `run_group`, `stage`, and cleanup
+  (`give_back` runs only when a repository slot was lent, and `keeper::seed_repos` skips `no_repo` runs).
 
 ### The migration from yonderd
 

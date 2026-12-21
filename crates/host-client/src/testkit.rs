@@ -140,6 +140,8 @@ pub(crate) struct Hello {
   /// The system and the processor of the agent: macOS on arm64 by default, whatever the machine of the test
   pub(crate) os: String,
   pub(crate) arch: String,
+  /// Optional host profile returned in `Reply::Hello`
+  pub(crate) profile: Option<host_link::profile::HostProfile>,
 }
 
 impl Default for Hello {
@@ -150,6 +152,7 @@ impl Default for Hello {
       build: Arc::default(),
       os: "macos".to_owned(),
       arch: "aarch64".to_owned(),
+      profile: None,
     }
   }
 }
@@ -302,6 +305,7 @@ async fn serve(link: Link, tls: ServerTls, hello: Hello, requests: Arc<Mutex<Vec
     arch: hello.arch.clone(),
     features: hello.features.clone(),
     binary_sha256: build,
+    profile: hello.profile.clone().map(Box::new),
   };
   if channel.send(&reply).await.is_err() || hello.schema != SCHEMA_VERSION {
     return;

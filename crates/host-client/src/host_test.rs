@@ -31,6 +31,7 @@ async fn the_cached_address_answers_with_the_hello() {
       features: vec!["upgrade".to_owned()],
       build: None,
       address: setup.agent.address,
+      profile: None,
     }
   );
 }
@@ -120,6 +121,7 @@ async fn another_schema_refuses_and_another_build_runs_with_a_hint() {
     features: Vec::new(),
     build: Some("a".repeat(64)),
     address: dead_address(),
+    profile: None,
   };
   let hint = another_build_hint("studio", &agent, Some(&"b".repeat(64))).unwrap();
   assert_eq!(
@@ -244,4 +246,63 @@ async fn a_lookup_answers_ipv4_first_and_each_address_once() {
   let found = resolve("127.0.0.1", 7742, Duration::from_secs(2)).await.unwrap();
   assert_eq!(found, ["127.0.0.1:7742".parse::<SocketAddr>().unwrap()]);
   assert_ne!(resolve("no-such-host.invalid", 7742, Duration::from_secs(5)).await.unwrap_err(), "");
+}
+
+/// `Host::connect` caches the hello profile into `profiles/<alias>.json` without touching `hosts/<alias>.json`, and
+/// works cleanly against older agents that send no `profile`
+#[tokio::test(start_paused = true)]
+async fn hello_caches_profile_without_touching_host_file_and_works_with_older_agent() {
+  let profile = HostProfile {
+    cores: Some(128),
+    memory_mib: Some(773_120),
+    summary: Some("Linux server".to_owned()),
+    capabilities: vec!["fast-net".to_owned(), "windows-vm".to_owned()],
+    notes: Some("SSH winvm on 127.0.0.1:2222".to_owned()),
+  };
+  let hello = Hello {
+    os: "linux".to_owned(),
+    arch: "x86_64".to_owned(),
+    features: vec!["upgrade".to_owned(), "profile".to_owned()],
+    profile: Some(profile.clone()),
+    ..Hello::default()
+  };
+  let setup = Setup::with_hello(hello, runs_reply);
+  let host_before = std::fs::read_to_string(setup.config.host_path(ALIAS)).unwrap();
+
+  let (channel, info) = open(&setup).connect().await.unwrap();
+  channel.close().await;
+  assert_eq!(info.profile, Some(profile.clone()));
+  assert_eq!(
+    setup.config.read_profile(ALIAS),
+    Some(CachedProfile {
+      os: "linux".to_owned(),
+      arch: "x86_64".to_owned(),
+      version: Some("0.37.0".to_owned()),
+      profile: Some(profile),
+    })
+  );
+  assert_eq!(std::fs::read_to_string(setup.config.host_path(ALIAS)).unwrap(), host_before);
+
+  // Older agent without `profile` field in Hello still succeeds and caches os/arch/version with profile: None
+  let older_setup = Setup::with_hello(Hello::default(), runs_reply);
+  let (channel, older_info) = open(&older_setup).connect().await.unwrap();
+  channel.close().await;
+  assert_eq!(older_info.profile, None);
+  assert_eq!(
+    older_setup.config.read_profile(ALIAS),
+    Some(CachedProfile {
+      os: "macos".to_owned(),
+      arch: "aarch64".to_owned(),
+      version: Some("0.37.0".to_owned()),
+      profile: None,
+    })
+  );
+
+  // Unwritable cache path (`profiles` is a regular file) never breaks `Host::connect`
+  let unwritable_setup = Setup::with_hello(Hello::default(), runs_reply);
+  std::fs::write(unwritable_setup.config.dir().join("profiles"), "not a directory").unwrap();
+  let (channel, unwritable_info) = open(&unwritable_setup).connect().await.unwrap();
+  channel.close().await;
+  assert_eq!(unwritable_info.os, "macos");
+  assert_eq!(unwritable_setup.config.read_profile(ALIAS), None);
 }

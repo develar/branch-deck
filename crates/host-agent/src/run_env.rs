@@ -47,13 +47,11 @@ pub(crate) fn run_env(
   host: &OfHost<'_>,
 ) -> Result<BTreeMap<OsString, OsString>, Refusal> {
   let number = slot_number(slot);
-  for (name, value) in [
-    ("BD_HOST_RUN", spec.run.as_str()),
-    ("BD_HOST_AFFINITY", spec.affinity.as_str()),
-    ("BD_HOST_COMMIT", spec.commit.as_str()),
-    ("BD_HOST_SLOT", &number.to_string()),
-  ] {
-    env.insert(OsString::from(name), OsString::from(value));
+  env.insert(OsString::from("BD_HOST_RUN"), OsString::from(spec.run.as_str()));
+  env.insert(OsString::from("BD_HOST_AFFINITY"), OsString::from(spec.affinity.as_str()));
+  if !spec.no_repo {
+    env.insert(OsString::from("BD_HOST_COMMIT"), OsString::from(spec.commit.as_str()));
+    env.insert(OsString::from("BD_HOST_SLOT"), OsString::from(number.to_string()));
   }
   // the files of the artifact set, which the phase `artifacts` laid out in the run directory
   if spec.artifacts.is_some() {

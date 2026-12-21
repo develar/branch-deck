@@ -266,6 +266,7 @@ fn request_of<'a>(checkout: &'a Path, command: &'a [String]) -> RunRequest<'a> {
     pin: None,
     artifacts: None,
     expect_commit: None,
+    cwd: None,
   }
 }
 
@@ -624,6 +625,7 @@ async fn a_run_without_an_alias_goes_to_its_noted_host_else_the_one_host() {
   let origin = crate::config::RunOrigin {
     alias: "local".to_owned(),
     checkout: repo.to_path_buf(),
+    no_repo: false,
   };
   hosts.setup.config.write_run("1-3", &origin).expect("the note");
   RunFiles::of(&Checkout::open(&client.git, repo).expect("the checkout"))

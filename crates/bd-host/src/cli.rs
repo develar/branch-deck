@@ -5,18 +5,17 @@
 //! A command line that clap refuses leaves by 2. stdout carries only the stdout of a command and the answers of the
 //! other commands; every line of brd-host goes to the stderr
 
-use crate::{VERSION, report_fd, schema, skill};
+use crate::{VERSION, hosts_cli, report_fd, schema, skill};
 use clap::error::ErrorKind;
 use clap::{Args, Parser, Subcommand};
 use git_executor::git_command_executor::GitCommandExecutor;
 use git_executor::git_info::GitInfo;
 use host_client::artifacts::Artifacts;
 use host_client::config::Via;
-use host_client::host::AgentInfo;
 use host_client::interrupt;
-use host_client::phases::{phases_line, run_lines};
+use host_client::phases::phases_line;
 use host_client::process::{Call, OsProcesses, Processes};
-use host_client::report::{HelloRefusal, HelloReport, REPORT_SCHEMA, RunReport, command_exit_code};
+use host_client::report::{REPORT_SCHEMA, RunReport, command_exit_code};
 use host_client::run::{RunOptions, RunRequest};
 use host_client::setup::{LOCAL_ALIAS, LOCAL_BIND, LocalAgent, LocalSetupRequest, Prepared, SetupRequest};
 use host_client::unfinished::Unfinished;
@@ -29,7 +28,6 @@ use host_link::proto::{DEFAULT_PORT, Priority, RepositorySlots, RunInfo, Stream}
 use host_link::refusal::{Code, Exit, Reached, Refusal};
 use serde::Serialize;
 use std::ffi::OsString;
-use std::fmt::Write as _;
 use std::future::Future;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -168,6 +166,17 @@ enum Command {
   Runs {
     /// The alias of the host file; without it every host of the client
     alias: Option<String>,
+    #[arg(long)]
+    json: bool,
+  },
+  /// Lists the registered host sets and hosts with their cached OS, architecture, hardware, capabilities and notes.
+  /// Without `--refresh` it reads only local files; with `--refresh` it probes every host in parallel and updates the
+  /// cache
+  Hosts {
+    /// Probe every registered host in parallel with `hello` and update the local profile cache
+    #[arg(long)]
+    refresh: bool,
+    /// One JSON object on stdout
     #[arg(long)]
     json: bool,
   },
@@ -350,6 +359,13 @@ struct RunArgs {
   /// with `tree_changed` (75) before anything goes
   #[arg(long, value_name = "COMMIT")]
   expect_commit: Option<String>,
+  /// Run without a git repository, pack or host slot: the command runs in `--cwd` (or `~` on the host) with the host
+  /// login environment, heavy turn, `--artifacts` and `--fetch`. Names one host, not a set
+  #[arg(long)]
+  no_repo: bool,
+  /// Working directory on the host for `--no-repo` (default: `~` on the host)
+  #[arg(long, value_name = "DIR")]
+  cwd: Option<String>,
   /// The command and its arguments, after `--`
   #[arg(last = true, required = true)]
   command: Vec<String>,
@@ -360,6 +376,31 @@ impl RunArgs {
   /// group is the default of the checkout ([`run_group`])
   fn group(&self) -> Option<&str> {
     self.group.as_deref().filter(|group| !group.is_empty())
+  }
+
+  /// Validates `--no-repo` and `--cwd` flag combinations, refusing incompatible flags with `usage` (exit 2)
+  fn check_no_repo(&self) -> Result<(), Refusal> {
+    if self.cwd.is_some() && !self.no_repo {
+      return Err(Refusal::new(Code::Usage, "--cwd can only be used with --no-repo"));
+    }
+    if self.no_repo {
+      if self.head {
+        return Err(Refusal::new(Code::Usage, "--no-repo cannot be used with --head"));
+      }
+      if self.apply {
+        return Err(Refusal::new(Code::Usage, "--no-repo cannot be used with --apply"));
+      }
+      if self.repo.is_some() {
+        return Err(Refusal::new(Code::Usage, "--no-repo cannot be used with --repo"));
+      }
+      if self.no_pin {
+        return Err(Refusal::new(Code::Usage, "--no-repo cannot be used with --no-pin"));
+      }
+      if self.expect_commit.is_some() {
+        return Err(Refusal::new(Code::Usage, "--no-repo cannot be used with --expect-commit"));
+      }
+    }
+    Ok(())
   }
 }
 
@@ -580,22 +621,22 @@ enum SkillCommand {
 
 /// The sinks of one process: stdout for the answers and the stdout of a command, the stderr for every line of
 /// brd-host and the stderr of a command. Each write goes out with a flush, as it comes
-struct Out {
+pub(crate) struct Out {
   stdout: Mutex<std::io::Stdout>,
 }
 
 impl Out {
-  fn line(&self, text: &str) {
+  pub(crate) fn line(&self, text: &str) {
     let mut stdout = self.stdout.lock().unwrap_or_else(PoisonError::into_inner);
     let _ = writeln!(stdout, "{text}").and_then(|()| stdout.flush());
   }
 
-  fn json<T: Serialize>(&self, value: &T) {
+  pub(crate) fn json<T: Serialize>(&self, value: &T) {
     self.line(&serde_json::to_string(value).unwrap_or_default());
   }
 
   /// The bytes of the output of a run, as they come: the stdout of the command to stdout, its stderr to the stderr
-  fn output(&self, stream: Stream, bytes: &[u8]) {
+  pub(crate) fn output(&self, stream: Stream, bytes: &[u8]) {
     match stream {
       Stream::Stdout => {
         let mut stdout = self.stdout.lock().unwrap_or_else(PoisonError::into_inner);
@@ -617,13 +658,13 @@ impl Out {
 static STDERR_OPEN: AtomicBool = AtomicBool::new(false);
 
 /// A line of brd-host on the stderr, on a line of its own
-fn say(line: &str) {
+pub(crate) fn say(line: &str) {
   let mut stderr = std::io::stderr().lock();
   let end = if STDERR_OPEN.swap(false, Ordering::Relaxed) { "\n" } else { "" };
   let _ = writeln!(stderr, "{end}{line}");
 }
 
-fn refuse(refusal: &Refusal) {
+pub(crate) fn refuse(refusal: &Refusal) {
   say(&format!("brd-host: {refusal}"));
 }
 
@@ -674,7 +715,7 @@ where
 
 /// The build of this binary: the version of Branch Deck and the SHA-256 of the executable. Only a run (whose start
 /// names another build of the host) and a hello (`same_build`) read the SHA-256, so only they hash the executable
-fn this_build() -> Build {
+pub(crate) fn this_build() -> Build {
   Build {
     version: VERSION.to_owned(),
     sha256: this_exe().ok().and_then(|exe| sha256_file(&exe).ok()),
@@ -701,7 +742,7 @@ fn client_with_git<'a>(out: OutputSink<'a>, say: &'a (dyn Fn(&str) + Sync), buil
 }
 
 /// The client of a request that never reads the SHA-256 of this binary
-fn client<'a>(out: OutputSink<'a>, say: &'a (dyn Fn(&str) + Sync)) -> Result<Client<'a>, Refusal> {
+pub(crate) fn client<'a>(out: OutputSink<'a>, say: &'a (dyn Fn(&str) + Sync)) -> Result<Client<'a>, Refusal> {
   client_of(out, say, unhashed_build())
 }
 
@@ -712,7 +753,7 @@ fn client_of<'a>(out: OutputSink<'a>, say: &'a (dyn Fn(&str) + Sync), build: Bui
 
 /// Runs a request of the client to its end on this thread: the client runs on tokio, as its link, on a current-thread
 /// runtime of the request whose blocking pool takes the git of the client
-fn block_on<F: Future>(request: F) -> Result<F::Output, Refusal> {
+pub(crate) fn block_on<F: Future>(request: F) -> Result<F::Output, Refusal> {
   let runtime = tokio::runtime::Builder::new_current_thread()
     .enable_all()
     .build()
@@ -723,16 +764,17 @@ fn block_on<F: Future>(request: F) -> Result<F::Output, Refusal> {
 /// The options of a run from its command line
 const fn run_options(args: &RunArgs) -> RunOptions {
   RunOptions {
-    working_tree: !args.head,
+    working_tree: !args.no_repo && !args.head,
     nice: args.nice,
-    outputs: !args.no_outputs,
+    outputs: !args.no_repo && !args.no_outputs,
     apply: args.apply,
-    repo_by_name: args.repo.is_none(),
+    repo_by_name: !args.no_repo && args.repo.is_none(),
     heavy: args.heavy,
     exclusive: args.exclusive,
     max: args.max,
     admit_now: false,
     max_queue: args.max_queue,
+    no_repo: args.no_repo,
   }
 }
 
@@ -745,7 +787,7 @@ fn run_command(args: &RunArgs, out: &Out) -> u8 {
       return refusal.code.exit(Reached::Nothing).code();
     }
   };
-  let working_tree = !args.head;
+  let working_tree = !args.no_repo && !args.head;
   let mut write_report = |report: &RunReport| {
     if let Some(mut file) = report_file.take()
       && let Err(error) = file.write_all(report.line().as_bytes())
@@ -759,13 +801,25 @@ fn run_command(args: &RunArgs, out: &Out) -> u8 {
     RunReport::of_refusal(&args.alias, working_tree, refusal, refusal.code.exit(Reached::Nothing))
   };
 
+  if let Err(refusal) = args.check_no_repo() {
+    return write_report(&refused(&refusal));
+  }
   let dir = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-  let checkout = match checkout_root(&dir) {
-    Ok(checkout) => checkout,
-    Err(refusal) => return write_report(&refused(&refusal)),
+  let checkout = if args.no_repo {
+    dir
+  } else {
+    match checkout_root_for_run(&dir, &args.alias) {
+      Ok(checkout) => checkout,
+      Err(refusal) => return write_report(&refused(&refusal)),
+    }
   };
   let output = |stream: Stream, bytes: &[u8]| out.output(stream, bytes);
-  let client = match client_with_git(&output, &say, this_build()) {
+  let client = if args.no_repo {
+    client_of(&output, &say, this_build())
+  } else {
+    client_with_git(&output, &say, this_build())
+  };
+  let client = match client {
     Ok(client) => client,
     Err(refusal) => return write_report(&refused(&refusal)),
   };
@@ -775,8 +829,12 @@ fn run_command(args: &RunArgs, out: &Out) -> u8 {
     Err(refusal) => return write_report(&refused(&refusal)),
   };
   let affinity = args.affinity.clone().unwrap_or_else(|| affinity(&checkout));
-  let group = run_group(args.group(), &checkout, &say);
-  let pin = if args.no_pin { None } else { run_pin(&checkout, &say) };
+  let group = if args.no_repo {
+    args.group().map(str::to_owned)
+  } else {
+    run_group(args.group(), &checkout, &say)
+  };
+  let pin = if args.no_repo || args.no_pin { None } else { run_pin(&checkout, &say) };
   let request = RunRequest {
     checkout: &checkout,
     repo: args.repo.as_deref(),
@@ -789,6 +847,7 @@ fn run_command(args: &RunArgs, out: &Out) -> u8 {
     pin: pin.as_deref(),
     artifacts: artifacts.as_ref(),
     expect_commit: args.expect_commit.as_deref(),
+    cwd: args.cwd.as_deref(),
   };
   // a name of a set goes to the member that its estimates rank first, and the report names that member
   let ran = match client.config().set_of(&args.alias) {
@@ -951,7 +1010,7 @@ fn execute(command: Command, out: &Out) -> Result<u8, Refusal> {
       affinity: named,
     } => {
       let client = client(&output, &say)?;
-      let (alias, checkout) = run_and_checkout(&client, alias.as_deref(), &run, "withdraw")?;
+      let (alias, checkout) = run_and_checkout(&client, alias.as_deref(), &run, "withdraw", false)?;
       let affinity = named.unwrap_or_else(|| affinity(&checkout));
       out.line(&block_on(client.withdraw(&alias, &run, &affinity, reason.as_deref()))??);
       Ok(0)
@@ -974,7 +1033,7 @@ fn execute(command: Command, out: &Out) -> Result<u8, Refusal> {
     }
     Command::Fetch { alias, run, fetch } => {
       let client = client_with_git(&output, &say, unhashed_build())?;
-      let (alias, checkout) = run_and_checkout(&client, alias.as_deref(), &run, "fetch")?;
+      let (alias, checkout) = run_and_checkout(&client, alias.as_deref(), &run, "fetch", !fetch.is_empty())?;
       let fetched = block_on(client.fetch(&alias, &run, &checkout, &fetch))??;
       out.line(&format!("copied {} files of the run {run} into {}", fetched.len(), checkout.display()));
       Ok(0)
@@ -995,38 +1054,18 @@ fn execute(command: Command, out: &Out) -> Result<u8, Refusal> {
           heavy: host.heavy.as_ref(),
         });
       } else {
-        runs_lines(&host.runs, host.heavy.as_ref(), &alias)?.iter().for_each(|line| out.line(line));
+        hosts_cli::runs_lines(&host.runs, host.heavy.as_ref(), &alias)?.iter().for_each(|line| out.line(line));
       }
       Ok(0)
     }
-    // every host one after the other, each named before its runs
-    Command::Runs { alias: None, json } => each_host(
-      None,
-      json,
-      out,
-      &async |client: &Client<'_>, alias: &str| {
-        let host = client.runs(alias).await?;
-        Ok(serde_json::json!({ "runs": host.runs, "heavy": host.heavy }))
-      },
-      |report, alias| {
-        let runs: Vec<RunInfo> = serde_json::from_value(report["runs"].clone())?;
-        let heavy = Some(&report["heavy"]).filter(|heavy| !heavy.is_null());
-        let lines = runs_lines(&runs, heavy, alias).map_err(serde::de::Error::custom)?;
-        Ok(std::iter::once(format!("{alias}:")).chain(lines).collect())
-      },
-    ),
-    Command::Hello { alias, json } => hello(&alias, json, out),
+    Command::Runs { alias: None, json } => hosts_cli::runs_all(json, out),
+    Command::Hosts { refresh, json } => hosts_cli::hosts(refresh, json, out),
+    Command::Hello { alias, json } => hosts_cli::hello(&alias, json, out),
     Command::Set { name, aliases, idle_only, json } => set(&name, &aliases, &idle_only, json, out),
     Command::Slots(args) => slots(&args, out),
-    Command::Disk { alias, fresh, json } => disk(alias.as_deref(), fresh, json, out),
-    Command::Trim { alias, max, plan, json } => trim(alias.as_deref(), max, plan, json, out),
-    Command::Stats { alias, days, json } => each_host(
-      alias.as_deref(),
-      json,
-      out,
-      &async |client: &Client<'_>, alias: &str| client.stats(alias, days).await,
-      host_agent::history::report_lines,
-    ),
+    Command::Disk { alias, fresh, json } => hosts_cli::disk(alias.as_deref(), fresh, json, out),
+    Command::Trim { alias, max, plan, json } => hosts_cli::trim(alias.as_deref(), max, plan, json, out),
+    Command::Stats { alias, days, json } => hosts_cli::stats(alias.as_deref(), days, json, out),
     Command::Setup(args) => setup(&args, out),
     Command::Upgrade { alias, binary, force } => {
       end_on_interrupt("Ctrl+C, SIGTERM or SIGHUP ends this process; the host goes on with an upgrade whose binary came whole");
@@ -1147,18 +1186,12 @@ fn set(name: &str, aliases: &[String], idle_only: &[String], json: bool, out: &O
   if json {
     out.json(&set);
   } else {
-    let members: Vec<String> = set
-      .members
-      .iter()
-      .map(|member| {
-        if member.idle_only {
-          format!("{} (only at once)", member.alias)
-        } else {
-          member.alias.clone()
-        }
-      })
-      .collect();
-    out.line(&format!("set {}: {}; {}", set.name, members.join(", "), config.set_path(&set.name).display()));
+    out.line(&format!(
+      "set {}: {}; {}",
+      set.name,
+      hosts_cli::set_members_text(&set.members),
+      config.set_path(&set.name).display()
+    ));
   }
   Ok(0)
 }
@@ -1168,76 +1201,21 @@ fn working_checkout() -> Option<PathBuf> {
   checkout_root(&std::env::current_dir().ok()?).ok()
 }
 
-/// The host and the checkout of a run for a command that acts in its checkout (`withdraw`, `fetch`): the checkout that
-/// started it, else the one of the working directory (`Client::place_of_run`); neither refuses with `usage`
-fn run_and_checkout(client: &Client<'_>, alias: Option<&str>, run: &str, command: &str) -> Result<(String, PathBuf), Refusal> {
+/// The host and the checkout (or working directory when `allow_cwd` is set, e.g. `fetch` with explicit directories
+/// outside git) of a run for a command that acts locally (`withdraw`, `fetch`)
+fn run_and_checkout(client: &Client<'_>, alias: Option<&str>, run: &str, command: &str, allow_cwd: bool) -> Result<(String, PathBuf), Refusal> {
   let place = client.place_of_run(alias, run, working_checkout().as_deref(), command, true)?;
-  let checkout = place.checkout.ok_or_else(|| {
-    Refusal::new(
-      Code::Usage,
-      format!("the run {run} is of no checkout that this working directory or this client knows: run `brd-host {command}` in the checkout that started it"),
-    )
-  })?;
+  let checkout = match place.checkout {
+    Some(checkout) => checkout,
+    None if allow_cwd => std::env::current_dir().map_err(|error| Refusal::new(Code::Usage, format!("cannot read the working directory: {error}")))?,
+    None => {
+      return Err(Refusal::new(
+        Code::Usage,
+        format!("the run {run} is of no checkout that this working directory or this client knows: run `brd-host {command}` in the checkout that started it"),
+      ));
+    }
+  };
   Ok((place.alias, checkout))
-}
-
-/// The lines of `brd-host runs` of one host: its runs, then its heavy turn
-fn runs_lines(runs: &[RunInfo], heavy: Option<&serde_json::Value>, alias: &str) -> Result<Vec<String>, Refusal> {
-  let mut lines = run_lines(runs, alias);
-  if runs.is_empty() {
-    lines.insert(0, format!("no runs on {alias}"));
-  }
-  match heavy {
-    Some(heavy) => lines.extend(host_agent::turn::lines(heavy)?),
-    None => lines.push(format!(
-      "the agent on {alias} names no heavy turn: it predates heavy runs (`brd-host upgrade {alias}` sends this build), or its log says why it cannot read it"
-    )),
-  }
-  Ok(lines)
-}
-
-/// `brd-host hello`
-fn hello(alias: &str, json: bool, out: &Out) -> Result<u8, Refusal> {
-  let output = |stream: Stream, bytes: &[u8]| out.output(stream, bytes);
-  // the SHA-256 once the agent answered: a refused hello compares no build
-  let answer: Result<(AgentInfo, Build), Refusal> = client(&output, &say).and_then(|client| Ok((block_on(client.hello(alias))??, this_build())));
-  match answer {
-    Ok((info, build)) => {
-      let report = HelloReport::new(alias, &info, &build);
-      if json {
-        out.line(report.line().trim_end());
-      } else {
-        out.line(&hello_text(&report));
-      }
-      Ok(0)
-    }
-    Err(refusal) if json => {
-      out.line(HelloRefusal::new(alias, &refusal).line().trim_end());
-      refuse(&refusal);
-      Ok(request_exit(&refusal).code())
-    }
-    Err(refusal) => Err(refusal),
-  }
-}
-
-fn hello_text(report: &HelloReport) -> String {
-  let agent = &report.agent;
-  let build = agent.build.as_deref().map_or("an unknown build", short);
-  let features = if agent.features.is_empty() { "none".to_owned() } else { agent.features.join(", ") };
-  let mut text = format!(
-    "brd-host {} (build {build}) answers on {} ({} {}), schema {}, features: {features}",
-    agent.version, report.address, agent.os, agent.arch, agent.schema
-  );
-  if !report.same_build {
-    let _ = write!(
-      text,
-      "\nthis client is brd-host {} (build {}): `brd-host upgrade {}` sends this build",
-      report.client.version,
-      report.client.build.as_deref().map_or("unknown", short),
-      report.alias
-    );
-  }
-  text
 }
 
 /// `brd-host slots`
@@ -1262,107 +1240,6 @@ fn slots(args: &SlotsArgs, out: &Out) -> Result<u8, Refusal> {
     }
   }
   Ok(0)
-}
-
-/// `brd-host disk`: the report of each host (`each_host`)
-fn disk(alias: Option<&str>, fresh: bool, json: bool, out: &Out) -> Result<u8, Refusal> {
-  each_host(
-    alias,
-    json,
-    out,
-    &async |client: &Client<'_>, alias: &str| client.disk(alias, fresh).await,
-    |report, alias| serde_json::from_value::<pool_disk::report::DiskReport>(report.clone()).map(|report| report.lines(alias)),
-  )
-}
-
-/// `brd-host trim`: the trim of each host (`each_host`)
-fn trim(alias: Option<&str>, max: Option<usize>, plan: bool, json: bool, out: &Out) -> Result<u8, Refusal> {
-  if !plan {
-    end_on_interrupt("Ctrl+C, SIGTERM or SIGHUP ends this process; the trim goes on on the host");
-  }
-  each_host(
-    alias,
-    json,
-    out,
-    &async |client: &Client<'_>, alias: &str| client.trim(alias, max, plan).await,
-    |report, alias| serde_json::from_value::<pool_disk::trim_report::TrimReport>(report.clone()).map(|report| report.lines(alias)),
-  )
-}
-
-/// One request to `alias`, else to every host of the client one after the other, its JSON answer printed as `lines`
-/// of its report read it; a host that does not answer, or whose agent lacks the feature, names its refusal and the
-/// others go on. Exit 0 when one answered, else the exit of the refusal
-fn each_host(
-  alias: Option<&str>,
-  json: bool,
-  out: &Out,
-  ask: &impl AsyncFn(&Client<'_>, &str) -> Result<serde_json::Value, Refusal>,
-  lines: impl Fn(&serde_json::Value, &str) -> serde_json::Result<Vec<String>>,
-) -> Result<u8, Refusal> {
-  let output = |stream: Stream, bytes: &[u8]| out.output(stream, bytes);
-  let client = client(&output, &say)?;
-  let aliases = match alias {
-    Some(alias) => vec![alias.to_owned()],
-    None => host_client::config::Config::of_user()?.aliases(),
-  };
-  let hosts: Vec<HostAnswer> = aliases
-    .into_iter()
-    .map(|alias| match block_on(ask(&client, &alias)).and_then(|answer| answer) {
-      Ok(report) => HostAnswer {
-        alias,
-        report: Some(report),
-        refusal: None,
-      },
-      Err(refusal) => HostAnswer {
-        alias,
-        report: None,
-        refusal: Some(refusal),
-      },
-    })
-    .collect();
-  if json {
-    out.json(&HostsOutput {
-      schema: REPORT_SCHEMA,
-      hosts: &hosts,
-    });
-  } else if hosts.is_empty() {
-    out.line("no host: `brd-host setup <alias>` makes one ready");
-  } else {
-    for host in &hosts {
-      match (&host.report, &host.refusal) {
-        (Some(report), _) => match lines(report, &host.alias) {
-          Ok(lines) => lines.iter().for_each(|line| out.line(line)),
-          Err(error) => out.line(&format!("{}: a report this build cannot read: {error}", host.alias)),
-        },
-        // a host that answers nothing is the error of the command when no other answered, said once
-        (None, Some(refusal)) if hosts.iter().any(|host| host.report.is_some()) => out.line(&format!("{}: {}", host.alias, refusal.message)),
-        (None, _) => {}
-      }
-    }
-  }
-  match hosts.iter().find_map(|host| host.refusal.as_ref()) {
-    Some(refusal) if hosts.iter().all(|host| host.report.is_none()) => Err(refusal.clone()),
-    _ => Ok(0),
-  }
-}
-
-/// The answer of one host to `brd-host disk`, `brd-host trim` or `brd-host stats`, or why it has none
-#[derive(Serialize)]
-struct HostAnswer {
-  alias: String,
-  /// As `pool_disk::report::DiskReport`, `pool_disk::trim_report::TrimReport` or `lease_pool::host_history::StatsReport`
-  /// writes it
-  #[serde(skip_serializing_if = "Option::is_none")]
-  report: Option<serde_json::Value>,
-  #[serde(skip_serializing_if = "Option::is_none")]
-  refusal: Option<Refusal>,
-}
-
-/// `brd-host disk --json`, `brd-host trim --json` and `brd-host stats --json`
-#[derive(Serialize)]
-struct HostsOutput<'a> {
-  schema: u32,
-  hosts: &'a [HostAnswer],
 }
 
 /// `brd-host slots --json`
@@ -1603,13 +1480,13 @@ fn upgraded_text(alias: &str, upgraded: &Upgraded) -> String {
   }
 }
 
-fn short(id: &str) -> &str {
+pub(crate) fn short(id: &str) -> &str {
   id.get(..12).unwrap_or(id)
 }
 
 /// Installs the handler for a command whose request goes on on the host without this process (`upgrade`, `trim`): the
 /// first Ctrl+C, SIGTERM or SIGHUP says `said` and ends the process with 130 at once, as without a handler
-fn end_on_interrupt(said: &'static str) {
+pub(crate) fn end_on_interrupt(said: &'static str) {
   install_interrupt(said);
   std::thread::spawn(in_current_span(move || {
     interrupt::wait_for_press(&interrupt::presses);
@@ -1633,6 +1510,11 @@ fn checkout_root(dir: &Path) -> Result<PathBuf, Refusal> {
     .find(|ancestor| std::fs::symlink_metadata(ancestor.join(".git")).is_ok())
     .map(Path::to_path_buf)
     .ok_or_else(|| Refusal::new(Code::Usage, format!("the working directory {} is in no git checkout", dir.display())))
+}
+
+/// Like `checkout_root`, with a hint to pass `--no-repo` when `brd-host run <alias>` is invoked outside a git checkout
+fn checkout_root_for_run(dir: &Path, alias: &str) -> Result<PathBuf, Refusal> {
+  checkout_root(dir).map_err(|refusal| Refusal::new(refusal.code, format!("{}; pass --no-repo to run on {alias} without a repository", refusal.message)))
 }
 
 /// The host name of this machine for the allow list of the agent, or `client`

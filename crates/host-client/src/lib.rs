@@ -40,6 +40,7 @@ pub mod config;
 mod fetch;
 mod git;
 pub mod host;
+pub mod hosts;
 pub mod interrupt;
 mod pack;
 pub mod phases;

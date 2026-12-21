@@ -39,13 +39,16 @@ pub(crate) const ESTIMATE_WAIT: Duration = Duration::from_secs(3);
 /// What a run of an unknown length before the run weighs in the rank
 const UNKNOWN_RUN_MS: u64 = 10 * 60 * 1000;
 
-/// The host and the checkout of a run of a command line (`Client::place_of_run`)
+/// The host and the checkout (or working directory for `--no-repo`) of a run of a command line (`Client::place_of_run`)
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RunPlace {
   /// The alias of the host file of the host that took the run
   pub alias: String,
-  /// The root of the checkout whose records finish the run; `None` outside a checkout, or when the caller asked for none
+  /// The root of the checkout (or working directory for `--no-repo`) whose records finish the run; `None` outside a
+  /// checkout, or when the caller asked for none
   pub checkout: Option<PathBuf>,
+  /// Whether the run was started with `--no-repo`
+  pub no_repo: bool,
 }
 
 /// What a member of a set told of a run
@@ -241,6 +244,7 @@ impl Client<'_> {
       return Ok(RunPlace {
         alias: name.unwrap_or_default().to_owned(),
         checkout: None,
+        no_repo: false,
       });
     }
     let here = dir.and_then(|dir| Checkout::open(&self.git, dir).ok());
@@ -262,17 +266,28 @@ impl Client<'_> {
       return Err(Refusal::new(Code::Usage, format!("{run:?} cannot name a run")));
     }
     let origin = self.config.run_origin(run);
-    let knows = |checkout: &Checkout| files_of(checkout).is_some_and(|files| matches!(files.read(run), Ok(Some(_))) || matches!(files.read_host(run), Ok(Some(_))));
-    let of_origin = || {
-      let path = &origin.as_ref()?.checkout;
-      Checkout::open(&self.git, path).ok().filter(|checkout| knows(checkout))
+    let knows_files = |files: &RunFiles| matches!(files.read(run), Ok(Some(_))) || matches!(files.read_host(run), Ok(Some(_)));
+    let knows = |checkout: &Checkout| files_of(checkout).is_some_and(|files| knows_files(&files));
+    let no_repo_origin = origin.as_ref().is_some_and(|origin| origin.no_repo);
+    let client_files = RunFiles::existing(&self.config.client_runs_dir());
+    let no_repo_known = no_repo_origin || client_files.as_ref().is_some_and(knows_files);
+    let (root, named, no_repo) = if no_repo_known && !here.as_ref().is_some_and(knows) {
+      let named = client_files.as_ref().and_then(|files| files.read_host(run).ok().flatten());
+      let root = origin.as_ref().map(|origin| origin.checkout.clone()).or_else(|| dir.map(Path::to_path_buf));
+      (root, named, true)
+    } else {
+      let of_origin = || {
+        let path = &origin.as_ref()?.checkout;
+        Checkout::open(&self.git, path).ok().filter(|checkout| knows(checkout))
+      };
+      let checkout = match here {
+        Some(here) if knows(&here) => Some(here),
+        here => of_origin().or(here),
+      };
+      let named = checkout.as_ref().and_then(files_of).and_then(|files| files.read_host(run).ok().flatten());
+      let root = checkout.as_ref().map(|checkout| checkout.root().to_path_buf());
+      (root, named, false)
     };
-    let checkout = match here {
-      Some(here) if knows(&here) => Some(here),
-      here => of_origin().or(here),
-    };
-    let named = checkout.as_ref().and_then(files_of).and_then(|files| files.read_host(run).ok().flatten());
-    let root = checkout.as_ref().map(|checkout| checkout.root().to_path_buf());
     let alias = match (name, &set) {
       (Some(name), None) => Some(name.to_owned()),
       (Some(_), Some(set)) => named
@@ -284,7 +299,7 @@ impl Client<'_> {
       }),
     };
     if let Some(alias) = alias {
-      return Ok(RunPlace { alias, checkout: root });
+      return Ok(RunPlace { alias, checkout: root, no_repo });
     }
     let message = match (name, set) {
       (Some(name), Some(set)) => {
@@ -311,6 +326,15 @@ impl Client<'_> {
   pub async fn run_on_set(&self, set: &HostSet, request: &RunRequest<'_>, options: RunOptions) -> (String, Result<RunOutcome, RunFailure>) {
     let first = set.members[0].alias.clone();
     let before = |refusal: Refusal| (first.clone(), Err(RunFailure::at(refusal, Reached::Nothing, &crate::run::RunFacts::default())));
+    if options.no_repo {
+      return before(Refusal::new(
+        Code::Usage,
+        format!(
+          "--no-repo names one host, not the set {}: pass a host alias such as `brd-host run {first} --no-repo`",
+          set.name
+        ),
+      ));
+    }
     if options.exclusive {
       return before(Refusal::new(
         Code::Usage,

@@ -2,6 +2,7 @@
 //! port, every refusal code with its exit code and its words, the exit codes, and the JSON schemas of the report of a
 //! run and of the hello. A caller such as bt reads it to act on the codes, never on the words of a message
 
+use host_client::hosts::HostsReport;
 use host_client::report::{HelloRefusal, HelloReport, REPORT_SCHEMA, RunReport};
 use host_link::proto::{DEFAULT_PORT, LAUNCHD_LABEL, SCHEMA_VERSION};
 use host_link::refusal::Code;
@@ -24,6 +25,8 @@ pub(crate) struct SchemaOutput {
   pub(crate) hello: Schema,
   /// The JSON schema of `hello --json` for a refusal
   pub(crate) hello_refusal: Schema,
+  /// The JSON schema of `hosts --json`
+  pub(crate) hosts: Schema,
 }
 
 #[derive(Debug, Serialize)]
@@ -80,6 +83,7 @@ pub(crate) fn schema() -> SchemaOutput {
     report: schema_for!(RunReport),
     hello: schema_for!(HelloReport),
     hello_refusal: schema_for!(HelloRefusal),
+    hosts: schema_for!(HostsReport),
   }
 }
 

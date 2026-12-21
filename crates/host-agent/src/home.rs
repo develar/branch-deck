@@ -39,6 +39,11 @@ impl Home {
     self.identity_dir().join(host_link::allow::CLIENTS_FILE)
   }
 
+  /// The optional user profile of the host: `~/.config/brd-host/agent/profile.toml`
+  pub fn profile_file(&self) -> PathBuf {
+    self.identity_dir().join(host_link::profile::PROFILE_FILE)
+  }
+
   /// The cache of the agent: `~/.cache/brd-host/`
   pub fn cache_dir(&self) -> PathBuf {
     self.dir.join(".cache").join(HOST_NAME)

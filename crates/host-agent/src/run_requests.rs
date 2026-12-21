@@ -57,9 +57,6 @@ impl Agent {
     if spec.command.is_empty() {
       return Err(Refusal::new(Code::BadRequest, "the run has no command"));
     }
-    if !is_object_id(&spec.commit) {
-      return Err(Refusal::new(Code::BadRequest, format!("{:?} is not a full commit id", spec.commit)));
-    }
     if let Some(bad) = spec.fetch.iter().find(|dir| !is_inner_path(dir)) {
       return Err(Refusal::new(Code::BadRequest, format!("the fetch directory {bad:?} is not a path inside the slot")));
     }
@@ -68,19 +65,33 @@ impl Agent {
     if let Some(problem) = spec.artifacts.as_ref().and_then(host_link::proto::ArtifactSet::problem) {
       return Err(Refusal::new(Code::BadRequest, format!("the artifact set of the run: {problem}")));
     }
-    let repo = self.repo(&spec.repo)?;
-    // before the run exists: a run that no slot will ever take takes no heavy turn and waits for nothing
-    crate::slots::refuse_without_slots(&repo)?;
+    let repo = if spec.no_repo {
+      validate_no_repo_spec(&self.home, spec)?;
+      None
+    } else {
+      if spec.cwd.is_some() {
+        return Err(Refusal::new(Code::BadRequest, "cwd is only allowed when no_repo is set"));
+      }
+      if !is_object_id(&spec.commit) {
+        return Err(Refusal::new(Code::BadRequest, format!("{:?} is not a full commit id", spec.commit)));
+      }
+      let repo = self.repo(&spec.repo)?;
+      // before the run exists: a run that no slot will ever take takes no heavy turn and waits for nothing
+      crate::slots::refuse_without_slots(&repo)?;
+      Some(repo)
+    };
     let (run, lock) = self.runs().create(spec)?;
     if let Err(refusal) = self.spawn_supervisor(&run, &lock) {
       let _ = fs_retry::remove_dir_all(run.path());
       return Err(refusal);
     }
     log(&format!("started the run {} of {}", spec.run, spec.affinity));
-    if let Err(error) = cleanup::remember_repo(&self.home, &repo.path) {
-      log(&format!("cannot add {} to the repository list: {error}", repo.path.display()));
+    if let Some(repo) = repo {
+      if let Err(error) = cleanup::remember_repo(&self.home, &repo.path) {
+        log(&format!("cannot add {} to the repository list: {error}", repo.path.display()));
+      }
+      self.wake_keeper(repo.path.clone());
     }
-    self.wake_keeper(repo.path.clone());
     Ok(Reply::Started { run: spec.run.clone() })
   }
 
@@ -590,6 +601,46 @@ pub(crate) fn staged_files(dir: &Path, prefix: &str, kind: &FileKind, files: &mu
     }
   }
   Ok(())
+}
+
+/// Validates a `RunSpec` with `no_repo = true` and checks that its resolved `cwd` exists and is a directory
+fn validate_no_repo_spec(home: &crate::home::Home, spec: &RunSpec) -> Result<(), Refusal> {
+  if spec.changes {
+    return Err(Refusal::new(Code::BadRequest, "a no_repo run cannot stage changes"));
+  }
+  if spec.outputs {
+    return Err(Refusal::new(Code::BadRequest, "a no_repo run cannot stage repository outputs"));
+  }
+  if spec.pin.is_some() {
+    return Err(Refusal::new(Code::BadRequest, "a no_repo run cannot pin a host slot"));
+  }
+  if !spec.repo.is_empty() {
+    return Err(Refusal::new(Code::BadRequest, "a no_repo run cannot name a repository"));
+  }
+  if !spec.commit.is_empty() {
+    return Err(Refusal::new(Code::BadRequest, "a no_repo run cannot name a commit"));
+  }
+  resolve_no_repo_cwd(home, spec.cwd.as_deref())?;
+  Ok(())
+}
+
+/// Resolves and validates `cwd` for a `no_repo` run: `None` runs in the home directory of the host user;
+/// `Some` must be an absolute path or start with `~` / `~/`, and must exist as a directory
+pub(crate) fn resolve_no_repo_cwd(home: &crate::home::Home, cwd: Option<&str>) -> Result<PathBuf, Refusal> {
+  let path = match cwd {
+    None => home.dir().to_path_buf(),
+    Some("") => return Err(Refusal::new(Code::BadRequest, "cwd cannot be empty")),
+    Some(raw) if raw == "~" || raw.starts_with("~/") => home.expand(raw),
+    Some(raw) if Path::new(raw).is_absolute() => PathBuf::from(raw),
+    Some(raw) => {
+      return Err(Refusal::new(Code::BadRequest, format!("cwd {raw:?} must be an absolute path or start with `~`")));
+    }
+  };
+  let metadata = fs::metadata(&path).map_err(|error| Refusal::new(Code::BadRequest, format!("cwd {} is not accessible: {error}", path.display())))?;
+  if !metadata.is_dir() {
+    return Err(Refusal::new(Code::BadRequest, format!("cwd {} is not a directory", path.display())));
+  }
+  Ok(path)
 }
 
 #[cfg(test)]

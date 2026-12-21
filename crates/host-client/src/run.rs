@@ -63,9 +63,9 @@ use crate::base::BaseSync;
 use crate::fetch::Local;
 use crate::git::{Checkout, Snapshot, blocking};
 use crate::host::{AgentInfo, Host, another_build_hint};
-use crate::pack::{PackOf, plan_pack};
+use crate::pack::{PackOf, PackPlan, plan_pack};
 use crate::phases::{phase, phases_line};
-use crate::record::{RunEnd, RunFiles, RunLock, RunRecord};
+use crate::record::{RunEnd, RunFiles, RunLock, RunRecord, RunWorkspace};
 use crate::{Client, short};
 use git_ops::host_client::{FARTHEST, Scan};
 use host_link::heavy::{is_group_name, is_measure_class, script_in};
@@ -122,6 +122,8 @@ pub struct RunRequest<'a> {
   /// The commit that the snapshot of the run must be (`--expect-commit`, `brd-host snapshot`): the tree that the
   /// artifacts were built of. Another one refuses with `tree_changed` before anything goes to the host
   pub expect_commit: Option<&'a str>,
+  /// Working directory on the host for a `--no-repo` run (`--cwd`); `None` runs in the host user's home directory
+  pub cwd: Option<&'a str>,
 }
 
 impl RunRequest<'_> {
@@ -144,6 +146,29 @@ impl RunRequest<'_> {
       )),
       _ => Ok(()),
     }
+  }
+
+  /// Validates request + options combinations, including `--no-repo` and `--cwd`
+  pub(crate) fn check_with(&self, options: RunOptions) -> Result<(), Refusal> {
+    self.check()?;
+    if self.cwd.is_some() && !options.no_repo {
+      return Err(Refusal::new(Code::Usage, "--cwd can only be used with --no-repo"));
+    }
+    if options.no_repo {
+      if options.apply {
+        return Err(Refusal::new(Code::Usage, "--no-repo cannot be used with --apply"));
+      }
+      if self.repo.is_some() {
+        return Err(Refusal::new(Code::Usage, "--no-repo cannot be used with --repo"));
+      }
+      if self.pin.is_some() {
+        return Err(Refusal::new(Code::Usage, "--no-repo cannot be used with a slot pin"));
+      }
+      if self.expect_commit.is_some() {
+        return Err(Refusal::new(Code::Usage, "--no-repo cannot be used with --expect-commit"));
+      }
+    }
+    Ok(())
   }
 
   /// Why the run is heavy beside `heavy` of `[host]`: `--exclusive`, `--heavy` or `--measure-as`
@@ -211,6 +236,8 @@ pub struct RunOptions {
   /// than this (`--max-queue`, `crate::choose`): an agent learns at once what a wait of hours in the heavy queue would
   /// tell it at its end
   pub max_queue: Option<Duration>,
+  /// Run without a git repository, pack or host slot (`--no-repo`)
+  pub no_repo: bool,
 }
 
 /// The runs that an agent keeps, and the heavy turn of its host
@@ -343,16 +370,58 @@ struct Found {
   present: Vec<String>,
 }
 
+/// The fields of `RunSpec` shared by both repository and `--no-repo` runs
+fn base_spec(run: &str, request: &RunRequest<'_>, options: RunOptions, heavy: bool) -> RunSpec {
+  RunSpec {
+    run: run.to_owned(),
+    affinity: request.affinity.to_owned(),
+    command: request.command.to_vec(),
+    fetch: request.fetch.to_vec(),
+    // a niceness that the user names; `start` gives the default once it knows whether the agent takes a heavy turn
+    nice: options.nice,
+    heavy,
+    exclusive: options.exclusive,
+    admit_now: options.admit_now,
+    measure_as: request.measure_as.map(str::to_owned),
+    group: request.group.map(str::to_owned),
+    priority: request.priority,
+    artifacts: request.artifacts.map(|artifacts| artifacts.set.clone()),
+    ..RunSpec::default()
+  }
+}
+
+/// Repository-specific state prepared before starting a repo run
+struct RepoPlan {
+  snapshot: Snapshot,
+  repo: String,
+  commit: String,
+  recorded: Option<String>,
+  plan: Option<PackPlan>,
+}
+
+/// Unified prepared run produced by either `prepare_repo` or `prepare_no_repo`
+struct PreparedRun {
+  run: String,
+  workspace: RunWorkspace,
+  files: RunFiles,
+  record: RunRecord,
+  spec: RunSpec,
+  needs: Vec<&'static str>,
+  run_line: String,
+  heavy: Option<String>,
+  repo_plan: Option<RepoPlan>,
+}
+
 impl Client<'_> {
-  /// Runs a command of the checkout on the host of `alias` with `options`
+  /// Runs a command of the checkout (or working directory for `--no-repo`) on the host of `alias` with `options`
   #[expect(clippy::result_large_err, reason = "a run ends once, and its failure carries the facts of its report")]
   pub async fn run(&self, alias: &str, request: &RunRequest<'_>, options: RunOptions) -> Result<RunOutcome, RunFailure> {
     let started = Instant::now();
     let mut facts = RunFacts {
-      working_tree: options.working_tree,
+      working_tree: !options.no_repo && options.working_tree,
       ..RunFacts::default()
     };
-    if let Err(refusal) = request.check() {
+    if let Err(refusal) = request.check_with(options) {
       return Err(RunFailure::at(refusal, Reached::Nothing, &facts));
     }
     let before = |refusal: Refusal, facts: &RunFacts| RunFailure::at(refusal, Reached::Nothing, facts);
@@ -360,19 +429,31 @@ impl Client<'_> {
       facts.phases.push(phase("hash", self.step_time.unwrap_or(artifacts.hashed)));
     }
     let mut host = self.host(alias).map_err(|refusal| before(refusal, &facts))?;
-    let checkout = Checkout::open(&self.git, request.checkout).map_err(|refusal| before(refusal, &facts))?;
     let run = run_id();
+    let prepared = if options.no_repo {
+      self.prepare_no_repo(alias, &run, request, options).map_err(|refusal| before(refusal, &facts))?
+    } else {
+      self
+        .prepare_repo(&mut host, alias, &run, request, options, &mut facts)
+        .await
+        .map_err(|refusal| before(refusal, &facts))?
+    };
+    self.execute_run(host, alias, started, request, options, prepared, facts).await
+  }
+
+  /// Prepares a repository-backed run: open checkout, check `Have`, read `[host]`, plan pack, and build `RunSpec`
+  async fn prepare_repo(&self, host: &mut Host, alias: &str, run: &str, request: &RunRequest<'_>, options: RunOptions, facts: &mut RunFacts) -> Result<PreparedRun, Refusal> {
+    let checkout = Checkout::open(&self.git, request.checkout)?;
     let recorded = self.config.base(alias, request.affinity);
-    let Found { snapshot, repo, present } = self
-      .find(&mut host, &checkout, request, options, recorded.as_deref())
-      .await
-      .map_err(|refusal| before(refusal, &facts))?;
+    let Found { snapshot, repo, present } = self.find(host, &checkout, request, options, recorded.as_deref()).await?;
     facts.commit = Some(snapshot.commit.clone());
     facts.head = Some(snapshot.head.clone());
     facts.repository = Some(repo.clone());
     let commit = snapshot.commit.clone();
-    let files = RunFiles::of(&checkout).map_err(|refusal| before(refusal, &facts))?;
-    let config = checkout.host_config(&commit).map_err(|refusal| before(refusal, &facts))?;
+    let workspace = RunWorkspace::Checkout(checkout);
+    let files = workspace.run_files(&self.config)?;
+    let checkout = workspace.checkout().expect("checkout workspace");
+    let config = checkout.host_config(&commit)?;
     let heavy = request.heavy_flag(options).map(str::to_owned).or_else(|| {
       // a shell may run a heavy command in its script, or in a script file of the working tree that the run ships
       config.heavy_reason(request.command, &|path| script_in(checkout.root(), path))
@@ -390,7 +471,7 @@ impl Client<'_> {
         group: request.group.map(str::to_owned),
         priority: request.priority,
       };
-      self.check_queue(&mut host, &ask, max).await.map_err(|refusal| before(refusal, &facts))?;
+      self.check_queue(host, &ask, max).await?;
     }
     let outputs = if options.outputs { config.outputs } else { Vec::new() };
     let record = RunRecord {
@@ -403,29 +484,97 @@ impl Client<'_> {
       None
     } else {
       let history = if present.is_empty() { checkout.history(&snapshot.head) } else { None };
-      Some(plan_pack(alias, &present, history).map_err(|refusal| before(refusal, &facts))?)
+      Some(plan_pack(alias, &present, history)?)
     };
-    self.refuse_interrupt().map_err(|refusal| before(refusal, &facts))?;
+    self.refuse_interrupt()?;
     let spec = RunSpec {
-      run: run.clone(),
       repo: repo.clone(),
-      affinity: request.affinity.to_owned(),
       commit: commit.clone(),
-      command: request.command.to_vec(),
-      fetch: request.fetch.to_vec(),
-      // a niceness that the user names; `start` gives the default once it knows whether the agent takes a heavy turn
-      nice: options.nice,
       outputs: options.outputs,
       changes: options.apply,
-      heavy: heavy.is_some(),
-      exclusive: options.exclusive,
-      admit_now: options.admit_now,
-      measure_as: request.measure_as.map(str::to_owned),
-      group: request.group.map(str::to_owned),
-      priority: request.priority,
       pin: request.pin.filter(|_| config.pin == Some(true)).map(str::to_owned),
-      artifacts: request.artifacts.map(|artifacts| artifacts.set.clone()),
+      ..base_spec(run, request, options, heavy.is_some())
     };
+    let run_line = run_line(run, alias, &snapshot, &repo, &host.file().repo);
+    Ok(PreparedRun {
+      run: run.to_owned(),
+      workspace,
+      files,
+      record,
+      spec,
+      needs,
+      run_line,
+      heavy,
+      repo_plan: Some(RepoPlan {
+        snapshot,
+        repo,
+        commit,
+        recorded,
+        plan,
+      }),
+    })
+  }
+
+  /// Prepares a `--no-repo` run: directory workspace, run files in `~/.config/brd-host/client-runs/`, no git or pack
+  fn prepare_no_repo(&self, alias: &str, run: &str, request: &RunRequest<'_>, options: RunOptions) -> Result<PreparedRun, Refusal> {
+    let workspace = RunWorkspace::Directory(request.checkout.to_path_buf());
+    let files = workspace.run_files(&self.config)?;
+    let heavy = request.heavy_flag(options).map(str::to_owned);
+    let record = RunRecord {
+      commit: String::new(),
+      fetch: request.fetch.to_vec(),
+      outputs: Vec::new(),
+      changes: false,
+    };
+    self.refuse_interrupt()?;
+    let spec = RunSpec {
+      no_repo: true,
+      cwd: request.cwd.map(str::to_owned),
+      ..base_spec(run, request, options, heavy.is_some())
+    };
+    let run_line = match request.cwd {
+      Some(cwd) => format!("brd-host: run {run} on {alias} (no-repo, cwd {cwd})"),
+      None => format!("brd-host: run {run} on {alias} (no-repo)"),
+    };
+    Ok(PreparedRun {
+      run: run.to_owned(),
+      workspace,
+      files,
+      record,
+      spec,
+      needs: Vec::new(),
+      run_line,
+      heavy,
+      repo_plan: None,
+    })
+  }
+
+  /// Unified execution loop for both repository and `--no-repo` runs: write local records, send `Start`, upload pack /
+  /// artifacts, follow or wait, fetch staged files, apply changes, and write end record
+  #[expect(clippy::result_large_err, reason = "a run ends once, and its failure carries the facts of its report")]
+  #[expect(clippy::too_many_arguments, reason = "the prepared run and its request, options, host and timing")]
+  async fn execute_run(
+    &self,
+    mut host: Host,
+    alias: &str,
+    started: Instant,
+    request: &RunRequest<'_>,
+    options: RunOptions,
+    prepared: PreparedRun,
+    mut facts: RunFacts,
+  ) -> Result<RunOutcome, RunFailure> {
+    let before = |refusal: Refusal, facts: &RunFacts| RunFailure::at(refusal, Reached::Nothing, facts);
+    let PreparedRun {
+      run,
+      workspace,
+      files,
+      record,
+      spec,
+      needs,
+      run_line,
+      heavy,
+      repo_plan,
+    } = prepared;
     files.write(&run, &record).map_err(|refusal| before(refusal, &facts))?;
     if spec.pin.is_some() {
       // the end of the lease unpins it on this host
@@ -433,10 +582,11 @@ impl Client<'_> {
     }
     // the host of the run, by which a wait, a cancel or a fetch to the name of a set goes to it
     files.write_host(&run, alias).map_err(|refusal| before(refusal, &facts))?;
-    // and of the client, by which a wait from another directory finds the host and the checkout of the run
+    // and of the client, by which a wait from another directory finds the host and the workspace of the run
     let origin = crate::config::RunOrigin {
       alias: alias.to_owned(),
-      checkout: checkout.root().to_path_buf(),
+      checkout: workspace.root().to_path_buf(),
+      no_repo: workspace.is_no_repo(),
     };
     if let Err(refusal) = self.config.write_run(&run, &origin) {
       (self.say)(&format!("brd-host: {refusal}; a wait of the run finds it only in this checkout"));
@@ -444,7 +594,7 @@ impl Client<'_> {
     facts.run = Some(run.clone());
     // A start whose reply did not come is cancelled, and the checkout of the run waits for a pack that never comes
     self.start(&mut host, spec, &needs).await.map_err(|refusal| before(refusal, &facts))?;
-    (self.say)(&run_line(&run, alias, &snapshot, &repo, &host.file().repo));
+    (self.say)(&run_line);
     if let Some(max) = options.max {
       (self.say)(&format!(
         "brd-host: this call waits for the end of the run {run} up to {} and then leaves it going; its output goes to {}",
@@ -465,26 +615,9 @@ impl Client<'_> {
       ));
     }
 
-    let sync = BaseSync {
-      checkout: &checkout,
-      repo: &repo,
-      affinity: request.affinity,
-      commit: &commit,
-      recorded: recorded.as_deref(),
-      snapshot: &snapshot,
-    };
-    let pack = PackOf {
-      checkout: &checkout,
-      repo: &repo,
-      commit: &commit,
-      target: PackTarget::Run(run.clone()),
-    };
     let watch = Watch::new();
-    let local = Local {
-      root: checkout.root(),
-      git_common_dir: checkout.git_common_dir(),
-    };
-    let (run, record, files) = (&run, &record, &files);
+    let local = workspace.local();
+    let (run, record, files, workspace) = (&run, &record, &files, &workspace);
     let (mut followed, mut synced) = (host.clone(), host.clone());
     // the end of the step of the pack, the end of the base sync, and the stop of the base sync
     let (packed, sync_ended, stop_sync) = (CancellationToken::new(), CancellationToken::new(), CancellationToken::new());
@@ -495,10 +628,16 @@ impl Client<'_> {
       let packing = packed.clone().drop_guard();
       // the pack and the objects of the artifact set travel at once, both before the bounded wait of `--max` starts
       let pack_step = async {
-        match &plan {
-          Some(plan) => Some(self.send_pack(&mut host, &pack, plan, self.say).await),
-          None => None,
-        }
+        let Some(repo_plan) = &repo_plan else { return None };
+        let plan = repo_plan.plan.as_ref()?;
+        let checkout = workspace.checkout()?;
+        let pack = PackOf {
+          checkout,
+          repo: &repo_plan.repo,
+          commit: &repo_plan.commit,
+          target: PackTarget::Run(run.clone()),
+        };
+        Some(self.send_pack(&mut host, &pack, plan, self.say).await)
       };
       let objects_step = async {
         let artifacts = request.artifacts?;
@@ -530,9 +669,19 @@ impl Client<'_> {
         return Err(refusal);
       }
       drop(packing);
-      tokio::select! {
-        () = self.sync_base(&mut synced, &sync) => {}
-        () = stop_sync.cancelled() => {}
+      if let (Some(repo_plan), Some(checkout)) = (&repo_plan, workspace.checkout()) {
+        let sync = BaseSync {
+          checkout,
+          repo: &repo_plan.repo,
+          affinity: request.affinity,
+          commit: &repo_plan.commit,
+          recorded: repo_plan.recorded.as_deref(),
+          snapshot: &repo_plan.snapshot,
+        };
+        tokio::select! {
+          () = self.sync_base(&mut synced, &sync) => {}
+          () = stop_sync.cancelled() => {}
+        }
       }
       Ok(())
     };
@@ -545,7 +694,7 @@ impl Client<'_> {
           if pack_failed.load(Ordering::Acquire) {
             return Err((Refusal::new(Code::Link, "the pack did not reach the host"), Reached::Nothing, Vec::new()));
           }
-          self.wait_bounded(&mut followed, run, max, started, &checkout, files, record).await
+          self.wait_bounded(&mut followed, run, max, started, workspace, files, record).await
         }
       };
       // a call that leaves the run going leaves the sync too
@@ -640,8 +789,10 @@ impl Client<'_> {
       Err(refusal) => return Err(after_command(refusal, &facts)),
     };
     facts.fetched.clone_from(&fetched.files);
-    if options.apply {
-      match self.apply_changes(&checkout, run, &fetched, code) {
+    if options.apply
+      && let Some(checkout) = workspace.checkout()
+    {
+      match self.apply_changes(checkout, run, &fetched, code) {
         Ok(files) => facts.applied_files = Some(files),
         Err(refusal) => {
           write_end(&facts, Some(&refusal));
@@ -787,6 +938,12 @@ impl Client<'_> {
           "the agent on {alias} predates `{lacking}` of [host] of .branchdeck.toml, so it refuses every run of this commit: `brd-host upgrade {alias}` sends this build",
           alias = host.alias()
         ),
+      ));
+    }
+    if spec.no_repo && !agent.features.iter().any(|known| known == feature::NO_REPO) {
+      return Err(Refusal::new(
+        Code::Predates,
+        format!("the agent on {alias} predates --no-repo: `brd-host upgrade {alias}` sends this build", alias = host.alias()),
       ));
     }
     if spec.artifacts.is_some() {
@@ -956,14 +1113,14 @@ impl Client<'_> {
   /// Waits for the end of a started run as `brd-host wait` does, up to `max` from `started`, then finishes it by `record`
   /// and says its summary. The first Ctrl+C cancels the run and the wait goes on; the second one leaves. The end is the
   /// `done` of the answer
-  #[expect(clippy::too_many_arguments, reason = "the run, its bound and its checkout")]
+  #[expect(clippy::too_many_arguments, reason = "the run, its bound and its workspace")]
   async fn wait_bounded(
     &self,
     host: &mut Host,
     run: &str,
     max: Duration,
     started: Instant,
-    checkout: &Checkout,
+    workspace: &RunWorkspace,
     files: &RunFiles,
     record: &RunRecord,
   ) -> Result<Finished, (Refusal, Reached, Vec<Phase>)> {
@@ -1006,9 +1163,9 @@ impl Client<'_> {
     let _lock = files.lock(run, None, self.timing.interrupt_poll, &|| false).await.map_err(unseen)?;
     let (end, again) = match files.read_end(run).map_err(unseen)? {
       Some(end) => (end, true),
-      None => (self.finish(host, run, checkout, files, Some(record), &info, &left).await.map_err(unseen)?, false),
+      None => (self.finish(host, run, workspace, files, Some(record), &info, &left).await.map_err(unseen)?, false),
     };
-    self.say_summary(&alias, run, &end, files, checkout.root(), again);
+    self.say_summary(&alias, run, &end, files, workspace.root(), again);
     Ok(Finished {
       followed: Followed {
         code: end.command_exit.unwrap_or_default(),

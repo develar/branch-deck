@@ -90,6 +90,11 @@ impl World {
     self.command().args(args).output().expect("brd-host ran")
   }
 
+  /// `brd-host <args>` in `dir` to its end
+  fn bd_host_in(&self, dir: &Path, args: &[&str]) -> Output {
+    self.command().current_dir(dir).args(args).output().expect("brd-host ran")
+  }
+
   /// Starts `serve` on a loopback port, and writes the host file of `ALIAS` for it
   fn serve(&self) -> Agent {
     let log = fs::File::create(self.home.path().join("serve.log")).expect("the serve log");
@@ -1063,10 +1068,10 @@ fn schema_and_version_answer_one_json_object() {
 }
 
 /// The features an agent of this build answers: the upgrade on macOS and Linux, where launchd or systemd starts the new
-/// binary, systemd and the upgrade from the package on Linux, and the disk report, the trim, the heavy turn and the
-/// estimate everywhere
+/// binary, systemd and the upgrade from the package on Linux, and the disk report, the trim, the heavy turn, the
+/// estimate and the host profile everywhere
 fn features_of_this_platform() -> Value {
-  let everywhere = "disk trim heavy exclusive stats estimate measure_as group priority withdraw watch pin artifacts";
+  let everywhere = "disk trim heavy exclusive stats estimate measure_as group priority withdraw watch pin artifacts profile no_repo";
   let names = if cfg!(target_os = "macos") {
     format!("upgrade {everywhere}")
   } else if cfg!(target_os = "linux") {
@@ -1369,4 +1374,185 @@ fn a_run_of_artifacts_finds_them_on_the_host_and_another_tree_refuses_with_tree_
   assert_eq!(changed.status.code(), Some(75), "{}", text(&changed.stderr));
   assert_eq!(report["refusal"]["code"], "tree_changed", "{report}");
   assert_eq!(text(&changed.stdout), "", "nothing ran");
+}
+
+/// `brd-host hosts` reads local sets and cached profiles without network; `--refresh` probes all hosts in parallel,
+/// updates the cache, and marks an unreachable host without interrupting the rest; `hello` prints the profile too
+#[test]
+fn hosts_lists_cached_and_refreshed_profiles_with_partial_unreachability() {
+  let world = World::new();
+  fs::write(
+    world.home.path().join(".config/brd-host/agent/profile.toml"),
+    "summary = \"Local test host\"\ncapabilities = [\"fast-net\", \"xcode\"]\nnotes = \"avoid /Volumes/ssd\"\n",
+  )
+  .expect("profile.toml");
+  let _agent = world.serve();
+
+  // Add a second host whose port is closed, plus a set referencing both
+  let dead_host = json!({
+    "alias": "offline",
+    "fingerprint": Identity::load_or_create(&world.home.path().join(".config/brd-host")).expect("id").fingerprint().to_string(),
+    "port": 1,
+    "hostname": "127.0.0.1",
+    "addresses": ["127.0.0.1:1"],
+    "repo": world.repo.path_str(),
+  });
+  fs::write(world.home.path().join(".config/brd-host/hosts/offline.json"), dead_host.to_string()).expect("dead host file");
+  assert_eq!(world.bd_host(&["set", "any", ALIAS, "offline", "--idle-only", "offline"]).status.code(), Some(0));
+
+  // Uncached: both hosts show up with no OS/profile yet
+  let cached = world.bd_host(&["hosts", "--json"]);
+  assert_eq!(cached.status.code(), Some(0), "{}", text(&cached.stderr));
+  let cached_json: Value = serde_json::from_slice(&cached.stdout).expect("JSON");
+  assert_eq!(cached_json["sets"][0]["name"], "any");
+  assert_eq!(cached_json["hosts"].as_array().expect("hosts").len(), 2);
+  assert_eq!(cached_json["hosts"][0]["alias"], ALIAS);
+  assert!(cached_json["hosts"][0].get("os").is_none(), "not yet probed: {cached_json}");
+
+  // Refresh: probes local + offline in parallel; exit 0 because local answered, offline carries refusal
+  let refreshed = world.bd_host(&["hosts", "--refresh", "--json"]);
+  assert_eq!(refreshed.status.code(), Some(0), "{}", text(&refreshed.stderr));
+  let refreshed_json: Value = serde_json::from_slice(&refreshed.stdout).expect("JSON");
+  assert_eq!(refreshed_json["hosts"][0]["alias"], ALIAS);
+  assert_eq!(refreshed_json["hosts"][0]["profile"]["summary"], "Local test host");
+  assert_eq!(refreshed_json["hosts"][0]["profile"]["capabilities"], json!(["fast-net", "xcode"]));
+  assert_eq!(refreshed_json["hosts"][0]["profile"]["notes"], "avoid /Volumes/ssd");
+  assert!(refreshed_json["hosts"][0]["profile"]["cores"].as_u64().is_some_and(|cores| cores >= 1));
+  assert!(refreshed_json["hosts"][0].get("refusal").is_none());
+  assert_eq!(refreshed_json["hosts"][1]["alias"], "offline");
+  assert_eq!(refreshed_json["hosts"][1]["refusal"]["code"], "unreachable");
+
+  // Subsequent local `brd-host hosts` (text) shows cached profile without network
+  let text_out = world.bd_host(&["hosts"]);
+  assert_eq!(text_out.status.code(), Some(0), "{}", text(&text_out.stderr));
+  let stdout = text(&text_out.stdout);
+  assert!(stdout.contains("sets:\n  any: local, offline (only at once)"), "{stdout}");
+  assert!(stdout.contains("Local test host"), "{stdout}");
+  assert!(stdout.contains("capabilities: fast-net, xcode"), "{stdout}");
+  assert!(stdout.contains("notes: avoid /Volumes/ssd"), "{stdout}");
+  assert!(stdout.contains("offline  (not yet probed"), "{stdout}");
+
+  // `brd-host hello` text output also includes hardware and profile summary
+  let hello_text = world.bd_host(&["hello", ALIAS]);
+  assert_eq!(hello_text.status.code(), Some(0), "{}", text(&hello_text.stderr));
+  let hello_stdout = text(&hello_text.stdout);
+  assert!(hello_stdout.contains("hardware: "), "{hello_stdout}");
+  assert!(hello_stdout.contains("Local test host"), "{hello_stdout}");
+  assert!(hello_stdout.contains("capabilities: fast-net, xcode"), "{hello_stdout}");
+}
+
+/// `brd-host run <alias> --no-repo [--cwd <dir>]` runs outside a git checkout, supports `--fetch`, `--max`/`wait` from
+/// another directory, refuses sets with exit 2, and running without `--no-repo` outside git gives a clear hint
+#[test]
+fn no_repo_runs_outside_git_supports_cwd_fetch_wait_and_hints_without_flag() {
+  let world = World::new();
+  let _agent = world.serve();
+  let outside = tempfile::tempdir().expect("outside git");
+  let elsewhere = tempfile::tempdir().expect("another dir outside git");
+
+  // Running without --no-repo outside git refuses with exit 2 and hints --no-repo
+  let no_flag = world.bd_host_in(outside.path(), &["run", ALIAS, "--", "true"]);
+  assert_eq!(no_flag.status.code(), Some(2), "{}", text(&no_flag.stderr));
+  assert!(
+    text(&no_flag.stderr).contains(&format!("pass --no-repo to run on {ALIAS} without a repository")),
+    "{}",
+    text(&no_flag.stderr)
+  );
+
+  // Running with --no-repo on a host set refuses with exit 2
+  assert_eq!(world.bd_host(&["set", "any", ALIAS]).status.code(), Some(0));
+  let on_set = world.bd_host_in(outside.path(), &["run", "any", "--no-repo", "--", "true"]);
+  assert_eq!(on_set.status.code(), Some(2), "{}", text(&on_set.stderr));
+  assert!(text(&on_set.stderr).contains("--no-repo names one host"), "{}", text(&on_set.stderr));
+
+  // Running with --no-repo, --cwd, and --fetch from outside git
+  let work = world.home.path().join("no-repo-work");
+  fs::create_dir_all(work.join("out")).expect("work/out");
+  let ran = world.bd_host_in(
+    outside.path(),
+    &[
+      "run",
+      ALIAS,
+      "--no-repo",
+      "--cwd",
+      "~/no-repo-work",
+      "--fetch",
+      "out",
+      "--",
+      "/bin/sh",
+      "-c",
+      "pwd; echo ok-from-cli > out/cli.txt",
+    ],
+  );
+  assert_eq!(ran.status.code(), Some(0), "{}\nserve: {}", text(&ran.stderr), world.serve_log());
+  assert_eq!(
+    fs::canonicalize(text(&ran.stdout).trim()).expect("canonical actual"),
+    fs::canonicalize(&work).expect("canonical expected")
+  );
+  assert_eq!(fs::read_to_string(outside.path().join("out/cli.txt")).expect("fetched"), "ok-from-cli\n");
+
+  // --no-repo with --max leaves running, then `brd-host wait <run>` from another directory finishes it
+  let gate = world.home.path().join("no-repo-gate");
+  let report = world.home.path().join("no-repo-report.json");
+  let left = run_with_report(
+    &world,
+    outside.path(),
+    &report,
+    &[
+      "run",
+      ALIAS,
+      "--no-repo",
+      "--max",
+      "1s",
+      "--report-fd",
+      "3",
+      "--",
+      "/bin/sh",
+      "-c",
+      &format!("while [ ! -e '{}' ]; do sleep 0.05; done; echo done-after-wait", gate.display()),
+    ],
+  );
+  assert_eq!(left.status.code(), Some(124), "{}", text(&left.stderr));
+  let run_id = report_of(&report)["run"].as_str().expect("run id").to_owned();
+  fs::write(&gate, "").expect("open gate");
+  let waited = world.bd_host_in(elsewhere.path(), &["wait", &run_id, "--max", "30s"]);
+  assert_eq!(waited.status.code(), Some(0), "{}", text(&waited.stderr));
+  assert!(text(&waited.stderr).contains("done-after-wait"), "{}", text(&waited.stderr));
+
+  // Ad-hoc `brd-host fetch <alias> <run> --fetch <dir>` outside git without local RunOrigin falls back to current_dir
+  let fetch_gate = world.home.path().join("no-repo-fetch-gate");
+  let fetch_report = world.home.path().join("no-repo-fetch-report.json");
+  let staged = run_with_report(
+    &world,
+    outside.path(),
+    &fetch_report,
+    &[
+      "run",
+      ALIAS,
+      "--no-repo",
+      "--cwd",
+      "~/no-repo-work",
+      "--fetch",
+      "out",
+      "--max",
+      "1s",
+      "--report-fd",
+      "3",
+      "--",
+      "/bin/sh",
+      "-c",
+      &format!("while [ ! -e '{}' ]; do sleep 0.05; done; echo adhoc-ok > out/adhoc.txt", fetch_gate.display()),
+    ],
+  );
+  assert_eq!(staged.status.code(), Some(124), "{}", text(&staged.stderr));
+  let fetched_run_id = report_of(&fetch_report)["run"].as_str().expect("fetched run id").to_owned();
+  fs::write(&fetch_gate, "").expect("open fetch gate");
+  let followed = world.bd_host_in(elsewhere.path(), &["follow", ALIAS, &fetched_run_id]);
+  assert_eq!(followed.status.code(), Some(0), "{}", text(&followed.stderr));
+  let _ = fs::remove_dir_all(world.home.path().join(".config/brd-host/runs"));
+  let _ = fs::remove_dir_all(world.home.path().join(".config/brd-host/client-runs"));
+  let adhoc = tempfile::tempdir().expect("adhoc outside git");
+  let fetched_adhoc = world.bd_host_in(adhoc.path(), &["fetch", ALIAS, &fetched_run_id, "--fetch", "out"]);
+  assert_eq!(fetched_adhoc.status.code(), Some(0), "{}", text(&fetched_adhoc.stderr));
+  assert_eq!(fs::read_to_string(adhoc.path().join("out/adhoc.txt")).expect("ad-hoc fetched"), "adhoc-ok\n");
 }

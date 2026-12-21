@@ -508,7 +508,9 @@ impl Agent {
   async fn converse(self: &Arc<Self>, channel: &mut Channel) -> Result<bool, LinkError> {
     match channel.recv::<Request>().await? {
       Request::Hello { schema_version, .. } if schema_version == SCHEMA_VERSION => {
-        channel.send(&Reply::hello(&self.version, self.sha256.clone())).await?;
+        let home = self.home.clone();
+        let profile = blocking(move || crate::profile::load(&home)).await.ok();
+        channel.send(&Reply::hello_with_profile(&self.version, self.sha256.clone(), profile)).await?;
       }
       Request::Hello { schema_version, .. } => {
         return channel

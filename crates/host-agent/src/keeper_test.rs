@@ -193,3 +193,36 @@ fn a_prune_ahead_that_freed_nothing_makes_the_next_one_wait() {
   assert_eq!(next_ahead(None, &[0], now), Some(now + Duration::from_mins(10)));
   assert_eq!(next_ahead(waited, &[], now), waited);
 }
+
+#[test]
+fn seed_repos_ignores_no_repo_and_empty_repo_runs() {
+  let dir = tempfile::tempdir().expect("tempdir");
+  let home = Home::new(dir.path().to_path_buf());
+  let runs = Runs::new(home.runs_dir());
+
+  let repo_spec = host_link::proto::RunSpec {
+    run: "1-1".to_owned(),
+    repo: "~/projects/demo".to_owned(),
+    commit: "deadbeef".to_owned(),
+    command: vec!["true".to_owned()],
+    ..host_link::proto::RunSpec::default()
+  };
+  let no_repo_spec = host_link::proto::RunSpec {
+    run: "1-2".to_owned(),
+    command: vec!["true".to_owned()],
+    no_repo: true,
+    ..host_link::proto::RunSpec::default()
+  };
+  let empty_repo_spec = host_link::proto::RunSpec {
+    run: "1-3".to_owned(),
+    command: vec!["true".to_owned()],
+    ..host_link::proto::RunSpec::default()
+  };
+
+  runs.create(&repo_spec).expect("create repo run");
+  runs.create(&no_repo_spec).expect("create no_repo run");
+  runs.create(&empty_repo_spec).expect("create empty repo run");
+
+  let expected = BTreeSet::from([home.expand("~/projects/demo")]);
+  assert_eq!(seed_repos(&home), expected);
+}

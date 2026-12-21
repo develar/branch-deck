@@ -1,7 +1,7 @@
 # Checking Linux and Windows (Docker, Parallels)
 
 **Status:** Active  
-**Updated:** 2026-10-24  
+**Updated:** 2026-12-21  
 **Tags:** [linux, windows, ci, cfg]
 
 ## Summary
@@ -13,7 +13,11 @@ before it lands. Clippy for Windows from the Mac (`--target x86_64-pc-windows-ms
 - **A platform branch in a test** asserts on every platform: an `if cfg!(target_os = "macos")` has an `else` that
   checks what the other platforms do (a `worktree add` where no APFS clone is), never a branch that asserts nothing.
   A helper or import that only `#[cfg(unix)]` tests use carries `#[cfg(unix)]` too, or Windows clippy fails on it.
-- **Linux**: OrbStack Docker (`orb start` when `docker` cannot connect), the arm64 image `bd-linux-build` (ubuntu:26.04,
+- **Remote Linux host and Windows VM via `brd-host`**: check `brd-host hosts` first. When a Linux host (such as `app30`)
+  is registered, run Linux clippy and nextest directly there with `brd-host run app30 --max 9m -- cargo clippy …` /
+  `cargo nextest run …` instead of building locally in Docker. If the Linux host's `notes` list a KVM Windows VM (e.g.
+  `winvm`), use `brd-host run <host> --no-repo -- …` following the host's profile notes instead of manual `ssh`.
+- **Linux (local Docker fallback)**: OrbStack Docker (`orb start` when `docker` cannot connect), the arm64 image `bd-linux-build` (ubuntu:26.04,
   rustup without a toolchain), the volumes `bd-linux-cargo` at `/root/.cargo/registry` and `bd-linux-target` at
   `/target` (`CARGO_TARGET_DIR`), the worktree at `/src`. Its git is 2.53, below the minimum: build git 2.55 from the
   kernel.org tarball (`env -u CARGO_TARGET_DIR make prefix=/usr/local NO_TCLTK=1 NO_PERL=1 NO_PYTHON=1 all install`,

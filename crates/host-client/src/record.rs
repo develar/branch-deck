@@ -13,7 +13,9 @@
 //! cannot choose which local paths it replaces. The outputs come from `[host]` of the shipped commit, through the
 //! parser that the agent uses too
 
-use crate::config::write_private;
+use crate::config::{Config, prune_older_than, write_private};
+use crate::fetch::Local;
+use crate::git::Checkout;
 use host_link::identity::create_private_dir;
 use host_link::proto::Phase;
 use host_link::refusal::{Code, Refusal};
@@ -75,6 +77,54 @@ pub(crate) struct RunEnd {
 #[derive(Debug)]
 pub(crate) struct RunLock(#[expect(dead_code, reason = "the open file holds the lock until the drop")] File);
 
+/// The local workspace of a run: either a git checkout (with its git common dir and optional lease notes) or a plain
+/// directory (`--no-repo`, whose run files live in `~/.config/brd-host/client-runs/`)
+pub(crate) enum RunWorkspace {
+  Checkout(Checkout),
+  Directory(PathBuf),
+}
+
+impl RunWorkspace {
+  pub(crate) fn root(&self) -> &Path {
+    match self {
+      Self::Checkout(checkout) => checkout.root(),
+      Self::Directory(dir) => dir,
+    }
+  }
+
+  pub(crate) fn git_common_dir(&self) -> Option<&Path> {
+    match self {
+      Self::Checkout(checkout) => Some(checkout.git_common_dir()),
+      Self::Directory(_) => None,
+    }
+  }
+
+  pub(crate) fn run_files(&self, config: &Config) -> Result<RunFiles, Refusal> {
+    match self {
+      Self::Checkout(checkout) => RunFiles::of(checkout),
+      Self::Directory(_) => RunFiles::in_dir(&config.client_runs_dir()),
+    }
+  }
+
+  pub(crate) const fn checkout(&self) -> Option<&Checkout> {
+    match self {
+      Self::Checkout(checkout) => Some(checkout),
+      Self::Directory(_) => None,
+    }
+  }
+
+  pub(crate) const fn is_no_repo(&self) -> bool {
+    matches!(self, Self::Directory(_))
+  }
+
+  pub(crate) fn local(&self) -> Local<'_> {
+    Local {
+      root: self.root(),
+      git_common_dir: self.git_common_dir(),
+    }
+  }
+}
+
 /// The directory of the run files of a checkout, and the one of its logs and patches
 pub(crate) struct RunFiles(PathBuf, PathBuf);
 
@@ -85,8 +135,13 @@ impl RunFiles {
     Self::with_outputs(dir, None)
   }
 
+  /// The run files in a standalone directory (used for `--no-repo` runs in `~/.config/brd-host/client-runs/`)
+  pub(crate) fn in_dir(dir: &Path) -> Result<Self, Refusal> {
+    Self::with_outputs(dir, None)
+  }
+
   /// The run files of `checkout`: its `runs_dir`, the logs and the patches in its `notes_dir` when it has one
-  pub(crate) fn of(checkout: &crate::git::Checkout) -> Result<Self, Refusal> {
+  pub(crate) fn of(checkout: &Checkout) -> Result<Self, Refusal> {
     Self::with_outputs(&checkout.runs_dir(), checkout.notes_dir().as_deref())
   }
 
@@ -97,21 +152,7 @@ impl RunFiles {
     make(&dir)?;
     let outputs = outputs.map_or_else(|| dir.clone(), Path::to_path_buf);
     make(&outputs)?;
-    if let Ok(entries) = std::fs::read_dir(&dir) {
-      for entry in entries.filter_map(Result::ok) {
-        let name = entry.file_name();
-        let name = name.to_string_lossy();
-        let old = entry
-          .metadata()
-          .and_then(|metadata| metadata.modified())
-          .ok()
-          .and_then(|modified| modified.elapsed().ok())
-          .is_some_and(|age| age >= KEEP);
-        if old && [".patch", ".json", ".log", ".lock", ".host"].iter().any(|suffix| name.ends_with(suffix)) {
-          let _ = sync_utils::fs_retry::remove_file(entry.path());
-        }
-      }
-    }
+    prune_older_than(&dir, KEEP, &[".patch", ".json", ".log", ".lock", ".host"]);
     Ok(Self(dir, outputs))
   }
 

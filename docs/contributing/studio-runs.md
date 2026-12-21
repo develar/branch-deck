@@ -1,7 +1,7 @@
 # Runs on the Mac Studio and This Mac (`brd-host run any`)
 
 **Status:** Active  
-**Updated:** 2026-12-06  
+**Updated:** 2026-12-21  
 **Tags:** [tests, e2e, nextest, studio, brd-host, host-set]
 
 ## Summary
@@ -20,6 +20,8 @@ burst no longer queue one by one on the Studio. Where `brd-host set any` prints 
 to `studio`: never treat the `no_host` of `any` as a reason to run the command here.
 
 ```bash
+brd-host hosts                                             # instant overview of sets, hosts, capabilities and notes
+brd-host hosts --refresh                                   # probe all hosts in parallel and refresh cached profiles
 pnpm rust:affected                                         # the Rust tests a change reaches: it runs brd-host itself
 pnpm rust:affected --build here                            # builds the m and l runs here, the host only runs them
 brd-host run any -- cargo nextest run --workspace          # the Rust suite
@@ -32,12 +34,15 @@ brd-host run any --apply -- pnpm e2e-up                    # the rewritten snaps
 brd-host run any --heavy -- sh -c 'cargo build --release'   # a heavy command that `heavy` of [host] does not name
 brd-host run any --fetch notes.local -- zsh -c 'mkdir -p notes.local; cargo nextest run -p host-link > notes.local/nt-1.log 2>&1'
 brd-host run studio --exclusive -- <measurement>            # a measurement names its host: a set takes no --exclusive
+brd-host run app30 --no-repo -- uname -a                   # arbitrary/admin/VM command without a git repo or slot
 ```
 
-The rest of this page says `studio` where a fact is of the Studio (its 20 cores, its disk); `slots` names one host,
-`runs` (also `status`), `stats` and `disk` without a host ask every host, and `wait`, `cancel`, `follow`, `withdraw`,
-`fetch` and `forget` take `any` too and go to the member that took the run, or the run id alone: `brd-host wait <run>`
-finds the host and the checkout of the run from any directory, also from the main checkout that a shell went back to.
+The rest of this page says `studio` where a fact is of the Studio (its 20 cores, its disk); `brd-host hosts` lists every
+registered host (including Linux hosts such as `app30`) with its capabilities and per-host notes from
+`~/.config/brd-host/agent/profile.toml`. `slots` names one host, `runs` (also `status`), `stats` and `disk` without a
+host ask every host in parallel, and `wait`, `cancel`, `follow`, `withdraw`, `fetch` and `forget` take `any` too and go
+to the member that took the run, or the run id alone: `brd-host wait <run>` finds the host and the checkout (or
+`--no-repo` directory) of the run from any directory, also from the main checkout that a shell went back to.
 
 yonder of the IntelliJ monorepo did these runs until 2026-10-28, when brd-host took them over and yonderd was retired.
 

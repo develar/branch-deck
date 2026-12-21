@@ -153,3 +153,52 @@ fn a_new_event_is_pushed_to_the_follow_on_macos_and_polled_elsewhere() {
   drop(channel);
   assert_eq!(agent.follow("24-1").end, Reply::Exit { code: 0 }, "{}", agent.dump("24-1"));
 }
+
+/// `Hello` reports hardware facts and reloads `profile.toml` on each connection without restarting the agent; a corrupt
+/// `profile.toml` logs a warning and falls back to hardware facts only
+#[test]
+fn hello_reports_hardware_and_reloads_profile_toml_without_restart() {
+  let world = World::new(1, &[]);
+  let agent = world.serve();
+  let tls = ClientTls::new(agent.fingerprint, &world.client).expect("the TLS setup");
+  let fetch_hello = || {
+    let mut channel = TestChannel::connect(agent.address, &tls, Duration::from_secs(10)).expect("connected");
+    channel.send(&Request::hello("test")).expect("hello sent");
+    let reply: Reply = channel.recv().expect("hello reply");
+    let Reply::Hello { features, profile, .. } = reply else {
+      panic!("expected hello, got {reply:?}");
+    };
+    (features, profile.map(|value| *value))
+  };
+
+  let (features, initial) = fetch_hello();
+  assert!(features.iter().any(|feature| feature == host_link::proto::feature::PROFILE), "{features:?}");
+  let initial = initial.expect("agent reports a host profile");
+  assert!(initial.cores.is_some_and(|cores| cores >= 1), "{initial:?}");
+  if cfg!(any(target_os = "macos", target_os = "linux")) {
+    assert!(initial.memory_mib.is_some_and(|mib| mib >= 128), "{initial:?}");
+  }
+  assert_eq!((initial.summary, initial.capabilities, initial.notes), (None, Vec::new(), None));
+
+  let profile_path = world.home.path().join(".config/brd-host/agent/profile.toml");
+  fs::write(
+    &profile_path,
+    "summary = \"Build Machine\"\ncapabilities = [\"Fast-Net\", \"windows-vm\", \"fast-net\"]\nnotes = \"Use /tmp\"\n",
+  )
+  .expect("write profile.toml");
+  let (_, updated) = fetch_hello();
+  let updated = updated.expect("updated profile");
+  assert_eq!(updated.cores, initial.cores);
+  assert_eq!(updated.memory_mib, initial.memory_mib);
+  assert_eq!(updated.summary.as_deref(), Some("Build Machine"));
+  assert_eq!(updated.capabilities, vec!["fast-net", "windows-vm"]);
+  assert_eq!(updated.notes.as_deref(), Some("Use /tmp"));
+
+  fs::write(&profile_path, "summary = \"ok\"\nunknown_key = 42\n").expect("write corrupt profile.toml");
+  let (_, degraded) = fetch_hello();
+  let degraded = degraded.expect("degraded profile");
+  assert_eq!(degraded.cores, initial.cores);
+  assert_eq!(degraded.memory_mib, initial.memory_mib);
+  assert_eq!((degraded.summary, degraded.capabilities, degraded.notes), (None, Vec::new(), None));
+  assert!(world.serve_log().contains("ignoring invalid host profile"), "{}", world.serve_log());
+}

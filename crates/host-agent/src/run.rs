@@ -523,7 +523,7 @@ impl RunDir {
         missed: slot.missed.map(|missed| missed.name().to_owned()),
         yielded_idle_ms: slot.yielded_idle_ms,
       }),
-      repo: Some(home.expand(&spec.repo).display().to_string()),
+      repo: (!spec.no_repo && !spec.repo.is_empty()).then(|| home.expand(&spec.repo).display().to_string()),
       artifacts: spec.artifacts.is_some(),
       run: spec.run,
       affinity: spec.affinity,

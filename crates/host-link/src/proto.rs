@@ -15,6 +15,7 @@
 //! `Request::Upgrade`, `Reply::Upgraded` and `VersionLine` keep their shapes, so the agent of a host takes the next
 //! binary over the link
 
+use crate::profile::HostProfile;
 use crate::refusal::{Code, Refusal};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
@@ -125,11 +126,15 @@ pub mod feature {
   /// the agent keeps by their SHA-256 and lays out for the run as `BD_HOST_ARTIFACTS`. An older agent would close the
   /// connection on the requests and run the command without the files, so the client sends neither to it
   pub const ARTIFACTS: &str = "artifacts";
+  /// `Reply::Hello::profile`: the hardware facts and optional user profile of the host (`~/.config/brd-host/agent/profile.toml`)
+  pub const PROFILE: &str = "profile";
+  /// `RunSpec::no_repo` and `RunSpec::cwd`: a run on the host without a repository, pack or host slot
+  pub const NO_REPO: &str = "no_repo";
 }
 
 /// The features of an agent of this build on this platform: `disk`, `trim`, `heavy`, `exclusive`, `stats`, `estimate`,
-/// `measure_as`, `group`, `priority`, `withdraw`, `watch`, `pin` and `artifacts` everywhere, `upgrade` on macOS and
-/// Linux, `systemd` and `package_upgrade` on Linux
+/// `measure_as`, `group`, `priority`, `withdraw`, `watch`, `pin`, `artifacts`, `profile` and `no_repo` everywhere,
+/// `upgrade` on macOS and Linux, `systemd` and `package_upgrade` on Linux
 pub fn features() -> Vec<&'static str> {
   let mut features = vec![
     feature::DISK,
@@ -145,6 +150,8 @@ pub fn features() -> Vec<&'static str> {
     feature::WATCH,
     feature::PIN,
     feature::ARTIFACTS,
+    feature::PROFILE,
+    feature::NO_REPO,
   ];
   if cfg!(any(target_os = "macos", target_os = "linux")) {
     features.insert(0, feature::UPGRADE);
@@ -458,6 +465,15 @@ pub struct RunSpec {
   /// no older agent, which would run the command without them)
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub artifacts: Option<ArtifactSet>,
+  /// Run without a repository, pack or host slot (`brd-host run <host> --no-repo [--cwd <dir>]`): the command runs in
+  /// `cwd` (or the host user's home directory when `cwd` is `None`), keeping the login environment, heavy turn,
+  /// `--artifacts` and `--fetch` (feature `feature::NO_REPO`; an older agent refuses with `predates`)
+  #[serde(default, skip_serializing_if = "is_false")]
+  pub no_repo: bool,
+  /// Working directory on the host for a `--no-repo` run (`~` / `~/...` expanded against the host home, or an absolute
+  /// path); `None` runs in the host user's home directory. Rejected when `no_repo` is false
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub cwd: Option<String>,
 }
 
 /// The prebuilt files of a run, each by the SHA-256 of its content: an object of the store of the host
@@ -543,6 +559,9 @@ pub enum Reply {
     /// The SHA-256 of the binary of the agent, see `crate::digest`. An agent that cannot read its binary sends none
     #[serde(default, skip_serializing_if = "Option::is_none")]
     binary_sha256: Option<String>,
+    /// The hardware facts and optional user profile of the host, see `crate::profile`
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    profile: Option<Box<HostProfile>>,
   },
   Have {
     commits: Vec<String>,
@@ -868,6 +887,11 @@ impl Reply {
   /// The hello of an agent of `agent_version` and the binary `binary_sha256` on the platform of this build, with the
   /// features of this build
   pub fn hello(agent_version: &str, binary_sha256: Option<String>) -> Self {
+    Self::hello_with_profile(agent_version, binary_sha256, None)
+  }
+
+  /// The hello of an agent with its hardware facts and optional user profile
+  pub fn hello_with_profile(agent_version: &str, binary_sha256: Option<String>, profile: Option<HostProfile>) -> Self {
     Self::Hello {
       schema_version: SCHEMA_VERSION,
       agent_version: agent_version.to_owned(),
@@ -875,6 +899,7 @@ impl Reply {
       arch: std::env::consts::ARCH.to_owned(),
       features: features().into_iter().map(str::to_owned).collect(),
       binary_sha256,
+      profile: profile.map(Box::new),
     }
   }
 

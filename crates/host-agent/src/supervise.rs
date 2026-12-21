@@ -171,7 +171,9 @@ pub fn supervise(home: &Home, run_dir: &Path, lock: Option<RawFd>) {
   panics_reach_the_agent_log(&id);
   drop(lock);
   if let Some(spec) = spec {
-    give_back(home, repo, &spec);
+    if !spec.no_repo {
+      give_back(home, repo, &spec);
+    }
     if let Err(error) = ram_tmp::remove_run(home, &spec.run) {
       supervisor_after_end(&spec.run, &format!("cannot remove the TMPDIR of the run on the RAM disk: {error}"));
     }
@@ -259,10 +261,13 @@ fn run_to_end(home: &Home, run: &RunDir, repo: &mut Option<Repository>, held: &m
     Ok(log) => Arc::new(log),
     Err(error) => return Err(Refusal::new(Code::AgentError, format!("cannot open the log of the run: {error}"))),
   };
-  let opened = Repository::open(home, home.expand(&spec.repo));
+  let opened = if spec.no_repo {
+    Ok(None)
+  } else {
+    Repository::open(home, home.expand(&spec.repo)).map(|opened| Some(&*repo.insert(opened)))
+  };
   let outcome = match opened {
     Ok(opened) => {
-      let opened = repo.insert(opened);
       let stop = || sys::stop_signalled() || run.cancel_requested();
       // without its own binary the agent cannot ask the login shell, and a run gets the environment of the agent
       let exe = std::env::current_exe().ok();
@@ -296,7 +301,7 @@ struct Context<'a> {
   exe: Option<&'a Path>,
   spec: &'a RunSpec,
   run: &'a RunDir,
-  repo: &'a Repository,
+  repo: Option<&'a Repository>,
   log: &'a Arc<EventLog>,
 }
 
@@ -321,6 +326,14 @@ struct Launch {
   git: String,
 }
 
+/// What either preparation path (`prepare_repo_run` or `prepare_no_repo_run`) produces for the shared execution pipeline
+struct PreparedWork {
+  dir: PathBuf,
+  launch: Launch,
+  /// The slot number for repo runs; `None` for `--no-repo` runs
+  slot_number: Option<u16>,
+}
+
 fn steps(context: &Context<'_>, stop: &dyn Fn() -> bool, held: &mut Held) -> Result<i32, Refusal> {
   let (spec, run) = (context.spec, context.run);
   let stage = run.stage_path();
@@ -328,7 +341,9 @@ fn steps(context: &Context<'_>, stop: &dyn Fn() -> bool, held: &mut Held) -> Res
   let mut phases = Phases { run, ended: Vec::new() };
 
   // a limit of 0 since the start: the run holds no cores for a slot that never comes
-  slots::refuse_without_slots(context.repo)?;
+  if let Some(repo) = context.repo {
+    slots::refuse_without_slots(repo)?;
+  }
   // the files of the client before the heavy turn and the slot: their upload holds no cores and no slot
   if let Some(set) = &spec.artifacts {
     let limits = objects::WaitLimits {
@@ -352,74 +367,27 @@ fn steps(context: &Context<'_>, stop: &dyn Fn() -> bool, held: &mut Held) -> Res
   {
     supervisor(&format!("cannot mark the run {} admitted: {error}", spec.run));
   }
-  let Some(lent) = take_slot(context, &mut phases, stop)? else {
-    return Ok(INTERRUPTED);
+  let work = match context.repo {
+    Some(repo) => prepare_repo_run(context, repo, &mut phases, stop, held)?,
+    None => prepare_no_repo_run(context, &mut phases, stop)?,
   };
-  if let Some(choice) = lent.choice {
-    let record = SlotRecord {
-      n: lent.n,
-      choice,
-      waited: lent.waited,
-      cleaned: lent.cleaned,
-      missed: lent.missed,
-      pinned: lent.pinned,
-      yielded_idle_ms: lent.yielded.as_ref().map(|pin| pin.idle_ms),
-    };
-    if let Err(error) = run.write_slot(record) {
-      supervisor(&format!("cannot write the slot of the run {}: {error}", spec.run));
-    }
-  }
-  let slot = PathBuf::from(&lent.path);
-  held.prepared = Some(Prepared::load(&context.home.slots_dir(), &lent.lease_id, lent.generation));
-  if stop() {
+  let Some(PreparedWork { dir, launch, slot_number }) = work else {
     return Ok(INTERRUPTED);
-  }
-  let limits = PackLimits {
-    deadline: tuning::pack_wait(),
-    stall: tuning::pack_stall(),
-  };
-  let has = |commit: &str| context.repo.has_commit(commit);
-  let mut say = |message: &str| context.say(message);
-  if !phases.time("pack_wait", || wait_for_pack(run, &context.repo.path, spec, limits, stop, &mut say, &has))? {
-    return Ok(INTERRUPTED);
-  }
-  match phases.time("checkout", || slots::checkout(context.repo, &spec.run, &spec.commit)) {
-    Ok(checked_out) => {
-      if let SlotCheckout::Forced(why) = checked_out.moved {
-        context.say(&format!("checked out with a scan of every file, because git refused the diff: {why}"));
-      }
-    }
-    Err(_) if stop() => return Ok(INTERRUPTED),
-    Err(refusal) => {
-      return Err(Refusal::new(
-        refusal.code,
-        format!("cannot check out {} in {}: {}", spec.commit, slot.display(), refusal.message),
-      ));
-    }
-  }
-  if stop() {
-    return Ok(INTERRUPTED);
-  }
-  let launch = match phases.time("prepare", || prepare_slot(context, &slot, stop, held)) {
-    Ok(Some(launch)) => launch,
-    Ok(None) => return Ok(INTERRUPTED),
-    Err(_) if stop() => return Ok(INTERRUPTED),
-    Err(refusal) => return Err(refusal),
   };
   if stop() {
     return Ok(INTERRUPTED);
   }
-  let before: Vec<BTreeSet<OsString>> = spec.fetch.iter().map(|dir| entries(&slot.join(dir))).collect();
-  context.say(&start_line(&slot, &launch));
+  let before: Vec<BTreeSet<OsString>> = spec.fetch.iter().map(|entry| entries(&dir.join(entry))).collect();
+  context.say(&start_line(&dir, slot_number, &launch));
   if let Some(warning) = run_git::login_shell_warning(&spec.command, &launch.git, cfg!(target_os = "macos")) {
     context.say(&warning);
   }
-  let repo = context.repo.path.display().to_string();
+  let repo = context.repo.map_or_else(String::new, |repo| repo.path.display().to_string());
   // the phase `measure`: the cores of the host and the first look at the Bazel servers of the slot before the command,
   // the last sample and the record of the measure after it, so a volume that hangs them shows in the phases
   let measure_started = Instant::now();
   let of = turn_run(context, &repo);
-  let mut sampler = Sampler::start(&slot, tuning::sample_every());
+  let mut sampler = Sampler::start(&dir, tuning::sample_every());
   let measured_before = measure_started.elapsed();
   let mut sampled_group = 0;
   let mut on_poll = |group: u32| {
@@ -445,7 +413,7 @@ fn steps(context: &Context<'_>, stop: &dyn Fn() -> bool, held: &mut Held) -> Res
   // a run that is not heavy holds its slot without the heavy turn, so its command has a limit
   let limit = (!spec.heavy).then(tuning::light_max);
   let ran = phases.time("command", || {
-    run_group(&spec.command, &slot, &launch, context.log, (stop, limit), Stream::Stdout, &mut on_poll)
+    run_group(&spec.command, &dir, &launch, context.log, (stop, limit), Stream::Stdout, &mut on_poll)
   });
   // the command may exit with any code after the SIGINT of a cancel (Bazel 8, 137 after the SIGKILL): the end says it,
   // and a cancel that came after the command exited, while its group ended, interrupted nothing
@@ -471,13 +439,109 @@ fn steps(context: &Context<'_>, stop: &dyn Fn() -> bool, held: &mut Held) -> Res
   }
   phases.record("measure", measured_before + measure_ended.elapsed());
   let code = ran?.code;
-  for error in phases.time("stage", || stage_run(context, &slot, &launch, &before)) {
+  for error in phases.time("stage", || stage_run(context, &dir, &launch, &before)) {
     context.say(&error);
   }
   match over {
     Some(limit) => Err(Refusal::new(Code::LightTimeout, light_timeout_message(&spec.run, limit, code))),
     None => Ok(code),
   }
+}
+
+/// Repository run preparation: lend slot, wait for pack, checkout commit, and run `[host]` prepare steps
+fn prepare_repo_run(context: &Context<'_>, repo: &Repository, phases: &mut Phases<'_>, stop: &dyn Fn() -> bool, held: &mut Held) -> Result<Option<PreparedWork>, Refusal> {
+  let (spec, run) = (context.spec, context.run);
+  let Some(lent) = take_slot(context, repo, phases, stop)? else {
+    return Ok(None);
+  };
+  if let Some(choice) = lent.choice {
+    let record = SlotRecord {
+      n: lent.n,
+      choice,
+      waited: lent.waited,
+      cleaned: lent.cleaned,
+      missed: lent.missed,
+      pinned: lent.pinned,
+      yielded_idle_ms: lent.yielded.as_ref().map(|pin| pin.idle_ms),
+    };
+    if let Err(error) = run.write_slot(record) {
+      supervisor(&format!("cannot write the slot of the run {}: {error}", spec.run));
+    }
+  }
+  let slot = PathBuf::from(&lent.path);
+  held.prepared = Some(Prepared::load(&context.home.slots_dir(), &lent.lease_id, lent.generation));
+  if stop() {
+    return Ok(None);
+  }
+  let limits = PackLimits {
+    deadline: tuning::pack_wait(),
+    stall: tuning::pack_stall(),
+  };
+  let has = |commit: &str| repo.has_commit(commit);
+  let mut say = |message: &str| context.say(message);
+  if !phases.time("pack_wait", || wait_for_pack(run, &repo.path, spec, limits, stop, &mut say, &has))? {
+    return Ok(None);
+  }
+  match phases.time("checkout", || slots::checkout(repo, &spec.run, &spec.commit)) {
+    Ok(checked_out) => {
+      if let SlotCheckout::Forced(why) = checked_out.moved {
+        context.say(&format!("checked out with a scan of every file, because git refused the diff: {why}"));
+      }
+    }
+    Err(_) if stop() => return Ok(None),
+    Err(refusal) => {
+      return Err(Refusal::new(
+        refusal.code,
+        format!("cannot check out {} in {}: {}", spec.commit, slot.display(), refusal.message),
+      ));
+    }
+  }
+  if stop() {
+    return Ok(None);
+  }
+  let launch = match phases.time("prepare", || prepare_slot(context, repo, &slot, stop, held)) {
+    Ok(Some(launch)) => launch,
+    Ok(None) => return Ok(None),
+    Err(_) if stop() => return Ok(None),
+    Err(refusal) => return Err(refusal),
+  };
+  let slot_number = Some(run_env::slot_number(&slot));
+  Ok(Some(PreparedWork { dir: slot, launch, slot_number }))
+}
+
+/// No-repo run preparation: resolve `cwd` (default `~`) and build `Launch` with the host login environment
+fn prepare_no_repo_run(context: &Context<'_>, phases: &mut Phases<'_>, stop: &dyn Fn() -> bool) -> Result<Option<PreparedWork>, Refusal> {
+  if stop() {
+    return Ok(None);
+  }
+  phases.time("prepare", || {
+    let dir = crate::run_requests::resolve_no_repo_cwd(context.home, context.spec.cwd.as_deref())?;
+    let config = RepoConfig::default();
+    let login = context
+      .exe
+      .and_then(|exe| login_env::for_run(context.home, exe, login_env::MAX_AGE, &mut |line| context.say(line)));
+    let mut base = login_env::applied(login.as_ref());
+    let git = match run_git::for_run() {
+      Ok(host_git) => {
+        if let Some(git_dir) = &host_git.dir {
+          let path = base.get(std::ffi::OsStr::new("PATH")).cloned().unwrap_or_default();
+          base.insert(OsString::from("PATH"), with_first(&path, git_dir));
+        }
+        format!("git {}", host_git.version)
+      }
+      Err(_) => "no git".to_owned(),
+    };
+    let env = run_env::run_env(base, &config.env, context.home, context.spec, &dir, &run_env::OfHost::default())?;
+    let launch = Launch {
+      env,
+      nice: context.spec.nice,
+      outputs: Vec::new(),
+      before: None,
+      login,
+      git,
+    };
+    Ok(Some(PreparedWork { dir, launch, slot_number: None }))
+  })
 }
 
 /// The message of the refusal `light_timeout` of the run `run`, whose command ran for `limit` and then exited with
@@ -539,7 +603,7 @@ fn wait_for_measurement(context: &Context<'_>, phases: &mut Phases<'_>, stop: &d
 /// The run of `context` as the heavy turn knows it, of the main repository `repo`
 fn turn_run<'a>(context: &'a Context<'_>, repo: &'a str) -> turn::TurnRun<'a> {
   let spec = context.spec;
-  let shares = host_shares(context.repo);
+  let shares = host_shares_of(context.repo);
   let (cores, assumed) = (shares.cores, shares.assumed);
   turn::TurnRun {
     run: &spec.run,
@@ -565,7 +629,11 @@ fn turn_run<'a>(context: &'a Context<'_>, repo: &'a str) -> turn::TurnRun<'a> {
 /// repository, a number of cores such as `8` or `7.5`, below the cores of the host, else half of them, and the lane of
 /// the host ([`HostShares::lane_of`]). One read of the config for all
 pub(crate) fn host_shares(repo: &Repository) -> HostShares {
-  let config = git_ops::lease_slot::lease_config(&repo.git, &repo.dirs.top_level).ok();
+  host_shares_of(Some(repo))
+}
+
+fn host_shares_of(repo: Option<&Repository>) -> HostShares {
+  let config = repo.and_then(|repo| git_ops::lease_slot::lease_config(&repo.git, &repo.dirs.top_level).ok());
   let cores = tuning::cores().unwrap_or_else(|| {
     config
       .as_ref()
@@ -682,7 +750,7 @@ fn take_turn(context: &Context<'_>, phases: &mut Phases<'_>, stop: &dyn Fn() -> 
     let contact = context.run.last_contact_ms().unwrap_or(started_ms).max(started_ms);
     started + Duration::from_millis(contact - started_ms) + patience
   };
-  let repo = context.repo.path.display().to_string();
+  let repo = context.repo.map_or_else(String::new, |repo| repo.path.display().to_string());
   let of = turn_run(context, &repo);
   // each look of the wait also looks where the run waits, for its `queue.json`
   let queue = std::cell::RefCell::new(crate::history::QueueWatch::start(context.home, &of));
@@ -735,20 +803,20 @@ fn take_turn(context: &Context<'_>, phases: &mut Phases<'_>, stop: &dyn Fn() -> 
 /// [`GIT_WAIT`]. Then one wait of up to an hour for the slot: the queue lines go to the log of the run once a minute,
 /// and a wait that ends in the queue refuses with `slot_timeout`. A git below its floor refuses with `old_git`. Answers
 /// `None` when a cancel ended the wait; the give-back at the end takes the run out of the queue then
-fn take_slot(context: &Context<'_>, phases: &mut Phases<'_>, stop: &dyn Fn() -> bool) -> Result<Option<Lend>, Refusal> {
+fn take_slot(context: &Context<'_>, repo: &Repository, phases: &mut Phases<'_>, stop: &dyn Fn() -> bool) -> Result<Option<Lend>, Refusal> {
   let started = Instant::now();
-  let first = lend(context, None, stop);
+  let first = lend(context, repo, None, stop);
   if !matches!(first, Ok(Some(LendAnswer::Queued(_)))) {
     phases.record("slot", started.elapsed());
   }
   let mut queued = match first? {
     None => return Ok(None),
-    Some(LendAnswer::Lent(lent)) => return Ok(Some(said_lent(context, lent))),
+    Some(LendAnswer::Lent(lent)) => return Ok(Some(said_lent(context, repo, lent))),
     Some(LendAnswer::Queued(queued)) => queued,
   };
   // a run of a pin waits for the slot of its lease alone, and says why at once
   if queued.pinned.is_some() {
-    context.say(&slots::waiting_line(&queued, context.repo));
+    context.say(&slots::waiting_line(&queued, repo));
   }
   let git_waited = queued.git_upgrading.is_some();
   if let Some(command) = queued.git_upgrading.clone() {
@@ -756,7 +824,7 @@ fn take_slot(context: &Context<'_>, phases: &mut Phases<'_>, stop: &dyn Fn() -> 
     let upgrading = Instant::now();
     let waited = phases.time("git", || {
       while queued.git_upgrading.is_some() && upgrading.elapsed() < GIT_WAIT {
-        match lend(context, Some(GIT_POLL), stop)? {
+        match lend(context, repo, Some(GIT_POLL), stop)? {
           None => return Ok(None),
           Some(LendAnswer::Lent(lent)) => return Ok(Some(lent)),
           Some(LendAnswer::Queued(next)) => queued = next,
@@ -766,14 +834,14 @@ fn take_slot(context: &Context<'_>, phases: &mut Phases<'_>, stop: &dyn Fn() -> 
     })?;
     if let Some(lent) = waited {
       phases.record("slot", Duration::ZERO);
-      return Ok(Some(said_lent(context, lent)));
+      return Ok(Some(said_lent(context, repo, lent)));
     }
     if stop() {
       return Ok(None);
     }
   }
   let slot = Instant::now();
-  let mut waited = lend(context, Some(SLOT_WAIT), stop);
+  let mut waited = lend(context, repo, Some(SLOT_WAIT), stop);
   // the slot of the pin is lent to another run of the lease, such as its gate: the run waits for it as long as it runs,
   // one series in one warm tree, rather than end with `slot_timeout` behind its own gate
   while let Ok(Some(LendAnswer::Queued(Queued {
@@ -781,29 +849,29 @@ fn take_slot(context: &Context<'_>, phases: &mut Phases<'_>, stop: &dyn Fn() -> 
     ..
   }))) = &waited
   {
-    waited = lend(context, Some(SLOT_WAIT), stop);
+    waited = lend(context, repo, Some(SLOT_WAIT), stop);
   }
   phases.record("slot", if git_waited { slot.elapsed() } else { started.elapsed() });
   match waited? {
     None => Ok(None),
-    Some(LendAnswer::Lent(lent)) => Ok(Some(said_lent(context, lent))),
+    Some(LendAnswer::Lent(lent)) => Ok(Some(said_lent(context, repo, lent))),
     Some(LendAnswer::Queued(queued)) => Err(Refusal::new(
       Code::SlotTimeout,
-      format!("no host slot for {} s; giving up: {}", SLOT_WAIT.as_secs(), slots::waiting_line(&queued, context.repo)),
+      format!("no host slot for {} s; giving up: {}", SLOT_WAIT.as_secs(), slots::waiting_line(&queued, repo)),
     )),
   }
 }
 
 /// The lent slot, after its line in the log of the run
-fn said_lent(context: &Context<'_>, lent: Lend) -> Lend {
-  context.say(&slots::lent_line(&lent, context.repo, epoch_ms(SystemTime::now())));
+fn said_lent(context: &Context<'_>, repo: &Repository, lent: Lend) -> Lend {
+  context.say(&slots::lent_line(&lent, repo, epoch_ms(SystemTime::now())));
   lent
 }
 
 /// One lend of the run, with a wait of `wait`. Answers `None` when a cancel ended it
-fn lend(context: &Context<'_>, wait: Option<Duration>, stop: &dyn Fn() -> bool) -> Result<Option<LendAnswer>, Refusal> {
+fn lend(context: &Context<'_>, repo: &Repository, wait: Option<Duration>, stop: &dyn Fn() -> bool) -> Result<Option<LendAnswer>, Refusal> {
   let spec = context.spec;
-  match slots::lend(context.repo, (&spec.run, &spec.affinity, spec.pin.as_deref()), wait, stop, &mut |line| context.say(line)) {
+  match slots::lend(repo, (&spec.run, &spec.affinity, spec.pin.as_deref()), wait, stop, &mut |line| context.say(line)) {
     Err(_) if stop() => Ok(None),
     other => other,
   }
@@ -826,9 +894,9 @@ fn read_config(repo: &Repository, commit: &str) -> Result<RepoConfig, Refusal> {
 
 /// The prepare step of a run: the config of the commit, the environment, the prepare steps, and for a client that asks
 /// for them the removal of the outputs and the tree before the command. Answers `None` when a cancel ended it
-fn prepare_slot(context: &Context<'_>, slot: &Path, stop: &dyn Fn() -> bool, held: &mut Held) -> Result<Option<Launch>, Refusal> {
+fn prepare_slot(context: &Context<'_>, repo: &Repository, slot: &Path, stop: &dyn Fn() -> bool, held: &mut Held) -> Result<Option<Launch>, Refusal> {
   let spec = context.spec;
-  let config = read_config(context.repo, &spec.commit)?;
+  let config = read_config(repo, &spec.commit)?;
   let login = context
     .exe
     .and_then(|exe| login_env::for_run(context.home, exe, login_env::MAX_AGE, &mut |line| context.say(line)));
@@ -838,7 +906,7 @@ fn prepare_slot(context: &Context<'_>, slot: &Path, stop: &dyn Fn() -> bool, hel
     let path = base.get(std::ffi::OsStr::new("PATH")).cloned().unwrap_or_default();
     base.insert(OsString::from("PATH"), with_first(&path, dir));
   }
-  let host_config = git_ops::lease_slot::lease_config(&context.repo.git, &context.repo.dirs.top_level).ok();
+  let host_config = git_ops::lease_slot::lease_config(&repo.git, &repo.dirs.top_level).ok();
   let tmp = host_tmp(context, host_config.as_ref());
   let host = run_env::OfHost {
     jobs: host_jobs(host_config.as_ref()),
@@ -863,8 +931,7 @@ fn prepare_slot(context: &Context<'_>, slot: &Path, stop: &dyn Fn() -> bool, hel
     let ids = if step.inputs.is_empty() {
       Vec::new()
     } else {
-      context
-        .repo
+      repo
         .show(&spec.commit, None, &step.inputs)
         .map_err(|refusal| Refusal::new(Code::AgentError, format!("cannot read the inputs of the prepare step {:?}: {}", step.name, refusal.message)))?
         .ids
@@ -892,8 +959,7 @@ fn prepare_slot(context: &Context<'_>, slot: &Path, stop: &dyn Fn() -> bool, hel
     }
   }
   let before = if spec.changes {
-    let before = context
-      .repo
+    let before = repo
       .snapshot(&spec.run)
       .map_err(|refusal| Refusal::new(Code::AgentError, format!("cannot scan the files of {}: {}", slot.display(), refusal.message)))?;
     Some(before)
@@ -904,7 +970,7 @@ fn prepare_slot(context: &Context<'_>, slot: &Path, stop: &dyn Fn() -> bool, hel
 }
 
 /// The first line of the command: where and how it runs, with the niceness it gets, and the load of the host
-fn start_line(slot: &Path, launch: &Launch) -> String {
+fn start_line(dir: &Path, slot_number: Option<u16>, launch: &Launch) -> String {
   let load = run_env::load().map_or_else(|| "?".to_owned(), |load| format!("{load:.1}"));
   let cores = thread::available_parallelism().map_or(0, std::num::NonZero::get);
   let files = sync_utils::open_files::raise_open_files().map_or_else(|error| format!("? ({error})"), |limit| limit.to_string());
@@ -912,10 +978,10 @@ fn start_line(slot: &Path, launch: &Launch) -> String {
     || "the environment of the agent".to_owned(),
     |login| format!("the login environment of {} from {} ago", login.shell, login.age_text(SystemTime::now())),
   );
+  let place = slot_number.map_or_else(|| "no-repo".to_owned(), |n| format!("slot {n}"));
   format!(
-    "running in {} (slot {}): load {load} on {cores} cores, nice {}, {files} open files, {}, {login}",
-    slot.display(),
-    run_env::slot_number(slot),
+    "running in {} ({place}): load {load} on {cores} cores, nice {}, {files} open files, {}, {login}",
+    dir.display(),
     launch.nice.map_or_else(own_niceness, child_niceness),
     launch.git
   )
@@ -923,18 +989,18 @@ fn start_line(slot: &Path, launch: &Launch) -> String {
 
 /// The stage step: the changes of the command, the outputs, and the new entries of the fetch directories. Answers a
 /// message for each failure
-fn stage_run(context: &Context<'_>, slot: &Path, launch: &Launch, before: &[BTreeSet<OsString>]) -> Vec<String> {
+fn stage_run(context: &Context<'_>, dir: &Path, launch: &Launch, before: &[BTreeSet<OsString>]) -> Vec<String> {
   let run = context.run;
   let mut errors = Vec::new();
-  if let Some(before) = &launch.before
-    && let Err(refusal) = context.repo.changes(&context.spec.run, before, &run.changes_path())
+  if let (Some(before), Some(repo)) = (&launch.before, context.repo)
+    && let Err(refusal) = repo.changes(&context.spec.run, before, &run.changes_path())
   {
     errors.push(format!("cannot stage the changes of the command: {}", refusal.message));
   }
   if !launch.outputs.is_empty() {
-    errors.extend(stage_outputs(slot, &launch.outputs, run));
+    errors.extend(stage_outputs(dir, &launch.outputs, run));
   }
-  errors.extend(stage_new_entries(slot, &context.spec.fetch, before, &run.stage_path()));
+  errors.extend(stage_new_entries(dir, &context.spec.fetch, before, &run.stage_path()));
   errors
 }
 

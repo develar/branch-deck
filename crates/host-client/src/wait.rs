@@ -24,11 +24,9 @@
 //! whose harness runs a command in the background and wakes it at its exit waits once, with a long `--max` such as 4h,
 //! and gets the summary and the exit of the command at that exit
 
-use crate::fetch::Local;
-use crate::git::Checkout;
 use crate::host::Host;
 use crate::phases::{duration_text, phase, phases_line};
-use crate::record::{RunEnd, RunFiles, RunRecord};
+use crate::record::{RunEnd, RunFiles, RunRecord, RunWorkspace};
 use crate::report::command_exit_code;
 use crate::run::{Ended, HostRuns, Taken, Watch, ask_within, is_link, reached_of, vanished};
 use crate::state::RunState;
@@ -97,8 +95,8 @@ impl Client<'_> {
     }
     let started = Instant::now();
     let past_max = || self.past_max.map_or_else(|| started.elapsed() >= max, |past| past());
-    let checkout = Checkout::open(&self.git, request.checkout)?;
-    let files = RunFiles::of(&checkout)?;
+    let workspace = self.workspace_of_run(run, request.checkout)?;
+    let files = workspace.run_files(&self.config)?;
     let record = files.read(run)?;
     let left = || {
       Refusal::new(
@@ -121,7 +119,7 @@ impl Client<'_> {
         end.forgotten = true;
         files.write_end(run, &end)?;
       }
-      self.say_summary(alias, run, &end, &files, checkout.root(), true);
+      self.say_summary(alias, run, &end, &files, workspace.root(), true);
       return Ok(Waited {
         exit: end.exit,
         refusal: end.refusal,
@@ -134,8 +132,8 @@ impl Client<'_> {
       ));
     }
     let info = self.wait_for_end(&mut host, run, max, started, &past_max, &|| self.interrupted(), &left).await?;
-    let end = self.finish(&mut host, run, &checkout, &files, record.as_ref(), &info, &left).await?;
-    self.say_summary(alias, run, &end, &files, checkout.root(), false);
+    let end = self.finish(&mut host, run, &workspace, &files, record.as_ref(), &info, &left).await?;
+    self.say_summary(alias, run, &end, &files, workspace.root(), false);
     Ok(Waited {
       exit: end.exit,
       refusal: end.refusal,
@@ -271,7 +269,7 @@ impl Client<'_> {
     &self,
     host: &mut Host,
     run: &str,
-    checkout: &Checkout,
+    workspace: &RunWorkspace,
     files: &RunFiles,
     record: Option<&RunRecord>,
     info: &RunInfo,
@@ -318,10 +316,7 @@ impl Client<'_> {
         "brd-host: {alias} forgot the run {run} already, so its files are gone: the process that forgot it took them"
       )),
       (Some(code), true) => {
-        let local = Local {
-          root: checkout.root(),
-          git_common_dir: checkout.git_common_dir(),
-        };
+        let local = workspace.local();
         let fetching = Instant::now();
         let fetched = self.fetch_run(host, run, local, record, &files.patch(run)).await.map_err(|refusal| {
           let code = if refusal.code == Code::FetchFailed || is_link(&refusal) {
@@ -339,7 +334,9 @@ impl Client<'_> {
         })?;
         end.phases.push(phase("fetch", self.took(fetching)));
         end.fetched.clone_from(&fetched.files);
-        if record.changes {
+        if record.changes
+          && let Some(checkout) = workspace.checkout()
+        {
           match self.apply_changes(checkout, run, &fetched, code) {
             Ok(changed) => end.applied_files = Some(changed),
             Err(refusal) => {

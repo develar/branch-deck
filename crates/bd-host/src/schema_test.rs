@@ -49,9 +49,24 @@ fn schema_lists_every_code_and_the_shapes_of_the_report_and_the_hello() {
   let schema = &output["hello"];
   assert_eq!(keys(properties(schema, None)), keys(&hello));
   assert_eq!(keys(properties(schema, Some("AgentHello"))), keys(&hello["agent"]));
+  assert_eq!(
+    keys(properties(schema, Some("HostProfile"))),
+    ["capabilities", "cores", "memory_mib", "notes", "summary"].map(str::to_owned).into_iter().collect()
+  );
   assert_eq!(keys(properties(schema, Some("ClientHello"))), keys(&hello["client"]));
   assert_eq!(
     keys(properties(&output["hello_refusal"], None)),
     ["alias", "refusal", "schema"].map(str::to_owned).into_iter().collect()
+  );
+  assert_eq!(
+    keys(properties(&output["hosts"], None)),
+    ["hosts", "schema", "sets"].map(str::to_owned).into_iter().collect()
+  );
+  assert_eq!(
+    keys(properties(&output["hosts"], Some("HostEntry"))),
+    ["alias", "arch", "hostname", "os", "profile", "refusal", "repo", "version", "via"]
+      .map(str::to_owned)
+      .into_iter()
+      .collect()
   );
 }

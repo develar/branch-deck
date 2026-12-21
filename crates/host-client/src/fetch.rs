@@ -23,7 +23,7 @@
 use crate::Client;
 use crate::git::Checkout;
 use crate::host::Host;
-use crate::record::{RunFiles, RunRecord};
+use crate::record::{RunFiles, RunRecord, RunWorkspace};
 use crate::run::{Fetched, done};
 use git_ops::lease_slot::{NOTES_LINK, links_to_lease_notes};
 use host_link::channel::{Channel, LinkError};
@@ -38,16 +38,32 @@ use sync_utils::fs_retry;
 const PART_SUFFIX: &str = ".bd-host-part";
 
 impl Client<'_> {
-  /// Copies the files of a run into the checkout of `dir`, as its local record asks: the staged files below its `fetch`
-  /// directories, its outputs and its changes. An explicit `fetch` replaces the directories of the record. Without a
-  /// record, only the staged files below an explicit `fetch` come, and no `fetch` refuses with `usage`. Answers the
-  /// copied paths, relative to the checkout root with `/` separators
+  /// Opens the local workspace for an existing run `run` in `dir`: a `Directory` workspace when `run` is a `--no-repo`
+  /// run (by `RunOrigin` or by a record in `client-runs/`), else the git checkout of `dir`
+  pub(crate) fn workspace_of_run(&self, run: &str, dir: &Path) -> Result<RunWorkspace, Refusal> {
+    if self.config.run_origin(run).is_some_and(|origin| origin.no_repo) {
+      return Ok(RunWorkspace::Directory(dir.to_path_buf()));
+    }
+    if RunFiles::existing(&self.config.client_runs_dir()).is_some_and(|files| matches!(files.read(run), Ok(Some(_))) || matches!(files.read_host(run), Ok(Some(_)))) {
+      return Ok(RunWorkspace::Directory(dir.to_path_buf()));
+    }
+    Checkout::open(&self.git, dir).map(RunWorkspace::Checkout)
+  }
+
+  /// Copies the files of a run into the checkout or directory `dir`, as its local record asks: the staged files below
+  /// its `fetch` directories, its outputs and its changes. An explicit `fetch` replaces the directories of the record.
+  /// Without a record, only the staged files below an explicit `fetch` come, and no `fetch` refuses with `usage`.
+  /// Answers the copied paths, relative to the workspace root with `/` separators
   pub async fn fetch(&self, alias: &str, run: &str, dir: &Path, fetch: &[String]) -> Result<Vec<String>, Refusal> {
     if !is_run_id(run) {
       return Err(Refusal::new(Code::Usage, format!("{run:?} cannot name a run")));
     }
-    let checkout = Checkout::open(&self.git, dir)?;
-    let files = RunFiles::of(&checkout)?;
+    let workspace = match self.workspace_of_run(run, dir) {
+      Ok(workspace) => workspace,
+      Err(_) if !fetch.is_empty() => RunWorkspace::Directory(dir.to_path_buf()),
+      Err(refusal) => return Err(refusal),
+    };
+    let files = workspace.run_files(&self.config)?;
     let record = match files.read(run)? {
       Some(record) if fetch.is_empty() => record,
       Some(record) => RunRecord { fetch: fetch.to_vec(), ..record },
@@ -66,11 +82,7 @@ impl Client<'_> {
       },
     };
     let mut host = self.host(alias)?;
-    let local = Local {
-      root: checkout.root(),
-      git_common_dir: checkout.git_common_dir(),
-    };
-    let fetched = self.fetch_run(&mut host, run, local, &record, &files.patch(run)).await?;
+    let fetched = self.fetch_run(&mut host, run, workspace.local(), &record, &files.patch(run)).await?;
     if let Some(changes) = &fetched.changes {
       (self.say)(&format!("brd-host: the changes of the run {run} are in {}: `git apply` applies them", changes.display()));
     }
@@ -167,12 +179,12 @@ pub(crate) fn output_target(root: &Path, output: &str, path: &str) -> Result<Pat
   plain_target(root, path)
 }
 
-/// The local side of a fetch: the root of the checkout, and the common dir of its repository, whose lease notes are the
-/// one place a link below the root may lead (`NOTES_LINK`)
+/// The local side of a fetch: the root of the checkout (or working directory for `--no-repo`), and the common dir of
+/// its repository when it is a git checkout, whose lease notes are the one place a link below the root may lead (`NOTES_LINK`)
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Local<'a> {
   pub(crate) root: &'a Path,
-  pub(crate) git_common_dir: &'a Path,
+  pub(crate) git_common_dir: Option<&'a Path>,
 }
 
 /// The directory a write stays below, and the common dir whose lease notes its `NOTES_LINK` may link to; a base without
@@ -187,7 +199,7 @@ impl<'a> Base<'a> {
   const fn of(local: Local<'a>) -> Self {
     Self {
       dir: local.root,
-      notes_of: Some(local.git_common_dir),
+      notes_of: local.git_common_dir,
     }
   }
 

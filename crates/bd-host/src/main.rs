@@ -3,12 +3,15 @@
 //! `brd install` links `~/.local/bin/brd-host` to it. Only on macOS and Linux: on Windows it says so and exits with 2.
 //!
 //! - `cli`: the command line, the run with its report, and the answers of the other commands
+//! - `hosts_cli`: `brd-host hosts`, `hello`, and the parallel multi-host reports (`runs`, `disk`, `trim`, `stats`)
 //! - `report_fd`: the descriptor of `run --report-fd`
 //! - `schema`: `brd-host schema`, the machine contract
 //! - `skill`: the agent skill of this build that `skill install` writes
 
 #[cfg(unix)]
 mod cli;
+#[cfg(unix)]
+mod hosts_cli;
 #[cfg(unix)]
 #[expect(unsafe_code, reason = "a descriptor that the caller hands over by its number has no safe form in std")]
 mod report_fd;

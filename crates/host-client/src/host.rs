@@ -13,9 +13,10 @@
 //!
 //! A caller that stops the work of a host drops the future that uses its connection, which ends the connection
 
-use crate::config::{Config, HostFile, Via};
+use crate::config::{CachedProfile, Config, HostFile, Via};
 use crate::{Net, Timing, setup_hint};
 use host_link::channel::{Channel, ClientTls, LinkError};
+use host_link::profile::HostProfile;
 use host_link::proto::{Reply, Request, SCHEMA_VERSION};
 use host_link::refusal::{Code, Refusal, on_host};
 use host_link::relay::local_network_cause;
@@ -39,6 +40,8 @@ pub struct AgentInfo {
   pub build: Option<String>,
   /// The address that answered
   pub address: SocketAddr,
+  /// Hardware facts and optional user profile of the host; `None` from an older agent
+  pub profile: Option<HostProfile>,
 }
 
 /// One host: its host file and the identity of this client
@@ -283,9 +286,9 @@ impl Host {
         arch,
         features,
         binary_sha256,
-      }) if schema_version == SCHEMA_VERSION => Ok((
-        channel,
-        AgentInfo {
+        profile,
+      }) if schema_version == SCHEMA_VERSION => {
+        let info = AgentInfo {
           version: agent_version,
           schema: schema_version,
           os,
@@ -293,8 +296,11 @@ impl Host {
           features,
           build: binary_sha256,
           address,
-        },
-      )),
+          profile: profile.map(|value| *value),
+        };
+        self.cache_profile(&info);
+        Ok((channel, info))
+      }
       Ok(Reply::Hello {
         schema_version, agent_version, ..
       }) => Err(Attempt::Refused(self.schema_refusal(&format!("brd-host {agent_version} speaks schema {schema_version}")))),
@@ -315,6 +321,18 @@ impl Host {
         setup_hint(self.alias())
       ),
     )
+  }
+
+  /// Updates `profiles/<alias>.json` when the hello facts changed; failures are ignored so a read-only cache never
+  /// breaks a connection
+  fn cache_profile(&self, info: &AgentInfo) {
+    let cached = CachedProfile {
+      os: info.os.clone(),
+      arch: info.arch.clone(),
+      version: Some(info.version.clone()),
+      profile: info.profile.clone(),
+    };
+    let _ = self.config.write_profile(self.alias(), &cached);
   }
 
   /// Puts the address that answered first in the host file, then the cached addresses that did not fail, then the
