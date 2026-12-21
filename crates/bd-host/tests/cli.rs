@@ -1556,3 +1556,84 @@ fn no_repo_runs_outside_git_supports_cwd_fetch_wait_and_hints_without_flag() {
   assert_eq!(fetched_adhoc.status.code(), Some(0), "{}", text(&fetched_adhoc.stderr));
   assert_eq!(fs::read_to_string(adhoc.path().join("out/adhoc.txt")).expect("ad-hoc fetched"), "adhoc-ok\n");
 }
+
+#[test]
+fn wait_report_fd_writes_run_report_for_still_running_completion_and_cached_end() {
+  let world = World::new();
+  let _agent = world.serve();
+
+  // Closed descriptor refuses with usage (exit 2) before doing anything
+  let closed = world.bd_host(&["wait", ALIAS, "1-1", "--report-fd", "9"]);
+  assert_eq!(closed.status.code(), Some(2), "{}", text(&closed.stderr));
+  assert!(text(&closed.stderr).contains("brd-host: usage: --report-fd 9"), "{}", text(&closed.stderr));
+
+  // Start a run that pauses on a gate file and exits 7
+  let gate = world.home.path().join("wait-report-gate");
+  let run_report_path = world.home.path().join("run-report.json");
+  let started = run_with_report(
+    &world,
+    world.repo.path(),
+    &run_report_path,
+    &[
+      "run",
+      ALIAS,
+      "--head",
+      "--max",
+      "1s",
+      "--report-fd",
+      "3",
+      "--",
+      "/bin/sh",
+      "-c",
+      &format!("while [ ! -e '{}' ]; do sleep 0.05; done; exit 7", gate.display()),
+    ],
+  );
+  assert_eq!(started.status.code(), Some(124), "{}\nserve: {}", text(&started.stderr), world.serve_log());
+  let run_report = report_of(&run_report_path);
+  let run_id = run_report["run"].as_str().expect("run id").to_owned();
+  let commit = run_report["commit"].as_str().expect("commit").to_owned();
+  let head = run_report["head"].as_str().expect("head").to_owned();
+  let repository = run_report["repository"].as_str().expect("repository").to_owned();
+
+  // First wait times out at --max: exit 124, still_running in RunReport with metadata from RunRecord
+  let sr_path = world.home.path().join("wait-sr.json");
+  let sr = run_with_report(&world, world.repo.path(), &sr_path, &["wait", ALIAS, &run_id, "--max", "1s", "--report-fd", "3"]);
+  assert_eq!(sr.status.code(), Some(124), "{}", text(&sr.stderr));
+  assert_eq!(text(&sr.stdout), "");
+  let sr_report = report_of(&sr_path);
+  assert_eq!(sr_report["schema"], json!(1));
+  assert_eq!(sr_report["alias"], json!(ALIAS));
+  assert_eq!(sr_report["run"], json!(run_id));
+  assert_eq!(sr_report["commit"], json!(commit));
+  assert_eq!(sr_report["head"], json!(head));
+  assert_eq!(sr_report["working_tree"], json!(false));
+  assert_eq!(sr_report["repository"], json!(repository));
+  assert_eq!(sr_report["exit"], json!(124));
+  assert_eq!(sr_report["command_exit"], Value::Null);
+  assert_eq!(sr_report["refusal"]["code"], json!("still_running"));
+
+  // Open the gate; second wait finishes the run and writes the command exit to --report-fd
+  fs::write(&gate, "").expect("open gate");
+  let done_path = world.home.path().join("wait-done.json");
+  let done = run_with_report(&world, world.repo.path(), &done_path, &["wait", ALIAS, &run_id, "--max", "30s", "--report-fd", "3"]);
+  assert_eq!(done.status.code(), Some(7), "{}", text(&done.stderr));
+  assert_eq!(text(&done.stdout), "");
+  let done_report = report_of(&done_path);
+  assert_eq!(done_report["schema"], json!(1));
+  assert_eq!(done_report["alias"], json!(ALIAS));
+  assert_eq!(done_report["run"], json!(run_id));
+  assert_eq!(done_report["commit"], json!(commit));
+  assert_eq!(done_report["head"], json!(head));
+  assert_eq!(done_report["working_tree"], json!(false));
+  assert_eq!(done_report["repository"], json!(repository));
+  assert_eq!(done_report["exit"], json!(7));
+  assert_eq!(done_report["command_exit"], json!(7));
+  assert_eq!(done_report["refusal"], Value::Null);
+  assert_ne!(done_report["phases"], json!([]));
+
+  // Third wait answers from cached RunEnd and writes the same RunReport
+  let cached_path = world.home.path().join("wait-cached.json");
+  let cached = run_with_report(&world, world.repo.path(), &cached_path, &["wait", ALIAS, &run_id, "--report-fd", "3"]);
+  assert_eq!(cached.status.code(), Some(7), "{}", text(&cached.stderr));
+  assert_eq!(report_of(&cached_path), done_report);
+}

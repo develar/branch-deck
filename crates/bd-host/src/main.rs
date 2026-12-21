@@ -4,7 +4,7 @@
 //!
 //! - `cli`: the command line, the run with its report, and the answers of the other commands
 //! - `hosts_cli`: `brd-host hosts`, `hello`, and the parallel multi-host reports (`runs`, `disk`, `trim`, `stats`)
-//! - `report_fd`: the descriptor of `run --report-fd`
+//! - `report_fd`: the descriptor of `run --report-fd` and `wait --report-fd`
 //! - `schema`: `brd-host schema`, the machine contract
 //! - `skill`: the agent skill of this build that `skill install` writes
 

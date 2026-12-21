@@ -21,6 +21,10 @@ fn a_run_record_names_what_a_fetch_takes_and_old_records_go() {
     fetch: vec!["out/bt-runs".to_owned()],
     outputs: vec!["results".to_owned()],
     changes: true,
+    head: Some("h".to_owned()),
+    working_tree: true,
+    repository: Some("~/repo".to_owned()),
+    alias: Some("studio".to_owned()),
   };
   assert!(record.asks_for_files());
   assert!(!RunRecord::default().asks_for_files());
@@ -31,6 +35,23 @@ fn a_run_record_names_what_a_fetch_takes_and_old_records_go() {
     use std::os::unix::fs::PermissionsExt;
     assert_eq!(std::fs::metadata(files.dir().join("1-1.json")).unwrap().permissions().mode() & 0o777, 0o600);
   }
+
+  // an older RunRecord without the optional fields still reads back with defaults
+  std::fs::write(files.dir().join("1-0.json"), r#"{"commit":"old","fetch":["out"],"outputs":[],"changes":false}"#).unwrap();
+  assert_eq!(
+    files.read("1-0").unwrap(),
+    Some(RunRecord {
+      commit: "old".to_owned(),
+      fetch: vec!["out".to_owned()],
+      outputs: Vec::new(),
+      changes: false,
+      head: None,
+      working_tree: false,
+      repository: None,
+      alias: None,
+    })
+  );
+  std::fs::remove_file(files.dir().join("1-0.json")).unwrap();
 
   std::fs::write(files.dir().join("2-2.json"), "{\"commit\": \"c\", \"host\": \"h\"}").unwrap();
   let refusal = files.read("2-2").unwrap_err();

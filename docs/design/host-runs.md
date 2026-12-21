@@ -797,6 +797,13 @@ waits for it the same way, so a run of minutes takes one call and a longer one a
   hour of a queue), and its end is the summary and the exit of the command, which is what the harness hands back at the
   wake-up. A wait that its harness stops (SIGTERM, SIGHUP) leaves 130 and the run goes on, as in the foreground. A wait
   of several runs in one call was not taken: two background waits cost nothing more, and each keeps one exit code.
+- **Machine report (`wait --report-fd <n>`)**: `wait` accepts `--report-fd <n>` with the same `RunReport` (`schema: 1`)
+  contract as `run --report-fd`, writing one JSON line on every exit path after argument parsing (live completion,
+  cached `RunEnd`, `still_running` 124, `interrupted` 130, `unknown_run` 255, and failed fetch preserving `command_exit`
+  and host phases). `RunRecord` stores optional `#[serde(default)]` fields (`head`, `working_tree`, `repository`,
+  `alias`) so `wait` builds a full report from local files without extra host round-trips while remaining backward
+  compatible with older `.json` records on disk; when no local `RunRecord` exists, `commit` and `repository` fall back
+  to `RunInfo`.
 
 ### Artifacts
 

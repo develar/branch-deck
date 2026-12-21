@@ -94,6 +94,9 @@ enum Command {
     /// of the command. The fetch after the end is not part of it
     #[arg(long, value_name = "DURATION", value_parser = parse_max)]
     max: Option<Duration>,
+    /// Write one JSON report of the run to this open descriptor on every way out
+    #[arg(long, value_name = "N")]
+    report_fd: Option<i32>,
   },
   /// Asks the host to interrupt a run, and returns when the host has the request. `follow` shows its end
   #[command(allow_missing_positional = true)]
@@ -725,7 +728,7 @@ where
       refuse(&refusal);
       refusal.code.exit(Reached::Nothing).code()
     }),
-    Command::Wait { alias, run, max } => wait_command(alias.as_deref(), &run, max.unwrap_or(DEFAULT_MAX), &out),
+    Command::Wait { alias, run, max, report_fd } => wait_command(alias.as_deref(), &run, max.unwrap_or(DEFAULT_MAX), report_fd, &out),
     Command::Agent(command) => match host_agent::command::execute(command, VERSION, &mut std::io::stdout()) {
       Ok(()) => 0,
       Err(refusal) => {
@@ -918,27 +921,50 @@ fn run_command(args: &RunArgs, out: &Out) -> u8 {
 }
 
 /// `brd-host wait`: the summary and the refusal on the stderr, and the exit of the run or of the wait. The run finishes
-/// in its checkout (`Client::place_of_run`), which a line names when it is not the one of the working directory
-fn wait_command(alias: Option<&str>, run: &str, max: Duration, out: &Out) -> u8 {
-  let output = |stream: Stream, bytes: &[u8]| out.output(stream, bytes);
-  let here = working_checkout();
-  let placed = client_with_git(&output, &say, unhashed_build()).and_then(|client| {
-    let place = client.place_of_run(alias, run, here.as_deref(), "wait", true)?;
-    let checkout = place.checkout.clone().ok_or_else(|| {
-      Refusal::new(
-        Code::Usage,
-        format!("the run {run} is of no checkout that this working directory or this client knows: run `brd-host wait` in the checkout that started it"),
-      )
-    })?;
-    Ok((client, place.alias, checkout))
-  });
-  let (client, alias, checkout) = match placed {
-    Ok(placed) => placed,
+/// in its checkout (`Client::place_of_run`), which a line names when it is not the one of the working directory.
+/// With `--report-fd`, the report goes to its descriptor on every way out after the parse
+fn wait_command(alias: Option<&str>, run: &str, max: Duration, report_fd: Option<i32>, out: &Out) -> u8 {
+  let mut report_file = match report_fd.map(report_fd::open).transpose() {
+    Ok(file) => file,
     Err(refusal) => {
       refuse(&refusal);
-      return request_exit(&refusal).code();
+      return refusal.code.exit(Reached::Nothing).code();
     }
   };
+  let mut write_report = |report: &RunReport| {
+    if let Some(mut file) = report_file.take()
+      && let Err(error) = file.write_all(report.line().as_bytes())
+    {
+      say(&format!("brd-host: cannot write the report to --report-fd: {error}"));
+    }
+    report.exit
+  };
+  let refused = |host_alias: &str, refusal: &Refusal| {
+    refuse(refusal);
+    let mut report = RunReport::of_refusal(host_alias, false, refusal, request_exit(refusal));
+    if is_run_id(run) {
+      report.run = Some(run.to_owned());
+    }
+    report
+  };
+  let output = |stream: Stream, bytes: &[u8]| out.output(stream, bytes);
+  let here = working_checkout();
+  let client = match client_with_git(&output, &say, unhashed_build()) {
+    Ok(client) => client,
+    Err(refusal) => return write_report(&refused(alias.unwrap_or_default(), &refusal)),
+  };
+  let place = match client.place_of_run(alias, run, here.as_deref(), "wait", true) {
+    Ok(place) => place,
+    Err(refusal) => return write_report(&refused(alias.unwrap_or_default(), &refusal)),
+  };
+  let Some(checkout) = place.checkout else {
+    let refusal = Refusal::new(
+      Code::Usage,
+      format!("the run {run} is of no checkout that this working directory or this client knows: run `brd-host wait` in the checkout that started it"),
+    );
+    return write_report(&refused(&place.alias, &refusal));
+  };
+  let alias = place.alias;
   if here.as_deref() != Some(checkout.as_path()) {
     say(&format!(
       "brd-host: the run {run} is of the checkout {}, so this wait finishes it there",
@@ -953,15 +979,12 @@ fn wait_command(alias: Option<&str>, run: &str, max: Duration, out: &Out) -> u8 
     max,
   })) {
     Ok(waited) => waited,
-    Err(refusal) => {
-      refuse(&refusal);
-      return request_exit(&refusal).code();
-    }
+    Err(refusal) => return write_report(&refused(&alias, &refusal)),
   };
   if let Some(refusal) = &waited.refusal {
     refuse(refusal);
   }
-  waited.exit
+  write_report(&waited.report)
 }
 
 /// The longest `--max`: an ended run stays on the agent for a day

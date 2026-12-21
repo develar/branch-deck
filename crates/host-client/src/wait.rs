@@ -27,12 +27,12 @@
 use crate::host::Host;
 use crate::phases::{duration_text, phase, phases_line};
 use crate::record::{RunEnd, RunFiles, RunRecord, RunWorkspace};
-use crate::report::command_exit_code;
-use crate::run::{Ended, HostRuns, Taken, Watch, ask_within, is_link, reached_of, vanished};
+use crate::report::{RunReport, command_exit_code};
+use crate::run::{Ended, HostRuns, RunFacts, Taken, Watch, ask_within, is_link, reached_of, vanished};
 use crate::state::RunState;
 use crate::{Client, request_exit};
 use host_link::channel::Channel;
-use host_link::proto::{Reply, Request, RunInfo, feature, is_run_id};
+use host_link::proto::{Phase, Reply, Request, RunInfo, feature, is_run_id};
 use host_link::refusal::{Code, Reached, Refusal};
 use std::fs::{File, OpenOptions};
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
@@ -72,32 +72,71 @@ pub struct WaitRequest<'a> {
   pub max: Duration,
 }
 
-/// How a wait ended: the exit of `brd-host`, and the refusal to say, of the run or of the wait
+/// How a wait ended: the exit of `brd-host`, the refusal to say (of the run or of the wait), and the machine report
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Waited {
   pub exit: u8,
   pub refusal: Option<Refusal>,
+  pub report: RunReport,
+}
+
+/// Failure while finishing an ended run: preserves `command_exit` and host `phases` when `fetch` fails after the command ran
+pub(crate) struct FinishFailure {
+  pub(crate) refusal: Refusal,
+  pub(crate) command_exit: Option<i32>,
+  pub(crate) phases: Vec<Phase>,
+}
+
+impl From<Refusal> for FinishFailure {
+  fn from(refusal: Refusal) -> Self {
+    Self {
+      refusal,
+      command_exit: None,
+      phases: Vec::new(),
+    }
+  }
 }
 
 impl Client<'_> {
   /// Waits for the end of a run for at most `max`, says each change of its state, and finishes the run at its end
   pub async fn wait(&self, request: &WaitRequest<'_>) -> Waited {
-    self.wait_for(request).await.unwrap_or_else(|refusal| Waited {
-      exit: request_exit(&refusal).code(),
-      refusal: Some(refusal),
-    })
+    let mut report_alias = request.alias.to_owned();
+    let mut facts = RunFacts::default();
+    match self.wait_for(request, &mut report_alias, &mut facts).await {
+      Ok(waited) => waited,
+      Err(failed) => {
+        let exit = request_exit(&failed.refusal).code();
+        facts.phases = failed.phases;
+        let report = RunReport::of_facts(&report_alias, &facts, exit, failed.command_exit, Some(failed.refusal.clone()));
+        Waited {
+          exit,
+          refusal: Some(failed.refusal),
+          report,
+        }
+      }
+    }
   }
 
-  async fn wait_for(&self, request: &WaitRequest<'_>) -> Result<Waited, Refusal> {
+  async fn wait_for(&self, request: &WaitRequest<'_>, report_alias: &mut String, facts: &mut RunFacts) -> Result<Waited, FinishFailure> {
     let WaitRequest { alias, run, max, .. } = *request;
     if !is_run_id(run) {
-      return Err(Refusal::new(Code::Usage, format!("{run:?} cannot name a run")));
+      return Err(Refusal::new(Code::Usage, format!("{run:?} cannot name a run")).into());
     }
+    facts.run = Some(run.to_owned());
     let started = Instant::now();
     let past_max = || self.past_max.map_or_else(|| started.elapsed() >= max, |past| past());
     let workspace = self.workspace_of_run(run, request.checkout)?;
     let files = workspace.run_files(&self.config)?;
     let record = files.read(run)?;
+    if let Some(record) = &record {
+      if let Some(recorded_alias) = &record.alias {
+        report_alias.clone_from(recorded_alias);
+      }
+      facts.commit = (!record.commit.is_empty()).then(|| record.commit.clone());
+      facts.head.clone_from(&record.head);
+      facts.working_tree = record.working_tree;
+      facts.repository.clone_from(&record.repository);
+    }
     let left = || {
       Refusal::new(
         Code::Interrupted,
@@ -106,12 +145,15 @@ impl Client<'_> {
     };
     let Some(_lock) = files.lock(run, None, self.timing.interrupt_poll, &|| self.interrupted() || past_max()).await? else {
       if self.interrupted() {
-        return Err(left());
+        return Err(left().into());
       }
-      return Err(Refusal::new(
-        Code::StillRunning,
-        format!("another brd-host process of this checkout finishes the run {run} of {alias}: `brd-host wait {alias} {run}` waits again"),
-      ));
+      return Err(
+        Refusal::new(
+          Code::StillRunning,
+          format!("another brd-host process of this checkout finishes the run {run} of {alias}: `brd-host wait {alias} {run}` waits again"),
+        )
+        .into(),
+      );
     };
     let mut host = self.host(alias)?;
     if let Some(mut end) = files.read_end(run)? {
@@ -120,10 +162,7 @@ impl Client<'_> {
         files.write_end(run, &end)?;
       }
       self.say_summary(alias, run, &end, &files, workspace.root(), true);
-      return Ok(Waited {
-        exit: end.exit,
-        refusal: end.refusal,
-      });
+      return Ok(waited_of_end(report_alias, facts, end));
     }
     if record.is_none() {
       (self.say)(&format!(
@@ -132,12 +171,15 @@ impl Client<'_> {
       ));
     }
     let info = self.wait_for_end(&mut host, run, max, started, &past_max, &|| self.interrupted(), &left).await?;
+    if facts.commit.is_none() && !info.commit.is_empty() {
+      facts.commit = Some(info.commit.clone());
+    }
+    if facts.repository.is_none() {
+      facts.repository.clone_from(&info.repo);
+    }
     let end = self.finish(&mut host, run, &workspace, &files, record.as_ref(), &info, &left).await?;
     self.say_summary(alias, run, &end, &files, workspace.root(), false);
-    Ok(Waited {
-      exit: end.exit,
-      refusal: end.refusal,
-    })
+    Ok(waited_of_end(report_alias, facts, end))
   }
 
   /// Asks the agent for the run until it ends, until `past_max`, or until `stop`, which ends it with `left`. Says each
@@ -274,7 +316,7 @@ impl Client<'_> {
     record: Option<&RunRecord>,
     info: &RunInfo,
     left: &(dyn Fn() -> Refusal + Sync),
-  ) -> Result<RunEnd, Refusal> {
+  ) -> Result<RunEnd, FinishFailure> {
     let alias = host.alias().to_owned();
     let log_path = files.log(run);
     let log = OpenOptions::new()
@@ -286,14 +328,17 @@ impl Client<'_> {
       .map_err(|error| Refusal::new(Code::Config, format!("cannot write {}: {error}", log_path.display())))?;
     let (command_exit, refusal, phases) = match self.follow(host, run, false, &Watch::new(), Some(&log)).await {
       Ended::Exit(followed) => (Some(followed.code), None, followed.phases),
-      Ended::Refused(refusal, _) if refusal.code == Code::UnknownRun => return Err(vanished(&refusal, run, &alias)),
+      Ended::Refused(refusal, _) if refusal.code == Code::UnknownRun => return Err(vanished(&refusal, run, &alias).into()),
       Ended::Refused(refusal, phases) => (None, Some(refusal), phases),
-      Ended::Unseen(refusal) if refusal.code == Code::Interrupted => return Err(left()),
+      Ended::Unseen(refusal) if refusal.code == Code::Interrupted => return Err(left().into()),
       Ended::Unseen(refusal) => {
-        return Err(Refusal::new(
-          refusal.code,
-          format!("cannot read the output of the run {run}: {}; `brd-host wait {alias} {run}` reads it again", refusal.message),
-        ));
+        return Err(
+          Refusal::new(
+            refusal.code,
+            format!("cannot read the output of the run {run}: {}; `brd-host wait {alias} {run}` reads it again", refusal.message),
+          )
+          .into(),
+        );
       }
     };
     let reached = reached_of(&phases);
@@ -324,13 +369,17 @@ impl Client<'_> {
           } else {
             refusal.code
           };
-          Refusal::new(
-            code,
-            format!(
-              "cannot copy the files of the run {run} from {alias}: {}. The run keeps its files on {alias}: `brd-host wait {alias} {run}` copies them again",
-              refusal.message
+          FinishFailure {
+            refusal: Refusal::new(
+              code,
+              format!(
+                "cannot copy the files of the run {run} from {alias}: {}. The run keeps its files on {alias}: `brd-host wait {alias} {run}` copies them again",
+                refusal.message
+              ),
             ),
-          )
+            command_exit,
+            phases: end.phases.clone(),
+          }
         })?;
         end.phases.push(phase("fetch", self.took(fetching)));
         end.fetched.clone_from(&fetched.files);
@@ -388,6 +437,19 @@ impl Client<'_> {
         (self.say)(&line);
       }
     }
+  }
+}
+
+/// Builds `Waited` and its `RunReport` from a completed `RunEnd`
+fn waited_of_end(alias: &str, facts: &mut RunFacts, end: RunEnd) -> Waited {
+  facts.phases = end.phases;
+  facts.fetched = end.fetched;
+  facts.applied_files = end.applied_files;
+  let report = RunReport::of_facts(alias, facts, end.exit, end.command_exit, end.refusal.clone());
+  Waited {
+    exit: end.exit,
+    refusal: end.refusal,
+    report,
   }
 }
 

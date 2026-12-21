@@ -413,7 +413,19 @@ async fn a_run_starts_follows_packs_syncs_the_base_and_fetches_in_order() {
   assert_eq!(outcome.facts.phases[3].ms, 25_100);
   let record: serde_json::Value =
     serde_json::from_str(&std::fs::read_to_string(setup.repo.path().join(format!(".git/{STATE_DIR}/host/runs/{}.json", run_of(&outcome)))).unwrap()).unwrap();
-  assert_eq!(record, serde_json::json!({"commit": head, "fetch": ["out/bt-runs"], "outputs": [], "changes": false}));
+  assert_eq!(
+    record,
+    serde_json::json!({
+      "commit": head,
+      "fetch": ["out/bt-runs"],
+      "outputs": [],
+      "changes": false,
+      "head": head,
+      "working_tree": false,
+      "repository": outcome.facts.repository,
+      "alias": ALIAS,
+    })
+  );
 }
 
 /// The working tree ships as one commit of `brd-host` on HEAD, and the index stays. The same tree is the same commit,

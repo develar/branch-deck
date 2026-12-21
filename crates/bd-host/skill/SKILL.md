@@ -150,10 +150,11 @@ glossary in `references/spec.md`).
 
 Runs live on the host, not on the connection (lost links reconnect automatically up to 10m).
 
-- **`brd-host wait [<host>] <run> [--max <dur>]`**: prints only state changes; at the end fetches files, applies
+- **`brd-host wait [<host>] <run> [--max <dur>] [--report-fd <n>]`**: prints only state changes; at the end fetches files, applies
   patches, forgets the run on the host, saves the full log (`.log` path printed with line count + last 30 lines), and
   exits with the command's code. Past `--max` (9m default, up to 24h) exits 124 (`still_running`) without cancelling.
-  Ctrl+C/SIGTERM/SIGHUP leaves `wait` (130) without cancelling.
+  Ctrl+C/SIGTERM/SIGHUP leaves `wait` (130) without cancelling. With `--report-fd <n>`, writes one `RunReport` JSON line
+  (`brd-host schema`) to fd `n` on every exit path, matching `run --report-fd`.
 - **`brd-host follow [<host>] <run>`**: streams output from line 1 (safe to stop with Ctrl+C/SIGTERM — run continues).
 - **`brd-host cancel [<host>] <run>`**: interrupts a running command on the host. Ctrl+C in `brd-host run` cancels and
   follows to exit; a second Ctrl+C detaches (130).

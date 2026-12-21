@@ -42,6 +42,18 @@ pub(crate) struct RunRecord {
   pub(crate) outputs: Vec<String>,
   /// The client asked for the changes of the command
   pub(crate) changes: bool,
+  /// The HEAD commit of the checkout when the run started (`None` for `--no-repo` or older records)
+  #[serde(default)]
+  pub(crate) head: Option<String>,
+  /// Whether the run shipped the working tree rather than HEAD or `--commit`
+  #[serde(default)]
+  pub(crate) working_tree: bool,
+  /// The repository path on the host (`None` for `--no-repo` or older records)
+  #[serde(default)]
+  pub(crate) repository: Option<String>,
+  /// The concrete host alias that ran the job (`None` in older records)
+  #[serde(default)]
+  pub(crate) alias: Option<String>,
 }
 
 impl RunRecord {

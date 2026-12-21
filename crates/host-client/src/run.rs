@@ -513,6 +513,10 @@ impl Client<'_> {
       fetch: request.fetch.to_vec(),
       outputs,
       changes: options.apply,
+      head: Some(snapshot.head.clone()),
+      working_tree: facts.working_tree,
+      repository: Some(repo.clone()),
+      alias: Some(alias.to_owned()),
     };
     let plan = if present.contains(&commit) {
       None
@@ -559,6 +563,10 @@ impl Client<'_> {
       fetch: request.fetch.to_vec(),
       outputs: Vec::new(),
       changes: false,
+      head: None,
+      working_tree: false,
+      repository: None,
+      alias: Some(alias.to_owned()),
     };
     self.refuse_interrupt()?;
     let spec = RunSpec {
@@ -1255,7 +1263,13 @@ impl Client<'_> {
     let _lock = files.lock(run, None, self.timing.interrupt_poll, &|| false).await.map_err(unseen)?;
     let (end, again) = match files.read_end(run).map_err(unseen)? {
       Some(end) => (end, true),
-      None => (self.finish(host, run, workspace, files, Some(record), &info, &left).await.map_err(unseen)?, false),
+      None => (
+        self
+          .finish(host, run, workspace, files, Some(record), &info, &left)
+          .await
+          .map_err(|failed| (failed.refusal, Reached::Started, failed.phases))?,
+        false,
+      ),
     };
     self.say_summary(&alias, run, &end, files, workspace.root(), again);
     Ok(Finished {

@@ -144,12 +144,15 @@ fn max_takes_seconds_minutes_and_hours_and_refuses_the_rest() {
     assert!(parse_max(text).is_err(), "{text}");
   }
   let Cli {
-    command: Command::Wait { alias, run, max },
+    command: Command::Wait { alias, run, max, report_fd },
   } = Cli::try_parse_from(["brd-host", "wait", "studio", "1-2", "--max", "5m"]).expect("a wait")
   else {
     panic!("not a wait");
   };
-  assert_eq!((alias.as_deref(), run.as_str(), max), (Some("studio"), "1-2", Some(Duration::from_mins(5))));
+  assert_eq!(
+    (alias.as_deref(), run.as_str(), max, report_fd),
+    (Some("studio"), "1-2", Some(Duration::from_mins(5)), None)
+  );
   Cli::try_parse_from(["brd-host", "wait", "studio", "1-2", "--max", "10x"]).expect_err("no duration");
 }
 
@@ -440,5 +443,41 @@ fn run_id_flag_parses_validates_format_and_reports_usage_on_report_fd() {
   assert_eq!(report.schema, REPORT_SCHEMA);
   assert_eq!(report.exit, 2);
   assert_eq!(report.run, None);
+  assert_eq!(report.refusal.as_ref().map(|r| r.code), Some(Code::Usage));
+}
+
+#[test]
+fn wait_report_fd_parses_refuses_closed_fd_and_writes_report_on_refusal() {
+  use std::os::fd::IntoRawFd as _;
+
+  let Cli {
+    command: Command::Wait { alias, run: id, max, report_fd },
+  } = Cli::try_parse_from(["brd-host", "wait", "studio", "1-2", "--max", "5m", "--report-fd", "3"]).expect("wait with report-fd")
+  else {
+    panic!("not wait");
+  };
+  assert_eq!(
+    (alias.as_deref(), id.as_str(), max, report_fd),
+    (Some("studio"), "1-2", Some(Duration::from_mins(5)), Some(3))
+  );
+
+  // Closed or negative descriptor refuses with usage (exit 2)
+  assert_eq!(run(["brd-host", "wait", "studio", "1-2", "--report-fd=-1"]), Exit::Usage.code());
+  assert_eq!(run(["brd-host", "wait", "studio", "1-2", "--report-fd", "99"]), Exit::Usage.code());
+
+  // Usage refusal after opening --report-fd writes one RunReport JSON line
+  let dir = tempfile::tempdir().expect("tempdir");
+  let report_path = dir.path().join("wait-report.json");
+  let fd = std::fs::File::create(&report_path).expect("create").into_raw_fd();
+  let exit = run(["brd-host", "wait", "studio", "bad..id", "--report-fd", &fd.to_string()]);
+  assert_eq!(exit, Exit::Usage.code());
+  let text = std::fs::read_to_string(&report_path).expect("read report");
+  assert!(text.ends_with('\n'), "report must end with newline: {text:?}");
+  let report: RunReport = serde_json::from_str(&text).expect("json");
+  assert_eq!(report.schema, REPORT_SCHEMA);
+  assert_eq!(report.alias, "studio");
+  assert_eq!(report.run, None);
+  assert_eq!(report.exit, 2);
+  assert_eq!(report.command_exit, None);
   assert_eq!(report.refusal.as_ref().map(|r| r.code), Some(Code::Usage));
 }

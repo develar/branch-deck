@@ -80,6 +80,7 @@ async fn a_fetch_takes_only_what_the_record_names_and_never_writes_through_a_lin
     fetch: fetch(),
     outputs: vec!["results".to_owned()],
     changes: true,
+    ..RunRecord::default()
   };
   let refusal = fetch_with(&setup, Some(&record), &[], with_src).await.unwrap_err();
   let root = setup.repo.path();

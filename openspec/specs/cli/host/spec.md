@@ -2023,7 +2023,7 @@ MUST refuse with `usage`.
 
 ### Requirement: wait: The command line of wait
 
-`brd-host wait [<alias>] <run> [--max <duration>]` MUST wait for the end of a run of the host for at most `--max`, 9 min
+`brd-host wait [<alias>] <run> [--max <duration>] [--report-fd <n>]` MUST wait for the end of a run of the host for at most `--max`, 9 min
 by default, under the 10 min after which the tool of an agent ends a call. It MUST finish the run in the checkout that
 started it, whose record says which files come back, and its stdout MUST stay empty. A wait in the background with a long `--max`, such
 as `4h`, MUST behave the same without a terminal or stdin.
@@ -2036,7 +2036,7 @@ as `4h`, MUST behave the same without a terminal or stdin.
   [@test] crates/bd-host/src/cli_test.rs (`max_takes_seconds_minutes_and_hours_and_refuses_the_rest`)
 
 ```sh
-brd-host wait [<alias>] <run> [--max <duration>]
+brd-host wait [<alias>] <run> [--max <duration>] [--report-fd <n>]
 ```
 
 #### Scenario: A wait in the background
@@ -2171,6 +2171,28 @@ wait of the run <run>, which goes on on <alias>: `brd-host wait <alias> <run>` w
 - **WHEN** the user presses Ctrl+C during a wait, or a tool sends it SIGTERM or SIGHUP
 - **THEN** the wait leaves with 130, sends no cancel, and the run goes on
   [@test] crates/host-client/src/wait_test.rs (`ctrl_c_leaves_a_wait_and_the_run_goes_on`)
+
+### Requirement: wait: --report-fd writes the report of the run
+
+With `--report-fd <n>`, `wait` MUST write one `RunReport` JSON object (`schema: 1`) and a line end to descriptor `n` on
+every exit path after argument parsing, matching `run --report-fd`: completion, cached `RunEnd`, `still_running` (124),
+`interrupted` (130), `unknown_run` (255), and fetch or usage refusals. A closed descriptor MUST refuse with `usage` (2).
+
+#### Scenario: wait --report-fd writes RunReport on every exit path
+- **WHEN** a caller runs `brd-host wait [<alias>] <run> --report-fd <n>` and the wait finishes, reads a cached `RunEnd`,
+  times out (`still_running`, 124), is interrupted (130), or refuses (`unknown_run`, failed fetch, or `usage`)
+- **THEN** descriptor `n` receives one `RunReport` (`schema: 1`) JSON line with `exit`, `command_exit`, `refusal`,
+  `phases`, `fetched`, `applied_files`, and metadata from the local `RunRecord` (or `RunInfo` when absent)
+- **AND** legacy `RunRecord` files without optional metadata fields still deserialize with defaults
+  [@test] crates/host-client/src/wait_test.rs (`wait_report_covers_every_exit_path_and_record_shape`)
+  [@test] crates/host-client/src/record_test.rs (`a_run_record_names_what_a_fetch_takes_and_old_records_go`)
+  [@test] crates/bd-host/tests/cli.rs (`wait_report_fd_writes_run_report_for_still_running_completion_and_cached_end`)
+
+#### Scenario: wait --report-fd refuses a closed descriptor with usage
+- **WHEN** `brd-host wait [<alias>] <run> --report-fd <n>` starts with a negative or closed descriptor `n`
+- **THEN** it refuses with `usage` (exit 2) before contacting any host
+  [@test] crates/bd-host/src/cli_test.rs (`wait_report_fd_parses_refuses_closed_fd_and_writes_report_on_refusal`)
+  [@test] crates/bd-host/tests/cli.rs (`wait_report_fd_writes_run_report_for_still_running_completion_and_cached_end`)
 
 ### Requirement: set: The command line of set
 

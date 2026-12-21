@@ -238,7 +238,7 @@ async fn a_wait_says_each_state_of_the_run_then_takes_its_log_fetches_and_forget
   let said = Said::default();
   let say = |line: &str| said.push(line);
   let waited = wait(&setup, &say, &calm, &never).await;
-  assert_eq!(waited, Waited { exit: 3, refusal: None });
+  assert_eq!((waited.exit, waited.refusal), (3, None));
   let lines = said.lines();
   assert_eq!(states_said(&lines), FIVE_STATES_SAID, "{lines:#?}");
   let kinds = agent.kinds();
@@ -293,7 +293,8 @@ async fn watched_to_the_end(breaks_after: usize) -> (Vec<String>, Vec<&'static s
   record(&setup);
   let said = Said::default();
   let say = |line: &str| said.push(line);
-  assert_eq!(wait(&setup, &say, &calm, &never).await, Waited { exit: 3, refusal: None });
+  let waited = wait(&setup, &say, &calm, &never).await;
+  assert_eq!((waited.exit, waited.refusal), (3, None));
   (states_said(&said.lines()), agent.kinds())
 }
 
@@ -349,7 +350,8 @@ async fn a_wait_in_a_lease_puts_the_log_into_the_notes_of_the_lease() {
   record(&setup);
   let said = Said::default();
   let say = |line: &str| said.push(line);
-  assert_eq!(wait(&setup, &say, &calm, &never).await, Waited { exit: 0, refusal: None });
+  let waited = wait(&setup, &say, &calm, &never).await;
+  assert_eq!((waited.exit, waited.refusal), (0, None));
   assert_eq!(std::fs::read_to_string(notes.join("brd-host/1-2.log")).unwrap(), "test a ... ok\ntest result: FAILED\n");
   let root = setup.repo.path().canonicalize().unwrap();
   let output_line = format!("brd-host: the output of the run: {} (2 lines)", root.join("notes.local/brd-host/1-2.log").display());
@@ -390,7 +392,8 @@ async fn a_wait_past_its_max_leaves_the_run_going_and_exits_124_and_the_next_one
   agent.held.store(false, Ordering::SeqCst);
   let said = Said::default();
   let say = |line: &str| said.push(line);
-  assert_eq!(wait(&setup, &say, &calm, &never).await, Waited { exit: 0, refusal: None });
+  let waited = wait(&setup, &say, &calm, &never).await;
+  assert_eq!((waited.exit, waited.refusal), (0, None));
   assert_eq!(states_said(&said.lines()), ["run 1-2 ended on studio"]);
   assert_eq!(agent.kinds().last(), Some(&"forget"));
 }
@@ -432,7 +435,8 @@ async fn a_second_wait_after_the_end_answers_from_the_end_file_and_only_forgets(
   std::fs::write(log_of(&setup), "one\ntwo\n").unwrap();
   let said = Said::default();
   let say = |line: &str| said.push(line);
-  assert_eq!(wait(&setup, &say, &calm, &never).await, Waited { exit: 1, refusal: None });
+  let waited = wait(&setup, &say, &calm, &never).await;
+  assert_eq!((waited.exit, waited.refusal), (1, None));
   assert_eq!(agent.kinds(), ["forget"]);
   assert!(files(&setup).read_end(RUN).unwrap().unwrap().forgotten);
   let lines = said.lines();
@@ -442,7 +446,8 @@ async fn a_second_wait_after_the_end_answers_from_the_end_file_and_only_forgets(
     "{lines:#?}"
   );
 
-  assert_eq!(wait(&setup, &|_| {}, &calm, &never).await, Waited { exit: 1, refusal: None });
+  let waited = wait(&setup, &|_| {}, &calm, &never).await;
+  assert_eq!((waited.exit, waited.refusal), (1, None));
   assert_eq!(agent.kinds(), ["forget"], "the third call asks the host nothing");
 }
 
@@ -480,7 +485,8 @@ async fn a_wait_whose_fetch_failed_copies_the_files_again_on_the_next_wait() {
   assert!(!agent.kinds().contains(&"forget"));
 
   agent.fetch_fails.store(false, Ordering::SeqCst);
-  assert_eq!(wait(&setup, &|_| {}, &calm, &never).await, Waited { exit: 0, refusal: None });
+  let waited = wait(&setup, &|_| {}, &calm, &never).await;
+  assert_eq!((waited.exit, waited.refusal), (0, None));
   assert_eq!(agent.fetches.load(Ordering::SeqCst), 2);
   assert_eq!(agent.kinds().last(), Some(&"forget"));
   assert!(setup.repo.path().join("out/bt-runs/1/test.log").is_file());
@@ -493,7 +499,8 @@ async fn a_wait_in_another_checkout_says_so_and_fetches_nothing() {
   let (setup, agent) = agent(vec![(info(&["command"], Some(2)), None)], End::Exit(2));
   let said = Said::default();
   let say = |line: &str| said.push(line);
-  assert_eq!(wait(&setup, &say, &calm, &never).await, Waited { exit: 2, refusal: None });
+  let waited = wait(&setup, &say, &calm, &never).await;
+  assert_eq!((waited.exit, waited.refusal), (2, None));
   assert!(said.lines().iter().any(|line| line.contains("has no record of the run 1-2")), "{:#?}", said.lines());
   assert_eq!(agent.kinds(), ["runs", "follow"]);
   assert!(log_of(&setup).is_file());
@@ -530,4 +537,135 @@ async fn ctrl_c_leaves_a_wait_and_the_run_goes_on() {
     "Ctrl+C, SIGTERM or SIGHUP left the wait of the run 1-2, which goes on on studio: `brd-host wait studio 1-2` waits again"
   );
   assert!(!agent.kinds().contains(&"cancel"));
+}
+
+/// `Client::wait` returns a complete `RunReport` (`schema: 1`) on every exit path: live completion (0 and non-zero),
+/// cached `RunEnd` (including legacy `RunRecord` without optional fields), `still_running` (124), `Interrupted` (130),
+/// `unknown_run` (255), failed fetch preserving `command_exit`, missing `RunRecord`, and invalid run id (2)
+#[tokio::test(start_paused = true)]
+async fn wait_report_covers_every_exit_path_and_record_shape() {
+  use crate::report::REPORT_SCHEMA;
+
+  // 1. Live wait with full RunRecord and non-zero command_exit
+  let (setup, _) = agent(five_states(), End::Exit(3));
+  let full_record = RunRecord {
+    commit: "c".repeat(40),
+    fetch: vec!["out/bt-runs".to_owned()],
+    outputs: Vec::new(),
+    changes: false,
+    head: Some("h".repeat(40)),
+    working_tree: true,
+    repository: Some("~/projects/repo".to_owned()),
+    alias: Some(ALIAS.to_owned()),
+  };
+  files(&setup).write(RUN, &full_record).unwrap();
+  let waited = wait(&setup, &|_| {}, &calm, &never).await;
+  assert_eq!(waited.exit, 3);
+  assert_eq!(waited.report.schema, REPORT_SCHEMA);
+  assert_eq!(waited.report.alias, ALIAS);
+  assert_eq!(waited.report.run.as_deref(), Some(RUN));
+  assert_eq!(waited.report.commit.as_deref(), Some("c".repeat(40).as_str()));
+  assert_eq!(waited.report.head.as_deref(), Some("h".repeat(40).as_str()));
+  assert!(waited.report.working_tree);
+  assert_eq!(waited.report.repository.as_deref(), Some("~/projects/repo"));
+  assert_eq!(waited.report.exit, 3);
+  assert_eq!(waited.report.command_exit, Some(3));
+  assert_eq!(waited.report.refusal, None);
+  assert_eq!(waited.report.fetched, ["out/bt-runs/1/test.log"]);
+  assert_ne!(waited.report.phases, []);
+
+  // 2. Cached RunEnd with legacy RunRecord JSON (missing head/working_tree/repository/alias)
+  std::fs::write(
+    files(&setup).dir().join(format!("{RUN}.json")),
+    format!(r#"{{"commit":"{}","fetch":["out/bt-runs"],"outputs":[],"changes":false}}"#, "c".repeat(40)),
+  )
+  .unwrap();
+  let cached = wait(&setup, &|_| {}, &calm, &never).await;
+  assert_eq!(cached.exit, 3);
+  assert_eq!(cached.report.schema, REPORT_SCHEMA);
+  assert_eq!(cached.report.alias, ALIAS);
+  assert_eq!(cached.report.run.as_deref(), Some(RUN));
+  assert_eq!(cached.report.commit.as_deref(), Some("c".repeat(40).as_str()));
+  assert_eq!(cached.report.head, None);
+  assert!(!cached.report.working_tree);
+  assert_eq!(cached.report.repository, None);
+  assert_eq!(cached.report.command_exit, Some(3));
+  assert_eq!(cached.report.fetched, ["out/bt-runs/1/test.log"]);
+
+  // 3. still_running (124)
+  let (setup, agent_sr) = agent(vec![(info(&["slot", "prepare"], None), None)], End::Exit(0));
+  files(&setup).write(RUN, &full_record).unwrap();
+  agent_sr.held.store(true, Ordering::SeqCst);
+  let past = || agent_sr.polls.load(Ordering::SeqCst) >= 1;
+  let sr = wait(&setup, &|_| {}, &calm, &past).await;
+  assert_eq!(sr.exit, 124);
+  assert_eq!(sr.report.exit, 124);
+  assert_eq!(sr.report.command_exit, None);
+  assert_eq!(sr.report.run.as_deref(), Some(RUN));
+  assert_eq!(sr.report.head.as_deref(), Some("h".repeat(40).as_str()));
+  assert_eq!(sr.report.refusal.as_ref().map(|r| r.code), Some(Code::StillRunning));
+
+  // 4. Interrupted (130)
+  let (setup, agent_int) = agent(vec![(info(&["slot", "prepare"], None), None)], End::Exit(0));
+  files(&setup).write(RUN, &full_record).unwrap();
+  let presses = || u32::from(agent_int.polls.load(Ordering::SeqCst) >= 1);
+  let interrupted = wait(&setup, &|_| {}, &presses, &never).await;
+  assert_eq!(interrupted.exit, 130);
+  assert_eq!(interrupted.report.exit, 130);
+  assert_eq!(interrupted.report.command_exit, None);
+  assert_eq!(interrupted.report.run.as_deref(), Some(RUN));
+  assert_eq!(interrupted.report.refusal.as_ref().map(|r| r.code), Some(Code::Interrupted));
+
+  // 5. unknown_run (255)
+  let mut other = info(&["command"], Some(0));
+  other.run = "9-9".to_owned();
+  let (setup, _) = agent(vec![(other, None)], End::Exit(0));
+  let unknown = wait(&setup, &|_| {}, &calm, &never).await;
+  assert_eq!(unknown.exit, 255);
+  assert_eq!(unknown.report.exit, 255);
+  assert_eq!(unknown.report.command_exit, None);
+  assert_eq!(unknown.report.run.as_deref(), Some(RUN));
+  assert_eq!(unknown.report.refusal.as_ref().map(|r| r.code), Some(Code::UnknownRun));
+
+  // 6. Failed fetch after command ran: exit 255, refusal present, command_exit and host phases preserved
+  let (setup, agent_ff) = agent(vec![(info(&["command"], Some(0)), None)], End::Exit(0));
+  files(&setup).write(RUN, &full_record).unwrap();
+  agent_ff.fetch_fails.store(true, Ordering::SeqCst);
+  let ff = wait(&setup, &|_| {}, &calm, &never).await;
+  assert_eq!(ff.exit, 255);
+  assert_eq!(ff.report.exit, 255);
+  assert_eq!(ff.report.command_exit, Some(0));
+  assert_eq!(ff.report.refusal.as_ref().map(|r| r.code), Some(Code::AgentError));
+  assert_ne!(ff.report.phases, []);
+
+  // 7. Missing RunRecord: report enriches commit and repository from RunInfo
+  let mut with_repo = info(&["command"], Some(0));
+  with_repo.repo = Some("~/remote/repo".to_owned());
+  let (setup, _) = agent(vec![(with_repo, None)], End::Exit(0));
+  let no_rec = wait(&setup, &|_| {}, &calm, &never).await;
+  assert_eq!(no_rec.exit, 0);
+  assert_eq!(no_rec.report.exit, 0);
+  assert_eq!(no_rec.report.command_exit, Some(0));
+  assert_eq!(no_rec.report.run.as_deref(), Some(RUN));
+  assert_eq!(no_rec.report.commit.as_deref(), Some("c".repeat(40).as_str()));
+  assert_eq!(no_rec.report.repository.as_deref(), Some("~/remote/repo"));
+  assert_eq!(no_rec.report.head, None);
+  assert!(!no_rec.report.working_tree);
+
+  // 8. Invalid run id: exit 2 (Usage), run is None
+  let processes = FakeProcesses::default();
+  let bad = setup
+    .client(&processes, &|_| {}, &calm)
+    .wait(&WaitRequest {
+      checkout: setup.repo.path(),
+      alias: ALIAS,
+      run: "bad..id",
+      max: Duration::from_secs(10),
+    })
+    .await;
+  assert_eq!(bad.exit, 2);
+  assert_eq!(bad.report.exit, 2);
+  assert_eq!(bad.report.run, None);
+  assert_eq!(bad.report.command_exit, None);
+  assert_eq!(bad.report.refusal.as_ref().map(|r| r.code), Some(Code::Usage));
 }

@@ -19,7 +19,7 @@ pub(crate) struct SchemaOutput {
   pub(crate) exits: Vec<ExitText>,
   /// Every refusal code, in the order of the table of the spec
   pub(crate) codes: Vec<CodeText>,
-  /// The JSON schema of the report of `run --report-fd`
+  /// The JSON schema of the report of `run --report-fd` and `wait --report-fd`
   pub(crate) report: Schema,
   /// The JSON schema of `hello --json`
   pub(crate) hello: Schema,
