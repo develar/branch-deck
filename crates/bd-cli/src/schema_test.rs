@@ -67,6 +67,8 @@ fn schema_lists_every_output() {
       "series_drop",
       "series_import",
       "series_list",
+      "series_materialize",
+      "series_materialize_drop",
       "squash",
       "status",
       "status_brief",

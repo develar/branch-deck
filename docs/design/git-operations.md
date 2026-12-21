@@ -7323,6 +7323,7 @@ history (`prepare_drop_commits`, `RewrittenHistory`) has no move of its own.
 | Patches of a list of n commits, before their review | 1 `diff-tree -p` per commit at its first diff | 1 background `diff-tree --stdin -p` for the commits the patch store misses, none for a list seen before |
 | Review pre-check of k branches | 1 `git log --name-only` and 1 request per branch, cached in memory by the commits | 1 `log` for all, 1 `diff-tree --stdin` for the commits the object cache misses, 1 request per branch whose kept answer (by paths and reviews) doesn't hold |
 | Review of a pull request | the browser | both commits local: 3 processes (`cat-file --batch-check`, `merge-base`, `log`); else 2–4 more to find the source, 1 `fetch` (2 for a mirror behind GitHub), at most 2 for the head state; then 1 `diff-tree` for the files and 1 for the patch |
+| Materialize queue candidate (`brd series materialize`) | detached worktree + `git cherry-pick` per commit | 1 `for-each-ref` (active series) + k `rev-list --cherry-pick --right-only` + 1 `for-each-ref` (candidate ref CAS) + 1 `cat-file` + 1 `config` (`commit.gpgsign`) + 1 `CommitChain` (`merge-tree --stdin` + `fast-import`) + 1 `update-ref` (`branch-deck: series-materialize`); `--drop-ref`: 1 `for-each-ref` + 1 `update-ref` (`branch-deck: series-materialize-drop`, 0 `update-ref` when already absent); writes only `refs/branch-deck/queue-candidates/*`, zero working tree writes, zero commit hooks |
 
 ### Process budgets
 

@@ -13,7 +13,9 @@ use bd_core::version::VersionOutput;
 use bd_lease::disk_command::LeaseDiskOutput;
 use bd_lease::lease_command::{LeaseAdoptOutput, LeaseCleanOutput, LeaseGetOutput, LeaseReclaimOutput, LeaseReturnOutput, LeaseStatusBrief, LeaseStatusOutput};
 use bd_lease::notes_command::{LeaseNotesOutput, NotesCommandOutput};
-use bd_lease::series_command::{LeaseParkOutput, SeriesArchiveOutput, SeriesDropOutput, SeriesImportOutput, SeriesListOutput};
+use bd_lease::series_command::{
+  LeaseParkOutput, SeriesArchiveOutput, SeriesDropOutput, SeriesImportOutput, SeriesListOutput, SeriesMaterializeDropOutput, SeriesMaterializeOutput,
+};
 use bd_lease::trim_command::LeaseTrimOutput;
 use bd_lease::workspace_command::WorkspaceOutput;
 use bd_remote::land_command::LandOutput;
@@ -115,7 +117,17 @@ pub const COMMAND_OUTPUTS: &[(&str, &[&str])] = &[
   ("robot", &["robot"]),
   ("robot-stats", &["robot_stats"]),
   ("safe-push", &["safe_push"]),
-  ("series", &["series_list", "series_drop", "series_archive", "series_import"]),
+  (
+    "series",
+    &[
+      "series_list",
+      "series_drop",
+      "series_archive",
+      "series_import",
+      "series_materialize",
+      "series_materialize_drop",
+    ],
+  ),
   ("squash", &["squash"]),
   ("stack-together", &["rewrite"]),
   ("take-out", &["rewrite"]),
@@ -257,6 +269,8 @@ pub fn every_output() -> BTreeMap<String, Schema> {
     ("series_drop".to_string(), schema_for!(SeriesDropOutput)),
     ("series_archive".to_string(), schema_for!(SeriesArchiveOutput)),
     ("series_import".to_string(), schema_for!(SeriesImportOutput)),
+    ("series_materialize".to_string(), schema_for!(SeriesMaterializeOutput)),
+    ("series_materialize_drop".to_string(), schema_for!(SeriesMaterializeDropOutput)),
     ("squash".to_string(), schema_for!(SquashOutput)),
     ("plan".to_string(), schema_for!(PlanOutput)),
     ("status".to_string(), schema_for!(StatusOutput)),

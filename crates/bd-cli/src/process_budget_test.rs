@@ -16,7 +16,10 @@ use bd_core::sync_command::sync;
 use bd_lease::lease_command::{
   LeaseCleanArgs, LeaseContext, LeaseGetArgs, LeaseReclaimArgs, LeaseReturnArgs, lease_clean, lease_get, lease_get_reporting, lease_reclaim, lease_return,
 };
-use bd_lease::series_command::{SeriesArchiveArgs, SeriesDropArgs, SeriesImportArgs, SeriesListArgs, series_archive, series_drop, series_import, series_list};
+use bd_lease::series_command::{
+  SeriesArchiveArgs, SeriesDropArgs, SeriesImportArgs, SeriesListArgs, SeriesMaterializeArgs, SeriesMaterializeCommandOutput, SeriesMaterializeStatus, series_archive, series_drop,
+  series_import, series_list, series_materialize,
+};
 use bd_lease::trim_command::{LeaseTrimArgs, lease_trim};
 use bd_lease::workspace_command::workspace_with;
 use bd_remote::land_command::{LandArgs, LandOutput, land};
@@ -3320,4 +3323,105 @@ fn series_list_import_archive_and_drop() {
   let dropped = series_drop(&drop_ctx, &SeriesDropArgs { name: "task-2".to_string() }).unwrap();
   assert_eq!(dropped.name, "task-2");
   assert_git_processes(&drop_ctx.git, &[("for-each-ref", 1), ("rev-parse", 1), ("update-ref", 1)]);
+}
+
+/// `brd series materialize` and `--drop-ref`: replays ordered series in memory via one `CommitChain` (`merge-tree` +
+/// `fast-import`), one `cat-file`, one `config` (`commit.gpgsign`), and one `update-ref` CAS transaction; `--drop-ref`
+/// runs one `for-each-ref` + one `update-ref` when present and skips `update-ref` when already absent
+#[test]
+fn series_materialize_and_drop_ref() {
+  let repo = repo_with_baseline(&[("a.txt", "a\n")]);
+  let base = git(&repo, &["rev-parse", "HEAD"]);
+  let env = environment(repo.path());
+
+  // Create two non-conflicting series on base
+  git(&repo, &["checkout", "--detach", &base]);
+  write(&repo, "s1.txt", "1\n");
+  commit_all(&repo, "(s1) Add s1", 1_700_000_100);
+  let tip1 = git(&repo, &["rev-parse", "HEAD"]);
+
+  git(&repo, &["checkout", "--detach", &base]);
+  write(&repo, "s2.txt", "2\n");
+  commit_all(&repo, "(s2) Add s2", 1_700_000_200);
+  let tip2 = git(&repo, &["rev-parse", "HEAD"]);
+
+  git(&repo, &["checkout", "master"]);
+  let _ = series_import(
+    &LeaseContext::resolve(&env, None).unwrap(),
+    &SeriesImportArgs {
+      name: "s1".to_string(),
+      rev_spec: tip1,
+      rev: Some(1),
+      base: Some(base.clone()),
+    },
+  )
+  .unwrap();
+  let _ = series_import(
+    &LeaseContext::resolve(&env, None).unwrap(),
+    &SeriesImportArgs {
+      name: "s2".to_string(),
+      rev_spec: tip2,
+      rev: Some(1),
+      base: Some(base.clone()),
+    },
+  )
+  .unwrap();
+
+  let cand_ref = "refs/branch-deck/queue-candidates/budget-1";
+  let mat_ctx = LeaseContext::resolve(&env, None).unwrap();
+  let mat = series_materialize(
+    &mat_ctx,
+    &SeriesMaterializeArgs {
+      base: Some(base),
+      target_ref: Some(cand_ref.to_string()),
+      strip_branch_prefix: true,
+      no_hooks: true,
+      drop_ref: None,
+      series: vec!["s1".to_string(), "s2".to_string()],
+    },
+  )
+  .unwrap();
+  assert!(
+    matches!(mat, SeriesMaterializeCommandOutput::Materialize(ref out) if out.status == SeriesMaterializeStatus::Ok),
+    "{mat:?}"
+  );
+  assert_git_processes(
+    &mat_ctx.git,
+    &[
+      ("cat-file", 1),
+      ("config", 1),
+      ("fast-import", 1),
+      ("for-each-ref", 2),
+      ("merge-tree", 1),
+      ("rev-list", 2),
+      ("rev-parse", 2),
+      ("update-ref", 1),
+    ],
+  );
+
+  // Drop existing candidate ref: LeaseContext rev-parse + for-each-ref + update-ref
+  let drop_ctx = LeaseContext::resolve(&env, None).unwrap();
+  let dropped = series_materialize(
+    &drop_ctx,
+    &SeriesMaterializeArgs {
+      drop_ref: Some(cand_ref.to_string()),
+      ..SeriesMaterializeArgs::default()
+    },
+  )
+  .unwrap();
+  assert!(matches!(dropped, SeriesMaterializeCommandOutput::Drop(ref out) if out.deleted), "{dropped:?}");
+  assert_git_processes(&drop_ctx.git, &[("for-each-ref", 1), ("rev-parse", 1), ("update-ref", 1)]);
+
+  // Idempotent drop of absent candidate ref: skips update-ref
+  let drop_again_ctx = LeaseContext::resolve(&env, None).unwrap();
+  let dropped_again = series_materialize(
+    &drop_again_ctx,
+    &SeriesMaterializeArgs {
+      drop_ref: Some(cand_ref.to_string()),
+      ..SeriesMaterializeArgs::default()
+    },
+  )
+  .unwrap();
+  assert!(matches!(dropped_again, SeriesMaterializeCommandOutput::Drop(ref out) if !out.deleted), "{dropped_again:?}");
+  assert_git_processes(&drop_again_ctx.git, &[("for-each-ref", 1), ("rev-parse", 1)]);
 }

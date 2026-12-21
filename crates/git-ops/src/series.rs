@@ -5,16 +5,21 @@
 //!
 //! Every ref write goes through one [`RefTransaction`] with compare-and-swap on the read old values.
 
-use crate::commit_writer::current_committer;
+use crate::commit_chain::{ChainCommit, CommitChain};
+use crate::commit_signing::commit_signing;
+use crate::commit_writer::{current_committer, read_raw_commits};
+use crate::copy_commit::virtual_message_of;
+use crate::merge_memo::MergeOutcome;
 use crate::patch_equivalents::patch_equivalents;
 use crate::ref_transaction::RefTransaction;
-use crate::revs::{is_object_id, merge_base};
+use crate::revs::{is_object_id, merge_base, ref_tips};
 use anyhow::{Result, anyhow, bail};
 use bstr::ByteSlice;
 use git_executor::git_command_executor::GitCommandExecutor;
 use serde::Serialize;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write as _;
+use sync_utils::commit_subject::stripped_subject;
 
 /// Active isolated series refs: `refs/branch-deck/series/<name>`
 pub const SERIES_REFS: &str = "refs/branch-deck/series/";
@@ -22,6 +27,8 @@ pub const SERIES_REFS: &str = "refs/branch-deck/series/";
 pub const SERIES_HISTORY_REFS: &str = "refs/branch-deck/series-history/";
 /// Archived series refs: `refs/branch-deck/archive/<YYYY-MM>/<name>`
 pub const SERIES_ARCHIVE_REFS: &str = "refs/branch-deck/archive/";
+/// Materialized merge-queue candidate refs: `refs/branch-deck/queue-candidates/<name>`
+pub const QUEUE_CANDIDATE_REFS: &str = "refs/branch-deck/queue-candidates/";
 /// `git log --not` glob that excludes commits reachable from any active series
 pub const SERIES_GLOB: &str = "--glob=refs/branch-deck/series/*";
 
@@ -29,6 +36,9 @@ const PARK_OP: &str = "series-park";
 const DROP_OP: &str = "series-drop";
 const ARCHIVE_OP: &str = "series-archive";
 const IMPORT_OP: &str = "series-import";
+const MATERIALIZE_OP: &str = "series-materialize";
+const MATERIALIZE_DROP_OP: &str = "series-materialize-drop";
+const EMPTY_TREE_SHA1: &str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 
 const FOR_EACH_REF_FORMAT: &str = "--format=%1e%(refname)%00%(objecttype)%00%(objectname)%00%(*objectname)%00%(*subject)%00%(subject)%00%(contents)";
 
@@ -43,6 +53,8 @@ pub enum SeriesError {
     "invalid revision {requested} for active series {name:?} (current rev is {current}): revision must be greater than {current} unless re-importing the same commit at rev {current}"
   )]
   InvalidRevision { name: String, requested: u32, current: u32 },
+  #[error("invalid candidate ref {0:?}: must be a valid git ref under \"{QUEUE_CANDIDATE_REFS}\" without leading/trailing '/' or '..'")]
+  InvalidCandidateRef(String),
 }
 
 /// Full ref of active series `name`
@@ -81,6 +93,29 @@ pub fn validate_series_name(name: &str) -> Result<()> {
     if gix_validate::reference::name(full.as_bytes().as_bstr()).is_err() {
       bail!(SeriesError::InvalidName(name.to_string()));
     }
+  }
+  Ok(())
+}
+
+/// Validate `git_ref` for use under `refs/branch-deck/queue-candidates/`
+///
+/// # Errors
+/// [`SeriesError::InvalidCandidateRef`] when `git_ref` is outside [`QUEUE_CANDIDATE_REFS`] or is not a valid git ref
+pub fn validate_candidate_ref(git_ref: &str) -> Result<()> {
+  let Some(suffix) = git_ref.strip_prefix(QUEUE_CANDIDATE_REFS) else {
+    bail!(SeriesError::InvalidCandidateRef(git_ref.to_string()));
+  };
+  if suffix.is_empty()
+    || suffix.starts_with('/')
+    || suffix.ends_with('/')
+    || suffix.contains("//")
+    || suffix.contains("..")
+    || suffix.bytes().any(|byte| byte <= 0x20 || byte == 0x7f)
+  {
+    bail!(SeriesError::InvalidCandidateRef(git_ref.to_string()));
+  }
+  if gix_validate::reference::name(git_ref.as_bytes().as_bstr()).is_err() {
+    bail!(SeriesError::InvalidCandidateRef(git_ref.to_string()));
   }
   Ok(())
 }
@@ -325,6 +360,26 @@ pub fn commits_in_range(git_executor: &GitCommandExecutor, repo_path: &str, base
   }
   let range = format!("{base_oid}..{head_oid}");
   git_executor.execute_command_lines(&["rev-list", "--reverse", &range], repo_path)
+}
+
+/// Linear non-merge commits reachable from `tip_oid` that are neither in `base_oid` nor patch-equivalent to a commit in
+/// `base_oid`, oldest first (`rev-list --reverse --no-merges --cherry-pick --right-only <base>...<tip>`). When
+/// `exclude_oid` is provided (from an explicit `<from>..<to>` range), commits reachable from `exclude_oid` are also
+/// excluded.
+///
+/// # Errors
+/// When any object id is not a full commit id or git fails
+pub fn linear_unlanded_commits(git_executor: &GitCommandExecutor, repo_path: &str, base_oid: &str, tip_oid: &str, exclude_oid: Option<&str>) -> Result<Vec<String>> {
+  if !is_object_id(base_oid) || !is_object_id(tip_oid) || exclude_oid.is_some_and(|oid| !is_object_id(oid)) {
+    bail!("linear_unlanded_commits expects full object ids, got base={base_oid:?}, tip={tip_oid:?}, exclude={exclude_oid:?}");
+  }
+  let range = format!("{base_oid}...{tip_oid}");
+  let exclude = exclude_oid.filter(|oid| *oid != base_oid).map(|oid| format!("^{oid}"));
+  let mut args = vec!["rev-list", "--reverse", "--no-merges", "--cherry-pick", "--right-only", &range];
+  if let Some(exclude) = exclude.as_deref() {
+    args.push(exclude);
+  }
+  git_executor.execute_command_lines(&args, repo_path)
 }
 
 /// `(behind, ahead)` of `head_oid` relative to `base_oid` (`rev-list --left-right --count <base>...<head>`)
@@ -639,5 +694,213 @@ pub fn archive_series(git_executor: &GitCommandExecutor, repo_path: &str, name: 
     commit_sha: entry.commit_sha,
     rev: entry.rev,
     dropped_history_revs,
+  })
+}
+
+/// One ordered series (or rev range) to replay onto a candidate base in [`materialize_series`]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MaterializeSeriesInput {
+  /// Caller-provided label (series name, SHA, or rev range) echoed in `applied_series` / `failed_series`
+  pub label: String,
+  /// Linear non-merge commit SHAs to replay, oldest first
+  pub commits: Vec<String>,
+}
+
+/// Outcome of [`materialize_series`]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MaterializeOutcome {
+  Ok {
+    base_sha: String,
+    candidate_sha: String,
+    candidate_ref: String,
+    applied_series: Vec<String>,
+  },
+  Conflict {
+    base_sha: String,
+    candidate_ref: String,
+    applied_series: Vec<String>,
+    failed_series: String,
+    conflicts: Vec<String>,
+  },
+}
+
+/// Result of [`drop_materialized_ref`]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DroppedMaterializedRef {
+  pub candidate_ref: String,
+  /// Whether the ref existed and was deleted (`false` when already absent)
+  pub deleted: bool,
+  pub previous_sha: Option<String>,
+}
+
+fn write_candidate_ref(git_executor: &GitCommandExecutor, repo_path: &str, candidate_ref: &str, target_oid: &str, existing_oid: Option<&str>) -> Result<()> {
+  let mut tx = RefTransaction::new();
+  match existing_oid {
+    Some(old) => {
+      tx.update(candidate_ref, target_oid, Some(old));
+    }
+    None => {
+      tx.create(candidate_ref, target_oid);
+    }
+  }
+  tx.commit(git_executor, repo_path, MATERIALIZE_OP)
+}
+
+fn read_ref_oid(git_executor: &GitCommandExecutor, repo_path: &str, git_ref: &str) -> Result<Option<String>> {
+  Ok(ref_tips(git_executor, repo_path, &[git_ref])?.remove(git_ref))
+}
+
+fn parse_ident(raw: &str) -> Result<(&str, &str, u32, &str)> {
+  let (name, rest) = raw.split_once(" <").ok_or_else(|| anyhow!("malformed git ident (missing '<'): {raw:?}"))?;
+  let (email, rest) = rest.split_once("> ").ok_or_else(|| anyhow!("malformed git ident (missing '>'): {raw:?}"))?;
+  let mut parts = rest.split_whitespace();
+  let timestamp = parts
+    .next()
+    .ok_or_else(|| anyhow!("malformed git ident (missing timestamp): {raw:?}"))?
+    .parse::<u32>()
+    .map_err(|error| anyhow!("malformed git ident timestamp in {raw:?}: {error}"))?;
+  let timezone = parts.next().unwrap_or("+0000");
+  Ok((name, email, timestamp, timezone))
+}
+
+/// Replay `series` linearly in memory onto `base_sha` using [`CommitChain`] (`merge-tree --stdin` + `fast-import`, zero
+/// working tree writes, zero git hooks) and pin the resulting commit to `candidate_ref` under
+/// `refs/branch-deck/queue-candidates/` in one CAS [`RefTransaction`].
+///
+/// On the first conflicting commit, returns [`MaterializeOutcome::Conflict`] with the series applied before it, the
+/// failing series label, and the conflicting paths, without writing `candidate_ref`.
+///
+/// # Errors
+/// [`SeriesError::InvalidCandidateRef`], invalid object id, signing error, or a CAS/git error
+pub fn materialize_series(
+  git_executor: &GitCommandExecutor,
+  repo_path: &str,
+  base_sha: &str,
+  candidate_ref: &str,
+  series: &[MaterializeSeriesInput],
+  strip_branch_prefix: bool,
+) -> Result<MaterializeOutcome> {
+  validate_candidate_ref(candidate_ref)?;
+  if !is_object_id(base_sha) {
+    bail!("materialize_series expects a full commit id for base, got {base_sha:?}");
+  }
+
+  let existing_oid = read_ref_oid(git_executor, repo_path, candidate_ref)?;
+
+  let mut unique_ids: Vec<&str> = Vec::new();
+  let mut seen: HashSet<&str> = HashSet::new();
+  seen.insert(base_sha);
+  unique_ids.push(base_sha);
+  for item in series {
+    for sha in &item.commits {
+      if !is_object_id(sha) {
+        bail!("materialize_series expects full commit ids, got {sha:?}");
+      }
+      if seen.insert(sha.as_str()) {
+        unique_ids.push(sha.as_str());
+      }
+    }
+  }
+
+  // No commits to replay: point candidate_ref directly at base_sha without starting merge-tree or fast-import
+  if unique_ids.len() == 1 {
+    write_candidate_ref(git_executor, repo_path, candidate_ref, base_sha, existing_oid.as_deref())?;
+    return Ok(MaterializeOutcome::Ok {
+      base_sha: base_sha.to_string(),
+      candidate_sha: base_sha.to_string(),
+      candidate_ref: candidate_ref.to_string(),
+      applied_series: series.iter().map(|item| item.label.clone()).collect(),
+    });
+  }
+
+  let raw_commits = read_raw_commits(git_executor, repo_path, &unique_ids)?;
+  let signing = commit_signing(git_executor, repo_path)?;
+
+  let mut current_head = base_sha.to_string();
+  let mut current_tree = raw_commits[base_sha].tree.clone();
+  let mut applied_series = Vec::with_capacity(series.len());
+  let mut chain = CommitChain::new(git_executor, repo_path, signing);
+
+  for item in series {
+    for sha in &item.commits {
+      let raw = &raw_commits[sha.as_str()];
+      let parent_base = raw.parents.first().map_or(EMPTY_TREE_SHA1, String::as_str);
+      let tree = match chain.merge(parent_base, &current_tree, &raw.tree)? {
+        MergeOutcome::Clean { tree } => tree,
+        MergeOutcome::Conflict { files } => {
+          chain.finish()?;
+          return Ok(MaterializeOutcome::Conflict {
+            base_sha: base_sha.to_string(),
+            candidate_ref: candidate_ref.to_string(),
+            applied_series,
+            failed_series: item.label.clone(),
+            conflicts: files,
+          });
+        }
+      };
+
+      let (author_name, author_email, author_timestamp, author_timezone) = parse_ident(&raw.author)?;
+      let (committer_name, committer_email, committer_timestamp, committer_timezone) = parse_ident(&raw.committer)?;
+      let raw_message = String::from_utf8_lossy(&raw.message);
+      let message = if strip_branch_prefix {
+        let subject = raw_message.lines().next().unwrap_or_default();
+        virtual_message_of(&stripped_subject(subject), &raw_message)
+      } else {
+        raw_message.into_owned()
+      };
+
+      let new_head = chain.write_commit(&ChainCommit {
+        tree: &tree,
+        parent: &current_head,
+        author_name,
+        author_email,
+        author_timestamp,
+        author_timezone,
+        committer_name,
+        committer_email,
+        committer_timestamp,
+        committer_timezone,
+        message: &message,
+        resolution: None,
+      })?;
+      current_head = new_head;
+      current_tree = tree;
+    }
+    applied_series.push(item.label.clone());
+  }
+
+  chain.finish()?;
+
+  write_candidate_ref(git_executor, repo_path, candidate_ref, &current_head, existing_oid.as_deref())?;
+
+  Ok(MaterializeOutcome::Ok {
+    base_sha: base_sha.to_string(),
+    candidate_sha: current_head,
+    candidate_ref: candidate_ref.to_string(),
+    applied_series,
+  })
+}
+
+/// Idempotently delete a materialized candidate ref under `refs/branch-deck/queue-candidates/` via CAS
+/// [`RefTransaction`]. When the ref does not exist, succeeds with `deleted: false`.
+///
+/// # Errors
+/// [`SeriesError::InvalidCandidateRef`] or a CAS/git error
+pub fn drop_materialized_ref(git_executor: &GitCommandExecutor, repo_path: &str, candidate_ref: &str) -> Result<DroppedMaterializedRef> {
+  validate_candidate_ref(candidate_ref)?;
+  let Some(old_oid) = read_ref_oid(git_executor, repo_path, candidate_ref)? else {
+    return Ok(DroppedMaterializedRef {
+      candidate_ref: candidate_ref.to_string(),
+      deleted: false,
+      previous_sha: None,
+    });
+  };
+  let mut tx = RefTransaction::new();
+  tx.delete(candidate_ref, Some(&old_oid));
+  tx.commit(git_executor, repo_path, MATERIALIZE_DROP_OP)?;
+  Ok(DroppedMaterializedRef {
+    candidate_ref: candidate_ref.to_string(),
+    deleted: true,
+    previous_sha: Some(old_oid),
   })
 }

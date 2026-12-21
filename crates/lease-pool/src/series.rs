@@ -14,11 +14,13 @@ use git_ops::lease_slot::{SlotDaemon, lease_config, slot_changes};
 use git_ops::revs::{RepositoryDirs, is_ancestor, is_object_id, merge_base, read_head, ref_exists, resolve_commit};
 use git_ops::rewrite_guard::find_operation_in_progress;
 use git_ops::series::{
-  ArchivedSeries, DroppedSeries, ListedSeries, ParkedSeries, SeriesError, archive_series, commits_in_range, drop_series, import_series, list_series, next_series_rev, park_series,
-  series_history_ref, series_ref, validate_series_name,
+  ArchivedSeries, DroppedMaterializedRef, DroppedSeries, ListedSeries, MaterializeOutcome, MaterializeSeriesInput, ParkedSeries, SeriesError, archive_series, commits_in_range,
+  drop_materialized_ref, drop_series, import_series, linear_unlanded_commits, list_series, materialize_series, next_series_rev, park_series, read_series_refs, series_history_ref,
+  series_ref, validate_candidate_ref, validate_series_name,
 };
 use git_ops::update_resolve::session_ref;
 use history_rewrite::baseline::detect_baseline_branch;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use sync_utils::commit_subject::stripped_subject;
 use sync_utils::timestamp::{format_utc_timestamp, unix_now, utc_today};
@@ -43,6 +45,8 @@ pub struct SeriesMessageVerdict {
 pub enum SeriesRefusal {
   #[error("{0}")]
   InvalidName(String),
+  #[error("{0}")]
+  InvalidCandidateRef(String),
   #[error("No active series named {name:?}: `brd series list` lists the active series")]
   UnknownSeries { name: String },
   #[error("{path} is no leased worktree of the pool: run `brd lease park` in your lease")]
@@ -110,6 +114,15 @@ pub struct SeriesImportParams<'a> {
   pub rev_spec: &'a str,
   pub rev: Option<u32>,
   pub base: Option<&'a str>,
+}
+
+/// Parameters for [`series_materialize_core`]
+pub struct SeriesMaterializeParams<'a> {
+  pub repo_path: &'a str,
+  pub base: Option<&'a str>,
+  pub candidate_ref: &'a str,
+  pub series: &'a [String],
+  pub strip_branch_prefix: bool,
 }
 
 /// Validate `name`, mapping [`SeriesError::InvalidName`] into [`SeriesRefusal::InvalidName`]
@@ -416,9 +429,70 @@ pub fn series_import_core(git_executor: &GitCommandExecutor, params: &SeriesImpo
   import_series(git_executor, params.repo_path, params.name, &commit_sha, &base_sha, params.rev, &updated_at).map_err(map_series_error)
 }
 
+/// Linearly materialize `params.series` (active series names, commit SHAs, or `<from>..<to>` ranges) onto
+/// `params.base` (or repository baseline) in memory and pin the resulting commit to `params.candidate_ref` under
+/// `refs/branch-deck/queue-candidates/`.
+///
+/// # Errors
+/// [`SeriesRefusal`] or a git error
+pub fn series_materialize_core(git_executor: &GitCommandExecutor, params: &SeriesMaterializeParams<'_>) -> Result<MaterializeOutcome> {
+  validate_candidate_ref(params.candidate_ref).map_err(map_series_error)?;
+
+  let base_sha = if let Some(spec) = params.base {
+    resolve_commit(git_executor, params.repo_path, spec)?.ok_or_else(|| SeriesRefusal::InvalidBase { spec: spec.to_string() })?
+  } else {
+    let name = detect_baseline_branch(git_executor, params.repo_path)?;
+    resolve_commit(git_executor, params.repo_path, &name)?.ok_or(SeriesRefusal::InvalidBase { spec: name })?
+  };
+
+  let needs_active_series = params.series.iter().any(|spec| !spec.contains("..") && !is_object_id(spec));
+  let active_series: HashMap<String, String> = if needs_active_series {
+    read_series_refs(git_executor, params.repo_path)?
+      .into_iter()
+      .map(|entry| (entry.name, entry.commit_sha))
+      .collect()
+  } else {
+    HashMap::new()
+  };
+
+  let mut inputs = Vec::with_capacity(params.series.len());
+  let mut seen_commits: HashSet<String> = HashSet::new();
+
+  for spec in params.series {
+    let (tip_sha, exclude_sha) = if let Some((left, right)) = spec.split_once("...").or_else(|| spec.split_once("..")) {
+      if left.is_empty() || right.is_empty() {
+        bail!(SeriesRefusal::InvalidRevision { spec: spec.clone() });
+      }
+      let from_sha = resolve_commit(git_executor, params.repo_path, left)?.ok_or_else(|| SeriesRefusal::InvalidRevision { spec: spec.clone() })?;
+      let to_sha = resolve_commit(git_executor, params.repo_path, right)?.ok_or_else(|| SeriesRefusal::InvalidRevision { spec: spec.clone() })?;
+      (to_sha, Some(from_sha))
+    } else if let Some(commit_sha) = active_series.get(spec) {
+      (commit_sha.clone(), None)
+    } else {
+      let sha = resolve_commit(git_executor, params.repo_path, spec)?.ok_or_else(|| SeriesRefusal::InvalidRevision { spec: spec.clone() })?;
+      (sha, None)
+    };
+
+    let raw_commits = linear_unlanded_commits(git_executor, params.repo_path, &base_sha, &tip_sha, exclude_sha.as_deref())?;
+    let commits: Vec<String> = raw_commits.into_iter().filter(|sha| seen_commits.insert(sha.clone())).collect();
+    inputs.push(MaterializeSeriesInput { label: spec.clone(), commits });
+  }
+
+  materialize_series(git_executor, params.repo_path, &base_sha, params.candidate_ref, &inputs, params.strip_branch_prefix).map_err(map_series_error)
+}
+
+/// Idempotently delete a materialized candidate ref under `refs/branch-deck/queue-candidates/`
+///
+/// # Errors
+/// [`SeriesRefusal::InvalidCandidateRef`] or a git error
+pub fn series_materialize_drop_core(git_executor: &GitCommandExecutor, repo_path: &str, candidate_ref: &str) -> Result<DroppedMaterializedRef> {
+  drop_materialized_ref(git_executor, repo_path, candidate_ref).map_err(map_series_error)
+}
+
 fn map_series_error(error: anyhow::Error) -> anyhow::Error {
   match error.downcast_ref::<SeriesError>() {
     Some(SeriesError::InvalidName(_)) => SeriesRefusal::InvalidName(error.to_string()).into(),
+    Some(SeriesError::InvalidCandidateRef(_)) => SeriesRefusal::InvalidCandidateRef(error.to_string()).into(),
     Some(SeriesError::UnknownSeries(name)) => SeriesRefusal::UnknownSeries { name: name.clone() }.into(),
     Some(SeriesError::InvalidRevision { .. }) => SeriesRefusal::RevConflict(error.to_string()).into(),
     None => error,

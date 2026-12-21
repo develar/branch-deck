@@ -5301,6 +5301,44 @@ names them) and the keeper of a host, never with `0`. The expiry MUST walk the n
 - **THEN** its pool counts them in `notes_bytes`
   [@test] crates/bd-lease/src/notes_test.rs (`the_disk_report_counts_the_notes_of_a_holder`)
 
+### Requirement: Series materialize replays ordered series in memory into a candidate ref
+
+`brd series materialize --ref <ref> [--base <ref>] [--strip-branch-prefix] [--no-hooks] <series>...` MUST replay
+linear non-merge commits of active series names, SHAs, or `<from>..<to>` ranges onto `--base` via `CommitChain` without
+touching the working tree or running git commit hooks, skipping patch-equivalent commits, and pin `<ref>` under
+`refs/branch-deck/queue-candidates/` in one CAS ref transaction.
+
+#### Scenario: Named series, SHAs, ranges, prefix stripping, and dirty tree
+- **GIVEN** an active series, a standalone commit SHA, a patch-equivalent commit already on `--base`, a `<from>..<to>`
+  range, failing commit hooks, and a dirty working tree
+- **WHEN** `brd series materialize --base <base> --ref refs/branch-deck/queue-candidates/<name> --strip-branch-prefix --no-hooks` runs
+- **THEN** it exits 0 with `status: "ok"`, skips the patch-equivalent commit, strips `(<branch>) ` prefixes, writes the
+  ref via CAS, leaves the working tree untouched, and runs no commit hook
+  [@test] crates/git-ops/src/series_test.rs (`materialize_series_replays_linearly_strips_prefix_handles_conflict_and_drops_ref`)
+  [@test] crates/bd-lease/src/series_test.rs (`series_materialize_replays_named_series_and_shas_skips_patch_equivalent_and_never_runs_hooks`)
+  [@test] crates/bd-cli/src/process_budget_test.rs (`series_materialize_and_drop_ref`)
+
+### Requirement: Series materialize reports conflicts without writing the ref and drops candidate refs idempotently
+
+On a merge conflict, `brd series materialize` MUST exit 1 with `status: "conflict"`, `applied_series`, `failed_series`,
+and `conflicts`, leaving `--ref` untouched. `brd series materialize --drop-ref <ref>` MUST idempotently delete `<ref>`
+under `refs/branch-deck/queue-candidates/` via CAS. Any `--ref` or `--drop-ref` outside that prefix MUST be refused as
+`invalid_arguments` (exit 2).
+
+#### Scenario: Conflict and foreign ref refusal
+- **GIVEN** two series that modify the same file with conflicting changes
+- **WHEN** `brd series materialize` runs on them, or runs with `--ref` / `--drop-ref` outside `refs/branch-deck/queue-candidates/`
+- **THEN** a conflict exits 1 with `status: "conflict"`, `applied_series`, `failed_series`, and `conflicts` without
+  writing `--ref`, and any foreign ref is refused with `invalid_arguments` (exit 2)
+  [@test] crates/git-ops/src/series_test.rs (`validates_candidate_refs`)
+  [@test] crates/bd-lease/src/series_test.rs (`series_materialize_conflict_exits_1_leaves_ref_untouched_and_refuses_foreign_refs`)
+
+#### Scenario: Idempotent --drop-ref
+- **WHEN** `brd series materialize --drop-ref refs/branch-deck/queue-candidates/<name>` runs twice
+- **THEN** the first call deletes the ref (`deleted: true`) and the second succeeds idempotently (`deleted: false`)
+  [@test] crates/bd-lease/src/series_test.rs (`series_materialize_replays_named_series_and_shas_skips_patch_equivalent_and_never_runs_hooks`)
+  [@test] crates/bd-cli/src/process_budget_test.rs (`series_materialize_and_drop_ref`)
+
 ## Testing / Local Run
 
 - `cargo nextest run -p bd-lease lease_test` (and `takeover_test`, the idle leases) runs the commands end to end on `TestRepo` fixtures, the pool in a

@@ -32,7 +32,9 @@ use bd_lease::lease_command::{
   LeaseAdoptOutput, LeaseArgs, LeaseCommand, LeaseContext, LeaseFollowArgs, LeasePickArgs, lease_adopt, lease_clean, lease_get, lease_home, lease_home_ref, lease_reclaim,
   lease_return, lease_status, lease_status_brief, rebind_holder_of_command, refuse_drop_of_home_commits, refuse_reclaimed, refuse_update_in_lease,
 };
-use bd_lease::series_command::{LeaseParkOutput, SERIES_HELP, SeriesArgs, SeriesCommand, lease_park, series_archive, series_drop, series_import, series_list};
+use bd_lease::series_command::{
+  LeaseParkOutput, SERIES_HELP, SeriesArgs, SeriesCommand, SeriesMaterializeCommandOutput, lease_park, series_archive, series_drop, series_import, series_list, series_materialize,
+};
 use bd_lease::workspace_command::workspace;
 use bd_remote::land_command::{LandArgs, land};
 use bd_remote::operation_command::{OperationArgs, OperationCommand, forget};
@@ -311,7 +313,7 @@ enum Command {
   /// already picked. `brd undo` of its `undo_token` brings them back with their files
   #[command(after_help = "Outputs and refusals: `brd drop --help`", after_long_help = DROP_HELP)]
   Drop(DropArgs),
-  /// Isolated commit series (`refs/branch-deck/series/<name>`): list, drop, archive, import
+  /// Isolated commit series (`refs/branch-deck/series/<name>`): list, drop, archive, import, materialize
   #[command(after_help = "Outputs and refusals: `brd series --help`", after_long_help = SERIES_HELP)]
   Series(SeriesArgs),
   /// The JSON Schema of the output of a command: `brd schema status`; without a name, the index of the commands
@@ -930,6 +932,13 @@ fn dispatch(cli: &Cli, environment: &Environment, out: &mut Out<'_>, common_dir:
     }) => lease_context(None)
       .and_then(|context| series_import(&context, args))
       .and_then(|output| printed(out, &output)),
+    Command::Series(SeriesArgs {
+      command: SeriesCommand::Materialize(args),
+    }) => print_summary(
+      out,
+      lease_context(None).and_then(|context| series_materialize(&context, args)),
+      SeriesMaterializeCommandOutput::exit_code,
+    ),
     Command::Schema(args) => schema(args).and_then(|output| printed(out, &output)),
     Command::Version => printed(out, &version(environment)),
     Command::Install(args) => install(environment, args).and_then(|output| printed(out, &output)),

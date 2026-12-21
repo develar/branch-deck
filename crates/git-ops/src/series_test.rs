@@ -1,8 +1,8 @@
 use crate::lease_slot::{commits_beyond_branch, commits_since, unlanded_commits};
 use crate::revs::{ref_exists, resolve_commit};
 use crate::series::{
-  SeriesError, SeriesLanded, archive_series, drop_series, import_series, list_series, park_series, read_series_entry, series_archive_ref, series_history_ref, series_ref,
-  validate_series_name,
+  MaterializeOutcome, MaterializeSeriesInput, QUEUE_CANDIDATE_REFS, SeriesError, SeriesLanded, archive_series, drop_materialized_ref, drop_series, import_series, list_series,
+  materialize_series, park_series, read_series_entry, series_archive_ref, series_history_ref, series_ref, validate_candidate_ref, validate_series_name,
 };
 use pretty_assertions::assert_eq;
 use serde_json::json;
@@ -304,4 +304,256 @@ fn archive_updates_existing_archive_ref_in_same_month_via_raw_oid_cas() {
   park_series(git, path, "repeat-arch", &c3, &base, "2026-12-19T12:00:00Z").unwrap();
   let arch3 = archive_series(git, path, "repeat-arch", "2026-12").unwrap();
   assert_eq!(resolve_commit(git, path, &arch3.archive_ref).unwrap().as_deref(), Some(c3.as_str()));
+}
+
+#[test_log::test]
+fn validates_candidate_refs() {
+  for valid in [format!("{QUEUE_CANDIDATE_REFS}cand-1"), format!("{QUEUE_CANDIDATE_REFS}batch/item_2.a")] {
+    validate_candidate_ref(&valid).unwrap_or_else(|e| panic!("{valid} should be valid: {e}"));
+  }
+  for invalid in [
+    "refs/heads/main",
+    "refs/tags/v1",
+    "refs/branch-deck/series/alpha",
+    "refs/branch-deck/queue-candidates/",
+    "refs/branch-deck/queue-candidates//a",
+    "refs/branch-deck/queue-candidates/a/",
+    "refs/branch-deck/queue-candidates/a..b",
+    "refs/branch-deck/queue-candidates/foo.lock",
+    "refs/branch-deck/queue-candidates/with space",
+  ] {
+    let err = validate_candidate_ref(invalid).unwrap_err();
+    assert!(matches!(err.downcast_ref::<SeriesError>(), Some(SeriesError::InvalidCandidateRef(_))), "{invalid}: {err}");
+  }
+}
+
+#[test_log::test]
+fn materialize_series_replays_linearly_strips_prefix_handles_conflict_and_drops_ref() {
+  let repo = TestRepo::new();
+  let path = repo.path_str();
+  let git = repo.git_executor();
+
+  let base = repo.create_commit("base", "base.txt", "base\n");
+
+  // Series A
+  repo.git(&["checkout", "--detach", &base]);
+  let a1 = repo.create_commit("(alpha) add a", "a.txt", "from alpha\n");
+
+  // Series B
+  repo.git(&["checkout", "--detach", &base]);
+  let b1 = repo.create_commit("(beta) add b", "b.txt", "from beta\n");
+
+  // Series C (conflicts with A on a.txt)
+  repo.git(&["checkout", "--detach", &base]);
+  let c1 = repo.create_commit("(gamma) overwrite a", "a.txt", "from gamma\n");
+
+  // Return to master and make working tree dirty to prove materialization never touches it
+  repo.git(&["checkout", "-B", "master", &base]);
+  std::fs::write(repo.path().join("base.txt"), "dirty unstaged edit\n").unwrap();
+  std::fs::write(repo.path().join("untracked.txt"), "dirty untracked\n").unwrap();
+
+  let cand_ref = "refs/branch-deck/queue-candidates/batch-1";
+  let outcome = materialize_series(
+    git,
+    path,
+    &base,
+    cand_ref,
+    &[
+      MaterializeSeriesInput {
+        label: "alpha".to_string(),
+        commits: vec![a1.clone()],
+      },
+      MaterializeSeriesInput {
+        label: "beta".to_string(),
+        commits: vec![b1],
+      },
+    ],
+    true,
+  )
+  .unwrap();
+
+  let candidate_sha = match outcome {
+    MaterializeOutcome::Ok {
+      base_sha,
+      candidate_sha,
+      candidate_ref,
+      applied_series,
+    } => {
+      assert_eq!(base_sha, base);
+      assert_eq!(candidate_ref, cand_ref);
+      assert_eq!(applied_series, vec!["alpha", "beta"]);
+      candidate_sha
+    }
+    MaterializeOutcome::Conflict { .. } => panic!("expected clean materialization"),
+  };
+
+  assert_eq!(resolve_commit(git, path, cand_ref).unwrap().as_deref(), Some(candidate_sha.as_str()));
+  let subjects: Vec<String> = repo
+    .git(&["log", "--reverse", "--format=%s", &format!("{base}..{candidate_sha}")])
+    .lines()
+    .map(str::to_string)
+    .collect();
+  assert_eq!(subjects, vec!["add a", "add b"]);
+  assert_eq!(repo.git(&["show", &format!("{candidate_sha}:a.txt")]), "from alpha");
+  assert_eq!(repo.git(&["show", &format!("{candidate_sha}:b.txt")]), "from beta");
+
+  // Working tree dirty state is completely untouched
+  assert_eq!(std::fs::read_to_string(repo.path().join("base.txt")).unwrap(), "dirty unstaged edit\n");
+  assert_eq!(std::fs::read_to_string(repo.path().join("untracked.txt")).unwrap(), "dirty untracked\n");
+
+  // Conflict: returns applied_series, failed_series, conflicts, and does NOT write the target ref
+  let conflict_ref = "refs/branch-deck/queue-candidates/batch-conflict";
+  let conflict = materialize_series(
+    git,
+    path,
+    &base,
+    conflict_ref,
+    &[
+      MaterializeSeriesInput {
+        label: "alpha".to_string(),
+        commits: vec![a1.clone()],
+      },
+      MaterializeSeriesInput {
+        label: "gamma".to_string(),
+        commits: vec![c1.clone()],
+      },
+    ],
+    false,
+  )
+  .unwrap();
+  assert_eq!(
+    conflict,
+    MaterializeOutcome::Conflict {
+      base_sha: base.clone(),
+      candidate_ref: conflict_ref.to_string(),
+      applied_series: vec!["alpha".to_string()],
+      failed_series: "gamma".to_string(),
+      conflicts: vec!["a.txt".to_string()],
+    }
+  );
+  assert!(!ref_exists(git, path, conflict_ref));
+
+  // Conflict targeting an existing candidate ref leaves it at its previous SHA
+  let conflict_existing = materialize_series(
+    git,
+    path,
+    &base,
+    cand_ref,
+    &[
+      MaterializeSeriesInput {
+        label: "alpha".to_string(),
+        commits: vec![a1],
+      },
+      MaterializeSeriesInput {
+        label: "gamma".to_string(),
+        commits: vec![c1],
+      },
+    ],
+    false,
+  )
+  .unwrap();
+  assert!(matches!(conflict_existing, MaterializeOutcome::Conflict { .. }));
+  assert_eq!(resolve_commit(git, path, cand_ref).unwrap().as_deref(), Some(candidate_sha.as_str()));
+
+  // Drop ref is idempotent and refuses refs outside QUEUE_CANDIDATE_REFS
+  let dropped1 = drop_materialized_ref(git, path, cand_ref).unwrap();
+  assert!(dropped1.deleted);
+  assert_eq!(dropped1.previous_sha.as_deref(), Some(candidate_sha.as_str()));
+  assert!(!ref_exists(git, path, cand_ref));
+
+  let dropped2 = drop_materialized_ref(git, path, cand_ref).unwrap();
+  assert!(!dropped2.deleted);
+  assert_eq!(dropped2.previous_sha, None);
+
+  let bad_drop = drop_materialized_ref(git, path, "refs/heads/master").unwrap_err();
+  assert!(matches!(bad_drop.downcast_ref::<SeriesError>(), Some(SeriesError::InvalidCandidateRef(_))));
+  assert!(ref_exists(git, path, "refs/heads/master"));
+}
+
+#[test]
+fn drop_materialized_ref_matches_exact_refname_when_nested_refs_exist() {
+  let repo = TestRepo::new();
+  let git = repo.git_executor();
+  let path = repo.path_str();
+  let base = repo.create_commit("base", "base.txt", "base\n");
+  let a1 = repo.create_commit("add a", "a.txt", "a\n");
+  repo.git(&["checkout", "--detach", &base]);
+  let b1 = repo.create_commit("add b", "b.txt", "b\n");
+
+  let ref_a = "refs/branch-deck/queue-candidates/batch/a";
+  let ref_b = "refs/branch-deck/queue-candidates/batch/b";
+  let parent_prefix = "refs/branch-deck/queue-candidates/batch";
+
+  let sha_a = match materialize_series(
+    git,
+    path,
+    &base,
+    ref_a,
+    &[MaterializeSeriesInput {
+      label: "a".to_string(),
+      commits: vec![a1],
+    }],
+    false,
+  )
+  .unwrap()
+  {
+    MaterializeOutcome::Ok { candidate_sha, .. } => candidate_sha,
+    MaterializeOutcome::Conflict { .. } => panic!("expected clean materialization for ref_a"),
+  };
+  let sha_b = match materialize_series(
+    git,
+    path,
+    &base,
+    ref_b,
+    &[MaterializeSeriesInput {
+      label: "b".to_string(),
+      commits: vec![b1],
+    }],
+    false,
+  )
+  .unwrap()
+  {
+    MaterializeOutcome::Ok { candidate_sha, .. } => candidate_sha,
+    MaterializeOutcome::Conflict { .. } => panic!("expected clean materialization for ref_b"),
+  };
+
+  // Dropping the parent prefix must not match nested refs or fail RefTransaction
+  let dropped_prefix = drop_materialized_ref(git, path, parent_prefix).unwrap();
+  assert!(!dropped_prefix.deleted);
+  assert_eq!(dropped_prefix.previous_sha, None);
+  assert_eq!(resolve_commit(git, path, ref_a).unwrap().as_deref(), Some(sha_a.as_str()));
+  assert_eq!(resolve_commit(git, path, ref_b).unwrap().as_deref(), Some(sha_b.as_str()));
+}
+
+#[test]
+fn materialize_series_pins_base_directly_when_no_commits_to_replay() {
+  let repo = TestRepo::new();
+  let git = repo.git_executor();
+  let path = repo.path_str();
+  let base = repo.create_commit("base", "base.txt", "base\n");
+
+  let cand_ref = "refs/branch-deck/queue-candidates/empty-plan";
+  let outcome = materialize_series(
+    git,
+    path,
+    &base,
+    cand_ref,
+    &[MaterializeSeriesInput {
+      label: "already-landed".to_string(),
+      commits: Vec::new(),
+    }],
+    false,
+  )
+  .unwrap();
+
+  assert_eq!(
+    outcome,
+    MaterializeOutcome::Ok {
+      base_sha: base.clone(),
+      candidate_sha: base.clone(),
+      candidate_ref: cand_ref.to_string(),
+      applied_series: vec!["already-landed".to_string()],
+    }
+  );
+  assert_eq!(resolve_commit(git, path, cand_ref).unwrap().as_deref(), Some(base.as_str()));
 }

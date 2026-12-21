@@ -9,11 +9,11 @@ use bd_core::output::SchemaVersion;
 use bd_core::text_input::{message_reason_text, reason_text};
 use domain_types::error::ErrorCode;
 use git_ops::revs::short_id;
-use git_ops::series::SeriesLanded;
+use git_ops::series::{MaterializeOutcome, SeriesLanded};
 use lease_pool::check_record::{TreeCheck, newest_repository_record};
 use lease_pool::series::{
-  LeaseParkParams, SeriesImportParams, SeriesMessageSeverity, SeriesMessageVerdict, SeriesRefusal, lease_park_core, series_archive_core, series_drop_core, series_import_core,
-  series_list_core,
+  LeaseParkParams, SeriesImportParams, SeriesMaterializeParams, SeriesMessageSeverity, SeriesMessageVerdict, SeriesRefusal, lease_park_core, series_archive_core, series_drop_core,
+  series_import_core, series_list_core, series_materialize_core, series_materialize_drop_core,
 };
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -29,6 +29,9 @@ Subcommands:
   `brd series drop <name>`                   Atomically delete `refs/branch-deck/series/<name>` and its `series-history/<name>/*` refs.
   `brd series archive <name>`                Atomically record `refs/branch-deck/archive/<YYYY-MM>/<name>` and delete active + history refs.
   `brd series import <name> <rev-spec>`      Import an existing commit/tag/ref into `refs/branch-deck/series/<name>` (`--rev <n>`, `--base <ref>`).
+  `brd series materialize` --ref <ref> [--base <ref>] [--strip-branch-prefix] [--no-hooks] <series>...
+                                             Replay ordered series/SHAs linearly in memory onto `--base` and pin `refs/branch-deck/queue-candidates/...` (exit 1 on conflict).
+  `brd series materialize` --drop-ref <ref>  Idempotently delete a candidate ref under `refs/branch-deck/queue-candidates/`.
 
 Parking from a lease:
   `brd lease park <name>` [--return] [--stop-own] [--dry-run] [--allow-unchecked <reason>] [--allow-message-format <reason>]
@@ -50,6 +53,8 @@ pub enum SeriesCommand {
   Archive(SeriesArchiveArgs),
   /// Import an existing commit, tag, or ref into `refs/branch-deck/series/<name>`
   Import(SeriesImportArgs),
+  /// Linearly materialize series/SHAs in memory into `refs/branch-deck/queue-candidates/*`, or delete one with `--drop-ref`
+  Materialize(SeriesMaterializeArgs),
 }
 
 #[derive(Debug, Default, clap::Args)]
@@ -87,6 +92,28 @@ pub struct SeriesImportArgs {
   /// Base ref or commit for computing `Brd-Base` via merge-base (default: repository baseline)
   #[arg(long, value_name = "REF")]
   pub base: Option<String>,
+}
+
+#[derive(Debug, Default, clap::Args)]
+pub struct SeriesMaterializeArgs {
+  /// Base ref or commit to materialize onto (default: repository baseline)
+  #[arg(long, value_name = "REF", conflicts_with = "drop_ref")]
+  pub base: Option<String>,
+  /// Target candidate ref under `refs/branch-deck/queue-candidates/`
+  #[arg(long = "ref", value_name = "REF", required_unless_present = "drop_ref", conflicts_with = "drop_ref")]
+  pub target_ref: Option<String>,
+  /// Strip leading `(<branch>) ` prefix from replayed commit subjects
+  #[arg(long, conflicts_with = "drop_ref")]
+  pub strip_branch_prefix: bool,
+  /// Accepted for CLI compatibility: in-memory replay via `CommitChain` never invokes git hooks
+  #[arg(long, conflicts_with = "drop_ref")]
+  pub no_hooks: bool,
+  /// Idempotently delete a candidate ref under `refs/branch-deck/queue-candidates/`
+  #[arg(long, value_name = "REF")]
+  pub drop_ref: Option<String>,
+  /// Ordered active series names, commit SHAs, or `<from>..<to>` rev ranges to replay onto `--base`
+  #[arg(value_name = "SERIES", conflicts_with = "drop_ref")]
+  pub series: Vec<String>,
 }
 
 #[derive(Debug, Default, clap::Args)]
@@ -226,6 +253,64 @@ pub struct SeriesImportOutput {
   pub previous_rev: Option<u32>,
   #[serde(skip_serializing_if = "Option::is_none")]
   pub history_ref: Option<String>,
+}
+
+/// Status of `brd series materialize`
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SeriesMaterializeStatus {
+  Ok,
+  Conflict,
+}
+
+/// `brd series materialize --ref <ref> ...`
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct SeriesMaterializeOutput {
+  pub schema: SchemaVersion,
+  pub repository: String,
+  pub status: SeriesMaterializeStatus,
+  pub base_sha: String,
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub candidate_sha: Option<String>,
+  pub candidate_ref: String,
+  pub applied_series: Vec<String>,
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub failed_series: Option<String>,
+  pub conflicts: Vec<String>,
+}
+
+/// `brd series materialize --drop-ref <ref>`
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct SeriesMaterializeDropOutput {
+  pub schema: SchemaVersion,
+  pub repository: String,
+  pub status: SeriesMaterializeStatus,
+  pub candidate_ref: String,
+  pub deleted: bool,
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub previous_sha: Option<String>,
+}
+
+/// Output of `brd series materialize` (materialize or `--drop-ref`)
+#[derive(Debug, Serialize)]
+#[serde(untagged)]
+pub enum SeriesMaterializeCommandOutput {
+  Materialize(SeriesMaterializeOutput),
+  Drop(SeriesMaterializeDropOutput),
+}
+
+impl SeriesMaterializeCommandOutput {
+  /// 0 on `ok` or `--drop-ref`, 1 on `conflict`
+  #[must_use]
+  pub const fn exit_code(&self) -> i32 {
+    match self {
+      Self::Materialize(output) => match output.status {
+        SeriesMaterializeStatus::Ok => 0,
+        SeriesMaterializeStatus::Conflict => 1,
+      },
+      Self::Drop(_) => 0,
+    }
+  }
 }
 
 /// `brd lease park <name>`
@@ -390,6 +475,74 @@ pub fn series_import(context: &LeaseContext, args: &SeriesImportArgs) -> Result<
   })
 }
 
+/// `brd series materialize`
+///
+/// # Errors
+/// Structured [`CliError`] on invalid ref/base/series or git failure; conflicts return `Ok` with
+/// `status: "conflict"` and `exit_code() == 1`
+pub fn series_materialize(context: &LeaseContext, args: &SeriesMaterializeArgs) -> Result<SeriesMaterializeCommandOutput, CliError> {
+  if let Some(drop_ref) = args.drop_ref.as_deref() {
+    let dropped = series_materialize_drop_core(&context.git, &context.dirs.top_level, drop_ref).map_err(|error| series_error(context, None, error))?;
+    return Ok(SeriesMaterializeCommandOutput::Drop(SeriesMaterializeDropOutput {
+      schema: SchemaVersion,
+      repository: context.dirs.top_level.clone(),
+      status: SeriesMaterializeStatus::Ok,
+      candidate_ref: dropped.candidate_ref,
+      deleted: dropped.deleted,
+      previous_sha: dropped.previous_sha,
+    }));
+  }
+
+  let candidate_ref = args
+    .target_ref
+    .as_deref()
+    .ok_or_else(|| CliError::new(ErrorCode::InvalidArguments, "`brd series materialize` requires either `--ref <ref>` or `--drop-ref <ref>`"))?;
+  let params = SeriesMaterializeParams {
+    repo_path: &context.dirs.top_level,
+    base: args.base.as_deref(),
+    candidate_ref,
+    series: &args.series,
+    strip_branch_prefix: args.strip_branch_prefix,
+  };
+  let outcome = series_materialize_core(&context.git, &params).map_err(|error| series_error(context, None, error))?;
+  let output = match outcome {
+    MaterializeOutcome::Ok {
+      base_sha,
+      candidate_sha,
+      candidate_ref,
+      applied_series,
+    } => SeriesMaterializeOutput {
+      schema: SchemaVersion,
+      repository: context.dirs.top_level.clone(),
+      status: SeriesMaterializeStatus::Ok,
+      base_sha,
+      candidate_sha: Some(candidate_sha),
+      candidate_ref,
+      applied_series,
+      failed_series: None,
+      conflicts: Vec::new(),
+    },
+    MaterializeOutcome::Conflict {
+      base_sha,
+      candidate_ref,
+      applied_series,
+      failed_series,
+      conflicts,
+    } => SeriesMaterializeOutput {
+      schema: SchemaVersion,
+      repository: context.dirs.top_level.clone(),
+      status: SeriesMaterializeStatus::Conflict,
+      base_sha,
+      candidate_sha: None,
+      candidate_ref,
+      applied_series,
+      failed_series: Some(failed_series),
+      conflicts,
+    },
+  };
+  Ok(SeriesMaterializeCommandOutput::Materialize(output))
+}
+
 fn verdict_output(verdict: &SeriesMessageVerdict) -> MessageVerdictOutput {
   MessageVerdictOutput {
     commit: short_id(&verdict.commit).to_string(),
@@ -411,6 +564,7 @@ fn series_error(context: &LeaseContext, series_name: Option<&str>, error: anyhow
 fn refusal_to_cli_error(context: &LeaseContext, series_name: Option<&str>, refusal: &SeriesRefusal) -> CliError {
   match refusal {
     SeriesRefusal::InvalidName(_)
+    | SeriesRefusal::InvalidCandidateRef(_)
     | SeriesRefusal::UnknownSeries { .. }
     | SeriesRefusal::InvalidBase { .. }
     | SeriesRefusal::InvalidRevision { .. }

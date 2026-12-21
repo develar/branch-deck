@@ -811,6 +811,16 @@ const fn run_options(args: &RunArgs) -> RunOptions {
   }
 }
 
+/// Write `report` once to `--report-fd` (if open) and return its exit code
+fn finish_report(report_file: &mut Option<std::fs::File>, report: &RunReport) -> u8 {
+  if let Some(mut file) = report_file.take()
+    && let Err(error) = file.write_all(report.line().as_bytes())
+  {
+    say(&format!("brd-host: cannot write the report to --report-fd: {error}"));
+  }
+  report.exit
+}
+
 /// `brd-host run`: the report goes to `--report-fd` on every way out after the parse
 fn run_command(args: &RunArgs, out: &Out) -> u8 {
   let mut report_file = match args.report_fd.map(report_fd::open).transpose() {
@@ -821,14 +831,7 @@ fn run_command(args: &RunArgs, out: &Out) -> u8 {
     }
   };
   let working_tree = !args.no_repo && !args.head && args.commit.is_none();
-  let mut write_report = |report: &RunReport| {
-    if let Some(mut file) = report_file.take()
-      && let Err(error) = file.write_all(report.line().as_bytes())
-    {
-      say(&format!("brd-host: cannot write the report to --report-fd: {error}"));
-    }
-    report.exit
-  };
+  let mut write_report = |report: &RunReport| finish_report(&mut report_file, report);
   let refused = |refusal: &Refusal| {
     refuse(refusal);
     RunReport::of_refusal(&args.alias, working_tree, refusal, refusal.code.exit(Reached::Nothing))
@@ -931,14 +934,7 @@ fn wait_command(alias: Option<&str>, run: &str, max: Duration, report_fd: Option
       return refusal.code.exit(Reached::Nothing).code();
     }
   };
-  let mut write_report = |report: &RunReport| {
-    if let Some(mut file) = report_file.take()
-      && let Err(error) = file.write_all(report.line().as_bytes())
-    {
-      say(&format!("brd-host: cannot write the report to --report-fd: {error}"));
-    }
-    report.exit
-  };
+  let mut write_report = |report: &RunReport| finish_report(&mut report_file, report);
   let refused = |host_alias: &str, refusal: &Refusal| {
     refuse(refusal);
     let mut report = RunReport::of_refusal(host_alias, false, refusal, request_exit(refusal));

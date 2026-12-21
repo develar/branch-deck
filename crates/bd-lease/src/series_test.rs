@@ -338,3 +338,176 @@ fn series_import_peels_annotated_keep_tag_and_is_idempotent() {
   let (exit_code, conflict) = fixture.run(&["series", "import", "task-99", &commit2, "--rev", "4", "--base", "master"]);
   assert_error(&conflict, exit_code, (2, "invalid_arguments"));
 }
+
+#[test_log::test]
+fn series_materialize_replays_named_series_and_shas_skips_patch_equivalent_and_never_runs_hooks() {
+  let fixture = Fixture::new();
+  let (_, schema) = fixture.run(&["schema", "--all"]);
+  let base0 = git_in(fixture.repo.path(), &["rev-parse", "HEAD"]);
+
+  // 1. Active series `s-alpha` parked from a lease
+  let got_a = fixture.get(&["--holder", "mat-a"]);
+  let path_a = got_a["path"].as_str().unwrap().to_string();
+  commit_in(Path::new(&path_a), "alpha.txt", "alpha\n", "(alpha) add alpha");
+  let (exit_code, _) = fixture.run_in(Path::new(&path_a), &["lease", "park", "s-alpha", "--return"]);
+  assert_eq!(exit_code, 0);
+
+  // 2. Standalone commit SHA `sha_beta` (not parked as a named series)
+  let got_b = fixture.get(&["--holder", "mat-b"]);
+  let path_b = got_b["path"].as_str().unwrap().to_string();
+  let sha_beta = commit_in(Path::new(&path_b), "beta.txt", "beta\n", "(beta) add beta");
+
+  // 3. Commit `sha_landed` that gets cherry-picked onto master (patch-equivalent, must be skipped)
+  let got_l = fixture.get(&["--holder", "mat-l"]);
+  let path_l = got_l["path"].as_str().unwrap().to_string();
+  let sha_landed = commit_in(Path::new(&path_l), "landed.txt", "landed\n", "(landed) already landed");
+
+  // 4. Two-commit rev range r_start..r_end
+  let got_r = fixture.get(&["--holder", "mat-r"]);
+  let path_r = got_r["path"].as_str().unwrap().to_string();
+  let r_start = commit_in(Path::new(&path_r), "r0.txt", "r0\n", "base of range");
+  commit_in(Path::new(&path_r), "r1.txt", "r1\n", "(range) add r1");
+  let r_end = commit_in(Path::new(&path_r), "r2.txt", "r2\n", "(range) add r2");
+  let range_spec = format!("{r_start}..{r_end}");
+
+  // Advance master with an unrelated commit + cherry-pick of sha_landed
+  commit_in(fixture.repo.path(), "upstream.txt", "up\n", "upstream advance");
+  git_in(fixture.repo.path(), &["cherry-pick", &sha_landed]);
+  let base_tip = git_in(fixture.repo.path(), &["rev-parse", "HEAD"]);
+  assert_ne!(base_tip, base0);
+
+  // Install failing commit hooks in a custom hooks dir to prove materialize never runs git commit hooks
+  let hooks_dir = fixture.repo.path().join(".git/test-hooks");
+  let hook_marker = fixture.repo.path().join(".git/hook-ran");
+  std::fs::create_dir_all(&hooks_dir).unwrap();
+  for hook_name in ["pre-commit", "prepare-commit-msg", "commit-msg", "post-commit"] {
+    let hook_path = hooks_dir.join(hook_name);
+    std::fs::write(&hook_path, format!("#!/bin/sh\ntouch \"{}\"\nexit 1\n", hook_marker.display())).unwrap();
+    #[cfg(unix)]
+    {
+      use std::os::unix::fs::PermissionsExt as _;
+      std::fs::set_permissions(&hook_path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+  }
+  git_in(fixture.repo.path(), &["config", "core.hooksPath", hooks_dir.to_str().unwrap()]);
+
+  // Dirty the shared working tree
+  std::fs::write(fixture.repo.path().join("upstream.txt"), "dirty local edit\n").unwrap();
+  std::fs::write(fixture.repo.path().join("scratch.txt"), "untracked\n").unwrap();
+
+  let cand_ref = "refs/branch-deck/queue-candidates/run-42";
+  let (exit_code, out) = fixture.run(&[
+    "series",
+    "materialize",
+    "--base",
+    &base_tip,
+    "--ref",
+    cand_ref,
+    "--strip-branch-prefix",
+    "--no-hooks",
+    "s-alpha",
+    &sha_beta,
+    &sha_landed,
+    &range_spec,
+  ]);
+  assert_eq!(exit_code, 0, "{out}");
+  assert_covered(
+    &schema["outputs"]["series_materialize"],
+    &schema["outputs"]["series_materialize"],
+    &out,
+    "series_materialize",
+  );
+  assert_eq!(out["status"], json!("ok"));
+  assert_eq!(out["base_sha"], json!(base_tip));
+  assert_eq!(out["candidate_ref"], json!(cand_ref));
+  assert_eq!(out["applied_series"], json!(["s-alpha", sha_beta, sha_landed, range_spec]));
+  assert!(out.get("failed_series").is_none(), "{out}");
+  assert_eq!(out["conflicts"], json!([]));
+
+  let candidate_sha = out["candidate_sha"].as_str().unwrap();
+  assert_eq!(git_in(fixture.repo.path(), &["rev-parse", cand_ref]), candidate_sha);
+
+  let subjects: Vec<String> = git_in(fixture.repo.path(), &["log", "--reverse", "--format=%s", &format!("{base_tip}..{candidate_sha}")])
+    .lines()
+    .map(str::to_string)
+    .collect();
+  assert_eq!(subjects, vec!["add alpha", "add beta", "add r1", "add r2"]);
+
+  // Hooks never ran and working tree stayed dirty as before
+  assert!(!hook_marker.exists(), "git commit hook must not run during in-memory materialization");
+  assert_eq!(std::fs::read_to_string(fixture.repo.path().join("upstream.txt")).unwrap(), "dirty local edit\n");
+  assert_eq!(std::fs::read_to_string(fixture.repo.path().join("scratch.txt")).unwrap(), "untracked\n");
+
+  // Drop the materialized ref (first deletes, second is idempotent)
+  let (exit_code, dropped1) = fixture.run(&["series", "materialize", "--drop-ref", cand_ref]);
+  assert_eq!(exit_code, 0, "{dropped1}");
+  assert_covered(
+    &schema["outputs"]["series_materialize_drop"],
+    &schema["outputs"]["series_materialize_drop"],
+    &dropped1,
+    "series_materialize_drop",
+  );
+  assert_eq!(dropped1["status"], json!("ok"));
+  assert_eq!(dropped1["candidate_ref"], json!(cand_ref));
+  assert_eq!(dropped1["deleted"], json!(true));
+  assert_eq!(dropped1["previous_sha"], json!(candidate_sha));
+
+  let (exit_code, dropped2) = fixture.run(&["series", "materialize", "--drop-ref", cand_ref]);
+  assert_eq!(exit_code, 0, "{dropped2}");
+  assert_eq!(dropped2["status"], json!("ok"));
+  assert_eq!(dropped2["deleted"], json!(false));
+  assert!(dropped2.get("previous_sha").is_none(), "{dropped2}");
+}
+
+#[test_log::test]
+fn series_materialize_conflict_exits_1_leaves_ref_untouched_and_refuses_foreign_refs() {
+  let fixture = Fixture::new();
+  let (_, schema) = fixture.run(&["schema", "--all"]);
+  let base = git_in(fixture.repo.path(), &["rev-parse", "HEAD"]);
+
+  // Park two series that conflict on shared.txt
+  let got1 = fixture.get(&["--holder", "conf-1"]);
+  let path1 = got1["path"].as_str().unwrap().to_string();
+  commit_in(Path::new(&path1), "shared.txt", "line from s1\n", "feat: s1 change");
+  let (exit_code, _) = fixture.run_in(Path::new(&path1), &["lease", "park", "s1", "--return"]);
+  assert_eq!(exit_code, 0);
+
+  let got2 = fixture.get(&["--holder", "conf-2"]);
+  let path2 = got2["path"].as_str().unwrap().to_string();
+  commit_in(Path::new(&path2), "shared.txt", "line from s2\n", "feat: s2 change");
+  let (exit_code, _) = fixture.run_in(Path::new(&path2), &["lease", "park", "s2", "--return"]);
+  assert_eq!(exit_code, 0);
+
+  let cand_ref = "refs/branch-deck/queue-candidates/conflict-1";
+  let (exit_code, out) = fixture.run(&["series", "materialize", "--base", "master", "--ref", cand_ref, "s1", "s2"]);
+  assert_eq!(exit_code, 1, "{out}");
+  assert_covered(
+    &schema["outputs"]["series_materialize"],
+    &schema["outputs"]["series_materialize"],
+    &out,
+    "series_materialize",
+  );
+  assert_eq!(out["status"], json!("conflict"));
+  assert_eq!(out["base_sha"], json!(base));
+  assert_eq!(out["candidate_ref"], json!(cand_ref));
+  assert!(out.get("candidate_sha").is_none(), "{out}");
+  assert_eq!(out["applied_series"], json!(["s1"]));
+  assert_eq!(out["failed_series"], json!("s2"));
+  assert_eq!(out["conflicts"], json!(["shared.txt"]));
+
+  // Target ref was NOT written
+  let check = git_command()
+    .args(["rev-parse", "--verify", "--quiet", cand_ref])
+    .current_dir(fixture.repo.path())
+    .output()
+    .unwrap();
+  assert!(!check.status.success(), "candidate ref must not be created on conflict");
+
+  // Foreign refs outside refs/branch-deck/queue-candidates/ are refused for both --ref and --drop-ref
+  let (exit_code, bad_ref) = fixture.run(&["series", "materialize", "--base", "master", "--ref", "refs/heads/forbidden", "s1"]);
+  assert_error(&bad_ref, exit_code, (2, "invalid_arguments"));
+
+  let (exit_code, bad_drop) = fixture.run(&["series", "materialize", "--drop-ref", "refs/heads/master"]);
+  assert_error(&bad_drop, exit_code, (2, "invalid_arguments"));
+  assert_eq!(git_in(fixture.repo.path(), &["rev-parse", "refs/heads/master"]), base);
+}

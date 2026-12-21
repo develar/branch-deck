@@ -189,6 +189,12 @@ written only there) in that transaction.
   NTFS/HFS+ alias of `.git`); regular files only, bytes as git stores them without filters, never read, written or
   deleted through a symlink, every write a temporary file plus a rename; delete only the files brd wrote, only in a
   directory whose marker names this git dir ([Resolve session](../design/git-operations.md#resolve-session)).
+- `refs/branch-deck/queue-candidates/<name>` (`series.rs`): only `materialize_series` (`brd series materialize --ref`)
+  and `drop_materialized_ref` (`brd series materialize --drop-ref`), in one CAS `RefTransaction`
+  (`branch-deck: series-materialize` / `series-materialize-drop`); any ref outside `refs/branch-deck/queue-candidates/`
+  is refused (`InvalidCandidateRef`); commits are replayed in memory through `CommitChain` (`merge-tree --stdin` +
+  `fast-import`) without touching the working tree or running commit hooks; never under the repository lock, never an
+  input of a sync.
 
 ## Repository lock
 
