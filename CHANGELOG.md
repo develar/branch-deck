@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.51.0](https://github.com/develar/branch-deck/compare/v1.50.0...v1.51.0) (2026-12-22)
+
+
+### Features
+
+* **bd-host:** add --commit flag and main base ref support ([38cdf71](https://github.com/develar/branch-deck/commit/38cdf7166abeba925d00338f7d6014c5050d5731))
+* **bd-host:** add --report-fd flag to wait ([b1c1c35](https://github.com/develar/branch-deck/commit/b1c1c359caa1f1c4de654b1f8bf29e33e0288b26))
+* **bd-host:** add --run-id flag for idempotent runs ([324e7f8](https://github.com/develar/branch-deck/commit/324e7f8ad4351cf869842540bff2c52502a2792e))
+* **bd:** add brd series materialize and --drop-ref ([59568f2](https://github.com/develar/branch-deck/commit/59568f2837e28ea05965d29e4d6b60f4198284c5))
+* **host:** add host profiles, brd-host hosts, and --no-repo ([e54ac66](https://github.com/develar/branch-deck/commit/e54ac665396d5775d0cf3d9aa96a69d2806a01db))
+
+
+### Bug Fixes
+
+* **shown:** skip already-reviewed commits when extending a shown review ([a9e544d](https://github.com/develar/branch-deck/commit/a9e544d896acddceab8ac139cee2e6502fa50e53))
+
 ## [1.50.0](https://github.com/develar/branch-deck/compare/v1.49.0...v1.50.0) (2026-12-19)
 
 
