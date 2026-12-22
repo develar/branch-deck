@@ -220,10 +220,19 @@ pub fn open_plan<'a>(
   // writes anything
   let titled = review.prefix_missing && !effects.is_empty();
   if reviewers.len() > review.reviewers.len() || reviewed_in.is_some() || titled {
+    let mut recorded = review.landed.clone();
+    if recorded.is_empty()
+      && let Some(opened_head) = landed
+        .filter(|_| pull_request.is_draft)
+        .and_then(|landed| landed.head.as_deref().or(Some(pull_request.head_ref_oid.as_str())))
+        .filter(|head| !head.is_empty())
+    {
+      recorded.push(opened_head.to_owned());
+    }
     effects.push(PlannedEffect::RecordShown {
       number,
       reviewers,
-      landed: review.landed.clone(),
+      landed: recorded,
       reviewed_in,
     });
   }
@@ -264,7 +273,14 @@ pub fn extend_plan(review: &ShownReview, branch: &str, fixes: &[&PatronusRobot],
   }
   let reviewers = with_added(&review.reviewers, added);
   let mut recorded = review.landed.clone();
-  recorded.extend(landed.iter().map(|fix| fix.source.clone()).filter(|source| !review.landed.contains(source)));
+  if recorded.is_empty() && !pull_request.head_ref_oid.is_empty() {
+    recorded.push(pull_request.head_ref_oid.clone());
+  }
+  for fix in &landed {
+    if !recorded.contains(&fix.source) {
+      recorded.push(fix.source.clone());
+    }
+  }
   let ask = (!reviewers.is_empty()).then(|| PlannedEffect::RequestReviewers {
     number,
     reviewers: reviewers.clone(),

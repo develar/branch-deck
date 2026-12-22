@@ -247,15 +247,21 @@ fn a_fix_that_landed_goes_onto_the_shown_review_and_its_reviewers_are_asked_agai
   let state = repository.state();
   let pull = &state.pulls[0];
   assert_eq!(asked(&pull.pull_request), [("alice", true)]);
-  assert!(pull.body.contains(&format!("<!-- branch-deck show landed: {source} -->")), "{}", pull.body);
+  assert!(pull.body.contains(&format!("<!-- branch-deck show landed: {tip} {source} -->")), "{}", pull.body);
 
   // taken: nothing more to add, and the merged fix extends nothing
   let (exit_code, output) = bd(&environment, &["request-review", "auth"]);
   assert_eq!(exit_code, 0, "{output}");
-  assert_eq!((output["shown"].get("extended"), space.remote_tip(HEAD)), (None, head));
+  assert_eq!((output["shown"].get("extended"), space.remote_tip(HEAD)), (None, head.clone()));
   let (exit_code, output) = bd(&environment, &["robot", "auth"]);
   assert_eq!(exit_code, 0, "{output}");
   assert_eq!((output["robot"]["state"].clone(), output.get("extends")), (json!("success"), None), "{output}");
+
+  // even when r2 is absent from the robot listing, the initial head recorded in landed prevents re-offering r1
+  space.set_robots(vec![robot("r1", "SUCCESS", "auth", &tip)]);
+  let (exit_code, output) = bd(&environment, &["request-review", "auth"]);
+  assert_eq!(exit_code, 0, "{output}");
+  assert_eq!((output["shown"].get("extended"), space.remote_tip(HEAD)), (None, head));
 }
 
 /// The owner group as the real `CodeOwners` service answers it (members only, one away on vacation): the one available

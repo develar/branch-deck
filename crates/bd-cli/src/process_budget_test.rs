@@ -3142,8 +3142,9 @@ fn a_mark_of_a_review_after_landing() {
 /// named): the start is the Safe Push start of the branch that also pushes the head and the base of the review (one
 /// `ls-remote`, one `merge-base` of the fork point, one atomic push) before the start through the API. After a warm
 /// sync each: the open after the merge runs no git when the head of the review is what the robot landed; the extend by a fix that landed (`brd request-review` without a flag: its read of the code-owner
-/// review first, `log`, finds no pull request but the shown one) reads the head the remote has (`ls-remote`), the
-/// commits it needs (`cat-file`) and `commit.gpgsign` (`config`), replays the fix (`replay`) and pushes it; the close
+/// review first, `log`, finds no pull request but the shown one) reads the head and base the remote has (`ls-remote`), the
+/// commits it needs (`cat-file`) and `commit.gpgsign` (`config`), pre-filters the fix against `base..head` (two
+/// `rev-list`s, one `diff-tree`, one `patch-id`), replays the fix (`replay`) and pushes it; the close
 /// reads the branches the remote has (`ls-remote`) and deletes them in one push. The GitHub and Patronus reads are HTTP
 #[test]
 fn a_review_after_landing() {
@@ -3210,7 +3211,17 @@ fn a_review_after_landing() {
   assert_after_sync(
     &extend,
     &synced,
-    &[("cat-file", 1), ("config", 1), ("log", 1), ("ls-remote", 1), ("push", 1), ("replay", 1)],
+    &[
+      ("cat-file", 1),
+      ("config", 1),
+      ("diff-tree", 1),
+      ("log", 1),
+      ("ls-remote", 1),
+      ("patch-id", 1),
+      ("push", 1),
+      ("replay", 1),
+      ("rev-list", 2),
+    ],
   );
 
   repository.update(|state| {

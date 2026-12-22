@@ -402,12 +402,14 @@ Its life, one robot, no gate:
    robot runs, and once it merged until the review took it, the review waits for the fix (`ShownState::Extending`):
    nobody's move, nothing closes it. Once it merged (`NewsEvent::ShownReviewFixLanded`, `brd request-review
    <branch>`), the review takes it (`Intent::ExtendShownReview`): the commits the robot landed (its source revision
-   past the target, what it tested) are replayed onto the head the remote has and pushed leased on it, signed per
-   `commit.gpgsign`; once GitHub shows the new head (a mirror copies it a moment later) its reviewers are asked again,
-   and the record of the body names the source revision of the fix last (`<!-- branch-deck show landed: … -->`). The
-   record is what says the fix was taken: until it, the review waits for the fix, so an approval of the old head never
-   closes it, and a run that stopped between the steps is due again and adds nothing twice: the replay drops a commit
-   whose change the head has, and leaves out one the head has by its identity.
+   past the target, what it tested) are pre-filtered against `base..head` by ancestry, identity (`CommitKey`), and
+   patch id so commits already on the review head are never replayed or reverted, then only the surviving commits are
+   replayed onto the head the remote has and pushed leased on it, signed per `commit.gpgsign`; once GitHub shows the
+   new head (a mirror copies it a moment later) its reviewers are asked again, and the record of the body names the
+   initial reviewed head (preserved on the first extend so moving `head` never forgets it) and the source revision of
+   the fix last (`<!-- branch-deck show landed: … -->`). The record is what says the fix was taken: until it, the
+   review waits for the fix, so an approval of the old head never closes it, and a run that stopped between the steps
+   is due again and adds nothing twice: pre-filtering skips commits already on `base..head` before `git replay` runs.
    A commit of a fix that conflicts on the commits of the review (master changed their lines after the landing, and
    the fix is of that change) takes the files git cannot merge as master has them after the fix (the commit that
    landed it, by the author, the author time and the subject): the review shows the fix whole, and its diff shows what

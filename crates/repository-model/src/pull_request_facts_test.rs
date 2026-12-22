@@ -312,3 +312,65 @@ fn the_merged_pull_requests_of_a_listing_stay_out_of_the_view_and_the_frame() {
   fact.answer(at(4, 13), PullRequestsResult::unavailable(PullRequestAvailability::SignedOut));
   assert_eq!(fact.merged(), None);
 }
+
+/// A listing that started before a shown-review write keeps the write (both an update and a close); a listing that
+/// started after the write takes what GitHub says
+#[test]
+fn a_late_listing_keeps_a_shown_review_written_after_it_started() {
+  use domain_types::pull_request::{ShownReview, ShownState};
+  let shown_of = |branch: &str, number: u32, head: &str, landed: &[&str]| ShownReview {
+    pull_request: PullRequest {
+      head_ref_name: format!("user/review/{branch}/head"),
+      base_ref_name: format!("user/review/{branch}/base"),
+      head_ref_oid: head.to_owned(),
+      ..pull_request(branch, number)
+    },
+    reviewers: vec!["alice".to_owned()],
+    landed: landed.iter().map(|it| (*it).to_owned()).collect(),
+    state: ShownState::InReview {
+      waiting: vec!["alice".to_owned()],
+    },
+    base_missing: false,
+    prefix_missing: false,
+    created_at: 1,
+  };
+  let stale_auth = shown_of("auth", 10, "s1", &[]);
+  let stale_login = shown_of("login", 11, "l1", &[]);
+  let extended_auth = shown_of("auth", 10, "h2", &["s1", "s2"]);
+  let with_shown = |entries: &[(&str, ShownReview)]| PullRequestsResult {
+    shown_reviews: entries.iter().map(|(branch, review)| ((*branch).to_owned(), review.clone())).collect(),
+    ..listing(&[])
+  };
+
+  let mut fact = PullRequestsFact::default();
+  fact.answer(at(1, 10), with_shown(&[("auth", stale_auth.clone()), ("login", stale_login.clone())]));
+  // listing 2 starts before these writes apply
+  assert!(fact.write(
+    Seq(3),
+    Duration::from_secs(11),
+    "user",
+    PullRequestWrite::Shown {
+      branch: "auth".to_owned(),
+      review: Some(Box::new(extended_auth.clone()))
+    }
+  ));
+  assert!(fact.write(
+    Seq(4),
+    Duration::from_secs(11),
+    "user",
+    PullRequestWrite::Shown {
+      branch: "login".to_owned(),
+      review: None
+    }
+  ));
+
+  // stale listing 2 must not roll back the extended review or resurrect the closed one
+  fact.answer(at(2, 12), with_shown(&[("auth", stale_auth.clone()), ("login", stale_login.clone())]));
+  assert_eq!(fact.view().shown_reviews.get("auth"), Some(&extended_auth));
+  assert_eq!(fact.view().shown_reviews.get("login"), None);
+
+  // newer listing 5 supersedes the writes
+  fact.answer(at(5, 13), with_shown(&[("auth", stale_auth.clone()), ("login", stale_login.clone())]));
+  assert_eq!(fact.view().shown_reviews.get("auth"), Some(&stale_auth));
+  assert_eq!(fact.view().shown_reviews.get("login"), Some(&stale_login));
+}

@@ -298,7 +298,7 @@ pub fn pending_fixes<'a>(review: &ShownReview, branch: &str, robots: impl IntoIt
     .into_iter()
     .filter(|robot| merged_of(robot, branch) && robot.start_time >= review.created_at)
     .collect();
-  merged.sort_by_key(|robot| robot.start_time);
+  merged.sort_by_key(|robot| (robot.start_time, robot.finish_time.unwrap_or(robot.start_time), robot.id.as_str()));
   let head = review.pull_request.head_ref_oid.as_str();
   let shows = |robot: &&PatronusRobot| {
     robot

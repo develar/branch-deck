@@ -287,10 +287,10 @@ pull request of an earlier branch of the name MUST open nothing, nor be a fix of
 
 ### Requirement: Extend: A fix that landed goes onto the same review
 
-Once the Safe Push of a fix merged, the open shown review MUST take it: its commits past the target replayed onto the
-head the remote has (signed per `commit.gpgsign`), pushed leased on it, the reviewers asked again once GitHub shows it,
-then the body records it. A commit that conflicts MUST take its conflicting files as master has them after the fix; a
-fix master has under no identity of its commit MUST leave the head, named in a comment once. A repeat MUST add nothing.
+Once the Safe Push of a fix merged, the open shown review MUST replay only its commits past the target not already on
+`base..head` onto the remote head (signed per `commit.gpgsign`), push leased on it, ask the reviewers again once GitHub
+shows it, and record the initial head and fix in its body. A conflicting commit MUST take its conflicting files from
+master; a fix master lacks by identity MUST leave the head, commented once. A repeat MUST add nothing.
 
 #### Scenario: The fix on the head, its reviewers asked again
 - **WHEN** a fix of auth merged after alice requested changes
@@ -322,6 +322,19 @@ fix master has under no identity of its commit MUST leave the head, named in a c
   [@test] crates/sync-core/src/review_head_test.rs (`a_fix_that_master_has_under_no_identity_of_its_commit_does_not_apply_and_the_next_fix_still_does`)
   [@test] crates/operations/src/shown_test.rs (`the_extend_of_a_shown_review_against_origin_and_github`)
   [@test] tests/e2e/pull-requests/shown-reviews.spec.ts (`should comment once on a fix that master has under no identity of its commit, the head as it was`)
+
+#### Scenario: Already-reviewed commits are skipped and the initial head is preserved
+- **WHEN** a follow-up modifies or reverts lines from an earlier commit on the review head and the initial head or a
+  follow-up built atop those commits is replayed onto `base..head`
+- **THEN** commits already on `base..head` by ancestry, identity (`CommitKey`), or patch id are skipped before `git
+  replay`, so only new commits apply and nothing reverts an earlier follow-up or posts a conflict comment
+- **AND** the first extend records the initial reviewed head before the fix in `<!-- branch-deck show landed: ... -->`,
+  `pending_fixes` sorts deterministically, and a stale listing preserves a newer shown-review write
+  [@test] crates/sync-core/src/review_head_test.rs (`replaying_initial_head_after_followup_modified_earlier_commit_does_not_revert_it`, `replaying_initial_head_after_followup_cleanly_reverted_earlier_commit_does_not_reapply_it`, `a_followup_built_atop_already_reviewed_commits_replays_only_the_new_commit`)
+  [@test] crates/domain-policy/src/shown_test.rs (`pending_fixes_preserves_initial_head_and_tie_breaks_same_start_time`)
+  [@test] crates/operations/src/shown_test.rs (`an_extend_adds_the_fixes_asks_the_reviewers_again_and_records_them_last`)
+  [@test] crates/repository-model/src/pull_request_facts_test.rs (`a_late_listing_keeps_a_shown_review_written_after_it_started`)
+  [@test] crates/bd-remote/src/shown_review_test.rs (`a_fix_that_landed_goes_onto_the_shown_review_and_its_reviewers_are_asked_again`)
 
 ### Requirement: State: Approved once every reviewer it asked approved
 

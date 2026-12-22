@@ -8,18 +8,19 @@
 //!   `[up to date]`), a review opened after its robot merged moves them to what the robot landed. One `ls-remote`, one
 //!   `merge-base` and one push; no push when both are where they go.
 //! - `extend_review`: the fixes of the branch that landed after the review opened go onto its head: the commits of each
-//!   merged Safe Push past the target (`<source> ^<target>`, what its robot tested and landed) replayed onto the head the
-//!   remote has (`git_ops::fix_replay`: `git replay`, which writes objects only and drops a commit whose change the head
-//!   has, so a repeat after a crash adds nothing), signed per `commit.gpgsign`, and pushed leased on that head. A commit
-//!   of a fix that conflicts takes the files git cannot merge from the commit that landed it on the target: the review
-//!   shows them as master has them after the fix. A fix whose commit has no landed commit of its identity doesn't apply:
-//!   the head stays where it found it, and the next fixes apply all the same; as the commit may have landed after the
-//!   last fetch of the target, the target is fetched then (`fetch_baseline`) and the fixes replayed once more on it. One
-//!   `ls-remote`, one `cat-file --batch-check` (a fetch of the head only when it is not local), one `replay` per fix,
-//!   one push when the head moved; a fix that conflicts two `rev-list`, the replays of the search and per conflicting
-//!   commit one `merge-tree`, one `cat-file --batch-check`, one `cat-file --batch` and one `fast-import` (with one `var`
-//!   of the committer per extend and one `update-ref` of the temporary refs); with signing the `rev-list`, `cat-file`
-//!   and `fast-import` of `sign_range`.
+//!   merged Safe Push past the target (`<source> ^<target>`, what its robot tested and landed) are pre-filtered against
+//!   the review head (`base..head`, by ancestry, `CommitKey`, and `patch-id --stable`) before replaying only surviving
+//!   commits onto the head the remote has (`git_ops::fix_replay`), signed per `commit.gpgsign`, and pushed leased on that
+//!   head; a repeat after a crash drops all commits before replay and pushes nothing. A commit of a fix that conflicts
+//!   takes the files git cannot merge from the commit that landed it on the target: the review shows them as master has
+//!   them after the fix. A fix whose commit has no landed commit of its identity doesn't apply: the head stays where it
+//!   found it, and the next fixes apply all the same; as the commit may have landed after the last fetch of the target,
+//!   the target is fetched then (`fetch_baseline`) and the fixes replayed once more on it. One `ls-remote`, one
+//!   `cat-file --batch-check` (a fetch of the missing head/base ref(s) only when not local), `rev-list` and `diff-tree` +
+//!   `patch-id` for pre-filtering, one `replay` per surviving run, one push when the head moved; a fix that conflicts one
+//!   `rev-list` of the target by author, the replays of the search and per conflicting commit one `merge-tree`, one
+//!   `cat-file --batch-check`, one `cat-file --batch` and one `fast-import` (with one `var` of the committer per extend
+//!   and one `update-ref` of the temporary refs); with signing the `rev-list`, `cat-file` and `fast-import` of `sign_range`.
 //! - `delete_review`: the ones the remote has are deleted in one push, each leased on what it has: a leased delete of a
 //!   ref that is gone is `[rejected] (stale info)`, which would fail the atomic push whole. None left is done.
 //! - `delete_review_at`: of a review closed elsewhere (on GitHub), only the ones the remote still has at the tips of its
@@ -153,20 +154,36 @@ pub struct Fixes<'a> {
 #[instrument(skip(git))]
 pub fn extend_review(git: &GitCommandExecutor, repository_path: &str, remote: &str, prefix: &str, branch: &str, fixes: Fixes<'_>) -> Result<ReviewExtension> {
   let Fixes { sources, target_ref, signing } = fixes;
-  let (head_name, _) = review_branch_names(prefix, branch)?;
-  let old_head = read_remote_review(git, repository_path, remote, prefix, branch)?
-    .head
-    .ok_or_else(|| anyhow!("The remote has no {head_name}: the shown review was closed"))?;
+  let (head_name, base_name) = review_branch_names(prefix, branch)?;
+  let remote_review = read_remote_review(git, repository_path, remote, prefix, branch)?;
+  let old_head = remote_review.head.ok_or_else(|| anyhow!("The remote has no {head_name}: the shown review was closed"))?;
+  let base = remote_review.base;
   let mut wanted: Vec<&str> = vec![old_head.as_str()];
+  if let Some(base_id) = base.as_deref() {
+    wanted.push(base_id);
+  }
+  let sources_start = wanted.len();
   wanted.extend(sources.iter().map(String::as_str));
   let types = object_types(git, repository_path, &wanted)?;
-  if let Some(missing) = sources.iter().zip(&types[1..]).find(|(_, kind)| **kind != Some("commit")).map(|(source, _)| source) {
+  if let Some(missing) = sources
+    .iter()
+    .zip(&types[sources_start..])
+    .find(|(_, kind)| **kind != Some("commit"))
+    .map(|(source, _)| source)
+  {
     bail!("This repository lacks {missing}, the commit the Safe Push of the fix of {branch} landed");
   }
+  let mut to_fetch = Vec::new();
   if types[0] != Some("commit") {
-    fetch_head(git, repository_path, remote, &head_name)?;
+    to_fetch.push(head_name.as_str());
   }
-  let mut replayed = replay_fixes(git, repository_path, &old_head, sources, target_ref)?;
+  if base.is_some() && types[1] != Some("commit") {
+    to_fetch.push(base_name.as_str());
+  }
+  if !to_fetch.is_empty() {
+    fetch_review_refs(git, repository_path, remote, &to_fetch)?;
+  }
+  let mut replayed = replay_fixes(git, repository_path, &old_head, base.as_deref(), sources, target_ref)?;
   if replayed.fixes.iter().any(|fix| matches!(fix, FixReplay::NotApplied { .. }))
     && let Some(upstream) = target_ref
       .strip_prefix("refs/remotes/")
@@ -177,7 +194,7 @@ pub fn extend_review(git: &GitCommandExecutor, repository_path: &str, remote: &s
     // the commit that landed a fix may be newer than the last fetch of the target: once more on the target as it is
     debug!(target_ref, "a fix doesn't apply: the target fetched, the fixes once more");
     fetch_baseline(git, repository_path, &upstream, &mut |_| {}, &|| false).with_context(|| format!("Cannot fetch {}", upstream.name))?;
-    replayed = replay_fixes(git, repository_path, &old_head, sources, target_ref)?;
+    replayed = replay_fixes(git, repository_path, &old_head, base.as_deref(), sources, target_ref)?;
   }
   let mut head = replayed.tip;
   if head != old_head {
@@ -204,11 +221,11 @@ pub fn extend_review(git: &GitCommandExecutor, repository_path: &str, remote: &s
   })
 }
 
-/// The commits of the head `head_name` of a shown review from `remote`, which this repository lacks (the objects only:
-/// no ref, no `FETCH_HEAD`)
-fn fetch_head(git: &GitCommandExecutor, repository_path: &str, remote: &str, head_name: &str) -> Result<()> {
-  let refspec = format!("refs/heads/{head_name}");
-  let args = [
+/// The commits of the review branches `names` from `remote`, which this repository lacks (the objects only: no ref, no
+/// `FETCH_HEAD`)
+fn fetch_review_refs(git: &GitCommandExecutor, repository_path: &str, remote: &str, names: &[&str]) -> Result<()> {
+  let refspecs: Vec<String> = names.iter().map(|name| format!("refs/heads/{name}")).collect();
+  let mut args = vec![
     "fetch",
     "--no-tags",
     "--no-write-fetch-head",
@@ -218,9 +235,9 @@ fn fetch_head(git: &GitCommandExecutor, repository_path: &str, remote: &str, hea
     "--refmap=",
     "--end-of-options",
     remote,
-    refspec.as_str(),
   ];
-  execute_remote_command(git, &args, repository_path).with_context(|| format!("Cannot fetch {head_name}"))?;
+  args.extend(refspecs.iter().map(String::as_str));
+  execute_remote_command(git, &args, repository_path).with_context(|| format!("Cannot fetch {}", names.join(", ")))?;
   Ok(())
 }
 

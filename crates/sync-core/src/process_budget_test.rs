@@ -1611,9 +1611,11 @@ fn unsigned_fixes(sources: &[String]) -> crate::review_head::Fixes<'_> {
   }
 }
 
-/// The extend of a shown review by a fix that landed: one `ls-remote` of its head, one `cat-file --batch-check` of the
-/// head and the commit the robot landed, one `replay` of the fix, one push of the head; with `commit.gpgsign` off no
-/// signing process, and a repeat (its change is on the head) pushes nothing
+/// The extend of a shown review by a fix that landed: one `ls-remote` of its head and base, one `cat-file --batch-check`
+/// of the head, base and the commit the robot landed, two `rev-list`s (`source ^target ^tip` and `base..onto`), one
+/// `diff-tree` + one `patch-id` for pre-filtering, one `replay` of the surviving fix, one push of the head; with
+/// `commit.gpgsign` off no signing process, and a repeat drops the fix by `CommitKey` before `patch-id` or `replay`
+/// and pushes nothing
 #[test]
 fn an_extend_of_a_shown_review_by_a_fix_that_landed() {
   use crate::review_head::extend_review;
@@ -1622,18 +1624,30 @@ fn an_extend_of_a_shown_review_by_a_fix_that_landed() {
   let fixes = unsigned_fixes(&sources);
   let git = counting();
   extend_review(&git, repo.path_str(), "origin", "test", "auth", fixes).unwrap();
-  assert_processes(&git, &[("cat-file", 1), ("ls-remote", 1), ("push", 1), ("replay", 1)]);
+  assert_processes(
+    &git,
+    &[
+      ("cat-file", 1),
+      ("diff-tree", 1),
+      ("ls-remote", 1),
+      ("patch-id", 1),
+      ("push", 1),
+      ("replay", 1),
+      ("rev-list", 2),
+    ],
+  );
   let git = counting();
   extend_review(&git, repo.path_str(), "origin", "test", "auth", fixes).unwrap();
-  assert_processes(&git, &[("cat-file", 1), ("ls-remote", 1), ("replay", 1)]);
+  assert_processes(&git, &[("cat-file", 1), ("ls-remote", 1), ("rev-list", 2)]);
 }
 
 /// The extend of a shown review by a fix whose commit conflicts, then a fix that applies: past the `ls-remote`, the
-/// `cat-file --batch-check` and the `replay` of each fix, the fix that conflicts walks its commits and those of the head
-/// (one `rev-list`) and the commits of the target by their authors (one more); its commit one `merge-tree`, one
-/// `cat-file --batch-check` of the files of what landed it, one `cat-file --batch` of the commit, one `var` of the
-/// committer and one `fast-import`; one `update-ref` deletes the temporary ref, one push the head. A repeat walks again
-/// and leaves the commit out: nothing more is written
+/// `cat-file --batch-check` and the pre-filtering (`rev-list` of each source and once of `base..onto`, plus `diff-tree`
+/// and `patch-id` per source) and the `replay` of each fix, the fix that conflicts walks the commits of the target by
+/// author (one `rev-list`); its commit one `merge-tree`, one `cat-file --batch-check` of the files of what landed it,
+/// one `cat-file --batch` of the commit, one `var` of the committer and one `fast-import`; one `update-ref` deletes the
+/// temporary ref, one push the head. A repeat drops both fixes by `CommitKey` before `patch-id` or `replay`: nothing
+/// more is written
 #[test]
 fn an_extend_of_a_shown_review_by_a_fix_that_conflicts() {
   use crate::review_head::extend_review;
@@ -1651,19 +1665,21 @@ fn an_extend_of_a_shown_review_by_a_fix_that_conflicts() {
     &git,
     &[
       ("cat-file", 3),
+      ("diff-tree", 2),
       ("fast-import", 1),
       ("ls-remote", 1),
       ("merge-tree", 1),
+      ("patch-id", 2),
       ("push", 1),
       ("replay", 2),
-      ("rev-list", 2),
+      ("rev-list", 4),
       ("update-ref", 1),
       ("var", 1),
     ],
   );
   let git = counting();
   extend_review(&git, repo.path_str(), "origin", "test", "auth", fixes).unwrap();
-  assert_processes(&git, &[("cat-file", 1), ("ls-remote", 1), ("replay", 2), ("rev-list", 2)]);
+  assert_processes(&git, &[("cat-file", 1), ("ls-remote", 1), ("rev-list", 3)]);
 }
 
 /// The events of a sync limited to archives named by metadata.

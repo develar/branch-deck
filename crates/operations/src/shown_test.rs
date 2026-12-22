@@ -228,9 +228,38 @@ fn an_extend_adds_the_fixes_asks_the_reviewers_again_and_records_them_last() {
         reviewed_in: None,
         number: 12,
         reviewers: logins(&["alice", "bob"]),
-        landed: logins(&["s2"])
+        landed: logins(&["auth-tip", "s2"])
       },
     ]
+  );
+  // a later extend keeps the recorded revisions without adding the intermediate head, and deduplicates
+  let already_extended = ShownReview {
+    pull_request: PullRequest {
+      head_ref_oid: "h2".to_owned(),
+      ..ready.pull_request
+    },
+    landed: logins(&["auth-tip", "s2"]),
+    ..ready
+  };
+  let next = PatronusRobot {
+    id: "r3".to_owned(),
+    url: "https://patronus/robot/r3".to_owned(),
+    ..merged("s3")
+  };
+  let next_dup = PatronusRobot {
+    id: "r4".to_owned(),
+    url: "https://patronus/robot/r4".to_owned(),
+    ..merged("s3")
+  };
+  let next_plan = extend_plan(&already_extended, "auth", &[&next, &next_dup], &[]).unwrap();
+  assert_eq!(
+    next_plan.effects.last(),
+    Some(&PlannedEffect::RecordShown {
+      reviewed_in: None,
+      number: 12,
+      reviewers: logins(&["alice", "bob"]),
+      landed: logins(&["auth-tip", "s2", "s3"])
+    })
   );
   assert_eq!(plan.intent, Intent::ExtendShownReview { branch: "auth".to_owned() });
   assert_eq!(
@@ -515,7 +544,7 @@ async fn the_extend_of_a_shown_review_against_origin_and_github() {
   assert_eq!(asked(&pull.pull_request), [("alice", true), ("bob", true)]);
   assert_eq!(
     (recorded_reviewers(&pull.body), recorded_landed(&pull.body)),
-    (logins(&["alice", "bob"]), vec![fix.clone()])
+    (logins(&["alice", "bob"]), vec!["auth-tip".to_owned(), fix.clone()])
   );
   assert!(pull.body.starts_with("Adds auth."), "{}", pull.body);
   assert_eq!(pull.comments.len(), 0);
@@ -531,7 +560,7 @@ async fn the_extend_of_a_shown_review_against_origin_and_github() {
     (extended.pull_request.head_ref_oid.as_str(), extended.landed.clone(), extended.state.clone()),
     (
       head.as_str(),
-      vec![fix.clone()],
+      vec!["auth-tip".to_owned(), fix.clone()],
       ShownState::InReview {
         waiting: logins(&["alice", "bob"])
       }
@@ -596,7 +625,7 @@ async fn the_extend_of_a_shown_review_against_origin_and_github() {
       fix_conflict_comment(&third, "https://patronus/robot/r4")
     ]
   );
-  assert_eq!(recorded_landed(&state.pulls[0].body), vec![fix, second, third]);
+  assert_eq!(recorded_landed(&state.pulls[0].body), vec!["auth-tip".to_owned(), fix, second, third]);
   // prefixed since: no later record writes the title again
   let writes = pull_writes(&log);
   assert!(writes.len() > 1, "{writes:?}");
@@ -623,14 +652,19 @@ async fn an_open_of_a_review_without_the_prefix_writes_it_once_and_a_prefixed_on
     Some(&PlannedEffect::RecordShown {
       number: 12,
       reviewers: logins(&["alice", "bob"]),
-      landed: Vec::new(),
+      landed: vec![landed.clone()],
       reviewed_in: None
     })
   );
   let run = run_done(&services, &plan).await;
   let state = fake_repository.state();
   assert_eq!(state.pulls[0].pull_request.title, "[post-merge review] Pull request of auth");
-  assert_eq!(pull_writes(&log), [serde_json::json!({"title": "[post-merge review] Pull request of auth"})]);
+  assert_eq!(recorded_landed(&state.pulls[0].body), vec![landed]);
+  let writes = pull_writes(&log);
+  assert_eq!(
+    writes.iter().map(|write| (write.get("body").is_some(), write["title"].as_str())).collect::<Vec<_>>(),
+    [(true, Some("[post-merge review] Pull request of auth"))]
+  );
   assert!(!after_run(draft.clone(), &plan, &run).prefix_missing);
 
   // a draft with the prefix: the same open records nothing, so it writes no title
@@ -895,7 +929,7 @@ async fn a_mark_opens_its_draft_and_its_open_says_where_the_branch_was_reviewed_
   };
   let landed = LandedHead {
     by: LandedBy::PullRequest { number: 7 },
-    head: Some(tip),
+    head: Some(tip.clone()),
     reviewed_in: Some(7),
   };
   let plan = open_plan(&marked, "auth", Some(&landed), NOBODY, &[]).unwrap();
@@ -907,4 +941,5 @@ async fn a_mark_opens_its_draft_and_its_open_says_where_the_branch_was_reviewed_
   assert_eq!(asked(&state.pulls[0].pull_request), [("alice", true)]);
   assert!(state.pulls[0].body.contains("Reviewed before landing in #7."), "{}", state.pulls[0].body);
   assert_eq!(recorded_reviewers(&state.pulls[0].body), logins(&["alice"]));
+  assert_eq!(recorded_landed(&state.pulls[0].body), vec![tip]);
 }

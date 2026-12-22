@@ -349,6 +349,48 @@ fn a_fix_that_merged_after_the_review_opened_waits_until_the_review_took_it() {
 }
 
 #[test]
+fn pending_fixes_preserves_initial_head_and_tie_breaks_same_start_time() {
+  // initial head s1 is preserved in landed alongside s2; even when r2 is absent from the listing or reordered,
+  // r1 (whose source is s1) is not re-offered as a pending fix
+  let extended = shown_review(
+    PullRequest {
+      head_ref_oid: "h2".to_owned(),
+      ..shown(&[("alice", ReviewerState::ChangesRequested, true)])
+    },
+    &with_record("", &logins(&["alice"]), &logins(&["s1", "s2"]), None),
+  );
+  let first = merged("r1", "s1", 2);
+  let fix = merged("r2", "s2", 3);
+  assert_eq!(pending_fixes(&extended, "auth", [&first]), Vec::<&PatronusRobot>::new());
+  assert_eq!(pending_fixes(&extended, "auth", [&fix, &first]), Vec::<&PatronusRobot>::new());
+
+  // robots sharing start_time are ordered deterministically by (start_time, finish_time.unwrap_or(start_time), id)
+  let open = shown_review(
+    PullRequest {
+      head_ref_oid: "s0".to_owned(),
+      ..shown(&[("alice", ReviewerState::ChangesRequested, false)])
+    },
+    &reviewers_record(&logins(&["alice"])),
+  );
+  let base = merged("r0", "s0", 1);
+  let a = PatronusRobot {
+    finish_time: Some(20),
+    ..merged("r-a", "sa", 10)
+  };
+  let b = PatronusRobot {
+    finish_time: Some(15),
+    ..merged("r-b", "sb", 10)
+  };
+  let c = PatronusRobot {
+    finish_time: Some(20),
+    ..merged("r-c", "sc", 10)
+  };
+  let ids = |robots: [&PatronusRobot; 4]| pending_fixes(&open, "auth", robots).into_iter().map(|robot| robot.id.clone()).collect::<Vec<_>>();
+  assert_eq!(ids([&c, &a, &b, &base]), ["r-b", "r-a", "r-c"]);
+  assert_eq!(ids([&base, &b, &c, &a]), ["r-b", "r-a", "r-c"]);
+}
+
+#[test]
 fn a_draft_whose_branch_the_baseline_landed_opens_while_no_robot_of_it_is_listed() {
   let draft = shown_review(PullRequest { is_draft: true, ..shown(&[]) }, &reviewers_record(&logins(&["alice"])));
   let reviews = BTreeMap::from([("auth".to_owned(), draft)]);

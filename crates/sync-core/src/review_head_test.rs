@@ -382,3 +382,115 @@ fn a_head_the_repository_lacks_is_fetched_first() {
   assert_eq!(on_origin(&repo).head, Some(extended.head.clone()));
   assert_eq!(clone.git(&["rev-parse", &format!("{}^", extended.head)]), head);
 }
+
+/// A shown review of `auth` with two commits `A -> B` on top of `fork` (both landed on `origin/master`):
+/// `(repo, fork, a, b)`
+fn landed_two_commit_review(initial_auth: Option<&str>, a_content: &str) -> (TestRepo, String, String, String) {
+  let repo = TestRepo::new();
+  if let Some(content) = initial_auth {
+    repo.create_commit("Initial commit", "auth.txt", content);
+  } else {
+    repo.create_commit("Initial commit", "README.md", "# Test Project\n");
+  }
+  push_to_bare_origin(&repo);
+  repo.git(&["fetch", "-q", "origin"]);
+  let fork = repo.head();
+  let a = repo.create_commit("(auth) Add auth", "auth.txt", a_content);
+  let b = repo.create_commit("(auth) Add helper", "helper.txt", "helper\n");
+  push_review(
+    repo.git_executor(),
+    repo.path().to_str().unwrap(),
+    "origin",
+    "test",
+    "auth",
+    &b,
+    "refs/remotes/origin/master",
+  )
+  .unwrap();
+  repo.land_copy_on_origin(&a);
+  repo.land_copy_on_origin(&b);
+  (repo, fork, a, b)
+}
+
+#[test]
+fn replaying_initial_head_after_followup_modified_earlier_commit_does_not_revert_it() {
+  // GitHub #352: review has A -> B, follow-up C modifies a line A added, then B (or a copy of A -> B) is passed as a source
+  let (repo, fork, _a, b) = landed_two_commit_review(None, "line 1\nline 2\nline 3\n");
+  let c = fix_on_master(&repo, "followup", "line 1\nline 2 modified by C\nline 3\n");
+  repo.land_copy_on_origin(&c);
+
+  let after_c = extend(&repo, std::slice::from_ref(&c));
+  assert_eq!(after_c.fixes, [APPLIED]);
+  assert_eq!(file_at(&repo, &after_c.head, "auth.txt"), "line 1\nline 2 modified by C\nline 3");
+
+  // 1. B is an ancestor of <copy of C>: excluded by ^tip, nothing pushed, C stays intact
+  let replay_ancestor = extend(&repo, std::slice::from_ref(&b));
+  assert_eq!(
+    (replay_ancestor.old_head.as_str(), replay_ancestor.head.as_str(), replay_ancestor.fixes.as_slice()),
+    (after_c.head.as_str(), after_c.head.as_str(), [APPLIED].as_slice())
+  );
+  assert_eq!(file_at(&repo, &replay_ancestor.head, "auth.txt"), "line 1\nline 2 modified by C\nline 3");
+
+  // 2. Different-SHA copy of A -> B with different subjects (no CommitKey match, only patch-id matches): dropped before replay
+  repo.git(&["checkout", "-q", "-B", "copy", &fork]);
+  repo.create_commit("(auth) Reworded A", "auth.txt", "line 1\nline 2\nline 3\n");
+  let b_patch_copy = repo.create_commit("(auth) Reworded B", "helper.txt", "helper\n");
+  let replay_patch_copy = extend(&repo, std::slice::from_ref(&b_patch_copy));
+  assert_eq!(
+    (replay_patch_copy.old_head.as_str(), replay_patch_copy.head.as_str(), replay_patch_copy.fixes.as_slice()),
+    (after_c.head.as_str(), after_c.head.as_str(), [APPLIED].as_slice())
+  );
+  assert_eq!(on_origin(&repo).head, Some(after_c.head));
+  assert_eq!(file_at(&repo, &replay_patch_copy.head, "auth.txt"), "line 1\nline 2 modified by C\nline 3");
+}
+
+#[test]
+fn replaying_initial_head_after_followup_cleanly_reverted_earlier_commit_does_not_reapply_it() {
+  // C cleanly undoes A's change back to the original content; replaying a different-SHA copy of A -> B must not silently revert C
+  let (repo, fork, _a, _b) = landed_two_commit_review(Some("original\n"), "changed by A\n");
+  let c = fix_on_master(&repo, "revert-a", "original\n");
+  repo.land_copy_on_origin(&c);
+
+  let after_c = extend(&repo, std::slice::from_ref(&c));
+  assert_eq!(after_c.fixes, [APPLIED]);
+  assert_eq!(file_at(&repo, &after_c.head, "auth.txt"), "original");
+
+  // different-SHA copy of A -> B with different subjects: without pre-filtering, `git replay` would cleanly reapply A' and revert C
+  repo.git(&["checkout", "-q", "-B", "copy", &fork]);
+  repo.create_commit("(auth) Reworded A", "auth.txt", "changed by A\n");
+  let b_copy = repo.create_commit("(auth) Reworded B", "helper.txt", "helper\n");
+
+  let extended = extend(&repo, std::slice::from_ref(&b_copy));
+  assert_eq!(
+    (extended.old_head.as_str(), extended.head.as_str(), extended.fixes.as_slice()),
+    (after_c.head.as_str(), after_c.head.as_str(), [APPLIED].as_slice())
+  );
+  assert_eq!(on_origin(&repo).head, Some(after_c.head));
+  assert_eq!(file_at(&repo, &extended.head, "auth.txt"), "original");
+}
+
+#[test]
+fn a_followup_built_atop_already_reviewed_commits_replays_only_the_new_commit() {
+  // Follow-up C built directly atop A -> B (and also atop a different-SHA copy A' -> B'): only C replays onto B
+  let (repo, fork, _a, b) = landed_two_commit_review(None, "line 1\nline 2\nline 3\n");
+
+  // Case 1: C built on a different-SHA copy A' -> B' (not ancestors of B or origin/master)
+  repo.git(&["checkout", "-q", "-B", "rebased", &fork]);
+  repo.create_commit("(auth) Reworded A", "auth.txt", "line 1\nline 2\nline 3\n");
+  repo.create_commit("(auth) Reworded B", "helper.txt", "helper\n");
+  let c = repo.create_commit("(auth) Follow-up C", "auth.txt", "line 1\nline 2 modified by C\nline 3\n");
+
+  let extended = extend(&repo, std::slice::from_ref(&c));
+  assert_eq!(extended.fixes, [APPLIED]);
+  assert_eq!(repo.git(&["rev-parse", &format!("{}^", extended.head)]), b);
+  assert_eq!(repo.git(&["show", "-s", "--format=%s", &extended.head]), "(auth) Follow-up C");
+  assert_eq!(file_at(&repo, &extended.head, "auth.txt"), "line 1\nline 2 modified by C\nline 3");
+
+  // Case 2: two sources in one extend where the second builds on the first (D on C): D does not double-apply C
+  let d = repo.create_commit("(auth) Follow-up D", "helper.txt", "helper 2\n");
+  let both = extend(&repo, &[c, d]);
+  assert_eq!(both.fixes, [APPLIED, APPLIED]);
+  assert_eq!(repo.git(&["rev-parse", &format!("{}^", both.head)]), extended.head);
+  assert_eq!(repo.git(&["show", "-s", "--format=%s", &both.head]), "(auth) Follow-up D");
+  assert_eq!(file_at(&repo, &both.head, "helper.txt"), "helper 2");
+}

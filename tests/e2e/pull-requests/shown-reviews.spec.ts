@@ -146,7 +146,7 @@ async function setupOpenReview(
   const pushed = (await pushReviewBranches(repo)).head
   const head = moveHead === undefined ? pushed : await moveHead(repo)
   await repo.setPatronus(availableRobots(landedRobot(head)))
-  await repo.setPullRequests(gitHub(shownReview(["alice"], [reviewer("alice", state)], patch)))
+  await repo.setPullRequests(gitHub(shownReview(["alice"], [reviewer("alice", state)], { headRefOid: head, ...patch })))
   await listAgain(page, repo)
   return { repo, head }
 }
@@ -247,11 +247,11 @@ async function landConflictingFix(
  * The one comment of the extend of the fix `fixTip`, "Landed a follow-up as <sha>" and `rest` (a pattern), `head` checks
  * the head of the review; its body records the fix, and the next listing and robots comment nothing again
  */
-async function expectOneComment(page: Page, repo: TestRepositoryBuilder, rest: string, fixTip: string, head: () => Promise<void>): Promise<void> {
+async function expectOneComment(page: Page, repo: TestRepositoryBuilder, rest: string, initialHead: string, fixTip: string, head: () => Promise<void>): Promise<void> {
   const comments = () => gitHubRequests(repo, "POST", "issues", 12, "comments")
   expect(await comments()).toEqual([{ body: expect.stringMatching(new RegExp(`^Landed a follow-up as ${fixTip.slice(0, 10)}${rest}`)) }])
   await head()
-  expect((await bodyWrites(repo, 12)).at(-1)).toContain(`<!-- branch-deck show landed: ${fixTip} -->`)
+  expect((await bodyWrites(repo, 12)).at(-1)).toContain(`<!-- branch-deck show landed: ${initialHead} ${fixTip} -->`)
   await listPullRequestsAgain(page, repo)
   expect(await comments()).toHaveLength(1)
 }
@@ -524,7 +524,7 @@ test.describe("Reviews after landing", () => {
     const moved = (await repo.getRemoteBranches())[HEAD]!
     expect(moved).not.toBe(head)
     expect(await repo.revision(`${moved}~1`)).toBe(head)
-    expect((await bodyWrites(repo, 12)).at(-1)).toContain(`<!-- branch-deck show landed: ${fixTip} -->`)
+    expect((await bodyWrites(repo, 12)).at(-1)).toContain(`<!-- branch-deck show landed: ${head} ${fixTip} -->`)
     // its title has the prefix: the record writes no title
     expect(await titleWrites(repo, 12)).toEqual([])
   })
@@ -536,7 +536,7 @@ test.describe("Reviews after landing", () => {
   }) => {
     // its robot lands the fix on master, by its author at its time: the app has not fetched it yet
     const { repo, other, fixTip, landed } = await landConflictingFix(page, setupRepo, syncAndWaitForBranches, "Keep the session", 1704189000)
-    await expectOneComment(page, repo, `; \`auth/session\\.js\` also shows what master changed in it after this review: https://`, fixTip, async () => {
+    await expectOneComment(page, repo, `; \`auth/session\\.js\` also shows what master changed in it after this review: https://`, other, fixTip, async () => {
       // the fix on the head of the review, by the target fetched: the commit that landed it was newer than the last fetch
       const moved = (await repo.getRemoteBranches())[HEAD]!
       expect(await repo.revision(`${moved}~1`)).toBe(other)
@@ -547,7 +547,7 @@ test.describe("Reviews after landing", () => {
   test("should comment once on a fix that master has under no identity of its commit, the head as it was", async ({ page, setupRepo, syncAndWaitForBranches }) => {
     // its robot landed it folded into another commit (an autosquash): master has no commit of its identity
     const { repo, other, fixTip } = await landConflictingFix(page, setupRepo, syncAndWaitForBranches, "Keep the session and the token", 1704189100)
-    await expectOneComment(page, repo, "; it does not apply on this review's commits: https://", fixTip, async () => {
+    await expectOneComment(page, repo, "; it does not apply on this review's commits: https://", other, fixTip, async () => {
       expect((await repo.getRemoteBranches())[HEAD]).toBe(other)
     })
   })

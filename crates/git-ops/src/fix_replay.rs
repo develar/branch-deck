@@ -1,30 +1,32 @@
 //! The fixes of a shown review replayed onto its head (`sync_core::review_head::extend_review`;
 //! docs/design/git-operations.md, "Review head"), each the commits of a merged Safe Push past the target, objects only.
 //!
-//! - **A fix at once** where it applies: one `git replay` of `<source> ^<target>`, which drops a commit whose change the
-//!   head has.
-//! - **Commit by commit** where it conflicts: the commits of the fix and of the head past the target (one `rev-list
-//!   --left-right`) and the commits of the target since the fork point of the head by their authors (one more), then a
-//!   binary search finds the commit `c` that conflicts (`first_conflict`). One whose identity the head has already is a
-//!   repeat after a crash: it is left out, so a repeat adds nothing though a later fix changed the files it took. Its landed commit `u` is the one of the target with its identity (`CommitKey`: the author, the
-//!   author time, the subject), and each path git cannot merge (the stages of `merge-tree` and the paths of its
-//!   `CONFLICT` messages, the `<path>~<side>` copies of a file/directory conflict among them) takes `u:<path>` (one
-//!   `cat-file --batch-check`), or goes where `u` lacks it: the review shows the file as master has it after the fix,
-//!   with what master changed in it since the review. The commit keeps the author and the message of `c`
-//!   (`write_edited_commit`, unsigned: the caller signs the range once); one that changes nothing then is dropped, as
-//!   `git replay` drops one that becomes empty. The rest of the fix goes on by `git replay` of `<source> ^<c>`.
+//! - **Pre-filtering before replay**: for each fix, walk `<source> ^<target> ^<tip>` (`--reverse`). Commits already on
+//!   the review head (`base..onto`, or `onto ^<target>` without `base`) are dropped before running `git replay`, first by
+//!   `CommitKey` (catches rebased/signed copies and repeats of conflict-resolved `take_landed` commits whose patch
+//!   changed) and then by `patch-id --stable` with default context (`landed_pairing::patch_ids`). If no commit survives,
+//!   the fix is skipped without touching `tip`.
+//! - **Surviving commits in contiguous runs**: surviving commits are replayed onto `tip` in contiguous runs (`replay_of`
+//!   and `first_conflict_in_runs`), never falling back to replaying skipped commits. When a run conflicts, binary search
+//!   finds the conflicting commit `c`, its landed commit `u` on `<target> ^<onto>` is looked up lazily by `CommitKey`,
+//!   and each path git cannot merge (the stages of `merge-tree` and the paths of its `CONFLICT` messages, the
+//!   `<path>~<side>` copies of a file/directory conflict among them) takes `u:<path>` (one `cat-file --batch-check`), or
+//!   goes where `u` lacks it: the review shows the file as master has it after the fix, with what master changed in it
+//!   since the review. The commit keeps the author and the message of `c` (`write_edited_commit`, unsigned: the caller
+//!   signs the range once); one that changes nothing then is dropped, as `git replay` drops one that becomes empty.
 //! - **A fix that doesn't apply**: the commit that conflicts has no landed commit of its identity (an autosquash folded
 //!   it, a reword renamed it), or a path git cannot merge is not UTF-8: the head stays where the fix found it, and the
 //!   next fixes go on from there.
+//! - Applied commits are added to the head sets so subsequent fixes in the same call cannot double-apply them.
 //! - No temporary ref is left: one `RefTransaction` deletes those of the commits written, also on a failure.
 
 use crate::cat_file_batch::object_ids_and_modes;
 use crate::commit_signing::Signing;
 use crate::commit_writer::{EditedCommit, TreeEdit, WrittenEdit, current_committer, discard_temp_refs, read_raw_commits, write_edited_commit};
-use crate::landed_pairing::{CommitKey, WalkedCommit, ids_by_key, walk_commits};
+use crate::landed_pairing::{CommitKey, PatchContext, PatchIdMode, WalkedCommit, ids_by_key, patch_ids, walk_commits};
 use crate::merge_tree_output::{MergeTreeOutput, parse_merge_tree_output};
-use crate::replay::{first_conflict, replay_of, replay_range};
-use anyhow::{Result, anyhow, bail};
+use crate::replay::{RunsReplay, first_conflict_in_runs, replay_of};
+use anyhow::{Result, anyhow};
 use git_executor::git_command_executor::GitCommandExecutor;
 use std::collections::{HashMap, HashSet};
 use tracing::{debug, instrument};
@@ -58,17 +60,21 @@ pub struct FixesReplay {
 }
 
 /// Replay the fixes `sources` (the source revisions of merged Safe Pushes, oldest first) past `target_ref` (the
-/// remote-tracking ref of the target) onto `onto`, the head of a shown review (module docs). No temporary ref is left
+/// remote-tracking ref of the target) onto `onto`, the head of a shown review (module docs). When `base` is `Some`,
+/// `base..onto` is the exact set of commits already on the review head; otherwise `onto ^target_ref` is used. No
+/// temporary ref is left
 ///
 /// # Errors
 /// The failure of a git process
 #[instrument(skip(git_executor))]
-pub fn replay_fixes(git_executor: &GitCommandExecutor, repo_path: &str, onto: &str, sources: &[String], target_ref: &str) -> Result<FixesReplay> {
+pub fn replay_fixes(git_executor: &GitCommandExecutor, repo_path: &str, onto: &str, base: Option<&str>, sources: &[String], target_ref: &str) -> Result<FixesReplay> {
   let mut fixes = FixReplayer {
     git_executor,
     repo_path,
     onto,
+    base,
     target_ref,
+    head_commits: None,
     committer: None,
     written: Vec::new(),
   };
@@ -83,12 +89,30 @@ pub fn replay_fixes(git_executor: &GitCommandExecutor, repo_path: &str, onto: &s
   replay
 }
 
+struct HeadCommits {
+  keys: HashSet<CommitKey>,
+  ids: Vec<String>,
+  /// Patch IDs (`PatchContext::Default`, `PatchIdMode::Stable`) of `ids`, lazily computed once if any candidate
+  /// survives `CommitKey` filtering
+  patch_ids: Option<HashSet<String>>,
+}
+
+struct FilteredCandidates {
+  surviving: Vec<WalkedCommit>,
+  run_starts: Vec<usize>,
+  patch_ids: HashMap<String, String>,
+}
+
 struct FixReplayer<'a> {
   git_executor: &'a GitCommandExecutor,
   repo_path: &'a str,
   /// The head the fixes go onto, whose fork point on the target is where their landed commits are looked for
   onto: &'a str,
+  /// The base of the shown review (`review/<branch>/base`), when the remote has it
+  base: Option<&'a str>,
   target_ref: &'a str,
+  /// The commits already on the review head, lazily read once
+  head_commits: Option<HeadCommits>,
   /// The committer of the commits written, read at the first
   committer: Option<String>,
   /// The commits written, each on a temporary ref
@@ -101,74 +125,164 @@ impl FixReplayer<'_> {
     let mut tip = self.onto.to_owned();
     let mut fixes = Vec::with_capacity(sources.len());
     for source in sources {
-      let revs = [source.as_str(), exclusion.as_str()];
-      if let Some(replayed) = replay_range(self.git_executor, self.repo_path, &tip, &revs).map_err(|error| anyhow!("Cannot replay {source} onto {tip}: {error}"))? {
-        tip = replayed;
+      let tip_exclusion = format!("^{tip}");
+      let candidates = walk_commits(
+        self.git_executor,
+        self.repo_path,
+        &["--reverse"],
+        &[source.as_str(), exclusion.as_str(), tip_exclusion.as_str()],
+      )?;
+      if candidates.is_empty() {
         fixes.push(FixReplay::Applied { taken: Vec::new() });
         continue;
       }
-      let (fix, replayed) = self.replay_by_commits(source, &exclusion, &tip)?;
+      let filtered = self.filter_candidates(candidates, &exclusion)?;
+      if filtered.surviving.is_empty() {
+        fixes.push(FixReplay::Applied { taken: Vec::new() });
+        continue;
+      }
+      let (fix, replayed) = self.replay_surviving(source, &filtered.surviving, &filtered.run_starts, &tip)?;
       if let Some(replayed) = replayed {
         tip = replayed;
+        self.record_applied(&filtered.surviving, &filtered.patch_ids);
       }
       fixes.push(fix);
     }
     Ok(FixesReplay { tip, fixes })
   }
 
-  /// The fix `source` that conflicts onto `tip`, commit by commit (module docs); the new tip of one that applies
-  fn replay_by_commits(&mut self, source: &str, exclusion: &str, tip: &str) -> Result<(FixReplay, Option<String>)> {
+  /// Lazily reads the commits already on `base..onto` (or `onto ^target_ref` without `base`)
+  fn head_commits(&mut self, exclusion: &str) -> Result<&mut HeadCommits> {
+    if self.head_commits.is_none() {
+      let base_exclusion = self.base.map(|base| format!("^{base}"));
+      let revs = match base_exclusion.as_deref() {
+        Some(base_exclusion) => [self.onto, base_exclusion],
+        None => [self.onto, exclusion],
+      };
+      let walked = walk_commits(self.git_executor, self.repo_path, &[], &revs)?;
+      let mut keys = HashSet::with_capacity(walked.len());
+      let mut ids = Vec::with_capacity(walked.len());
+      for commit in walked {
+        keys.insert(commit.key);
+        ids.push(commit.id);
+      }
+      self.head_commits = Some(HeadCommits { keys, ids, patch_ids: None });
+    }
+    Ok(self.head_commits.as_mut().expect("head_commits just initialized"))
+  }
+
+  /// Drops candidates whose `CommitKey` or patch id is already on the review head; returns the surviving commits, the
+  /// starts of their contiguous runs within `candidates`, and any candidate patch ids computed
+  fn filter_candidates(&mut self, candidates: Vec<WalkedCommit>, exclusion: &str) -> Result<FilteredCandidates> {
     let (git, repo_path) = (self.git_executor, self.repo_path);
-    // the commits of the fix (`<`) and of the head (`>`) past the target in one walk
-    let both = format!("{source}...{}", self.onto);
-    let (commits, on_head): (Vec<WalkedCommit>, Vec<WalkedCommit>) = walk_commits(git, repo_path, &["--left-right", "--reverse"], &[&both, exclusion])?
-      .into_iter()
-      .partition(|commit| commit.mark == '<');
-    let on_head: HashSet<CommitKey> = on_head.into_iter().map(|commit| commit.key).collect();
-    if commits.is_empty() {
-      bail!("The replay of {source} conflicts, but it has no commit past {}", self.target_ref);
+    let head = self.head_commits(exclusion)?;
+    let by_key: Vec<(usize, WalkedCommit)> = candidates.into_iter().enumerate().filter(|(_, commit)| !head.keys.contains(&commit.key)).collect();
+    if by_key.is_empty() {
+      return Ok(FilteredCandidates {
+        surviving: Vec::new(),
+        run_starts: Vec::new(),
+        patch_ids: HashMap::new(),
+      });
     }
-    let since_fork = format!("^{}", self.onto);
-    let landed: HashMap<CommitKey, String> = ids_by_key(git, repo_path, commits.iter().map(|commit| commit.key.email.as_str()), &[self.target_ref, &since_fork])?;
-    let ids: Vec<String> = commits.iter().map(|commit| commit.id.clone()).collect();
-    let mut replay = replay_of(git, repo_path, &ids, &[]);
-    let mut taken = Vec::new();
-    let mut tip = tip.to_owned();
-    let mut next = 0;
-    loop {
-      // the commits from `next` on conflict onto `tip`
-      let (index, clean) = first_conflict(next, ids.len() - 1, tip, &mut replay)?;
-      let commit = &commits[index];
-      if on_head.contains(&commit.key) {
-        // a repeat: the head took it already, with the files of what landed it
-        debug!(commit = %commit.id, source, "a commit of a fix that conflicts is on the head already");
-        tip = clean;
-      } else if let Some(landed) = landed.get(&commit.key) {
-        let Some((written, paths)) = self.take_landed(&commit.id, &clean, landed)? else {
-          return Ok((FixReplay::NotApplied { commit: commit.id.clone() }, None));
-        };
-        tip = if written.tree == written.parent_tree { clean } else { written.commit.clone() };
-        self.written.push(written);
-        if !paths.is_empty() {
-          taken.push(TakenFiles {
-            commit: commit.id.clone(),
-            landed: landed.clone(),
-            paths,
-          });
-        }
+    let mut candidate_patch_ids = HashMap::new();
+    let surviving_indexed: Vec<(usize, WalkedCommit)> = if head.ids.is_empty() {
+      by_key
+    } else {
+      if head.patch_ids.is_none() {
+        let all = patch_ids(
+          git,
+          repo_path,
+          head.ids.iter().chain(by_key.iter().map(|(_, commit)| &commit.id)),
+          PatchContext::Default,
+          PatchIdMode::Stable,
+        )?;
+        let head_patches: HashSet<String> = head.ids.iter().filter_map(|id| all.get(id).cloned()).collect();
+        head.patch_ids = Some(head_patches);
+        candidate_patch_ids = all;
       } else {
-        debug!(commit = %commit.id, source, "a commit of a fix conflicts and the target has no commit of its identity");
-        return Ok((FixReplay::NotApplied { commit: commit.id.clone() }, None));
+        candidate_patch_ids = patch_ids(git, repo_path, by_key.iter().map(|(_, commit)| &commit.id), PatchContext::Default, PatchIdMode::Stable)?;
       }
-      next = index + 1;
-      if next == ids.len() {
-        return Ok((FixReplay::Applied { taken }, Some(tip)));
-      }
-      let after = format!("^{}", commit.id);
-      if let Some(replayed) = replay_range(git, repo_path, &tip, &[source, &after]).map_err(|error| anyhow!("Cannot replay {source} onto {tip}: {error}"))? {
-        return Ok((FixReplay::Applied { taken }, Some(replayed)));
+      let head_patches = head.patch_ids.as_ref().expect("head patch_ids just initialized");
+      by_key
+        .into_iter()
+        .filter(|(_, commit)| candidate_patch_ids.get(&commit.id).is_none_or(|patch_id| !head_patches.contains(patch_id)))
+        .collect()
+    };
+    let mut run_starts = Vec::new();
+    for i in 1..surviving_indexed.len() {
+      if surviving_indexed[i].0 != surviving_indexed[i - 1].0 + 1 {
+        run_starts.push(i);
       }
     }
+    let surviving = surviving_indexed.into_iter().map(|(_, commit)| commit).collect();
+    Ok(FilteredCandidates {
+      surviving,
+      run_starts,
+      patch_ids: candidate_patch_ids,
+    })
+  }
+
+  /// Records applied commits into the head sets so subsequent sources in the same call cannot double-apply them
+  fn record_applied(&mut self, applied: &[WalkedCommit], candidate_patch_ids: &HashMap<String, String>) {
+    let Some(head) = self.head_commits.as_mut() else {
+      return;
+    };
+    for commit in applied {
+      head.keys.insert(commit.key.clone());
+      head.ids.push(commit.id.clone());
+      if let Some(head_patches) = head.patch_ids.as_mut()
+        && let Some(patch_id) = candidate_patch_ids.get(&commit.id)
+      {
+        head_patches.insert(patch_id.clone());
+      }
+    }
+  }
+
+  /// Replays the surviving commits of `source` onto `tip` in contiguous runs; on conflict, takes unmerged paths from the
+  /// landed commit on `target_ref ^onto` (lazily read once on the first conflict)
+  fn replay_surviving(&mut self, source: &str, surviving: &[WalkedCommit], run_starts: &[usize], tip: &str) -> Result<(FixReplay, Option<String>)> {
+    let (git, repo_path) = (self.git_executor, self.repo_path);
+    let ids: Vec<String> = surviving.iter().map(|commit| commit.id.clone()).collect();
+    let mut landed: Option<HashMap<CommitKey, String>> = None;
+    let mut taken = Vec::new();
+    let mut current_tip = tip.to_owned();
+    let mut next = 0;
+    while next < ids.len() {
+      let mut replay = replay_of(git, repo_path, &ids, &[]);
+      match first_conflict_in_runs(run_starts, next, ids.len(), current_tip, false, &mut replay)? {
+        RunsReplay::Clean(replayed) => {
+          return Ok((FixReplay::Applied { taken }, Some(replayed)));
+        }
+        RunsReplay::Conflict { index, tip: clean } => {
+          let commit = &surviving[index];
+          let landed_map = if let Some(map) = &landed {
+            map
+          } else {
+            let since_fork = format!("^{}", self.onto);
+            let map = ids_by_key(git, repo_path, surviving[index..].iter().map(|c| c.key.email.as_str()), &[self.target_ref, &since_fork])?;
+            landed.insert(map)
+          };
+          let Some(landed_id) = landed_map.get(&commit.key) else {
+            debug!(commit = %commit.id, source, "a commit of a fix conflicts and the target has no commit of its identity");
+            return Ok((FixReplay::NotApplied { commit: commit.id.clone() }, None));
+          };
+          let Some((written, paths)) = self.take_landed(&commit.id, &clean, landed_id)? else {
+            return Ok((FixReplay::NotApplied { commit: commit.id.clone() }, None));
+          };
+          current_tip = if written.tree == written.parent_tree { clean } else { written.commit.clone() };
+          self.written.push(written);
+          if !paths.is_empty() {
+            taken.push(TakenFiles {
+              commit: commit.id.clone(),
+              landed: landed_id.clone(),
+              paths,
+            });
+          }
+          next = index + 1;
+        }
+      }
+    }
+    Ok((FixReplay::Applied { taken }, Some(current_tip)))
   }
 
   /// The cherry-pick of `commit` onto `onto` with every path git cannot merge as `landed` has it (module docs), written on

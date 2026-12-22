@@ -116,6 +116,7 @@ impl PushedHead {
 pub struct PullRequestsFact {
   view: PullRequestsView,
   written: HashMap<PullRequestSubject, u32>,
+  shown_written: HashMap<String, u32>,
   /// The pull requests the app created, until the search lists them or the time on the session clock passed
   created: HashMap<PullRequestSubject, (PullRequest, Duration)>,
   /// A listing stands: a failure GitHub recovers from keeps it
@@ -260,6 +261,7 @@ impl PullRequestsFact {
       // GitHub listed them, listed none, or can't list them: no pull request stands but the app's own
       let listed = self.listing(false, pull_requests, seq, observation.at);
       let stacks = self.listing(true, stack_pull_requests, seq, observation.at);
+      let shown = self.shown_listing(shown_reviews, seq);
       let repository = match &availability {
         PullRequestAvailability::Available { owner, name } => Some(format!("{owner}/{name}")),
         _ => None,
@@ -270,14 +272,14 @@ impl PullRequestsFact {
         || self.view.viewer_permission != viewer_permission
         || self.view.merge_methods != merge_methods
         || self.view.github_stacks != github_stacks
-        || self.view.shown_reviews != shown_reviews;
+        || self.view.shown_reviews != shown;
       self.view.pull_requests = listed;
       self.view.stack_pull_requests = stacks;
       self.view.repository = repository;
       self.view.viewer_permission = viewer_permission;
       self.view.merge_methods = merge_methods;
       self.view.github_stacks = github_stacks;
-      self.view.shown_reviews = shown_reviews;
+      self.view.shown_reviews = shown;
       if let Some(closed) = closed_shown_reviews {
         self.closed_shown = closed;
       }
@@ -286,6 +288,7 @@ impl PullRequestsFact {
       self.merged = self.listed.then(|| KnownMergedPullRequests::new(merged_pull_requests));
       // a write the listing saw needs keeping no more
       self.written.retain(|_, written| *written > seq);
+      self.shown_written.retain(|_, written| *written > seq);
       match availability {
         PullRequestAvailability::Available { .. } | PullRequestAvailability::NotGitHub => FactState::Fresh,
         ref failed => FactState::Unavailable {
@@ -332,15 +335,33 @@ impl PullRequestsFact {
     incoming
   }
 
+  /// `incoming` of the shown reviews with each branch the app wrote after the listing `seq` started as the session has it
+  fn shown_listing(&self, mut incoming: BTreeMap<String, ShownReview>, seq: u32) -> BTreeMap<String, ShownReview> {
+    for (branch, written) in &self.shown_written {
+      if *written > seq {
+        match self.view.shown_reviews.get(branch) {
+          Some(kept) => {
+            incoming.insert(branch.clone(), kept.clone());
+          }
+          None => {
+            incoming.remove(branch);
+          }
+        }
+      }
+    }
+    incoming
+  }
+
   /// The write of the app numbered `seq`, applied at `at` on the session clock, in the session of `prefix`; whether it
   /// changed a pull request. A write of a pull request the session doesn't have changes nothing
   pub fn write(&mut self, seq: Seq, at: Duration, prefix: &str, write: PullRequestWrite) -> bool {
-    // a shown review is of no row: the next listing stands for it
+    // a shown review is of no row: a listing started before the write keeps it as the write left it
     if let PullRequestWrite::Shown { branch, review } = write {
       match review {
-        Some(review) => self.view.shown_reviews.insert(branch, *review),
+        Some(review) => self.view.shown_reviews.insert(branch.clone(), *review),
         None => self.view.shown_reviews.remove(&branch),
       };
+      self.shown_written.insert(branch, seq.0);
       return true;
     }
     let subject = match &write {
