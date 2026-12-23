@@ -11,7 +11,7 @@ overrides:
   "vite:peer": "*"
 catalog:
   vite: npm:@voidzero-dev/vite-plus-core@8.4.2000
-  vite-plus: 1.10.0
+  vite-plus: 1.11.1
 # a dependency's bug fixed by a patch, whose header says the bug, the upstream code and how to port it; an upgrade fails
 # `pnpm install` until the patch is ported or dropped (docs/contributing/frontend.md, "Patched Dependencies")
 patchedDependencies:
