@@ -3987,6 +3987,45 @@ fn a_failed_get_rolls_the_lease_back() {
   assert_eq!(states(&fixture.status()), [(path, "free".to_string())]);
 }
 
+/// The `index.lock` of the slot that `got` leased
+#[cfg(unix)]
+fn index_lock_of(fixture: &Fixture, got: &Value) -> PathBuf {
+  fixture.repo.path().join(".git/worktrees").join(got["slot"].as_str().unwrap()).join("index.lock")
+}
+
+/// A `status` beside an `index.lock` answers and writes no index, so an `index.lock` that a killed git left would keep the
+/// index of the slot cold for ever: the return removes it before its `status`, and a get whose slot is at the commit
+/// already, which moves nothing, removes it too
+#[cfg(unix)]
+#[test_log::test]
+fn a_return_and_a_get_that_moves_nothing_remove_the_index_lock_a_killed_git_left() {
+  let fixture = Fixture::new();
+  let got = fixture.get(&[]);
+  let path = path_of(&got);
+  let lock = index_lock_of(&fixture, &got);
+  std::fs::write(&lock, "").unwrap();
+  fixture.give_back(&path);
+  assert!(!lock.exists(), "the return removes the lock");
+
+  std::fs::write(&lock, "").unwrap();
+  let again = fixture.get(&[]);
+  assert_eq!((path_of(&again), &again["reused"]), (path, &json!(true)), "{again}");
+  assert!(!lock.exists(), "the get removes the lock");
+}
+
+/// The `index.lock` of a live process (here the test, which has the file open) is never removed, and the return, whose
+/// `status` needs no lock to answer, goes on without it
+#[cfg(unix)]
+#[test_log::test]
+fn a_return_leaves_the_index_lock_of_a_live_process_in_place() {
+  let fixture = Fixture::new();
+  let got = fixture.get(&[]);
+  let lock = index_lock_of(&fixture, &got);
+  let _held = std::fs::File::create_new(&lock).unwrap();
+  fixture.give_back(&path_of(&got));
+  assert!(lock.exists());
+}
+
 /// A git killed in a slot leaves its `index.lock`, which no process owns: the move of the next get waits for it, removes
 /// it, and moves the slot by the diff. Windows has no process scan to tell that no process owns it, so the lock stays
 /// there (`index_lock_test.rs`, `a_lock_that_no_process_owns_is_removed_and_the_step_runs_again`)
@@ -3998,7 +4037,7 @@ fn a_get_removes_the_index_lock_a_killed_git_left_in_the_slot() {
   let path = path_of(&got);
   fixture.give_back(&path);
   let head = fixture.repo.create_commit("Add c", "c.txt", "c\n");
-  let lock = fixture.repo.path().join(".git/worktrees").join(got["slot"].as_str().unwrap()).join("index.lock");
+  let lock = index_lock_of(&fixture, &got);
   std::fs::write(&lock, "").unwrap();
   let again = fixture.get(&[]);
   assert_eq!((path_of(&again), &again["reused"]), (path.clone(), &json!(true)), "{again}");

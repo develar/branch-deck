@@ -8,7 +8,8 @@
 //! (`preserve_slot_changes`, which reads the slot only, on private copies of its index). The worktree safety scan exempts exactly these argument lists in this file
 //! (`worktree_safety_test.rs`, "Lease" in docs/design/git-operations.md). Every write of a slot's index waits for a
 //! lock of another process and removes one that no process owns (`IndexLock`): a git killed in a slot leaves its
-//! `index.lock`, and the next write there would fail on it.
+//! `index.lock`, and the next write there would fail on it, or, of a `status`, be left out without a word
+//! (`clear_index_lock`).
 
 use crate::index_lock::{INDEX_LOCK_WAIT, IndexLock};
 use crate::lfs::{LFS_KEYS, LfsConfig, LfsKeys};
@@ -216,12 +217,31 @@ pub fn slot_changes(git_executor: &GitCommandExecutor, slot: &str, untracked: Un
 /// `status` that may write the index (`GIT_OPTIONAL_LOCKS=1`, against the executor's default): the refreshed stat data, the
 /// fsmonitor token and the untracked cache stay in the slot's index, so the next `status` and the checkout start warm.
 /// Without the write, a slot of idea-1 (1.4M files) idle for days walked its whole tree on every `status`, 2-5 min
-/// each; after one write a `status` took 2 s and a checkout without changes 1-3 s instead of 4-10 s. Every `status` of
-/// this file runs here
+/// each; after one write a `status` took 2 s and a checkout without changes 1-3 s instead of 4-10 s. A lock of the index
+/// that no process owns goes first (`clear_index_lock`). Every `status` of this file runs here
 fn slot_status(git_executor: &GitCommandExecutor, slot: &str, config: &[&str], options: &[&str]) -> Result<Vec<([u8; 2], String)>> {
+  clear_index_lock(git_executor, slot);
   let args = [config, &["status", "--porcelain=v1", "-z"][..], options].concat();
   let output = git_executor.cmd(&args, slot).env(&[("GIT_OPTIONAL_LOCKS", "1")]).bytes()?;
   Ok(status_entries(&output))
+}
+
+/// How long `clear_index_lock` waits for the lock of the index of a slot: long enough for the two answers of
+/// `IndexLock`, 2 s apart, that no process owns it. A `status` needs no lock to answer, so it waits for a live owner no
+/// longer
+const STATUS_LOCK_WAIT: Duration = Duration::from_secs(3);
+
+/// Remove the lock of the index of `slot` when no process owns it, as a git killed there leaves it: a `status` that
+/// finds a lock answers all the same and writes no index, without a word, so the token of the fsmonitor and the
+/// untracked cache would stay as they were for as long as the lock is there, and a `git add` of the holder fails on it.
+/// The lock of a live process stays: it gets `STATUS_LOCK_WAIT` to go, and the caller goes on. One look at the file and
+/// no process where no lock is
+fn clear_index_lock(git_executor: &GitCommandExecutor, slot: &str) {
+  let git_dir = git_dir_of(Path::new(slot));
+  let Some(git_dir) = git_dir.as_deref().and_then(Path::to_str) else { return };
+  if let Err(error) = IndexLock::at(git_executor, slot, git_dir).wait_while_locked(STATUS_LOCK_WAIT) {
+    tracing::warn!(slot, error = %format!("{error:#}"), "the index of the slot stays locked: a status writes nothing into it");
+  }
 }
 
 /// The socket of git's fsmonitor daemon of a worktree, in its git dir, where git puts it on a local volume. The daemon
@@ -518,7 +538,8 @@ impl std::error::Error for MoveRefused {}
 
 /// Move the clean `slot` (its index, HEAD and files agree: a get after its `status`, a host slot after its give-back)
 /// to `commit`, detached, by the diff of the two commits. A HEAD on a branch is detached first (the branch survives).
-/// A slot at `commit` already costs the `rev-parse` of its HEAD and writes nothing; else `reset --merge`, a two-way
+/// A slot at `commit` already costs the `rev-parse` of its HEAD and writes nothing, and a lock of its index that no
+/// process owns goes there too (`clear_index_lock`), as the move removes it; else `reset --merge`, a two-way
 /// merge from the index that reads and writes only the paths of the diff, and stats no other file, with or without
 /// fsmonitor: 1.5 s for one file and 6 s for 737 in the IntelliJ monorepo, where a `checkout --force` takes 14-25 s
 /// without the daemon. Not `reset --keep`, which then resets the index once more and reads every tree of the commit
@@ -533,6 +554,7 @@ pub fn move_clean_slot(git_executor: &GitCommandExecutor, slot: &str, commit: &s
     detach_head_at(git_executor, slot, &head, "lease move")?;
   }
   if head == commit {
+    clear_index_lock(git_executor, slot);
     return Ok(SlotMove::Kept);
   }
   let args = [workers.config(), daemon.config(), &["reset", "--quiet", "--merge", commit]].concat();

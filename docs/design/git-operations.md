@@ -2795,7 +2795,7 @@ nothing but LFS puts the content back after a checkout of the blobs.
    the repository's `core.fsmonitor`, but names the daemon the pool keeps (The fsmonitor daemon of a slot, below): a
    git that writes the index without it drops the token (Host slots, below). Both
    go through `IndexLock::retry`, so the `index.lock` a git killed in the slot left is removed, and a live one is
-   waited for.
+   waited for. A slot at the source HEAD, where nothing moves, loses such a lock too (`clear_index_lock`, below).
 3. No free slot: the clones lock (above), the free space again and the reserve again, then a new slot at
    `<pool>/<n>/<repository name>`. The leaf keeps the name of the repository, which tools
    derive identity from. On macOS it is an APFS clone of a template (below); elsewhere, or when the clone fails,
@@ -2823,6 +2823,12 @@ index. With the executor's `0` nothing stayed, and a slot of idea-1 idle for day
 `status`, 2-5 min each, and its checkout without changes lstat'ed every file (4-10 s); after one write a `status` took
 2 s and the checkout 1-3 s. The index is the slot's, and no other process works in the slot during a get, a return or
 an adopt (the process scan). git still leaves a directory changed in the second of the write out of the cache.
+
+A `status` that finds an `index.lock` answers all the same and writes no index, without a word: a lock that a killed git
+left kept a slot cold through every return and every get that moved nothing. So each `status` of the pool looks for the
+lock first (`clear_index_lock`): one look at the file and no process where there is none, else the wait of `IndexLock`
+of at most 3 s, long enough for its two answers, 2 s apart, that no process owns the lock, which removes it. The lock of
+a live process stays, and the `status` goes on, as it needs no lock to answer.
 
 **The fsmonitor daemon of a slot** (`SlotDaemon`, `crates/git-ops/src/lease_slot.rs`; JetBrains/accio#3196). A slot is
 a linked worktree that shares the repository's config, so the repository's `core.fsmonitor` decides for every slot, and
