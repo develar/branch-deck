@@ -1566,7 +1566,8 @@ fn a_lease_get_at_a_remote_tracking_ref() {
 
 /// `brd lease return` and `brd lease get` of a slot whose pool keeps git's fsmonitor daemon (`branchdeck.leaseFsmonitor`),
 /// once the daemon the first get started watches: the processes of `a_lease_get_and_return` and one `fsmonitor--daemon
-/// status` each, which finds it watching, so neither starts another
+/// status` each, which finds it watching, so neither starts another. The get asks the daemon at its end whether it
+/// knows the token in the index (one `ls-files`), which it does, so no second `status` runs
 #[test]
 fn a_lease_return_and_get_beside_the_fsmonitor_daemon_of_the_slot() {
   let repo = repo_with_branches();
@@ -1585,7 +1586,10 @@ fn a_lease_return_and_get_beside_the_fsmonitor_daemon_of_the_slot() {
   );
   let context = LeaseContext::resolve(&environment, None).unwrap();
   lease_get(&context, &environment, &LeaseGetArgs::default()).unwrap();
-  assert_git_processes(&context.git, &of_a_proven_get(&[("config", 1), ("fsmonitor--daemon", 1), ("rev-parse", 3), ("status", 1)]));
+  assert_git_processes(
+    &context.git,
+    &of_a_proven_get(&[("config", 1), ("fsmonitor--daemon", 1), ("ls-files", 1), ("rev-parse", 3), ("status", 1)]),
+  );
 }
 
 /// `brd lease get` of a free slot whose tracked file was written since its return with the same content: the get of

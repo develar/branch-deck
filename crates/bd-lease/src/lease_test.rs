@@ -2,6 +2,8 @@ use crate::clones_lock_test::{get_with_steps, kinds, new_slot_steps, printed};
 #[cfg(unix)]
 use crate::clones_lock_test::{reused_check, steps_of_reuse, wait_for_the_slot};
 use crate::lease_command::{LeaseContext, LeaseStatusArgs, lease_get_output, lease_status};
+#[cfg(unix)]
+use crate::lease_command::{LeaseGetArgs, lease_get_reporting};
 use crate::takeover_test::mark_synced_in;
 use bd_cli::fixture_test::assert_covered;
 #[cfg(unix)]
@@ -564,6 +566,44 @@ fn gits_of<'a>(gits: &'a [Vec<String>], subcommand: &str) -> Vec<&'a Vec<String>
         .any(|arg| arg == subcommand)
     })
     .collect()
+}
+
+/// The writes of a checkout can make git's fsmonitor daemon lose events and drop its tokens (here the daemon does it as
+/// the checkout starts): the index the get wrote is then vouched for by nobody, and each `status` that may not write it
+/// would stat every file. The get ends with one `status` that writes the index, whether the checkout moved the slot or
+/// kept it, and the index is warm; a get whose daemon kept its tokens runs none
+#[cfg(unix)]
+#[test_log::test]
+fn a_get_whose_checkout_outdates_the_fsmonitor_token_writes_a_status_into_the_index() {
+  let fixture = Fixture::new();
+  fixture.repo.set_config("branchdeck.leaseFsmonitor", "true").unwrap();
+  let path = path_of(&fixture.get(&[]));
+  let daemon = FsmonitorDaemon::watching(Path::new(&path));
+  let get = |resyncs: bool| {
+    fixture.give_back(&path);
+    let environment = fixture.environment(fixture.repo.path());
+    let context = LeaseContext::resolve(&environment, None).unwrap();
+    let steps = std::sync::Mutex::new(Vec::new());
+    let got = lease_get_reporting(&context, &environment, &LeaseGetArgs::default(), &|step| {
+      if resyncs && matches!(step, GetStep::Checkout { .. }) {
+        daemon.resync();
+      }
+      steps.lock().unwrap().push(step);
+    })
+    .unwrap();
+    assert_eq!((got.path.as_str(), got.reused), (path.as_str(), true));
+    kinds(&steps)
+  };
+  // a tracked file that the daemon vouches for is tagged in lower case
+  let tag = || slot_git(&path, &["-c", "core.fsmonitor=true", "ls-files", "-f", "a.txt"]);
+
+  assert_eq!(get(false), ["reserve", reused_check(), "checkout"]);
+  assert_eq!(tag(), "h a.txt");
+  assert_eq!(get(true), ["reserve", reused_check(), "checkout", "warm"], "a slot at the commit already");
+  assert_eq!(tag(), "h a.txt");
+  fixture.repo.create_commit("Add c", "c.txt", "c\n");
+  assert_eq!(get(true), ["reserve", reused_check(), "checkout", "warm"], "a slot moved by the diff");
+  assert_eq!(tag(), "h a.txt");
 }
 
 /// An ignored file in the source checkout that nobody can read: `clonefile(2)` of the source fails with `EACCES`, and

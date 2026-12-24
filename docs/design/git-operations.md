@@ -2863,12 +2863,12 @@ A host slot keeps the
 repository's own config (Host slots, below).
 4. Seed: the ignored paths that `.worktreeinclude` at the source root names are copied into the slot. A pattern is a
    literal path or a glob in its last component, read from that one directory, never a walk of the tree; one
-   `check-ignore -z --stdin` in the source keeps only the ignored ones. After a checkout of every file (a refused diff
-   of step 2, a new slot without a clone in step 3) one `status` that may write the index follows the seed, without
-   the clones lock (the step `WarmIndex`). The fsmonitor token of the checkout is older than the files it wrote, and
-   its index has no untracked cache yet, so each `status` that may not write the index, as tools run it beside an
-   agent, would stat every file and walk every directory. A failure of it is a warning. A clone needs none: the last
-   git of its add is the `status` of its clean.
+   `check-ignore -z --stdin` in the source keeps only the ignored ones. Where the index of the slot is cold, one
+   `status` that may write it follows the seed, without the clones lock (`warm_index`, the step `WarmIndex`): else each
+   `status` that may not write the index, as tools run it beside an agent, would stat every file and walk every
+   directory. The index is cold after a checkout of every file (a refused diff of step 2, a new slot without a clone in
+   step 3), as the fsmonitor token of that checkout is older than the files it wrote and its index has no untracked
+   cache yet; and where the fsmonitor does not vouch for it (The token in the index, below). A failure is a warning.
 5. `-b <branch>` creates the branch and attaches HEAD in one ref transaction (`attach_new_branch`: `create`,
    `symref-update HEAD … oid <commit>`), which reads no file, the last git of the get: a get that fails before leaves
    no branch, so its retry with the same name passes. With `checkout -b` in the checkout of a new slot, a clean that
@@ -2961,21 +2961,32 @@ million events) behind the log is refused before any replay, and the get runs th
 the deadline. The proof does not cover a change of the config itself, such as `status.showUntrackedFiles`: the config
 file of the repository changes too often for its stat to prove anything.
 
-The proof covers git's fsmonitor daemon too. The token in the index answers only the daemon that gave it; another one
-answers it with every file. A `status` that may not write the index never stores a new token, so after a reboot each
-such `status` in a fresh lease of a repository of 1.4 million files took 14.7 s (8.8 s of stats of every file, 4.4 s of
-the walk of every directory). The first `status` that may write took 12.3 s, each later one 1.0 to 1.2 s. So the
-return records the stat of the socket of the daemon of the slot (`fsmonitor--daemon.ipc` in its git dir), after its
-`status`, which starts the daemon where `core.fsmonitor` asks for it. A daemon makes its socket anew as it starts and
-removes it as it stops; a kill or a reboot leaves it. The get, after the replay, compares that stat and asks
-`git fsmonitor--daemon status`, which connects to the socket. A socket that moved or that no daemon listens on refuses
-the proof, and the `status` of the get writes the index with the token of the daemon of now. A repository without the
-daemon has no socket, and the get asks nothing. Where the pool keeps the daemon (The fsmonitor daemon of a slot), the
-get asks it once, before the replay (`SlotDaemon::of`), and the proof takes that answer (`SlotDaemon::runs`); a proof
-whose return saw no socket is refused beside a daemon that watches now, as the pool starts it at the end of the return
-and the index holds no token of it. A proof that names no socket, written by a brd before this record,
-is refused once. Not covered: a resync of a running daemon after it lost events, which
-also gives a new token.
+The proof tells whether the slot is clean, not whether its index is warm.
+
+**The token in the index** (`warm_index`, `fsmonitor_vouches`). git's fsmonitor daemon answers a token it gave with what
+changed since, and any other token with every file. It drops its tokens as it stops, and also while it runs on: when it
+lost events, which the writes of a large checkout, of a build or of a return make it do, it gives a new token and knows
+none of before. A `status` that may not write the index never stores the new one, so each such `status` stats every
+file and walks every directory until a git writes the index. In idea-1 (1.4 million files) the first `status` in a lease
+took 14 to 28 s so. On 2026-12-24 the index of one lease held a token of 13:21 while its daemon had dropped its tokens
+in the checkout of the get, at 15:33, and lost no event in the hour after: one `status` after the checkout would have
+made every later one fast. In two slots the daemon had dropped them within seconds of the return.
+
+So where the gits of the slot ask an fsmonitor (`SlotDaemon::asks_fsmonitor`: the daemon the pool keeps, once it
+watches, or a `core.fsmonitor` that is no false), the end of the get asks it: one `ls-files -f` of the first 64
+top-level files by name, which sends the token of the index, stats no file, writes nothing and tags a file the
+fsmonitor vouches for in lower case. One such file is enough, as a dead token leaves none; a token that is alive but
+whose entries a git marked as changed after a dead one counts as cold too, which a look at the token alone would miss.
+It costs a warm slot of idea-1 about 0.3 s, where a `status` without a question costs 2 s in each get. Without a
+top-level file that is tracked nothing tells, and the `status` runs. Not a client of the daemon's socket: its protocol
+is git's own. A repository without an fsmonitor pays no process.
+
+The proof of a return recorded the stat of the daemon's socket before, and refused a slot whose daemon stopped or
+started anew. A daemon that drops its tokens keeps its socket, so that record missed the common case, and where it did
+refuse, the `status` ran before the checkout, which may outdate the token again. Not covered: a daemon that drops its
+tokens during the work of the holder, whose next plain `git status` stores the new one; a free slot, whose token may
+die as it waits: the get pays that `status` then, as a git in a free slot would make it busy for the get beside it. When
+the proof does not hold and the checkout outdates the token too, a get runs two.
 
 Return: one process scan, then `log HEAD --not --branches --tags --remotes <leased commit>` (not `--all`, which holds
 the HEAD of every worktree; the leased commit keeps out what the slot started with, which a rewrite of master may have

@@ -226,12 +226,43 @@ fn slot_status(git_executor: &GitCommandExecutor, slot: &str, config: &[&str], o
 
 /// The socket of git's fsmonitor daemon of a worktree, in its git dir, where git puts it on a local volume. The daemon
 /// makes it anew as it starts and removes it as it stops; a daemon that was killed, or a reboot, leaves it in place
-pub const FSMONITOR_SOCKET: &str = "fsmonitor--daemon.ipc";
+const FSMONITOR_SOCKET: &str = "fsmonitor--daemon.ipc";
 
 /// Whether git's fsmonitor daemon of `slot` runs: `fsmonitor--daemon status` connects to its socket and exits 0 when a
 /// daemon listens there, 1 when none does
-pub fn fsmonitor_daemon_runs(git_executor: &GitCommandExecutor, slot: &str) -> Result<bool> {
+fn fsmonitor_daemon_runs(git_executor: &GitCommandExecutor, slot: &str) -> Result<bool> {
   Ok(git_executor.cmd(&["fsmonitor--daemon", "status"], slot).status()?.code == 0)
+}
+
+/// How many of the top-level files of a slot `fsmonitor_vouches` asks about at most, the first by name: `.gitignore` and
+/// the like come first, which a repository tracks. The untracked ones among them answer nothing
+const VOUCHED_FILES: usize = 64;
+
+/// Whether the fsmonitor that the gits of the pool ask in `slot` (`SlotDaemon::asks_fsmonitor`) vouches for the index of
+/// the slot: one `ls-files -f` of its top-level files, which asks the fsmonitor with the token in the index, stats no
+/// file and writes nothing, and tags a file that the fsmonitor vouches for in lower case. One such file is enough: a
+/// daemon that knows the token names only what changed since, one that does not (a daemon that started anew, or that
+/// lost events and dropped its tokens, as the writes of a large checkout make it) answers with every file. Then each
+/// `status` that may not write the index stats every file and walks every directory, until one that may write runs
+/// (`slot_changes`). 0.3 s in a slot of idea-1 (1.4 million files), where that `status` takes 2 s at best. `false` as
+/// well where no top-level file is tracked, as nothing tells there
+pub fn fsmonitor_vouches(git_executor: &GitCommandExecutor, slot: &str, daemon: SlotDaemon) -> Result<bool> {
+  let mut files: Vec<String> = std::fs::read_dir(slot)?
+    .filter_map(Result::ok)
+    .filter(|entry| entry.file_type().is_ok_and(|kind| !kind.is_dir()))
+    .filter_map(|entry| entry.file_name().into_string().ok())
+    // the link of the worktree to its git dir
+    .filter(|name| name != ".git")
+    .collect();
+  // with no path `ls-files` lists the whole index
+  if files.is_empty() {
+    return Ok(false);
+  }
+  files.sort_unstable();
+  let files: Vec<&str> = files.iter().take(VOUCHED_FILES).map(String::as_str).collect();
+  let args = [daemon.config(), &["--literal-pathspecs", "ls-files", "-f", "-z", "--"][..], &files].concat();
+  let output = git_executor.cmd(&args, slot).bytes()?;
+  Ok(output.split(|&byte| byte == 0).any(|entry| entry.first().is_some_and(u8::is_ascii_lowercase)))
 }
 
 /// The paths of the entries of a `status`, without the notes of the lease (`NOTES_LINK`, what is in it)
@@ -284,8 +315,11 @@ pub enum LeaseFsmonitor {
   Auto,
   On,
   Off,
-  /// The config sets `core.fsmonitor`, to any value, whatever `branchdeck.leaseFsmonitor` says
-  Repository,
+  /// The config sets `core.fsmonitor`, to any value, whatever `branchdeck.leaseFsmonitor` says. `on`: the value is no
+  /// false, so every git of the slot asks git's daemon (true) or the hook it names
+  Repository {
+    on: bool,
+  },
 }
 
 impl LeaseFsmonitor {
@@ -316,7 +350,7 @@ pub const AUTO_DAEMON: bool = cfg!(target_os = "macos");
 /// keeps it or not (`auto_daemon`)
 pub fn keeps_daemon(setting: LeaseFsmonitor, entries: Option<u32>, auto_daemon: bool) -> bool {
   match setting {
-    LeaseFsmonitor::Repository | LeaseFsmonitor::Off => false,
+    LeaseFsmonitor::Repository { .. } | LeaseFsmonitor::Off => false,
     LeaseFsmonitor::On => true,
     LeaseFsmonitor::Auto => auto_daemon && entries.is_some_and(|entries| entries >= FSMONITOR_FROM),
   }
@@ -369,13 +403,13 @@ impl SlotDaemon {
     }
   }
 
-  /// Whether a daemon watches the slot, as `of` asked it: `None` where the repository decides (`Repository`), which
-  /// asked nothing
-  pub const fn runs(self) -> Option<bool> {
+  /// Whether the gits of the pool ask an fsmonitor in the slot, under the `config` that `of` read: the daemon the pool
+  /// keeps, once it watches, or what the repository's own `core.fsmonitor` names
+  pub fn asks_fsmonitor(self, config: &LeaseConfig) -> bool {
     match self {
-      Self::Repository => None,
-      Self::Offline => Some(false),
-      Self::Online { .. } => Some(true),
+      Self::Repository => config.fsmonitor == LeaseFsmonitor::Repository { on: true },
+      Self::Offline => false,
+      Self::Online { .. } => true,
     }
   }
 
@@ -1225,11 +1259,16 @@ pub fn lease_config(git_executor: &GitCommandExecutor, repository: &str) -> Resu
       "core.symlinks" => config.no_symlinks = parse_git_bool(line.split_once(' ').map(|(_, value)| value)) == Some(false),
       // the last value wins; `auto` and a value that is no git boolean are the default; `core.fsmonitor` overrides it
       "branchdeck.leasefsmonitor" => {
-        if config.fsmonitor != LeaseFsmonitor::Repository {
+        if !matches!(config.fsmonitor, LeaseFsmonitor::Repository { .. }) {
           config.fsmonitor = LeaseFsmonitor::parse(line.split_once(' ').map(|(_, value)| value));
         }
       }
-      "core.fsmonitor" => config.fsmonitor = LeaseFsmonitor::Repository,
+      // the last value wins; a value that is no git boolean is the path of a hook
+      "core.fsmonitor" => {
+        config.fsmonitor = LeaseFsmonitor::Repository {
+          on: parse_git_bool(line.split_once(' ').map(|(_, value)| value)) != Some(false),
+        }
+      }
       "core.untrackedcache" => config.untracked_cache = Some(value.to_string()),
       _ => {
         lfs.read(key, value);

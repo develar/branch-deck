@@ -8,6 +8,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 #[cfg(target_os = "macos")]
 use std::time::Duration;
+#[cfg(target_os = "macos")]
+use test_utils::fsmonitor_daemon::FsmonitorDaemon;
 use test_utils::git_test_utils::append_config;
 
 /// The rules that delete `out/dev-run`, committed with the `.gitignore` that ignores `out/`, so the return deletes an
@@ -180,77 +182,31 @@ fn a_change_since_the_return_runs_the_status() {
   }
 }
 
-/// A socket that listens where git's fsmonitor daemon of the slot `slot` listens, so `fsmonitor--daemon status` says
-/// that a daemon watches the slot; with the directory of the short link it is bound through, as the path of the git dir
-/// of a slot is longer than a socket address holds. A socket left there before goes first, as a daemon that starts
-/// makes its socket anew
-#[cfg(target_os = "macos")]
-fn listen_as_daemon(slot: &str) -> (std::os::unix::net::UnixListener, tempfile::TempDir) {
-  let git_dir = slot_git(slot, &["rev-parse", "--absolute-git-dir"]);
-  let link = tempfile::Builder::new().prefix("bd").tempdir_in("/tmp").unwrap();
-  std::os::unix::fs::symlink(git_dir.trim(), link.path().join("g")).unwrap();
-  let socket = link.path().join("g").join(git_ops::lease_slot::FSMONITOR_SOCKET);
-  let _ = std::fs::remove_file(&socket);
-  (std::os::unix::net::UnixListener::bind(&socket).unwrap(), link)
-}
-
-/// The proof of a return records the socket of git's fsmonitor daemon of the slot, and the token in the index is that
-/// daemon's. While that daemon listens the proof holds; a daemon that stopped (its socket left, as a reboot or a kill
-/// leaves it) or one that started anew (a new socket) refuses it, as another daemon answers the token with every file,
-/// and the get runs the `status`, which writes the index. So does a proof of a brd before the record, which names no
-/// socket
+/// The proof tells whether the slot is clean, not whether git's fsmonitor daemon still knows the token in its index: a
+/// daemon that dropped its tokens since the return, or one that started anew, refuses no proof. The get runs one
+/// `status`, after the checkout, which stores the token of the daemon of now; the get after it runs none. The pool of a
+/// repository that sets `core.fsmonitor`, as idea-1 does
 #[cfg(target_os = "macos")]
 #[test_log::test]
-fn a_fsmonitor_daemon_that_stopped_or_started_anew_since_the_return_runs_the_status() {
+fn a_token_the_fsmonitor_daemon_forgot_since_the_return_costs_a_proven_slot_one_status() {
   let fixture = fixture_with_rules();
+  append_config(fixture.repo.path(), &[("core.fsmonitor", "true")]);
   let path = path_of(&fixture.get(&[]));
-  let first = listen_as_daemon(&path);
+  let daemon = FsmonitorDaemon::watching(Path::new(&path));
   fixture.give_back(&path);
-  let git = git_executor::git_command_executor::GitCommandExecutor::new();
-  let daemon_verdict = |proof: &CleanProof| proof.daemon_verdict(&git, &path, None).map_err(|refusal| refusal.to_string());
-  let names_a_socket = |proof: &CleanProof| proof.daemon.as_ref().is_some_and(|daemon| daemon.exists);
-
-  let proof = proof_of(&fixture, &path).expect("a proof of the return");
-  assert!(names_a_socket(&proof), "{proof:?}");
-  assert_eq!(daemon_verdict(&proof), Ok(()));
-  assert_eq!(get_steps(&fixture, "same daemon").0, ["reserve", "prove clean", "checkout"]);
+  assert_eq!(get_steps(&fixture, "the token of the return").0, ["reserve", "prove clean", "checkout"]);
   fixture.give_back(&path);
 
-  let refused = Err("the fsmonitor daemon is not the one of the return".to_string());
-  drop(first);
-  let proof = proof_of(&fixture, &path).expect("a proof of the return");
-  assert_eq!(daemon_verdict(&proof), refused);
-  assert_eq!(get_steps(&fixture, "stopped daemon").0, ["reserve", "prove clean", "status", "checkout"]);
+  daemon.resync();
+  assert_eq!(get_steps(&fixture, "a new token").0, ["reserve", "prove clean", "checkout", "warm"]);
+  fixture.give_back(&path);
+  assert_eq!(get_steps(&fixture, "stored").0, ["reserve", "prove clean", "checkout"]);
   fixture.give_back(&path);
 
-  let proof = proof_of(&fixture, &path).expect("a proof of the return");
-  assert!(names_a_socket(&proof), "the return records the socket the stopped daemon left: {proof:?}");
-  let _second = listen_as_daemon(&path);
-  assert_eq!(daemon_verdict(&proof), refused);
-  assert_eq!(get_steps(&fixture, "new daemon").0, ["reserve", "prove clean", "status", "checkout"]);
-  fixture.give_back(&path);
-
-  edit_proof(&fixture, Path::new(&path), |proof| proof.daemon = None);
-  assert_eq!(daemon_verdict(&proof_of(&fixture, &path).expect("a proof of the return")), refused);
-  assert_eq!(get_steps(&fixture, "older proof").0, ["reserve", "prove clean", "status", "checkout"]);
-}
-
-/// A proof whose return saw no daemon holds while none runs, but not beside a daemon that came up since, as the pool
-/// starts it at the end of the return: the index holds no token of it, so the `status` of the get writes one. Where the
-/// get asked the daemon already (`SlotDaemon::runs`) the verdict takes that answer and asks no second time
-#[cfg(target_os = "macos")]
-#[test_log::test]
-fn a_daemon_that_came_up_after_the_return_refuses_a_proof_that_names_no_socket() {
-  let fixture = fixture_with_rules();
-  let path = path_of(&fixture.get(&[]));
-  fixture.give_back(&path);
-  let git = git_executor::git_command_executor::GitCommandExecutor::new();
-  let proof = proof_of(&fixture, &path).expect("a proof of the return");
-  assert!(proof.daemon.as_ref().is_some_and(|daemon| !daemon.exists), "{proof:?}");
-  let daemon_verdict = |runs: Option<bool>| proof.daemon_verdict(&git, &path, runs).map_err(|refusal| refusal.to_string());
-  assert_eq!(daemon_verdict(None), Ok(()));
-  assert_eq!(daemon_verdict(Some(false)), Ok(()));
-  assert_eq!(daemon_verdict(Some(true)), Err("the fsmonitor daemon is not the one of the return".to_string()));
+  slot_git(&path, &["fsmonitor--daemon", "stop"]);
+  let steps = get_steps(&fixture, "a new daemon").0;
+  let _started = FsmonitorDaemon::watching(Path::new(&path));
+  assert_eq!(steps, ["reserve", "prove clean", "checkout", "warm"]);
 }
 
 /// The proof of the free slot `slot` of `fixture` changed by `change` in its state

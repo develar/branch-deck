@@ -51,6 +51,21 @@ impl FsmonitorDaemon {
   }
 }
 
+#[cfg(unix)]
+impl FsmonitorDaemon {
+  /// Make the daemon drop its tokens and give a new one, as it does by itself when it lost events: it runs on, on the
+  /// same socket, and answers each token of before with every file. The `flush` command of the daemon, which only the
+  /// tests of git send
+  ///
+  /// # Panics
+  /// When the daemon does not answer
+  pub fn resync(&self) {
+    let (_, link) = self.link.as_ref().expect("a link of the daemon's socket");
+    let answer = ask(link, b"0009flush0000").expect("the daemon takes the flush");
+    assert!(answer > 0, "the daemon answers the flush with its new token");
+  }
+}
+
 /// Whether a daemon watches the worktree at `path` (`fsmonitor--daemon status`)
 fn watches_at(path: &Path) -> bool {
   git_command()
@@ -71,18 +86,22 @@ fn socket_link(path: &Path) -> Option<(tempfile::TempDir, PathBuf)> {
   Some((dir, link))
 }
 
-/// Send `quit` to the daemon on the socket at `link`, as `fsmonitor--daemon stop` does: the command as one pkt-line and
-/// a flush, then the daemon's empty answer, after which it stops listening
+/// Send `command`, one pkt-line and a flush, to the daemon on the socket at `link` and wait for its answer: the bytes
+/// of its first read
+#[cfg(unix)]
+fn ask(link: &Path, command: &[u8]) -> std::io::Result<usize> {
+  use std::io::{Read, Write};
+  let mut stream = std::os::unix::net::UnixStream::connect(link)?;
+  stream.set_read_timeout(Some(Duration::from_secs(10)))?;
+  stream.write_all(command)?;
+  stream.read(&mut [0u8; 256])
+}
+
+/// Send `quit` to the daemon on the socket at `link`, as `fsmonitor--daemon stop` does, and wait for its empty answer,
+/// after which it stops listening
 #[cfg(unix)]
 fn quit(link: &Path) {
-  use std::io::{Read, Write};
-  let Ok(mut stream) = std::os::unix::net::UnixStream::connect(link) else {
-    return;
-  };
-  let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
-  if stream.write_all(b"0008quit0000").is_ok() {
-    let _ = stream.read(&mut [0u8; 16]);
-  }
+  let _ = ask(link, b"0008quit0000");
 }
 
 impl Drop for FsmonitorDaemon {

@@ -1,7 +1,7 @@
 use crate::lease_slot::{
   CHANGES_PATCH, CheckoutWorkers, FSMONITOR_FROM, LeaseFsmonitor, LfsFiles, PreserveRefusal, STAGED_PATCH, SlotDaemon, SlotMove, UntrackedFiles, attach_new_branch, checkout_slot,
-  clean_cloned_slot, discard_slot_changes, keeps_daemon, lease_config, linked_worktree, move_clean_slot, preserve_slot_changes, register_slot, slot_change_entries, slot_changes,
-  start_fsmonitor_daemon, unlock_slot, worktrees_under,
+  clean_cloned_slot, discard_slot_changes, fsmonitor_vouches, keeps_daemon, lease_config, linked_worktree, move_clean_slot, preserve_slot_changes, register_slot,
+  slot_change_entries, slot_changes, start_fsmonitor_daemon, unlock_slot, worktrees_under,
 };
 use std::path::{Path, PathBuf};
 use test_utils::fsmonitor_daemon::FsmonitorDaemon;
@@ -433,6 +433,68 @@ fn the_daemon_of_a_slot_is_named_with_c_once_it_watches_and_leaves_its_token_in_
   );
 }
 
+/// The fsmonitor vouches for the index of a slot once a `status` that may write it ran, and no longer once the daemon
+/// gave a new token, though the same daemon runs on: a `status` that may not write the index changes nothing then, one
+/// that may write it does
+#[cfg(unix)]
+#[test]
+fn the_fsmonitor_vouches_for_the_index_until_the_daemon_gives_a_new_token() {
+  let repo = TestRepo::new();
+  repo.create_commit("Add a", "a.txt", "a\n");
+  let slot = repo.path_str();
+  let git = repo.git_executor();
+  append_config(repo.path(), &[("branchdeck.leaseFsmonitor", "true")]);
+  let config = lease_config(git, slot).unwrap();
+  start_fsmonitor_daemon(git, slot).unwrap();
+  let daemon = FsmonitorDaemon::watching(repo.path());
+  let online = SlotDaemon::of(git, slot, &config);
+  let vouches = || fsmonitor_vouches(git, slot, online).unwrap();
+  let status = || slot_changes(git, slot, UntrackedFiles::Normal, online).unwrap();
+  assert!(!vouches(), "an index without a token");
+
+  status();
+  assert!(vouches(), "the status wrote the token of the daemon");
+  std::fs::write(repo.path().join("untracked.txt"), "new\n").unwrap();
+  assert!(vouches(), "an untracked file beside it answers nothing");
+
+  daemon.resync();
+  assert!(!vouches(), "the daemon does not know the token of before");
+  git.execute_command(&["-c", "core.fsmonitor=true", "status", "--porcelain=v1"], slot).unwrap();
+  assert!(!vouches(), "a status that may not write leaves the index as it was");
+  status();
+  assert!(vouches(), "a status that may write stores the new token");
+}
+
+/// Without a tracked file at the top level nothing tells whether the fsmonitor vouches for the index, so it does not, and
+/// a slot without any file there runs no git, whose `ls-files` without a path would list the whole index
+#[test]
+fn an_index_without_a_top_level_file_is_not_vouched_for() {
+  let repo = TestRepo::new();
+  repo.create_commit("Add a", "dir/a.txt", "a\n");
+  let git = counting();
+  assert!(!fsmonitor_vouches(&git, repo.path_str(), SlotDaemon::Repository).unwrap());
+  assert_processes(&git, &[]);
+  std::fs::write(repo.path().join("untracked.txt"), "new\n").unwrap();
+  assert!(!fsmonitor_vouches(&git, repo.path_str(), SlotDaemon::Repository).unwrap());
+  assert_processes(&git, &[("ls-files", 1)]);
+}
+
+/// The gits of the pool ask an fsmonitor in a slot where the daemon the pool keeps watches, and where the repository's
+/// `core.fsmonitor` is no false: git's daemon, or the hook it names. The last value wins, as in git
+#[test]
+fn the_gits_of_a_slot_ask_an_fsmonitor_by_the_config() {
+  let repo = TestRepo::new();
+  let config = || lease_config(repo.git_executor(), repo.path_str()).unwrap();
+  let online = SlotDaemon::Online { untracked_cache: true };
+  let asks = |daemon: SlotDaemon| daemon.asks_fsmonitor(&config());
+  assert_eq!([SlotDaemon::Repository, SlotDaemon::Offline, online].map(asks), [false, false, true], "no core.fsmonitor");
+  for (value, on) in [("true", true), ("false", false), ("/hooks/fsmonitor", true), ("0", false)] {
+    append_config(repo.path(), &[("core.fsmonitor", value)]);
+    assert_eq!(config().fsmonitor, LeaseFsmonitor::Repository { on }, "{value}");
+    assert_eq!(asks(SlotDaemon::Repository), on, "{value}");
+  }
+}
+
 /// `auto` keeps the daemon only where the platform watches without inotify (macOS) and only in a repository of
 /// `FSMONITOR_FROM` index entries or more; `true` keeps it everywhere, `false` and the repository's `core.fsmonitor` nowhere
 #[test]
@@ -446,7 +508,8 @@ fn auto_keeps_the_daemon_only_on_a_platform_without_inotify_and_in_a_large_repos
     (LeaseFsmonitor::Auto, large, false, false),
     (LeaseFsmonitor::On, None, false, true),
     (LeaseFsmonitor::Off, large, true, false),
-    (LeaseFsmonitor::Repository, large, true, false),
+    (LeaseFsmonitor::Repository { on: true }, large, true, false),
+    (LeaseFsmonitor::Repository { on: false }, large, true, false),
   ] {
     assert_eq!(keeps_daemon(setting, entries, auto_daemon), kept, "{setting:?} {entries:?} {auto_daemon}");
   }

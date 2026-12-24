@@ -39,9 +39,9 @@ use anyhow::{Context, Result, anyhow, bail};
 use fs_walk::changes::{Change, HistoryQuery, HistoryRefusal, Mark, changed_until_now};
 use git_executor::git_command_executor::GitCommandExecutor;
 use git_ops::lease_slot::{
-  AgentLanding, CheckoutWorkers, FSMONITOR_SOCKET, LeaseConfig, LfsFiles, NOTES_LINK, SlotDaemon, SlotMove, UnlandedCommit, UntrackedFiles, attach_new_branch, checkout_slot,
-  clean_cloned_slot, detach_slot_head, discard_slot_changes, fsmonitor_daemon_runs, ignored_paths, is_valid_branch_name, lease_config, linked_worktree, move_clean_slot, move_slot,
-  refresh_cloned_index, register_slot, slot_changes, start_deferred_maintenance, start_fsmonitor_daemon, stop_fsmonitor_daemon, unlock_slot, worktrees_under,
+  AgentLanding, CheckoutWorkers, LeaseConfig, LfsFiles, NOTES_LINK, SlotDaemon, SlotMove, UnlandedCommit, UntrackedFiles, attach_new_branch, checkout_slot, clean_cloned_slot,
+  detach_slot_head, discard_slot_changes, fsmonitor_vouches, ignored_paths, is_valid_branch_name, lease_config, linked_worktree, move_clean_slot, move_slot, refresh_cloned_index,
+  register_slot, slot_changes, start_deferred_maintenance, start_fsmonitor_daemon, stop_fsmonitor_daemon, unlock_slot, worktrees_under,
 };
 use git_ops::lfs::{checkout_lfs_files, pull_lfs_files, skips_download_errors};
 use git_ops::revs::{RepositoryDirs, read_head, ref_exists, resolve_commit, short_id};
@@ -592,11 +592,6 @@ fn index_stat(slot: &Path) -> FileStat {
   linked_worktree(slot).map_or_else(FileStat::default, |worktree| FileStat::of(&worktree.git_dir.join("index")))
 }
 
-/// The stat of the socket of git's fsmonitor daemon of the slot at `slot` (`FSMONITOR_SOCKET`), in its git dir
-fn daemon_stat(slot: &Path) -> FileStat {
-  linked_worktree(slot).map_or_else(FileStat::default, |worktree| FileStat::of(&worktree.git_dir.join(FSMONITOR_SOCKET)))
-}
-
 /// The stat of the top-level `.gitignore` of the slot at `slot` and of `info/exclude` of its repository (in the common
 /// dir, which the worktrees share)
 fn ignore_stats(slot: &Path) -> Vec<FileStat> {
@@ -628,7 +623,8 @@ const COOKIE_DIR: &str = ".cookies";
 /// What proves a free slot clean since its return, without a `status` (`Slot::clean_proof`): the `status` of a free slot
 /// of idea-1 took 1.4 to 5 s on a loaded machine, and nearly every get reuses a free slot. A return whose `status` found
 /// nothing writes it; the get that reserves the slot takes it out of the state and skips the `status` only when the
-/// proof holds (`verdict`)
+/// proof holds (`verdict`). It tells whether the slot is clean, not whether its index is warm: the end of the get asks
+/// the fsmonitor for that (`warm_index`)
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CleanProof {
   /// The position of the event log of the volume of the slot (`fs_walk::changes::Mark`), taken before the `status` of
@@ -642,12 +638,6 @@ pub struct CleanProof {
   /// `info/exclude` of the repository before the `status` of the return: it lies outside the slot, so no event of the
   /// slot names its change
   pub exclude: FileStat,
-  /// The socket of git's fsmonitor daemon of the slot after the `status` of the return, which starts the daemon where
-  /// `core.fsmonitor` asks for it: the token in the index is that daemon's, and another daemon answers it with every
-  /// file (`daemon_verdict`). Gone where no daemon ran; `None` in a proof of a brd before this field, which the get
-  /// refuses, as it can't tell the daemon
-  #[serde(default, skip_serializing_if = "Option::is_none")]
-  pub daemon: Option<FileStat>,
   /// The global ignore file of git as the config of the return named it (`global_excludes_path`), absolute, with its
   /// stat before the `status` of the return, as `exclude`; `None` without a home directory
   #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -678,8 +668,6 @@ pub enum ProofRefusal {
   Exclude,
   /// The global ignore file of git changed
   GlobalExcludes,
-  /// git's fsmonitor daemon of the slot stopped, or another one started, since the return; or the proof names no socket
-  Daemon,
   /// The mark lies more than `PROOF_MAX_EVENTS` behind the log: its replay would run past the deadline
   TooOld,
 }
@@ -695,7 +683,6 @@ impl fmt::Display for ProofRefusal {
       Self::Index => f.write_str("the index changed"),
       Self::Exclude => f.write_str("info/exclude changed"),
       Self::GlobalExcludes => f.write_str("the global excludes file changed"),
-      Self::Daemon => f.write_str("the fsmonitor daemon is not the one of the return"),
       Self::TooOld => f.write_str("the mark is too old to replay"),
     }
   }
@@ -772,35 +759,6 @@ impl CleanProof {
       return Err(ProofRefusal::GlobalExcludes);
     }
     Ok(())
-  }
-
-  /// Whether git's fsmonitor daemon of the free slot `slot` is the one whose token the `status` of the return wrote into
-  /// the index: its socket did not move, and a daemon listens on it (`fsmonitor_daemon_runs`). Another daemon answers
-  /// that token with every file, so each `status` that may not write the index, as tools run it beside an agent, would
-  /// stat every file and walk every directory until a git writes the index: 14.7 s each in a repository of 1.4 million
-  /// files after a reboot. The `status` of the get writes it once instead. A proof that names no socket (`None`, of a brd
-  /// before the field) is refused. `runs`: whether a daemon watches the slot, where the get asked it already for the
-  /// daemon the pool keeps (`SlotDaemon::runs`), so it asks no second time; `None` where the repository decides, which
-  /// asks here. Where no daemon ran at the return the proof holds without a git, but not beside a daemon that came up
-  /// since (the pool starts it at the end of the return): the index holds no token of it
-  pub fn daemon_verdict(&self, git_executor: &GitCommandExecutor, slot: &str, runs: Option<bool>) -> Result<(), ProofRefusal> {
-    let Some(daemon) = &self.daemon else {
-      return Err(ProofRefusal::Daemon);
-    };
-    if !daemon.exists {
-      return if runs == Some(true) { Err(ProofRefusal::Daemon) } else { Ok(()) };
-    }
-    if daemon_stat(Path::new(slot)) != *daemon {
-      return Err(ProofRefusal::Daemon);
-    }
-    match runs.map_or_else(|| fsmonitor_daemon_runs(git_executor, slot), Ok) {
-      Ok(true) => Ok(()),
-      Ok(false) => Err(ProofRefusal::Daemon),
-      Err(error) => {
-        debug!(slot, error = %format!("{error:#}"), "cannot ask whether the fsmonitor daemon runs");
-        Err(ProofRefusal::Daemon)
-      }
-    }
   }
 
   /// The refusal of the event `change` of `path` under the slot `root` (canonical): none for a path that `ignored`
@@ -1720,8 +1678,9 @@ pub enum GetStep {
   LfsPull { slot: String },
   /// The copy of the paths that `.worktreeinclude` names
   Seed { slot: String, paths: usize },
-  /// After a checkout of every file and the seed, without the clones lock: one `status` that writes the index, so its
-  /// stat data, fsmonitor token and untracked cache are warm for the `status` of a tool that may not write it
+  /// After the checkout and the seed, without the clones lock, where the index is cold (a checkout of every file, or a
+  /// fsmonitor that does not vouch for the index): one `status` that writes the index, so its stat data, fsmonitor token
+  /// and untracked cache are warm for the `status` of a tool that may not write it
   WarmIndex { slot: String },
   /// The check of the work of an idle lease, whose holder is gone: landed in its home branch, a clean tree
   TakeOver { slot: String, holder: String },
@@ -2083,8 +2042,8 @@ fn get_lease(git_executor: &GitCommandExecutor, params: &LeaseGetParams<'_>, tak
     }
     // the daemon of a free slot, asked before its `status` (`SlotDaemon::of`); the end of the get asks the others
     let mut asked_daemon = None;
-    // `warm`: the checkout wrote every file, after the last `status` of the get, if any
-    let (path, reused, warm) = match reserved {
+    // `wrote_all`: the checkout wrote every file, after the last `status` of the get, if any
+    let (path, reused, wrote_all) = match reserved {
       Reserved::NoFreeSlot => match wait_turn(&pool, params.lock_timeout, &mut place, (&tried, takes_over.then_some(git_common_dir.as_path())), &report)? {
         CloneTurn::SlotFreed { waited } => {
           if let Some(waited) = waited {
@@ -2146,7 +2105,7 @@ fn get_lease(git_executor: &GitCommandExecutor, params: &LeaseGetParams<'_>, tak
           skipped.push(busy);
           continue;
         }
-        // asked once: the proof and the `status` share the answer
+        // asked once: the `status`, the move and the end of the get share the answer
         let daemon = SlotDaemon::of(git_executor, &path, &config);
         asked_daemon = Some(daemon);
         // outside the pool lock: the replay takes up to its deadline
@@ -2154,7 +2113,6 @@ fn get_lease(git_executor: &GitCommandExecutor, params: &LeaseGetParams<'_>, tak
           report(GetStep::ProveClean { slot: path.clone() });
           proof
             .verdict(Path::new(&path), &pool_dir.join(COOKIE_DIR), params.proof_deadline)
-            .and_then(|()| proof.daemon_verdict(git_executor, &path, daemon.runs()))
             .inspect_err(|refusal| debug!(slot = %path, %refusal, "the proof of the return does not hold; the status runs"))
             .is_ok()
         });
@@ -2399,16 +2357,8 @@ fn get_lease(git_executor: &GitCommandExecutor, params: &LeaseGetParams<'_>, tak
       });
     }
     let seeded = seed(Path::new(source), Path::new(&path), &seeds).map_err(|error| give_back(&pool, params.lock_timeout, &path, &lease.id, false, error))?;
-    // the token of a checkout of every file is older than the files it wrote, and its index has no untracked cache: a
-    // `status` that may not write the index would stat every file and walk every directory each time. A failure of
-    // this `status` costs only time, so the get goes on
     let daemon = asked_daemon.unwrap_or_else(|| SlotDaemon::of(git_executor, &path, &config));
-    if warm {
-      report(GetStep::WarmIndex { slot: path.clone() });
-      if let Err(error) = slot_changes(git_executor, &path, config.untracked, daemon) {
-        warn!(slot = %path, error = %format!("{error:#}"), "cannot write a status into the index of the slot");
-      }
-    }
+    warm_index(git_executor, &path, &config, (daemon, wrote_all), &report);
     // the branch last, so a get that failed before leaves none and its retry with the same name passes
     if let Some(branch) = &params.branch {
       attach_new_branch(git_executor, &path, branch, &source_head)
@@ -2540,6 +2490,29 @@ fn move_leased_slot(
     commit: commit.to_string(),
   });
   move_reused_slot(git_executor, path, commit, gits, &report).map_err(|error| give_back(pool, params.lock_timeout, path, lease_id, false, error))
+}
+
+/// The end of a get that wrote the files of `slot`: one `status` that may write the index (`GetStep::WarmIndex`) where the
+/// index is cold, so the first `status` of the holder is fast, also one that may not write the index, as tools run it
+/// beside an agent. Such a `status` on a cold index stats every file and walks every directory, and the next one again.
+/// The index is cold after a checkout of every file (`wrote_all`), whose token is older than the files it wrote and whose
+/// index has no untracked cache, and where the fsmonitor does not vouch for it (`fsmonitor_vouches`, asked only where the
+/// gits of the slot ask one): the daemon gave a new token since the last write of the index, as it started anew or as it
+/// lost events of the return, of the checkout or of anything between them. A failure costs only time, so the get goes on
+fn warm_index(git_executor: &GitCommandExecutor, slot: &str, config: &LeaseConfig, (daemon, wrote_all): (SlotDaemon, bool), report: &dyn Fn(GetStep)) {
+  let vouched = || {
+    fsmonitor_vouches(git_executor, slot, daemon).unwrap_or_else(|error| {
+      warn!(slot, error = %format!("{error:#}"), "cannot ask the fsmonitor about the index of the slot");
+      true
+    })
+  };
+  if !wrote_all && (!daemon.asks_fsmonitor(config) || vouched()) {
+    return;
+  }
+  report(GetStep::WarmIndex { slot: slot.to_string() });
+  if let Err(error) = slot_changes(git_executor, slot, config.untracked, daemon) {
+    warn!(slot, error = %format!("{error:#}"), "cannot write a status into the index of the slot");
+  }
 }
 
 /// Start git's fsmonitor daemon of `slot` where the pool keeps one and none watches it (`SlotDaemon::Offline`), at the end
@@ -4737,12 +4710,7 @@ fn return_once(
       let start = proof_start(Path::new(&path), &read_config);
       let daemon = SlotDaemon::of(git_executor, &path, &read_config);
       let changes = slot_changes(git_executor, &path, read_config.untracked, daemon)?;
-      (
-        &read_config,
-        changes,
-        start.map(|start| (start, index_stat(Path::new(&path)), daemon_stat(Path::new(&path)))),
-        daemon,
-      )
+      (&read_config, changes, start.map(|start| (start, index_stat(Path::new(&path)))), daemon)
     }
     // the shrink discarded the changes of the slot it checked, with no mark before: the slot gets no proof
     ReturnAs::HostSlot { config, .. } => (config, Vec::new(), None, SlotDaemon::Repository),
@@ -4850,14 +4818,13 @@ fn return_once(
     }
   };
   // a write of the index since the `status` (a `git add` beside the return) leaves no proof
-  let proof = proving.zip(ignored).and_then(|(((mark, exclude, global_excludes), index, socket), ignored)| {
+  let proof = proving.zip(ignored).and_then(|(((mark, exclude, global_excludes), index), ignored)| {
     (index_stat(Path::new(&path)) == index).then(|| CleanProof {
       event_id: mark.event_id,
       device: mark.device,
       mark: SlotMark::of(Path::new(&path)),
       index,
       exclude,
-      daemon: Some(socket),
       global_excludes,
       ignored,
     })
