@@ -43,7 +43,7 @@ const SKILL_FILE_NAME: &str = "SKILL.md";
 /// The Pi extension of this build, in `extensions/<SKILL_NAME>/` of each Pi
 pub const PI_EXTENSION: Bundle = Bundle {
   marker: ".branch-deck.sha256",
-  files: &[(PI_ENTRY, include_str!("../pi/index.ts"))],
+  files: &[(PI_ENTRY, include_str!("../pi/index.ts")), ("lease.ts", include_str!("../pi/lease.ts"))],
 };
 
 /// The binary of the remote runs that the app carries beside the app binary: in the app bundle on macOS, in `/usr/bin` of

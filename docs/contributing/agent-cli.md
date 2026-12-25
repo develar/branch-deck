@@ -2537,15 +2537,16 @@ How an agent learns that brd exists. `brd install`, or Help → Install Agent CL
   the commands of git that brd replaces (stash, rebase, merge, cherry-pick, push), and stays within the 1024 characters
   of the Agent Skills format. Its body names brd by its full path, so it works without `PATH`. It holds only what an
   agent must know before it runs any brd command: `brd workspace` and its `rules`, how each harness works in the lease
-  (Claude Code, a Codex sandbox, a shell that forgets the directory such as Junie's), how to write the commit, what
+  (Claude Code, a Codex sandbox, a shell that forgets the directory such as Junie's, for which the Pi extension below
+  adds it), how to write the commit, what
   always waits for the user, and which text to read for each task. Everything else is in the binary, so the skill can't
   fall out of date with it. Its frontmatter is YAML that a strict parser reads (Pi's `yaml` package skipped a plain `description`
   with `: `, #287): `description` and `allowed-tools` are double-quoted strings. Its `allowed-tools` is `Bash(<brd>:*)`:
   while the skill is active, Claude Code runs every brd command without a permission prompt, also `brd group`, which
   rewrites the checked out branch, and `brd push`. The approval of a push or a Safe Push is the rule of the skill's body, not a prompt;
-- the Pi extension (`crates/bd-cli/pi/index.ts`, [Pi Extension](../../openspec/specs/cli/pi-extension/spec.md)) into
+- the Pi extension (`crates/bd-cli/pi/`, [Pi Extension](../../openspec/specs/cli/pi-extension/spec.md)) into
   `extensions/branch-deck/` of `~/.pi/agent` and `~/.junie-pi/agent`, each only when that directory exists
-  (`pi_extensions`). A marker beside it lists its SHA-256 (`sync_utils::agent_files`, which `brd-host skill install`
+  (`pi_extensions`). A marker beside it lists the SHA-256 of its files (`sync_utils::agent_files`, which `brd-host skill install`
   uses too): a copy with local edits stays and `pi_extension_errors` says so;
 - the `PermissionRequest` hook of Unattended Mode in the user settings of Claude Code as the mode has it (see `brd
   unattended`): an install while the mode is off removes the hook an earlier install wrote, one while it is on writes it

@@ -7,7 +7,8 @@
     "skipLibCheck": true,
     "noEmit": true,
     "verbatimModuleSyntax": true,
+    "allowImportingTsExtensions": true,
     "types": ["node"]
   },
-  "include": ["vite.config.ts", "vitest.config.ts", "crates/bd-cli/pi/index.ts"]
+  "include": ["vite.config.ts", "vitest.config.ts", "crates/bd-cli/pi/*.ts"]
 }

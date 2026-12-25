@@ -462,7 +462,7 @@ When it gives you a worktree of your own, work in its `path`:
 - Codex, or another sandbox: first ask for write access to exactly that path (`request_permissions`). If refused, return
   the lease.
 - Junie, or another shell that forgets the directory: start each command with `cd <path> && ` and give the file tools
-  absolute paths.
+  absolute paths, unless a `[branch-deck]` note says that they start there already.
 - A plan that your harness keeps in the shared checkout (`.junie/plans/<name>.md`) stays there. Edit it by its absolute
   path, do not copy or commit it.
 

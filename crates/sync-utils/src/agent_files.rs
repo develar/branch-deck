@@ -157,15 +157,15 @@ fn parse_marker(text: &str) -> BTreeMap<String, String> {
     .collect()
 }
 
-/// Whether a path can name a file of a bundle: `SKILL.md`, `index.ts`, or `references/<name>.md` with a name of ASCII letters,
+/// Whether a path can name a file of a bundle: `SKILL.md`, `<name>.ts` or `references/<name>.md`, with a name of ASCII letters,
 /// digits, `.`, `_` and `-` that does not start with a dot
 fn is_bundle_path(path: &str) -> bool {
-  if path == "SKILL.md" || path == PI_ENTRY {
+  if path == "SKILL.md" {
     return true;
   }
   path
-    .strip_prefix(REFERENCES)
-    .and_then(|name| name.strip_suffix(".md"))
+    .strip_suffix(".ts")
+    .or_else(|| path.strip_prefix(REFERENCES).and_then(|name| name.strip_suffix(".md")))
     .is_some_and(|stem| !stem.is_empty() && !stem.starts_with('.') && stem.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-')))
 }
 

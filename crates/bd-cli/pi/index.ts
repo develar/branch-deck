@@ -1,5 +1,12 @@
-// The Pi extension of Branch Deck (openspec/specs/cli/pi-extension/spec.md), which `brd install` writes as
-// `extensions/branch-deck/index.ts`. The `bash` of Pi waits for its command, so an agent that waits for a robot, a build or
+// The Pi extension of Branch Deck (openspec/specs/cli/pi-extension/spec.md), which `brd install` writes into
+// `extensions/branch-deck/`. It does two things that a text can only ask of an agent.
+//
+// The calls of a session go into the worktree that it leased. Pi has one directory for a session, so an agent starts each
+// command with `cd <lease> && `, and one that forgets it changes the shared checkout. The extension writes the `cd` and the
+// relative paths into the message of the agent as it ends, before Pi runs its calls: so the permissions of the user, the
+// transcript and the agent see the call that runs. A change in `tool_call` would come after the check of junie-pi.
+//
+// The `bash` of Pi waits for its command, so an agent that waits for a robot, a build or
 // a log sleeps and asks again. The extension gives `bash` the parameter `background`: the call returns at once, and the
 // end of the command wakes the session.
 //
@@ -8,19 +15,22 @@
 // It is a parameter of `bash` and no tool of its own: junie-pi checks the command of a `bash` call against the
 // permissions of the user, and lets a tool it does not know pass unread.
 import { closeSync, mkdtempSync, openSync, readSync, fstatSync, writeSync } from "node:fs"
-import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { homedir, tmpdir } from "node:os"
+import { join, sep } from "node:path"
+import { type Lease, forbidden, movedInto, parseSlots, usableLeases } from "./lease.ts"
 
 const NAME = "branch-deck"
 const LAST_LINES = 20
 const LAST_BYTES = 16_384
 const LONGEST_LINE = 300
 const LONGEST_COMMAND = 200
+/** `brd lease status` reads local files: a longer one hangs */
+const STATUS_TIMEOUT = 5000
 
 /** The part of the API of Pi that the extension uses. Pi is no dependency of this repository */
 type Content = { type: string; text?: string }
 type Result = { content: Content[]; details?: unknown }
-type Saved = { running?: Command[] }
+type Saved = { running?: Command[]; leases?: Lease[]; told?: string }
 type Entry = { type: string; customType?: string; data?: Saved }
 type Context = {
   cwd: string
@@ -28,6 +38,9 @@ type Context = {
   sessionManager: { getEntries(): Entry[] }
   ui: { setStatus(key: string, text: string | undefined): void; notify(text: string, type: "info"): void }
 }
+/** A part of a message: text, or a call with its arguments */
+type Part = { type: string; id?: string; name?: string; arguments?: Record<string, unknown> }
+type Message = { role: string; content: string | Part[] }
 type Input = { command: string; timeout?: number | null; background?: boolean | null }
 type Execute = (id: string, input: Input, signal: AbortSignal | undefined, onUpdate: unknown, ctx: Context) => Promise<Result>
 type Tool = {
@@ -48,6 +61,16 @@ export type Sdk = {
 type Pi = {
   on(event: "session_start", handler: (event: unknown, ctx: Context) => Promise<void>): void
   on(event: "session_shutdown", handler: () => void): void
+  on(event: "message_end", handler: (event: { message: Message }, ctx: Context) => Promise<{ message: Message } | undefined>): void
+  on(
+    event: "tool_call",
+    handler: (event: { toolCallId: string; toolName: string; input: Record<string, unknown> }, ctx: Context) => { block: true; reason: string } | undefined,
+  ): void
+  on(
+    event: "tool_result",
+    handler: (event: { toolName: string; input: Record<string, unknown>; content: Content[] }, ctx: Context) => Promise<{ content: Content[] } | undefined>,
+  ): void
+  exec(command: string, args: string[], options: { cwd: string; timeout: number }): Promise<{ stdout: string }>
   getSettings(): { shellCommandPrefix?: string; shellPath?: string }
   getAllTools(): { name: string; sourceInfo: { source: string } }[]
   appendEntry(customType: string, data: Saved): void
@@ -96,8 +119,15 @@ function duration(ms: number): string {
 export default function (pi: Pi, load: () => Promise<Sdk> = () => import("@earendil-works/pi-coding-agent" as string)) {
   let running = new Map<Command, AbortController>()
   let logs: string | undefined
+  let leases: Lease[] = []
+  /** The directory where the agent knows that its calls start: a `cd` it was not told of looks to it like its own mistake */
+  let told: string | undefined
+  /** The calls meant for the directory that the agent was told of, which is no more the one of the session */
+  let strayed = new Set<string>()
 
-  const save = () => pi.appendEntry(NAME, { running: [...running.keys()] })
+  const save = () => pi.appendEntry(NAME, { running: [...running.keys()], leases, told })
+  /** Where the calls go: with two worktrees only the agent knows which one it means */
+  const directory = () => (leases.length === 1 ? leases[0]?.path : undefined)
   const show = (ctx: Context) => ctx.ui.setStatus(NAME, running.size > 0 ? `background: ${running.size}` : undefined)
 
   function stop() {
@@ -151,16 +181,110 @@ export default function (pi: Pi, load: () => Promise<Sdk> = () => import("@earen
     return { content: [{ type: "text", text }], details: undefined }
   }
 
+  /** The leases of the pool that this session may use, or `undefined` when brd did not answer */
+  async function usable(ctx: Context): Promise<Lease[] | undefined> {
+    const args = ["lease", "status"]
+    try {
+      // An app that starts Pi may give it a `PATH` without the directory that `brd install` writes to.
+      const { stdout } = await (process.platform === "win32"
+        ? pi.exec("brd", args, { cwd: ctx.cwd, timeout: STATUS_TIMEOUT })
+        : pi.exec("sh", ["-c", 'PATH="$PATH:$HOME/.local/bin" exec brd "$@"', "sh", ...args], { cwd: ctx.cwd, timeout: STATUS_TIMEOUT }))
+      const slots = parseSlots(stdout)
+      return slots && usableLeases(slots, process.pid)
+    } catch {
+      return undefined
+    }
+  }
+
+  /** Drops the leases that are given back or taken over. Without an answer of brd they stay: a command that was meant for
+   * the worktree must not run in the shared checkout */
+  async function refresh(ctx: Context) {
+    const found = leases.length > 0 ? await usable(ctx) : undefined
+    const kept = found && leases.filter(it => found.some(({ id }) => id === it.id))
+    leases = kept ?? leases
+  }
+
+  /** What the agent must know when the directory of its calls is another one than it was told; it is told now */
+  function news(ctx: Context): string | undefined {
+    const path = directory()
+    if (path === told) {
+      return undefined
+    }
+    told = path
+    save()
+    if (path) {
+      return `[${NAME}] From now on each \`bash\` command starts in ${path}, and a relative path of read, edit and write is a file there: the \`cd\` and the path are added to your calls, so you will see them there. You need not write them. Any other place needs its full path: \`cd ${ctx.cwd} && ...\` for the shared checkout.`
+    }
+    const why = leases.length > 1 ? "You have more than one worktree now" : "The worktree is not yours any more"
+    return `[${NAME}] ${why}: \`bash\` commands and relative paths start in ${ctx.cwd} again. Write \`cd <path> && ...\` and full paths to work elsewhere.`
+  }
+
+  pi.on("message_end", async ({ message }, ctx) => {
+    const { role, content } = message
+    const place = told
+    if (role !== "assistant" || typeof content === "string" || !place) {
+      return undefined
+    }
+    const moved = new Map(content.flatMap(it => (it.type === "toolCall" ? [[it, movedInto(place, it.name ?? "", it.arguments ?? {})] as const] : [])))
+    if (moved.size === 0) {
+      return undefined
+    }
+    await refresh(ctx)
+    if (directory() !== place) {
+      strayed = new Set([...moved].flatMap(([{ id }, there]) => (there && id ? [id] : [])))
+      return undefined
+    }
+    return { message: { ...message, content: content.map(it => ({ ...it, ...(moved.get(it) && { arguments: moved.get(it) }) })) } }
+  })
+
+  pi.on("tool_call", ({ toolCallId, toolName, input }, ctx) => {
+    if (strayed.delete(toolCallId)) {
+      return { block: true, reason: `This call did not run, as it was meant for ${told ?? "the worktree you gave back"}. ${news(ctx) ?? ""}`.trim() }
+    }
+    if (toolName !== "bash" || typeof input.command !== "string") {
+      return undefined
+    }
+    // A worktree of the pool that this session did not lease itself counts too: a session may start in it.
+    const isLeased = (place: string) => leases.some(({ path }) => place === path || place.startsWith(path + sep)) || /[\\/]\.branch-deck[\\/]pool[\\/]/.test(place)
+    const reason = forbidden(input.command, ctx.cwd, homedir(), isLeased)
+    return reason ? { block: true, reason: `${reason} Nothing of this command ran.` } : undefined
+  })
+
+  pi.on("tool_result", async ({ toolName, input, content }, ctx) => {
+    if (toolName !== "bash" || typeof input.command !== "string") {
+      return undefined
+    }
+    if (/\blease\b/.test(input.command)) {
+      await refresh(ctx)
+    }
+    if (/\blease\s+get\b/.test(input.command)) {
+      const text = content.map(it => it.text ?? "").join("\n")
+      // The pool also has the leases of the subagents, which run in this process: the output says which one is ours.
+      const got = (await usable(ctx))?.filter(it => (text.includes(it.id) || text.includes(it.path)) && !leases.some(({ id }) => id === it.id)) ?? []
+      leases = [...leases, ...got]
+    }
+    const text = news(ctx)
+    return text ? { content: [...content, { type: "text", text }] } : undefined
+  })
+
   pi.on("session_start", async (_event, ctx) => {
+    const saved = ctx.sessionManager
+      .getEntries()
+      .filter(it => it.type === "custom" && it.customType === NAME)
+      .pop()?.data
+    leases = saved?.leases ?? []
+    told = saved?.told
+    await refresh(ctx)
+    const place = news(ctx)
+    if (place) {
+      pi.sendMessage({ customType: NAME, content: place, display: true }, { triggerTurn: false })
+    }
     // A session without a person (`-p`, a subagent) is over at the end of its turn: nothing could wake it.
     if (!ctx.hasUI) {
       return
     }
     stop()
-    const interrupted = ctx.sessionManager
-      .getEntries()
-      .filter(it => it.type === "custom" && it.customType === NAME)
-      .pop()?.data?.running
+    const interrupted = saved?.running
     if (interrupted && interrupted.length > 0) {
       const lines = interrupted.map(it => `- ${named(it.command)}, its output until then: ${it.log}`)
       const content = `The session was closed while these background commands ran, so they were stopped. Start one again only if you still need it:\n${lines.join("\n")}`

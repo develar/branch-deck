@@ -39,7 +39,9 @@ It writes:
 - **the extension** `branch-deck` for Pi and junie-pi, into `extensions/` of `~/.pi/agent` and `~/.junie-pi/agent` where
   that directory exists. With it an agent starts a long command in the background (`background: true` of `bash`) and
   ends its turn; the end of the command wakes the session. `/background` lists these commands, `/background off` stops
-  them. A running session loads the extension at `/reload`. A copy that you changed stays as it is
+  them. After `brd lease get` the commands and relative paths of the session go into its worktree by themselves, and
+  `git stash`, `rebase`, `cherry-pick` and `worktree add` are blocked there, with the command of brd to use instead.
+  A running session loads the extension at `/reload`. A copy that you changed stays as it is
   ([Pi Extension](../../openspec/specs/cli/pi-extension/spec.md)).
 
 `brd install --uninstall` removes the skill and the extension from the same directories. Settings → Tools shows the skill as installed.

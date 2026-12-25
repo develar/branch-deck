@@ -457,7 +457,7 @@ fn the_skill_keeps_the_agent_to_its_lease_also_when_brd_fails_and_in_a_sandbox()
     "What the user says in the session wins.",
     "Run it again when the session resumes and before a full build or test run.",
     "write access to exactly that path (`request_permissions`). If refused, return\n  the lease.",
-    "start each command with `cd <path> && ` and give the file tools\n  absolute paths.",
+    "start each command with `cd <path> && ` and give the file tools\n  absolute paths, unless a `[branch-deck]` note says that they start there already.",
     "If brd fails, work where you are when that is safe, or ask the user. Do not make a worktree or a clone yourself.",
   ] {
     place(words);
