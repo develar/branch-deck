@@ -1927,8 +1927,8 @@ menu item is disabled with the reason.
 
 #### Scenario: An ancestor whose push drops remote commits
 - **WHEN** the push of an ancestor drops remote commits
-- **THEN** it says "The remote branch of auth has 2 commits that auth lacks: push it from its row, which shows them":
-  it asks first in its own row
+- **THEN** it says "The remote branch of auth has 2 commits that auth lacks: a push drops them": it
+  asks first in its own row
   [@test] crates/domain-policy/src/push_test.rs (`push_up_to_here_pushes_the_ancestors_whole_and_stops_at_what_cant_go`)
 
 #### Scenario: A branch a running Safe Push lands

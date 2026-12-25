@@ -29,13 +29,15 @@ import { formatReadinessSubject, formatWholeStackBranch, stackReadinessKey, stac
 import { executePlan, planIntent, runFailure, skippedReason } from "@/model/intents"
 import { canceledBeforeStart } from "@/presenters/lock-wait"
 import type { Retargeted } from "@/presenters/pull-request-url"
-import { formatReason, formatReasonOrNull } from "@/presenters/reasons"
+import { formatReason } from "@/presenters/reasons"
+import { subjectKeyOf } from "@/presenters/remote-commits"
 import type { RemoteStatus } from "@/stores/branch-sync"
 import { branchSyncStore, getBranch, getPushOrders, getStackBranch } from "@/stores/branch-sync"
 import { getPushHold } from "@/stores/patronus"
 import { getStackPullRequest } from "@/stores/pull-requests"
 import type { PushConfirmTarget } from "@/stores/push-confirm"
 import { requestPushConfirm } from "@/stores/push-confirm"
+import { requestRemoteCommits } from "@/stores/remote-commits"
 import { getRepositorySwitchReason, getSelectedRepositoryPath, isSelectedRepository, repositoryStore } from "@/stores/repository"
 import { getUnappliedBranch } from "@/stores/unapplied-branches"
 
@@ -78,8 +80,14 @@ export type PushRun =
   /** It did not push: its plan refuses it, or the push failed; `action` opens what the reason names */
   | { readonly kind: "failed"; readonly error: ApiError | string; readonly action?: ToastActionProps }
 
-/** "Open in Patronus" of a refusal by a Safe Push that holds the branch or landed it */
-function holdAction(branchName: string, reason: Reason): ToastActionProps | undefined {
+/**
+ * The way out of a refusal of the push of `branchName`: "Open in Patronus" of a Safe Push that holds the branch or
+ * landed it, "Review Remote Commits…" of the remote commits a push would drop, with the push that replaces them
+ */
+function refusalAction(branchName: string, reason: Reason): ToastActionProps | undefined {
+  if (reason.code === "dropsRemote") {
+    return { children: "Review Remote Commits…", onClick: () => requestRemoteCommits({ key: subjectKeyOf(reason.subject) }) }
+  }
   const hold = reason.code === "held" ? getPushHold(branchName) : null
   return hold === null ? undefined : { children: "Open in Patronus", onClick: () => openRobot(hold.robot) }
 }
@@ -151,7 +159,7 @@ async function runPush(repositoryPath: string, branchName: string, intent: Inten
     case "noPlan":
       return { kind: "failed", error: `${branchName} is no longer in the branch list` }
     case "refused":
-      return { kind: "failed", error: formatReason(planned.reason, () => getBranch(branchName)?.statusText ?? ""), action: holdAction(branchName, planned.reason) }
+      return { kind: "failed", error: formatReason(planned.reason, () => getBranch(branchName)?.statusText ?? ""), action: refusalAction(branchName, planned.reason) }
     case "planned":
       break
   }
@@ -393,18 +401,27 @@ export function pushUpTo(branchName: string, commit: string): Promise<boolean> {
 /**
  * The push of the stack branch of the whole stack of `root` alone (the push a refused start of the whole stack offers):
  * the build of the last sync while its remote lacks it; what holds it refuses it. No toast: the action it is a step
- * of says it; Activity records the push
+ * of says it; Activity records the push. `replaces`: the remote head whose commits the user saw and chose to replace
  */
-export function pushWholeStack(root: string): Promise<boolean> {
+export function pushWholeStack(root: string, replaces?: string): Promise<boolean> {
   const intent: Intent = {
     kind: "push",
     subject: { kind: "wholeStack", root },
     scope: { kind: "alone" },
-    expectRemote: getStackBranch(root)?.remoteStatus?.remoteTip ?? null,
-    force: false,
+    expectRemote: replaces ?? getStackBranch(root)?.remoteStatus?.remoteTip ?? null,
+    force: replaces !== undefined,
     restartRunning: false,
   }
-  return runStackPush(stackReadinessKey(root), intent, { announce: false })
+  return runStackPush(stackReadinessKey(root), intent, { announce: replaces !== undefined })
+}
+
+/**
+ * Replace Remote Commits of `key` (a branch, `stack:<root>` a whole stack): its push alone over `remoteTip`, the remote
+ * head whose commits the user saw, and says what it pushed. Resolves to whether it pushed
+ */
+export function replaceRemoteCommits(key: string, remoteTip: string): Promise<boolean> {
+  const root = stackRootOfReadinessKey(key)
+  return root === null ? pushBranch(key, { force: true, expectRemote: remoteTip }) : pushWholeStack(root, remoteTip)
 }
 
 /**
@@ -414,9 +431,13 @@ export function pushWholeStack(root: string): Promise<boolean> {
  * did not build it) refuses with the reason in its words. Resolves to whether it pushed
  */
 export async function pushForAction(branchName: string): Promise<boolean> {
-  const blocker = formatReasonOrNull(getPushOrders(branchName).actionBlocker, name => getBranch(name)?.statusText ?? "")
+  const blocker = getPushOrders(branchName).actionBlocker
   if (blocker !== null) {
-    notifyError(formatPushFailure(branchName), blocker)
+    notifyError(
+      formatPushFailure(branchName),
+      formatReason(blocker, name => getBranch(name)?.statusText ?? ""),
+      refusalAction(branchName, blocker),
+    )
     return false
   }
   return getPushOrders(branchName).button.length > 0
@@ -462,7 +483,7 @@ async function runStackPush(startedFrom: string, intent: Intent, options: StackP
   if (planned.kind !== "planned") {
     const reason =
       planned.kind === "refused" ? formatReason(planned.reason, name => getBranch(name)?.statusText ?? "") : runFailure(planned, `${startedFrom} is no longer in the branch list`)
-    notifyError(failure, reason ?? "", planned.kind === "refused" ? holdAction(startedFrom, planned.reason) : undefined)
+    notifyError(failure, reason ?? "", planned.kind === "refused" ? refusalAction(startedFrom, planned.reason) : undefined)
     return false
   }
   const push = planned.plan.effects.find(effect => effect.kind === "push")
@@ -492,8 +513,9 @@ async function runStackPush(startedFrom: string, intent: Intent, options: StackP
  * commits (else of the branch it started from) opens its description with them and the copies that hold a generated
  * file the words merged, whose Force Push (Push Anyway) runs this push again with those accepted: the same intent,
  * unforced, so it sends no other branch that drops remote commits nobody showed (a forced push of a stack sends every
- * one), over the remote head the row shows at the click (`onShownRemote`); a plan that asks of more than one drop, or of
- * the drop of the stack branch of a whole stack, is refused with each drop named, as the rows' buttons ask them
+ * one), over the remote head the row shows at the click (`onShownRemote`); a plan that asks of more than one drop is
+ * refused with each drop named, as the rows' buttons ask them; the drop of the stack branch of a whole stack, which has
+ * no row, opens the dialog that shows its remote commits
  */
 function askStackPush(startedFrom: string, intent: Intent, options: StackPushOptions, confirmations: readonly Confirmation[]): void {
   const drops = confirmations.flatMap(confirmation => (confirmation.kind === "forcePushDrops" ? [confirmation] : []))
@@ -502,6 +524,10 @@ function askStackPush(startedFrom: string, intent: Intent, options: StackPushOpt
   const only = drops.length === 1 && confirmations.length === drops.length + regenerates.length ? drops[0]! : null
   if (only !== null && stackRootOfReadinessKey(only.branch) === null && getBranch(only.branch) !== undefined) {
     requestPushConfirm(only.branch, "row", {}, accept([only, ...regenerates]), confirmations)
+    return
+  }
+  if (only !== null && stackRootOfReadinessKey(only.branch) !== null) {
+    requestRemoteCommits({ key: only.branch })
     return
   }
   if (drops.length === 0 && getBranch(startedFrom) !== undefined) {
@@ -554,7 +580,10 @@ async function toldStackPush(startedFrom: string, repositoryPath: string, outcom
       // the session has what the remote has now, fetched after the refusal
       await showRemoteMovedToast(repositoryPath, moved, getBranch(moved)!.remoteStatus!, false)
     } else if (root !== null) {
-      notifyError(`Cannot push ${formatWholeStackBranch(root)}`, describeMovedStackBranch(getStackBranch(root)?.remoteStatus ?? null))
+      // the session has what the remote has now, fetched after the refusal
+      const behind = getStackBranch(root)?.remoteStatus?.commitsBehind ?? 0
+      const review = { children: "Review Remote Commits…", onClick: () => requestRemoteCommits({ key: stackReadinessKey(root) }) }
+      notifyError(`Cannot push ${formatWholeStackBranch(root)}`, describeMovedStackBranch(behind), behind === 0 ? undefined : review)
     } else {
       notifyError(failure, error)
     }
@@ -597,10 +626,9 @@ function movedOf(error: ApiError): string | null {
   return virtual >= 0 ? first.slice(virtual + "/virtual/".length) : first
 }
 
-/** Why a stack branch whose remote moved isn't pushed: its remote has commits it lacks, and the next sync rebuilds it */
-function describeMovedStackBranch(status: RemoteStatus | null): string {
-  const behind = status?.commitsBehind ?? 0
+/** Why a stack branch whose remote moved isn't pushed, `behind` the commits its remote branch has now that it lacks */
+function describeMovedStackBranch(behind: number): string {
   return behind === 0
-    ? "Its remote branch moved since its status was shown: sync, then push again"
-    : `Its remote branch has ${behind === 1 ? "a commit" : `${behind} commits`} the stack branch lacks: sync, then push again`
+    ? "Its remote branch moved since its status was shown, which shows it now: push again"
+    : `Its remote branch has ${behind === 1 ? "a commit" : `${behind} commits`} the stack branch lacks: nothing was pushed`
 }

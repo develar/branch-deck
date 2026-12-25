@@ -33,6 +33,9 @@ pub enum ActionId {
   PushWithChildren,
   /// The commits someone else pushed to its remote branch, taken into the branch (`brd pick --remote`)
   PickRemoteCommits,
+  /// The commits of its remote branch a whole stack lacks, listed with the push of its stack branch that replaces them:
+  /// a stack branch has no row whose push button shows them
+  ReviewRemoteCommits,
   /// The copy pushed into the target where the repository lands by a push (`Intent::Land`): of a branch, of a whole
   /// stack
   PushToBaseline,
@@ -137,7 +140,7 @@ pub enum ActionId {
 
 impl ActionId {
   /// Every id, in the order of the enum: the catalog the page's presenter is tested on
-  pub const ALL: [Self; 61] = [
+  pub const ALL: [Self; 62] = [
     Self::SafePush,
     Self::SafePushWithProfile,
     Self::DryRun,
@@ -147,6 +150,7 @@ impl ActionId {
     Self::Push,
     Self::PushWithChildren,
     Self::PickRemoteCommits,
+    Self::ReviewRemoteCommits,
     Self::PushToBaseline,
     Self::MergePullRequest,
     Self::CancelAutoMerge,

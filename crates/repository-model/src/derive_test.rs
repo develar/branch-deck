@@ -403,7 +403,7 @@ fn the_view_sends_push_up_to_here_only_where_it_differs_from_the_common_answer()
     up_to("oauth"),
     Some(PushUpTo {
       blocker: Some(Reason::DropsRemote {
-        branch: "login".to_string(),
+        subject: Subject::branch("login"),
         behind: 1
       }),
       ancestors: Some(Vec::new()),
@@ -691,6 +691,7 @@ fn the_view_decides_the_default_starts_of_each_branch_and_a_read_answers_another
 
   // a start without approvals: the default checks, as no profile is known to skip the review
   let land = Land {
+    over_remotes: None,
     subject: Subject::branch("oauth"),
     mode: PatronusPushMode::RebaseAutosquash,
     profile: ProfileChoice::Default,
@@ -854,7 +855,7 @@ fn the_push_of_a_start_is_the_push_of_its_row_past_an_ancestor_that_landed() {
 #[test]
 fn the_pushes_of_the_view_read_the_landing_report_of_the_table_as_the_decision_of_a_start_and_its_gate() {
   let drops_auth = Reason::DropsRemote {
-    branch: "auth".to_string(),
+    subject: Subject::branch("auth"),
     behind: 1,
   };
   let not_in_table = (Some(names(&["base", "auth", "login"])), names(&["login"]), vec![drops_auth.clone()], Some(drops_auth));
@@ -1910,7 +1911,7 @@ fn the_push_of_an_action_is_refused_by_its_chain_as_the_table_is() {
   assert_eq!(
     blocker_of(2, None),
     Some(Reason::DropsRemote {
-      branch: "login".to_string(),
+      subject: Subject::branch("login"),
       behind: 2,
     }),
     "the nearest first"

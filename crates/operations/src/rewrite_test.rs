@@ -1067,7 +1067,10 @@ async fn a_remote_intent_on_a_seeded_table_is_refused_before_it_is_admitted() {
       number: 12,
       comment: "Closed in Branch Deck: #12 no longer matches the alpha stack.".to_owned(),
     },
-    Intent::RestartRobot { robot_id: "r1".to_owned() },
+    Intent::RestartRobot {
+      over_remote: None,
+      robot_id: "r1".to_owned(),
+    },
     Intent::CancelRobot { robot_id: "r1".to_owned() },
   ];
   for intent in intents {
@@ -1106,7 +1109,13 @@ async fn a_push_that_waited_for_a_first_sync_that_failed_is_refused_and_sends_no
   assert!(fixture.cached().await, "the failed sync left the frame");
   // pressed again after that failure (no sync runs, and the frame plans no push): the same error, of the failed sync the
   // view shows; a remote intent the engine refuses on the frame before it is admitted says it too
-  for intent in [Intent::Push(push.clone()), Intent::RestartRobot { robot_id: "r1".to_owned() }] {
+  for intent in [
+    Intent::Push(push.clone()),
+    Intent::RestartRobot {
+      over_remote: None,
+      robot_id: "r1".to_owned(),
+    },
+  ] {
     assert_eq!(fixture.refused(intent.clone()).await.code, ErrorCode::NoIdentity, "{intent:?}");
   }
   assert_eq!(fixture.remote_branches(), "");

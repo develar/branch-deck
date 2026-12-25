@@ -6,7 +6,7 @@
 //! `repository_model::push_guard`). `crates/domain-policy/reasons.json` lists every code with an example, which
 //! the formatters of both sides are tested on.
 
-use crate::landing::LandingRefusal;
+use crate::landing::{LandingRefusal, Subject};
 use crate::patronus::PatronusPushMode;
 use crate::repository_view::{Carried, HoldView, RobotOf};
 use crate::stack::{BlockReason, StackBranchConflict, StackBranchState};
@@ -68,9 +68,10 @@ pub enum Reason {
   StackHeld { root: String, robot_id: String, mode: PatronusPushMode },
   /// The last sync did not build `branch` (`block` says why): its virtual branch is an older build
   CantPush { branch: String, block: BlockReason },
-  /// The push of `branch` drops `behind` commits of its remote branch it lacks, someone's work: its row asks first, and a
-  /// start pushes them away only when the user says so (`LandingAllowances::allow_force`, D12)
-  DropsRemote { branch: String, behind: u32 },
+  /// The push of `subject` (a branch, or the stack branch of a whole stack) drops `behind` commits of its remote branch it
+  /// lacks, someone's work: a surface shows them and asks first, and a start pushes them away only when the user says so
+  /// (`LandingAllowances::allow_force`, D12)
+  DropsRemote { subject: Subject, behind: u32 },
   /// The remote has an older version of `branch` (it was rebased, amended or reworded since its push): a push of a part
   /// of it would rewind its pull request, so it pushes whole (Push Up to Here)
   RewrittenSincePush { branch: String },

@@ -107,7 +107,7 @@ fn words(value: &impl serde::Serialize) -> String {
 pub async fn prepare(sessions: &Sessions, key: &SessionKey, intent: Intent) -> Result<Option<Plan>, ApiError> {
   match intent {
     Intent::Land(start) => Ok(land::prepare(sessions, key, start).await),
-    Intent::RestartRobot { robot_id } => Ok(robot::prepare_restart(sessions, key, &robot_id).await?.map(|planned| planned.plan)),
+    Intent::RestartRobot { robot_id, over_remote } => Ok(robot::prepare_restart(sessions, key, &robot_id, over_remote.as_deref()).await?.map(|planned| planned.plan)),
     Intent::CancelRobot { robot_id } => Ok(robot::prepare_cancel(sessions, key, &robot_id).await.map(|(plan, _)| plan)),
     Intent::Retarget { number } => Ok(pull_request::prepare_retarget(sessions, key, number).await),
     Intent::CreatePullRequest(_) | Intent::RequestReview { .. } | Intent::LinkStack { .. } => {
@@ -149,7 +149,7 @@ pub async fn execute(registry: &Registry, key: &SessionKey, intent: Intent, acce
   match intent {
     // the run of a start is a large future: on the heap
     Intent::Land(land) => Box::pin(execute_land(registry, key, land, accepted, hosts, events)).await,
-    Intent::RestartRobot { robot_id } => Box::pin(robot::execute_restart(registry, key, &robot_id, accepted, services, events)).await,
+    Intent::RestartRobot { robot_id, over_remote } => Box::pin(robot::execute_restart(registry, key, &robot_id, over_remote.as_deref(), accepted, services, events)).await,
     Intent::CancelRobot { robot_id } => robot::execute_cancel(registry, key, &robot_id, accepted, services, events).await,
     Intent::Retarget { number } => pull_request::execute_retarget(registry, key, number, accepted, services, events).await,
     intent @ (Intent::CreatePullRequest(_) | Intent::RequestReview { .. } | Intent::LinkStack { .. }) => {
@@ -540,7 +540,7 @@ pub fn request_of(prefix: &str, planned: &Planned) -> OperationRequest {
   match &plan.intent {
     Intent::Land(land) => land_request(prefix, land, Some(planned)),
     Intent::Push(push) => push::push_request(prefix, push, Some(planned)),
-    Intent::RestartRobot { robot_id } => robot::restart_request(robot_id, Some(planned)),
+    Intent::RestartRobot { robot_id, .. } => robot::restart_request(robot_id, Some(planned)),
     Intent::CancelRobot { robot_id } => robot::cancel_request(robot_id),
     Intent::Retarget { number } => pull_request::retarget_request(*number),
     intent @ (Intent::CreatePullRequest(_) | Intent::RequestReview { .. } | Intent::LinkStack { .. }) => pull_request::pull_request_request(intent, Some(planned)),

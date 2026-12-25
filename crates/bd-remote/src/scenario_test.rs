@@ -638,6 +638,7 @@ impl Given {
   /// The start of `subject` the case asks, as the app's click asks it with the choices of its popover
   fn land(&self, subject: Subject) -> Land {
     Land {
+      over_remotes: None,
       subject,
       mode: match self.mode {
         Mode::SafePush => PatronusPushMode::RebaseAutosquash,

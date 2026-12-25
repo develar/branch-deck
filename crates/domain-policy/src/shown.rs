@@ -443,6 +443,7 @@ pub fn landed_head<'a>(
 #[must_use]
 pub fn mark_land(branch: &str, reviewers: &[String]) -> Land {
   Land {
+    over_remotes: None,
     subject: Subject::branch(branch),
     mode: PatronusPushMode::RebaseAutosquash,
     profile: ProfileChoice::Default,

@@ -44,7 +44,7 @@ import { formatReadinessSubject, formatWholeStack, stackReadinessKey, stackRootO
 import { demandReviewReadiness, useDemandReviewReadiness } from "@/model/demand"
 import { executeIntent } from "@/model/intents"
 import { getRowPart } from "@/model/store"
-import type { LandPrompt } from "@/presenters/land"
+import type { LandPrompt, RemoteDrop } from "@/presenters/land"
 import { acceptedOf, presentLand, startRouteOf } from "@/presenters/land"
 import { formatLandingFix, formatShowSubject, landingFixOf } from "@/presenters/landing"
 import type { BranchNextStep } from "@/presenters/next-step"
@@ -502,8 +502,9 @@ async function settleStart(ask: SafePushAsk, request: SafePushRequest, land: Lan
   const step = mode === "rebaseAutosquash" && !decision.offersPush ? currentStepOf(branchName) : undefined
   if (step?.notice != null && step.safePushBlocker === decision.reason) {
     tellNotice(branchName, step, step.notice, { ...request, placement: ask.placement })
-  } else if (decision.opens === "review") {
-    // the approvals it misses: the popover names them, where they count and how to get them
+  } else if (decision.opens === "review" || decision.replaces !== undefined) {
+    // the approvals it misses: the popover names them, where they count and how to get them; the remote commits its push
+    // drops: the popover lists them, with Replace and Safe Push
     openSafePushPopover(ask)
   } else {
     tellRefusal(branchName, mode, decision.reason, decision.offersPush, decision.opens)
@@ -824,14 +825,21 @@ async function startAnyway(plan: Plan, anyway: StartAnyway, repositoryPath: stri
   if (intent.kind !== "land") {
     return false
   }
-  const land: Land = { ...intent, allow: { ...intent.allow, ...anyway.allow }, anyway: withRefusals(intent.anyway ?? [], anyway.refusals) }
+  const { replaces } = anyway
+  const land: Land = {
+    ...intent,
+    allow: { ...intent.allow, ...anyway.allow, ...(replaces !== undefined && { allowForce: true }) },
+    anyway: withRefusals(intent.anyway ?? [], anyway.refusals),
+    ...(replaces !== undefined && { overRemotes: replaces.map(it => it.remoteTip) }),
+  }
+  const replaced = (replaces ?? []).map((it): Confirmation => ({ kind: "forcePushDrops", branch: it.key, commits: it.commits }))
   const key = landKey(land)
   const request = requestOf(land)
   const place = startPlaceOf(key, anyway.placement)
   if (place !== null) {
     revealStartRow(place)
   }
-  return settleStart(askOf(key, request, place?.placement ?? "row"), request, land, repositoryPath, plan.confirmations)
+  return settleStart(askOf(key, request, place?.placement ?? "row"), request, land, repositoryPath, [...plan.confirmations, ...replaced])
 }
 
 /** `shown`, then each refusal of `more` it doesn't hold yet */
@@ -846,6 +854,11 @@ function withRefusals(shown: readonly LandingRefusal[], more: readonly LandingRe
 export interface StartAnyway {
   readonly allow: LandingAllowances
   readonly refusals: readonly LandingRefusal[]
+  /**
+   * Replace and Safe Push: the remote branches whose commits the user saw, each with the head they saw and how many its
+   * push drops; a head that moved since refuses the start (`Land.overRemotes`), whose popover shows its commits
+   */
+  readonly replaces?: readonly (RemoteDrop & { readonly remoteTip: string })[]
   /** Where its popover asked it; undefined from a toast: where the start of its subject shows (`startPlaceOf`) */
   readonly placement?: SafePushPlacement
 }

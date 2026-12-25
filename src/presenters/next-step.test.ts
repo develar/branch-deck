@@ -265,6 +265,11 @@ describe("the words of the next step", () => {
     expect(presentNextStep(testStep({ kind: "pickRemoteCommits", count: 2 }), testContext()).item?.description).toBe(
       "The remote has 2 commits of someone else that auth doesn't: a push drops them",
     )
+    // nobody commits to a stack branch: they are shown with the push that replaces them, none is taken in
+    const stack = presentNextStep(testStep({ kind: "pickRemoteCommits", count: 1 }), testContext({ subject: "the whole air stack", wholeStack: true, actions: testActions(calls) }))
+    expect(stack.item).toMatchObject({ label: "Review Remote Commits…", description: "The remote branch of the whole air stack has 1 commit of someone else: a push drops it" })
+    stack.item!.onSelect(FROM_MENU)
+    expect(calls).toEqual(["pickRemoteCommits", "pickRemoteCommits"])
   })
 
   it("row push′: updates the project, whose fetched baseline has commits the copy is not built on, and Push to master says why it waits", () => {

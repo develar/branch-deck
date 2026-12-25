@@ -223,7 +223,10 @@ fn the_admission_of_every_family_holds_what_its_effects_on_the_remote_hold() {
     }
   };
   let of_land = planned(Intent::Land(land.clone()), auth.clone(), &["auth"], effects.clone(), &[("core", 4), ("auth", 6)]);
-  let restart = Intent::RestartRobot { robot_id: "r2".to_owned() };
+  let restart = Intent::RestartRobot {
+    over_remote: None,
+    robot_id: "r2".to_owned(),
+  };
   let of_restart = planned(restart, auth.clone(), &["auth"], effects.clone(), &[("core", 4), ("auth", 6)]);
   let create = Intent::LinkStack { branch: "auth".to_owned() };
   let of_link = planned(create.clone(), auth, &[], effects, &[("core", 4), ("auth", 6)]);

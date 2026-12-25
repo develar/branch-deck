@@ -38,6 +38,7 @@ import { showLandingEdge } from "@/stores/landing-section"
 import { getRobot, getRobotProblemsFailure, isRobotProblemsPending, isTableRobot, patronusStore, refreshPatronus } from "@/stores/patronus"
 import { getPullRequest, getStackPullRequest, linkGitHubStack, retargetPullRequest } from "@/stores/pull-requests"
 import { requestPushConfirm } from "@/stores/push-confirm"
+import { requestRemoteCommits } from "@/stores/remote-commits"
 import { getSelectedProject, isSelectedRepository, repositoryStore, useSelectedProjectPath } from "@/stores/repository"
 import { openRequestReview } from "@/stores/request-review-popover"
 import { revealSubject } from "@/stores/reveal-subject"
@@ -196,7 +197,8 @@ export function stepActionsOf(key: string, inputs: StepInputs, items: Pick<NextS
     showLandingEdge: needed => showLandingEdge({ branch: stackRootOfReadinessKey(key) ?? key, needed }),
     copyLoginCommand: repositoryPath === null ? null : () => void copyText(formatSafePushLoginCommand(repositoryPath, isWindows)),
     refreshPatronus: () => void refreshPatronus(),
-    pickRemoteCommits: () => requestPushConfirm(key, "row"),
+    // the stack branch of a whole stack has no push button to ask: its dialog shows them
+    pickRemoteCommits: () => (stackRootOfReadinessKey(key) === null ? requestPushConfirm(key, "row") : requestRemoteCommits({ key })),
     push: () => pushFromButton(key),
     updateProject: () => void runUpdateProject(),
     linkStack: () => void linkGitHubStackOf(key),

@@ -399,6 +399,7 @@ pub fn push_intent(branch: &str) -> crate::operation::Intent {
 /// A start of a robot of `mode` on the branch `branch`, with the default profile and nothing allowed
 pub fn land(branch: &str, mode: PatronusPushMode) -> crate::landing::Land {
   crate::landing::Land {
+    over_remotes: None,
     subject: crate::landing::Subject::branch(branch),
     mode,
     profile: crate::landing::ProfileChoice::Default,

@@ -9,6 +9,7 @@ targets:
   - src/components/branch/BranchRow.tsx
   - src/components/repository/ReviewStatusLine.tsx
   - src/presenters/push-button.ts
+  - src/presenters/remote-commits.ts
   - src/hooks/useBranchPushes.ts
   - src/presenters/row-status.ts
   - src/hooks/useLandedIn.ts

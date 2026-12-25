@@ -36,6 +36,7 @@ import { getOperationWords } from "@/stores/indicators"
 import { openInline } from "@/stores/inline-row-action"
 import { getStackRobot } from "@/stores/patronus"
 import { getStackPullRequest } from "@/stores/pull-requests"
+import { requestRemoteCommits } from "@/stores/remote-commits"
 import { getFullStackBranchName } from "@/stores/repository"
 import { getReadinessTarget } from "@/stores/review-readiness"
 
@@ -103,6 +104,10 @@ export function getWholeStackMenu(root: string, options: WholeStackMenuOptions):
     requestReview,
     orphaned === null || pullRequest === undefined ? null : getCloseStackPullRequestItem(root, pullRequest.number, orphaned),
     options.withPush ? getPushWithChildrenItem(root) : null,
+    stackItem(root, "review-remote-commits", {
+      description: `The remote branch of ${formatWholeStack(root)} has commits the stack lacks: shows them, with the push that replaces them`,
+      onSelect: () => requestRemoteCommits({ key: subject.key }),
+    }),
     getWholeStackReviewItem(root),
   )
   const robot = getStackRobot(root)

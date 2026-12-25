@@ -151,6 +151,24 @@ describe("presentLand", () => {
     ).toMatchObject({ kind: "refuse" })
   })
 
+  it("offers the replace of the remote commits its push drops when nothing else refuses it, each remote branch named, and says first what a replace would not lift", () => {
+    const stack: Reason = { code: "dropsRemote", subject: { kind: "wholeStack", root: "air" }, behind: 3 }
+    const branch: Reason = { code: "dropsRemote", subject: { kind: "branch", name: "auth" }, behind: 1 }
+    expect(presentLand(decision({ blockers: [stack] }), CLICK)).toEqual({
+      kind: "refuse",
+      reason: "The remote branch of the whole air stack has 3 commits that the stack lacks: a push drops them",
+      offersPush: false,
+      replaces: [{ key: "stack:air", commits: 3 }],
+    })
+    // the landing gate beside it: Replace and Start Anyway lifts both
+    expect(presentLand(decision({ blockers: [branch, { code: "landingRefused", refusal: MISSING }] }), CLICK)).toMatchObject({ replaces: [{ key: "auth", commits: 1 }] })
+    expect(presentLand(decision({ blockers: [branch, { code: "unprotected", target: "master" }] }), CLICK)).toEqual({
+      kind: "refuse",
+      reason: "Patronus does not push into master",
+      offersPush: false,
+    })
+  })
+
   it("lets a start without review wait for its profile, and confirm the one that skips the review", () => {
     const without = { ...CLICK, withoutReview: true }
     const route = (profile: Extract<Plan["effects"][number], { kind: "startRobot" }>["route"]) =>

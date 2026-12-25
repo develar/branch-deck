@@ -205,6 +205,7 @@ fn the_action_catalog_names_every_id_once() {
       | ActionId::Push
       | ActionId::PushWithChildren
       | ActionId::PickRemoteCommits
+      | ActionId::ReviewRemoteCommits
       | ActionId::PushToBaseline
       | ActionId::MergePullRequest
       | ActionId::CancelAutoMerge

@@ -36,6 +36,7 @@ import { useCreatePullRequestBranch } from "@/stores/create-pull-request-dialog"
 import { useDiskUsageDialogOpen } from "@/stores/disk-usage-dialog"
 import { mainViewStore, showMainView, useMainView } from "@/stores/main-view"
 import { useOnboardingTracking } from "@/stores/onboarding"
+import { useRemoteCommitsRequest } from "@/stores/remote-commits"
 import { useSetupTracking } from "@/stores/setup"
 import { useDeniedRequests } from "@/stores/unattended"
 
@@ -59,6 +60,7 @@ const ReviewsView = lazy(() => import("@/components/reviews/ReviewsView").then(i
 
 // loaded on the first open, then kept mounted (a dialog animates and returns the focus when it closes)
 const CreatePullRequestDialog = lazy(() => import("@/components/branch/CreatePullRequestDialog").then(it => ({ default: it.CreatePullRequestDialog })))
+const RemoteCommitsDialog = lazy(() => import("@/components/branch/RemoteCommitsDialog").then(it => ({ default: it.RemoteCommitsDialog })))
 const DiskUsageDialog = lazy(() => import("@/components/disk/DiskUsageDialog").then(it => ({ default: it.DiskUsageDialog })))
 const DeniedRequestsDialog = lazy(() => import("@/components/unattended/DeniedRequestsDialog").then(it => ({ default: it.DeniedRequestsDialog })))
 
@@ -202,6 +204,12 @@ export function IndexPage() {
   if (createPullRequestOpen && !isCreatePullRequestLoaded) {
     setCreatePullRequestLoaded(true)
   }
+  // "Review Remote Commits…" of a whole stack
+  const remoteCommitsOpen = useRemoteCommitsRequest() !== null
+  const [isRemoteCommitsLoaded, setRemoteCommitsLoaded] = useState(false)
+  if (remoteCommitsOpen && !isRemoteCommitsLoaded) {
+    setRemoteCommitsLoaded(true)
+  }
   // "Show Disk Usage…" of the palette
   const diskUsageOpen = useDiskUsageDialogOpen()
   const [isDiskUsageLoaded, setDiskUsageLoaded] = useState(false)
@@ -276,6 +284,7 @@ export function IndexPage() {
       </div>
       <CommandPalette />
       <Suspense fallback={null}>{isCreatePullRequestLoaded && <CreatePullRequestDialog />}</Suspense>
+      <Suspense fallback={null}>{isRemoteCommitsLoaded && <RemoteCommitsDialog />}</Suspense>
       <Suspense fallback={null}>{isDiskUsageLoaded && <DiskUsageDialog />}</Suspense>
       <Suspense fallback={null}>{isDeniedRequestsLoaded && <DeniedRequestsDialog />}</Suspense>
     </div>

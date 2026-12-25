@@ -612,6 +612,8 @@ pub struct StackFacts<'a> {
   /// made (`repository_model::derive::stack_push_blocker`, which the engine refuses them by); `None` while it can or the
   /// remote has it
   pub first_push: Option<&'a Reason>,
+  /// How many commits of its remote branch the push of its stack branch drops (`RemoteBranch::drops`)
+  pub remote_drops: u32,
   pub repository: bool,
   /// What landed all of it
   pub landed: Option<&'a Landed>,
@@ -737,6 +739,9 @@ pub fn stack_actions(facts: &StackFacts<'_>) -> Vec<ActionState> {
     }
     StackShape::Chain { length, review } if length >= 2 => offer(ActionId::ReviewChanges, review.cloned()),
     StackShape::Chain { .. } => {}
+  }
+  if forks && facts.remote_drops > 0 {
+    offer(ActionId::ReviewRemoteCommits, None);
   }
   let pull_request = facts.pull_request.filter(|pull_request| pull_request.state != PullRequestState::Closed);
   if pull_request.is_some() {
@@ -1151,7 +1156,9 @@ fn is_own(id: ActionId, of: Of<'_>, intent: &Intent) -> bool {
       _ => is_own_landing(id, |subject| is_stack(subject, root), pull_request, intent),
     },
     Of::Robot { id: robot } => match (id, intent) {
-      (ActionId::RestartRobot | ActionId::PushAndRestartRobot, Intent::RestartRobot { robot_id }) | (ActionId::CancelRobot, Intent::CancelRobot { robot_id }) => robot_id == robot,
+      (ActionId::RestartRobot | ActionId::PushAndRestartRobot, Intent::RestartRobot { robot_id, .. }) | (ActionId::CancelRobot, Intent::CancelRobot { robot_id }) => {
+        robot_id == robot
+      }
       _ => false,
     },
     Of::Kept { name, branch } => match (id, intent) {

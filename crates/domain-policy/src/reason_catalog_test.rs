@@ -196,7 +196,10 @@ fn examples() -> Vec<Reason> {
       branch: s("auth"),
       block: BlockReason::Conflict,
     },
-    Reason::DropsRemote { branch: s("auth"), behind: 2 },
+    Reason::DropsRemote {
+      subject: Subject::branch("auth"),
+      behind: 2,
+    },
     Reason::RewrittenSincePush { branch: s("auth") },
     Reason::Parked {
       branch: s("login"),

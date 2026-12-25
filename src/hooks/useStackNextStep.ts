@@ -126,6 +126,7 @@ function stackContextOf(root: string, inputs: StackInputs, forStart: boolean, by
   const create = stackPullRequestItemOf(root, inputs.actions, inputs.stack, inputs.target, inputs.stackWords)
   return {
     subject: formatWholeStack(root),
+    wholeStack: true,
     target: inputs.target,
     startDescription: describeWholeStackLanding(rest.members, rest.commitCount, inputs.target, "rebaseAutosquash", rest.landed, byPush),
     busy: busyOf(inputs, forStart),

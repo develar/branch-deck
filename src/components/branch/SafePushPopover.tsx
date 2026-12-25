@@ -15,11 +15,13 @@ import {
   ShieldCheckIcon,
   TriangleAlertIcon,
 } from "lucide-react"
+import { useShallow } from "zustand/react/shallow"
 import { Button } from "@/components/ui/button"
 import { Popover, PopoverContent } from "@/components/ui/popover"
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Spinner } from "@/components/ui/spinner"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { DroppedCommitList } from "@/components/branch/DroppedCommitList"
 import { PriceLine } from "@/components/landing/PriceLine"
 import { DropdownMenuItems } from "@/components/shared/DropdownMenuItems"
 import { MenuItemButton } from "@/components/shared/MenuItemButton"
@@ -77,6 +79,7 @@ import {
 } from "@/lib/whole-stack"
 import { useRowPart } from "@/model/store"
 import { formatReplacedRobot } from "@/presenters/actions"
+import type { RemoteDrop } from "@/presenters/land"
 import { landingRefusalsOf } from "@/presenters/land"
 import type { DetailPart, LandingRefused } from "@/presenters/landing"
 import {
@@ -91,7 +94,9 @@ import {
 } from "@/presenters/landing"
 import { describeTogetherPrice } from "@/presenters/landing-plan"
 import { edgeActionItems, formatPerson, startStepHold } from "@/presenters/next-step"
+import type { DroppedCommits } from "@/presenters/push-button"
 import { describeKeptRobot, formatReason } from "@/presenters/reasons"
+import { droppedBy } from "@/presenters/remote-commits"
 import { describeMarkedLanding, describeShowCandidates, describeShowStart } from "@/presenters/shown"
 import { getBranch, useBranchSync, wholeStackRootIn } from "@/stores/branch-sync"
 import { useIndicatorClaim } from "@/stores/indicators"
@@ -252,6 +257,15 @@ export function SafePushPopover({ ask, anchor }: { ask: SafePushAsk; anchor: Ref
     // showed, which lift those only
     void startPlanned(read.plan, landingRefused === null ? undefined : { allow: landingRefused.anyway, refusals: landingRefused.refusals, placement: ask.placement })
   }
+  // nothing but the remote commits its push drops holds it: listed, with the start that replaces them, over the heads shown
+  const replaces = useShownDrops(decision.kind === "refuse" ? decision.replaces : undefined)
+  const replaceAndStart = () => {
+    if (read?.plan == null || replaces === null) {
+      return
+    }
+    close()
+    void startPlanned(read.plan, { allow: landingRefused?.anyway ?? {}, refusals: landingRefused?.refusals ?? [], replaces, placement: ask.placement })
+  }
   const dryRun = () => {
     close()
     void requestSafePush(branchName, { mode: "dryRun", via: "click", placement: ask.placement })
@@ -352,13 +366,21 @@ export function SafePushPopover({ ask, anchor }: { ask: SafePushAsk; anchor: Ref
             {`Checking whether ${branchName} builds alone…`}
           </p>
         )}
+        {replaces?.map(drop => (
+          <DroppedCommitList key={drop.key} dropped={drop.dropped} reviewOf={formatReadinessSubject(drop.key)} />
+        ))}
         <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
           <Status read={read} busy={busy} placement={ask.placement} onPiece={close} onLeave={leave} />
           {mode === "rebaseAutosquash" && !byPush && !show && <DryRunButton blocker={read?.dryRunBlocker ?? null} onClick={dryRun} />}
           <Button size="xs" variant="ghost" onClick={close}>
             Cancel
           </Button>
-          {waits ? (
+          {replaces !== null ? (
+            <Button size="xs" variant="destructive" disabled={busy !== null} focusableWhenDisabled onClick={replaceAndStart} data-testid="safe-push-replace">
+              <ShieldCheckIcon data-icon="inline-start" />
+              {landingRefused === null ? `Replace and ${modeName}` : "Replace and Start Anyway"}
+            </Button>
+          ) : waits ? (
             <MoreActionsMenu
               name={`the ${modeName} of ${subject}`}
               // the items as they are now, never a snapshot of the open: the start is enabled once its plan loaded
@@ -403,6 +425,31 @@ export function SafePushPopover({ ask, anchor }: { ask: SafePushAsk; anchor: Ref
       </PopoverContent>
     </Popover>
   )
+}
+
+/** A remote branch whose commits the push of a start drops, as the popover shows it: its commits and its head */
+interface ShownDrop extends RemoteDrop {
+  readonly remoteTip: string
+  readonly dropped: DroppedCommits
+}
+
+/** The remote branches of `drops` with their commits as the branch list has them; null while one of them is not there, or without `drops` */
+function useShownDrops(drops: readonly RemoteDrop[] | undefined): readonly ShownDrop[] | null {
+  const statuses = useBranchSync(
+    useShallow(state =>
+      (drops ?? []).map(({ key }) => {
+        const root = stackRootOfReadinessKey(key)
+        return (root === null ? state.branches[key]?.remoteStatus : state.stackBranches[root]?.remoteStatus) ?? null
+      }),
+    ),
+  )
+  const shown = (drops ?? []).flatMap((drop, index): ShownDrop[] => {
+    const status = statuses[index]
+    const dropped = droppedBy(status)
+    // the plan counted other commits than the list has: a moment, until both are of one table
+    return status?.remoteTip == null || dropped === null || status.commitsBehind !== drop.commits ? [] : [{ ...drop, remoteTip: status.remoteTip, dropped }]
+  })
+  return shown.length === 0 || shown.length !== drops?.length ? null : shown
 }
 
 /** The first edge of the needs of a step (its own, or those another subject lands) and whether every one waits (`afterLanding`); none of another step */

@@ -1391,6 +1391,7 @@ fn plan(
     .ok_or_else(|| CliError::new(ErrorCode::NotPatronus, no_target_message(&synced.baseline, synced.report.github.as_ref())))?;
   let github = github_repository(&synced.report);
   let mut land = Land {
+    over_remotes: None,
     subject: subject.clone(),
     mode,
     profile: ProfileChoice::Default,
@@ -1877,7 +1878,7 @@ impl Told<'_> {
         (Some(update), _) => Refusal::new(ErrorCode::StackNotBuilt, stack_not_built_message(update)).with_next_step(format!("{} sync", context.bd), false),
         (None, _) => Refusal::new(ErrorCode::StackNotBuilt, start_refusal_text(reason, what, self.session.robots())),
       },
-      Reason::DropsRemote { branch, behind } => self.drops_refusal(branch, *behind),
+      Reason::DropsRemote { subject, behind } => self.drops_refusal(subject.name(), *behind),
       Reason::TargetConflict { .. } => Refusal::new(ErrorCode::TargetConflict, self.target_check.and_then(|summary| summary.message.clone()).unwrap_or_default())
         .with_next_step(format!("{} update", context.bd), true),
       // in the words of the guards, with the code of the engine: a draft, a target Patronus doesn't protect; the reasons of

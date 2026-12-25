@@ -157,6 +157,8 @@ export interface NextStepActions {
 export interface StepContext {
   /** What the texts call the subject: "auth", "the whole air stack" */
   readonly subject: string
+  /** The subject is a whole stack: its stack branch has no row whose push button shows its remote commits */
+  readonly wholeStack?: true
   /** The branch Patronus pushes into, as a pull request names its base ("master") */
   readonly target: string
   /** What the start of a whole stack lands (`describeWholeStackLanding`); null: the subject and what it is built on */
@@ -770,6 +772,12 @@ function show(step: NextStep, context: StepContext, general: string | null): Sho
     case "landsWith":
       return landsWith(kind, context)
     case "pickRemoteCommits": {
+      if (context.wholeStack === true) {
+        // nobody commits to a stack branch, so none is taken in: they are shown, with the push that replaces them
+        const reason = `The remote branch of ${subject} has ${formatCommitCount(kind.count)} of someone else: a push drops ${kind.count === 1 ? "it" : "them"}`
+        const item: MenuItem = { id: "next-step-review-remote", label: "Review Remote Commits…", icon: DownloadIcon, description: reason, onSelect: actions.pickRemoteCommits }
+        return { kind: "pickRemoteCommits", item, own: reason, notice: { title: `${subject} lacks remote commits`, description: reason } }
+      }
       // row 1″: a push, also the one before a start, would drop the work of someone else on the remote branch
       const commits = formatCommitCount(kind.count)
       const reason = `The remote has ${commits} of someone else that ${subject} doesn't: a push drops ${kind.count === 1 ? "it" : "them"}`

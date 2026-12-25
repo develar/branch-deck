@@ -1,7 +1,7 @@
 // @spec openspec/specs/branch/next-step/spec.md
 import type { Locator, Page } from "@playwright/test"
 import type { PatronusProfile, PatronusReviewRequirement, PullRequest } from "../../../src/lib/bindings"
-import { test, expect, expectErrorLog } from "../fixtures/test-fixtures"
+import { test, expect } from "../fixtures/test-fixtures"
 import { openActivityWindow } from "../helpers/activity-helpers"
 import { waitForTransitionsSettled } from "../helpers/aria-snapshot-helpers"
 import { findBranchRow, getLandingNode, getRowWait } from "../helpers/branch-helpers"
@@ -444,16 +444,23 @@ test.describe("Next step", () => {
     expect(await getOpenedUrls(page)).toEqual([expect.stringMatching(new RegExp(`/compare/master\\.\\.\\.user-name/virtual/${BRANCH}\\?`))])
   })
 
-  test("should keep the dialog, with the reason, when the push would drop commits of the remote branch", async ({ page, setupRepo, syncAndWaitForBranches }) => {
-    expectErrorLog(page, /^Cannot create pull request: The remote branch of JIRA-456 has 2 commits that JIRA-456 lacks/)
+  test("should say in the dialog, before its text is written, that the push would drop commits of the remote branch, and create nothing over them", async ({
+    page,
+    setupRepo,
+    syncAndWaitForBranches,
+  }) => {
     const theirs = { remoteExists: true, unpushedCommits: [], myUnpushedCount: 0, commitsBehind: 2, fastForward: false, remoteTip: "theirs" }
     const repo = await setupUnpushedCreation(page, setupRepo, syncAndWaitForBranches, { remote: { [BRANCH]: theirs } })
     await slot(page).getByTestId("next-step").click()
     const dialog = createPullRequestDialog(page)
-    await dialog.getByTestId("create-pull-request-submit").click()
-    const error = page.locator("[data-slot=toast]", { hasText: "Cannot create pull request" })
-    await expect(error).toContainText(`The remote branch of ${BRANCH} has 2 commits that ${BRANCH} lacks: push it from its row, which shows them`)
-    await expect(dialog).toBeVisible()
+    await expect(dialog.getByTestId("create-pull-request-drops")).toContainText(
+      `The remote branch of ${BRANCH} has 2 commits that ${BRANCH} lacks: the pull request shows them until a push replaces them.`,
+    )
+    await expect(dialog.getByTestId("create-pull-request-replace")).toBeEnabled()
+    // the button keeps the focus and says why; the click does nothing
+    const submit = dialog.getByTestId("create-pull-request-submit")
+    await expect(submit).toBeDisabled()
+    await expect(dialog.getByTestId("create-pull-request-on-github")).toBeDisabled()
     expect(await pushedBranches(repo)).toEqual([])
     expect(gitHubWrites(await repo.getGitHubLog())).toEqual([])
   })

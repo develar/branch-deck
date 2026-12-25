@@ -6,7 +6,7 @@ use crate::robot::{cancel, cancel_plan, cancel_request, restart_planned, restart
 use crate::witness::Witness;
 use domain_policy::admission::admit;
 use domain_types::fixtures::{pull_request, robot};
-use domain_types::landing::{PlannedEffect, Subject};
+use domain_types::landing::{Confirmation, PlannedEffect, Subject};
 use domain_types::landing_route::{LandingRoute, RouteGate};
 use domain_types::operation::{Admission, EffectStatus, Fingerprint, Intent, OperationId, OperationResult, OperationStep, Origin, PullRequestField, Resource, RunningOperation};
 use domain_types::patronus::{PatronusPushMode, PatronusRobot, PatronusRobotStatus, PatronusStartOptions};
@@ -76,7 +76,7 @@ impl Sources {
   }
 
   fn planned(&self, robot_id: &str) -> Option<Planned> {
-    self.with(|sources| restart_planned(sources, robot_id))
+    self.with(|sources| restart_planned(sources, robot_id, None))
   }
 
   /// `decide` over these sources
@@ -120,7 +120,13 @@ const AUTH_REMOTE: &str = "refs/remotes/origin/user/virtual/auth";
 fn a_restart_restarts_alone_while_the_remote_has_the_branch_and_pushes_first_a_branch_that_changed() {
   let failed = robot_on("f", PatronusRobotStatus::Failure, TIP);
   let plain = Sources::new(Some(TIP), true, vec![failed], RestartAction::Restart).planned("f").unwrap();
-  assert_eq!(plain.plan.intent, Intent::RestartRobot { robot_id: "f".to_owned() });
+  assert_eq!(
+    plain.plan.intent,
+    Intent::RestartRobot {
+      over_remote: None,
+      robot_id: "f".to_owned()
+    }
+  );
   assert_eq!(plain.plan.effects, [PlannedEffect::RestartRobot { robot_id: "f".to_owned() }]);
   assert_eq!(
     (plain.plan.lands.as_slice(), plain.witness.refs.len(), plain.pushes.len()),
@@ -173,10 +179,32 @@ fn a_restart_restarts_alone_while_the_remote_has_the_branch_and_pushes_first_a_b
   assert_eq!(
     refused.plan.blockers,
     [Reason::DropsRemote {
-      branch: "auth".to_owned(),
+      subject: Subject::branch("auth"),
       behind: 2,
     }]
   );
+
+  // Replace and Restart: over the head whose commits the user saw, a force push; a head that moved since refuses again
+  let over = |tip: &str| drops.with(|sources| restart_planned(sources, "d", Some(tip))).unwrap().plan;
+  let replaces = over("theirs");
+  assert_eq!(
+    (replaces.blockers.len(), &replaces.confirmations[..]),
+    (
+      0,
+      &[Confirmation::ForcePushDrops {
+        branch: "auth".to_owned(),
+        commits: 2
+      }][..]
+    )
+  );
+  assert_eq!(
+    replaces.effects[0],
+    PlannedEffect::Push {
+      branches: vec!["auth".to_owned()],
+      force: true,
+    }
+  );
+  assert_eq!(over("older").blockers, refused.plan.blockers);
 
   let parked = Reason::Parked {
     branch: "auth".to_owned(),
@@ -198,7 +226,10 @@ impl Fixture {
   fn restart(&self, effects: Vec<PlannedEffect>) -> Planned {
     let pushes = effects.iter().any(|effect| matches!(effect, PlannedEffect::Push { .. }));
     let mut planned = self.planned(effects);
-    planned.plan.intent = Intent::RestartRobot { robot_id: "r1".to_owned() };
+    planned.plan.intent = Intent::RestartRobot {
+      over_remote: None,
+      robot_id: "r1".to_owned(),
+    };
     planned.source_ref = String::new();
     if !pushes {
       planned.witness = Witness::default();
@@ -599,7 +630,7 @@ async fn a_restart_admitted_while_the_session_refuses_it_holds_what_it_lands_so_
   let services = Arc::new(services);
   let (registry, key) = (held.fixture.registry.clone(), held.fixture.key.clone());
   let sessions = Arc::clone(registry.sessions());
-  let refused = crate::robot::prepare_restart(&sessions, &key, "r1").await.unwrap_err();
+  let refused = crate::robot::prepare_restart(&sessions, &key, "r1", None).await.unwrap_err();
   assert_eq!(refused.message, "Waits for Patronus to tell why the Safe Push failed: nothing was pushed or restarted");
 
   // a sync runs, held; the restart is asked: refused now, admitted, it waits for the sync
@@ -617,7 +648,7 @@ async fn a_restart_admitted_while_the_session_refuses_it_holds_what_it_lands_so_
       fingerprint: Fingerprint(String::new()),
       confirmations: Vec::new(),
     };
-    async move { crate::robot::execute_restart(&registry, &key, "r1", accepted, services.as_ref(), Arc::new(NoEvents)).await }
+    async move { crate::robot::execute_restart(&registry, &key, "r1", None, accepted, services.as_ref(), Arc::new(NoEvents)).await }
   });
   let admitted = operations_until(&sessions, &key, |operations| {
     operations.iter().any(|operation| matches!(operation.intent, Intent::RestartRobot { .. }))

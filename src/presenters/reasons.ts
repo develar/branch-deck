@@ -1,7 +1,3 @@
-// The page's words of the reasons Rust decides (`Reason` of `domain_policy`: holds, starts, restarts): one formatter per
-// code, so a code Rust gives is one the page words (`crates/domain-policy/reasons.json`, `reasons.test.ts`). The field a
-// reason is read from adds the words of its context: a hold of a stack branch says "nothing of it is left to push"
-// (`formatStackHold`).
 import type { HoldKind, Landed, PatronusPushMode, Reason, RobotOf } from "@/lib/bindings"
 import { formatCommitCount } from "@/lib/commit"
 import { formatShortHash } from "@/lib/hash"
@@ -11,6 +7,11 @@ import { formatLandingSubject, formatPushMode } from "@/lib/patronus"
 import { joinNames } from "@/lib/text"
 import { formatStackBranchConflict, formatWholeStack } from "@/lib/whole-stack"
 import { describeLandingRefusal } from "@/presenters/landing"
+// The page's words of the reasons Rust decides (`Reason` of `domain_policy`: holds, starts, restarts): one formatter per
+// code, so a code Rust gives is one the page words (`crates/domain-policy/reasons.json`, `reasons.test.ts`). The field a
+// reason is read from adds the words of its context: a hold of a stack branch says "nothing of it is left to push"
+// (`formatStackHold`).
+import { formatRemoteLead, subjectKeyOf } from "@/presenters/remote-commits"
 
 /** The words of a reason, or null without one */
 export function formatReasonOrNull(reason: Reason | null | undefined, statusText?: (branch: string) => string): string | null {
@@ -167,8 +168,7 @@ const words = {
   stackLanded: ({ by, own, target }) => formatRobotsLanded(by, own, target),
   stackHeld: ({ root, mode }) => stackHeldWords(root, mode),
   cantPush: ({ branch }, statusText) => `${branch} can't be pushed: ${statusText(branch) === "" ? "it failed to sync" : statusText(branch)}`,
-  dropsRemote: ({ branch, behind }) =>
-    `The remote branch of ${branch} has ${behind === 1 ? "a commit" : `${behind} commits`} that ${branch} lacks: push it from its row, which shows ${behind === 1 ? "it" : "them"}`,
+  dropsRemote: ({ subject, behind }) => `${formatRemoteLead(subjectKeyOf(subject), behind)}: a push drops ${behind === 1 ? "it" : "them"}`,
   rewrittenSincePush: ({ branch }) => `${branch} was rewritten since its push: it pushes whole`,
   parked: ({ with: parent, note }) => formatParkedBlocker({ with: parent, note }),
   landedIn: ({ upstream }) => `Landed in ${upstream}`,

@@ -6,6 +6,7 @@
 import type { Confirmation, FactWait, Plan, Reason, StartRoute } from "@/lib/bindings"
 import { sameJson } from "@/lib/record"
 import { formatReason } from "@/presenters/reasons"
+import { formatRemoteLead, subjectKeyOf } from "@/presenters/remote-commits"
 
 /** A line the popover of a start shows before it starts, one per confirmation of the plan, and S itself */
 export type PromptLine =
@@ -55,15 +56,41 @@ export type LandPrompt =
   /**
    * It can't start: `reason` said; `offersPush`: the push alone helps; `opens`: the object the reason names, which the
    * toast opens (the pull request of a draft, the robot that holds it), or `review`: the popover, whose review line names
-   * the approvals it misses and where they count
+   * the approvals it misses and where they count; `replaces`: nothing but the remote commits its push drops holds it,
+   * each remote branch with them: the popover shows the commits, and Replace and Safe Push starts it over them
    */
-  | { readonly kind: "refuse"; readonly reason: string; readonly offersPush: boolean; readonly opens?: "pullRequest" | "robot" | "review" }
+  | {
+      readonly kind: "refuse"
+      readonly reason: string
+      readonly offersPush: boolean
+      readonly opens?: "pullRequest" | "robot" | "review"
+      readonly replaces?: readonly RemoteDrop[]
+    }
   /** A Safe Push without review waits for its profile */
   | { readonly kind: "choose"; readonly reason: string }
   /** The popover first, with the lines `reasons` names */
   | { readonly kind: "confirm"; readonly reasons: readonly PromptLine[] }
   /** Nothing to say: it starts */
   | { readonly kind: "start" }
+
+/** The remote branch of `key` (a branch, `stack:<root>` a whole stack), `commits` of which the push of a start drops */
+export interface RemoteDrop {
+  readonly key: string
+  readonly commits: number
+}
+
+/** The drops that alone hold a start back (the landing gate aside, which Start Anyway lifts); null when more does, or none */
+function dropsOnly(plan: Plan): readonly RemoteDrop[] | null {
+  const drops: RemoteDrop[] = []
+  for (const blocker of plan.blockers) {
+    if (blocker.code === "dropsRemote") {
+      drops.push({ key: subjectKeyOf(blocker.subject), commits: blocker.behind })
+    } else if (blocker.code !== "landingRefused") {
+      return null
+    }
+  }
+  return drops.length === 0 ? null : drops
+}
 
 /** How a start was asked, and what of it the page still decides itself */
 export interface LandAsk {
@@ -203,7 +230,13 @@ export function presentLand(plan: Plan | null, ask: LandAsk): LandPrompt {
   if (failed?.failed != null) {
     return { kind: "refuse", reason: failed.failed.message, offersPush: false }
   }
-  const blocker = plan.blockers.find(reason => reason.code !== "landingRefused")
+  const replaces = dropsOnly(plan)
+  if (replaces !== null) {
+    const reason = replaces.map(drop => `${formatRemoteLead(drop.key, drop.commits)}: a push drops ${drop.commits === 1 ? "it" : "them"}`).join(". ")
+    return { kind: "refuse", reason, offersPush: false, replaces }
+  }
+  // what a replace of remote commits would not lift is said first
+  const blocker = plan.blockers.find(reason => reason.code !== "landingRefused" && reason.code !== "dropsRemote") ?? plan.blockers.find(reason => reason.code !== "landingRefused")
   if (blocker !== undefined) {
     const opens = opensOf(blocker)
     return { kind: "refuse", reason: formatReason(blocker), offersPush: blocker.code === "dismissesApprovals", ...(opens !== undefined && { opens }) }

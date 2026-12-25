@@ -1,11 +1,3 @@
-// The push button of a branch (its row, its preview, its review window) and the items that push it, in words: what the
-// push sends to the remote branch of the branch ("Push Branch (2)", "Force Push Branch (1)", "Push Stack (3 branches)",
-// "Push Rebased Branch" of a branch only rebuilt on a newer baseline),
-// what it replaces and drops, the other pushes its description offers, and why it can't push. Rust decides whether it
-// can (the `push` and `push-with-children` actions of the row, `domain_policy::actions`), what each push sends
-// (`RepositoryView.pushes`, `domain_policy::push`) and what a press does (`prepare` of the intent `Push`,
-// `operations::push`); the page words the remote status of the row and those answers (openspec/specs/repository/outgoing/spec.md,
-// "Push").
 import type { ActionBlocker, ActionState, DroppedCommit, FirstPush, PushShape, PushSlot, RowPushKind, StepFact } from "@/lib/bindings"
 import { landedBranchDescription } from "@/lib/landed"
 import { getPushColor } from "@/lib/push-summary"
@@ -17,6 +9,15 @@ import { ACTION_LOOKS, findAction, formatActionBlocker } from "@/presenters/acti
 import { formatPendingFact } from "@/presenters/next-step"
 import type { OperationNames, SessionOperations } from "@/presenters/operations"
 import { formatStackPushLine } from "@/presenters/push"
+// The push button of a branch (its row, its preview, its review window) and the items that push it, in words: what the
+// push sends to the remote branch of the branch ("Push Branch (2)", "Force Push Branch (1)", "Push Stack (3 branches)",
+// "Push Rebased Branch" of a branch only rebuilt on a newer baseline),
+// what it replaces and drops, the other pushes its description offers, and why it can't push. Rust decides whether it
+// can (the `push` and `push-with-children` actions of the row, `domain_policy::actions`), what each push sends
+// (`RepositoryView.pushes`, `domain_policy::push`) and what a press does (`prepare` of the intent `Push`,
+// `operations::push`); the page words the remote status of the row and those answers (openspec/specs/repository/outgoing/spec.md,
+// "Push").
+import { droppedBy } from "@/presenters/remote-commits"
 import type { Branch, BranchSyncState, PushOrders } from "@/stores/branch-sync"
 
 /** What a press of the button pushes, besides what its state shows: the run of `push-run.ts` or of the stack push */
@@ -293,10 +294,7 @@ export function getPushButtonState(
     } else if (pushAction === "force") {
       text = withCount(FORCE_PUSH_BRANCH)
       tooltip = buildRemoteStatusTexts(remoteStatus, parent, { forcePush: true }).tooltip
-      const { commitsBehind, droppedCommits } = remoteStatus
-      if (commitsBehind > 0 && droppedCommits.length > 0) {
-        dropped = { commits: droppedCommits, more: Math.max(0, commitsBehind - droppedCommits.length) }
-      }
+      dropped = droppedBy(remoteStatus)
     } else if (pushAction === "push") {
       text = withCount(PUSH_BRANCH)
     }

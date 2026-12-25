@@ -371,6 +371,7 @@ fn land_directly(context: &RepoContext, args: &LandArgs, environment: &Environme
     target_conflict: None,
   };
   let land = Land {
+    over_remotes: None,
     subject: subject.clone(),
     mode: PatronusPushMode::RebaseAutosquash,
     profile: ProfileChoice::Default,

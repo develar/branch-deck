@@ -643,7 +643,7 @@ fn a_pull_request_write_waits_for_the_push_it_makes_first_as_the_engine_refuses_
   );
 
   let drops = Reason::DropsRemote {
-    branch: "auth".to_string(),
+    subject: domain_types::landing::Subject::branch("auth"),
     behind: 2,
   };
   let asks_first = branch_actions(&BranchFacts {
@@ -909,6 +909,7 @@ fn push_with_children_pushes_more_than_the_branch_or_says_what_it_lacks() {
 
 fn stack_facts<'a>(shape: StackShape<'a>, step: Option<&'a NextStep>) -> StackFacts<'a> {
   StackFacts {
+    remote_drops: 0,
     root: "air",
     patronus: PatronusAnswer::Answers { failure: None },
     shape,
@@ -1090,7 +1091,7 @@ pub(crate) enum ActionOwner {
 pub(crate) const fn owner_of(id: ActionId) -> ActionOwner {
   use ActionId::{
     Approve, ApproveStack, CancelSafePushWhenApproved, DeleteKeptBranch, FormalApprove, LinkGithubStack, PickRemoteCommits, Reapply, RemoveFromReviews, RequestChanges, Review,
-    SafePushPullRequest, SafePushWhenApproved, ShowBranch,
+    ReviewRemoteCommits, SafePushPullRequest, SafePushWhenApproved, ShowBranch,
   };
   match id {
     SafePush
@@ -1111,13 +1112,13 @@ pub(crate) const fn owner_of(id: ActionId) -> ActionOwner {
       ActionOwner::Branch("a review after landing is of one branch (`Reason::ShowLandsStack`)")
     }
     Push | PushWithChildren => ActionOwner::Branch("its push is Push with Children of its root, which takes the stack branch along"),
-    PickRemoteCommits => ActionOwner::Branch("nobody commits to a stack branch: the sync builds it"),
+    PickRemoteCommits => ActionOwner::Branch("nobody commits to a stack branch: the sync builds it, so its commits are shown and replaced (`ReviewRemoteCommits`)"),
     RetargetPullRequest => ActionOwner::Branch("the pull request of a stack branch goes into the target by construction"),
     LinkGithubStack => ActionOwner::Branch("a stack of GitHub is of the pull requests of a chain"),
     Rename | MoveTo | StackOn | Unstack | TakeOut | Ungroup | AmendChanges | AddIssueReference | SquashFixups | Unapply | Park | Unpark | AddNeed | RemoveNeed => {
       ActionOwner::Branch("a rewrite, a park and a need are of the commits of one branch")
     }
-    SafePushMainLine | CloseStackPullRequest => ActionOwner::Stack,
+    SafePushMainLine | CloseStackPullRequest | ReviewRemoteCommits => ActionOwner::Stack,
     Reapply | DeleteKeptBranch | RestartRobot | PushAndRestartRobot | CancelRobot | CopyRobotPrompt | CopyRobotFullPrompt | StartRobotInAir | OpenRobot | OpenRobotPullRequest
     | Review | Approve | FormalApprove | SafePushPullRequest | RequestChanges | ApproveStack | ShowBranch | RemoveFromReviews | OpenUnknownStart | ForgetStart | CancelStart => {
       ActionOwner::Other
@@ -1568,7 +1569,10 @@ fn a_start_of_this_process_offers_cancel_until_it_retargets_cancels_or_starts() 
     pid: 4242,
   };
   assert_eq!(table(&start_actions(&elsewhere)), []);
-  let restart = domain_types::operation::Intent::RestartRobot { robot_id: "r1".to_string() };
+  let restart = domain_types::operation::Intent::RestartRobot {
+    over_remote: None,
+    robot_id: "r1".to_string(),
+  };
   assert_eq!(table(&start_actions(&operation("restart", restart, Vec::new(), OperationStep::Pushing))), []);
 }
 
@@ -1796,7 +1800,10 @@ fn the_restart_and_the_cancel_of_a_robot_run_once_and_hold_each_other_back() {
   let offered = robot_actions(&robot_facts(&failed, Some(&restart)));
   let restarting = [operation(
     "o1",
-    Intent::RestartRobot { robot_id: "r1".to_string() },
+    Intent::RestartRobot {
+      over_remote: None,
+      robot_id: "r1".to_string(),
+    },
     vec![Resource::Robot { id: "r1".to_string() }],
     OperationStep::Starting,
   )];

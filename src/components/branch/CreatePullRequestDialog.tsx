@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 import type { KeyboardEvent, ReactNode, RefObject } from "react"
-import { ExternalLinkIcon, PlusIcon, SearchIcon, ShieldOffIcon, TriangleAlertIcon } from "lucide-react"
+import { ExternalLinkIcon, PlusIcon, SearchIcon, ShieldOffIcon, TriangleAlertIcon, UploadIcon } from "lucide-react"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { DialogTitle } from "@/components/ui/dialog"
@@ -10,6 +10,7 @@ import { Spinner } from "@/components/ui/spinner"
 import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { DroppedCommitList } from "@/components/branch/DroppedCommitList"
 import { PRIMARY_KBD_CLASS_NAME } from "@/components/shared/MenuItemButton"
 import { KeyHint, PreviewDialogBody, PreviewDialogFooter, PreviewDialogFrame, PreviewDialogHeader } from "@/components/shared/PreviewDialogFrame"
 import { ReviewerPicker } from "@/components/shared/ReviewerPicker"
@@ -31,11 +32,13 @@ import { formatAvailabilityHint, openPullRequest } from "@/lib/pull-request"
 import type { CompareFields } from "@/lib/pull-request"
 import type { CreatePullRequestContext, CreatePullRequestInput } from "@/lib/pull-request-dialog"
 import { continueOnGitHub, pullRequestOperationIn, submitPullRequest } from "@/lib/pull-request-run"
+import { replaceRemoteCommits } from "@/lib/push-run"
 import { formatStackPushing } from "@/lib/stack"
 import { showToast } from "@/lib/toast-message"
 import { transferLabel } from "@/lib/transfer-progress"
-import { stackReadinessKey } from "@/lib/whole-stack"
-import type { Branch } from "@/stores/branch-sync"
+import { formatReadinessSubject, stackReadinessKey, stackRootOfReadinessKey } from "@/lib/whole-stack"
+import { droppedBy, formatRemoteLead, subjectKeyOf } from "@/presenters/remote-commits"
+import type { Branch, RemoteStatus } from "@/stores/branch-sync"
 import { useBranchSync, useIsBranchPushing, useIsStackBranchPushing, useStackPush } from "@/stores/branch-sync"
 import { closeCreatePullRequestDialog, useCreatePullRequestBranch, useCreatePullRequestGeneration, useCreatePullRequestWholeStack } from "@/stores/create-pull-request-dialog"
 import { setCreatePullRequestAssignSelf, useAppSettings } from "@/stores/settings/appSettings"
@@ -214,6 +217,55 @@ function MainForm({
   return <CreatePullRequestForm context={context} actions={actions} pushLabel={pushLabel} {...props} />
 }
 
+/** The remote branch whose commits the push of a creation would drop: of the branch or one it is built on, of the stack branch */
+interface CreationDrop {
+  readonly key: string
+  readonly status: RemoteStatus
+}
+
+/** What holds the push the creation makes first back, as Rust decides it (`BranchPush.actionBlocker`); null while it drops nothing */
+function useCreationDrops(branchName: string, wholeStack: boolean): CreationDrop | null {
+  const key = useBranchSync(state => {
+    if (wholeStack) {
+      return stackReadinessKey(branchName)
+    }
+    const blocker = state.pushes[branchName]?.actionBlocker
+    return blocker?.code === "dropsRemote" ? subjectKeyOf(blocker.subject) : null
+  })
+  const status = useBranchSync(state => (key === null ? null : ((wholeStack ? state.stackBranches[branchName]?.remoteStatus : state.branches[key]?.remoteStatus) ?? null)))
+  return key === null || status === null || status.commitsBehind === 0 ? null : { key, status }
+}
+
+/** The remote commits the push of the creation would drop, with the push that replaces them: the dialog goes on once it ran */
+function CreationDrops({ drops, disabled }: { drops: CreationDrop; disabled: boolean }) {
+  const { key, status } = drops
+  const branchPushing = useIsBranchPushing(key)
+  const stackPushing = useIsStackBranchPushing(stackRootOfReadinessKey(key) ?? "")
+  const pushing = branchPushing || stackPushing
+  const dropped = droppedBy(status)
+  const tip = status.remoteTip
+  return (
+    <Alert variant="warning" data-testid="create-pull-request-drops">
+      <TriangleAlertIcon />
+      <AlertDescription className="flex flex-col gap-2">
+        {`${formatRemoteLead(key, status.commitsBehind)}: the pull request shows them until a push replaces them.`}
+        {dropped !== null && <DroppedCommitList dropped={dropped} reviewOf={formatReadinessSubject(key)} />}
+        <Button
+          size="xs"
+          variant="destructive"
+          className="w-fit"
+          data-testid="create-pull-request-replace"
+          disabled={disabled || pushing || tip === null}
+          onClick={() => tip !== null && void replaceRemoteCommits(key, tip)}
+        >
+          {pushing ? <Spinner data-icon="inline-start" /> : <UploadIcon data-icon="inline-start" />}
+          Replace Remote Commits
+        </Button>
+      </AlertDescription>
+    </Alert>
+  )
+}
+
 type TextState = { status: "loading" } | { status: "loaded"; text: NewPullRequest } | { status: "error"; message: string }
 
 /**
@@ -318,7 +370,10 @@ export function CreatePullRequestForm({
 
   // GitHub's form and the creation alike; the title only for the creation
   const newPullRequestBlocker = context.newPullRequestBlocker
-  const submitBlocker = newPullRequestBlocker ?? formatTitleBlocker(title, text.status === "loading")
+  // the push the creation makes first would drop remote commits: said before the text is written, with what replaces them
+  const drops = useCreationDrops(branchName, wholeStack !== null)
+  const pushBlocker = newPullRequestBlocker ?? (drops === null ? null : `${formatRemoteLead(drops.key, drops.status.commitsBehind)}: the push would drop them`)
+  const submitBlocker = pushBlocker ?? formatTitleBlocker(title, text.status === "loading")
   const canCreate = !isCreating && !unavailable && submitBlocker === null
 
   const create = async () => {
@@ -335,7 +390,7 @@ export function CreatePullRequestForm({
   }
 
   const continueOnGitHub = async () => {
-    if (isCreating || newPullRequestBlocker !== null) {
+    if (isCreating || pushBlocker !== null) {
       return
     }
     setIsCreating?.(true)
@@ -406,6 +461,7 @@ export function CreatePullRequestForm({
               </AlertDescription>
             </Alert>
           )}
+          {newPullRequestBlocker === null && drops !== null && <CreationDrops drops={drops} disabled={isCreating} />}
           {text.status === "error" && <p className="text-xs text-destructive">{`Cannot read the commits of ${label}: ${text.message}`}</p>}
 
           <label className="flex flex-col gap-1.5">
@@ -497,7 +553,7 @@ export function CreatePullRequestForm({
                 data-testid="create-pull-request-on-github"
                 variant={unavailable ? "default" : "ghost"}
                 size="xs"
-                disabled={isCreating || newPullRequestBlocker !== null}
+                disabled={isCreating || pushBlocker !== null}
                 // the hover says why: Base UI keeps the button focusable, dimmed by `Button`
                 focusableWhenDisabled
                 onClick={() => void continueOnGitHub()}
@@ -507,7 +563,7 @@ export function CreatePullRequestForm({
             <ExternalLinkIcon data-icon="inline-start" />
             Continue on GitHub
           </TooltipTrigger>
-          <TooltipContent>{newPullRequestBlocker ?? "GitHub's form takes the title, the description and the assignee, not the reviewers"}</TooltipContent>
+          <TooltipContent>{pushBlocker ?? "GitHub's form takes the title, the description and the assignee, not the reviewers"}</TooltipContent>
         </Tooltip>
         {!unavailable && (
           <Tooltip disabled={canCreate || isCreating}>

@@ -398,8 +398,7 @@ pub(crate) fn decide_merge(facts: &LandFacts<'_>, land: &Land, gate: &RouteGate)
       }
       let subject = land.subject.clone();
       if push {
-        let pushed: Option<(&str, Option<RemoteBranch<'_>>)> = Some((name, remote));
-        let forced = drops(pushed.into_iter(), land, &mut decision);
+        let forced = drops(std::iter::once((land.subject.clone(), remote)), land, &mut decision);
         decision.effects.push(PlannedEffect::Push {
           branches: vec![name.to_owned()],
           force: !forced.is_empty(),

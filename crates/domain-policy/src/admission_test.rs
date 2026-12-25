@@ -147,7 +147,10 @@ fn another_process_holds_the_same_intent_and_its_resources_and_under_another_pre
   assert!(holds_across(&start, "user", "other", &push("auth"), &[reference("auth")]));
   let restart = of_bd(running(
     "r",
-    Intent::RestartRobot { robot_id: "r1".to_string() },
+    Intent::RestartRobot {
+      over_remote: None,
+      robot_id: "r1".to_string(),
+    },
     &[Resource::Robot { id: "r1".to_string() }],
   ));
   assert!(holds_across(

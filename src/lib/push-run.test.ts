@@ -168,12 +168,12 @@ beforeEach(() => {
 describe("the push an action needs", () => {
   it("is refused in its words of what Rust refuses of the table as it is, before anything reaches the backend; else it pushes the branch", async () => {
     addBranch("login", "auth")
-    stores.actionBlockers.login = { code: "dropsRemote", branch: "auth", behind: 2 }
+    stores.actionBlockers.login = { code: "dropsRemote", subject: { kind: "branch", name: "auth" }, behind: 2 }
     expect(await pushForAction("login")).toBe(false)
     expect(engine.calls).toEqual([])
     const toast = toasts.at(-1)!
     expect(toast.title).toBe("Cannot push branch login")
-    expect(text(toast.description)).toBe("The remote branch of auth has 2 commits that auth lacks: push it from its row, which shows them")
+    expect(text(toast.description)).toBe("The remote branch of auth has 2 commits that auth lacks: a push drops them")
     delete stores.actionBlockers.login
     expect(await pushForAction("login")).toBe(true)
     expect(engine.calls).toEqual(["prepare login", "execute login"])

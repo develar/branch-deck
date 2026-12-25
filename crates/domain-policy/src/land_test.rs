@@ -437,6 +437,7 @@ fn world() -> World {
 
 pub(crate) fn land(mode: PatronusPushMode) -> Land {
   Land {
+    over_remotes: None,
     subject: Subject::branch("login"),
     mode,
     profile: ProfileChoice::Default,
@@ -692,7 +693,11 @@ fn the_table_refuses_first_then_the_target_then_a_push_that_drops_remote_commits
   };
   assert_eq!(codes(&unprotected.decide(&land(DRY_RUN))), ["unprotected"]);
 
-  let behind = RemoteBranch { drops: 2, ..UNPUSHED };
+  let behind = RemoteBranch {
+    drops: 2,
+    tip: Some("theirs"),
+    ..UNPUSHED
+  };
   let dropping = World {
     chain: vec![("auth", Some(ON_REMOTE), false, false), ("login", Some(behind), false, false)],
     ..world()
@@ -701,7 +706,7 @@ fn the_table_refuses_first_then_the_target_then_a_push_that_drops_remote_commits
   assert_eq!(
     refused.blockers,
     vec![Reason::DropsRemote {
-      branch: "login".to_string(),
+      subject: Subject::branch("login"),
       behind: 2,
     }]
   );
@@ -722,6 +727,11 @@ fn the_table_refuses_first_then_the_target_then_a_push_that_drops_remote_commits
       }
     )
   );
+  // Replace and Safe Push of the app: only over the head whose commits the user saw
+  forced.over_remotes = Some(vec!["theirs".to_string()]);
+  assert_eq!(dropping.decide(&forced).confirmations, decision.confirmations);
+  forced.over_remotes = Some(vec!["before".to_string()]);
+  assert_eq!(dropping.decide(&forced).blockers, refused.blockers);
 }
 
 /// A Safe Push with a profile the user chose replaces the Safe Push running on the commit the branch is at, as a restart

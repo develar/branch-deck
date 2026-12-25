@@ -323,7 +323,7 @@ fn action_push_over(repo: &Repository<'_>, parts: &TableParts, facts: &FactStore
   let refusal = |branch: &str, verdict: Verdict| {
     kept_reason(parts, facts, holds, branch, verdict).or_else(|| match verdict {
       Verdict::AsksFirst => parts.branches.get(branch).and_then(|it| it.remote.status.as_ref()).map(|status| Reason::DropsRemote {
-        branch: branch.to_string(),
+        subject: Subject::branch(branch),
         behind: status.commits_behind,
       }),
       _ => None,
@@ -383,7 +383,7 @@ pub fn stack_push_blocker<'c>(
   }
   not_built.or_else(|| holds.stack_hold(repo, stack, commits_of)).or_else(|| {
     remote.filter(|remote| remote.drops > 0).map(|remote| Reason::DropsRemote {
-      branch: stack.root.clone(),
+      subject: Subject::whole_stack(&stack.root),
       behind: remote.drops,
     })
   })
@@ -608,7 +608,7 @@ fn up_to_of<'h>(repo: &Repository<'_>, parts: &TableParts, facts: &FactStore, pu
       name: stopped,
       verdict: Verdict::AsksFirst,
     }) => Some(Reason::DropsRemote {
-      branch: stopped.to_string(),
+      subject: Subject::branch(stopped),
       behind: parts.branches.get(stopped).and_then(|it| it.remote.status.as_ref()).map_or(0, |it| it.commits_behind),
     }),
     Some(UpToStop::Branch { name: stopped, verdict }) => verdict_refusal(parts, facts, holds(), stopped, verdict),
@@ -1514,6 +1514,7 @@ pub fn land_decision(sources: &LandSources<'_>, land: &Land) -> Option<(LandDeci
 /// A start of `subject` in `mode` with the default profile, nothing allowed
 fn default_land(subject: Subject, mode: PatronusPushMode) -> Land {
   Land {
+    over_remotes: None,
     subject,
     mode,
     profile: ProfileChoice::Default,

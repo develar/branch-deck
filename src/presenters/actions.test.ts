@@ -57,7 +57,7 @@ describe("the actions Rust offers", () => {
       "Only auth has commits to push: its own push sends them",
       "Landed in master with deploy and side-test: nothing of auth and its children is left to push",
       "The branches of the stack are on the remote. Its stack branch goes there with the pull request or the Safe Push of the whole stack",
-      "The branches of the stack are on the remote. The whole stack branch stays: its push would drop remote commits it lacks",
+      "The branches of the stack are on the remote. The whole stack branch stays: its push would drop remote commits, which Review Remote Commits… shows",
       "Nothing to push: the stack is on the remote",
       "Landed in origin/master",
       "Your own pull request: GitHub takes no review of its author",

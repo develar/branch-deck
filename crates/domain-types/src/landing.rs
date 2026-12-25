@@ -665,6 +665,12 @@ pub struct Land {
   #[serde(default, skip_serializing_if = "Option::is_none")]
   #[cfg_attr(feature = "specta", specta(optional))]
   pub anyway: Option<Vec<LandingRefusal>>,
+  /// The tips of the remote branches whose commits the user saw and chose to replace (Replace and Safe Push of the app):
+  /// `allow_force` lifts the drop of these only, so a remote that moved since refuses the start, which shows its commits;
+  /// `None`: it lifts every one (`brd safe-push --force`)
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  #[cfg_attr(feature = "specta", specta(optional))]
+  pub over_remotes: Option<Vec<String>>,
   /// A shown review of the branch (`brd safe-push --request-review`, docs/design/landing.md, "Show: a review after
   /// landing"): its draft is opened before the start, and its reviewers are asked once the robot merged
   #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -800,7 +806,8 @@ pub enum Confirmation {
   /// counts none of its approvals for such a start and the start doesn't skip them, so a profile that doesn't skip the
   /// code-owner review fails at once
   BesidePullRequest { number: u32, approvals_dont_count: bool },
-  /// Its push replaces `commits` commits of the remote branch of `branch` the branch lacks, someone's work (allowed by
+  /// Its push replaces `commits` commits of the remote branch of `branch` (`Subject::key`: `stack:<root>` the stack branch
+  /// of a whole stack) the branch lacks, someone's work (allowed by
   /// `LandingAllowances::allow_force`, D12)
   ForcePushDrops { branch: String, commits: u32 },
   /// A push of the copy into the target runs no CI: the checks did not pass on the commit it lands (`why`;

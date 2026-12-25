@@ -276,7 +276,7 @@
     ],
     "discrepancy": "D12",
     "today": {
-      "app": ["crates/repository-model/src/derive.rs#pub fn lands_of", "src/presenters/land.ts#const blocker = plan.blockers.find(reason => reason.code !== \"landingRefused\")"],
+      "app": ["crates/repository-model/src/derive.rs#pub fn lands_of", "src/presenters/land.ts#const replaces = dropsOnly(plan)"],
       "bd": [
         "crates/domain-policy/src/land.rs#decision.blockers.push(Reason::DropsRemote {",
         "crates/bd-remote/src/safe_push_command.rs#the remote branch has {behind} commits the branch doesn't, and the baseline neither"

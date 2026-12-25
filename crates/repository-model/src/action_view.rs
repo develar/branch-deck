@@ -332,6 +332,7 @@ fn actions_over(state: &TableState, facts: &FactStore, sources: &ActionSources<'
       open_pull_request: sources.open_pull_requests.get(&key),
       listing,
       first_push: first_push.as_ref(),
+      remote_drops: table.and_then(|table| table.remote.stacks.get(root)).map_or(0, |remote| remote.drops),
       repository,
       landed: sources.landed.get(&key),
       root_landed: sources.landed.get(root),

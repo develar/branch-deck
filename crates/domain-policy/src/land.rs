@@ -937,7 +937,7 @@ fn branch_part<'a>(facts: &LandFacts<'a>, land: &Land, branch: &BranchSubject<'a
   let robot = robot.or(waits_for);
   let robot_refuses = robot.is_some();
   decision.blockers.extend(robot);
-  let forced = drops(push.iter().map(|step| (step.name, step.remote)), land, decision);
+  let forced = drops(push.iter().map(|step| (Subject::branch(step.name), step.remote)), land, decision);
   // a push into the branch while a running Safe Push the start doesn't replace holds it (a Dry Run replaces none)
   // fails that Safe Push at the end
   if !robot_refuses
@@ -1018,7 +1018,7 @@ fn stack_part<'a>(facts: &LandFacts<'a>, land: &Land, stack: &StackSubject<'a>, 
     Some(remote) => !remote.up_to_date || (remote.older_base && held_by.is_none()),
   };
   let forced = if pushes {
-    drops(std::iter::once((root, stack.remote)), land, decision)
+    drops(std::iter::once((Subject::whole_stack(root), stack.remote)), land, decision)
   } else {
     Vec::new()
   };
@@ -1089,23 +1089,21 @@ fn kept_beside(beside: Vec<Reason>, land: &Land) -> (Vec<Reason>, Option<Reason>
 }
 
 /// The remote branches of `pushed` whose push drops commits the branch lacks (someone's work): each refuses the start
-/// unless the user allowed it (D12), which makes it a confirmation
-pub(crate) fn drops<'a>(pushed: impl Iterator<Item = (&'a str, Option<RemoteBranch<'a>>)>, land: &Land, decision: &mut LandDecision) -> Vec<Confirmation> {
+/// unless the user allowed it (D12), of the tip they saw (`Land::over_remotes`), which makes it a confirmation
+pub(crate) fn drops<'a>(pushed: impl Iterator<Item = (Subject, Option<RemoteBranch<'a>>)>, land: &Land, decision: &mut LandDecision) -> Vec<Confirmation> {
   let mut forced = Vec::new();
-  for (branch, remote) in pushed {
+  for (subject, remote) in pushed {
     let Some(remote) = remote.filter(|remote| remote.drops > 0) else {
       continue;
     };
-    if land.allow.allow_force {
+    let seen = land.over_remotes.as_ref().is_none_or(|tips| remote.tip.is_some_and(|tip| tips.iter().any(|it| it == tip)));
+    if land.allow.allow_force && seen {
       forced.push(Confirmation::ForcePushDrops {
-        branch: branch.to_string(),
+        branch: subject.key(),
         commits: remote.drops,
       });
     } else {
-      decision.blockers.push(Reason::DropsRemote {
-        branch: branch.to_string(),
-        behind: remote.drops,
-      });
+      decision.blockers.push(Reason::DropsRemote { subject, behind: remote.drops });
     }
   }
   forced

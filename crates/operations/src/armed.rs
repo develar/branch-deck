@@ -176,6 +176,7 @@ pub(crate) fn due_starts(state: &TableState, facts: &FactStore) -> Vec<Due> {
 /// for an older baseline
 pub(crate) fn by_approval(subject: Subject) -> Land {
   Land {
+    over_remotes: None,
     subject,
     mode: PatronusPushMode::RebaseAutosquash,
     profile: ProfileChoice::Default,

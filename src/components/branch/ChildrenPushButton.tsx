@@ -134,6 +134,11 @@ export function ChildrenPushButton({ root, push, testId, descriptionTestId, row 
           <>
             <div className="font-medium">{label}</div>
             <StackPushLines order={pushOrder} stack={withStackBranch ? stack : null} />
+            {children?.stackBranch?.kind === "dropsRemote" && (
+              <div className="text-muted-foreground" data-testid="stack-branch-stays">
+                {`${formatWholeStackBranch(root).replace(/^t/, "T")} stays: its push would drop remote commits, which Review Remote Commits… in the menu shows.`}
+              </div>
+            )}
             {askFirst.length > 0 && <div className="text-muted-foreground">{`${formatAskFirst(askFirst)}.`}</div>}
           </>
         )}

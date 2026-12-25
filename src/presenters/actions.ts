@@ -101,6 +101,7 @@ export const ACTION_LOOKS = {
   push: { label: "Push Branch", icon: UploadIcon, kbds: ["p"], menuIcon: true },
   "push-with-children": { label: "Push with Children", icon: UploadIcon },
   "pick-remote-commits": { label: "Pick Remote Commits…", icon: DownloadIcon },
+  "review-remote-commits": { label: "Review Remote Commits…", icon: DownloadIcon },
   // its label names the target of the baseline ("Push to main"), each surface by the facts
   "push-to-baseline": { label: "Push to master", icon: GitMergeIcon, kbds: ["s"], menuIcon: true },
   // its label names the pull request ("Merge #7", "Auto-Merge #7"), each surface by the facts
@@ -211,7 +212,7 @@ function nothingBeyondWords(name: string, why: NothingBeyond): string {
         case "held":
           return `The branches of the stack are on the remote. ${formatStackHold(why.along.reason)}`
         case "dropsRemote":
-          return "The branches of the stack are on the remote. The whole stack branch stays: its push would drop remote commits it lacks"
+          return "The branches of the stack are on the remote. The whole stack branch stays: its push would drop remote commits, which Review Remote Commits… shows"
         default:
           return "The branches of the stack are on the remote. Its stack branch goes there with the pull request or the Safe Push of the whole stack"
       }

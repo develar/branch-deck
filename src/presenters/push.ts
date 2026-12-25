@@ -40,8 +40,9 @@ function namedBranch(reason: Reason): string | undefined {
     case "held":
       return reason.hold.kind === "span" ? reason.hold.by.branch : reason.branch
     case "cantPush":
-    case "dropsRemote":
       return reason.branch
+    case "dropsRemote":
+      return reason.subject.kind === "branch" ? reason.subject.name : reason.subject.root
     default:
       return undefined
   }

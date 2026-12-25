@@ -47,7 +47,10 @@ pub fn start_refusal_text(refusal: &Reason, subject: &str, robots: &[PatronusRob
     Reason::StackHeld { mode, .. } => format!("a {} of {subject} is running on its stack branch", push_mode_name(*mode)),
     // "auth is not synced (a merge conflict)", as `brd push` says it
     Reason::CantPush { branch, block } => not_synced_refusal(branch, *block),
-    Reason::DropsRemote { branch, behind } => format!("the remote branch of {branch} has {behind} commits {branch} lacks"),
+    Reason::DropsRemote { subject, behind } => {
+      let what = subject.words();
+      format!("the remote branch of {what} has {behind} commits {what} lacks")
+    }
     Reason::RewrittenSincePush { branch } => format!("{branch} was rewritten since its push: it pushes whole"),
     Reason::Parked { branch, with, note } => parked_words(
       branch,

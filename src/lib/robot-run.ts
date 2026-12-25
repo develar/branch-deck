@@ -13,8 +13,10 @@ import { showRobotToast } from "@/lib/robot-toast"
 import { showToast } from "@/lib/toast-message"
 import type { IntentRun } from "@/model/intents"
 import { cancelIntent, failedEffect, runFailure, runIntent } from "@/model/intents"
+import { subjectKeyOf } from "@/presenters/remote-commits"
 import { getBranch } from "@/stores/branch-sync"
-import { getSelectedRepositoryPath } from "@/stores/repository"
+import { requestRemoteCommits } from "@/stores/remote-commits"
+import { getSelectedRepositoryPath, isSelectedRepository } from "@/stores/repository"
 
 /**
  * Says that a robot restarted or is canceling, in the toast of the robot: "Safe Push restarted" / "auth → master", with
@@ -53,16 +55,25 @@ function tellFailure(title: string, run: IntentRun, noPlan: string): void {
  * the robot "Safe Push restarted", in place of its own (a failed robot's toast becomes the restart); the push it makes
  * first shows on the push button of its branch or of its whole stack. A push the remote refused because the remote
  * branch moved meanwhile opens the toast of the moved remote, whose push restarts the robot (it is canceled then); a
- * refusal, a failure or a change of the facts is said in a toast. Resolves to the new robot
+ * refusal, a failure or a change of the facts is said in a toast; one by the remote commits its push would drop opens
+ * the dialog that shows them, whose Replace and Restart restarts over the remote head it showed (`overRemote`). Resolves
+ * to the new robot
  */
-export async function restartRobot(robot: PatronusRobot, repositoryPath: string = getSelectedRepositoryPath()): Promise<PatronusRobot | null> {
+export async function restartRobot(robot: PatronusRobot, repositoryPath: string = getSelectedRepositoryPath(), overRemote?: string): Promise<PatronusRobot | null> {
   const mode = formatPushMode(robot.pushMode)
   // the push it makes first shows on the push button of its branch, or of its whole stack (the operation of the view)
-  const run = await runIntent(repositoryPath, { kind: "restartRobot", robotId: robot.id })
+  const run = await runIntent(repositoryPath, { kind: "restartRobot", robotId: robot.id, ...(overRemote !== undefined && { overRemote }) })
   const restarted = restartedOf(run)
   if (restarted !== null) {
     announceRobot(`${mode} restarted`, restarted, repositoryPath)
     return restarted
+  }
+  if (run.kind === "refused" && run.reason.code === "dropsRemote" && isSelectedRepository(repositoryPath)) {
+    requestRemoteCommits({
+      key: subjectKeyOf(run.reason.subject),
+      replace: { label: "Replace and Restart", run: remoteTip => void restartRobot(robot, repositoryPath, remoteTip) },
+    })
+    return null
   }
   const failed = run.kind === "ran" ? failedEffect(run.outcome) : null
   const moved = robot.branchName === null ? undefined : getBranch(robot.branchName)?.remoteStatus

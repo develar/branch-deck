@@ -503,7 +503,7 @@ focus to the header.
   [@test] tests/e2e/stack-island/stack-island.spec.ts (`should push the whole stack from the header in one push, parents first`)
 
 #### Scenario: The branches are on the remote, the stack branch stays
-- **WHEN** the branches of the stack are on the remote, and its stack branch stays: the sync did not build it, its push is held, or its push would drop remote commits it lacks
+- **WHEN** the branches of the stack are on the remote, and its stack branch stays: the sync did not build it, its push is held, or its push would drop remote commits, which "Review Remote Commits…" shows
 - **THEN** "Push with Children" says "The branches of the stack are on the remote." and then why the stack branch stays
   [@test] src/presenters/actions.test.ts (`says why Push with Children leaves the stack branch of the whole stack as it is, and names the children that ask first`)
 

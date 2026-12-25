@@ -27,7 +27,7 @@ describe("formatReason", () => {
       "Landed in master with deploy and the whole auth stack",
       "A Safe Push of the whole auth stack is running: wait until it merges, or restart it on the current stack",
       "auth can't be pushed: it failed to sync",
-      "The remote branch of auth has 2 commits that auth lacks: push it from its row, which shows them",
+      "The remote branch of auth has 2 commits that auth lacks: a push drops them",
       "auth was rewritten since its push: it pushes whole",
       "Built on parked auth: Unpark auth to push",
       "Parked: Unpark it to push",

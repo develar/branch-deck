@@ -7,8 +7,8 @@
 //!   the remote has the branch (`[RestartRobot]`; of a running robot a failed required check dooms
 //!   `[CancelRobot, RestartRobot]`: Patronus restarts the canceling robot, never a running one), else its push first
 //!   (`[Retarget, CancelRobot, Push, RestartRobot]`: the pull request of the branch into a virtual branch goes into the
-//!   target, a running robot is canceled before the push into its branch). A push that drops commits of the remote the branch lacks refuses it (`DropsRemote`): the
-//!   push button asks first. It runs as a start runs (`land_execute::run_planned`): the witness and the lock only for
+//!   target, a running robot is canceled before the push into its branch). A push that drops commits of the remote the branch lacks refuses it (`DropsRemote`) but
+//!   over the tip whose commits the user saw and chose to replace (`over_remote`, Replace and Restart). It runs as a start runs (`land_execute::run_planned`): the witness and the lock only for
 //!   the refs its push moves and leases, the restart last, skipped when its pushed branch moved since or a robot of its
 //!   subject started meanwhile.
 //! - The plan of a cancel is the cancel (`[CancelRobot]`); a robot that finished meanwhile (as the facts of the session
@@ -32,7 +32,7 @@ use domain_policy::holds::is_active;
 use domain_policy::pull_request::base_of;
 use domain_types::actions::{ActionBlocker, ActionId, ActionState, Availability};
 use domain_types::error::{ApiError, ErrorCode};
-use domain_types::landing::{PlannedEffect, Subject};
+use domain_types::landing::{Confirmation, PlannedEffect, Subject};
 use domain_types::next_step::StepFact;
 use domain_types::operation::{
   EffectRecord, EffectStatus, Fingerprint, Intent, NewsKey, OperationId, OperationResult, OperationStep, Outcome, Plan, Resource, RobotResult, RunningMove,
@@ -107,13 +107,15 @@ where
 
 /// The plan of the restart of `robot_id` over `sources`, with what its run needs (module docs); `None` for a robot the
 /// user's robots lack, or one the view offers no restart of (`PatronusView.restarts`: a robot of a temporary ref, one
-/// that runs on the commit its branch has while no required check of it failed, a merged one)
+/// that runs on the commit its branch has while no required check of it failed, a merged one); `over_remote` as the intent
+/// has it
 #[must_use]
-pub fn restart_planned(sources: &LandSources<'_>, robot_id: &str) -> Option<Planned> {
+pub fn restart_planned(sources: &LandSources<'_>, robot_id: &str, over_remote: Option<&str>) -> Option<Planned> {
   let robot = sources.robots.iter().find(|robot| robot.id == robot_id)?;
   let restart = sources.view.restarts.get(robot_id)?;
   let subject = Subject::of_robot(robot)?;
   let mut blockers: Vec<Reason> = restart.refusal.iter().cloned().collect();
+  let mut confirmations = Vec::new();
   let mut effects = Vec::new();
   let mut pushes = Vec::new();
   let mut refs = BTreeMap::new();
@@ -153,15 +155,22 @@ pub fn restart_planned(sources: &LandSources<'_>, robot_id: &str) -> Option<Plan
     if is_active(robot) {
       effects.push(PlannedEffect::CancelRobot { robot_id: robot_id.to_string() });
     }
-    if let Some(drops) = remote.map(|remote| remote.drops).filter(|drops| *drops > 0) {
-      blockers.push(Reason::DropsRemote {
-        branch: subject.name().to_string(),
-        behind: drops,
-      });
+    if let Some(remote) = remote.filter(|remote| remote.drops > 0) {
+      if over_remote.is_some() && remote.remote_tip.as_deref() == over_remote {
+        confirmations.push(Confirmation::ForcePushDrops {
+          branch: subject.key(),
+          commits: remote.drops,
+        });
+      } else {
+        blockers.push(Reason::DropsRemote {
+          subject: subject.clone(),
+          behind: remote.drops,
+        });
+      }
     }
     effects.push(PlannedEffect::Push {
       branches: vec![subject.name().to_string()],
-      force: false,
+      force: !confirmations.is_empty(),
     });
     refs.insert(format!("refs/heads/{}", pushed.full_name), tip);
     refs.insert(format!("refs/remotes/origin/{}", pushed.full_name), remote.and_then(|remote| remote.remote_tip.clone()));
@@ -182,11 +191,14 @@ pub fn restart_planned(sources: &LandSources<'_>, robot_id: &str) -> Option<Plan
   };
   let witness = Witness::of(refs, pull_requests, std::iter::empty::<&PatronusRobot>());
   let mut plan = Plan {
-    intent: Intent::RestartRobot { robot_id: robot_id.to_string() },
+    intent: Intent::RestartRobot {
+      robot_id: robot_id.to_string(),
+      over_remote: over_remote.map(str::to_owned),
+    },
     fingerprint: Fingerprint(String::new()),
     lands,
     effects,
-    confirmations: Vec::new(),
+    confirmations,
     blockers,
     waits: Vec::new(),
     alternatives: None,
@@ -237,8 +249,8 @@ pub fn cancel_plan(robots: &[PatronusRobot], robot_id: &str) -> Option<Plan> {
 ///
 /// # Errors
 /// The refusal of `restart_refusal_of`, before any push or restart
-pub async fn prepare_restart(sessions: &Sessions, key: &SessionKey, robot_id: &str) -> Result<Option<Planned>, ApiError> {
-  match read_restart(sessions, key, robot_id).await {
+pub async fn prepare_restart(sessions: &Sessions, key: &SessionKey, robot_id: &str, over_remote: Option<&str>) -> Result<Option<Planned>, ApiError> {
+  match read_restart(sessions, key, robot_id, over_remote).await {
     Some((_, Some(refusal))) => Err(refusal),
     Some((planned, None)) => Ok(planned),
     None => Ok(None),
@@ -248,11 +260,11 @@ pub async fn prepare_restart(sessions: &Sessions, key: &SessionKey, robot_id: &s
 /// The plan of the restart of `robot_id` in the open session of `key` (`restart_planned`) and what refuses it now
 /// (`prepare_restart`), apart: the plan is there where the session refuses the restart, so an admission holds what the
 /// plan holds while an operation it waits for may lift the refusal; `None` for a session that is not open
-async fn read_restart(sessions: &Sessions, key: &SessionKey, robot_id: &str) -> Option<(Option<Planned>, Option<ApiError>)> {
-  let (prefix, robot_id) = (key.prefix.clone(), robot_id.to_string());
+async fn read_restart(sessions: &Sessions, key: &SessionKey, robot_id: &str, over_remote: Option<&str>) -> Option<(Option<Planned>, Option<ApiError>)> {
+  let (prefix, robot_id, over_remote) = (key.prefix.clone(), robot_id.to_string(), over_remote.map(str::to_owned));
   sessions
     .read(key, move |state, facts| {
-      let planned = with_land_sources(state, facts, &prefix, |sources| restart_planned(sources, &robot_id)).flatten();
+      let planned = with_land_sources(state, facts, &prefix, |sources| restart_planned(sources, &robot_id, over_remote.as_deref())).flatten();
       let branch = facts.robots.view().robots.get(&robot_id).and_then(|robot| robot.branch_name.clone());
       let refusal = planned.as_ref().and_then(|_| {
         let actions = actions_now(state, facts);
@@ -317,7 +329,10 @@ pub(crate) fn restart_request(robot_id: &str, planned: Option<&Planned>) -> Oper
     resources = with_all(resources, remote_holds(planned));
   }
   OperationRequest {
-    intent: Intent::RestartRobot { robot_id: robot_id.to_string() },
+    intent: Intent::RestartRobot {
+      over_remote: None,
+      robot_id: robot_id.to_string(),
+    },
     resources,
     step: OperationStep::Checking,
     moves: planned
@@ -358,12 +373,20 @@ fn unknown_robot(robot_id: &str, done: &str, action: &str) -> ApiError {
 /// # Errors
 /// What refuses it before its first effect, a robot the session offers no restart of, a session that closed
 #[instrument(skip_all, fields(robot_id))]
-pub async fn execute_restart(registry: &Registry, key: &SessionKey, robot_id: &str, accepted: Accepted, services: &dyn ServiceHost, events: Arc<dyn EventSink>) -> Answer {
+pub async fn execute_restart(
+  registry: &Registry,
+  key: &SessionKey,
+  robot_id: &str,
+  over_remote: Option<&str>,
+  accepted: Accepted,
+  services: &dyn ServiceHost,
+  events: Arc<dyn EventSink>,
+) -> Answer {
   let sessions = registry.sessions();
   // admitted with what its plan holds also where the session refuses the restart now: a refusal refuses it once admitted
   // too, unless an operation it waits for lifts it (a sync it waits for, the reason of a failure Patronus tells
   // meanwhile), and then it runs on what it was admitted with
-  let planned = read_restart(sessions, key, robot_id).await.and_then(|(planned, _)| planned);
+  let planned = read_restart(sessions, key, robot_id, over_remote).await.and_then(|(planned, _)| planned);
   let request = restart_request(robot_id, planned.as_ref());
   let mut holding = Holding::new(request.resources.clone());
   run(registry, key, request, events, async |guard| {
@@ -375,7 +398,7 @@ pub async fn execute_restart(registry: &Registry, key: &SessionKey, robot_id: &s
     // session listed no plan of before, a branch its stack took meanwhile, a push it needs now) is held first, as an
     // effect on it would run beside the operations that hold it (a Safe Push of its branch: two robots of the branch)
     loop {
-      let planned = prepare_restart(sessions, key, robot_id)
+      let planned = prepare_restart(sessions, key, robot_id, over_remote)
         .await?
         .ok_or_else(|| unknown_robot(robot_id, "restarted", "restart"))?;
       let intent = planned.plan.intent.clone();

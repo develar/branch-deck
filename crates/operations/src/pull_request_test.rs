@@ -143,7 +143,7 @@ fn a_creation_pushes_first_what_the_remote_lacks_then_opens_the_pull_request() {
   assert_eq!(created(&pushed, pushes(&[], None), &create(true)).plan.effects, [] as [PlannedEffect; 0]);
 
   let drops = Reason::DropsRemote {
-    branch: "auth".to_owned(),
+    subject: Subject::branch("auth"),
     behind: 2,
   };
   assert_eq!(

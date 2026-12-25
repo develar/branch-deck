@@ -41,8 +41,15 @@ pub enum Intent {
   Land(Land),
   /// A push of a subject and of what its scope takes along
   Push(Push),
-  /// A restart of a robot of the user, with the push before it when the branch moved past its commit
-  RestartRobot { robot_id: String },
+  /// A restart of a robot of the user, with the push before it when the branch moved past its commit; `over_remote` the
+  /// tip of the remote branch whose commits the user saw and chose to replace with that push (Replace and Restart): a
+  /// push that drops remote commits refuses the restart without it, and over another tip
+  RestartRobot {
+    robot_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "specta", specta(optional))]
+    over_remote: Option<String>,
+  },
   /// A cancel of a running robot of the user
   CancelRobot { robot_id: String },
   /// The open pull request `number` goes into the base its rule names (`domain_policy::pull_request::base_of`)
