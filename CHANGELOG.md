@@ -1,5 +1,32 @@
 # Changelog
 
+## [1.53.0](https://github.com/develar/branch-deck/compare/v1.52.0...v1.53.0) (2026-12-25)
+
+
+### Features
+
+* **app:** "waiting" counts only what waits for others, and each count says what moves it ([78a16c0](https://github.com/develar/branch-deck/commit/78a16c043b9e7cd19cc83f1b2d43a470599dc806))
+* **app:** every refusal names its way out, one rule for the popover, the toast, the menus and brd ([7889228](https://github.com/develar/branch-deck/commit/78892283b1ac0c7b210f55fc4ff27ecf9cc4190f))
+* **app:** remote commits a push would drop have a way out for a whole stack too ([48f7565](https://github.com/develar/branch-deck/commit/48f75657dc31ec28c2672936be052d160e32666a))
+* **bd-host:** a Pi extension waits for a run in the background and wakes the session at its end ([54ace64](https://github.com/develar/branch-deck/commit/54ace645c5efe879bb1eaa5510cd4854e941e56d))
+* **bd:** a Pi extension runs commands in the background, and brd robot waits for its end ([0a875a9](https://github.com/develar/branch-deck/commit/0a875a912f1ff38396ed83ea181fcc99e6ecf55a))
+* **bd:** every refusal says what to do now, and brd workspace its rules in plain sentences ([eb245a2](https://github.com/develar/branch-deck/commit/eb245a25591069ad4fe53d474d9e8c14f2f6845e))
+* **bd:** in Pi the calls of a session go into its lease, and git stash is blocked there ([eea3299](https://github.com/develar/branch-deck/commit/eea3299eee72c36b6bc3afd4fd1b057878067431))
+* **bd:** the texts for agents are short, say which command to run, and keep to a limit ([3bae4d6](https://github.com/develar/branch-deck/commit/3bae4d69fb4871fecbe56e4d4d945849620fd954))
+* **host:** heavy runs side by side count their means and one joint burst ([757da18](https://github.com/develar/branch-deck/commit/757da183a89415f6e61880a41e543a058e3dac4e))
+* **stack:** a whole stack has the actions of a branch: a start without review, Copy ›, Cancel Auto-Merge, its rarer starts ([b5df7ea](https://github.com/develar/branch-deck/commit/b5df7ea85c3687269e81873524a866c6ba983c21))
+* **stack:** the header of a stack shows no push that can't run, has the keys of a row, and Review Changes shows on hover and focus ([4c5fc32](https://github.com/develar/branch-deck/commit/4c5fc32893bab473bf8bd428b62d0f32857e554a))
+* **sync:** a commit of the user that moved to another local branch is not lost to a push of the branch it left ([f62d1b2](https://github.com/develar/branch-deck/commit/f62d1b2628925c0836bc5e9ce32fed7911f99cb6))
+
+
+### Bug Fixes
+
+* **app:** the toast of a replace never covers Create, and the stack bar of a review slides nothing from under the pointer ([c2d2036](https://github.com/develar/branch-deck/commit/c2d203628819dc3e78a045cebc7291d2648a3b45))
+* **e2e:** the submenu of Remove Need is not clicked under a toast ([82c3003](https://github.com/develar/branch-deck/commit/82c300388733f4d968e5245899cc067918ed3f01))
+* **landing:** a branch that lands only with another says "Lands with X" and goes to its row, never offers a start that may be refused ([e748d77](https://github.com/develar/branch-deck/commit/e748d777fd667973d56871b4ab48908b3455a65e))
+* **test:** the fake daemons of the lease tests run on Ubuntu 26.04 ([5f55bd7](https://github.com/develar/branch-deck/commit/5f55bd7948cc061117c3c3c14782444fc99836b1))
+* **test:** the tests that failed now and then, and the two faults behind them ([35e86ca](https://github.com/develar/branch-deck/commit/35e86cab8072894f07e0e6939fee6c03d5d2a7ff))
+
 ## [1.52.0](https://github.com/develar/branch-deck/compare/v1.51.1...v1.52.0) (2026-12-25)
 
 
