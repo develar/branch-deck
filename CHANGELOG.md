@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.52.0](https://github.com/develar/branch-deck/compare/v1.51.1...v1.52.0) (2026-12-25)
+
+
+### Features
+
+* **host:** count and end the processes that a run detached ([37c4862](https://github.com/develar/branch-deck/commit/37c48629c4a24c764da93526f918ce75053f927d))
+
 ## [1.51.1](https://github.com/develar/branch-deck/compare/v1.51.0...v1.51.1) (2026-12-25)
 
 
