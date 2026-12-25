@@ -747,6 +747,28 @@ unapply, the reapply, their undo, the finish of a resolve session) and for `Inde
 
 The happy path costs no process: the lock file is looked at only when a step failed or the git dir is known.
 
+### The maintenance lock
+
+`git maintenance run` holds `objects/maintenance.lock` of the shared object store while it runs, open, also once it
+detached. A run that finds the lock does nothing and exits with 0 (`lock file exists, skipping maintenance`, a warning
+that `--auto` leaves out), so the lock of a killed run turns the maintenance off for good. In idea-1 a lock of 0 bytes
+stood from 2026-10-31 to 2026-12-25: 2820 packs, of which the multi-pack-index knew 8, and 1.9M loose objects. A
+`rev-list --cherry-mark` of a branch took 5–9 s instead of 1.2 s and a `diff-tree -U0` of 100 commits 5 s instead of
+0.8 s, a sync up to 85 s, and each give-back said that it started the maintenance. The run after the removal took
+39 minutes and left 4 packs.
+
+`git_ops::deferred_maintenance` starts the maintenance of `branchdeck.leaseMaintenance` (a return, a give-back, an
+ingest) and looks at the lock before, one `stat` when there is none:
+
+- **Younger than 24 h**: a run goes on, so no other is started and none is told as started.
+- **Older, owned by no process**: removed, and the maintenance starts. No process has it open, and no `git maintenance`
+  or `git gc` runs in any repository: a process tells its directory, not its repository, and a wait for the next
+  return costs nothing. The file is read again right before the unlink, as for the index lock.
+- **Older, else**: it stays and no maintenance starts; the return names it (`maintenance_lock`), the supervisor of a run
+  logs it. Where the processes can't be told (Windows, a sandbox) the user removes it.
+
+It is the one lock of git besides the index lock that Branch Deck removes. At worst, two repacks run beside each other.
+
 ### Operations
 
 #### Rewrite history

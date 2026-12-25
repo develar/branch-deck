@@ -9,6 +9,7 @@ use bd_core::output::SchemaVersion;
 use bd_core::text_input::{message_reason_text, reason_text};
 use domain_types::error::ErrorCode;
 use git_executor::git_command_executor::GitCommandExecutor;
+use git_ops::deferred_maintenance::{MaintenanceLock, MaintenanceLockState};
 use git_ops::lease_slot::{AgentLanding, lease_config};
 use git_ops::revs::{RepositoryDirs, is_ancestor, ref_exists, repository_dirs, resolve_commit};
 use git_ops::update_resolve::session_ref;
@@ -1208,6 +1209,10 @@ pub struct LeaseReturnOutput {
   /// worktree was free
   #[serde(default, skip_serializing_if = "std::ops::Not::not")]
   pub maintenance_started: bool,
+  /// A lock of git's maintenance older than a day that the return found (`objects/maintenance.lock`, left by a run that
+  /// was killed): it keeps every later run from doing anything. None while a younger run goes on, which starts no other
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub maintenance_lock: Option<MaintenanceLockOutput>,
   /// What the trash kept: paths a clean rule moved there that could not be deleted once the worktree was free
   #[serde(default, skip_serializing_if = "Vec::is_empty")]
   pub trash_left: Vec<String>,
@@ -1283,6 +1288,29 @@ pub(crate) fn cleaned_output(cleaned: &[Cleaned]) -> Vec<CleanedOutput> {
       error: cleaned.error.clone(),
     })
     .collect()
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct MaintenanceLockOutput {
+  pub path: String,
+  pub age_s: u64,
+  /// `removed`: no process owned it, and the maintenance started. `kept`: a process may own it, or it could not be
+  /// removed. `unchecked`: the processes can't be told here, so remove it once no git maintenance runs
+  pub state: &'static str,
+}
+
+impl MaintenanceLockOutput {
+  fn of(lock: &MaintenanceLock) -> Self {
+    Self {
+      path: lock.path.clone(),
+      age_s: lock.age.as_secs(),
+      state: match lock.state {
+        MaintenanceLockState::Removed => "removed",
+        MaintenanceLockState::Kept => "kept",
+        MaintenanceLockState::Unchecked => "unchecked",
+      },
+    }
+  }
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -1450,7 +1478,8 @@ pub fn lease_return_after_pick(context: &LeaseContext, args: &LeaseReturnArgs, p
       })
       .collect(),
     maintenance: returned.maintenance.clone(),
-    maintenance_started: returned.maintenance_started,
+    maintenance_started: returned.maintenance_start.started,
+    maintenance_lock: returned.maintenance_start.lock.as_ref().map(MaintenanceLockOutput::of),
     trash_left: returned.trash_left.clone(),
     trash_sweeper: returned.trash_sweeper,
     landed_branch: match &returned.landed_check {

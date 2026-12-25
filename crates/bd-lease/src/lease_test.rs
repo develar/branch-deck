@@ -2495,6 +2495,36 @@ fn a_return_starts_the_maintenance_that_branchdeck_lease_maintenance_asks_for() 
   );
 }
 
+/// A run that was killed leaves the lock of git's maintenance, and every later run finds it and does nothing. A lock
+/// older than a day stays while a maintenance runs, and the return says so instead of a start; a younger one is the
+/// lock of a run that goes on
+#[cfg(unix)]
+#[test_log::test]
+fn a_return_names_an_old_maintenance_lock_and_starts_none_while_a_maintenance_may_own_it() {
+  let fixture = Fixture::new();
+  git(&fixture.repo, &["config", "branchdeck.leaseMaintenance", "true"]);
+  let lock = fixture.repo.path().join(".git").join("objects").join("maintenance.lock");
+  std::fs::File::create(&lock).unwrap();
+  let returned = fixture.give_back(&path_of(&fixture.get(&[])));
+  assert_eq!((returned.get("maintenance_started"), returned.get("maintenance_lock")), (None, None), "{returned}");
+
+  let two_days_ago = std::time::SystemTime::now() - Duration::from_hours(48);
+  std::fs::File::options().write(true).open(&lock).unwrap().set_modified(two_days_ago).unwrap();
+  let path = path_of(&fixture.get(&[]));
+  let mut running = fake_maintenance(&path);
+  let returned = fixture.give_back(&path);
+  let _ = running.kill();
+  let _ = running.wait();
+  assert_eq!(
+    (returned.get("maintenance_started"), &returned["maintenance_lock"]["state"]),
+    (None, &json!("kept")),
+    "{returned}"
+  );
+  assert!(returned["maintenance_lock"]["age_s"].as_u64().unwrap() >= 48 * 3600, "{returned}");
+  assert!(returned["maintenance_lock"]["path"].as_str().unwrap().ends_with("maintenance.lock"), "{returned}");
+  assert!(lock.exists());
+}
+
 /// A get refuses below the free space that `--min-free` or `branchdeck.leaseMinFree` asks, naming both and the free
 /// slots, with nothing leased; a minimum past the size of the volume deletes no build output and no free slot for it,
 /// as nothing could reach it, and the message says so; `--min-free 0` checks nothing; a size that does not parse is an

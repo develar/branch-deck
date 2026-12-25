@@ -80,6 +80,7 @@ use crate::prepare::Prepared;
 use crate::repo::Repository;
 use crate::run::{EventLog, ExitRecord, MAX_EVENT_BYTES, RunDir, char_cut, epoch_ms};
 use crate::{admit, awake, login_env, objects, prepare, ram_tmp, run_env, run_git, slots, sys, tuning, turn};
+use git_ops::deferred_maintenance::MaintenanceLockState;
 use git_ops::lease_slot::LeaseConfig;
 use host_link::config::{ReadError, RepoConfig, read_commit_config};
 use host_link::heavy::is_lane_class;
@@ -229,7 +230,15 @@ fn give_back(home: &Home, repo: Option<Repository>, spec: &RunSpec) {
       if let Some(deleted) = &gave_back.deleted_ref {
         say(&format!("deleted {deleted}"));
       }
-      if gave_back.maintenance_started {
+      if let Some(lock) = &gave_back.maintenance_start.lock {
+        let hours = lock.age.as_secs() / 3600;
+        say(&match lock.state {
+          MaintenanceLockState::Removed => format!("removed {}: no process owned it for {hours} h", lock.path),
+          MaintenanceLockState::Kept => format!("no git maintenance started: a process may own {}, {hours} h old", lock.path),
+          MaintenanceLockState::Unchecked => format!("no git maintenance started: cannot tell who owns {}, {hours} h old", lock.path),
+        });
+      }
+      if gave_back.maintenance_start.started {
         say("started the git maintenance of the repository");
       }
     }

@@ -38,10 +38,11 @@ use crate::trim::{EvictParams, RemovedSlot, TrimParams, Trimmed, evict_core, mac
 use anyhow::{Context, Result, anyhow, bail};
 use fs_walk::changes::{Change, HistoryQuery, HistoryRefusal, Mark, changed_until_now};
 use git_executor::git_command_executor::GitCommandExecutor;
+use git_ops::deferred_maintenance::{MaintenanceStart, start_deferred_maintenance};
 use git_ops::lease_slot::{
   AgentLanding, CheckoutWorkers, LeaseConfig, LfsFiles, NOTES_LINK, SlotDaemon, SlotMove, UnlandedCommit, UntrackedFiles, attach_new_branch, checkout_slot, clean_cloned_slot,
   detach_slot_head, discard_slot_changes, fsmonitor_vouches, ignored_paths, is_valid_branch_name, lease_config, linked_worktree, move_clean_slot, move_slot, refresh_cloned_index,
-  register_slot, slot_changes, start_deferred_maintenance, start_fsmonitor_daemon, stop_fsmonitor_daemon, unlock_slot, worktrees_under,
+  register_slot, slot_changes, start_fsmonitor_daemon, stop_fsmonitor_daemon, unlock_slot, worktrees_under,
 };
 use git_ops::lfs::{checkout_lfs_files, pull_lfs_files, skips_download_errors};
 use git_ops::revs::{RepositoryDirs, commit_count, read_head, ref_exists, resolve_commit, short_id};
@@ -4358,8 +4359,8 @@ pub struct LeaseReturned {
   /// git's background maintenance in the slot, which does not keep it busy
   pub maintenance: Vec<u32>,
   /// `branchdeck.leaseMaintenance` is true, and the return started `git maintenance run --auto --detach` once the slot
-  /// was free
-  pub maintenance_started: bool,
+  /// was free, or why not
+  pub maintenance_start: MaintenanceStart,
   /// What the trash kept: a path that could not be deleted once the slot was free
   pub trash_left: Vec<String>,
   /// The pid of the sweeper that deletes the trash after the return (`trash_sweep`); `None`: the return deleted it
@@ -4614,7 +4615,7 @@ const fn joined_return(slot: Slot, landed_check: Option<LandedCheck>, process_sc
     stopped_servers: Vec::new(),
     stopped_processes: Vec::new(),
     maintenance: Vec::new(),
-    maintenance_started: false,
+    maintenance_start: MaintenanceStart { started: false, lock: None },
     trash_left: Vec::new(),
     trash_sweeper: None,
     removed: Vec::new(),
@@ -4875,10 +4876,13 @@ fn return_once(
   // the slot is free. With `maintenance.auto` false no commit in a slot starts git's maintenance, whose repack held a
   // slot of idea-1 for 2 to 17 minutes: with `branchdeck.leaseMaintenance` the return starts it now, in the common
   // dir, before the long delete of the trash that a timeout of the caller may cut short. It never fails the return
-  let maintenance_started = config.return_maintenance
-    && start_deferred_maintenance(git_executor, &params.workspace.git_common_dir)
+  let maintenance_start = if config.return_maintenance {
+    start_deferred_maintenance(git_executor, &params.workspace.git_common_dir)
       .inspect_err(|error| warn!(error = %format!("{error:#}"), "cannot start git's maintenance after the return"))
-      .is_ok();
+      .unwrap_or_default()
+  } else {
+    MaintenanceStart::default()
+  };
   // the free slot keeps its journal until the next get, whose `status` then stats only what changed since the return
   keep_fsmonitor_daemon(git_executor, &path, daemon);
   // the sweeper deletes the trash after the answer: only what the rules defer in the slot goes before it
@@ -4899,7 +4903,7 @@ fn return_once(
     stopped_servers,
     stopped_processes: Vec::new(),
     maintenance,
-    maintenance_started,
+    maintenance_start,
     trash_left,
     trash_sweeper,
     removed,

@@ -1069,14 +1069,6 @@ fn gitlink_between(git_executor: &GitCommandExecutor, slot: &str, before: &str, 
   }))
 }
 
-/// Start git's maintenance as a commit would, once a return freed its slot: `maintenance run --auto --detach` in the
-/// common dir `git_common_dir`, so the detached run keeps no slot as its working directory. `--auto` runs only the tasks
-/// whose thresholds passed (a geometric repack, loose objects), usually none; the run returns once it detached
-pub fn start_deferred_maintenance(git_executor: &GitCommandExecutor, git_common_dir: &str) -> Result<()> {
-  git_executor.execute_command(&["maintenance", "run", "--auto", "--detach"], git_common_dir)?;
-  Ok(())
-}
-
 /// Detach the HEAD of `slot` at its commit when it is on a branch, which survives; no file changes. One `rev-parse`,
 /// and a `RefTransaction` with `option no-deref` when attached
 pub fn detach_slot_head(git_executor: &GitCommandExecutor, slot: &str) -> Result<()> {
@@ -1126,7 +1118,7 @@ pub struct LeaseConfig {
   /// first); `HEAD` is the old way
   pub at: Option<String>,
   /// `branchdeck.leaseMaintenance`: a return starts git's maintenance once the slot is free
-  /// (`start_deferred_maintenance`), for a repository whose `maintenance.auto` is false, where no commit or fetch in a
+  /// (`deferred_maintenance`), for a repository whose `maintenance.auto` is false, where no commit or fetch in a
   /// slot starts it
   pub return_maintenance: bool,
   /// `branchdeck.leaseMaxSlots`, as written: how many slots the pool keeps once the volume has less free space than

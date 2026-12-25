@@ -1,4 +1,4 @@
-use super::{Identity, IndexLock, IndexLocked, remove_if_same};
+use super::{IndexLock, IndexLocked, LockIdentity, remove_if_same};
 use crate::rewrite_guard::IndexUpdate;
 use anyhow::{Result, bail};
 use std::cell::Cell;
@@ -146,11 +146,11 @@ fn a_lock_file_that_took_the_place_of_the_checked_one_is_not_removed() {
   let repo = repo_with_a_commit();
   let path = lock_path(&repo);
   std::fs::write(&path, "").unwrap();
-  let checked = Identity::of(&path).unwrap();
+  let checked = LockIdentity::of(&path).unwrap();
   replace(&path);
   assert!(!remove_if_same(&path, &checked));
   assert!(path.exists());
-  let now = Identity::of(&path).unwrap();
+  let now = LockIdentity::of(&path).unwrap();
   assert!(remove_if_same(&path, &now));
   assert!(!path.exists());
 }

@@ -53,7 +53,7 @@ use pretty_assertions::assert_eq;
 use std::collections::BTreeMap;
 use sync_core::sync::{SyncOptions, sync_branches};
 use test_utils::fake_executable::fake_executable;
-use test_utils::git_test_utils::{TestRepo, TestWorktree, append_config};
+use test_utils::git_test_utils::{TestRepo, TestWorktree, append_config, wait_for_maintenance};
 use test_utils::hermetic_git::HermeticGit;
 use test_utils::process_budget::{FIRST_SYNC, NOREPLY_SQUASH_UPDATE, assert_signed_commits, with_added_processes, with_process_deltas};
 
@@ -2118,9 +2118,10 @@ fn the_host_slots_lend_give_back_and_shrink() {
   // with `branchdeck.leaseMaintenance` the give-back starts the maintenance, and so does one of a run without a slot
   repo.git_executor().execute_command(&["config", "branchdeck.leaseMaintenance", "true"], path).unwrap();
   host(&|_, params| assert!(matches!(lend(params, &request).unwrap(), LendAnswer::Lent(_))));
-  let git = host(&|git, params| assert!(give_back(git, params, 1, "run-1").unwrap().maintenance_started));
+  let git = host(&|git, params| assert!(give_back(git, params, 1, "run-1").unwrap().maintenance_start.started));
+  wait_for_maintenance(&repo.path().join(".git"));
   assert_git_processes(&git, &[("config", 1), ("maintenance", 1), ("rev-parse", 1), ("status", 1)]);
-  let git = host(&|git, params| assert!(give_back_run(git, params, "run-2").unwrap().maintenance_started));
+  let git = host(&|git, params| assert!(give_back_run(git, params, "run-2").unwrap().maintenance_start.started));
   assert_git_processes(&git, &[("config", 1), ("maintenance", 1), ("rev-parse", 1)]);
   repo.git_executor().execute_command(&["config", "--unset", "branchdeck.leaseMaintenance"], path).unwrap();
   // the scans of a slot: the config, HEAD and its tree (`log`) and one status; when something changed, the blobs, the

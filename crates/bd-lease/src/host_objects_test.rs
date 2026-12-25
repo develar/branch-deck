@@ -12,7 +12,7 @@ use lease_pool::host_slots::{LendAnswer, fill, give_back_run};
 use pretty_assertions::assert_eq;
 use serde_json::{Value, json};
 use std::path::PathBuf;
-use test_utils::git_test_utils::TestRepo;
+use test_utils::git_test_utils::{TestRepo, wait_for_maintenance};
 
 /// A client of the host: a clone of its repository with a commit of its own, and the thin pack of that commit against
 /// the HEAD of the host in a file
@@ -75,7 +75,7 @@ fn a_pack_lands_under_the_ref_of_its_run_until_the_give_back_of_the_run() {
 
   let ingested = client.ingest(&fixture, "run:run-1");
   assert_eq!(
-    (ingested.full_ref.as_str(), ingested.ingested.stored, ingested.maintenance_started),
+    (ingested.full_ref.as_str(), ingested.ingested.stored, ingested.maintenance_start.started),
     ("refs/branch-deck/host/run/run-1", Stored::Loose, false)
   );
   assert_eq!(have(std::slice::from_ref(&client.commit)), std::slice::from_ref(&client.commit));
@@ -98,7 +98,9 @@ fn reclaim_deletes_the_refs_that_no_run_needs() {
   git(&fixture.repo, &["config", "branchdeck.leaseMaintenance", "true"]);
   let client = Client::of(&fixture, "c.txt");
   for target in ["run:gone", "run:waiting", "base:old", "base:new"] {
-    assert!(client.ingest(&fixture, target).maintenance_started, "{target}");
+    assert!(client.ingest(&fixture, target).maintenance_start.started, "{target}");
+    // the next pack starts none while this one runs
+    wait_for_maintenance(&fixture.repo.path().join(".git"));
   }
   let context = context(&fixture);
   let params = params(&fixture, &context);

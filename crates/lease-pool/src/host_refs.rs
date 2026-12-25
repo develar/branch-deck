@@ -14,8 +14,8 @@ use crate::host_slots::{HostSlotRefusal, HostUser, now_ms};
 use crate::state_file::StateFile;
 use anyhow::{Result, bail};
 use git_executor::git_command_executor::GitCommandExecutor;
+use git_ops::deferred_maintenance::{MaintenanceStart, start_deferred_maintenance};
 use git_ops::host_objects::{BASE_REFS, Ingested, RUN_REFS, ShownCommit, delete_host_refs, ingest_config, ingest_pack, point_host_ref, present_commits, show_commit};
-use git_ops::lease_slot::start_deferred_maintenance;
 use git_ops::revs::{RepositoryDirs, is_object_id};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
@@ -94,8 +94,8 @@ fn refs_file(git_common_dir: &Path) -> StateFile {
 pub struct IngestedPack {
   pub full_ref: String,
   pub ingested: Ingested,
-  /// `branchdeck.leaseMaintenance` is true: git's maintenance was started after the ref
-  pub maintenance_started: bool,
+  /// `branchdeck.leaseMaintenance` is true: git's maintenance was started after the ref, or why not
+  pub maintenance_start: MaintenanceStart,
 }
 
 /// Write the pack that `input` streams into the repository of `dirs` (`ingest_pack`, by its unpack limit) and point
@@ -123,14 +123,17 @@ pub fn ingest(git: &GitCommandExecutor, dirs: &RepositoryDirs, target: &HostRef,
     );
     Ok(())
   })?;
-  let maintenance_started = config.maintenance
-    && start_deferred_maintenance(git, &dirs.git_common_dir)
+  let maintenance_start = if config.maintenance {
+    start_deferred_maintenance(git, &dirs.git_common_dir)
       .inspect_err(|error| warn!(error = %format!("{error:#}"), "cannot start git's maintenance after a pack"))
-      .is_ok();
+      .unwrap_or_default()
+  } else {
+    MaintenanceStart::default()
+  };
   Ok(IngestedPack {
     full_ref,
     ingested,
-    maintenance_started,
+    maintenance_start,
   })
 }
 

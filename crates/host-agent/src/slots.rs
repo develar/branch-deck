@@ -15,6 +15,7 @@
 
 use crate::repo::{Repository, pool_refusal};
 use crate::tuning;
+use git_ops::deferred_maintenance::MaintenanceStart;
 use host_link::refusal::{Code, Refusal};
 use lease_pool::host_runs::queue_line;
 use lease_pool::host_slots::{
@@ -132,8 +133,8 @@ pub(crate) struct GaveBack {
   pub(crate) quarantined: Vec<String>,
   /// The ref of the pack of the run that the give-back deleted
   pub(crate) deleted_ref: Option<String>,
-  /// Whether the give-back started the deferred git maintenance of the repository
-  pub(crate) maintenance_started: bool,
+  /// Whether the give-back started the deferred git maintenance of the repository, or why not
+  pub(crate) maintenance_start: MaintenanceStart,
 }
 
 /// Gives back the slot of `run`, or takes the run out of the queue when it has none. Nothing stops it, so a signal to
@@ -145,7 +146,7 @@ pub(crate) fn give_back(repo: &Repository, run: &str) -> Result<GaveBack, Refusa
     stopped: gave_back.slot.as_ref().map_or(0, |slot| slot.stopped.len()),
     quarantined: gave_back.slot.as_ref().map_or_else(Vec::new, |slot| slot.quarantined.iter().map(describe).collect()),
     deleted_ref: gave_back.deleted_ref,
-    maintenance_started: gave_back.maintenance_started,
+    maintenance_start: gave_back.maintenance_start,
   })
 }
 

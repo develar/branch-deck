@@ -53,9 +53,8 @@ use crate::trash_sweep::TrashSweeper;
 use crate::trim::{Machine, RemovedBase, TrimParams, Trimmed, remove_all, trash_bases, trim_core};
 use anyhow::{Result, bail};
 use git_executor::git_command_executor::GitCommandExecutor;
-use git_ops::lease_slot::{
-  LeaseConfig, LfsFiles, SlotDaemon, SlotMove, checkout_slot, discard_slot_changes, lease_config, linked_worktree, move_clean_slot, slot_changes, start_deferred_maintenance,
-};
+use git_ops::deferred_maintenance::{MaintenanceStart, start_deferred_maintenance};
+use git_ops::lease_slot::{LeaseConfig, LfsFiles, SlotDaemon, SlotMove, checkout_slot, discard_slot_changes, lease_config, linked_worktree, move_clean_slot, slot_changes};
 use git_ops::revs::RepositoryDirs;
 use git_ops::worktree_snapshot::{CommitText, read_head_commit, worktree_commit, write_tree_patch};
 use serde::{Deserialize, Serialize};
@@ -1349,8 +1348,8 @@ pub struct GaveBack {
   /// Whether the processes were checked (`ProcessScan::Unavailable` on Windows)
   pub processes_checked: bool,
   /// `branchdeck.leaseMaintenance` is true: git's maintenance was started once the slot was idle
-  /// (`start_deferred_maintenance`), as a return of the pool starts it
-  pub maintenance_started: bool,
+  /// (`start_deferred_maintenance`), as a return of the pool starts it, or why not
+  pub maintenance_start: MaintenanceStart,
 }
 
 /// Which slot a give-back or a clean takes, by its state
@@ -1384,8 +1383,8 @@ pub fn give_back(git_executor: &GitCommandExecutor, params: &HostSlotsParams<'_>
 pub struct RunGaveBack {
   /// The give-back of the slot of the run; `None` when it had none, and its ticket left the queue
   pub slot: Option<GaveBack>,
-  /// git's maintenance was started: by the give-back of the slot, or for a run without one
-  pub maintenance_started: bool,
+  /// git's maintenance was started, or why not: by the give-back of the slot, or for a run without one
+  pub maintenance_start: MaintenanceStart,
   /// The run ref of the pack of the run (`host_refs`), deleted
   pub deleted_ref: Option<String>,
 }
@@ -1411,13 +1410,13 @@ pub fn give_back_run(git_executor: &GitCommandExecutor, params: &HostSlotsParams
     .inspect_err(|error| warn!(run, error = %format!("{error:#}"), "cannot delete the run ref after the give-back"))
     .ok()
     .flatten();
-  let maintenance_started = match &slot {
-    Some(gave_back) => gave_back.maintenance_started,
+  let maintenance_start = match &slot {
+    Some(gave_back) => gave_back.maintenance_start.clone(),
     None => start_maintenance(git_executor, params, &lease_config(git_executor, &params.repository.top_level)?),
   };
   Ok(RunGaveBack {
     slot,
-    maintenance_started,
+    maintenance_start,
     deleted_ref,
   })
 }
@@ -1609,7 +1608,7 @@ fn give_back_core(git_executor: &GitCommandExecutor, params: &HostSlotsParams<'_
       discarded: Vec::new(),
       cleaned: None,
       processes_checked: stopped.checked,
-      maintenance_started: false,
+      maintenance_start: MaintenanceStart::default(),
     });
   }
   let reset = (|| {
@@ -1669,18 +1668,20 @@ fn give_back_core(git_executor: &GitCommandExecutor, params: &HostSlotsParams<'_
     discarded,
     cleaned,
     processes_checked: stopped.checked,
-    maintenance_started: start_maintenance(git_executor, params, &config),
+    maintenance_start: start_maintenance(git_executor, params, &config),
   })
 }
 
 /// With `branchdeck.leaseMaintenance` true, start git's maintenance in the common dir, as a return of the pool does: in
 /// a repository whose `maintenance.auto` is false no commit, fetch or pack of a run starts it. A failed start fails
 /// nothing
-fn start_maintenance(git_executor: &GitCommandExecutor, params: &HostSlotsParams<'_>, config: &LeaseConfig) -> bool {
-  config.return_maintenance
-    && start_deferred_maintenance(git_executor, &params.repository.git_common_dir)
-      .inspect_err(|error| warn!(error = %format!("{error:#}"), "cannot start git's maintenance after a give-back"))
-      .is_ok()
+fn start_maintenance(git_executor: &GitCommandExecutor, params: &HostSlotsParams<'_>, config: &LeaseConfig) -> MaintenanceStart {
+  if !config.return_maintenance {
+    return MaintenanceStart::default();
+  }
+  start_deferred_maintenance(git_executor, &params.repository.git_common_dir)
+    .inspect_err(|error| warn!(error = %format!("{error:#}"), "cannot start git's maintenance after a give-back"))
+    .unwrap_or_default()
 }
 
 /// The refusal of a slot in `state`

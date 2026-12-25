@@ -66,6 +66,7 @@
 //! - `worktree_update`: the one write of the working tree, guarded
 //! - `index_lock`: the wait of a write of the user's index for the lock of another process, the removal of a lock no
 //!   process owns
+//! - `deferred_maintenance`: the start of git's maintenance, past a lock that a killed run left
 //! - `update_resolve`: the resolve sessions of `brd update`, one round per conflicting commit
 //! - `resolve_check`: the checks of a resolved file of a round
 //! - `word_replay`: the local commits replayed onto the upstream, each conflict resolved by words, all or nothing
@@ -123,6 +124,7 @@ pub mod commit_writer;
 pub mod conflict_analysis;
 pub mod copy_commit;
 pub mod crlf;
+pub mod deferred_maintenance;
 pub mod fix_replay;
 pub mod generated;
 pub mod history;

@@ -1321,7 +1321,8 @@ branch prefix. The state is `$GIT_COMMON_DIR/branch-deck/leases.json`, under the
   groups, such as the `jq` of a pipeline), git's background maintenance (`git maintenance`, `git gc --auto` and the
   gits they start: `maintenance` names them; a detach of HEAD waits up to 10 s for a `HEAD.lock` they hold;
   with `git config branchdeck.leaseMaintenance true` the return starts `git maintenance run --auto --detach` once the
-  slot is free, `maintenance_started`, for a repository whose `maintenance.auto` is false), git's fsmonitor daemon
+  slot is free, `maintenance_started`, for a repository whose `maintenance.auto` is false, and `maintenance_lock` names
+  an `objects/maintenance.lock` older than 24 h, `removed` when no process owned it), git's fsmonitor daemon
   (on macOS the end of a get or a return starts it in a slot of a repository of 100 000 index entries or
   more, elsewhere only with `true`, `branchdeck.leaseFsmonitor`, and the gits of the pool name it with `-c` while it watches; a trim or an adopt with `--move` stops it first) and `caffeinate`. A Bazel server of the worktree (`--workspace_directory` in it) is asked to exit with SIGTERM once no
   other process is there, up to 30 s, and named in `stopped_servers`; one that does not exit is `slot_busy`. So is a

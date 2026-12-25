@@ -103,7 +103,10 @@ of `git_usage_scan_test.rs`), and never writes the user's index itself. Staged w
 A write of the user's index (a move the files follow, `IndexUpdate::apply`) goes through
 `git_ops::index_lock`: it waits up to 30 s for the `index.lock` of another process (an IDE's `git status`),
 removes one that no process owns (a killed git's), and answers `IndexLocked` (`locked`) after the wait; never a
-removal of any other lock file of git ([Index lock](../design/git-operations.md#index-lock)). A move whose files
+removal of any other lock file of git ([Index lock](../design/git-operations.md#index-lock)), but one: the
+`objects/maintenance.lock` of a killed run, older than 24 h and owned by no process, which
+`git_ops::deferred_maintenance` removes before it starts the maintenance
+([The maintenance lock](../design/git-operations.md#the-maintenance-lock)). A move whose files
 follow by the index of the changed paths takes the lock itself before the branch moves (`IndexLock::hold`: the file
 created as git creates it, kept open) and holds it until the index followed the files, so a `git commit` of the user
 between the two fails on the lock instead of committing the old index; only `index_lock.rs` creates or removes an

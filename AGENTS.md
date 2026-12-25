@@ -203,7 +203,7 @@ Hard rules of the git the app and `brd` run. Each rule in full, with its excepti
   `merge`, `apply` without `--cached` and the like. The single exception is the guarded `read-tree -m -u` of
   `worktree_update.rs`, called only by `update_branch.rs`; a lease slot's resets live in `lease_slot.rs` only.
 - **The user's index** changes only where HEAD's tree changed (`IndexUpdate`, `worktree_update.rs`); no `reset --mixed`.
-- **Index lock**: a write of the user's index goes through `git_ops::index_lock`; never a removal of another lock of git.
+- **Index lock**: write the user's index by `git_ops::index_lock`; no other git lock goes but a dead `maintenance.lock`.
 - **Ref moves**: one `RefTransaction` with old-value CAS and a `branch-deck: <op>` reflog message; the named exceptions
   are the notes `fast-import` writes, the temporary refs of `commit_chain.rs` and of `fetch_remote_branches`, and the
   refs of the review fetch.

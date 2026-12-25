@@ -1090,3 +1090,14 @@ pub fn launch_without_old_path() -> String {
     .replace("  private val backend: () -> Int,\n", "")
     .replace("  fun old() {\n    backend()\n    rethrow()\n  }\n\n", "")
 }
+
+/// Wait until no git maintenance runs in the repository of `git_common_dir`: a detached run holds its lock past the
+/// command that started it, and a start while it does is none
+pub fn wait_for_maintenance(git_common_dir: &Path) {
+  let lock = git_common_dir.join("objects").join("maintenance.lock");
+  let deadline = std::time::Instant::now() + std::time::Duration::from_mins(1);
+  while lock.exists() {
+    assert!(std::time::Instant::now() < deadline, "git's maintenance still holds {}", lock.display());
+    std::thread::sleep(std::time::Duration::from_millis(5));
+  }
+}

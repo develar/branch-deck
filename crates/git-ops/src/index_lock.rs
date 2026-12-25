@@ -92,16 +92,16 @@ impl IndexLocked {
 
 /// What tells one lock file from another that took its place
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Identity {
+pub(crate) struct LockIdentity {
   #[cfg(unix)]
   inode: (u64, u64),
-  modified: Option<SystemTime>,
+  pub(crate) modified: Option<SystemTime>,
   /// When it appeared (`born`)
   born: Option<SystemTime>,
 }
 
-impl Identity {
-  fn of(path: &Path) -> Option<Self> {
+impl LockIdentity {
+  pub(crate) fn of(path: &Path) -> Option<Self> {
     let metadata = std::fs::symlink_metadata(path).ok()?;
     #[cfg(unix)]
     let inode = {
@@ -194,7 +194,9 @@ impl<'a> IndexLock<'a> {
         Err(error) => error,
       };
       let Ok(path) = self.path() else { return Err(error) };
-      let blocked = Identity::of(path).and_then(|identity| identity.born).is_some_and(|born| born <= started + TIMESTAMP_SLACK);
+      let blocked = LockIdentity::of(path)
+        .and_then(|identity| identity.born)
+        .is_some_and(|born| born <= started + TIMESTAMP_SLACK);
       if !blocked {
         return Err(error);
       }
@@ -207,7 +209,7 @@ impl<'a> IndexLock<'a> {
   /// collision waits while nothing has moved. Needs the path (`at`): a lock of unknown path is not looked for
   pub fn wait_while_locked(&self, wait: Duration) -> Result<()> {
     let Some(path) = self.path.get() else { return Ok(()) };
-    if Identity::of(path).is_some() {
+    if LockIdentity::of(path).is_some() {
       debug!(path = %path.display(), "the index lock of another process is there: the move waits for it");
     }
     self.wait_until(Instant::now() + wait)
@@ -216,7 +218,7 @@ impl<'a> IndexLock<'a> {
   /// Whether a lock is there now: one look at the file, none at a lock of unknown path. Under the repository lock, a
   /// move whose wait for the index came before it looks once more before it moves (`update_branch::index_held`)
   pub fn is_held(&self) -> bool {
-    self.path.get().is_some_and(|path| Identity::of(path).is_some())
+    self.path.get().is_some_and(|path| LockIdentity::of(path).is_some())
   }
 
   /// Take the lock, as git does (`index.lock` created, and no other file of that name before): a write of the index
@@ -248,10 +250,10 @@ impl<'a> IndexLock<'a> {
   /// that far apart, the same file at both, is removed. `IndexLocked` when it is still there at `deadline`
   fn wait_until(&self, deadline: Instant) -> Result<()> {
     let path = self.path()?;
-    let mut ownerless: Option<(Identity, Instant)> = None;
+    let mut ownerless: Option<(LockIdentity, Instant)> = None;
     let mut next_check = Instant::now();
     loop {
-      let Some(identity) = Identity::of(path) else { return Ok(()) };
+      let Some(identity) = LockIdentity::of(path) else { return Ok(()) };
       let now = Instant::now();
       if now >= next_check {
         next_check = now + self.owner_check;
@@ -286,7 +288,7 @@ impl<'a> IndexLock<'a> {
   /// The processes that may own the lock `identity` at `path`: those that have it open, and the git processes in the
   /// worktree that started before it appeared (a git between the write of its lock and its commit closes the file, while
   /// a hook runs). `None` when that can't be told: no process scan, no answer of who has the file open
-  fn holders(&self, path: &Path, identity: &Identity) -> Option<Vec<LockHolder>> {
+  fn holders(&self, path: &Path, identity: &LockIdentity) -> Option<Vec<LockHolder>> {
     let open = processes_with_open_file(path)?;
     let scan = ProcessScan::scan();
     let ProcessScan::Done { processes, .. } = &scan else { return None };
@@ -367,19 +369,19 @@ fn born(metadata: &std::fs::Metadata) -> Option<SystemTime> {
 }
 
 /// Since the lock appeared, as far as its file tells
-fn age(identity: &Identity) -> Duration {
+fn age(identity: &LockIdentity) -> Duration {
   identity.born.and_then(|born| born.elapsed().ok()).unwrap_or_default()
 }
 
 /// Remove the lock at `path` when it is still the file `identity`; whether it was removed
-fn remove_if_same(path: &Path, identity: &Identity) -> bool {
-  if Identity::of(path).as_ref() != Some(identity) {
+pub(crate) fn remove_if_same(path: &Path, identity: &LockIdentity) -> bool {
+  if LockIdentity::of(path).as_ref() != Some(identity) {
     return false;
   }
   match sync_utils::fs_retry::remove_file(path) {
     Ok(()) => true,
     Err(e) => {
-      warn!(path = %path.display(), error = %e, "cannot remove an index lock that no process owns");
+      warn!(path = %path.display(), error = %e, "cannot remove a lock that no process owns");
       false
     }
   }
