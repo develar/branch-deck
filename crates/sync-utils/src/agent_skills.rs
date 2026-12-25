@@ -8,3 +8,13 @@ pub fn skill_dirs(home: &Path) -> Vec<PathBuf> {
   }
   dirs
 }
+
+/// The `extensions/` of each Pi of this home, of its distribution `junie-pi` too: only where its agent directory exists
+pub fn pi_extension_dirs(home: &Path) -> Vec<PathBuf> {
+  [".pi/agent", ".junie-pi/agent"]
+    .into_iter()
+    .map(|dir| home.join(dir))
+    .filter(|dir| dir.is_dir())
+    .map(|dir| dir.join("extensions"))
+    .collect()
+}

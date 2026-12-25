@@ -1,6 +1,7 @@
 //! `brd install`: lets coding agents find it. It puts a `brd` command into `~/.local/bin` (macOS, Linux: a symlink to the
 //! app binary, which runs the CLI under that name) and a skill into the user skill directories of the agents, which says
-//! when to use brd and to start with `brd help agent`. The `PermissionRequest` hook of Unattended Mode is in the user
+//! when to use brd and to start with `brd workspace`. A Pi with an agent directory also gets the extension
+//! `extensions/branch-deck/` (`pi/index.ts`, openspec/specs/cli/pi-extension/spec.md). The `PermissionRequest` hook of Unattended Mode is in the user
 //! settings of Claude Code only while the mode is on (`app_settings::claude_hook`): an install while it is off removes
 //! the hook an earlier install wrote, one while it is on writes it anew for this brd, each deciding by the mode under the
 //! lock of a switch (`app_settings::unattended::refresh_hook`), and `--uninstall` turns the mode off through the switch
@@ -30,13 +31,21 @@ use lease_pool::agent_workspace::{AgentDefaults, agent_defaults};
 use schemars::JsonSchema;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
-use sync_utils::agent_skills::skill_dirs;
+use sync_utils::agent_files::{Bundle, Found, PI_ENTRY};
+use sync_utils::agent_skills::{pi_extension_dirs, skill_dirs};
 use sync_utils::atomic_file::{AtomicWrite, write_atomically};
 use sync_utils::fs_retry;
 
 /// The name of the skill: its directory and its `name`
 pub const SKILL_NAME: &str = "branch-deck";
 const SKILL_FILE_NAME: &str = "SKILL.md";
+
+/// The Pi extension of this build, in `extensions/<SKILL_NAME>/` of each Pi
+pub const PI_EXTENSION: Bundle = Bundle {
+  marker: ".branch-deck.sha256",
+  files: &[(PI_ENTRY, include_str!("../pi/index.ts"))],
+};
+
 /// The binary of the remote runs that the app carries beside the app binary: in the app bundle on macOS, in `/usr/bin` of
 /// the deb and rpm packages on Linux
 #[cfg(unix)]
@@ -46,7 +55,7 @@ const LEGACY_BD_HOST: &str = "bd-host";
 
 #[derive(Debug, Default, clap::Args)]
 pub struct InstallArgs {
-  /// Remove the `brd` symlink, the skills and the hook of Unattended Mode instead
+  /// Remove the `brd` symlink, the skills, the Pi extension and the hook of Unattended Mode instead
   #[arg(long)]
   pub uninstall: bool,
 }
@@ -63,6 +72,12 @@ pub struct InstallOutput {
   pub removed_legacy: Vec<String>,
   /// The skill files written, or removed with --uninstall
   pub skills: Vec<String>,
+  /// The Pi extension of each Pi with an agent directory (`~/.pi/agent`, `~/.junie-pi/agent`): written, or removed with
+  /// --uninstall. A session of Pi loads it at its start or `/reload`
+  pub pi_extensions: Vec<String>,
+  /// Why a Pi extension stayed as it was: it has local edits, or cannot be written. The rest is installed all the same
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub pi_extension_errors: Vec<String>,
   pub uninstalled: bool,
   /// The `brd-host` command in `~/.local/bin` (macOS, Linux): the symlink to the `brd-host` of the app bundle or the
   /// package, or a binary there that stays, such as the one that `brd-host upgrade` wrote; `null` when the app carries
@@ -109,6 +124,7 @@ pub fn install(environment: &Environment, args: &InstallArgs) -> Result<InstallO
         removed.push(display(file));
       }
     }
+    let (pi_extensions, pi_extension_errors) = change_pi_extensions(home, true);
     let brd = uninstall_command(home, &target)?;
     let removed_legacy = remove_legacy_links(home, &target)?;
     let bd_host = uninstall_bd_host(home, &target)?;
@@ -129,6 +145,8 @@ pub fn install(environment: &Environment, args: &InstallArgs) -> Result<InstallO
       brd: display(&brd),
       removed_legacy: removed_legacy.iter().map(|link| display(link)).collect(),
       skills: removed,
+      pi_extensions,
+      pi_extension_errors,
       uninstalled: true,
       bd_host: bd_host.as_deref().map(display),
       hook_file: hook_removed.then(|| display(&hook_file)),
@@ -154,6 +172,7 @@ pub fn install(environment: &Environment, args: &InstallArgs) -> Result<InstallO
     std::fs::create_dir_all(dir).map_err(|e| io_error(dir, &e))?;
     std::fs::write(file, &text).map_err(|e| io_error(file, &e))?;
   }
+  let (pi_extensions, pi_extension_errors) = change_pi_extensions(home, false);
   let (hook_changed, hook_error) = refresh(environment, &hook_file, &brd);
   Ok(InstallOutput {
     schema: SchemaVersion,
@@ -161,6 +180,8 @@ pub fn install(environment: &Environment, args: &InstallArgs) -> Result<InstallO
     brd: display(&brd),
     removed_legacy: removed_legacy.iter().map(|link| display(link)).collect(),
     skills: skill_files.iter().map(|file| display(file)).collect(),
+    pi_extensions,
+    pi_extension_errors,
     uninstalled: false,
     bd_host: bd_host.as_deref().map(display),
     hook_file: hook_changed.then(|| display(&hook_file)),
@@ -168,6 +189,30 @@ pub fn install(environment: &Environment, args: &InstallArgs) -> Result<InstallO
     unattended_off: false,
     agents: Some(agent_defaults(counted_git(environment).ok().as_ref())),
   })
+}
+
+/// Writes the extension of this build for each Pi of `home`, or removes it. A copy with local edits stays. Answers the
+/// files, and why one stayed
+fn change_pi_extensions(home: &Path, remove: bool) -> (Vec<String>, Vec<String>) {
+  let mut files = Vec::new();
+  let mut errors = Vec::new();
+  for dir in pi_extension_dirs(home).into_iter().map(|dir| dir.join(SKILL_NAME)) {
+    let file = display(&dir.join(PI_ENTRY));
+    let changed = PI_EXTENSION.found_in(&dir).and_then(|found| match found {
+      Found::Edited(edits) => Err(std::io::Error::other(format!("it has local edits ({edits}); delete the directory to get it anew"))),
+      Found::Missing if remove => Ok(false),
+      _ if remove => PI_EXTENSION.remove(&dir, &PI_EXTENSION.marked(&dir)).map(|()| true),
+      Found::Other { paths, .. } => PI_EXTENSION.write(&dir, &paths).map(|()| true),
+      // the current files too: a marker that is lost comes back
+      Found::Missing | Found::Current => PI_EXTENSION.write(&dir, &[]).map(|()| true),
+    });
+    match changed {
+      Ok(true) => files.push(file),
+      Ok(false) => {}
+      Err(error) => errors.push(format!("{file} stays: {error}")),
+    }
+  }
+  (files, errors)
 }
 
 /// The hook of Unattended Mode in the settings of Claude Code `file` as the mode has it, read under the lock of a switch

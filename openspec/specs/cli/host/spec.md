@@ -37,6 +37,7 @@ targets:
   - crates/host-agent/src/supervise.rs
   - crates/host-agent/src/ram_tmp.rs
   - crates/host-agent/src/cores.rs
+  - crates/sync-utils/src/agent_files.rs
   - crates/sync-utils/src/agent_skills.rs
   - crates/lease-pool/src/host_cores.rs
   - crates/lease-pool/src/host_history.rs

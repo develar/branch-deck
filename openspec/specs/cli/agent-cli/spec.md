@@ -11,6 +11,7 @@ targets:
   - crates/bd-core/src/operation_record.rs
   - src-tauri/src/main.rs
   - crates/bd-cli/src/main.rs
+  - crates/sync-utils/src/agent_files.rs
   - crates/sync-utils/src/agent_skills.rs
   - crates/sync-utils/src/open_files.rs
   - scripts/build-bd.mjs
@@ -6044,6 +6045,15 @@ before the comment (`comment_robot`), looked for once right after the bot accept
 - **THEN** a rejection is `patronus_refused` with the reason of the bot, and no reply is `reply: pending`
   [@test] crates/operations/src/robot_start_test.rs (`a_comment_the_bot_rejects_fails_with_its_reason_and_one_it_never_answers_is_pending_after_the_minute`)
 
+### Requirement: `brd safe-push`: `next` waits for the robot it started
+
+With a started `robot`, `next` MUST be the `brd robot <branch> --wait` of it, with `--whole-stack` as the start.
+
+#### Scenario: A start
+- **WHEN** `brd safe-push <branch>` started a robot
+- **THEN** `next` is the command that waits for its end
+  [@test] crates/bd-remote/src/safe_push_test.rs (`missing_approvals_refuse_the_safe_push_unless_told_to_start_anyway`)
+
 ### Requirement: `brd safe-push`: A pull request into a virtual branch is retargeted first
 
 An open pull request of the branch, or of a branch its push takes along, whose base is a virtual branch of the user
@@ -6471,6 +6481,23 @@ name that is neither a branch nor a branch with a robot.
 - **THEN** it prints `robot: null` with exit 0, or fails with `unknown_branch`
   [@test] crates/bd-remote/src/robot_test.rs (`a_successful_robot_has_no_failure_and_a_branch_without_one_has_no_robot`)
 
+### Requirement: `brd robot`: `--wait` answers when the robot has ended or can only fail
+
+`--wait` MUST read the robot that `brd robot` finds once a minute and answer when it has ended or is `failing` (Patronus
+says it will fail), and at once without a robot. A robot started meanwhile MUST NOT take its place. A read that may be
+retried MUST end the wait only after ten of them in a row. `--full` MUST read the failed builds once, at the end.
+
+#### Scenario: The robot ends
+- **GIVEN** a running robot, and a newer one of the branch started meanwhile
+- **WHEN** the first one ends
+- **THEN** `brd robot <branch> --wait` prints the first one
+  [@test] crates/bd-remote/src/robot_test.rs (`a_wait_answers_at_the_end_of_the_robot_it_found`)
+
+#### Scenario: A required check failed for good
+- **WHEN** Patronus says that the running robot will fail, or the branch has no robot
+- **THEN** the wait ends at once, `robot.failing` and `failure` in the first case, `robot: null` in the second
+  [@test] crates/bd-remote/src/robot_test.rs (`a_wait_ends_at_the_first_failed_check_and_without_a_robot_at_once`)
+
 ### Requirement: `brd robot`: It writes nothing
 
 `brd robot` MUST write no ref, take no lock and run no sync.
@@ -6829,6 +6856,19 @@ without a permission prompt.
 - **WHEN** Claude Code loads the skill
 - **THEN** its `allowed-tools` is `Bash(<brd>:*)` with `<brd>` as the body names it
   [@test] crates/bd-cli/src/agent_help_test.rs (`the_skill_allows_every_brd_command_as_named`)
+
+### Requirement: `brd install`: It writes the Pi extension
+
+`brd install` MUST write the [Pi extension](../pi-extension/spec.md) into `extensions/branch-deck/` of `~/.pi/agent` and
+of `~/.junie-pi/agent`, each only when that directory exists, and `--uninstall` MUST remove it (`pi_extensions`). A copy
+with local edits MUST stay and be named in `pi_extension_errors`, while the rest is installed or removed.
+
+#### Scenario: A Pi with an agent directory
+- **GIVEN** `~/.junie-pi/agent` and no `~/.pi`
+- **WHEN** `brd install` runs, then `brd install --uninstall`
+- **THEN** the first writes `index.ts` with its marker for junie-pi alone, and the second removes both
+- **AND** an `index.ts` with local edits stays, and `pi_extension_errors` says so
+  [@test] crates/bd-cli/src/install_test.rs (`a_pi_with_an_agent_directory_gets_the_extension_and_keeps_local_edits`)
 
 ### Requirement: `brd install`: It says whether brd is on `PATH` and how agents work
 

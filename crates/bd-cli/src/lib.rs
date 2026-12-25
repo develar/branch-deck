@@ -42,7 +42,7 @@ use bd_remote::operation_command::{OperationArgs, OperationCommand, forget};
 use bd_remote::plan::plan;
 use bd_remote::push_command::{PushArgs, push};
 use bd_remote::request_review_command::{RequestReviewArgs, request_review};
-use bd_remote::robot_command::{RobotArgs, robot};
+use bd_remote::robot_command::{RobotArgs, robot, robot_at_its_end};
 use bd_remote::robot_stats_command::{RobotStatsArgs, robot_stats};
 use bd_remote::safe_push_command::{SafePushArgs, safe_push};
 use bd_remote::shown_command::{CloseReviewArgs, close_review};
@@ -887,7 +887,15 @@ fn dispatch(cli: &Cli, environment: &Environment, out: &mut Out<'_>, common_dir:
     Command::CloseReview(args) => context()
       .and_then(|context| close_review(&context, args, environment))
       .and_then(|output| printed(out, &output)),
-    Command::Robot(args) => context().and_then(|context| robot(&context, args, environment)).and_then(|output| printed(out, &output)),
+    Command::Robot(args) => context()
+      .and_then(|context| {
+        if args.wait {
+          robot_at_its_end(&context, args, environment, &mut std::thread::sleep)
+        } else {
+          robot(&context, args, environment)
+        }
+      })
+      .and_then(|output| printed(out, &output)),
     Command::Operation(OperationArgs {
       command: OperationCommand::Forget(args),
     }) => context().and_then(|context| forget(&context, args)).and_then(|output| printed(out, &output)),

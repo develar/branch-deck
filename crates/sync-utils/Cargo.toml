@@ -17,6 +17,8 @@ memchr = "2"
 notify.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+# the marker of the files an install writes for an agent (`agent_files`)
+sha2 = "0.11.3"
 tracing.workspace = true
 
 # the process scan of the lease pool (`process_scan`): the working directories and the argv through libproc and

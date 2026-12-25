@@ -45,6 +45,7 @@ Join commits the user names        `brd squash <into> <commit>...`
 Get the newest master or main      `brd update` (conflicts: `brd help update`)
 Work beside other sessions         `brd help worktrees`
 Review a change                    `brd help review-plan`
+Wait for a robot                   `brd robot <branch> --wait`, in the background
 Find out why a robot failed        `brd robot <branch> --full`
 Take the last write back           `brd undo <undo_token>`
 
@@ -263,7 +264,7 @@ pub const SAFE_PUSH_HELP: &str = "\
      `refusals`   what would stop it, each with its `advice`
      `remotes`    what the push replaces or drops
 2. Once the user agrees: `brd safe-push <branch>`. It pushes what is needed and starts the robot.
-3. `brd robot <branch>` shows how it goes.
+3. `brd robot <branch> --wait` ends when the robot does and says how it went. It takes hours: run it in the background.
 
 Other ways
   the whole stack in one robot            --whole-stack
@@ -322,7 +323,8 @@ The app does this by itself; run it when the app does not. --dry-run names what 
 
 /// `brd robot --help`: the robot of a branch and why it failed
 pub const ROBOT_HELP: &str = "\
-`robot.state` says how it goes. After a failure run `brd robot <branch> --full`: `failure` has the failed checks, tests
+`robot.state` says how it goes. --wait answers when the robot has ended or can only fail: run it in the background, do
+not ask in a loop. After a failure run `brd robot <branch> --full`: `failure` has the failed checks, tests
 and the ends of their logs.
   `kind: infrastructure`   nothing to fix; the user decides whether to start it again
   anything else            fix it, check it here, show the user, then push and start again with their yes

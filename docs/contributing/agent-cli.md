@@ -2054,7 +2054,7 @@ nothing, a Dry Run and `--dry-run` included: `parked` (exit 4) right after the s
    "merge_request":{"key":"PROJ-CR-7","url":"https://space.example.com/p/proj/reviews/7"},"groups":[]},
  "push_needed":true,"pushed":[{"name":"auth",…,"state":"new",…},{"name":"login",…,"state":"new",…}],
  "started_via":"api","robot":{"id":"r1","name":"Add login","state":"running","mode":"safe_push","commit":"1b2c3d4e",
-   "url":"https://patronus.labs.jb.gg/robot/r1"}}
+   "url":"https://patronus.labs.jb.gg/robot/r1"},"next":"brd robot login --wait"}
 ```
 
 - `--whole-stack` lands the whole stack of the branch (any branch of it) in one robot, its side branches included
@@ -2356,14 +2356,20 @@ after landing is open already), `show_lands_stack`, `show_needs_patronus`, `no_r
 `no_shown_review` (nothing landed it since its draft opened, or no open review); `review_not_approved` (the close;
 `--allow-unapproved` only on the user's word, never a next step).
 
-### `brd robot <branch> [--full] [--robot ID] [--whole-stack]`
+### `brd robot <branch> [--full] [--robot ID] [--whole-stack] [--wait]`
 
 Prints the Patronus robot of the virtual branch, as `brd safe-push` finds it: a running one first, else the newest of
 the user's robots of the last 7 days, started on the branch or on a temporary ref at its local or pushed tip; with
 `--robot`, that robot ([Safe Push Failure Prompt](../../openspec/specs/branch/safe-push-failure-prompt/spec.md)). It is how an
-agent watches a robot the user started or restarted (`running`: run it again later), and, after a failed Safe Push,
+agent watches a robot the user started or restarted, and, after a failed Safe Push,
 learns why and which local commits it tested. Read only: no repository lock, no sync, no ref written. The Space
 token and the repository on Space are needed as for `brd safe-push` (`not_logged_in`, `not_patronus`).
+
+`--wait` answers when that robot has ended or can only fail (`robot.failing`, Patronus' "will fail"), so an agent fixes a
+failed check hours before the end; a check that failed and may yet pass on another attempt doesn't end the wait. It
+reads the robot once a minute (`robot_command::robot_at_its_end`), keeps to the robot it found first, and gives up after
+ten failed reads in a row. An agent runs it in the background (Claude Code, the [Pi extension](../../openspec/specs/cli/pi-extension/spec.md))
+instead of asking in a loop; `next` of `brd safe-push` is this command.
 
 ```json
 {"schema":2,…,"branch":"auth",
@@ -2537,18 +2543,22 @@ How an agent learns that brd exists. `brd install`, or Help → Install Agent CL
   with `: `, #287): `description` and `allowed-tools` are double-quoted strings. Its `allowed-tools` is `Bash(<brd>:*)`:
   while the skill is active, Claude Code runs every brd command without a permission prompt, also `brd group`, which
   rewrites the checked out branch, and `brd push`. The approval of a push or a Safe Push is the rule of the skill's body, not a prompt;
+- the Pi extension (`crates/bd-cli/pi/index.ts`, [Pi Extension](../../openspec/specs/cli/pi-extension/spec.md)) into
+  `extensions/branch-deck/` of `~/.pi/agent` and `~/.junie-pi/agent`, each only when that directory exists
+  (`pi_extensions`). A marker beside it lists its SHA-256 (`sync_utils::agent_files`, which `brd-host skill install`
+  uses too): a copy with local edits stays and `pi_extension_errors` says so;
 - the `PermissionRequest` hook of Unattended Mode in the user settings of Claude Code as the mode has it (see `brd
   unattended`): an install while the mode is off removes the hook an earlier install wrote, one while it is on writes it
   anew for this brd, deciding by the mode in the settings file of the app under the lock of a switch
   (`app_settings::unattended::refresh_hook`); a settings file that cannot be changed stays as it is, the rest is
   installed and `hook_error` says why.
 
-It prints `{"schema":2,"brd":"/Users/me/.local/bin/brd","on_path":true,"removed_legacy":[],"skills":[…],"uninstalled":false,
+It prints `{"schema":2,"brd":"/Users/me/.local/bin/brd","on_path":true,"removed_legacy":[],"skills":[…],"pi_extensions":[],"uninstalled":false,
 "bd_host":null,"hook_file":null,"unattended_off":false,"agents":{"lease":true,"subject_branch":true}}`, `hook_file` the settings of Claude Code
 whose hook the install changed. `agents` is what `brd workspace` answers in a repository without its
 own value (one `git config --global`), which the app's toast tells the user. `on_path`
 says whether `brd` on `PATH` is this one; the app asks the user's login shell for `PATH`, since an app started from the
-Finder has a minimal one. `--uninstall` removes the skills and current and legacy symlinks only when they point at this app (or at a removed
+Finder has a minimal one. `--uninstall` removes the skills, the Pi extension and current and legacy symlinks only when they point at this app (or at a removed
 `branch-deck`), and turns Unattended Mode off as `brd unattended off` does, which removes the hook of Branch Deck
 (`unattended_off` when the mode was on, so no mode stays on without its hook; `hook_file` names the file the hook went
 from, `null` when it had none). `brd help skill` prints the skill as text, for an agent that reads skills from elsewhere. Without the

@@ -94,6 +94,7 @@ fn missing_approvals_refuse_the_safe_push_unless_told_to_start_anyway() {
   assert_eq!(exit_code, 0, "{output}");
   assert_eq!(output["started_via"], json!("api"));
   assert_eq!(output["robot"]["id"], json!("started"));
+  assert!(output["next"].as_str().unwrap().ends_with(" robot auth --wait"), "{output}");
   assert_eq!(space.remote_tip(AUTH), space.local_tip(AUTH));
   let start = space.last_start();
   assert_eq!(start["sourceBranch"], json!(format!("refs/heads/{AUTH}")));

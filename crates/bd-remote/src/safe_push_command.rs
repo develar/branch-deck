@@ -241,6 +241,9 @@ pub struct SafePushOutput {
   /// The started robot; `null` with `--dry-run` and `--create-pull-request`, and while Patronus hasn't listed the robot
   /// of a comment yet
   pub robot: Option<RobotSummary>,
+  /// With a started robot: the command that waits for its end and prints how it went
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub next: Option<String>,
   /// The start went out and its answer was lost (a timeout, a connection that broke off, a comment the bot did not
   /// answer within the wait): whether its robot started is not known, and it is never sent again by itself. Its record
   /// holds the branch in the operations registry until Patronus lists the robot (`brd robot <branch>`), or the user
@@ -923,6 +926,10 @@ fn tell(
     output.started_via = Some("api".to_string());
   }
   output.robot = robot.as_ref().map(|robot| robot_summary(context, robot));
+  output.next = robot.is_some().then(|| {
+    let whole = if args.whole_stack { " --whole-stack" } else { "" };
+    format!("{} robot {}{whole} --wait", context.bd, args.branch)
+  });
   let unknown = outcome
     .effects
     .iter()
@@ -1031,6 +1038,7 @@ fn start_output(context: &RepoContext, args: &SafePushArgs, mode: PatronusPushMo
     canceled: None,
     started_via: None,
     robot: None,
+    next: None,
     start_unknown: None,
     pull_request: plan.pull_request.as_ref().map(|pull_request| PullRequestStart {
       number: pull_request.number,

@@ -40,13 +40,19 @@ use schemars::JsonSchema;
 use serde::Serialize;
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::time::Duration;
 use sync_core::github_repository::GitHubRepository;
 use sync_core::patronus::PatronusRepository;
 use sync_core::robot_commits::robot_failure_report;
 use sync_core::stack_branch::read_stack_branches;
 use tokio::runtime::Runtime;
 
-#[derive(Debug, Default, clap::Args)]
+/// How long `--wait` waits between two reads of a running robot
+const WAIT_PAUSE: Duration = Duration::from_mins(1);
+/// How many reads in a row may fail before `--wait` gives up: a robot runs for hours, a network breaks off for minutes
+const WAIT_FAILURES: u32 = 10;
+
+#[derive(Debug, Clone, Default, clap::Args)]
 pub struct RobotArgs {
   /// The branch the robot runs on
   pub branch: String,
@@ -61,6 +67,10 @@ pub struct RobotArgs {
   /// `{prefix}/stack/<root>` of its top-level root, or for a straight chain on its last branch
   #[arg(long)]
   pub whole_stack: bool,
+  /// Wait until the robot has ended or cannot succeed any more, then print it. It takes hours: run it in
+  /// the background
+  #[arg(long)]
+  pub wait: bool,
 }
 
 /// `brd robot`
@@ -123,8 +133,12 @@ pub struct ClosedPullRequest {
 pub struct RobotState {
   #[serde(flatten)]
   pub summary: RobotSummary,
-  /// Not finished yet (`running` or `canceling`): run `brd robot` again later
+  /// Not finished yet (`running` or `canceling`): `brd robot <branch> --wait` waits for its end
   pub running: bool,
+  /// It still runs, but Patronus says it will fail: a required check failed for good. A check of `failure` may yet pass
+  /// on another attempt while this is left out
+  #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+  pub failing: bool,
   /// The merge profile, which decides the checks; left out for the default checks of the target
   #[serde(skip_serializing_if = "Option::is_none")]
   pub profile: Option<RobotProfile>,
@@ -323,6 +337,32 @@ pub enum CommitState {
   Landed,
   /// The robot's commits are unknown (`source_missing`)
   Unknown,
+}
+
+/// `brd robot --wait`: the answer of `robot` once the robot it found has ended or is `failing`: the agent
+/// fixes a failed check now, not hours later. A robot started meanwhile does not take its place. `pause` waits between two reads (a test moves its robot there)
+///
+/// # Errors
+/// Those of `robot`; a read that may be retried only after `WAIT_FAILURES` of them in a row
+pub fn robot_at_its_end(context: &RepoContext, args: &RobotArgs, environment: &Environment, pause: &mut dyn FnMut(Duration)) -> Result<RobotOutput, CliError> {
+  // the failed builds are read once, at the end
+  let mut read = RobotArgs { full: false, ..args.clone() };
+  let mut failures = 0;
+  loop {
+    match robot(context, &read, environment) {
+      Ok(output) => {
+        failures = 0;
+        match &output.robot {
+          Some(state) if state.running && !state.failing => read.robot = Some(state.summary.id.clone()),
+          Some(_) if args.full => return robot(context, &RobotArgs { full: true, ..read }, environment),
+          _ => return Ok(output),
+        }
+      }
+      Err(error) if error.code.retryable() && failures < WAIT_FAILURES => failures += 1,
+      Err(error) => return Err(error),
+    }
+    pause(WAIT_PAUSE);
+  }
 }
 
 pub fn robot(context: &RepoContext, args: &RobotArgs, environment: &Environment) -> Result<RobotOutput, CliError> {
@@ -620,6 +660,7 @@ fn robot_state(context: &RepoContext, details: &PatronusRobotDetails) -> RobotSt
   RobotState {
     summary: robot_summary(context, robot),
     running: is_active(robot),
+    failing: is_active(robot) && details.failing,
     profile: details.profile_id.as_ref().map(|id| RobotProfile {
       id: id.clone(),
       name: details.profile_name.clone(),

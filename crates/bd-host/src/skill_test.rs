@@ -1,17 +1,14 @@
 use pretty_assertions::assert_eq;
+use std::collections::BTreeMap;
 use std::fs;
 
 use super::*;
 
 /// A copy of another build in `dir`: its own files with their marker. Answers its build
-fn install_other(dir: &Path, files: &[(&str, &str)]) -> String {
-  let mut marker = String::new();
-  for (path, text) in files {
-    write_whole(&dir.join(path), text.as_bytes()).expect("written");
-    let _ = writeln!(marker, "{}  {path}", sha256_of(text.as_bytes()));
-  }
-  write_whole(&dir.join(MARKER), marker.as_bytes()).expect("written");
-  build_of(marker.as_bytes())
+fn install_other(dir: &Path, files: &'static [(&'static str, &'static str)]) -> String {
+  let other = agent_files::Bundle { marker: MARKER, files };
+  other.write(dir, &[]).expect("written");
+  other.build()
 }
 
 fn text(dir: &Path, path: &str) -> String {
@@ -44,7 +41,7 @@ fn a_pi_with_an_agent_directory_gets_the_extension() {
   assert_eq!(targets.len(), 3, "a Pi without an agent directory gets nothing: {targets:?}");
 
   assert_eq!(install(&pi, false), Ok(Installed::Fresh));
-  assert_eq!(text(&pi.dir, "index.ts"), PI_BUNDLE.files[0].1);
+  assert_eq!(text(&pi.dir, "index.ts"), PI_BUNDLE.copy.files[0].1);
   assert!(!pi.dir.join("SKILL.md").exists());
 
   let old = install_other(&pi.dir, &[("index.ts", "old")]);
@@ -52,11 +49,11 @@ fn a_pi_with_an_agent_directory_gets_the_extension() {
     refresh(&pi),
     Some(format!(
       "brd-host: replaced the Pi extension of build {old} with build {} in {}",
-      build(&PI_BUNDLE),
+      PI_BUNDLE.copy.build(),
       pi.dir.display()
     ))
   );
-  assert_eq!(text(&pi.dir, "index.ts"), PI_BUNDLE.files[0].1);
+  assert_eq!(text(&pi.dir, "index.ts"), PI_BUNDLE.copy.files[0].1);
 }
 
 #[test]
@@ -102,18 +99,18 @@ fn skill_install_replaces_a_copy_of_another_build_and_keeps_local_edits() {
   let home = tempfile::tempdir().expect("a temporary directory");
   let dir = home.path().join("skills/brd-host");
   assert_eq!(install(&Target::skill(dir.clone()), false), Ok(Installed::Fresh));
-  for (path, expected) in SKILL_BUNDLE.files {
+  for (path, expected) in SKILL_BUNDLE.copy.files {
     assert_eq!(text(&dir, path), *expected, "{path}");
   }
   let marker = text(&dir, MARKER);
-  assert_eq!(marker.lines().count(), SKILL_BUNDLE.files.len(), "{marker}");
-  assert!(marker.starts_with(&format!("{}  SKILL.md\n", sha256_of(SKILL.as_bytes()))), "{marker}");
+  assert_eq!(marker.lines().count(), SKILL_BUNDLE.copy.files.len(), "{marker}");
+  assert!(marker.lines().next().is_some_and(|line| line.ends_with("  SKILL.md")), "{marker}");
   assert_eq!(install(&Target::skill(dir.clone()), false), Ok(Installed::Current));
 
   let other = home.path().join("other");
   let old = install_other(&other, &[("SKILL.md", "old"), ("references/gone.md", "old reference")]);
   fs::write(other.join("notes.md"), "mine").expect("written");
-  assert_ne!(old, build(&SKILL_BUNDLE));
+  assert_ne!(old, SKILL_BUNDLE.copy.build());
   assert_eq!(install(&Target::skill(other.clone()), false), Ok(Installed::Replaced(old)));
   assert_eq!(text(&other, "SKILL.md"), SKILL);
   assert!(!other.join("references/gone.md").exists(), "the file of the old build stays");
@@ -143,28 +140,6 @@ fn a_copy_without_a_marker_or_with_a_missing_file_counts_as_edited() {
   assert!(refusal.message.contains("references/design.md is missing"), "{}", refusal.message);
 }
 
-#[test]
-fn a_marker_path_that_no_skill_file_can_have_counts_as_no_line() {
-  let sha256 = "a".repeat(64);
-  let paths = [
-    "SKILL.md",
-    "references/spec.md",
-    "index.ts",
-    "../escape.md",
-    "/abs.md",
-    "C:x.md",
-    "references/../x.md",
-    "references/.hidden.md",
-    "references/a/b.md",
-    "references/a\\b.md",
-    "references/.md",
-    "notes.md",
-    "references/spec.txt",
-  ];
-  let marker: String = paths.iter().map(|path| format!("{sha256}  {path}\n")).chain(["not a line\n".to_owned()]).collect();
-  assert_eq!(parse_marker(&marker).into_keys().collect::<Vec<_>>(), ["SKILL.md", "index.ts", "references/spec.md"]);
-}
-
 /// The refresh of `brd-host upgrade` replaces only an unedited copy of another build, and installs no missing one
 #[test]
 fn a_refresh_replaces_only_an_unedited_copy_of_another_build() {
@@ -178,7 +153,7 @@ fn a_refresh_replaces_only_an_unedited_copy_of_another_build() {
     refresh(&Target::skill(dir.clone())),
     Some(format!(
       "brd-host: replaced the skill of build {old} with build {} in {}",
-      build(&SKILL_BUNDLE),
+      SKILL_BUNDLE.copy.build(),
       dir.display()
     ))
   );

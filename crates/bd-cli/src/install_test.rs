@@ -7,7 +7,7 @@ use crate::install::{
   IDE_APPS_DIR, IdeAppStatus, IdeAppStyles, ide_app_args, ide_app_binary, ide_app_status, ide_app_text, install_ide_app, refuse_temporary_location, uninstall_ide_app,
 };
 #[cfg(unix)]
-use crate::install::{InstallStatus, SKILL_NAME, install_status};
+use crate::install::{InstallStatus, PI_EXTENSION, SKILL_NAME, install_status};
 use bd_core::bd_command::app_binary_path;
 #[cfg(unix)]
 use bd_core::bd_command::{BdCommand, bd_command};
@@ -119,6 +119,7 @@ fn installs_the_command_and_the_skills_and_uninstalls_them() {
       "on_path": true,
       "removed_legacy": [],
       "skills": skill_files(&home),
+      "pi_extensions": [],
       "uninstalled": false,
       "bd_host": null,
       "hook_file": null,
@@ -175,6 +176,35 @@ fn installs_the_command_and_the_skills_and_uninstalls_them() {
     !home.join(".claude/settings.json").exists(),
     "the mode never on: the settings of Claude Code are never written"
   );
+}
+
+/// Each Pi with an agent directory gets the extension; a copy with local edits stays, at an uninstall too, and says so
+#[cfg(unix)]
+#[test_log::test]
+fn a_pi_with_an_agent_directory_gets_the_extension_and_keeps_local_edits() {
+  let (home, app) = home_with_app();
+  let home = std::fs::canonicalize(home.path()).unwrap();
+  std::fs::create_dir_all(home.join(".junie-pi/agent")).unwrap();
+  let file = home.join(".junie-pi/agent/extensions/branch-deck/index.ts");
+  let name = file.to_str().unwrap();
+
+  let (_, output) = run_install(&home, &app, &["install"]);
+  assert_eq!((&output["pi_extensions"], output.get("pi_extension_errors")), (&json!([name]), None), "{output}");
+  assert_eq!(std::fs::read_to_string(&file).unwrap(), PI_EXTENSION.files[0].1);
+  assert!(!home.join(".pi").exists());
+
+  std::fs::write(&file, "my own").unwrap();
+  for args in [&["install"][..], &["install", "--uninstall"]] {
+    let (exit_code, output) = run_install(&home, &app, args);
+    assert_eq!((exit_code, &output["pi_extensions"]), (0, &json!([])), "{output}");
+    assert!(output["pi_extension_errors"][0].as_str().unwrap().contains("local edits (index.ts)"), "{output}");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "my own");
+  }
+
+  std::fs::write(&file, PI_EXTENSION.files[0].1).unwrap();
+  let (_, output) = run_install(&home, &app, &["install", "--uninstall"]);
+  assert_eq!(output["pi_extensions"], json!([name]), "{output}");
+  assert!(!file.parent().unwrap().exists());
 }
 
 #[cfg(unix)]

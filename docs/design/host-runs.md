@@ -839,7 +839,9 @@ waits for it the same way, so a run of minutes takes one call and a longer one a
   The runs it waits for are entries of the session, so `/reload` and a reopened session go on. It acts only in a
   session with a UI: `pi -p` and a subagent are over at the end of their turn, and an agent told to end it would lose
   its run. After a lost link it asks again, at most 10 min apart; any other refusal is an end that the agent must see.
-  It ships with the skill, by the same install and marker, since both must match the lines of the binary.
+  It ships with the skill, by the same install and marker, since both must match the lines of the binary. The extension of brd
+  (`crates/bd-cli/pi/index.ts`) runs any command in the background but ends it with the session; a run on a host goes on,
+  so this wait has to go on too.
 - **Machine report (`wait --report-fd <n>`)**: `wait` accepts `--report-fd <n>` with the same `RunReport` (`schema: 1`)
   contract as `run --report-fd`, writing one JSON line on every exit path after argument parsing (live completion,
   cached `RunEnd`, `still_running` 124, `interrupted` 130, `unknown_run` 255, and failed fetch preserving `command_exit`

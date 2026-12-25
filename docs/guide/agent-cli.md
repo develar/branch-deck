@@ -27,7 +27,7 @@ curl -fsSL https://raw.githubusercontent.com/develar/branch-deck/master/install.
 & ([scriptblock]::Create((irm https://raw.githubusercontent.com/develar/branch-deck/master/install.ps1))) -WithCli
 ```
 
-It writes two things:
+It writes:
 
 - **the command**: on macOS and Linux `~/.local/bin/brd`, a link to the app binary (`branch-deck cli`); on Windows
   `brd.exe` next to the app, which the installer puts there. `brd` is always the version of the app, so an update of
@@ -36,8 +36,13 @@ It writes two things:
   into `~/.junie/skills/` when `~/.junie` exists as a directory (Junie), so an agent knows when to use `brd`: before its
   first edit or commit, to group or stack commits, to update or rebase, to land the commits of a worktree. `brd help skill`
   prints it for an agent that reads skills from elsewhere.
+- **the extension** `branch-deck` for Pi and junie-pi, into `extensions/` of `~/.pi/agent` and `~/.junie-pi/agent` where
+  that directory exists. With it an agent starts a long command in the background (`background: true` of `bash`) and
+  ends its turn; the end of the command wakes the session. `/background` lists these commands, `/background off` stops
+  them. A running session loads the extension at `/reload`. A copy that you changed stays as it is
+  ([Pi Extension](../../openspec/specs/cli/pi-extension/spec.md)).
 
-`brd install --uninstall` removes the skill from the same directories. Settings → Tools shows the skill as installed.
+`brd install --uninstall` removes the skill and the extension from the same directories. Settings → Tools shows the skill as installed.
 
 ## Leaving agents alone: Unattended Mode
 

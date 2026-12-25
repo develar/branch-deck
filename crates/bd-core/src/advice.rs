@@ -111,7 +111,7 @@ pub const fn advice(code: ErrorCode) -> &'static str {
        `brd push <branch> --force --expect-remote <remote.head>` destroys them: only when the user says so."
     }
     ErrorCode::RobotRunning => {
-      "A robot is working on this. Wait for it: `brd robot <branch>`. \
+      "A robot is working on this. Wait for it: `brd robot <branch> --wait`. \
        Only when the user says so: `brd push --restart-running` or `brd safe-push --cancel-running` replaces it, `brd safe-push --keep-running` starts beside it."
     }
     ErrorCode::Landed => "All of it is in the target already. Nothing to push; `brd update` clears the branch away.",
