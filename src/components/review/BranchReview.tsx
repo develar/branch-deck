@@ -13,6 +13,7 @@ import type { BranchReviewAction, BranchReviewModel } from "@/hooks/useBranchRev
 import { getReviewCommitCopyMenuItems } from "@/hooks/useCommitCopyActions"
 import { branchGoneReason, formatKeptOrigin, keptGoneReason, reviewCommitKey } from "@/lib/branch-review"
 import type { MenuItemGroups } from "@/lib/menu"
+import { actionOfItem } from "@/lib/menu"
 import { reviewOwnerMarks } from "@/lib/review-owners"
 import type { ReviewOwners } from "@/lib/review-owners"
 import { markWindowContentReady } from "@/lib/sub-window"
@@ -167,9 +168,6 @@ const ACTION_ICONS: Readonly<Record<string, LucideIcon>> = {
   "push-to-baseline": GitMergeIcon,
   "merge-pull-request": GitMergeIcon,
   push: UploadIcon,
-  "open-stack-pull-request": GitPullRequestIcon,
-  "create-stack-pull-request": GitPullRequestCreateIcon,
-  "safe-push-whole-stack": ShieldCheckIcon,
   "push-with-children": UploadIcon,
   reapply: ArchiveRestoreIcon,
 }
@@ -187,9 +185,9 @@ export function BranchReviewActions<T extends BranchReviewAction & { readonly ic
   return actions.map(action => (
     <ActionButton
       key={action.id}
-      data-testid={`branch-review-${action.id}`}
+      data-testid={`branch-review-${actionOfItem(action.id)}`}
       label={action.label}
-      icon={action.icon ?? ACTION_ICONS[action.id]}
+      icon={action.icon ?? ACTION_ICONS[actionOfItem(action.id) ?? ""]}
       labelAt="6xl"
       keyHint={action.kbds?.length === 1 ? action.kbds[0] : undefined}
       disabled={action.disabled === true}

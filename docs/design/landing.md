@@ -790,7 +790,7 @@ its own robot and a start beside it would fail. The plan says that need once, as
   of joining two. A press of Land Together in the Plan keeps the Plan, which follows the view. A Land Together whose
   stack forks lands from the Safe Push of the whole stack: its price says so ("1 robot instead of 2, the whole stack"),
   and the toast of its restack offers "Safe Push Whole Stack" beside Undo, as Rust offers that action
-  (`safe-push-whole-stack`, disabled while the stack branch is not built: `StackNotBuilt`), rather than the button
+  (`safe-push` of `stack:<root>`, disabled while the stack branch is not built: `StackNotBuilt`), rather than the button
   starting it by itself: the restack and the start stay two decisions, the second seeing the stack the first made. The
   slot of the root's row then shows that start too, as for every stack that forks without an island (the row of its
   root hosts the whole stack): the row, the overview and the Plan say one thing, and the root alone is "Safe Push Root

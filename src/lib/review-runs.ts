@@ -7,7 +7,7 @@ import { logError, recordError } from "@/lib/errors"
 import { closeEventToasts } from "@/lib/event-toast"
 import { formatShortHash } from "@/lib/hash"
 import type { MenuItem } from "@/lib/menu"
-import { FROM_MENU } from "@/lib/menu"
+import { FROM_MENU, actionOfItem } from "@/lib/menu"
 import type { ReviewToast } from "@/lib/pull-request-review"
 import { findReviewItem, keptBranchName, keptOfSubject } from "@/lib/review-actions"
 import { showRepository } from "@/lib/show-repository"
@@ -67,7 +67,8 @@ const ROW_FORMS: ReadonlySet<string> = new Set([...ROW_FORM_ACTIONS, ...ROW_ITEM
 
 /** Whether the item `id` opens a form under the row of its subject, so the review window asks the main window to run it */
 export function opensRowForm(id: string | undefined): boolean {
-  return id !== undefined && ROW_FORMS.has(id)
+  const action = actionOfItem(id)
+  return action !== undefined && ROW_FORMS.has(action)
 }
 
 /** Asks the main window to run an item at its row; resolves to whether it did (a refusal is told by its feedback) */
@@ -77,7 +78,7 @@ export function askReviewRun(request: Omit<ReviewRunRequest, "id">): Promise<boo
 
 /** What a run does, for "Cannot …": "push branch auth", "start the Safe Push of auth", `run "Rename" on auth` */
 function runAction(itemId: string, label: string, subject: string): string {
-  switch (itemId) {
+  switch (actionOfItem(itemId)) {
     case "push":
       return `push branch ${subject}`
     case "safe-push":

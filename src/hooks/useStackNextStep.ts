@@ -23,7 +23,7 @@ import type { StackLandedPart } from "@/lib/whole-stack"
 import { describeWholeStackLanding, formatWholeStack, stackReadinessKey, stackRootOfReadinessKey } from "@/lib/whole-stack"
 import { useShowReviewReadiness } from "@/model/demand"
 import { getRowPart, useRowPart } from "@/model/store"
-import { presentAction } from "@/presenters/actions"
+import { presentStackAction } from "@/presenters/actions"
 import type { BranchNextStep, StepContext, StepWait } from "@/presenters/next-step"
 import { presentNextStep } from "@/presenters/next-step"
 import type { OperationWords } from "@/presenters/operations"
@@ -87,9 +87,9 @@ export function wholeStackRestOf(root: string): WholeStackRest {
  */
 function stackPullRequestItemOf(root: string, actions: readonly ActionState[] | undefined, stack: StackBranch | undefined, target: string, words: OperationWords): MenuItem | null {
   const members = stack?.members.length ?? 0
-  return presentAction(
+  return presentStackAction(
     actions,
-    "create-stack-pull-request",
+    "create-pull-request",
     {
       description: `The pull request of ${formatWholeStack(root)} into ${target}: the commits of ${formatBranchCount(members)}, which one Safe Push lands`,
       onSelect: () => openStackPullRequestDialog(root),
@@ -104,7 +104,7 @@ export function getCreateStackPullRequestItem(root: string): MenuItem | null {
 }
 
 /** The action of a whole stack whose words name the operation it runs as */
-const CREATE_STACK_PULL_REQUEST: readonly ActionId[] = ["create-stack-pull-request"]
+const CREATE_STACK_PULL_REQUEST: readonly ActionId[] = ["create-pull-request"]
 
 /** What the words of the step of a whole stack read beside those of a branch (`StepInputs`): what its start lands, its pull request */
 interface StackInputs extends StepInputs {

@@ -1,10 +1,27 @@
 import type { LucideIcon } from "lucide-react"
+import type { ActionId } from "@/lib/bindings"
 import { isMac } from "@/lib/platform"
 
 /** Where an item was chosen: a surface that stays shows the spinner of the action it starts (`useIndicatorClaim`) */
 export interface SelectContext {
   /** The key of the button that started it; null for a menu, a key or a toast, whose row shows the spinner */
   readonly surface: string | null
+}
+
+/**
+ * The id of an item of a whole stack: `stack:` and the id of its action. "Stack ›" is a submenu of the menu of a branch,
+ * which has the same actions (`ActionId` names an action, the subject says whose), and a key, the palette and the review
+ * window find an item of a menu by its id, so S must never meet the start of the other subject
+ */
+export function stackItemId(action: ActionId): string {
+  return `${STACK_ITEM_PREFIX}${action}`
+}
+
+const STACK_ITEM_PREFIX = "stack:"
+
+/** The action the item `id` runs, of a branch or of a whole stack (`stackItemId`) alike */
+export function actionOfItem(id: string | undefined): string | undefined {
+  return id?.startsWith(STACK_ITEM_PREFIX) === true ? id.slice(STACK_ITEM_PREFIX.length) : id
 }
 
 /** The context of a choice in a menu, by a key or in a toast */

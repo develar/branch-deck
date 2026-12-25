@@ -28,9 +28,10 @@ import { useStackNextStep, useStackStepWait } from "@/hooks/useStackNextStep"
 import { useStackStates } from "@/hooks/useStackStates"
 import { getWholeStackMenuItems } from "@/hooks/useWholeStackActions"
 import { useWholeStackRobot } from "@/hooks/useWholeStackRobot"
-import type { PatronusRobot, PullRequest } from "@/lib/bindings"
+import type { ActionId, PatronusRobot, PullRequest } from "@/lib/bindings"
 import { formatBranchCount, formatBranchesAndCommits } from "@/lib/branch"
 import type { MenuItem, MenuItemGroups } from "@/lib/menu"
+import { actionOfItem } from "@/lib/menu"
 import { formatPushMode } from "@/lib/patronus"
 import { hasKeyModifier } from "@/lib/preview-keys"
 import { openPullRequest } from "@/lib/pull-request"
@@ -465,7 +466,7 @@ function StackIslandMenu({ root, collapsed }: { root: string; collapsed: boolean
 }
 
 /** The items of the first group of the "⋯" of the header: the starts of the whole stack, and the piece of its main line */
-const ISLAND_START_ITEMS: ReadonlySet<string> = new Set(["safe-push-whole-stack", "dry-run-whole-stack", "safe-push-main-line", "push-to-baseline", "merge-pull-request"])
+const ISLAND_START_ACTIONS: ReadonlySet<string> = new Set<ActionId>(["safe-push", "dry-run", "safe-push-main-line", "push-to-baseline", "merge-pull-request"])
 
 /**
  * The "⋯" of the header: the actions of the whole stack (`getWholeStackMenuItems`): its Safe Push and Dry Run (with the
@@ -474,7 +475,7 @@ const ISLAND_START_ITEMS: ReadonlySet<string> = new Set(["safe-push-whole-stack"
  */
 function getStackIslandMenuItems(root: string, collapsed: boolean): MenuItemGroups {
   const items = getWholeStackMenuItems(root, { withPush: true, landInPieces: true })
-  const isStart = (item: MenuItem) => item.id !== undefined && ISLAND_START_ITEMS.has(item.id)
+  const isStart = (item: MenuItem) => ISLAND_START_ACTIONS.has(actionOfItem(item.id) ?? "")
   const collapse: MenuItem = collapsed
     ? { id: "expand-stack", label: "Expand Stack", icon: UnfoldVerticalIcon, onSelect: () => void toggleStackCollapsed(root, false) }
     : { id: "collapse-stack", label: "Collapse Stack", icon: FoldVerticalIcon, onSelect: () => void toggleStackCollapsed(root, true) }

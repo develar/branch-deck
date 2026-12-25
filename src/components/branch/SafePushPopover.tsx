@@ -55,7 +55,7 @@ import type {
 import { isRulesUnknown } from "@/lib/branch-rules"
 import { formatCommitCount } from "@/lib/commit"
 import type { MenuItem } from "@/lib/menu"
-import { FROM_MENU } from "@/lib/menu"
+import { FROM_MENU, stackItemId } from "@/lib/menu"
 import { describeMerge, formatMergeLabel, mergeOf } from "@/lib/merge-pull-request"
 import { formatPushMode, formatReviewerGroup, formatReviewerGroupFiles } from "@/lib/patronus"
 import { openMergeRequest } from "@/lib/patronus-merge-request"
@@ -163,7 +163,7 @@ export function SafePushPopover({ ask, anchor }: { ask: SafePushAsk; anchor: Ref
     wholeStackRoot === null
       ? undefined
       : getWholeStackStartItems(wholeStackRoot, wholeStackNext).find(item =>
-          mode === "dryRun" ? item.id === "dry-run-whole-stack" : item.id === "safe-push-whole-stack" || item.id === "push-to-baseline",
+          mode === "dryRun" ? item.id === stackItemId("dry-run") : item.id === stackItemId("safe-push") || item.id === stackItemId("push-to-baseline"),
         )
   const branchPullRequest = usePullRequest(branchName)
   const stackPullRequest = useStackPullRequest(root ?? "")

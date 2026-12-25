@@ -8,7 +8,7 @@ import { wholeStackRestOf } from "@/hooks/useStackNextStep"
 import { getWholeStackMenuItems } from "@/hooks/useWholeStackActions"
 import { formatBranchesAndCommits, getSimpleBranchName } from "@/lib/branch"
 import type { MenuItem, MenuItemGroups } from "@/lib/menu"
-import { findMenuItem } from "@/lib/menu"
+import { actionOfItem, findMenuItem, stackItemId } from "@/lib/menu"
 import { keptSubject } from "@/lib/review-target"
 import { formatWholeStack, stackReadinessKey } from "@/lib/whole-stack"
 import { actionBlocker } from "@/presenters/actions"
@@ -95,7 +95,7 @@ export function keptReviewItems(kept: KeptReview): BranchActionItem[] {
 /** The whole menu of the whole stack for the "⋯" of its review: without its review, which the window is */
 export function wholeStackMenu(root: string): MenuItem[] {
   return getWholeStackMenuItems(root, { withPush: true, landInPieces: true }).filter(
-    item => item.id !== undefined && item.id !== "review-whole-stack" && item.children === undefined,
+    item => item.id !== undefined && item.id !== stackItemId("review-changes") && item.children === undefined,
   )
 }
 
@@ -107,17 +107,16 @@ export function wholeStackMenu(root: string): MenuItem[] {
  */
 export function getWholeStackReviewItems(root: string): BranchActionItem[] {
   const pullRequest = getStackPullRequest(root)
-  const keys: Readonly<Record<string, string[]>> = { "open-stack-pull-request": ["o"], "safe-push-whole-stack": ["s"], "push-to-baseline": ["s"], "merge-pull-request": ["s"] }
+  const keys: Readonly<Record<string, string[]>> = { "open-pull-request": ["o"], "safe-push": ["s"], "push-to-baseline": ["s"], "merge-pull-request": ["s"] }
   // in the order of a branch's: its pull request, its Safe Push (or Push to master, or Merge #7), its push
-  const order = ["open-stack-pull-request", "create-stack-pull-request", "safe-push-whole-stack", "push-to-baseline", "merge-pull-request", "push-with-children"]
+  const order = ["open-pull-request", "create-pull-request", "safe-push", "push-to-baseline", "merge-pull-request", "push-with-children"]
   const menu = wholeStackMenu(root)
   return order
-    .flatMap(id => menu.filter(item => item.id === id))
-    .map(item => ({
+    .flatMap(action => menu.filter(item => actionOfItem(item.id) === action).map(item => ({ action, item })))
+    .map(({ action, item }) => ({
       ...item,
-      ...(keys[item.id!] !== undefined && { kbds: keys[item.id!] }),
-      ...(item.id === "push-with-children" && { kbds: undefined }),
-      ...(item.id === "open-stack-pull-request" && pullRequest !== undefined && { url: pullRequest.url }),
+      kbds: keys[action],
+      ...(action === "open-pull-request" && pullRequest !== undefined && { url: pullRequest.url }),
     }))
 }
 
@@ -125,7 +124,7 @@ export function getWholeStackReviewItems(root: string): BranchActionItem[] {
  * "Whole Stack" after "From Root" in the stack bar of `chain`: every branch of the stack of its root, while it has
  * branches outside the chain; for a stack that forks its stack branch, for a straight chain its last branch from the
  * root, which holds them all. Disabled with the reason while that review can't open, as Rust decides "Review Whole
- * Stack" (`review-whole-stack` of `stack:<root>`: its stack branch not built, of a straight chain the review of its
+ * Stack" (`review-changes` of `stack:<root>`: its stack branch not built, of a straight chain the review of its
  * last branch)
  */
 export function wholeStackScopeOf(chain: readonly string[], baselineBranch: string): WholeStackScope | null {
@@ -134,7 +133,7 @@ export function wholeStackScopeOf(chain: readonly string[], baselineBranch: stri
   if (root === undefined || last === undefined) {
     return null
   }
-  const blocker = actionBlocker(actionsOf(stackReadinessKey(root)), "review-whole-stack", { ...getOperationWords(), subject: root }) ?? null
+  const blocker = actionBlocker(actionsOf(stackReadinessKey(root)), "review-changes", { ...getOperationWords(), subject: root }) ?? null
   if (getStackBranch(root) !== undefined && isForkingRoot(branchSyncStore.getState(), root)) {
     if (blocker !== null) {
       return { root, disabled: true, description: blocker }

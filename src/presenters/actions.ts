@@ -69,6 +69,7 @@ import type {
 } from "@/lib/bindings"
 import { formatShortHash } from "@/lib/hash"
 import type { MenuItem } from "@/lib/menu"
+import { stackItemId } from "@/lib/menu"
 import { formatPushMode, formatRobotRestartLabel, formatRobotSubject, openRobot } from "@/lib/patronus"
 import { formatAvailabilityHint, openPullRequestUrl } from "@/lib/pull-request"
 import { copyRobotFullPrompt, copyRobotPrompt, startRobotInAir } from "@/lib/robot-prompt-copy"
@@ -135,13 +136,8 @@ export const ACTION_LOOKS = {
   reapply: { label: "Reapply", icon: ArchiveRestoreIcon, menuIcon: true },
   // its label names where the branch is kept ("Delete Unapplied Branch…"), each surface by the facts
   "delete-kept-branch": { label: "Delete Branch…", icon: Trash2Icon, menuIcon: true },
-  "safe-push-whole-stack": { label: "Safe Push Whole Stack", icon: ShieldCheckIcon, menuIcon: true },
-  "dry-run-whole-stack": { label: "Dry Run Whole Stack", icon: FlaskConicalIcon },
   "safe-push-main-line": { label: "Safe Push", icon: ShieldCheckIcon, menuIcon: true },
-  "open-stack-pull-request": { label: "Open Pull Request", icon: GitPullRequestIcon, menuIcon: true },
-  "create-stack-pull-request": { label: "Create Pull Request of the Stack…", icon: GitPullRequestCreateIcon, menuIcon: true },
   "close-stack-pull-request": { label: "Close Pull Request…", icon: GitPullRequestClosedIcon },
-  "review-whole-stack": { label: "Review Whole Stack", icon: FileDiffIcon, menuIcon: true },
   "restart-robot": { label: "Restart Safe Push", icon: RotateCcwIcon },
   "push-and-restart-robot": { label: "Restart Safe Push", icon: RotateCcwIcon },
   "cancel-robot": { label: "Cancel Safe Push", icon: ShieldOffIcon },
@@ -163,6 +159,25 @@ export const ACTION_LOOKS = {
   // beside the spinner of the start it cancels, which names it
   "cancel-start": { label: "Cancel", icon: CircleSlashIcon },
 } as const satisfies Record<ActionId, ActionLook>
+
+/** The labels of the actions of a whole stack where the menu it shares with a branch must say whose they are; the look's otherwise */
+export const STACK_LABELS = {
+  "safe-push": "Safe Push Whole Stack",
+  "dry-run": "Dry Run Whole Stack",
+  "create-pull-request": "Create Pull Request of the Stack…",
+  "review-changes": "Review Whole Stack",
+} as const satisfies Partial<Record<ActionId, string>>
+
+/**
+ * The item of the action `id` of a whole stack: `presentAction` with its own id (`stackItemId`) and label
+ * (`STACK_LABELS`), and no key unless the surface gives one: the keys of a menu are of the row it is of
+ */
+export function presentStackAction(actions: readonly ActionState[] | undefined, id: ActionId, item: ActionItem, words: BlockerWords): MenuItem | null {
+  const labels: Partial<Record<ActionId, string>> = STACK_LABELS
+  const label = item.label ?? labels[id]
+  const presented = presentAction(actions, id, { ...item, ...(label !== undefined && { label }), kbds: item.kbds ?? null }, words)
+  return presented === null ? null : { ...presented, id: stackItemId(id) }
+}
 
 /**
  * What the words of a blocker read beside it, of the page: the subject it refuses, what the page shows of it, and the
@@ -220,7 +235,6 @@ function noCommitsWords(id: ActionId): string {
     case "push":
       return "No commits to push"
     case "review-changes":
-    case "review-whole-stack":
       return "No commits to review"
     default:
       return "The branch has no commits"
@@ -245,7 +259,7 @@ function operationLabel(op: OperationId, words: OperationWords): string {
  */
 function noOpenPullRequestWords(subject: string, unlisted: PullRequestAvailability | null): string {
   const root = stackRootOfReadinessKey(subject)
-  const [named, create] = root === null ? [subject, ACTION_LOOKS["create-pull-request"].label] : [formatWholeStackStart(root), ACTION_LOOKS["create-stack-pull-request"].label]
+  const [named, create] = root === null ? [subject, ACTION_LOOKS["create-pull-request"].label] : [formatWholeStackStart(root), STACK_LABELS["create-pull-request"]]
   return formatAvailabilityHint(unlisted) ?? `${named} has no open pull request: ${create} asks for a review as it opens one`
 }
 

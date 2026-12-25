@@ -38,6 +38,7 @@ import type {
 } from "@/lib/bindings"
 import { formatCommitCount } from "@/lib/commit"
 import type { MenuItem } from "@/lib/menu"
+import { stackItemId } from "@/lib/menu"
 import { describeMerge, formatMergeLabel, formatMergeMethod } from "@/lib/merge-pull-request"
 import { describeStart, formatLandingSubject, formatPatronusAvailabilityHint, formatStartLabel } from "@/lib/patronus"
 import { formatAvailabilityHint } from "@/lib/pull-request"
@@ -608,7 +609,7 @@ function createPullRequest(kind: Extract<StepKind, { kind: "createPullRequest" }
   if (stack !== null) {
     const counts = `Approvals in #${stack.number}, the pull request of ${formatWholeStack(stack.root)}, count for its Safe Push only`
     const item: MenuItem = {
-      id: "open-stack-pull-request",
+      id: stackItemId("open-pull-request"),
       label: `In #${stack.number}`,
       icon: GitPullRequestArrowIcon,
       description: `${reason}\n${counts}\nOpen Pull Request #${stack.number}`,

@@ -470,7 +470,7 @@ export const commands = {
 /* Constants */
 export const APP_SETTINGS_DEFAULTS = {"autoSyncOnFocus":true,"systemTitleBar":false,"unattended":false,"zoom":1} as const;
 
-export const ROW_FORM_ACTIONS = ["safe-push","safe-push-with-profile","dry-run","safe-push-without-review","safe-push-request-review","push","push-with-children","pick-remote-commits","push-to-baseline","merge-pull-request","request-review","request-shown-review","close-shown-review","mark-shown-review","cancel-shown-review","rename","move-to","stack-on","ungroup","amend-changes","add-issue-reference","squash-fixups","unapply","park","add-need","delete-kept-branch","safe-push-whole-stack","dry-run-whole-stack","safe-push-main-line","close-stack-pull-request"] as const;
+export const ROW_FORM_ACTIONS = ["safe-push","safe-push-with-profile","dry-run","safe-push-without-review","safe-push-request-review","push","push-with-children","pick-remote-commits","push-to-baseline","merge-pull-request","request-review","request-shown-review","close-shown-review","mark-shown-review","cancel-shown-review","rename","move-to","stack-on","ungroup","amend-changes","add-issue-reference","squash-fixups","unapply","park","add-need","delete-kept-branch","safe-push-main-line","close-stack-pull-request"] as const;
 
 /* Types */
 /**  An account of the app, which a sign-out removes the token of */
@@ -550,7 +550,10 @@ export type ActionBlocker =
  */
 { code: "shown"; number: number };
 
-/**  An action of a branch, of a whole stack or of a robot, by the id its menu item has on every surface */
+/**
+ *  An action of a branch, of a whole stack or of a robot, by the id its menu item has on every surface. A whole stack is a
+ *  subject as a branch is: the same action of both has one id, the key of the view (`auth`, `stack:auth`) says whose it is
+ */
 export type ActionId = "safe-push" | "safe-push-with-profile" | "dry-run" | "check-approvals" | "safe-push-without-review" | 
 /**
  *  The Safe Push that opens a review after landing (show of ship/show/ask, `Land::request_review`): the reviewers the
@@ -619,12 +622,14 @@ export type ActionId = "safe-push" | "safe-push-with-profile" | "dry-run" | "che
  *  The unapplied or archived branch deleted after its name is typed (`RewriteIntent::DeleteUnapplied`,
  *  `DeleteArchived`)
  */
-"delete-kept-branch" | "safe-push-whole-stack" | "dry-run-whole-stack" | "safe-push-main-line" | "open-stack-pull-request" | "create-stack-pull-request" | 
+"delete-kept-branch" | 
+/**  The Safe Push of the last branch of its main line: the stack lands in pieces while its stack branch is not built */
+"safe-push-main-line" | 
 /**
  *  The open pull request of its stack branch closed with a comment (`Intent::ClosePullRequest`): offered only while it
  *  no longer matches the stack (a landing took the root, or the stack no longer forks)
  */
-"close-stack-pull-request" | "review-whole-stack" | "restart-robot" | "push-and-restart-robot" | "cancel-robot" | "copy-robot-prompt" | "copy-robot-full-prompt" | 
+"close-stack-pull-request" | "restart-robot" | "push-and-restart-robot" | "cancel-robot" | "copy-robot-prompt" | "copy-robot-full-prompt" | 
 /**  Opens the New Session tab of Air with the prompt (openspec/specs/branch/start-in-air/spec.md) */
 "start-robot-in-air" | "open-robot" | "open-robot-pull-request" | "review" | "approve" | 
 /**  An approval at once, with the fixed comment of a formal approval: no review of the changes asked first */

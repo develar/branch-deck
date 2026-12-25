@@ -6,6 +6,7 @@ import { getCreateStackPullRequestItem, getStackNextStep, wholeStackRestOf } fro
 import type { ActionId, ActionState, PatronusPushMode } from "@/lib/bindings"
 import { formatBranchCount } from "@/lib/branch"
 import type { MenuItem } from "@/lib/menu"
+import { stackItemId } from "@/lib/menu"
 import { describeStart } from "@/lib/patronus"
 import { openPullRequest } from "@/lib/pull-request"
 import { describePushToBaseline, formatPushToBaselineLabel } from "@/lib/push-to-baseline"
@@ -13,7 +14,7 @@ import { openBranchReviewWindow, openWholeStackReviewWindow } from "@/lib/review
 import { cancelSafePushWhenApproved } from "@/lib/safe-push-when-approved"
 import { describeOrphanedStackPullRequest, describeWholeStackLanding, formatWholeStack, stackReadinessKey } from "@/lib/whole-stack"
 import type { ActionItem } from "@/presenters/actions"
-import { presentAction } from "@/presenters/actions"
+import { presentStackAction } from "@/presenters/actions"
 import { NO_NEXT_STEP } from "@/presenters/next-step"
 import type { OperationWords } from "@/presenters/operations"
 import { branchSyncStore, getLandedState, getStackBranch, isForkingRoot, mainLineOf } from "@/stores/branch-sync"
@@ -71,7 +72,7 @@ export function getWholeStackMenuItems(root: string, options: WholeStackMenuOpti
   const open =
     pullRequest === undefined
       ? null
-      : stackItem(root, "open-stack-pull-request", {
+      : stackItem(root, "open-pull-request", {
           label: `Open Pull Request #${pullRequest.number}`,
           description: orphaned ?? (pullRequest.state === "merged" ? `#${pullRequest.number} is merged` : `The pull request of ${formatWholeStack(root)}`),
           onSelect: () => openPullRequest(pullRequest),
@@ -88,7 +89,7 @@ export function getWholeStackMenuItems(root: string, options: WholeStackMenuOpti
   const stepItem = next?.leaf === null && next.step.kind === "requestReview" ? next.step.item : null
   const requestReview = orphaned === null ? (stepItem ?? getRequestReviewItemNow(stackReadinessKey(root))) : null
   if (requestReview !== null) {
-    items.push(requestReview)
+    items.push({ ...requestReview, id: stackItemId("request-review") })
   }
   // Safe Push When Approved of the pull request of the whole stack, and its cancel, while Rust offers them
   const key = stackReadinessKey(root)
@@ -156,12 +157,12 @@ export function getCloseStackPullRequestItem(
     requestReveal({ branchName: root, commitIds: [] })
     openInline("close-stack-pull-request", root)
   }
-  return presentAction(actions, "close-stack-pull-request", { label: `Close Pull Request #${number}…`, description: orphaned, onSelect }, { ...words, subject: root })
+  return presentStackAction(actions, "close-stack-pull-request", { label: `Close Pull Request #${number}…`, description: orphaned, onSelect }, { ...words, subject: root })
 }
 
 /** The item of the action `id` of the whole stack of `root` as Rust offers it; null while it doesn't */
 function stackItem(root: string, id: ActionId, item: ActionItem, step?: string | null): MenuItem | null {
-  return presentAction(actionsOf(stackReadinessKey(root)), id, item, { ...getOperationWords(), subject: root, ...(step !== undefined && { step }) })
+  return presentStackAction(actionsOf(stackReadinessKey(root)), id, item, { ...getOperationWords(), subject: root, ...(step !== undefined && { step }) })
 }
 
 /**
@@ -187,8 +188,8 @@ export function getWholeStackStartItems(root: string, next: StackNextStep | null
   const start = (id: ActionId, mode: SafePushMode, blocker: string | null, item: Partial<ActionItem> = {}): MenuItem | null =>
     withStepReason(stackItem(root, id, { description: lands(mode), onSelect: () => void requestSafePush(key, { mode, via: "click" }), ...item }, blocker), blocker)
   return [
-    start("safe-push-whole-stack", "rebaseAutosquash", step.safePushBlocker),
-    start("dry-run-whole-stack", "dryRun", step.dryRunBlocker),
+    start("safe-push", "rebaseAutosquash", step.safePushBlocker),
+    start("dry-run", "dryRun", step.dryRunBlocker),
     // a repository that lands by a push of the copy into the target pushes its stack branch, in place of the robot
     pushToBaselineOf(root, leaf, step.safePushBlocker, start),
     // one that lands by a merge of the pull request merges the one of its stack branch, named as its step names it
@@ -254,7 +255,7 @@ function getWholeStackReviewItem(root: string): MenuItem | null {
   const mainLine = mainLineOf(branchSyncStore.getState(), root)
   const leaf = mainLine.at(-1) ?? root
   const forks = isForkingRoot(branchSyncStore.getState(), root)
-  return stackItem(root, "review-whole-stack", {
+  return stackItem(root, "review-changes", {
     description: forks
       ? `The diff of every commit of ${formatWholeStack(root)}, in a window`
       : `The diff of ${formatBranchCount(mainLine.length)} from ${root} to ${leaf}, the files of each code owner, in a window`,

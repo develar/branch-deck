@@ -47,17 +47,17 @@ describe("an open menu", () => {
   it("splits a submenu into its sections, untitled first, and keeps the section of an item as it freezes", () => {
     const stack = (children: MenuItem[]) => item("stack", "Stack", { children, gathering: true })
     const whole = { section: "Whole Stack" }
-    const children = [item("take-out"), item("collapse-stack"), item("safe-push-whole-stack", "Safe Push Whole Stack", whole), item("review-whole-stack", "Review", whole)]
+    const children = [item("take-out"), item("collapse-stack"), item("stack:safe-push", "Safe Push Whole Stack", whole), item("stack:review-changes", "Review", whole)]
     expect(menuSections(children).map(section => [section.title, section.items.map(entry => entry.id)])).toEqual([
       [undefined, ["take-out", "collapse-stack"]],
-      ["Whole Stack", ["safe-push-whole-stack", "review-whole-stack"]],
+      ["Whole Stack", ["stack:safe-push", "stack:review-changes"]],
     ])
     const frozen = frozenMenuGroups([[stack(children)]], [[stack(children.filter(entry => entry.id !== "take-out"))]])
     expect(frozen[0]![0]!.children?.map(child => [child.id, child.section, child.disabled === true])).toEqual([
       ["take-out", undefined, true],
       ["collapse-stack", undefined, false],
-      ["safe-push-whole-stack", "Whole Stack", false],
-      ["review-whole-stack", "Whole Stack", false],
+      ["stack:safe-push", "Whole Stack", false],
+      ["stack:review-changes", "Whole Stack", false],
     ])
   })
 

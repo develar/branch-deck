@@ -17,6 +17,7 @@ import type { ActionId, ActionState, PullRequest } from "@/lib/bindings"
 import { copyText } from "@/lib/clipboard"
 import { getMarkFixedItem } from "@/lib/issue-actions"
 import type { MenuItem, MenuItemGroups, SelectContext } from "@/lib/menu"
+import { stackItemId } from "@/lib/menu"
 import { describeStart, formatStartLabel } from "@/lib/patronus"
 import { openPullRequest } from "@/lib/pull-request"
 import { getPushRetargets, getRetargetCommand } from "@/lib/pull-request-now"
@@ -449,7 +450,7 @@ function landingBranchCountOf(name: string): number {
  * actions of the whole stack (`getWholeStackStartItems`) with the key of the slot; null while Rust offers none
  */
 function getHostedStackStartItem(root: string): MenuItem | null {
-  const item = getWholeStackStartItems(root).find(it => it.id !== "dry-run-whole-stack")
+  const item = getWholeStackStartItems(root).find(it => it.id !== stackItemId("dry-run"))
   return item === undefined ? null : { ...item, kbds: [...ACTION_LOOKS["safe-push"].kbds] }
 }
 

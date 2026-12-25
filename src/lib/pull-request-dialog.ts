@@ -130,7 +130,7 @@ export interface StackPullRequestFacts {
   /** The baseline of the view (`BranchSyncState.baselineBranch`): the base of the pull request on the remote */
   readonly baselineBranch: string | null
   readonly pullRequest: PullRequest | undefined
-  /** Rust offers Create Stack Pull Request… of the stack (`create-stack-pull-request` of `stack:<root>`) */
+  /** Rust offers Create Pull Request of the Stack… (`create-pull-request` of `stack:<root>`) */
   readonly createOffered: boolean
   readonly availability: PullRequestAvailability | null
   readonly branchOf: (name: string) => Branch | undefined

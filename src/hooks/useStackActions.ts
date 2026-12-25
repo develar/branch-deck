@@ -3,7 +3,7 @@ import type { LandingFix, LandingRefusal, RewriteIntent } from "@/lib/bindings"
 import { commands } from "@/lib/bindings"
 import { formatCommitCount } from "@/lib/commit"
 import { logError } from "@/lib/errors"
-import { FROM_MENU } from "@/lib/menu"
+import { FROM_MENU, stackItemId } from "@/lib/menu"
 import { countMoved } from "@/lib/move-summary"
 import type { RewriteRunSpec } from "@/lib/rewrite-run"
 import { runRewriteIntent, undoRewrite, witnessed } from "@/lib/rewrite-run"
@@ -32,7 +32,7 @@ export interface LandingFixOptions extends StackOperationOptions {
   reveal?: boolean
   /**
    * Land Together of a stack that forks (`EdgeAction.landTogether.forks`): its toast offers the Safe Push of the whole
-   * stack it made, as Rust offers it (`safe-push-whole-stack`: enabled once the sync built its stack branch)
+   * stack it made, as Rust offers it (its `safe-push`: enabled once the sync built its stack branch)
    */
   offerWholeStack?: boolean
 }
@@ -148,7 +148,7 @@ export async function takeOutOfStack(branchName: string, options: Pick<LandingFi
 
 /**
  * The toast of a Land Together that made a stack that forks offers the start that lands it, "Safe Push Whole Stack" of
- * the whole stack of `branch` (now one stack with it): as Rust offers that action (`safe-push-whole-stack`) and
+ * the whole stack of `branch` (now one stack with it): as Rust offers that action (its `safe-push`) and
  * disables it with its reason (its stack branch not built yet, `StackNotBuilt`; the readiness still to come), followed
  * while the toast is open; Undo stays the toast's own action. One toast for the event. The builder of the actions of the
  * whole stack is imported when asked: its module reaches this one through the start of a Safe Push
@@ -157,7 +157,7 @@ async function offerWholeStackStart(toastId: string, branch: string): Promise<vo
   const { getWholeStackStartItems } = await import("@/hooks/useWholeStackActions")
   const offer = () => {
     const root = wholeStackRootIn(branchSyncStore.getState(), branch)
-    const item = root === null ? undefined : getWholeStackStartItems(root).find(it => it.id === "safe-push-whole-stack")
+    const item = root === null ? undefined : getWholeStackStartItems(root).find(it => it.id === stackItemId("safe-push"))
     toast.update(toastId, {
       data: {
         secondaryAction:

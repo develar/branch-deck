@@ -118,7 +118,7 @@ describe("paletteCommands", () => {
           onSelect: () => {},
           children: [
             { id: "take-out", label: "Take Out of Stack", onSelect: () => {} },
-            { id: "review-whole-stack", label: "Review Whole Stack", section: "Whole Stack", onSelect: () => {} },
+            { id: "stack:review-changes", label: "Review Whole Stack", section: "Whole Stack", onSelect: () => {} },
           ],
         },
       ],
@@ -131,7 +131,7 @@ describe("paletteCommands", () => {
       ["action:auth:stack-on/docs", "Stack On › docs", false, null],
       // the items "Stack ›" gathers are commands of their own, of the whole stack named by its section
       ["action:auth:take-out", "Take Out of Stack", false, null],
-      ["action:auth:whole-stack/review-whole-stack", "Whole Stack › Review Whole Stack", false, null],
+      ["action:auth:whole-stack/stack:review-changes", "Whole Stack › Review Whole Stack", false, null],
     ])
     // the keys of the row are no keys of the window
     expect(commands.some(command => command.kbds !== undefined)).toBe(false)

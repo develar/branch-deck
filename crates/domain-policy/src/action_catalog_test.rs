@@ -227,13 +227,8 @@ fn the_action_catalog_names_every_id_once() {
       | ActionId::RemoveNeed
       | ActionId::Reapply
       | ActionId::DeleteKeptBranch
-      | ActionId::SafePushWholeStack
-      | ActionId::DryRunWholeStack
       | ActionId::SafePushMainLine
-      | ActionId::OpenStackPullRequest
-      | ActionId::CreateStackPullRequest
       | ActionId::CloseStackPullRequest
-      | ActionId::ReviewWholeStack
       | ActionId::RestartRobot
       | ActionId::PushAndRestartRobot
       | ActionId::CancelRobot

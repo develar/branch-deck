@@ -504,12 +504,12 @@ From Root is the whole stack.
 
 ### Requirement: The stack and the commits: Whole Stack is disabled with the reason Rust gives
 
-"Whole Stack" MUST be disabled with the reason Rust gives "Review Whole Stack" (`review-whole-stack` of `stack:<root>`:
+"Whole Stack" MUST be disabled with the reason Rust gives "Review Whole Stack" (`review-changes` of `stack:<root>`:
 the stack branch not built, the review of the last branch blocked).
 
 #### Scenario: A Whole Stack that can't open
 - **WHEN** the stack branch is not built, or the review of the last branch is blocked
-- **THEN** "Whole Stack" stays in the scopes, disabled with the reason of `review-whole-stack` of `stack:<root>` on hover
+- **THEN** "Whole Stack" stays in the scopes, disabled with the reason of `review-changes` of `stack:<root>` on hover
 - **AND** a press changes nothing
   [@test] tests/e2e/branch-review/branch-review.spec.ts (`should keep an unavailable Whole Stack in the scopes, announced as unavailable, its reason on hover, a press changing nothing`)
   [@test] crates/domain-policy/src/actions_test.rs (`the_whole_stack_starts_as_its_step_says_and_lands_in_pieces_while_its_stack_branch_is_not_built`)

@@ -978,7 +978,7 @@ fn the_view_offers_the_actions_of_each_subject_and_a_patch_only_those_that_chang
   let availability = |key: &str, id: ActionId| actions[key].iter().find(|action| action.id == id).map(|action| action.availability.clone());
   assert_eq!(availability("lone001", ActionId::SafePush), Some(Availability::Enabled), "approved: ready to land");
   assert_eq!(availability("lone001", ActionId::OpenPullRequest), Some(Availability::Enabled));
-  assert!(availability("stack:stack0", ActionId::SafePushWholeStack).is_some(), "the whole stack starts");
+  assert!(availability("stack:stack0", ActionId::SafePush).is_some(), "the whole stack starts");
   assert_eq!(availability("robot:r0", ActionId::OpenRobot), Some(Availability::Enabled));
   assert_eq!(availability("robot:r0", ActionId::CancelRobot), Some(Availability::Enabled), "it runs");
   // the robot of a branch finishes merged: only the actions of the robot and of its branch change
@@ -1016,7 +1016,7 @@ fn a_cached_frame_shows_its_steps_and_holds_its_remote_actions_back_until_the_fi
     ("lone001", ActionId::SafePush),
     ("lone001", ActionId::DryRun),
     ("lone001", ActionId::Push),
-    ("stack:stack0", ActionId::SafePushWholeStack),
+    ("stack:stack0", ActionId::SafePush),
     ("robot:r0", ActionId::CancelRobot),
   ] {
     assert_eq!(availability(actions, key, id), cached, "{key} {id:?} waits for the first sync");

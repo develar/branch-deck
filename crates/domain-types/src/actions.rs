@@ -14,12 +14,13 @@ use crate::repository_view::RobotOf;
 use crate::session::StackBranchAlong;
 use serde::{Deserialize, Serialize};
 
-/// An action of a branch, of a whole stack or of a robot, by the id its menu item has on every surface
+/// An action of a branch, of a whole stack or of a robot, by the id its menu item has on every surface. A whole stack is a
+/// subject as a branch is: the same action of both has one id, the key of the view (`auth`, `stack:auth`) says whose it is
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "kebab-case")]
 pub enum ActionId {
-  // the landing of a branch
+  // the landing of a branch or of a whole stack
   SafePush,
   SafePushWithProfile,
   DryRun,
@@ -94,16 +95,12 @@ pub enum ActionId {
   /// The unapplied or archived branch deleted after its name is typed (`RewriteIntent::DeleteUnapplied`,
   /// `DeleteArchived`)
   DeleteKeptBranch,
-  // the whole stack of a root
-  SafePushWholeStack,
-  DryRunWholeStack,
+  // of a whole stack alone
+  /// The Safe Push of the last branch of its main line: the stack lands in pieces while its stack branch is not built
   SafePushMainLine,
-  OpenStackPullRequest,
-  CreateStackPullRequest,
   /// The open pull request of its stack branch closed with a comment (`Intent::ClosePullRequest`): offered only while it
   /// no longer matches the stack (a landing took the root, or the stack no longer forks)
   CloseStackPullRequest,
-  ReviewWholeStack,
   // a robot
   RestartRobot,
   PushAndRestartRobot,
@@ -140,7 +137,7 @@ pub enum ActionId {
 
 impl ActionId {
   /// Every id, in the order of the enum: the catalog the page's presenter is tested on
-  pub const ALL: [Self; 66] = [
+  pub const ALL: [Self; 61] = [
     Self::SafePush,
     Self::SafePushWithProfile,
     Self::DryRun,
@@ -181,13 +178,8 @@ impl ActionId {
     Self::RemoveNeed,
     Self::Reapply,
     Self::DeleteKeptBranch,
-    Self::SafePushWholeStack,
-    Self::DryRunWholeStack,
     Self::SafePushMainLine,
-    Self::OpenStackPullRequest,
-    Self::CreateStackPullRequest,
     Self::CloseStackPullRequest,
-    Self::ReviewWholeStack,
     Self::RestartRobot,
     Self::PushAndRestartRobot,
     Self::CancelRobot,
@@ -246,8 +238,6 @@ impl ActionId {
         | Self::Park
         | Self::AddNeed
         | Self::DeleteKeptBranch
-        | Self::SafePushWholeStack
-        | Self::DryRunWholeStack
         | Self::SafePushMainLine
         | Self::CloseStackPullRequest
     )

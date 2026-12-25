@@ -21,10 +21,10 @@ use pretty_assertions::assert_eq;
 
 use ActionId::{
   AddIssueReference, AddNeed, AmendChanges, CancelAutoMerge, CancelRobot, CancelShownReview, CancelStart, CheckApprovals, CloseShownReview, CloseStackPullRequest,
-  CopyRobotFullPrompt, CopyRobotPrompt, CreatePullRequest, CreateStackPullRequest, DryRun, DryRunWholeStack, ForgetStart, MarkShownReview, MergePullRequest, MoveTo,
-  OpenPullRequest, OpenRobot, OpenRobotPullRequest, OpenStackPullRequest, OpenUnknownStart, Park, Push, PushAndRestartRobot, PushToBaseline, PushWithChildren, RemoveNeed, Rename,
-  RequestReview, RequestShownReview, RestartRobot, RetargetPullRequest, ReviewChanges, ReviewWholeStack, SafePush, SafePushMainLine, SafePushRequestReview, SafePushWholeStack,
-  SafePushWithProfile, SafePushWithoutReview, SquashFixups, StackOn, StartRobotInAir, TakeOut, Unapply, Ungroup, Unpark, Unstack,
+  CopyRobotFullPrompt, CopyRobotPrompt, CreatePullRequest, DryRun, ForgetStart, MarkShownReview, MergePullRequest, MoveTo, OpenPullRequest, OpenRobot, OpenRobotPullRequest,
+  OpenUnknownStart, Park, Push, PushAndRestartRobot, PushToBaseline, PushWithChildren, RemoveNeed, Rename, RequestReview, RequestShownReview, RestartRobot, RetargetPullRequest,
+  ReviewChanges, SafePush, SafePushMainLine, SafePushRequestReview, SafePushWithProfile, SafePushWithoutReview, SquashFixups, StackOn, StartRobotInAir, TakeOut, Unapply, Ungroup,
+  Unpark, Unstack,
 };
 
 /// The actions as the table reads them: the id and why it can't run, `None` when it can
@@ -668,7 +668,7 @@ fn a_pull_request_write_waits_for_the_push_it_makes_first_as_the_engine_refuses_
     first_push: Some(&stack_held),
     ..stack_facts(built(), Some(&step))
   });
-  assert_eq!(reason_of(&stack, CreateStackPullRequest), waits);
+  assert_eq!(reason_of(&stack, CreatePullRequest), waits);
   let open_stack_pull_request = pull_request("stack/air", 12);
   let open_stack = view_of(&open_stack_pull_request, false);
   let stack_review = stack_actions(&StackFacts {
@@ -954,12 +954,14 @@ fn the_whole_stack_starts_as_its_step_says_and_lands_in_pieces_while_its_stack_b
   assert_eq!(
     table(&stack_actions(&stack_facts(forking, Some(&step)))),
     [
-      (SafePushWholeStack, None),
-      (DryRunWholeStack, None),
-      (SafePushMainLine, Some(ActionBlocker::Step { blocker: StepBlocker::Syncing })),
+      (SafePush, None),
+      (SafePushWithProfile, None),
+      (DryRun, None),
+      (CheckApprovals, None),
+      (ReviewChanges, rule.clone()),
       (RequestReview, Some(ActionBlocker::NoOpenPullRequest { unlisted: None })),
-      (CreateStackPullRequest, rule.clone()),
-      (ReviewWholeStack, rule),
+      (CreatePullRequest, rule),
+      (SafePushMainLine, Some(ActionBlocker::Step { blocker: StepBlocker::Syncing })),
     ]
   );
   let built = StackShape::Forking {
@@ -981,12 +983,7 @@ fn the_whole_stack_starts_as_its_step_says_and_lands_in_pieces_while_its_stack_b
   // a merged one that did not land the stack (its step says nothing landed it) lets a new one repeat it beside it
   assert_eq!(
     table(&stack_actions(&with_pull_request)),
-    [
-      (OpenStackPullRequest, None),
-      (RequestReview, None),
-      (CreateStackPullRequest, None),
-      (ReviewWholeStack, None)
-    ]
+    [(ReviewChanges, None), (OpenPullRequest, None), (RequestReview, None), (CreatePullRequest, None)]
   );
   // an open one that matches the stack (it forks, its stack branch built, nothing landed its root) is not closed
   let open_pull_request = pull_request("stack/air", 12);
@@ -998,7 +995,7 @@ fn the_whole_stack_starts_as_its_step_says_and_lands_in_pieces_while_its_stack_b
   };
   assert_eq!(
     table(&stack_actions(&with_open_pull_request)),
-    [(OpenStackPullRequest, None), (RequestReview, None), (ReviewWholeStack, None)]
+    [(ReviewChanges, None), (OpenPullRequest, None), (RequestReview, None)]
   );
   // a landing took its root (a Safe Push of a piece), or the stack no longer forks: it no longer matches, and closes
   let landed = landed_by_oauth();
@@ -1008,7 +1005,7 @@ fn the_whole_stack_starts_as_its_step_says_and_lands_in_pieces_while_its_stack_b
   };
   assert_eq!(
     table(&stack_actions(&root_landed)),
-    [(OpenStackPullRequest, None), (RequestReview, None), (CloseStackPullRequest, None), (ReviewWholeStack, None)]
+    [(ReviewChanges, None), (OpenPullRequest, None), (RequestReview, None), (CloseStackPullRequest, None)]
   );
   let no_longer_forks = StackFacts {
     shape: StackShape::Chain { length: 1, review: None },
@@ -1016,14 +1013,14 @@ fn the_whole_stack_starts_as_its_step_says_and_lands_in_pieces_while_its_stack_b
   };
   assert_eq!(
     table(&stack_actions(&no_longer_forks)),
-    [(OpenStackPullRequest, None), (RequestReview, None), (CloseStackPullRequest, None)]
+    [(OpenPullRequest, None), (RequestReview, None), (CloseStackPullRequest, None)]
   );
   let landed_stack = StackFacts {
     landed: Some(&landed),
     ..stack_facts(built, None)
   };
   assert_eq!(
-    reason_of(&stack_actions(&landed_stack), CreateStackPullRequest),
+    reason_of(&stack_actions(&landed_stack), CreatePullRequest),
     Some(ActionBlocker::Landed { landed: landed.clone() })
   );
   // GitHub has not listed the pull requests yet: the pull request of its stack branch may exist, none is created
@@ -1032,10 +1029,10 @@ fn the_whole_stack_starts_as_its_step_says_and_lands_in_pieces_while_its_stack_b
     ..stack_facts(built, None)
   };
   assert_eq!(
-    table(&stack_actions(&listing))[..2],
+    table(&stack_actions(&listing))[1..],
     [
       (RequestReview, Some(ActionBlocker::Pending { fact: StepFact::PullRequests })),
-      (CreateStackPullRequest, Some(ActionBlocker::Pending { fact: StepFact::PullRequests }))
+      (CreatePullRequest, Some(ActionBlocker::Pending { fact: StepFact::PullRequests }))
     ]
   );
   // its root landed: a new pull request of it would show a stack that is no more from its start
@@ -1044,7 +1041,7 @@ fn the_whole_stack_starts_as_its_step_says_and_lands_in_pieces_while_its_stack_b
     ..stack_facts(built, None)
   };
   assert_eq!(
-    reason_of(&stack_actions(&root_landed_stack), CreateStackPullRequest),
+    reason_of(&stack_actions(&root_landed_stack), CreatePullRequest),
     Some(ActionBlocker::Landed { landed: landed.clone() })
   );
   let unsynced = StackShape::Forking {
@@ -1053,7 +1050,7 @@ fn the_whole_stack_starts_as_its_step_says_and_lands_in_pieces_while_its_stack_b
     main_line: None,
   };
   assert!(matches!(
-    reason_of(&stack_actions(&stack_facts(unsynced, None)), ReviewWholeStack),
+    reason_of(&stack_actions(&stack_facts(unsynced, None)), ReviewChanges),
     Some(ActionBlocker::Rule {
       reason: Reason::StackNotBuilt {
         state: StackBranchState::Built,
@@ -1066,9 +1063,125 @@ fn the_whole_stack_starts_as_its_step_says_and_lands_in_pieces_while_its_stack_b
     length: 2,
     review: Some(&blocked),
   };
-  assert_eq!(table(&stack_actions(&stack_facts(chain, Some(&leaf))))[2], (ReviewWholeStack, Some(blocked.clone())));
+  let of_chain = stack_actions(&stack_facts(chain, Some(&leaf)));
+  // the robot of a chain starts from its last branch, whose pull request is that branch's
+  assert_eq!(ids(&of_chain), [SafePush, SafePushWithProfile, DryRun, CheckApprovals, ReviewChanges]);
+  assert_eq!(reason_of(&of_chain, ReviewChanges), Some(blocked.clone()));
   let lone = StackShape::Chain { length: 1, review: None };
-  assert!(!ids(&stack_actions(&stack_facts(lone, None))).contains(&ReviewWholeStack));
+  assert!(!ids(&stack_actions(&stack_facts(lone, None))).contains(&ReviewChanges));
+}
+
+/// Whether a whole stack has the action `id` of a branch: it does unless a reason here says why it can't (the match fails
+/// to compile on a new id until it is decided), so no action of a branch is forgotten for its stack
+const fn of_a_stack_too(id: ActionId) -> Result<(), &'static str> {
+  use ActionId::{
+    Approve, ApproveStack, CancelSafePushWhenApproved, DeleteKeptBranch, FormalApprove, LinkGithubStack, PickRemoteCommits, Reapply, RemoveFromReviews, RequestChanges, Review,
+    SafePushPullRequest, SafePushWhenApproved, ShowBranch,
+  };
+  match id {
+    SafePush
+    | SafePushWithProfile
+    | DryRun
+    | CheckApprovals
+    | SafePushWithoutReview
+    | PushToBaseline
+    | MergePullRequest
+    | CancelAutoMerge
+    | SafePushWhenApproved
+    | CancelSafePushWhenApproved
+    | ReviewChanges
+    | OpenPullRequest
+    | RequestReview
+    | CreatePullRequest => Ok(()),
+    SafePushRequestReview | RequestShownReview | CloseShownReview | MarkShownReview | CancelShownReview => {
+      Err("a review after landing is of one branch (`Reason::ShowLandsStack`)")
+    }
+    Push | PushWithChildren => Err("its push is Push with Children of its root, which takes the stack branch along"),
+    PickRemoteCommits => Err("nobody commits to a stack branch: the sync builds it"),
+    RetargetPullRequest => Err("the pull request of a stack branch goes into the target by construction"),
+    LinkGithubStack => Err("a stack of GitHub is of the pull requests of a chain"),
+    Rename | MoveTo | StackOn | Unstack | TakeOut | Ungroup | AmendChanges | AddIssueReference | SquashFixups | Unapply | Park | Unpark | AddNeed | RemoveNeed => {
+      Err("a rewrite, a park and a need are of the commits of one branch")
+    }
+    SafePushMainLine | CloseStackPullRequest => Err("of a whole stack alone"),
+    Reapply | DeleteKeptBranch => Err("of a kept branch"),
+    RestartRobot | PushAndRestartRobot | CancelRobot | CopyRobotPrompt | CopyRobotFullPrompt | StartRobotInAir | OpenRobot | OpenRobotPullRequest => Err("of a robot"),
+    Review | Approve | FormalApprove | SafePushPullRequest | RequestChanges | ApproveStack | ShowBranch | RemoveFromReviews => Err("of a pull request to review"),
+    OpenUnknownStart | ForgetStart | CancelStart => Err("of a start"),
+  }
+}
+
+/// Every action a whole stack can have as a branch does is offered to it under the same id in the state where the branch
+/// has it, enabled and refused alike; the rest has its reason in `of_a_stack_too`
+#[test]
+fn a_whole_stack_offers_every_action_of_a_branch_that_applies_to_it_in_the_same_state() {
+  use domain_types::pull_request::{ArmScope, MergeMethod};
+  let status = remote(PushAction::Push);
+  let kind = |kind: StepKind| NextStep { kind, ..ready_step() };
+  let needs_review = NextStep {
+    without_review: Some(WithoutReview { blocker: None }),
+    safe_push: Some(StepBlocker::Step),
+    ..kind(StepKind::CreatePullRequest {
+      groups: Vec::new(),
+      stack: None,
+      repository: true,
+    })
+  };
+  let merge = kind(StepKind::MergePullRequest {
+    number: 12,
+    auto: false,
+    method: MergeMethod::Rebase,
+  });
+  let auto = NextStep {
+    safe_push: Some(StepBlocker::Step),
+    ..kind(StepKind::AutoMerging {
+      number: 12,
+      method: MergeMethod::Rebase,
+    })
+  };
+  let push = kind(StepKind::PushToBaseline { target: "master".to_string() });
+  let open = pull_request("air", 12);
+  let armed = PullRequest {
+    armed: Some(ArmScope::Any),
+    ..open.clone()
+  };
+  let mut seen = Vec::new();
+  for (step, pull_request, push_route, merge_route) in [
+    (&needs_review, None, false, false),
+    (&ready_step(), Some(&armed), false, false),
+    (&merge, Some(&open), false, true),
+    (&auto, Some(&open), false, true),
+    (&push, None, true, false),
+  ] {
+    let view = pull_request.map(|pull_request| view_of(pull_request, false));
+    let of_branch = branch_actions(&BranchFacts {
+      pull_request,
+      open_pull_request: view.as_ref(),
+      push_route,
+      merge_route,
+      ..facts(step, &status)
+    });
+    let built = StackShape::Forking {
+      not_built: None,
+      tip: true,
+      main_line: None,
+    };
+    let of_stack = stack_actions(&StackFacts {
+      pull_request,
+      open_pull_request: view.as_ref(),
+      push_route,
+      merge_route,
+      ..stack_facts(built, Some(step))
+    });
+    let shared = |actions: &[ActionState]| table(actions).into_iter().filter(|(id, _)| of_a_stack_too(*id).is_ok()).collect::<Vec<_>>();
+    assert_eq!(shared(&of_stack), shared(&of_branch), "{:?}", step.kind);
+    seen.extend(ids(&of_stack));
+  }
+  for id in ActionId::ALL {
+    if of_a_stack_too(id).is_ok() {
+      assert!(seen.contains(&id), "no state here offers {id:?}");
+    }
+  }
 }
 
 fn restart(action: RestartAction, refusal: Option<Reason>) -> RobotRestart {
@@ -1797,16 +1910,16 @@ fn a_push_into_the_target_offers_its_push_with_the_reason_of_its_step_and_no_sta
     table(&stack_actions(&stack)),
     [
       (PushToBaseline, None),
+      (ReviewChanges, None),
       (RequestReview, Some(ActionBlocker::NoOpenPullRequest { unlisted: None })),
-      (CreateStackPullRequest, None),
-      (ReviewWholeStack, None)
+      (CreatePullRequest, None)
     ]
   );
   let chain = StackFacts {
     push_route: true,
     ..stack_facts(StackShape::Chain { length: 2, review: None }, Some(&step))
   };
-  assert_eq!(ids(&stack_actions(&chain)), [ReviewWholeStack]);
+  assert_eq!(ids(&stack_actions(&chain)), [ReviewChanges]);
 }
 
 /// A merge of the pull request on GitHub offers its merge with the reason of its step, none of the robot's starts; while
@@ -1918,7 +2031,7 @@ fn a_whole_stack_off_the_robot_offers_the_push_or_the_merge_of_its_stack_branch_
       .filter(|action| {
         matches!(
           action.id,
-          PushToBaseline | MergePullRequest | CancelAutoMerge | SafePushWholeStack | DryRunWholeStack | SafePushMainLine
+          PushToBaseline | MergePullRequest | CancelAutoMerge | SafePush | SafePushWithProfile | DryRun | SafePushMainLine
         )
       })
       .map(|action| (action.id, reason_of(actions, action.id)))
@@ -2035,10 +2148,7 @@ fn on_a_frame_nobody_checked_every_remote_action_waits_for_the_first_sync_and_th
     RequestReview,
     RetargetPullRequest,
     CreatePullRequest,
-    SafePushWholeStack,
-    DryRunWholeStack,
     SafePushMainLine,
-    CreateStackPullRequest,
     CloseStackPullRequest,
     RestartRobot,
     PushAndRestartRobot,

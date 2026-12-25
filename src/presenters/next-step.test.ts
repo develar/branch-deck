@@ -352,7 +352,7 @@ describe("the words of the next step", () => {
       testContext({ actions: testActions(calls) }),
     )
     expect(inStack).toMatchObject({ tone: "quiet" })
-    expect(inStack.item).toMatchObject({ id: "open-stack-pull-request", label: "In #12" })
+    expect(inStack.item).toMatchObject({ id: "stack:open-pull-request", label: "In #12" })
     expect(inStack.item?.description).toBe(
       "Code owners must approve in a pull request: Code Insight\nApprovals in #12, the pull request of the whole air stack, count for its Safe Push only\nOpen Pull Request #12",
     )

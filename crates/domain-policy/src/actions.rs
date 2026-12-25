@@ -147,28 +147,11 @@ pub fn branch_actions(facts: &BranchFacts<'_>) -> Vec<ActionState> {
   // merge gate): an answer only enables one or says why it is disabled. Until Patronus answers the starts of a
   // repository it knows are offered, disabled with what they wait for; never off Patronus, nor where the push into the
   // target or the merge on GitHub lands it
-  if facts.push_route {
-    offer(ActionId::PushToBaseline, step.safe_push.as_ref().map(of_step));
-  } else if facts.merge_route {
-    offer_merge(&mut offer, step);
-  } else if !matches!(facts.patronus, PatronusAnswer::NotPatronus) {
-    offer(ActionId::SafePush, step.safe_push.as_ref().map(of_step));
-    // a profile the user chooses starts through the API, beside the open pull request too; it replaces the Safe Push
-    // running on the commit, as a restart with that profile (`land::decide` cancels it first)
-    let profile = step.safe_push.as_ref().filter(|blocker| !runs_on_commit(blocker)).map(of_step);
-    offer(ActionId::SafePushWithProfile, profile);
-    offer(ActionId::DryRun, step.dry_run.as_ref().map(of_step));
-    offer(ActionId::CheckApprovals, None);
-  }
-  if let Some(without_review) = step.without_review.as_ref().filter(|_| !facts.push_route) {
-    offer(ActionId::SafePushWithoutReview, without_review.blocker.as_ref().map(of_step));
-  }
-  // Safe Push When Approved: the opt-in of another team's approval where the step waits for it, and its cancel
-  if !facts.push_route && !facts.merge_route && !matches!(facts.patronus, PatronusAnswer::NotPatronus) {
-    offer_when_approved(&mut offer, step, facts.pull_request, facts.repository);
-  }
+  let patronus = !matches!(facts.patronus, PatronusAnswer::NotPatronus);
+  let route = StartRoute::of(facts.push_route, facts.merge_route, patronus);
+  offer_starts(&mut offer, step, route, facts.pull_request, facts.repository);
   // a review after landing opens with a Safe Push of Patronus, as a pull request of GitHub
-  let shows = !facts.push_route && !facts.merge_route && !matches!(facts.patronus, PatronusAnswer::NotPatronus) && facts.repository;
+  let shows = route == StartRoute::Patronus && facts.repository;
   if shows {
     offer(ActionId::SafePushRequestReview, show_blocker(facts));
   }
@@ -378,7 +361,7 @@ pub fn on_cached_frame<'a>(table: bool, facts: impl IntoIterator<Item = &'a Fact
 /// The actions that write the remote: a push, a start (a robot's, a push into the target, a merge of the pull request
 /// and its auto-merge), a restart or a cancel of a robot, a pull request, its base and its close, a review request, a
 /// review
-const REMOTE: [ActionId; 32] = [
+const REMOTE: [ActionId; 29] = [
   ActionId::SafePush,
   ActionId::SafePushWithProfile,
   ActionId::DryRun,
@@ -398,10 +381,7 @@ const REMOTE: [ActionId; 32] = [
   ActionId::CloseShownReview,
   ActionId::MarkShownReview,
   ActionId::CancelShownReview,
-  ActionId::SafePushWholeStack,
-  ActionId::DryRunWholeStack,
   ActionId::SafePushMainLine,
-  ActionId::CreateStackPullRequest,
   ActionId::CloseStackPullRequest,
   ActionId::RestartRobot,
   ActionId::PushAndRestartRobot,
@@ -648,6 +628,60 @@ pub struct StackFacts<'a> {
   pub cached: bool,
 }
 
+/// What starts the landing of a subject in its repository
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum StartRoute {
+  /// A push of the copy into the target (`LandingRoute::Push`)
+  Push,
+  /// The merge of its pull request on GitHub (`land::merges_on_github`)
+  Merge,
+  /// A robot of Patronus
+  Patronus,
+  /// Nothing here
+  None,
+}
+
+impl StartRoute {
+  const fn of(push: bool, merge: bool, patronus: bool) -> Self {
+    if push {
+      Self::Push
+    } else if merge {
+      Self::Merge
+    } else if patronus {
+      Self::Patronus
+    } else {
+      Self::None
+    }
+  }
+}
+
+/// The starts of a subject by its next step, alike of a branch and of a whole stack: the one of its route; on Patronus
+/// beside the Safe Push its rarer forms (a profile, the Dry Run, the approvals asked again), the Safe Push without review
+/// while the approvals are missing, and Safe Push When Approved, whose mark its open pull request `pull_request` holds
+fn offer_starts(offer: &mut impl FnMut(ActionId, Option<ActionBlocker>), step: &NextStep, route: StartRoute, pull_request: Option<&PullRequest>, repository: bool) {
+  match route {
+    StartRoute::Push => offer(ActionId::PushToBaseline, step.safe_push.as_ref().map(of_step)),
+    StartRoute::Merge => offer_merge(offer, step),
+    StartRoute::Patronus => {
+      offer(ActionId::SafePush, step.safe_push.as_ref().map(of_step));
+      // a profile the user chooses starts through the API, beside the open pull request too; it replaces the Safe Push
+      // running on the commit, as a restart with that profile (`land::decide` cancels it first)
+      let profile = step.safe_push.as_ref().filter(|blocker| !runs_on_commit(blocker)).map(of_step);
+      offer(ActionId::SafePushWithProfile, profile);
+      offer(ActionId::DryRun, step.dry_run.as_ref().map(of_step));
+      offer(ActionId::CheckApprovals, None);
+    }
+    StartRoute::None => {}
+  }
+  if let Some(without_review) = step.without_review.as_ref().filter(|_| route != StartRoute::Push) {
+    offer(ActionId::SafePushWithoutReview, without_review.blocker.as_ref().map(of_step));
+  }
+  // the opt-in of another team's approval where the step waits for it, and its cancel
+  if route == StartRoute::Patronus {
+    offer_when_approved(offer, step, pull_request, repository);
+  }
+}
+
 /// Safe Push When Approved of the pull request of a subject where `step` waits for approvals another team gives (the
 /// opt-in), disabled by what holds every start back; Cancel Safe Push When Approved of a marked open one
 fn offer_when_approved(offer: &mut impl FnMut(ActionId, Option<ActionBlocker>), step: &NextStep, pull_request: Option<&PullRequest>, repository: bool) {
@@ -687,41 +721,31 @@ fn offer_merge(offer: &mut impl FnMut(ActionId, Option<ActionBlocker>), step: &N
 pub fn stack_actions(facts: &StackFacts<'_>) -> Vec<ActionState> {
   let mut actions = Vec::new();
   let mut offer = |id: ActionId, reason: Option<ActionBlocker>| actions.push(state(id, reason));
-  let offered = !matches!(facts.patronus, PatronusAnswer::NotPatronus) && !facts.push_route && !facts.merge_route;
-  // the push of a whole stack is of its stack branch: a stack that forks
-  if let Some(step) = facts.step.filter(|_| facts.push_route && matches!(facts.shape, StackShape::Forking { .. })) {
-    offer(ActionId::PushToBaseline, step.safe_push.as_ref().map(of_step));
+  let forks = matches!(facts.shape, StackShape::Forking { .. });
+  let route = StartRoute::of(facts.push_route, facts.merge_route, !matches!(facts.patronus, PatronusAnswer::NotPatronus));
+  // a push into the target, a merge and the mark of a pull request are of its stack branch: a stack that forks. The robot
+  // of a straight chain starts from its last branch, whose own row has the rest
+  if let Some(step) = facts.step.filter(|step| step.kind != StepKind::Hidden && (forks || route == StartRoute::Patronus)) {
+    offer_starts(&mut offer, step, route, facts.pull_request, forks && facts.repository);
   }
-  // the whole stack's pull request is the one of its stack branch: a stack that forks
-  if let Some(step) = facts.step.filter(|_| facts.merge_route && matches!(facts.shape, StackShape::Forking { .. })) {
-    offer_merge(&mut offer, step);
-  }
-  if let Some(step) = facts.step.filter(|step| offered && step.kind != StepKind::Hidden) {
-    offer(ActionId::SafePushWholeStack, step.safe_push.as_ref().map(of_step));
-    offer(ActionId::DryRunWholeStack, step.dry_run.as_ref().map(of_step));
-  }
-  // Safe Push When Approved of the pull request of its stack branch: a stack that forks
-  if let Some(step) = facts.step.filter(|_| offered && matches!(facts.shape, StackShape::Forking { .. })) {
-    offer_when_approved(&mut offer, step, facts.pull_request, facts.repository);
-  }
-  // while the sync didn't build its stack branch, the stack lands in pieces, its main line first
-  if let StackShape::Forking {
-    not_built: Some(_),
-    main_line: Some(leaf),
-    ..
-  } = facts.shape
-    && offered
-  {
-    offer(ActionId::SafePushMainLine, leaf.safe_push.as_ref().map(of_step));
+  match facts.shape {
+    StackShape::Forking { not_built, tip, .. } => {
+      let reason = (!tip).then(|| ActionBlocker::Rule {
+        reason: not_built.cloned().unwrap_or_else(|| not_built_yet(facts.root)),
+      });
+      offer(ActionId::ReviewChanges, reason);
+    }
+    StackShape::Chain { length, review } if length >= 2 => offer(ActionId::ReviewChanges, review.cloned()),
+    StackShape::Chain { .. } => {}
   }
   let pull_request = facts.pull_request.filter(|pull_request| pull_request.state != PullRequestState::Closed);
   if pull_request.is_some() {
-    offer(ActionId::OpenStackPullRequest, None);
+    offer(ActionId::OpenPullRequest, None);
   }
   if let Some(open) = facts.open_pull_request {
     offer(ActionId::RequestReview, review_request_blocker(open, facts.first_push));
   } else if matches!(facts.shape, StackShape::Forking { .. }) && facts.repository && pull_request.is_none() {
-    // in its place beside Create Stack Pull Request… from the first view, as of a branch
+    // in its place beside Create Pull Request… from the first view, as of a branch
     offer(ActionId::RequestReview, Some(no_open_pull_request(facts.listing)));
   }
   if let StackShape::Forking { not_built, .. } = facts.shape
@@ -735,23 +759,23 @@ pub fn stack_actions(facts: &StackFacts<'_>) -> Vec<ActionState> {
       .map(|reason| ActionBlocker::Rule { reason: reason.clone() })
       .or_else(|| first_push(facts.first_push));
     let landed = landed_whole(facts.landed).or_else(|| facts.root_landed.map(|landed| ActionBlocker::Landed { landed: landed.clone() }));
-    offer(ActionId::CreateStackPullRequest, listing.or(reason).or(landed));
+    offer(ActionId::CreatePullRequest, listing.or(reason).or(landed));
+  }
+  // while the sync didn't build its stack branch, the stack lands in pieces, its main line first
+  if let StackShape::Forking {
+    not_built: Some(_),
+    main_line: Some(leaf),
+    ..
+  } = facts.shape
+    && route == StartRoute::Patronus
+  {
+    offer(ActionId::SafePushMainLine, leaf.safe_push.as_ref().map(of_step));
   }
   // its open pull request no longer matches the stack: a landing took its root, or the stack no longer forks (its stack
   // branch stays for its remote branch); the user closes it, nothing closes it by itself
   let no_longer_forks = !matches!(facts.shape, StackShape::Forking { .. });
   if pull_request.is_some_and(|pull_request| pull_request.state == PullRequestState::Open) && (no_longer_forks || facts.root_landed.is_some()) {
     offer(ActionId::CloseStackPullRequest, None);
-  }
-  match facts.shape {
-    StackShape::Forking { not_built, tip, .. } => {
-      let reason = (!tip).then(|| ActionBlocker::Rule {
-        reason: not_built.cloned().unwrap_or_else(|| not_built_yet(facts.root)),
-      });
-      offer(ActionId::ReviewWholeStack, reason);
-    }
-    StackShape::Chain { length, review } if length >= 2 => offer(ActionId::ReviewWholeStack, review.cloned()),
-    StackShape::Chain { .. } => {}
   }
   checked(actions, facts.cached)
 }
@@ -1114,36 +1138,17 @@ fn needs(id: ActionId, of: Of<'_>) -> Vec<Resource> {
 fn is_own(id: ActionId, of: Of<'_>, intent: &Intent) -> bool {
   match of {
     Of::Branch { name, unparks, pull_request, .. } => match (id, intent) {
-      // the push into the target is the start of its route: the same intent
-      (ActionId::SafePush | ActionId::SafePushWithProfile | ActionId::SafePushWithoutReview | ActionId::PushToBaseline | ActionId::MergePullRequest, Intent::Land(land)) => {
-        land.mode != PatronusPushMode::DryRun && is_branch(&land.subject, name)
-      }
-      (ActionId::DryRun, Intent::Land(land)) => land.mode == PatronusPushMode::DryRun && is_branch(&land.subject, name),
       (ActionId::Push, Intent::Push(push)) => is_branch(&push.subject, name) && matches!(push.scope, PushScope::Alone | PushScope::WithAncestors | PushScope::UpTo { .. }),
       (ActionId::PushWithChildren, Intent::Push(push)) => is_branch(&push.subject, name) && push.scope == PushScope::WithChildren,
-      (ActionId::RetargetPullRequest, Intent::Retarget { number })
-      | (ActionId::CancelAutoMerge, Intent::DisableAutoMerge { number })
-      | (ActionId::CancelSafePushWhenApproved, Intent::DisarmPullRequest { number }) => pull_request == Some(*number),
-      (ActionId::SafePushWhenApproved, Intent::Land(land)) => land.when_approved.is_some() && is_branch(&land.subject, name),
-      (ActionId::RequestReview, Intent::RequestReview { subject, .. }) => is_branch(subject, name),
-      (ActionId::CreatePullRequest, Intent::CreatePullRequest(create)) => is_branch(&create.subject, name),
+      (ActionId::RetargetPullRequest, Intent::Retarget { number }) => pull_request == Some(*number),
       (ActionId::LinkGithubStack, Intent::LinkStack { branch }) => branch == name,
       (_, Intent::Rewrite(rewrite)) => is_own_rewrite(id, name, unparks, rewrite),
-      _ => false,
+      _ => is_own_landing(id, |subject| is_branch(subject, name), pull_request, intent),
     },
     Of::WholeStack { root, main_line, pull_request } => match (id, intent) {
-      (ActionId::SafePushWholeStack | ActionId::PushToBaseline | ActionId::MergePullRequest, Intent::Land(land)) => {
-        land.mode != PatronusPushMode::DryRun && is_stack(&land.subject, root)
-      }
-      (ActionId::CancelAutoMerge, Intent::DisableAutoMerge { number })
-      | (ActionId::CloseStackPullRequest, Intent::ClosePullRequest { number, .. })
-      | (ActionId::CancelSafePushWhenApproved, Intent::DisarmPullRequest { number }) => pull_request == Some(*number),
-      (ActionId::SafePushWhenApproved, Intent::Land(land)) => land.when_approved.is_some() && is_stack(&land.subject, root),
-      (ActionId::DryRunWholeStack, Intent::Land(land)) => land.mode == PatronusPushMode::DryRun && is_stack(&land.subject, root),
+      (ActionId::CloseStackPullRequest, Intent::ClosePullRequest { number, .. }) => pull_request == Some(*number),
       (ActionId::SafePushMainLine, Intent::Land(land)) => land.mode != PatronusPushMode::DryRun && main_line.is_some_and(|leaf| is_branch(&land.subject, leaf)),
-      (ActionId::RequestReview, Intent::RequestReview { subject, .. }) => is_stack(subject, root),
-      (ActionId::CreateStackPullRequest, Intent::CreatePullRequest(create)) => is_stack(&create.subject, root),
-      _ => false,
+      _ => is_own_landing(id, |subject| is_stack(subject, root), pull_request, intent),
     },
     Of::Robot { id: robot } => match (id, intent) {
       (ActionId::RestartRobot | ActionId::PushAndRestartRobot, Intent::RestartRobot { robot_id }) | (ActionId::CancelRobot, Intent::CancelRobot { robot_id }) => robot_id == robot,
@@ -1158,6 +1163,25 @@ fn is_own(id: ActionId, of: Of<'_>, intent: &Intent) -> bool {
       _ => false,
     },
     Of::Start { op } => matches!(intent, Intent::ForgetStart { op: forgotten } if id == ActionId::ForgetStart && forgotten == op),
+  }
+}
+
+/// Whether `intent` is what the landing or the pull request action `id` runs of a subject, a branch and a whole stack
+/// alike: `is` whether a subject is it, `pull_request` the number of its open pull request
+fn is_own_landing(id: ActionId, is: impl Fn(&Subject) -> bool, pull_request: Option<u32>, intent: &Intent) -> bool {
+  match (id, intent) {
+    // the push into the target is the start of its route: the same intent
+    (ActionId::SafePush | ActionId::SafePushWithProfile | ActionId::SafePushWithoutReview | ActionId::PushToBaseline | ActionId::MergePullRequest, Intent::Land(land)) => {
+      land.mode != PatronusPushMode::DryRun && is(&land.subject)
+    }
+    (ActionId::DryRun, Intent::Land(land)) => land.mode == PatronusPushMode::DryRun && is(&land.subject),
+    (ActionId::CancelAutoMerge, Intent::DisableAutoMerge { number }) | (ActionId::CancelSafePushWhenApproved, Intent::DisarmPullRequest { number }) => {
+      pull_request == Some(*number)
+    }
+    (ActionId::SafePushWhenApproved, Intent::Land(land)) => land.when_approved.is_some() && is(&land.subject),
+    (ActionId::RequestReview, Intent::RequestReview { subject, .. }) => is(subject),
+    (ActionId::CreatePullRequest, Intent::CreatePullRequest(create)) => is(&create.subject),
+    _ => false,
   }
 }
 

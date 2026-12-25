@@ -189,25 +189,25 @@ describe("the items of the branch menu", () => {
 describe("Stack › of the branch menu", () => {
   it("has the section of the root's whole stack on every branch of the stack, none on a branch of no stack", () => {
     setBranches(synced("auth", null, unpushed), synced("login", "auth", unpushed), synced("oauth", "login", unpushed), synced("docs", null, unpushed))
-    offerOnly("stack:auth", "review-whole-stack")
+    offerOnly("stack:auth", "review-changes")
     for (const name of ["auth", "login", "oauth"]) {
-      expect(stackOf(name)?.find(item => item.id === "review-whole-stack")).toMatchObject({ label: "Review Whole Stack", section: "Whole Stack" })
+      expect(stackOf(name)?.find(item => item.id === "stack:review-changes")).toMatchObject({ label: "Review Whole Stack", section: "Whole Stack" })
     }
     expect(stackOf("docs")).toBeUndefined()
   })
 
   it("gathers Take Out of Stack, Unstack, Push with Children and the collapse before the whole stack, as Rust offers them", () => {
     setBranches(synced("auth", null, unpushed), synced("login", "auth", unpushed), synced("oauth", "login", unpushed), synced("docs", null, unpushed))
-    offerOnly("stack:auth", "review-whole-stack")
+    offerOnly("stack:auth", "review-changes")
     setPushes({ auth: withChildren(["login", "oauth"], true), login: withChildren(["oauth"], true) })
     setBranchActions("auth", ...enabled("take-out", "push-with-children"))
     setBranchActions("login", ...enabled("take-out", "unstack", "push-with-children"))
     setBranchActions("oauth", ...enabled("unstack"))
     const ids = (name: string) => stackOf(name)?.map(item => item.id)
     // the root: only its take out; the middle: both, Take Out first; the leaf: its unstack
-    expect(ids("auth")).toEqual(["take-out", "push-with-children", "collapse-stack", "review-whole-stack"])
-    expect(ids("login")).toEqual(["take-out", "unstack", "push-with-children", "collapse-stack", "review-whole-stack"])
-    expect(ids("oauth")).toEqual(["unstack", "collapse-stack", "review-whole-stack"])
+    expect(ids("auth")).toEqual(["take-out", "push-with-children", "collapse-stack", "stack:review-changes"])
+    expect(ids("login")).toEqual(["take-out", "unstack", "push-with-children", "collapse-stack", "stack:review-changes"])
+    expect(ids("oauth")).toEqual(["unstack", "collapse-stack", "stack:review-changes"])
     // the hover says where the branches stacked on it go
     expect(itemOf("auth", "take-out")).toMatchObject({ label: "Take Out of Stack", description: "auth becomes a root of its own, login becomes a root" })
     expect(itemOf("login", "take-out")).toMatchObject({ description: "login becomes a root of its own, oauth is stacked on auth" })
@@ -248,7 +248,7 @@ function setForkingAuthStack(): void {
     pushes: {},
     actions: Object.fromEntries(branches.map(branch => [branch.name, enabled(...LANDING_BRANCH)])),
   })
-  offerOnly("stack:auth", "safe-push-whole-stack", "dry-run-whole-stack")
+  offerOnly("stack:auth", "safe-push", "dry-run")
 }
 
 describe("the Safe Push of the whole stack in the branch menu", () => {
@@ -256,7 +256,7 @@ describe("the Safe Push of the whole stack in the branch menu", () => {
     setForkingAuthStack()
     const rest = { members: ["session"], commitCount: 1, landed: ["auth", "login"], by: [{ branch: "login", robotId: "r1", wholeStack: false }], byOwnRobot: false }
     branchSyncStore.setState({ nextSteps: { "stack:auth": { ...testView(testStep({ kind: "safePush" }, { lands: 1 })), rest } } })
-    const item = stackOf("auth")?.find(item => item.id === "safe-push-whole-stack")
+    const item = stackOf("auth")?.find(item => item.id === "stack:safe-push")
     // the target is the readiness's, none in this test
     expect(item?.description).toMatch(/^Lands 1 branch · 1 commit into .* in one Safe Push: session; auth and login landed with login$/)
   })
@@ -284,8 +284,8 @@ describe("the menu of a root whose row hosts its whole stack", () => {
     expect(landing[1]?.description).toMatch(/^Lands only auth into .*, without the branches stacked on it, which the Safe Push of the whole auth stack lands$/)
     expect(itemOf("auth", "dry-run")?.label).toBe("Dry Run Root Only")
     // the start it leads with is not repeated in its section "Whole Stack", which every other branch of the stack has whole
-    expect(wholeStackOf("auth")).toEqual(["dry-run-whole-stack"])
-    expect(wholeStackOf("login")).toEqual(["safe-push-whole-stack", "dry-run-whole-stack"])
+    expect(wholeStackOf("auth")).toEqual(["stack:dry-run"])
+    expect(wholeStackOf("login")).toEqual(["stack:safe-push", "stack:dry-run"])
     // the review window of the root names its own start alike
     expect(getBranchReviewItems(branchSyncStore.getState().branches.auth!).find(item => item.id === "safe-push")?.label).toBe("Safe Push Root Only")
     // a root that lands in pieces (a parked branch of its stack) keeps its own Safe Push

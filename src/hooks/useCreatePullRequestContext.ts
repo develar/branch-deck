@@ -47,7 +47,7 @@ export function useStackPullRequestContext(root: string): CreatePullRequestConte
     repositoryPath: useSelectedProjectPath() ?? "",
     baselineBranch: useBranchSync(state => state.baselineBranch),
     pullRequest: useStackPullRequest(root),
-    createOffered: findAction(useRowPart(stackReadinessKey(root), "actions"), "create-stack-pull-request") !== undefined,
+    createOffered: findAction(useRowPart(stackReadinessKey(root), "actions"), "create-pull-request") !== undefined,
     availability: usePullRequestAvailability(),
     branchOf: name => branches[name],
     patronusAvailable,

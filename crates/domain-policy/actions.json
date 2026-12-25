@@ -40,13 +40,8 @@
     "remove-need",
     "reapply",
     "delete-kept-branch",
-    "safe-push-whole-stack",
-    "dry-run-whole-stack",
     "safe-push-main-line",
-    "open-stack-pull-request",
-    "create-stack-pull-request",
     "close-stack-pull-request",
-    "review-whole-stack",
     "restart-robot",
     "push-and-restart-robot",
     "cancel-robot",
@@ -217,7 +212,9 @@
         "code": "nothingBeyond",
         "why": {
           "kind": "askFirst",
-          "names": ["login"]
+          "names": [
+            "login"
+          ]
         }
       }
     ],
@@ -389,8 +386,6 @@
     "park",
     "add-need",
     "delete-kept-branch",
-    "safe-push-whole-stack",
-    "dry-run-whole-stack",
     "safe-push-main-line",
     "close-stack-pull-request"
   ]

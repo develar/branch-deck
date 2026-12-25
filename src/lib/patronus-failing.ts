@@ -6,6 +6,7 @@ import { formatFailedCheckNames } from "@/lib/check-counts"
 import { closeEventToasts, isEventToastOpen, replaceEventToast, toastKeys } from "@/lib/event-toast"
 import { formatFailingCheckToast } from "@/lib/failing-checks"
 import type { MenuItem } from "@/lib/menu"
+import { stackItemId } from "@/lib/menu"
 import { announce } from "@/lib/os-notification"
 import { describeRobot, formatPushMode, formatRobotSubject } from "@/lib/patronus"
 import { getRobotActionItemsNow } from "@/lib/robot-items"
@@ -188,7 +189,9 @@ function showFailedToast(
         // the approvals of the whole stack count in the pull request of its stack branch
         if (current.stackRoot != null) {
           return (
-            getWholeStackMenuItems(current.stackRoot, { withPush: false }).find(item => item.id === "open-stack-pull-request" || item.id === "create-stack-pull-request") ?? null
+            getWholeStackMenuItems(current.stackRoot, { withPush: false }).find(
+              item => item.id === stackItemId("open-pull-request") || item.id === stackItemId("create-pull-request"),
+            ) ?? null
           )
         }
         return branch === null ? null : getPullRequestItem(branch)
