@@ -3,8 +3,11 @@
 //! heavy holds the turn from before its lend to its give-back, and the other heavy runs of the host wait in one queue,
 //! whatever their repository, by the turns of their groups (below). A run that is not heavy never waits for it.
 //!
-//! The turn holds cores, not one run: the head of the queue is admitted while the cores that the holders are expected
-//! to use, the live cores of the runs that are not heavy and its own expectation fit the cores of the host. A run
+//! The turn holds cores, not one run: the head of the queue is admitted while what the holders and it are expected to
+//! use together ([`joint`]: the sum of their means and one joint burst, the root of the sum of the squares of their
+//! levels above their means) and the busy cores outside the heavy runs fit the cores of the host. One run alone counts
+//! its level, and many near the sum of their means, as their bursts do not come at once: the levels of 5 to 8 runs of a
+//! host of 128 added up to 140 cores and used 54 (2026-12-25). A run
 //! without a measure of its command (`TurnEntry::expected` is `None`), or one whose command measured the whole host,
 //! takes the whole host: it waits for no holder, and no heavy run joins it. A holder counts its expectation only until
 //! its use is known ([`TurnEntry::need`]): from [`HOLD_GRACE`] (10 min) after its admission it counts the most of its
@@ -61,7 +64,8 @@
 //! a measure is never short: it takes the whole host. A holder in its grace counts the larger of its
 //! expectation and its live use (`live`, which its supervisor notes at each sample), so a command that got heavier
 //! holds more at once; the runs that are not heavy note theirs into `light`. The expectation is the level of the heavy
-//! phases of the last runs of the command, not their mean (`host_cores::expected`).
+//! phases of the last runs of the command (`host_cores::expected`), and beside it their mean (`TurnEntry::mean`), which
+//! only [`joint`] reads.
 //!
 //! The samples of the runs miss what no run counts, and the agent samples the busy cores of the whole host every 2 s
 //! into `host.json` ([`note_host`]). An admission counts the larger of `light` and the busy cores of the host outside
@@ -275,6 +279,11 @@ pub struct TurnEntry {
   /// the run takes the whole host
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub expected: Option<Cores>,
+  /// The mean cores of the last runs of its command, beside their level `expected` (`host_cores::expected_of`), which
+  /// [`joint`] counts it by; `None` without a measure, and from a supervisor of an older build, which drops it as it
+  /// rewrites the table: the run then counts its whole `expected`, as every run did before
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub mean: Option<Cores>,
   /// The cores of its last sample, while it holds cores
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub live: Option<Cores>,
@@ -372,6 +381,15 @@ impl RecentUse {
     let from = now_ms.saturating_sub(millis(USE_WINDOW));
     self.steps.iter().filter(|&&(start, _)| start + USE_STEP_MS > from).map(|&(_, most)| most).max()
   }
+
+  /// The mean of the most cores of each half minute of the last 5 min at `now_ms`, never below the mean of the samples,
+  /// rounded up to a tenth; `None` without such a sample
+  fn mean_of_most(&self, now_ms: u64) -> Option<Cores> {
+    let from = now_ms.saturating_sub(millis(USE_WINDOW));
+    let of_window = self.steps.iter().filter(|&&(start, _)| start + USE_STEP_MS > from);
+    let (sum, count) = of_window.fold((0u64, 0u64), |(sum, count), &(_, most)| (sum + u64::from(most.0), count + 1));
+    (count > 0).then(|| Cores(u32::try_from(sum.div_ceil(count)).unwrap_or(u32::MAX)))
+  }
 }
 
 #[expect(clippy::trivially_copy_pass_by_ref, reason = "the signature of `skip_serializing_if`")]
@@ -410,6 +428,35 @@ impl Need {
   pub const fn is_whole_host(self) -> bool {
     !matches!(self, Self::Cores { .. } | Self::Assumed { .. } | Self::Recent { .. })
   }
+}
+
+/// What a run counts in the sum of an admission ([`joint`]): the cores that it uses on average and the level of its
+/// heavy phases, never below the mean
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Share {
+  mean: Cores,
+  level: Cores,
+}
+
+/// The cores that runs of `shares` are expected to use together: the sum of their means and the root of the sum of the
+/// squares of their bursts, each its level above its mean, rounded up to a tenth. One run counts its level; runs without
+/// a mean, whose burst is none, their sum; the bursts of many runs do not come at once, so they add up as independent
+/// ones do, and two runs of one burst count 1.4 of it
+fn joint(shares: impl IntoIterator<Item = Share>) -> Cores {
+  let (mut means, mut squares) = (Cores(0), 0u64);
+  for Share { mean, level } in shares {
+    let burst = u64::from(level.0.saturating_sub(mean.0));
+    means = means.saturating_add(mean);
+    squares = squares.saturating_add(burst.saturating_mul(burst));
+  }
+  let root = squares.isqrt();
+  let burst = if root * root < squares { root + 1 } else { root };
+  means.saturating_add(Cores(u32::try_from(burst).unwrap_or(u32::MAX)))
+}
+
+/// The cores that `holders` hold together of a host of `cores` at `now_ms`, as an admission counts them ([`joint`])
+pub fn held(holders: &[TurnEntry], cores: u32, now_ms: u64) -> Cores {
+  joint(holders.iter().map(|holder| holder.share(cores, now_ms)))
 }
 
 impl Default for HeavyTurn {
@@ -492,6 +539,24 @@ impl TurnEntry {
         measured: self.measure(),
       },
       (before, _) => before,
+    }
+  }
+
+  /// What the entry counts beside other runs on a host of `cores` at `now_ms`: its need as the level, and as the mean
+  /// the mean of its measure, or past its grace of its use of the last 5 min ([`RecentUse::mean_of_most`]). An entry
+  /// without a mean counts its need alone: a run without a measure, one of the whole host, a holder past its grace
+  /// without a window that counts, and one whose mean an older build dropped
+  fn share(&self, cores: u32, now_ms: u64) -> Share {
+    let need = self.need(cores, now_ms);
+    let level = need.cores(cores);
+    let mean = match need {
+      Need::Cores { .. } => self.mean,
+      Need::Recent { .. } if self.recent_use(cores, now_ms).is_some() => self.recent.as_ref().and_then(|recent| recent.mean_of_most(now_ms)),
+      _ => None,
+    };
+    Share {
+      mean: mean.map_or(level, |mean| mean.min(level)),
+      level,
     }
   }
 
@@ -608,6 +673,7 @@ fn legacy_holder(dir: &Path) -> Option<TurnEntry> {
     affinity: None,
     command_key: None,
     expected: None,
+    mean: None,
     live: None,
     exclusive: false,
     passed: None,
@@ -637,6 +703,8 @@ pub struct TurnRequest<'a> {
   pub command_key: &'a str,
   /// The cores that the last runs of the command lead to expect (`host_cores::expected`), `None` without a measure
   pub expected: Option<Cores>,
+  /// The mean of those runs ([`TurnEntry::mean`]); `None` without a measure
+  pub mean: Option<Cores>,
   /// A measurement that needs a quiet host (`brd-host run --exclusive`)
   pub exclusive: bool,
   /// The wall that the last passed runs of the command lead to expect (`host_cores::passed_wall`), `None` with fewer
@@ -1277,7 +1345,7 @@ pub(crate) fn outside(holders: &[TurnEntry], light: Cores, busy: Option<Cores>) 
 /// cores outside them (`light` without a sample of the host): to a turn without a holder when the host is quiet
 /// ([`quiet`]), when the run has a measure that fits beside `outside`, or when it `waited_out` the load bound in the
 /// queue ([`LOAD_BOUND`]); a run that takes the whole host to no holder; a run of a measure beside holders that do not
-/// take the whole host, while their needs, `outside` and its own fit; a run of the lane fits up to its cores past the
+/// take the whole host, while what they and it use together ([`joint`]) and `outside` fit; a run of the lane fits up to its cores past the
 /// host ([`TurnEntry::lane`]), as a landing waits for no gate. An exclusive run, a measurement, waits for its quiet host
 /// and its quiet window, whatever its wait, and a run of the lane waits for a holder of the whole host as any run does
 pub(crate) fn admits(entry: &TurnEntry, holders: &[TurnEntry], load: &Load<'_>, cores: u32, waited_out: bool) -> bool {
@@ -1295,8 +1363,8 @@ pub(crate) fn admits(entry: &TurnEntry, holders: &[TurnEntry], load: &Load<'_>, 
   if need.is_whole_host() || holders.iter().any(|holder| holder.need(cores, load.now_ms).is_whole_host()) {
     return false;
   }
-  let held: Cores = holders.iter().map(|holder| holder.need(cores, load.now_ms).cores(cores)).sum();
-  held.saturating_add(outside).saturating_add(need.cores(cores)) <= whole
+  let together = joint(holders.iter().chain(std::iter::once(entry)).map(|run| run.share(cores, load.now_ms)));
+  together.saturating_add(outside) <= whole
 }
 
 /// The position of the run that may pass the exclusive run at the head of `queue`: the first that is not exclusive. The
@@ -1387,6 +1455,7 @@ pub fn join(params: &TurnParams<'_>, request: &TurnRequest<'_>) -> Result<Joined
     };
     // the expectation of a run that waits follows the measures that came while it waited
     table.queue[position].expected = request.expected;
+    table.queue[position].mean = request.mean;
     table.queue[position].expectation = request.expectation;
     table.queue[position].exclusive |= request.exclusive;
     // an older build that rewrote the table dropped the lane: the run puts it back
@@ -1518,7 +1587,11 @@ pub fn look(params: &TurnParams<'_>, request: &TurnRequest<'_>) -> Result<TurnAn
   table.prune();
   let waiting = table.queue.iter().position(|entry| entry.ticket.run == request.run).filter(|&position| {
     let entry = &table.queue[position];
-    entry.expected == request.expected && entry.expectation == request.expectation && (entry.exclusive || !request.exclusive) && entry.lane == request.lane
+    entry.expected == request.expected
+      && entry.mean == request.mean
+      && entry.expectation == request.expectation
+      && (entry.exclusive || !request.exclusive)
+      && entry.lane == request.lane
   });
   // a superseded run, a holder and a run new to the queue are in no place of the queue
   let Some(position) = waiting else {
@@ -1657,6 +1730,7 @@ pub fn join_queue(table: &mut HeavyTurn, files: &mut QueueFiles, (cores, drain_b
     affinity: Some(request.affinity.to_owned()),
     command_key: Some(request.command_key.to_owned()),
     expected: request.expected,
+    mean: request.mean,
     expectation: request.expectation,
     live: None,
     exclusive: request.exclusive,

@@ -143,6 +143,7 @@ fn the_line_after_the_wait_names_the_exclusive_run_that_the_run_passed() {
     affinity: None,
     command_key: None,
     expected: None,
+    mean: None,
     live: None,
     exclusive: true,
     passed: None,
@@ -715,8 +716,13 @@ fn a_run_is_expected_by_its_command_its_program_or_the_cores_the_host_assumes() 
     assumed: Cores(100),
     ..TurnRun::default()
   };
+  let of = |cores: Option<u32>, mean: Option<u32>, from| Expects {
+    cores: cores.map(Cores),
+    mean: mean.map(Cores),
+    from,
+  };
   let expectation = |of: &TurnRun<'_>| of.expectation(&heavy, &of.measure_key()).unwrap();
-  assert_eq!(expectation(&run(&first)), (Some(Cores(100)), Some(Expectation::Assumed)));
+  assert_eq!(expectation(&run(&first)), of(Some(100), None, Some(Expectation::Assumed)));
   let measure = Measure {
     run: "0-1".to_owned(),
     mean: Cores(60),
@@ -731,16 +737,20 @@ fn a_run_is_expected_by_its_command_its_program_or_the_cores_the_host_assumes() 
     program: program.as_deref(),
   };
   lease_pool::host_cores::record(&heavy, Duration::from_secs(5), Duration::ZERO, "/r/accio", keys, measure, true).unwrap();
-  assert_eq!(expectation(&run(&first)), (Some(Cores(120)), None), "its own measure");
-  assert_eq!(expectation(&run(&second)), (Some(Cores(120)), Some(Expectation::Program)), "the measure of its program");
+  assert_eq!(expectation(&run(&first)), of(Some(120), Some(60), None), "its own measure");
+  assert_eq!(
+    expectation(&run(&second)),
+    of(Some(120), Some(60), Some(Expectation::Program)),
+    "the measure of its program"
+  );
   let exclusive = TurnRun { exclusive: true, ..run(&second) };
-  assert_eq!(expectation(&exclusive), (None, None));
+  assert_eq!(expectation(&exclusive), Expects::default());
   let none = TurnRun {
     assumed: Cores::default(),
     command: &words("cargo nextest run"),
     ..run(&second)
   };
-  assert_eq!(expectation(&none), (None, None), "a host that assumes no cores: the whole host");
+  assert_eq!(expectation(&none), Expects::default(), "a host that assumes no cores: the whole host");
 
   let now = 1_000_000_000;
   let table = serde_json::json!({

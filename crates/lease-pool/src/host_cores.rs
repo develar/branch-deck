@@ -3,7 +3,9 @@
 //! least `MIN_WALL` adds its measure (its mean, its peak and its level of work, [`work_level`]) to the measures of its
 //! repository and command (`host_link::heavy::measure_key`: the key of the supersede without the paths of the
 //! directories that the run fetches), the last `KEPT` of them; a command is expected to use the 80th percentile of their
-//! levels, the larger of the level and the mean of each (`expected`). The level, not the mean: a gate of 2 h that
+//! levels, the larger of the level and the mean of each (`expected`), and of their means beside it (`Expected::mean`):
+//! runs side by side count the sum of their means and one joint burst (`host_turn::joint`), and a run alone its level.
+//! The level, not the mean, for a run alone: a gate of 2 h that
 //! builds and tests on 16 to 18 cores for minutes and runs on one core between has a mean of 1.0, and five gates
 //! admitted by it build at once on a host of 20. A measure of a build before the level has none, and its mean counts.
 //! So the measure follows the command: a command that got heavier shows at its next run, and one that got lighter frees
@@ -224,19 +226,33 @@ pub enum MeasureOf {
   Program,
 }
 
-/// The cores that the last runs of the command of `keys` in `repo` lead to expect ([`expected`]), else the last runs of
-/// its program, and which of the two gave them; `None` without a measure of either. The chain of the measures of a run
-/// without a measure of its own, as a build service sizes an action that it never ran by its kin
-pub fn expected_of(dir: &Path, repo: &str, keys: MeasureKeys<'_>) -> Result<Option<(Cores, MeasureOf)>> {
+/// What the last runs of a command or of its program lead to expect ([`expected_of`])
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Expected {
+  /// The 80th percentile of their levels of work ([`expected`])
+  pub cores: Cores,
+  /// The 80th percentile of their means, never above `cores`
+  pub mean: Cores,
+  /// Which key gave them
+  pub of: MeasureOf,
+}
+
+/// The cores that the last runs of the command of `keys` in `repo` lead to expect ([`expected`]) and their mean, else the
+/// last runs of its program, and which of the two gave them; `None` without a measure of either. The chain of the
+/// measures of a run without a measure of its own, as a build service sizes an action that it never ran by its kin
+pub fn expected_of(dir: &Path, repo: &str, keys: MeasureKeys<'_>) -> Result<Option<Expected>> {
   let table: CommandCores = table(dir).read()?;
   of_this_schema(dir, STATE_FILE, table.schema)?;
   let level = |measure: &Measure| measure.level.map_or(measure.mean, |level| level.max(measure.mean));
-  let of = |command_key: &str| table.commands.get(&key(repo, command_key)).and_then(|measures| percentile_80(measures.iter().map(level)));
-  Ok(
-    of(keys.command)
-      .map(|cores| (cores, MeasureOf::Command))
-      .or_else(|| keys.program.and_then(of).map(|cores| (cores, MeasureOf::Program))),
-  )
+  let expected = |command_key: &str, of: MeasureOf| {
+    let measures = table.commands.get(&key(repo, command_key))?;
+    Some(Expected {
+      cores: percentile_80(measures.iter().map(level))?,
+      mean: percentile_80(measures.iter().map(|measure| measure.mean))?,
+      of,
+    })
+  };
+  Ok(expected(keys.command, MeasureOf::Command).or_else(|| expected(keys.program?, MeasureOf::Program)))
 }
 
 /// The cores that the last runs of `command_key` in `repo` lead to expect: the 80th percentile of their levels of work,

@@ -1,7 +1,7 @@
 # Runs on the Mac Studio and This Mac (`brd-host run any`)
 
 **Status:** Active  
-**Updated:** 2026-12-21  
+**Updated:** 2026-12-25  
 **Tags:** [tests, e2e, nextest, studio, brd-host, host-set]
 
 ## Summary
@@ -64,7 +64,8 @@ yonder of the IntelliJ monorepo did these runs until 2026-10-28, when brd-host t
   a heavy run at `nice` 0, as its turn reserved its cores (`--nice <n>`).
 - **Heavy runs share the cores**: a run that `heavy` of `[host]` names, or one with `--heavy`, waits until the cores
   that its command used in its last runs (the 80th percentile of the last 5, by its samples) fit beside the heavy runs
-  of the Studio and the live use of the others, whatever its repository, so two full suites never slow each other into
+  of the Studio and the live use of the others (runs side by side count the sum of their means and one joint burst, so
+  the cores that `brd-host runs` says are held are fewer than the sum of its lines), whatever its repository, so two full suites never slow each other into
   timeouts. A command without a measure takes the measure of its program, else half of the Studio until it has one;
   one that measured all 20 cores runs alone; the queue takes turns between groups (`--group` or `BRD_HOST_GROUP`, else
   the session that holds the lease, else the checkout) and is first come first inside one but for `--priority
