@@ -4,6 +4,7 @@
 //! - `output`: the schema version, short ids, the JSON writer
 //! - `text_input`: a text argument or stdin
 //! - `version`: the version of Branch Deck (`build.rs`) and `brd version`
+//! - `advice`: what an agent does after a refusal, one or two sentences per error code
 //! - `bd_command`: how to run the brd of this binary, and a word quoted for the user's shell
 //! - `sync_command`: `brd sync`, the repository lock, and the summaries of a sync the other commands print
 //! - `stack_summary`: the whole stack of a branch as the outputs print it
@@ -21,6 +22,7 @@
 //! - `progress`: the steps of a long command on stderr and in its answer, and its wait for the repository lock
 //! - `merged_pull_requests`: the merged pull requests `brd update` asks of GitHub once, after a conflict
 
+pub mod advice;
 pub mod bd_command;
 pub mod branch_view;
 pub mod check_summary;

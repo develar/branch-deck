@@ -127,7 +127,7 @@ pub fn unknown_argument(root: &Command, error: &Error, args: &[OsString]) -> Str
 
 /// The subcommands that `args` name, from `root` down: `["lease", "pick"]`. The value of an option that takes one is
 /// skipped, so `-C status` names no command
-fn command_path(root: &Command, args: &[OsString]) -> Vec<String> {
+pub(crate) fn command_path(root: &Command, args: &[OsString]) -> Vec<String> {
   let mut path = Vec::new();
   let mut command = root;
   let mut skip_value = false;

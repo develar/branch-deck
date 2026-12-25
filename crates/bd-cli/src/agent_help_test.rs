@@ -2,6 +2,7 @@ use crate::Cli;
 use crate::agent_help::{AGENT_HELP, PUSH_HELP, READ_ONLY, UPDATE_HELP, WORKTREES_HELP, skill_text};
 use crate::fixture_test::writable_state;
 use crate::fixture_test::{git, repo_with_commits, run_in, write};
+use bd_core::advice::advice;
 use bd_rewrite::review_plan_command::ReviewPlanOutput;
 use clap::CommandFactory;
 use domain_types::error::ErrorCode;
@@ -184,153 +185,84 @@ fn command_helps() -> Vec<(String, String)> {
     .collect()
 }
 
-/// Where an agent reads what a code asks of it: `help <topic>` or the `--help` of a command. Exhaustive, so that a new
-/// code is placed when it is added; `&[]` for a code whose message says it all (an invalid argument, a missing repository)
-const fn documented_in(code: ErrorCode) -> &'static [&'static str] {
-  match code {
-    ErrorCode::InvalidArguments
-    | ErrorCode::PickConflict
-    | ErrorCode::NotARepository
-    | ErrorCode::NoBranchPrefix
-    | ErrorCode::UnknownBranch
-    | ErrorCode::NoBaseline
-    | ErrorCode::NotAheadOfBaseline
-    | ErrorCode::ParkedMoved
-    | ErrorCode::NeedsMoved
-    | ErrorCode::PrefixChanged
-    | ErrorCode::NotParked
-    | ErrorCode::DetachedHead
-    | ErrorCode::ManagedBranch
-    | ErrorCode::NoSession
-    | ErrorCode::NoRemote
-    | ErrorCode::InstallRefused
-    | ErrorCode::NotPatronus
-    | ErrorCode::PatronusRefused
-    | ErrorCode::NoLease
-    | ErrorCode::LeaseMismatch
-    | ErrorCode::NotASlot
-    | ErrorCode::SlotInPool
-    | ErrorCode::BranchExists
-    | ErrorCode::GitNotFound
-    | ErrorCode::NoIdentity
-    | ErrorCode::SigningFailed
-    | ErrorCode::GitError
-    | ErrorCode::NetworkError
-    | ErrorCode::PatronusError
-    | ErrorCode::Internal
-    // an action of Settings → Tools in the app, no command of brd
-    | ErrorCode::CliToolBusy
-    // an intent of a window of the app whose session knew no lease of its slot; brd reads the lease as it starts
-    | ErrorCode::LeaseReadAgain
-    | ErrorCode::Canceled => &[],
-    ErrorCode::InvalidPlan => &["reword"],
-    ErrorCode::StackConflict
-    | ErrorCode::StackNotBuilt
-    | ErrorCode::TargetConflict
-    | ErrorCode::PushDismissesApprovals
-    | ErrorCode::PullRequestOtherBase
-    | ErrorCode::ReviewUnknown
-    | ErrorCode::NotLoggedIn
-    | ErrorCode::ApprovalsRequired
-    | ErrorCode::PullRequestOpen
-    | ErrorCode::ShowNeedsPatronus
-    | ErrorCode::ShowLandsStack => &["safe-push"],
-    ErrorCode::ApprovalsMissing | ErrorCode::RulesUnknown => &["help agent", "safe-push"],
-    ErrorCode::LostBinding => &["help agent", "safe-push", "help update"],
-    ErrorCode::NoWriteAccess
-    | ErrorCode::BaselineRequiresPullRequest
-    | ErrorCode::BaselineRefused
-    | ErrorCode::BaselineMoved
-    | ErrorCode::ChecksNotPassed
-    | ErrorCode::LandingRouteUnsupported
-    | ErrorCode::NotMergeable
-    | ErrorCode::MergeBlocked => &["land"],
-    ErrorCode::HunkConflict | ErrorCode::BlockNotFound => &["move-hunk"],
-    ErrorCode::HeadMoved => &["help agent", "group"],
-    ErrorCode::GroupsMoved | ErrorCode::StacksMoved => &["group"],
-    ErrorCode::Locked
-    | ErrorCode::Busy
-    | ErrorCode::PlanChanged
-    | ErrorCode::BranchNotBuilt
-    | ErrorCode::BranchCheckedOut
-    | ErrorCode::NothingToReapply
-    | ErrorCode::ReapplyConflict
-    | ErrorCode::Unapplied
-    | ErrorCode::UnrelatedHistory
-    | ErrorCode::UndoStale => &["help agent"],
-    ErrorCode::Parked | ErrorCode::LeaseRejected | ErrorCode::PushTooLarge => &["help agent", "push"],
-    ErrorCode::PushRefused | ErrorCode::Landed => &["push", "safe-push"],
-    ErrorCode::RobotRunning => &["help agent", "push", "safe-push"],
-    ErrorCode::DanglingReference | ErrorCode::MissingDeclaration => &["help agent", "check", "safe-push"],
-    ErrorCode::GeneratedMergedByWords => &["help agent", "push", "safe-push", "land"],
-    ErrorCode::SquashConflict | ErrorCode::SquashEmpty => &["squash", "fold"],
-    ErrorCode::DropConflict => &["help agent", "drop"],
-    ErrorCode::DropInHome => &["drop", "help worktrees"],
-    ErrorCode::UncommittedOverlap => &["help agent", "help update", "help worktrees"],
-    ErrorCode::NothingToPick => &["pick"],
-    ErrorCode::MessageFormat | ErrorCode::BaselineParent => &["pick", "help worktrees"],
-    ErrorCode::OperationInProgress
-    | ErrorCode::RangeUnknown
-    | ErrorCode::SourceOnNewerBaseline
-    | ErrorCode::HomeBranchSwitched
-    | ErrorCode::NoHomeBranch
-    | ErrorCode::UncheckedTree
-    | ErrorCode::LeaseFollowsHome
-    | ErrorCode::ResolveInProgress
-    | ErrorCode::SlotBusy
-    | ErrorCode::HostSlot
-    | ErrorCode::UnlandedCommits
-    | ErrorCode::DirtyWorktree
-    | ErrorCode::OtherVolume
-    | ErrorCode::LowDiskSpace
-    | ErrorCode::LeaseReclaimed => &["help worktrees"],
-    ErrorCode::RoundMoved
-    | ErrorCode::SessionStale
-    | ErrorCode::UnsupportedConflict
-    | ErrorCode::UnresolvedMarkers
-    | ErrorCode::ResolutionOutsideConflict
-    | ErrorCode::MissingResolution
-    | ErrorCode::EmptyResolution
-    | ErrorCode::NotLandedRound
-    | ErrorCode::LandedDiffers
-    | ErrorCode::LandedNotEmpty
-    | ErrorCode::FinishPending => &["help update"],
-    ErrorCode::NoPullRequest | ErrorCode::NoReviewer | ErrorCode::NeedsPush | ErrorCode::ReviewRefused => &["request-review"],
-    ErrorCode::ReviewNotApproved => &["close-review"],
-    ErrorCode::NoShownReview => &["close-review", "request-review"],
-    ErrorCode::UnlandedNeed => &["need"],
-    ErrorCode::UnknownAgent | ErrorCode::AgentExists | ErrorCode::HostRunsHeld | ErrorCode::NewerState => &["agents"],
+/// Every error code of the enum, as the output spells it
+fn error_codes() -> Vec<ErrorCode> {
+  let codes = schemars::schema_for!(ErrorCode).to_value();
+  let codes: Vec<ErrorCode> = codes["oneOf"]
+    .as_array()
+    .map(|variants| variants.iter().filter_map(|variant| variant.get("const")).cloned().collect::<Vec<_>>())
+    .or_else(|| codes["enum"].as_array().cloned())
+    .unwrap()
+    .into_iter()
+    .map(|name| serde_json::from_value(name).unwrap())
+    .collect();
+  assert!(codes.len() > 100, "{codes:?}");
+  codes
+}
+
+/// The flags that go on in spite of a refusal or lose work: an agent passes one only on the user's word
+fn is_the_users(option: &str) -> bool {
+  option.starts_with("allow-")
+    || option.starts_with("without-")
+    || matches!(
+      option,
+      "force" | "bypass-rules" | "min-free" | "confirm-preserved" | "keep-name" | "restart-running" | "cancel-running" | "keep-running" | "drop-empty" | "user"
+    )
+}
+
+/// The refusal itself says what to do, in two or three plain sentences: no help has to list the refusals. A flag that
+/// only the user's word allows never stands in a sentence without the user
+#[test]
+fn every_refusal_says_what_to_do_and_leaves_the_users_flags_to_the_user() {
+  let (global, commands) = options_of_commands();
+  let every_option: BTreeSet<&String> = commands.values().flatten().chain(&global).collect();
+  for code in error_codes() {
+    let text = advice(code);
+    assert!(text.ends_with('.') && text.len() <= 340, "{code:?}, {} bytes: {text}", text.len());
+    let (named_commands, named) = named_in(text, None, &commands);
+    for command in named_commands {
+      assert!(commands.contains_key(command) || command == "help", "{code:?} names `brd {command}`: {text}");
+    }
+    for (command, option) in named {
+      let exists = command.map_or_else(
+        || every_option.contains(&option.to_string()),
+        |command| global.contains(option) || commands.get(command).is_some_and(|options| options.contains(option)),
+      );
+      // `brd reword`, then a flag of the command that was refused: the sentence names no command of its own
+      assert!(exists || every_option.contains(&option.to_string()), "{code:?} names --{option}: {text}");
+    }
+    for sentence in text.split(". ") {
+      let users: Vec<&str> = named_in(sentence, None, &commands)
+        .1
+        .into_iter()
+        .map(|(_, option)| option)
+        .filter(|option| is_the_users(option))
+        .collect();
+      assert!(users.is_empty() || sentence.contains("user"), "{code:?} gives {users:?} without the user: {sentence}");
+    }
+    // the output tells the user to decide: so does the advice
+    assert!(!code.asks_user() || text.contains("user"), "{code:?}: {text}");
   }
 }
 
-/// Every refusal an agent must act on is named where `documented_in` says: in the core, a topic or the `--help` of its
-/// command, which the error points the agent to
+/// `invalid_arguments` names the `--help` of the command that ran, a nested one too, whether clap or the command refused
 #[test]
-fn every_refusal_is_in_the_help_of_its_command() {
-  let command_helps: BTreeMap<String, String> = command_helps().into_iter().collect();
-  let codes = schemars::schema_for!(ErrorCode).to_value();
-  let codes: Vec<&str> = codes["oneOf"]
-    .as_array()
-    .map(|variants| variants.iter().filter_map(|variant| variant["const"].as_str()).collect())
-    .or_else(|| codes["enum"].as_array().map(|variants| variants.iter().filter_map(serde_json::Value::as_str).collect()))
-    .unwrap();
-  assert!(codes.len() > 50, "{codes:?}");
-  let mut missing = Vec::new();
-  for name in codes {
-    let code: ErrorCode = serde_json::from_value(serde_json::Value::from(name)).unwrap();
-    for place in documented_in(code) {
-      let text = match *place {
-        "help agent" => AGENT_HELP,
-        "help update" => UPDATE_HELP,
-        "help worktrees" => WORKTREES_HELP,
-        command => command_helps.get(command).unwrap_or_else(|| panic!("`brd {command} --help` has no outputs and refusals")),
-      };
-      if !text.contains(&format!("`{name}`")) {
-        missing.push(format!("{name} in {place}"));
-      }
-    }
+fn invalid_arguments_name_the_help_of_the_command_that_ran() {
+  let directory = tempfile::tempdir().unwrap();
+  let environment = crate::fixture_test::environment(directory.path());
+  for (args, help) in [
+    (&["push", "--nonsense"][..], "`brd push --help`"),
+    (&["-C", "status", "lease", "get", "--nonsense"], "`brd lease get --help`"),
+    (&["schema", "nonsense"], "`brd schema --help`"),
+    (&["nonsense"], "`brd help <command>`"),
+    (&["help", "lanes"], "`brd help <command>`"),
+  ] {
+    let (exit_code, output) = crate::fixture_test::run_json(&environment, args);
+    assert_eq!(exit_code, 2, "{output}");
+    assert_eq!(output["error"]["code"], "invalid_arguments", "{output}");
+    let advice = output["error"]["advice"].as_str().unwrap();
+    assert!(advice.contains(help), "{args:?}: {output}");
   }
-  assert!(missing.is_empty(), "refusals that their help doesn't name: {missing:?}");
 }
 
 /// `brd help <topic>` prints its text; an unknown topic names every topic

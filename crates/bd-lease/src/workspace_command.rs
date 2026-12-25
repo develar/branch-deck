@@ -59,6 +59,9 @@ pub struct WorkspaceOutput {
   pub local_changes: Option<usize>,
   /// The ready leases of the pool: a session that lost its path finds its own by `holder`, never takes another's
   pub active_leases: Vec<ActiveLeaseOutput>,
+  /// What to do here, in short sentences: follow them. Only what applies in this place with the rules above; what the
+  /// user says in the session wins. Empty without a working tree
+  pub rules: Vec<String>,
   /// What to run next, in order; empty: work where you are
   pub next: Vec<String>,
   /// The command whose `path` is where your notes, logs, patches and briefs go, never a directory of the shared
@@ -173,6 +176,16 @@ fn workspace_output(answer: AgentWorkspace, flags: &GlobalFlags) -> WorkspaceOut
     _ if lease_notes => Some(format!("brd -C {} notes", shell_word(&top_level))),
     _ => Some(format!("brd notes --holder <your name> -C {}", shell_word(&top_level))),
   };
+  let home = this_lease.map(|lease| LeaseHomeOutput::new(&lease.home, answer.home_switched.clone(), answer.build_config_changed));
+  let rules = rules_here(&Place {
+    kind,
+    top_level: &top_level,
+    lease: &lease,
+    subject_branch: &subject_branch,
+    pull_request: &pull_request,
+    local_changes: answer.local_changes.unwrap_or(0),
+    home: home.as_ref(),
+  });
   WorkspaceOutput {
     schema: SchemaVersion,
     kind,
@@ -182,15 +195,75 @@ fn workspace_output(answer: AgentWorkspace, flags: &GlobalFlags) -> WorkspaceOut
     top_level: answer.top_level,
     subdir: answer.subdir,
     shared_checkout: answer.shared_checkout,
-    home: this_lease.map(|lease| LeaseHomeOutput::new(&lease.home, answer.home_switched.clone(), answer.build_config_changed)),
+    home,
     lease_id: this_lease.map(|lease| lease.lease_id.clone()),
     holder: this_lease.map(|lease| lease.holder.clone()),
     holder_rebound: answer.holder_rebound,
     local_changes: answer.local_changes,
     active_leases: answer.active_leases.into_iter().map(active_lease).collect(),
+    rules,
     next,
     notes,
   }
+}
+
+/// What decides the `rules` of `brd workspace`
+struct Place<'a> {
+  kind: WorkspaceKindOutput,
+  top_level: &'a str,
+  lease: &'a AgentRule,
+  subject_branch: &'a AgentRule,
+  pull_request: &'a AgentRule,
+  local_changes: usize,
+  home: Option<&'a LeaseHomeOutput>,
+}
+
+/// The `rules` of `brd workspace`: a rule that is off is not named, so an agent reads only what it must do here
+fn rules_here(place: &Place<'_>) -> Vec<String> {
+  let mut rules = Vec::new();
+  match place.kind {
+    WorkspaceKindOutput::None => return rules,
+    WorkspaceKindOutput::Main if place.lease.on => {
+      rules.push("Do not edit here, other sessions share this checkout. Run the command of `next` and work only in the `path` it prints.".to_string());
+      if place.local_changes > 0 {
+        rules.push(format!(
+          "That worktree lacks the uncommitted files of this checkout ({}). If the task needs them, ask the user.",
+          place.local_changes
+        ));
+      }
+    }
+    WorkspaceKindOutput::Lease => {
+      rules.push(format!("Edit, build and commit only in {}.", place.top_level));
+      rules.push("When a commit builds and passes its tests, land it at once: the first command of `next`.".to_string());
+      rules.push("`brd lease follow` takes the commits of others. Never git stash, rebase, merge, cherry-pick or worktree add.".to_string());
+      if let Some(home) = place.home {
+        if home.switched_to.is_some() {
+          rules.push("The shared checkout has another branch checked out now. Ask the user before you land.".to_string());
+        }
+        if !home.build_config_changed.is_empty() {
+          rules.push("The build settings of the shared branch changed. Land or follow before your next build.".to_string());
+        }
+      }
+      rules.push("When the task is done, land the rest and give the worktree back: `brd lease pick --return`.".to_string());
+    }
+    WorkspaceKindOutput::Main | WorkspaceKindOutput::Linked => rules.push("Work here. Stage only the files you changed, never `git add -A`.".to_string()),
+  }
+  if place.subject_branch.on {
+    rules.push(
+      "Start each commit subject with `(branch) `: a readable name of a few words, no issue id. Reuse a branch of `brd status --brief` that fits. After it, \
+       write the subject as this repository does."
+        .to_string(),
+    );
+  }
+  if place.pull_request.on {
+    rules.push("After a commit has landed, push its branch and run the `gh pr create` that the push prints. You need not ask for these two; a Safe Push, `brd land` and a forced push need the user's yes.".to_string());
+  } else if place.pull_request.reason.is_some() {
+    rules.push("Work lands here without a pull request: do not push a branch or open one.".to_string());
+  } else {
+    rules.push("Ask the user before you push or open a pull request.".to_string());
+  }
+  rules.push("Logs and notes go into the `path` that the command of `notes` prints, never into the checkout or /tmp.".to_string());
+  rules
 }
 
 fn rule(setting: &ConfigSetting<bool>, reason: Option<String>) -> AgentRule {

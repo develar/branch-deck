@@ -474,7 +474,7 @@ when a revert exists, and a commit of another session or of the user only after 
 #### Scenario: The help of the agent
 - **WHEN** the agent reads its rules
 - **THEN** they name `brd drop` for a commit of its own that must not land, never `git revert`, both dropped when a revert exists, and a commit of another session or of the user only after the user asked
-  [@test] crates/bd-cli/src/agent_help_test.rs (`every_refusal_is_in_the_help_of_its_command`)
+  [@test] crates/bd-cli/src/agent_help_test.rs (`the_agent_help_is_a_short_core_with_every_guard`)
 
 ## References
 

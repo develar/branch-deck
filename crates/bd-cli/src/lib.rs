@@ -13,7 +13,7 @@ use crate::agent_help::{
   READ_ONLY, REQUEST_REVIEW_HELP, REWORD_HELP, ROBOT_HELP, ROBOT_STATS_HELP, SAFE_PUSH_HELP, SQUASH_HELP, STATUS_HELP, SUGGEST_HELP, UNATTENDED_HELP, UPDATE_HELP, WORKTREES_HELP,
   skill_text,
 };
-use crate::flag_names::{renamed_in, unknown_argument};
+use crate::flag_names::{command_path, renamed_in, unknown_argument};
 use crate::install::{InstallArgs, install};
 use crate::lease_pick::{LeasePickOutput, returned_after};
 use crate::schema::{SchemaArgs, schema};
@@ -21,6 +21,7 @@ use crate::unattended::{HookArgs, HookCommand, UnattendedArgs, run_permission_re
 use bd_agents::agents_command::{AGENTS_HELP, AgentsArgs, AgentsContext, agents};
 use bd_agents::agents_dir::AGENTS_DIR_ENV;
 use bd_agents::supervisor::Launch;
+use bd_core::advice::arguments_advice;
 use bd_core::bd_command::{GlobalFlags, app_binary, cli_subcommand, skill_command};
 use bd_core::context::{Environment, RepoContext, RepoOptions};
 use bd_core::error::{CONFLICT_EXIT, CliError};
@@ -432,6 +433,8 @@ pub fn run_with(args: impl IntoIterator<Item = OsString>, environment: &Environm
 struct Out<'a> {
   writer: &'a mut dyn Write,
   operation_id: OperationId,
+  /// The command that runs, `lease get`, once the arguments name one
+  op: String,
 }
 
 impl<'a> Out<'a> {
@@ -439,6 +442,7 @@ impl<'a> Out<'a> {
     Self {
       writer,
       operation_id: OperationId::new(),
+      op: String::new(),
     }
   }
 }
@@ -487,8 +491,16 @@ fn parse(args: impl IntoIterator<Item = OsString>, environment: &Environment, ou
         Ok(()) => 0,
         Err(error) => print_error(out, &error),
       },
-      ErrorKind::UnknownArgument => print_error(out, &CliError::new(ErrorCode::InvalidArguments, unknown_argument(&built_command(), &e, &args))),
-      _ => print_error(out, &CliError::new(ErrorCode::InvalidArguments, e.render().to_string().trim())),
+      kind => {
+        let root = built_command();
+        out.op = command_path(&root, &args).join(" ");
+        let message = if kind == ErrorKind::UnknownArgument {
+          unknown_argument(&root, &e, &args)
+        } else {
+          e.render().to_string().trim().to_string()
+        };
+        print_error(out, &CliError::new(ErrorCode::InvalidArguments, message))
+      }
     })
 }
 
@@ -677,6 +689,7 @@ fn agents_context(environment: &Environment) -> Result<AgentsContext, CliError> 
 /// names the operation (docs/design/async-patterns.md#operation-spans), the id its JSON carries too (`print`)
 fn execute_operation(invocation: &Invocation, environment: &Environment, out: &mut Out<'_>) -> i32 {
   let _operation = out.operation_id.span(Some(&invocation.op)).entered();
+  out.op.clone_from(&invocation.op);
   execute(&invocation.cli, environment, out)
 }
 
@@ -1105,7 +1118,11 @@ fn print<T: Serialize>(out: &mut Out<'_>, value: &T) -> Result<(), CliError> {
 /// Print the error object and return its exit code
 fn print_error(out: &mut Out<'_>, error: &CliError) -> i32 {
   tracing::debug!(%error, "command failed");
-  let _ = print(out, &error.to_output());
+  let mut output = error.to_output();
+  if error.code == ErrorCode::InvalidArguments && !out.op.is_empty() && out.op != "help" {
+    output.error.advice = arguments_advice(&out.op);
+  }
+  let _ = print(out, &output);
   error.code.exit_code()
 }
 

@@ -162,8 +162,15 @@ these rules:
 An error looks like this:
 
 ```json
-{"schema":2,"error":{"code":"no_branch_prefix","message":"No branch prefix: ...","commits":[],"retryable":false}}
+{"schema":2,"error":{"code":"no_branch_prefix","message":"No branch prefix: ...",
+ "advice":"Ask the user for their branch prefix, then pass --prefix <prefix>.","commits":[],"retryable":false}}
 ```
+
+`message` says what happened, `advice` what to do now (`bd_core::advice::advice`, one exhaustive match over
+`ErrorCode`): the command to run or what to ask the user, one to three plain sentences. Each entry of `refusals` of a
+dry run has it too. An agent acts on the error it gets and seldom reads a help first, so what a refusal asks for is
+said here and not in a help. A flag that goes on in spite of a refusal or loses work stands in one sentence with the
+user, which `agent_help_test.rs` checks. The examples below leave `advice` out.
 
 `uncommitted_overlap` also has `paths`, the local files that block an update, a pick or their undo:
 
@@ -2485,12 +2492,15 @@ lease has in another form: its builds use the old config until `brd lease pick` 
 `local_changes` the number of local changes of the shared checkout, which a lease lacks; `active_leases` every ready
 lease of the pool (`lease_id`, `holder`, `path`, `holder_alive`, `idle` for one whose holder is gone, as `brd lease
 status` shows it); in a slot taken
-over from a dead holder, another session's `brd workspace` is `lease_reclaimed`; `next` the commands to run, in order:
+over from a dead holder, another session's `brd workspace` is `lease_reclaimed`; `rules` what to do in this place in
+short sentences (`workspace_command::rules_here`): only what is on here, so an agent follows them as they are and reads
+nothing about a lease where there is none; `next` the commands to run, in order:
 
 ```json
 {"schema":2,"kind":"main","lease":{"on":true,"source":"default"},"subject_branch":{"on":true,"source":"default"},
  "pull_request":{"on":false,"source":"default"},"top_level":"/work/app","subdir":"crates/x","shared_checkout":"/work/app","local_changes":1,
- "active_leases":[],"next":["brd lease get --holder <your name> -C /work/app"]}
+ "active_leases":[],"rules":["Do not edit here, other sessions share this checkout. …","Start each commit subject with `(branch) `: …"],
+ "next":["brd lease get --holder <your name> -C /work/app"]}
 ```
 
 Inside the lease `next` is `brd -C <slot> lease pick` and `brd lease return --lease-id <id>`, as `brd lease get` printed it.
@@ -2674,8 +2684,7 @@ rule that waits for the user stays in the core and in the message of the error, 
 `agent_help_test.rs` keeps the texts true. Together with the `after_long_help` of every command they must name every
 command and, for each command, every long option, unless the test lists it in `NOT_IN_AGENT_HELP` (as
 `status --limit`). An option counts for the command named last before it (in the `--help` of a command, that command
-before the first), and it must exist for that command. `documented_in`, an exhaustive match over `ErrorCode`, places
-every code: the core, a topic or the `--help` of a command must name it.
+before the first), and it must exist for that command.
 
 ### `brd <command> --help`
 

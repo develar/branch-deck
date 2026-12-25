@@ -34,6 +34,7 @@ use crate::robot_list::keep_listed;
 use crate::safe_push_run::{BdStart, start_services};
 use crate::session_facts::{SessionFacts, listed_robots};
 use crate::show_reviewers::show_reviewers;
+use bd_core::advice::advice;
 use bd_core::bd_command::shell_word;
 use bd_core::check_summary::{CheckConflict, CheckWarning, DanglingReferenceSummary, dangling_reference_message, dangling_references_in, session_of_sync};
 use bd_core::context::{Environment, RepoContext};
@@ -315,6 +316,8 @@ pub struct ProfileSummary {
 pub struct Refusal {
   pub code: ErrorCode,
   pub message: String,
+  /// What to do now, as the error of the start says it (`error.advice`)
+  pub advice: String,
   /// The commands that act on it, as the error of the start names them (`error.next_steps`)
   #[serde(default, skip_serializing_if = "Vec::is_empty")]
   pub next_steps: Vec<NextStep>,
@@ -325,6 +328,7 @@ impl Refusal {
     Self {
       code,
       message: message.into(),
+      advice: advice(code).to_string(),
       next_steps: Vec::new(),
     }
   }

@@ -87,6 +87,51 @@ fn by_default_the_agent_leases_a_worktree_picks_its_commits_and_returns_it() {
   assert_eq!(workspace_in(&fixture, fixture.repo.path())["active_leases"], output["active_leases"]);
 }
 
+/// The rules of a workspace joined, to look for words in them
+fn rules_in(fixture: &Fixture, cwd: &Path) -> String {
+  let output = workspace_in(fixture, cwd);
+  let rules: Vec<&str> = output["rules"].as_array().unwrap().iter().map(|rule| rule.as_str().unwrap()).collect();
+  assert!(rules.len() <= 9 && rules.iter().all(|rule| rule.len() <= 260), "{rules:#?}");
+  rules.join("\n")
+}
+
+/// `rules` says in plain words what applies in this place and nothing else: the shared checkout sends the agent to its
+/// lease, the lease says how to land and return, and a rule that is off is not named
+#[test_log::test]
+fn the_rules_say_only_what_applies_here() {
+  let fixture = Fixture::new();
+  let shared = fixture.repo.path().to_path_buf();
+  let rules = rules_in(&fixture, &shared);
+  assert!(rules.contains("Do not edit here") && !rules.contains("uncommitted files"), "{rules}");
+  assert!(rules.contains("`(branch) `") && rules.contains("Ask the user before you push"), "{rules}");
+  std::fs::write(shared.join("local.txt"), "the user's\n").unwrap();
+  assert!(rules_in(&fixture, &shared).contains("lacks the uncommitted files of this checkout (1)"));
+
+  let slot = path_of(&fixture.get(&["--holder", "lane-1"]));
+  let rules = rules_in(&fixture, Path::new(&slot));
+  assert!(rules.contains(&format!("only in {slot}.")), "{rules}");
+  for words in [
+    "Never git stash, rebase, merge, cherry-pick or worktree add",
+    "`brd lease follow`",
+    "`brd lease pick --return`",
+  ] {
+    assert!(rules.contains(words), "{words}: {rules}");
+  }
+
+  // the lease and the subject branch off, the pull request on: no word of a lease or a prefix
+  for (key, value) in [("agentLease", "false"), ("agentSubjectBranch", "false"), ("agentPullRequest", "true")] {
+    fixture.repo.set_config(&format!("branchdeck.{key}"), value).unwrap();
+  }
+  let rules = rules_in(&fixture, &shared);
+  assert!(rules.contains("Work here.") && rules.contains("You need not ask for these two"), "{rules}");
+  assert!(!rules.contains("lease") && !rules.contains("(branch)"), "{rules}");
+  fixture.repo.set_config("branchdeck.landing", "push").unwrap();
+  assert!(rules_in(&fixture, &shared).contains("do not push a branch or open one"));
+
+  let nowhere = tempfile::tempdir().unwrap();
+  assert_eq!(workspace_in(&fixture, nowhere.path())["rules"], json!([]));
+}
+
 /// `notes` names the command whose `path` is where the notes of the session go: in a lease `brd -C <slot> notes`, the
 /// notes of the lease; in the shared checkout and in a worktree of its own `brd notes --holder <your name>`; no field
 /// without a working tree

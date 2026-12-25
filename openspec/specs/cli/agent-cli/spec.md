@@ -22,6 +22,7 @@ targets:
   - crates/sync-core/src/branch_prefix.rs
   - crates/app-settings/src/resolve.rs
   - crates/app-settings/src/file.rs
+  - crates/bd-core/src/advice.rs
   - crates/bd-core/src/error.rs
   - crates/domain-types/src/error.rs
   - crates/bd-core/src/output.rs
@@ -537,15 +538,38 @@ working tree: at most git objects (a trial sync, a replay, the trees of a move) 
 
 ### Requirement: Output contract: A failure prints the error object with a stable code
 
-A failure MUST print `{"schema":2,"error":{"code","message","commits","retryable"}}` with a stable snake_case code,
-and `paths` for `uncommitted_overlap` (the local files) and for a refused resolution of `brd update --continue` (the
+A failure MUST print `{"schema":2,"error":{"code","message","advice","commits","retryable"}}` with a stable snake_case
+code, and `paths` for `uncommitted_overlap` (the local files) and for a refused resolution of `brd update --continue` (the
 conflicting files).
 
 #### Scenario: The error object
 - **WHEN** a command fails
-- **THEN** stdout holds the error object with its snake_case code, `message`, `commits` and `retryable`
+- **THEN** stdout holds the error object with its snake_case code, `message`, `advice`, `commits` and `retryable`
 - **AND** `paths` names the local files of `uncommitted_overlap` and the conflicting files of a refused resolution
   [@test] crates/bd-cli/src/schema_test.rs (`outputs_match_schema`)
+
+### Requirement: Output contract: The error says what to do now
+
+`advice` of the error object, and of each `refusals[]` of a dry run, MUST say what the agent does now in one to three
+plain sentences: the command to run, or what to ask the user. Every code MUST have one, and a new code MUST NOT compile
+without it. A flag that goes on in spite of a refusal or loses work MUST stand in one sentence with the user, who alone
+allows it.
+
+#### Scenario: Every code
+- **WHEN** a command fails with any code
+- **THEN** `advice` says what to do in at most 340 characters, and names only commands and flags that exist
+- **AND** a flag such as `--allow-dangling`, `--force` or `--confirm-preserved` stands in one sentence with the user
+  [@test] crates/bd-cli/src/agent_help_test.rs (`every_refusal_says_what_to_do_and_leaves_the_users_flags_to_the_user`)
+
+### Requirement: Output contract: `invalid_arguments` names the help of the command that ran
+
+The `advice` of `invalid_arguments` MUST name `brd <command> --help` of the command that ran, a nested one too, and
+`brd help <command>` when the arguments name no command.
+
+#### Scenario: Wrong arguments
+- **WHEN** `brd lease get --nonsense` or `brd schema nonsense` runs
+- **THEN** its `advice` names `brd lease get --help`, or `brd schema --help`
+  [@test] crates/bd-cli/src/agent_help_test.rs (`invalid_arguments_name_the_help_of_the_command_that_ran`)
 
 ### Requirement: Output contract: A write whose next step failed prints its output with `after_error`
 
@@ -7079,7 +7103,7 @@ each of its refusals asks.
 #### Scenario: The help of a command
 - **WHEN** `brd <command> --help` runs for one of these commands
 - **THEN** it prints, after the options, the fields of its output and what each of its refusals asks
-  [@test] crates/bd-cli/src/agent_help_test.rs (`every_refusal_is_in_the_help_of_its_command`)
+  [@test] crates/bd-cli/src/agent_help_test.rs (`every_help_topic_prints_its_text`)
 
 ### Requirement: `brd <command> --help`: `-h` names `--help`, the group commands name `brd group --help`
 
@@ -7099,17 +7123,6 @@ each of its refusals asks.
 - **WHEN** `brd help <command>` runs
 - **THEN** it prints what `brd <command> --help` prints, its usage `brd <command>`
   [@test] crates/bd-cli/src/agent_help_test.rs (`every_help_topic_prints_its_text`)
-
-### Requirement: `brd <command> --help`: Every error code is placed in a help
-
-Every error code MUST be placed (an exhaustive match, so a new code can't be forgotten): a refusal an agent acts on MUST
-be named in the core, a topic or the `--help` of its command.
-
-#### Scenario: A refusal an agent acts on
-- **WHEN** an error code is a refusal an agent acts on
-- **THEN** the core, a topic or the `--help` of its command names it
-- **AND** a new code fails the exhaustive match until it is placed
-  [@test] crates/bd-cli/src/agent_help_test.rs (`every_refusal_is_in_the_help_of_its_command`)
 
 ### Requirement: `brd help worktrees`: It says how sessions lease and return their worktrees
 

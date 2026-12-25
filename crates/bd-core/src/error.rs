@@ -1,3 +1,4 @@
+use crate::advice::advice;
 use crate::output::SchemaVersion;
 use crate::review_summary::ReviewSummary;
 use crate::sync_command::RemoteSummary;
@@ -131,6 +132,7 @@ impl CliError {
       error: ErrorBody {
         code: self.code,
         message: self.message.clone(),
+        advice: advice(self.code).to_string(),
         commits: self.commits.clone(),
         branches: self.branches.clone(),
         paths: self.paths.clone(),
@@ -233,6 +235,8 @@ pub struct ErrorOutput {
 pub struct ErrorBody {
   pub code: ErrorCode,
   pub message: String,
+  /// What to do now, in one or two sentences: the command to run, or what to ask the user
+  pub advice: String,
   /// The commits the error is about; empty when it is about none
   pub commits: Vec<String>,
   /// The branches whose remote branch has commits they lack, with their remote status: the rejected ones of
