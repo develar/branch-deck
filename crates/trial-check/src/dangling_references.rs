@@ -28,6 +28,7 @@ use crate::check::{BranchCheck, CheckOutcome};
 use crate::diff_scan::{Renames, blob_pair, read_commit_changes};
 use crate::symbol_dependencies::declaration_checks::{DeclarationFacts, DeclarationSearch, Fit, TreeForm, searches_of};
 use crate::symbol_scan::SymbolInput;
+use crate::word_index::{Places, WordId, WordIndex};
 use anyhow::{Result, anyhow};
 use code_symbols::extract::summarize;
 use code_symbols::language::language_of as symbols_language_of;
@@ -41,7 +42,9 @@ use object_cache::cache::ObjectCache;
 use object_cache::commit_diff::FileChange;
 use object_cache::commit_lines::FileLines;
 use regex::Regex;
+use std::cell::{OnceCell, RefCell};
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::rc::Rc;
 use std::sync::{Arc, LazyLock, Mutex};
 use tracing::{debug, instrument};
 
@@ -650,9 +653,11 @@ pub struct DanglingInput<'a> {
 
 /// One pair of trees that `diff-tree` compares: `(the side with the uses, the other side)`, and per path the blobs
 struct TreeDiff {
-  /// path -> (blob of the side with the uses, blob of the other side); `None` for a side without the path
-  paths: BTreeMap<String, (Option<String>, Option<String>)>,
+  paths: BTreeMap<String, SideBlobs>,
 }
+
+/// The blob of a path on the side with the uses and on the other side; `None` for a side without the path
+type SideBlobs = (Option<String>, Option<String>);
 
 /// The dangling references of each built branch of a check, by branch
 #[instrument(skip_all, fields(branches = branches.len()))]
@@ -792,6 +797,20 @@ pub fn find_dangling_references(
   }
   let diffs = diff_trees(git, repository_path, &pairs)?;
 
+  // the searched names, and which of them each summary of the commits has: a search reads only the files with its name
+  let words = WordIndex::new(built.iter().flat_map(|branch| {
+    let declarations = branch.declarations.iter().flat_map(|search| search.words().iter().map(String::as_str));
+    branch.searches.iter().map(|search| search.name.as_str()).chain(declarations)
+  }));
+  let mut summary_words: HashMap<&str, Vec<WordId>> = HashMap::new();
+  if let Some(facts) = input.declarations {
+    for blob in diffs.iter().flat_map(|(_, diff)| diff.paths.values()).filter_map(|(ours, _)| ours.as_deref()) {
+      if let Some(summary) = facts.input.summaries.get(blob) {
+        summary_words.entry(blob).or_insert_with(|| words.in_summary(summary));
+      }
+    }
+  }
+
   // one cat-file: the blobs of the searched paths, the removing files in each virtual tree, and the packages
   let mut names: Vec<String> = Vec::new();
   let mut index_of: HashMap<String, usize> = HashMap::new();
@@ -802,12 +821,21 @@ pub fn find_dangling_references(
     }
   };
   for (branch, (_, diff)) in built.iter().zip(&diffs) {
+    let mut declarations_of: HashMap<WordId, Vec<&DeclarationSearch<'_>>> = HashMap::new();
+    for search in &branch.declarations {
+      for word in search.words().iter().filter_map(|word| words.id(word)) {
+        declarations_of.entry(word).or_default().push(search);
+      }
+    }
     for (path, (ours, theirs)) in &diff.paths {
       // a declaration search reads a blob whose summary the commits don't have, or one that names it
       let declarations_want = || {
         input.declarations.is_some_and(|facts| {
-          let summary = ours.as_ref().and_then(|blob| facts.input.summaries.get(blob)).map(AsRef::as_ref);
-          branch.declarations.iter().any(|search| search.searches(facts.input, path) && search.may_use(summary))
+          let searches = |search: &DeclarationSearch<'_>| search.searches(facts.input, path);
+          match ours.as_deref().and_then(|blob| summary_words.get(blob)) {
+            Some(named) => named.iter().filter_map(|word| declarations_of.get(word)).flatten().any(|search| searches(search)),
+            None => branch.declarations.iter().any(searches),
+          }
         })
       };
       if branch.searches.iter().any(|search| search.pattern_for(path).is_some()) || declarations_want() {
@@ -850,6 +878,21 @@ pub fn find_dangling_references(
   }
   let texts = read_texts(git, repository_path, &names, MAX_BLOB_BYTES)?;
   let text = |name: &str| index_of.get(name).and_then(|index| texts[*index].as_deref());
+  // which of the searched names each text has, scanned once however many branches have the blob
+  let text_words: Vec<OnceCell<Vec<WordId>>> = vec![OnceCell::new(); texts.len()];
+  let words_of_text = |name: &str| -> &[WordId] {
+    index_of
+      .get(name)
+      .and_then(|index| texts[*index].as_deref().map(|text| text_words[*index].get_or_init(|| words.in_text(text))))
+      .map_or_default(Vec::as_slice)
+  };
+  let line_places = |diff: &TreeDiff| {
+    let mut places = Places::default();
+    for (place, (ours, _)) in diff.paths.values().enumerate() {
+      places.add(place, ours.as_deref().map_or_default(words_of_text));
+    }
+    places
+  };
   let syntax = |name: &str, path: &str| input.syntax.and_then(|memo| memo.summary(name, path, text(name)?));
   // the uses of both sides of a path, by the syntax trees when both can be read (one method for both: a side the parser
   // can't read keeps the lines on both); `true` when the trees filtered them
@@ -876,7 +919,10 @@ pub fn find_dangling_references(
   let package_of = |name: &str| text(name).and_then(|text| text.lines().find_map(|line| JVM_PACKAGE.captures(line).map(|c| c["name"].to_string())));
 
   let mut result: BTreeMap<String, Vec<DanglingReference>> = BTreeMap::new();
+  let baseline_paths = baseline_diff.map(|diff| (diff.paths.iter().collect::<Vec<_>>(), line_places(diff)));
   for (branch, (_, diff)) in built.iter_mut().zip(&diffs) {
+    let paths: Vec<_> = diff.paths.iter().collect();
+    let places = line_places(diff);
     for search in &mut branch.searches {
       if let Some(moved) = search.moved.take()
         && let Some(old_package) = package_of(&moved.old_file)
@@ -908,7 +954,8 @@ pub fn find_dangling_references(
           })
           .and_then(|index| u32::try_from(index + 1).ok()),
       };
-      for (path, (ours, theirs)) in &diff.paths {
+      let word = words.id(&search.name);
+      for (path, (ours, theirs)) in places.of([word]).into_iter().map(|place| paths[place]) {
         let Some((uses, their_uses, by_syntax)) = ours.as_deref().and_then(|ours| uses_of(search, path, ours, theirs.as_deref())) else {
           continue;
         };
@@ -945,8 +992,8 @@ pub fn find_dangling_references(
           declared_in: declared_in.clone(),
         });
       }
-      if let Some(diff) = baseline_diff {
-        for (path, (tip, base)) in &diff.paths {
+      if let Some((paths, places)) = &baseline_paths {
+        for (path, (tip, base)) in places.of([word]).into_iter().map(|place| paths[place]) {
           let Some((uses, base_uses, by_syntax)) = tip.as_deref().and_then(|tip| uses_of(search, path, tip, base.as_deref())) else {
             continue;
           };
@@ -970,7 +1017,17 @@ pub fn find_dangling_references(
       }
     }
     if let Some(facts) = input.declarations {
+      let mut places = Places::default();
+      for (place, (ours, _)) in diff.paths.values().enumerate() {
+        if let Some(blob) = ours.as_deref() {
+          places.add(place, summary_words.get(blob).map_or_else(|| words_of_text(blob), Vec::as_slice));
+        }
+      }
       let context = TreeSearch {
+        words: &words,
+        paths: &paths,
+        places: &places,
+        written: RefCell::default(),
         facts,
         input,
         branch_head: branch.head,
@@ -1049,7 +1106,14 @@ fn branch_file(facts: DeclarationFacts<'_>, diff: &TreeDiff, head: &str, file: &
 }
 
 /// What the searches by the declarations of one branch read (`declaration_checks`)
-struct TreeSearch<'s, 'a> {
+struct TreeSearch<'p, 's, 'a> {
+  words: &'p WordIndex,
+  /// The paths of `diff`, in their order
+  paths: &'p [(&'s String, &'s SideBlobs)],
+  /// Which of `paths` have each name: by the summary of the commits, else by the text
+  places: &'p Places,
+  /// `written_lines` of each path a search asked for: many searches find uses in one file
+  written: RefCell<HashMap<&'s str, Option<Rc<HashSet<u32>>>>>,
   facts: DeclarationFacts<'a>,
   input: &'s DanglingInput<'a>,
   branch_head: &'s str,
@@ -1064,7 +1128,7 @@ struct TreeSearch<'s, 'a> {
   syntax: &'s dyn Fn(&str, &str) -> Option<Arc<FileSummary>>,
 }
 
-impl TreeSearch<'_, '_> {
+impl<'s> TreeSearch<'_, 's, '_> {
   /// The dangling references of `search` in the paths where the branch's tree differs from HEAD's
   fn references(&self, search: &DeclarationSearch<'_>) -> Vec<DanglingReference> {
     let symbols = self.facts.input;
@@ -1082,18 +1146,11 @@ impl TreeSearch<'_, '_> {
     } else {
       search.uses(symbols, &form, search.file, &current).len()
     };
-    for (path, (ours, theirs)) in &self.diff.paths {
+    for (path, (ours, theirs)) in self.places.of(words.iter().map(|word| self.words.id(word))).into_iter().map(|place| self.paths[place]) {
       let Some(ours) = ours.as_deref().filter(|_| search.searches(symbols, path)) else {
         continue;
       };
-      // by the names of a summary the commits have, else by the text, before it is parsed
-      let known = symbols.summaries.get(ours);
-      if !search.may_use(known.map(AsRef::as_ref)) {
-        continue;
-      }
-      let Some(ours_text) = (self.text)(ours).filter(|text| known.is_some() || words.iter().any(|word| text.contains(word.as_str()))) else {
-        continue;
-      };
+      let Some(ours_text) = (self.text)(ours) else { continue };
       let Some(ours_summary) = self.summary(ours, path) else { continue };
       // both sides by the trees, or the path is not judged
       let theirs_summary = match theirs.as_deref() {
@@ -1107,7 +1164,7 @@ impl TreeSearch<'_, '_> {
       if search.kind == DanglingKind::Changed {
         // a use the branch's own commits wrote is written against the form they gave the declaration: by the lines of
         // their hunks, where they lead from the base to the branch's blob, else by the text of their added lines
-        if let Some(written) = self.written_lines(path, ours) {
+        if let Some(written) = self.written_in(path, ours) {
           uses.retain(|(line, _)| !written.contains(line));
         } else {
           let written: HashSet<&str> = self.written_by_branch(path);
@@ -1176,6 +1233,11 @@ impl TreeSearch<'_, '_> {
       Some(summary) => Some(Arc::clone(summary)).filter(|summary| !summary.is_degraded() && !summary.truncated),
       None => (self.syntax)(id, path),
     }
+  }
+
+  /// `written_lines` of `ours`, the branch's blob of `path`, computed once
+  fn written_in(&self, path: &'s str, ours: &str) -> Option<Rc<HashSet<u32>>> {
+    self.written.borrow_mut().entry(path).or_insert_with(|| self.written_lines(path, ours).map(Rc::new)).clone()
   }
 
   /// The lines of `ours`, the branch's blob of `path`, that its commits wrote: their added lines, followed through the

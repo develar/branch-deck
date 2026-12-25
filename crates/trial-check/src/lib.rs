@@ -28,6 +28,7 @@
 //! - `diff_scan`: the changes of many commits from one `log --raw --numstat -z` and the blocks of the diff views
 //! - `symbol_scan`: the syntax summaries of the changed source files, by blob id
 //! - `symbol_dependencies`: the edges between commits by the names they declare and use
+//! - `word_index`: which of the searched names each file has, so that a search reads only those files
 //! - `module_roots`: where the modules of source files begin
 //!
 //! The one rewrite of the checked out branch here, because it reads the blocks of the commits' files:
@@ -49,6 +50,7 @@ pub mod module_roots;
 pub mod move_hunk;
 pub mod symbol_dependencies;
 pub mod symbol_scan;
+mod word_index;
 
 #[cfg(test)]
 mod dependencies_test;

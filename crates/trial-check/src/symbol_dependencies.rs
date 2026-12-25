@@ -42,6 +42,7 @@ use object_cache::commit_diff::FileChange;
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
+use tracing::instrument;
 
 #[path = "bazel_resolution.rs"]
 mod bazel_resolution;
@@ -435,6 +436,7 @@ fn in_ranges(ranges: &[(u32, u32)], line: u32) -> bool {
 type ChangedFile<'a> = (&'a FileChange, Option<FileCtx<'a>>, Option<FileCtx<'a>>);
 
 /// The edges by symbols between `commits` (oldest first) and the entities each changes
+#[instrument(skip_all, fields(commits = commits.len()))]
 pub fn compute_symbol_dependencies(commits: &[CommitDiff], input: &SymbolInput) -> SymbolGraph {
   let summary_of = |blob: Option<&String>| blob.and_then(|blob| input.summaries.get(blob)).map(AsRef::as_ref);
   // per commit its changed source files, each side's context computed once
@@ -456,7 +458,7 @@ pub fn compute_symbol_dependencies(commits: &[CommitDiff], input: &SymbolInput) 
   // the files whose side before names a name, so that a removal reads only those of the older commits for the uses it
   // removed (`removed_uses`), not every file of every older commit: a commit that deletes a crate removes thousands of
   // declarations
-  let named_before = names_before(&files);
+  let mut named_uses = NamedUses::new(&files);
   let mut index: Index<'_> = HashMap::new();
   let mut plain_imports = jvm_imports::JvmImports::default();
   // (from, to) -> links
@@ -693,7 +695,7 @@ pub fn compute_symbol_dependencies(commits: &[CommitDiff], input: &SymbolInput) 
 
     // a removal needs the older commits that removed the uses of the name
     for site in removed.iter().filter(|site| !site.ctx.summary.is_degraded()) {
-      for (earlier, earlier_files) in files_naming(&named_before, &files, site.name(), position) {
+      for (earlier, earlier_files) in named_uses.before(site.name(), position) {
         let Some(link) = removed_uses(input, earlier_files, site, None) else { continue };
         edges.entry((position, earlier)).or_default().push(link);
       }
@@ -720,7 +722,7 @@ pub fn compute_symbol_dependencies(commits: &[CommitDiff], input: &SymbolInput) 
       .filter(|(before, after)| !before.ctx.summary.is_degraded() && !after.ctx.summary.is_degraded())
     {
       let after = Site { older: true, ..after.clone() };
-      for (earlier, earlier_files) in files_naming(&named_before, &files, before.name(), position) {
+      for (earlier, earlier_files) in named_uses.before(before.name(), position) {
         let Some(link) = removed_uses(input, earlier_files, before, Some(&after)) else {
           continue;
         };
@@ -1732,65 +1734,105 @@ fn declared_sites<'a>(ctx: &'a FileCtx<'a>) -> Vec<Site<'a>> {
 /// Names shorter than this are everywhere
 const MIN_NAME_LENGTH: usize = 3;
 
-/// The commit and the file of each side before in `files` by the names its summary has, in the order of the commits and
-/// their files
-fn names_before<'a>(files: &[Vec<ChangedFile<'a>>]) -> HashMap<&'a str, Vec<(usize, usize)>> {
-  let mut named: HashMap<&'a str, Vec<(usize, usize)>> = HashMap::new();
-  for (commit, changed) in files.iter().enumerate() {
-    for (file, (_, before, _)) in changed.iter().enumerate() {
-      for name in before.iter().flat_map(|before| &before.summary.names) {
-        named.entry(name.as_str()).or_default().push((commit, file));
-      }
-    }
-  }
-  named
+/// The uses of a name in the files of the commits, for the removals: a file whose side before does not use the name has
+/// none that its commit removed
+struct NamedUses<'f, 'a> {
+  files: &'f [Vec<ChangedFile<'a>>],
+  /// The commit and the file of each side before by the names its summary has, in the order of the commits and files
+  named: HashMap<&'a str, Vec<(usize, usize)>>,
+  /// Of the names asked for, the files that use them before their commit
+  read: HashMap<&'a str, Vec<NamedFile<'f, 'a>>>,
 }
 
-/// The files of the commits before `position` whose side before names `name` (`names_before`), by commit in their
-/// order: the only files of those commits where `removed_uses` can find a use of it
-fn files_naming<'f, 'a>(named: &HashMap<&str, Vec<(usize, usize)>>, files: &'f [Vec<ChangedFile<'a>>], name: &str, position: usize) -> Vec<(usize, Vec<&'f ChangedFile<'a>>)> {
-  let mut by_commit: Vec<(usize, Vec<&'f ChangedFile<'a>>)> = Vec::new();
-  for &(commit, file) in named.get(name).into_iter().flatten().take_while(|(commit, _)| *commit < position) {
-    match by_commit.last_mut() {
-      Some((last, group)) if *last == commit => group.push(&files[commit][file]),
-      _ => by_commit.push((commit, vec![&files[commit][file]])),
+/// A file of `commit` whose side before uses a name
+struct NamedFile<'f, 'a> {
+  commit: usize,
+  before: &'f FileCtx<'a>,
+  before_uses: Vec<NamedUse<'f>>,
+  after: Option<&'f FileCtx<'a>>,
+  after_uses: Vec<NamedUse<'f>>,
+}
+
+/// A reference with the names of its qualifier, which every declaration it is resolved against reads
+type NamedUse<'f> = (&'f Reference, Option<Vec<String>>);
+
+impl<'f, 'a> NamedUses<'f, 'a> {
+  fn new(files: &'f [Vec<ChangedFile<'a>>]) -> Self {
+    let mut named: HashMap<&'a str, Vec<(usize, usize)>> = HashMap::new();
+    for (commit, changed) in files.iter().enumerate() {
+      for (file, (_, before, _)) in changed.iter().enumerate() {
+        for name in before.iter().flat_map(|before| &before.summary.names) {
+          named.entry(name.as_str()).or_default().push((commit, file));
+        }
+      }
+    }
+    Self {
+      files,
+      named,
+      read: HashMap::new(),
     }
   }
-  by_commit
+
+  /// The files of the commits before `position` whose side before uses `name`, by commit in their order. The uses are
+  /// read once for a name: a commit that deletes a crate removes thousands of declarations, many of one name
+  fn before(&mut self, name: &str, position: usize) -> impl Iterator<Item = (usize, &[NamedFile<'f, 'a>])> {
+    let files = self.named.get_key_value(name).map(|(&name, places)| {
+      self.read.entry(name).or_insert_with(|| {
+        places
+          .iter()
+          .filter_map(|&(commit, file)| {
+            let (_, before, after) = &self.files[commit][file];
+            let before = before.as_ref()?;
+            let before_uses = uses_of_name(before, name);
+            (!before_uses.is_empty()).then(|| NamedFile {
+              commit,
+              before,
+              before_uses,
+              after: after.as_ref(),
+              after_uses: after.as_ref().map_or_default(|after| uses_of_name(after, name)),
+            })
+          })
+          .collect()
+      })
+    });
+    let files: &[NamedFile<'f, 'a>] = files.map_or(&[], |files| files);
+    let older = files.partition_point(|file| file.commit < position);
+    files[..older].chunk_by(|a, b| a.commit == b.commit).map(|group| (group[0].commit, group))
+  }
+}
+
+/// The uses of `name` in the file of `ctx`; none of a degraded one, whose uses are not known
+fn uses_of_name<'f>(ctx: &'f FileCtx<'_>, name: &str) -> Vec<NamedUse<'f>> {
+  if ctx.summary.is_degraded() {
+    return Vec::new();
+  }
+  ctx
+    .summary
+    .references_to(name)
+    .map(|reference| (reference, reference.qualifier.as_deref().map(|qualifier| names(ctx.summary, qualifier))))
+    .collect()
 }
 
 /// The link of a use that the commit of `files` removed of the declaration `site`: a file whose before side has more
 /// uses that resolve to it than its after side; with `still`, the new form of a narrowed `site`, only the uses that
 /// `still` rejects count
-fn removed_uses<'f, 'a: 'f>(input: &SymbolInput, files: impl IntoIterator<Item = &'f ChangedFile<'a>>, site: &Site<'_>, still: Option<&Site<'_>>) -> Option<SymbolLink> {
-  let name = site.name();
-  // a side without the name has no reference to it (`references_to`)
-  files.into_iter().find_map(|(_, before, after)| {
-    let before = before.as_ref()?;
-    let count = |ctx: &FileCtx<'_>| {
-      if ctx.summary.is_degraded() {
-        return (0, None);
-      }
-      let uses: Vec<&Reference> = ctx
-        .summary
-        .references_to(name)
-        .filter(|reference| {
-          let qualifier = reference.qualifier.as_deref().map(|qualifier| names(ctx.summary, qualifier));
-          resolve(input, ctx, reference, qualifier.as_deref(), site).is_some() && still.is_none_or(|still| resolve(input, ctx, reference, qualifier.as_deref(), still).is_none())
-        })
-        .collect();
-      (uses.len(), uses.first().map(|reference| reference.line))
+fn removed_uses(input: &SymbolInput, files: &[NamedFile<'_, '_>], site: &Site<'_>, still: Option<&Site<'_>>) -> Option<SymbolLink> {
+  files.iter().find_map(|file| {
+    let counts = |ctx: &FileCtx<'_>, (reference, qualifier): &NamedUse<'_>| {
+      let resolves = |site: &Site<'_>| resolve(input, ctx, reference, qualifier.as_deref(), site).is_some();
+      resolves(site) && still.is_none_or(|still| !resolves(still))
     };
-    let (removed_count, line) = count(before);
-    if removed_count == 0 {
-      return None;
-    }
-    let kept = after.as_ref().map_or(0, |after| count(after).0);
+    let mut removed = file.before_uses.iter().filter(|named| counts(file.before, named));
+    let (first, _) = removed.next()?;
+    let removed_count = 1 + removed.count();
+    let kept = file
+      .after
+      .map_or(0, |after| file.after_uses.iter().filter(|named| counts(after, named)).take(removed_count).count());
     (removed_count > kept).then(|| SymbolLink {
-      name: name.to_string(),
+      name: site.name().to_string(),
       declared_in: site.ctx.path.to_string(),
-      used_in: before.path.to_string(),
-      line: line.unwrap_or_default(),
+      used_in: file.before.path.to_string(),
+      line: first.line,
       evidence: Evidence::RemovesAfter,
     })
   })

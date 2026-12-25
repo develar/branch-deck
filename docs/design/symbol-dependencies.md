@@ -1051,11 +1051,18 @@ flowchart TD
   a child module, `JvmImports::follow` and `JvmImports::resolve`, decision 30), the paths of a static member (`static_paths`), the same-file rule
   (`names_another_type`, `on_unknown_receiver`, `on_unknown_expression`, `private_scope`, and `of_baseline` with `means_its_type` for a key of
   the baseline; `receivers` and `imports_of_function` with `is_default_function` for both), the removals that need the
-  removal of the uses, the entities each commit changes.
+  removal of the uses (`NamedUses`: the files whose side before uses the name and those uses with their qualifiers,
+  read once for each name), the entities each commit changes.
 - `crates/trial-check/src/dangling_references.rs`: `SyntaxMemo` and the subtraction; the name of an `override` member
   and a call on an expression of a function without a receiver are no use (`on_syntax`); the Rust scope of decision 16
   (`Search::names_it`, `Search::reached`, `RustScope`, `rust_scope`, `path_head`) and `DeclaredIn`; `DanglingKind`, and `TreeSearch`, which runs the declaration searches on the same
   `diff-tree` and `cat-file` (`branch_file`, the summaries of the commits' blobs before `SyntaxMemo`, `fixed_by`).
+- `crates/trial-check/src/word_index.rs`: which of the searched names each file has. Every text is scanned once for all
+  names (`WordIndex::in_text`), a file whose summary the commits have is told by its names (`in_summary`), and a search
+  reads only the files with its name (`Places`), of the branch's tree and of the baseline. In idea-1 (212 commits, 16
+  branches, 5 352 blobs, 2026-12-25) each search looked through every text and each removal read every older use again:
+  `landing_needs` took 33 s with nothing to read from git, 12 to 13 s with the index and `NamedUses`, the same answer
+  to the byte.
 - `crates/trial-check/src/declaration_checks.rs`, a child module of `symbol_dependencies` (decision 15):
   `searches_of` (the declarations on the changed lines of a branch's commits, `changed_form`, `constructor_forms`,
   `push_duplicates`), `DeclarationSearch::in_tree`, `uses` (`resolved`, `fit` with `header_fit`, `calls`),

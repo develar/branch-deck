@@ -1036,11 +1036,6 @@ impl DeclarationSearch<'_> {
     self.old.first().map(|&index| self.side.summary.declarations[index].name_line)
   }
 
-  /// Whether a file of `summary` may use it, by the names it has; `None`, a summary not known yet, may
-  pub fn may_use(&self, summary: Option<&FileSummary>) -> bool {
-    summary.is_none_or(|summary| self.words.iter().any(|word| summary.name_id(word).is_some()))
-  }
-
   /// Whether the uses in `path` are searched: a file of the declaration's language family; for a duplicate one of its
   /// module, which another declaration of its key must be in
   pub fn searches(&self, input: &SymbolInput, path: &str) -> bool {
