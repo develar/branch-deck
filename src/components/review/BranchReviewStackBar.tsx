@@ -101,7 +101,8 @@ export function BranchReviewStackBar({
               data-head={segment.head}
               title={segment.name}
               className={cn(
-                "max-w-64",
+                // the colours alone: an animated width slid what stands after the bar from under the pointer that came to it
+                "max-w-64 transition-colors",
                 selected || index === segments.length - 1 ? "min-w-20 shrink" : "min-w-12 shrink-[8]",
                 selected && "border-primary/50 bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary",
               )}

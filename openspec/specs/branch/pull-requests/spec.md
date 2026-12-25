@@ -1106,6 +1106,7 @@ commits it shows, after which the dialog goes on.
 #### Scenario: The commits are replaced from the dialog
 - **WHEN** the user chooses "Replace Remote Commits" in the dialog of the whole stack
 - **THEN** its stack branch replaces the remote one, the warning leaves, and Create creates the pull request
+- **AND** no toast says the push: it would lie over Create
   [@test] tests/e2e/stack-island/stack-remote-commits.spec.ts (`should say the remote commits in the dialog of the pull request of the stack before its text is written, and create it once they are replaced`)
 
 ### Requirement: Creating a pull request: After its push the creation waits for GitHub to have the branch

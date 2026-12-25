@@ -161,7 +161,11 @@ test.describe("Remote commits of a whole stack", () => {
     await runAndWaitForAnswer(page, "execute", () => drops.getByRole("button", { name: "Replace Remote Commits" }).click())
     await expect(drops).toHaveCount(0)
     expect((await repo.getRemoteBranches())[STACK]).toBe(await repo.revision(STACK))
-    await runAndWaitForAnswer(page, "execute", () => dialog.getByTestId("create-pull-request-submit").click())
+    // the dialog said it: no toast of the push lies over Create
+    const submit = dialog.getByTestId("create-pull-request-submit")
+    await expect(submit).toBeEnabled()
+    await expect(page.locator("[data-slot=toast]", { hasText: "Force pushed" })).toHaveCount(0)
+    await runAndWaitForAnswer(page, "execute", () => submit.click())
     await expectClosed(dialog)
     expect(await remotePushes(repo)).toEqual([["stack:air"]])
   })

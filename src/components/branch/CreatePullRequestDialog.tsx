@@ -236,7 +236,10 @@ function useCreationDrops(branchName: string, wholeStack: boolean): CreationDrop
   return key === null || status === null || status.commitsBehind === 0 ? null : { key, status }
 }
 
-/** The remote commits the push of the creation would drop, with the push that replaces them: the dialog goes on once it ran */
+/**
+ * The remote commits the push of the creation would drop, with the push that replaces them: the dialog goes on once it ran,
+ * which says that it did (a toast would lie over Create)
+ */
 function CreationDrops({ drops, disabled }: { drops: CreationDrop; disabled: boolean }) {
   const { key, status } = drops
   const branchPushing = useIsBranchPushing(key)
@@ -256,7 +259,7 @@ function CreationDrops({ drops, disabled }: { drops: CreationDrop; disabled: boo
           className="w-fit"
           data-testid="create-pull-request-replace"
           disabled={disabled || pushing || tip === null}
-          onClick={() => tip !== null && void replaceRemoteCommits(key, tip)}
+          onClick={() => tip !== null && void replaceRemoteCommits(key, tip, false)}
         >
           {pushing ? <Spinner data-icon="inline-start" /> : <UploadIcon data-icon="inline-start" />}
           Replace Remote Commits

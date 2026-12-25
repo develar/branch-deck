@@ -1238,12 +1238,17 @@ test.describe("The robot in the title bar", () => {
     const window = await openLinkedSubWindow(page, await openReviewWindow(page, "login"))
     const segments = window.getByTestId("branch-review-segment")
     await expect(segments).toHaveText(["auth1", "login1"])
-    // auth alone: the robot of session, which lands it, said so
+    // auth alone: the robot of session, which lands it, said so; its chip stands where it stays from the first, so a
+    // pointer that goes there finds it (a width of the bar that animates, slow here, would slide it away)
+    await window.addStyleTag({ content: "[data-testid=branch-review-segment] { transition-duration: 1s !important }" })
     await segments.first().click()
     const status = window.getByTestId("review-robot")
     await expect(status.getByTestId("review-robot-lands-with")).toHaveText("lands with session")
+    const chip = status.getByTestId("patronus-chip")
+    const shownAt = await chip.boundingBox()
     await expect(status.getByTestId("robot-time")).toHaveText("18m · ~22m")
-    await status.getByTestId("patronus-chip").hover()
+    await chip.hover()
+    expect(await chip.boundingBox()).toEqual(shownAt)
     await expect(window.getByTestId("patronus-popover").getByTestId("patronus-name")).toHaveText("Safe Push of session")
     await window.keyboard.press("Escape")
     // login on auth: no robot lands login

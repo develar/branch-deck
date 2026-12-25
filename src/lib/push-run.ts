@@ -401,9 +401,10 @@ export function pushUpTo(branchName: string, commit: string): Promise<boolean> {
 /**
  * The push of the stack branch of the whole stack of `root` alone (the push a refused start of the whole stack offers):
  * the build of the last sync while its remote lacks it; what holds it refuses it. No toast: the action it is a step
- * of says it; Activity records the push. `replaces`: the remote head whose commits the user saw and chose to replace
+ * of says it; Activity records the push. `replaces`: the remote head whose commits the user saw and chose to replace,
+ * `announce` for the toast of that push
  */
-export function pushWholeStack(root: string, replaces?: string): Promise<boolean> {
+export function pushWholeStack(root: string, replaces?: string, announce = false): Promise<boolean> {
   const intent: Intent = {
     kind: "push",
     subject: { kind: "wholeStack", root },
@@ -412,16 +413,17 @@ export function pushWholeStack(root: string, replaces?: string): Promise<boolean
     force: replaces !== undefined,
     restartRunning: false,
   }
-  return runStackPush(stackReadinessKey(root), intent, { announce: replaces !== undefined })
+  return runStackPush(stackReadinessKey(root), intent, { announce })
 }
 
 /**
  * Replace Remote Commits of `key` (a branch, `stack:<root>` a whole stack): its push alone over `remoteTip`, the remote
- * head whose commits the user saw, and says what it pushed. Resolves to whether it pushed
+ * head whose commits the user saw, and says what it pushed, unless `announce` is false: a step of a dialog that shows it
+ * (a new pull request, whose Create the toast would cover). Resolves to whether it pushed
  */
-export function replaceRemoteCommits(key: string, remoteTip: string): Promise<boolean> {
+export function replaceRemoteCommits(key: string, remoteTip: string, announce = true): Promise<boolean> {
   const root = stackRootOfReadinessKey(key)
-  return root === null ? pushBranch(key, { force: true, expectRemote: remoteTip }) : pushWholeStack(root, remoteTip)
+  return root === null ? pushBranch(key, { force: true, expectRemote: remoteTip, announce }) : pushWholeStack(root, remoteTip, announce)
 }
 
 /**
