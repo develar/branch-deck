@@ -67,8 +67,19 @@ export interface CreatePullRequestContext {
   readonly patronusAvailable: boolean
   /** The code owners of the changes (`usePatronusReviewRequirement`), whatever a pull request would count */
   readonly review: ReviewRequirementState
-  /** "Safe Push Without Review…" of row 7 (`getSafePushWithoutReviewItem`), null on another step */
-  readonly withoutReview: { readonly label: string; readonly disabled: boolean; readonly description: string } | null
+  /** "Safe Push Without Review…" of row 7 (`withoutReviewItem`), of a branch and of a whole stack; null on another step */
+  readonly withoutReview: WithoutReviewChoice | null
+}
+
+/** "Safe Push Without Review…" as the dialog shows it, disabled with why */
+export interface WithoutReviewChoice {
+  readonly label: string
+  readonly disabled: boolean
+  readonly description: string
+}
+
+function withoutReviewOf(item: MenuItem | null): WithoutReviewChoice | null {
+  return item === null ? null : { label: item.label, disabled: item.disabled === true, description: item.description ?? "" }
 }
 
 /** The facts of the main window a context is built of, read by hooks (the dialog) or from the stores (the link) */
@@ -96,7 +107,6 @@ export function toCreatePullRequestContext(branch: Branch, facts: CreatePullRequ
   const ancestors = getStackAncestors(branch.name).flatMap(name => getBranch(name) ?? [])
   const pullRequest = facts.pullRequest
   const existing = facts.createOffered ? null : (pullRequest ?? null)
-  const withoutReview = facts.withoutReview
   // a layer of a stack of GitHub shows only its own commits, against the branch below it
   const layer = facts.layer
   const includes =
@@ -120,7 +130,7 @@ export function toCreatePullRequestContext(branch: Branch, facts: CreatePullRequ
     repository: getBranchesGitHubRepository(),
     patronusAvailable: facts.patronusAvailable,
     review: facts.review,
-    withoutReview: withoutReview === null ? null : { label: withoutReview.label, disabled: withoutReview.disabled === true, description: withoutReview.description ?? "" },
+    withoutReview: withoutReviewOf(facts.withoutReview),
   }
 }
 
@@ -138,6 +148,7 @@ export interface StackPullRequestFacts {
   readonly patronusAvailable: boolean
   /** The code owners of the whole stack, its readiness (`stack:<root>`, `stackReadinessKey`) */
   readonly review: ReviewRequirementState
+  readonly withoutReview: MenuItem | null
 }
 
 /**
@@ -180,7 +191,7 @@ export function toStackPullRequestContext(root: string, stack: StackBranch | und
     repository: getBranchesGitHubRepository(),
     patronusAvailable: facts.patronusAvailable,
     review: facts.review,
-    withoutReview: null,
+    withoutReview: withoutReviewOf(facts.withoutReview),
   }
 }
 

@@ -212,9 +212,7 @@
         "code": "nothingBeyond",
         "why": {
           "kind": "askFirst",
-          "names": [
-            "login"
-          ]
+          "names": ["login"]
         }
       }
     ],
@@ -386,6 +384,64 @@
     "park",
     "add-need",
     "delete-kept-branch",
+    "safe-push-main-line",
+    "close-stack-pull-request"
+  ],
+  "ofBranch": [
+    "safe-push",
+    "safe-push-with-profile",
+    "dry-run",
+    "check-approvals",
+    "safe-push-without-review",
+    "safe-push-request-review",
+    "push",
+    "push-with-children",
+    "pick-remote-commits",
+    "push-to-baseline",
+    "merge-pull-request",
+    "cancel-auto-merge",
+    "safe-push-when-approved",
+    "cancel-safe-push-when-approved",
+    "review-changes",
+    "open-pull-request",
+    "request-review",
+    "retarget-pull-request",
+    "link-github-stack",
+    "create-pull-request",
+    "request-shown-review",
+    "close-shown-review",
+    "mark-shown-review",
+    "cancel-shown-review",
+    "rename",
+    "move-to",
+    "stack-on",
+    "unstack",
+    "take-out",
+    "ungroup",
+    "amend-changes",
+    "add-issue-reference",
+    "squash-fixups",
+    "unapply",
+    "park",
+    "unpark",
+    "add-need",
+    "remove-need"
+  ],
+  "ofStack": [
+    "safe-push",
+    "safe-push-with-profile",
+    "dry-run",
+    "check-approvals",
+    "safe-push-without-review",
+    "push-to-baseline",
+    "merge-pull-request",
+    "cancel-auto-merge",
+    "safe-push-when-approved",
+    "cancel-safe-push-when-approved",
+    "review-changes",
+    "open-pull-request",
+    "request-review",
+    "create-pull-request",
     "safe-push-main-line",
     "close-stack-pull-request"
   ]

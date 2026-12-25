@@ -1,11 +1,12 @@
-import { actionsOf, getBranchContextMenuItems, getBranchReviewItems } from "@/hooks/useBranchContextActions"
+import { actionsOf } from "@/hooks/subjectActions"
+import { getBranchContextMenuItems, getBranchReviewItems } from "@/hooks/useBranchContextActions"
 import type { BranchActionItem } from "@/hooks/useBranchContextActions"
 import { getCommitMenuGroups } from "@/hooks/useCommitMoveList"
 import { getKeptBranchMenu } from "@/hooks/useKeptBranchMenu"
 import { moveCommits } from "@/hooks/useMoveCommits"
 import { getRewordMenuItem } from "@/hooks/useRewordCommit"
 import { wholeStackRestOf } from "@/hooks/useStackNextStep"
-import { getWholeStackMenuItems } from "@/hooks/useWholeStackActions"
+import { getWholeStackMenu, getWholeStackMenuItems } from "@/hooks/useWholeStackActions"
 import { formatBranchesAndCommits, getSimpleBranchName } from "@/lib/branch"
 import type { MenuItem, MenuItemGroups } from "@/lib/menu"
 import { actionOfItem, findMenuItem, stackItemId } from "@/lib/menu"
@@ -92,11 +93,12 @@ export function keptReviewItems(kept: KeptReview): BranchActionItem[] {
     .map(item => ({ ...item, kbds: undefined }))
 }
 
+/** What the review of a whole stack takes of its menu: all of it, as the header of its island */
+const WHOLE_STACK_REVIEW = { withPush: true, landInPieces: true } as const
+
 /** The whole menu of the whole stack for the "⋯" of its review: without its review, which the window is */
 export function wholeStackMenu(root: string): MenuItem[] {
-  return getWholeStackMenuItems(root, { withPush: true, landInPieces: true }).filter(
-    item => item.id !== undefined && item.id !== stackItemId("review-changes") && item.children === undefined,
-  )
+  return getWholeStackMenuItems(root, WHOLE_STACK_REVIEW).filter(item => item.id !== undefined && item.id !== stackItemId("review-changes") && item.children === undefined)
 }
 
 /**
@@ -197,7 +199,7 @@ export function findReviewItem(subject: string, itemId: string, commitId: string
   }
   if (subject.startsWith("stack:")) {
     const root = subject.slice("stack:".length)
-    return [...getWholeStackReviewItems(root), ...wholeStackMenu(root)].find(item => item.id === itemId)
+    return findMenuItem(getWholeStackMenu(root, WHOLE_STACK_REVIEW), itemId)
   }
   const branch = getBranch(subject)
   if (branch === undefined) {

@@ -4,6 +4,7 @@ import type { PatronusReviewRequirement, PatronusRobot } from "../../../src/lib/
 import type { BranchReviewWindowData } from "../../../src/types/sub-window"
 import { test, expect } from "../fixtures/test-fixtures"
 import { findBranchRow, getLandingNode, getRowWait } from "../helpers/branch-helpers"
+import { readClipboard } from "../helpers/clipboard-helpers"
 import { expectWaitingForTheFirstSync, releaseTheFirstSync, reloadWarm } from "../helpers/common-setup"
 import {
   AWAITING_CODE_OWNER,
@@ -42,7 +43,16 @@ import {
   pushBranchFromRow,
 } from "../helpers/review-status-helpers"
 import { openReviewWindow, pressAndExpectReviewOpened } from "../helpers/review-window-helpers"
-import { expectDisabledItems, expectLandedActions, expectPopoverAtSlot, popoverStart, safePushPopover, slotSafePush } from "../helpers/safe-push-helpers"
+import {
+  chooseProfile,
+  expectDisabledItems,
+  expectLandedActions,
+  expectPopoverAtSlot,
+  expectPopoverWithoutReview,
+  popoverStart,
+  safePushPopover,
+  slotSafePush,
+} from "../helpers/safe-push-helpers"
 import { closeMenus, openSubmenu } from "../helpers/selection-helpers"
 import type { SetupRepoOptions } from "../helpers/setup-options"
 import { getOpenedSubWindows, openLinkedSubWindow } from "../helpers/sub-window-helpers"
@@ -338,10 +348,12 @@ test.describe("Whole stack", () => {
     await expect(page.getByRole("menu", { name: "More actions for the air stack" }).getByRole("menuitem")).toHaveText([
       "Safe Push Whole Stack",
       "Dry Run Whole Stack",
+      "Patronus",
       "Create Pull Request of the Stack…",
       "Request Review…",
       "Push with Children (7 branches)",
       "Review Whole Stack",
+      "Copy",
       "Collapse Stack",
     ])
     await page.getByRole("menuitem", { name: "Create Pull Request of the Stack…" }).click()
@@ -384,6 +396,85 @@ test.describe("Whole stack", () => {
     await openWholeStackSubmenu(page, "air")
     await page.getByRole("menuitem", { name: "Open Pull Request #12" }).click()
     await expect.poll(() => getOpenedUrls(page)).toEqual([created.url, created.url])
+  })
+
+  test("should start the whole stack without review from the pull request dialog its header opens, the popover at the header", async ({
+    page,
+    setupRepo,
+    syncAndWaitForBranches,
+  }) => {
+    const { slot, repo } = await setupAwaitingCodeOwner(page, setupRepo, syncAndWaitForBranches)
+    await repo.setPatronusProfiles({ profiles: [{ id: "broad", name: "Broad Change", description: "All the tests", allowedPushModes: [], skipsReview: null }] })
+    await slot.getByTestId("next-step").click()
+    const dialog = createPullRequestDialog(page)
+    await dialog.getByRole("button", { name: "Safe Push Without Review…" }).click()
+    await expectClosed(dialog)
+
+    // as of a branch: the profile that skips the review has to be chosen, then the one robot starts through the API
+    const popover = await expectPopoverWithoutReview(page, "Code Insight")
+    await expect(popover).toHaveAttribute("aria-label", "Safe Push of the whole air stack")
+    await expectPopoverAtSlot(popover, slot)
+    await expect(popoverStart(page)).toBeDisabled()
+    await chooseProfile(page, "Broad Change")
+    await runAndWaitForAnswer(page, "execute", () => popoverStart(page).click())
+    await expectPatronusStarts(repo, [wholeStackStartRequest("air", { mergeProfileId: "broad" })])
+    expect(await gitHubRequests(repo, "POST", "pulls")).toEqual([])
+  })
+
+  test("should offer Safe Push Without Review… of the whole stack in Patronus › of the island's ⋯, and in the dialog of its review window", async ({
+    page,
+    setupRepo,
+    syncAndWaitForBranches,
+  }) => {
+    const { slot, repo } = await setupAwaitingCodeOwner(page, setupRepo, syncAndWaitForBranches)
+    await openIslandMenu(page, "air")
+    await openSubmenu(page, "Patronus")
+    await page.getByRole("menuitem", { name: "Safe Push Without Review…" }).click()
+    const popover = await expectPopoverWithoutReview(page, "Code Insight")
+    await expectPopoverAtSlot(popover, slot)
+    await page.keyboard.press("Escape")
+    await expectClosed(popover)
+
+    // the dialog of the review window asks the main window, whose header has the popover
+    const window = await openWholeStackReview(page)
+    await window.getByTestId("branch-review-actions").getByRole("button", { name: "Create Pull Request of the Stack…" }).click()
+    const dialog = createPullRequestDialog(window)
+    await dialog.getByRole("button", { name: "Safe Push Without Review…" }).click()
+    await expectClosed(dialog)
+    await expectPopoverAtSlot(await expectPopoverWithoutReview(page, "Code Insight"), slot)
+    expect((await repo.getPatronusLog()).starts).toEqual([])
+  })
+
+  test("should copy the names of the stack branch from Copy › of the island's ⋯ and of the menu of a branch of the stack, the link of its pull request beside them", async ({
+    page,
+    setupRepo,
+    syncAndWaitForBranches,
+  }) => {
+    await setupRepo("stack_island", {
+      patronus: availableRobots(),
+      pullRequests: withStackPullRequests(availablePullRequests(), { air: stackPullRequest("air", 12) }),
+    })
+    await syncAndWaitForBranches()
+    await expect(island(page, "air").getByTestId("stack-island-open-pull-request")).toBeVisible()
+    const copies: [string, string][] = [
+      ["Copy Full Branch Name", "user-name/stack/air"],
+      ["Copy Branch Name", "stack/air"],
+      ["Copy Pull Request Link", stackPullRequest("air", 12).url],
+    ]
+    for (const [name, text] of copies) {
+      await openIslandMenu(page, "air")
+      await openSubmenu(page, "Copy")
+      await page.getByRole("menuitem", { name, exact: true }).click()
+      await expect.poll(() => readClipboard(page)).toBe(text)
+      await expectClosed(page.getByRole("menu"))
+    }
+
+    // the menu of a branch of it: its own Copy › copies the branch, the one under "Whole Stack" the stack branch
+    await openWholeStackSubmenu(page, "bazel")
+    const wholeStack = page.getByRole("menu", { name: "Stack", exact: true }).getByRole("group", { name: "Whole Stack" })
+    await wholeStack.getByRole("menuitem", { name: "Copy", exact: true }).click()
+    await page.getByRole("menuitem", { name: "Copy Full Branch Name", exact: true }).click()
+    await expect.poll(() => readClipboard(page)).toBe("user-name/stack/air")
   })
 
   test("should ask the code owners of the whole stack in the pull request its header creates, as the step of a branch does, the move made from the click", async ({
@@ -652,13 +743,14 @@ test.describe("Whole stack", () => {
     await expect(page.getByRole("menu", { name: "More actions for the air stack" }).getByRole("menuitem")).toHaveText([
       "Safe Push Whole Stack",
       "Dry Run Whole Stack",
+      // its rarer starts: Safe Push When Approved among them, as its pull request waits for a group the user didn't name
+      "Patronus",
       "Open Pull Request #12",
       "Request Review…",
-      // its open pull request waits for the approval of a group the user didn't name
-      "Safe Push When Approved",
       // its pull request is open: the stack branch goes along
       "Push with Children (8 branches)",
       "Review Whole Stack",
+      "Copy",
       "Collapse Stack",
     ])
     await page.getByRole("menuitem", { name: "Request Review…" }).click()
@@ -773,6 +865,7 @@ test.describe("Whole stack", () => {
       "Request Review…",
       "Push with Children (8 branches)",
       "Review Whole Stack",
+      "Copy",
       "Collapse Stack",
     ])
     await page.getByRole("menuitem", { name: "Request Review…" }).click()

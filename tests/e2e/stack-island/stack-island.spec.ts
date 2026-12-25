@@ -466,8 +466,10 @@ test.describe("Stack island", () => {
     await expect(page.getByRole("menu", { name: "More actions for the air stack" }).getByRole("menuitem")).toHaveText([
       "Safe Push Whole Stack",
       "Dry Run Whole Stack",
+      "Patronus",
       "Push with Children (7 branches)",
       "Review Whole Stack",
+      "Copy",
       "Collapse Stack",
     ])
     // the item opens the popover once the plan of the whole stack is read, which takes seconds under load

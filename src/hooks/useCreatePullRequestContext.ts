@@ -1,6 +1,8 @@
 import { getSafePushWithoutReviewItem } from "@/hooks/useBranchContextActions"
 import { useBranchNextStep } from "@/hooks/useBranchNextStep"
 import { usePatronusReviewRequirement } from "@/hooks/usePatronusReviewRequirement"
+import { useStackNextStep } from "@/hooks/useStackNextStep"
+import { getStackSafePushWithoutReviewItem } from "@/hooks/useWholeStackActions"
 import type { CreatePullRequestContext } from "@/lib/pull-request-dialog"
 import { toCreatePullRequestContext, toStackPullRequestContext } from "@/lib/pull-request-dialog"
 import { stackReadinessKey } from "@/lib/whole-stack"
@@ -38,6 +40,7 @@ export function useCreatePullRequestContext(branch: Branch): CreatePullRequestCo
  */
 export function useStackPullRequestContext(root: string): CreatePullRequestContext {
   const stack = useStackBranch(root)
+  const nextStep = useStackNextStep(root)
   // the branches of the stack as one record, so the dialog renders again when one of them changes
   const branches = useBranchSync(state => state.branches)
   const available = usePatronusAvailable()
@@ -52,5 +55,6 @@ export function useStackPullRequestContext(root: string): CreatePullRequestConte
     branchOf: name => branches[name],
     patronusAvailable,
     review: usePatronusReviewRequirement(stackReadinessKey(root), patronusAvailable).state,
+    withoutReview: nextStep === null ? null : getStackSafePushWithoutReviewItem(root, nextStep),
   })
 }

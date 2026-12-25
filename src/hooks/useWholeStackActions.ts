@@ -1,17 +1,30 @@
-import { actionsOf, getPushWithChildrenItem, getRequestReviewItemNow, withStepReason } from "@/hooks/useBranchContextActions"
+import type { ActionSubject } from "@/hooks/subjectActions"
+import {
+  actionsOf,
+  asStackItem,
+  cancelWaitItems,
+  copyMenuItem,
+  copyNameItems,
+  dryRunItem,
+  getRequestReviewItemNow,
+  landingStartItem,
+  openPullRequestItemOf,
+  patronusMenuItem,
+  present,
+  pullRequestSlotItems,
+  startItem,
+  withoutReviewItem,
+} from "@/hooks/subjectActions"
+import { getPushWithChildrenItem } from "@/hooks/useBranchContextActions"
 import { getBranchNextStep, getRobotItems } from "@/hooks/useBranchNextStep"
-import { requestSafePush } from "@/hooks/useSafePush"
 import type { StackNextStep } from "@/hooks/useStackNextStep"
 import { getCreateStackPullRequestItem, getStackNextStep, wholeStackRestOf } from "@/hooks/useStackNextStep"
-import type { ActionId, ActionState, PatronusPushMode } from "@/lib/bindings"
+import type { ActionId, ActionState, PatronusPushMode, PullRequest } from "@/lib/bindings"
 import { formatBranchCount } from "@/lib/branch"
-import type { MenuItem } from "@/lib/menu"
-import { stackItemId } from "@/lib/menu"
+import type { MenuItem, MenuItemGroups } from "@/lib/menu"
 import { describeStart } from "@/lib/patronus"
-import { openPullRequest } from "@/lib/pull-request"
 import { describePushToBaseline, formatPushToBaselineLabel } from "@/lib/push-to-baseline"
 import { openBranchReviewWindow, openWholeStackReviewWindow } from "@/lib/review-window"
-import { cancelSafePushWhenApproved } from "@/lib/safe-push-when-approved"
 import { describeOrphanedStackPullRequest, describeWholeStackLanding, formatWholeStack, stackReadinessKey } from "@/lib/whole-stack"
 import type { ActionItem } from "@/presenters/actions"
 import { presentStackAction } from "@/presenters/actions"
@@ -23,9 +36,8 @@ import { getOperationWords } from "@/stores/indicators"
 import { openInline } from "@/stores/inline-row-action"
 import { getStackRobot } from "@/stores/patronus"
 import { getStackPullRequest } from "@/stores/pull-requests"
-import { getSelectedRepositoryPath } from "@/stores/repository"
+import { getFullStackBranchName } from "@/stores/repository"
 import { getReadinessTarget } from "@/stores/review-readiness"
-import type { SafePushMode } from "@/stores/safe-push"
 
 /** Where the actions of the whole stack render */
 export interface WholeStackMenuOptions {
@@ -41,96 +53,100 @@ export interface WholeStackMenuOptions {
   readonly landInPieces?: boolean
 }
 
+/** The whole stack of `root` as the menus build the actions it has as a branch does (`ActionSubject`) */
+function stackSubject(root: string, next: StackNextStep | null = getStackNextStep(root)): ActionSubject {
+  const key = stackReadinessKey(root)
+  return {
+    key,
+    approvalsOf: next?.leaf ?? key,
+    step: next?.step ?? NO_NEXT_STEP,
+    pullRequest: getStackPullRequest(root),
+    item: (id, item, step) => stackItem(root, id, item, step),
+  }
+}
+
 /**
  * The actions of the whole stack of `root`, one list for every surface that shows them (the "⋯" of the stack island,
- * the "Whole Stack" submenu of the root's menu, so the root's preview too), in this order:
- * - "Safe Push Whole Stack" and "Dry Run Whole Stack" (`getWholeStackStartItems`), then, in the island while the stack
- *   branch is not built, the Safe Push of the main line (`landInPieces`);
- * - the pull request of the whole stack: "Open Pull Request #12" and, while it is open, "Request Review…" of it (the
- *   code owners of the whole stack, its stack branch pushed first; the popover at the header of the island, else at the
- *   root's row), else "Create Pull Request of the Stack…" (its stack branch `{prefix}/stack/<root>` into the baseline;
- *   disabled with the reason while the sync didn't build it); one that no longer matches the stack
- *   (`describeOrphanedStackPullRequest`) says so and offers "Close Pull Request #12…", asked in the root's row, never
- *   closed by itself;
- * - Push with Children of the root (`withPush`);
- * - "Review Whole Stack": the review window of the stack branch; of a straight chain, which has none, the review of its
- *   last branch from the root;
- * - the actions of the robot of the whole stack (`getRobotActions`: restart, cancel, the prompt, Patronus, its pull
- *   request unless it is the stack's).
+ * the "Whole Stack" section of the menu of each of its branches, so their previews too), in groups:
+ * - its landing: "Safe Push Whole Stack" and "Dry Run Whole Stack" (`getWholeStackStartItems`), in the island while the
+ *   stack branch is not built the Safe Push of the main line (`landInPieces`), what cancels a wait, "Patronus ›" with
+ *   the rarer starts of a branch;
+ * - its pull request: "Open Pull Request #12" and, while it is open, "Request Review…" of it (the code owners of the
+ *   whole stack, its stack branch pushed first; the popover at the header of the island, else at the root's row), or
+ *   "Create Pull Request of the Stack…" (its stack branch `{prefix}/stack/<root>` into the baseline; disabled with the
+ *   reason while the sync didn't build it); one that no longer matches the stack (`describeOrphanedStackPullRequest`) says
+ *   so and offers "Close Pull Request #12…", asked in the root's row, never closed by itself; Push with Children of the
+ *   root (`withPush`); "Review Whole Stack": the review window of the stack branch; of a straight chain, which has none,
+ *   the review of its last branch from the root; the actions of the robot of the whole stack (`getRobotActions`: restart,
+ *   cancel, the prompt, Patronus, its pull request unless it is the stack's);
+ * - "Copy ›": the names of the stack branch and the link of its pull request.
  * Empty for a branch that heads no stack.
  */
-export function getWholeStackMenuItems(root: string, options: WholeStackMenuOptions): MenuItem[] {
-  const items: MenuItem[] = getWholeStackStartItems(root)
-  if (options.landInPieces === true) {
-    const piece = getLandInPiecesItem(root)
-    if (piece !== null) {
-      items.push(piece)
-    }
-  }
-  const pullRequest = getStackPullRequest(root)
-  const orphaned = describeOrphanedStackPullRequest(root, pullRequest, actionsOf(stackReadinessKey(root)), getLandedState(root))
-  const open =
-    pullRequest === undefined
-      ? null
-      : stackItem(root, "open-pull-request", {
-          label: `Open Pull Request #${pullRequest.number}`,
-          description: orphaned ?? (pullRequest.state === "merged" ? `#${pullRequest.number} is merged` : `The pull request of ${formatWholeStack(root)}`),
-          onSelect: () => openPullRequest(pullRequest),
-        })
-  // Open of the live one and Create, which Rust never offers both, in one place: an open menu shows Open in the place of
-  // Create as GitHub lists it (`MenuItem.slot`), Request Review… after it in its place from the first view
-  const pullRequestItem = open ?? (orphaned === null ? getCreateStackPullRequestItem(root) : null)
-  if (pullRequestItem !== null) {
-    items.push({ ...pullRequestItem, slot: STACK_PULL_REQUEST_SLOT })
-  }
+export function getWholeStackMenu(root: string, options: WholeStackMenuOptions): MenuItemGroups {
+  const next = getStackNextStep(root)
+  const subject = stackSubject(root, next)
+  const { pullRequest } = subject
+  const landing = present(
+    ...getWholeStackStartItems(root, next),
+    options.landInPieces === true ? getLandInPiecesItem(root) : null,
+    ...cancelWaitItems(subject),
+    patronusMenuItem(subject, []),
+  )
+
+  const orphaned = describeOrphanedStackPullRequest(root, pullRequest, actionsOf(subject.key), getLandedState(root))
   // the code owners of the whole stack, its stack branch pushed first: the step of the whole stack when it is the one (it
   // says whose approval is missing, or that nobody of a group can approve); one that no longer matches the stack is closed
-  const next = getStackNextStep(root)
   const stepItem = next?.leaf === null && next.step.kind === "requestReview" ? next.step.item : null
-  const requestReview = orphaned === null ? (stepItem ?? getRequestReviewItemNow(stackReadinessKey(root))) : null
-  if (requestReview !== null) {
-    items.push({ ...requestReview, id: stackItemId("request-review") })
-  }
-  // Safe Push When Approved of the pull request of the whole stack, and its cancel, while Rust offers them
-  const key = stackReadinessKey(root)
-  const whenApproved = stackItem(root, "safe-push-when-approved", {
-    description: "Opens the pull request of the whole stack (or marks it): its Safe Push starts by itself once approved",
-    onSelect: () => void requestSafePush(key, { mode: "rebaseAutosquash", via: "click", whenApproved: true }),
-  })
-  const cancel =
-    pullRequest === undefined
-      ? null
-      : stackItem(root, "cancel-safe-push-when-approved", {
-          description: `An approval of #${pullRequest.number} starts no Safe Push by itself any more`,
-          onSelect: () => void cancelSafePushWhenApproved(getSelectedRepositoryPath(), pullRequest.number, key),
-        })
-  items.push(...[whenApproved, cancel].filter(item => item !== null))
-  if (orphaned !== null && pullRequest !== undefined) {
-    const close = getCloseStackPullRequestItem(root, pullRequest.number, orphaned)
-    if (close !== null) {
-      items.push(close)
-    }
-  }
-  if (options.withPush) {
-    const push = getPushWithChildrenItem(root)
-    if (push !== null) {
-      items.push(push)
-    }
-  }
-  const review = getWholeStackReviewItem(root)
-  if (review !== null) {
-    items.push(review)
-  }
+  const requestReview = orphaned === null ? (stepItem ?? getRequestReviewItemNow(subject.key)) : null
+  const review = present(
+    ...pullRequestSlotItems(orphaned === null ? getCreateStackPullRequestItem(root) : null, getOpenStackPullRequestItem(root, pullRequest, orphaned)),
+    requestReview,
+    orphaned === null || pullRequest === undefined ? null : getCloseStackPullRequestItem(root, pullRequest.number, orphaned),
+    options.withPush ? getPushWithChildrenItem(root) : null,
+    getWholeStackReviewItem(root),
+  )
   const robot = getStackRobot(root)
   if (robot !== undefined) {
     // its pull request is the stack's one, which "Open Pull Request #12" already opens
-    items.push(...getRobotItems(robot).filter(item => item.id !== "open-robot-pull-request" || robot.pullRequest?.url !== pullRequest?.url))
+    review.push(...getRobotItems(robot).filter(item => item.id !== "open-robot-pull-request" || robot.pullRequest?.url !== pullRequest?.url))
   }
-  return items
+
+  return [landing, review, present(getCopyStackItem(root, pullRequest))].map(group => group.map(asStackItem)).filter(group => group.length > 0)
 }
 
-/** The place Open Pull Request #12 and Create Pull Request of the Stack… share in a menu (`MenuItem.slot`) */
-const STACK_PULL_REQUEST_SLOT = "stack-pull-request"
+/** `getWholeStackMenu` as one list, for a surface that groups them itself */
+export function getWholeStackMenuItems(root: string, options: WholeStackMenuOptions): MenuItem[] {
+  return getWholeStackMenu(root, options).flat()
+}
+
+/** "Open Pull Request #12" of the whole stack, its hover what it is of, or why it no longer matches the stack (`orphaned`) */
+function getOpenStackPullRequestItem(root: string, pullRequest: PullRequest | undefined, orphaned: string | null): MenuItem | null {
+  if (pullRequest === undefined) {
+    return null
+  }
+  const open = openPullRequestItemOf(pullRequest)
+  const words = pullRequest.state === "merged" ? `#${pullRequest.number} is merged` : `The pull request of ${formatWholeStack(root)}`
+  return stackItem(root, "open-pull-request", { label: open.label, description: orphaned ?? open.description ?? words, onSelect: open.onSelect })
+}
+
+/**
+ * "Copy ›" of the whole stack: the names of its stack branch, `user/stack/air` and `stack/air`, disabled with why while
+ * no sync built it yet, and the link of its pull request; null for a straight chain, whose last branch is the stack
+ */
+function getCopyStackItem(root: string, pullRequest: PullRequest | undefined): MenuItem | null {
+  const stack = getStackBranch(root)
+  if (stack === undefined || !isForkingRoot(branchSyncStore.getState(), root)) {
+    return copyMenuItem([], pullRequest)
+  }
+  const names = copyNameItems({ full: getFullStackBranchName(root), short: `stack/${root}` })
+  const missing = stack.tip === null ? `No sync built the stack branch of ${formatWholeStack(root)} yet` : null
+  return copyMenuItem(missing === null ? names : names.map(item => ({ ...item, disabled: true, description: missing })), pullRequest)
+}
+
+/** "Safe Push Without Review…" of the whole stack (`withoutReviewItem`) for the footer of its pull request dialog; a component passes the step it subscribed to */
+export function getStackSafePushWithoutReviewItem(root: string, next?: StackNextStep | null): MenuItem | null {
+  return withoutReviewItem(stackSubject(root, next))
+}
 
 /** The action of the close of a stack's pull request, whose words name the operation it runs as (`useOperationWords`) */
 export const CLOSE_STACK_PULL_REQUEST: readonly ActionId[] = ["close-stack-pull-request"]
@@ -174,49 +190,27 @@ function stackItem(root: string, id: ActionId, item: ActionItem, step?: string |
  * render them (a component passes the step it subscribed to, `useStackNextStep`).
  */
 export function getWholeStackStartItems(root: string, next: StackNextStep | null = getStackNextStep(root)): MenuItem[] {
-  const step = next?.step ?? NO_NEXT_STEP
   const leaf = next?.leaf ?? null
-  const key = stackReadinessKey(root)
-  const lands = (mode: PatronusPushMode): string => {
-    const target = getReadinessTarget()
-    if (leaf === null) {
-      const rest = wholeStackRestOf(root)
-      return describeWholeStackLanding(rest.members, rest.commitCount, target, mode, rest.landed)
-    }
-    return describeStart(mode, leaf, mainLineOf(branchSyncStore.getState(), root).length, target)
-  }
-  const start = (id: ActionId, mode: SafePushMode, blocker: string | null, item: Partial<ActionItem> = {}): MenuItem | null =>
-    withStepReason(stackItem(root, id, { description: lands(mode), onSelect: () => void requestSafePush(key, { mode, via: "click" }), ...item }, blocker), blocker)
-  return [
-    start("safe-push", "rebaseAutosquash", step.safePushBlocker),
-    start("dry-run", "dryRun", step.dryRunBlocker),
-    // a repository that lands by a push of the copy into the target pushes its stack branch, in place of the robot
-    pushToBaselineOf(root, leaf, step.safePushBlocker, start),
-    // one that lands by a merge of the pull request merges the one of its stack branch, named as its step names it
-    start("merge-pull-request", "rebaseAutosquash", step.safePushBlocker, {
-      label: step.item?.id === "merge-pull-request" ? step.item.label : "Merge",
-      ...(step.item?.id === "merge-pull-request" && step.item.description !== undefined && { description: step.item.description }),
-    }),
-  ].filter(item => item !== null)
-}
-
-/**
- * "Push to master · 7" of the whole stack of `root`, where the repository lands by a push of the copy into the target:
- * of its stack branch while it forks, of the last branch `leaf` of a straight chain otherwise; null while Rust offers
- * none
- */
-function pushToBaselineOf(
-  root: string,
-  leaf: string | null,
-  blocker: string | null,
-  start: (id: ActionId, mode: SafePushMode, blocker: string | null, item: Partial<ActionItem>) => MenuItem | null,
-): MenuItem | null {
   const target = getReadinessTarget()
   const rest = leaf === null ? wholeStackRestOf(root) : null
   const count = rest?.members.length ?? mainLineOf(branchSyncStore.getState(), root).length
-  const description =
-    rest === null ? describePushToBaseline(leaf ?? root, count, target) : describeWholeStackLanding(rest.members, rest.commitCount, target, "rebaseAutosquash", rest.landed, true)
-  return start("push-to-baseline", "rebaseAutosquash", blocker, { label: formatPushToBaselineLabel(target, count), description })
+  // of a straight chain its last branch lands the whole stack
+  const lands = (mode: PatronusPushMode): string =>
+    rest === null ? describeStart(mode, leaf ?? root, count, target) : describeWholeStackLanding(rest.members, rest.commitCount, target, mode, rest.landed)
+  const subject = stackSubject(root, next)
+  return present(
+    landingStartItem(subject, {
+      safePush: { description: lands("rebaseAutosquash") },
+      pushToBaseline: {
+        label: formatPushToBaselineLabel(target, count),
+        description:
+          rest === null
+            ? describePushToBaseline(leaf ?? root, count, target)
+            : describeWholeStackLanding(rest.members, rest.commitCount, target, "rebaseAutosquash", rest.landed, true),
+      },
+    }),
+    dryRunItem(subject, { description: lands("dryRun") }),
+  )
 }
 
 /**
@@ -231,18 +225,17 @@ function getLandInPiecesItem(root: string): MenuItem | null {
   if (stack === undefined || leaf === undefined) {
     return null
   }
-  const blocker = (getBranchNextStep(leaf) ?? NO_NEXT_STEP).safePushBlocker
-  const item = stackItem(
-    root,
+  const piece: ActionSubject = { ...stackSubject(root), key: leaf }
+  return startItem(
+    piece,
     "safe-push-main-line",
+    { placement: "stack-header" },
     {
       label: `Safe Push ${leaf}`,
       description: `Lands the stack in pieces, its main line first: ${mainLine.length} of ${formatBranchCount(stack.members.length)} into ${getReadinessTarget()} in one Safe Push`,
-      onSelect: () => void requestSafePush(leaf, { mode: "rebaseAutosquash", via: "click", placement: "stack-header" }),
     },
-    blocker,
+    (getBranchNextStep(leaf) ?? NO_NEXT_STEP).safePushBlocker,
   )
-  return withStepReason(item, blocker)
 }
 
 /**

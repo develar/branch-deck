@@ -4,6 +4,7 @@
 //! `UPDATE_ACTION_CATALOG=1 cargo nextest run -p domain-policy -E 'test(/action_catalog/)'` writes it; without the
 //! variable a stale catalog fails.
 
+use crate::actions_test::{ActionOwner, owner_of};
 use crate::catalog_test::assert_catalog;
 use domain_types::actions::{ActionBlocker, ActionId, NothingBeyond};
 use domain_types::fixtures::robot_of;
@@ -57,6 +58,11 @@ struct Catalog {
   /// The actions a review window asks the main window to run, at the row of their subject (`ActionId::opens_row_form`)
   #[serde(rename = "rowForms")]
   row_forms: Vec<ActionId>,
+  /// The actions of a branch and those of a whole stack (`actions_test::owner_of`), which its menu shows
+  #[serde(rename = "ofBranch")]
+  of_branch: Vec<ActionId>,
+  #[serde(rename = "ofStack")]
+  of_stack: Vec<ActionId>,
 }
 
 /// An example of every code, with the action it refuses; the codes whose words differ by the params, more than one
@@ -169,7 +175,10 @@ fn every_action_and_every_blocker_code_is_in_the_action_catalog_the_page_reads()
   }
   assert!(covered.iter().all(|covered| *covered), "a code without an example: {covered:?}");
 
+  let owned = |of: &dyn Fn(ActionOwner) -> bool| ActionId::ALL.into_iter().filter(|id| of(owner_of(*id))).collect();
   let catalog = Catalog {
+    of_branch: owned(&|owner| matches!(owner, ActionOwner::Both | ActionOwner::Branch(_))),
+    of_stack: owned(&|owner| matches!(owner, ActionOwner::Both | ActionOwner::Stack)),
     ids: ActionId::ALL.to_vec(),
     blockers: examples,
     row_forms: ActionId::row_forms(),

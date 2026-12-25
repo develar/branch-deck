@@ -36,7 +36,7 @@ function merging(pull: PullRequest) {
  * The GitHub of a repository that allows every merge method, with the open pull request #12 of the stack branch of the
  * whole stack of `root`, approved and green; its empty head is the stack branch the sync built
  */
-function mergingStack(root: string) {
+function mergingStack(root: string, patch: Partial<PullRequest> = {}) {
   const stack = pullRequest(root, 12, {
     title: `The whole ${root} stack`,
     headRefName: `user-name/stack/${root}`,
@@ -44,6 +44,7 @@ function mergingStack(root: string) {
     reviewDecision: "approved",
     checks: PASSING,
     mergeState: "clean",
+    ...patch,
   })
   return { ...availablePullRequests(), mergeMethods: { rebase: true, merge: true, squash: true, autoMerge: true }, stackPullRequests: { [root]: stack } }
 }
@@ -288,6 +289,17 @@ test.describe("Merge #7", () => {
     await mergeAndWait(page, () => page.getByRole("menuitem", { name: "Cancel Auto-Merge" }).click())
     expect(gitHubMutations(await repo.getGitHubLog())).toEqual([["disablePullRequestAutoMerge", { id: "PR_7" }]])
     await expect(mergeToast(page, "Canceled the auto-merge of #7")).toBeVisible()
+  })
+
+  test("should cancel the auto-merge of the whole stack from the ⋯ of its island", async ({ page, setupRepo, syncAndWaitForBranches }) => {
+    const waiting = mergingStack("air", { mergeState: "blocked", checks: RUNNING, autoMerge: "rebase" })
+    const repo = await setupRepo("stack_island", { pullRequests: waiting, landing: { setting: "pull-request", gitHub: "acme/monorepo" } })
+    await syncAndWaitForBranches()
+    await expect(page.getByTestId("stack-island-wait").getByTestId("step-wait")).toHaveText("Merges when checks pass")
+    await page.getByRole("button", { name: "More actions for the air stack" }).click()
+    await mergeAndWait(page, () => page.getByRole("menuitem", { name: "Cancel Auto-Merge" }).click())
+    expect(gitHubMutations(await repo.getGitHubLog())).toEqual([["disablePullRequestAutoMerge", { id: "PR_12" }]])
+    await expect(mergeToast(page, "Canceled the auto-merge of #12")).toBeVisible()
   })
 
   test("should offer Create Pull Request… into master when GitHub merged the pull request into a parent's branch, saying why, and create it", async ({

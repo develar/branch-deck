@@ -160,6 +160,10 @@ indicator could cancel a robot but not restart it.
   stable `id` (`getRobotActionItems` in `src/presenters/actions.ts`, `getBranchContextMenuItems` in
   `src/hooks/useBranchContextActions.ts`). A menu renders the list (`MenuItems`); a popover, a footer or an icon row
   renders the same items as buttons, picking them by `id`. A surface never builds its own copy of an action.
+- **A whole stack is a subject as a branch is**: the actions both have share one `ActionId` and one builder
+  (`src/hooks/subjectActions.ts`), the id of an item of the stack is `stack:` before it (`stackItemId`). The whole stack
+  once had ids and a menu of its own: the start without review, the copies and Cancel Auto-Merge never got there. A new
+  action is decided for both in `owner_of` (`crates/domain-policy/src/actions_test.rs`), which fails to compile without it.
 - **A menu leads with what lands its object**: the branch menu starts with "Safe Push", then the push and the review;
   the rarer forms of an action go into a submenu named by what they belong to ("Patronus ›": Safe Push With Profile…,
   Dry Run; "Copy ›": the names and links). An item with a key stays on top, where its hint is seen. The branch menu

@@ -13,7 +13,7 @@ export interface SelectContext {
  * which has the same actions (`ActionId` names an action, the subject says whose), and a key, the palette and the review
  * window find an item of a menu by its id, so S must never meet the start of the other subject
  */
-export function stackItemId(action: ActionId): string {
+export function stackItemId(action: ActionId | (string & {})): string {
   return `${STACK_ITEM_PREFIX}${action}`
 }
 

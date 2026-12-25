@@ -19,11 +19,13 @@ import { useBranchPushProgress, useStackBranchPushProgress } from "@/hooks/useBr
 import { useCreatePullRequestContext, useStackPullRequestContext } from "@/hooks/useCreatePullRequestContext"
 import type { ReviewRequirementState } from "@/hooks/usePatronusReviewRequirement"
 import { useReviewerSearch } from "@/hooks/useReviewerSearch"
+import { getStackSafePushWithoutReviewItem } from "@/hooks/useWholeStackActions"
 import type { GitHubUser, NewPullRequest } from "@/lib/bindings"
 import { commands } from "@/lib/bindings"
 import { isLogin, preselectedReviewers, suggestedReviewers } from "@/lib/create-pull-request"
 import type { SuggestedReviewer } from "@/lib/create-pull-request"
 import { notifyError } from "@/lib/errors"
+import type { MenuItem } from "@/lib/menu"
 import { formatKbds, FROM_MENU } from "@/lib/menu"
 import { formatAvailabilityHint, openPullRequest } from "@/lib/pull-request"
 import type { CompareFields } from "@/lib/pull-request"
@@ -46,9 +48,10 @@ import { setCreatePullRequestAssignSelf, useAppSettings } from "@/stores/setting
  * GitHub's form is the way.
  *
  * Loaded on the first open, then kept mounted (see `PreviewDialogFrame`); each opening starts with a new text. The
- * review window mounts it too, its "Safe Push Without Review…" asked of the main window (`safePushWithoutReview`).
+ * review window mounts it too, its "Safe Push Without Review…" asked of the main window (`askSafePushWithoutReview`, by
+ * the subject of the dialog, a branch or `stack:<root>`, and the item of its menu).
  */
-export function CreatePullRequestDialog({ safePushWithoutReview }: { safePushWithoutReview?: (branchName: string) => void }) {
+export function CreatePullRequestDialog({ askSafePushWithoutReview }: { askSafePushWithoutReview?: AskItem }) {
   const branchName = useCreatePullRequestBranch()
   const wholeStack = useCreatePullRequestWholeStack()
   const generation = useCreatePullRequestGeneration()
@@ -69,10 +72,8 @@ export function CreatePullRequestDialog({ safePushWithoutReview }: { safePushWit
 
   return (
     <CreatePullRequestDialogFrame open={branchName !== null} isCreating={isCreating} titleRef={titleRef} onClose={closeCreatePullRequestDialog}>
-      {shown?.wholeStack === true && <MainStackPullRequestForm key={shown.generation} root={shown.branchName} {...formProps} />}
-      {shown?.wholeStack === false && branch !== undefined && (
-        <MainCreatePullRequestForm key={shown.generation} branch={branch} safePushWithoutReview={safePushWithoutReview} {...formProps} />
-      )}
+      {shown?.wholeStack === true && <MainStackPullRequestForm key={shown.generation} root={shown.branchName} ask={askSafePushWithoutReview} {...formProps} />}
+      {shown?.wholeStack === false && branch !== undefined && <MainCreatePullRequestForm key={shown.generation} branch={branch} ask={askSafePushWithoutReview} {...formProps} />}
     </CreatePullRequestDialogFrame>
   )
 }
@@ -147,17 +148,23 @@ function usePushLabel(branchName: string): string | null {
   return transferLabel(formatStackPushing(branchName, stackPush), progress)
 }
 
-/** The form of the main window's dialog: the context from its stores, the creation by its store, the toast here */
-function MainCreatePullRequestForm({ branch, safePushWithoutReview, ...props }: FormProps & { branch: Branch; safePushWithoutReview: ((branchName: string) => void) | undefined }) {
-  const context = useCreatePullRequestContext(branch)
-  const withoutReview = () => {
-    if (safePushWithoutReview === undefined) {
-      getSafePushWithoutReviewItem(branch)?.onSelect(FROM_MENU)
-    } else {
-      closeCreatePullRequestDialog()
-      safePushWithoutReview(branch.name)
-    }
+/** Asks the main window to run the item `itemId` of the menu of `subject`: how the review window starts what opens a popover at a row */
+type AskItem = (subject: string, itemId: string) => void
+
+/** Runs "Safe Push Without Review…" (`item`) of `subject` here, or asks the main window for it (`ask`), the dialog closed */
+function runWithoutReview(subject: string, item: MenuItem | null, ask: AskItem | undefined): void {
+  if (item?.id === undefined || ask === undefined) {
+    item?.onSelect(FROM_MENU)
+    return
   }
+  closeCreatePullRequestDialog()
+  ask(subject, item.id)
+}
+
+/** The form of the main window's dialog: the context from its stores, the creation by its store, the toast here */
+function MainCreatePullRequestForm({ branch, ask, ...props }: FormProps & { branch: Branch; ask: AskItem | undefined }) {
+  const context = useCreatePullRequestContext(branch)
+  const withoutReview = () => runWithoutReview(branch.name, getSafePushWithoutReviewItem(branch), ask)
   return <MainForm context={context} safePushWithoutReview={withoutReview} pushLabel={usePushLabel(branch.name)} {...props} />
 }
 
@@ -168,9 +175,11 @@ function useStackBranchPushLabel(root: string): string | null {
   return pushing ? transferLabel("Pushing", progress) : null
 }
 
-/** The form of the main window's dialog of the whole stack: its stack branch, no Safe Push without review */
-function MainStackPullRequestForm({ root, ...props }: FormProps & { root: string }) {
-  return <MainForm context={useStackPullRequestContext(root)} safePushWithoutReview={() => {}} pushLabel={useStackBranchPushLabel(root)} {...props} />
+/** The form of the main window's dialog of the whole stack: its stack branch */
+function MainStackPullRequestForm({ root, ask, ...props }: FormProps & { root: string; ask: AskItem | undefined }) {
+  const context = useStackPullRequestContext(root)
+  const withoutReview = () => runWithoutReview(stackReadinessKey(root), getStackSafePushWithoutReviewItem(root), ask)
+  return <MainForm context={context} safePushWithoutReview={withoutReview} pushLabel={useStackBranchPushLabel(root)} {...props} />
 }
 
 function MainForm({

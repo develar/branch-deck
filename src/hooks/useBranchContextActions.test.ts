@@ -284,8 +284,8 @@ describe("the menu of a root whose row hosts its whole stack", () => {
     expect(landing[1]?.description).toMatch(/^Lands only auth into .*, without the branches stacked on it, which the Safe Push of the whole auth stack lands$/)
     expect(itemOf("auth", "dry-run")?.label).toBe("Dry Run Root Only")
     // the start it leads with is not repeated in its section "Whole Stack", which every other branch of the stack has whole
-    expect(wholeStackOf("auth")).toEqual(["stack:dry-run"])
-    expect(wholeStackOf("login")).toEqual(["stack:safe-push", "stack:dry-run"])
+    expect(wholeStackOf("auth")).toEqual(["stack:dry-run", "stack:copy"])
+    expect(wholeStackOf("login")).toEqual(["stack:safe-push", "stack:dry-run", "stack:copy"])
     // the review window of the root names its own start alike
     expect(getBranchReviewItems(branchSyncStore.getState().branches.auth!).find(item => item.id === "safe-push")?.label).toBe("Safe Push Root Only")
     // a root that lands in pieces (a parked branch of its stack) keeps its own Safe Push

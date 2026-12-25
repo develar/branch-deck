@@ -75,7 +75,7 @@ targets:
   - src/components/branch/ActionTracks.tsx
   - src/components/branch/BranchColumns.tsx
   - src/lib/branch-columns.ts
-  - src/hooks/useBranchCopyActions.ts
+  - src/hooks/subjectActions.ts
   - src/lib/clipboard.ts
   - src/components/shared/MenuItems.tsx
   - src/components/shared/ContextMenuItems.tsx

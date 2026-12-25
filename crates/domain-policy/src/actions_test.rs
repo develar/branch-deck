@@ -1071,9 +1071,23 @@ fn the_whole_stack_starts_as_its_step_says_and_lands_in_pieces_while_its_stack_b
   assert!(!ids(&stack_actions(&stack_facts(lone, None))).contains(&ReviewChanges));
 }
 
-/// Whether a whole stack has the action `id` of a branch: it does unless a reason here says why it can't (the match fails
-/// to compile on a new id until it is decided), so no action of a branch is forgotten for its stack
-const fn of_a_stack_too(id: ActionId) -> Result<(), &'static str> {
+/// Whose menu an action is of
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ActionOwner {
+  /// Of a branch and of a whole stack
+  Both,
+  /// Of a branch, with why a whole stack can't have it
+  Branch(&'static str),
+  /// Of a whole stack alone
+  Stack,
+  /// Of another subject: a robot, a kept branch, a pull request to review, a start
+  Other,
+}
+
+/// Whose the action `id` is: a whole stack has every action of a branch unless a reason here says why it can't (the match
+/// fails to compile on a new id until it is decided), so none is forgotten for it. The catalog carries it to the page,
+/// whose menus are tested to show each (`src/hooks/subjectActions.test.ts`)
+pub(crate) const fn owner_of(id: ActionId) -> ActionOwner {
   use ActionId::{
     Approve, ApproveStack, CancelSafePushWhenApproved, DeleteKeptBranch, FormalApprove, LinkGithubStack, PickRemoteCommits, Reapply, RemoveFromReviews, RequestChanges, Review,
     SafePushPullRequest, SafePushWhenApproved, ShowBranch,
@@ -1092,27 +1106,27 @@ const fn of_a_stack_too(id: ActionId) -> Result<(), &'static str> {
     | ReviewChanges
     | OpenPullRequest
     | RequestReview
-    | CreatePullRequest => Ok(()),
+    | CreatePullRequest => ActionOwner::Both,
     SafePushRequestReview | RequestShownReview | CloseShownReview | MarkShownReview | CancelShownReview => {
-      Err("a review after landing is of one branch (`Reason::ShowLandsStack`)")
+      ActionOwner::Branch("a review after landing is of one branch (`Reason::ShowLandsStack`)")
     }
-    Push | PushWithChildren => Err("its push is Push with Children of its root, which takes the stack branch along"),
-    PickRemoteCommits => Err("nobody commits to a stack branch: the sync builds it"),
-    RetargetPullRequest => Err("the pull request of a stack branch goes into the target by construction"),
-    LinkGithubStack => Err("a stack of GitHub is of the pull requests of a chain"),
+    Push | PushWithChildren => ActionOwner::Branch("its push is Push with Children of its root, which takes the stack branch along"),
+    PickRemoteCommits => ActionOwner::Branch("nobody commits to a stack branch: the sync builds it"),
+    RetargetPullRequest => ActionOwner::Branch("the pull request of a stack branch goes into the target by construction"),
+    LinkGithubStack => ActionOwner::Branch("a stack of GitHub is of the pull requests of a chain"),
     Rename | MoveTo | StackOn | Unstack | TakeOut | Ungroup | AmendChanges | AddIssueReference | SquashFixups | Unapply | Park | Unpark | AddNeed | RemoveNeed => {
-      Err("a rewrite, a park and a need are of the commits of one branch")
+      ActionOwner::Branch("a rewrite, a park and a need are of the commits of one branch")
     }
-    SafePushMainLine | CloseStackPullRequest => Err("of a whole stack alone"),
-    Reapply | DeleteKeptBranch => Err("of a kept branch"),
-    RestartRobot | PushAndRestartRobot | CancelRobot | CopyRobotPrompt | CopyRobotFullPrompt | StartRobotInAir | OpenRobot | OpenRobotPullRequest => Err("of a robot"),
-    Review | Approve | FormalApprove | SafePushPullRequest | RequestChanges | ApproveStack | ShowBranch | RemoveFromReviews => Err("of a pull request to review"),
-    OpenUnknownStart | ForgetStart | CancelStart => Err("of a start"),
+    SafePushMainLine | CloseStackPullRequest => ActionOwner::Stack,
+    Reapply | DeleteKeptBranch => ActionOwner::Other,
+    RestartRobot | PushAndRestartRobot | CancelRobot | CopyRobotPrompt | CopyRobotFullPrompt | StartRobotInAir | OpenRobot | OpenRobotPullRequest => ActionOwner::Other,
+    Review | Approve | FormalApprove | SafePushPullRequest | RequestChanges | ApproveStack | ShowBranch | RemoveFromReviews => ActionOwner::Other,
+    OpenUnknownStart | ForgetStart | CancelStart => ActionOwner::Other,
   }
 }
 
 /// Every action a whole stack can have as a branch does is offered to it under the same id in the state where the branch
-/// has it, enabled and refused alike; the rest has its reason in `of_a_stack_too`
+/// has it, enabled and refused alike; the rest has its reason in `owner_of`
 #[test]
 fn a_whole_stack_offers_every_action_of_a_branch_that_applies_to_it_in_the_same_state() {
   use domain_types::pull_request::{ArmScope, MergeMethod};
@@ -1173,12 +1187,12 @@ fn a_whole_stack_offers_every_action_of_a_branch_that_applies_to_it_in_the_same_
       merge_route,
       ..stack_facts(built, Some(step))
     });
-    let shared = |actions: &[ActionState]| table(actions).into_iter().filter(|(id, _)| of_a_stack_too(*id).is_ok()).collect::<Vec<_>>();
+    let shared = |actions: &[ActionState]| table(actions).into_iter().filter(|(id, _)| owner_of(*id) == ActionOwner::Both).collect::<Vec<_>>();
     assert_eq!(shared(&of_stack), shared(&of_branch), "{:?}", step.kind);
     seen.extend(ids(&of_stack));
   }
   for id in ActionId::ALL {
-    if of_a_stack_too(id).is_ok() {
+    if owner_of(id) == ActionOwner::Both {
       assert!(seen.contains(&id), "no state here offers {id:?}");
     }
   }

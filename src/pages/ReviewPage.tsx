@@ -181,9 +181,7 @@ export function ReviewPage() {
       {/* outside the review: its keys never see what is typed into the dialog */}
       {isDialogLoaded && (
         <Suspense fallback={null}>
-          <CreatePullRequestDialog
-            safePushWithoutReview={branchName => void askReviewRun({ repositoryPath: shownRepository, subject: branchName, itemId: "safe-push-without-review" })}
-          />
+          <CreatePullRequestDialog askSafePushWithoutReview={(subject, itemId) => void askReviewRun({ repositoryPath: shownRepository, subject, itemId })} />
         </Suspense>
       )}
     </>

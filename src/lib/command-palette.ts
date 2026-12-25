@@ -84,12 +84,14 @@ function branchActions(name: string, groups: MenuItemGroups): PaletteCommand[] {
     }
     // the items "Stack ›" gathers are commands of their own, an item of a section named with it ("Whole Stack › …")
     if (item.gathering === true) {
-      return item.children
-        .filter(child => child.children === undefined)
-        .map(child => {
-          const own = child.id ?? child.label
-          return child.section === undefined ? command(child, own, child.label) : command(child, `${sectionPath(child.section)}/${own}`, `${child.section} › ${child.label}`)
-        })
+      return item.children.flatMap(child => {
+        const [path, label] = child.section === undefined ? ["", ""] : [`${sectionPath(child.section)}/`, `${child.section} › `]
+        const own = `${path}${child.id ?? child.label}`
+        // a submenu among them ("Patronus ›" of the whole stack) is named with its items, as one of the menu
+        return child.children === undefined
+          ? [command(child, own, `${label}${child.label}`)]
+          : child.children.map(leaf => command(leaf, `${own}/${leaf.id ?? leaf.label}`, `${label}${child.label} › ${leaf.label}`))
+      })
     }
     return item.children
       .filter(child => child.children === undefined)

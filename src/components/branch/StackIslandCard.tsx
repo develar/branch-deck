@@ -26,12 +26,11 @@ import { useSettledStackLine } from "@/hooks/useSettledLayout"
 import { useSourceMemo } from "@/hooks/useSourceMemo"
 import { useStackNextStep, useStackStepWait } from "@/hooks/useStackNextStep"
 import { useStackStates } from "@/hooks/useStackStates"
-import { getWholeStackMenuItems } from "@/hooks/useWholeStackActions"
+import { getWholeStackMenu } from "@/hooks/useWholeStackActions"
 import { useWholeStackRobot } from "@/hooks/useWholeStackRobot"
-import type { ActionId, PatronusRobot, PullRequest } from "@/lib/bindings"
+import type { PatronusRobot, PullRequest } from "@/lib/bindings"
 import { formatBranchCount, formatBranchesAndCommits } from "@/lib/branch"
 import type { MenuItem, MenuItemGroups } from "@/lib/menu"
-import { actionOfItem } from "@/lib/menu"
 import { formatPushMode } from "@/lib/patronus"
 import { hasKeyModifier } from "@/lib/preview-keys"
 import { openPullRequest } from "@/lib/pull-request"
@@ -465,19 +464,10 @@ function StackIslandMenu({ root, collapsed }: { root: string; collapsed: boolean
   return <DropdownMenuItems groups={useMenuStores(() => memo([root, collapsed, ...menuSources()], () => getStackIslandMenuItems(root, collapsed)))} />
 }
 
-/** The items of the first group of the "⋯" of the header: the starts of the whole stack, and the piece of its main line */
-const ISLAND_START_ACTIONS: ReadonlySet<string> = new Set<ActionId>(["safe-push", "dry-run", "safe-push-main-line", "push-to-baseline", "merge-pull-request"])
-
-/**
- * The "⋯" of the header: the actions of the whole stack (`getWholeStackMenuItems`): its Safe Push and Dry Run (with the
- * Safe Push of the main line while the stack lands in pieces), then its pull request, Push with Children of the root,
- * Review Whole Stack, its robot; and the collapse
- */
+/** The "⋯" of the header: the actions of the whole stack in their groups (`getWholeStackMenu`), and the collapse */
 function getStackIslandMenuItems(root: string, collapsed: boolean): MenuItemGroups {
-  const items = getWholeStackMenuItems(root, { withPush: true, landInPieces: true })
-  const isStart = (item: MenuItem) => ISLAND_START_ACTIONS.has(actionOfItem(item.id) ?? "")
   const collapse: MenuItem = collapsed
     ? { id: "expand-stack", label: "Expand Stack", icon: UnfoldVerticalIcon, onSelect: () => void toggleStackCollapsed(root, false) }
     : { id: "collapse-stack", label: "Collapse Stack", icon: FoldVerticalIcon, onSelect: () => void toggleStackCollapsed(root, true) }
-  return [items.filter(isStart), items.filter(item => !isStart(item)), [collapse]].filter(group => group.length > 0)
+  return [...getWholeStackMenu(root, { withPush: true, landInPieces: true }), [collapse]]
 }

@@ -1,5 +1,5 @@
 import { useStore } from "zustand"
-import { getBranchCopyMenuItems } from "@/hooks/useBranchCopyActions"
+import { copyNameItems } from "@/hooks/subjectActions"
 import { useSourceMemo } from "@/hooks/useSourceMemo"
 import { getSimpleBranchName } from "@/lib/branch"
 import { reapplyBranch } from "@/lib/git/reapply"
@@ -57,7 +57,7 @@ export function getKeptBranchMenu(kind: KeptKind, name: string, onReview?: () =>
     present([review]),
     present([reapply]),
     present([push, safePush]),
-    getBranchCopyMenuItems(name, true),
+    copyNameItems({ full: name, short: getSimpleBranchName(name) }),
     present(remove === null ? [] : [{ ...remove, color: "destructive" }]),
   ]
   return groups.filter(group => group.length > 0)

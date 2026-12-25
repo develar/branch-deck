@@ -1,17 +1,30 @@
-import { CopyIcon, FoldVerticalIcon, LayersIcon, LinkIcon, ShieldEllipsisIcon, UnfoldVerticalIcon, WandSparklesIcon } from "lucide-react"
+import { CopyIcon, FoldVerticalIcon, LayersIcon, UnfoldVerticalIcon, WandSparklesIcon } from "lucide-react"
 import { useStore } from "zustand"
-import { getBranchCopyMenuItems } from "@/hooks/useBranchCopyActions"
+import type { ActionSubject } from "@/hooks/subjectActions"
+import {
+  actionsOf,
+  cancelWaitItems,
+  copyMenuItem,
+  copyNameItems,
+  dryRunItem,
+  getRequestReviewItemNow,
+  landingStartItem,
+  openPullRequestItemOf,
+  patronusMenuItem,
+  present,
+  pullRequestSlotItems,
+  startItem,
+  withoutReviewItem,
+} from "@/hooks/subjectActions"
 import { getBranchNextStep, linkGitHubStackOf } from "@/hooks/useBranchNextStep"
 import { pushRunsOf } from "@/hooks/useBranchPushes"
 import { removeNeed } from "@/hooks/useDeclareNeed"
 import { ungroupBranch } from "@/hooks/useMoveCommits"
 import { unparkBranch } from "@/hooks/useParkBranch"
-import { requestSafePush } from "@/hooks/useSafePush"
 import { useSourceMemo } from "@/hooks/useSourceMemo"
 import { restackBranch, takeOutOfStack } from "@/hooks/useStackActions"
 import { getStackNextStep, hostsWholeStackNow } from "@/hooks/useStackNextStep"
 import { getWholeStackMenuItems, getWholeStackStartItems } from "@/hooks/useWholeStackActions"
-import { cancelAutoMerge } from "@/lib/auto-merge-news"
 import { formatSquashFixupsLabel, getListFixups } from "@/lib/autosquash"
 import type { ActionId, ActionState, PullRequest } from "@/lib/bindings"
 import { copyText } from "@/lib/clipboard"
@@ -19,13 +32,11 @@ import { getMarkFixedItem } from "@/lib/issue-actions"
 import type { MenuItem, MenuItemGroups, SelectContext } from "@/lib/menu"
 import { stackItemId } from "@/lib/menu"
 import { describeStart, formatStartLabel } from "@/lib/patronus"
-import { openPullRequest } from "@/lib/pull-request"
 import { getPushRetargets, getRetargetCommand } from "@/lib/pull-request-now"
 import { pushFromButton, pushWithChildren } from "@/lib/push-run"
 import { describePushToBaseline, formatPushToBaselineLabel } from "@/lib/push-to-baseline"
 import { openBranchReviewWindow } from "@/lib/review-window"
 import { getRobotActionItemsNow } from "@/lib/robot-items"
-import { cancelSafePushWhenApproved } from "@/lib/safe-push-when-approved"
 import { formatPushWithChildrenLabel, formatTakeOutChildren, stackOnFixes, stackProblemOf } from "@/lib/stack"
 import { joinNames } from "@/lib/text"
 import { describeRootOnly, describeStackBranchAlong, formatRootOnlyLabel } from "@/lib/whole-stack"
@@ -37,7 +48,6 @@ import type { BranchNextStep } from "@/presenters/next-step"
 import { NO_NEXT_STEP } from "@/presenters/next-step"
 import type { PushButtonState } from "@/presenters/push-button"
 import { formatFirstPush, getPushButtonState, PUSH_REBASED_BRANCH, pushBlockerOf, rebasedPushIn, retargetCandidates, unpushedParentIn } from "@/presenters/push-button"
-import { getRequestReviewItem } from "@/presenters/review"
 import { authStore } from "@/stores/auth"
 import type { Branch } from "@/stores/branch-sync"
 import {
@@ -48,7 +58,6 @@ import {
   getBranchTableOrder,
   getDeclaredNeeds,
   getParkedState,
-  getOpenPullRequest,
   getPushOrders,
   getPushSlot,
   getStackAncestors,
@@ -59,32 +68,18 @@ import {
   isStackPushing,
 } from "@/stores/branch-sync"
 import { commitMoveStore, getSelectedBranches, requestReveal, selectBranches, setBranchTargetOpen } from "@/stores/commit-move"
-import { closeCreatePullRequestDialog, openCreatePullRequestDialog } from "@/stores/create-pull-request-dialog"
+import { openCreatePullRequestDialog } from "@/stores/create-pull-request-dialog"
 import { getOperationWords, indicatorsStore } from "@/stores/indicators"
 import { openInline } from "@/stores/inline-row-action"
 import { getBranchRobot, patronusStore } from "@/stores/patronus"
 import { getPullRequest, getShownReview, getStackPullRequest, pullRequestsStore } from "@/stores/pull-requests"
 import { requestPushConfirm } from "@/stores/push-confirm"
-import { getSelectedRepositoryPath } from "@/stores/repository"
-import { openRequestReview } from "@/stores/request-review-popover"
-import { getReadinessTarget, recheckReviewReadiness, reviewReadinessStore } from "@/stores/review-readiness"
+import { getFullBranchName } from "@/stores/repository"
+import { getReadinessTarget, reviewReadinessStore } from "@/stores/review-readiness"
 import { safePushStore } from "@/stores/safe-push"
 import { repositorySettingsStore } from "@/stores/settings/repositorySettings"
 import { getStackCollapse, toggleStackCollapsed } from "@/stores/stack-collapse"
 import { getYouTrackKeyOfIssue } from "@/stores/youtrack-issues"
-
-/** The actions Rust offers of the subject `key` now (`RepositoryView.actions`: a branch, `stack:<root>`, `robot:<id>`) */
-export function actionsOf(key: string): readonly ActionState[] | undefined {
-  return getRowPart(key, "actions")
-}
-
-/**
- * "Request Review…" of the open pull request of the subject `key` (a branch, `stack:<root>`) as the stores are now
- * (`getRequestReviewItem`), for a menu built on open
- */
-export function getRequestReviewItemNow(key: string): MenuItem | null {
-  return getRequestReviewItem({ pullRequest: getOpenPullRequest(key), actions: actionsOf(key), open: () => openRequestReview(key) }, { ...getOperationWords(), subject: key })
-}
 
 /**
  * The push button of the branch as the stores are now (`getPushButtonState`), for the surfaces that list it as a menu
@@ -111,17 +106,15 @@ function branchItem(branch: Branch, id: ActionId, item: ActionItem, step?: strin
   return presentAction(actions, id, item, wordsOf(branch, step))
 }
 
-/**
- * A start of the next step of a subject (Safe Push, Dry Run, its rarer forms): Rust's availability, and what runs on the
- * row over it, which the presented step's reason says already (`step`, `presentNextStep`)
- */
-export function withStepReason(item: MenuItem | null, step: string | null): MenuItem | null {
-  return item === null || step === null || item.disabled === true ? item : { ...item, disabled: true, description: step }
-}
-
-/** The items that are there, in order */
-function present(...items: (MenuItem | null)[]): MenuItem[] {
-  return items.filter(item => item !== null)
+/** The branch as the menus build the actions it has as a whole stack does (`ActionSubject`) */
+function branchSubject(branch: Branch, nextStep: BranchNextStep = getBranchNextStep(branch.name) ?? NO_NEXT_STEP, actions?: readonly ActionState[]): ActionSubject {
+  return {
+    key: branch.name,
+    approvalsOf: branch.name,
+    step: nextStep,
+    pullRequest: getPullRequest(branch.name),
+    item: (id, item, step) => branchItem(branch, id, item, step, actions),
+  }
 }
 
 /**
@@ -155,6 +148,7 @@ export function getBranchContextMenuItems(branch: Branch, setExpanded: (name: st
   // its own start "Safe Push Root Only" after it
   const hosts = hostsWholeStackNow(branch.name)
   const slotStep = hosts ? (getStackNextStep(branch.name)?.step ?? NO_NEXT_STEP) : nextStep
+  const subject = branchSubject(branch, nextStep)
   const robot = getBranchRobot(branch.name)
   // its pull request is the branch's one, which "Open Pull Request" already opens
   const robotActions = robot === undefined ? [] : getRobotActionItemsNow(robot).filter(item => item.id !== "open-robot-pull-request" || pullRequest?.url !== robot.pullRequest?.url)
@@ -164,17 +158,7 @@ export function getBranchContextMenuItems(branch: Branch, setExpanded: (name: st
     ...slotStep.landingFixes,
     hosts ? getHostedStackStartItem(branch.name) : null,
     getSafePushMenuItem(branch, nextStep, hosts),
-    // GitHub merges its pull request once the checks pass: Cancel Auto-Merge, while Rust offers it
-    pullRequest === undefined
-      ? null
-      : branchItem(branch, "cancel-auto-merge", { onSelect: () => void cancelAutoMerge(getSelectedRepositoryPath(), pullRequest.number, branch.name) }),
-    // its pull request is marked Safe Push When Approved: its cancel, while Rust offers it
-    pullRequest === undefined
-      ? null
-      : branchItem(branch, "cancel-safe-push-when-approved", {
-          description: `An approval of #${pullRequest.number} starts no Safe Push by itself any more`,
-          onSelect: () => void cancelSafePushWhenApproved(getSelectedRepositoryPath(), pullRequest.number, branch.name),
-        }),
+    ...cancelWaitItems(subject),
   )
   // a listed robot keeps its actions while Patronus doesn't answer for a new start
   landingActions.push(...robotActions, ...present(getPatronusMenuItem(branch, nextStep, hosts)), ...getPushMenuItems(branch))
@@ -241,7 +225,7 @@ export function getBranchContextMenuItems(branch: Branch, setExpanded: (name: st
   })
   groups.push([...getNeedMenuItems(branch), ...getParkMenuItems(branch), ...present(unapply)])
 
-  groups.push([getCopyMenuItem(branch, pullRequest)])
+  groups.push(present(getCopyMenuItem(branch, pullRequest)))
   return groups.filter(group => group.length > 0)
 }
 
@@ -249,17 +233,14 @@ export function getBranchContextMenuItems(branch: Branch, setExpanded: (name: st
  * "Copy ›": the names of the branch (⌘C on the focused row copies the full one), the link of its pull request, and the
  * retarget command of an open pull request into a virtual branch
  */
-function getCopyMenuItem(branch: Branch, pullRequest: PullRequest | undefined): MenuItem {
-  const children = getBranchCopyMenuItems(branch.name)
-  if (pullRequest !== undefined) {
-    children.push({ id: "copy-pull-request-link", label: "Copy Pull Request Link", icon: LinkIcon, menuIcon: false, onSelect: () => void copyText(pullRequest.url) })
-  }
+function getCopyMenuItem(branch: Branch, pullRequest: PullRequest | undefined): MenuItem | null {
   // an open pull request into a virtual branch: the push retargets it to the baseline, the command does it by hand
   const retargetCommand = getRetargetCommand(branch)
-  if (retargetCommand !== null) {
-    children.push({ id: "copy-retarget-command", label: "Copy Retarget Command", icon: CopyIcon, menuIcon: false, onSelect: () => void copyText(retargetCommand) })
-  }
-  return { id: "copy", label: "Copy", icon: CopyIcon, onSelect: () => {}, children }
+  const own: MenuItem[] =
+    retargetCommand === null
+      ? []
+      : [{ id: "copy-retarget-command", label: "Copy Retarget Command", icon: CopyIcon, menuIcon: false, onSelect: () => void copyText(retargetCommand) }]
+  return copyMenuItem(copyNameItems({ full: getFullBranchName(branch.name), short: branch.name }), pullRequest, own)
 }
 
 /**
@@ -378,65 +359,23 @@ export function getBranchStackFixItems(branch: Branch, actions: readonly ActionS
 }
 
 /**
- * "Patronus ›", the rarer starts beside "Safe Push" (S), each as Rust offers it (`domain_policy::actions`, the reasons of
- * the next step of the branch): "Safe Push With Profile…" always opens the popover at the row's slot, its profile to
- * choose (beside an open pull request a profile starts through the API, the default checks from its comment; while
- * the Safe Push runs on the commit another profile replaces it, cancels it first); below
- * it, while the approvals are missing, "Safe Push Without Review…" (`getSafePushWithoutReviewItem`), the way out of
- * the disabled one, with a profile that skips the code-owner review or an emergency one; "Dry Run" starts at once when it has
- * nothing to say, else opens it (`requestSafePush`), "Dry Run Root Only" on a root whose row hosts its whole stack
- * (`rootOnly`, "Dry Run Whole Stack" is in "Whole Stack ›"); "Check Approvals Again" asks for the approvals that count
- * anew. The approvals go into the GitHub pull request: "Create Pull Request…" is the review group's; no Space merge
- * request (deprecated). None off Space.
+ * "Patronus ›" of a branch: the rarer starts it has as a whole stack does (`patronusMenuItem`), the reviews after landing
+ * of a branch, and "Dry Run", which starts at once when it has nothing to say, else opens the popover, "Dry Run Root Only"
+ * on a root whose row hosts its whole stack (`rootOnly`, "Dry Run Whole Stack" is in "Stack ›"). The approvals go into
+ * the GitHub pull request: "Create Pull Request…" is the review group's; no Space merge request (deprecated)
  */
 function getPatronusMenuItem(branch: Branch, nextStep: BranchNextStep, rootOnly: boolean): MenuItem | null {
-  // the Safe Push running on the commit holds no profile back: one the user chooses replaces it, as Rust offers it
-  const profileBlocker = nextStep.runsOnCommit === null ? nextStep.safePushBlocker : null
-  const children = present(
-    withStepReason(
-      branchItem(
-        branch,
-        "safe-push-with-profile",
-        {
-          description:
-            nextStep.runsOnCommit === null
-              ? "Chooses the merge profile of the Safe Push, which decides its checks"
-              : "Restarts the running Safe Push with another merge profile: cancels it first",
-          onSelect: () => void requestSafePush(branch.name, { mode: "rebaseAutosquash", via: "key", choosesProfile: true }),
-        },
-        profileBlocker,
-      ),
-      profileBlocker,
-    ),
-    getSafePushWithoutReviewItem(branch, nextStep),
-    // the opt-in of another team's approval: the app starts the Safe Push once a new approval arrives, whoever gives it
-    branchItem(branch, "safe-push-when-approved", {
-      description: "Opens the pull request (or marks the open one): the Safe Push starts by itself once its approvals arrive",
-      onSelect: () => void requestSafePush(branch.name, { mode: "rebaseAutosquash", via: "click", whenApproved: true }),
-    }),
+  const subject = branchSubject(branch, nextStep)
+  return patronusMenuItem(subject, [
     getSafePushRequestReviewItem(branch, nextStep),
     getMarkShownReviewItem(branch),
-    withStepReason(
-      branchItem(
-        branch,
-        "dry-run",
-        {
-          ...(rootOnly && { label: formatRootOnlyLabel(ACTION_LOOKS["dry-run"].label) }),
-          description: rootOnly
-            ? describeRootOnly(branch.name, getReadinessTarget(), "dryRun")
-            : describeStart("dryRun", branch.name, landingBranchCountOf(branch.name), getReadinessTarget()),
-          onSelect: () => void requestSafePush(branch.name, { mode: "dryRun", via: "click" }),
-        },
-        nextStep.dryRunBlocker,
-      ),
-      nextStep.dryRunBlocker,
-    ),
-    branchItem(branch, "check-approvals", {
-      description: "Reads the reviews of the pull request from GitHub and asks Patronus whose approvals count",
-      onSelect: () => void recheckReviewReadiness(branch.name),
+    dryRunItem(subject, {
+      ...(rootOnly && { label: formatRootOnlyLabel(ACTION_LOOKS["dry-run"].label) }),
+      description: rootOnly
+        ? describeRootOnly(branch.name, getReadinessTarget(), "dryRun")
+        : describeStart("dryRun", branch.name, landingBranchCountOf(branch.name), getReadinessTarget()),
     }),
-  )
-  return children.length === 0 ? null : { id: "patronus", label: "Patronus", icon: ShieldEllipsisIcon, onSelect: () => {}, children }
+  ])
 }
 
 /** The branches a Safe Push of `name` lands now, as its next step counts them of the table as it is (`NextStep.lands`) */
@@ -479,47 +418,11 @@ function getSafePushMenuItem(branch: Branch, nextStep: BranchNextStep = getBranc
 /** The start of the row (`getSafePushMenuItem`): its Safe Push, its push into the target or the merge of its pull request */
 function startItemOf(branch: Branch, nextStep: BranchNextStep): MenuItem | null {
   const branchCount = landingBranchCountOf(branch.name)
-  // a repository that lands by a push of the copy into the target: Rust offers its push in place of the robot's start
   const target = getReadinessTarget()
-  const push = branchItem(
-    branch,
-    "push-to-baseline",
-    {
-      label: formatPushToBaselineLabel(target, branchCount),
-      description: describePushToBaseline(branch.name, branchCount, target),
-      onSelect: () => void requestSafePush(branch.name, { mode: "rebaseAutosquash", via: "click" }),
-    },
-    nextStep.safePushBlocker,
-  )
-  if (push !== null) {
-    return withStepReason(push, nextStep.safePushBlocker)
-  }
-  // a repository that lands by a merge of the pull request on GitHub: Rust offers its merge, named as the step names it
-  const shown = nextStep.item?.id === "merge-pull-request" ? nextStep.item : null
-  const merge = branchItem(
-    branch,
-    "merge-pull-request",
-    {
-      label: shown?.label ?? "Merge",
-      ...(shown?.description !== undefined && { description: shown.description }),
-      onSelect: () => void requestSafePush(branch.name, { mode: "rebaseAutosquash", via: "click" }),
-    },
-    nextStep.safePushBlocker,
-  )
-  if (merge !== null) {
-    return withStepReason(merge, nextStep.safePushBlocker)
-  }
-  const item = branchItem(
-    branch,
-    "safe-push",
-    {
-      label: formatStartLabel("rebaseAutosquash", branchCount),
-      description: describeStart("rebaseAutosquash", branch.name, branchCount, getReadinessTarget()),
-      onSelect: () => void requestSafePush(branch.name, { mode: "rebaseAutosquash", via: "click" }),
-    },
-    nextStep.safePushBlocker,
-  )
-  return withStepReason(item, nextStep.safePushBlocker)
+  return landingStartItem(branchSubject(branch, nextStep), {
+    safePush: { label: formatStartLabel("rebaseAutosquash", branchCount), description: describeStart("rebaseAutosquash", branch.name, branchCount, target) },
+    pushToBaseline: { label: formatPushToBaselineLabel(target, branchCount), description: describePushToBaseline(branch.name, branchCount, target) },
+  })
 }
 
 /** An action of a branch in a review: a menu item, with the URL a window opens itself (the pull request) */
@@ -563,30 +466,7 @@ export function getBranchReviewItems(branch: Branch): BranchActionItem[] {
  * comes, also in an open menu; a closed one keeps Create, Open after it
  */
 export function pullRequestItems(branch: Branch, pullRequest: PullRequest | undefined, actions?: readonly ActionState[]): MenuItem[] {
-  const create = getCreatePullRequestItem(branch, actions)
-  const open = pullRequest === undefined ? null : openPullRequestItemOf(pullRequest)
-  // one place for both: an open menu shows Open in the place of Create as GitHub lists the live one
-  return present(create === null ? null : { ...create, slot: PULL_REQUEST_SLOT }, open === null ? null : { ...open, ...(create === null && { slot: PULL_REQUEST_SLOT }) })
-}
-
-/** The place "Create Pull Request…" and "Open Pull Request #7" of a live one share in a menu (`MenuItem.slot`) */
-const PULL_REQUEST_SLOT = "pull-request"
-
-/**
- * "Open Pull Request #1593" with the key of the focused row and of the branch preview, one item for every surface (the
- * menu of the row, the footer of the preview, the title bar of the review): the number says which one it opens; a
- * closed one says so, beside the Create Pull Request… a branch with only a closed one gets
- */
-export function openPullRequestItemOf(pullRequest: PullRequest): MenuItem {
-  const look = ACTION_LOOKS["open-pull-request"]
-  return {
-    id: "open-pull-request",
-    label: `${look.label} #${pullRequest.number}`,
-    icon: look.icon,
-    kbds: [...look.kbds],
-    ...(pullRequest.state === "closed" && { description: `#${pullRequest.number} is closed` }),
-    onSelect: () => openPullRequest(pullRequest),
-  }
+  return pullRequestSlotItems(getCreatePullRequestItem(branch, actions), pullRequest === undefined ? null : openPullRequestItemOf(pullRequest))
 }
 
 /**
@@ -599,26 +479,11 @@ export function getPullRequestItem(branch: Branch): MenuItem | null {
 }
 
 /**
- * "Safe Push Without Review…" of a branch whose approvals are missing (rows 7 to 10, beside an open pull request
- * through the API, and 11 while GitHub doesn't list the pull requests): the popover of its Safe Push with a merge profile that skips the
- * code-owner review, as Rust offers it, from the footer of the pull request dialog (which it closes) and from "Patronus
- * ›" of the menu; null on any other step
+ * "Safe Push Without Review…" of a branch (`withoutReviewItem`) for the footer of its pull request dialog; a component
+ * passes the step it subscribed to
  */
-export function getSafePushWithoutReviewItem(branch: Branch, nextStep: BranchNextStep = getBranchNextStep(branch.name) ?? NO_NEXT_STEP): MenuItem | null {
-  const blocker = nextStep.withoutReview?.blocker ?? null
-  const item = branchItem(
-    branch,
-    "safe-push-without-review",
-    {
-      description: "Starts the Safe Push with a merge profile that skips the code-owner review, such as Broad Change",
-      onSelect: () => {
-        closeCreatePullRequestDialog()
-        void requestSafePush(branch.name, { mode: "rebaseAutosquash", via: "click", bypassReview: true })
-      },
-    },
-    blocker,
-  )
-  return withStepReason(item, blocker)
+export function getSafePushWithoutReviewItem(branch: Branch, nextStep?: BranchNextStep): MenuItem | null {
+  return withoutReviewItem(branchSubject(branch, nextStep))
 }
 
 /**
@@ -632,17 +497,13 @@ export function getSafePushRequestReviewItem(
   nextStep: BranchNextStep = getBranchNextStep(branch.name) ?? NO_NEXT_STEP,
   actions: readonly ActionState[] | undefined = actionsOf(branch.name),
 ): MenuItem | null {
-  const item = branchItem(
-    branch,
+  return startItem(
+    branchSubject(branch, nextStep, actions),
     "safe-push-request-review",
-    {
-      description: `Lands ${branch.name} now and asks for its review after landing, in a pull request that can never land`,
-      onSelect: () => void requestSafePush(branch.name, { mode: "rebaseAutosquash", via: "click", requestReview: [] }),
-    },
+    { requestReview: [] },
+    { description: `Lands ${branch.name} now and asks for its review after landing, in a pull request that can never land` },
     nextStep.safePushBlocker,
-    actions,
   )
-  return withStepReason(item, nextStep.safePushBlocker)
 }
 
 /**
