@@ -1,4 +1,4 @@
-use crate::process_scan::{Environment, ProcessScan, environment, host_name, is_running, process_started, start_clock, uptime_ticks};
+use crate::process_scan::{Environment, ProcessScan, host_name, is_running, process_started, start_clock, uptime_ticks};
 
 /// A child that sleeps in a directory in a process group of its own is inside it; this process, the parent of the
 /// child, never is, and neither is a child in its group (the other commands of a pipeline that runs `bd`)
@@ -106,7 +106,7 @@ fn the_environment_comes_from_the_procargs_buffer_past_the_arguments() {
   assert_eq!(environment.get("HOME").as_deref(), Some("/Users/me"));
   // a program of macOS itself: the arguments alone
   let mut hidden = 2i32.to_ne_bytes().to_vec();
-  hidden.extend_from_slice(b"/bin/sleep\0\0sleep\06\0");
+  hidden.extend_from_slice(b"/bin/sleep\0\0sleep\x0060\0");
   assert_eq!(Environment::of(crate::process_scan::platform::parse_environment(&hidden)), Environment::default());
 }
 
@@ -123,6 +123,7 @@ fn an_environment_reads_the_first_variable_of_a_whole_name() {
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 #[test]
 fn the_environment_of_a_live_process_is_read() {
+  use crate::process_scan::environment;
   // this test binary, as macOS hides the environment of its own programs
   let own = environment(std::process::id()).expect("the environment of this process");
   assert_eq!(own.get("PATH"), std::env::var("PATH").ok());
