@@ -6,12 +6,17 @@ import { availableRobots, expectPatronusStarts, startRequest } from "../helpers/
 import { openSafePushWithKey, startAnyway } from "../helpers/safe-push-helpers"
 import { clickContextMenuItem, openContextMenu, openSubmenu } from "../helpers/selection-helpers"
 import { runAndWaitForSync } from "../helpers/sync-helpers"
+import { closeToast } from "../helpers/toast-helpers"
 
 // the `issue_links` template: JIRA-456 and feature-auth are branches of their own, neither built on the other
 
 /** The step of the row's slot */
 function step(page: Page, branchName: string) {
   return findBranchRow(page, branchName).getByTestId("next-step-slot")
+}
+
+function declaredToast(page: Page, needed: string) {
+  return page.locator("[data-slot=toast]", { hasText: `Declared that ${needed} lands before JIRA-456` })
 }
 
 /** Add Need… of the menu of `branchName`, `needed` picked from the chips of the form and added with Enter */
@@ -40,7 +45,7 @@ test.describe("Declared needs", () => {
       await expect(step(page, "JIRA-456")).not.toHaveAttribute("data-step", "needsBranch")
 
       await addNeed(page, "JIRA-456", "feature-auth")
-      const declared = page.locator("[data-slot=toast]", { hasText: "Declared that feature-auth lands before JIRA-456" })
+      const declared = declaredToast(page, "feature-auth")
       await expect(declared).toBeVisible()
       await runAndWaitForSync(page, () => declared.getByRole("button", { name: "Undo" }).click())
       await expect(step(page, "JIRA-456")).not.toHaveAttribute("data-step", "needsBranch")
@@ -66,10 +71,13 @@ test.describe("Declared needs", () => {
     await addNeed(page, "JIRA-456", "feature-auth")
     const button = step(page, "JIRA-456").getByTestId("next-step")
     await expect(button).toHaveText("Needs feature-auth")
+    // it would lie over the submenu below, and a click there would wait until it goes by itself
+    await closeToast(declaredToast(page, "feature-auth"))
 
     // a second need: Remove Need is a submenu of both
     await addNeed(page, "JIRA-456", "feature-api")
     await expect(button).toHaveText("Needs feature-api")
+    await closeToast(declaredToast(page, "feature-api"))
     await openContextMenu(page, findBranchRow(page, "JIRA-456"))
     await openSubmenu(page, "Remove Need")
     await runAndWaitForSync(page, () => clickContextMenuItem(page, "feature-api", { exact: true }))
