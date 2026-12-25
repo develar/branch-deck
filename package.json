@@ -12,7 +12,7 @@
     "test:backend": "cargo nextest run --workspace",
     "test:unit": "vp test run",
     "test:perf": "node --test scripts/perf/test-processes.test.mjs scripts/perf/host-admission.test.mjs",
-    "test:scripts": "node --test scripts/rust-affected.test.mjs scripts/e2e-affected.test.mjs scripts/nextest-watch.test.mjs scripts/sync-html-kit.test.mjs scripts/dev-air.test.mjs",
+    "test:scripts": "node --test scripts/rust-affected.test.mjs scripts/e2e-affected.test.mjs scripts/nextest-watch.test.mjs scripts/sync-html-kit.test.mjs scripts/dev-air.test.mjs scripts/pi-extension.test.mjs",
     "sync:html-kit": "node scripts/sync-html-kit.mjs",
     "setup:e2e": "playwright install --with-deps",
     "e2e": "playwright test",

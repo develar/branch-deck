@@ -60,7 +60,10 @@ the run id printed on the first line:
 
 - **Harness with background commands that wake on exit** (e.g. Claude Code `run_in_background`): one
   `brd-host wait <host> <run> --max 4h` in the background, and do other work meanwhile.
-- **Any other harness**: `brd-host wait <host> <run>` in the foreground (9m default, under a 10m tool limit), repeating
+- **Pi with the extension `brd-host-wake`** (the result of the call says `[brd-host-wake]`): the session already waits
+  and is woken by the end. Do other work or end the turn, never `wait` yourself. Keep the stderr of the call visible;
+  for a run whose `still_running` line you hid, call the tool `brd_host_wake`.
+- **Any other harness**, a subagent or `pi -p`: `brd-host wait <host> <run>` in the foreground (9m default, under a 10m tool limit), repeating
   while it exits 124.
 
 Never wrap `brd-host` in `timeout`, never start `brd-host run` in the background (SIGTERM/SIGHUP cancels the run), and

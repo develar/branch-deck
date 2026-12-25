@@ -377,7 +377,8 @@ output into `<git dir>/branch-deck/host/runs/<run>.log` (in a lease of Branch De
 in the pool directory), and ends with a summary and the last 30 lines of the output.
 Past `--max` it exits 124 and the run goes on; the next `wait` goes on waiting. A `wait` after the end answers again
 from what the first one wrote. A coding agent whose harness runs a command in the background and wakes it at its exit
-starts one `brd-host wait studio <run> --max 4h` there instead of a wait of 9 min after another.
+starts one `brd-host wait studio <run> --max 4h` there instead of a wait of 9 min after another. For Pi the extension of
+`brd-host skill install` does it.
 
 ## The slots
 
@@ -480,7 +481,10 @@ an upgrade the runs in slots on another volume (below `/Volumes/`) hang in their
 
 `brd-host skill install` writes the agent skill of this build to `~/.claude/skills/brd-host/` and
 `~/.agents/skills/brd-host/`, and to `~/.junie/skills/brd-host/` when `~/.junie` exists as a directory, so a coding
-agent knows how to use the host. `upgrade` refreshes every unedited copy of another build.
+agent knows how to use the host. For Pi and `junie-pi` (`~/.pi/agent`, `~/.junie-pi/agent`) it also writes the extension
+`extensions/brd-host-wake/`: when a call leaves a run going, the session waits for it in the background and wakes at its
+end. `/reload` loads it into an open session, `/host-wake` lists the runs it waits for, `/host-wake off` leaves them.
+`upgrade` refreshes every unedited copy of another build.
 
 ## When a run is refused
 

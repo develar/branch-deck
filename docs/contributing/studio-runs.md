@@ -132,7 +132,8 @@ yonder of the IntelliJ monorepo did these runs until 2026-10-28, when brd-host t
   command in the background and wakes the agent at its exit (Claude Code `run_in_background`) starts one `brd-host wait
   any <run> --max 4h` in the background and goes on with other work: the wait says only the changes of the state of
   the run, then a summary with the path of the log of the whole output, and exits with the exit code of the command,
-  which wakes the agent. A harness without background commands runs `brd-host wait any <run>` in the foreground (9 min
+  which wakes the agent. In Pi the extension of `brd-host skill install` holds that wait by itself and says so in the
+  result of the call. A harness without background commands runs `brd-host wait any <run>` in the foreground (9 min
   by default, under the 10 min of a tool call) while it exits 124. SIGTERM and SIGHUP of `brd-host run` cancel the run
   there, as Ctrl+C does, so never a `timeout` wrapper, a `brd-host run` in the background, a poll of a marker file, of
   `brd-host runs` or of the output of a background wait, or a `brd-host follow` loop. Until 2026-12-06 the rule was

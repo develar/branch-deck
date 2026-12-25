@@ -1121,7 +1121,7 @@ fn execute(command: Command, out: &Out) -> Result<u8, Refusal> {
     Command::Upgrade { alias, binary, force } => {
       end_on_interrupt("Ctrl+C, SIGTERM or SIGHUP ends this process; the host goes on with an upgrade whose binary came whole");
       // the skill is local, so its refresh comes first and does not wait for the host
-      for said in skill::refresh_all(&skill::user_dirs().unwrap_or_default()) {
+      for said in skill::refresh_all(&skill::user_targets().unwrap_or_default()) {
         say(&said);
       }
       let named = binary.is_some();
@@ -1149,14 +1149,14 @@ fn execute(command: Command, out: &Out) -> Result<u8, Refusal> {
     Command::Skill {
       command: SkillCommand::Install { dir, force },
     } => {
-      let dirs = match dir {
-        Some(dir) => vec![dir],
-        None => skill::user_dirs().ok_or_else(|| Refusal::new(Code::Config, "this process has no home directory for agent skill directories"))?,
+      let targets = match dir {
+        Some(dir) => vec![skill::Target::skill(dir)],
+        None => skill::user_targets().ok_or_else(|| Refusal::new(Code::Config, "this process has no home directory for agent skill directories"))?,
       };
       let mut refusal = None;
-      for (dir, installed) in skill::install_all(&dirs, force) {
+      for (target, installed) in skill::install_all(&targets, force) {
         match installed {
-          Ok(installed) => out.line(&skill::installed_text(&dir, &installed)),
+          Ok(installed) => out.line(&skill::installed_text(target, &installed)),
           Err(error) if refusal.is_none() => refusal = Some(error),
           Err(_) => {}
         }

@@ -833,6 +833,13 @@ waits for it the same way, so a run of minutes takes one call and a longer one a
   hour of a queue), and its end is the summary and the exit of the command, which is what the harness hands back at the
   wake-up. A wait that its harness stops (SIGTERM, SIGHUP) leaves 130 and the run goes on, as in the foreground. A wait
   of several runs in one call was not taken: two background waits cost nothing more, and each keeps one exit code.
+- **Pi waits through an extension** (`crates/bd-host/pi/index.ts`): the bash tool of Pi has no command in the background, so
+  its agents still waited in calls of 9 min. The extension reads the `still_running` line of a bash result, runs the
+  same `brd-host wait --max 4h` with `--report-fd`, and gives the end to the session as a message that starts a turn.
+  The runs it waits for are entries of the session, so `/reload` and a reopened session go on. It acts only in a
+  session with a UI: `pi -p` and a subagent are over at the end of their turn, and an agent told to end it would lose
+  its run. After a lost link it asks again, at most 10 min apart; any other refusal is an end that the agent must see.
+  It ships with the skill, by the same install and marker, since both must match the lines of the binary.
 - **Machine report (`wait --report-fd <n>`)**: `wait` accepts `--report-fd <n>` with the same `RunReport` (`schema: 1`)
   contract as `run --report-fd`, writing one JSON line on every exit path after argument parsing (live completion,
   cached `RunEnd`, `still_running` 124, `interrupted` 130, `unknown_run` 255, and failed fetch preserving `command_exit`

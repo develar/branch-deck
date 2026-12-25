@@ -1,8 +1,9 @@
 //! The agent skill of brd-host (openspec/specs/cli/host/spec.md, "version, schema, skill"): `skill/SKILL.md`, the spec and the
 //! design doc of this build, which `brd-host skill install` writes into the agent skill directories under the user's
-//! home. The binary carries the files, so the install works outside this repository.
+//! home. The binary carries the files, so the install works outside this repository. The same install writes the Pi
+//! extension `pi/index.ts` into the extension directory of each Pi of the user.
 //!
-//! The marker `.brd-host-skill.sha256` in the skill directory lists the SHA-256 of each file as the install wrote it, in
+//! The marker `.brd-host-skill.sha256` in the directory lists the SHA-256 of each file as the install wrote it, in
 //! the format of `shasum -a 256`. So an install tells a copy of another build, which it replaces, from a copy with
 //! local edits, which it keeps unless `--force`. The build of a copy is the SHA-256 of its marker. Two builds have no
 //! order: the copy of the running binary always wins
@@ -17,12 +18,33 @@ use std::path::{Path, PathBuf};
 use sync_utils::agent_skills::skill_dirs;
 use sync_utils::fs_retry;
 
-/// The files of the skill: the path in the skill directory and the text of this build
-const FILES: [(&str, &str); 3] = [
-  ("SKILL.md", include_str!("../skill/SKILL.md")),
-  ("references/spec.md", include_str!("../../../openspec/specs/cli/host/spec.md")),
-  ("references/design.md", include_str!("../../../docs/design/host-runs.md")),
-];
+/// What an install writes into a directory of its own: the name in the messages, and each path with its text of this build
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Bundle {
+  name: &'static str,
+  files: &'static [(&'static str, &'static str)],
+}
+
+static SKILL_BUNDLE: Bundle = Bundle {
+  name: "skill",
+  files: &[
+    ("SKILL.md", SKILL),
+    ("references/spec.md", include_str!("../../../openspec/specs/cli/host/spec.md")),
+    ("references/design.md", include_str!("../../../docs/design/host-runs.md")),
+  ],
+};
+
+/// The Pi extension that wakes a session at the end of a run
+static PI_BUNDLE: Bundle = Bundle {
+  name: "Pi extension",
+  files: &[(PI_ENTRY, include_str!("../pi/index.ts"))],
+};
+
+/// The file that Pi loads from a directory of `extensions/`
+const PI_ENTRY: &str = "index.ts";
+
+/// The agent directories of Pi and of its distribution `junie-pi` under the home, which hold `extensions/`
+const PI_AGENT_DIRS: [&str; 2] = [".pi/agent", ".junie-pi/agent"];
 
 /// The marker of an installed copy
 const MARKER: &str = ".brd-host-skill.sha256";
@@ -37,20 +59,40 @@ const PART: &str = ".brd-host-part";
 const BUILD_DIGITS: usize = 12;
 
 /// The text of `SKILL.md` of this build
-pub(crate) const SKILL: &str = FILES[0].1;
+pub(crate) const SKILL: &str = include_str!("../skill/SKILL.md");
 
-/// The skill directories of the user, including Junie only when `~/.junie` exists as a directory
-pub(crate) fn user_dirs() -> Option<Vec<PathBuf>> {
-  std::env::home_dir().filter(|home| !home.as_os_str().is_empty()).map(|home| user_dirs_at(&home))
+/// A directory of an install and what it gets
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Target {
+  dir: PathBuf,
+  bundle: &'static Bundle,
 }
 
-fn user_dirs_at(home: &Path) -> Vec<PathBuf> {
-  skill_dirs(home).into_iter().map(|dir| dir.join("brd-host")).collect()
+impl Target {
+  pub(crate) const fn skill(dir: PathBuf) -> Self {
+    Self { dir, bundle: &SKILL_BUNDLE }
+  }
+
+  const fn pi(dir: PathBuf) -> Self {
+    Self { dir, bundle: &PI_BUNDLE }
+  }
 }
 
-/// The build of the skill of this binary: the first hex digits of the SHA-256 of its marker
-pub(crate) fn build() -> String {
-  build_of(marker_text().as_bytes())
+/// The directories of the user: the skill directories, Junie only when `~/.junie` exists as a directory, and the
+/// extension directory of each Pi whose agent directory exists
+pub(crate) fn user_targets() -> Option<Vec<Target>> {
+  std::env::home_dir().filter(|home| !home.as_os_str().is_empty()).map(|home| user_targets_at(&home))
+}
+
+fn user_targets_at(home: &Path) -> Vec<Target> {
+  let skills = skill_dirs(home).into_iter().map(|dir| Target::skill(dir.join("brd-host")));
+  let agents = PI_AGENT_DIRS.iter().map(|dir| home.join(dir)).filter(|dir| dir.is_dir());
+  skills.chain(agents.map(|dir| Target::pi(dir.join("extensions/brd-host-wake")))).collect()
+}
+
+/// The build of a bundle of this binary: the first hex digits of the SHA-256 of its marker
+fn build(bundle: &Bundle) -> String {
+  build_of(marker_text(bundle).as_bytes())
 }
 
 /// What an install did
@@ -66,10 +108,10 @@ pub(crate) enum Installed {
   Current,
 }
 
-/// The copy of the skill in a skill directory
+/// The copy in a directory
 #[derive(Debug, PartialEq, Eq)]
 enum Found {
-  /// No file of the skill and no marker
+  /// No file and no marker
   Missing,
   /// The files of this build
   Current,
@@ -79,56 +121,58 @@ enum Found {
   Edited(String),
 }
 
-/// Writes the skill of this build into `dir`. A copy with local edits refuses with `skill_edited`, unless `force`
-pub(crate) fn install(dir: &Path, force: bool) -> Result<Installed, Refusal> {
-  match found_in(dir).map_err(|error| file_refusal(dir, &error))? {
+/// Writes the files of this build into the directory. A copy with local edits refuses with `skill_edited`, unless `force`
+pub(crate) fn install(target: &Target, force: bool) -> Result<Installed, Refusal> {
+  match found_in(target).map_err(|error| file_refusal(target, &error))? {
     Found::Current => Ok(Installed::Current),
-    Found::Missing => write(dir, &[]).map(|()| Installed::Fresh),
-    Found::Other { paths, build } => write(dir, &paths).map(|()| Installed::Replaced(build)),
-    Found::Edited(_) if force => write(dir, &marked(dir)).map(|()| Installed::ReplacedEdited),
-    Found::Edited(edits) => Err(Refusal::new(Code::SkillEdited, edited_text(dir, &edits))),
+    Found::Missing => write(target, &[]).map(|()| Installed::Fresh),
+    Found::Other { paths, build } => write(target, &paths).map(|()| Installed::Replaced(build)),
+    Found::Edited(_) if force => write(target, &marked(&target.dir)).map(|()| Installed::ReplacedEdited),
+    Found::Edited(edits) => Err(Refusal::new(Code::SkillEdited, edited_text(target, &edits))),
   }
 }
 
 /// Attempts an install in every selected directory, so an edited copy does not block the others.
-pub(crate) fn install_all(dirs: &[PathBuf], force: bool) -> Vec<(PathBuf, Result<Installed, Refusal>)> {
-  dirs.iter().map(|dir| (dir.clone(), install(dir, force))).collect()
+pub(crate) fn install_all(targets: &[Target], force: bool) -> Vec<(&Target, Result<Installed, Refusal>)> {
+  targets.iter().map(|target| (target, install(target, force))).collect()
 }
 
-/// Replaces a copy of another build in `dir` with the one of this build, for `brd-host upgrade`. A missing copy stays
+/// Replaces a copy of another build in the directory with the one of this build, for `brd-host upgrade`. A missing copy stays
 /// missing, and a copy with local edits stays. Answers the line to say, or `None` when nothing changed
-pub(crate) fn refresh(dir: &Path) -> Option<String> {
-  match found_in(dir) {
+pub(crate) fn refresh(target: &Target) -> Option<String> {
+  let Target { dir, bundle } = target;
+  match found_in(target) {
     Ok(Found::Missing | Found::Current) => None,
-    Ok(Found::Other { paths, build: old }) => Some(write(dir, &paths).map_or_else(
+    Ok(Found::Other { paths, build: old }) => Some(write(target, &paths).map_or_else(
       |refusal| warning(&refusal.message),
-      |()| format!("brd-host: replaced the skill of build {old} with build {} in {}", build(), dir.display()),
+      |()| format!("brd-host: replaced the {} of build {old} with build {} in {}", bundle.name, build(bundle), dir.display()),
     )),
-    Ok(Found::Edited(edits)) => Some(format!("brd-host: {}", edited_text(dir, &edits))),
-    Err(error) => Some(warning(&file_refusal(dir, &error).message)),
+    Ok(Found::Edited(edits)) => Some(format!("brd-host: {}", edited_text(target, &edits))),
+    Err(error) => Some(warning(&file_refusal(target, &error).message)),
   }
 }
 
 /// Refreshes each selected directory without installing a missing copy.
-pub(crate) fn refresh_all(dirs: &[PathBuf]) -> Vec<String> {
-  dirs.iter().filter_map(|dir| refresh(dir)).collect()
+pub(crate) fn refresh_all(targets: &[Target]) -> Vec<String> {
+  targets.iter().filter_map(refresh).collect()
 }
 
 /// The answer of `brd-host skill install`
-pub(crate) fn installed_text(dir: &Path, installed: &Installed) -> String {
-  let (dir, build) = (dir.display(), build());
+pub(crate) fn installed_text(target: &Target, installed: &Installed) -> String {
+  let (dir, name, build) = (target.dir.display(), target.bundle.name, build(target.bundle));
   match installed {
-    Installed::Fresh => format!("installed the brd-host skill of build {build} in {dir}"),
-    Installed::Replaced(old) => format!("replaced the brd-host skill of build {old} with build {build} in {dir}"),
-    Installed::ReplacedEdited => format!("replaced the edited brd-host skill with build {build} in {dir}"),
-    Installed::Current => format!("the brd-host skill of build {build} in {dir} is current"),
+    Installed::Fresh => format!("installed the brd-host {name} of build {build} in {dir}"),
+    Installed::Replaced(old) => format!("replaced the brd-host {name} of build {old} with build {build} in {dir}"),
+    Installed::ReplacedEdited => format!("replaced the edited brd-host {name} with build {build} in {dir}"),
+    Installed::Current => format!("the brd-host {name} of build {build} in {dir} is current"),
   }
 }
 
-fn edited_text(dir: &Path, edits: &str) -> String {
+fn edited_text(target: &Target, edits: &str) -> String {
   format!(
-    "the skill in {} has local edits ({edits}), so it stays; `brd-host skill install --force` replaces it",
-    dir.display()
+    "the {} in {} has local edits ({edits}), so it stays; `brd-host skill install --force` replaces it",
+    target.bundle.name,
+    target.dir.display()
   )
 }
 
@@ -136,15 +180,18 @@ fn warning(message: &str) -> String {
   format!("brd-host: warning: {message}")
 }
 
-fn file_refusal(dir: &Path, error: &io::Error) -> Refusal {
-  Refusal::new(Code::Config, format!("cannot read or write the skill in {}: {error}", dir.display()))
+fn file_refusal(target: &Target, error: &io::Error) -> Refusal {
+  Refusal::new(
+    Code::Config,
+    format!("cannot read or write the {} in {}: {error}", target.bundle.name, target.dir.display()),
+  )
 }
 
-/// The copy in `dir`. The files of this build with their text count as current, with a marker or without one
-fn found_in(dir: &Path) -> io::Result<Found> {
+/// The copy in the directory. The files of this build with their text count as current, with a marker or without one
+fn found_in(Target { dir, bundle }: &Target) -> io::Result<Found> {
   let mut present = false;
   let mut current = true;
-  for (path, text) in FILES {
+  for (path, text) in bundle.files {
     match read(&dir.join(path))? {
       Some(bytes) => {
         present = true;
@@ -186,8 +233,8 @@ fn marked(dir: &Path) -> Vec<String> {
 }
 
 /// The marker of this build: one line `<sha256>  <path>` per file
-fn marker_text() -> String {
-  FILES.iter().fold(String::new(), |mut marker, (path, text)| {
+fn marker_text(bundle: &Bundle) -> String {
+  bundle.files.iter().fold(String::new(), |mut marker, (path, text)| {
     let _ = writeln!(marker, "{}  {path}", sha256_of(text.as_bytes()));
     marker
   })
@@ -201,13 +248,14 @@ fn build_of(marker: &[u8]) -> String {
 
 /// Writes the files of this build, then the marker, each through a part file beside it. Removes each path of `old`
 /// that this build lacks
-fn write(dir: &Path, old: &[String]) -> Result<(), Refusal> {
-  let refusal = |error: io::Error| file_refusal(dir, &error);
-  for (path, text) in FILES {
+fn write(target: &Target, old: &[String]) -> Result<(), Refusal> {
+  let Target { dir, bundle } = target;
+  let refusal = |error: io::Error| file_refusal(target, &error);
+  for (path, text) in bundle.files {
     write_whole(&dir.join(path), text.as_bytes()).map_err(refusal)?;
   }
   for path in old {
-    if FILES.iter().all(|(own, _)| own != path) {
+    if bundle.files.iter().all(|(own, _)| own != path) {
       match fs_retry::remove_file(dir.join(path)) {
         Ok(()) => {}
         Err(error) if error.kind() == io::ErrorKind::NotFound => {}
@@ -215,10 +263,10 @@ fn write(dir: &Path, old: &[String]) -> Result<(), Refusal> {
       }
     }
   }
-  write_whole(&dir.join(MARKER), marker_text().as_bytes()).map_err(refusal)
+  write_whole(&dir.join(MARKER), marker_text(bundle).as_bytes()).map_err(refusal)
 }
 
-/// The lines `<sha256>  <path>` of a marker, by path. A line of another shape, or a path that no skill file can have,
+/// The lines `<sha256>  <path>` of a marker, by path. A line of another shape, or a path that no file of a bundle can have,
 /// counts as no line
 fn parse_marker(text: &str) -> BTreeMap<String, String> {
   text
@@ -229,10 +277,10 @@ fn parse_marker(text: &str) -> BTreeMap<String, String> {
     .collect()
 }
 
-/// Whether a path can name a file of the skill: `SKILL.md`, or `references/<name>.md` with a name of ASCII letters,
+/// Whether a path can name a file of a bundle: `SKILL.md`, `index.ts`, or `references/<name>.md` with a name of ASCII letters,
 /// digits, `.`, `_` and `-` that does not start with a dot
 fn is_skill_path(path: &str) -> bool {
-  if path == "SKILL.md" {
+  if path == "SKILL.md" || path == PI_ENTRY {
     return true;
   }
   path

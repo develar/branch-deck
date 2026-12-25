@@ -1106,7 +1106,8 @@ fn wait_waits_for_a_run_past_its_max_and_the_next_one_ends_it() {
   assert_eq!(waited.status.code(), Some(124), "{said}\nserve: {}", world.serve_log());
   assert!(said.contains(&format!(" run {id} runs its command on {ALIAS}\n")), "{said}");
   assert!(
-    said.contains(&format!("brd-host: still_running: the run {id} goes on on {ALIAS} after a wait of ")),
+    // The command is what the Pi extension reads the run from (`crates/bd-host/pi/index.ts`)
+    said.contains(&format!("brd-host: still_running: the run {id} goes on on {ALIAS} after a wait of ")) && said.contains(&format!("`brd-host wait {ALIAS} {id}`")),
     "{said}"
   );
   assert_eq!(text(&waited.stdout), "");
