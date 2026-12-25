@@ -28,6 +28,8 @@ test.describe("Archived Branches Table", () => {
     await setupRepo("archived_branches", { presynced: false })
     // Custom sync that waits for archived branches instead of regular branches
     await syncBranches(page, ['[data-testid="archived-branches-card"]'])
+    // the integration status comes after the sync: it changes the header and moves its help from under the pointer
+    await expect(page.getByTestId("archived-not-merged")).toHaveText("1 not merged")
   })
 
   test("should render archived branches card", async ({ page }) => {
