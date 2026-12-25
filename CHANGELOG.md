@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.51.1](https://github.com/develar/branch-deck/compare/v1.51.0...v1.51.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **lease:** remove an orphaned index lock before each status of the pool ([bad9ed7](https://github.com/develar/branch-deck/commit/bad9ed73a4a51d94eceb08518580b53ef0e6139c))
+* **lease:** store a live fsmonitor token at the end of a get ([221c960](https://github.com/develar/branch-deck/commit/221c9608b522014a2f98da36a37bed3b15fa3eed))
+
 ## [1.51.0](https://github.com/develar/branch-deck/compare/v1.50.0...v1.51.0) (2026-12-22)
 
 
