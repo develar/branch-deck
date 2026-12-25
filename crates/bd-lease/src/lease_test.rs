@@ -2132,9 +2132,10 @@ fn a_return_signals_no_other_process_and_a_server_that_does_not_exit_keeps_the_s
 pub(crate) const SLOT_TABLE: &str = "[slot]\nservers = [{ program = \"fake-guardian\" }, { program = \"fake-router\" }]\nignore = [{ program = \"fake-host\" }]\n";
 
 /// The programs of a fake tool whose daemons work in a slot, as a language tool runs a guardian with a router below it
-/// and a host of the user: links outside the slot whose names are the file names of their `argv[0]`, `fake-guardian`
-/// to `sh`, `fake-router` and `fake-host` to `sleep`. Each daemon runs in a session of its own without a terminal, as a
-/// detached daemon does
+/// and a host of the user: links to `sh` outside the slot whose names are the file names of their `argv[0]`. Not to
+/// `sleep`: the one of uutils (Ubuntu 26.04) refuses to run by another name. The router and the host wait at `HOLD`, a
+/// pipe that nobody writes to, until a signal ends them or the tool drops. Each daemon runs in a session of its own
+/// without a terminal, as a detached daemon does
 #[cfg(unix)]
 pub(crate) struct FakeTool {
   dir: tempfile::TempDir,
@@ -2144,17 +2145,23 @@ pub(crate) struct FakeTool {
 impl FakeTool {
   pub(crate) fn new() -> Self {
     let dir = tempfile::tempdir().unwrap();
-    for (name, target) in [("fake-guardian", "/bin/sh"), ("fake-router", "/bin/sleep"), ("fake-host", "/bin/sleep")] {
-      std::os::unix::fs::symlink(target, dir.path().join(name)).unwrap();
+    for name in ["fake-guardian", "fake-router", "fake-host"] {
+      std::os::unix::fs::symlink("/bin/sh", dir.path().join(name)).unwrap();
     }
-    Self { dir }
+    let tool = Self { dir };
+    assert!(std::process::Command::new("mkfifo").arg(tool.hold()).status().unwrap().success());
+    tool
+  }
+
+  fn hold(&self) -> PathBuf {
+    self.dir.path().join("hold")
   }
 
   fn program(&self, name: &str) -> PathBuf {
     self.dir.path().join(name)
   }
 
-  /// A guardian in `slot` that runs `script` with `$ROUTER`, `$READY` and `$RESTARTED` set; the script writes `$READY`
+  /// A guardian in `slot` that runs `script` with `$ROUTER`, `$WAIT`, `$READY` and `$RESTARTED` set; the script writes `$READY`
   /// once its traps are set. Waits for that file and for each child of the guardian to run its program
   pub(crate) fn guardian(&self, slot: &str, script: &str) -> (Killed, u64) {
     static GUARDIANS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
@@ -2163,6 +2170,8 @@ impl FakeTool {
       std::process::Command::new(self.program("fake-guardian"))
         .args(["-c", script])
         .env("ROUTER", self.program("fake-router"))
+        .env("WAIT", WAIT)
+        .env("HOLD", self.hold())
         .env("READY", &ready)
         .env("RESTARTED", self.dir.path().join("restarted"))
         .current_dir(slot),
@@ -2190,14 +2199,31 @@ impl FakeTool {
 
   /// A host of the user in `slot`, which `[slot] ignore` declares
   pub(crate) fn host(&self, slot: &str) -> Killed {
-    test_utils::session::spawn_in_session(std::process::Command::new(self.program("fake-host")).arg("30").current_dir(slot))
+    test_utils::session::spawn_in_session(
+      std::process::Command::new(self.program("fake-host"))
+        .args(["-c", WAIT])
+        .env("HOLD", self.hold())
+        .current_dir(slot),
+    )
   }
 }
+
+/// A router that a test started again and did not end goes with the tool: the open for a write frees each wait
+#[cfg(unix)]
+impl Drop for FakeTool {
+  fn drop(&mut self) {
+    let _ = std::fs::OpenOptions::new().read(true).write(true).open(self.hold());
+  }
+}
+
+/// The script of the router and the host, with `$HOLD` set
+#[cfg(unix)]
+const WAIT: &str = ": < \"$HOLD\"";
 
 /// A guardian that ends its router on SIGTERM, as a guardian ends the group of its child; the router ignores SIGTERM,
 /// so only the end of the guardian ends it
 #[cfg(unix)]
-pub(crate) const GUARDIAN_WITH_ROUTER: &str = "trap '' TERM; \"$ROUTER\" 30 & child=$!; trap 'kill -HUP $child; exit 0' TERM; : > \"$READY\"; wait";
+pub(crate) const GUARDIAN_WITH_ROUTER: &str = "trap '' TERM; \"$ROUTER\" -c \"$WAIT\" & child=$!; trap 'kill -HUP $child; exit 0' TERM; : > \"$READY\"; wait";
 
 /// A fixture whose main worktree declares the fake tool in `[slot]`
 #[cfg(unix)]
@@ -2303,7 +2329,7 @@ fn a_declared_server_that_does_not_exit_or_comes_back_keeps_the_slot_busy() {
   let fixture = declaring_fixture();
   let path = path_of(&fixture.get(&[]));
   let tool = FakeTool::new();
-  let (stubborn, started) = tool.guardian(&path, "trap '' TERM; \"$ROUTER\" 30 & : > \"$READY\"; wait");
+  let (stubborn, started) = tool.guardian(&path, "trap '' TERM; \"$ROUTER\" -c \"$WAIT\" & : > \"$READY\"; wait");
   let router = sync_utils::process_scan::descendants(stubborn.id(), started).unwrap()[0];
   let output = refused_with_a_short_server_stop(&fixture, &path);
   let mut expected = vec![(u64::from(stubborn.id()), "slot_server".to_string()), (u64::from(router.pid), "slot_server".to_string())];
@@ -2314,8 +2340,7 @@ fn a_declared_server_that_does_not_exit_or_comes_back_keeps_the_slot_busy() {
   drop(stubborn);
 
   // the old router ends with its guardian, and a new one starts in the slot, which outlives them
-  let script =
-    "trap '' TERM; \"$ROUTER\" 30 & child=$!; trap '\"$ROUTER\" 30 </dev/null >/dev/null 2>&1 & echo $! > \"$RESTARTED\"; kill -HUP $child; exit 0' TERM; : > \"$READY\"; wait";
+  let script = "trap '' TERM; \"$ROUTER\" -c \"$WAIT\" & child=$!; trap '\"$ROUTER\" -c \"$WAIT\" </dev/null >/dev/null 2>&1 & echo $! > \"$RESTARTED\"; kill -HUP $child; exit 0' TERM; : > \"$READY\"; wait";
   let (_guardian, _) = tool.guardian(&path, script);
   let (exit_code, output) = fixture.run_in(Path::new(&path), &["lease", "return"]);
   let again: u32 = std::fs::read_to_string(tool.dir.path().join("restarted")).unwrap().trim().parse().unwrap();
