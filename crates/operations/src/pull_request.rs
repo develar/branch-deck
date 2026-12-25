@@ -636,12 +636,13 @@ pub fn planned_of(sources: &LandSources<'_>, push: impl FnOnce(&str, bool) -> Ac
     rebased,
     landed: landed(&subject.key()),
   };
-  match intent {
+  let planned = match intent {
     Intent::CreatePullRequest(create) => create_planned(&facts, create),
     Intent::RequestReview { subject, reviewers, push_first } => review_planned(&facts, subject, reviewers, *push_first),
     Intent::LinkStack { branch } => link_planned(&facts, branch),
     _ => None,
-  }
+  };
+  planned.map(|planned| planned.keeping(sources.remote, sources.prefix))
 }
 
 /// The plan of Link GitHub Stack of `branch` over `facts` (`Intent::LinkStack`): the push of what the chain below it

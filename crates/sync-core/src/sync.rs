@@ -7,6 +7,7 @@ use crate::baseline::{BaselineCheck, BaselineUpstream, CheckInputs, KnownBaselin
 use crate::branch_processor::{BranchJob, BranchNotes, BranchSyncContext, BuildOutcome, BuiltBranch, ExistingCommits, build_branch, finish_branch};
 use crate::cache_memo::ConflictMemo;
 use crate::commit_changes::record_commit_changes;
+use crate::commit_homes::CommitHomes;
 use crate::commit_owners::CommitOwners;
 use crate::companions::{CompanionNeed, read_companion_needs};
 use crate::config_snapshot::ConfigSnapshot;
@@ -1344,8 +1345,9 @@ pub async fn sync_branches<P: ProgressReporter + Clone + 'static>(
       repository_path,
       object_cache.clone(),
       "origin",
-      baseline,
+      baseline.clone(),
       remote,
+      CommitHomes::of_sync(&branches, &unapplied, branch_prefix, &baseline),
     ))
   });
   let stack_branches = Arc::new(stack_branches);

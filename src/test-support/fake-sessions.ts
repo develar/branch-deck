@@ -160,6 +160,7 @@ export function fakeRemoteStatus(branchName: string, unpushed: number, remoteTip
     commitsRestacked: 0,
     commitsLanded: 0,
     landedCommits: [],
+    movedCommits: [],
     commitsReworded: 0,
     ancestorCommitsAhead: 0,
     myUnpushedCount: unpushed,

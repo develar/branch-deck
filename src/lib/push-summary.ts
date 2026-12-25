@@ -8,7 +8,7 @@ import type { Branch, RemoteStatus } from "@/stores/branch-sync"
 type RemoteStatusInput = Pick<Branch, "remoteStatus">
 
 /** The older versions a push replaces */
-type OlderVersions = Pick<RemoteStatus, "commitsAmended" | "commitsRestacked" | "commitsLanded" | "commitsReworded" | "ancestorCommitsAhead">
+type OlderVersions = Pick<RemoteStatus, "commitsAmended" | "commitsRestacked" | "commitsLanded" | "movedCommits" | "commitsReworded" | "ancestorCommitsAhead">
 
 /** Hue of a push: the push buttons and the status texts take it from here. */
 export type PushHue = Extract<UIColor, "primary" | "warning">
@@ -91,9 +91,9 @@ export function describePush(pushed: string, before: RemoteStatus | null, target
 
 /**
  * "replaced 1 amended commit", "replaced 2 reworded commits", "replaced the parent's older commits", "replaced 3 landed
- * commits", joined by "and"; null when none
+ * commits", "replaced 3 moved commits", joined by "and"; null when none
  */
-function formatReplaced({ commitsAmended, commitsRestacked, commitsLanded, commitsReworded }: OlderVersions): string | null {
+function formatReplaced({ commitsAmended, commitsRestacked, commitsLanded, movedCommits, commitsReworded }: OlderVersions): string | null {
   const replaced: string[] = []
   if (commitsAmended > 0) {
     replaced.push(plural(commitsAmended, "amended commit", "amended commits"))
@@ -106,6 +106,9 @@ function formatReplaced({ commitsAmended, commitsRestacked, commitsLanded, commi
   }
   if (commitsLanded > 0) {
     replaced.push(plural(commitsLanded, "landed commit", "landed commits"))
+  }
+  if (movedCommits.length > 0) {
+    replaced.push(plural(movedCommits.length, "moved commit", "moved commits"))
   }
   return replaced.length === 0 ? null : `replaced ${joinNames(replaced)}`
 }
@@ -199,6 +202,8 @@ export interface PushCount {
   restacked: number
   /** Older versions of commits the baseline has */
   landed: number
+  /** Commits of the user that live in another local branch now */
+  moved: number
   /** Commits whose remote copies have another message or author */
   reworded: number
   /** Remote commits the push drops */
@@ -209,10 +214,10 @@ export interface PushCount {
  * The size of a push, as the status text of a branch row: `3↑` when the 3 commits are the user's, `1 (3)↑` when some
  * are others' (`0 (3)↑`: none is theirs), then `· 1 amended` for the older versions of commits amended here,
  * `· 1 reworded` for the remote copies of commits reworded here, `· 2 landed` for older versions of commits the baseline
- * has, `· restacked` for those of the branches it is built on, `· 2↓` for the remote commits the push drops. A part
+ * has, `· 3 moved` for those that live in another local branch now, `· restacked` for those of the branches it is built on, `· 2↓` for the remote commits the push drops. A part
  * without commits to push starts the text: `2↓`, `restacked`, `1 reworded`.
  */
-export function formatPushCount({ mine, count, amended, restacked, landed, reworded, behind }: PushCount): string {
+export function formatPushCount({ mine, count, amended, restacked, landed, moved, reworded, behind }: PushCount): string {
   const ahead = mine === count ? `${count}↑` : `${mine} (${count})↑`
   const parts: string[] = count === 0 ? [] : [ahead]
   if (amended > 0) {
@@ -223,6 +228,9 @@ export function formatPushCount({ mine, count, amended, restacked, landed, rewor
   }
   if (landed > 0) {
     parts.push(`${landed} landed`)
+  }
+  if (moved > 0) {
+    parts.push(`${moved} moved`)
   }
   if (restacked > 0) {
     parts.push("restacked")

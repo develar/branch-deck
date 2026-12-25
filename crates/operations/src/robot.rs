@@ -194,7 +194,7 @@ pub fn restart_planned(sources: &LandSources<'_>, robot_id: &str) -> Option<Plan
     approvals_skipped_by: None,
   };
   plan.fingerprint = witness.fingerprint(&plan);
-  Some(Planned {
+  let planned = Planned {
     plan,
     witness,
     pushes,
@@ -204,7 +204,8 @@ pub fn restart_planned(sources: &LandSources<'_>, robot_id: &str) -> Option<Plan
     subject,
     mode: robot.push_mode,
     stack_pull_requests: BTreeMap::new(),
-  })
+  };
+  Some(planned.keeping(sources.remote, sources.prefix))
 }
 
 /// The plan of the cancel of `robot_id` among `robots`, the user's robots of the session; `None` for one they lack. It

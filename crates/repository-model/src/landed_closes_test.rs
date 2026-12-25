@@ -51,6 +51,7 @@ fn facts_of(table: BranchTable, pull_requests: Vec<PullRequest>) -> FactStore {
 /// A remote branch at `tip` that has no commit the branch lacks (an older version of it)
 fn lagging(tip: &str) -> RemoteFact {
   RemoteFact {
+    homes: Vec::new(),
     remote_tip: Some(tip.to_owned()),
     up_to_date: false,
     older_base: false,

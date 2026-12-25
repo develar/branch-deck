@@ -16,6 +16,7 @@ import type {
   LandingAllowances,
   LandingRefusal,
   LandProfiles,
+  MovedRemoteCommit,
   OperationEvent,
   OperationId,
   Outcome,
@@ -197,6 +198,8 @@ export interface SafePushRead {
    * only, not for this one of the branch; null otherwise
    */
   readonly wholeStackPullRequest: { readonly root: string; readonly number: number } | null
+  /** The commits of the user its push takes off the remote branches it goes over, which live in another branch of theirs */
+  readonly moved: readonly MovedRemoteCommit[]
 }
 
 /** What a start of the whole stack lands and pushes */
@@ -394,7 +397,20 @@ export function readSafePush(branchName: string, request: Omit<SafePushRequest, 
     wholeStack,
     wholeStackPullRequest:
       stackPullRequest?.kind === "stackPullRequestApprovalsDontCount" && stackOf !== undefined ? { root: stackOf.root, number: stackPullRequest.number } : null,
+    moved: movedOf(plan, root),
   }
+}
+
+/** The commits the push of `plan` takes off the remote branches it goes over (`RemoteStatus.movedCommits`), of the whole stack of `root` its stack branch's */
+function movedOf(plan: Plan | null, root: string | null): readonly MovedRemoteCommit[] {
+  const push = plan?.effects.find(effect => effect.kind === "push")
+  if (push?.kind !== "push") {
+    return []
+  }
+  if (root !== null) {
+    return getStackBranch(root)?.remoteStatus?.movedCommits ?? []
+  }
+  return push.branches.flatMap(name => getBranch(name)?.remoteStatus?.movedCommits ?? [])
 }
 
 /**

@@ -1967,6 +1967,14 @@ export type CommitGroup = {
 	invalid: boolean,
 };
 
+/**  The local branch a commit lives in */
+export type CommitHome = {
+	/**  The branch without its namespace ("auth") */
+	branch: string,
+	/**  It is unapplied (`{prefix}/unapplied/<branch>`), not a virtual branch */
+	unapplied: boolean,
+};
+
 /**
  *  Simple commit information with hash and message.
  *  Used for passing commit data between frontend and backend.
@@ -5918,6 +5926,14 @@ export type MovedPlace = {
 	visibility?: boolean,
 };
 
+/**  A commit of the user on the remote branch that lives in another local branch now: a push replaces it */
+export type MovedRemoteCommit = {
+	/**  The commit as the remote branch has it */
+	commit: DroppedCommit,
+	/**  The branch that has it now */
+	home: CommitHome,
+};
+
 /**  What a declaration or a removal of declared needs did to one branch */
 export type NeedResult = {
 	branchName: string,
@@ -7505,7 +7521,7 @@ export type PushAction =
 { kind: "push" } | 
 /**
  *  Not a fast-forward: the branch was rebased, the remote has older versions of its commits (`replaces`: amended,
- *  reworded, restacked or landed ones, or an older piece of a stacked branch) or commits it lacks (`drops`: someone's
+ *  reworded, restacked, landed or moved ones, or an older piece of a stacked branch) or commits it lacks (`drops`: someone's
  *  work, which the push asks for first)
  */
 { kind: "force"; drops: boolean; replaces: boolean } | 
@@ -8143,6 +8159,12 @@ export type RemoteStatusUpdate = {
 	 *  identity (a squash merge of one commit) is counted, not listed
 	 */
 	landedCommits: LandedRemoteCommit[],
+	/**
+	 *  Commits of the user (`my_email` of the status) on the remote that the branch lacks and another local branch of theirs
+	 *  has, virtual or unapplied (author, author time and subject match): they moved there, so a push of this branch
+	 *  replaces them and loses nothing. All of them, newest first; none of them is among `commits_behind`
+	 */
+	movedCommits?: MovedRemoteCommit[],
 	/**
 	 *  Commits of the branch the remote has by content in another version: their message or author changed here (a
 	 *  reword), so a push replaces the remote's copies, which a robot would land as they are

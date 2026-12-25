@@ -163,7 +163,7 @@ pub fn planned_of(sources: &LandSources<'_>, land: &Land) -> Option<Planned> {
   let (pushes, source_ref) = pushes_of(sources, land, &decision)?;
   let merge_request = (sources.readiness)(&land.subject.key()).and_then(|fact| fact.value.as_ref()?.requirement.as_ref()?.merge_request.clone());
   let plan = plan(land, decision, profiles, &witness);
-  Some(Planned {
+  let planned = Planned {
     plan,
     witness,
     pushes,
@@ -173,7 +173,8 @@ pub fn planned_of(sources: &LandSources<'_>, land: &Land) -> Option<Planned> {
     subject: land.subject.clone(),
     mode: land.mode,
     stack_pull_requests: BTreeMap::new(),
-  })
+  };
+  Some(planned.keeping(sources.remote, sources.prefix))
 }
 
 /// The branches the push of `decision` sends, root first, and the ref the robot starts from: of a whole stack its stack

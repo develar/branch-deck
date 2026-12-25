@@ -606,6 +606,7 @@ fn alpha_planned(fixture: &Fixture, intent: Intent, effects: Vec<PlannedEffect>)
     witness: Witness::of(refs, &[], &[]),
     pushes: pushes
       .then(|| PushedRef {
+        homes: Vec::new(),
         name: "alpha".to_owned(),
         full_name: "test/virtual/alpha".to_owned(),
         parent_ref: None,

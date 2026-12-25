@@ -42,6 +42,8 @@ Compare content, not hashes, with Git's cherry-pick algorithm:
   - **landed**: an older version of a commit the baseline has above the remote branch, as a Safe Push landed it, or a
     copy the branch has by content only through the baseline, as after a rebase merge of the parent of a stack
     (`commits_landed`, the newest ten in `landed_commits` with the baseline commit of each, Decision 10);
+  - **moved**: a commit of the user that another local branch of theirs has now, virtual or unapplied (`moved_commits`,
+    each with its branch, Decision 12);
   - **dropped**: the rest, work a push drops (`commits_behind`). The status lists the newest ten of them
     (`dropped_commits`: id, subject, author, author email, time), so the Force Push button can say what it drops. Of
     them, `others_behind` counts those whose author email is not `my_email` (the branch's author): someone else's work
@@ -204,6 +206,25 @@ flowchart TD
     **Tradeoff**: the row stays quiet, the push of the branch is the user's (Push Rebased Branch: a force push with a
     lease, without a question); only the start of a Safe Push, a Dry Run, the restart of a robot that restarts anyway
     and Create Pull Request… push it for the user, its subject only, never while a running Safe Push holds it.
+
+12. **Decision**: A commit of the user a push would drop that another local branch of theirs has moved there: the push
+    replaces it (`RemoteStatusUpdate::moved_commits`)
+    **Rationale**: Taking commits out of a branch, or out of a stack, into a branch of their own leaves them on the
+    remote branch they left. As dropped commits they refused every push and Safe Push of that branch until the user
+    forced it, and of the stack branch of a whole stack with no row to force it from, though nothing was at risk. The
+    match is the identity of Decision 7 (`CommitKey`), against the virtual and the unapplied branches, whose refs keep
+    their commits; an archived branch goes with its retention, so it is no home. A commit of someone else never moves: a
+    copy of it here is no word of theirs, and the push still asks.
+    **The answer is not remembered with the status**: it depends on branches the key of a status does not name. The
+    memo and the object cache hold the dropped commits whole, up to `MATCHED_COMMITS_LIMIT` (200), and
+    `sync_core::commit_homes` splits them each time. Beyond that limit none is told moved. A sync knows the commits of
+    the branches it groups; the unapplied ones cost it one `log`, any reader outside it one `for-each-ref` and one `log`,
+    each only while a commit of the user is left dropped and once for all of them.
+    **The home must still be there as the push goes**: the refs of the homes are read with the witness under the
+    repository lock (`operations::land_execute::homes_exist`), and one that is gone changes the plan. The delete of an
+    unapplied branch, after which no sync runs, turns its commits into dropped ones in the table
+    (`RemoteStatusUpdate::lose_home`).
+    **Risk**: two commits of one author with the same subject in the same second share the identity, as in Decision 7.
 
 ### Implementation Details
 
@@ -449,8 +470,8 @@ is the same commits on an older baseline: no warning, a quiet line in the detail
     is a new process, and an unchanged `brd sync` walks no branch, it reads only the push times of all branches with one
     `reflog`. The key is a hash of the commits (full ids only: a status with a ref name is only remembered by the
     process), the email and where the commits of the stack ancestors came from (the sync knows them, a push outside it
-    reads them), so those two never share an entry. The value holds the walks' answer, the commits ahead and the first
-    `DROPPED_COMMITS_LIMIT` dropped ones, so the limit is part of the version, which a change of the walks bumps. The
+    reads them), so those two never share an entry. The value holds the walks' answer, the commits ahead and the
+    dropped ones (all up to `MATCHED_COMMITS_LIMIT`, else the first `DROPPED_COMMITS_LIMIT`), so the limit is part of the version, which a change of the walks bumps. The
     computed statuses are written in one transaction when the memo drops, none for a remote branch at the branch's tip,
     which ran no walk.
 - **Solution**: one `for-each-ref` for the tips (none in the sync, which reads them with its branches), two walks per
@@ -465,6 +486,6 @@ is the same commits on an older baseline: no warning, a quiet line in the detail
 
 ## References
 
-- Implementation: `crates/sync-core/src/remote_status.rs`
+- Implementation: `crates/sync-core/src/remote_status.rs`, `crates/sync-core/src/commit_homes.rs`
 - Tests: `crates/sync-core/src/detection_remote_status_test.rs`
 - Related: [virtual-branches.md](virtual-branches.md) - Virtual branch architecture

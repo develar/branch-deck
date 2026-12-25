@@ -4,9 +4,10 @@
 //! status runs no walk: the status of the same commits is remembered by the process and in the object cache, and the
 //! push times of all branches of an operation are one `reflog`.
 
+use crate::commit_homes::CommitHomes;
 use anyhow::Result;
 use domain_types::landed::LandedBranch;
-use domain_types::{DroppedCommit, LandedRemoteCommit, ProgressReporter, PushAction, RemoteStatusUpdate, SyncEvent};
+use domain_types::{DroppedCommit, LandedRemoteCommit, MovedRemoteCommit, ProgressReporter, PushAction, RemoteStatusUpdate, SyncEvent};
 use git_executor::git_command_executor::GitCommandExecutor;
 use git_ops::landed_pairing::{CommitKey, WalkedCommit, ids_by_key, same_changes, walk_commits, walk_commits_with_messages};
 use git_ops::patch_equivalents::patch_equivalents;
@@ -24,6 +25,10 @@ use tracing::{debug, instrument};
 /// At most this many dropped commits are listed (`RemoteStatusUpdate::dropped_commits`), and as many landed ones
 /// (`landed_commits`), all of them when only one more (`list_cut::kept`); the counts cover all of them
 pub const DROPPED_COMMITS_LIMIT: usize = 10;
+
+/// The most commits behind a remembered status keeps whole, so `CommitHomes` finds which of them moved to another branch.
+/// A remote with more has someone's history, not a few commits the user moved: its commits are listed and none moved
+const MATCHED_COMMITS_LIMIT: usize = 200;
 
 /// The entries of a remote-tracking ref's reflog that git's push wrote: `update by push`, a literal git never translates
 const PUSH_ENTRY: &str = "--grep-reflog=^update by push$";
@@ -493,6 +498,7 @@ pub fn compute_remote_statuses(
   // branches that exist: a missing one, as after a first push the remote refused, fails the read of all
   let pushed_refs: Vec<String> = remote_refs.iter().filter(|remote_ref| tip_of(remote_ref).is_some()).cloned().collect();
   let push_times = (pushed_refs.len() > 1).then(|| PushTimes::new(pushed_refs));
+  let homes = branches.first().map(|branch| CommitHomes::beside(branch.local_ref, baseline_branch));
   branches
     .iter()
     .zip(remote_refs.iter().zip(&branch_refs))
@@ -509,7 +515,14 @@ pub fn compute_remote_statuses(
         (Some(_), Some(push_times)) => push_times.of(git_executor, repository_path, remote_ref),
         (Some(_), None) => read_push_time(git_executor, repository_path, remote_ref),
       };
-      Ok(status.into_update(branch.branch_name, last_push_time))
+      let homes = homes.as_ref().map(|homes| HomesOf {
+        homes,
+        git_executor,
+        repository_path,
+        full_name: branch.local_ref,
+        my_email: branch.my_email,
+      });
+      Ok(status.into_update(branch.branch_name, last_push_time, homes))
     })
     .collect()
 }
@@ -528,15 +541,16 @@ struct StatusKey {
   my_email: Option<String>,
 }
 
-/// Statuses of this process, push times included; an unchanged branch is answered without git. Cleared when full
-static STATUS_CACHE: LazyLock<Mutex<HashMap<StatusKey, RemoteStatusUpdate>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+/// Statuses of this process and their push times; an unchanged branch is answered without git, but for the branches its
+/// dropped commits moved to, which the key does not name (`CommitHomes`). Cleared when full
+static STATUS_CACHE: LazyLock<Mutex<HashMap<StatusKey, (CachedStatus, u32)>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 const STATUS_CACHE_LIMIT: usize = 4096;
 
 /// The version of `CachedStatus` in the object cache, the most dropped commits it lists in the low half (one more than
-/// the limit, `list_cut::kept`). Bump the high half when the status of the same commits changes: its fields, the options
+/// the limit, `list_cut::kept`; up to `MATCHED_COMMITS_LIMIT` it keeps them all). Bump the high half when the status of the same commits changes: its fields, the options
 /// of its walks, `CommitKey`, `same_changes`
 fn cached_status_version() -> u32 {
-  (8 << 16) | count(DROPPED_COMMITS_LIMIT + 1)
+  (9 << 16) | count(DROPPED_COMMITS_LIMIT + 1)
 }
 
 /// A dropped commit in the object cache (`DroppedCommit`)
@@ -577,8 +591,10 @@ struct CachedStatus {
   remote_tip: Option<String>,
   unpushed_commits: Vec<String>,
   my_unpushed_count: u32,
+  /// Of these the ones another local branch has are told after the cache (`into_update`): they depend on that branch
   commits_behind: u32,
   others_behind: u32,
+  /// All of them up to `MATCHED_COMMITS_LIMIT`, else as many as a status lists
   dropped_commits: Vec<CachedDroppedCommit>,
   commits_amended: u32,
   commits_restacked: u32,
@@ -623,16 +639,43 @@ impl BuiltCommits {
   }
 }
 
+/// What tells the commits behind of one branch that moved to another local branch (`CommitHomes::split`)
+#[derive(Clone, Copy)]
+struct HomesOf<'a> {
+  homes: &'a CommitHomes,
+  git_executor: &'a GitCommandExecutor,
+  repository_path: &'a str,
+  /// `{prefix}/virtual/{name}` or `{prefix}/stack/{root}`
+  full_name: &'a str,
+  my_email: Option<&'a str>,
+}
+
 impl CachedStatus {
-  fn into_update(self, branch_name: &str, last_push_time: u32) -> RemoteStatusUpdate {
+  /// The commits behind, split into the ones that moved to another local branch (`homes`; none without it) and the rest,
+  /// newest first
+  fn split_behind(&mut self, homes: Option<HomesOf<'_>>) -> (Vec<MovedRemoteCommit>, Vec<DroppedCommit>) {
+    let behind: Vec<DroppedCommit> = std::mem::take(&mut self.dropped_commits).into_iter().map(CachedDroppedCommit::into_dropped).collect();
+    match homes {
+      // a list that was cut names no moved commit: the ones it leaves out would still be dropped
+      Some(of) if count(behind.len()) == self.commits_behind => of.homes.split(of.git_executor, of.repository_path, of.full_name, of.my_email, behind),
+      _ => (Vec::new(), behind),
+    }
+  }
+
+  fn into_update(mut self, branch_name: &str, last_push_time: u32, homes: Option<HomesOf<'_>>) -> RemoteStatusUpdate {
+    let (moved_commits, mut dropped_commits) = self.split_behind(homes);
+    if !moved_commits.is_empty() {
+      debug!(branch_name = %branch_name, moved = moved_commits.len(), "commits behind live in other local branches");
+    }
+    dropped_commits.truncate(kept(dropped_commits.len(), DROPPED_COMMITS_LIMIT));
     let mut status = RemoteStatusUpdate {
       branch_name: branch_name.to_string(),
       remote_exists: self.remote_tip.is_some(),
       remote_tip: self.remote_tip,
       unpushed_commits: self.unpushed_commits,
-      commits_behind: self.commits_behind,
+      commits_behind: self.commits_behind.saturating_sub(count(moved_commits.len())),
       others_behind: self.others_behind,
-      dropped_commits: self.dropped_commits.into_iter().map(CachedDroppedCommit::into_dropped).collect(),
+      dropped_commits,
       commits_amended: self.commits_amended,
       commits_restacked: self.commits_restacked,
       commits_landed: self.commits_landed,
@@ -645,6 +688,7 @@ impl CachedStatus {
           baseline_commit: commit.baseline_commit,
         })
         .collect(),
+      moved_commits,
       commits_reworded: self.commits_reworded,
       ancestor_commits_ahead: self.ancestor_commits_ahead,
       my_unpushed_count: self.my_unpushed_count,
@@ -706,13 +750,22 @@ pub struct RemoteStatusMemo {
   /// Full name of the virtual branch -> the tip of its remote branch
   remote_tips: HashMap<String, String>,
   push_times: PushTimes,
+  homes: CommitHomes,
   pending: Mutex<Vec<([u8; 32], CachedStatus)>>,
 }
 
 impl RemoteStatusMemo {
   /// The statuses against `remote`, whose remote-tracking tips under the prefix are `remote_tips` (by the full name of
-  /// the virtual branch), on the baseline commit `baseline`
-  pub fn new(git_executor: GitCommandExecutor, repository_path: &str, cache: ObjectCache, remote: &str, baseline: String, remote_tips: HashMap<String, String>) -> Self {
+  /// the virtual branch), on the baseline commit `baseline`; `homes` tells the commits that moved to another branch
+  pub fn new(
+    git_executor: GitCommandExecutor,
+    repository_path: &str,
+    cache: ObjectCache,
+    remote: &str,
+    baseline: String,
+    remote_tips: HashMap<String, String>,
+    homes: CommitHomes,
+  ) -> Self {
     let remote_refs = remote_tips.keys().map(|full_name| format!("refs/remotes/{remote}/{full_name}")).collect();
     Self {
       git_executor,
@@ -722,6 +775,7 @@ impl RemoteStatusMemo {
       baseline,
       remote_tips,
       push_times: PushTimes::new(remote_refs),
+      homes,
       pending: Mutex::default(),
     }
   }
@@ -747,7 +801,7 @@ impl RemoteStatusMemo {
       return self.status(local_ref, branch_name, local, my_email, parent);
     }
     debug!(branch_name = %branch_name, "remote status of a branch without a remote branch, of the commits the sync built");
-    Ok(built.unpushed().into_update(branch_name, 0))
+    Ok(built.unpushed().into_update(branch_name, 0, None))
   }
 
   /// `compute_remote_status_for_branch` of the branch `local_ref` (`{prefix}/virtual/{name}`) at the commit `local`:
@@ -769,12 +823,16 @@ impl RemoteStatusMemo {
       my_email: my_email.map(str::to_string),
     };
     let remembered = STATUS_CACHE.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&key).cloned();
-    if let Some(status) = remembered {
+    let homes = Some(HomesOf {
+      homes: &self.homes,
+      git_executor: &self.git_executor,
+      repository_path: &self.repository_path,
+      full_name: local_ref,
+      my_email,
+    });
+    if let Some((status, last_push_time)) = remembered {
       debug!("remote status of the same commits");
-      return Ok(RemoteStatusUpdate {
-        branch_name: branch_name.to_string(),
-        ..status
-      });
+      return Ok(status.into_update(branch_name, last_push_time, homes));
     }
 
     let cache_key = cached_status_key(&branch, my_email, parent);
@@ -799,14 +857,13 @@ impl RemoteStatusMemo {
         .of(&self.git_executor, &self.repository_path, &format!("refs/remotes/{}/{local_ref}", self.remote)),
       None => 0,
     };
-    let status = walked.into_update(branch_name, last_push_time);
-
     let mut remembered = STATUS_CACHE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if remembered.len() >= STATUS_CACHE_LIMIT {
       remembered.clear();
     }
-    remembered.insert(key, status.clone());
-    Ok(status)
+    remembered.insert(key, (walked.clone(), last_push_time));
+    drop(remembered);
+    Ok(walked.into_update(branch_name, last_push_time, homes))
   }
 }
 
@@ -829,7 +886,7 @@ struct BranchCommits<'a> {
 
 /// The status of `branch` without its name and its push time
 fn compute(git_executor: &GitCommandExecutor, repository_path: &str, branch: &BranchCommits<'_>, my_email: Option<&str>, parent: Option<StackParent<'_>>) -> Result<CachedStatus> {
-  compute_listing(git_executor, repository_path, branch, my_email, parent, DROPPED_COMMITS_LIMIT)
+  compute_listing(git_executor, repository_path, branch, my_email, parent, MATCHED_COMMITS_LIMIT)
 }
 
 /// The commits of a remote branch a push of the branch would drop (`commits_behind`), all of them
@@ -842,8 +899,8 @@ pub struct RemoteDropped {
 }
 
 /// The commits the remote branch of `branch` has that the branch lacks and a push would drop, by the walks of its
-/// status (amended, restacked, reworded and landed ones are not among them), all of them: what `brd pick --remote`
-/// takes in. One `for-each-ref` of the tips, then the walks of `compute`
+/// status (amended, restacked, reworded and landed ones are not among them, nor those another local branch has), all of
+/// them: what `brd pick --remote` takes in. One `for-each-ref` of the tips, then the walks of `compute`
 pub fn dropped_commits(git_executor: &GitCommandExecutor, repository_path: &str, remote: &str, branch: StatusBranch<'_>, baseline_branch: &str) -> Result<RemoteDropped> {
   let remote_ref = format!("refs/remotes/{remote}/{}", branch.local_ref);
   let branch_ref = format!("refs/heads/{}", branch.local_ref);
@@ -853,21 +910,30 @@ pub fn dropped_commits(git_executor: &GitCommandExecutor, repository_path: &str,
     baseline: baseline_branch,
     remote_tip: tips.get(&remote_ref).map(String::as_str),
   };
-  let status = compute_listing(git_executor, repository_path, &commits, branch.my_email, branch.parent, usize::MAX)?;
+  let mut status = compute_listing(git_executor, repository_path, &commits, branch.my_email, branch.parent, usize::MAX)?;
+  let homes = CommitHomes::beside(branch.local_ref, baseline_branch);
+  let (_, mut dropped) = status.split_behind(Some(HomesOf {
+    homes: &homes,
+    git_executor,
+    repository_path,
+    full_name: branch.local_ref,
+    my_email: branch.my_email,
+  }));
+  dropped.reverse();
   Ok(RemoteDropped {
     remote_tip: status.remote_tip,
-    commits: status.dropped_commits.into_iter().rev().map(CachedDroppedCommit::into_dropped).collect(),
+    commits: dropped,
   })
 }
 
-/// `compute`, listing at most `dropped_limit` dropped commits (all of them when only one more)
+/// `compute`, listing all the dropped commits up to `whole_limit`, of more only as many as a status lists
 fn compute_listing(
   git_executor: &GitCommandExecutor,
   repository_path: &str,
   branch: &BranchCommits<'_>,
   my_email: Option<&str>,
   parent: Option<StackParent<'_>>,
-  dropped_limit: usize,
+  whole_limit: usize,
 ) -> Result<CachedStatus> {
   let BranchCommits {
     local,
@@ -1011,7 +1077,11 @@ fn compute_listing(
     others_behind,
     dropped_commits: dropped
       .into_iter()
-      .take(kept(dropped_count, dropped_limit))
+      .take(if dropped_count <= whole_limit {
+        dropped_count
+      } else {
+        kept(dropped_count, DROPPED_COMMITS_LIMIT)
+      })
       .map(|behind| CachedDroppedCommit {
         id: behind.commit.id,
         subject: behind.commit.subject,

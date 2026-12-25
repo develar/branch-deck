@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test"
-import type { DroppedCommit } from "@/lib/bindings"
+import type { DroppedCommit, MovedRemoteCommit } from "@/lib/bindings"
 import { buildRemoteMovedTexts, buildRemoteStatusTexts, formatAuthors, formatForcePushLine, formatForcePushPart } from "@/lib/remote-status"
 import { CREATE, forcePush, PUSH, testRemoteStatus } from "@/stores/test-branch"
 
@@ -7,7 +7,22 @@ function dropped(...authors: string[]): DroppedCommit[] {
   return authors.map((author, index) => ({ id: `c${index}`, subject: `Fix ${index}`, author, authorEmail: `${author.toLowerCase()}@example.com`, authorTime: 0 }))
 }
 
+/** A commit of the user the branch `branch` has now, an unapplied one with `unapplied` */
+function moved(branch: string, unapplied = false): MovedRemoteCommit {
+  return { commit: { id: "m", subject: "Sign the files", author: "Jane", authorEmail: "jane@example.com", authorTime: 0 }, home: { branch, unapplied } }
+}
+
 describe("buildRemoteStatusTexts", () => {
+  it("says where the user's commits a push takes off the remote branch moved to, never that it drops them", () => {
+    const remote = testRemoteStatus({ movedCommits: [moved("signing"), moved("signing"), moved("docs", true)], fastForward: false, action: forcePush({ replaces: true }) })
+    expect(buildRemoteStatusTexts(remote)).toEqual({
+      text: "3 moved",
+      tooltip: "3 commits moved to signing and docs (unapplied): the push takes them off this remote branch.",
+    })
+    expect(formatForcePushLine(remote)).toBe("Force push replaces 3 commits moved to signing and docs (unapplied).")
+    expect(buildRemoteStatusTexts(remote, null, { forcePush: true }).tooltip).toBe("Force push replaces 3 commits moved to signing and docs (unapplied).")
+  })
+
   it("repeats the count in parentheses only when some commits to push are others'", () => {
     expect(buildRemoteStatusTexts(testRemoteStatus({ commitsAhead: 3, myCommitsAhead: 3, action: PUSH }))).toEqual({ text: "3↑", tooltip: "3 commits to push." })
     expect(buildRemoteStatusTexts(testRemoteStatus({ commitsAhead: 1, myCommitsAhead: 1, action: PUSH })).tooltip).toBe("1 commit to push.")

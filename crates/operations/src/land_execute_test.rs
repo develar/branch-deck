@@ -173,6 +173,7 @@ impl Fixture {
       up_to: None,
       lease: PushLease::Frozen,
       my_email: None,
+      homes: Vec::new(),
     });
     Planned {
       plan: Plan {
@@ -327,6 +328,28 @@ async fn a_start_stopped_while_it_checks_makes_no_effect_and_while_it_pushes_sta
       }
     }
   }
+}
+
+/// The commits a push replaces moved to another local branch: gone by the time the push is frozen, it would lose them, so
+/// the plan changed and nothing is canceled, pushed or started; there, the start runs
+#[tokio::test(flavor = "multi_thread")]
+async fn a_start_whose_push_replaces_commits_of_a_branch_that_is_gone_does_nothing() {
+  let fixture = fixture().await;
+  let before = fixture.remote_alpha();
+  let mut planned = fixture.planned(replace_and_start());
+  planned.pushes[0].homes = vec!["refs/heads/test/unapplied/signing".to_string()];
+  let error = fixture.run(&Fixture::host(planned.clone()), &Steps::none()).await.unwrap_err();
+  assert_eq!(error.code, ErrorCode::PlanChanged);
+  assert!(
+    error.message.contains("test/unapplied/signing, which has commits the push replaces, is gone"),
+    "{}",
+    error.message
+  );
+  assert_eq!((fixture.remote_alpha(), fixture.starts(), fixture.canceled()), (before, 0, Vec::new()));
+
+  fixture.repo.git(&["update-ref", "refs/heads/test/unapplied/signing", "HEAD"]);
+  let started = fixture.run(&Fixture::host(planned), &Steps::none()).await.unwrap();
+  assert_eq!(statuses(&started), [&EffectStatus::Done, &EffectStatus::Done, &EffectStatus::Done]);
 }
 
 /// What a start runs under the repository lock: only the full witness and the freeze of the commits and the leases of

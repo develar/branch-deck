@@ -98,6 +98,18 @@ pub fn strip_branch_namespace<'a>(full_branch_name: &'a str, branch_prefix: &str
     .strip_prefix('/')
 }
 
+/// The prefix a managed branch that is pushed or unapplied is under, by its full name alone: `jane` of
+/// `jane/virtual/auth`, `jane/stack/auth` and `jane/unapplied/auth`; `None` for any other branch
+#[must_use]
+pub fn managed_prefix(full_branch_name: &str) -> Option<&str> {
+  [BranchKind::Virtual, BranchKind::Stack, BranchKind::Unapplied]
+    .into_iter()
+    .filter_map(|kind| full_branch_name.find(&format!("/{}/", kind.segment())))
+    .min()
+    .map(|end| &full_branch_name[..end])
+    .filter(|prefix| !prefix.is_empty())
+}
+
 /// The kind of a branch Branch Deck writes under `branch_prefix`, by its full name (without `refs/heads/`):
 /// `jane/virtual/auth` is `Virtual`, `jane/archived/2026-10-01/auth` `Archived`; `None` for any other branch
 pub fn managed_branch_kind(full_branch_name: &str, branch_prefix: &str) -> Option<BranchKind> {

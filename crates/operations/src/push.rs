@@ -175,7 +175,7 @@ pub fn push_planned(state: &TableState, facts: &FactStore, prefix: &str, push: &
       (Subject::WholeStack { root }, PushScope::Alone) => whole_stack_planned(state, sources, holds, root, push, expect),
       (_, PushScope::Unapplied) | (Subject::WholeStack { .. }, _) => None,
     };
-    planned.map(|planned| linking_stacks(sources, planned))
+    planned.map(|planned| linking_stacks(sources, planned).keeping(sources.remote, prefix))
   })
   .flatten()
 }
@@ -725,6 +725,7 @@ fn unapplied_planned(state: &TableState, name: &str, push: &Push, expect: Expect
       lease: PushLease::Frozen,
       // the branch it was: no sync counts whose its commits are
       my_email: None,
+      homes: Vec::new(),
     })
     .into_iter()
     .collect();

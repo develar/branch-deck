@@ -300,6 +300,7 @@ pub fn remote_status(branch: &str) -> crate::RemoteStatusUpdate {
     commits_restacked: 0,
     commits_landed: 0,
     landed_commits: Vec::new(),
+    moved_commits: Vec::new(),
     commits_reworded: 0,
     ancestor_commits_ahead: 0,
     my_unpushed_count: 0,
@@ -322,6 +323,8 @@ pub struct RemoteCounts {
   pub amended: u32,
   pub restacked: u32,
   pub landed: u32,
+  /// Commits of the user that `signing` has now
+  pub moved: u32,
   pub reworded: u32,
   pub ancestors_ahead: u32,
   /// The branch was rebased: no fast-forward of its remote
@@ -353,6 +356,21 @@ pub fn remote_status_with(counts: RemoteCounts) -> crate::RemoteStatusUpdate {
     commits_restacked: counts.restacked,
     commits_landed: counts.landed,
     landed_commits: Vec::new(),
+    moved_commits: (0..counts.moved)
+      .map(|index| crate::MovedRemoteCommit {
+        commit: crate::DroppedCommit {
+          id: format!("moved-{index}"),
+          subject: "Sign".to_string(),
+          author: "Jane".to_string(),
+          author_email: "jane@example.com".to_string(),
+          author_time: 0,
+        },
+        home: crate::CommitHome {
+          branch: "signing".to_string(),
+          unapplied: false,
+        },
+      })
+      .collect(),
     commits_reworded: counts.reworded,
     ancestor_commits_ahead: counts.ancestors_ahead,
     my_unpushed_count: 0,

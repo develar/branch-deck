@@ -10,7 +10,7 @@
 //!   answer
 //! - `needs_push`: the push changes the remote branch (the lack of it, commits it lacks, versions it replaces or drops)
 //! - `replaces_older_versions`: the remote has older versions of commits of the branch, of its stack ancestors or of the
-//!   baseline, or an older piece of a stacked branch
+//!   baseline, commits of the user another local branch has now, or an older piece of a stacked branch
 //! - `drops_remote_commits`: the push drops remote commits the branch lacks, someone's work: it asks first
 //! - `pushes_again`: a push refused because the remote branch moved since its status goes again, once, over what the
 //!   remote has now, only when nothing of it is lost
@@ -18,7 +18,7 @@
 //!   tip since its push (`RemoteStatusUpdate::older_base`): up to date, but a push the user asks for moves the remote
 //!   onto the current baseline (docs/design/remote-status.md, Decision 11)
 
-use crate::{PushAction, RemoteStatusUpdate};
+use crate::{CommitHome, MovedRemoteCommit, PushAction, RemoteStatusUpdate};
 
 impl RemoteStatusUpdate {
   /// What a push of the branch does over this status. The status compares content: a branch only rebased onto a newer
@@ -50,11 +50,17 @@ impl RemoteStatusUpdate {
   }
 
   /// The remote has older versions of commits of the branch (amended here, or reworded: the same changes with another
-  /// message or author), of its stack ancestors (restacked) or of the baseline (landed), or an older piece: it lacks new
-  /// commits of the branches it is built on, which a Safe Push of the branch lands with it
+  /// message or author), of its stack ancestors (restacked) or of the baseline (landed), commits of the user that moved to
+  /// another local branch, or an older piece: it lacks new commits of the branches it is built on, which a Safe Push of
+  /// the branch lands with it
   #[must_use]
   pub const fn replaces_older_versions(&self) -> bool {
-    self.commits_amended > 0 || self.commits_restacked > 0 || self.commits_landed > 0 || self.commits_reworded > 0 || self.ancestor_commits_ahead > 0
+    self.commits_amended > 0
+      || self.commits_restacked > 0
+      || self.commits_landed > 0
+      || !self.moved_commits.is_empty()
+      || self.commits_reworded > 0
+      || self.ancestor_commits_ahead > 0
   }
 
   /// The push drops remote commits the branch lacks that are no older version of a commit it has: someone's work, which
@@ -62,6 +68,21 @@ impl RemoteStatusUpdate {
   #[must_use]
   pub const fn drops_remote_commits(&self) -> bool {
     self.commits_behind > 0
+  }
+
+  /// The status once the local branch `home` is gone (deleted without a sync after it): the commits that had moved to it
+  /// live nowhere else, so a push drops them again. Whether it changed
+  pub fn lose_home(&mut self, home: &CommitHome) -> bool {
+    let (lost, kept): (Vec<MovedRemoteCommit>, Vec<MovedRemoteCommit>) = std::mem::take(&mut self.moved_commits).into_iter().partition(|moved| moved.home == *home);
+    self.moved_commits = kept;
+    if lost.is_empty() {
+      return false;
+    }
+    self.commits_behind = self.commits_behind.saturating_add(u32::try_from(lost.len()).unwrap_or(u32::MAX));
+    self.dropped_commits.extend(lost.into_iter().map(|moved| moved.commit));
+    self.dropped_commits.sort_by_key(|commit| std::cmp::Reverse(commit.author_time));
+    self.action = self.push_action();
+    true
   }
 
   /// Whether a push the remote refused because the remote branch moved since the status the user saw goes again, once,

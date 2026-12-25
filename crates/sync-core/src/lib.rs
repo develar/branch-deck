@@ -108,6 +108,7 @@ pub mod branch_prefix;
 pub mod branch_processor;
 pub mod cache_memo;
 pub mod commit_changes;
+pub mod commit_homes;
 pub mod commit_owners;
 pub mod companion_write;
 pub mod companions;

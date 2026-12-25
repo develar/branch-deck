@@ -53,7 +53,7 @@ use domain_policy::armed::with_arm;
 use domain_policy::github_stack::stack_writes;
 use domain_policy::holds::is_active;
 use domain_types::RemoteStatusUpdate;
-use domain_types::branch_names::{BranchKind, managed_branch_kind, to_final_branch_name};
+use domain_types::branch_names::{BranchKind, managed_branch_kind, qualified_branch_name, to_final_branch_name};
 use domain_types::error::{ApiError, ErrorCode, ErrorDetails};
 use domain_types::landing::{BaselinePush as PushedCopy, Confirmation, Land, LandingRefusal, PlannedEffect, StartRoute, Subject};
 use domain_types::operation::{
@@ -80,14 +80,14 @@ use remote_facts::pull_request_writes::{
 };
 use remote_facts::pull_requests::GitHubWriteError;
 use remote_facts::pull_requests::failure_message;
-use repository_model::branch_table::BranchTable;
+use repository_model::branch_table::{BranchTable, RemoteFacts};
 use repository_model::facts::BaselineRefusal;
 use repository_model::pull_request_facts::PullRequestWrite;
 use repository_model::ref_claims::claim_free_refs;
 use repository_model::refusal_words::start_refusal_text;
 use repository_model::runtime::sleep_until;
 use repository_model::table::{RemoteSubject, TableState};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use sync_core::baseline::fetch_baseline;
@@ -153,6 +153,9 @@ pub struct PushedRef {
   /// `StackBranchUpdate::my_email`): the remote status the push leaves counts that author's commits as the user's, as a
   /// sync does; `None` counts none (an unapplied branch)
   pub my_email: Option<String>,
+  /// The full names of the local branches the commits this push replaces moved to (`RemoteFact::homes`,
+  /// `Planned::keeping`): one that is gone as the push is frozen would lose them, so the plan changed
+  pub homes: Vec<String>,
 }
 
 /// The remote head a ref of a push leases on
@@ -209,6 +212,7 @@ impl PushedRef {
       up_to: None,
       lease,
       my_email: info.my_email.clone(),
+      homes: Vec::new(),
     })
   }
 
@@ -225,6 +229,7 @@ impl PushedRef {
       up_to: None,
       lease,
       my_email: stack.my_email.clone(),
+      homes: Vec::new(),
     }
   }
 
@@ -577,12 +582,13 @@ pub(crate) async fn try_planned(
     None
   } else {
     // the cheap witness: a stale plan goes without a wait for the lock
-    let names: Vec<String> = planned.witness.refs.keys().cloned().collect();
+    let names = witnessed_refs(&planned);
     let (git, path) = (services.git.clone(), services.repository_path.clone());
     let cheap = blocking(move || read_refs(&git, &path, &names).map_err(git_failure)).await?;
     witnessed_or_retry_target(&planned.plan, &planned.witness, &cheap, waited)?;
-    let frozen = frozen_under_lock(services, steps, &planned.witness).await?;
+    let frozen = frozen_under_lock(services, steps, witnessed_refs(&planned)).await?;
     witnessed_or_retry_target(&planned.plan, &planned.witness, &frozen, waited)?;
+    homes_exist(&planned, &frozen)?;
     freeze(services, &planned.pushes, &frozen, false)?
   };
   debug!(effects = planned.plan.effects.len(), "the witness holds: the effects run");
@@ -593,10 +599,31 @@ pub(crate) async fn try_planned(
   Ok(run.started(op))
 }
 
-/// The full witness and the freeze under the repository lock: the tips of the refs of the plan, one `for-each-ref`, then
-/// the lock is released
-async fn frozen_under_lock(services: &StartServices, steps: &Steps, witness: &Witness) -> Result<BTreeMap<String, Option<String>>, ApiError> {
-  let names: Vec<String> = witness.refs.keys().cloned().collect();
+/// The refs a run reads before its first effect: the ones of its witness and the homes of the commits its pushes replace
+fn witnessed_refs(planned: &Planned) -> Vec<String> {
+  let homes = planned.pushes.iter().flat_map(|pushed| &pushed.homes);
+  let names: BTreeSet<&String> = planned.witness.refs.keys().chain(homes).collect();
+  names.into_iter().cloned().collect()
+}
+
+/// Whether every branch the commits a push of the plan replaces moved to is still there: without one the push would drop
+/// them, which the user was not asked
+fn homes_exist(planned: &Planned, read: &BTreeMap<String, Option<String>>) -> Result<(), NotRun> {
+  let lost = planned
+    .pushes
+    .iter()
+    .flat_map(|pushed| &pushed.homes)
+    .find(|home| read.get(*home).is_none_or(Option::is_none));
+  lost.map_or(Ok(()), |home| {
+    let home = home.strip_prefix("refs/heads/").unwrap_or(home);
+    let why = format!("{home}, which has commits the push replaces, is gone");
+    Err(NotRun::BranchesMoved(plan_changed(&planned.plan.intent, Some(&why))))
+  })
+}
+
+/// The full witness and the freeze under the repository lock: the tips of the refs of the plan (`names`), one
+/// `for-each-ref`, then the lock is released
+async fn frozen_under_lock(services: &StartServices, steps: &Steps, names: Vec<String>) -> Result<BTreeMap<String, Option<String>>, ApiError> {
   let (git, path, lock, steps) = (services.git.clone(), services.repository_path.clone(), Arc::clone(&services.lock), steps.clone());
   blocking(move || {
     let waited = AtomicBool::new(false);
@@ -644,14 +671,15 @@ impl WitnessMiss {
 
 /// The witness holds when the refs read now are the ones the plan was decided on; else what moved
 fn witnessed(witness: &Witness, read: &BTreeMap<String, Option<String>>) -> Result<(), WitnessMiss> {
-  if witness.refs == *read {
-    return Ok(());
-  }
-  let moved: Vec<String> = read
+  let moved: Vec<String> = witness
+    .refs
     .iter()
-    .filter(|(name, tip)| witness.refs.get(*name) != Some(tip))
+    .filter(|(name, tip)| read.get(*name) != Some(*tip))
     .map(|(name, _)| name.clone())
     .collect();
+  if moved.is_empty() {
+    return Ok(());
+  }
   debug!(?moved, "a ref of the plan moved before its first effect");
   Err(WitnessMiss { moved })
 }
@@ -1126,6 +1154,26 @@ impl<'a> Run<'a> {
 }
 
 impl Planned {
+  /// This plan with the homes of the commits its pushes replace (`PushedRef::homes`), as `remote`, the facts it was decided
+  /// on, tells them of the remote branches it goes over
+  #[must_use]
+  pub(crate) fn keeping(mut self, remote: &RemoteFacts, prefix: &str) -> Self {
+    for pushed in self.pushes.iter_mut().filter(|pushed| !pushed.unapplied) {
+      let facts = if pushed.whole_stack { &remote.stacks } else { &remote.branches };
+      pushed.homes = facts.get(&pushed.name).map_or_else(Vec::new, |fact| {
+        fact
+          .homes
+          .iter()
+          .filter_map(|home| {
+            let kind = if home.unapplied { BranchKind::Unapplied } else { BranchKind::Virtual };
+            Some(format!("refs/heads/{}", qualified_branch_name(prefix, kind, &home.branch).ok()?))
+          })
+          .collect()
+      });
+    }
+    self
+  }
+
   /// The branch of a branch start, the root of a whole stack
   fn plan_subject_name(&self) -> &str {
     self.subject.name()

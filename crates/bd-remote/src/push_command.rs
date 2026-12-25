@@ -60,6 +60,7 @@ use schemars::JsonSchema;
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
+use sync_core::commit_homes::CommitHomes;
 use sync_core::config_snapshot::ConfigSnapshot;
 use sync_core::github_repository::{GitHubRepository, parse_github_repository, resolve_github_repository_with};
 use sync_core::issue_navigation::load_issue_navigation_config;
@@ -477,7 +478,22 @@ fn remote_statuses(context: &RepoContext, synced: &SyncOutput, remote: &str) -> 
   let namespace = format!("refs/remotes/{remote}/");
   let pattern = format!("{namespace}{}/", context.prefix.trim_end_matches('/'));
   let on_remote = tips_under(&ref_tips(&context.git, &context.repository, &[&pattern])?, &namespace);
-  let memo = RemoteStatusMemo::new(context.git.clone(), &context.repository, context.cache(), remote, report.baseline_commit.clone(), on_remote);
+  let homes = CommitHomes::of_refs(context.prefix.trim_end_matches('/'), &report.baseline_commit);
+  let memo = RemoteStatusMemo::new(
+    context.git.clone(),
+    &context.repository,
+    context.cache(),
+    remote,
+    report.baseline_commit.clone(),
+    on_remote,
+    homes,
+  );
+  // the author whose commits are the user's, as the sync tells it of each branch
+  let authors: HashMap<&str, &str> = report
+    .branches
+    .iter()
+    .filter_map(|branch| Some((branch.name.as_str(), branch.my_email.as_deref()?)))
+    .collect();
   let mut statuses = Vec::new();
   let mut summaries = HashMap::new();
   for branch in &synced.branches {
@@ -492,7 +508,8 @@ fn remote_statuses(context: &RepoContext, synced: &SyncOutput, remote: &str) -> 
       .map(|parent| final_name(context, parent))
       .transpose()?;
     let parent_base = parent.as_deref().map(|parent| report.tips.get(parent).map_or(parent, String::as_str));
-    let status = memo.status(&full_name, &branch.name, tip, None, parent_base.map(stack_parent))?;
+    let my_email = authors.get(branch.name.as_str()).copied();
+    let status = memo.status(&full_name, &branch.name, tip, my_email, parent_base.map(stack_parent))?;
     let short = context.short_ids(RemoteSummary::ids(&status));
     summaries.insert(branch.name.clone(), RemoteSummary::new(&status, branch.commit_count, &short));
     statuses.push(status);

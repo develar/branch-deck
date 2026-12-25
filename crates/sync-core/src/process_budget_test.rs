@@ -622,6 +622,43 @@ async fn the_status_of_a_child_whose_parent_got_a_new_commit_outside_the_sync() 
   assert_processes(&git, &[("for-each-ref", 1), ("reflog", 1), ("rev-list", 3)]);
 }
 
+/// Commits of the user on the remote branch that moved to an unapplied branch: whether another branch has them costs one
+/// `log` of the unapplied branches in a sync, one `for-each-ref` more outside it, for all the commits together; a remote
+/// that has nothing beyond the branch costs none
+#[tokio::test]
+async fn the_home_of_the_commits_a_push_would_drop_costs_one_walk() {
+  let repo = repo_on_origin();
+  repo.create_commit("(alpha) Alpha 1", "alpha-1.txt", "alpha\n");
+  let kept = repo.head();
+  repo.create_commit("(alpha) Alpha 2", "alpha-2.txt", "alpha\n");
+  repo.create_commit("(alpha) Alpha 3", "alpha-3.txt", "alpha\n");
+  let (_dir, cache) = empty_cache();
+  sync_with_cache(&GitCommandExecutor::new(), &repo, &cache).await;
+  for name in ["remotes/origin/test/virtual/alpha", "heads/test/unapplied/moved"] {
+    repo.git(&["update-ref", &format!("refs/{name}"), "refs/heads/test/virtual/alpha"]);
+  }
+  repo.reset_hard(&kept).unwrap();
+  sync_with_cache(&GitCommandExecutor::new(), &repo, &cache).await;
+
+  let logs = async || {
+    let git = counting();
+    let status = remote_statuses(&git, &repo, &cache).await.remove("alpha").unwrap();
+    let logs = processes(&git).iter().find(|(command, _)| command == "log").unwrap().1;
+    (status.moved_commits.len(), status.commits_behind, logs)
+  };
+  let (moved, behind, with_home) = logs().await;
+  assert_eq!((moved, behind), (2, 0));
+
+  let git = counting();
+  let email = repo.git(&["log", "-1", "--format=%ae"]);
+  compute_remote_status_for_branch(&git, &path(&repo), "origin", "test/virtual/alpha", "alpha", Some(&email), "origin/master", None).unwrap();
+  assert_processes(&git, &[("diff-tree", 1), ("for-each-ref", 2), ("log", 2), ("reflog", 1), ("rev-list", 3)]);
+
+  repo.git(&["update-ref", "refs/remotes/origin/test/virtual/alpha", "refs/heads/test/virtual/alpha"]);
+  logs().await;
+  assert_eq!(logs().await, (0, 0, with_home - 1));
+}
+
 /// `repo` with a branch whose clean first commit is copied with a merge (its parent tree is not the base's) before its
 /// second commit conflicts: `delta` conflicts at every sync onto the copy of its first commit
 pub(crate) fn repo_with_a_conflict_after_a_clean_commit() -> TestRepo {
@@ -1290,8 +1327,8 @@ fn an_atomic_push_whose_tracking_refs_git_left_behind() {
 /// remote-tracking ref from the tip read first one `update-ref`, then the status against the fetched tip:
 /// one `for-each-ref` of the tips, the two walks, the paths of the commit no copy in the branch has and the walk of the
 /// local history limited to them that finds no copy of it (`patch_equivalents`: one `diff-tree`, one `log`) and, as it
-/// is left dropped, the walk of the baseline by its author that finds the landed ones (three `rev-list`), and the push
-/// time (`reflog`)
+/// is left dropped, the walk of the baseline by its author that finds the landed ones (three `rev-list`), whether another
+/// local branch has it, as the commit is of the user's email (one `for-each-ref`, one `log`), and the push time (`reflog`)
 #[test]
 fn a_fetch_of_a_moved_remote_branch() {
   let repo = stack_ahead_of_bare_origin();
@@ -1319,8 +1356,8 @@ fn a_fetch_of_a_moved_remote_branch() {
       ("cat-file", 1),
       ("diff-tree", 1),
       ("fetch", 1),
-      ("for-each-ref", 2),
-      ("log", 1),
+      ("for-each-ref", 3),
+      ("log", 2),
       ("reflog", 1),
       ("rev-list", 3),
       ("update-ref", 1),

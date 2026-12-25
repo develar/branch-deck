@@ -1,4 +1,4 @@
-import type { DroppedCommit, RemoteStatusUpdate } from "@/lib/bindings"
+import type { DroppedCommit, MovedRemoteCommit, RemoteStatusUpdate } from "@/lib/bindings"
 import { formatPushCount } from "@/lib/push-summary"
 import { cutList, joinNames } from "@/lib/text"
 import { formatTimestamp } from "@/lib/time"
@@ -8,7 +8,7 @@ import type { RemoteStatus } from "@/stores/branch-sync"
 export interface StatusTexts {
   /**
    * Compact display text, e.g. "3↑" | "1 (3)↑ · 2↓" | "0 (3)↑" | "2↓" | "1↑ · 1 amended" | "4↑ · restacked" |
-   * "restacked" | "1 reworded" | "1↑ · 7 landed" | "up to date" | "not pushed"
+   * "restacked" | "1 reworded" | "1↑ · 7 landed" | "3 moved" | "up to date" | "not pushed"
    */
   text: string
   /** Full descriptive text */
@@ -77,6 +77,19 @@ function formatLanded(count: number): string {
   return `The remote has ${olderVersions(count, plural(count, "commit", "commits"))} that landed.`
 }
 
+/**
+ * "codesign-client", "codesign-client and docs (unapplied)": the branches moved commits live in now, in the order of the
+ * commits
+ */
+export function formatHomes(moved: readonly MovedRemoteCommit[]): string {
+  return joinNames([...new Set(moved.map(({ home }) => (home.unapplied ? `${home.branch} (unapplied)` : home.branch)))])
+}
+
+/** "3 commits moved to codesign-client": the commits of the user a push takes off its remote branch, which live elsewhere */
+export function formatMoved(moved: readonly MovedRemoteCommit[]): string {
+  return `${plural(moved.length, "commit", "commits")} moved to ${formatHomes(moved)}`
+}
+
 /** "Rebuilt on the new auth: the remote lacks 1 of its commits, which a Safe Push of the branch lands with it." */
 function formatAncestorsAhead(count: number, parent: string | null): string {
   return `Rebuilt on the new ${parent ?? "parent"}: the remote lacks ${count} of its commits, which a Safe Push of the branch lands with it.`
@@ -121,6 +134,7 @@ export function buildRemoteStatusTexts(
     commitsAmended,
     commitsRestacked,
     commitsLanded,
+    movedCommits,
     commitsReworded,
     ancestorCommitsAhead,
     lastPushTime,
@@ -168,6 +182,9 @@ export function buildRemoteStatusTexts(
   if (commitsLanded > 0 && !olderVersionsNamed) {
     lines.push(formatLanded(commitsLanded))
   }
+  if (movedCommits.length > 0 && !olderVersionsNamed) {
+    lines.push(`${formatMoved(movedCommits)}: the push takes ${movedCommits.length === 1 ? "it" : "them"} off this remote branch.`)
+  }
   if (commitsBehind > 0) {
     lines.push(formatRemoteHas(remote))
   } else if (action.kind === "force" && !action.replaces) {
@@ -181,6 +198,7 @@ export function buildRemoteStatusTexts(
     // rebuilt on a parent with new commits: restacked as well
     restacked: commitsRestacked + ancestorCommitsAhead,
     landed: commitsLanded,
+    moved: movedCommits.length,
     reworded: commitsReworded,
     behind: commitsBehind,
   })
@@ -189,7 +207,7 @@ export function buildRemoteStatusTexts(
 
 /**
  * The older versions a force push that drops nothing replaces: "1 commit amended here", "the old message of 1 commit
- * reworded here", "the older versions of auth's commits", "7 commits that landed", joined by "and"; null when there are
+ * reworded here", "the older versions of auth's commits", "7 commits that landed", "3 commits moved to signing", joined by "and"; null when there are
  * none or the push drops remote commits
  */
 function formatReplacedVersions(remote: RemoteStatus, parent: string | null): string | null {
@@ -211,6 +229,9 @@ function formatReplacedVersions(remote: RemoteStatus, parent: string | null): st
   }
   if (remote.commitsLanded > 0) {
     replaced.push(`${plural(remote.commitsLanded, "commit", "commits")} that landed`)
+  }
+  if (remote.movedCommits.length > 0) {
+    replaced.push(formatMoved(remote.movedCommits))
   }
   return replaced.length === 0 ? null : joinNames(replaced)
 }
@@ -297,6 +318,7 @@ type RemoteStatusFields = Pick<
   | "commitsAmended"
   | "commitsRestacked"
   | "commitsLanded"
+  | "movedCommits"
   | "commitsReworded"
   | "ancestorCommitsAhead"
   | "myUnpushedCount"
@@ -307,6 +329,8 @@ type RemoteStatusFields = Pick<
   | "droppedCommits"
   | "action"
 >
+
+const NO_MOVED: readonly MovedRemoteCommit[] = []
 
 /** The remote status of Rust (`RemoteStatusUpdate`) as the page reads it */
 export function toRemoteStatus(update: RemoteStatusFields): RemoteStatus {
@@ -319,6 +343,7 @@ export function toRemoteStatus(update: RemoteStatusFields): RemoteStatus {
     commitsAmended: update.commitsAmended,
     commitsRestacked: update.commitsRestacked,
     commitsLanded: update.commitsLanded,
+    movedCommits: update.movedCommits ?? NO_MOVED,
     commitsReworded: update.commitsReworded,
     ancestorCommitsAhead: update.ancestorCommitsAhead,
     myCommitsAhead: update.myUnpushedCount ?? 0,

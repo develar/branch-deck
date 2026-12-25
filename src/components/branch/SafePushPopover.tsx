@@ -62,6 +62,7 @@ import { openMergeRequest } from "@/lib/patronus-merge-request"
 import type { StackAlone } from "@/lib/patronus-stack"
 import { describeStackLanding } from "@/lib/patronus-stack"
 import { sameJson } from "@/lib/record"
+import { formatMoved } from "@/lib/remote-status"
 import { toReviewGroups } from "@/lib/review-groups"
 import { openBranchReviewWindow, openWholeStackReviewWindow } from "@/lib/review-window"
 import { openSettings } from "@/lib/settings-window"
@@ -612,6 +613,7 @@ function Lines({
       {read.wholeStack !== null && read.plan?.effects.some(effect => effect.kind === "push") === true && (
         <Line testId="safe-push-stack-branch">{describeStackBranchPush(read.wholeStack.stackBranch, read.wholeStack.members, read.wholeStack.onRemote)}</Line>
       )}
+      {read.moved.length > 0 && <Line testId="safe-push-moved">{`${formatMoved(read.moved)}: the push takes them off the remote branch, nothing is lost.`}</Line>}
       {read.wholeStackPullRequest !== null && (
         <Line tone="info" testId="safe-push-whole-stack-pull-request">
           {`${describeWholeStackApprovalsForPiece(read.wholeStackPullRequest.root, read.wholeStackPullRequest.number, read.branchName)}.`}

@@ -15,7 +15,7 @@ use domain_types::landed::LandedBranch;
 use domain_types::landing::{LandingFix, NeedState, Subject};
 use domain_types::repository_view::LandedByView;
 use domain_types::stack::{BlockReason, StackBranchUpdate};
-use domain_types::{GroupedBranchInfo, RemoteStatusUpdate};
+use domain_types::{CommitHome, GroupedBranchInfo, RemoteStatusUpdate};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use sync_core::companions::CompanionNeed;
 use sync_core::robot_commits::mapped_virtual;
@@ -353,6 +353,10 @@ pub struct RemoteFact {
   pub drops: u32,
   /// Of `drops`, the ones another author made (`others_behind`)
   pub others: u32,
+  /// The local branches the commits of the user a push replaces moved to (`moved_commits`): they must exist as the push
+  /// runs, or it would drop those commits
+  #[serde(default)]
+  pub homes: Vec<CommitHome>,
 }
 
 impl RemoteFact {
@@ -423,6 +427,7 @@ pub fn remote_fact(remote: &RemoteStatusUpdate) -> RemoteFact {
     known: true,
     drops: remote.commits_behind,
     others: remote.others_behind,
+    homes: remote.moved_commits.iter().map(|moved| moved.home.clone()).collect::<BTreeSet<_>>().into_iter().collect(),
   }
 }
 

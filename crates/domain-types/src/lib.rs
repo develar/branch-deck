@@ -201,6 +201,11 @@ pub struct RemoteStatusUpdate {
   /// them when only one more (`commits_landed` is the total); a copy by content whose baseline commit has another
   /// identity (a squash merge of one commit) is counted, not listed
   pub landed_commits: Vec<LandedRemoteCommit>,
+  /// Commits of the user (`my_email` of the status) on the remote that the branch lacks and another local branch of theirs
+  /// has, virtual or unapplied (author, author time and subject match): they moved there, so a push of this branch
+  /// replaces them and loses nothing. All of them, newest first; none of them is among `commits_behind`
+  #[serde(default)]
+  pub moved_commits: Vec<MovedRemoteCommit>,
   /// Commits of the branch the remote has by content in another version: their message or author changed here (a
   /// reword), so a push replaces the remote's copies, which a robot would land as they are
   pub commits_reworded: u32,
@@ -237,7 +242,7 @@ pub enum PushAction {
   /// The remote branch is an ancestor of the branch and lacks some of its commits
   Push,
   /// Not a fast-forward: the branch was rebased, the remote has older versions of its commits (`replaces`: amended,
-  /// reworded, restacked or landed ones, or an older piece of a stacked branch) or commits it lacks (`drops`: someone's
+  /// reworded, restacked, landed or moved ones, or an older piece of a stacked branch) or commits it lacks (`drops`: someone's
   /// work, which the push asks for first)
   Force { drops: bool, replaces: bool },
   /// The remote has the branch as it is, by content: nothing to push
@@ -256,6 +261,28 @@ pub struct DroppedCommit {
   pub author_email: String,
   /// Unix timestamp
   pub author_time: u32,
+}
+
+/// A commit of the user on the remote branch that lives in another local branch now: a push replaces it
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct MovedRemoteCommit {
+  /// The commit as the remote branch has it
+  pub commit: DroppedCommit,
+  /// The branch that has it now
+  pub home: CommitHome,
+}
+
+/// The local branch a commit lives in
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct CommitHome {
+  /// The branch without its namespace ("auth")
+  pub branch: String,
+  /// It is unapplied (`{prefix}/unapplied/<branch>`), not a virtual branch
+  pub unapplied: bool,
 }
 
 /// A commit of the remote branch that is an older version of a commit of the baseline: a push replaces it

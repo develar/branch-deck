@@ -32,6 +32,7 @@ export function testRemoteStatus(overrides: Partial<RemoteStatus> = {}): RemoteS
     commitsAmended: 0,
     commitsRestacked: 0,
     commitsLanded: 0,
+    movedCommits: [],
     commitsReworded: 0,
     ancestorCommitsAhead: 0,
     myCommitsAhead: 0,

@@ -182,7 +182,8 @@ pub struct RemoteSummary {
   /// Commits of the virtual branch the remote doesn't have: all of them while there is no remote branch
   pub unpushed: usize,
   /// Commits the remote has that the virtual branch doesn't: a push with --force drops them. An older version of a
-  /// commit the branch or the baseline has is not one of them (`amended`, `restacked`, `landed`)
+  /// commit the branch or the baseline has is not one of them (`amended`, `restacked`, `landed`), nor
+  /// is a commit of the user another local branch has (`moved_commits`)
   pub behind: u32,
   /// Remote commits that are older versions of commits amended here (same author, author time and subject): a push
   /// replaces them without --force
@@ -219,6 +220,10 @@ pub struct RemoteSummary {
   /// The newest of the `landed` commits, newest first, at most ten, each with the baseline commit that has it
   #[serde(default, skip_serializing_if = "Vec::is_empty")]
   pub landed_commits: Vec<LandedRemoteCommitSummary>,
+  /// Commits of the user on the remote that another local branch of theirs has now, virtual or unapplied: a push
+  /// replaces them without `--force`, nothing is lost. None of them is among `behind`
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub moved_commits: Vec<MovedRemoteCommitSummary>,
   /// `head` in full, for the lease
   #[serde(skip)]
   pub head_id: Option<String>,
@@ -239,6 +244,17 @@ pub struct DroppedCommitSummary {
   pub author: String,
   /// Unix seconds
   pub author_time: u32,
+}
+
+/// A remote commit of the user that lives in another local branch now: a push replaces it
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct MovedRemoteCommitSummary {
+  pub commit: String,
+  pub subject: String,
+  /// The branch that has it now
+  pub branch: String,
+  /// That branch is unapplied
+  pub unapplied: bool,
 }
 
 /// A remote commit that landed in the baseline: a push replaces it
@@ -275,6 +291,16 @@ impl RemoteSummary {
         })
         .collect(),
       landed_commits: landed_commits(remote, short),
+      moved_commits: remote
+        .moved_commits
+        .iter()
+        .map(|moved| MovedRemoteCommitSummary {
+          commit: short.get(&moved.commit.id).to_string(),
+          subject: moved.commit.subject.clone(),
+          branch: moved.home.branch.clone(),
+          unapplied: moved.home.unapplied,
+        })
+        .collect(),
       head_id: remote.remote_tip.clone(),
       action: remote.action,
     }
@@ -298,6 +324,7 @@ impl RemoteSummary {
       .as_deref()
       .into_iter()
       .chain(remote.dropped_commits.iter().map(|commit| commit.id.as_str()))
+      .chain(remote.moved_commits.iter().map(|moved| moved.commit.id.as_str()))
       .chain(remote.landed_commits.iter().flat_map(|commit| [commit.id.as_str(), commit.baseline_commit.as_str()]))
   }
 }

@@ -4,7 +4,7 @@ use domain_types::fixtures::{branches_grouped, grouped_branch};
 use domain_types::operation::OperationId;
 use domain_types::session::{BranchStatus, CommitSync, LinkRole, RepositoryLink, SyncState, SyncStep};
 use domain_types::stack::{BranchStack, StackBranchState, StackBranchUpdate, StackProblem, StackProblemView};
-use domain_types::{BranchError, BranchSyncStatus, CommitSyncStatus, GroupedBranchInfo, RemoteStatusUpdate, SyncEvent, UnappliedBranchInfo};
+use domain_types::{BranchError, BranchSyncStatus, CommitSyncStatus, GroupedBranchInfo, PushAction, RemoteStatusUpdate, SyncEvent, UnappliedBranchInfo};
 use pretty_assertions::assert_eq;
 use std::collections::BTreeMap;
 use test_utils::sync_fixtures::integrated_branch_info;
@@ -558,6 +558,39 @@ fn a_deleted_archived_or_unapplied_branch_stays_deleted_by_the_sync_that_listed_
   assert_eq!(names(&state), (Vec::new(), 0, vec!["api".to_string()]));
   state.finish_sync(Err(ApiError::new(ErrorCode::Internal, "the sync failed")));
   assert_eq!(names(&state), (Vec::new(), 0, vec!["api".to_string()]), "restored without them");
+}
+
+/// The unapplied branch the commits of a remote branch moved to is deleted, with no sync after it: a push of the branch
+/// and of the stack branch would lose those commits, so it drops them again, and asks first
+#[test]
+fn the_delete_of_an_unapplied_branch_drops_the_commits_that_had_moved_to_it() {
+  let moved = |name: &str| {
+    let mut status = domain_types::fixtures::remote_status(name);
+    status.moved_commits = domain_types::fixtures::remote_status_with(domain_types::fixtures::RemoteCounts { moved: 2, ..Default::default() }).moved_commits;
+    for commit in &mut status.moved_commits {
+      commit.home.unapplied = true;
+    }
+    status.action = status.push_action();
+    status
+  };
+  let mut state = TableState::new();
+  let mut events = sync_events(CommitSyncStatus::Created, BranchSyncStatus::Created);
+  events.push(SyncEvent::RemoteStatusUpdate(moved("auth")));
+  events.push(SyncEvent::StackBranchUpdate(Box::new(stack_branch("auth", Some(moved("auth"))))));
+  events.push(SyncEvent::UnappliedBranchesFound {
+    branches: vec![unapplied("signing", None), unapplied("api", None)],
+  });
+  run_sync(&mut state, events);
+  let counts = |state: &TableState| {
+    let branch = state.branch("auth").unwrap().remote.status.clone().unwrap();
+    let stack = state.stack("auth").unwrap().remote.clone().unwrap();
+    [branch, stack].map(|status| (status.moved_commits.len(), status.commits_behind, status.action))
+  };
+  let replaces = PushAction::Force { drops: false, replaces: true };
+  state.remove_unapplied("test/unapplied/api");
+  assert_eq!(counts(&state), [(2, 0, replaces); 2], "another branch keeps none of them");
+  state.remove_unapplied("test/unapplied/signing");
+  assert_eq!(counts(&state), [(0, 2, PushAction::Force { drops: true, replaces: false }); 2]);
 }
 
 /// A table seeded from a frame is the table the frame was saved of, `cached` until a sync of this process commits: the

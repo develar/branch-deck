@@ -16,6 +16,7 @@ import type {
   Commit,
   CommitSyncStatus,
   DroppedCommit,
+  MovedRemoteCommit,
   FactState,
   GitHubLayer,
   IssueLead,
@@ -85,6 +86,8 @@ export interface RemoteStatus {
   commitsRestacked: number
   /** Remote commits that are older versions of commits the baseline has (they landed, maybe with other changes): a push replaces them */
   commitsLanded: number
+  /** Remote commits of the user that live in another local branch of theirs now: a push replaces them, none is lost */
+  movedCommits: readonly MovedRemoteCommit[]
   /** Commits the remote has by content but with another message or author (reworded here): a push replaces their remote copies */
   commitsReworded: number
   /**

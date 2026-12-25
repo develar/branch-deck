@@ -38,6 +38,15 @@ describe("describePush", () => {
     })
   })
 
+  it("says that a push of a branch whose commits moved to another branch replaced them, without a warning", () => {
+    const commit = { id: "m", subject: "Sign the files", author: "Jane", authorEmail: "jane@example.com", authorTime: 0 }
+    const movedCommits = [{ commit, home: { branch: "signing", unapplied: false } }]
+    expect(describePush("auth", testRemoteStatus({ movedCommits, fastForward: false, action: REPLACES }))).toEqual({
+      title: "Force pushed auth",
+      description: "replaced 1 moved commit",
+    })
+  })
+
   it("says that a push of an amended or restacked branch replaced the older versions, not that it dropped them", () => {
     expect(describePush("auth", testRemoteStatus({ commitsAhead: 1, commitsAmended: 1, fastForward: false, action: REPLACES }))).toEqual({
       title: "Force pushed auth",
@@ -156,7 +165,7 @@ describe("getPushColor", () => {
 
 describe("formatPushCount", () => {
   it("names the older versions a push replaces after the commits it sends, before the ones it drops", () => {
-    const count = { mine: 1, count: 1, amended: 0, restacked: 0, landed: 0, reworded: 0, behind: 0 }
+    const count = { mine: 1, count: 1, amended: 0, restacked: 0, landed: 0, moved: 0, reworded: 0, behind: 0 }
     expect(formatPushCount({ ...count, amended: 1 })).toBe("1↑ · 1 amended")
     expect(formatPushCount({ ...count, mine: 4, count: 4, restacked: 2 })).toBe("4↑ · restacked")
     expect(formatPushCount({ ...count, mine: 0, count: 0, restacked: 2 })).toBe("restacked")
@@ -164,6 +173,7 @@ describe("formatPushCount", () => {
     expect(formatPushCount({ ...count, mine: 2, count: 2, behind: 2 })).toBe("2↑ · 2↓")
     expect(formatPushCount({ ...count, mine: 0, count: 0, reworded: 1 })).toBe("1 reworded")
     expect(formatPushCount({ ...count, landed: 7 })).toBe("1↑ · 7 landed")
-    expect(formatPushCount({ mine: 1, count: 3, amended: 1, restacked: 1, landed: 0, reworded: 0, behind: 2 })).toBe("1 (3)↑ · 1 amended · restacked · 2↓")
+    expect(formatPushCount({ ...count, mine: 0, count: 0, moved: 3 })).toBe("3 moved")
+    expect(formatPushCount({ mine: 1, count: 3, amended: 1, restacked: 1, landed: 0, moved: 0, reworded: 0, behind: 2 })).toBe("1 (3)↑ · 1 amended · restacked · 2↓")
   })
 })

@@ -49,7 +49,7 @@ use domain_types::session::{
   TableSections,
 };
 use domain_types::stack::StackBranchUpdate;
-use domain_types::{BranchError, BranchSyncStatus, CommitSyncStatus, GroupedBranchInfo, RemoteStatusUpdate, SyncEvent, UnappliedBranchInfo};
+use domain_types::{BranchError, BranchSyncStatus, CommitHome, CommitSyncStatus, GroupedBranchInfo, RemoteStatusUpdate, SyncEvent, UnappliedBranchInfo};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use sync_core::push::PUSH_REMOTE;
 use sync_utils::issue_pattern::{find_issue_number, issue_lead};
@@ -936,7 +936,21 @@ fn write_into(parts: &mut TableParts, write: OwnWrite) {
       archived.unchecked.retain(|archived| *archived != name);
       archived.integration.remove(&name);
     }
-    OwnWrite::RemovedUnapplied(name) => parts.sections.unapplied.retain(|branch| branch.name != name),
+    OwnWrite::RemovedUnapplied(name) => {
+      let unapplied = &mut parts.sections.unapplied;
+      let Some(removed) = unapplied.iter().position(|branch| branch.name == name).map(|index| unapplied.remove(index)) else {
+        return;
+      };
+      // no sync runs after the delete: what had moved there is lost to a push again
+      let home = CommitHome {
+        branch: removed.branch,
+        unapplied: true,
+      };
+      let statuses = (parts.branches.values_mut().filter_map(|branch| branch.remote.status.as_mut())).chain(parts.stacks.values_mut().filter_map(|stack| stack.remote.as_mut()));
+      for status in statuses {
+        status.lose_home(&home);
+      }
+    }
   }
 }
 

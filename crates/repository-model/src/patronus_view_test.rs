@@ -256,6 +256,7 @@ fn a_robot_on_an_up_to_date_remote_branch_took_the_branch_as_it_is() {
   remote.branches.insert(
     "oauth".to_string(),
     RemoteFact {
+      homes: Vec::new(),
       remote_tip: Some("pushed".to_string()),
       up_to_date: true,
       older_base: false,
@@ -475,6 +476,7 @@ fn remote_of(names: &[(&str, bool)]) -> RemoteFacts {
     remote.branches.insert(
       (*name).to_string(),
       RemoteFact {
+        homes: Vec::new(),
         remote_tip: Some(format!("remote-{name}")),
         up_to_date: *up_to_date,
         older_base: false,
