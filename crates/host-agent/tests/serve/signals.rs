@@ -193,8 +193,10 @@ fn a_killed_supervisor_ends_the_run_for_cancel_and_follow() {
   let world = World::new(1, &[]);
   let agent = world.serve();
   let gate = world.home.path().join("gate");
-  agent.start(world.spec("4-1", &format!("echo holding; {}", wait_for(&gate))));
+  let pid_file = world.home.path().join("command.pid");
+  agent.start(world.spec("4-1", &format!("echo $$ > '{}'; echo holding; {}", pid_file.display(), wait_for(&gate))));
   agent.follow_until("4-1", "holding");
+  let command = fs::read_to_string(&pid_file).expect("the pid of the command");
   let pid = agent.supervisor_pid("4-1");
   assert!(Command::new("kill").args(["-9", &pid]).status().expect("kill").success());
   // `serve` reaps its supervisor, and the flock of the run goes with the last descriptor of the killed process
@@ -204,7 +206,7 @@ fn a_killed_supervisor_ends_the_run_for_cancel_and_follow() {
   // the follow of `follow_until` can see the lost run first, while its connection ends
   let done = agent.reply(&Request::Cancel { run: "4-1".to_owned() });
   assert!(
-    matches!(&done, Reply::Done { message } if message == "the run 4-1 had lost its supervisor; it has ended" || message == "the run 4-1 has ended already"),
+    matches!(&done, Reply::Done { message } if message.starts_with("the run 4-1 had lost its supervisor; it has ended") || message.starts_with("the run 4-1 has ended already")),
     "{done:?}; {}",
     agent.dump("4-1")
   );
@@ -213,7 +215,9 @@ fn a_killed_supervisor_ends_the_run_for_cancel_and_follow() {
     matches!(&followed.end, Reply::Refused { code, message } if code == "agent_error" && message == LOST),
     "{followed:?}"
   );
-  fs::write(&gate, "").expect("the gate opens");
+  // by the cancel, or by the give-back of the lost run when that came first; on macOS the environment of its
+  // shell is hidden, so the give-back alone ends it, by its directory
+  eventually("the end of the command that lost its supervisor", || !process_alive(command.trim()));
 }
 
 /// The list of the runs ends a run whose supervisor was killed, as a follow does: it never reads as going on, and its

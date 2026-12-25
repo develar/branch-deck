@@ -1711,7 +1711,9 @@ reached it, SIGKILL after 120 s, or no command when it has not started. It MUST 
   already; the cancel ended 1 detached process(es) of the run: <pid> (<command>)`
 - **AND** without such a process the answer is `the run <run> has ended already`, or `unknown_run` for a run that the
   agent does not keep
+- **AND** the command of a run that lost its supervisor ends too, by this cancel or by the give-back of its slot
   [@test] crates/host-agent/tests/serve/detached.rs (`a_detached_process_counts_in_its_run_and_outlives_it_until_a_cancel`)
+  [@test] crates/host-agent/tests/serve/signals.rs (`a_killed_supervisor_ends_the_run_for_cancel_and_follow`)
 
 #### Scenario: A cancel before the command started
 - **WHEN** `brd-host cancel <alias> <run>` runs before the command started
