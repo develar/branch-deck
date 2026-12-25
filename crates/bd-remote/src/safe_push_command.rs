@@ -103,93 +103,68 @@ use youtrack::service::YouTrackService;
 #[derive(Debug, Default, clap::Args)]
 #[expect(clippy::struct_excessive_bools, reason = "command-line flags")]
 pub struct SafePushArgs {
-  /// The branch the robot runs on
+  /// The branch to land
   pub branch: String,
-  /// Start a Patronus Dry Run: the robot runs the checks without the push into the target; the review is not checked.
-  /// It pushes the branch and starts a robot, as a Safe Push does: only after the user approves
+  /// Start a Patronus Dry Run: the robot runs the checks and lands nothing. It pushes and starts a robot too
   #[arg(long)]
   pub patronus_dry_run: bool,
-  /// The merge profile, by id or name; `none` for the default checks. Default: the profile of the last robot of the
-  /// branch, the default checks of a start from the `/patronus` comment of its open pull request; a profile named
-  /// starts through the API beside that pull request, where Patronus counts none of its approvals
+  /// The merge profile, by id or name; `none` for the default checks. Default: the one of the last robot. A named
+  /// profile does not count the approvals of the pull request
   #[arg(long, value_name = "PROFILE")]
   pub profile: Option<String>,
-  /// Sync, then print the profiles, the review and what stands in the way of a start; nothing is pushed or started.
-  /// With --patronus-dry-run the same for a Patronus Dry Run, which, without --dry-run, starts a robot
+  /// Start and push nothing; print what lands, the review and what would stop the start
   #[arg(long, alias = "check")]
   pub dry_run: bool,
-  /// Start a Safe Push although the code owners have not approved it: Patronus fails it unless they approve meanwhile
+  /// Start without the approvals of the code owners; Patronus fails it unless they approve meanwhile
   #[arg(long, conflicts_with = "patronus_dry_run")]
   pub without_approvals: bool,
-  /// Push the branch and open its GitHub pull request, where the code owners approve, assigned to the user; no robot
-  /// starts. The Safe Push starts from it then
+  /// Push and open the pull request where the code owners approve; no robot starts
   #[arg(long, conflicts_with_all = ["patronus_dry_run", "dry_run", "without_approvals", "profile"])]
   pub create_pull_request: bool,
-  /// Safe Push When Approved: unless Patronus says the approvals are there (then it starts now), push the branch, open
-  /// its GitHub pull request (or take the open one) and mark it, so the Branch Deck app starts the Safe Push from its
-  /// comment once a new approval of its head arrives; nothing starts while the app doesn't run with the repository open
+  /// Open the pull request and let the Branch Deck app start the Safe Push once it is approved; the app must be running
   #[arg(long, conflicts_with_all = ["patronus_dry_run", "without_approvals", "profile", "create_pull_request", "request_review", "keep_running"])]
   pub when_approved: bool,
-  /// Land the branch now and ask for its review after landing (show of ship/show/ask): a draft pull request from
-  /// `{prefix}/review/<branch>/head` into its fork point `{prefix}/review/<branch>/base` is opened before the start, and
-  /// once the robot merged, `brd request-review <branch> --after-landing` (or the app) marks it ready and asks the
-  /// reviewers; it closes once every one of them approved (`brd close-review`). The reviewers: `--reviewer`, else one
-  /// available member of each owner group of the changed paths (the `CodeOwners` service)
+  /// Land now and ask for the review after landing, in a pull request of its own
   #[arg(long, conflicts_with_all = ["patronus_dry_run", "create_pull_request", "without_approvals", "whole_stack"])]
   pub request_review: bool,
-  /// With `--create-pull-request` or `--request-review`: ask this GitHub login to review it (repeatable); `github_login`
-  /// of the `review` reviewers of `--dry-run` names the suggested code owners
+  /// Ask this GitHub login to review (repeatable); with --create-pull-request or --request-review
   #[arg(long = "reviewer", value_name = "LOGIN")]
   pub reviewers: Vec<String>,
-  /// With `--create-pull-request` or `--request-review`: don't assign the pull request to the user
+  /// Do not assign the pull request to the user
   #[arg(long)]
   pub no_assign: bool,
-  /// Cancel a running Safe Push of an older commit of the branch first: the push would fail it, or, with nothing to push,
-  /// the Safe Push replaces it
+  /// Cancel the running Safe Push of an older commit and start this one
   #[arg(long)]
   pub cancel_running: bool,
-  /// Start beside a running Safe Push of another subject that lands the same commits (`robot_running`: the whole stack,
-  /// a branch built on this one, a branch it is built on), and keep that one running; only once the user agreed. Both
-  /// robots run: the one that merges second rebases onto the first or fails. A robot on the last commit still refuses,
-  /// and the push goes into no branch a robot runs on
+  /// Start beside a running Safe Push that lands the same commits; the robot that merges second may fail
   #[arg(long, conflicts_with_all = ["patronus_dry_run", "create_pull_request"])]
   pub keep_running: bool,
   /// Obsolete and without effect: the Safe Push of a stacked branch always lands the branches it is built on with it.
   /// Accepted so that an older command line still runs
   #[arg(long, hide = true)]
   pub land_stack: bool,
-  /// Start although the branch removes a declaration that a commit of another branch still changes the use of
-  /// (`dangling_reference`): the build fails unless the reference is a false alarm
+  /// Start although something this branch removes is still in use (`dangling_reference`)
   #[arg(long)]
   pub allow_dangling: bool,
-  /// Start although a commit of what lands uses a name that a commit of another branch adds (`missing_declaration`):
-  /// the build fails unless the name is a false alarm
+  /// Start although a name comes from a branch that does not land with it (`missing_declaration`)
   #[arg(long)]
   pub allow_missing: bool,
-  /// Start although a branch the user declared lands before this one (`brd need`) is not in master yet
-  /// (`unlanded_need`): they land out of that order
+  /// Start although a branch the user declared first (`brd need`) has not landed
   #[arg(long)]
   pub allow_unlanded: bool,
-  /// Start although GitHub didn't answer the rules of the target (`rules_unknown`: no token, no access, an error) for a
-  /// push of new commits into a pull request someone approved: the push may dismiss the approvals Patronus counts, and
-  /// the robot fails without them
+  /// Start although GitHub did not say whether the push removes the approvals
   #[arg(long)]
   pub allow_unknown_rules: bool,
-  /// Start although Patronus couldn't answer the code-owner review (`review_unknown`: its pre-check failed): the robot
-  /// checks the approvals when it starts and fails without them
+  /// Start although Patronus did not say whether the code is approved
   #[arg(long, conflicts_with = "patronus_dry_run")]
   pub allow_unknown_review: bool,
-  /// Start although the push drops commits of a remote branch that the branch and the baseline lack (`push_refused`,
-  /// `dropped_commits`: someone's work): the start pushes them away with `--force`
+  /// Let the push drop the commits that only the remote branch has
   #[arg(long)]
   pub force: bool,
-  /// Land the whole stack of the branch in one robot: from the stack branch `{prefix}/stack/<root>` of its top-level
-  /// root, which the sync builds of every commit of the stack, and only it is pushed; its pull request is the stack's. A
-  /// straight chain has none: its last branch carries the whole stack, and the robot starts from it
+  /// Land the whole stack of the branch in one robot
   #[arg(long)]
   pub whole_stack: bool,
-  /// Start although the copy that lands holds a generated file the words merged in a conflict of the sync, not its
-  /// generator (`generated_merged_by_words`: `regenerate` of `brd sync` names it), once the user agreed
+  /// Start although a generated file was merged without its generator
   #[arg(long)]
   pub allow_generated_merged_by_words: bool,
 }

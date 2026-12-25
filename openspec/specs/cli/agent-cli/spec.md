@@ -6292,13 +6292,13 @@ the app's session closes them with their comments
 
 ### Requirement: `brd land`: The skill says that a push lands without a robot and needs approval
 
-The agent skill MUST say that the push route lands without a robot and without CI and needs the user's approval like
-any push.
+`brd land --help` MUST say that the push route lands without a robot and without CI and needs the user's approval, and
+`brd help agent` MUST name `brd land` among the commands that wait for the user.
 
 #### Scenario: The skill of the push route
-- **WHEN** an agent reads the agent help
-- **THEN** it says that the push route lands without a robot and without CI, and needs the user's approval like any push
-  [@test] crates/bd-cli/src/agent_help_test.rs (`the_agent_help_is_a_short_core_with_every_guard`)
+- **WHEN** an agent reads `brd land --help`
+- **THEN** it says that the push route lands without a robot and without CI, and to wait for the user's yes
+  [@test] crates/bd-cli/src/agent_help_test.rs (`the_help_lands_by_the_route_of_the_repository`)
 
 ### Requirement: `brd request-review`: It asks the missing code owners as the app's Request Review does
 
@@ -6751,119 +6751,74 @@ packages on Linux. A binary there MUST stay, because `brd-host upgrade` wrote it
 
 ### Requirement: `brd install`: The description of the skill says when to use brd
 
-The description of the skill MUST say when to use brd: first of all before the first edit or commit in a Git
-repository, for `brd workspace` ([brd workspace](../workspace/spec.md)); then grouping into branches and pull requests,
-stacked when they build on each other, and updating onto the baseline with its conflicts, landing a worktree's commits,
-fixups, a change in the wrong commit, the review of a commit, a branch or a range, a review request, why a robot failed.
+The description of the skill MUST say when to use brd: before the first edit, commit, stash, rebase, merge, cherry-pick or
+push in a Git repository, for `brd workspace` ([brd workspace](../workspace/spec.md)); then for grouping, stacking,
+updating, landing a worktree's commits, fixups, a change in the wrong commit, a review, a review request and a failed
+robot.
 
 #### Scenario: The triggers of the skill
 - **WHEN** an agent reads the description of the skill
-- **THEN** it names `brd workspace` before the first edit or commit, then the tasks of brd
+- **THEN** it names `brd workspace` before the first edit and before the commands of git that brd replaces, then the tasks
+  of brd
 - **AND** the landing of a worktree's commits onto a shared branch is among its triggers
 - **AND** so is the review of a commit, a branch or a range
-  [@test] crates/bd-cli/src/agent_help_test.rs (`the_skill_reviews_by_the_reading_and_the_units_of_the_plan_and_passes_only_the_mechanical_ones`)
+  [@test] crates/bd-cli/src/agent_help_test.rs (`the_skill_frontmatter_is_yaml_and_its_description_starts_with_the_first_edit_and_fits_the_limit`, `the_review_help_reads_the_units_of_the_plan_and_passes_only_the_mechanical_ones`)
 
 ### Requirement: `brd install`: The body of the skill sends the agent to the right command first
 
-The body of the skill MUST name brd by its full path, `brd workspace` before the first edit with what each of its rules
-asks, `brd help agent` as the workflow of grouping, pushing and Safe Push, `brd help update` for an update,
-`brd help worktrees` when several sessions or worktrees work on one branch, and `brd <command> --help` for the outputs
-and refusals of a command.
+The body of the skill MUST name brd by its full path, `brd workspace` and its `rules` before the first edit, then the
+text to read for each task: `brd help agent` to group, push and land, `brd help update` for an update, `brd help
+worktrees` beside other sessions, `brd help review-plan` for a review and `brd help <command>` for any other command.
 
 #### Scenario: What the agent reads next
 - **WHEN** an agent reads the body of the skill
-- **THEN** it finds `brd workspace` first, then `brd help agent`, `brd help update`, `brd help worktrees` and
-  `brd <command> --help` for what each is for
-
-### Requirement: `brd install`: The skill lands by the route of the repository
-
-The skill MUST say that `brd lease pick` and `brd pick` land on the local branch only and `brd land <branch> --dry-run`
-names the route of the repository, a Safe Push only on its `patronus` route (`not_patronus` never retried), and
-`brd safe-push <branch> --dry-run` before a Safe Push, which lands a stacked branch with its parents, and
-`--whole-stack`, which lands the whole stack.
-
-#### Scenario: Landing in the skill
-- **WHEN** an agent reads the skill
-- **THEN** a pick is local, `brd land <branch> --dry-run` names the route, and a Safe Push is only for the `patronus`
-  route, `not_patronus` never retried
-- **AND** `brd safe-push <branch> --dry-run` comes before a Safe Push, with `--whole-stack` for the whole stack
-  [@test] crates/bd-cli/src/agent_help_test.rs (`the_skill_lands_by_the_route_of_the_repository_and_a_pick_is_local`)
+- **THEN** it finds `brd workspace` first, then the text to read for each task
+  [@test] crates/bd-cli/src/install_test.rs (`installs_the_command_and_the_skills_and_uninstalls_them`)
 
 ### Requirement: `brd install`: The skill holds the rules an agent must not miss
 
-The skill MUST hold the rules an agent must not miss before it reads any help: approval before every push, never
-reorder, squash or split commits and never drop one yourself, `brd pick` instead of a cherry-pick, `error.code`, parked
-branches, unapply.
+The skill MUST hold the rules an agent must not miss before it reads any help: ask before a push, a landing, a Safe Push,
+a pull request and a review request, unless a rule of `brd workspace` allows it, and before it changes a commit it did
+not make; the command of brd instead of git stash, rebase, cherry-pick or revert; the settings, parked and unapplied
+branches are the user's; read `error.advice`.
 
 #### Scenario: The rules before any help
 - **WHEN** an agent reads the skill
-- **THEN** it reads the approval before every push, `brd pick` instead of a cherry-pick, `error.code`, parked branches
-  and unapply
-- **AND** never to reorder, squash, split or drop commits itself: brd drops a commit it proves landed, `--landed` one
-  after the user's yes; `brd squash` squashes the commits the user asked to squash
+- **THEN** it reads what waits for the user, what it never does and what to do after an error
+  [@test] crates/bd-cli/src/agent_help_test.rs (`the_skill_leaves_a_push_to_the_user_and_keeps_pushed_history`, `every_ban_and_every_decision_of_the_user_is_in_a_text`)
 
 ### Requirement: `brd install`: The skill says the commit subject has the form of the repository
 
-The skill MUST say that the commit subject has the form of the repository after its `(branch) ` prefix, also with the
-rule off (its agent instructions, else its `git log`; a pick refuses what `[commit] check` rejects).
+The skill MUST say that the commit subject has the form of the repository after its `(branch) ` prefix (its agent
+instructions, else its `git log`; a pick refuses what `[commit] check` rejects).
 
 #### Scenario: The form of a subject
 - **WHEN** an agent reads how to write a commit subject in the skill
-- **THEN** the subject is the `(branch) ` prefix, then the form of the repository from its agent instructions, else its
-  `git log`, also with the rule off
-  [@test] crates/bd-cli/src/agent_help_test.rs (`the_skill_says_that_the_repository_form_of_a_subject_follows_the_prefix`)
+- **THEN** the subject is the `(branch) ` prefix that `rules` ask for, then the form of the repository from its agent
+  instructions, else its `git log`
+  [@test] crates/bd-cli/src/agent_help_test.rs (`the_skill_says_how_to_write_the_commit_that_a_review_reads`)
 
 ### Requirement: `brd install`: The skill says how to write the commit body a review reads
 
-Below the subject the skill MUST say, in six lines, the commit body a review reads: the body has the form of the
-repository; code names in backticks and `Look closely:` fit every form; with no form of its own, the lead, a paragraph
-per decision, the labels of the verification, the trailers last
+Below the subject the skill MUST say in a few lines how to write the commit body a review reads: why, not what, in the
+form of the repository; code names in backticks and `Look closely:` fit every form; with no form of its own, the lead, a
+paragraph per decision, `Tests:` and `Left out:`
 ([The Commit Body a Review Reads](../../../../docs/guide/commit-bodies.md)).
 
 #### Scenario: The commit body
 - **WHEN** an agent reads the skill below the commit subject
-- **THEN** six lines say how to write the commit body a review reads, and the form of the repository comes before the
-  labels of the verification
-  [@test] crates/bd-cli/src/agent_help_test.rs (`the_skill_says_how_to_write_the_commit_body_a_review_reads_under_the_subject`)
-
-### Requirement: `brd install`: The skill says how to review a change by `brd review-plan`
-
-The skill MUST say how an agent reviews a commit, a branch or a range: `brd review-plan`, its `reading` first,
-nothing to read said so; its `units` in their order, each `mechanical` kind the output prints passed by name,
-every other unit read; a move read where it stands now, between files (`moved_to`, `moved_from`) once; no removal
-skipped; a report of the changes of behaviour alone, with file and lines, or none. Every name in backticks of the
-recipe MUST be a field or value of that output.
-
-#### Scenario: The review recipe
-- **WHEN** an agent asked to review a commit, a branch or a range reads the skill
-- **THEN** it runs `brd review-plan` and reads its `reading` first, then its `units` in their order
-- **AND** it passes only the `mechanical` units, each of their kinds named as the output spells it, reads every
-  other kind of unit, a move where it stands now and every removal
-- **AND** it reads why a verdict breaks by `verdict_by` and the `outside_sites` of those entries, and passes the
-  generated files a list counts past its first 20 by their kind
-- **AND** it reports only the changes of behaviour, each with its file, its lines and what observably changes, or
-  says there is none
-- **AND** a new kind of unit or of mechanical change, or a name in backticks the output does not print, fails the test
-  [@test] crates/bd-cli/src/agent_help_test.rs (`the_skill_reviews_by_the_reading_and_the_units_of_the_plan_and_passes_only_the_mechanical_ones`)
-
-#### Scenario: A move between files
-- **GIVEN** a plan whose `removed` unit has `moved_to` and whose `added` unit has `moved_from`, the two places of the
-  same code ([Review Units](../../branch/review-units/spec.md#requirement-units-a-declaration-moved-whole-to-another-file-says-where))
-- **WHEN** an agent reviews it by the skill
-- **THEN** it reads the move once, at its new place, and does not report the removal as a loss, nor a slice
-  `moved_out`, and reads the `visibility` of a place as a reach that changed with the move
-- **AND** the recipe names `moved_to`, `moved_from`, `visibility` and `moved_out` as the output spells them, which the
-  test checks against its schema, and says that the mechanical `moved` is a reorder inside one file
-  [@test] crates/bd-cli/src/agent_help_test.rs (`the_skill_reviews_by_the_reading_and_the_units_of_the_plan_and_passes_only_the_mechanical_ones`)
+- **THEN** a few lines say how to write the commit body, the form of the repository first
+  [@test] crates/bd-cli/src/agent_help_test.rs (`the_skill_says_how_to_write_the_commit_that_a_review_reads`)
 
 ### Requirement: `brd install`: The details of an output belong in the help of the binary
 
-The details of an output MUST belong in the binary's help, not in the skill: the skill names only the fields its rules
-and its recipe of a review act on.
+The details of an output and of a task MUST belong in the binary, not in the skill: the skill names only the fields its
+rules act on.
 
 #### Scenario: The details of an output
 - **WHEN** an agent needs the fields of an output
-- **THEN** it finds them in the help of the binary, not in the skill
+- **THEN** it finds them in the help of the binary and in `brd schema`, not in the skill
+  [@test] crates/bd-cli/src/agent_help_test.rs (`every_text_for_an_agent_is_within_its_limit`)
 
 ### Requirement: `brd install`: The skill allows every brd command
 
@@ -6994,96 +6949,34 @@ A path of the binary shorter than 260 characters MUST have no `\\?\` prefix in t
 
 ### Requirement: `brd help agent`: It is a short core every agent reads first
 
-It MUST be a core of at most 10 KB, which every agent reads before grouping or pushing, the rules first.
+It MUST fit in 4,000 bytes and say in a table which command does what, then what waits for the user, how a subject names
+its branch, how to read an answer, and what never to do.
 
 #### Scenario: The size and the order of the core
 - **WHEN** `brd help agent` runs
-- **THEN** it prints at most 10 KB, the rules first
-  [@test] crates/bd-cli/src/agent_help_test.rs (`the_agent_help_is_a_short_core_with_every_guard`)
+- **THEN** it prints the table of the tasks and their commands first, in at most 4,000 bytes
+  [@test] crates/bd-cli/src/agent_help_test.rs (`every_text_for_an_agent_is_within_its_limit`)
 
 ### Requirement: `brd help agent`: It names what needs the user's approval
 
-The rules MUST name what needs the user's approval: every push, Safe Push and Patronus Dry Run, review request,
-`gh pr create`, park, unpark, unapply, reapply and change of another session's commit, a reword of its message too; and
-parked branches and unapply.
+It MUST name what needs the user's approval, shown with --dry-run first: a push with its `gh pr create`, `brd land`, a
+Safe Push, a review request and a change of a commit that another session or the user made; and what only the user asks
+for: park, unpark, unapply, reapply, need. A flag that goes around a refusal MUST wait for the user's word.
 
 #### Scenario: The writes that wait for the user
-- **WHEN** an agent reads the rules of the core
-- **THEN** every push, Safe Push and Patronus Dry Run, review request, `gh pr create`, park, unpark, unapply, reapply and
-  change of another session's commit, a reword of its message too, needs the user's approval
-
-### Requirement: `brd help agent`: It says which commands change commits and the working tree
-
-The rules MUST say never to reorder, squash or drop commits yourself (`brd fold` folds the fixups, `brd squash` the
-commits the user asked to squash, `brd update` drops the landed ones), a change moved only with `brd move-hunk`, a
-message changed only with `brd reword`, only `brd update`, `brd pick`, `brd unapply`, `brd reapply` and their undo
-writing the working tree.
-
-#### Scenario: The commands of a rewrite
-- **WHEN** an agent reads the rules of the core
-- **THEN** it reads that `brd fold`, `brd squash` and `brd update` fold, squash and drop, never the agent itself
-- **AND** that `brd move-hunk` moves a change, `brd reword` changes a message, and only `brd update`, `brd pick`,
-  `brd unapply`, `brd reapply` and their undo write the working tree
-
-### Requirement: `brd help agent`: It says what each exit code and the error object ask for
-
-The rules MUST say what each exit code asks for (exit 1 never an error object, exit 4 without a rule: stop and show
-`message`), that `retryable` decides a retry whatever the exit code, and the error object with `paths`, `branches`,
-`review`, `processes` and `next_steps`.
-
-#### Scenario: A failed command
-- **WHEN** a command fails
-- **THEN** the core tells the agent what its exit code asks for, that `retryable` decides a retry, and the fields of the
-  error object
-
-### Requirement: `brd help agent`: It says which printed commands run at once and which wait
-
-The rules MUST say which printed commands run at once (`next` of `brd workspace`, `brd update` and `brd pick`) and
-which wait for the user's approval (`push` of `brd sync`, `fix`, `next_steps` with `needs_approval`), and name
-`--expect-head`, `previous_head`, `new_head`, the `undo_token` and `after_error`, abbreviated ids compared by prefix.
-
-#### Scenario: A printed command
-- **WHEN** a command prints a next command
-- **THEN** the core tells whether the agent runs it at once or waits for the user's approval
-- **AND** it names `--expect-head`, `previous_head`, `new_head`, the `undo_token` and `after_error`, ids compared by
-  prefix
-
-### Requirement: `brd help agent`: It names every refusal that waits for the user, with its flag
-
-After the rules, the core MUST name every refusal that waits for the user, with the flag that only the user's word
-allows: `push_too_large` (never raise the limit), `parked` (never push or unpark), `lease_rejected` (show
-`dropped_commits`), `robot_running`, `approvals_missing` (`--without-approvals` only when the user says so),
-`dangling_reference` and `missing_declaration` (only a false alarm), `rules_unknown`, `low_disk_space` (never
-`--min-free 0`).
-
-#### Scenario: A refusal that waits for the user
-- **WHEN** a command is refused by one of these refusals
-- **THEN** the core names it with the flag only the user's word allows
-  [@test] crates/bd-cli/src/agent_help_test.rs (`the_agent_help_is_a_short_core_with_every_guard`)
-
-### Requirement: `brd help agent`: It gives the workflow in steps and the other tasks
-
-Then the core MUST give the workflow in steps (look with `brd suggest`; plan and check with the `result` of each
-branch; apply with `brd group --sync`; push; Safe Push with `--dry-run` first, `lands` and `--whole-stack`; review;
-robot; statistics), each step sending the agent to the `--help` of its command, then the other tasks (`brd update`,
-`brd pick`, `brd fold`, `brd squash`, `brd reword` with its `(prefix)` kept and never an empty `amend!` or plumbing,
-`brd move-hunk`, `brd install`).
-
-#### Scenario: The workflow
-- **WHEN** an agent reads the workflow of the core
-- **THEN** each step, from `brd suggest` to the statistics, sends it to the `--help` of its command
-- **AND** the other tasks follow, `brd reword` keeping its `(prefix)`, never an empty `amend!` or plumbing
+- **WHEN** an agent reads the core
+- **THEN** it knows which commands wait for a yes and which only the user asks for
+  [@test] crates/bd-cli/src/agent_help_test.rs (`every_ban_and_every_decision_of_the_user_is_in_a_text`)
 
 ### Requirement: `brd help agent`: The helps name every command and option that exists, and no other
 
-Together with `brd help update`, `brd help worktrees` and the `--help` of every command it MUST name every command and,
-per command, every long option except a listed few, and name no command, and no option for a command, that doesn't
-exist.
+A text for an agent MUST name no command that doesn't exist, no option of a command that it doesn't have, and no option
+at all that no command it names has; every command MUST say in its `--help` what it is for.
 
 #### Scenario: Commands and options against the CLI
-- **WHEN** the helps are compared with the commands and options of the CLI
-- **THEN** every command and every long option, but a listed few, is named, and nothing that doesn't exist
-  [@test] crates/bd-cli/src/agent_help_test.rs (`agent_help_names_every_command_and_option_that_exists`)
+- **WHEN** the texts are compared with the commands and options of the CLI
+- **THEN** they name nothing that doesn't exist
+  [@test] crates/bd-cli/src/agent_help_test.rs (`the_texts_name_only_commands_and_options_that_exist`)
 
 ### Requirement: `brd help agent`: Its first line names the version
 
@@ -7096,13 +6989,12 @@ Its first line MUST name the version.
 
 ### Requirement: `brd <command> --help`: It prints the fields of the output and what each refusal asks
 
-The `--help` of `status`, `suggest`, `check`, `group`, `push`, `safe-push`, `request-review`, `robot`, `robot-stats`,
-`fold`, `squash`, `reword` and `move-hunk` MUST print, after the options, the fields of the command's output and what
-each of its refusals asks.
+The `--help` of a command MUST print, after the options, how to use it: the steps in order, the fields an agent acts on
+or shows the user, and the other ways to run it. What a refusal asks MUST NOT be repeated there: the error says it.
 
 #### Scenario: The help of a command
-- **WHEN** `brd <command> --help` runs for one of these commands
-- **THEN** it prints, after the options, the fields of its output and what each of its refusals asks
+- **WHEN** `brd <command> --help` runs
+- **THEN** it prints after the options how to use the command
   [@test] crates/bd-cli/src/agent_help_test.rs (`every_help_topic_prints_its_text`)
 
 ### Requirement: `brd <command> --help`: `-h` names `--help`, the group commands name `brd group --help`
@@ -7117,72 +7009,75 @@ each of its refusals asks.
 
 ### Requirement: `brd <command> --help`: `brd help <command>` prints the same
 
-`brd help <command>` MUST print the same as `brd <command> --help`, its usage `brd <command>`.
+`brd help <command>` MUST print the same as `brd <command> --help`, its usage `brd <command>`, for a nested command too
+(`brd help lease pick`).
 
 #### Scenario: The help by its topic
-- **WHEN** `brd help <command>` runs
+- **WHEN** `brd help <command>` runs, with a nested command too
 - **THEN** it prints what `brd <command> --help` prints, its usage `brd <command>`
   [@test] crates/bd-cli/src/agent_help_test.rs (`every_help_topic_prints_its_text`)
 
+### Requirement: `brd review-plan --help`: It says how to review a change
+
+The help MUST say how an agent reviews a commit, a branch or a range: its `reading` first, nothing to read said so; its
+`units` in their order, each `mechanical` kind the output prints passed by name, every other unit read; a move read where
+it stands now, between files (`moved_to`, `moved_from`) once; no removal skipped; a report of the changes of behaviour
+alone, with file and lines, or none. Every name in backticks MUST be a field or value of that output.
+
+#### Scenario: The review recipe
+- **WHEN** an agent asked to review a commit, a branch or a range reads the skill
+- **THEN** the skill sends it to `brd help review-plan`, which says what to read, what to pass and what to report
+- **AND** a new kind of unit or of mechanical change, or a name the output does not print, fails the test
+  [@test] crates/bd-cli/src/agent_help_test.rs (`the_review_help_reads_the_units_of_the_plan_and_passes_only_the_mechanical_ones`)
+
+#### Scenario: A move between files
+- **GIVEN** a plan whose `removed` unit has `moved_to` and whose `added` unit has `moved_from`, the two places of the
+  same code ([Review Units](../../branch/review-units/spec.md#requirement-units-a-declaration-moved-whole-to-another-file-says-where))
+- **WHEN** an agent reviews it by the help
+- **THEN** it reads the move once, at its new place, and does not report the removal as a loss, nor a slice `moved_out`
+  [@test] crates/bd-cli/src/agent_help_test.rs (`the_review_help_reads_the_units_of_the_plan_and_passes_only_the_mechanical_ones`)
+
+### Requirement: Texts for agents: Each fits its limit
+
+Each text an agent reads MUST be short enough that no harness cuts it in the middle and an agent reads it to its end, as
+printed with its options: `brd help worktrees` 3,000 bytes, `brd help agent` and `brd help update` 4,000, the skill
+5,000, the `--help` of `safe-push`, `push`, `land`, `check` and `agents` 6,000, any other 8,000.
+
+#### Scenario: A text grows
+- **WHEN** a text for an agent is longer than its limit
+- **THEN** the test fails and names the text and its size
+  [@test] crates/bd-cli/src/agent_help_test.rs (`every_text_for_an_agent_is_within_its_limit`)
+
+### Requirement: Texts for agents: Every ban and every decision of the user stands in one text
+
+What an agent must never do and what only the user decides MUST stand in a text or in the `advice` of the refusal that
+meets it, so that a shorter text loses none of them unseen.
+
+#### Scenario: A ban goes missing
+- **WHEN** a text loses a ban or a decision of the user
+- **THEN** the test names the text and the words it lost
+  [@test] crates/bd-cli/src/agent_help_test.rs (`every_ban_and_every_decision_of_the_user_is_in_a_text`)
+
 ### Requirement: `brd help worktrees`: It says how sessions lease and return their worktrees
 
-It MUST say how sessions that share a checkout work in worktrees of their own: the lease of a worktree with
-`brd lease get` (its `home` and `next`) and its return with `brd lease return` and their refusals.
+It MUST say how a session works in a worktree of its own with one command per situation: `brd lease get`, `brd lease
+pick` after each commit, `brd lease follow` for the commits of others, `brd lease pick --return` at the end; what to do
+when a pick conflicts; and that landing is local.
 
 #### Scenario: A session needs a worktree of its own
 - **WHEN** an agent reads `brd help worktrees`
-- **THEN** it reads how to lease a worktree with `brd lease get`, its `home` and `next`, and to return it with
-  `brd lease return`, with their refusals
-
-### Requirement: `brd help worktrees`: It says to write the `(branch)` prefix when a commit is made
-
-It MUST say that the `(branch)` prefix is written when a commit is made: `(name)` for a new branch, `(parent/leaf)` only
-on an existing virtual branch, never the baseline, a readable name, an issue id never the name, no `fixup!` subject on
-the shared branch, `brd rename`, `brd suggest` only for commits without a prefix.
-
-#### Scenario: The prefix first
-- **WHEN** an agent reads how to commit in `brd help worktrees`
-- **THEN** it writes the prefix when it commits, `(name)` or `(parent/leaf)`, and `brd suggest` is only for commits
-  without a prefix
-  [@test] crates/bd-cli/src/agent_help_test.rs (`the_worktrees_help_writes_the_prefix_first_and_checks_by_content`)
+- **THEN** it reads the four commands in the order it runs them
+  [@test] crates/bd-cli/src/agent_help_test.rs (`the_worktrees_help_lands_with_a_pick_and_checks_by_content`)
 
 ### Requirement: `brd help worktrees`: It says that one owner rewrites and the others only add
 
-It MUST say that one owner rewrites the shared branch (`brd reword` among its rewrites) and every other session only
-adds commits with `brd lease pick` from its lease (its refusals `home_branch_switched`, `no_home_branch`, `no_lease`)
-or `brd pick --from <worktree> --follow` (both with `unchecked_tree` and `--allow-unchecked`), never with
-`git cherry-pick` and never with `brd update` in a lease.
+It MUST say never to run `brd update`, `brd group` or `brd fold` in the shared checkout unless the user gave the session
+that job, and that a worktree not made by a lease lands with `brd pick --from <worktree> --follow`.
 
 #### Scenario: A session that does not own the shared branch
 - **WHEN** an agent reads `brd help worktrees`
-- **THEN** it adds commits only with `brd lease pick` or `brd pick --from <worktree> --follow`
-- **AND** never with `git cherry-pick`, and never runs `brd update` in a lease
-
-### Requirement: `brd help worktrees`: The one rewrite of a session is a reword of its landed commit
-
-It MUST say that the one rewrite of a session that does not own the shared branch is a `brd reword` of its own landed commit with
-`-C <shared checkout>` and `--expect-head`, without `--sync`; and that after a rewrite a session's next write is
-`head_moved`, which `--allow-append` does not cure.
-
-#### Scenario: A reword of its own landed commit
-- **WHEN** a session rewords its own landed commit
-- **THEN** it runs `brd reword` with `-C <shared checkout>` and `--expect-head`, without `--sync`
-- **AND** after a rewrite, its next write is `head_moved`, which `--allow-append` does not cure
-
-### Requirement: `brd help worktrees`: It says the outcomes of a pick and checks by content
-
-It MUST say the outcomes of a pick (`grouped_by: none`, `already_present`, `conflict.next`, `uncommitted_overlap`,
-`range_unknown`, `source_on_newer_baseline`, `followed.state`, the undo), `brd pick --dry-run` as the check after a
-rewrite, never a comparison by date, the protocol of the owner, and the `branch-deck:` reflog lines.
-
-#### Scenario: After a rewrite
-- **WHEN** an agent checks what landed after a rewrite
-- **THEN** it runs `brd pick --dry-run`, never a comparison by date
-  [@test] crates/bd-cli/src/agent_help_test.rs (`the_worktrees_help_writes_the_prefix_first_and_checks_by_content`)
-
-#### Scenario: The outcomes, the protocol and the reflog
-- **WHEN** an agent reads `brd help worktrees`
-- **THEN** it reads each outcome of a pick, the protocol of the owner and the `branch-deck:` reflog lines
+- **THEN** it only adds commits with a pick, and rewrites the shared branch only when the user gave it that job
+  [@test] crates/bd-cli/src/agent_help_test.rs (`the_worktrees_help_lands_with_a_pick_and_checks_by_content`, `every_ban_and_every_decision_of_the_user_is_in_a_text`)
 
 ### Requirement: `brd help worktrees`: It prints the topic, and an unknown topic names it
 
@@ -7195,9 +7090,9 @@ rewrite, never a comparison by date, the protocol of the owner, and the `branch-
 
 ### Requirement: `brd help worktrees`: It names only commands and options that exist
 
-Together with `brd help agent` and `brd help update` it MUST name only commands and options that exist.
+It MUST name only commands and options that exist.
 
 #### Scenario: Against the CLI
 - **WHEN** the helps are compared with the commands and options of the CLI
 - **THEN** `brd help worktrees` names none that doesn't exist
-  [@test] crates/bd-cli/src/agent_help_test.rs (`agent_help_names_every_command_and_option_that_exists`)
+  [@test] crates/bd-cli/src/agent_help_test.rs (`the_texts_name_only_commands_and_options_that_exist`)

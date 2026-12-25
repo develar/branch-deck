@@ -1,5 +1,5 @@
 use crate::Cli;
-use crate::agent_help::{AGENT_HELP, PUSH_HELP, READ_ONLY, UPDATE_HELP, WORKTREES_HELP, skill_text};
+use crate::agent_help::{AGENT_HELP, LAND_HELP, PUSH_HELP, READ_ONLY, REVIEW_PLAN_HELP, UPDATE_HELP, WORKTREES_HELP, skill_text};
 use crate::fixture_test::writable_state;
 use crate::fixture_test::{git, repo_with_commits, run_in, write};
 use bd_core::advice::advice;
@@ -9,38 +9,6 @@ use domain_types::error::ErrorCode;
 use git_ops::lease_slot::object_cache_dir;
 use std::collections::{BTreeMap, BTreeSet};
 use test_utils::history::HistoryCommit;
-
-/// Options `brd help agent` leaves to `--help` (paging, tuning, rare variants), as `<command> --<option>`, or
-/// `--<option>` for a global one; `--verbose` is named by its short form `-v`
-const NOT_IN_AGENT_HELP: &[&str] = &[
-  "--verbose",
-  "commits --branch",
-  "commits --depth",
-  "commits --files",
-  "commits --include-generated",
-  "describe --body-file",
-  "describe --clear",
-  "group --map",
-  "install --uninstall",
-  "push --remote",
-  "schema --all",
-  "status --branch",
-  "status --include-generated",
-  "status --limit",
-  "status --offset",
-  "status --unassigned",
-  "suggest --max-commits",
-  "suggest --rewrite-issues",
-];
-
-/// Commands that the help names "with the same options" as another one
-const SAME_OPTIONS_AS: &[(&str, &str)] = &[
-  ("rename", "group"),
-  ("restack", "group"),
-  ("unstack", "group"),
-  ("take-out", "group"),
-  ("stack-together", "group"),
-];
 
 /// The long options of the commands: the global ones, and per subcommand its own, a nested one as `lease get`; without
 /// `--help`, `--version`, hidden options and hidden commands (`brd mcp`, the process of an IDE, no agent's)
@@ -65,124 +33,185 @@ fn options_of_commands() -> (BTreeSet<String>, BTreeMap<String, BTreeSet<String>
   (global, commands)
 }
 
-/// The commands the help names (`` `brd <command> ``, `` `brd lease get ``, after -C <dir> too), and each `--option` with
-/// the command named last before it, `start` before the first (the command whose `--help` the text is); `--help`
-/// itself is no option of a command
-fn named_in<'a>(text: &'a str, start: Option<&'a str>, commands_of: &BTreeMap<String, BTreeSet<String>>) -> (BTreeSet<&'a str>, Vec<(Option<&'a str>, &'a str)>) {
+/// The commands a text names in backticks (`` `brd <command> ``, `` `brd lease get ``, after -C <dir> too), and each
+/// `--option`: with its command inside the backticks of one, without outside of them. The options of git and gh are not
+/// ours, and `--help` is an option of every command
+fn named_in<'a>(text: &'a str, commands_of: &BTreeMap<String, BTreeSet<String>>) -> (BTreeSet<&'a str>, Vec<(Option<&'a str>, &'a str)>) {
   let word = |rest: &str| -> usize { rest.find(|c: char| !(c.is_ascii_alphanumeric() || c == '-')).unwrap_or(rest.len()) };
-  let mut command = start;
   let mut commands = BTreeSet::new();
   let mut named = Vec::new();
-  let mut index = 0;
-  while index < text.len() {
-    let rest = &text[index..];
-    if let Some(after) = rest.strip_prefix("`brd ")
-      && after.starts_with(|c: char| c.is_ascii_lowercase())
-    {
-      let first = word(after);
-      // a nested command: its name and the word after it
-      let nested = after[first..].strip_prefix(' ').map(|next| first + 1 + word(next));
-      command = Some(match nested {
-        Some(end) if commands_of.contains_key(&after[..end]) => &after[..end],
-        _ => &after[..first],
-      });
-      // a nested command names its parent too
-      commands.insert(&after[..first]);
-      commands.extend(command);
-      index += 5;
-    } else if let Some(after) = rest.strip_prefix("--")
-      && after.starts_with(|c: char| c.is_ascii_lowercase())
-    {
-      let option = &after[..word(after)];
-      if option != "help" {
+  for (index, span) in text.split('`').enumerate() {
+    let quoted = index % 2 == 1;
+    if quoted && (span.starts_with("git ") || span.starts_with("gh ")) {
+      continue;
+    }
+    let mut command = None;
+    if quoted && let Some(after) = span.strip_prefix("brd ") {
+      // `brd -C <shared checkout> pick`
+      let after = after.strip_prefix("-C <").and_then(|after| after.split_once("> ")).map_or(after, |(_, after)| after);
+      if after.starts_with(|c: char| c.is_ascii_lowercase()) {
+        let first = word(after);
+        // a nested command: its name and the word after it
+        let nested = after[first..].strip_prefix(' ').map(|next| first + 1 + word(next));
+        let name = nested.filter(|end| commands_of.contains_key(&after[..*end])).map_or(&after[..first], |end| &after[..end]);
+        // a nested command names its parent too
+        commands.extend([&after[..first], name]);
+        command = Some(name);
+      }
+    }
+    for (at, _) in span.match_indices("--") {
+      let option = &span[at + 2..];
+      let option = &option[..word(option)];
+      // `--allow-...` names a kind of option
+      if option.starts_with(|c: char| c.is_ascii_lowercase()) && !option.ends_with('-') && option != "help" {
         named.push((command, option));
       }
-      index += 2;
-    } else {
-      index += rest.chars().next().map_or(1, char::len_utf8);
     }
   }
   (commands, named)
 }
 
-#[test]
-fn agent_help_names_every_command_and_option_that_exists() {
-  let (global, commands) = options_of_commands();
-  // `brd help update` holds the options of the session, `brd help worktrees` the work beside other sessions, the
-  // `--help` of a command its outputs and refusals; together the texts name everything
-  let command_helps = command_helps();
-  let texts = [(None, AGENT_HELP), (None, UPDATE_HELP), (None, WORKTREES_HELP)]
-    .into_iter()
-    .chain(command_helps.iter().map(|(name, text)| (Some(name.as_str()), text.as_str())));
-  let (mut named_commands, mut named) = (BTreeSet::new(), Vec::new());
-  for (start, text) in texts {
-    let (commands_of_text, named_of_text) = named_in(text, start, &commands);
-    named_commands.extend(commands_of_text);
-    named.extend(named_of_text);
-  }
-  let is_named = |command: Option<&str>, option: &str| named.iter().any(|&(c, o)| o == option && (command.is_none() || c == command));
-
-  let mut missing = Vec::new();
-  for option in &global {
-    if !is_named(None, option) && !NOT_IN_AGENT_HELP.contains(&format!("--{option}").as_str()) {
-      missing.push(format!("--{option}"));
-    }
-  }
-  for (command, options) in &commands {
-    if !named_commands.contains(command.as_str()) {
-      missing.push(format!("brd {command}"));
-    }
-    let named_as = SAME_OPTIONS_AS.iter().find(|(same, _)| same == command).map_or(command.as_str(), |(_, other)| other);
-    for option in options {
-      if !is_named(Some(named_as), option) && !NOT_IN_AGENT_HELP.contains(&format!("{named_as} --{option}").as_str()) {
-        missing.push(format!("{command} --{option}"));
-      }
-    }
-  }
-  assert!(
-    missing.is_empty(),
-    "neither in `brd help agent`, `brd help update`, `brd help worktrees`, the `--help` of a command nor in NOT_IN_AGENT_HELP: {missing:?}"
+/// Every text an agent reads: the topics and the skill by their name, and what follows the options of each command, a
+/// nested one too
+fn texts() -> Vec<(String, String)> {
+  let mut texts = vec![
+    ("agent".to_string(), AGENT_HELP.to_string()),
+    ("update".to_string(), UPDATE_HELP.to_string()),
+    ("worktrees".to_string(), WORKTREES_HELP.to_string()),
+    ("skill".to_string(), skill_text("brd")),
+  ];
+  texts.extend(
+    every_command()
+      .into_iter()
+      .filter_map(|(name, command)| command.get_after_long_help().map(|text| (format!("{name} --help"), text.to_string()))),
   );
+  texts
+}
 
-  // every command and option the help names exists, an option for the command it follows
-  let stale: Vec<String> = named
-    .iter()
-    .filter(|(command, option)| !global.contains(*option) && command.is_none_or(|command| !commands.get(command).is_some_and(|options| options.contains(*option))))
-    .map(|(command, option)| format!("{} --{option}", command.unwrap_or("brd")))
-    .chain(
+/// Each command an agent may run, a nested one as `lease get`
+fn every_command() -> Vec<(String, clap::Command)> {
+  let mut root = Cli::command();
+  root.build();
+  let mut commands = Vec::new();
+  for command in root.get_subcommands().filter(|command| !command.is_hide_set()) {
+    commands.push((command.get_name().to_string(), command.clone()));
+    for nested in command.get_subcommands().filter(|nested| nested.get_name() != "help") {
+      commands.push((format!("{} {}", command.get_name(), nested.get_name()), nested.clone()));
+    }
+  }
+  commands
+}
+
+/// The text named so in `texts`
+fn text_of(name: &str) -> String {
+  texts().into_iter().find(|(text, _)| text == name).unwrap_or_else(|| panic!("no text `{name}`")).1
+}
+
+/// A harness cuts a long output in the middle (junie-pi at 10,000 characters), and an agent reads a short text to its
+/// end: each text as it is printed, the options included, has a limit. Before you raise one, say it shorter, or say it
+/// where it is needed: in the `advice` of an error, in the `rules` of `brd workspace`, in the `hint` of a round
+#[test]
+fn every_text_for_an_agent_is_within_its_limit() {
+  let limit = |name: &str| match name {
+    "worktrees" => 3_000,
+    "agent" | "update" => 4_000,
+    "skill" => 5_000,
+    "safe-push" | "push" | "land" | "check" | "agents" => 6_000,
+    _ => 8_000,
+  };
+  let printed = every_command().into_iter().map(|(name, mut command)| (name, command.render_long_help().to_string()));
+  // `brd help update` prints the topic, `brd update --help` the options
+  let topics = texts().into_iter().filter(|(name, _)| !name.ends_with(" --help"));
+  let long: Vec<String> = topics
+    .chain(printed)
+    .chain([("--help".to_string(), Cli::command().render_long_help().to_string())])
+    .filter(|(name, text)| text.len() > limit(name))
+    .map(|(name, text)| format!("{name}: {} of {} bytes", text.len(), limit(&name)))
+    .collect();
+  assert!(long.is_empty(), "{long:?}");
+}
+
+/// A text names only commands and options that exist: an option in the backticks of a command is one of that command,
+/// another one of a command the text names or whose `--help` it is
+#[test]
+fn the_texts_name_only_commands_and_options_that_exist() {
+  let (global, commands) = options_of_commands();
+  let has = |command: &str, option: &str| commands.get(command).is_some_and(|options| options.contains(option));
+  let mut stale = Vec::new();
+  for (name, text) in texts() {
+    let (mut named_commands, named) = named_in(&text, &commands);
+    stale.extend(
       named_commands
         .iter()
         .filter(|command| !commands.contains_key(**command))
-        .map(|command| format!("brd {command}")),
-    )
-    .collect();
-  assert!(
-    stale.is_empty(),
-    "`brd help agent`, `brd help update`, `brd help worktrees` or the `--help` of a command names what doesn't exist: {stale:?}"
-  );
-
-  let wrong: Vec<&&str> = NOT_IN_AGENT_HELP
-    .iter()
-    .filter(|entry| {
-      if let Some((command, option)) = entry.split_once(" --") {
-        !commands.get(command).is_some_and(|options| options.contains(option)) || is_named(Some(command), option)
-      } else {
-        let option = entry.trim_start_matches("--");
-        !global.contains(option) || is_named(None, option)
+        .map(|command| format!("{name}: brd {command}")),
+    );
+    named_commands.extend(name.strip_suffix(" --help"));
+    for (command, option) in named {
+      let exists = command.map_or_else(|| named_commands.iter().any(|command| has(command, option)), |command| has(command, option));
+      if !exists && !global.contains(option) {
+        stale.push(format!("{name}: {} --{option}", command.unwrap_or("brd")));
       }
-    })
-    .collect();
-  assert!(wrong.is_empty(), "NOT_IN_AGENT_HELP lists options that are named or don't exist: {wrong:?}");
+    }
+  }
+  assert!(stale.is_empty(), "{stale:#?}");
+  for (name, command) in every_command() {
+    assert!(command.get_about().is_some(), "`brd {name} --help` does not say what it is for");
+  }
 }
 
-/// The text after the options of each subcommand's `--help` (`after_long_help`): its outputs and refusals
-fn command_helps() -> Vec<(String, String)> {
-  let mut command = Cli::command();
-  command.build();
-  command
-    .get_subcommands()
-    .filter_map(|subcommand| subcommand.get_after_long_help().map(|text| (subcommand.get_name().to_string(), text.to_string())))
-    .collect()
+/// What only the user decides, and what an agent must never do, each with the one text that says it. A text made shorter
+/// loses none of them unseen
+#[test]
+fn every_ban_and_every_decision_of_the_user_is_in_a_text() {
+  for (name, words) in [
+    ("skill", "Ask the user before you push, land, start a Safe Push, open a pull request or ask for a review"),
+    ("skill", "Ask before you change or remove a commit that you did not make"),
+    ("skill", "do not change `branchdeck.*`, and do not park, unpark, unapply or reapply a branch unasked"),
+    ("skill", "Do not make a worktree or a clone yourself"),
+    ("agent", "Only when the user asks: `brd park`, `brd unpark`, `brd unapply`, `brd reapply`, `brd need`."),
+    ("agent", "Also ask before you change a commit that another session or the user made"),
+    ("agent", "(`--force`, `--allow-...`, `--without-approvals`) unless the user said so"),
+    ("agent", "Run git rebase, reset, stash or cherry-pick on these branches"),
+    ("agent", "Commit, move or delete uncommitted files that are not yours"),
+    ("agent", "Reorder, join or remove commits that nobody asked you to change"),
+    ("agent", "not `git revert`: that lands both"),
+    ("worktrees", "git stash, rebase, cherry-pick, reset or worktree add: all worktrees share one repository"),
+    (
+      "worktrees",
+      "`brd update`, `brd group` or `brd fold` in the shared checkout, unless the user gave you that job",
+    ),
+    ("worktrees", "Return a lease that is not yours, or stop a process you did not start"),
+    ("worktrees", "it is folded only when the user asks"),
+    ("update", "Never run git rebase, stash, reset or checkout here"),
+    ("review-plan --help", "Run `brd mark-reviewed <branch>` only\nwhen the user says that they have reviewed it"),
+    ("group --help", "Replace a text that exists only when the user asks"),
+    (
+      "drop --help",
+      "Ask the user first when the commit is not yours, or when its branch is pushed or has a robot",
+    ),
+    ("squash --help", "Only for commits the user asked to join"),
+    ("need --help", "Only when the user asks"),
+    ("unattended --help", "For the user, not for you"),
+  ] {
+    let text = text_of(name);
+    assert!(text.contains(words), "`{name}` lost: {words}");
+  }
+  // and the ones that stand in the refusal, which an agent reads when it meets it
+  for (code, words) in [
+    (ErrorCode::UncommittedOverlap, "Never stash, reset, check out or commit them"),
+    (ErrorCode::Parked, "Never unpark or push it on your own"),
+    (ErrorCode::PushTooLarge, "Never raise `branchdeck.pushSizeLimit` yourself"),
+    (ErrorCode::UnrelatedHistory, "Never reset, rebase or merge the branch onto the baseline"),
+    (ErrorCode::LowDiskSpace, "--min-free 0 only when the user says so"),
+    (ErrorCode::SlotBusy, "wait, never kill it"),
+    (ErrorCode::Locked, "Never delete a lock file"),
+    (ErrorCode::ApprovalsMissing, "--without-approvals only when the user says so"),
+    (ErrorCode::UnlandedCommits, "loses them: only when the user says so"),
+    (ErrorCode::SquashConflict, "Do not squash another way"),
+  ] {
+    assert!(advice(code).contains(words), "{code:?} lost: {words}");
+  }
 }
 
 /// Every error code of the enum, as the output spells it
@@ -219,7 +248,7 @@ fn every_refusal_says_what_to_do_and_leaves_the_users_flags_to_the_user() {
   for code in error_codes() {
     let text = advice(code);
     assert!(text.ends_with('.') && text.len() <= 340, "{code:?}, {} bytes: {text}", text.len());
-    let (named_commands, named) = named_in(text, None, &commands);
+    let (named_commands, named) = named_in(text, &commands);
     for command in named_commands {
       assert!(commands.contains_key(command) || command == "help", "{code:?} names `brd {command}`: {text}");
     }
@@ -228,11 +257,10 @@ fn every_refusal_says_what_to_do_and_leaves_the_users_flags_to_the_user() {
         || every_option.contains(&option.to_string()),
         |command| global.contains(option) || commands.get(command).is_some_and(|options| options.contains(option)),
       );
-      // `brd reword`, then a flag of the command that was refused: the sentence names no command of its own
-      assert!(exists || every_option.contains(&option.to_string()), "{code:?} names --{option}: {text}");
+      assert!(exists, "{code:?} names {} --{option}: {text}", command.unwrap_or("brd"));
     }
     for sentence in text.split(". ") {
-      let users: Vec<&str> = named_in(sentence, None, &commands)
+      let users: Vec<&str> = named_in(sentence, &commands)
         .1
         .into_iter()
         .map(|(_, option)| option)
@@ -279,32 +307,37 @@ fn every_help_topic_prints_its_text() {
   let mut out = Vec::new();
   assert_eq!(crate::run_with(["help", "push"].map(std::ffi::OsString::from), &environment, &mut out), 0);
   let push_help = String::from_utf8(out).unwrap();
-  assert!(push_help.contains("Usage: brd push") && push_help.contains("`push_too_large`"), "{push_help}");
+  assert!(push_help.contains("Usage: brd push") && push_help.contains(PUSH_HELP.trim_end()), "{push_help}");
+  // a nested one too, as `brd lease pick --help`
+  let mut out = Vec::new();
+  assert_eq!(crate::run_with(["help", "lease", "pick"].map(std::ffi::OsString::from), &environment, &mut out), 0);
+  assert!(String::from_utf8(out).unwrap().contains("Usage: brd lease pick"));
   let (exit_code, output) = crate::fixture_test::run_json(&environment, &["help", "lanes"]);
   assert_eq!(exit_code, 2, "{output}");
   assert!(output["error"]["message"].as_str().unwrap().contains("`brd help worktrees`"), "{output}");
 }
 
-/// `brd help worktrees` puts the prefix at commit time first, lands commits only with `brd pick`, and checks by content
+/// `brd help worktrees` lands commits only with a pick, takes the commits of others without a rebase, and tells by a dry
+/// run, not by dates or ids, whether the shared branch still has the work
 #[test]
-fn the_worktrees_help_writes_the_prefix_first_and_checks_by_content() {
-  let prefix = WORKTREES_HELP.find("write the prefix\n   when you commit, never later").unwrap();
-  let pick = WORKTREES_HELP.find("`brd pick --from <your worktree> --follow`").unwrap();
-  assert!(prefix < pick, "{WORKTREES_HELP}");
+fn the_worktrees_help_lands_with_a_pick_and_checks_by_content() {
+  let place = |words: &str| WORKTREES_HELP.find(words).unwrap_or_else(|| panic!("{words}: {WORKTREES_HELP}"));
+  assert!(place("`brd lease get --holder <your name>`") < place("`brd -C <path> lease pick`"));
+  assert!(place("`brd -C <path> lease pick`") < place("`brd -C <path> lease pick --return`"));
   for needed in [
-    "never with `git cherry-pick`",
-    "--dry-run",
-    "Never compare by date",
-    "branch-deck: pick",
-    "`brd workspace` says `lease.on`",
+    "`brd -C <path> lease follow`",
+    "`brd -C <shared checkout> pick --from <worktree> --follow`",
+    "`brd lease pick --dry-run`: `up_to_date` means yes. Dates and ids\nprove nothing",
+    "nothing reaches the remote until the branch is pushed",
+    "`brd -C <shared checkout> reword <commit>",
+    "`path` of `brd notes`",
   ] {
-    assert!(WORKTREES_HELP.contains(needed), "{needed}");
+    place(needed);
   }
 }
 
 #[test_log::test]
 fn read_only_commands_write_no_ref_config_index_or_working_tree() {
-  assert!(AGENT_HELP.contains(READ_ONLY));
   assert!(Cli::command().render_long_help().to_string().contains(READ_ONLY));
 
   let (repo, [first, change]) = repo_with_commits(
@@ -404,204 +437,95 @@ fn the_skill_frontmatter_is_yaml_and_its_description_starts_with_the_first_edit_
   assert_eq!(fields["name"], "branch-deck");
   let description = &fields["description"];
   assert!(
-    description.starts_with("Use before the first edit or commit in a Git repository: `brd workspace`"),
+    description.starts_with("Use before the first edit, commit, stash, rebase, merge, cherry-pick or push in a Git repository: `brd workspace`"),
     "{description}"
   );
   assert!(description.chars().count() <= 1024, "{} characters", description.chars().count());
 }
 
-/// A repository needs no instructions of its own for the isolation: the skill says that a lease is the only worktree
-/// of the agent's own, also when brd fails, how a sandbox writes the lease, how Claude Code enters it, and how an agent
-/// works there when its shell does not keep the current directory. The rule of the lease is the same for every agent:
-/// it names none, and a note per agent follows it
+/// A repository needs no instructions of its own for the isolation: the skill sends the agent to `brd workspace`, whose
+/// `rules` say where to work, and adds only what `brd` cannot know: how each harness works in the worktree. A lease is
+/// the only worktree of the agent, also when brd fails
 #[test]
 fn the_skill_keeps_the_agent_to_its_lease_also_when_brd_fails_and_in_a_sandbox() {
   let skill = skill_text("brd");
-  assert!(skill.contains("never `git worktree add` or a clone for it on your own initiative, also not\n  when a brd command fails"));
-  assert!(skill.contains("ask for write\n  access to exactly `path` (`request_permissions`), never the pool or full access. Refused, return the untouched lease."));
-  // `EnterWorktree` asks on every lease, since the pool is outside `.claude/worktrees/`; a `cd` into a working
-  // directory asks nothing, so it comes first
-  let cd = skill.find("- In Claude Code, `cd` into `path` once").unwrap();
-  let enter = skill.find("`EnterWorktree` with that `path` moves the session there").unwrap();
-  assert!(cd < enter, "{skill}");
-  assert!(skill.contains("`permissions.additionalDirectories`"), "{skill}");
-  assert!(
-    skill.contains("- When the shell does not keep the current directory (Junie, for example), give each file tool an absolute path in\n  `path`, and start each shell command with `cd <path> && `."),
-    "{skill}"
-  );
-
-  let rule_start = skill.find("- `lease.on`: work in a worktree of your own.").unwrap();
-  let rule_end = rule_start + 2 + skill[rule_start + 2..].find("\n- ").unwrap();
-  let rule = &skill[rule_start..rule_end];
-  assert!(rule.contains("`brd -C <path> lease pick`"), "{rule}");
-  // the follow without landing, in place of a `git rebase` in the lease
-  assert!(
-    rule.contains("To bring unlanded commits onto the tip\n  without landing them: `brd -C <path> lease follow`"),
-    "{rule}"
-  );
-  // a long session runs `brd workspace` in its lease again, so it learns that its builds use an old build config
-  assert!(
-    rule.contains(
-      "In your lease, run `brd workspace` again when the session resumes and before a full build or test run. When its\n  `home.build_config_changed` names files, your builds use an old build config: run `brd -C <path> lease pick` before\n  the build, once your commits pass their tests, or at once when nothing is unlanded. A pick that lands nothing needs\n  no green check."
-    ),
-    "{rule}"
-  );
-  for agent_word in ["Claude", "Codex", "Junie", "EnterWorktree", "request_permissions"] {
-    assert!(!rule.contains(agent_word), "the rule of the lease names `{agent_word}`: {rule}");
+  let place = |words: &str| skill.find(words).unwrap_or_else(|| panic!("{words}: {skill}"));
+  let first = place("Run `brd workspace` and follow its `rules`");
+  let cd = place("- Claude Code: `cd` into it once. If the shell goes back, use `EnterWorktree` with that path.");
+  assert!(first < cd);
+  for words in [
+    "What the user says in the session wins.",
+    "Run it again when the session resumes and before a full build or test run.",
+    "write access to exactly that path (`request_permissions`). If refused, return\n  the lease.",
+    "start each command with `cd <path> && ` and give the file tools\n  absolute paths.",
+    "If brd fails, work where you are when that is safe, or ask the user. Do not make a worktree or a clone yourself.",
+  ] {
+    place(words);
   }
-  assert!(rule_end < cd, "{skill}");
 }
 
-/// `branchdeck.agentPullRequest` decides whether the landing of a commit includes its pull request: the skill runs the
-/// push of `next` and its `gh pr create` without asking only with `pull_request.on`, and keeps what lands into master
-/// waiting for the user either way; off with a reason (the Push route) it pushes nothing. A pushed branch takes a fixup that only the user folds, and a lease never a stash:
-/// rules a repository would otherwise repeat in its own agent instructions
+/// A push waits for the user but for the rule of `brd workspace` that allows it; pushed history stays, and the settings
+/// are the user's: rules a repository would otherwise repeat in its own agent instructions
 #[test]
-fn the_skill_opens_the_pull_request_only_where_the_rule_says_and_keeps_pushed_history() {
+fn the_skill_leaves_a_push_to_the_user_and_keeps_pushed_history() {
   let skill = skill_text("brd");
-  let rule_start = skill.find("- `pull_request.on`: the landing of a commit includes its pull request.").unwrap();
-  let rule_end = rule_start + 2 + skill[rule_start + 2..].find("\n- ").unwrap();
-  let rule = &skill[rule_start..rule_end];
   for words in [
-    "the push of `next`",
-    "`gh pr create`",
-    "without asking",
-    "off, ask the user first",
-    "off with a `reason` (the route into master is Push), never push the branch or open a pull\n  request",
-    "A Safe Push, `brd land`",
-    "--force",
-    "parked",
+    "unless a rule of\n  `brd workspace` allows it. Show the result of --dry-run when you ask.",
+    "Instead of git stash, rebase, cherry-pick or revert use the brd command for it",
+    "A branch that is pushed gets a new commit `(branch) fixup! <subject>`. Fold it only when the user asks.",
+    "Settings are the user's: do not change `branchdeck.*`",
+    "`Branch Deck is in Unattended Mode` means that the user is away",
   ] {
-    assert!(rule.contains(words), "the rule lacks `{words}`: {rule}");
+    assert!(skill.contains(words), "{words}: {skill}");
   }
-  assert!(skill.contains("`branchdeck.agentPullRequest`): never change them."), "{skill}");
-  assert!(
-    skill.contains("before the user approved them, except the push and the pull request of\n  `pull_request.on`"),
-    "{skill}"
-  );
-  assert!(
-    skill.contains("A change to a pushed branch (an open pull request) is a `(branch) fixup! <subject>` commit,\n  folded only when the user asks"),
-    "{skill}"
-  );
-  assert!(skill.contains("Never `git stash` in a lease"), "{skill}");
-  assert!(
-    AGENT_HELP.contains("`pull_request.on`\n  approves the push and the `gh pr create` of your branch after its pick."),
-    "{AGENT_HELP}"
-  );
-  assert!(WORKTREES_HELP.contains("folded only when the user asks"), "{WORKTREES_HELP}");
-  assert!(
-    WORKTREES_HELP.contains("off with a `reason` (the Push route), the pick is the landing: no push, no pull request."),
-    "{WORKTREES_HELP}"
-  );
 }
 
 #[test]
 fn the_skill_keeps_the_agents_plan_in_the_shared_checkout() {
   let skill = skill_text("brd");
-  assert!(skill.contains(
-    "The plan your harness keeps in the shared checkout, ignored by git, is not\n  `local_changes`: update it there at its path, never copy it into the lease or commit it."
-  ));
-  assert!(skill.contains("Its plan is `.junie/plans/<name>.md` of the shared\n  checkout: update its statuses there, by that absolute path, not in `path`."));
-}
-
-/// The skill says where the notes of a session go: `brd notes`, in a lease its notes, without one those of a holder its
-/// lanes share; never a directory of notes in the shared checkout nor /tmp, which no rule of the plan above allows
-#[test]
-fn the_skill_says_where_the_notes_of_a_session_go() {
-  let skill = skill_text("brd");
   assert!(
-    skill.contains(
-      "- Notes, logs, patches and briefs go into the `path` of `brd notes` (in a lease that is `notes.local`, which outlives\n  the return); without a lease `brd notes --holder <your name>` (lowercase, the name of your gets), which your lanes\n  may write into too. Never a directory of notes in the shared checkout, never /tmp."
-    ),
-    "{skill}"
+    skill.contains("- A plan that your harness keeps in the shared checkout (`.junie/plans/<name>.md`) stays there. Edit it by its absolute\n  path, do not copy or commit it.")
   );
-  assert!(!skill.contains("(a plan,\n  notes)"), "{skill}");
 }
 
-/// Below the commit subject and its settings the skill says how to write the body a review reads
-/// (docs/guide/commit-bodies.md), in six lines: why, the form of the repository first, code names in backticks that
-/// `brd review-plan` resolves, `Look closely:`; with no form of the repository the lead, a paragraph per decision, the
-/// labels of the verification and the trailers last
+/// The skill says how to write the commit a review reads (docs/guide/commit-bodies.md): the form of the repository first,
+/// after the `(branch) ` prefix, then why, code names in backticks that `brd review-plan` resolves, `Look closely:`
 #[test]
-fn the_skill_says_how_to_write_the_commit_body_a_review_reads_under_the_subject() {
+fn the_skill_says_how_to_write_the_commit_that_a_review_reads() {
   let skill = skill_text("brd");
-  let subject = skill.find("- `subject_branch.on`: start each commit subject with `(branch) `").unwrap();
-  let start = skill.find("- The diff shows what changed; the body says why.").unwrap();
-  let end = start + 2 + skill[start + 2..].find("\n- ").unwrap();
-  let body = &skill[start..=end];
-  assert!(subject < start, "{skill}");
-  assert_eq!(body.lines().count(), 6, "{body}");
+  let start = skill.find("## Write the commit").unwrap();
+  let part = &skill[start..start + skill[start..].find("\n## Always").unwrap()];
   for words in [
-    "The body has the form of the repository too: its agent\n  instructions, else its `git log`.",
-    "Code names in backticks as the code spells them (`Owner.member`, a path) link to\n  the diffs",
-    "`brd review-plan` lists those that resolve nothing (`target: null`)",
-    "`Look closely:` where the\n  reviewer must decide",
-    "With no form of the repository: a lead of 1–3 sentences with the new state and its cause",
-    "paragraph per decision (what you chose, what not, why)",
-    "`Tests:`, `Evidence:`, `Left out:` each right before\n  its list",
-    "the trailers last",
+    "after the `(branch) ` that `rules` ask for, as this repository writes it (its agent instructions, else `git log`)",
+    "why, not what. Use the form of the repository.",
+    "`Tests:` and `Left out:`",
+    "`Look closely:` where the reviewer must decide",
+    "names in backticks as the code spells them",
   ] {
-    assert!(body.contains(words), "{words}: {body}");
+    assert!(part.contains(words), "{words}: {part}");
   }
-  let repository_form = body.find("the form of the repository too").unwrap();
-  let labels = body.find("`Tests:`").unwrap();
-  assert!(repository_form < labels, "{body}");
+  assert!(part.lines().count() <= 8, "{part}");
 }
 
-/// A pick lands on the local branch only; `brd land --dry-run` names the route of the repository, and a Safe Push is
-/// only its `patronus` route, so an agent off Patronus takes the push or the pull request instead of retrying
-/// `not_patronus`
+/// A pick lands on the local branch only; `brd land --dry-run` names the route of the repository, so an agent off Patronus
+/// takes the push or the pull request instead of retrying `not_patronus`
 #[test]
-fn the_skill_lands_by_the_route_of_the_repository_and_a_pick_is_local() {
-  let skill = skill_text("brd");
-  let local = skill.find("- `brd lease pick` and `brd pick` land on the local branch only").unwrap();
-  let safe_push = skill.find("- A Safe Push only on the `patronus` route").unwrap();
-  let push_route = skill.find("- `brd land` of a repository that lands by a push (`route: push`)").unwrap();
-  assert!(local < safe_push && safe_push < push_route, "{skill}");
-  for words in [
-    "nothing reaches the remote and no CI runs until the\n  route of the repository lands it",
-    "`brd land <branch> --dry-run` names that route (`route`: `patronus`, `push` or\n  `pull-request`)",
-    "off Patronus it is `not_patronus`, never retried",
-    "a Patronus Safe Push on Space or its GitHub mirror, else a push or a pull request",
-  ] {
-    assert!(skill.contains(words), "{words}: {skill}");
+fn the_help_lands_by_the_route_of_the_repository() {
+  assert!(AGENT_HELP.contains("`brd land <branch>`; on Patronus this starts a Safe Push"));
+  for route in ["`patronus`", "`push`", "`pull-request`"] {
+    assert!(LAND_HELP.contains(route), "{route}: {LAND_HELP}");
   }
+  assert!(LAND_HELP.contains("a push straight into master, without a robot and without CI"));
+  assert!(LAND_HELP.contains("It is as final as a merge: wait for a yes."));
+  assert!(advice(ErrorCode::NotPatronus).contains("`brd land <branch> --dry-run`"));
 }
 
 /// The skill says that stdout holds only the JSON and stderr the progress, so an agent parses stdout alone: a pipe of
 /// `2>&1` into a parser reads the steps of a get as JSON and fails
 #[test]
 fn the_skill_says_to_parse_stdout_alone() {
-  let skill = skill_text("brd");
-  for words in [
-    "Every command prints one JSON object on stdout, with the `operation_id` of its run; its progress and logs go to\n  stderr.",
-    "Parse stdout alone, never `2>&1` into a parser.",
-  ] {
-    assert!(skill.contains(words), "{words}: {skill}");
-  }
-}
-
-/// The repository form of a subject follows the `(branch) ` prefix, also with the rule off, from the agent instructions
-/// of the repository or its `git log`; the push drops the prefix, and a pick refuses what `[commit] check` rejects. A new
-/// branch is `(name)`, never a stack on the baseline. `brd help worktrees` says the same for `(branch)`, `(parent/leaf)`
-/// and `(leaf)`
-#[test]
-fn the_skill_says_that_the_repository_form_of_a_subject_follows_the_prefix() {
-  let skill = skill_text("brd");
-  let start = skill.find("- `subject_branch.on`: start each commit subject with `(branch) `").unwrap();
-  let end = start + 2 + skill[start + 2..].find("\n- ").unwrap();
-  let rule = &skill[start..=end];
-  for words in [
-    "a new branch is `(name)`; `(parent/leaf)` only on top of\n  an existing virtual branch, never the baseline (`baseline_parent`).",
-    "Then, also off (no prefix), write the subject as\n  the repository does: its agent instructions, else its `git log`.",
-    "The push drops the prefix; a pick refuses a message\n  that `[commit] check` rejects (`message_format`).",
-  ] {
-    assert!(rule.contains(words), "{words}: {rule}");
-  }
-  assert!(!skill.contains("a new stack is"), "{rule}");
-  assert!(WORKTREES_HELP.contains("A subject is `(branch) ` and then the subject form of the repository (its agent\n   instructions, else its `git log`)"));
-  assert!(WORKTREES_HELP.contains("A new branch is `(name) `; `(parent/leaf) ` only stacks it on an existing virtual\n   branch, never on the baseline"));
-  assert!(WORKTREES_HELP.contains("once\n   the stack parents know the leaf, `(leaf) ` and then that form is enough"));
+  assert!(skill_text("brd").contains("Read only stdout as JSON, never with `2>&1`."));
+  assert!(AGENT_HELP.contains("Stdout is one JSON object, progress is on stderr. Do not mix them with `2>&1`."));
 }
 
 /// The names of a JSON schema: every property, and every value of an enum (`const` of a `oneOf`, `enum`)
@@ -645,59 +569,45 @@ fn review_plan_values(schema: &serde_json::Value, name: &str) -> Vec<String> {
   values
 }
 
-/// An agent asked to review a commit, a branch or a range starts from `brd review-plan`: its `reading` says what is left
-/// to read, then its `units` in their order, the `mechanical` ones passed, a move read where it stands now (the reorder
-/// inside a file `moved` told apart from a move between files), no removal skipped (a removal whose `moved_to` names the
-/// other place of its code is one move between files, read once at its new place), and a report of the changes of behaviour alone, also when there is none. The recipe names every unit kind
-/// and every mechanical kind as the schema of the output spells them, so a new kind fails here until the recipe says
-/// whether it is read; every other name in backticks is a field or a value of that output
+/// An agent asked to review a commit, a branch or a range starts from `brd review-plan`, whose `--help` says how: its
+/// `reading` says what is left to read, then its `units` in their order, the `mechanical` ones passed, no removal
+/// skipped, code that moved to another file read once at its new place, and a report of the changes of behaviour alone,
+/// also when there is none. The recipe names every unit kind and every mechanical kind as the schema of the output
+/// spells them, so a new kind fails here until the recipe says whether it is read; every other name in backticks is a
+/// field or a value of that output
 #[test]
-fn the_skill_reviews_by_the_reading_and_the_units_of_the_plan_and_passes_only_the_mechanical_ones() {
-  let skill = skill_text("brd");
-  let description = &frontmatter(&skill)["description"];
+fn the_review_help_reads_the_units_of_the_plan_and_passes_only_the_mechanical_ones() {
+  let description = &frontmatter(&skill_text("brd"))["description"];
   assert!(description.contains("to review a commit, a branch or a range"), "{description}");
-  let start = skill
-    .find("To review a commit, a branch or a range, run `brd review-plan <branch | base..head>` (`<commit>^..<commit>` for one\ncommit)")
-    .unwrap();
-  let recipe = &skill[start..skill[start..].find("\n\n").map_or(skill.len(), |end| start + end)];
-  let bullet = |first_words: &str| {
-    let at = recipe.find(first_words).unwrap_or_else(|| panic!("the recipe lacks `{first_words}`: {recipe}"));
-    &recipe[at..recipe[at..].find("\n- ").map_or(recipe.len(), |end| at + end)]
+  assert!(skill_text("brd").contains("| review a commit, a branch or a range | `brd help review-plan` |"));
+  let recipe = REVIEW_PLAN_HELP;
+  let step = |number: usize| {
+    let at = recipe.find(&format!("\n{number}. ")).unwrap() + 1;
+    &recipe[at..recipe[at..]
+      .find(&format!("\n{}. ", number + 1))
+      .or_else(|| recipe[at..].find("\n\n"))
+      .map_or(recipe.len(), |end| at + end)]
   };
-  let reading = bullet("- `reading`: ");
-  let units = bullet("- Else read the `units` in the order printed");
-  let moves = bullet("- A move is never quiet");
-  let removals = bullet("- Never skip a removal");
-  let report = bullet("- Report only the changes of behaviour, each with its file, its lines and what observably changes");
-  let place = |part: &str| recipe.find(part).unwrap();
+  assert!(step(1).contains("one commit is `<commit>^..<commit>`"), "{recipe}");
   assert!(
-    place(reading) < place(units) && place(units) < place(moves) && place(moves) < place(removals) && place(removals) < place(report),
+    step(2).contains("if every `toRead` is 0 and no file is `unproven`, there is nothing to read. Say so"),
     "{recipe}"
   );
-  assert!(reading.contains("every `toRead` 0 and no `unproven` file is nothing to read; say so"), "{reading}");
-  assert!(report.contains("or say there is none"), "{report}");
+  assert!(step(4).contains("Never skip a removal"), "{recipe}");
+  assert!(step(5).contains("is one move: read it once, at\n   its new place"), "{recipe}");
+  assert!(step(6).contains("only changes of behaviour") && step(6).contains("If there are none, say"), "{recipe}");
 
   let schema = schemars::schema_for!(ReviewPlanOutput).to_value();
-  // every mechanical kind is passed by name, in the sentence that passes them
-  let pass = &units[units.find("Pass only the\n  `mechanical` ones").unwrap()..units.find("`shape`").unwrap()];
+  let (read, pass) = step(3).split_once("     pass ").unwrap();
   for kind in review_plan_values(&schema, "MechanicalKind") {
     assert!(pass.contains(&format!("`{kind}`")), "the recipe does not pass the mechanical kind `{kind}`: {pass}");
   }
-  // every kind of unit is named, the mechanical ones passed above and the others read
   for kind in review_plan_values(&schema, "UnitKindOutput") {
-    assert!(recipe.contains(&format!("`{kind}`")), "the recipe does not say whether a unit `{kind}` is read: {recipe}");
+    let place = if kind == "mechanical" { pass } else { read };
+    assert!(place.contains(&format!("`{kind}`")), "the recipe does not say whether a unit `{kind}` is read: {recipe}");
   }
-  for kind in ["removed", "deletedFile", "deletedFiles"] {
-    assert!(removals.contains(&format!("`{kind}`")), "{removals}");
-  }
-  assert!(
-    moves.contains(
-      "read it where it stands now, against its `old` lines. The mechanical `moved` is a\n  reorder inside one file: a declaration of the same code whose place the code index proved free"
-    ),
-    "{moves}"
-  );
 
-  // every other name in backticks is a field or a value of the output: `api[].usages.outside_sites`, `verdict: breaks`
+  // every other name in backticks is a field or a value of the output: `usages.outside_sites`, `verdict: breaks`
   let mut names = BTreeSet::new();
   names_of_schema(&schema, &mut names);
   let unknown: Vec<&str> = recipe
@@ -709,55 +619,14 @@ fn the_skill_reviews_by_the_reading_and_the_units_of_the_plan_and_passes_only_th
     .filter(|word| !word.is_empty() && !names.contains(*word))
     .collect();
   assert!(unknown.is_empty(), "the recipe names what `brd review-plan` does not print: {unknown:?}");
-  // a move between files is the two places its units name, read once: the fields as the output spells them
-  for field in ["moved_to", "moved_from", "visibility", "moved_out"] {
-    assert!(names.contains(field), "`brd review-plan` prints no `{field}`");
-    assert!(moves.contains(&format!("`{field}`")), "the recipe does not name `{field}`: {moves}");
-  }
-  assert!(moves.contains("name the other file of the same code"), "{moves}");
-  assert!(moves.contains("one move between files, read once at its new place; its removal is no loss"), "{moves}");
 }
 
 /// `brd push` pushes a virtual branch to its own remote branch: with push rights an agent must not read it as a push into
 /// master, which is `brd land` (openspec/specs/cli/agent-cli/spec.md, `brd push`)
 #[test]
 fn the_help_of_brd_push_says_it_pushes_the_virtual_branches_never_into_master() {
-  assert!(AGENT_HELP.contains("4. Push the branches, never into master (`brd land`)."));
-  assert!(PUSH_HELP.starts_with("`brd push` pushes virtual branches, each to its own remote branch (the app's Push Branch), never into master: `brd land`\nlands a branch there."));
+  assert!(PUSH_HELP.starts_with("`brd push` pushes each branch to its own remote branch, never into master: `brd land` does that."));
   let command = Cli::command();
   let about = command.find_subcommand("push").and_then(clap::Command::get_about).map_or_default(ToString::to_string);
   assert!(about.contains("never into master: `brd land`"), "{about}");
-}
-
-/// `brd help agent` is what every agent reads before grouping or pushing, so it stays a core of at most 10 KB; the
-/// fields of an output go into the `--help` of its command. A rule that waits for the user never leaves it: an agent
-/// acts on the error it gets and seldom reads a `--help` first
-#[test]
-fn the_agent_help_is_a_short_core_with_every_guard() {
-  assert!(
-    // 10 KiB, and the pointer to `brd agents --help`
-    AGENT_HELP.len() <= 10_300,
-    "`brd help agent` has {} bytes: move the fields of an output into the `after_long_help` of its command",
-    AGENT_HELP.len()
-  );
-  for guard in [
-    "never raise `branchdeck.pushSizeLimit` yourself",
-    "never push, start or unpark a parked branch on your own",
-    "dropped_commits`; `brd push --force --expect-remote <remote.head>` for\n  that one branch only once the user approved",
-    "`--without-approvals` only\n  when the user says so",
-    "only when the user says it is a false alarm",
-    "never pass `brd lease get --min-free 0` on your own",
-    "never reset, rebase or merge the branch onto the baseline",
-    "each `error.next_steps` entry with\n  `needs_approval`",
-    "Never stash, reset, check out or commit the\n  user's files",
-  ] {
-    assert!(AGENT_HELP.contains(guard), "{guard}");
-  }
-  // the core sends the agent to the `--help` of each command that has its outputs and refusals there
-  for (command, _) in command_helps() {
-    assert!(
-      AGENT_HELP.contains(&format!("`brd {command} --help`")),
-      "`brd {command} --help` is not named by `brd help agent`"
-    );
-  }
 }

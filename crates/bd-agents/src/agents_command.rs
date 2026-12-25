@@ -20,62 +20,24 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-/// The outputs and refusals of `brd agents --help`
+/// What follows the options in `brd agents --help`: the work of a lead
 pub const AGENTS_HELP: &str = "\
-Commands (the agents directory: the option of each below, else BRD_AGENTS_DIR, else ~/.branch-deck/agents):
-  `brd agents spawn <name> --brief <file>` [--effort <e>] [--model <m>] [--dir <checkout>] [--env KEY=VALUE]...
-      [--rotate-at <tokens>] [--handoff-request <file>] [--continuation <file>] [--agents-dir <dir>] [--json]: makes
-      the agent and runs the brief in a session of a fixed id in the checkout (default: the current directory). Past
-      --rotate-at (450000) tokens of context the next run first asks the session for a handoff (@HANDOFF@ of the
-      request), then starts a fresh session after the continuation that names it; no handoff keeps the old session
-  `brd agents resume <name> --prompt <file>` [--effort <e>] [--model <m>] [--rotate-at <tokens>]
-      [--handoff-request <file>] [--continuation <file>] [--agents-dir <dir>] [--json]: queues the text of the file
-      (as it is now) and runs it at once on an idle agent, else after the runs before it, each started by the
-      supervisor as it ends the run before; --effort and --model for this run only, the rotation from now on
-  `brd agents wait [<name>...]` [--timeout <duration>] [--cursor <c>] [--lines <n>] [--agents-dir <dir>] [--json]:
-      blocks until a run of them (of every agent without names) ended that the cursor (`default`) was not told of,
-      then prints each such end and exits; at once when none of them runs or has a prompt queued. A watch of the
-      agents directory wakes it, and a look every 2 s; --timeout (30s, 10m, 4h) exits 124
-  `brd agents result <name>` [--run <n>] [--agents-dir <dir>] [--json]: the result of the last ended run, or of run n
-  `brd agents list` [--agents-dir <dir>] [--json]: the agents and their state
-  `brd agents status [<name>...]` [--agents-dir <dir>] [--json]: a line per agent: running, queued N or idle, the
-      start of its run, the context of its last turn, the cost of its sessions, its generation, the leases its name
-      holds in the pool of its checkout's repository, its runs of brd-host without their end, the first line of its
-      last result; then the load of the host
-  `brd agents stop <name>` [--grace <duration>] [--force] [--agents-dir <dir>] [--json]: drops the queued prompts,
-      then SIGTERM to the claude of the run, SIGKILL after --grace (30s), and answers once its end is recorded
-  `brd agents import --from <dir>` [<name>...] [--env KEY=VALUE]... [--rotate-at <tokens>] [--handoff-request <file>]
-      [--continuation <file>] [--agents-dir <dir>] [--json]: adopts the agents of a directory of the scripts without a
-      restart: NAME.session, NAME.jsonl (kept where it is), NAME.gen<N>.session and .jsonl, the checkout of the last
-      init record of the transcript, the effort and model of the last start line of NAME.log; a run in flight ends
-      when the log gets its end line, and the prompts queued meanwhile run after it. Nothing of the directory changes
-  `brd agents supervise <name>` [--agents-dir <dir>]: the supervisor that spawn starts in a session of its own; no
-      agent's
+You lead; each agent is a `claude -p` that works by itself and lives on when your terminal closes.
 
-Outputs: lines; with --json one object (`brd schema agents`):
-  spawn   the agent, its session id, its checkout and its directory
-  resume  `started`, or `queued` with the runs ahead of it
-  wait    each end: the agent, the run, its exit and duration, the first lines of its result; or the idle agents, or
-          `timed_out` (exit 124)
-  result  the run (number, generation, exit, duration) and the text of its result whole
-  list    each agent with running, queued N or idle, and its checkout
-  status  each agent with its facts, and the load of the host
-  stop    the run it ended and the signal, the prompts it dropped
-  import  each agent imported (its generation, session, checkout, whether a run is in flight) or skipped and why
+1. `brd agents spawn <name> --brief <file> --dir <checkout>` starts one with the text of the file. Give each agent a
+   lease of its own as its checkout. --model and --effort choose how it thinks.
+2. `brd agents wait` blocks until one of them ends and prints the start of its result. With --timeout 10m it gives up
+   then (exit 124). Do not poll.
+3. `brd agents result <name>` prints the whole result.
+4. `brd agents resume <name> --prompt <file>` gives it the next task; a busy agent takes it when it is done.
 
-An agent is <agents dir>/<name>/ with agent.json, queue/, runs/<n>.json, gen<g>.jsonl (the stream-json transcript) and
-supervisor.log.
+`brd agents status` shows what each one does and costs, `brd agents list` only the names.
+`brd agents stop <name>` ends one and drops what waits for it.
+`brd agents import --from <dir>` takes over agents that the old scripts started.
 
-Refusals:
-  `unknown_agent` (exit 2)     no agent of that name: `brd agents list` names them
-  `agent_exists` (exit 4)      spawn: the name is taken; `brd agents resume` gives the agent a prompt
-  `host_runs_held` (exit 4)    stop: a checkout of the agent has runs of brd-host without their end; the end of its
-                               claude would leave them without a client: wait for them, or `brd agents stop --force` once the
-                               user agrees
-  `newer_state` (exit 4)       a file of the agents directory was written by a newer brd (a higher `schema`): run the brd
-                               that wrote it; nothing was read or written
-  `invalid_arguments` (exit 2) a bad name or cursor, a brief or a prompt that is missing or empty, no claude on PATH, a run that
-                               has not ended or does not exist
+A long session of an agent is replaced on its own after 450000 tokens (--rotate-at): it writes a handoff, a fresh one
+goes on from it.
+The agents live in ~/.branch-deck/agents, or in BRD_AGENTS_DIR. Every command takes --json.
 ";
 
 /// `brd agents`

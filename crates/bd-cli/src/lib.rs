@@ -10,8 +10,8 @@ pub mod unattended;
 
 use crate::agent_help::{
   AGENT_HELP, CHECK_HELP, CLOSE_REVIEW_HELP, COMPANION_HELP, DROP_HELP, FIXUP_HELP, FOLD_HELP, GROUP_HELP, LAND_HELP, MOVE_HUNK_HELP, NEED_HELP, PICK_HELP, PLAN_HELP, PUSH_HELP,
-  READ_ONLY, REQUEST_REVIEW_HELP, REWORD_HELP, ROBOT_HELP, ROBOT_STATS_HELP, SAFE_PUSH_HELP, SQUASH_HELP, STATUS_HELP, SUGGEST_HELP, UNATTENDED_HELP, UPDATE_HELP, WORKTREES_HELP,
-  skill_text,
+  READ_ONLY, REQUEST_REVIEW_HELP, REVIEW_PLAN_HELP, REWORD_HELP, ROBOT_HELP, ROBOT_STATS_HELP, SAFE_PUSH_HELP, SQUASH_HELP, STATUS_HELP, SUGGEST_HELP, UNATTENDED_HELP,
+  UPDATE_HELP, WORKTREES_HELP, skill_text,
 };
 use crate::flag_names::{command_path, renamed_in, unknown_argument};
 use crate::install::{InstallArgs, install};
@@ -97,14 +97,13 @@ struct Cli {
   /// Run in this repository instead of the current directory
   #[arg(short = 'C', value_name = "REPO", global = true, help_heading = "Global options")]
   repo: Option<PathBuf>,
-  /// The branch prefix; default: `branchdeck.branchPrefix` of this repository's git config, else the app setting, else
-  /// the global `branchdeck.branchPrefix`
+  /// The branch prefix, instead of the one of the settings
   #[arg(long, global = true, help_heading = "Global options")]
   prefix: Option<String>,
   /// Print full commit ids instead of abbreviated ones
   #[arg(long, global = true, help_heading = "Global options")]
   full_ids: bool,
-  /// Neither read nor write the object cache in `$GIT_COMMON_DIR/branch-deck/cache`
+  /// Do not use the object cache
   #[arg(long, global = true, help_heading = "Global options")]
   no_cache: bool,
   /// Log to stderr: -v debug, -vv trace
@@ -117,10 +116,10 @@ struct Cli {
 #[derive(Debug, Subcommand)]
 enum Command {
   /// The branches and the unassigned commits ahead of the baseline
-  #[command(after_help = "Outputs and refusals: `brd status --help`", after_long_help = STATUS_HELP)]
+  #[command(after_help = "How to use it: `brd status --help`", after_long_help = STATUS_HELP)]
   Status(StatusArgs),
   /// The landing plan: the units, the needs between them, the waves and the offers to land two in one robot
-  #[command(after_help = "Outputs and refusals: `brd plan --help`", after_long_help = PLAN_HELP)]
+  #[command(after_help = "How to use it: `brd plan --help`", after_long_help = PLAN_HELP)]
   Plan,
   /// Every commit ahead of the baseline, with dependency edges and file overlap between branches
   Commits(CommitsArgs),
@@ -128,33 +127,33 @@ enum Command {
   ///
   /// The plan comes from --plan (`-` for stdin); one validated rewrite, then the descriptions it names, under one
   /// repository lock, and, with --sync, a sync after it
-  #[command(after_help = "Outputs and refusals: `brd group --help`", after_long_help = GROUP_HELP)]
+  #[command(after_help = "How to use it: `brd group --help`", after_long_help = GROUP_HELP)]
   Group(GroupArgs),
   /// Rename a branch in every commit prefix, its children included
-  #[command(after_help = "Outputs and refusals: `brd group --help`")]
+  #[command(after_help = "How to use it: `brd group --help`")]
   Rename(RenameArgs),
   /// Stack a branch on a parent branch
   ///
   /// Writes the stack parents, and rewrites a subject only where its prefix declares another parent
-  #[command(after_help = "Outputs and refusals: `brd group --help`")]
+  #[command(after_help = "How to use it: `brd group --help`")]
   Restack(RestackArgs),
   /// Make a stacked branch a root again
-  #[command(after_help = "Outputs and refusals: `brd group --help`")]
+  #[command(after_help = "How to use it: `brd group --help`")]
   Unstack(UnstackArgs),
   /// Take a branch out of its stack: it becomes a root, the branches stacked on it go onto its parent
   ///
   /// The rest of the stack stays whole; the branches stacked on a root become roots. One rewrite, one undo token
-  #[command(after_help = "Outputs and refusals: `brd group --help`")]
+  #[command(after_help = "How to use it: `brd group --help`")]
   TakeOut(TakeOutArgs),
   /// Stack two or more branches together, with the oldest commit at the bottom
-  #[command(after_help = "Outputs and refusals: `brd group --help`")]
+  #[command(after_help = "How to use it: `brd group --help`")]
   StackTogether(StackTogetherArgs),
   /// Change the message of a commit ahead of the baseline, keeping every tree
   ///
   /// --message, --message-file (`-` for stdin) or --subject (the body stays), or several commits in one rewrite by
   /// --plan; the commits after it are recreated, the index and the files stay. A new `(prefix)` moves the commit to
   /// that branch as `brd group` does
-  #[command(after_help = "Outputs and refusals: `brd reword --help`", after_long_help = REWORD_HELP)]
+  #[command(after_help = "How to use it: `brd reword --help`", after_long_help = REWORD_HELP)]
   Reword(RewordArgs),
   /// Undo a rewrite, an update, a pick, an unapply or a reapply with the `undo_token` it printed
   Undo(UndoArgs),
@@ -170,7 +169,7 @@ enum Command {
   /// left out, the files following; --follow moves that worktree onto the new tip too. A conflict changes nothing
   /// (exit 1); `uncommitted_overlap` (exit 4) when local changes sit on files it writes; --remote <branch> takes in the
   /// commits someone else pushed to a virtual branch
-  #[command(after_help = "Outputs and refusals: `brd pick --help`", after_long_help = PICK_HELP)]
+  #[command(after_help = "How to use it: `brd pick --help`", after_long_help = PICK_HELP)]
   Pick(PickArgs),
   /// The worktrees of the lease pool, one per agent session: get, pick, return, status, adopt, clean, reclaim (`brd help
   /// worktrees`)
@@ -195,63 +194,54 @@ enum Command {
   /// lists them. Never a directory of notes in the shared checkout, never /tmp
   Notes(bd_lease::notes_command::NotesArgs),
   /// Fold the `fixup!`, `squash!` and `amend!` commits into their targets, keeping HEAD's tree
-  #[command(after_help = "Outputs and refusals: `brd fold --help`", after_long_help = FOLD_HELP)]
+  #[command(after_help = "How to use it: `brd fold --help`", after_long_help = FOLD_HELP)]
   Fold(FoldArgs),
   /// Commit what the index stages as the fixup of an older commit, `(prefix) fixup! <subject>`; --fold folds it at once
-  #[command(after_help = "Outputs and refusals: `brd fixup --help`", after_long_help = FIXUP_HELP)]
+  #[command(after_help = "How to use it: `brd fixup --help`", after_long_help = FIXUP_HELP)]
   Fixup(FixupArgs),
   /// Squash the commits the user asked to squash into the oldest of them, keeping HEAD's tree
-  #[command(after_help = "Outputs and refusals: `brd squash --help`", after_long_help = SQUASH_HELP)]
+  #[command(after_help = "How to use it: `brd squash --help`", after_long_help = SQUASH_HELP)]
   Squash(SquashArgs),
   /// Move the changes of one file from one commit into another, keeping HEAD's tree
   ///
   /// All of its changes, or the blocks --block names; both commits ahead of the baseline. `hunk_conflict` (exit 4) when a
   /// commit between changes the same lines
-  #[command(after_help = "Outputs and refusals: `brd move-hunk --help`", after_long_help = MOVE_HUNK_HELP)]
+  #[command(after_help = "How to use it: `brd move-hunk --help`", after_long_help = MOVE_HUNK_HELP)]
   MoveHunk(MoveHunkArgs),
-  /// Would the branches build with this plan? A trial sync
-  ///
-  /// The plan comes from --plan (`-` for stdin), else the current grouping; exit code 1 when a branch is not `ok`
-  #[command(after_help = "Outputs and refusals: `brd check --help`", after_long_help = CHECK_HELP)]
+  /// Would the branches build with this plan? Exit code 1 when one would not
+  #[command(after_help = "How to use it: `brd check --help`", after_long_help = CHECK_HELP)]
   Check(CheckArgs),
   /// Suggest a grouping of the commits into branches, checked by a trial sync
   ///
   /// A plan for `brd group`; exit code 1 when a branch of it is not `ok`
-  #[command(after_help = "Outputs and refusals: `brd suggest --help`", after_long_help = SUGGEST_HELP)]
+  #[command(after_help = "How to use it: `brd suggest --help`", after_long_help = SUGGEST_HELP)]
   Suggest(SuggestArgs),
   /// Rebuild the virtual branches, as the app's sync does; exit code 1 when a branch is not built
   Sync,
-  /// Sync, then push virtual branches to their remote branches (never into master: `brd land`) with a lease per ref,
-  /// parents first, and print a `gh pr create` for each
-  #[command(after_help = "Outputs and refusals: `brd push --help`", after_long_help = PUSH_HELP)]
+  /// Push branches to their remote branches (never into master: `brd land`) and print a `gh pr create` for each
+  #[command(after_help = "How to use it: `brd push --help`", after_long_help = PUSH_HELP)]
   Push(PushArgs),
-  /// Start a Patronus Safe Push (or --patronus-dry-run) of a branch; --dry-run starts nothing
-  ///
-  /// As the app's Safe Push, with a merge profile: the code-owner review checked first (`approvals_missing`, exit 4,
-  /// when approvals are missing), the branch pushed first when the remote lacks its commits by content
-  #[command(after_help = "Outputs and refusals: `brd safe-push --help`", after_long_help = SAFE_PUSH_HELP)]
+  /// Start a Patronus Safe Push of a branch: a robot checks it and lands it in master
+  #[command(after_help = "How to use it: `brd safe-push --help`", after_long_help = SAFE_PUSH_HELP)]
   SafePush(SafePushArgs),
-  /// Land a branch into master by the route of the repository (`branchdeck.landing`); --dry-run pushes nothing
-  ///
-  /// A Safe Push of Patronus, or a push of the copy into the target as a fast-forward, which lands without CI: only
-  /// after the user approved. It never updates: `next` names `brd update`
-  #[command(after_help = "Outputs and refusals: `brd land --help`", after_long_help = LAND_HELP)]
+  /// Land a branch in master the way this repository lands: a Safe Push, a push or its pull request
+  #[command(after_help = "How to use it: `brd land --help`", after_long_help = LAND_HELP)]
   Land(LandArgs),
   /// Ask GitHub users to review the open pull request of a branch; --dry-run asks nobody
   ///
   /// The code owners Patronus suggests for the groups whose approval is missing, or --reviewer <login>
-  #[command(after_help = "Outputs and refusals: `brd request-review --help`", after_long_help = REQUEST_REVIEW_HELP)]
+  #[command(after_help = "How to use it: `brd request-review --help`", after_long_help = REQUEST_REVIEW_HELP)]
   RequestReview(RequestReviewArgs),
   /// Close the shown review of a branch (a review after landing) and delete its branches; --dry-run closes nothing
   ///
   /// Refused unless every reviewer it asked approved (`review_not_approved`); --allow-unapproved only on the user's word
-  #[command(after_help = "Outputs and refusals: `brd close-review --help`", after_long_help = CLOSE_REVIEW_HELP)]
+  #[command(after_help = "How to use it: `brd close-review --help`", after_long_help = CLOSE_REVIEW_HELP)]
   CloseReview(CloseReviewArgs),
   /// The Patronus robot of a branch and why it failed. Read only
   ///
   /// The newest one or --robot <id>; when it failed or fails, why (--full: the failed builds, tests and log tails) and
   /// which commits of the checked-out branch it tested
-  #[command(after_help = "Outputs and refusals: `brd robot --help`", after_long_help = ROBOT_HELP)]
+  #[command(after_help = "How to use it: `brd robot --help`", after_long_help = ROBOT_HELP)]
   Robot(RobotArgs),
   /// The operations of the repository in its operations registry: `brd operation forget <op>` lets go a start whose answer
   /// was lost, which `busy` names
@@ -260,7 +250,7 @@ enum Command {
   ///
   /// Robots per merge, the time to merge, the time lost in failures, the failure causes and flaky checks of the last 14
   /// days, the hours robots ran fastest; kept in the object cache, so a second run asks Patronus for little
-  #[command(after_help = "Outputs and refusals: `brd robot-stats --help`", after_long_help = ROBOT_STATS_HELP)]
+  #[command(after_help = "How to use it: `brd robot-stats --help`", after_long_help = ROBOT_STATS_HELP)]
   RobotStats(RobotStatsArgs),
   /// Print or set the pull request title and body of a branch (`branch.<name>.description`)
   Describe(DescribeArgs),
@@ -275,13 +265,13 @@ enum Command {
   ///
   /// Each need is a branch of this repository, or `<companion>:<branch>` of a companion repository. No rewrite:
   /// the store `refs/branch-deck/needs`, shared by every worktree; a sync drops a need that landed
-  #[command(after_help = "Outputs and refusals: `brd need --help`", after_long_help = NEED_HELP)]
+  #[command(after_help = "How to use it: `brd need --help`", after_long_help = NEED_HELP)]
   Need(NeedArgs),
   /// The companion repositories of this one: a need names their branches as `<companion>:<branch>`
   ///
   /// `add <path>` and `remove <name>` write `branchdeck.companion.<name>.path` here and `branchdeck.primary` in the
   /// companion, as Settings → Landing; `unlink`, in a companion, takes back its side of a broken link; `list` reads them
-  #[command(after_help = "Outputs and refusals: `brd companion --help`", after_long_help = COMPANION_HELP)]
+  #[command(after_help = "How to use it: `brd companion --help`", after_long_help = COMPANION_HELP)]
   Companion(CompanionArgs),
   /// Remember the base and the tip a branch has now as reviewed (experimental), the start of its next review
   ///
@@ -290,10 +280,7 @@ enum Command {
   MarkReviewed(MarkReviewedArgs),
   /// The plan of a review of a branch or of `<base>..<head>` (experimental): what changed since the branch was marked
   /// reviewed
-  ///
-  /// Reads only: each commit of the branch paired with the reviewed one (`unchanged`, `rewritten` with its lines,
-  /// `added`, `dropped`) and the plain range of the commits added on top; `--since-reviewed` lists only the added and
-  /// the rewritten ones
+  #[command(after_help = "How to review: `brd review-plan --help`", after_long_help = REVIEW_PLAN_HELP)]
   ReviewPlan(ReviewPlanArgs),
   /// Take the commits of a branch and their files out of the checked out branch; only when the user asks
   ///
@@ -312,10 +299,10 @@ enum Command {
   /// The commits after them are replayed; `drop_conflict` when a later commit depends on a dropped one,
   /// `uncommitted_overlap` (exit 4) when local changes sit on files it writes, `drop_in_home` in a lease for a commit
   /// already picked. `brd undo` of its `undo_token` brings them back with their files
-  #[command(after_help = "Outputs and refusals: `brd drop --help`", after_long_help = DROP_HELP)]
+  #[command(after_help = "How to use it: `brd drop --help`", after_long_help = DROP_HELP)]
   Drop(DropArgs),
   /// Isolated commit series (`refs/branch-deck/series/<name>`): list, drop, archive, import, materialize
-  #[command(after_help = "Outputs and refusals: `brd series --help`", after_long_help = SERIES_HELP)]
+  #[command(after_help = "How to use it: `brd series --help`", after_long_help = SERIES_HELP)]
   Series(SeriesArgs),
   /// The JSON Schema of the output of a command: `brd schema status`; without a name, the index of the commands
   ///
@@ -336,14 +323,14 @@ enum Command {
   /// on, the hook denies every permission request of an agent, which reads that nobody can approve it and goes on
   /// without it. `brd unattended off` turns it off, then removes the hook. `brd unattended status` lists the requests
   /// denied since the mode was last turned on, `on` starts that list anew, `off` keeps it
-  #[command(after_help = "Outputs: `brd unattended --help`", after_long_help = UNATTENDED_HELP)]
+  #[command(after_help = "How to use it: `brd unattended --help`", after_long_help = UNATTENDED_HELP)]
   Unattended(UnattendedArgs),
   /// The headless Claude Code agents of a lead: spawn, result, list (Linux and macOS)
   ///
   /// Each agent is a directory of the agents directory (`--agents-dir`, `BRD_AGENTS_DIR`, else ~/.branch-deck/agents),
   /// its runs `claude -p` of a fixed session in its checkout, run by a supervisor of brd in a session of its own that no
   /// end of a terminal or an ssh link stops. Lines by default, `--json` one object
-  #[command(after_help = "Outputs and refusals: `brd agents --help`", after_long_help = AGENTS_HELP)]
+  #[command(after_help = "How to use it: `brd agents --help`", after_long_help = AGENTS_HELP)]
   Agents(AgentsArgs),
   /// The hooks of Claude Code that `brd install` adds, which Claude Code runs, no agent: `brd hook permission-request`
   #[command(hide = true)]
@@ -359,10 +346,9 @@ enum Command {
   SweepTrash(SweepTrashArgs),
   /// `brd help agent`, `brd help update`, `brd help worktrees`, `brd help skill`, `brd help <command>`, or the usage
   ///
-  /// `agent`: the agent workflow; `update`: the update and its resolve session; `worktrees`: sessions in worktrees of
-  /// their own on one branch; `skill`: the skill `brd install` writes; a command: its `--help`, with its outputs and
-  /// refusals
-  Help { topic: Option<String> },
+  /// `agent`: which command does what; `update`: an update and its conflicts; `worktrees`: work beside other sessions;
+  /// `skill`: the skill that `brd install` writes; a command, such as `lease pick`: its `--help`
+  Help { topic: Vec<String> },
 }
 
 /// Run `brd` with the arguments after `cli` (without a program name) and return the exit code
@@ -974,19 +960,7 @@ fn dispatch(cli: &Cli, environment: &Environment, out: &mut Out<'_>, common_dir:
       ErrorCode::InvalidArguments,
       "`brd mcp` is the process of an IDE: run it as `branch-deck ide` with its stdin",
     )),
-    Command::Help { topic: None } => write!(out, "{}", Cli::command().render_long_help()).map(|()| 0).map_err(io_error),
-    Command::Help { topic: Some(topic) } if topic == "agent" => out.write_all(AGENT_HELP.as_bytes()).map(|()| 0).map_err(io_error),
-    Command::Help { topic: Some(topic) } if topic == "update" => out.write_all(UPDATE_HELP.as_bytes()).map(|()| 0).map_err(io_error),
-    Command::Help { topic: Some(topic) } if topic == "worktrees" => out.write_all(WORKTREES_HELP.as_bytes()).map(|()| 0).map_err(io_error),
-    Command::Help { topic: Some(topic) } if topic == "skill" => out.write_all(skill_text(&skill_command(environment)).as_bytes()).map(|()| 0).map_err(io_error),
-    // `brd help push` as `brd push --help`, which agents try first
-    Command::Help { topic: Some(topic) } => match built_command().find_subcommand_mut(topic) {
-      Some(command) => write!(out, "{}", command.render_long_help()).map(|()| 0).map_err(io_error),
-      None => Err(CliError::new(
-        ErrorCode::InvalidArguments,
-        format!("No help topic {topic:?}; try `brd help agent`, `brd help update`, `brd help worktrees`, `brd help skill` or `brd help <command>`"),
-      )),
-    },
+    Command::Help { topic } => help_text(topic, environment).and_then(|text| out.write_all(text.as_bytes()).map(|()| 0).map_err(io_error)),
   }
 }
 
@@ -998,6 +972,31 @@ fn print_summary<T: Serialize>(out: &mut Out<'_>, result: Result<T, CliError>, e
 /// Print the output of a command that succeeded: exit code 0
 fn printed<T: Serialize>(out: &mut Out<'_>, value: &T) -> Result<i32, CliError> {
   print(out, value).map(|()| 0)
+}
+
+/// What `brd help <topic>` prints: a topic, or the `--help` of a command, a nested one too (`brd help lease pick`), as
+/// agents try both
+fn help_text(topic: &[String], environment: &Environment) -> Result<String, CliError> {
+  let words: Vec<&str> = topic.iter().map(String::as_str).collect();
+  match words[..] {
+    [] => return Ok(Cli::command().render_long_help().to_string()),
+    ["agent"] => return Ok(AGENT_HELP.to_string()),
+    ["update"] => return Ok(UPDATE_HELP.to_string()),
+    ["worktrees"] => return Ok(WORKTREES_HELP.to_string()),
+    ["skill"] => return Ok(skill_text(&skill_command(environment))),
+    _ => {}
+  }
+  let mut root = built_command();
+  let command = words.iter().try_fold(&mut root, |command, word| command.find_subcommand_mut(word));
+  command.map(|command| command.render_long_help().to_string()).ok_or_else(|| {
+    CliError::new(
+      ErrorCode::InvalidArguments,
+      format!(
+        "No help topic {:?}; try `brd help agent`, `brd help update`, `brd help worktrees`, `brd help skill` or `brd help <command>`",
+        words.join(" ")
+      ),
+    )
+  })
 }
 
 /// Whether the command reads only (`READ_ONLY`, the line of `brd --help`): it writes no ref, config, index or working

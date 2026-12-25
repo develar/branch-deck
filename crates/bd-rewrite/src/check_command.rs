@@ -33,39 +33,31 @@ use trial_check::missing_declarations::missing_declarations;
 #[derive(Debug, Default, clap::Args)]
 #[expect(clippy::struct_excessive_bools, reason = "independent command line flags")]
 pub struct CheckArgs {
-  /// The plan of `brd group`, `-` for stdin; without it the current grouping, and stdin is never read
+  /// The plan, `-` for stdin; without it the branches as they are now
   #[arg(long, value_name = "FILE")]
   pub plan: Option<PathBuf>,
-  /// Then run this shell command in the tree of each branch that is ok, extracted into a temporary directory outside
-  /// the working tree; a failure is `build_failed`. Slow on a large repository: narrow it with --build-paths. A build
-  /// that passed on the same tree of the same branch with the same command is not run again (`cached`)
+  /// Also run this shell command in a temporary copy of each branch. Slow on a large repository: use --build-paths
   #[arg(long, value_name = "COMMAND")]
   pub build: Option<String>,
-  /// With --build: extract only these paths (files or directories, names, not patterns) of each tree
+  /// With --build: copy only these files and directories
   #[arg(long, value_name = "PATH", num_args = 1.., requires = "build")]
   pub build_paths: Vec<String>,
-  /// With --build: run the command even on a tree it passed on, after a change outside the tree (a JDK, a toolchain)
+  /// With --build: run it again on a branch where it passed already
   #[arg(long, requires = "build")]
   pub rebuild: bool,
-  /// Also find the regroup after which the conflicting branches apply cleanly, by trial builds (`fix`); nothing is
-  /// applied. Each trial is a line on stderr
+  /// Search for the regroup after which every branch builds; it applies nothing
   #[arg(long)]
   pub fix: bool,
-  /// With --fix: the trial builds in all [default: 12]
+  /// With --fix: how many trials [default: 12]
   #[arg(long, value_name = "N", requires = "fix")]
   pub max_trials: Option<usize>,
-  /// With --fix: the seconds of the whole command, its first check included [default: 180]; then the fix is the best
-  /// plan so far, with `"search": "budget"`
+  /// With --fix: how many seconds in all [default: 180]
   #[arg(long, value_name = "SECONDS", requires = "fix")]
   pub time_budget: Option<u64>,
-  /// Count a branch whose only failure is a dangling reference as building: its `result` stays `dangling_reference`,
-  /// `ok` and the exit code take it, as `brd safe-push --allow-dangling` starts anyway. For a reference the user says is
-  /// a false alarm
+  /// Accept a `dangling_reference` that the user calls a false alarm
   #[arg(long)]
   pub allow_dangling: bool,
-  /// Count a branch whose only failure is a missing declaration as building: its `result` stays
-  /// `missing_declaration`, `ok` and the exit code take it, as `brd safe-push --allow-missing` starts anyway. For a name
-  /// the user says is a false alarm
+  /// Accept a `missing_declaration` that the user calls a false alarm
   #[arg(long)]
   pub allow_missing: bool,
 }

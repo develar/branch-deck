@@ -2101,32 +2101,16 @@ terminal.
 
 ### Requirement: `brd help update`: It prints the session workflow
 
-`brd help update` MUST print the session workflow: `dropped` and its proofs, `ask_user` as the only reason to ask the
-user, the round object, `pending`, edit only the files at `edit` (a change outside the blocks waits for a `fixup!`),
-`--continue` with its resolutions, the exit codes, the report of the resolutions, what follows exit 0 or a failure,
-`finish_pending`, `--abort`, `--status` and `--dir`, and that a copy is written as UTF-8 without a BOM.
+`brd help update` MUST print the update as a loop an agent follows in at most 4,000 bytes: run it, edit only the copies at
+`edit`, `session.next`, build and test; `ask_user` as the only reason to ask the user; how to take a side whole, stop,
+undo and look again; and that a copy is written as UTF-8 without a BOM in Windows PowerShell. What a rare round asks is
+the `hint` of the round and of its files, and what a refusal asks its `advice`.
 
 #### Scenario: The text of `brd help update`
 - **WHEN** `brd help update` runs
-- **THEN** it names `dropped` and its proofs, `ask_user` as the only reason to ask the user, and `pending`
-- **AND** the round object with `landed_as`, `landed_differs`, `blocked_paths`, `marker_labels` and `next`
-- **AND** edit only the files at `edit` (a change outside the blocks waits for a `fixup!`)
-- **AND** `--continue` with `--take`, `--delete`, `--allow-empty`, `--drop-empty`, `--landed` and `--user`
-- **AND** the exit codes, the report of the resolutions, the build and the tests of `verify.paths` after exit 0 and a
-  `fixup!` with `brd fold` or `brd undo` on a failure
-- **AND** `finish_pending`, `--abort` (with `--allow-live-session` for a live session of another worktree), `--status`
-  and `--dir`
-- **AND** that a copy is written as UTF-8 without a BOM (`[IO.File]::WriteAllText` in Windows PowerShell)
-  [@test] crates/bd-cli/src/agent_help_test.rs (`agent_help_names_every_command_and_option_that_exists`)
-
-### Requirement: `brd help update`: `brd help agent` only names it, and the two name every option
-
-`brd help agent` MUST only name `brd help update`; together the two texts MUST name every option of `brd update`.
-
-#### Scenario: Every option of `brd update`
-- **WHEN** the options of `brd update` are compared with `brd help agent` and `brd help update`
-- **THEN** the two texts together name every option
-  [@test] crates/bd-cli/src/agent_help_test.rs (`agent_help_names_every_command_and_option_that_exists`)
+- **THEN** it prints the steps in their order and when to ask the user
+- **AND** it never sends the agent to git rebase, stash, reset or checkout
+  [@test] crates/bd-cli/src/agent_help_test.rs (`every_text_for_an_agent_is_within_its_limit`, `every_ban_and_every_decision_of_the_user_is_in_a_text`)
 
 ## Testing / Local Run
 

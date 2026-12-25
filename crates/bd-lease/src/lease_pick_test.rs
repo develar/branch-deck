@@ -146,6 +146,18 @@ fn conflicting_lease() -> (Fixture, String) {
   (fixture, path)
 }
 
+/// A dry run that finds a conflict opens no session, so it sends the agent to the pick that does, never to a
+/// `brd update --continue` of a session that is not there
+#[test_log::test]
+fn a_dry_run_of_a_conflicting_lease_pick_names_the_pick_that_opens_the_conflict() {
+  let (fixture, path) = conflicting_lease();
+  let (exit_code, output) = lease_pick(&fixture, &path, &["--dry-run"]);
+  assert_eq!((exit_code, &output["state"], output.get("update")), (1, &json!("conflict"), None), "{output}");
+  let next = output["conflict"]["next"].as_str().unwrap();
+  assert!(next.contains("no conflict is open") && next.contains("lease pick` without --dry-run"), "{next}");
+  assert!(!next.contains("--continue"), "{next}");
+}
+
 /// A conflict lands nothing and comes back to the lease: the lease is updated onto the tip of master, the update opens
 /// a resolve session there, and the lease stays where it was until `brd update --continue` applies it; then `brd lease
 /// pick` lands the resolved commit. A return and a pick while the session is open are refused

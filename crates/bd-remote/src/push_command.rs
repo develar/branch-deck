@@ -72,7 +72,7 @@ use youtrack::service::YouTrackService;
 #[derive(Debug, Default, clap::Args)]
 #[expect(clippy::struct_excessive_bools, reason = "command-line flags")]
 pub struct PushArgs {
-  /// The branches to push, with the branches they are built on that have commits for the remote
+  /// The branches to push; the branches they are built on go along
   pub branches: Vec<String>,
   /// Push every branch that syncs cleanly; needs --yes
   #[arg(long, conflicts_with = "branches")]
@@ -83,43 +83,31 @@ pub struct PushArgs {
   /// Push the branches stacked on the named ones too, directly or further down
   #[arg(long, requires = "branches", conflicts_with = "expect_remote")]
   pub with_children: bool,
-  /// Push only the named branches, not the branches they are built on: a branch carries their commits, its pull request
-  /// into the baseline includes them either way
+  /// Push only the named branches, not the ones they are built on
   #[arg(long, requires = "branches")]
   pub alone: bool,
-  /// Push branches the remote has commits for that they don't (behind > 0): the push drops the commits the sync
-  /// counted, nothing pushed since. Older versions of commits amended or restacked here need no --force
+  /// Let the push drop the commits that only the remote branch has. Not needed after your own rewrite
   #[arg(long)]
   pub force: bool,
-  /// Lease on this remote commit: the push replaces the remote branch while it is there, or once more over what it moved
-  /// to when that has no commits the branch lacks. Pass the `remote.head` of the status the user saw, e.g. of a
-  /// `lease_rejected` error. Needs exactly one branch
+  /// Push only while the remote branch is at this commit, the `remote.head` the user saw. For one branch
   #[arg(long, value_name = "COMMIT", conflicts_with = "all")]
   pub expect_remote: Option<String>,
   /// The remote; default: the remote of the baseline (`origin` for `origin/master`)
   #[arg(long)]
   pub remote: Option<String>,
-  /// Sync, then ask the remote what the push would do (`git push --dry-run`); push nothing
+  /// Push nothing; print what the push would do
   #[arg(long)]
   pub dry_run: bool,
-  /// Push a branch whose Safe Push runs: cancel the Safe Push, push the branch, and restart it on the pushed commit.
-  /// Without it such a branch is refused (`robot_running`): a push won't land, and it fails the Safe Push at the end
+  /// Cancel the Safe Push that runs on the branch, push, and start it again
   #[arg(long)]
   pub restart_running: bool,
-  /// Push the unapplied branch `{prefix}/unapplied/<name>` (one name, as `unapplied` of `brd status` names it) to
-  /// `origin` under its own name, leased on the remote head the last fetch saw or --expect-remote: the remote keeps a
-  /// copy. It lands nothing, and no pull request is drafted
+  /// Push a branch the user took out (`unapplied` of `brd status`), to keep a copy on the remote. It lands nothing
   #[arg(long, requires = "branches", conflicts_with_all = ["all", "with_children", "alone", "remote", "dry_run", "restart_running"])]
   pub unapplied: bool,
-  /// Push the branches only rebuilt on a newer baseline since their push too (`older_base` of `brd status`): their
-  /// remote branches have the same commits on an older baseline, which the builds of their pull requests test. The push
-  /// replaces them with their copies on the current baseline, leased, nothing dropped; the branches they are built on
-  /// go first. Without it such a branch is `up_to_date`
+  /// Push also the branches whose commits are the same but sit on an older master (`older_base`)
   #[arg(long, conflicts_with = "unapplied")]
   pub rebased: bool,
-  /// Push a copy that holds a generated file the words merged in a conflict of the sync, not its generator
-  /// (`generated_merged_by_words`: `regenerate` of `brd sync` names it), once the user agreed. Without it such a push is
-  /// refused, --force included
+  /// Push although a generated file was merged without its generator
   #[arg(long)]
   pub allow_generated_merged_by_words: bool,
 }

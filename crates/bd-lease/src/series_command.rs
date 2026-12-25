@@ -24,18 +24,17 @@ use sync_utils::list_cut::kept;
 
 /// `brd series --help` (`after_long_help`)
 pub const SERIES_HELP: &str = "\
-Subcommands:
-  `brd series list` [--base <ref>]           List active series under `refs/branch-deck/series/*` with ahead/behind and landed status (`\"ancestor\"`, `\"patch_equivalent\"`, or `false`). Read only.
-  `brd series drop <name>`                   Atomically delete `refs/branch-deck/series/<name>` and its `series-history/<name>/*` refs.
-  `brd series archive <name>`                Atomically record `refs/branch-deck/archive/<YYYY-MM>/<name>` and delete active + history refs.
-  `brd series import <name> <rev-spec>`      Import an existing commit/tag/ref into `refs/branch-deck/series/<name>` (`--rev <n>`, `--base <ref>`).
-  `brd series materialize` --ref <ref> [--base <ref>] [--strip-branch-prefix] [--no-hooks] <series>...
-                                             Replay ordered series/SHAs linearly in memory onto `--base` and pin `refs/branch-deck/queue-candidates/...` (exit 1 on conflict).
-  `brd series materialize` --drop-ref <ref>  Idempotently delete a candidate ref under `refs/branch-deck/queue-candidates/`.
-
-Parking from a lease:
-  `brd lease park <name>` [--return] [--stop-own] [--dry-run] [--allow-unchecked <reason>] [--allow-message-format <reason>]
-  Refuses dirty worktrees (`dirty_worktree`), `ahead == 0` relative to baseline (`not_ahead_of_baseline`), unchecked trees (`unchecked_tree`), and rejected commit messages (`message_format`).";
+A series is a line of commits kept outside every branch, to land later.
+  `brd lease park <name>`                      keep the commits of your lease as a series; --return gives the lease back
+  `brd series list`                            what is kept, and what has landed
+  `brd series import <name> <commits>`         keep commits that exist already
+  `brd series materialize --ref <ref> <series>...`
+                                               put series in this order on top of --base <ref>, without a checkout;
+                                               exit 1 is a conflict
+  `brd series materialize --drop-ref <ref>`    delete that result again
+  `brd series archive <name>`                  put it away
+  `brd series drop <name>`                     delete it for good
+";
 
 #[derive(Debug, clap::Args)]
 pub struct SeriesArgs {

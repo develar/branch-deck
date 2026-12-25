@@ -112,9 +112,9 @@ brd lease get --holder lane-1                            # a worktree of its own
 - **Landing.** `push` pushes branches, parents first; `request-review` asks the code owners of a pull request to
   review it.
 
-The workflow an agent follows, with what needs your approval and what each exit code asks for, is `brd help agent`;
-`brd help update` and `brd help worktrees` hold the resolve session and the work of several sessions on one branch,
-`brd <command> --help` the fields and refusals of each command. They come with the binary, so they never fall out of
+`brd help agent` tells an agent which command does what and what needs your approval, `brd help update` how to resolve
+the conflicts of an update, `brd help worktrees` how to work beside other sessions, `brd <command> --help` how to use one
+command. An error says itself what to do next (`advice`). These texts come with the binary, so they never fall out of
 date with it.
 
 ## Running it yourself

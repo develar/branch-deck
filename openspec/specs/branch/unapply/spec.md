@@ -726,7 +726,7 @@ refused as `push_refused` until `--force`.
 #### Scenario: The help of an agent
 - **WHEN** an agent reads `brd help agent` or the skill
 - **THEN** it says to unapply only when the user asks
-  [@test] crates/bd-cli/src/agent_help_test.rs (`agent_help_names_every_command_and_option_that_exists`)
+  [@test] crates/bd-cli/src/agent_help_test.rs (`every_ban_and_every_decision_of_the_user_is_in_a_text`)
 
 ### Requirement: Process budget: An unapply costs the processes of a drop
 

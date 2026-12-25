@@ -69,40 +69,33 @@ use trial_check::landing_gate::check_landing_gate;
 #[derive(Debug, Default, clap::Args)]
 #[expect(clippy::struct_excessive_bools, reason = "command-line flags")]
 pub struct LandArgs {
-  /// The branch that lands, with the branches it is built on
+  /// The branch to land; the branches it is built on land with it
   pub branch: String,
-  /// Land the whole stack of the branch: by a push, its stack branch `{prefix}/stack/<root>` of a stack that forks
-  /// (only once the sync built it), the last branch of a straight chain
+  /// Land the whole stack of the branch
   #[arg(long)]
   pub whole_stack: bool,
-  /// Sync, then print what lands, the next step and what stands in the way; nothing is pushed or started
+  /// Land nothing; print what would land and what would stop it
   #[arg(long, alias = "check")]
   pub dry_run: bool,
-  /// Push into the target although CI did not pass on the commit it lands (`checks_not_passed`: no open pull request,
-  /// one that shows another commit, failing or running checks, GitHub listing none) or changes are requested on its
-  /// pull request: only once the user said so
+  /// Land although CI has not passed on the commit or changes are requested
   #[arg(long, alias = "without-checks")]
   pub allow_checks_not_passed: bool,
-  /// Push into the target past what its gate asks (a rule of the target the user may bypass, its required status
-  /// checks, a refusal of the server before): only once the user said so
+  /// Land past a rule of the target that the user may bypass
   #[arg(long)]
   pub bypass_rules: bool,
-  /// Land although the branch removes a declaration that a commit of another branch still changes the use of
+  /// Land although something this branch removes is still in use (`dangling_reference`)
   #[arg(long)]
   pub allow_dangling: bool,
-  /// Land although a commit of what lands uses a name that a commit of another branch adds
+  /// Land although a name comes from a branch that does not land with it (`missing_declaration`)
   #[arg(long)]
   pub allow_missing: bool,
-  /// Land although a branch the user declared lands before this one (`brd need`) is not in master yet
+  /// Land although a branch the user declared first (`brd need`) has not landed
   #[arg(long)]
   pub allow_unlanded: bool,
-  /// Land although the copy holds a generated file the words merged in a conflict of the sync, not its generator
-  /// (`generated_merged_by_words`: `regenerate` of `brd sync` names it), once the user agreed
+  /// Land although a generated file was merged without its generator
   #[arg(long)]
   pub allow_generated_merged_by_words: bool,
-  /// With a robot of Patronus: start beside a running Safe Push of another subject that lands the same commits, and
-  /// keep that one running (`robot_running`), only once the user agreed: the one that merges second rebases onto the
-  /// first or fails
+  /// Start beside a running Safe Push that lands the same commits; the robot that merges second may fail
   #[arg(long)]
   pub keep_running: bool,
 }

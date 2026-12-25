@@ -813,7 +813,7 @@ fn output(context: &RepoContext, result: &PickResult, dry_run: bool, home: Optio
       clean: conflict.clean.iter().map(|commit| short.get(&commit.id).to_string()).collect(),
       files: conflict.files.clone(),
       files_omitted: conflict.file_count.saturating_sub(u32::try_from(conflict.files.len()).unwrap_or(u32::MAX)),
-      next: next_step(context, result, &short, home),
+      next: next_step(context, result, &short, home, dry_run),
     }),
     _ => None,
   };
@@ -901,15 +901,19 @@ fn dependency_output(context: &RepoContext, dependency: &PickDependency, short: 
 
 /// What an agent does with a conflict: the source is moved onto the branch and the commit made again there, never with
 /// a `git cherry-pick` in the shared checkout
-fn next_step(context: &RepoContext, result: &PickResult, short: &ShortIds, home: Option<&HomePick>) -> String {
+fn next_step(context: &RepoContext, result: &PickResult, short: &ShortIds, home: Option<&HomePick>, dry_run: bool) -> String {
   let check = &result.check;
   let onto = short.get(&check.head);
   let base = short.get(&check.base);
   let resolve = "resolve it there: regenerate a generated file, never keep one side of a code hunk";
   let no_cherry_pick = "Never `git cherry-pick` here: it leaves CHERRY_PICK_HEAD, which blocks every brd rewrite";
   match (&check.follow, home) {
+    (Some(_), Some(home)) if dry_run => format!(
+      "A trial: nothing landed and no conflict is open. `{} lease pick` without --dry-run opens it in your worktree, where you resolve it.",
+      home.lease_bd
+    ),
     (Some(_), Some(home)) => format!(
-      "Nothing landed. The lease is updated onto {onto} (`update`): resolve the conflict of its session there ({resolve}), `{bd} update --continue`, \
+      "Nothing landed. The conflict is open in your worktree (`update.session`): edit the copy at `edit` of each file, run `{bd} update --continue`, \
        build and test, then run `{bd} lease pick` again. {no_cherry_pick}",
       bd = home.lease_bd,
     ),

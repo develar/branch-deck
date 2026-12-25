@@ -449,13 +449,14 @@ The output MUST match `brd schema` (`workspace`).
 ### Requirement: The skill's description starts with the first edit and fits the limit
 
 The skill's frontmatter MUST be YAML that a strict parser reads, its `description` and `allowed-tools` double-quoted
-strings: a plain scalar with `: ` is a nested mapping to such a parser, and a harness that parses the frontmatter as
-YAML skips the skill. The skill's description MUST start with the first edit ("Use before the first edit or commit in a
-Git repository: `brd workspace` …") and stay within the 1024 characters of the Agent Skills format.
+strings: a plain scalar with `: ` is a nested mapping to such a parser, and its harness skips the skill. The description
+MUST start with the first edit and the commands of git that brd replaces, and stay within the 1024 characters of the
+Agent Skills format.
 
 #### Scenario: The description of the skill
 - **WHEN** the skill is written
-- **THEN** its description starts with "Use before the first edit or commit in a Git repository: `brd workspace` …"
+- **THEN** its description starts with "Use before the first edit, commit, stash, rebase, merge, cherry-pick or push in a
+  Git repository: `brd workspace` …"
 - **AND** it has 1024 characters at most
   [@test] crates/bd-cli/src/agent_help_test.rs (`the_skill_frontmatter_is_yaml_and_its_description_starts_with_the_first_edit_and_fits_the_limit`)
 
@@ -477,23 +478,18 @@ The skill's body MUST say to run `brd workspace` first and follow it, the user's
 
 ### Requirement: With the lease the skill keeps the agent in its path and lands at once
 
-With the lease, the skill MUST say to work only in its `path`, land each commit that builds and passes its tests at once
-with `brd lease pick`, follow the tip without landing with `brd lease follow`, never `git rebase` or `git merge` into
-the shared checkout nor `brd update` in the lease, return only its own lease and ask the user when the task needs the
-`local_changes`; and to run `brd workspace` in the lease when the session resumes and before a full build or test run.
+In a lease `rules` MUST say to work only there, to land each commit that builds and passes its tests at once, to take the
+commits of others with `brd lease follow`, and to give the worktree back at the end; in the shared checkout not to edit
+there and to ask the user when the task needs its uncommitted files. The skill MUST say to follow `rules`, and to run
+`brd workspace` again when the session resumes and before a full build or test run.
 
 #### Scenario: The rule of the lease
 - **GIVEN** the lease on
-- **WHEN** the agent reads the skill
-- **THEN** it works only in its `path` and lands each commit that builds and passes its tests at once with
-  `brd lease pick`
-- **AND** it brings unlanded commits onto the tip without landing them with `brd -C <path> lease follow`
-- **AND** never by a `git rebase` or `git merge` into the shared checkout, never with `brd update` in the lease
-- **AND** it returns only its own lease and asks the user when the task needs the `local_changes`
-- **AND** it runs `brd workspace` in the lease when the session resumes and before a full build or test run, and when
-  `home.build_config_changed` names files, it runs `brd -C <path> lease pick` before the build, once its commits pass
-  their tests, or at once when nothing is unlanded, which needs no green check
-  [@test] crates/bd-cli/src/agent_help_test.rs (`the_skill_keeps_the_agent_to_its_lease_also_when_brd_fails_and_in_a_sandbox`)
+- **WHEN** the agent follows `rules`
+- **THEN** it works only in its worktree and lands each commit at once with `brd lease pick`
+- **AND** it takes the commits of others with `brd lease follow`
+- **AND** when `home.build_config_changed` names files, a rule says to land or follow before the next build
+  [@test] crates/bd-lease/src/workspace_test.rs (`the_rules_say_only_what_applies_here`)
 
 ### Requirement: The agent's own ignored files stay in the shared checkout
 
@@ -510,97 +506,97 @@ SHALL allow it to be updated there at its path, never copied into the lease or c
 
 ### Requirement: The skill says where the notes of a session go
 
-The skill MUST say that notes, logs, patches and briefs go into the `path` of `brd notes` (in a lease `notes.local`,
-which outlives the return), without a lease `brd notes --holder <your name>`, which its lanes may write into too, and
-never into a directory of the shared checkout nor /tmp.
+`rules` MUST say that logs and notes go into the `path` of `brd notes` (in a lease `notes.local`, which outlives the
+return), never into the checkout nor /tmp.
 
 #### Scenario: The notes of a session
-- **WHEN** the agent reads the skill
-- **THEN** it writes its notes into the `path` of `brd notes`, never into the shared checkout nor /tmp
-  [@test] crates/bd-cli/src/agent_help_test.rs (`the_skill_says_where_the_notes_of_a_session_go`)
+- **WHEN** the agent follows `rules`
+- **THEN** it writes its notes into the `path` of `brd notes`
+  [@test] crates/bd-lease/src/workspace_test.rs (`the_rules_say_only_what_applies_here`)
 
 ### Requirement: Without the lease the agent stages only its own paths
 
-Without the lease, the skill MUST say to stage only its own paths.
+Without the lease `rules` MUST say to work in place and stage only the files the agent changed.
 
 #### Scenario: The lease off
 - **GIVEN** the lease off
 - **WHEN** the agent commits
 - **THEN** it stages only its own paths
+  [@test] crates/bd-lease/src/workspace_test.rs (`the_rules_say_only_what_applies_here`)
 
 ### Requirement: With the subject branch the subject starts with its branch
 
-With the subject branch, the skill MUST say to write `(branch) ` first, a branch of `brd status --brief` reused where it
-fits, a new branch `(name)`, `(parent/leaf)` only on an existing virtual branch, never the baseline.
+With the subject branch, `rules` MUST say to write `(branch) ` first, a readable name of a few words without an issue id,
+a branch of `brd status --brief` reused where it fits, then the subject as the repository writes it.
 
 #### Scenario: The prefix of a subject
 - **GIVEN** the subject branch on
 - **WHEN** the agent writes a commit subject
 - **THEN** it writes `(branch) ` first, a branch of `brd status --brief` reused where it fits
-- **AND** a new branch is `(name)`, `(parent/leaf)` only on an existing virtual branch, never the baseline
-  [@test] crates/bd-cli/src/agent_help_test.rs (`the_skill_says_that_the_repository_form_of_a_subject_follows_the_prefix`)
+  [@test] crates/bd-lease/src/workspace_test.rs (`the_rules_say_only_what_applies_here`)
 
 ### Requirement: The pull request rule decides whether the agent pushes and opens it
 
-With `pull_request.on`, the skill MUST say to run the push of `next` and the `gh pr create` it prints without asking;
-off, to ask first; off with a `reason` (the Push route), neither a push nor a pull request.
+With `pull_request.on`, `rules` MUST say to run the push and the `gh pr create` it prints without asking; off, to ask
+first; off with a `reason` (the Push route), neither a push nor a pull request.
 
 #### Scenario: The rule on
 - **GIVEN** `pull_request.on`
 - **WHEN** the commit is picked
 - **THEN** the agent runs the push of `next` and the `gh pr create` it prints without asking
-  [@test] crates/bd-cli/src/agent_help_test.rs (`the_skill_opens_the_pull_request_only_where_the_rule_says_and_keeps_pushed_history`)
+  [@test] crates/bd-lease/src/workspace_test.rs (`the_rules_say_only_what_applies_here`)
 
 #### Scenario: The rule off
 - **GIVEN** the rule off without a reason
 - **WHEN** the commit is picked
 - **THEN** the agent asks first
-  [@test] crates/bd-cli/src/agent_help_test.rs (`the_skill_opens_the_pull_request_only_where_the_rule_says_and_keeps_pushed_history`)
+  [@test] crates/bd-lease/src/workspace_test.rs (`the_rules_say_only_what_applies_here`)
 
 #### Scenario: The rule off with a reason
 - **GIVEN** the rule off with a `reason` (the Push route)
 - **WHEN** the commit is picked
 - **THEN** neither a push nor a pull request
-  [@test] crates/bd-cli/src/agent_help_test.rs (`the_skill_opens_the_pull_request_only_where_the_rule_says_and_keeps_pushed_history`)
+  [@test] crates/bd-lease/src/workspace_test.rs (`the_rules_say_only_what_applies_here`)
 
 ### Requirement: A Safe Push, a land, a force push and a parked branch wait for the user
 
-The skill MUST say that a Safe Push, `brd land`, a push with --force and a parked branch wait for the user either way.
+The rule that allows the push and the pull request MUST say that a Safe Push, `brd land` and a forced push still wait for
+the user; the skill MUST say that a landing waits and that a branch is never unparked unasked.
 
 #### Scenario: Either way
 - **WHEN** the rule is on or off
 - **THEN** a Safe Push, `brd land`, a push with --force and a parked branch wait for the user
-  [@test] crates/bd-cli/src/agent_help_test.rs (`the_skill_opens_the_pull_request_only_where_the_rule_says_and_keeps_pushed_history`)
+  [@test] crates/bd-cli/src/agent_help_test.rs (`the_skill_leaves_a_push_to_the_user_and_keeps_pushed_history`, `every_ban_and_every_decision_of_the_user_is_in_a_text`)
 
 ### Requirement: The agent never changes any of the three rules
 
-The skill MUST say never to change any of the three rules.
+The skill MUST say that the settings (`branchdeck.*`) are the user's, never the agent's to change.
 
 #### Scenario: The three rules stay the user's
 - **WHEN** the agent works by the skill
 - **THEN** it never changes any of the three rules
-  [@test] crates/bd-cli/src/agent_help_test.rs (`the_skill_opens_the_pull_request_only_where_the_rule_says_and_keeps_pushed_history`)
+  [@test] crates/bd-cli/src/agent_help_test.rs (`the_skill_leaves_a_push_to_the_user_and_keeps_pushed_history`)
 
 ### Requirement: A lease is the agent's only worktree, also when brd fails
 
-The skill MUST carry the isolation rules a repository would otherwise repeat in its own agent instructions: a lease is
-the agent's only worktree, never a `git worktree add` or a clone on its own initiative, also not when a brd command
-fails (then it works where it is when that is safe, or asks, and names a lease that survived).
+The skill MUST carry the isolation rules a repository would otherwise repeat in its own agent instructions: the agent
+makes no worktree and no clone itself, also not when a brd command fails (then it works where it is when that is safe, or
+asks).
 
 #### Scenario: A brd command fails
 - **WHEN** a brd command fails
-- **THEN** the agent makes no `git worktree add` or clone on its own initiative
-- **AND** it works where it is when that is safe, or asks, and names a lease that survived
+- **THEN** the agent makes no worktree or clone on its own initiative
+- **AND** it works where it is when that is safe, or asks
   [@test] crates/bd-cli/src/agent_help_test.rs (`the_skill_keeps_the_agent_to_its_lease_also_when_brd_fails_and_in_a_sandbox`)
 
 ### Requirement: The rule of the lease names no agent
 
-The rule of the lease MUST name no agent: it is the same for every agent, and a note for each kind of agent follows it.
+`rules` MUST name no agent: they are the same for every agent, and the skill has a note for each kind of agent.
 
 #### Scenario: The notes of the agents follow the rule
-- **WHEN** the skill states the rule of the lease
+- **WHEN** `brd workspace` states the rule of the lease
 - **THEN** the rule names no agent
-- **AND** a note for each kind of agent follows it
+- **AND** the skill has a note for each kind of agent
   [@test] crates/bd-cli/src/agent_help_test.rs (`the_skill_keeps_the_agent_to_its_lease_also_when_brd_fails_and_in_a_sandbox`)
 
 ### Requirement: In Claude Code the agent moves into the lease with a cd first
@@ -649,13 +645,13 @@ there, by that absolute path, not in `path`.
 
 ### Requirement: The skill forbids `git stash` in a lease
 
-The skill MUST carry the rules of the pool too: never `git stash` in a lease (every worktree of the pool shares one
-stash).
+`rules` of a lease MUST forbid git stash, rebase, merge, cherry-pick and worktree add, since every worktree of the pool
+shares one repository and one stash; the skill MUST name brd's commands instead of them.
 
 #### Scenario: Work in progress in a lease
 - **WHEN** the agent would keep work in progress in a lease
 - **THEN** it never runs `git stash`, since every worktree of the pool shares one stash
-  [@test] crates/bd-cli/src/agent_help_test.rs (`the_skill_opens_the_pull_request_only_where_the_rule_says_and_keeps_pushed_history`)
+  [@test] crates/bd-lease/src/workspace_test.rs (`the_rules_say_only_what_applies_here`)
 
 ### Requirement: The skill says to parse stdout alone
 
@@ -669,15 +665,12 @@ parses stdout alone and never pipes `2>&1` into a parser.
 
 ### Requirement: A change to a pushed branch is a fixup commit
 
-The skill MUST carry the rules of a pushed branch: a change to a pushed branch (an open pull request) is a
-`(branch) fixup! <subject>` commit, folded only when the user asks, and a promise of the description it breaks is fixed
-with `gh pr edit`.
+The skill MUST say that a pushed branch gets a new commit `(branch) fixup! <subject>`, folded only when the user asks.
 
 #### Scenario: A change to an open pull request
 - **WHEN** the agent changes a pushed branch (an open pull request)
 - **THEN** the change is a `(branch) fixup! <subject>` commit, folded only when the user asks
-- **AND** a promise of the description it breaks is fixed with `gh pr edit`
-  [@test] crates/bd-cli/src/agent_help_test.rs (`the_skill_opens_the_pull_request_only_where_the_rule_says_and_keeps_pushed_history`)
+  [@test] crates/bd-cli/src/agent_help_test.rs (`the_skill_leaves_a_push_to_the_user_and_keeps_pushed_history`)
 
 ### Requirement: A repository's instructions need say only that it relies on the skill
 
@@ -687,24 +680,6 @@ without repeating them.
 #### Scenario: The agent instructions of a repository
 - **WHEN** a repository writes its agent instructions
 - **THEN** it need not repeat the rules of the skill: saying that it relies on the skill is enough
-
-### Requirement: `brd help worktrees` leases only when `brd workspace` says so
-
-`brd help worktrees` MUST lease the worktree only when `brd workspace` says `lease.on`.
-
-#### Scenario: The lease of the worktrees help
-- **WHEN** an agent follows `brd help worktrees`
-- **THEN** it leases the worktree only when `brd workspace` says `lease.on`
-  [@test] crates/bd-cli/src/agent_help_test.rs (`the_worktrees_help_writes_the_prefix_first_and_checks_by_content`)
-
-### Requirement: `brd help worktrees` writes the prefix only with the subject branch
-
-`brd help worktrees` MUST write the prefix only when `brd workspace` says `subject_branch.on`.
-
-#### Scenario: The prefix of the worktrees help
-- **WHEN** an agent follows `brd help worktrees`
-- **THEN** it writes the prefix only when `brd workspace` says `subject_branch.on`
-  [@test] crates/bd-cli/src/agent_help_test.rs (`the_worktrees_help_writes_the_prefix_first_and_checks_by_content`)
 
 ## Testing / Local Run
 

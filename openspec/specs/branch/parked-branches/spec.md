@@ -524,7 +524,7 @@ others, and refuse only when nothing else is left.
 #### Scenario: The agent help names park and unpark
 - **WHEN** an agent reads `brd help agent` or the skill
 - **THEN** it is told never to push or unpark a parked branch on its own
-  [@test] crates/bd-cli/src/agent_help_test.rs (`agent_help_names_every_command_and_option_that_exists`)
+  [@test] crates/bd-cli/src/agent_help_test.rs (`every_ban_and_every_decision_of_the_user_is_in_a_text`)
 
 ### Requirement: The app: A parked branch leaves the table for the Parked card
 

@@ -152,8 +152,8 @@ these rules:
 - Read only: `status`, `commits`, `suggest`, `check`, `robot`, `robot-stats`, `schema`, `version`, `update --dry-run`, `update --status`,
   `lease status`, `workspace`, `pick --dry-run`, `fold --dry-run`, `fixup --dry-run`, `squash --dry-run`, `drop --dry-run`, `unapply --dry-run`, `reapply --dry-run`, `move-hunk --dry-run` and `reword --dry-run` write no ref, config, index or working tree. They write at most git objects (the trial sync of `check` and
   `suggest`, the replay of `update --dry-run` and `pick --dry-run`, the merged trees of `move-hunk --dry-run`, the
-  squashed commit of `squash --dry-run`) and the object cache (none with `--no-cache`). `brd --help` and
-  `brd help agent` print the same line (`READ_ONLY` in `agent_help.rs`), and `agent_help_test.rs` checks the refs, the
+  squashed commit of `squash --dry-run`) and the object cache (none with `--no-cache`). `brd --help` prints them
+  (`READ_ONLY` in `agent_help.rs`), and `agent_help_test.rs` checks the refs, the
   config, the index and the working tree around each of them.
 - The working tree: only `brd update`, `brd pick`, `brd unapply`, `brd reapply`, `brd drop` and their undo write the working tree, through the guarded update of
   the app's Update Project: only the files the move changes, and in a resolve session only at the finish. `brd lease`
@@ -2527,27 +2527,13 @@ How an agent learns that brd exists. `brd install`, or Help → Install Agent CL
   developer mode;
 - the skill `branch-deck` (`SKILL.md`, the Agent Skills format) into `~/.claude/skills/branch-deck/` (Claude Code) and
   `~/.agents/skills/branch-deck/` (Codex and others), and into `~/.junie/skills/branch-deck/` when `~/.junie` exists
-  as a directory (Junie). Its description tells an agent when to use brd (`brd help skill` prints it), first of all
-  before the first edit or commit in a Git repository, for `brd workspace`; then grouping or
-  splitting commits into branches or pull requests, stacked branches, fixups, a change in the wrong commit, an update
-  or rebase onto the baseline and its conflicts, landing the commits of a worktree onto a shared branch, the lease of a
-  worktree, a Safe Push or Dry Run and why it failed, the review of a commit, a branch or a range, a review request,
-  Branch Deck. The description stays within the
-  1024 characters of the Agent Skills format. Its body names brd by its full path, so it works without `PATH`; it starts
-  with `brd workspace` and what each of its rules asks (the lease: work only in its `path`, land each commit at once,
-  return only its own lease; the subject branch: `(branch) ` first, else the subject as the repository writes it) and
-  the isolation rules a repository would otherwise repeat (no `git worktree add` or clone of the agent's own, also
-  when brd fails). The rule of the lease names no agent. A note for each kind of agent follows it: in Claude Code a
-  `cd` into `path`, else `EnterWorktree` with it; in a Codex sandbox, write access to exactly the lease's `path`; with
-  a shell that does not keep the current directory (Junie, for example), an absolute path in `path` for each file
-  tool and `cd <path> && ` before each shell command. The body then sends the agent to `brd help agent` for grouping, pushing
-  and Safe Push, to `brd help update` for an update, to `brd help worktrees` when several sessions or worktrees work
-  on one branch, and to `brd <command> --help` for the outputs and refusals of a command; it asks for
-  `brd safe-push <branch> --dry-run` before a Safe Push, as the Safe Push of a stacked branch lands its parents too, and
-  keeps the rules an agent must not miss before it reads any help (approval, no reorder, `brd pick`, `error.code`,
-  parked, unapply). It ends with the recipe of a review by `brd review-plan` (see its section). The workflow and the
-  fields stay in the binary, so the skill can't fall out of date with it; it names only the fields its rules and the
-  recipe act on. Its frontmatter is YAML that a strict parser reads (Pi's `yaml` package skipped a plain `description`
+  as a directory (Junie). Its description tells an agent when to use brd, first of all before the first edit and before
+  the commands of git that brd replaces (stash, rebase, merge, cherry-pick, push), and stays within the 1024 characters
+  of the Agent Skills format. Its body names brd by its full path, so it works without `PATH`. It holds only what an
+  agent must know before it runs any brd command: `brd workspace` and its `rules`, how each harness works in the lease
+  (Claude Code, a Codex sandbox, a shell that forgets the directory such as Junie's), how to write the commit, what
+  always waits for the user, and which text to read for each task. Everything else is in the binary, so the skill can't
+  fall out of date with it. Its frontmatter is YAML that a strict parser reads (Pi's `yaml` package skipped a plain `description`
   with `: `, #287): `description` and `allowed-tools` are double-quoted strings. Its `allowed-tools` is `Bash(<brd>:*)`:
   while the skill is active, Claude Code runs every brd command without a permission prompt, also `brd group`, which
   rewrites the checked out branch, and `brd push`. The approval of a push or a Safe Push is the rule of the skill's body, not a prompt;
@@ -2671,52 +2657,33 @@ newer `brd` wrote (a higher `schema`) is refused with `newer_state` (exit 4), ne
 - `brd agents result <name> [--run <n>]` prints the run (its number, generation, exit, duration) and the text of its
   result whole; `brd agents list` each agent with `running`, `queued N` or `idle` and its checkout.
 
-### `brd help agent`
+### Texts for agents
 
-Prints the agent workflow as plain text (`AGENT_HELP`, a core of at most 10 KB, about 2,500 tokens): the rules first,
-the refusals that wait for the user with the flag only the user's word allows, then the steps, then the other tasks.
-Every agent reads it before grouping or pushing, so it carries only what an agent must know before it acts; a step
-sends the agent to the `--help` of its command for the fields of the output and the other refusals. It only names the
-resolve session, which `brd help update` prints (`UPDATE_HELP`), and the work beside other sessions, which
-`brd help worktrees` prints (`WORKTREES_HELP`). Agents act on the error they get and seldom read a `--help` first: so a
-rule that waits for the user stays in the core and in the message of the error, never only in a `--help`.
+What an agent reads is in `crates/bd-cli/src/agent_help.rs`: the skill, the topics `brd help agent` (which command does
+what, what waits for the user, how to read an answer), `brd help update` (the loop of a conflict) and `brd help
+worktrees` (work beside other sessions), and what follows the options in the `--help` of a command (`after_long_help`).
+`brd help <command>` prints that `--help` too, also for a nested command (`brd help lease pick`), because agents try
+it first. `-h` ends with a line that names `--help`.
 
-`agent_help_test.rs` keeps the texts true. Together with the `after_long_help` of every command they must name every
-command and, for each command, every long option, unless the test lists it in `NOT_IN_AGENT_HELP` (as
-`status --limit`). An option counts for the command named last before it (in the `--help` of a command, that command
-before the first), and it must exist for that command.
+How to write one:
 
-### `brd <command> --help`
+- **Start from the situation, then name one command.** No field that the agent does not act on (`brd schema` has them
+  all), no word on how brd works inside (`docs/design/`).
+- **One rule in one place.** What a refusal asks is its `advice`, what applies in a checkout the `rules` of
+  `brd workspace`, what a rare round of an update asks the `hint` of the round. A help repeats none of them.
+- **A ban stands next to the command to use instead.**
+- **Plain words.** "Your worktree", "the shared branch"; a term is explained where it first appears.
 
-The text after the options (`after_long_help`, constants beside `AGENT_HELP`) of `status`, `suggest`, `check`, `group`,
-`push`, `safe-push`, `request-review`, `robot`, `robot-stats`, `fold`, `squash`, `reword` and `move-hunk`: the fields of the
-output and what each refusal asks. `-h` ends with one line that names `--help`; `brd help <command>` prints the same
-as `--help`, because an agent tries it first.
+`agent_help_test.rs` keeps the texts true. Each one has a limit in bytes, its options included
+(`every_text_for_an_agent_is_within_its_limit`): junie-pi cuts the output of a command after 10,000 characters and shows
+its head and tail, and before the limits an agent read `brd help worktrees` without its middle. Say it shorter before
+you raise a limit. Each ban and each decision of the user is listed with the text that holds it
+(`every_ban_and_every_decision_of_the_user_is_in_a_text`). Every command and option a text names must exist: an option
+inside the backticks of a command for that command, any other one for a command the text names.
 
-### `brd help worktrees`
-
-Prints how agent sessions that share a checkout work beside each other, each committing in a worktree of its own
-(`WORKTREES_HELP`, about 55 lines): the lease of that worktree with `brd lease get` when `brd workspace` says
-`lease.on`, and its return; the `(branch)` prefix, when `brd workspace` says `subject_branch.on`, is written when a
-commit is made, never guessed later; one
-owner rewrites the shared branch (`brd update`, `brd fold`, `brd group`, `brd rename`) and every other session only adds
-commits with `brd pick --from <worktree> --follow`, never a cherry-pick in the shared checkout; the outcomes of a pick
-and what to do with each; `brd pick --dry-run` as the check after a rewrite, never a comparison by date; the protocol
-of the owner (the lock, `operation_in_progress`, the new HEAD told to the others); and the `branch-deck: <operation>`
-reflog lines. The skill sends an agent there when several sessions or worktrees work on one branch.
-
-## Agent workflow
-
-The workflow is `brd help agent` (`AGENT_HELP` in `crates/bd-cli/src/agent_help.rs`): the rules first (what needs the
-user's approval, what each exit code asks for, when to retry, how to undo), then the steps from `brd suggest` to the
-robot of a Safe Push, then the other tasks (`brd update`, `brd pick`, `brd fold`, `brd squash`, `brd move-hunk`). It is the one text an
-agent follows, versioned with the binary and checked by `agent_help_test.rs`; this guide is its reference and does not
-repeat it. `brd help update` and `brd help worktrees` hold the resolve session and the work beside other sessions, the
-`--help` of a command its outputs and refusals.
-
-What an agent reads, by cost: the skill (about 11 KB, loaded whenever it triggers), `brd help agent` (at most 10 KB,
-before grouping or pushing), then only the `--help` of the command it runs, or the topic of its task; `brd schema
-<command>` for the exact fields. Nothing in this guide is installed.
+A change of these texts is worth a run on real agents: the same few tasks with `junie-pi -p --no-skills --skill <dir>` in a
+throwaway repository, the old and the new brd first on `PATH`, a strong and a cheap model. Compare what was done, the
+refusals met and the bans broken.
 
 The app's Update Project hand-off prompt (`src/lib/agent-prompt.ts`) states the same rules for an agent that rebases:
 no reordered, squashed or dropped commit, no push, no stash. For an update blocked by uncommitted changes it sends the

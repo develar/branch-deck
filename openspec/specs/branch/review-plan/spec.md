@@ -260,12 +260,12 @@ reviewed refs with the branches, one `rev-parse --verify` of a base that names n
 
 ### Requirement: Mark Reviewed: An agent marks only when the user says they reviewed
 
-An agent MUST run it only when the user says they reviewed the branch (`brd help worktrees`).
+An agent MUST run it only when the user says they reviewed the branch (`brd review-plan --help`).
 
 #### Scenario: The agent help says when to mark
-- **WHEN** an agent reads `brd help worktrees`
+- **WHEN** an agent reads `brd review-plan --help`
 - **THEN** it says to run `brd mark-reviewed` only when the user says they reviewed the branch
-  [@test] crates/bd-cli/src/agent_help_test.rs (`agent_help_names_every_command_and_option_that_exists`)
+  [@test] crates/bd-cli/src/agent_help_test.rs (`every_ban_and_every_decision_of_the_user_is_in_a_text`)
 
 ### Requirement: Since Your Review: A branch never marked and a range have no interdiff
 

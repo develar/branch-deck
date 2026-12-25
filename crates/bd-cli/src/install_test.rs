@@ -140,9 +140,9 @@ fn installs_the_command_and_the_skills_and_uninstalls_them() {
   assert!(skill.starts_with("---\nname: branch-deck\ndescription: "), "{skill}");
   assert!(skill.contains(&format!("brd is `{}`", link.display())), "{skill}");
   assert!(skill.contains(&format!("\nallowed-tools: \"Bash({}:*)\"\n---\n", link.display())), "{skill}");
-  assert!(skill.contains("run `brd help agent`"), "{skill}");
-  assert!(skill.contains("run `brd help worktrees` first"), "{skill}");
-  assert!(skill.contains("Before the first edit or commit in a repository, run `brd workspace`"), "{skill}");
+  assert!(skill.contains("`brd help agent`"), "{skill}");
+  assert!(skill.contains("`brd help worktrees`"), "{skill}");
+  assert!(skill.contains("Run `brd workspace` and follow its `rules`"), "{skill}");
   assert_eq!(std::fs::read_to_string(&skill_files(&home)[1]).unwrap(), skill);
   // `brd help skill` prints the same skill
   let mut out = Vec::new();
