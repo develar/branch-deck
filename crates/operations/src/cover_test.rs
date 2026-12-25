@@ -150,6 +150,7 @@ async fn a_plan_that_needs_more_holds_it_once_and_is_refused_the_second_time() {
 fn planned(intent: Intent, subject: Subject, lands: &[&str], effects: Vec<PlannedEffect>, linked: &[(&str, u32)]) -> Planned {
   Planned {
     plan: Plan {
+      exits: Vec::new(),
       intent,
       fingerprint: Fingerprint(String::new()),
       lands: lands.iter().map(|branch| (*branch).to_owned()).collect(),

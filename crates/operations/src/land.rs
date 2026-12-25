@@ -214,6 +214,7 @@ fn plan(land: &Land, decision: LandDecision, profiles: LandProfiles, witness: &W
     approvals_skipped_by,
   } = decision;
   let mut plan = Plan {
+    exits: Vec::new(),
     intent: Intent::Land(land.clone()),
     fingerprint: Fingerprint(String::new()),
     lands,

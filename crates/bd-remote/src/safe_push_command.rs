@@ -23,6 +23,7 @@
 //! commits and leases of the push run under it, the network push of those commits (`<commit>:refs/heads/<name>`, leased)
 //! and the start, which can wait up to a minute for the answer to a pull request comment, after it.
 
+use crate::exit_commands::{exit_commands, with_exits};
 use crate::landed::{LandedBranch, every_branch_landed, landed_branches};
 use crate::push_command::{
   LANDED_NEXT, PullRequestDraft, PushedBranch, PushedName, REMOTE_REFUSED_NEXT, RetargetedPullRequest, WOULD_REJECT_NEXT, github_repository, lease_rejected, not_synced_reason,
@@ -1211,10 +1212,13 @@ pub(crate) fn table_error(context: &RepoContext, synced: &SyncOutput, start: &St
       }
       _ => start_refusal_text(reason, &start.subject().words(), &[]),
     };
-    CliError::new(
+    let error = CliError::new(
       ErrorCode::Parked,
       format!("Nothing was pushed or started: {words}; it stays local until the user unparks it: tell the user, never unpark it yourself"),
-    )
+    );
+    exit_commands(context, reason, &start.subject().words())
+      .into_iter()
+      .fold(error, |error, (command, needs_approval)| error.with_next_step(command, needs_approval))
   }
 }
 
@@ -1925,7 +1929,10 @@ impl Told<'_> {
       | Reason::ShowNeedsPatronus
       | Reason::ShowLandsStack { .. }
       | Reason::ShowNothingLanded { .. }
-      | Reason::ReviewNotApproved { .. } => Refusal::new(refusal_code(reason), start_refusal_text(reason, what, self.session.robots())),
+      | Reason::ReviewNotApproved { .. } => {
+        let refusal = Refusal::new(refusal_code(reason), start_refusal_text(reason, what, self.session.robots()));
+        with_exits(context, refusal, reason, name)
+      }
       // ask, not show: the review before landing in a pull request, the user's to approve
       Reason::ShowNeedsApprovals { .. } => Refusal::new(
         ErrorCode::ApprovalsRequired,

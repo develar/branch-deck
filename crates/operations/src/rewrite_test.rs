@@ -1231,10 +1231,15 @@ fn a_park_of_a_branch_a_robot_holds_is_refused_as_its_menu_refuses_it() {
   let park = |availability: Availability| {
     vec![
       ActionState {
+        exits: Vec::new(),
         id: ActionId::Rename,
         availability: Availability::Enabled,
       },
-      ActionState { id: ActionId::Park, availability },
+      ActionState {
+        exits: Vec::new(),
+        id: ActionId::Park,
+        availability,
+      },
     ]
   };
   let held = |kind: HoldKind| Availability::Disabled {

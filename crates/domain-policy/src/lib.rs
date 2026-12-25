@@ -117,6 +117,7 @@ pub mod armed;
 pub mod attention;
 pub mod author_claim;
 pub mod declared_needs;
+pub mod exits;
 pub mod facts;
 pub mod github_stack;
 pub mod holds;

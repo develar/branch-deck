@@ -19,6 +19,7 @@
 //!   wording for `brd push`, `brd safe-push` and `brd land`
 
 pub mod branch_stats;
+mod exit_commands;
 pub mod land_command;
 pub mod landed;
 pub mod numstat;

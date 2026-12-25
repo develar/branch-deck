@@ -79,6 +79,7 @@ pub mod commit;
 pub mod commit_body;
 pub mod conflict;
 pub mod error;
+pub mod exit;
 #[cfg(any(test, feature = "fixtures"))]
 pub mod fixtures;
 pub mod issue_navigation;

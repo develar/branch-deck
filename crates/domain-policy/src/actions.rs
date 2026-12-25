@@ -36,6 +36,7 @@
 //! (`BranchStructure::ways_back`), the hover of Take Out of Stack by the open pull request of the whole stack, which no
 //! longer matches it.
 
+use crate::exits::action_exits;
 use crate::next_step::{Listing, PatronusAnswer};
 use crate::pull_request::creation_blocker;
 use domain_types::actions::{ActionBlocker, ActionId, ActionState, Availability, NothingBeyond};
@@ -346,6 +347,7 @@ fn no_open_pull_request(listing: Listing<'_>) -> ActionBlocker {
 fn state(id: ActionId, reason: Option<ActionBlocker>) -> ActionState {
   ActionState {
     id,
+    exits: reason.as_ref().map_or_default(action_exits),
     availability: Availability::of(reason),
   }
 }
@@ -1077,7 +1079,11 @@ fn overlay(action: ActionState, of: Of<'_>, operations: &[RunningOperation]) -> 
       OperationStep::Queued { behind } => Availability::Queued { op, behind: behind.clone() },
       _ => Availability::Running { op },
     };
-    return ActionState { id, availability };
+    return ActionState {
+      exits: Vec::new(),
+      id,
+      availability,
+    };
   }
   if action.availability != Availability::Enabled {
     return action;
@@ -1095,7 +1101,11 @@ fn overlay(action: ActionState, of: Of<'_>, operations: &[RunningOperation]) -> 
         reason: ActionBlocker::Busy { op: holder.id.clone() },
       })
   };
-  availability.map_or(action, |availability| ActionState { id, availability })
+  availability.map_or(action, |availability| ActionState {
+    id,
+    availability,
+    exits: Vec::new(),
+  })
 }
 
 /// The actions that rewrite HEAD or the refs of Branch Deck: their starts queue behind each other in the session

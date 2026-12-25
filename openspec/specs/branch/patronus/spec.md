@@ -2083,7 +2083,7 @@ approvals MUST open the popover, whose review line names them and where they cou
 - **THEN** an `info` toast says the reason ("Safe Push of auth waits for Priya Shah", "Dry Run of auth can't start")
 - **AND** it opens the robot that runs on the branch or lands it ("Open in Patronus"), the pull request of a draft
   ("Open Pull Request")
-  [@test] src/presenters/land.test.ts (`refuses with the words of the first blocker, offering the push or the object it names: an unprotected target, a draft, missing approvals, a push that dismisses the counted ones`)
+  [@test] src/presenters/land.test.ts (`refuses with the words of the first blocker and the ways out Rust names for it, none where nothing here helps`)
 
 #### Scenario: Missing approvals
 - **WHEN** a start is asked anyway while the approvals are missing
@@ -2157,7 +2157,7 @@ push that would drop commits of the remote branch the branch lacks.
   it is ready for review", "Patronus checks the approvals when the robot starts and fails without them", "The remote
   branch of auth has a commit that auth lacks: a push drops it"
   [@test] crates/domain-policy/src/land_test.rs (`the_table_refuses_first_then_the_target_then_a_push_that_drops_remote_commits_unless_allowed`, `missing_approvals_refuse_unless_skipped_and_approvals_judged_at_the_start_confirm`, `the_pull_request_decides_the_route_a_draft_refuses_and_another_base_refuses_only_counted_approvals`)
-  [@test] src/presenters/land.test.ts (`refuses with the words of the first blocker, offering the push or the object it names: an unprotected target, a draft, missing approvals, a push that dismisses the counted ones`)
+  [@test] src/presenters/land.test.ts (`refuses with the words of the first blocker and the ways out Rust names for it, none where nothing here helps`)
 
 ### Requirement: Starting a Safe Push or a Dry Run: A start confirms only for what a person decides
 

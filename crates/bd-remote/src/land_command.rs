@@ -17,6 +17,7 @@
 //!   repository (on Space or its GitHub mirror) the pull-request route is the Safe Push, as the app has it; a merge on a
 //!   mirror `origin` doesn't push to lands nothing (`landing_route_unsupported`).
 
+use crate::exit_commands::with_exits;
 use crate::landed::landed_branches;
 use crate::push_command::{github_repository, unknown_or_unapplied};
 use crate::regenerate_refusal::regenerate_refusal;
@@ -578,12 +579,9 @@ fn refusals_of(
     };
     let refusal = Refusal::new(refusal_code(reason), format!("{nothing}: {words}"));
     match reason {
-      // a head behind its base: the update of the branch onto it, then the push of it
-      Reason::LandedIn { .. } | Reason::BaselineAhead { .. } | Reason::PullRequestMerged { .. } | Reason::MergeBehind { .. } => {
-        refusal.with_next_step(format!("{} update", context.bd), true)
-      }
-      Reason::MergeHeadBehind { .. } => refusal.with_next_step(format!("{} push {}", context.bd, shell_word(what)), true),
-      _ => refusal,
+      // it is in the target already: the update takes it off the branch
+      Reason::LandedIn { .. } | Reason::PullRequestMerged { .. } => refusal.with_next_step(format!("{} update", context.bd), true),
+      _ => with_exits(context, refusal, reason, what),
     }
   });
   let waits = plan.waits.iter().map(|wait| {

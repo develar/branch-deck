@@ -191,6 +191,7 @@ pub fn restart_planned(sources: &LandSources<'_>, robot_id: &str, over_remote: O
   };
   let witness = Witness::of(refs, pull_requests, std::iter::empty::<&PatronusRobot>());
   let mut plan = Plan {
+    exits: Vec::new(),
     intent: Intent::RestartRobot {
       robot_id: robot_id.to_string(),
       over_remote: over_remote.map(str::to_owned),
@@ -227,6 +228,7 @@ pub fn restart_planned(sources: &LandSources<'_>, robot_id: &str, over_remote: O
 pub fn cancel_plan(robots: &[PatronusRobot], robot_id: &str) -> Option<Plan> {
   robots.iter().find(|robot| robot.id == robot_id)?;
   let mut plan = Plan {
+    exits: Vec::new(),
     intent: Intent::CancelRobot { robot_id: robot_id.to_string() },
     fingerprint: Fingerprint(String::new()),
     lands: Vec::new(),

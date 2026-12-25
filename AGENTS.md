@@ -295,11 +295,11 @@ A feature's contract is its spec (`openspec/specs/<id>/spec.md`); every entry fi
 | Remote runs (`brd-host`) | `cli/host` | `crates/bd-host/`, `crates/host-*/` |
 | Landed commits | `repository/landed-commits` | `crates/sync-core/src/landed.rs` |
 | Pull requests, the push, Request Review | `repository/landing-overview`, `branch/pull-requests` | `crates/github/`, `crates/operations/src/pull_request.rs`, `crates/operations/src/push.rs` |
-| Patronus, Safe Push, the next step | `branch/patronus`, `branch/next-step`, `branch/whole-stack` | `crates/patronus/`, `crates/operations/`, `crates/domain-policy/` |
-| Safe Push statistics, the Landing view | `repository/safe-push-statistics` | `crates/remote-facts/src/robot_stats.rs` |
-| GitHub and YouTrack sign-in | `repository/github-sign-in`, `repository/youtrack` | `crates/remote-facts/src/sign_in.rs` |
+| Patronus, Safe Push, the next step | `branch/patronus`, `branch/next-step`, `branch/refusals`, `branch/whole-stack` | `crates/patronus/`, `crates/operations/`, `crates/domain-policy/` |
+| Safe Push statistics, Landing view | `repository/safe-push-statistics` | `crates/remote-facts/src/robot_stats.rs` |
+| Sign-in to GitHub, YouTrack | `repository/github-sign-in`, `repository/youtrack` | `crates/remote-facts/src/sign_in.rs` |
 | Issue groups, conflict fix, move to a branch | `branch/issue-groups`, `branch/conflict-fix`, `branch/move-commits` | `crates/history-rewrite/`, `crates/trial-check/` |
-| Stacks, stack parents, parked branches | `branch/stacked-branches`, `branch/stack-parents`, `branch/parked-branches` | `crates/domain-policy/src/stack.rs`, `crates/history-rewrite/` |
+| Stacks, stack parents, parking | `branch/stacked-branches`, `branch/stack-parents`, `branch/parked-branches` | `crates/domain-policy/src/stack.rs`, `crates/history-rewrite/` |
 | Unapply and Reapply | `branch/unapply` | `crates/sync-core/src/unapply_branch.rs` |
 | Operations across processes | `cli/agent-cli`, `branch/patronus` | `crates/operations/src/registry_file.rs` |
 | Activity log | `repository/activity` | `crates/operations/src/journal.rs`, `src/stores/activity.ts` |

@@ -6,6 +6,7 @@
 
 use crate::RemoteStatusUpdate;
 use crate::error::{ApiError, HolderTool, LockHolderInfo, OperationKind};
+use crate::exit::Exit;
 use crate::landing::{ApprovalsSkip, Confirmation, FactWait, Land, LandProfiles, LandingKey, PlannedEffect, StartRoute, Subject};
 use crate::patronus::{PatronusPushMode, PatronusRobot};
 use crate::pull_request::{CreatedPullRequest, PullRequestReviewEvent, RequestedReviewers};
@@ -483,6 +484,11 @@ pub struct Plan {
   pub confirmations: Vec<Confirmation>,
   /// What refuses it, in order; no confirmation lifts one
   pub blockers: Vec<Reason>,
+  /// The ways out of each of `blockers`, in their order (`domain_policy::exits`): `prepare` answers them; a plan inside a
+  /// run has none
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  #[cfg_attr(feature = "specta", specta(optional))]
+  pub exits: Vec<Vec<Exit>>,
   /// The facts it waits for, which nobody answered yet (or whose read failed)
   pub waits: Vec<FactWait>,
   /// The merge profiles a start offers besides the one it plans

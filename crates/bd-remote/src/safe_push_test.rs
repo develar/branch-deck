@@ -488,6 +488,13 @@ fn a_parked_branch_and_a_branch_built_on_it_start_nothing() {
   for args in [&["auth", "--dry-run"][..], &["login"], &["login", "--patronus-dry-run"]] {
     let (exit_code, output) = space.run(args);
     assert_error(&output, exit_code, (4, "parked"));
+    // the way out the app offers too, the user's to approve: login is parked with auth
+    let unpark = &output["error"]["next_steps"][0];
+    assert_eq!(
+      (&unpark["command"], &unpark["needs_approval"]),
+      (&json!(format!("{} unpark auth", bd_in(&space.repo))), &json!(true)),
+      "{output}"
+    );
   }
   assert_eq!(space.remote_tip("test-user/virtual/auth"), "");
   run_in(&space.repo, &["unpark", "auth"]);

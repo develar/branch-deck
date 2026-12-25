@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react"
 import { Channel } from "@tauri-apps/api/core"
 import { useStore } from "zustand"
+import type { ExitStarts } from "@/hooks/exits"
+import { exitItems } from "@/hooks/exits"
 import { getBranchNextStep } from "@/hooks/useBranchNextStep"
 import { writeRepositoryConfig } from "@/hooks/useConfigWrite"
 import { useSourceMemo } from "@/hooks/useSourceMemo"
@@ -15,6 +17,7 @@ import type {
   Land,
   LandingAllowances,
   LandingRefusal,
+  Exit,
   LandProfiles,
   MovedRemoteCommit,
   OperationEvent,
@@ -65,7 +68,7 @@ import {
   useLandingRoute,
 } from "@/stores/branch-sync"
 import { requestReveal } from "@/stores/commit-move"
-import { askStartProfiles, getPatronusGitHubRepository, getPushHold, getRobot, getStackPushHold, isNotPatronus, patronusStore } from "@/stores/patronus"
+import { askStartProfiles, getPatronusGitHubRepository, getRobot, isNotPatronus, patronusStore } from "@/stores/patronus"
 import { askBranchRulesAgain, getPullRequest, getPullRequestListing, getStackPullRequest, pullRequestsStore } from "@/stores/pull-requests"
 import { getRepositorySwitchReason, getSelectedRepositoryPath, isSelectedRepository } from "@/stores/repository"
 import { revealSubject } from "@/stores/reveal-subject"
@@ -380,7 +383,7 @@ export function readSafePush(branchName: string, request: Omit<SafePushRequest, 
     byPush,
     target: getReadinessTarget(),
     plan,
-    prompt: presentLand(plan, { subject, via: request.via, stepBlocker: hold.refuses, stepWait: hold.waits, withoutReview }),
+    prompt: presentLand(plan, { subject, via: request.via, stepBlocker: hold.refuses, stepExits: startExitsOf(branchName, mode), stepWait: hold.waits, withoutReview }),
     stepRefuses: hold.refuses !== null,
     stepHelp: hold.refuses === null ? null : failureHelpOf(step),
     dryRunBlocker: startStepBlocker(step, "dryRun", false),
@@ -499,15 +502,15 @@ async function settleStart(ask: SafePushAsk, request: SafePushRequest, land: Lan
     return false
   }
   // the answer the press waited for may be the step's own reason (the approvals): its notice says it, with its action
-  const step = mode === "rebaseAutosquash" && !decision.offersPush ? currentStepOf(branchName) : undefined
+  const step = mode === "rebaseAutosquash" ? currentStepOf(branchName) : undefined
   if (step?.notice != null && step.safePushBlocker === decision.reason) {
     tellNotice(branchName, step, step.notice, { ...request, placement: ask.placement })
-  } else if (decision.opens === "review" || decision.replaces !== undefined) {
+  } else if (decision.replaces !== undefined || decision.retries !== undefined || decision.exits[0]?.kind === "showReview") {
     // the approvals it misses: the popover names them, where they count and how to get them; the remote commits its push
-    // drops: the popover lists them, with Replace and Safe Push
+    // drops: the popover lists them, with Replace and Safe Push; a read that failed: the popover follows its Retry
     openSafePushPopover(ask)
   } else {
-    tellRefusal(branchName, mode, decision.reason, decision.offersPush, decision.opens)
+    tellRefusal(branchName, mode, decision.reason, decision.exits)
   }
   return false
 }
@@ -534,32 +537,30 @@ function showStartToast(branchName: string, mode: SafePushMode, title: string, d
   showEventToast({ key, render: () => ({ type: "info", title, description, ...(step !== undefined && { action: step }) }) })
 }
 
+/** The ways out of why the start of `key` can't open now, as the actions of the subject have them */
+function startExitsOf(key: string, mode: SafePushMode): readonly Exit[] {
+  const id = mode === "dryRun" ? "dry-run" : "safe-push"
+  return getRowPart(key, "actions")?.find(action => action.id === id)?.exits ?? []
+}
+
+/** The ways out that are starts (`exitItems`) */
+export const EXIT_STARTS: ExitStarts = {
+  landInPieces,
+  pushAlone: key => void pushAlone(key),
+  showReview: key => void requestSafePush(key, { mode: "rebaseAutosquash", via: "key" }),
+}
+
 /**
- * A start that can't run: the reason as an `info` toast (a precondition); the push alone where it is the step (of the
- * stack branch for the whole stack, `pushAlone`), which closes the toast
+ * A start that can't run: the reason as an `info` toast (a precondition), with the first way out of it; the push alone
+ * closes the toast
  */
-function tellRefusal(branchName: string, mode: SafePushMode, reason: string, offersPush: boolean, opens?: "pullRequest" | "robot"): void {
-  let action: ToastActionProps | undefined
-  if (offersPush) {
-    action = { children: "Push Branch", onClick: () => void pushAlone(branchName) }
-  } else if (opens !== undefined) {
-    action = refusalObjectAction(branchName, opens)
-  }
+function tellRefusal(branchName: string, mode: SafePushMode, reason: string, exits: readonly Exit[]): void {
+  const [way] = exitItems(exits, branchName, EXIT_STARTS)
+  const action = way === undefined ? undefined : { children: way.label, onClick: () => way.onSelect(FROM_MENU) }
   const subject = formatReadinessSubject(branchName)
   const title =
     mode === "rebaseAutosquash" && landsByPush() ? `The push of ${subject} into ${getReadinessTarget()} can't start` : `${formatPushMode(mode)} of ${subject} can't start`
-  showStartToast(branchName, mode, title, reason, action, offersPush)
-}
-
-/** The action that opens what a refusal names: the pull request of a draft, the robot that holds the branch */
-function refusalObjectAction(branchName: string, opens: "pullRequest" | "robot"): ToastActionProps | undefined {
-  const root = stackRootOfReadinessKey(branchName)
-  if (opens === "pullRequest") {
-    const pullRequest = root === null ? getPullRequest(branchName) : getStackPullRequest(root)
-    return pullRequest === undefined ? undefined : { children: "Open Pull Request", onClick: () => openPullRequest(pullRequest) }
-  }
-  const hold = root === null ? getPushHold(branchName) : getStackPushHold(root)
-  return hold === null ? undefined : { children: "Open in Patronus", onClick: () => openRobot(hold.robot) }
+  showStartToast(branchName, mode, title, reason, action, exits[0]?.kind === "pushAlone")
 }
 
 /** The push alone before a start: of the branch (its stack first), or of the stack branch of the whole stack of a key */
@@ -570,6 +571,23 @@ export async function pushAlone(branchName: string): Promise<boolean> {
   }
   // a push that failed or stopped while it waited for the lock said so itself
   return pushForAction(branchName)
+}
+
+/** The start of `piece`, the first of a stack that lands in pieces; where its own step refuses it too its row, which says what it needs */
+function pieceAction(piece: string, request: SafePushRequest): ToastActionProps {
+  const step = getBranchNextStep(piece)
+  const subject = { kind: "branch", name: piece } as const
+  return step === null || startStepHold(step, request.mode, false).refuses === null
+    ? { children: `Safe Push ${piece}`, onClick: () => void requestSafePush(piece, { ...request, via: "click" }) }
+    : { children: formatShowSubject(subject), onClick: () => revealSubject(subject) }
+}
+
+/** Lands the stack of `root` in pieces: the Safe Push of the last branch of its main line first */
+function landInPieces(root: string): void {
+  const piece = mainLineOf(branchSyncStore.getState(), root).at(-1)
+  if (piece !== undefined) {
+    pieceAction(piece, { mode: "rebaseAutosquash", via: "click" }).onClick()
+  }
 }
 
 /**
@@ -586,20 +604,15 @@ function tellNotice(branchName: string, step: BranchNextStep, notice: { readonly
   const item = step.item
   let action: { children: string; onClick: () => void } | undefined
   if (piece !== undefined) {
-    // the piece starts only where its own step doesn't refuse it too: else its row, which says what it needs
-    const pieceStep = getBranchNextStep(piece)
-    const subject = { kind: "branch", name: piece } as const
-    action =
-      pieceStep === null || startStepHold(pieceStep, request.mode, false).refuses === null
-        ? { children: `Safe Push ${piece}`, onClick: () => void requestSafePush(piece, { ...request, via: "click" }) }
-        : { children: formatShowSubject(subject), onClick: () => revealSubject(subject) }
+    action = pieceAction(piece, request)
   } else if (pullRequest !== undefined && step.tone !== "default") {
     action = { children: "Open Pull Request", onClick: () => openPullRequest(pullRequest) }
   } else if (step.tone === "default" && item !== null && item.disabled !== true) {
     action = { children: item.label, onClick: () => item.onSelect(FROM_MENU) }
   } else {
-    // nothing to take: a robot that runs on it or lands it holds the start back, the notice opens it
-    action = refusalObjectAction(branchName, "robot")
+    // nothing to take: what holds the start back opens from the notice (a robot that runs on it or lands it)
+    const [way] = exitItems(startExitsOf(branchName, request.mode), branchName, EXIT_STARTS)
+    action = way === undefined ? undefined : { children: way.label, onClick: () => way.onSelect(FROM_MENU) }
   }
   showStartToast(branchName, request.mode, notice.title, notice.description, action)
 }
@@ -686,7 +699,7 @@ export async function requestSafePush(branchName: string, request: SafePushReque
   const { mode } = request
   if (run?.by != null) {
     // another process runs a start of the row (an agent's `brd safe-push`): it holds what it lands until it ends
-    tellRefusal(branchName, mode, run.by.description, false)
+    tellRefusal(branchName, mode, run.by.description, [])
     return
   }
   // the step refuses at once, as every surface says it (the fast path); before the view has a step of the subject (a
@@ -708,8 +721,7 @@ export async function requestSafePush(branchName: string, request: SafePushReque
       // a step that waits in the pull request (the approvals, a draft, another base) opens it from the notice
       tellNotice(branchName, step, step.notice, { ...request, placement })
     } else {
-      // a robot that runs on it or lands it holds the start back: the refusal opens it
-      tellRefusal(branchName, mode, blocker, false, "robot")
+      tellRefusal(branchName, mode, blocker, startExitsOf(branchName, mode))
     }
     return
   }

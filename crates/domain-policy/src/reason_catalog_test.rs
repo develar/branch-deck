@@ -4,6 +4,7 @@
 //! stale catalog fails.
 
 use crate::catalog_test::assert_catalog;
+use crate::exits::exits;
 use domain_types::fixtures::{carried, robot_of, stack_commit as commit, whole_stack_robot_of};
 use domain_types::landing::{LandingFix, LandingRefusal, ReferenceKind, Subject};
 use domain_types::patronus::PatronusPushMode;
@@ -338,4 +339,11 @@ fn every_reason_code_has_an_example_in_the_catalog_the_page_reads() {
   assert!(covered.iter().all(|covered| *covered), "a code without an example: {covered:?}");
 
   assert_catalog("reasons.json", "UPDATE_REASON_CATALOG", "reason", &examples);
+}
+
+/// The ways out of each example, in its order, as the page and the menus get them: a new reason names its own
+#[test]
+fn every_reason_of_the_catalog_has_its_ways_out_or_none() {
+  let exits: Vec<_> = examples().iter().map(exits).collect();
+  assert_catalog("exits.json", "UPDATE_REASON_CATALOG", "reason", &exits);
 }

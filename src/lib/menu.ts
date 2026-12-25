@@ -1,5 +1,5 @@
 import type { LucideIcon } from "lucide-react"
-import type { ActionId } from "@/lib/bindings"
+import type { ActionId, Exit } from "@/lib/bindings"
 import { isMac } from "@/lib/platform"
 
 /** Where an item was chosen: a surface that stays shows the spinner of the action it starts (`useIndicatorClaim`) */
@@ -75,6 +75,8 @@ export interface MenuItem {
    * Request #7"): a menu open while one takes the other shows the new one there (`frozenMenuGroups`); its id otherwise
    */
   slot?: string
+  /** The ways out of what disables it (`ActionState.exits`), which the menu shows under it (`withExits`) */
+  exits?: readonly Exit[]
 }
 
 /** Groups are separated by a separator. */

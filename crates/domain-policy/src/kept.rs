@@ -41,6 +41,7 @@ pub fn kept_actions(facts: &KeptFacts<'_>) -> Vec<ActionState> {
     reason: Reason::KeptCheckedOut { branch: facts.branch.to_string() },
   });
   let review = ActionState {
+    exits: Vec::new(),
     id: ActionId::ReviewChanges,
     availability: Availability::Enabled,
   };
@@ -72,6 +73,7 @@ pub fn kept_actions(facts: &KeptFacts<'_>) -> Vec<ActionState> {
 fn state(id: ActionId, blocker: Option<ActionBlocker>) -> ActionState {
   ActionState {
     id,
+    exits: blocker.as_ref().map_or_default(crate::exits::action_exits),
     availability: blocker.map_or(Availability::Enabled, |reason| Availability::Disabled { reason }),
   }
 }

@@ -1,0 +1,300 @@
+[
+  [
+    {
+      "kind": "showBranch",
+      "branch": "auth"
+    }
+  ],
+  [],
+  [
+    {
+      "kind": "openRobot",
+      "robotId": "r"
+    }
+  ],
+  [
+    {
+      "kind": "openRobot",
+      "robotId": "r"
+    }
+  ],
+  [
+    {
+      "kind": "openRobot",
+      "robotId": "r"
+    }
+  ],
+  [
+    {
+      "kind": "openRobot",
+      "robotId": "w"
+    }
+  ],
+  [
+    {
+      "kind": "openRobot",
+      "robotId": "r"
+    }
+  ],
+  [
+    {
+      "kind": "openRobot",
+      "robotId": "m"
+    }
+  ],
+  [
+    {
+      "kind": "openRobot",
+      "robotId": "m"
+    }
+  ],
+  [
+    {
+      "kind": "openRobot",
+      "robotId": "r"
+    }
+  ],
+  [
+    {
+      "kind": "openRobot",
+      "robotId": "r"
+    }
+  ],
+  [],
+  [
+    {
+      "kind": "landInPieces",
+      "root": "auth"
+    }
+  ],
+  [
+    {
+      "kind": "showBranch",
+      "branch": "login"
+    },
+    {
+      "kind": "landInPieces",
+      "root": "auth"
+    }
+  ],
+  [
+    {
+      "kind": "unpark",
+      "branch": "login"
+    },
+    {
+      "kind": "landInPieces",
+      "root": "auth"
+    }
+  ],
+  [
+    {
+      "kind": "openRobot",
+      "robotId": "m1"
+    }
+  ],
+  [
+    {
+      "kind": "openRobot",
+      "robotId": "w"
+    }
+  ],
+  [
+    {
+      "kind": "showBranch",
+      "branch": "auth"
+    }
+  ],
+  [
+    {
+      "kind": "reviewRemoteCommits",
+      "subject": {
+        "kind": "branch",
+        "name": "auth"
+      }
+    }
+  ],
+  [
+    {
+      "kind": "pushAlone"
+    }
+  ],
+  [
+    {
+      "kind": "unpark",
+      "branch": "auth"
+    }
+  ],
+  [
+    {
+      "kind": "unpark",
+      "branch": "auth"
+    }
+  ],
+  [],
+  [
+    {
+      "kind": "pushAlone"
+    }
+  ],
+  [],
+  [
+    {
+      "kind": "openPullRequest",
+      "number": 7
+    }
+  ],
+  [],
+  [
+    {
+      "kind": "openPullRequest",
+      "number": 7
+    }
+  ],
+  [],
+  [],
+  [],
+  [
+    {
+      "kind": "openPullRequest",
+      "number": 12
+    }
+  ],
+  [
+    {
+      "kind": "openPullRequest",
+      "number": 12
+    }
+  ],
+  [],
+  [
+    {
+      "kind": "openPullRequest",
+      "number": 7
+    }
+  ],
+  [
+    {
+      "kind": "showReview"
+    }
+  ],
+  [
+    {
+      "kind": "pushAlone"
+    }
+  ],
+  [],
+  [],
+  [
+    {
+      "kind": "updateProject"
+    }
+  ],
+  [],
+  [
+    {
+      "kind": "openPullRequest",
+      "number": 7
+    }
+  ],
+  [],
+  [],
+  [],
+  [],
+  [],
+  [],
+  [],
+  [],
+  [],
+  [],
+  [],
+  [],
+  [
+    {
+      "kind": "updateProject"
+    }
+  ],
+  [
+    {
+      "kind": "showBranch",
+      "branch": "auth"
+    }
+  ],
+  [
+    {
+      "kind": "openPullRequest",
+      "number": 7
+    }
+  ],
+  [
+    {
+      "kind": "openPullRequest",
+      "number": 7
+    }
+  ],
+  [
+    {
+      "kind": "updateProject"
+    }
+  ],
+  [
+    {
+      "kind": "openPullRequest",
+      "number": 7
+    }
+  ],
+  [
+    {
+      "kind": "openPullRequest",
+      "number": 7
+    }
+  ],
+  [
+    {
+      "kind": "openPullRequest",
+      "number": 7
+    }
+  ],
+  [
+    {
+      "kind": "openPullRequest",
+      "number": 7
+    }
+  ],
+  [
+    {
+      "kind": "openPullRequest",
+      "number": 7
+    }
+  ],
+  [
+    {
+      "kind": "openPullRequest",
+      "number": 7
+    }
+  ],
+  [
+    {
+      "kind": "pushAlone"
+    }
+  ],
+  [
+    {
+      "kind": "updateProject"
+    }
+  ],
+  [
+    {
+      "kind": "openPullRequest",
+      "number": 9
+    }
+  ],
+  [],
+  [],
+  [
+    {
+      "kind": "openPullRequest",
+      "number": 126
+    }
+  ]
+]

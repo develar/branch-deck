@@ -159,6 +159,7 @@ pub(crate) fn write_plan<'a>(
   robots: impl IntoIterator<Item = &'a PatronusRobot>,
 ) -> Plan {
   let mut plan = Plan {
+    exits: Vec::new(),
     intent,
     fingerprint: Fingerprint(String::new()),
     lands: Vec::new(),
@@ -416,6 +417,7 @@ fn planned(intent: Intent, subject: &Subject, first: PushStep<'_>, mut effects: 
   };
   let witness = Witness::of(first.refs, pull_requests.iter().copied().chain(first.retargeted), std::iter::empty::<&PatronusRobot>());
   let mut plan = Plan {
+    exits: Vec::new(),
     intent,
     fingerprint: Fingerprint(String::new()),
     lands: Vec::new(),

@@ -1,5 +1,6 @@
 import { CopyIcon, FoldVerticalIcon, LayersIcon, UnfoldVerticalIcon, WandSparklesIcon } from "lucide-react"
 import { useStore } from "zustand"
+import { withExits } from "@/hooks/exits"
 import type { ActionSubject } from "@/hooks/subjectActions"
 import {
   actionsOf,
@@ -21,6 +22,7 @@ import { pushRunsOf } from "@/hooks/useBranchPushes"
 import { removeNeed } from "@/hooks/useDeclareNeed"
 import { ungroupBranch } from "@/hooks/useMoveCommits"
 import { unparkBranch } from "@/hooks/useParkBranch"
+import { EXIT_STARTS } from "@/hooks/useSafePush"
 import { useSourceMemo } from "@/hooks/useSourceMemo"
 import { restackBranch, takeOutOfStack } from "@/hooks/useStackActions"
 import { getStackNextStep, hostsWholeStackNow } from "@/hooks/useStackNextStep"
@@ -226,7 +228,11 @@ export function getBranchContextMenuItems(branch: Branch, setExpanded: (name: st
   groups.push([...getNeedMenuItems(branch), ...getParkMenuItems(branch), ...present(unapply)])
 
   groups.push(present(getCopyMenuItem(branch, pullRequest)))
-  return groups.filter(group => group.length > 0)
+  return withExits(
+    groups.filter(group => group.length > 0),
+    branch.name,
+    EXIT_STARTS,
+  )
 }
 
 /**

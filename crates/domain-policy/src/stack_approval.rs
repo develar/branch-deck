@@ -59,6 +59,7 @@ pub fn stack_review_actions(approval: &ReviewStackApproval, cached: bool) -> Vec
     Some(ActionBlocker::StackApproved)
   };
   vec![ActionState {
+    exits: Vec::new(),
     id: ActionId::ApproveStack,
     availability: Availability::of(blocker),
   }]

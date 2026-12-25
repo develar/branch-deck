@@ -1,3 +1,4 @@
+import { withExits } from "@/hooks/exits"
 import type { ActionSubject } from "@/hooks/subjectActions"
 import {
   actionsOf,
@@ -17,6 +18,7 @@ import {
 } from "@/hooks/subjectActions"
 import { getPushWithChildrenItem } from "@/hooks/useBranchContextActions"
 import { getBranchNextStep, getRobotItems } from "@/hooks/useBranchNextStep"
+import { EXIT_STARTS } from "@/hooks/useSafePush"
 import type { StackNextStep } from "@/hooks/useStackNextStep"
 import { getCreateStackPullRequestItem, getStackNextStep, wholeStackRestOf } from "@/hooks/useStackNextStep"
 import type { ActionId, ActionState, PatronusPushMode, PullRequest } from "@/lib/bindings"
@@ -116,7 +118,8 @@ export function getWholeStackMenu(root: string, options: WholeStackMenuOptions):
     review.push(...getRobotItems(robot).filter(item => item.id !== "open-robot-pull-request" || robot.pullRequest?.url !== pullRequest?.url))
   }
 
-  return [landing, review, present(getCopyStackItem(root, pullRequest))].map(group => group.map(asStackItem)).filter(group => group.length > 0)
+  const groups = [landing, review, present(getCopyStackItem(root, pullRequest))].map(group => group.map(asStackItem)).filter(group => group.length > 0)
+  return withExits(groups, subject.key, EXIT_STARTS)
 }
 
 /** `getWholeStackMenu` as one list, for a surface that groups them itself */

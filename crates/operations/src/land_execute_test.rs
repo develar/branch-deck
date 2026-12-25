@@ -177,6 +177,7 @@ impl Fixture {
     });
     Planned {
       plan: Plan {
+        exits: Vec::new(),
         intent: Intent::Land(alpha()),
         fingerprint: Fingerprint("planned".to_string()),
         lands: vec!["alpha".to_string()],
@@ -789,6 +790,7 @@ fn plan_with_confirmations(confirmations: Vec<Confirmation>) -> Plan {
     unreachable!()
   };
   Plan {
+    exits: Vec::new(),
     intent: Intent::Land(land.clone()),
     fingerprint: Fingerprint("new fingerprint".to_owned()),
     lands: vec!["alpha".to_owned()],

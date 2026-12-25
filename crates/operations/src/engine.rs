@@ -30,6 +30,7 @@ use crate::rewrite::{RewriteHost, execute_rewrite, prepare_rewrite, rewrite_requ
 use crate::run_frame::{self, SyncWait, wait_for_facts};
 use crate::witness::{Witness, check, plan_changed};
 use crate::{armed, auto_merge, close, forget, issue, land, pull_request, push, review, review_fetch, robot, shown, update};
+use domain_policy::exits::exits;
 use domain_policy::land_direct::update_after;
 use domain_types::branch_names::{to_final_branch_name, to_stack_branch_name};
 use domain_types::error::{ApiError, ErrorCode};
@@ -105,6 +106,15 @@ fn words(value: &impl serde::Serialize) -> String {
 /// (`review::safe_push_refusal`), of a restart it offers not (`robot::restart_refusal_of`), of a park of a branch a robot
 /// holds (`rewrite::park_refusal`)
 pub async fn prepare(sessions: &Sessions, key: &SessionKey, intent: Intent) -> Result<Option<Plan>, ApiError> {
+  let mut plan = planned_of(sessions, key, intent).await?;
+  if let Some(plan) = &mut plan {
+    plan.exits = plan.blockers.iter().map(exits).collect();
+  }
+  Ok(plan)
+}
+
+/// `prepare` without the ways out of the blockers
+async fn planned_of(sessions: &Sessions, key: &SessionKey, intent: Intent) -> Result<Option<Plan>, ApiError> {
   match intent {
     Intent::Land(start) => Ok(land::prepare(sessions, key, start).await),
     Intent::RestartRobot { robot_id, over_remote } => Ok(robot::prepare_restart(sessions, key, &robot_id, over_remote.as_deref()).await?.map(|planned| planned.plan)),
@@ -687,6 +697,7 @@ pub(crate) fn with_all(mut resources: Vec<Resource>, more: impl IntoIterator<Ite
 /// does; its run decides on what it reads then
 pub(crate) fn plain_plan(intent: Intent, effects: Vec<PlannedEffect>) -> Plan {
   Plan {
+    exits: Vec::new(),
     effects,
     fingerprint: Witness::default().fingerprint(&intent),
     intent,

@@ -661,6 +661,11 @@ export type ActionId = "safe-push" | "safe-push-with-profile" | "dry-run" | "che
 export type ActionState = {
 	id: ActionId,
 	availability: Availability,
+	/**
+	 *  The ways out of what disables it (`domain_policy::exits`), offered under it; empty while it can run, and for a
+	 *  blocker nothing here lifts
+	 */
+	exits?: Exit[],
 };
 
 /**  What a page entry expands to, or opens */
@@ -3464,6 +3469,26 @@ export type ExecuteParams = {
 	fingerprint: Fingerprint,
 	accepted?: Confirmation[],
 };
+
+/**
+ *  A way out of a refusal, which the page words and runs: beside the refused start, in its toast and under the disabled
+ *  item of a menu
+ */
+export type Exit = 
+/**  The row of `branch`, which says what holds it and has the step */
+{ kind: "showBranch"; branch: string } | 
+/**  `branch` lands as any other again, with what is parked with it */
+{ kind: "unpark"; branch: string } | { kind: "openPullRequest"; number: number } | 
+/**  The robot whose end the subject waits for, or which landed it */
+{ kind: "openRobot"; robotId: string } | 
+/**  The commits of the remote branch of `subject` its push drops, with the push that replaces them */
+{ kind: "reviewRemoteCommits"; subject: Subject } | 
+/**  The stack of `root` lands branch by branch: the Safe Push of the last branch of its main line first */
+{ kind: "landInPieces"; root: string } | 
+/**  The push of the subject alone, before what was refused */
+{ kind: "pushAlone" } | 
+/**  The approvals it misses, where they count and how to get them */
+{ kind: "showReview" } | { kind: "updateProject" } | { kind: "sync" };
 
 /**
  *  A fact of a session that a service or a computation answers (docs/design/rust-domain-authority.md, "Факты"): the
@@ -6944,6 +6969,11 @@ export type Plan = {
 	confirmations: Confirmation[],
 	/**  What refuses it, in order; no confirmation lifts one */
 	blockers: Reason[],
+	/**
+	 *  The ways out of each of `blockers`, in their order (`domain_policy::exits`): `prepare` answers them; a plan inside a
+	 *  run has none
+	 */
+	exits?: Exit[][],
 	/**  The facts it waits for, which nobody answered yet (or whose read failed) */
 	waits: FactWait[],
 	/**  The merge profiles a start offers besides the one it plans */

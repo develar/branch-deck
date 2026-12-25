@@ -12,6 +12,7 @@ import {
   InfoIcon,
   Layers2Icon,
   SettingsIcon,
+  RefreshCwIcon,
   ShieldCheckIcon,
   TriangleAlertIcon,
 } from "lucide-react"
@@ -27,6 +28,7 @@ import { DropdownMenuItems } from "@/components/shared/DropdownMenuItems"
 import { MenuItemButton } from "@/components/shared/MenuItemButton"
 import { MoreActionsMenu } from "@/components/shared/MoreActionsMenu"
 import { ReviewerPicker } from "@/components/shared/ReviewerPicker"
+import { exitItems, retryLandFact } from "@/hooks/exits"
 import { getSafePushRequestReviewItem } from "@/hooks/useBranchContextActions"
 import type { EdgeRunners } from "@/hooks/useBranchNextStep"
 import { edgeRunners, useBranchNextStep } from "@/hooks/useBranchNextStep"
@@ -34,13 +36,14 @@ import { moveCommits } from "@/hooks/useMoveCommits"
 import { useReviewerSearch } from "@/hooks/useReviewerSearch"
 import { useRowBusy } from "@/hooks/useRowOperation"
 import type { SafePushRead } from "@/hooks/useSafePush"
-import { pushAlone, requestSafePush, startPlanned, useSafePushRead } from "@/hooks/useSafePush"
+import { EXIT_STARTS, pushAlone, requestSafePush, startPlanned, useSafePushRead } from "@/hooks/useSafePush"
 import type { ShowReviewersState } from "@/hooks/useShowReviewers"
 import { useShowReviewers } from "@/hooks/useShowReviewers"
 import { restackBranch } from "@/hooks/useStackActions"
 import { useStackIndependence } from "@/hooks/useStackIndependence"
 import { useStackNextStep } from "@/hooks/useStackNextStep"
 import { getWholeStackStartItems } from "@/hooks/useWholeStackActions"
+import type { Exit, LandFact } from "@/lib/bindings"
 import type {
   Commit,
   Confirmation,
@@ -79,6 +82,7 @@ import {
 } from "@/lib/whole-stack"
 import { useRowPart } from "@/model/store"
 import { formatReplacedRobot } from "@/presenters/actions"
+import type { LandPrompt } from "@/presenters/land"
 import type { RemoteDrop } from "@/presenters/land"
 import { landingRefusalsOf } from "@/presenters/land"
 import type { DetailPart, LandingRefused } from "@/presenters/landing"
@@ -1072,7 +1076,7 @@ function Status({
           {decision.kind === "refuse" && <TriangleAlertIcon className="mt-0.5 size-4 shrink-0" />}
           {decision.reason}
         </p>
-        {decision.kind === "refuse" && decision.offersPush && read !== null && <PushAlone branchName={read.branchName} />}
+        {decision.kind === "refuse" && read !== null && <Exits decision={decision} read={read} onLeave={onLeave} />}
         {/* the way out of the read that failed, as the slot of the row offers it: the popover follows its answer */}
         {decision.kind === "refuse" && read?.stepHelp != null && <MenuItemButton item={read.stepHelp} variant="outline" className="w-fit" data-testid="safe-push-step-help" />}
         {decision.kind === "refuse" && read?.wholeStack?.piece != null && (
@@ -1296,6 +1300,53 @@ function LandInPieces({
         {pushInto === null ? `${formatPushMode(mode)} ${piece}` : `Push ${piece} to ${pushInto}`}
       </Button>
     </p>
+  )
+}
+
+/** The ways out of a refusal: Retry of a read that failed, the push alone, and what Rust names (`Exit`), one button each */
+function Exits({ decision, read, onLeave }: { decision: Extract<LandPrompt, { kind: "refuse" }>; read: SafePushRead; onLeave: () => void }) {
+  const [retrying, setRetrying] = useState(false)
+  const { retries } = decision
+  // the popover has the pieces, the remote commits and the approvals on lines of their own
+  const own = new Set<Exit["kind"]>(["pushAlone", "showReview", ...(read.wholeStack?.piece != null ? (["landInPieces"] as const) : [])])
+  const items = decision.exits.flatMap(exit => {
+    // a page of the browser opens beside the popover; anything else takes the user elsewhere in the app
+    const stays = exit.kind === "openRobot" || exit.kind === "openPullRequest"
+    return own.has(exit.kind) ? [] : exitItems([exit], read.branchName, EXIT_STARTS).map(item => ({ item, stays }))
+  })
+  if (retries === undefined && decision.exits.every(exit => exit.kind !== "pushAlone") && items.length === 0) {
+    return null
+  }
+  const retry = async (fact: LandFact) => {
+    setRetrying(true)
+    await retryLandFact(fact, read.branchName)
+    setRetrying(false)
+  }
+  return (
+    <div className="flex flex-wrap gap-1.5" data-testid="safe-push-exits">
+      {retries !== undefined && (
+        <Button variant="outline" size="xs" disabled={retrying} onClick={() => void retry(retries)} data-testid="safe-push-retry">
+          {retrying ? <Spinner data-icon="inline-start" /> : <RefreshCwIcon data-icon="inline-start" />}
+          Retry
+        </Button>
+      )}
+      {decision.exits.some(exit => exit.kind === "pushAlone") && <PushAlone branchName={read.branchName} />}
+      {items.map(({ item, stays }) => (
+        <MenuItemButton
+          key={item.id}
+          variant="outline"
+          item={{
+            ...item,
+            onSelect: context => {
+              if (!stays) {
+                onLeave()
+              }
+              item.onSelect(context)
+            },
+          }}
+        />
+      ))}
+    </div>
   )
 }
 

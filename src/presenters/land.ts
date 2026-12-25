@@ -3,7 +3,7 @@
 // in the page's words. It decides nothing: the next step's reason still comes first (a fact it waits for is a wait), a
 // key always opens the popover, and the only blocker the popover lifts is the one an allowance of the start names, a
 // refusal of the landing gate (Start Anyway).
-import type { Confirmation, FactWait, Plan, Reason, StartRoute } from "@/lib/bindings"
+import type { Confirmation, Exit, FactWait, LandFact, Plan, Reason, StartRoute } from "@/lib/bindings"
 import { sameJson } from "@/lib/record"
 import { formatReason } from "@/presenters/reasons"
 import { formatRemoteLead, subjectKeyOf } from "@/presenters/remote-commits"
@@ -54,16 +54,15 @@ export type LandPrompt =
   /** A fact it decides on has no answer yet: the start waits, its button busy with `what` */
   | { readonly kind: "wait"; readonly what: string }
   /**
-   * It can't start: `reason` said; `offersPush`: the push alone helps; `opens`: the object the reason names, which the
-   * toast opens (the pull request of a draft, the robot that holds it), or `review`: the popover, whose review line names
-   * the approvals it misses and where they count; `replaces`: nothing but the remote commits its push drops holds it,
+   * It can't start: `reason` said, `exits` its ways out as Rust decides them (`domain_policy::exits`); `retries`: the
+   * fact whose read failed, which Retry reads again; `replaces`: nothing but the remote commits its push drops holds it,
    * each remote branch with them: the popover shows the commits, and Replace and Safe Push starts it over them
    */
   | {
       readonly kind: "refuse"
       readonly reason: string
-      readonly offersPush: boolean
-      readonly opens?: "pullRequest" | "robot" | "review"
+      readonly exits: readonly Exit[]
+      readonly retries?: LandFact
       readonly replaces?: readonly RemoteDrop[]
     }
   /** A Safe Push without review waits for its profile */
@@ -100,6 +99,8 @@ export interface LandAsk {
   readonly via: "click" | "key"
   /** The reason of the next step of the branch that holds the start back (the page's next step); null: none */
   readonly stepBlocker: string | null
+  /** The ways out of that refusal (`ActionState.exits` of the start among the actions of the subject) */
+  readonly stepExits?: readonly Exit[]
   /**
    * What the next step waits for before it decides (`startStepHold`: "Waits for the answer of Patronus"): the start
    * waits for it too, in these words of the step, after what Rust refuses and before its own waits; null: none
@@ -197,21 +198,6 @@ function lineOf(confirmation: Confirmation): PromptLine {
   }
 }
 
-/** The object a refusal names, which its toast opens; the approvals it misses are the popover's review line */
-function opensOf(reason: Reason): "pullRequest" | "robot" | "review" | undefined {
-  switch (reason.code) {
-    case "draft":
-      return "pullRequest"
-    case "held":
-    case "stackHeld":
-      return "robot"
-    case "approvalsMissing":
-      return "review"
-    default:
-      return undefined
-  }
-}
-
 /**
  * What a start of `ask` does by its `plan` (null: Rust has none yet, while it is asked and before the Patronus view):
  * the next step's reason first; a fact whose read failed refuses with why; then the first blocker of the plan, but a
@@ -221,25 +207,27 @@ function opensOf(reason: Reason): "pullRequest" | "robot" | "review" | undefined
  */
 export function presentLand(plan: Plan | null, ask: LandAsk): LandPrompt {
   if (ask.stepBlocker !== null) {
-    return { kind: "refuse", reason: ask.stepBlocker, offersPush: false }
+    return { kind: "refuse", reason: ask.stepBlocker, exits: ask.stepExits ?? [] }
   }
   if (plan === null) {
     return { kind: "wait", what: ask.stepWait ?? `Reading ${ask.subject}…` }
   }
   const failed = plan.waits.find(wait => wait.failed !== null)
   if (failed?.failed != null) {
-    return { kind: "refuse", reason: failed.failed.message, offersPush: false }
+    return { kind: "refuse", reason: failed.failed.message, exits: [], retries: failed.fact }
   }
   const replaces = dropsOnly(plan)
   if (replaces !== null) {
     const reason = replaces.map(drop => `${formatRemoteLead(drop.key, drop.commits)}: a push drops ${drop.commits === 1 ? "it" : "them"}`).join(". ")
-    return { kind: "refuse", reason, offersPush: false, replaces }
+    return { kind: "refuse", reason, exits: [], replaces }
   }
   // what a replace of remote commits would not lift is said first
-  const blocker = plan.blockers.find(reason => reason.code !== "landingRefused" && reason.code !== "dropsRemote") ?? plan.blockers.find(reason => reason.code !== "landingRefused")
+  const isSaid = (reason: Reason) => reason.code !== "landingRefused"
+  const first = plan.blockers.findIndex(reason => isSaid(reason) && reason.code !== "dropsRemote")
+  const index = first === -1 ? plan.blockers.findIndex(isSaid) : first
+  const blocker = plan.blockers[index]
   if (blocker !== undefined) {
-    const opens = opensOf(blocker)
-    return { kind: "refuse", reason: formatReason(blocker), offersPush: blocker.code === "dismissesApprovals", ...(opens !== undefined && { opens }) }
+    return { kind: "refuse", reason: formatReason(blocker), exits: plan.exits?.[index] ?? [] }
   }
   // the wait the slot of the row says too, in the words of its step, before the plan's own
   if (ask.stepWait !== null) {

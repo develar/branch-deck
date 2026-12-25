@@ -1,7 +1,7 @@
 // @spec openspec/specs/branch/patronus/spec.md
 import { describe, expect, it } from "vite-plus/test"
 import { internalError } from "@/lib/api-error"
-import type { LandingRefusal, Plan, Reason } from "@/lib/bindings"
+import type { Exit, LandingRefusal, Plan, Reason } from "@/lib/bindings"
 import type { LandAsk } from "@/presenters/land"
 import { acceptedOf, presentLand } from "@/presenters/land"
 import { MISSING_STILLS } from "@/test-support/landing-refusal"
@@ -71,7 +71,10 @@ describe("presentLand", () => {
   })
 
   it("refuses with the reason of the next step first, the reason every surface says", () => {
-    expect(presentLand(decision(), { ...CLICK, stepBlocker: "Wait for the sync to finish" })).toEqual({ kind: "refuse", reason: "Wait for the sync to finish", offersPush: false })
+    expect(presentLand(decision(), { ...CLICK, stepBlocker: "Wait for the sync to finish" })).toEqual({ kind: "refuse", reason: "Wait for the sync to finish", exits: [] })
+    // with the ways out the action of the subject has
+    const stepExits: Exit[] = [{ kind: "showBranch", branch: "login" }]
+    expect(presentLand(decision(), { ...CLICK, stepBlocker: "Blocked by login", stepExits })).toMatchObject({ kind: "refuse", exits: stepExits })
   })
 
   it("waits for the fact the next step waits for in its words after what Rust refuses, before its own waits, never refusing with it", () => {
@@ -83,7 +86,10 @@ describe("presentLand", () => {
     expect(presentLand(null, step)).toEqual(waits)
     expect(presentLand(decision({ waits: [{ fact: { kind: "profiles" }, failed: null }] }), step)).toEqual(waits)
     // what the plan refuses, a failed read too, first
-    expect(presentLand(decision({ blockers: [{ code: "draft", number: 7 }] }), step)).toMatchObject({ kind: "refuse", opens: "pullRequest" })
+    expect(presentLand(decision({ blockers: [{ code: "draft", number: 7 }] }), step)).toMatchObject({
+      kind: "refuse",
+      reason: "#7 is a draft: Patronus merges it once it is ready for review",
+    })
     expect(presentLand(decision({ waits: [{ fact: { kind: "profiles" }, failed: internalError("Patronus is down") }] }), step)).toMatchObject({
       kind: "refuse",
       reason: "Patronus is down",
@@ -114,29 +120,26 @@ describe("presentLand", () => {
       what: "Checking auth…",
     })
     const failed = decision({ waits: [{ fact: { kind: "profiles" }, failed: { ...internalError("Patronus answered 502"), code: "patronus_error" } }] })
-    expect(presentLand(failed, CLICK)).toEqual({ kind: "refuse", reason: "Patronus answered 502", offersPush: false })
+    expect(presentLand(failed, CLICK)).toEqual({ kind: "refuse", reason: "Patronus answered 502", exits: [], retries: { kind: "profiles" } })
   })
 
-  it("refuses with the words of the first blocker, offering the push or the object it names: an unprotected target, a draft, missing approvals, a push that dismisses the counted ones", () => {
-    const refused = (reason: Reason) => presentLand(decision({ blockers: [reason], waits: [{ fact: { kind: "readiness" }, failed: null }] }), CLICK)
-    expect(refused({ code: "unprotected", target: "master" })).toEqual({ kind: "refuse", reason: "Patronus does not push into master", offersPush: false })
-    expect(refused({ code: "draft", number: 7 })).toEqual({
+  it("refuses with the words of the first blocker and the ways out Rust names for it, none where nothing here helps", () => {
+    const refused = (reason: Reason, exits: Exit[]) => presentLand(decision({ blockers: [reason], exits: [exits], waits: [{ fact: { kind: "readiness" }, failed: null }] }), CLICK)
+    expect(refused({ code: "unprotected", target: "master" }, [])).toEqual({ kind: "refuse", reason: "Patronus does not push into master", exits: [] })
+    expect(refused({ code: "draft", number: 7 }, [{ kind: "openPullRequest", number: 7 }])).toEqual({
       kind: "refuse",
       reason: "#7 is a draft: Patronus merges it once it is ready for review",
-      offersPush: false,
-      opens: "pullRequest",
+      exits: [{ kind: "openPullRequest", number: 7 }],
     })
-    expect(refused({ code: "approvalsMissing", groups: ["Air"] })).toEqual({
-      kind: "refuse",
-      reason: "Patronus checks the approvals when the robot starts and fails without them",
-      offersPush: false,
-      opens: "review",
-    })
-    expect(refused({ code: "dismissesApprovals", number: 7, target: "master" })).toEqual({
+    expect(refused({ code: "dismissesApprovals", number: 7, target: "master" }, [{ kind: "pushAlone" }])).toEqual({
       kind: "refuse",
       reason: "The push dismisses the approvals of #7: push first, then ask for the review again",
-      offersPush: true,
+      exits: [{ kind: "pushAlone" }],
     })
+    // the ways out are of the blocker it says, not of the first one
+    const needs: Reason = { code: "landingRefused", refusal: MISSING }
+    const second = decision({ blockers: [needs, { code: "draft", number: 7 }], exits: [[], [{ kind: "openPullRequest", number: 7 }]] })
+    expect(presentLand(second, CLICK)).toMatchObject({ exits: [{ kind: "openPullRequest", number: 7 }] })
     // a refusal of the landing gate beside another blocker: the other refuses
     expect(
       presentLand(
@@ -157,7 +160,7 @@ describe("presentLand", () => {
     expect(presentLand(decision({ blockers: [stack] }), CLICK)).toEqual({
       kind: "refuse",
       reason: "The remote branch of the whole air stack has 3 commits that the stack lacks: a push drops them",
-      offersPush: false,
+      exits: [],
       replaces: [{ key: "stack:air", commits: 3 }],
     })
     // the landing gate beside it: Replace and Start Anyway lifts both
@@ -165,7 +168,7 @@ describe("presentLand", () => {
     expect(presentLand(decision({ blockers: [branch, { code: "unprotected", target: "master" }] }), CLICK)).toEqual({
       kind: "refuse",
       reason: "Patronus does not push into master",
-      offersPush: false,
+      exits: [],
     })
   })
 

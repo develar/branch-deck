@@ -195,6 +195,7 @@ fn rewrite_plan(state: &TableState, rewrite: &RewriteIntent) -> RewritePlan {
   let intent = Intent::Rewrite(Box::new(rewrite.clone()));
   let fingerprint = Witness::default().fingerprint(&(&intent, state.header().witness()));
   let plan = Plan {
+    exits: Vec::new(),
     intent,
     fingerprint,
     lands: Vec::new(),

@@ -5,6 +5,7 @@
 //! action waits for the operation that holds what it needs); the page presents each by its id (its label, key, icon and
 //! what it runs, `src/presenters/actions.ts`) and words a blocker and an operation.
 
+use crate::exit::Exit;
 use crate::landing::Landed;
 use crate::next_step::{StepBlocker, StepFact};
 use crate::operation::OperationId;
@@ -262,6 +263,11 @@ impl ActionId {
 pub struct ActionState {
   pub id: ActionId,
   pub availability: Availability,
+  /// The ways out of what disables it (`domain_policy::exits`), offered under it; empty while it can run, and for a
+  /// blocker nothing here lifts
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  #[cfg_attr(feature = "specta", specta(optional))]
+  pub exits: Vec<Exit>,
 }
 
 /// Whether an action can run now: disabled with the reason, never hidden for it (UX Writing, "Actions"), or what an

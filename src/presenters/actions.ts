@@ -393,6 +393,7 @@ export function presentAction(actions: readonly ActionState[] | undefined, id: A
     ...(kbds !== undefined && { kbds: [...kbds] }),
     ...(runs && { running: true }),
     ...((runs || availability.kind === "disabled") && { disabled: true }),
+    ...(action.exits !== undefined && action.exits.length > 0 && { exits: action.exits }),
     ...(description !== undefined && { description }),
     ...(item.children !== undefined && { children: item.children }),
     ...(item.compactLabel !== undefined && { compactLabel: item.compactLabel }),

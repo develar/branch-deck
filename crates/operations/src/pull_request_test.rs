@@ -592,6 +592,7 @@ fn alpha_planned(fixture: &Fixture, intent: Intent, effects: Vec<PlannedEffect>)
   let number = matches!(intent, Intent::RequestReview { .. }).then_some(7);
   Planned {
     plan: Plan {
+      exits: Vec::new(),
       intent,
       fingerprint: Fingerprint("planned".to_owned()),
       lands: Vec::new(),

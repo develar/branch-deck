@@ -532,6 +532,7 @@ fn push_plan_of(
   source_ref: String,
 ) -> Planned {
   let mut plan = Plan {
+    exits: Vec::new(),
     intent: Intent::Push(push.clone()),
     fingerprint: Fingerprint(String::new()),
     lands: Vec::new(),
@@ -815,6 +816,7 @@ impl PushPlan<'_> {
       .collect();
     let witness = Witness::of(refs, self.retargeted, self.robot).leasing(leases);
     let mut plan = Plan {
+      exits: Vec::new(),
       intent: Intent::Push(self.push.clone()),
       fingerprint: Fingerprint(String::new()),
       lands: Vec::new(),

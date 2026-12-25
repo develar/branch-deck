@@ -470,10 +470,12 @@ fn a_restart_runs_only_where_the_session_offers_it_and_each_blocker_refuses_it_b
   let restart = |id: ActionId, reason: Option<ActionBlocker>| {
     vec![
       ActionState {
+        exits: Vec::new(),
         id,
         availability: reason.map_or(Availability::Enabled, |reason| Availability::Disabled { reason }),
       },
       ActionState {
+        exits: Vec::new(),
         id: ActionId::OpenRobot,
         availability: Availability::Enabled,
       },
@@ -507,6 +509,7 @@ fn a_restart_runs_only_where_the_session_offers_it_and_each_blocker_refuses_it_b
     ),
     (
       vec![ActionState {
+        exits: Vec::new(),
         id: ActionId::OpenRobot,
         availability: Availability::Enabled,
       }],
@@ -678,6 +681,7 @@ async fn a_restart_admitted_while_the_session_refuses_it_holds_what_it_lands_so_
     unreachable!()
   };
   let plan = Plan {
+    exits: Vec::new(),
     intent: Intent::Land(land.clone()),
     fingerprint: Fingerprint(String::new()),
     lands: vec!["alpha".to_owned()],
