@@ -5179,8 +5179,19 @@ export type LandingNodeKind =
 "yourStep" | 
 /**  A conflict, a failed robot, changes requested */
 "needsFix" | "landing" | 
-/**  Waits for others: reviewers, its parent, a robot, an answer */
+/**  Waits for others: reviewers, its parent, a robot, the first answer of a fact */
 "waiting" | 
+/**
+ *  It lands only with another subject (its whole stack, a branch it needs), whose step is the move: it waits for
+ *  nobody itself
+ */
+"landsTogether" | 
+/**  Patronus or GitHub answered with a failure: nobody knows where it is until it answers again */
+"unavailable" | 
+/**  The rules of the repository or the rights of the user refuse its landing: no wait helps */
+"cannotLand" | 
+/**  Nothing of it is left to land: no count of a header has it */
+"nothing" | 
 /**  Kept local, never pushed */
 "parked" | "inMaster";
 

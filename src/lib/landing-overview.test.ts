@@ -33,6 +33,19 @@ function robots(patch: Partial<RobotOverview>): RobotOverview {
 }
 
 describe("collectLandingOverview", () => {
+  it("lists apart what is no move and waits for nobody, and nowhere a unit with nothing to land", () => {
+    const units = [unit("part", "landsTogether"), unit("readonly", "cannotLand"), unit("outage", "unavailable"), unit("empty", "nothing"), unit("login", "waiting")]
+    const overview = collectLandingOverview(units, EMPTY_ROBOT_OVERVIEW)
+    expect(overview.waiting.map(it => it.name)).toEqual(["login"])
+    expect(overview.apart.map(({ kind, units: listed }) => [kind, listed.map(it => it.name)])).toEqual([
+      ["landsTogether", ["part"]],
+      ["cannotLand", ["readonly"]],
+      ["unavailable", ["outage"]],
+    ])
+    expect(overview.onTheWay.map(it => it.name)).toEqual(["part", "readonly", "outage", "login"])
+    expect(formatLandingTitle(overview)).toBe("On the way to master: 1 waiting · 1 lands together · 1 can't land · 1 no answer")
+  })
+
   it("counts the user's moves by unit, a ready stack of 22 branches one move, the most urgent first", () => {
     const units = [
       unit("docs", "ready"),

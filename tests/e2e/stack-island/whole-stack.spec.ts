@@ -926,6 +926,12 @@ test.describe("Whole stack", () => {
     const wait = getRowWait(findBranchRow(page, "bridge"))
     await expect(wait).toHaveText("In #12")
     await expect(wait).toHaveAttribute("data-tone", "quiet")
+    // the header counts it as what it is: it waits for nobody, the whole stack lands it; the hover says what moves it
+    const together = island(page, "air").getByTestId("stack-island-states").locator('[data-state-chip="landsTogether"]')
+    await expect(together).toHaveText(/^\d+ lands? together$/)
+    await together.hover()
+    await expect(page.getByTestId("state-chip-hint")).toHaveText("Waits for nobody: the Safe Push of its whole stack, or of the branch it lands with, lands it too")
+    await expect(page.getByTestId("state-chip-reason")).toContainText("Approvals in #12, the pull request of the whole air stack")
     await wait.hover()
     await expect(page.getByTestId("step-wait-hover")).toHaveText(
       "Code owners must approve in a pull request: Code Insight\nApprovals in #12, the pull request of the whole air stack, count for its Safe Push only\nOpen Pull Request #12O",

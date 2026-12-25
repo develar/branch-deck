@@ -180,7 +180,7 @@ fn own_state(facts: &NodeFacts<'_>, own: &OwnFacts) -> Option<LandingNode> {
     return Some(own_node(LandingNodeKind::NeedsFix, NodeLabel::SyncFailed { status: facts.status, problem }));
   }
   if step.commit_count == 0 {
-    return Some(own_node(LandingNodeKind::Waiting, NodeLabel::NoCommits));
+    return Some(own_node(LandingNodeKind::Nothing, NodeLabel::NoCommits));
   }
   // a Safe Push that will land it lands it whatever its parent builds to locally: the move is the robot's
   if own.blocked && !own.landing {
@@ -215,12 +215,12 @@ fn step_state(facts: &NodeFacts<'_>, own: &OwnFacts, decided: Option<&NextStep>)
     PatronusAnswer::NotPatronus => None,
     PatronusAnswer::Answers { failure } => failure,
   };
-  // Patronus answers with a failure: a login is the user's step, an error a wait
+  // Patronus answers with a failure: a login is the user's step, an error nobody's
   if let Some(failure) = failure {
     let kind = if *failure == StepFailure::NotLoggedIn {
       LandingNodeKind::YourStep
     } else {
-      LandingNodeKind::Waiting
+      LandingNodeKind::Unavailable
     };
     return node(kind, NodeLabel::Unavailable { failure: failure.clone() });
   }
@@ -286,24 +286,54 @@ fn of_step(facts: &NodeFacts<'_>, decided: Option<&NextStep>) -> LandingNode {
     // "In #12": its approvals count in the pull request of the whole stack, whose step is in the island header
     StepKind::CreatePullRequest { stack, .. } => {
       if stack.is_some() {
-        LandingNodeKind::Waiting
+        LandingNodeKind::LandsTogether
       } else {
         LandingNodeKind::YourStep
       }
     }
     StepKind::ChangesRequested { .. } | StepKind::ChangesRequestedUnjudged { .. } => LandingNodeKind::NeedsFix,
-    StepKind::OtherBase { .. }
-    | StepKind::Awaiting { .. }
-    | StepKind::AwaitingUnjudged { .. }
-    | StepKind::AfterLanding { .. }
-    | StepKind::LandsWith { .. }
-    | StepKind::StartsWhenApproved { .. }
-    | StepKind::Settled
-    | StepKind::Hidden => LandingNodeKind::Waiting,
+    StepKind::OtherBase { .. } | StepKind::Awaiting { .. } | StepKind::AwaitingUnjudged { .. } | StepKind::AfterLanding { .. } | StepKind::StartsWhenApproved { .. } => {
+      LandingNodeKind::Waiting
+    }
+    StepKind::LandsWith { .. } => LandingNodeKind::LandsTogether,
+    // a reason says what it waits for (a sync, a robot that merged); without one nothing of it is left to land
+    StepKind::Settled | StepKind::Hidden => {
+      if step.safe_push.is_some() {
+        LandingNodeKind::Waiting
+      } else {
+        LandingNodeKind::Nothing
+      }
+    }
     // nobody knows yet whether it can land: never a node that a later answer turns into another
-    StepKind::Pending { .. } | StepKind::Unavailable { .. } => return waits(NodeLabel::Step { step: Box::new(step) }),
+    StepKind::Pending { .. } => return waits(NodeLabel::Step { step: Box::new(step) }),
+    StepKind::Unavailable { .. } => {
+      return LandingNode {
+        kind: LandingNodeKind::Unavailable,
+        ..waits(NodeLabel::Step { step: Box::new(step) })
+      };
+    }
   };
   node(kind, NodeLabel::Step { step: Box::new(step) })
+}
+
+/// The node of a start `reason` refuses: what the repository, its server or the rights of the user decide stays so
+/// whatever the user waits for; any other reason passes (a robot ends, an update brings the baseline in)
+const fn refused_kind(reason: &Reason) -> LandingNodeKind {
+  match reason {
+    Reason::Unprotected { .. }
+    | Reason::NotPatronus
+    | Reason::NotOnGitHub
+    | Reason::GitHubMirror { .. }
+    | Reason::LocalBaseline { .. }
+    | Reason::NoWriteAccess { .. }
+    | Reason::BaselineRequiresPullRequest { .. }
+    | Reason::BaselineRequiresMergeQueue { .. }
+    | Reason::BaselineRestrictsUpdates { .. }
+    | Reason::BaselineRequiresSignatures { .. }
+    | Reason::BaselineRequiresStatusChecks { .. }
+    | Reason::BaselineRefusedPush { .. } => LandingNodeKind::CannotLand,
+    _ => LandingNodeKind::Waiting,
+  }
 }
 
 /// A start can land it now, unless a robot that lands an ancestor runs (it lands with it later, or a Safe Push starts
@@ -320,7 +350,7 @@ fn ready(facts: &NodeFacts<'_>) -> LandingNode {
     };
     return LandingNode {
       shows,
-      ..node(LandingNodeKind::Waiting, NodeLabel::StartWaits { reason: reason.clone(), beside })
+      ..node(refused_kind(reason), NodeLabel::StartWaits { reason: reason.clone(), beside })
     };
   }
   let listed = matches!(facts.step.listing, Listing::Listed);
@@ -360,7 +390,7 @@ const fn merge_held(step: &NextStep) -> LandingNodeKind {
 }
 
 /// A push into the target, or a merge of the pull request, lands it now: the user's move, unless a robot that lands a
-/// part of it runs or the gate of the route refuses it, which the node says as a wait
+/// part of it runs (a wait) or the gate of the route refuses it (`refused_kind`)
 fn push_ready(facts: &NodeFacts<'_>, step: NextStep) -> LandingNode {
   let refused = match &step.safe_push {
     Some(StepBlocker::Rule { reason }) => Some(reason),
@@ -368,7 +398,7 @@ fn push_ready(facts: &NodeFacts<'_>, step: NextStep) -> LandingNode {
   };
   if let Some(reason) = facts.step.start.or(facts.step.beside).or(refused) {
     return node(
-      LandingNodeKind::Waiting,
+      refused_kind(reason),
       NodeLabel::StartWaits {
         reason: reason.clone(),
         beside: false,

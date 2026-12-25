@@ -165,7 +165,9 @@ The contract is [Landing Routes](../../openspec/specs/branch/landing-routes/spec
   robot, which takes the push and up to a minute more; it waits from the click of the creation of its pull request or
   of a review request, and the request counts once the pull request has it, before Patronus answers again
   ([Running Operations](operations.md#moves)). The chip of a collapsed stack and the states of an island
-  header count the rows of the stack by their nodes alike ("· 1 to fix", "4 landing", "2 waiting").
+  header count the rows of the stack by their nodes alike ("· 1 to fix", "4 landing", "2 waiting"). Waiting is for
+  others alone: a branch another subject lands is "land together" (the chip of that subject takes it), a refusal of the
+  repository "can't land", a failed service "no answer", and a branch with nothing to land is in no count.
 - **The header.** One button says where the work is on its way into master: the node of the most urgent move, the
   number of the user's moves, a bar of the way ([Landing Overview](../../openspec/specs/repository/landing-overview/spec.md)). A
   stack is one move, as it lands in one robot; a click opens the Now section of Landing in the room of the window: it

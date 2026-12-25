@@ -483,8 +483,17 @@ pub enum LandingNodeKind {
   /// A conflict, a failed robot, changes requested
   NeedsFix,
   Landing,
-  /// Waits for others: reviewers, its parent, a robot, an answer
+  /// Waits for others: reviewers, its parent, a robot, the first answer of a fact
   Waiting,
+  /// It lands only with another subject (its whole stack, a branch it needs), whose step is the move: it waits for
+  /// nobody itself
+  LandsTogether,
+  /// Patronus or GitHub answered with a failure: nobody knows where it is until it answers again
+  Unavailable,
+  /// The rules of the repository or the rights of the user refuse its landing: no wait helps
+  CannotLand,
+  /// Nothing of it is left to land: no count of a header has it
+  Nothing,
   /// Kept local, never pushed
   Parked,
   InMaster,

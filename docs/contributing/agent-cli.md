@@ -436,7 +436,8 @@ reads (the grouping without a sync, the robots, on Space the landing needs and t
 - `units`: what lands into master in one move, in the order of the table: `name` (the branch, the root of a stack),
   `branches` (root first; a parked branch is in none), `commit_count`, `node` (whose next step is the unit's: the
   branch, `stack:<root>` of a stack that forks, else the last branch of its chain), `kind` (`ready`, `your_step`,
-  `needs_fix`, `landing`, `waiting`, `parked`, `in_master`), `fixes` (branches of a stack whose own node needs a fix),
+  `needs_fix`, `landing`, `waiting`, `lands_together` with another unit, `unavailable` without an answer of Patronus or
+  GitHub, `cannot_land`, `nothing`, `parked`, `in_master`), `fixes` (branches of a stack whose own node needs a fix),
   `checks` (the required checks of Patronus its changes start; absent while unknown).
 - `edges`: what a unit needs of another, one per pair and kind, lifted to the root of each unit: `from`, `needed` (of an
   unassigned commit its short id), `kind` (`build`, `declared`, `companion`), `state` (`waits` for `robot`,

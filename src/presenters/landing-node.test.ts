@@ -1,8 +1,8 @@
 // @spec openspec/specs/branch/branch-row/spec.md
 // @spec openspec/specs/repository/landing-overview/spec.md
 import { describe, expect, it } from "vite-plus/test"
-import type { LandingNode as NodeView, NodeLabel } from "@/lib/bindings"
-import { presentLandingNode, presentNodeKind } from "@/presenters/landing-node"
+import type { LandingNode as NodeView, NodeLabel, Subject } from "@/lib/bindings"
+import { carrierOf, presentLandingNode, presentNodeKind } from "@/presenters/landing-node"
 import type { FoundMove } from "@/presenters/running-move"
 import { missingGroup, testContext, testStep } from "@/test-support/next-step"
 
@@ -84,7 +84,9 @@ describe("the words of the node of a row", () => {
     })
     const missing = [missingGroup("Code Insight")]
     expect(
-      present(nodeView("waiting", step({ kind: "createPullRequest", groups: missing, stack: { number: 12, root: "air" }, repository: true }, { safePush: { code: "step" } }))),
+      present(
+        nodeView("landsTogether", step({ kind: "createPullRequest", groups: missing, stack: { number: 12, root: "air" }, repository: true }, { safePush: { code: "step" } })),
+      ),
     ).toMatchObject({
       label:
         "Code owners must approve in a pull request: Code Insight\nApprovals in #12, the pull request of the whole air stack, count for its Safe Push only\nOpen Pull Request #12",
@@ -97,6 +99,17 @@ describe("the words of the node of a row", () => {
       label: "Waits for Patronus to check the approvals",
       pending: true,
     })
+  })
+
+  it("names the subject a node lands together with, whose kind the filter takes the row by", () => {
+    const step = (view: Parameters<typeof testStep>[0]): NodeLabel => ({ kind: "step", step: testStep(view) })
+    const needed = { kind: "branch", name: "codec" } as const
+    const lands = (subject: Subject) => nodeView("landsTogether", step({ kind: "landsWith", with: subject, needed: needed.name, edges: [] }))
+    expect(carrierOf(lands(needed))).toBe("codec")
+    expect(carrierOf(lands({ kind: "wholeStack", root: "air" }))).toBe("stack:air")
+    const inStack = step({ kind: "createPullRequest", groups: [], stack: { number: 12, root: "air" }, repository: true })
+    expect(carrierOf(nodeView("landsTogether", inStack))).toBe("stack:air")
+    expect(carrierOf(nodeView("waiting", { kind: "held" }))).toBeNull()
   })
 
   it("waits for the first answers and says a read that failed", () => {

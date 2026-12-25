@@ -183,7 +183,7 @@ fn unparked_children(repo: &Repository<'_>, name: &str) -> usize {
 /// need nothing on the way, then each depth of those that wait, after the units they need; the units in master and the
 /// parked ones are in none
 fn waves_of(units: &[LandingUnit], edges: &[LandingEdge], unit_of: &HashMap<&str, usize>) -> Vec<LandingWave> {
-  let on_the_way = |unit: &LandingUnit| !matches!(unit.kind, LandingNodeKind::InMaster | LandingNodeKind::Parked);
+  let on_the_way = |unit: &LandingUnit| !matches!(unit.kind, LandingNodeKind::InMaster | LandingNodeKind::Parked | LandingNodeKind::Nothing);
   // index -> the units it needs, in the order of the table
   let mut needs: Vec<BTreeSet<usize>> = vec![BTreeSet::new(); units.len()];
   for edge in edges.iter().filter(|edge| !matches!(edge.state, EdgeState::Unassigned)) {
@@ -252,7 +252,7 @@ fn proposal_of(facts: &PlanFacts<'_, '_>, unit_of: &HashMap<&str, usize>, edge: 
   let apart = |unit: &LandingUnit| {
     matches!(
       unit.kind,
-      LandingNodeKind::Landing | LandingNodeKind::NeedsFix | LandingNodeKind::InMaster | LandingNodeKind::Parked
+      LandingNodeKind::Landing | LandingNodeKind::NeedsFix | LandingNodeKind::InMaster | LandingNodeKind::Parked | LandingNodeKind::Nothing
     )
   };
   if from.name == needed.name || apart(from) || apart(needed) || branch != &from.name {

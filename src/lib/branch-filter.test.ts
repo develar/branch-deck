@@ -65,6 +65,13 @@ describe("branch filter", () => {
     expect(chipCount(matches, "yourMove")).toBe(3)
   })
 
+  it("puts what waits for nobody into All only: it can't land, has no answer or nothing to land; what lands with a waiting branch waits", () => {
+    const kinds = nodes({ readonly: "cannotLand", outage: "unavailable", empty: "nothing", part: "landsTogether" })
+    const matches = collectChipMatches(["readonly", "outage", "empty", "part"], kinds)
+    expect([chipCount(matches, "all"), chipCount(matches, "yourMove")]).toEqual([4, 0])
+    expect([...matches.waiting]).toEqual(["part"])
+  })
+
   it("puts a parked branch into All only: it has a card of its own, no chip, no move for F2", () => {
     const kinds = nodes({ auth: "parked", docs: "ready" })
     const matches = collectChipMatches(["auth", "docs"], kinds)

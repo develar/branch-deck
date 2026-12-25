@@ -151,7 +151,7 @@ fn waits_for_others_the_reviewers_a_base_that_may_be_meant_and_is_the_users_step
       root: "air".to_string(),
     });
   });
-  assert_eq!(kind(in_stack), LandingNodeKind::Waiting);
+  assert_eq!(kind(in_stack), LandingNodeKind::LandsTogether, "its approvals count in the pull request of its whole stack");
   let with_open = |answer| Fixture::branch().with(open(PullRequestBase::Target, |_| {})).with(readiness(answer));
   assert_eq!(kind(with_open(groups(&["pshah"], &["pshah"]))), LandingNodeKind::NeedsFix);
   assert_eq!(kind(with_open(groups(&[], &[]))), LandingNodeKind::YourStep);
@@ -190,6 +190,22 @@ fn waits_for_the_first_answers_as_the_step_does_and_says_a_read_that_failed() {
       }
     )
   );
+  let outage = node(&Fixture::branch().with(|it| {
+    it.robots_head = Fact {
+      state: FactState::Unavailable {
+        reason: failure("502 Bad Gateway"),
+      },
+      ..fresh(RobotsHead {
+        availability: PatronusAvailability::Error {
+          message: "502 Bad Gateway".to_string(),
+        },
+        github_repository: None,
+      })
+    };
+  }));
+  assert_eq!(outage.kind, LandingNodeKind::Unavailable, "nobody waits for a service that failed");
+  let empty = node(&Fixture::branch().with(|it| it.commit_count = 0));
+  assert_eq!(kind_and_label(&empty), (LandingNodeKind::Nothing, NodeLabel::NoCommits));
   let problems = node(&Fixture::branch().with(failed(None, true)));
   assert_eq!((problems.pending, problems.label), (true, NodeLabel::Waits { fact: StepFact::RobotProblems }));
   let not_given = Fixture::branch().with(|it| it.robot = Some((robot_on_tip(PatronusRobotStatus::Failure), None, Some("timeout".to_string()), true)));
@@ -260,7 +276,7 @@ fn a_filled_node_is_the_users_move() {
 /// the readiness: the user's move; a refusal of the gate of the route is a wait for others, a fact of the gate without
 /// an answer a wait that nobody counts yet, a running Safe Push that holds the branch a wait
 #[test]
-fn a_push_into_the_target_is_ready_and_a_refusal_of_its_gate_waits() {
+fn a_push_into_the_target_is_ready_and_a_refusal_of_its_gate_can_t_land() {
   let push = Fixture::pushing;
   let ready = node(&push(RouteGate::Open).with(|it| it.readiness = None));
   assert!(matches!(
@@ -282,7 +298,7 @@ fn a_push_into_the_target_is_ready_and_a_refusal_of_its_gate_waits() {
   };
   assert_eq!(
     kind_and_label(&node(&push(RouteGate::Refused { reason: no_access.clone() }))),
-    (LandingNodeKind::Waiting, NodeLabel::StartWaits { reason: no_access, beside: false })
+    (LandingNodeKind::CannotLand, NodeLabel::StartWaits { reason: no_access, beside: false })
   );
   let waits = node(&push(RouteGate::Wait {
     fact: RouteFact::TargetRules,
@@ -331,7 +347,7 @@ fn a_merge_of_the_pull_request_is_ready_landing_a_fix_or_a_wait_by_what_holds_it
   };
   assert_eq!(
     kind_and_label(&node(&merging(RouteGate::Refused { reason: no_access.clone() }, Some(MergeStateStatus::Clean)))),
-    (LandingNodeKind::Waiting, NodeLabel::StartWaits { reason: no_access, beside: false })
+    (LandingNodeKind::CannotLand, NodeLabel::StartWaits { reason: no_access, beside: false })
   );
   let unknown = node(&merging(RouteGate::Open, Some(MergeStateStatus::Unknown)));
   assert_eq!((unknown.kind, unknown.pending), (LandingNodeKind::Waiting, true));

@@ -9,6 +9,7 @@ import { formatLandingSubject } from "@/lib/patronus"
 import { formatAvailabilityHint } from "@/lib/pull-request"
 import { joinNames } from "@/lib/text"
 import type { UIColor } from "@/lib/ui-types"
+import { stackReadinessKey } from "@/lib/whole-stack"
 import type { StepContext } from "@/presenters/next-step"
 import { formatPendingFact, formatProblemsFailure, formatStepFailure, formatUnlisted, presentNextStep } from "@/presenters/next-step"
 import { formatLanded, formatLandedWhole, formatReason } from "@/presenters/reasons"
@@ -31,9 +32,13 @@ export const landingNodeLooks: Readonly<Record<LandingNodeKind, LandingNodeLook>
   },
   needsFix: { color: "error", filled: true, legend: "Needs a fix: a conflict, a failed robot, changes requested" },
   landing: { color: "primary", filled: false, legend: "Landing now" },
+  landsTogether: { color: "success", filled: false, legend: "Lands together with its whole stack or a branch it needs, whose step is the move" },
   waiting: { color: "neutral", filled: false, legend: "Waits for others: reviewers, its parent, a robot" },
+  cannotLand: { color: "error", filled: false, legend: "Can't land: the rules of the repository or your rights refuse it" },
+  unavailable: { color: "warning", filled: false, legend: "No answer: Patronus or GitHub failed, nobody knows where it is" },
   parked: { color: "neutral", filled: false, legend: "Parked: kept local, never pushed" },
   inMaster: { color: "info", filled: false, legend: "In master" },
+  nothing: { color: "neutral", filled: false, legend: "Nothing of it to land" },
 }
 
 /** The node of a row in the page's words */
@@ -196,4 +201,19 @@ export function presentLandingNode(node: NodeView, context: NodeContext): Landin
     ...(node.robot && { robot: true }),
     ...(node.shows !== null && { shows: node.shows }),
   }
+}
+
+/**
+ * The subject a node lands together with (`landsTogether`): the key of its row (a branch, `stack:<root>` a whole stack);
+ * null for any other node
+ */
+export function carrierOf(node: NodeView): string | null {
+  if (node.kind !== "landsTogether" || node.label.kind !== "step") {
+    return null
+  }
+  const step = node.label.step.kind
+  if (step.kind === "landsWith") {
+    return step.with.kind === "branch" ? step.with.name : stackReadinessKey(step.with.root)
+  }
+  return step.kind === "createPullRequest" && step.stack !== null ? stackReadinessKey(step.stack.root) : null
 }

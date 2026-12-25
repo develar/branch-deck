@@ -9,7 +9,7 @@ import { formatWholeStack, stackReadinessKey, stackRootOfReadinessKey } from "@/
 import { useShowReviewReadiness } from "@/model/demand"
 import { getRowPart, useRowPart } from "@/model/store"
 import type { LandingNode } from "@/presenters/landing-node"
-import { presentLandingNode, presentNodeKind } from "@/presenters/landing-node"
+import { carrierOf, presentLandingNode, presentNodeKind } from "@/presenters/landing-node"
 import type { FoundMove, RunningMove } from "@/presenters/running-move"
 import { findRunningMove, presentOperationMoves } from "@/presenters/running-move"
 import {
@@ -117,6 +117,21 @@ export function getLandingNodeNow(key: string): LandingNode | null {
 export function getNodeKindNow(key: string): LandingNodeKind | null {
   const node = rowNodeOf(key, getRowPart(key, "landing"))
   return node === undefined ? null : presentNodeKind(node, runningMoveNow(key), pushingNow(key))
+}
+
+/**
+ * The kind the filter takes the row `key` by: of a branch that lands together with another subject the kind of that
+ * one, whose step lands both; a wait while that one lands with yet another
+ */
+export function getFilterKindNow(key: string): LandingNodeKind | null {
+  const kind = getNodeKindNow(key)
+  if (kind !== "landsTogether") {
+    return kind
+  }
+  const node = rowNodeOf(key, getRowPart(key, "landing"))
+  const carrier = node === undefined ? null : carrierOf(node)
+  const carried = carrier === null ? null : getNodeKindNow(carrier)
+  return carried === null || carried === "landsTogether" ? "waiting" : carried
 }
 
 /**

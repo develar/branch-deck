@@ -245,7 +245,7 @@ the header counts it as the user's move as it counts a ready Safe Push ([Landing
 - **GIVEN** a repository that lands by a push into the target
 - **WHEN** the Push to master of a unit can run
 - **THEN** its node is ready and the header counts it as the user's move
-  [@test] crates/domain-policy/src/landing_node_test.rs (`a_push_into_the_target_is_ready_and_a_refusal_of_its_gate_waits`)
+  [@test] crates/domain-policy/src/landing_node_test.rs (`a_push_into_the_target_is_ready_and_a_refusal_of_its_gate_can_t_land`)
   [@test] tests/e2e/landing/push-to-master.spec.ts (`should push the copy into master from the slot of the row, the popover asking what CI did not pass, and update after it`)
 
 ### Requirement: Indicator: The moves are the filled units, their fixes and the robots to act on
@@ -793,6 +793,17 @@ toast MUST name the pull requests it marked ("Safe Push When Approved of 2 pull 
 - **THEN** both pull requests open marked, nothing starts, one toast names both, and both rows wait for the approval
   [@test] tests/e2e/patronus/safe-push-when-approved.spec.ts (`should mark the pull request of every unit of Your move whose step is Safe Push When Approved by Safe Push All of the overview, told in one toast`)
   [@test] src/lib/landing-overview.test.ts (`offers Safe Push All of the answered units of Your move whose step is Safe Push When Approved, in its order`)
+
+### Requirement: Overview: Units that wait for nobody have sections of their own
+
+A unit that lands together with another one, that the repository refuses, or whose service gave no answer MUST be in
+"Lands together", "Can't land" or "No answer" after Waiting, and in the title of the header button. A unit with nothing
+to land MUST be in none, nor in the bar.
+
+#### Scenario: An outage and a missing right
+- **WHEN** Patronus gives no answer of one unit, and the user has no write access for another
+- **THEN** each is in its section, and Waiting has neither
+  [@test] src/lib/landing-overview.test.ts (`lists apart what is no move and waits for nobody, and nowhere a unit with nothing to land`)
 
 ## User Experience
 

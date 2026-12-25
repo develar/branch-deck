@@ -21,7 +21,7 @@ import { MoreActionsMenu } from "@/components/shared/MoreActionsMenu"
 import { ReviewChangesButton } from "@/components/shared/ReviewChangesButton"
 import { menuSources, useMenuStores } from "@/hooks/useBranchContextActions"
 import { useStackBranchPushAlone } from "@/hooks/useBranchPushes"
-import { useStackLandingNode, useStackNodeBranch } from "@/hooks/useLandingNode"
+import { useLandingNode, useStackLandingNode, useStackNodeBranch } from "@/hooks/useLandingNode"
 import { useOrphanedStackPullRequest } from "@/hooks/useOrphanedStackPullRequest"
 import { useRobotTiming } from "@/hooks/useRobotTiming"
 import { requestSafePush } from "@/hooks/useSafePush"
@@ -31,7 +31,7 @@ import { useStackNextStep, useStackStepWait } from "@/hooks/useStackNextStep"
 import { useStackStates } from "@/hooks/useStackStates"
 import { getWholeStackMenu } from "@/hooks/useWholeStackActions"
 import { useWholeStackRobot } from "@/hooks/useWholeStackRobot"
-import type { ActionId, PatronusRobot, PullRequest } from "@/lib/bindings"
+import type { ActionId, LandingNodeKind, PatronusRobot, PullRequest } from "@/lib/bindings"
 import { formatBranchCount, formatBranchesAndCommits } from "@/lib/branch"
 import { isCopyKey } from "@/lib/clipboard"
 import type { MenuItem, MenuItemGroups } from "@/lib/menu"
@@ -442,6 +442,18 @@ function IslandStateChips({ root }: { root: string }) {
   )
 }
 
+/** The kinds whose count says nothing of what holds the branches: the hover adds the words of the first one */
+function isWaitKind(kind: LandingNodeKind): boolean {
+  return kind === "waiting" || kind === "cannotLand" || kind === "unavailable" || kind === "landsTogether"
+}
+
+/** "deploy: Awaiting review of Code Insight": what the first branch of a count waits for, in the words of its node */
+function StateReason({ branch }: { branch: string }) {
+  const node = useLandingNode(branch)
+  return node === null ? null : <span className="whitespace-pre-line opacity-80" data-testid="state-chip-reason">{`${branch}: ${node.label}`}</span>
+}
+
+/** A count of the header: where its branches are, what moves them (the hover), the first of them on a click */
 function StateChip({ chip, branch }: { chip: StackStateChip; branch: string | undefined }) {
   return (
     <Tooltip>
@@ -464,7 +476,11 @@ function StateChip({ chip, branch }: { chip: StackStateChip; branch: string | un
         {chip.ring && <RobotRing className="size-3" />}
         {chip.text}
       </TooltipTrigger>
-      <TooltipContent description={branch === undefined ? false : undefined}>{branch === undefined ? chip.text : `Show ${branch}`}</TooltipContent>
+      <TooltipContent className="flex-col items-start gap-0.5" description={chip.hint}>
+        <span data-testid="state-chip-hint">{chip.hint}</span>
+        {branch !== undefined && isWaitKind(chip.state) && <StateReason branch={branch} />}
+        {branch !== undefined && <span>{`Show ${branch}`}</span>}
+      </TooltipContent>
     </Tooltip>
   )
 }

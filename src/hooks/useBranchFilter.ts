@@ -1,5 +1,5 @@
 import { useEffect, useMemo } from "react"
-import { getNodeKindNow, useNodeStores } from "@/hooks/useLandingNode"
+import { getFilterKindNow, getNodeKindNow, useNodeStores } from "@/hooks/useLandingNode"
 import type { BranchChipMatches, BranchFilterChip } from "@/lib/branch-filter"
 import { chipCount, CHIPS, collectChipMatches, FILTER_BAR_MIN_BRANCHES, filterBranches, isFilterActive, keepShown, movesByUrgency } from "@/lib/branch-filter"
 import { clearBranchFilter, rememberShown, useBranchFilter, useShownBranches } from "@/stores/branch-filter"
@@ -8,7 +8,7 @@ import { useCommitMove } from "@/stores/commit-move"
 
 /** Every branch of the table is in a row of it (`branchTableRowsIn`): the backend order without the parked ones */
 function chipMatchesNow(): BranchChipMatches {
-  return collectChipMatches(getMainBranchOrder(), getNodeKindNow)
+  return collectChipMatches(getMainBranchOrder(), getFilterKindNow)
 }
 
 /** The rows F2 steps through now, a fix first (`movesByUrgency`) */

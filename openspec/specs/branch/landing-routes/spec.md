@@ -827,9 +827,9 @@ disables it with its reason and the node waits.
 #### Scenario: The step and its node
 - **WHEN** a subject on the push route is ready
 - **THEN** its next step is "Push to master", the user's move, its node ready
-- **AND** a refusal of the gate holds it back and the node waits
+- **AND** a refusal of the gate holds it back: the node says that it can't land
   [@test] crates/domain-policy/src/next_step_test.rs (`a_push_into_the_target_is_the_step_of_its_route_and_its_gate_holds_it_back`)
-  [@test] crates/domain-policy/src/landing_node_test.rs (`a_push_into_the_target_is_ready_and_a_refusal_of_its_gate_waits`)
+  [@test] crates/domain-policy/src/landing_node_test.rs (`a_push_into_the_target_is_ready_and_a_refusal_of_its_gate_can_t_land`)
 
 #### Scenario: Its action
 - **WHEN** the menus of a branch or of a whole stack that forks on the push route are built

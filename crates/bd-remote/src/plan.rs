@@ -57,7 +57,8 @@ pub struct PlanUnit {
   /// Whose node and next step is the unit's: the branch, `stack:<root>` of a stack that forks, else the last branch of
   /// its chain
   pub node: String,
-  /// Where it stands: `ready`, `your_step`, `needs_fix`, `landing`, `waiting`, `parked`, `in_master`
+  /// Where it stands: `ready`, `your_step`, `needs_fix`, `landing`, `waiting`, `lands_together` (with another
+  /// unit), `unavailable` (no answer of Patronus or GitHub), `cannot_land`, `nothing`, `parked`, `in_master`
   pub kind: NodeKindName,
   /// The branches of a stack whose own node needs a fix
   #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -76,6 +77,14 @@ pub enum NodeKindName {
   NeedsFix,
   Landing,
   Waiting,
+  /// It lands only with another unit, whose step is the move
+  LandsTogether,
+  /// Patronus or GitHub answered with a failure
+  Unavailable,
+  /// The rules of the repository or the rights of the user refuse it: no wait helps
+  CannotLand,
+  /// Nothing of it is left to land
+  Nothing,
   Parked,
   InMaster,
 }
@@ -88,6 +97,10 @@ impl From<LandingNodeKind> for NodeKindName {
       LandingNodeKind::NeedsFix => Self::NeedsFix,
       LandingNodeKind::Landing => Self::Landing,
       LandingNodeKind::Waiting => Self::Waiting,
+      LandingNodeKind::LandsTogether => Self::LandsTogether,
+      LandingNodeKind::Unavailable => Self::Unavailable,
+      LandingNodeKind::CannotLand => Self::CannotLand,
+      LandingNodeKind::Nothing => Self::Nothing,
       LandingNodeKind::Parked => Self::Parked,
       LandingNodeKind::InMaster => Self::InMaster,
     }

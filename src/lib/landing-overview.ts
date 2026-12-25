@@ -1,6 +1,7 @@
 import type { LandingNodeKind } from "@/lib/bindings"
 import type { RobotOverview, RobotOverviewEntry } from "@/lib/robot-overview"
 import { isFailingEntry } from "@/lib/robot-overview"
+import { formatState } from "@/lib/stack-state"
 import { joinNames } from "@/lib/text"
 import type { UIColor } from "@/lib/ui-types"
 import { formatWholeStack } from "@/lib/whole-stack"
@@ -31,6 +32,10 @@ export interface LandingUnit {
 /** The kinds that are the user's move, the most urgent first */
 export const MOVE_KINDS: readonly LandingNodeKind[] = ["needsFix", "yourStep", "ready"]
 
+/** The kinds of the units that are neither a move nor a wait, in the order of their sections */
+const APART_KINDS = ["landsTogether", "cannotLand", "unavailable"] as const satisfies readonly LandingNodeKind[]
+export type ApartKind = (typeof APART_KINDS)[number]
+
 export interface LandingOverview {
   /** The units on the way to master, in the table order: the bar of the header button */
   readonly onTheWay: readonly LandingUnit[]
@@ -50,6 +55,11 @@ export interface LandingOverview {
   readonly whenApproved: readonly string[]
   /** The units that wait for others; those that wait for the first answer of Patronus are `checking` */
   readonly waiting: readonly LandingUnit[]
+  /**
+   * The units that are no move and wait for nobody, a section each: they land with another unit, the repository refuses
+   * them, or a service gave no answer. A unit with nothing to land is in none
+   */
+  readonly apart: readonly { readonly kind: ApartKind; readonly units: readonly LandingUnit[] }[]
   /** The units the baseline or a merge has, until the update archives them */
   readonly inMaster: readonly LandingUnit[]
   /** A failed robot of no branch row (a temporary ref, a watched pull request): the user acts on the robot */
@@ -79,6 +89,7 @@ export function isLandingOverviewEmpty(overview: LandingOverview): boolean {
     overview.yourMove.length === 0 &&
     overview.running.length === 0 &&
     overview.waiting.length === 0 &&
+    overview.apart.length === 0 &&
     overview.inMaster.length === 0 &&
     overview.failedRobots.length === 0 &&
     overview.finished.length === 0
@@ -98,6 +109,7 @@ export function collectLandingOverview(units: readonly LandingUnit[], robots: Ro
   const yourMove = units.filter(unit => isMove(unit.node.kind) || unit.fixes.length > 0).toSorted((a, b) => byUrgency(urgentKindOf(a)) - byUrgency(urgentKindOf(b)))
   const inMove = new Set(yourMove)
   const waiting = units.filter(unit => !inMove.has(unit) && unit.node.kind === "waiting")
+  const apart = APART_KINDS.map(kind => ({ kind, units: units.filter(unit => !inMove.has(unit) && unit.node.kind === kind) })).filter(it => it.units.length > 0)
   const inMaster = units.filter(unit => !inMove.has(unit) && unit.node.kind === "inMaster")
   const inMasterNames = new Set(inMaster.map(unit => unit.name))
   const failedRobots = robots.attention.filter(entry => !entry.hasRow)
@@ -107,12 +119,13 @@ export function collectLandingOverview(units: readonly LandingUnit[], robots: Ro
     yourMove.reduce((sum, unit) => sum + (isMove(unit.node.kind) && unit.node.pending !== true ? 1 : 0) + unit.fixes.length, 0) + failedRobots.length + failingRobots.length
   const kinds = [...yourMove.map(urgentKindOf), ...(failedRobots.length > 0 || failingRobots.length > 0 ? ["needsFix" as const] : [])]
   return {
-    onTheWay: units.filter(unit => urgentKindOf(unit) !== "inMaster"),
+    onTheWay: units.filter(unit => urgentKindOf(unit) !== "inMaster" && urgentKindOf(unit) !== "nothing"),
     yourMove,
     whenApproved: yourMove.flatMap(unit => (unit.whenApproved === null || unit.node.pending === true ? [] : [unit.whenApproved])),
     running,
     failingRobots,
     waiting,
+    apart,
     inMaster,
     failedRobots,
     robotFailures: robots.attention.filter(entry => entry.hasRow && entry.chip.kind === "failed"),
@@ -184,6 +197,7 @@ export function formatLandingTitle(overview: LandingOverview): string {
     overview.moves > 0 ? `${overview.moves} ${overview.moves === 1 ? "move is" : "moves are"} yours` : null,
     overview.landing > 0 ? `${overview.landing} landing` : null,
     overview.waiting.length > 0 ? `${overview.waiting.length} waiting` : null,
+    ...overview.apart.map(({ kind, units }) => formatState(kind, units.length)),
     overview.inMaster.length > 0 ? `${overview.inMaster.length} in master` : null,
   ].filter(part => part !== null)
   return parts.length === 0 ? "Nothing on the way to master" : `On the way to master: ${parts.join(" · ")}`
@@ -204,7 +218,7 @@ export interface LandingBarSegment {
 }
 
 /** The bar shows the way to master from the left: landing first, then waiting, the user's moves last */
-const BAR_ORDER: readonly LandingNodeKind[] = ["landing", "waiting", "ready", "yourStep", "needsFix"]
+const BAR_ORDER: readonly LandingNodeKind[] = ["landing", "landsTogether", "waiting", "cannotLand", "unavailable", "ready", "yourStep", "needsFix"]
 
 /**
  * The bar of the header button: a segment per kind of the units on the way to master, its width the commits of its

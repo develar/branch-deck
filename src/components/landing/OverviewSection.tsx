@@ -24,6 +24,7 @@ import { openActivity } from "@/lib/activity-window"
 import { formatBranchCount } from "@/lib/branch"
 import { formatCommitCount } from "@/lib/commit"
 import type { LandingUnit } from "@/lib/landing-overview"
+import type { ApartKind } from "@/lib/landing-overview"
 import { describeSafePushAll, formatFinishedSummary, formatLandingSectionTitle, formatLandingTitle, formatMoveUnit, urgentKindOf } from "@/lib/landing-overview"
 import { FROM_MENU } from "@/lib/menu"
 import { getRobotTiming } from "@/lib/robot-eta"
@@ -45,6 +46,9 @@ function renderPullRequest(branchName: string): ReactNode {
     </>
   )
 }
+
+/** The sections of the units that are neither a move nor a wait */
+const APART_TITLES: Readonly<Record<ApartKind, string>> = { landsTogether: "Lands together", cannotLand: "Can't land", unavailable: "No answer" }
 
 /**
  * The Now section of Landing, opened by the header button (openspec/specs/repository/landing-overview/spec.md):
@@ -117,6 +121,13 @@ function OverviewCard() {
             ))}
           </Section>
         )}
+        {overview.apart.map(({ kind, units }) => (
+          <Section key={kind} title={`${APART_TITLES[kind]} · ${units.length}`} testId={`landing-apart-${kind}`}>
+            {units.map(unit => (
+              <UnitRow key={unit.name} unit={unit} {...unitProps} />
+            ))}
+          </Section>
+        ))}
         {overview.inMaster.length > 0 && (
           <Section title={`In master · ${overview.inMaster.length}`} testId="landing-in-master">
             {overview.inMaster.map(unit => (

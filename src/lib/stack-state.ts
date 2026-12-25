@@ -8,10 +8,37 @@ import { landingNodeLooks } from "@/presenters/landing-node"
  */
 export type StackState = Readonly<Record<LandingNodeKind, number>>
 
-/** The kinds in the order of the chips: the user's moves, a fix first, then the way into master */
-const STATE_ORDER: readonly LandingNodeKind[] = ["needsFix", "yourStep", "ready", "landing", "waiting", "parked", "inMaster"]
+/** The kinds in the order of the chips: the user's moves, a fix first, then the way into master; `nothing` is no state of a stack */
+const STATE_ORDER: readonly LandingNodeKind[] = ["needsFix", "yourStep", "ready", "landing", "landsTogether", "waiting", "cannotLand", "unavailable", "parked", "inMaster"]
 
-const NO_STATE: StackState = { needsFix: 0, yourStep: 0, ready: 0, landing: 0, waiting: 0, parked: 0, inMaster: 0 }
+const NO_STATE: StackState = {
+  needsFix: 0,
+  yourStep: 0,
+  ready: 0,
+  landing: 0,
+  landsTogether: 0,
+  waiting: 0,
+  cannotLand: 0,
+  unavailable: 0,
+  parked: 0,
+  inMaster: 0,
+  nothing: 0,
+}
+
+/** What a count says, and what moves it: the hover of its chip */
+const STATE_HINTS: Readonly<Record<LandingNodeKind, string>> = {
+  needsFix: "A conflict, a failed robot or changes requested: fix it first",
+  yourStep: "The next step is yours: the row has its button",
+  ready: "Safe Push lands it now",
+  landing: "A Safe Push lands it: nothing to do",
+  landsTogether: "Waits for nobody: the Safe Push of its whole stack, or of the branch it lands with, lands it too",
+  waiting: "Waits for a review, a robot or another branch",
+  cannotLand: "The rules of the repository or your rights refuse it: waiting doesn't help",
+  unavailable: "Patronus or GitHub failed to answer: Refresh asks again",
+  parked: "Kept local until you unpark it",
+  inMaster: "In master: Update Project archives it",
+  nothing: "Nothing of it to land",
+}
 
 /**
  * What the rows of `names` hold by their nodes (`nodeOf`, `getLandingNodeNow`), and the node of the whole stack
@@ -63,10 +90,12 @@ export interface StackStateChip {
   readonly color: UIColor
   /** A Safe Push lands the rows: the chip shows the ring of a running robot */
   readonly ring: boolean
+  /** What the count says and what moves it (`STATE_HINTS`), under the hover of the chip */
+  readonly hint: string
 }
 
-/** "1 to fix", "2 your step", "3 ready", "1 landing", "2 waiting", "1 in master" */
-function formatState(kind: LandingNodeKind, count: number): string {
+/** "1 to fix", "2 your step", "3 ready", "1 landing", "8 land together", "2 waiting", "1 can't land", "1 no answer", "1 in master" */
+export function formatState(kind: LandingNodeKind, count: number): string {
   switch (kind) {
     case "needsFix":
       return `${count} to fix`
@@ -76,8 +105,16 @@ function formatState(kind: LandingNodeKind, count: number): string {
       return `${count} ready`
     case "landing":
       return `${count} landing`
+    case "landsTogether":
+      return `${count} ${count === 1 ? "lands" : "land"} together`
     case "waiting":
       return `${count} waiting`
+    case "cannotLand":
+      return `${count} can't land`
+    case "unavailable":
+      return `${count} no answer`
+    case "nothing":
+      return `${count} with nothing to land`
     case "parked":
       return `${count} parked`
     case "inMaster":
@@ -87,7 +124,7 @@ function formatState(kind: LandingNodeKind, count: number): string {
 
 /**
  * The states the rows hold, with their counts and the colours of their nodes, the strongest first: the user's moves (a
- * fix, a step, ready to land), then what lands, what waits, what is in master
+ * fix, a step, ready to land), then what lands, what waits, what is in master; a row with nothing to land counts nowhere
  */
 export function getStackStateChips(state: StackState): StackStateChip[] {
   return STATE_ORDER.filter(kind => state[kind] > 0).map(kind => ({
@@ -95,5 +132,6 @@ export function getStackStateChips(state: StackState): StackStateChip[] {
     text: formatState(kind, state[kind]),
     color: landingNodeLooks[kind].color,
     ring: kind === "landing",
+    hint: STATE_HINTS[kind],
   }))
 }

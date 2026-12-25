@@ -38,7 +38,11 @@ export function matchesBranchText(branch: SearchedBranch, text: string): boolean
   )
 }
 
-/** The chip of a node: the filled ones are the user's move; a parked branch has its own card, no chip */
+/**
+ * The chip of a node: the filled ones are the user's move; a parked branch has its own card, no chip; what can't land,
+ * has no answer or nothing to land waits for nobody, so it is in All only. `nodeOf` gives a branch that lands together
+ * with another subject the kind of that one (`getFilterKindNow`)
+ */
 function chipOfNode(kind: LandingNodeKind): Exclude<BranchFilterChip, "all"> | null {
   switch (kind) {
     case "ready":
@@ -49,7 +53,12 @@ function chipOfNode(kind: LandingNodeKind): Exclude<BranchFilterChip, "all"> | n
     case "waiting":
     case "inMaster":
       return kind
+    case "landsTogether":
+      return "waiting"
     case "parked":
+    case "cannotLand":
+    case "unavailable":
+    case "nothing":
       return null
   }
 }
@@ -62,7 +71,7 @@ export interface BranchChipMatches {
   readonly yourMove: ReadonlySet<string>
   /** A Safe Push lands the branch: its own, or one of a branch built on it, of the whole stack */
   readonly landing: ReadonlySet<string>
-  /** It waits for others: reviewers, its parent, a robot, the first answer of Patronus */
+  /** It waits for others: reviewers, its parent, a robot, the first answer of Patronus; or lands with a branch that does */
   readonly waiting: ReadonlySet<string>
   /** The baseline or a merge has it, until the update archives it */
   readonly inMaster: ReadonlySet<string>
