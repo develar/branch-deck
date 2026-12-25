@@ -631,6 +631,11 @@ pub struct PushSlot {
   #[serde(default, skip_serializing_if = "Option::is_none")]
   #[cfg_attr(feature = "specta", specta(optional))]
   pub in_header: Option<RowPush>,
+  /// The header of the island it heads shows no push: Push with Children has nothing to send beyond the branch, or a
+  /// running Safe Push holds it. Its item in "⋯" stays, disabled with why
+  #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+  #[cfg_attr(feature = "specta", specta(optional))]
+  pub header_none: bool,
   /// The branch has no push anywhere, nor where the push keeps its place: its sync failed, or it has no commits
   #[serde(default, skip_serializing_if = "std::ops::Not::not")]
   #[cfg_attr(feature = "specta", specta(optional))]

@@ -9,12 +9,15 @@
 //!   requests, it has no live pull request, and Push with Children takes no stack branch along whose pull request it
 //!   updates: Safe Push and Create Pull Request… push it first), and until those answers came (`waits_for`), so no
 //!   button leaves with them and moves the columns under the pointer.
+//! - The header of an island shows Push with Children of its root only while it can run: it sends more than the root, and
+//!   no running Safe Push holds the root (a merged one leaves the rest of the stack to push). Else no button, as a row.
 //! - Where the push keeps its place, the first push of its landing and the answers to come disable it with why.
 
 use crate::next_step::{Listing, PatronusAnswer};
 use domain_types::PushAction;
 use domain_types::next_step::{FirstPush, PushShape, PushSlot, RowPush, RowPushKind, StepFact};
 use domain_types::pull_request::{PullRequest, PullRequestState};
+use domain_types::repository_view::HoldKind;
 use domain_types::session::{ChildrenPush, StackBranchAlong};
 
 /// What the push of a branch is decided on
@@ -24,8 +27,9 @@ pub struct PushSlotFacts<'a> {
   pub commit_count: usize,
   /// Its build is blocked by the branch it is built on
   pub blocked: bool,
-  /// A running Safe Push holds its push (`derive::hold_now`)
-  pub held: bool,
+  /// What holds its push (`derive::hold_now`): a Safe Push that runs, or one that merged and landed it, which leaves the
+  /// branches stacked on it to push
+  pub hold: Option<HoldKind>,
   /// What a push does to its remote branch (`RemoteStatusUpdate::push_action`); `None` before its remote status
   pub action: Option<PushAction>,
   /// Push with Children of it; `None` for a branch nothing but parked branches is stacked on
@@ -55,6 +59,9 @@ pub fn push_slot(facts: &PushSlotFacts<'_>) -> PushSlot {
   PushSlot {
     row,
     in_header,
+    header_none: facts
+      .children
+      .is_some_and(|children| !children.offers || facts.hold.is_some_and(|hold| hold != HoldKind::Landed)),
     first: first_push(facts),
     ..PushSlot::default()
   }
@@ -68,16 +75,20 @@ fn row_push(facts: &PushSlotFacts<'_>, in_header: bool) -> RowPush {
   let children = !in_header && facts.children.is_some_and(|children| children.offers);
   // the push shown before the answers would leave with them, or come
   let first_waits = creates && !landing_pushes(facts) && pending.is_some();
-  let first_in_landing = creates && landing_pushes(facts) && !facts.held;
+  let first_in_landing = creates && landing_pushes(facts) && facts.hold.is_none();
   let offers_children = children && pending.is_none();
-  let shape = if up_to_date && !facts.held && !in_header { PushShape::Children } else { PushShape::Own };
-  let hidden = (up_to_date && !offers_children) || facts.held || first_in_landing || first_waits;
+  let shape = if up_to_date && facts.hold.is_none() && !in_header {
+    PushShape::Children
+  } else {
+    PushShape::Own
+  };
+  let hidden = (up_to_date && !offers_children) || facts.hold.is_some() || first_in_landing || first_waits;
   let kind = match (hidden, up_to_date) {
     (true, _) => RowPushKind::None,
     (false, true) => RowPushKind::WithChildren,
     (false, false) => RowPushKind::Push,
   };
-  let waits = !facts.held && (first_waits || (children && up_to_date));
+  let waits = facts.hold.is_none() && (first_waits || (children && up_to_date));
   RowPush {
     kind,
     shape,
@@ -87,7 +98,7 @@ fn row_push(facts: &PushSlotFacts<'_>, in_header: bool) -> RowPush {
 
 /// Why the first push of a branch the remote lacks waits where the push keeps its place
 fn first_push(facts: &PushSlotFacts<'_>) -> Option<FirstPush> {
-  if facts.held || facts.action != Some(PushAction::Create) {
+  if facts.hold.is_some() || facts.action != Some(PushAction::Create) {
     return None;
   }
   if landing_pushes(facts) {

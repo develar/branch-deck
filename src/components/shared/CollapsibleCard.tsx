@@ -22,7 +22,7 @@ export interface CollapsibleCardProps {
   }
   /** `data-drop-target` of the card: a drag is for it ("ready", "over"), or it refuses one ("refused") */
   dropTarget?: "ready" | "over" | "refused"
-  /** A key on the focused header (its toggle button): the keys of what the header stands for (S of a stack island) */
+  /** A key on the focused header (its toggle button): the keys of what the header stands for (S, D, O and P of a stack island) */
   onHeaderKeyDown?: (event: KeyboardEvent<HTMLButtonElement>) => void
   children: ReactNode
   defaultOpen?: boolean
@@ -43,7 +43,8 @@ export interface CollapsibleCardProps {
 /**
  * `Card` whose header toggles the body. The body is rendered only while open. The header
  * row is one toggle button, the leading chevron and the header in it; its `::after` covers the row below the help and
- * the actions, so the whole row toggles while they stay clickable, with one tab stop.
+ * the actions, so the whole row toggles while they stay clickable, with one tab stop; the row is the `group` of its
+ * icon actions, which brighten or show on its hover.
  * `data-state="open|closed"` is set explicitly on the root and the body (Base UI emits `data-open`/`data-closed`).
  * Inside the header, `group-data-[state=open]:` targets the open state.
  */
@@ -85,7 +86,7 @@ export function CollapsibleCard({
       <div
         className={cn(
           // the geometry is the look's (`--bd-section-*`): a header of an island in the classic look, a tree row in the IDE look
-          "relative isolate flex items-center gap-(--bd-section-head-gap) transition-colors",
+          "group relative isolate flex items-center gap-(--bd-section-head-gap) transition-colors",
           tone === "warning"
             ? "min-h-(--bd-section-warn-h) bg-warning-surface px-(--bd-section-warn-x) py-(--bd-section-warn-y) hover:bg-warning-surface-hover ide:group-data-[state=open]/card:border-b ide:group-data-[state=open]/card:border-divider"
             : "mx-(--bd-section-head-mx) my-(--bd-section-head-my) min-h-(--bd-section-head-h) rounded-(--bd-section-head-radius) px-(--bd-section-head-x) py-(--bd-section-head-y) hover:bg-section-head-hover",

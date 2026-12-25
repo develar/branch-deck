@@ -1,11 +1,12 @@
 // @spec openspec/specs/branch/stack-island/spec.md
 import type { Locator, Page } from "@playwright/test"
+import type { BranchReviewWindowData } from "../../../src/types/sub-window"
 import { test, expect, allowErrorLog } from "../fixtures/test-fixtures"
 import { expandBranch, findBranchRow, getBranchCommitRows, getBranchDetailsRow, getPushButton, getRowWait, getStackChip, verifyBranchState } from "../helpers/branch-helpers"
 import { pressCopyKey, readClipboard } from "../helpers/clipboard-helpers"
 import { columnLefts, expectColumnAligned } from "../helpers/column-helpers"
 import { NOT_EVALUATED, availableRobots, expectPatronusStarts, mergeRunningRobots, robot, startRequest, wholeStackStartRequest } from "../helpers/patronus-helpers"
-import { availablePullRequests, pullRequest } from "../helpers/pull-request-helpers"
+import { availablePullRequests, getOpenedUrls, pullRequest, stackPullRequest, withStackPullRequests } from "../helpers/pull-request-helpers"
 import {
   branchOf,
   confirmForcePush,
@@ -40,6 +41,13 @@ async function expectWholeStackPopoverAt(popover: Locator, slot: Locator): Promi
   await expect(popover.getByTestId("safe-push-start")).toBeEnabled()
   await expect.poll(() => popover.page().evaluate(() => document.activeElement?.closest("[data-testid=safe-push-popover]") != null)).toBe(true)
   await expectPopoverAtSlot(popover, slot)
+}
+
+/** The "⋯" of the island of air says why its header has no push: Push with Children in it is disabled with `reason` */
+async function expectNoIslandPush(page: Page, reason: string): Promise<void> {
+  await island(page, "air").getByRole("button", { name: "More actions for the air stack" }).click()
+  await expectDisabledItems(page, [[/^Push with Children/, reason]])
+  await closeMenus(page)
 }
 
 /**
@@ -233,15 +241,9 @@ test.describe("Stack island", () => {
     // one ring for the one running robot, on its chip: the landing line says what it lands
     await expect(states.getByTestId("robot-ring")).toHaveCount(1)
     await expect(air.getByTestId("stack-island-landing").getByTestId("robot-ring")).toHaveCount(0)
-    // a Safe Push runs in the stack: the header's push is disabled with the reason, no Safe Push, as a row of a running
-    // branch
-    const push = air.getByTestId("stack-island-push")
-    await expect(push).toBeDisabled()
-    await expect(push).toHaveAccessibleName("Push with Children")
-    await push.hover()
-    await expect(page.getByTestId("stack-island-push-description")).toContainText("A Safe Push of runtime is running: it lands 2 commits of air with it")
-    await page.mouse.move(0, 0)
-    await expectClosed(page.getByTestId("stack-island-push-description"))
+    // a Safe Push runs in the stack: the header has no push and no Safe Push, as a row of a running branch; "⋯" says why
+    await expect(air.getByTestId("stack-island-push")).toHaveCount(0)
+    await expectNoIslandPush(page, "A Safe Push of runtime is running: it lands 2 commits of air with it")
     await expect(air.getByTestId("stack-island-actions").getByTestId("next-step-slot")).toHaveCount(0)
     // side-fix is built on bazel, which runtime lands: no restart, which would land bazel a second time; it lands after
     // that robot, a wait its failed robot outranks in the Status cell, and side-test, built on it, says it; their Safe
@@ -281,11 +283,79 @@ test.describe("Stack island", () => {
     await runAndWaitForAnswer(page, "execute", () => held.release())
     expect(await remotePushes(repo)).toEqual([["air", "bazel", "bridge", "deploy", "runtime", "side-fix", "side-test"]])
     // the branches are on the remote, the stack branch of the whole stack is not (no pull request, no Safe Push put it
-    // there): the header's push stays, disabled with the reason, which says so
-    await expect(push).toBeDisabled()
-    await expect(push).toHaveAccessibleName("Push with Children")
-    await push.hover()
-    await expect(description).toContainText("The branches of the stack are on the remote. Its stack branch goes there with the pull request or the Safe Push of the whole stack")
+    // there): nothing to push, so no button, and the header has the focus it took along; its "⋯" says why
+    await expect(push).toHaveCount(0)
+    await expect(island(page, "air").locator("[data-slot=collapsible-trigger]")).toBeFocused()
+    await page.mouse.move(0, 0)
+    await expectNoIslandPush(page, "The branches of the stack are on the remote. Its stack branch goes there with the pull request or the Safe Push of the whole stack")
+  })
+
+  test("should act on the whole stack with the keys of a row on the focused header: D, O, P and ⌘C, and D on the row under the pointer", async ({
+    page,
+    setupRepo,
+    syncAndWaitForBranches,
+  }) => {
+    const stack = stackPullRequest("air", 12)
+    const repo = await setupRepo("stack_island", { patronus: availableRobots(), pullRequests: withStackPullRequests(availablePullRequests(), { air: stack }) })
+    await syncAndWaitForBranches()
+    const air = island(page, "air")
+    await expect(air.getByTestId("stack-island-open-pull-request")).toBeVisible()
+    const header = air.locator("[data-slot=collapsible-trigger]")
+    await header.focus()
+    await pressCopyKey(page)
+    await expect.poll(() => readClipboard(page)).toBe("user-name/stack/air")
+    await page.keyboard.press("o")
+    await expect.poll(() => getOpenedUrls(page)).toEqual([stack.url])
+    const opened = await pressAndExpectReviewOpened<BranchReviewWindowData>(page, () => page.keyboard.press("d"), 1)
+    expect(opened.data).toMatchObject({ chain: ["air"], wholeStack: true })
+
+    // the pointer on a row: D looks at that row, as while a row has the focus
+    await findBranchRow(page, "bazel").hover()
+    const row = await pressAndExpectReviewOpened<BranchReviewWindowData>(page, () => page.keyboard.press("d"), 2)
+    expect(row.data).not.toHaveProperty("wholeStack", true)
+    await page.mouse.move(0, 0)
+
+    // P: Push with Children of the stack; with nothing left it says why, as its item in "⋯" does
+    await runAndWaitForAnswer(page, "execute", () => page.keyboard.press("p"))
+    expect((await remotePushes(repo)).at(-1)).toEqual(expect.arrayContaining(["air", "side-test"]))
+    await expect(air.getByTestId("stack-island-push")).toHaveCount(0)
+    await page.keyboard.press("p")
+    await expect(page.locator("[data-slot=toast]").filter({ hasText: "Nothing to push: the stack is on the remote" })).toBeVisible()
+  })
+
+  test("should show Review Changes of a row and of the header only on hover and focus, its room kept, and review the whole stack from the header", async ({
+    page,
+    setupRepo,
+    syncAndWaitForBranches,
+  }) => {
+    await setupRepo("stack_island")
+    await syncAndWaitForBranches()
+    const air = island(page, "air")
+    const ofRow = findBranchRow(page, "bazel").getByRole("button", { name: "Review Changes of bazel" })
+    const ofStack = air.getByRole("button", { name: "Review Changes of the air stack" })
+    const more = air.getByRole("button", { name: "More actions for the air stack" })
+    await page.mouse.move(0, 0)
+    await expect(ofRow).toHaveCSS("opacity", "0")
+    await expect(ofStack).toHaveCSS("opacity", "0")
+    const before = await more.boundingBox()
+
+    await findBranchRow(page, "bazel").hover()
+    await expect(ofRow).toHaveCSS("opacity", "1")
+    await expect(ofStack).toHaveCSS("opacity", "0")
+    await air.getByTestId("stack-island-root").hover()
+    await expect(ofStack).toHaveCSS("opacity", "1")
+    await expect(ofRow).toHaveCSS("opacity", "0")
+    expect(await more.boundingBox()).toEqual(before)
+    // the keyboard: the focus in the row, in the header
+    await page.mouse.move(0, 0)
+    await findBranchRow(page, "bazel").focus()
+    await expect(ofRow).toHaveCSS("opacity", "1")
+    await ofStack.focus()
+    await expect(ofStack).toHaveCSS("opacity", "1")
+    const opened = await pressAndExpectReviewOpened<BranchReviewWindowData>(page, () => ofStack.click(), 1)
+    expect(opened.data).toMatchObject({ chain: ["air"], wholeStack: true })
+    // the click is the button's: the island stays as it is
+    await expect(air).toHaveAttribute("data-state", "open")
   })
 
   test("should ask in the row of the root before the header's push drops its remote commits, and leave out a branch whose drop nobody showed", async ({
@@ -341,7 +411,7 @@ test.describe("Stack island", () => {
     // one push of the 8, the stack branch over what its remote had
     expect(await remotePushes(repo)).toEqual([["air", "bazel", "bridge", "deploy", "runtime", "side-fix", "side-test", "stack:air"]])
     await expectPushedToRemote(repo, [stackBranchOf("air")])
-    await expect(push).toHaveAccessibleName("Push with Children")
+    await expect(push).toHaveCount(0)
     await page.mouse.move(0, 0)
 
     // the branches stay on the remote, the stack branch lacks its newest commit there again: the "⋯" pushes it alone
@@ -370,11 +440,8 @@ test.describe("Stack island", () => {
     await pushedBefore(page, repo, [stackBranchOf("air")], { lacking: 2 })
     const air = island(page, "air")
     const push = air.getByTestId("stack-island-push")
-    const description = page.getByTestId("stack-island-push-description")
-    await expect(push).toHaveAttribute("aria-disabled", "true")
-    await push.hover()
-    await expect(description).toContainText("A Safe Push of side-test is running: it lands 2 commits of air with it")
-    await page.mouse.move(0, 0)
+    await expect(push).toHaveCount(0)
+    await expectNoIslandPush(page, "A Safe Push of side-test is running: it lands 2 commits of air with it")
 
     // both merged: nothing of the stack is left to push, its stack branch neither, though its remote lacks commits of it
     await mergeRunningRobots(page, repo, [deploy, sideTest])
@@ -382,11 +449,7 @@ test.describe("Stack island", () => {
     await expect(findBranchRow(page, "side-fix").getByTestId("landed-with")).toHaveText("Landed with side-test")
     const reason = "Landed in master with deploy and side-test"
     const nothingLeft = `${reason}: nothing of air and its children is left to push`
-    await expect(push).toHaveAccessibleName("Push with Children")
-    await expect(push).toHaveAttribute("aria-disabled", "true")
-    await push.hover()
-    await expect(description).toContainText(nothingLeft)
-    await page.mouse.move(0, 0)
+    await expect(push).toHaveCount(0)
     // the "⋯" of the island: Push with Children and the pull request of the whole stack, each saying why
     await air.getByRole("button", { name: "More actions for the air stack" }).click()
     await expectDisabledItems(page, [

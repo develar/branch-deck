@@ -7556,6 +7556,11 @@ export type PushSlot = {
 	 *  while it is `row`
 	 */
 	inHeader?: RowPush | null,
+	/**
+	 *  The header of the island it heads shows no push: Push with Children has nothing to send beyond the branch, or a
+	 *  running Safe Push holds it. Its item in "⋯" stays, disabled with why
+	 */
+	headerNone?: boolean,
 	/**  The branch has no push anywhere, nor where the push keeps its place: its sync failed, or it has no commits */
 	none?: boolean,
 	/**

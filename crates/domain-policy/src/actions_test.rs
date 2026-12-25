@@ -1118,10 +1118,10 @@ pub(crate) const fn owner_of(id: ActionId) -> ActionOwner {
       ActionOwner::Branch("a rewrite, a park and a need are of the commits of one branch")
     }
     SafePushMainLine | CloseStackPullRequest => ActionOwner::Stack,
-    Reapply | DeleteKeptBranch => ActionOwner::Other,
-    RestartRobot | PushAndRestartRobot | CancelRobot | CopyRobotPrompt | CopyRobotFullPrompt | StartRobotInAir | OpenRobot | OpenRobotPullRequest => ActionOwner::Other,
-    Review | Approve | FormalApprove | SafePushPullRequest | RequestChanges | ApproveStack | ShowBranch | RemoveFromReviews => ActionOwner::Other,
-    OpenUnknownStart | ForgetStart | CancelStart => ActionOwner::Other,
+    Reapply | DeleteKeptBranch | RestartRobot | PushAndRestartRobot | CancelRobot | CopyRobotPrompt | CopyRobotFullPrompt | StartRobotInAir | OpenRobot | OpenRobotPullRequest
+    | Review | Approve | FormalApprove | SafePushPullRequest | RequestChanges | ApproveStack | ShowBranch | RemoveFromReviews | OpenUnknownStart | ForgetStart | CancelStart => {
+      ActionOwner::Other
+    }
   }
 }
 

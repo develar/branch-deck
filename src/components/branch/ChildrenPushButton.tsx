@@ -19,14 +19,9 @@ import { STACK_BRANCH_PUSHING, formatStackBranchPushLine, formatWholeStackBranch
 import { useRowPart } from "@/model/store"
 import { actionBlocker } from "@/presenters/actions"
 import { formatStackPushLine } from "@/presenters/push"
-import { formatPushHoldReason } from "@/presenters/reasons"
 import type { StackBranch } from "@/stores/branch-sync"
 import { useBranchSync, useIsStackBranchPushing, useStackBranch, useStackPush } from "@/stores/branch-sync"
-import { usePushHold } from "@/stores/patronus"
 import { useLandRun } from "@/stores/safe-push"
-
-/** Why the push of a stack without branches to land is disabled: Rust offers no Push with Children of its root */
-const NOTHING_TO_PUSH = "Nothing to push: the stack is on the remote"
 
 /** The action whose words the button says */
 const PUSH_WITH_CHILDREN: readonly ActionId[] = ["push-with-children"]
@@ -35,8 +30,6 @@ export interface ChildrenPushButtonProps {
   /** The branch whose Push with Children it is: the root of an island, or a row whose own push has nothing to send */
   root: string
   push: ChildrenPush
-  /** A Safe Push runs in the stack: a push won't land (`PushHold` of the root, not one of a merged robot) */
-  held: boolean
   testId: string
   descriptionTestId: string
   /**
@@ -52,15 +45,14 @@ export interface ChildrenPushButtonProps {
  * (`ChildrenPush`), in one push; a commit the branches and the stack branch both send counts once. The push of the
  * header of an island, and of a row whose own push has nothing to send, so its children are its one push. The hover
  * names it and lists what it sends, and the branches that ask first in their rows; a click pushes and leaves the hover
- * as it is (`HoverDescription`), so it shows the progress while the pointer stays. Disabled, "↑" with the reason in its
- * hover, while it would push nothing beyond the root (Rust's reason, `domain_policy::actions`: the stack is on the
- * remote, the root row's push is the push, the branches with work ask first, or only the stack branch has work and
- * doesn't go along) and while a Safe Push runs in the stack: a push won't land. While a push runs, the spinner and the
- * percent, its name ("Pushing 7 branches 45%"; "Pushing the whole stack 45%" for the stack branch alone) and the line
- * of git on hover: the one indicator of the pushes of the stack; the start of the Safe Push of the whole stack shows its
- * push in its own button, this one disabled meanwhile.
+ * as it is (`HoverDescription`), so it shows the progress while the pointer stays. Where it can't run (nothing beyond the
+ * root to push, a Safe Push runs in the stack) there is no button: Rust decides it (`PushSlot`), and the item in "⋯" says
+ * why. While another operation of the session holds it, disabled with the reason in its hover. While a push runs, the
+ * spinner and the percent, its name ("Pushing 7 branches 45%"; "Pushing the whole stack 45%" for the stack branch alone)
+ * and the line of git on hover: the one indicator of the pushes of the stack; the start of the Safe Push of the whole
+ * stack shows its push in its own button, this one disabled meanwhile.
  */
-export function ChildrenPushButton({ root, push, held, testId, descriptionTestId, row = false }: ChildrenPushButtonProps) {
+export function ChildrenPushButton({ root, push, testId, descriptionTestId, row = false }: ChildrenPushButtonProps) {
   const stackPush = useStackPush(root)
   const current = stackPush === null ? null : stackPushSubject(root, stackPush)
   // the push of the stack branch alone (a step of the restart of its robot, of Request Review…, of the creation of its
@@ -76,7 +68,6 @@ export function ChildrenPushButton({ root, push, held, testId, descriptionTestId
   const branchProgress = useBranchPushProgress(stackPush?.[0] ?? root)
   const stackBranchProgress = useStackBranchPushProgress(root)
   const progress = alone ? stackBranchProgress : branchProgress
-  const hold = usePushHold(root)
   // Push with Children of the root as Rust offers it (`domain_policy::actions`): its item alone, kept while it says the
   // same, as the other actions of the root change while its Safe Push waits for the landing needs of a sync
   const rootActions = useRowPart(root, "actions", actions => actions?.filter(action => PUSH_WITH_CHILDREN.includes(action.id)), sameJson)
@@ -87,14 +78,8 @@ export function ChildrenPushButton({ root, push, held, testId, descriptionTestId
   const withStackBranch = children?.stackBranch?.kind === "along" && stack !== undefined
   const pushOrder = children?.order ?? []
   const askFirst = children?.askFirst ?? []
-  let blocker: string | null = null
-  if (!busy) {
-    if (held) {
-      blocker = hold === null || hold.kind === "landed" ? "A Safe Push runs in the stack" : formatPushHoldReason(root, hold)
-    } else {
-      blocker = actionBlocker(rootActions, "push-with-children", { ...words, subject: root }) ?? (children?.offers === true ? null : NOTHING_TO_PUSH)
-    }
-  }
+  // Rust shows the button only while it can run (`PushSlot`); what the session runs may hold it for a moment
+  const blocker = busy ? null : actionBlocker(rootActions, "push-with-children", { ...words, subject: root })
   let label = "Push with Children"
   if (current !== null) {
     label = transferLabel(`Pushing ${current}`, progress)

@@ -1,16 +1,13 @@
-import { useEffectEvent, useLayoutEffect, useRef } from "react"
 import type { ComponentType } from "react"
-import { FileDiffIcon } from "lucide-react"
-import { Button } from "@/components/ui/button"
-import { Kbd } from "@/components/ui/kbd"
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { ActionTracks } from "@/components/branch/ActionTracks"
 import { ColumnTrack } from "@/components/branch/BranchColumns"
 import { BranchPushButton } from "@/components/branch/BranchPushButton"
 import { ChildrenPushButton } from "@/components/branch/ChildrenPushButton"
 import { NextStepSlot } from "@/components/branch/NextStepSlot"
 import { DropdownMenuItems } from "@/components/shared/DropdownMenuItems"
+import { KeepFocusOnLeave } from "@/components/shared/KeepFocusOnLeave"
 import { MoreActionsMenu } from "@/components/shared/MoreActionsMenu"
+import { ReviewChangesButton } from "@/components/shared/ReviewChangesButton"
 import { useBranchMenu } from "@/hooks/useBranchContextActions"
 import { useChildrenPush, useStackBranchPushAlone } from "@/hooks/useBranchPushes"
 import { reviewBranchRow } from "@/hooks/useBranchRowKeys"
@@ -37,7 +34,7 @@ export interface BranchActionsProps {
  * branch is up to date, unless a branch stacked on it has work: it is Push with Children then, "↑ 4 with children"; while a
  * Safe Push holds the branch, which the status says, and while the remote lacks the branch and its landing pushes it,
  * or may: Patronus and GitHub haven't answered yet; Rust decides it, `PushSlot`), the next step on Space (`NextStepSlot`: "Safe Push", a restart, a wait for
- * approvals) and "⋯" with the branch menu. A click in the cell, on a disabled button too, doesn't toggle the row.
+ * approvals), Review Changes and "⋯" with the branch menu. A click in the cell, on a disabled button too, doesn't toggle the row.
  */
 export function BranchActions({ branch, setExpanded, stackPushInHeader = false }: BranchActionsProps) {
   const processing = useRowOperation(branch.name) !== undefined
@@ -73,31 +70,7 @@ export function BranchActions({ branch, setExpanded, stackPushInHeader = false }
         <NextStepSlot branch={branch} wholeStackInHeader={stackPushInHeader} />
       </ColumnTrack>
       <ColumnTrack track="more" className="gap-0.5">
-        {branch.commitCount > 0 && (
-          <Tooltip lazy>
-            <TooltipTrigger
-              render={
-                <Button
-                  size="icon-xs"
-                  variant="ghost"
-                  className="size-(--bd-row-control-h) text-muted-foreground opacity-(--bd-idle-icon-opacity) transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 group-data-[active=true]:opacity-100 group-data-[selected=true]:opacity-100"
-                  aria-label={`Review Changes of ${branch.name}`}
-                  data-testid="branch-review-button"
-                  onClick={event => {
-                    event.stopPropagation()
-                    reviewBranchRow(branch.name)
-                  }}
-                />
-              }
-            >
-              <FileDiffIcon />
-            </TooltipTrigger>
-            <TooltipContent className="flex items-center gap-1.5" description="Shortcut: D">
-              Review Changes
-              <Kbd>D</Kbd>
-            </TooltipContent>
-          </Tooltip>
-        )}
+        {branch.commitCount > 0 && <ReviewChangesButton of={branch.name} testId="branch-review-button" onClick={() => reviewBranchRow(branch.name)} />}
         <MoreActionsMenu
           name={branch.name}
           disabled={processing}
@@ -117,52 +90,23 @@ export function BranchActions({ branch, setExpanded, stackPushInHeader = false }
  * row when the push is done and the button leaves: the row keeps its keys, Space included.
  */
 function PushSlot({ branch, upToDate, pushesChildren, stackPushInHeader }: { branch: BranchRowFacts; upToDate: boolean; pushesChildren: boolean; stackPushInHeader: boolean }) {
-  const leftWithFocusRef = useRef(false)
   const name = branch.name
-  useLayoutEffect(() => {
-    if (upToDate && leftWithFocusRef.current) {
-      leftWithFocusRef.current = false
-      document.querySelector<HTMLElement>(`tr[data-testid=branch-row][data-branch-name="${CSS.escape(name)}"]`)?.focus({ preventScroll: true })
-    }
-  }, [upToDate, name])
-  if (upToDate) {
-    return null
-  }
+  const row = `tr[data-testid=branch-row][data-branch-name="${CSS.escape(name)}"]`
   return (
-    <>
-      <FocusLeaveWatch name={branch.name} onLeave={() => (leftWithFocusRef.current = true)} />
+    <KeepFocusOnLeave
+      shown={!upToDate}
+      within={`${row} [data-testid=push-button], [data-testid=push-description]`}
+      onFocusLost={() => document.querySelector<HTMLElement>(row)?.focus({ preventScroll: true })}
+    >
       {pushesChildren ? <RowChildrenPush name={name} /> : <BranchPushButton branch={branch} confirmTarget="row" compact shortcut="P" stackPushInHeader={stackPushInHeader} />}
-    </>
+    </KeepFocusOnLeave>
   )
 }
 
 /** Push with Children in the place of the push of the row, named and described as the push of the row */
 function RowChildrenPush({ name }: { name: string }) {
   const push = useChildrenPush(name)
-  return <ChildrenPushButton root={name} push={push} held={false} testId="push-button" descriptionTestId="push-description" row />
-}
-
-/**
- * Tells when the push button of the row of `name` leaves the page with the focus in it or in its description. Its
- * layout cleanup runs before the nodes of the button are removed, while the focus is still there; a removed element gets
- * no blur to tell it later.
- */
-function FocusLeaveWatch({ name, onLeave }: { name: string; onLeave: () => void }) {
-  const leave = useEffectEvent(onLeave)
-  useLayoutEffect(
-    () => () => {
-      const active = document.activeElement
-      const row = active?.closest<HTMLElement>("tr[data-testid=branch-row]")
-      if (
-        active != null &&
-        ((row?.dataset.branchName === name && active.closest("[data-testid=push-button]") !== null) || active.closest("[data-testid=push-description]") !== null)
-      ) {
-        leave()
-      }
-    },
-    [name],
-  )
-  return null
+  return <ChildrenPushButton root={name} push={push} testId="push-button" descriptionTestId="push-description" row />
 }
 
 export interface BranchMenuItemsProps {

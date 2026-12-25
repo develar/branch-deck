@@ -4,6 +4,7 @@ use domain_types::PushAction;
 use domain_types::fixtures::pull_request;
 use domain_types::next_step::{FirstPush, PushShape, PushSlot, RowPush, RowPushKind, StepFact};
 use domain_types::pull_request::{PullRequest, PullRequestState};
+use domain_types::repository_view::HoldKind;
 use domain_types::session::{ChildrenPush, StackBranchAlong};
 use pretty_assertions::assert_eq;
 
@@ -13,7 +14,7 @@ fn facts(action: Option<PushAction>) -> PushSlotFacts<'static> {
     sync_failed: false,
     commit_count: 2,
     blocked: false,
-    held: false,
+    hold: None,
     action,
     children: None,
     patronus: PatronusAnswer::Answers { failure: None },
@@ -79,7 +80,7 @@ fn a_push_that_updates_the_remote_shows_and_a_held_one_shows_on_no_row() {
   assert_eq!(push_slot(&facts(Some(PushAction::Push))), slot(PUSH, None, None));
   assert_eq!(
     push_slot(&PushSlotFacts {
-      held: true,
+      hold: Some(HoldKind::Own),
       ..facts(Some(PushAction::Create))
     }),
     slot(NONE, None, None)
@@ -197,4 +198,28 @@ fn an_up_to_date_branch_shows_push_with_children_while_its_children_have_work() 
   assert_eq!(push_slot(&PushSlotFacts { blocked: true, ..with_children }).row, PUSH);
   // a branch without a remote status yet shows its push
   assert_eq!(push_slot(&facts(None)).row, PUSH);
+}
+
+/// The header of an island shows Push with Children only while it can run, as a row does: nothing to send beyond the root,
+/// or a Safe Push that runs, and it shows none; a merged one that landed the root leaves its children to push
+#[test]
+fn the_header_of_an_island_shows_no_push_that_can_not_run() {
+  let offers = ChildrenPush {
+    offers: true,
+    ..ChildrenPush::default()
+  };
+  let nothing = ChildrenPush::default();
+  let header_none = |children: Option<&ChildrenPush>, hold: Option<HoldKind>| {
+    push_slot(&PushSlotFacts {
+      hold,
+      children,
+      ..facts(Some(PushAction::UpToDate))
+    })
+    .header_none
+  };
+  assert!(!header_none(Some(&offers), None));
+  assert!(header_none(Some(&nothing), None), "the stack is on the remote");
+  assert!(header_none(Some(&offers), Some(HoldKind::Span)), "a Safe Push runs in the stack");
+  assert!(!header_none(Some(&offers), Some(HoldKind::Landed)), "the root landed, the rest is left to push");
+  assert!(!header_none(None, None), "it heads no stack: nothing to say");
 }

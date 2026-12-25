@@ -965,7 +965,8 @@
   /* the info icon of a help popover beside a title; the inset of the dot of a setup step on Settings */
   --bd-help-icon: 0.875rem;
   --bd-setup-dot-inset: 0.25rem;
-  /* an icon action of a row (More Actions, Review Changes): its opacity until the row is hovered, focused or selected */
+  /* an icon action of a row (More Actions): its opacity until the row is hovered, focused or selected; Review Changes
+     shows only then (`ReviewChangesButton`) */
   --bd-idle-icon-opacity: 1;
   /* the bar of the work on its way into master in the title bar (`LandingIndicator`) */
   --bd-landing-bar-w: 4rem;

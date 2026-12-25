@@ -1310,9 +1310,9 @@ computes what to push on the branches as it leaves them.
 
 ### Requirement: Pull requests: Push with Children is disabled with the reason, never hidden
 
-Push with Children MUST be disabled with the reason, never hidden, while it would push nothing beyond the branch, while
-another push that sends the branch holds it and while a running Safe Push holds the branch: every Safe Push of the
-stack lands it.
+Push with Children of a menu MUST be disabled with the reason, never hidden, while it would push nothing beyond the
+branch, while another push that sends the branch holds it and while a running Safe Push holds the branch: every Safe
+Push of the stack lands it.
 
 #### Scenario: Nothing beyond the branch to push
 - **WHEN** Push with Children would push nothing beyond the branch

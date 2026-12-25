@@ -75,6 +75,7 @@ targets:
   - src/components/branch/ActionTracks.tsx
   - src/components/branch/BranchColumns.tsx
   - src/lib/branch-columns.ts
+  - src/components/shared/ReviewChangesButton.tsx
   - src/hooks/subjectActions.ts
   - src/lib/clipboard.ts
   - src/components/shared/MenuItems.tsx
@@ -157,7 +158,7 @@ once it finished, else its status text, with the facts the first covers beside i
 Safe Push), then up to two chips (the pull request, the landed commits), each kind in
 its own column, so a look down the table compares like with like. The actions are compact: the copy icon, the push as
 an arrow and its count, then the Safe Push slot, the one labelled action, the next step after the robot ("Safe Push",
-"Restart Safe Push", the pull request), and "⋯". Every branch has a node at the left edge that says where it is on its way into master; stacked
+"Restart Safe Push", the pull request), Review Changes while the row is hovered or focused, and "⋯". Every branch has a node at the left edge that says where it is on its way into master; stacked
 branches are a graph of those nodes, root on top, with a lane per line that runs in parallel; the branches of an issue
 hang one indent level under it. The commits of an expanded branch sit on its lane.
 
@@ -1361,6 +1362,17 @@ table would be the loudest thing in it.
 - **THEN** it has no copy button, and no place is held for one
   [@test] tests/e2e/branch-row-layout/branch-row-layout.spec.ts (`should handle branch with commits state`)
   [@test] tests/e2e/stack-island/stack-island.spec.ts (`should line up the columns of the table, the island and its header, whatever each card shows`)
+
+### Requirement: Actions cell: Review Changes shows on hover and focus
+
+The Review Changes button of a row, before "⋯", MUST show only while the row is hovered, holds the focus, is active or
+selected, and always where nothing hovers (a touch screen): the same icon on every row says nothing. Its room MUST stay,
+so no button moves. It does what D does.
+
+#### Scenario: A row at rest, hovered, focused
+- **WHEN** the pointer comes to a row, or the focus is in it
+- **THEN** its Review Changes shows, the one of every other row stays hidden, and "⋯" stays where it was
+  [@test] tests/e2e/stack-island/stack-island.spec.ts (`should show Review Changes of a row and of the header only on hover and focus, its room kept, and review the whole stack from the header`)
 
 ### Requirement: Actions cell: The push button is compact
 

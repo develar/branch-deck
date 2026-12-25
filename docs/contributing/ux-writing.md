@@ -226,6 +226,10 @@ indicator could cancel a robot but not restart it.
   nothing in its Status cell (its push state was quiet) and "◷ Awaiting Review" among the buttons, the state of the
   branch in the column of what to do. "Checking…" stays in the slot: it holds the place of an action not known yet,
   not a state of the branch. The chip of the object keeps its own state, so the row doesn't say it twice.
+- **At rest a row shows what can be done now**: no greyed button for an action that has nothing to do or can't run (the
+  push of a branch or a stack on the remote): it leaves, its room stays, and its item in "⋯" is disabled with why. An
+  icon that is the same on every row (Review Changes) shows on the row in use only, on its hover and focus. The header of
+  a pushed stack once kept a grey arrow that a row in the same state never had.
 - **The review keys of every object**: D reviews it in its window ("Review Changes": the commit, the branch, the pull
   request; one action, no "Open in Window"), from the row, its menu and its preview (D, the footer button, Enter on a
   file of the tree, which closes the preview); a commit of a branch is reviewed in the window of its branch, at the

@@ -1,16 +1,16 @@
 import { lazy, Suspense, useEffect, useState } from "react"
 import type { KeyboardEvent, ReactNode } from "react"
 import { cn } from "cn"
-import { ChevronRightIcon, FileDiffIcon, GitBranchIcon, PackageCheckIcon, UserPlusIcon, XIcon } from "lucide-react"
+import { ChevronRightIcon, GitBranchIcon, PackageCheckIcon, UserPlusIcon, XIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
-import { Kbd } from "@/components/ui/kbd"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { PatronusChip } from "@/components/branch/PatronusChip"
 import { PullRequestChip } from "@/components/branch/PullRequestChip"
 import { CommitSubject, CommitSubjectLine } from "@/components/commit/CommitSubject"
 import { CopyButton } from "@/components/shared/CopyButton"
 import { RelativeTime } from "@/components/shared/RelativeTime"
+import { ReviewChangesButton } from "@/components/shared/ReviewChangesButton"
 import { useShownLook } from "@/hooks/useTheme"
 import { useWindowFocus } from "@/hooks/useWindowFocus"
 import type { LandedBranch, LandedCommit } from "@/lib/bindings"
@@ -198,7 +198,7 @@ export function LandedBranchRow({ branch, showCommitter, compact = false, render
   const links = branch.name !== null && <div className={cn("flex shrink-0 items-center", tree ? "gap-1" : "gap-2")}>{renderLinks(branch.name)}</div>
   const actions = (
     <>
-      {onReview !== undefined && <ReviewChangesButton label={`Review Changes of ${landedBranchName(branch)}`} testId="landed-branch-review" onClick={() => onReview(0)} />}
+      {onReview !== undefined && <ReviewChangesButton of={landedBranchName(branch)} testId="landed-branch-review" onClick={() => onReview(0)} />}
       {/* the island's rows only: Activity keeps what landed before */}
       {onReview !== undefined && branch.name !== null && <MarkShownReviewButton name={branch.name} />}
       {committer !== undefined && <span className={cn("hidden shrink-0 text-xs text-muted-foreground sm:inline", tree && "pl-1")}>{`by ${committer}`}</span>}
@@ -214,7 +214,7 @@ export function LandedBranchRow({ branch, showCommitter, compact = false, render
                 compact ? "px-2 py-(--bd-cell-y)" : "py-(--bd-cell-y) pr-1.5 pl-6",
                 expanded && "bg-muted/40",
               )
-            : cn("flex items-center gap-3", compact ? "px-3 py-2" : "px-4 py-2.5 sm:px-6")
+            : cn("group flex items-center gap-3", compact ? "px-3 py-2" : "px-4 py-2.5 sm:px-6")
         }
       >
         <button
@@ -331,21 +331,6 @@ function renderChips(name: string): ReactNode {
   )
 }
 
-/** The review of a branch or a commit of the island, a button of its row */
-function ReviewChangesButton({ label, testId, onClick }: { label: string; testId: string; onClick: () => void }) {
-  return (
-    <Tooltip>
-      <TooltipTrigger render={<Button size="icon-xs" variant="ghost" className={ROW_ICON_ACTION} aria-label={label} data-testid={testId} onClick={onClick} />}>
-        <FileDiffIcon />
-      </TooltipTrigger>
-      <TooltipContent className="flex items-center gap-1.5" description="Shortcut: D">
-        Review Changes
-        <Kbd>D</Kbd>
-      </TooltipContent>
-    </Tooltip>
-  )
-}
-
 function LandedCommitRow({ commit, compact, onReview }: { commit: LandedCommit; compact: boolean; onReview: (() => void) | undefined }) {
   const upstream = commit.upstream
   return (
@@ -371,7 +356,7 @@ function LandedCommitRow({ commit, compact, onReview }: { commit: LandedCommit; 
           </span>
         </span>
       )}
-      {onReview !== undefined && <ReviewChangesButton label={`Review Changes of ${formatShortHash(upstream?.id ?? commit.id)}`} testId="landed-commit-review" onClick={onReview} />}
+      {onReview !== undefined && <ReviewChangesButton of={formatShortHash(upstream?.id ?? commit.id)} testId="landed-commit-review" onClick={onReview} />}
     </li>
   )
 }

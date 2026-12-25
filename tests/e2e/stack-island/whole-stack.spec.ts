@@ -567,7 +567,8 @@ test.describe("Whole stack", () => {
     // the push replaced the stack branch the remote had with the one the sync built
     await expectPushedToRemote(repo, [stackBranchOf("air")])
     await expect(page.locator("[data-slot=toast]").filter({ hasText: "Safe Push restarted" })).toBeVisible()
-    await expect(push).not.toHaveAttribute("aria-busy", "true")
+    // its robot runs: the header has no push to make, nor one that runs
+    await expect(push).toHaveCount(0)
   })
 
   test("should run the restart of the robot of the whole stack once while its push runs: one push, one restart, one toast", async ({ page, setupRepo, syncAndWaitForBranches }) => {
@@ -588,7 +589,7 @@ test.describe("Whole stack", () => {
     await runAndWaitForAnswer(page, "execute", () => held.release())
     expect(await restartedRobots(repo)).toEqual(["whole"])
     await expect(page.locator("[data-slot=toast]").filter({ hasText: "Safe Push restarted" })).toHaveCount(1)
-    await expect(push).not.toHaveAttribute("aria-busy", "true")
+    await expect(push).toHaveCount(0)
     await expectPushedToRemote(repo, [stackBranchOf("air")])
     expect(await restartedRobots(repo)).toEqual(["whole"])
     // no error of a second push or restart either
@@ -1366,10 +1367,10 @@ test.describe("Whole stack", () => {
     await expect.poll(async () => (await repo.getPatronusLog()).listCalls).toBe(listCalls + 1)
     await leaveLandingOverview(page)
     // the robots as they are hold deploy and the branches its Safe Push lands, and the robot of the whole stack the rest
-    await expect(push).toHaveAttribute("aria-disabled", "true")
-    await push.hover()
-    await expect(page.getByTestId("stack-island-push-description")).toContainText("A Safe Push of deploy is running: it lands 2 commits of air with it")
-    await page.mouse.move(0, 0)
+    await expect(push).toHaveCount(0)
+    await openIslandMenu(page, "air")
+    await expectDisabledItems(page, [[/^Push with Children/, "A Safe Push of deploy is running: it lands 2 commits of air with it"]])
+    await closeMenus(page)
     await findBranchRow(page, "deploy").getByRole("button", { name: "More actions for deploy" }).click()
     const pushDeploy = page.getByRole("menu", { name: "More actions for deploy" }).getByRole("menuitem", { name: "Push Branch P" })
     await expect(pushDeploy).toBeDisabled()
@@ -1389,7 +1390,7 @@ test.describe("Whole stack", () => {
     await pushedBefore(page, repo, [stackBranchOf("air")], { lacking: 2 })
     const push = islandPush(page, "air")
     // while its robot runs it holds the stack branch and every branch it lands
-    await expect(push).toHaveAttribute("aria-disabled", "true")
+    await expect(push).toHaveCount(0)
     // every view of newer robots fails from now on: the session shows the one of the robot running
     await repo.holdRemoteAnswers({ fail: ["repositoryView"] })
     await repo.setPatronus(availableRobots({ ...running, status: "failure", finishTime: 1704142800 }))

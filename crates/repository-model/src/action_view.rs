@@ -133,11 +133,12 @@ pub fn push_slots_of(state: &TableState, facts: &FactStore, pushes: &BTreeMap<St
     .iter()
     .map(|(name, branch)| {
       let row = row_of_view(branch);
+      let hold = steps.get(name).and_then(|step| step.hold.as_deref());
       let slot = push_slot(&PushSlotFacts {
         sync_failed: row.sync_failed,
         commit_count: row.commit_count,
         blocked: row.status == BranchStatus::Blocked,
-        held: steps.get(name).is_some_and(|step| step.hold.is_some()),
+        hold: hold.map(|hold| hold.kind),
         action: branch.remote.status.as_ref().map(|status| status.action),
         children: pushes.get(name).and_then(|push| push.children.as_ref()),
         patronus: patronus.answer(),

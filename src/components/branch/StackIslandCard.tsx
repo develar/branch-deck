@@ -1,4 +1,4 @@
-import type { ReactNode } from "react"
+import type { KeyboardEvent, ReactNode } from "react"
 import { cn } from "cn"
 import { FoldVerticalIcon, GitPullRequestIcon, UnfoldVerticalIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -16,8 +16,11 @@ import { StepWaitStatus } from "@/components/branch/StepWaitStatus"
 import { WholeStackSlot } from "@/components/branch/WholeStackSlot"
 import { CollapsibleCard } from "@/components/shared/CollapsibleCard"
 import { DropdownMenuItems } from "@/components/shared/DropdownMenuItems"
+import { KeepFocusOnLeave } from "@/components/shared/KeepFocusOnLeave"
 import { MoreActionsMenu } from "@/components/shared/MoreActionsMenu"
+import { ReviewChangesButton } from "@/components/shared/ReviewChangesButton"
 import { menuSources, useMenuStores } from "@/hooks/useBranchContextActions"
+import { useStackBranchPushAlone } from "@/hooks/useBranchPushes"
 import { useStackLandingNode, useStackNodeBranch } from "@/hooks/useLandingNode"
 import { useOrphanedStackPullRequest } from "@/hooks/useOrphanedStackPullRequest"
 import { useRobotTiming } from "@/hooks/useRobotTiming"
@@ -28,9 +31,11 @@ import { useStackNextStep, useStackStepWait } from "@/hooks/useStackNextStep"
 import { useStackStates } from "@/hooks/useStackStates"
 import { getWholeStackMenu } from "@/hooks/useWholeStackActions"
 import { useWholeStackRobot } from "@/hooks/useWholeStackRobot"
-import type { PatronusRobot, PullRequest } from "@/lib/bindings"
+import type { ActionId, PatronusRobot, PullRequest } from "@/lib/bindings"
 import { formatBranchCount, formatBranchesAndCommits } from "@/lib/branch"
+import { isCopyKey } from "@/lib/clipboard"
 import type { MenuItem, MenuItemGroups } from "@/lib/menu"
+import { FROM_MENU, selectMenuItemById, stackItemId } from "@/lib/menu"
 import { formatPushMode } from "@/lib/patronus"
 import { hasKeyModifier } from "@/lib/preview-keys"
 import { openPullRequest } from "@/lib/pull-request"
@@ -40,15 +45,16 @@ import type { StackIsland } from "@/lib/stack-collapse"
 import type { StackStateChip } from "@/lib/stack-state"
 import { getStackStateChips } from "@/lib/stack-state"
 import { joinNames } from "@/lib/text"
+import { showToast } from "@/lib/toast-message"
 import { textColorClassName } from "@/lib/ui-types"
 import { formatWholeStackApprovals, stackReadinessKey } from "@/lib/whole-stack"
 import type { ChildrenPushOrder } from "@/stores/branch-sync"
-import { isForkingRoot, mainLineOf, pushOrdersIn, structureIn, useBranch, useBranchSync, useStackBranch, useStaleNeeds } from "@/stores/branch-sync"
+import { isForkingRoot, mainLineOf, pushOrdersIn, structureIn, useBranch, useBranchSync, usePushSlot, useStackBranch, useStackPush, useStaleNeeds } from "@/stores/branch-sync"
 import { requestReveal } from "@/stores/commit-move"
 import { useBranchRobot, usePushHold, useStackRobot } from "@/stores/patronus"
 import { useRepositoryPullRequestMap, useStackPullRequest } from "@/stores/pull-requests"
 import { getReadinessTarget } from "@/stores/review-readiness"
-import { toggleStackCollapsed } from "@/stores/stack-collapse"
+import { getStackIslandHeader, toggleStackCollapsed } from "@/stores/stack-collapse"
 
 interface IslandSummary {
   branchCount: number
@@ -111,8 +117,9 @@ export interface StackIslandCardProps {
  * A big stack (`stackIslandRoots`) as an island of its own below the branch table: a header that sizes the stack and
  * says what it holds, each state a link to its first branch ("1 failed", "23 to push"), its pull requests and what a
  * running Safe Push lands, the running robot of the whole stack with its time and its actions, then the actions of a branch row for the whole stack: the push ("↑ 41", Push with Children of
- * the root), the Safe Push of the whole stack (one robot lands every branch of it) and "⋯"; none of the two while a Safe
- * Push runs in the stack. Its popover opens at the header, collapsed or not; S on the focused header opens it too. Then
+ * the root), the Safe Push of the whole stack (one robot lands every branch of it), its review and "⋯"; no push nor start
+ * while a Safe Push runs in the stack. Its popover opens at the header, collapsed or not; the keys of a row work on the
+ * focused header (`handleIslandKey`). Then
  * the rows of the stack, the rows of the table: each shows its commits while expanded. It collapses into its header
  * (`collapsedStacks`, as a stack of the table into its root).
  */
@@ -136,13 +143,7 @@ export function StackIslandCard({ island, filtered, landing, children }: StackIs
         }
       }}
       header={<IslandHeader root={root} summary={summary} landing={landing} />}
-      onHeaderKeyDown={event => {
-        // S on the focused header: the Safe Push of the whole stack, its popover at the header, Enter starts it
-        if (event.code === "KeyS" && !event.repeat && !hasKeyModifier(event)) {
-          event.preventDefault()
-          void requestSafePush(stackReadinessKey(root), { mode: "rebaseAutosquash", via: "key", placement: "stack-header" })
-        }
-      }}
+      onHeaderKeyDown={event => handleIslandKey(event, root)}
       actions={
         <>
           <StackPullRequestButton root={root} />
@@ -155,12 +156,13 @@ export function StackIslandCard({ island, filtered, landing, children }: StackIs
             {/* in the tracks of the Actions column: the push, the step and "⋯" stand where those of the rows stand */}
             <ActionTracks data-testid="stack-island-actions">
               <ColumnTrack track="push">
-                <ChildrenPushButton root={root} push={summary} held={summary.rootHeld} testId="stack-island-push" descriptionTestId="stack-island-push-description" />
+                <IslandPush root={root} push={summary} />
               </ColumnTrack>
               <ColumnTrack track="step">
                 <StackSafePushSlot root={root} summary={summary} />
               </ColumnTrack>
-              <ColumnTrack track="more">
+              <ColumnTrack track="more" className="gap-0.5">
+                <ReviewChangesButton of={`the ${root} stack`} testId="stack-island-review" onClick={() => runIslandItem(root, "review-changes")} />
                 <MoreActionsMenu name={`the ${root} stack`} menu={<StackIslandMenu root={root} collapsed={island.collapsed} />} />
               </ColumnTrack>
             </ActionTracks>
@@ -170,6 +172,71 @@ export function StackIslandCard({ island, filtered, landing, children }: StackIs
     >
       {children}
     </CollapsibleCard>
+  )
+}
+
+/** The keys of a focused branch row on the focused header, by the physical key, as the actions of the whole stack */
+const ISLAND_KEYS: Readonly<Record<string, ActionId>> = { KeyD: "review-changes", KeyO: "open-pull-request", KeyP: "push-with-children" }
+
+/**
+ * A key on the focused header does to the whole stack what it does to the branch of a focused row: S opens its Safe Push
+ * popover at the header, D reviews it, O opens its pull request, P pushes it (Push with Children), ⌘C copies the full name
+ * of its stack branch; D reviews the row under the pointer instead, as anywhere (`usePreviewHotkeys`)
+ */
+function handleIslandKey(event: KeyboardEvent, root: string): void {
+  if (event.repeat) {
+    return
+  }
+  if (isCopyKey(event)) {
+    if (runIslandItem(root, "copy-full-branch-name")) {
+      event.preventDefault()
+    }
+    return
+  }
+  if (hasKeyModifier(event)) {
+    return
+  }
+  if (event.code === "KeyS") {
+    event.preventDefault()
+    // Enter starts it
+    void requestSafePush(stackReadinessKey(root), { mode: "rebaseAutosquash", via: "key", placement: "stack-header" })
+    return
+  }
+  const action = ISLAND_KEYS[event.code]
+  if (action !== undefined && !(event.code === "KeyD" && document.querySelector("tr[data-row-id]:hover") !== null)) {
+    event.preventDefault()
+    runIslandItem(root, action)
+  }
+}
+
+/** Runs the item `id` of the menu of the whole stack as a click on it does, a disabled one says why; false without it */
+function runIslandItem(root: string, id: string): boolean {
+  const item = selectMenuItemById(getWholeStackMenu(root, { withPush: true, landInPieces: true }), stackItemId(id), FROM_MENU, refused => {
+    if (refused.description !== undefined) {
+      showToast({ type: "info", title: refused.description })
+    }
+  })
+  return item !== undefined
+}
+
+/**
+ * The push of the header, Push with Children of the root: shown while it can run (Rust's `PushSlot.headerNone`) and while a
+ * push of the stack runs, whose progress it is; the header has the focus once it leaves with it
+ */
+function IslandPush({ root, push }: { root: string; push: IslandSummary }) {
+  const slot = usePushSlot(root)
+  const pushes = useStackPush(root) !== null
+  const pushesAlone = useStackBranchPushAlone(root)
+  const testId = "stack-island-push"
+  const descriptionTestId = `${testId}-description`
+  return (
+    <KeepFocusOnLeave
+      shown={(slot !== null && slot.headerNone !== true) || pushes || pushesAlone}
+      within={`[data-stack-root="${CSS.escape(root)}"] [data-testid=${testId}], [data-testid=${descriptionTestId}]`}
+      onFocusLost={() => getStackIslandHeader(root)?.focus({ preventScroll: true })}
+    >
+      <ChildrenPushButton root={root} push={push} testId={testId} descriptionTestId={descriptionTestId} />
+    </KeepFocusOnLeave>
   )
 }
 
