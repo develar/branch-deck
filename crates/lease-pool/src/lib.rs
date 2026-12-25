@@ -18,6 +18,8 @@
 //!   at every end of a lease
 //! - `host_history`: the history of the ended runs of a host, the place and the wait of a heavy run in the queue, and
 //!   the summary of `brd-host stats`
+//! - `host_marks`: the processes of a run of a host by the variable of their environment, also a detached one: which they
+//!   are, and their end
 //! - `host_refs`: the refs that keep the commits of the runs of a host and the bases of its clients (`ingest`), and
 //!   when a pack last moved each, which the give-back of a run and `reclaim` read to delete them
 //! - `host_runs`: the steps of the agent of `brd-host`: the queue line of a waiting lend, the line of a run that waits
@@ -75,6 +77,7 @@ pub mod host_cores;
 pub mod host_estimate;
 pub mod host_git;
 pub mod host_history;
+pub mod host_marks;
 pub mod host_refs;
 pub mod host_runs;
 pub mod host_series;

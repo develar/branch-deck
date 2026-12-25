@@ -165,6 +165,14 @@ pub fn spawn_on_loopback(mut command: std::process::Command, port: u16, args: &[
       command.env(name, value);
     }
   }
+  // the runs of the tests have the same short ids at the same time: the home tells the processes of this agent apart
+  let world = command
+    .get_envs()
+    .find(|(name, _)| *name == "HOME")
+    .and_then(|(_, home)| home.map(std::ffi::OsStr::to_owned));
+  if let Some(world) = world {
+    command.env(lease_pool::host_marks::TEST_WORLD_VARIABLE, world);
+  }
   let mut child = command
     .args(["serve", "--bind", "127.0.0.1", "--port", &port.to_string()])
     .args(args)

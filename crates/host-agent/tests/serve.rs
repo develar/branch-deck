@@ -40,6 +40,9 @@ mod artifacts;
 #[path = "serve/no_repo.rs"]
 mod no_repo;
 
+#[path = "serve/detached.rs"]
+mod detached;
+
 use host_agent::serve::spawn_on_loopback;
 use host_agent::teardown::settle_runs;
 use host_link::allow::AllowList;

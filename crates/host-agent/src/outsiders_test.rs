@@ -31,17 +31,24 @@ fn a_busy_process_outside_every_run_is_named_and_one_of_a_run_is_not() {
   };
   let mut outsiders = Outsiders::default();
   let first = Instant::now();
-  assert_eq!(outsiders.look(first, &ours(&process_list().unwrap()), &[], true), [], "the first snapshot names none");
+  assert_eq!(
+    outsiders.look(first, &ours(&process_list().unwrap()), &Running::default(), true),
+    [],
+    "the first snapshot names none"
+  );
   std::thread::sleep(Duration::from_millis(1500));
   let second = first + Duration::from_millis(1500);
   assert_eq!(
-    outsiders.look(second, &ours(&process_list().unwrap()), &[], false),
+    outsiders.look(second, &ours(&process_list().unwrap()), &Running::default(), false),
     [],
     "a minute that does not ask names none"
   );
   std::thread::sleep(Duration::from_millis(1500));
   let scan = ProcessScan::scan();
-  let runs = [(of_run.id(), process_started(of_run.id()))];
+  let runs = Running {
+    roots: vec![(of_run.id(), process_started(of_run.id()))],
+    ..Running::default()
+  };
   let named = outsiders.look(second + Duration::from_millis(10), &ours(scan.processes()), &runs, true);
   let _ = (outside.kill(), of_run.kill(), outside.wait(), of_run.wait());
   let mine = named.iter().find(|outsider| outsider.pid == outside.id()).unwrap_or_else(|| panic!("{named:?}"));
@@ -57,6 +64,29 @@ fn a_busy_process_outside_every_run_is_named_and_one_of_a_run_is_not() {
   );
   assert!(named.iter().all(|outsider| outsider.pid != of_run.id()), "a process of a run is no outsider: {named:?}");
   assert!(named.len() <= OUTSIDERS);
+}
+
+/// A detached process whose environment names a run whose command runs is the run's and no outsider; one that a run left
+/// that ended is one, with that run
+#[test]
+fn a_detached_process_is_of_the_run_that_its_environment_names() {
+  let (mut of_run, mut left) = (busy(), busy());
+  let ours = |processes: Vec<ProcessInfo>| -> Vec<ProcessInfo> { processes.into_iter().filter(|process| process.pid == of_run.id() || process.pid == left.id()).collect() };
+  let named = HashMap::from([(of_run.id(), "1-1".to_owned()), (left.id(), "2-2".to_owned())]);
+  let runs = Running {
+    ids: HashSet::from(["1-1".to_owned()]),
+    ..Running::default()
+  };
+  let mut outsiders = Outsiders::default();
+  let first = Instant::now();
+  outsiders.look_named(first, &ours(process_list().unwrap()), &runs, &named, true);
+  std::thread::sleep(Duration::from_millis(500));
+  // 10 ms of the test's clock, so a loop that got a millisecond of a core counts
+  let found = outsiders.look_named(first + Duration::from_millis(10), &ours(process_list().unwrap()), &runs, &named, true);
+  let left_pid = left.id();
+  let _ = (of_run.kill(), left.kill(), of_run.wait(), left.wait());
+  let found: Vec<(u32, Option<&str>)> = found.iter().map(|outsider| (outsider.pid, outsider.run.as_deref())).collect();
+  assert_eq!(found, [(left_pid, Some("2-2"))]);
 }
 
 /// A process of `pid` under `parent`, started at `pid`

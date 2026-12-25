@@ -1,4 +1,4 @@
-use crate::process_scan::{ProcessScan, host_name, is_running, process_started, start_clock, uptime_ticks};
+use crate::process_scan::{Environment, ProcessScan, environment, host_name, is_running, process_started, start_clock, uptime_ticks};
 
 /// A child that sleeps in a directory in a process group of its own is inside it; this process, the parent of the
 /// child, never is, and neither is a child in its group (the other commands of a pipeline that runs `bd`)
@@ -93,6 +93,75 @@ fn the_argv_comes_from_the_procargs_buffer_without_the_environment() {
   buffer.extend_from_slice(b"/usr/bin/java\0\0\0\0bazel(idea-1)\0--workspace_directory=/w\0HOME=/Users/me\0");
   assert_eq!(crate::process_scan::platform::parse_procargs(&buffer), ["bazel(idea-1)", "--workspace_directory=/w"]);
   assert_eq!(crate::process_scan::platform::parse_procargs(&[1, 0]), Vec::<String>::new());
+}
+
+/// `KERN_PROCARGS2`: the environment is what follows the arguments, so an argument that reads as a variable is none
+#[cfg(target_os = "macos")]
+#[test]
+fn the_environment_comes_from_the_procargs_buffer_past_the_arguments() {
+  let mut buffer = 3i32.to_ne_bytes().to_vec();
+  buffer.extend_from_slice(b"/usr/bin/env\0\0\0env\0BD_HOST_RUN=argument\0\0HOME=/Users/me\0BD_HOST_RUN=1-1\0");
+  let environment = Environment::of(crate::process_scan::platform::parse_environment(&buffer));
+  assert_eq!(environment.get("BD_HOST_RUN").as_deref(), Some("1-1"));
+  assert_eq!(environment.get("HOME").as_deref(), Some("/Users/me"));
+  // a program of macOS itself: the arguments alone
+  let mut hidden = 2i32.to_ne_bytes().to_vec();
+  hidden.extend_from_slice(b"/bin/sleep\0\0sleep\06\0");
+  assert_eq!(Environment::of(crate::process_scan::platform::parse_environment(&hidden)), Environment::default());
+}
+
+/// A variable is its whole name, and the first of two counts, as `getenv` reads it
+#[test]
+fn an_environment_reads_the_first_variable_of_a_whole_name() {
+  let environment = Environment::of(b"XBD_HOST_RUN=0\0BD_HOST_RUNS=0\0BD_HOST_RUN=1-1=a\0BD_HOST_RUN=2-2\0EMPTY=\0".to_vec());
+  assert_eq!(environment.get("BD_HOST_RUN").as_deref(), Some("1-1=a"));
+  assert_eq!(environment.get("EMPTY").as_deref(), Some(""));
+  assert_eq!(environment.get("HOST_RUN"), None);
+}
+
+/// The environment of a live process is the one it was started with; a gone one has none
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[test]
+fn the_environment_of_a_live_process_is_read() {
+  // this test binary, as macOS hides the environment of its own programs
+  let own = environment(std::process::id()).expect("the environment of this process");
+  assert_eq!(own.get("PATH"), std::env::var("PATH").ok());
+  let mut child = std::process::Command::new("true").spawn().unwrap();
+  let pid = child.id();
+  child.wait().unwrap();
+  assert_eq!(environment(pid), None);
+}
+
+/// An argument names a directory alone, in a word and by a path below it, never by a name that only starts as it
+#[test]
+fn an_argument_names_a_directory_and_the_paths_below_it() {
+  let named = |argument: &str| process(10, 1, &["tool", argument]).names(std::path::Path::new("/pool/3/repo"));
+  for argument in ["/pool/3/repo", "--project=/pool/3/repo", "/pool/3/repo/src/a.rs", "cd '/pool/3/repo' && make"] {
+    assert!(named(argument), "{argument}");
+  }
+  for argument in ["/pool/3/repo2", "/pool/3/repo-old/a", "/pool/3", "/pool/3/repo.git", ""] {
+    assert!(!named(argument), "{argument}");
+  }
+}
+
+/// What the end of a run may end: not the session of this process, a Bazel server, git's maintenance or its fsmonitor
+/// daemon
+#[test]
+fn a_run_ends_no_bazel_server_and_no_daemon_of_git() {
+  let scan = ProcessScan::Done {
+    processes: vec![
+      process(10, 1, &["indexer", "--project", "/slot"]),
+      process(11, 1, &["bazel(repo)", "--workspace_directory=/slot"]),
+      process(12, 1, &["git", "fsmonitor--daemon", "run", "--detach"]),
+      process(13, 1, &["git", "maintenance", "run", "--auto", "--detach"]),
+      process(14, 13, &["git", "repack", "-d"]),
+      process(15, 1, &["git", "status"]),
+      process(16, 1, &["brd-host", "supervise"]),
+    ],
+    own: std::collections::HashSet::from([16]),
+  };
+  let pids: Vec<u32> = scan.endable().iter().map(|process| process.pid).collect();
+  assert_eq!(pids, [10, 15]);
 }
 
 /// A process of the scan with `argv` and `parent`, in the group of its own pid

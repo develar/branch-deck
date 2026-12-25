@@ -1,6 +1,8 @@
 //! The requests of a run: Start, Follow, Cancel, Fetch, Forget and Runs, which carries the heavy turn of the host too, or
 //! answers one run. A start of `RunSpec::admit_now` answers once its supervisor decided (`admit`). The run itself belongs to its supervisor; these
-//! requests only start it, write its cancel request and read its directory. No request signals a pid.
+//! requests only start it, write its cancel request and read its directory. The one request that signals a process is the
+//! cancel of a run that has ended, or lost its supervisor: it ends the processes whose environment names the run
+//! (`lease_pool::host_marks`), as no supervisor is there to do it.
 //!
 //! A follow reads the run files on a blocking task, which hands each batch of replies to the task of the connection
 //! through a channel. That task sends each batch in one write, and a heartbeat when nothing went out for a while, so a
@@ -12,6 +14,7 @@ use crate::files::append_private;
 use crate::log::log;
 use crate::run::{ExitRecord, KEPT_FORGOTTEN, KeptLog, LogCut, RunDir, SUPERVISOR_LOG, epoch_ms, is_line_start, read_events_in};
 use crate::serve::{Agent, blocking, check_affinity, check_group, check_measure_class, note_heartbeat};
+use crate::supervise::marked_line;
 use crate::watch::Watch;
 use crate::{admit, cleanup, sys, tuning};
 use git_ops::revs::is_object_id;
@@ -19,6 +22,7 @@ use host_link::channel::{Channel, LinkError};
 use host_link::config::is_inner_path;
 use host_link::proto::{FileKind, Reply, RunSpec, is_run_id};
 use host_link::refusal::{Code, Refusal};
+use lease_pool::host_marks;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read};
 use std::os::fd::{AsFd, AsRawFd, RawFd};
@@ -45,6 +49,15 @@ const WRITE_DEADLINE: Duration = Duration::from_secs(60);
 
 /// How many batches of a follow wait for their send
 const FOLLOW_BATCHES: usize = 4;
+
+/// Ends the processes that the run `run_id` left (`lease_pool::host_marks::end`), and answers what it did, after a
+/// semicolon; `None` when it left none
+fn end_left(run_id: &str) -> Option<String> {
+  let ended = host_marks::end(run_id, tuning::group_term_wait());
+  let line = marked_line(&ended)?;
+  log(&format!("the cancel of the run {run_id}, which has no supervisor, {line}"));
+  Some(format!("; the cancel {line}"))
+}
 
 impl Agent {
   /// Makes the run directory, starts `brd-host supervise` in a session of its own, and answers at once. The ref that the
@@ -189,20 +202,29 @@ impl Agent {
   }
 
   /// Writes the cancel request of the run, which its supervisor polls, and answers at once. A run without a supervisor
-  /// ends here
+  /// ends here. The processes that a run without one left, one that ended and one that the agent keeps no more, end
+  /// before the answer ([`end_left`])
   pub(crate) fn cancel(&self, run_id: &str) -> Result<Reply, Refusal> {
-    let run = self.runs().get(run_id)?;
+    let run = match self.runs().get(run_id) {
+      Err(refusal) if refusal.code == Code::UnknownRun => {
+        let left = end_left(run_id).ok_or(refusal)?;
+        return Ok(Reply::Done {
+          message: format!("the agent keeps no run {run_id}{left}"),
+        });
+      }
+      run => run?,
+    };
     let ended = run
       .exit()
       .map_err(|error| Refusal::new(Code::AgentError, format!("cannot read the end of the run: {error}")))?;
     if ended.is_some() {
       return Ok(Reply::Done {
-        message: format!("the run {run_id} has ended already"),
+        message: format!("the run {run_id} has ended already{}", end_left(run_id).unwrap_or_default()),
       });
     }
     if run.end_if_lost() {
       return Ok(Reply::Done {
-        message: format!("the run {run_id} had lost its supervisor; it has ended"),
+        message: format!("the run {run_id} had lost its supervisor; it has ended{}", end_left(run_id).unwrap_or_default()),
       });
     }
     run

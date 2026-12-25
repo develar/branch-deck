@@ -47,7 +47,7 @@ pub(crate) fn run_env(
   host: &OfHost<'_>,
 ) -> Result<BTreeMap<OsString, OsString>, Refusal> {
   let number = slot_number(slot);
-  env.insert(OsString::from("BD_HOST_RUN"), OsString::from(spec.run.as_str()));
+  env.insert(OsString::from(lease_pool::host_marks::RUN_VARIABLE), OsString::from(spec.run.as_str()));
   env.insert(OsString::from("BD_HOST_AFFINITY"), OsString::from(spec.affinity.as_str()));
   if !spec.no_repo {
     env.insert(OsString::from("BD_HOST_COMMIT"), OsString::from(spec.commit.as_str()));

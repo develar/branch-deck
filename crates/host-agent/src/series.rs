@@ -9,7 +9,7 @@
 use crate::files::{append_private, private_dir};
 use crate::home::Home;
 use crate::log::log;
-use crate::outsiders::Outsiders;
+use crate::outsiders::{Outsiders, Running};
 use lease_pool::host_history::utc_date;
 use lease_pool::host_series::{DAY_BYTES, KEEP_DAYS, MinuteBusy, OUTSIDE_NOTE, TurnMinute};
 use std::fs;
@@ -195,20 +195,20 @@ fn note(home: &Home, cores: u32, now_ms: u64, busy: Option<MinuteBusy>, outsider
   }
 }
 
-/// The processes of the runs of the host, each with its start, whose descendants are theirs: the supervisor of each
-/// holder and of each run that is not heavy of the heavy turn, and with `slots` the Bazel servers of the slots lent to
+/// The runs of the host whose command runs, each holder and each run that is not heavy of the heavy turn: their ids, and
+/// the processes whose descendants are theirs, the supervisor of each, and with `slots` the Bazel servers of the slots lent to
 /// runs, as a run counts them (`cores`). The servers ask a git process of each repository, so only a minute that names
 /// its outsiders reads them: a server is a daemon, a child of the init of the system, which no outsider is. A table
 /// that cannot be read gives none of it
-fn run_processes(home: &Home, slots: bool) -> Vec<(u32, Option<u64>)> {
-  let mut runs: Vec<(u32, Option<u64>)> = lease_pool::host_turn::read_live(&home.heavy_dir()).map_or_else(
-    |_| Vec::new(),
-    |turn| {
-      let holders = turn.holders.iter().map(|holder| (holder.ticket.pid, holder.ticket.process_started));
-      let light = turn.light.iter().map(|light| (light.ticket.pid, light.ticket.process_started));
-      holders.chain(light).collect()
-    },
-  );
+fn run_processes(home: &Home, slots: bool) -> Running {
+  let mut runs = Running::default();
+  if let Ok(turn) = lease_pool::host_turn::read_live(&home.heavy_dir()) {
+    let tickets = turn.holders.iter().map(|holder| &holder.ticket).chain(turn.light.iter().map(|light| &light.ticket));
+    for ticket in tickets {
+      runs.roots.push((ticket.pid, ticket.process_started));
+      runs.ids.insert(ticket.run.clone());
+    }
+  }
   if !slots {
     return runs;
   }
@@ -218,7 +218,7 @@ fn run_processes(home: &Home, slots: bool) -> Vec<(u32, Option<u64>)> {
       continue;
     };
     for slot in table.slots.iter().filter(|slot| matches!(slot.state, lease_pool::host_slots::HostState::Lent(_))) {
-      runs.extend(lease_pool::host_cores::slot_bazel_servers(Path::new(&slot.path)));
+      runs.roots.extend(lease_pool::host_cores::slot_bazel_servers(Path::new(&slot.path)));
     }
   }
   runs

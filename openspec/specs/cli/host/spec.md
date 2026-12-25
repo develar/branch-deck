@@ -46,6 +46,7 @@ targets:
   - crates/host-client/src/unfinished.rs
   - crates/lease-pool/src/host_estimate.rs
   - crates/lease-pool/src/host_series.rs
+  - crates/lease-pool/src/host_marks.rs
   - crates/host-agent/src/series.rs
   - crates/host-agent/src/outsiders.rs
   - crates/host-agent/src/estimate.rs
@@ -1693,6 +1694,25 @@ reached it, SIGKILL after 120 s, or no command when it has not started. It MUST 
 - **WHEN** the command still runs 120 s after the SIGINT of a cancel
 - **THEN** the agent sends SIGKILL to its process group
 
+#### Scenario: A cancel and the processes that the command detached
+- **WHEN** a cancel, a stop signal or the limit of a run that is not heavy ended the command, and processes that it
+  detached live, which their environment names as the run's
+- **THEN** before the end of the run each gets SIGTERM, and SIGKILL when it runs 5 s later, and the log says `brd-host:
+  ended <n> detached process(es) of the run: <pid> (<command>), …`, or `could not end …` for one that outlives SIGKILL
+- **AND** a process of another run, one whose environment names no run, a Bazel server and the daemons of git get no
+  signal
+  [@test] crates/host-agent/tests/serve/detached.rs (`a_cancel_ends_the_detached_processes_of_its_run_alone`)
+  [@test] crates/sync-utils/src/process_scan_test.rs (`a_run_ends_no_bazel_server_and_no_daemon_of_git`)
+
+#### Scenario: A cancel of a run that has ended
+- **WHEN** `brd-host cancel <alias> <run>` names a run that ended, that lost its supervisor or that the agent keeps no
+  more, and a process that it detached lives
+- **THEN** the agent ends the process the same way before it answers, and the answer names it: `the run <run> has ended
+  already; the cancel ended 1 detached process(es) of the run: <pid> (<command>)`
+- **AND** without such a process the answer is `the run <run> has ended already`, or `unknown_run` for a run that the
+  agent does not keep
+  [@test] crates/host-agent/tests/serve/detached.rs (`a_detached_process_counts_in_its_run_and_outlives_it_until_a_cancel`)
+
 #### Scenario: A cancel before the command started
 - **WHEN** `brd-host cancel <alias> <run>` runs before the command started
 - **THEN** no command starts
@@ -2819,14 +2839,16 @@ minute MUST read with the fields of an older build that this one does not know.
 - **WHEN** the load outside the heavy runs of a minute reaches 4.0 cores
 - **THEN** the minute names the processes outside every run that used the most since the minute before, at most 5,
   each from 0.1 core up, with its pid, its command (80 characters at most), its cores and its working directory
-  (`outsiders`); the supervisors of the runs, the Bazel servers of the lent slots and every descendant of either are
-  no outsiders
+  (`outsiders`); the supervisors of the runs, the Bazel servers of the lent slots, the processes whose environment
+  names one of those runs and every descendant of any are no outsiders
+- **AND** a process whose environment names a run that ended is an outsider with the id of that run (`run`), and the
+  summary names it apart, `<command> (left by an ended run)`
 - **AND** a process that reaped a process of a run since the minute before (a root of a run or its descendant then)
   counts only its own CPU time for that minute, so `serve`, which reaps the supervisor of each run, is no outsider by
   the command of the run
 - **AND** the summary of `brd-host stats` names the commands of the outsiders of its minutes, the most core minutes
   first: `outside the runs, in the minutes of a load of 4.0 or more: <command> <n> min at <cores>, …`
-  [@test] crates/host-agent/src/outsiders_test.rs (`a_busy_process_outside_every_run_is_named_and_one_of_a_run_is_not`, `the_descendants_of_a_process_of_a_run_are_the_runs`, `a_parent_is_no_outsider_by_the_cpu_time_of_a_run_that_it_reaped`)
+  [@test] crates/host-agent/src/outsiders_test.rs (`a_busy_process_outside_every_run_is_named_and_one_of_a_run_is_not`, `the_descendants_of_a_process_of_a_run_are_the_runs`, `a_parent_is_no_outsider_by_the_cpu_time_of_a_run_that_it_reaped`, `a_detached_process_is_of_the_run_that_its_environment_names`)
   [@test] crates/lease-pool/src/host_series_test.rs (`the_summary_sums_the_outsiders_of_the_minutes_by_their_command`)
 
 ### Requirement: stats: stats asks the agent for the summary of its runs
@@ -3899,9 +3921,9 @@ not heavy MUST wait for its end before its lend, in the step `exclusive`, up to 
 
 ### Requirement: serve: A run measures the cores of its command
 
-The supervisor of every run MUST sample the CPU of its command group, of the Bazel servers of its slot and of their
-descendants, each with the CPU of its reaped children, every 10 s, and at the end measure the mean, the peak and the
-level of work. A command of 10 s or more MUST add its measure to the last 5 of its repository and command, by a key
+The supervisor of every run MUST sample the CPU of its command group, of the Bazel servers of its slot, of the processes
+of the run by their environment and of the descendants of all, each with its reaped children, every 10 s, and at the end
+measure the mean, the peak and the level of work. A command of 10 s or more MUST add its measure to the last 5 of its repository and command, by a key
 without the paths of the directories that the run fetches.
 
 #### Scenario: The samples of a run
@@ -3944,6 +3966,49 @@ without the paths of the directories that the run fetches.
   at its next look
   [@test] crates/host-link/src/heavy_test.rs (`the_measure_key_of_a_command_puts_its_fetched_directories_as_one_word`)
   [@test] crates/host-agent/src/turn_test.rs (`a_measure_that_comes_while_a_run_waits_counts_at_its_next_look`)
+
+### Requirement: serve: A process belongs to the run that its environment names
+
+A process whose environment has `BD_HOST_RUN=<run>` MUST belong to that run, also when it left the process group and the
+session of the command, has the init of the system as its parent and works in another directory. No name and no argument
+of a program MUST make a process one of a run. The agent MUST read an environment once per process, by its pid and
+start, and again while the process is less than 10 s old or once its program changed.
+
+#### Scenario: A process that detached
+- **WHEN** the command of a run starts a process that goes on in a process group of its own under the init of the
+  system, in `/`, and that computes
+- **THEN** its CPU counts in `cores.json` of the run and in the live cores of the run in the heavy turn, so it is no load
+  outside the runs, and so does the CPU of its descendants
+  [@test] crates/host-agent/tests/serve/detached.rs (`a_detached_process_counts_in_its_run_and_outlives_it_until_a_cancel`)
+  [@test] crates/host-agent/src/outsiders_test.rs (`a_detached_process_is_of_the_run_that_its_environment_names`)
+
+#### Scenario: The command ended and a process that it detached lives
+- **WHEN** the command of a run exits by itself while such a process lives
+- **THEN** the run ends at once with the exit of the command and leaves the process alone, and its log says `brd-host:
+  <n> detached process(es) of the run go on after its command: <pid> (<command>), …; …`
+- **AND** the process stays the run's while it lives: a cancel of the run ends it, and a minute of the heavy turn names
+  it with the run; its cores count as load outside the runs from then on, as the run holds none any more
+- **AND** one that works in the slot of the run ends before the slot is cleaned or lent again
+  ([the give-back](../lease/spec.md#requirement-host-slots-a-give-back-stops-the-processes-of-the-run))
+  [@test] crates/host-agent/tests/serve/detached.rs (`a_detached_process_counts_in_its_run_and_outlives_it_until_a_cancel`, `the_give_back_ends_a_detached_process_that_works_in_the_slot`)
+
+#### Scenario: A run inside a run and a pid that the system gave again
+- **WHEN** a command of a run starts another run on the host, or a process of a run is gone and its pid is another
+  process's
+- **THEN** a process belongs to the run that its own environment names, the inner one, and the other process to none by
+  the pid: what was read is kept by the pid and the start, and each signal goes to a process whose environment was read
+  again right before and that has the start of that look
+  [@test] crates/lease-pool/src/host_marks_test.rs (`the_environment_of_a_settled_process_is_read_once`, `a_process_that_ran_another_program_since_is_read_again`, `a_reused_pid_is_another_process`, `a_look_reads_no_process_from_before_and_an_unread_one_again`, `a_process_is_of_the_run_its_environment_names`)
+
+#### Scenario: How the environment is read, and where it is not
+- **WHEN** the agent reads the environment of a process of its user
+- **THEN** it reads what the process got at its last `exec`: on macOS by `sysctl(KERN_PROCARGS2)`, on Linux from
+  `/proc/<pid>/environ`
+- **AND** it does not see a program of macOS itself (`/bin/sh`, `/usr/bin/yes`), whose environment the system hides, a
+  process of another user (`sudo`), and one that got another environment (`env -i`, a container, a service manager):
+  such a process is the run's only by its process group or its parents, as before
+- **AND** no agent runs on Windows, so a command there has no such rule
+  [@test] crates/sync-utils/src/process_scan_test.rs (`the_environment_comes_from_the_procargs_buffer_past_the_arguments`, `an_environment_reads_the_first_variable_of_a_whole_name`, `the_environment_of_a_live_process_is_read`)
 
 ### Requirement: serve: A starved run adds no measure of its command
 
@@ -4948,7 +5013,8 @@ Each code MUST be one variant of the refusal type of `host-link`, with its name 
 
 - A slot serves several checkouts. Ignored outputs of another branch stay, and a tool that trusts timestamps can build
   stale output.
-- A daemon that leaves the slot directory escapes the process scan of the give-back.
+- A daemon that leaves the slot directory escapes the process scan of the give-back when its environment does not name
+  the run or no argument names a path of the slot.
 - A run with no slot whose last fill failed waits in the queue like any other run. A refusal at once
   (`lease_failed`) needs a fact of the last fill in the lend table.
 - A cancel during the checkout or the scan of a slot waits for that step to end, because the pool runs that git in

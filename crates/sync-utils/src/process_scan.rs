@@ -9,7 +9,8 @@
 //! process, its ancestors and every process of their process groups (the `jq` of `brd lease return | jq`, the
 //! `caffeinate` of the agent). It reads the argv of each process too (`KERN_PROCARGS2` on macOS, `/proc/<pid>/cmdline`
 //! on Linux): a Bazel server names its workspace there (`--workspace_directory=`), and serves only that one, since Bazel
-//! derives its output base from the workspace path. The index lock of a worktree asks who has a file open
+//! derives its output base from the workspace path. The environment of one process is a read of its own (`environment`),
+//! which no scan makes: a run of `brd-host` marks its processes by a variable there. The index lock of a worktree asks who has a file open
 //! (`processes_with_open_file`) and when a git started (`ProcessInfo::started_at`): a lock no process owns was left by a
 //! killed git.
 
@@ -107,6 +108,14 @@ impl ProcessInfo {
   /// `dir` or below it, by path components
   fn works_in(&self, dir: &Path) -> bool {
     self.cwd.as_ref().is_some_and(|cwd| cwd.starts_with(dir)) || self.bazel_workspace().is_some_and(|workspace| workspace.starts_with(dir))
+  }
+
+  /// Whether an argument names `dir` (canonical) or a path below it, alone or in a word such as `--project=<dir>`: what
+  /// a process that detached to another working directory tells of where it works
+  pub fn names(&self, dir: &Path) -> bool {
+    let dir = dir.to_string_lossy();
+    let ends = |rest: &str| !rest.starts_with(|next: char| next.is_alphanumeric() || matches!(next, '-' | '_' | '.'));
+    !dir.is_empty() && self.argv.iter().any(|arg| arg.match_indices(&*dir).any(|(at, found)| ends(&arg[at + found.len()..])))
   }
 
   /// `caffeinate` holds a power assertion and opens no file, whatever its working directory: Claude Code starts one in
@@ -328,6 +337,19 @@ impl ProcessScan {
       .collect()
   }
 
+  /// The processes that the end of a run of `brd-host` may end when they are the run's: every process but the session
+  /// that runs this process (`own`) and what a run leaves for the later ones on purpose, whoever started it: a Bazel
+  /// server, git's background maintenance (`git_maintenance`) and its fsmonitor daemon (`is_fsmonitor_daemon`)
+  pub fn endable(&self) -> Vec<&ProcessInfo> {
+    let Self::Done { processes, own } = self else { return Vec::new() };
+    let maintenance = self.git_maintenance();
+    processes
+      .iter()
+      .filter(|process| !own.contains(&process.pid) && !maintenance.contains(&process.pid))
+      .filter(|process| !process.is_fsmonitor_daemon() && process.bazel_workspace().is_none())
+      .collect()
+  }
+
   /// The pids of git's background maintenance in `dir`, which `inside` leaves out
   pub fn maintenance_inside(&self, dir: &Path) -> Vec<u32> {
     let maintenance = self.git_maintenance();
@@ -440,6 +462,48 @@ fn uptime_ticks(uptime: &str, ticks: u64) -> Option<u64> {
 /// unknown (a gone process, one that exited, one the system won't describe to this process)
 pub fn process_started(pid: u32) -> Option<u64> {
   platform::started(pid)
+}
+
+/// The environment that a process started its program with (`environment`): what the program changed in its own
+/// environment since is not in it
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Environment {
+  /// `NAME=value` strings, each ending with a NUL
+  strings: Vec<u8>,
+}
+
+impl Environment {
+  /// The environment of the `NAME=value` strings of `strings`, each ending with a NUL
+  pub const fn of(strings: Vec<u8>) -> Self {
+    Self { strings }
+  }
+
+  /// The value of the variable `name`, the first one as `getenv` reads it; `None` without it
+  pub fn get(&self, name: &str) -> Option<String> {
+    self
+      .strings
+      .split(|&byte| byte == 0)
+      .find_map(|string| string.strip_prefix(name.as_bytes())?.strip_prefix(b"="))
+      .map(|value| String::from_utf8_lossy(value).into_owned())
+  }
+}
+
+/// The environment of the process `pid`: `KERN_PROCARGS2` on macOS, `/proc/<pid>/environ` on Linux. `None` for a gone
+/// process, one of another user, on macOS one in its exec, and on another platform. Empty for a program of macOS
+/// itself (`/bin/sh`, `/usr/bin/nohup`): the system integrity protection hides the environment of its binaries, which
+/// reads as no variable (measured on macOS 27). About 5 µs each, with a scan of 1900 processes 10 ms
+#[cfg_attr(
+  not(any(target_os = "macos", target_os = "linux")),
+  expect(clippy::missing_const_for_fn, reason = "const only where the system tells no environment")
+)]
+pub fn environment(pid: u32) -> Option<Environment> {
+  #[cfg(any(target_os = "macos", target_os = "linux"))]
+  return platform::environment(pid).map(Environment::of);
+  #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+  {
+    let _ = pid;
+    None
+  }
 }
 
 /// The CPU time that the process `pid` used so far, user and system, of all its threads: `proc_taskinfo` of libproc on
@@ -1043,12 +1107,22 @@ mod platform {
   }
 
   /// The arguments of `pid` from `sysctl(KERN_PROCARGS2)`: `argc`, the executable path, padding, then `argc` strings,
-  /// each ending with a NUL (the environment follows, never read); `None` when the call fails: a process of another
+  /// each ending with a NUL (the environment follows: `environment`); `None` when the call fails: a process of another
   /// user, one gone, or one in its exec (`argv_after_exec`)
   fn argv(pid: u32) -> Option<Vec<String>> {
     if super::seam::argv_read_fails(pid) {
       return None;
     }
+    Some(parse_procargs(&procargs(pid)?))
+  }
+
+  /// The environment of `pid`: the strings after its arguments in the same buffer
+  pub(super) fn environment(pid: u32) -> Option<Vec<u8>> {
+    Some(parse_environment(&procargs(pid)?))
+  }
+
+  /// The buffer of `sysctl(KERN_PROCARGS2)` of `pid`
+  fn procargs(pid: u32) -> Option<Vec<u8>> {
     let mut mib = [libc::CTL_KERN, libc::KERN_PROCARGS2, c_int::try_from(pid).ok()?];
     let mut size: libc::size_t = 0;
     // SAFETY: a null buffer asks for the size, which the call writes to `size`
@@ -1061,24 +1135,30 @@ mod platform {
       return None;
     }
     buffer.truncate(size);
-    Some(parse_procargs(&buffer))
+    Some(buffer)
   }
 
   /// The arguments in a `KERN_PROCARGS2` buffer: a native `int` argc, the executable path and its NUL padding, then
   /// `argc` strings that end with a NUL
   pub(super) fn parse_procargs(buffer: &[u8]) -> Vec<String> {
-    let Some((count, rest)) = buffer.split_first_chunk::<4>() else { return Vec::new() };
+    let (count, strings) = procargs_strings(buffer).unwrap_or_default();
+    strings.split(|&byte| byte == 0).take(count).map(|arg| String::from_utf8_lossy(arg).into_owned()).collect()
+  }
+
+  /// The strings past the arguments in a `KERN_PROCARGS2` buffer: the environment, each string ending with a NUL. An
+  /// argument that reads as a variable is none of it
+  pub(super) fn parse_environment(buffer: &[u8]) -> Vec<u8> {
+    let (count, strings) = procargs_strings(buffer).unwrap_or_default();
+    strings.split_inclusive(|&byte| byte == 0).skip(count).flatten().copied().collect()
+  }
+
+  /// The count of the arguments in a `KERN_PROCARGS2` buffer, and its strings from the first argument on
+  fn procargs_strings(buffer: &[u8]) -> Option<(usize, &[u8])> {
+    let (count, rest) = buffer.split_first_chunk::<4>()?;
     let count = usize::try_from(i32::from_ne_bytes(*count)).unwrap_or(0);
-    let Some(executable_end) = rest.iter().position(|&byte| byte == 0) else {
-      return Vec::new();
-    };
-    let args = &rest[executable_end..];
+    let args = &rest[rest.iter().position(|&byte| byte == 0)?..];
     let start = args.iter().position(|&byte| byte != 0).unwrap_or(args.len());
-    args[start..]
-      .split(|&byte| byte == 0)
-      .take(count)
-      .map(|arg| String::from_utf8_lossy(arg).into_owned())
-      .collect()
+    Some((count, &args[start..]))
   }
 
   /// The pids of every process, newest first, then the zombies, as `proc_listallpids` lists them. A list that fills its
@@ -1221,6 +1301,11 @@ mod platform {
       own: time(stat.cpu_ticks),
       children: time(stat.children_ticks),
     })
+  }
+
+  /// The strings of `/proc/<pid>/environ`, which only its user reads; a zombie has none
+  pub(super) fn environment(pid: u32) -> Option<Vec<u8>> {
+    std::fs::read(format!("/proc/{pid}/environ")).ok()
   }
 
   /// Each thread stopped (`T`, or `t` under a tracer), a zombie (`Z`) or dead (`X`): `/proc/<pid>/stat` has the state of

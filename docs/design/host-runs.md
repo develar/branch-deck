@@ -123,7 +123,8 @@ slots per repository (`branchdeck.hostSlots`, 4 by default) as plain `ready` lea
   slot used longest ago, else it waits in a first-come queue. A waiting run gives back a slot that a gone run left
   itself, without waiting for the keeper. The lend says which it chose and whether the run waited
   ([The slot of a run](#the-history-of-the-runs)).
-- The give-back at the end of each run stops the processes that the run left, keeps the Bazel servers of the slot,
+- The give-back at the end of each run stops the processes that the run left in the slot
+  ([The processes of a run](#the-processes-of-a-run)), keeps the Bazel servers of the slot,
   and discards the changes. The ignored files stay as the warm cache until the slot has waited idle
   `branchdeck.hostSlotIdleClean` (6 hours by default): then the keeper applies the repository's clean rules. A process
   older than the lend quarantines the slot.
@@ -702,7 +703,8 @@ day had no line left, so a check of the admission rested on the 27 % that a scri
 - **Who is outside**: a minute whose load outside the heavy runs reaches 4.0 cores names the processes outside every
   run that used the most since the minute before, at most 5, with their command, cores and working directory
   (`outsiders`, `host-agent::outsiders`: a snapshot of the CPU time of every process each minute; the supervisors of
-  the runs, the Bazel servers of the lent slots and their descendants are left out, as a run counts them), and
+  the runs, the Bazel servers of the lent slots, the processes whose environment names one of the runs and their
+  descendants are left out, as a run counts them; a process of a run that ended carries its id), and
   `brd-host stats` sums them by command. A process counts its own CPU time and the time of its reaped children, which
   the system adds only at a child's end; so a process that reaped a process of a run since the snapshot before counts
   its own time alone for that minute. `serve` reaps the supervisor of each run, whose whole command came in with it:
@@ -932,6 +934,35 @@ build here.
     the cores their turn reserved are capped by it.
 - **Sleep.** `serve` holds the power assertions of `caffeinate -i -s -w <pid>` while a client has a connection after
   its hello, and each supervisor holds them for its whole life. So a command runs to its end without its client.
+
+### The processes of a run
+
+Three ways lead to a process of a run: the process group of the command, the parents (a test in a group of its own, an
+action of a Bazel server of the slot), and the environment. The agent gives each command `BD_HOST_RUN`, and a process
+that detaches keeps only that: it leaves the group and the session, the init of the system becomes its parent, and a
+well-behaved one works in `/`. `lease_pool::host_marks` reads it. Before it (until 2026-12-25), such a process
+counted as load outside the runs, outlived a cancel and worked on in a slot that the next run got.
+
+- **What reads it**: the samples of the supervisor (`cores`), the outsiders of the series, the end of a run, a cancel
+  and the give-back of a slot.
+- **The cost**: one `sysctl(KERN_PROCARGS2)` or one read of `/proc/<pid>/environ` per process, about 10 ms for the 1900
+  processes of a Mac (2026-12-25). `Marks` keeps the answer by the pid and the start of the process, so a sample reads
+  the new processes only, and a supervisor skips the ones older than itself. A process younger than 10 s is read again,
+  as a fork has the environment of its parent until its `exec`; so is one whose program name changed.
+- **The end of the command does not wait** for a detached process: an indexer that outlives a build must not hold the
+  exit code of the build. The process stays the run's while it lives, but not its cores: the run gave its turn back, and
+  an admission has to count them as load, so a minute of the series names the process with the run.
+- **A cancel** gives the process group its SIGINT and the time of the grace as before, then ends the processes that the
+  environment names: SIGTERM, and SIGKILL 5 s later. A run that has ended has no supervisor, so `serve` does it, before
+  its answer. The environment is read again right before each signal, which goes to the pid with the start of that look.
+- **What a run leaves on purpose stays**: a Bazel server, the background work of git and its fsmonitor daemon
+  (`ProcessScan::endable`), whose environment names the run that happened to start them.
+- **The slot**: the give-back ends a process of the run that works in the slot, by its directory or by a path of the
+  slot in an argument, before the slot is cleaned. One that works elsewhere goes on. Ending all of them there would
+  end the shared daemon of a tool with the first run that started it; a process that writes into the slot and tells it
+  neither way is not seen.
+- **The tests** of the agent run many agents at once with the same short run ids, so each gives its processes its home
+  in `BD_HOST_TEST_WORLD`, and an agent with that variable takes only the processes with the same value.
 
 ### A local host
 
@@ -1354,6 +1385,13 @@ the `brd lease host …` and `brd host …` commands of brd were removed.
     master. Known gap: a client of a build before the field drops it when it writes the host file after a connect over
     TCP that passed.
 
+24. **Decision**: A process is of the run that `BD_HOST_RUN` of its environment names; no argument, no name of a program
+    and no registration tells it (2026-12-25).
+    **Rationale**: The variable is there already and every child inherits it, so a tool that detaches does nothing but
+    keep its environment. Rejected: a list of the programs that detach, as it names tools and ages; a file in which a
+    tool registers its pid, as each tool has to learn it; a cgroup per run, as macOS has none. Known gap: macOS hides the
+    environment of its own programs (`/bin/sh`), so a script that detaches is seen only through the programs it starts.
+
 ## Alternatives Considered
 
 - **Borrow only** (revision 3): brd gets `brd lease borrow`, and yonder stays as it is.
@@ -1384,7 +1422,7 @@ the `brd lease host …` and `brd host …` commands of brd were removed.
 
 - A slot serves several checkouts. Ignored outputs of another branch stay, and a tool that trusts timestamps can build
   stale output. The same risk exists today within one checkout.
-- A daemon that leaves the slot directory escapes the process scan of the give-back. The process group kill of the
-  run catches what stays in the group.
+- A daemon that leaves the slot directory escapes the process scan of the give-back when its environment does not name
+  the run or no argument names a path of the slot. The process group kill of the run catches what stays in the group.
 - The port was large (about 22,000 lines with the tests). yonderd served until the migration ended, so a slow port broke
   nothing.

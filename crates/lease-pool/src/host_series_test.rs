@@ -227,7 +227,7 @@ fn the_summary_of_the_minutes_gives_the_idle_cores_by_cause() {
 }
 
 /// The summary sums the outsiders of the minutes by their command: the minutes that named each and its mean cores in
-/// them, the most core minutes first, and its line names them
+/// them, the most core minutes first, a process that a run left apart, and its line names them
 #[test]
 fn the_summary_sums_the_outsiders_of_the_minutes_by_their_command() {
   let outsider = |command: &str, cores: u32| Outsider {
@@ -235,6 +235,11 @@ fn the_summary_sums_the_outsiders_of_the_minutes_by_their_command() {
     command: command.to_owned(),
     cores: Cores(cores),
     cwd: None,
+    run: None,
+  };
+  let left = Outsider {
+    run: Some("1-1".to_owned()),
+    ..outsider("fseventsd", 10)
   };
   let minute = |at_ms: u64, outsiders: Vec<Outsider>| TurnMinute {
     at_ms,
@@ -245,7 +250,7 @@ fn the_summary_sums_the_outsiders_of_the_minutes_by_their_command() {
   let minutes = [
     minute(1, vec![outsider("fseventsd", 20), outsider("bazel(idea-1)", 80)]),
     minute(2, vec![outsider("bazel(idea-1)", 100)]),
-    minute(3, Vec::new()),
+    minute(3, vec![left]),
   ];
   let totals = aggregate(&minutes);
   assert_eq!(
@@ -261,12 +266,17 @@ fn the_summary_sums_the_outsiders_of_the_minutes_by_their_command() {
         minutes: 1,
         cores: Cores(20)
       },
+      OutsiderTotal {
+        command: "fseventsd (left by an ended run)".to_owned(),
+        minutes: 1,
+        cores: Cores(10)
+      },
     ]
   );
   assert!(
     totals
       .line(1)
-      .ends_with("; outside the runs, in the minutes of a load of 4.0 or more: bazel(idea-1) 2 min at 9.0, fseventsd 1 min at 2.0"),
+      .ends_with("; outside the runs, in the minutes of a load of 4.0 or more: bazel(idea-1) 2 min at 9.0, fseventsd 1 min at 2.0, fseventsd (left by an ended run) 1 min at 1.0"),
     "{}",
     totals.line(1)
   );

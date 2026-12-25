@@ -6,7 +6,10 @@
 //! minute whose load outside the heavy runs reached `host_series::OUTSIDE_NOTE` it names the processes that used the
 //! most since the snapshot before, at most `host_series::OUTSIDERS`, leaving out every process of a run: the
 //! supervisors of the runs whose commands run (the holders and the runs that are not heavy of the heavy turn), the
-//! Bazel servers of the slots lent to runs, and every descendant of either, as a run counts them (`cores`). A process
+//! Bazel servers of the slots lent to runs, the processes whose environment names one of those runs
+//! (`lease_pool::host_marks`), and every descendant of any, as a run counts them (`cores`). A process whose environment
+//! names another run, one that ended and left it, is an outsider with that run (`Outsider::run`): its cores are no
+//! run's any more, and an admission counts them as load, but the minute says whose they are. A process
 //! counts its own CPU time and the time of its reaped children, less the time of its children that the snapshot before
 //! saw and that are gone, so a reaped child counts once.
 //!
@@ -19,6 +22,7 @@
 //! the runs; the series passes the supervisors every minute, and a Bazel server, a child of the init of the system,
 //! only in the minutes that name
 
+use lease_pool::host_marks::Marks;
 use lease_pool::host_series::{OUTSIDERS, Outsider};
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
@@ -40,20 +44,39 @@ struct Seen {
 /// The CPU time of each process of a snapshot, by its pid and start
 type Snapshot = HashMap<(u32, Option<u64>), Seen>;
 
+/// The runs of the host whose command runs, as [`Outsiders::look`] leaves their processes out
+#[derive(Debug, Default)]
+pub(crate) struct Running {
+  /// The processes of the runs, each with its start, whose descendants are theirs: the supervisors, the Bazel servers of
+  /// the lent slots
+  pub(crate) roots: Vec<(u32, Option<u64>)>,
+  /// The ids of the runs, which the environment of a detached process names
+  pub(crate) ids: HashSet<String>,
+}
+
 /// The snapshots of the CPU time of the processes of the host, one a minute
 #[derive(Debug, Default)]
 pub(crate) struct Outsiders {
   last: Option<(Instant, Snapshot)>,
+  marks: Marks,
 }
 
 impl Outsiders {
   /// A new snapshot of `processes` at `now`, and, with `name` set, the processes that used the most cores since the
-  /// snapshot before, at most `OUTSIDERS`, each from a tenth of a core up, outside the processes of `runs` (each a
-  /// process of a run, its pid and start: a supervisor, a Bazel server of a lent slot) and their descendants. The first
+  /// snapshot before, at most `OUTSIDERS`, each from a tenth of a core up, outside the processes of `runs` (their
+  /// roots and the processes whose environment names one of them) and their descendants. The first
   /// snapshot names none. The series passes the time of the scan; a test passes its own, so the cores of a process do
   /// not depend on the share of a core that the load of the machine leaves it
-  pub(crate) fn look(&mut self, now: Instant, processes: &[ProcessInfo], runs: &[(u32, Option<u64>)], name: bool) -> Vec<Outsider> {
-    let of_runs = descendants(processes, runs);
+  pub(crate) fn look(&mut self, now: Instant, processes: &[ProcessInfo], runs: &Running, name: bool) -> Vec<Outsider> {
+    let named_runs = self.marks.look(processes, None);
+    self.look_named(now, processes, runs, &named_runs, name)
+  }
+
+  /// [`look`](Self::look) with `named_runs`, the run that the environment of each process names, by its pid
+  fn look_named(&mut self, now: Instant, processes: &[ProcessInfo], runs: &Running, named_runs: &HashMap<u32, String>, name: bool) -> Vec<Outsider> {
+    let detached = processes.iter().filter(|process| named_runs.get(&process.pid).is_some_and(|run| runs.ids.contains(run)));
+    let roots: Vec<(u32, Option<u64>)> = detached.map(|process| (process.pid, process.started)).chain(runs.roots.iter().copied()).collect();
+    let of_runs = descendants(processes, &roots);
     let snapshot: Snapshot = processes
       .iter()
       .filter_map(|process| {
@@ -70,10 +93,13 @@ impl Outsiders {
         Some(((process.pid, process.started), seen))
       })
       .collect();
-    let named = match (&self.last, name) {
+    let mut named = match (&self.last, name) {
       (Some((before, last)), true) => top(processes, &of_runs, last, &snapshot, now.duration_since(*before)),
       _ => Vec::new(),
     };
+    for outsider in &mut named {
+      outsider.run = named_runs.get(&outsider.pid).cloned();
+    }
     self.last = Some((now, snapshot));
     named
   }

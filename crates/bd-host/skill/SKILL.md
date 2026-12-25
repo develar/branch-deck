@@ -156,7 +156,9 @@ Runs live on the host, not on the connection (lost links reconnect automatically
   Ctrl+C/SIGTERM/SIGHUP leaves `wait` (130) without cancelling. With `--report-fd <n>`, writes one `RunReport` JSON line
   (`brd-host schema`) to fd `n` on every exit path, matching `run --report-fd`.
 - **`brd-host follow [<host>] <run>`**: streams output from line 1 (safe to stop with Ctrl+C/SIGTERM — run continues).
-- **`brd-host cancel [<host>] <run>`**: interrupts a running command on the host. Ctrl+C in `brd-host run` cancels and
+- **`brd-host cancel [<host>] <run>`**: interrupts a running command on the host and ends the processes it detached,
+  also of a run that has ended. A detached process (`nohup`, `setsid`) belongs to the run by `BD_HOST_RUN` in its
+  environment: a run ends without waiting for it and names it in its log. Ctrl+C in `brd-host run` cancels and
   follows to exit; a second Ctrl+C detaches (130).
 - **`brd-host withdraw [<host>] <run> [--reason <why>]`**: removes a waiting heavy run from the queue (`withdrawn`, 75).
 - **`brd-host prioritize [<host>] <run> high|normal|low`**: changes priority of a waiting heavy run.

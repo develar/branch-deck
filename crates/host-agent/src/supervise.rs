@@ -42,6 +42,8 @@
 //!    then exited with; a cancel after the command exited interrupts nothing. The command of a run that is not heavy,
 //!    which holds its slot without the heavy turn, has 2 h (`tuning::light_max`): then its group gets the signals of a
 //!    cancel, and after the stage the run ends with `light_timeout`, so a forgotten diagnostic gives its slot back.
+//!    A process that the command detached, which its environment names as the run's (`lease_pool::host_marks`), is in no
+//!    group: the samples count it, and at the end of the command it goes on (`end_or_name_detached`).
 //! 6. Stage: the patch of the changes of the command, the outputs, and the new entries of each `fetch` directory, into
 //!    the run directory: nothing reads the slot after the run.
 //!
@@ -63,7 +65,9 @@
 //! their end, since the pool runs their git in process. After the command started, the command group gets SIGINT, 1 s
 //! later each process of the group that started as it came gets SIGINT again, and so does, at that look and at each
 //! look a second apart, a process of the group that started a program after a SIGINT reached it (`interrupt_again`); the
-//! group gets SIGKILL after the grace time. The progress lines go to `events.log` as stderr events with the prefix `brd-host: `,
+//! group gets SIGKILL after the grace time. Once the command ended, the processes that it detached and whose environment
+//! names the run get SIGTERM, and SIGKILL 5 s later (`end_or_name_detached`), also after the limit of a run that is not
+//! heavy. The progress lines go to `events.log` as stderr events with the prefix `brd-host: `,
 //! each on a line of its own (`EventLog::write`). A prepare step writes both of its streams as stderr events, so the
 //! stdout of a run holds only the bytes of the stdout of its command
 
@@ -83,6 +87,7 @@ use host_link::proto::{Phase, RunSpec, Stream};
 use host_link::refusal::{Code, Refusal};
 use lease_pool::host_git::with_first;
 use lease_pool::host_history::SlotRecord;
+use lease_pool::host_marks;
 use lease_pool::host_runs::span;
 use lease_pool::host_slots::{Lend, LendAnswer, PinnedWait, Queued, SlotCheckout};
 use lease_pool::host_turn::TurnAnswer;
@@ -286,12 +291,58 @@ fn run_to_end(home: &Home, run: &RunDir, repo: &mut Option<Repository>, held: &m
       {
         context.say(&format!("cannot keep the fingerprints of the prepare steps of the slot: {error}"));
       }
+      let limited = matches!(&outcome, Err(refusal) if refusal.code == Code::LightTimeout);
+      end_or_name_detached(&context, limited || stop());
       outcome
     }
     Err(refusal) => Err(refusal),
   };
   log.close();
   outcome
+}
+
+/// The processes that the command detached and that still live, by the run that their environment names
+/// (`lease_pool::host_marks`), before `exit.json`. With `end`, for a run that a cancel, a stop signal or its limit ended,
+/// they end too. Else they go on: the run ends with the exit of its command and never waits for them, its log names
+/// them, and a cancel of the ended run ends them (`run_requests`); the give-back ends the ones that work in the slot
+fn end_or_name_detached(context: &Context<'_>, end: bool) {
+  let run = &context.spec.run;
+  if end {
+    if let Some(line) = marked_line(&host_marks::end(run, tuning::group_term_wait())) {
+      context.say(&line);
+    }
+    return;
+  }
+  let living: Vec<_> = host_marks::living(run, &mut host_marks::Marks::default())
+    .iter()
+    .map(lease_pool::host_slots::HostProcess::of)
+    .collect();
+  if !living.is_empty() {
+    let slot = if context.repo.is_some() {
+      "the give-back ends the ones that work in the slot, and "
+    } else {
+      ""
+    };
+    context.say(&format!(
+      "{} detached process(es) of the run go on after its command: {}; {slot}`brd-host cancel` of the run ends them",
+      living.len(),
+      host_marks::describe(&living)
+    ));
+  }
+}
+
+/// What the end of the detached processes of a run did: "ended 1 detached process(es) of the run: 4242 (indexer)";
+/// `None` when it had none
+pub(crate) fn marked_line(ended: &host_marks::Ended) -> Option<String> {
+  let of = |what: &str, processes: &[lease_pool::host_slots::HostProcess]| (!processes.is_empty()).then(|| format!("{what}: {}", host_marks::describe(processes)));
+  let lines: Vec<String> = [
+    of(&format!("ended {} detached process(es) of the run", ended.ended.len()), &ended.ended),
+    of(&format!("could not end {} detached process(es) of the run", ended.left.len()), &ended.left),
+  ]
+  .into_iter()
+  .flatten()
+  .collect();
+  (!lines.is_empty()).then(|| lines.join("; "))
 }
 
 /// What the steps of a run share
@@ -387,7 +438,7 @@ fn steps(context: &Context<'_>, stop: &dyn Fn() -> bool, held: &mut Held) -> Res
   // the last sample and the record of the measure after it, so a volume that hangs them shows in the phases
   let measure_started = Instant::now();
   let of = turn_run(context, &repo);
-  let mut sampler = Sampler::start(&dir, tuning::sample_every());
+  let mut sampler = Sampler::start(&dir, tuning::sample_every()).of_run(&spec.run);
   let measured_before = measure_started.elapsed();
   let mut sampled_group = 0;
   let mut on_poll = |group: u32| {

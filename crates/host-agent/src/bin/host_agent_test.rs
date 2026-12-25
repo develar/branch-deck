@@ -1,5 +1,7 @@
 //! The agent commands of brd-host without the client, for the process tests of `tests/serve.rs`: the commands that
-//! `brd-host` flattens (`host_agent::command`), `version --json`, and `setup --agent` as brd-host parses it. Never shipped
+//! `brd-host` flattens (`host_agent::command`), `version --json`, and `setup --agent` as brd-host parses it, and a
+//! process that detaches from a run (`detach`), of this binary as macOS hides the environment of its own programs. Never
+//! shipped
 
 #[cfg(unix)]
 mod agent {
@@ -12,9 +14,10 @@ mod agent {
   use host_link::proto::DEFAULT_PORT;
   use host_link::refusal::{Code, Reached, Refusal};
   use std::io::Write as _;
-  use std::path::PathBuf;
-  use std::process::ExitCode;
-  use std::time::Duration;
+  use std::os::unix::process::CommandExt as _;
+  use std::path::{Path, PathBuf};
+  use std::process::{ExitCode, Stdio};
+  use std::time::{Duration, Instant};
 
   const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -51,6 +54,41 @@ mod agent {
       #[arg(long, default_value_t = 0)]
       listen_wait_ms: u64,
     },
+    /// Starts `hold` in a process group of its own in `/`, writes its pid to `pid_file` and exits, so the process is a
+    /// child of the init of the system
+    Detach {
+      #[arg(long)]
+      busy: bool,
+      pid_file: PathBuf,
+      /// The arguments of `hold`, such as a path that it names
+      names: Vec<String>,
+    },
+    /// Runs for a minute at most, with `busy` on one core
+    Hold {
+      #[arg(long)]
+      busy: bool,
+      names: Vec<String>,
+    },
+  }
+
+  fn detach(busy: bool, pid_file: &Path, names: &[String]) -> std::io::Result<()> {
+    let mut hold = std::process::Command::new(std::env::current_exe()?);
+    hold.arg("hold").args(busy.then_some("--busy")).args(names).current_dir("/").process_group(0);
+    hold.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    let pid = hold.spawn()?.id();
+    // whole at once, as a test reads it as soon as it is there
+    let written = pid_file.with_extension("new");
+    std::fs::write(&written, pid.to_string())?;
+    std::fs::rename(&written, pid_file)
+  }
+
+  fn hold(busy: bool) {
+    let started = Instant::now();
+    while started.elapsed() < Duration::from_mins(1) {
+      if !busy {
+        std::thread::sleep(Duration::from_millis(100));
+      }
+    }
   }
 
   pub(crate) fn main() -> ExitCode {
@@ -58,6 +96,11 @@ mod agent {
     let mut stdout = std::io::stdout();
     let outcome = match cli.command {
       Command::Agent(command) => execute(command, VERSION, &mut stdout),
+      Command::Detach { busy, pid_file, names } => detach(busy, &pid_file, &names).map_err(|error| Refusal::new(Code::AgentError, error.to_string())),
+      Command::Hold { busy, .. } => {
+        hold(busy);
+        Ok(())
+      }
       Command::Version { .. } => serde_json::to_string(&version_line(VERSION))
         .map_err(|error| Refusal::new(Code::AgentError, error.to_string()))
         .and_then(|line| writeln!(stdout, "{line}").map_err(|error| Refusal::new(Code::AgentError, error.to_string()))),

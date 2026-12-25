@@ -35,6 +35,7 @@ use crate::free_space::{SpaceOf, available_bytes};
 use crate::get_queue::QueueTiming;
 use crate::host_cancel::HostCancel;
 use crate::host_git::{FoundGit, GitPlan, min_version, plan_of, run_brew};
+use crate::host_marks;
 use crate::host_refs::delete_run_ref;
 use crate::lease::{
   BusyProcess, CleanTarget, GetStep, LeaseGetParams, LeaseRefusal, LeaseReturnParams, LeaseReturned, LeaseState, PROOF_DEADLINE, Pool, ReliefRound, Relieved, ServerStop,
@@ -217,8 +218,14 @@ pub enum HostState {
   Lent(Lent),
   /// Its get runs (`fill`)
   Filling(Owner),
-  /// Its give-back runs: the processes of the run are stopped, then the changes discarded; `since_ms` is of the lend
-  GivingBack { owner: Owner, since_ms: u64 },
+  /// Its give-back runs: the processes of the run are stopped, then the changes discarded; `since_ms` and `run` are of
+  /// the lend (no run in a record of a build before it)
+  GivingBack {
+    owner: Owner,
+    since_ms: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    run: Option<String>,
+  },
   /// The clean rules run in it (`clean_slot`)
   Cleaning(Owner),
   /// It goes back to the pool (`shrink`)
@@ -289,7 +296,8 @@ pub struct HostProcess {
 }
 
 impl HostProcess {
-  fn of(process: &ProcessInfo) -> Self {
+  /// The process as a record or a line names it
+  pub fn of(process: &ProcessInfo) -> Self {
     let busy = BusyProcess::of(process);
     Self {
       pid: process.pid,
@@ -1359,8 +1367,9 @@ enum Take<'a> {
 }
 
 /// Give back the slot `n` that the run `run` had: off the path of the client, once the run's command group was killed.
-/// The processes in the slot that started after the lend are the run's: SIGTERM, up to 10 s, then SIGKILL (each only
-/// while its pid still has the start time of the scan). The Bazel servers of the slot stay, as its warm build state, and
+/// The processes in the slot that started after the lend are the run's, and so is one whose environment names the run
+/// (`host_marks`), which works in the slot also when it detached to another directory and names a path of the slot in
+/// an argument: SIGTERM, up to 10 s, then SIGKILL (each only while its pid still has the start time of the scan). The Bazel servers of the slot stay, as its warm build state, and
 /// so does git's fsmonitor daemon (`ProcessScan::inside` leaves it out): with the repository's `core.fsmonitor`, its
 /// event log makes the `status` below cost what the run changed, not a walk of every file. A process older than the
 /// lend is never signalled. Any process left after that quarantines the slot, which keeps its changes. Else the
@@ -1566,25 +1575,29 @@ fn live_lend(params: &HostSlotsParams<'_>, run: &str) -> Result<(u32, String)> {
 
 fn give_back_core(git_executor: &GitCommandExecutor, params: &HostSlotsParams<'_>, n: u32, take: Take<'_>) -> Result<GaveBack> {
   let me = Owner::this();
-  let (path, since_ms) = params.update(|table| {
+  let (path, since_ms, run) = params.update(|table| {
     if !matches!(take, Take::Run(_)) {
       refuse_while_upgrading(table)?;
     }
     let slot = slot_mut(table, n)?;
-    let since_ms = match (&slot.state, take) {
-      (HostState::Lent(lent), Take::Run(run)) if lent.run == run => lent.since_ms,
-      (HostState::Lent(lent), Take::Abandoned) if !is_running(lent.pid, lent.process_started) => lent.since_ms,
-      (HostState::GivingBack { owner, since_ms }, Take::Abandoned) if !owner.is_alive() => *since_ms,
+    let (since_ms, run) = match (&slot.state, take) {
+      (HostState::Lent(lent), Take::Run(run)) if lent.run == run => (lent.since_ms, Some(lent.run.clone())),
+      (HostState::Lent(lent), Take::Abandoned) if !is_running(lent.pid, lent.process_started) => (lent.since_ms, Some(lent.run.clone())),
+      (HostState::GivingBack { owner, since_ms, run }, Take::Abandoned) if !owner.is_alive() => (*since_ms, run.clone()),
       // the run that put it there is gone: every process in it now is older than any lend
-      (HostState::Quarantined { .. }, Take::Quarantined) => u64::MAX,
+      (HostState::Quarantined { .. }, Take::Quarantined) => (u64::MAX, None),
       (_, Take::Run(run)) => bail!(HostSlotRefusal::NotLent { n, run: run.to_string() }),
       (state, _) => bail!(busy(n, state)),
     };
-    slot.state = HostState::GivingBack { owner: me.clone(), since_ms };
-    Ok((slot.path.clone(), since_ms))
+    slot.state = HostState::GivingBack {
+      owner: me.clone(),
+      since_ms,
+      run: run.clone(),
+    };
+    Ok((slot.path.clone(), since_ms, run))
   })?;
   let mine = |state: &HostState| matches!(state, HostState::GivingBack { owner, .. } if *owner == me);
-  let stopped = stop_processes(&path, since_ms);
+  let stopped = stop_processes(&path, since_ms, run.as_deref());
   if !stopped.left.is_empty() {
     debug!(slot = %path, processes = stopped.left.len(), "a process stays in the host slot: quarantined");
     let left = stopped.left.clone();
@@ -1614,7 +1627,13 @@ fn give_back_core(git_executor: &GitCommandExecutor, params: &HostSlotsParams<'_
     Ok(reset) => reset,
     Err(error) => {
       // no process acts on it now: `reclaim` tries again
-      set_state(params, n, mine, |slot| slot.state = HostState::GivingBack { owner: Owner::nobody(), since_ms })?;
+      set_state(params, n, mine, |slot| {
+        slot.state = HostState::GivingBack {
+          owner: Owner::nobody(),
+          since_ms,
+          run: run.clone(),
+        };
+      })?;
       return Err(error);
     }
   };
@@ -1710,8 +1729,9 @@ struct ProcessStop {
   checked: bool,
 }
 
-/// Stop the processes in `path` that started after `since_ms`, leaving its Bazel servers alone, then scan again
-fn stop_processes(path: &str, since_ms: u64) -> ProcessStop {
+/// Stop the processes in `path` that started after `since_ms` and the ones of the run `run` that work there
+/// (`workers_of`), leaving its Bazel servers alone, then scan again
+fn stop_processes(path: &str, since_ms: u64, run: Option<&str>) -> ProcessStop {
   let scan = ProcessScan::scan();
   if !scan.is_available() {
     return ProcessStop {
@@ -1722,9 +1742,10 @@ fn stop_processes(path: &str, since_ms: u64) -> ProcessStop {
   }
   let after_ms = u64::try_from(START_PRECISION.as_millis()).unwrap_or(0).saturating_add(1);
   let after = UNIX_EPOCH + Duration::from_millis(since_ms.saturating_add(after_ms));
-  let runs: Vec<&ProcessInfo> = workers_inside(&scan, path)
+  let runs: Vec<&ProcessInfo> = workers_of(&scan, path, run)
     .into_iter()
-    .filter(|process| process.started.is_some() && process.started_at().is_some_and(|started| started > after))
+    .filter(|process| process.started.is_some())
+    .filter(|process| process.started_at().is_some_and(|started| started > after) || run.is_some_and(|run| host_marks::is_of_run(process.pid, run)))
     .collect();
   let running = |process: &ProcessInfo| process.started.is_some_and(|started| is_running(process.pid, Some(started)));
   for process in &runs {
@@ -1743,13 +1764,32 @@ fn stop_processes(path: &str, since_ms: u64) -> ProcessStop {
   wait_while(KILL_WAIT, || runs.iter().any(|process| running(process)));
   let stopped = runs.iter().filter(|process| !running(process)).map(|process| HostProcess::of(process)).collect();
   let rescan = ProcessScan::scan();
-  let left = workers_inside(&rescan, path).into_iter().map(HostProcess::of).collect();
+  let left = workers_of(&rescan, path, run).into_iter().map(HostProcess::of).collect();
   ProcessStop { stopped, left, checked: true }
 }
 
 /// The processes in `path` but its Bazel servers, which serve only the slot and may stay
 fn workers_inside<'a>(scan: &'a ProcessScan, path: &str) -> Vec<&'a ProcessInfo> {
   scan.inside(Path::new(path)).into_iter().filter(|process| process.bazel_workspace().is_none()).collect()
+}
+
+/// The processes in `path` (`workers_inside`), and the ones that work in it from another directory: a process whose
+/// environment names the run `run` (`host_marks`) and that names a path of the slot in an argument, such as an indexer
+/// that detached to `/`. A process without the mark that names the slot (a `du` of a person) is none
+fn workers_of<'a>(scan: &'a ProcessScan, path: &str, run: Option<&str>) -> Vec<&'a ProcessInfo> {
+  let mut workers = workers_inside(scan, path);
+  let Some(run) = run else { return workers };
+  let given = Path::new(path);
+  let canonical = std::fs::canonicalize(given).unwrap_or_else(|_| given.to_path_buf());
+  let inside: HashSet<u32> = workers.iter().map(|process| process.pid).collect();
+  workers.extend(
+    scan
+      .endable()
+      .into_iter()
+      .filter(|process| !inside.contains(&process.pid) && (process.names(given) || process.names(&canonical)))
+      .filter(|process| host_marks::is_of_run(process.pid, run)),
+  );
+  workers
 }
 
 fn wait_while(timeout: Duration, condition: impl Fn() -> bool) {

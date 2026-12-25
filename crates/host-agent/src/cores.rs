@@ -3,8 +3,10 @@
 //! while the command runs, a heavy run and one that is not heavy alike:
 //!
 //! - a sample looks at the processes of the command group (its `pgid`), the Bazel servers of the slot
-//!   (`lease_pool::host_cores::slot_bazel_servers`: a server leaves the group, and its CPU is the run's) and every
-//!   descendant of either (a test in a group of its own, an action of a Bazel server). Each counts its own CPU time and
+//!   (`lease_pool::host_cores::slot_bazel_servers`: a server leaves the group, and its CPU is the run's), the processes
+//!   whose environment names the run (`lease_pool::host_marks`: an indexer or a daemon that detached and that neither
+//!   its group nor its parents lead to) and every descendant of any (a test in a group of its own, an action of a Bazel
+//!   server). Each counts its own CPU time and
 //!   the time of its reaped children (`process_scan::cpu_times`), so a compiler or a test that started and ended between
 //!   two samples counts in the process that waited for it. The sample adds what each used since the sample before, over
 //!   the time since: the live cores. A process new to a sample that started after the command counts its whole time; one
@@ -27,12 +29,13 @@
 
 use crate::sys::children_cpu;
 use host_link::proto::RunCores;
+use lease_pool::host_marks::Marks;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use sync_utils::cores::Cores;
-use sync_utils::process_scan::{ProcessInfo, StartClock, cpu_time, cpu_times, process_list, start_clock};
+use sync_utils::process_scan::{ProcessInfo, StartClock, cpu_time, cpu_times, process_list, process_started, start_clock};
 
 /// One sample of a run: when, in ms since its command started, and its live cores
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -64,9 +67,23 @@ impl CoresFile {
   }
 }
 
+/// The processes of a run by their environment
+struct Marked {
+  run: String,
+  marks: Marks,
+  /// The start of a process from which on it can be the run's; `None` for any
+  from: Option<u64>,
+}
+
+/// How long before the supervisor a process of its run may seem to have started: the wall clock of the starts on macOS
+/// can step back
+const STEP_BACK_SECONDS: u64 = 60;
+
 /// The samples of the command of one run
 pub(crate) struct Sampler {
   slot: PathBuf,
+  /// `None` for a command whose environment names no run of its own (`brd-host here`)
+  marked: Option<Marked>,
   every: Duration,
   started: Instant,
   last: Instant,
@@ -105,6 +122,7 @@ impl Sampler {
       .collect();
     Self {
       slot: slot.to_path_buf(),
+      marked: None,
       every,
       started: now,
       last: now,
@@ -120,20 +138,39 @@ impl Sampler {
     }
   }
 
+  /// Counts the processes whose environment names the run `run` too, wherever they detached to. The supervisor, this
+  /// process, started before every process of its run, so the older ones are not read
+  pub(crate) fn of_run(mut self, run: &str) -> Self {
+    let from = start_clock()
+      .zip(process_started(std::process::id()))
+      .map(|(clock, started)| started.saturating_sub(clock.per_second * STEP_BACK_SECONDS));
+    self.marked = Some(Marked {
+      run: run.to_owned(),
+      marks: Marks::default(),
+      from,
+    });
+    self
+  }
+
   /// Whether a sample is due
   pub(crate) fn is_due(&self) -> bool {
     self.last.elapsed() >= self.every
   }
 
-  /// Samples the processes of the command group `group`, the Bazel servers of the slot and their descendants: their live
-  /// cores since the sample before, which the file of the run gets too
+  /// Samples the processes of the command group `group`, the Bazel servers of the slot, the processes whose environment
+  /// names the run and the descendants of all of them: their live cores since the sample before, which the file of the run gets too
   pub(crate) fn sample(&mut self, group: u32) -> Cores {
     let now = Instant::now();
     let interval = now.duration_since(self.last);
     self.last = now;
     let processes = process_list().unwrap_or_default();
-    let servers = lease_pool::host_cores::slot_bazel_servers(&self.slot);
-    let members = members(&processes, group, &servers);
+    let mut roots = lease_pool::host_cores::slot_bazel_servers(&self.slot);
+    if let Some(Marked { run, marks, from }) = &mut self.marked {
+      let named = marks.look(&processes, *from);
+      let of_run = processes.iter().filter(|process| named.get(&process.pid) == Some(run));
+      roots.extend(of_run.map(|process| (process.pid, process.started)));
+    }
+    let members = members(&processes, group, &roots);
     let mut seen = HashMap::with_capacity(members.len());
     let mut used = Duration::ZERO;
     for (pid, started, parent) in members {
@@ -253,9 +290,10 @@ fn process_cpu(pid: u32) -> Option<Duration> {
   cpu_times(pid).map(sync_utils::process_scan::CpuTimes::total).or_else(|| cpu_time(pid))
 }
 
-/// The processes a sample looks at, as pid, start and parent: the processes of the group `group` (none for 0), the Bazel
-/// servers `servers`, and every descendant of either in `processes`
-fn members(processes: &[ProcessInfo], group: u32, servers: &[(u32, Option<u64>)]) -> Vec<(u32, Option<u64>, u32)> {
+/// The processes a sample looks at, as pid, start and parent: the processes of the group `group` (none for 0), the
+/// processes `roots` (the Bazel servers, the ones that the environment names), and every descendant of any in
+/// `processes`; one of the group that is a root too comes twice
+fn members(processes: &[ProcessInfo], group: u32, roots: &[(u32, Option<u64>)]) -> Vec<(u32, Option<u64>, u32)> {
   let mut children: HashMap<u32, Vec<&ProcessInfo>> = HashMap::new();
   for process in processes {
     children.entry(process.parent).or_default().push(process);
@@ -267,7 +305,7 @@ fn members(processes: &[ProcessInfo], group: u32, servers: &[(u32, Option<u64>)]
     members.push((process.pid, process.started, process.parent));
     queue.push(process.pid);
   }
-  for &(pid, started) in servers {
+  for &(pid, started) in roots {
     members.push((pid, started, by_pid.get(&pid).map_or(0, |process| process.parent)));
     queue.push(pid);
   }

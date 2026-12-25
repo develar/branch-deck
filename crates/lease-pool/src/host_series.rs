@@ -97,6 +97,10 @@ pub struct Outsider {
   /// Its working directory, when the system tells it
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub cwd: Option<String>,
+  /// The run whose command left it, by its environment (`host_marks`): a run that ended, as a process of a run whose
+  /// command runs is no outsider
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub run: Option<String>,
 }
 
 /// A holder of a minute
@@ -434,13 +438,13 @@ pub fn aggregate(minutes: &[TurnMinute]) -> SeriesTotals {
   }
 }
 
-/// The outsiders of `minutes` by their command: the minutes that named each and its mean cores in them, the most core
-/// minutes first, at most [`OUTSIDER_TOTALS`]
+/// The outsiders of `minutes` by their command, the ones that a run left apart (`<command> (left by an ended run)`): the
+/// minutes that named each and its mean cores in them, the most core minutes first, at most [`OUTSIDER_TOTALS`]
 fn outsider_totals(minutes: &[TurnMinute]) -> Vec<OutsiderTotal> {
-  let mut by: BTreeMap<&str, (BTreeSet<u64>, Vec<Cores>)> = BTreeMap::new();
+  let mut by: BTreeMap<String, (BTreeSet<u64>, Vec<Cores>)> = BTreeMap::new();
   for minute in minutes {
     for outsider in &minute.outsiders {
-      let (named, cores) = by.entry(outsider.command.as_str()).or_default();
+      let (named, cores) = by.entry(outsider.total_name()).or_default();
       named.insert(minute.at_ms);
       cores.push(outsider.cores);
     }
@@ -451,14 +455,7 @@ fn outsider_totals(minutes: &[TurnMinute]) -> Vec<OutsiderTotal> {
       let core_minutes: u64 = cores.iter().map(|cores| u64::from(cores.0)).sum();
       let minutes = count(named.len());
       let mean = Cores(u32::try_from(core_minutes / u64::from(minutes.max(1))).unwrap_or(u32::MAX));
-      (
-        core_minutes,
-        OutsiderTotal {
-          command: command.to_owned(),
-          minutes,
-          cores: mean,
-        },
-      )
+      (core_minutes, OutsiderTotal { command, minutes, cores: mean })
     })
     .collect();
   totals.sort_by(|(a, x), (b, y)| b.cmp(a).then_with(|| x.command.cmp(&y.command)));
@@ -515,6 +512,15 @@ fn repo_name(path: &str) -> String {
 }
 
 impl Outsider {
+  /// Its name in the totals: its command, one that a run left apart
+  fn total_name(&self) -> String {
+    if self.run.is_some() {
+      format!("{} (left by an ended run)", self.command)
+    } else {
+      self.command.clone()
+    }
+  }
+
   /// The outsider `pid` that used `cores`, its command the words `argv` as one line, else its `name`, cut to 80
   /// characters
   pub fn of(pid: u32, (argv, name): (&[String], &str), cores: Cores, cwd: Option<String>) -> Self {
@@ -528,6 +534,7 @@ impl Outsider {
       command: short(&line),
       cores,
       cwd,
+      run: None,
     }
   }
 }
