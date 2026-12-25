@@ -1,4 +1,6 @@
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
+use sync_utils::span::in_current_span;
 
 /// Upper bound for git processes one operation runs at the same time (per-branch sync, integration detection).
 /// Git work is mostly process startup and disk I/O, so more processes than cores only add contention.
@@ -53,6 +55,31 @@ impl ProcessPermits {
     }
     *free -= 1;
     ProcessPermit { permits: self.clone() }
+  }
+
+  /// `work` of each of `items` on as many threads as there are slots, and the answers in the order of `items`. The work
+  /// takes its slot itself (`acquire`), only where it runs git, so what needs none waits for no other part of the
+  /// operation. The caller holds no slot: it waits for the work of all
+  pub fn map<T: Sync, R: Send>(&self, items: &[T], work: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    let next = AtomicUsize::new(0);
+    let worker = || {
+      let mut answers = Vec::new();
+      while let Some((index, item)) = Some(next.fetch_add(1, Ordering::Relaxed)).and_then(|index| Some((index, items.get(index)?))) {
+        answers.push((index, work(item)));
+      }
+      answers
+    };
+    let helpers = items.len().min(self.capacity()).saturating_sub(1);
+    let mut answers = std::thread::scope(|scope| {
+      let helpers: Vec<_> = (0..helpers).map(|_| scope.spawn(in_current_span(worker))).collect();
+      let mut answers = worker();
+      for helper in helpers {
+        answers.extend(helper.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)));
+      }
+      answers
+    });
+    answers.sort_unstable_by_key(|(index, _)| *index);
+    answers.into_iter().map(|(_, answer)| answer).collect()
   }
 }
 

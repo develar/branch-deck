@@ -8,6 +8,7 @@ use crate::commit_homes::CommitHomes;
 use anyhow::Result;
 use domain_types::landed::LandedBranch;
 use domain_types::{DroppedCommit, LandedRemoteCommit, MovedRemoteCommit, ProgressReporter, PushAction, RemoteStatusUpdate, SyncEvent};
+use git_executor::concurrency::ProcessPermits;
 use git_executor::git_command_executor::GitCommandExecutor;
 use git_ops::landed_pairing::{CommitKey, WalkedCommit, ids_by_key, same_changes, walk_commits, walk_commits_with_messages};
 use git_ops::patch_equivalents::patch_equivalents;
@@ -806,8 +807,24 @@ impl RemoteStatusMemo {
 
   /// `compute_remote_status_for_branch` of the branch `local_ref` (`{prefix}/virtual/{name}`) at the commit `local`:
   /// the walks run on the commits, not on the refs, and the status of the same commits runs none
-  #[instrument(skip(self, parent), fields(branch_name = %branch_name, local = %local))]
   pub fn status(&self, local_ref: &str, branch_name: &str, local: &str, my_email: Option<&str>, parent: Option<StackParent<'_>>) -> Result<RemoteStatusUpdate> {
+    self.status_in(None, (local_ref, branch_name), local, my_email, parent)
+  }
+
+  /// `status` of a branch that is built on no other, for a caller without a slot of `permits`: only the walks take one
+  pub(crate) fn status_in_slot(&self, permits: &ProcessPermits, full_name: &str, local: &str, my_email: Option<&str>) -> Result<RemoteStatusUpdate> {
+    self.status_in(Some(permits), (full_name, full_name), local, my_email, None)
+  }
+
+  #[instrument(name = "status", skip_all, fields(local_ref = %local_ref, branch_name = %branch_name, local = %local))]
+  fn status_in(
+    &self,
+    permits: Option<&ProcessPermits>,
+    (local_ref, branch_name): (&str, &str),
+    local: &str,
+    my_email: Option<&str>,
+    parent: Option<StackParent<'_>>,
+  ) -> Result<RemoteStatusUpdate> {
     let branch = BranchCommits {
       local,
       baseline: &self.baseline,
@@ -842,7 +859,9 @@ impl RemoteStatusMemo {
       debug!("remote status of the same commits from the object cache");
       cached
     } else {
+      let permit = permits.map(ProcessPermits::acquire);
       let walked = compute(&self.git_executor, &self.repository_path, &branch, my_email, parent)?;
+      drop(permit);
       // a remote branch at the tip ran no walk: nothing to keep
       if let Some(cache_key) = cache_key
         && branch.remote_tip != Some(local)

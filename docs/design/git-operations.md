@@ -4305,8 +4305,10 @@ none, its leaf is the whole stack. `crates/sync-core/src/stack_branch.rs`.
   with the `LightConflicts` memo), without the analysis of a conflict view.
 - **Built beside the branches.** The builds run as tasks of the sync's `ProcessPermits` beside the builds of the virtual
   branches, from the same tree cache (the trees of the commit list, the date of the base). Once the branches are built,
-  one blocking task moves each stack branch (`move_branch`, CAS on the listed tip), computes its remote status on the
-  sync's `RemoteStatusMemo` (its remote tip is read with the others) and sends the updates.
+  one blocking task moves each stack branch (`move_branch`, CAS on the listed tip), one after the other, then computes
+  their remote statuses on the sync's `RemoteStatusMemo` (the remote tips are read with the others) side by side
+  (`ProcessPermits::map`; a walk takes a slot of the sync, a remembered status none), and sends the updates in their order; the unapplied branches after them the
+  same way. One after the other, the statuses of the stacks were 35 s of a sync of 77 s in idea-1 (2026-12-25).
 - **Unchanged without a process.** The build is a function of the base and the ids of the original commits in their
   order (a commit id covers its tree, parents, author, committer and message), so its outcome is remembered by a hash
   of them (`StackBuilds`): in the memory of the process, else in the object cache (`stack_branch`). A sync whose stack

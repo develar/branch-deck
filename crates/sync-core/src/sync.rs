@@ -1367,6 +1367,7 @@ pub async fn sync_branches<P: ProgressReporter + Clone + 'static>(
     permits.clone(),
   );
   let context_statuses = remote_statuses.clone();
+  let finish_permits = permits.clone();
   // what the generated files the words merged are told with: the branch each branch is built on, the commits ahead of
   // the baseline with their branches, HEAD and the baseline
   let parents: HashMap<String, String> = stacks.iter().filter_map(|(name, stack)| Some((name.clone(), stack.effective_base.clone()?))).collect();
@@ -1427,6 +1428,7 @@ pub async fn sync_branches<P: ProgressReporter + Clone + 'static>(
         let finish = StackFinish {
           git_executor,
           repository_path,
+          permits: &finish_permits,
           remote_statuses: remote_statuses.as_deref(),
           failed: &failed,
         };
@@ -1447,7 +1449,7 @@ pub async fn sync_branches<P: ProgressReporter + Clone + 'static>(
           let _ = progress.send(SyncEvent::StackBranchUpdate(Box::new(update.clone())));
         }
         let _ = progress.send(SyncEvent::UnappliedBranchesFound {
-          branches: unapplied_branches(&unapplied, &unapplied_subjects, branch_prefix, remote_statuses.as_deref()),
+          branches: unapplied_branches(&unapplied, &unapplied_subjects, branch_prefix, remote_statuses.as_deref(), &finish_permits),
         });
         // their writes to the object cache, here on the blocking pool
         drop(remote_statuses);
@@ -1586,15 +1588,20 @@ pub fn seeded_tree_cache<'a>(cache: TreeIdCache, commits: impl Iterator<Item = &
 
 /// The unapplied branches as the sync reports them, with the subjects of their tips (`subjects`, tip -> subject): the
 /// remote status, on the commits read once, of each one whose remote branch exists (a plain push of it); `None` for the
-/// others, which cost no process
-fn unapplied_branches(unapplied: &[ListedBranch], subjects: &HashMap<String, String>, branch_prefix: &str, statuses: Option<&RemoteStatusMemo>) -> Vec<UnappliedBranchInfo> {
-  unapplied
-    .iter()
-    .filter_map(|listed| {
+/// others, which cost no process. The statuses are computed side by side, in the slots of the sync
+fn unapplied_branches(
+  unapplied: &[ListedBranch],
+  subjects: &HashMap<String, String>,
+  branch_prefix: &str,
+  statuses: Option<&RemoteStatusMemo>,
+  permits: &ProcessPermits,
+) -> Vec<UnappliedBranchInfo> {
+  permits
+    .map(unapplied, |listed| {
       let branch = strip_branch_namespace(&listed.name, branch_prefix, BranchKind::Unapplied)?;
       let remote = statuses.filter(|statuses| statuses.has_remote(&listed.name)).and_then(|statuses| {
         statuses
-          .status(&listed.name, &listed.name, &listed.tip, None, None)
+          .status_in_slot(permits, &listed.name, &listed.tip, None)
           .inspect_err(|e| warn!(branch = %listed.name, error = %format!("{e:#}"), "cannot compute the remote status of the unapplied branch"))
           .ok()
       });
@@ -1607,6 +1614,8 @@ fn unapplied_branches(unapplied: &[ListedBranch], subjects: &HashMap<String, Str
         remote,
       })
     })
+    .into_iter()
+    .flatten()
     .collect()
 }
 

@@ -1,6 +1,7 @@
 use crate::stack_branch::{BuildResult, StackBranchPlan, StackBranchSync, StackBuild, StackBuilds, StackFinish, build_stack_branch, finish_stack_branches, plan_stack_branches};
 use domain_types::commit::{Commit, SubjectParts};
 use domain_types::stack::{BlockReason, StackBranchConflict, StackBranchState, StackMemberBlock};
+use git_executor::concurrency::ProcessPermits;
 use git_executor::git_command_executor::GitCommandExecutor;
 use git_ops::commit_list::get_commit_list;
 use git_ops::commit_signing::Signing;
@@ -182,6 +183,7 @@ fn a_conflicting_build_names_the_commit_and_keeps_the_ref() {
   let finish = StackFinish {
     git_executor: &git,
     repository_path: &path,
+    permits: &ProcessPermits::for_operation(),
     remote_statuses: None,
     failed: &HashMap::new(),
   };
@@ -285,6 +287,7 @@ fn another_process_moving_the_stack_branch_keeps_its_tip_stale() {
   let finish = StackFinish {
     git_executor: &git,
     repository_path: repo.path_str(),
+    permits: &ProcessPermits::for_operation(),
     remote_statuses: None,
     failed: &HashMap::new(),
   };

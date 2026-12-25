@@ -24,6 +24,7 @@ use domain_types::branch_names::{BranchKind, strip_branch_namespace, to_stack_br
 use domain_types::commit::Commit;
 use domain_types::stack::{BlockReason, BranchStack, StackBranchConflict, StackBranchState, StackBranchUpdate, StackMemberBlock};
 use domain_types::{BranchError, BranchSyncStatus, CommitSyncStatus, RemoteStatusUpdate};
+use git_executor::concurrency::ProcessPermits;
 use git_executor::git_command_executor::GitCommandExecutor;
 use git_ops::commit_chain::CommitChain;
 use git_ops::commit_signing::Signing;
@@ -506,6 +507,8 @@ fn failed_member(plan: &StackBranchPlan, failed: &HashMap<String, BlockReason>) 
 pub(crate) struct StackFinish<'a> {
   pub git_executor: &'a GitCommandExecutor,
   pub repository_path: &'a str,
+  /// The slots of the sync, for the walks of the remote statuses
+  pub permits: &'a ProcessPermits,
   /// The remote statuses of the sync; `None` without one
   pub remote_statuses: Option<&'a RemoteStatusMemo>,
   /// Branch -> why it was not built in this sync
@@ -525,8 +528,9 @@ pub(crate) struct FinishedStacks {
 }
 
 /// Moves each planned stack branch whose members all built to its build, with compare-and-swap on the listed tip,
-/// deletes the obsolete ones in one transaction, and returns the update of each reported stack branch. `results` are
-/// the builds of `build_planned`, in the order of the plans
+/// deletes the obsolete ones in one transaction, and returns the update of each reported stack branch. The refs move one
+/// after the other, then the remote statuses are computed side by side. `results` are the builds of `build_planned`, in
+/// the order of the plans
 pub(crate) fn finish_stack_branches(finish: &StackFinish<'_>, sync: &StackBranchSync, results: Vec<Option<BuildResult>>) -> FinishedStacks {
   let StackBranchSync { plans, tips, kept, obsolete } = sync;
   let mut updates = Vec::with_capacity(plans.len() + kept.len());
@@ -566,16 +570,25 @@ pub(crate) fn finish_stack_branches(finish: &StackFinish<'_>, sync: &StackBranch
         (None, _) => update.error = Some("Not rebuilt".to_string()),
       },
     }
-    update.remote = remote_status(finish, &plan.full_name, update.tip.as_deref(), plan.my_email.as_deref());
     updates.push(update);
   }
 
   for (root, full_name, why) in kept {
-    let mut update = kept_update(root, full_name, why, tips);
-    update.remote = remote_status(finish, full_name, update.tip.as_deref(), None);
-    updates.push(update);
+    updates.push(kept_update(root, full_name, why, tips));
   }
   delete_obsolete(finish.git_executor, finish.repository_path, obsolete);
+  let names = plans
+    .iter()
+    .map(|plan| (&plan.full_name, plan.my_email.as_deref()))
+    .chain(kept.iter().map(|(_, full_name, _)| (full_name, None)));
+  let asked: Vec<_> = names
+    .zip(&updates)
+    .map(|((full_name, my_email), update)| (full_name.as_str(), update.tip.as_deref(), my_email))
+    .collect();
+  let remotes = finish.permits.map(&asked, |(full_name, tip, my_email)| remote_status(finish, full_name, *tip, *my_email));
+  for (update, remote) in updates.iter_mut().zip(remotes) {
+    update.remote = remote;
+  }
   FinishedStacks { updates, moved_elsewhere, merges }
 }
 
@@ -663,7 +676,7 @@ fn move_stack_branch(finish: &StackFinish<'_>, full_name: &str, tip: String, old
 fn remote_status(finish: &StackFinish<'_>, full_name: &str, tip: Option<&str>, my_email: Option<&str>) -> Option<RemoteStatusUpdate> {
   let (tip, statuses) = (tip?, finish.remote_statuses?);
   statuses
-    .status(full_name, full_name, tip, my_email, None)
+    .status_in_slot(finish.permits, full_name, tip, my_email)
     .inspect_err(|e| warn!(stack = %full_name, error = %format!("{e:#}"), "cannot compute the remote status of the stack branch"))
     .ok()
 }

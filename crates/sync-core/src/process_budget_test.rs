@@ -527,6 +527,58 @@ async fn an_unchanged_sync_of_a_forking_stack() {
   assert_processes(&git, &UNCHANGED_SYNC);
 }
 
+/// The remote statuses of the stack branches are computed side by side once every ref moved: the updates still come in
+/// the order of the stacks, each with its own status, for as many walks as one after the other (2 `rev-list` for each
+/// whose remote branch is behind) and one `reflog`. A status that fails leaves its own stack branch without one
+#[tokio::test]
+async fn the_remote_statuses_of_the_stack_branches_side_by_side() {
+  let repo = repo_on_origin();
+  let mut prefixes: Vec<String> = Vec::new();
+  for root in ["one", "two", "three"] {
+    prefixes.extend([root.to_string(), format!("{root}/{root}-left"), format!("{root}/{root}-right")]);
+  }
+  for (index, prefix) in prefixes.iter().enumerate() {
+    repo.create_commit(&format!("({prefix}) Change {index}"), &format!("file-{index}.txt"), "text\n");
+  }
+  let (_dir, cache) = empty_cache();
+  let updates = |events: Vec<SyncEvent>| -> Vec<(String, Option<RemoteStatusUpdate>)> {
+    let stack = |event| match event {
+      SyncEvent::StackBranchUpdate(update) => Some((update.root.clone(), update.remote)),
+      _ => None,
+    };
+    events.into_iter().filter_map(stack).collect()
+  };
+  let order: Vec<String> = updates(sync_events(&GitCommandExecutor::new(), &repo, &cache).await)
+    .into_iter()
+    .map(|(root, _)| root)
+    .collect();
+  assert_eq!(order.len(), 3);
+  // the remote branch of each stack is behind by another number of commits
+  for (behind, root) in ["one", "two", "three"].into_iter().enumerate() {
+    let remote = repo.rev_parse(&format!("test/stack/{root}~{behind}")).unwrap();
+    repo.git(&["update-ref", &format!("refs/remotes/origin/test/stack/{root}"), &remote]);
+  }
+  forget_statuses();
+  let git = counting();
+  let statuses = updates(sync_events(&git, &repo, &cache).await);
+  let mut expected: Vec<(&str, u32)> = UNCHANGED_SYNC.iter().copied().chain([("reflog", 1), ("rev-list", 4)]).collect();
+  expected.sort_unstable();
+  assert_processes(&git, &expected);
+  assert_eq!(statuses.iter().map(|(root, _)| root.clone()).collect::<Vec<_>>(), order);
+  let unpushed: BTreeMap<&str, usize> = statuses
+    .iter()
+    .map(|(root, remote)| (root.as_str(), remote.as_ref().unwrap().unpushed_commits.len()))
+    .collect();
+  assert_eq!(unpushed, BTreeMap::from([("one", 0), ("two", 1), ("three", 2)]));
+
+  // no walk goes to a remote branch that is no commit
+  let blob = repo.rev_parse("HEAD:file-0.txt").unwrap();
+  repo.git(&["update-ref", "refs/remotes/origin/test/stack/two", &blob]);
+  let statuses = updates(sync_events(&GitCommandExecutor::new(), &repo, &cache).await);
+  let with_status: BTreeMap<&str, bool> = statuses.iter().map(|(root, remote)| (root.as_str(), remote.is_some())).collect();
+  assert_eq!(with_status, BTreeMap::from([("one", true), ("two", false), ("three", true)]));
+}
+
 /// The time of the push of `alpha` in `pushed_repo`
 const PUSH_TIME: u32 = 1_700_000_000;
 
