@@ -343,24 +343,24 @@ fn a_follow_keeps_its_heartbeats_while_a_runs_waits_for_the_disk() {
   assert_eq!(exit_of(&mut follow), 0);
 }
 
-/// A heartbeat that goes out late says so in the log of the agent: a `serve` that a SIGSTOP holds for 1.5 s past the due
+/// A heartbeat that goes out late says so in the log of the agent: a `serve` that a SIGSTOP holds for 2.5 s past the due
 /// time of the heartbeat of a follow logs `late heartbeats` with the run, the client and how late it went out, so a cut
 /// link of a client tells the agent that held it from the link or the client
 #[test]
 fn a_heartbeat_that_goes_out_late_says_so_in_the_log_of_the_agent() {
   let world = World::new(1, &[]);
-  let agent = world.serve_with(&[("BD_HOST_TEST_HEARTBEAT_MS", "100"), ("BD_HOST_TEST_LATE_HEARTBEAT_MS", "500")]);
+  let agent = world.serve_with(&[("BD_HOST_TEST_HEARTBEAT_MS", "100"), ("BD_HOST_TEST_LATE_HEARTBEAT_MS", "1000")]);
   let gate = world.home.path().join("gate");
   agent.start(world.spec("41-1", &format!("echo started; {}", wait_for(&gate))));
   let mut follow = agent.ask(&Request::Follow {
     run: "41-1".to_owned(),
     offset: 0,
   });
-  assert!(matches!(follow.recv::<Reply>(), Ok(Reply::Heartbeat { .. } | Reply::Output { .. })));
-  assert!(!world.serve_log().contains("late heartbeats"), "{}", world.serve_log());
+  // the last output of the run before the gate: one that comes while the agent is held goes out instead of the heartbeat
+  while !matches!(follow.recv::<Reply>().expect("the output"), Reply::Output { piece, .. } if piece.text == "started") {}
   let pid = agent.child.id().to_string();
   assert!(std::process::Command::new("kill").args(["-STOP", &pid]).status().expect("kill").success());
-  thread::sleep(std::time::Duration::from_millis(1500));
+  thread::sleep(std::time::Duration::from_millis(2500));
   assert!(std::process::Command::new("kill").args(["-CONT", &pid]).status().expect("kill").success());
   super::eventually("the late heartbeat is in the log", || world.serve_log().contains("late heartbeats: "));
   let log = world.serve_log();

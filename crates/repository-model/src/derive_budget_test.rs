@@ -43,10 +43,12 @@ use test_utils::cpu_time::{WorkUnit, thread_work, work_unit};
 /// |---|---|---|---|---|
 /// | macOS arm64 (the developer Mac), instructions | 1.06–1.07 for 30 copies at once beside 16 busy loops | 1.94–1.95 | 2.12 | 3.88 |
 /// | Linux arm64 (ubuntu 26.04 in the Docker of `OrbStack`) | 1.25–1.45; 0.97–1.65 for 60 copies, 30 at once | 2.23–2.52; 2.11–2.87 | 2.79–2.80 | 4.26–4.50 |
+/// | Linux x86_64, 2026-12-25: app30 (Xeon 6338N, load 148) | 1.56–1.68 | 3.18–3.38 | | |
+/// | Linux x86_64: the runner of CI, 2026-12-23 | 1.77–1.81 | 3.50–3.69 | | |
 /// | Windows arm64 (the Parallels VM), in cycles | 1.04–1.16; 1.01–1.05 for 16 copies at once | 2.04–2.22; 1.94–2.05 | 2.12–2.13 | 4.17–4.18 |
 /// | macOS arm64 (the developer Mac) in time, as without instruction counters, 2026-11-30, load 65–77 | 2.07–2.16 | 3.86–4.02 | | |
 ///
-/// The x86 runners of CI (Linux and Windows) were not measured: their budgets are those of the same system on arm64. A
+/// The x86 runner of CI with Windows was not measured: its budget is the one of arm64. A
 /// macOS without instruction counters (a virtual machine, as the macOS runner of CI) counts the CPU time of the thread
 /// (`work_unit`), where a derive costs more against the reference than on Linux: its budgets lie a third above the loaded
 /// runs of the developer Mac, about twice the work of a quiet one (a quiet first patch measured 2.45–2.81 time units on
@@ -59,6 +61,7 @@ fn budgets() -> (f64, f64) {
     WorkUnit::Instructions => (1.5, 2.7),
     WorkUnit::Cycles => (1.55, 3.0),
     WorkUnit::Nanoseconds if cfg!(target_os = "macos") => (2.8, 5.4),
+    WorkUnit::Nanoseconds if cfg!(target_arch = "x86_64") => (2.5, 4.8),
     WorkUnit::Nanoseconds => (2.1, 3.5),
   }
 }

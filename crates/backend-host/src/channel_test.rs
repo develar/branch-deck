@@ -1,12 +1,16 @@
 //! The repository channels and the windows of the connections on a host of the fixtures (`channel.rs`, `connection.rs`;
 //! openspec/specs/repository/backend-protocol/spec.md, "Channel", "Windows")
 
+use crate::channel::WindowSubscription;
 use crate::corpus_test::{Fixture, Link};
 use app_api::app::windows::OpenSubWindowParams;
 use app_api::session::windows::PlanSlot;
 use app_api::transport::WindowId;
 use pretty_assertions::assert_eq;
 use serde_json::{Value, json};
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+use std::time::{Duration, Instant};
 
 fn channel_of(id: u32, repo: &str) -> Value {
   json!({ "jsonrpc": "2.0", "id": id, "method": "x-branch-deck/repositoryChannel", "params": { "channel": "ahp-root://", "repositoryPath": repo } })
@@ -308,4 +312,35 @@ async fn the_desktop_of_the_bridge_has_no_folder_dialog_and_installs_nothing() {
   desktop.menu.set_auto_sync_checked(true).unwrap();
   let refused = desktop.updater.check().await.unwrap_err();
   assert_ne!(refused.message, "", "no updater of the app runs for the IDE");
+}
+
+/// A session that closes while a window joins it: the window gets its answer, then `subscriptionEnded`, so it never shows a
+/// view that nothing moves any more. The test holds the publish lock, which the answer waits for, until the session has
+/// dropped the subscription
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_session_that_closes_while_a_window_joins_ends_the_window_after_its_answer() {
+  let fixture = Fixture::new().await;
+  let link = fixture.shell().await;
+  let uri = channel(&link, &fixture.repo).await;
+  let of = Arc::clone(&fixture.host.channels()[0]);
+  let subscription = |test: &dyn Fn(&WindowSubscription) -> bool| of.state().windows.values().any(test);
+  tokio::task::block_in_place(|| {
+    fixture.host.publish(|_| {
+      link.send(&subscribe(2, &uri, "main", None));
+      eventually("the window joined", || subscription(&|it| it.subscription.is_some()));
+      assert_eq!(fixture.host.ctx.sessions.close_worktree(&fixture.repo), 1);
+      eventually("the session dropped the subscription", || subscription(&|it| it.ended.load(Ordering::SeqCst)));
+    });
+  });
+  let frames = link.until(|frame| frame["method"] == "x-branch-deck/subscriptionEnded").await;
+  assert!(frames.iter().any(|frame| frame["id"] == 2 && frame.get("result").is_some()), "{frames:#?}");
+  assert_eq!(frames.last().unwrap()["params"]["reason"], "sessionClosed");
+}
+
+fn eventually(what: &str, holds: impl Fn() -> bool) {
+  let started = Instant::now();
+  while !holds() {
+    assert!(started.elapsed() < Duration::from_secs(30), "{what}, a hang guard");
+    std::thread::sleep(Duration::from_millis(5));
+  }
 }

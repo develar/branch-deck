@@ -128,3 +128,21 @@ fn the_tmpdir_of_the_ram_disk_goes_to_the_command_under_the_config_of_the_commit
 fn the_load_of_the_last_minute_is_known() {
   assert!(load().is_some_and(|load| load >= 0.0));
 }
+
+/// An agent that a run of another agent started (a test of brd-host on a host) has the variables of that run: they do not
+/// go on to a run without a repository, which has no commit and no slot
+#[test]
+fn a_run_without_a_repository_takes_no_commit_or_slot_of_the_run_its_agent_is_in() {
+  let home = Home::new(PathBuf::from("/home/u"));
+  let base: BTreeMap<OsString, OsString> = ["BD_HOST_RUN", "BD_HOST_COMMIT", "BD_HOST_SLOT", "BD_HOST_ARTIFACTS", "KEEP"]
+    .into_iter()
+    .map(|name| (OsString::from(name), OsString::from("outer")))
+    .collect();
+  let spec = RunSpec { no_repo: true, ..spec() };
+  let env = run_env(base, &[], &home, &spec, Path::new("/home/u"), &OfHost::default()).expect("the env");
+  assert_eq!(var(&env, "BD_HOST_RUN"), Some("1-2"));
+  for name in ["BD_HOST_COMMIT", "BD_HOST_SLOT", "BD_HOST_ARTIFACTS"] {
+    assert_eq!(var(&env, name), None, "{name}");
+  }
+  assert_eq!(var(&env, "KEEP"), Some("outer"));
+}

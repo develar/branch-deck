@@ -15,6 +15,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use sync_utils::child_process::{ChildPriority, windowless_command_at};
 use test_log::test;
+use test_utils::accio_home::accio_home;
 use test_utils::env_vars::EnvVars;
 use test_utils::fake_executable::{fake_executable, shell_path, wait_for_file};
 use text_diff::model::RenameProof;
@@ -994,20 +995,12 @@ fn subjects_read(
 }
 
 /// An index of the accio of this machine with a repository of its own: its `ACCIO_HOME` (kept with the returned
-/// guard and directory) and an index of `repo` built in it, with no embedding model (`ACCIO_MODEL_DIR` names none,
-/// `ACCIO_NO_DOWNLOAD`): these reads ask no semantic search, and the build of a new home fetched the model from the
-/// network, 6 of the 6.3 s of its index. `None`, and nothing asked, where the machine has no accio that `answers` as
+/// guard and directory) and an index of `repo` built in it, with no model and no library (`accio_home`). `None`, and nothing asked, where the machine has no accio that `answers` as
 /// this reader reads it
 fn indexed_by_accio(repo: &test_utils::git_test_utils::TestRepo, answers: fn(&AccioCli) -> bool) -> Option<(&'static AccioCli, EnvVars, tempfile::TempDir)> {
   let accio = AccioCli::discover().filter(|accio| answers(accio))?;
   let home = tempfile::tempdir().unwrap();
-  let no_model = home.path().join("no-model");
-  let env = EnvVars::set(&[
-    ("ACCIO_HOME", home.path().as_os_str()),
-    ("ACCIO_NO_LIBS", std::ffi::OsStr::new("1")),
-    ("ACCIO_NO_DOWNLOAD", std::ffi::OsStr::new("1")),
-    ("ACCIO_MODEL_DIR", no_model.as_os_str()),
-  ]);
+  let env = accio_home(home.path());
   let indexed = windowless_command_at(accio.executable(), ChildPriority::Normal)
     .args(["--project", repo_path(repo), "index", "--quiet"])
     .output()

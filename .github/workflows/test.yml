@@ -132,7 +132,8 @@ jobs:
           # PR builds have no signing key, so skip code and updater signing.
           args: ${{ matrix.args }} --no-sign
 
-      # Tauri puts an externalBin into /usr/bin of the package, without the target triple in its name
+      # Tauri puts an externalBin into /usr/bin of the package, without the target triple in its name; the
+      # bundler names the files with or without a leading `./` by its version
       - name: Check that the deb package carries brd-host
         if: runner.os == 'Linux'
-        run: dpkg-deb -c target/release/bundle/deb/*.deb | grep -E ' \./usr/bin/brd-host$'
+        run: dpkg-deb -c target/release/bundle/deb/*.deb | grep -E ' (\./)?usr/bin/brd-host$'

@@ -150,7 +150,7 @@ pub struct Quiet {
   /// else between them
   pub handled: u64,
   /// Nothing of the actor is in flight or due: no run or check of the inputs, no patch that waits for its interval, no
-  /// end of a run that waits for the view of its robots
+  /// end of a run that waits for the view of its robots, no derivation of that view or of its landing needs
   pub actor: bool,
   /// The scheduler of the facts took every event the actor sent before the ask, and no read of the session is in flight
   pub facts: bool,

@@ -60,7 +60,8 @@ pub(crate) fn copy_build(dist: &Path, builds: &Path, copies: &Path, patience: Du
         files.sort();
         return Ok(files);
       }
-      Err(error) if error.kind() == ErrorKind::NotFound && Instant::now() < deadline => std::thread::sleep(ATTEMPT_WAIT),
+      // any error: macOS answers EINVAL, not ENOENT, for a link that a publish replaces while it is resolved
+      Err(_) if Instant::now() < deadline => std::thread::sleep(ATTEMPT_WAIT),
       Err(error) => return Err(format!("cannot copy the Air build {}: {error}; `pnpm build:air` builds it again", dist.display())),
     }
   }
@@ -134,7 +135,7 @@ pub(crate) mod seam {
   }
 
   /// Every copy of a build on this thread calls `copied` with the build once its files are copied
-  #[cfg(test)]
+  #[cfg(all(test, unix))]
   pub(crate) fn after_copy(copied: impl FnMut(&std::path::Path) + 'static) {
     COPIED.with(|cell| *cell.borrow_mut() = Some(Box::new(copied)));
   }

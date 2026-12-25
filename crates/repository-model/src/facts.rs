@@ -1556,6 +1556,12 @@ impl PatronusFact {
     self.deriving.is_some()
   }
 
+  /// A derivation or a computation of the landing needs runs: its answer moves the view
+  #[must_use]
+  pub const fn is_working(&self) -> bool {
+    self.is_deriving() || self.needs.computing.is_some()
+  }
+
   /// Patronus answered: a derivation that failed is asked again
   pub const fn retry(&mut self) {
     if self.failed {

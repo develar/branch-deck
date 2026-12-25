@@ -1,5 +1,6 @@
 //! Shared test utilities for Branch Deck workspace
 
+pub mod accio_home;
 pub mod captured_log;
 pub mod cpu_time;
 pub mod env_vars;

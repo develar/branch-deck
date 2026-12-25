@@ -858,7 +858,7 @@ impl Actor {
       }
       Message::Quiet { reply, facts } => {
         self.events.emit(&self.key, SessionEventKind::Quiet { reply: facts });
-        let actor = self.flush_at.is_none() && self.held.is_none() && self.in_flight.is_none() && self.scheduler.is_idle();
+        let actor = self.flush_at.is_none() && self.held.is_none() && self.in_flight.is_none() && self.scheduler.is_idle() && !self.facts.patronus.is_working();
         let _ = reply.send(crate::session::Quiet {
           handled: self.handled,
           actor,

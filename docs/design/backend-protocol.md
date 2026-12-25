@@ -150,7 +150,8 @@ sequenceDiagram
   carries the `Version` of the new epoch, and no patch of the old session after it; the page decides by the epoch as
   now (`installAnother`). The same resync serves a window past the stale cap.
 - **The end**: `x-branch-deck/subscriptionEnded {channel, window, reason}`, `sessionClosed` (the session went, the
-  repository is gone) or `closed`; a client reads a reason it does not know as `closed` and may subscribe again.
+  repository is gone) or `closed`; a client reads a reason it does not know as `closed` and may subscribe again. A
+  session that closes while a window subscribes ends it after its answer.
 - **No intent**: an intent of the page is a root command (`execute`), so a `dispatchAction` on the channel gets its echo
   with `rejectionReason: "unknownAction"`.
 - **Demand**: `x-branch-deck/setDemand {channel, window, demand}` is `Sessions::set_demand` of the subscription of that

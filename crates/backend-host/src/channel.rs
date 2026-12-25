@@ -151,7 +151,7 @@ impl Drop for WindowPatches {
       return;
     }
     if let Some(host) = self.host.upgrade() {
-      host.subscription_ended(&self.channel, &self.window, &self.ended, "sessionClosed");
+      host.subscription_ended(&self.channel, &self.window, &self.ended);
     }
   }
 }
@@ -294,13 +294,13 @@ impl Host {
     let state_of_all = current.as_ref().or(state_of_mine.as_ref());
     self.publish(|sequence| {
       let from_seq = if moving { sequence.next() } else { sequence.now() };
-      Self::resync_moved(&channel, &others, current.as_ref(), state_of_all, from_seq, sequence);
+      self.resync_moved(&channel, &others, current.as_ref(), state_of_all, from_seq, sequence);
       match &mine {
         Ok(joined) => {
           let view = joined.answer.view.as_ref().map(|view| current.as_ref().unwrap_or(view));
           let held = view.is_none().then_some(joined.have).flatten();
           connection.answer(id, json!({ "snapshot": snapshot(&channel, view, held, from_seq) }));
-          Self::joined(&channel, joined, view.map(|view| view.version).or(held), sequence);
+          self.joined(&channel, joined, view.map(|view| view.version).or(held), sequence);
         }
         Err(failure) => connection.fail(id, failure),
       }
@@ -333,7 +333,7 @@ impl Host {
         let current = host.ctx.sessions.get_snapshot(&key).await;
         host.publish(|sequence| {
           let from_seq = sequence.next();
-          Self::resync_moved(&channel, &others, current.as_ref(), None, from_seq, sequence);
+          host.resync_moved(&channel, &others, current.as_ref(), None, from_seq, sequence);
           connection.answer(&id, json!({}));
         });
       }
@@ -364,12 +364,12 @@ impl Host {
 
   /// Each window of a move gets its resync, of `current`, the view of the session once every one joined, else of the
   /// view it joined with, else of `fallback`. Within the publish lock
-  fn resync_moved(channel: &Channel, others: &[Joined], current: Option<&RepositoryView>, fallback: Option<&RepositoryView>, from_seq: u64, sequence: &mut Sequence<'_>) {
+  fn resync_moved(&self, channel: &Channel, others: &[Joined], current: Option<&RepositoryView>, fallback: Option<&RepositoryView>, from_seq: u64, sequence: &mut Sequence<'_>) {
     for joined in others {
       let view = current.or(joined.answer.view.as_ref()).or(fallback);
       let resync = json!({ "channel": channel.uri, "window": joined.window.1, "snapshot": snapshot(channel, view, None, from_seq) });
       joined.connection.notify("x-branch-deck/resync", resync);
-      Self::joined(channel, joined, view.map(|view| view.version), sequence);
+      self.joined(channel, joined, view.map(|view| view.version), sequence);
     }
   }
 
@@ -451,8 +451,9 @@ impl Host {
   }
 
   /// The answer of a window that joined is queued: its catch-up follows it, then the patches that came meanwhile from
-  /// the version it holds; it is live from now on. Within the publish lock
-  fn joined(channel: &Channel, joined: &Joined, held: Option<Version>, sequence: &mut Sequence<'_>) {
+  /// the version it holds; it is live from now on. A session that closed since the window joined ended nothing then
+  /// (`subscription_ended`): the window hears of it now, after its answer. Within the publish lock
+  fn joined(&self, channel: &Channel, joined: &Joined, held: Option<Version>, sequence: &mut Sequence<'_>) {
     let mut state = channel.state();
     let Some(subscription) = state.windows.get_mut(&joined.window).filter(|subscription| Arc::ptr_eq(&subscription.ended, &joined.ended)) else {
       return;
@@ -479,6 +480,9 @@ impl Host {
       if holds.is_none_or(|holds| patch.base == holds) && Self::queue_patch(channel, &joined.window, &patch, None, sequence).is_ok() {
         holds = Some(patch.next);
       }
+    }
+    if joined.ended.load(Ordering::SeqCst) {
+      self.tell_session_closed(channel, &joined.window, &joined.ended);
     }
   }
 
@@ -534,8 +538,15 @@ impl Host {
     }
   }
 
-  /// The session of a subscription went without the host ending it: the window gets `subscriptionEnded`
-  fn subscription_ended(&self, channel: &Channel, window: &WindowKey, ended: &Arc<AtomicBool>, reason: &str) {
+  /// The session of a subscription went without the host ending it: the window gets `subscriptionEnded`. In the publish
+  /// lock, so an answer that is being queued goes first, and the windows of a session hear of its end in their order
+  fn subscription_ended(&self, channel: &Channel, window: &WindowKey, ended: &Arc<AtomicBool>) {
+    self.publish(|_| self.tell_session_closed(channel, window, ended));
+  }
+
+  /// `subscriptionEnded {reason: "sessionClosed"}` to `window`, once; a window that still joins hears it once its answer
+  /// is queued (`joined`). Within the publish lock
+  fn tell_session_closed(&self, channel: &Channel, window: &WindowKey, ended: &Arc<AtomicBool>) {
     let removed = {
       let mut state = channel.state();
       match state.windows.get(window) {
@@ -553,7 +564,10 @@ impl Host {
     }
     if let Some(connection) = removed.connection.upgrade() {
       connection.outbox().forget(&(channel.id, window.1.clone()));
-      connection.notify("x-branch-deck/subscriptionEnded", json!({ "channel": channel.uri, "window": window.1, "reason": reason }));
+      connection.notify(
+        "x-branch-deck/subscriptionEnded",
+        json!({ "channel": channel.uri, "window": window.1, "reason": "sessionClosed" }),
+      );
     }
   }
 

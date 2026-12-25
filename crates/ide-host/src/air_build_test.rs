@@ -3,7 +3,9 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use crate::air_build::{copy_build, rerun_paths, seam};
+#[cfg(unix)]
+use crate::air_build::seam;
+use crate::air_build::{copy_build, rerun_paths};
 
 /// A build of `files` files, each of which says the build it is of
 fn write_build(dir: &Path, id: usize, files: usize) {

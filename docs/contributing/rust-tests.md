@@ -59,8 +59,10 @@ machine.
   `crates/file-diffs/src/accio_test.rs` and `crates/review-plan/src/test_support.rs`) builds its index in an
   `ACCIO_HOME` of its own, where accio found no embedding model and fetched it from the network: 6 of the 6.3 s of an
   index of two files (the `dense` stage of `ACCIO_TIMING=1`), each of the seven tests 13–24 s in a loaded run.
-  `ACCIO_MODEL_DIR` names no model and `ACCIO_NO_DOWNLOAD` forbids the fetch, as accio's own fixtures do: the reads
-  of a review ask no semantic search, and the index takes 0.1 s.
+  `test_utils::accio_home` names no model and forbids the fetch, as accio's own fixtures do: the reads of a review ask
+  no semantic search, and the index takes 0.1 s. It also gives accio empty homes to look for libraries in, not
+  `ACCIO_NO_LIBS`: with that one accio calls an answer incomplete when the machine has a library, so the tests
+  depended on the caches of the machine.
 - **A git answers its version once per process**, whoever asks (`checked` of `git_executor::git_info`: `DISCOVERED` of
   the executor, `discover_for_cli` of `brd`, with or without `BD_GIT`), and the environment of the `brd` tests runs the
   git the fixtures discovered (`Environment::git`, Homebrew's first on macOS): one `git version` per test process,

@@ -5,8 +5,8 @@ use crate::{PlanSources, ReviewPlan, ReviewPlanParams, review_plan_core};
 use file_diffs::accio::{AccioCli, DeclarationAt, DeclaredModule, FixtureIndex, ModuleBlock, ModulesAnswer, PathModule, References, SymbolHit, SymbolIndex, TestReach};
 use file_diffs::service::FileDiffs;
 use object_cache::cache::ObjectCache;
-use std::ffi::OsStr;
 use sync_utils::child_process::{ChildPriority, windowless_command_at};
+use test_utils::accio_home::accio_home;
 use test_utils::env_vars::EnvVars;
 use test_utils::git_test_utils::{TestRepo, git_command};
 
@@ -25,20 +25,12 @@ pub(crate) fn plan_of(repo: &TestRepo, index: Option<&dyn SymbolIndex>, params: 
 }
 
 /// The accio of this machine with an index of `repo` of its own, built of its head: its `ACCIO_HOME` in the git
-/// directory of `repo`, set while the returned guard lives, with no embedding model (`ACCIO_MODEL_DIR` names none,
-/// `ACCIO_NO_DOWNLOAD`): the plan asks no semantic search, and the build of a new home fetched the model from the
-/// network, 6 of the 6.3 s of its index. `None`, and nothing indexed, on a machine without an accio that answers
+/// directory of `repo`, set while the returned guard lives, with no model and no library (`accio_home`). `None`, and nothing indexed, on a machine without an accio that answers
 /// `moves` and `modules` as the plan reads them (`AccioCli::answers_moves`, `AccioCli::answers_modules`)
 fn indexed_by_accio(repo: &TestRepo) -> Option<(&'static AccioCli, EnvVars)> {
   let accio = AccioCli::discover().filter(|accio| accio.answers_moves() && accio.answers_modules())?;
   let home = repo.path().join(".git/accio-home");
-  let no_model = home.join("no-model");
-  let env = EnvVars::set(&[
-    ("ACCIO_HOME", home.as_os_str()),
-    ("ACCIO_NO_LIBS", OsStr::new("1")),
-    ("ACCIO_NO_DOWNLOAD", OsStr::new("1")),
-    ("ACCIO_MODEL_DIR", no_model.as_os_str()),
-  ]);
+  let env = accio_home(&home);
   let indexed = windowless_command_at(accio.executable(), ChildPriority::Normal)
     .args(["--project", repo.path_str(), "index", "--quiet"])
     .output()

@@ -13,7 +13,7 @@ use host_link::config::EnvValue;
 use host_link::proto::RunSpec;
 use host_link::refusal::{Code, Refusal};
 use std::collections::BTreeMap;
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, TcpStream};
 use std::path::Path;
 use std::time::Duration;
@@ -26,6 +26,16 @@ const PORT_PROBE: Duration = Duration::from_millis(200);
 
 /// The variables that `branchdeck.hostJobs` of the host sets for each command, to its count of jobs
 pub(crate) const JOBS_VARIABLES: [&str; 3] = ["CARGO_BUILD_JOBS", "NEXTEST_TEST_THREADS", "BRD_HOST_JOBS"];
+
+/// The variables that say which run a command is of. The agent may have those of another run: a test of brd-host inside a run
+/// starts its agent there, and a run without a repository would pass the commit and the slot of that one on
+const RUN_VARIABLES: [&str; 5] = [
+  lease_pool::host_marks::RUN_VARIABLE,
+  "BD_HOST_AFFINITY",
+  "BD_HOST_COMMIT",
+  "BD_HOST_SLOT",
+  "BD_HOST_ARTIFACTS",
+];
 
 /// What the host gives each command of its own, below `[host.env]`
 #[derive(Debug, Default)]
@@ -47,6 +57,9 @@ pub(crate) fn run_env(
   host: &OfHost<'_>,
 ) -> Result<BTreeMap<OsString, OsString>, Refusal> {
   let number = slot_number(slot);
+  for name in RUN_VARIABLES {
+    env.remove(OsStr::new(name));
+  }
   env.insert(OsString::from(lease_pool::host_marks::RUN_VARIABLE), OsString::from(spec.run.as_str()));
   env.insert(OsString::from("BD_HOST_AFFINITY"), OsString::from(spec.affinity.as_str()));
   if !spec.no_repo {
