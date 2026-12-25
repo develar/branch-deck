@@ -75,6 +75,7 @@ fn hold_the_whole_host(home: &Home) -> PathBuf {
     affinity: "checkout-holder",
     command_key: "key-of-e2e",
     expected: None,
+    mean: None,
     exclusive: false,
     passed_wall: None,
     measure_as: None,

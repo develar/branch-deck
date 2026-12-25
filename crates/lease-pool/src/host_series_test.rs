@@ -54,11 +54,13 @@ fn a_minute_names_the_holders_the_head_and_why_no_run_started() {
       measure_as: None,
       exclusive: false,
       counted: Cores(120),
+      mean: None,
       whole: false,
       live: Some(Cores(120)),
       since_ms: minute.holders[0].since_ms,
     }]
   );
+  assert_eq!(minute.held, Some(Cores(120)));
   let head = minute.head.clone().unwrap();
   assert_eq!((head.run.as_str(), head.need, head.whole, head.fits, head.drain), ("next", Cores(100), false, false, None));
 

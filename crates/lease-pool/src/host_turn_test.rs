@@ -39,6 +39,7 @@ pub(crate) fn request<'a>(run: &'a str, command: &'a [String]) -> TurnRequest<'a
     affinity: run,
     command_key: if command == ["pnpm", "e2e"] { "key-of-e2e" } else { "key-of-nextest" },
     expected: None,
+    mean: None,
     exclusive: false,
     passed_wall: None,
     measure_as: None,
@@ -267,6 +268,7 @@ fn a_holder_holds_the_turn_from_the_moment_it_took_it() {
     affinity: None,
     command_key: None,
     expected: None,
+    mean: None,
     live: None,
     exclusive: false,
     passed: None,
@@ -480,6 +482,148 @@ fn heavy_runs_of_a_measure_share_the_cores_while_they_fit() {
   assert!(leave(&params, "a").unwrap());
   assert_eq!(take(&params, &measured("c", &command, 40)).unwrap(), TurnAnswer::Taken, "10 and 4 of 20");
   assert_eq!(holders(&read_live(dir.path()).unwrap()), ["b", "c"]);
+}
+
+/// A request as `measured` whose runs used `mean` tenths of cores on average below their level of `tenths`
+fn bursty<'a>(run: &'a str, command: &'a [String], mean: u32, tenths: u32) -> TurnRequest<'a> {
+  TurnRequest {
+    mean: Some(Cores(mean)),
+    ..measured(run, command, tenths)
+  }
+}
+
+/// Bursty runs share the cores of the host by the sum of their means and one joint burst, not by the sum of their
+/// levels: 8 land checks of a mean of 6.0 and a level of 15.0 count 48 and 25.5 together, where their levels are 120;
+/// a run alone counts its level
+#[test]
+fn bursty_runs_count_the_sum_of_their_means_and_one_joint_burst() {
+  let share = |mean, level| Share {
+    mean: Cores(mean),
+    level: Cores(level),
+  };
+  assert_eq!(joint([]), Cores(0));
+  assert_eq!(joint([share(240, 530)]), Cores(530), "a run alone, its level");
+  assert_eq!(joint([share(80, 80), share(100, 100)]), Cores(180), "runs without a burst, their sum");
+  assert_eq!(joint([share(10, 160); 2]), Cores(20 + 213), "two gates that build at once never fit 20 cores");
+  assert_eq!(joint([share(60, 150); 8]), Cores(480 + 255));
+  assert_eq!(joint([share(u32::MAX, u32::MAX), share(0, u32::MAX), share(0, u32::MAX)]), Cores(u32::MAX));
+
+  let dir = tempfile::tempdir().unwrap();
+  let params = TurnParams { cores: 128, ..params(dir.path()) };
+  let command = command();
+  let runs = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q"];
+  let took = runs
+    .iter()
+    .take_while(|run| take(&params, &bursty(run, &command, 60, 150)).unwrap() == TurnAnswer::Taken)
+    .count();
+  assert_eq!(took, 15, "15 count 90.0 and 34.9, and 16 count 96.0 and 36.0; by their levels 8 took 120");
+  assert_eq!(held(&read_live(dir.path()).unwrap().holders, 128, now_ms()), Cores(1249));
+}
+
+/// On a host of few cores a joint burst of two runs stays above one: two gates of a mean of one core that build on 16
+/// never build at once, as by their levels
+#[test]
+fn two_gates_that_build_on_most_of_a_small_host_take_turns() {
+  let dir = tempfile::tempdir().unwrap();
+  let params = params(dir.path());
+  let command = command();
+  assert_eq!(take(&params, &bursty("a", &command, 10, 160)).unwrap(), TurnAnswer::Taken);
+  assert_eq!(queued(&take(&params, &bursty("b", &command, 10, 160)).unwrap()), (Some("a"), vec![]));
+}
+
+/// A supervisor of an older build that rewrites the table drops the mean of every entry: a holder counts its level then,
+/// as that build counts it, and a look of a run that waits puts its own mean back
+#[test]
+fn an_entry_whose_mean_an_older_build_dropped_counts_its_level() {
+  let dir = tempfile::tempdir().unwrap();
+  let params = params(dir.path());
+  let command = command();
+  assert_eq!(take(&params, &bursty("a", &command, 40, 100)).unwrap(), TurnAnswer::Taken);
+  let next = bursty("b", &command, 60, 120);
+  let rewrite = |queue: bool| {
+    let mut table = serde_json::to_value(read_live(dir.path()).unwrap()).unwrap();
+    for entry in table[if queue { "queue" } else { "holders" }].as_array_mut().unwrap() {
+      assert!(entry.as_object_mut().unwrap().remove("mean").is_some());
+    }
+    write_table(dir.path(), &table);
+  };
+  rewrite(false);
+  assert_eq!(held(&read_live(dir.path()).unwrap().holders, 20, now_ms()), Cores(100));
+  assert_eq!(
+    queued(&take(&params, &next).unwrap()),
+    (Some("a"), vec![]),
+    "10 and 12 of 20, where 4, 6 and a burst of 8.5 fit"
+  );
+  rewrite(true);
+  assert_eq!(queued(&look(&params, &next).unwrap()), (Some("a"), vec![]));
+  assert_eq!(read_live(dir.path()).unwrap().queue[0].mean, Some(Cores(60)));
+  assert!(leave(&params, "a").unwrap());
+  assert_eq!(take(&params, &next).unwrap(), TurnAnswer::Taken);
+  assert_eq!(take(&params, &bursty("a", &command, 40, 100)).unwrap(), TurnAnswer::Taken, "both with their means");
+}
+
+/// A holder past its grace counts the mean of the half minutes of its last 5 min beside the most of them, and one whose
+/// window does not count yet its need alone
+#[test]
+fn a_holder_past_its_grace_counts_the_mean_of_its_last_5_min() {
+  let now = 10_000_000;
+  let mut recent = RecentUse::default();
+  for step in 0..=20u32 {
+    recent.push(now - u64::from(20 - step) * 15_000, Cores(if step == 10 { 100 } else { 10 }));
+  }
+  let holder = TurnEntry {
+    since_ms: now - millis(HOLD_GRACE),
+    expected: Some(Cores(120)),
+    mean: Some(Cores(60)),
+    live: Some(Cores(10)),
+    recent: Some(recent),
+    ..TurnEntry::default()
+  };
+  let mean = holder.share(20, now).mean;
+  assert_eq!(holder.share(20, now).level, Cores(100));
+  assert!((Cores(15)..=Cores(20)).contains(&mean), "one half minute of 10.0 among 10 or 11: {mean}");
+  let young = TurnEntry {
+    since_ms: now,
+    recent: None,
+    ..holder
+  };
+  assert_eq!(
+    young.share(20, now),
+    Share {
+      mean: Cores(60),
+      level: Cores(120)
+    }
+  );
+  let burst = TurnEntry { live: Some(Cores(150)), ..young };
+  assert_eq!(
+    burst.share(20, now),
+    Share {
+      mean: Cores(60),
+      level: Cores(150)
+    },
+    "a burst raises its level"
+  );
+  let assumed = TurnEntry {
+    expected: Some(Cores(100)),
+    expectation: Some(Expectation::Assumed),
+    mean: None,
+    ..burst
+  };
+  assert_eq!(
+    assumed.share(20, now),
+    Share {
+      mean: Cores(150),
+      level: Cores(150)
+    }
+  );
+  let whole = TurnEntry::default();
+  assert_eq!(
+    whole.share(20, now),
+    Share {
+      mean: Cores(200),
+      level: Cores(200)
+    }
+  );
 }
 
 /// A run without a measure of its command, or one that measured the whole host, waits for every holder to leave, and no

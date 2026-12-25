@@ -12,7 +12,7 @@
 //! waited, by cause
 
 use crate::host_history::is_false;
-use crate::host_turn::{HeadDrain, LOAD_BOUND, Load, TurnEntry, admits, head_drain, host_now, outside, passer, read_live};
+use crate::host_turn::{HeadDrain, LOAD_BOUND, Load, TurnEntry, admits, head_drain, held, host_now, outside, passer, read_live};
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -64,6 +64,10 @@ pub struct TurnMinute {
   pub outside: Option<Cores>,
   #[serde(default)]
   pub holders: Vec<MinuteHolder>,
+  /// What the holders count together (`host_turn::held`), at most the sum of `counted`; `None` without a holder, and
+  /// from a build that added the needs up
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub held: Option<Cores>,
   /// The runs that wait for the turn
   #[serde(default)]
   pub queue: u32,
@@ -115,8 +119,11 @@ pub struct MinuteHolder {
   pub measure_as: Option<String>,
   #[serde(default, skip_serializing_if = "is_false")]
   pub exclusive: bool,
-  /// What it counts of the host (`TurnEntry::need`)
+  /// What it counts of the host alone (`TurnEntry::need`)
   pub counted: Cores,
+  /// The mean of the last runs of its command (`TurnEntry::mean`)
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub mean: Option<Cores>,
   /// It counts the whole host: no measure, a measure of the whole host, or a measurement
   #[serde(default, skip_serializing_if = "is_false")]
   pub whole: bool,
@@ -271,6 +278,7 @@ pub fn minute(dir: &Path, cores: u32, now_ms: u64, drain_bar: Duration, busy: Op
         measure_as: holder.measure_as.clone(),
         exclusive: holder.exclusive,
         counted: need.cores(cores),
+        mean: holder.mean,
         whole: need.is_whole_host(),
         live: holder.live,
         since_ms: holder.since_ms,
@@ -285,6 +293,7 @@ pub fn minute(dir: &Path, cores: u32, now_ms: u64, drain_bar: Duration, busy: Op
     busy_most: busy.map(|busy| busy.most),
     light,
     outside: outside_now,
+    held: (!turn.holders.is_empty()).then(|| held(&turn.holders, cores, now_ms)),
     holders,
     queue: u32::try_from(turn.queue.len()).unwrap_or(u32::MAX),
     head,

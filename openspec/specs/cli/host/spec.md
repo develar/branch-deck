@@ -1931,7 +1931,8 @@ exit and how long it took, or the refusal that ended it, then the heavy turn of 
 
 #### Scenario: The heavy turn of a host
 - **WHEN** `brd-host runs <alias>` runs while heavy runs hold cores of the heavy turn and another waits for it
-- **THEN** after the runs it says `heavy turn: <held> of <cores> cores held` (`heavy turn: free, <cores> cores` without
+- **THEN** after the runs it says `heavy turn: <held> of <cores> cores held`, what the holders count together, at most the
+  sum of what each holds (`heavy turn: free, <cores> cores` without
   a holder; `heavy turn: <n> run(s) hold the whole host; no run of this build counted its cores yet` while only the
   holder of the build before holds it), then `  run <id> of <repository> holds <cores> for <time> (measured): <command>` for each holder, with
   `(live, above its measure)` when it uses more, `holds the whole host for <time> (no measure)` or `(measured
@@ -2808,8 +2809,8 @@ minute MUST read with the fields of an older build that this one does not know.
 
 #### Scenario: A minute of the heavy turn
 - **WHEN** a heavy run holds cores, a second one waits for the whole host, and a minute passes
-- **THEN** the series of the day has a minute that names the holder, what it counts and its last sample, the head, its
-  need and whether it fits, the cores of the host, the mean and the most busy cores of the minute and the busy cores
+- **THEN** the series of the day has a minute that names the holder, what it counts, the mean of its command and its last
+  sample, what the holders count together (`held`), the head, its need and whether it fits, the cores of the host, the mean and the most busy cores of the minute and the busy cores
   outside the heavy runs, and the cause `whole_host`
 - **AND** a turn without a heavy run writes no minute
 - **AND** the writer runs on a thread of its own: the sampler hands it each sample through a queue of 64 without a
@@ -3473,8 +3474,8 @@ keeps no run going, and a lost heavy run holds no cores of the heavy turn.
 Before its lend, a heavy run MUST take its cores of the heavy turn in the phase `heavy`, waiting while a client
 keeps in contact, and free them after its give-back. Only the head of the queue MUST be admitted, or a run past an exclusive head: while it
 fits beside the holders and the load of the host, or on a free turn of a quiet host or after 15 min. A new run MUST
-join by its group's turn, a short one ahead of those it may pass. A holder MUST count its measure or assumed cores
-for 10 min.
+join by its group's turn, a short one ahead of those it may pass. Runs side by side MUST count
+their means and one joint burst.
 
 #### Scenario: Two heavy runs and one that is not heavy
 - **WHEN** a heavy run without a measure holds the turn, a second heavy run starts, and a run that is not heavy starts
@@ -3487,12 +3488,26 @@ for 10 min.
 #### Scenario: Heavy runs of a measure
 - **WHEN** heavy runs whose commands have a measure wait, on a host of `<cores>` cores (`branchdeck.hostCores` of the
   global git config of the host, else the cores that the system counts)
-- **THEN** each in its order is admitted while the expected cores of the holders, the live cores of the runs that are
-  not heavy and its own fit `<cores>`, and runs beside them
+- **THEN** each in its order is admitted while what it and the holders use together, by their expected cores and their
+  means (the next scenario), and the busy cores outside the heavy runs fit `<cores>`, and runs beside them
 - **AND** a holder in its first 10 min counts the larger of its expected cores and the live cores of its last sample,
   so a command that got heavier holds more at once
   [@test] crates/lease-pool/src/host_turn_test.rs (`heavy_runs_of_a_measure_share_the_cores_while_they_fit`, `the_live_use_of_a_holder_and_of_the_runs_that_are_not_heavy_count`)
   [@test] crates/host-agent/tests/serve/heavy.rs (`heavy_runs_of_a_measure_share_the_cores_and_a_run_without_one_waits_for_the_whole_host`)
+
+#### Scenario: Bursty runs side by side
+- **WHEN** heavy runs whose commands have a measure ask for the turn beside holders of one
+- **THEN** the runs count together the sum of their means (the 80th percentile of the means of the last 5 runs of each,
+  `mean` of its entry) and the root of the sum of the squares of what each expects above its mean, rounded up to 0.1: on
+  a host of 128 cores 15 runs of a mean of 6.0 that expect 15.0 hold 124.9 and a 16th waits
+- **AND** one run alone counts its expected cores, and two gates of a mean of 1.0 that expect 16.0 never run at once on
+  20 cores
+- **AND** a holder that counts its last 5 min counts the mean of the most of each half minute of them as its mean
+- **AND** a run without a measure, one of the whole host, and an entry whose `mean` a supervisor of an older build dropped
+  as it rewrote `turn.json` count all their cores, as that build counts them; a look of a run that waits puts its `mean`
+  back
+  [@test] crates/lease-pool/src/host_turn_test.rs (`bursty_runs_count_the_sum_of_their_means_and_one_joint_burst`, `two_gates_that_build_on_most_of_a_small_host_take_turns`, `an_entry_whose_mean_an_older_build_dropped_counts_its_level`, `a_holder_past_its_grace_counts_the_mean_of_its_last_5_min`)
+  [@test] crates/lease-pool/src/host_cores_test.rs (`the_expectation_of_a_command_has_the_mean_of_its_last_runs_beside_their_level`)
 
 #### Scenario: A holder past its grace
 - **WHEN** a heavy run that is not exclusive holds the turn, 10 min passed since its admission, and its supervisor

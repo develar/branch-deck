@@ -35,7 +35,7 @@ use history_rewrite::repository_lock::RepositoryLocked;
 use host_link::heavy::{measure_key, program_key, run_key};
 use host_link::proto::{Reply, RunSpec};
 use host_link::refusal::{Code, Refusal};
-use lease_pool::host_cores::{Measure, MeasureKeys, MeasureOf};
+use lease_pool::host_cores::{Expected, Measure, MeasureKeys, MeasureOf};
 use lease_pool::host_runs::{NEVER_MEASURED, holds_text, passed_text, passes_text, run_of_repo, span, span_since, turn_line};
 use lease_pool::host_turn::{
   Bar, Expectation, GroupMark, HeadDrain, Joined, LOAD_BOUND, LightEntry, Need, PASS_BUDGET, Prioritized, Priority, RECHECK, RunMark, TURN_PASS_BUDGET, TurnAnswer, TurnEntry,
@@ -124,6 +124,37 @@ pub(crate) struct TurnRun<'a> {
   pub(crate) here: bool,
 }
 
+/// What a run is expected to use of the host ([`TurnRun::expectation`]); the default takes the whole host
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct Expects {
+  /// The cores of its entry (`TurnEntry::expected`); `None`: the whole host
+  pub(crate) cores: Option<Cores>,
+  /// The mean of its measure (`TurnEntry::mean`), which only a measure gives
+  pub(crate) mean: Option<Cores>,
+  /// Where they come from when its command has no measure of its own
+  pub(crate) from: Option<Expectation>,
+}
+
+impl Expects {
+  /// The measure `measured` of its command or its program, else the cores `assumed` of a run without one; none assumed
+  /// (0, a test of the whole host) is the whole host
+  pub(crate) fn of(measured: Option<Expected>, assumed: Cores) -> Self {
+    match measured {
+      Some(Expected { cores, mean, of }) => Self {
+        cores: Some(cores),
+        mean: Some(mean),
+        from: (of == MeasureOf::Program).then_some(Expectation::Program),
+      },
+      None if assumed.0 > 0 => Self {
+        cores: Some(assumed),
+        mean: None,
+        from: Some(Expectation::Assumed),
+      },
+      None => Self::default(),
+    }
+  }
+}
+
 /// The mark of the keys of the measures of a command of `brd-host here` ([`TurnRun::here`])
 const HERE_KEY: &str = "here ";
 
@@ -140,26 +171,20 @@ impl TurnRun<'_> {
     program_key(self.command, self.measure_as).map(|key| if self.here { format!("{HERE_KEY}{key}") } else { key })
   }
 
-  /// The cores that the run is expected to use, and where they come from: the measure of its command, else of its
+  /// The cores that the run is expected to use, their mean, and where they come from: the measure of its command, else of its
   /// program (`Expectation::Program`), else the cores the host assumes of a run without one (`Expectation::Assumed`); an
   /// exclusive run none, as it takes the whole host. `measure_key` is its key of [`Self::measure_key`]. Measures that
   /// cannot be read are none, and the run takes the cores of one without a measure
-  pub(crate) fn expectation(&self, dir: &Path, measure_key: &str) -> Result<(Option<Cores>, Option<Expectation>), anyhow::Error> {
+  pub(crate) fn expectation(&self, dir: &Path, measure_key: &str) -> Result<Expects, anyhow::Error> {
     if self.exclusive {
-      return Ok((None, None));
+      return Ok(Expects::default());
     }
     let program = self.program_key();
-    // no cores assumed (a test of the whole host): a run without a measure takes the whole host, as before
-    let assumed = (self.assumed.0 > 0).then_some((Some(self.assumed), Some(Expectation::Assumed)));
     let keys = MeasureKeys {
       command: measure_key,
       program: program.as_deref(),
     };
-    Ok(match lease_pool::host_cores::expected_of(dir, self.repo, keys)? {
-      Some((cores, MeasureOf::Command)) => (Some(cores), None),
-      Some((cores, MeasureOf::Program)) => (Some(cores), Some(Expectation::Program)),
-      None => assumed.unwrap_or((None, None)),
-    })
+    Ok(Expects::of(lease_pool::host_cores::expected_of(dir, self.repo, keys)?, self.assumed))
   }
 }
 
@@ -202,11 +227,7 @@ fn take_with(
       if !unread.replace(true) {
         crate::log::supervisor(&format!("cannot read the cores of the commands: {error:#}"));
       }
-      if of.exclusive || of.assumed.0 == 0 {
-        (None, None)
-      } else {
-        (Some(of.assumed), Some(Expectation::Assumed))
-      }
+      if of.exclusive { Expects::default() } else { Expects::of(None, of.assumed) }
     })
   };
   // whether the run is short is decided once, as it joins the queue: a wall that cannot be read is none, and the run
@@ -216,8 +237,8 @@ fn take_with(
     None
   });
   let process_started = process_started(pid);
-  let request = |(expected, expectation)| TurnRequest {
-    expectation,
+  let request = |expects: Expects| TurnRequest {
+    expectation: expects.from,
     run: of.run,
     pid,
     process_started,
@@ -225,7 +246,8 @@ fn take_with(
     command: of.command,
     affinity: of.affinity,
     command_key: &command_key,
-    expected,
+    expected: expects.cores,
+    mean: expects.mean,
     exclusive: of.exclusive,
     passed_wall,
     measure_as: of.measure_as,
@@ -798,7 +820,8 @@ pub fn lines(table: &serde_json::Value) -> Result<Vec<String>, Refusal> {
   lines_at(table, now_ms())
 }
 
-/// The lines of the heavy turn of a reply of the agent at `now_ms`: the cores held of the cores of the host, each holder
+/// The lines of the heavy turn of a reply of the agent at `now_ms`: the cores that the holders hold together of the cores
+/// of the host, at most the sum of what each holds alone (`lease_pool::host_turn::held`), each holder
 /// with what it holds, why, for how long and the exclusive run it started past, each run that waits with what it waits
 /// for, a short run with its wall, a run that short runs passed with how often, a priority in its group that is not
 /// normal, an exclusive head with its drain, and
@@ -811,7 +834,7 @@ fn lines_at(table: &serde_json::Value, now_ms: u64) -> Result<Vec<String>, Refus
     return Ok(lines_of_one_holder(&table, now_ms));
   }
   let cores = table.cores;
-  let held: Cores = table.holders.iter().map(|holder| holder.need(cores, now_ms).cores(cores)).sum();
+  let held = lease_pool::host_turn::held(&table.holders, cores, now_ms);
   let mut lines = vec![if table.holders.is_empty() && cores == 0 {
     "heavy turn: free".to_owned()
   } else if cores == 0 {

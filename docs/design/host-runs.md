@@ -1,7 +1,7 @@
 # Host Runs
 
 **Status:** Draft
-**Updated:** 2026-12-21
+**Updated:** 2026-12-25
 **Tags:** [host, remote-run, lease, brd-host, yonder]
 
 ## Problem
@@ -195,9 +195,9 @@ while it ran, and `bt --lane fast` alone held a load of 77 to 122, as Bazel coun
   of the host and the schema of the table, which a supervisor of another build refuses rather than misread. A heavy
   run takes its cores before its lend, in the phase `heavy`, so it holds no slot while it waits and the runs that are
   not heavy keep every slot.
-- **The admission**: the head of the queue is admitted while what each holder counts (`TurnEntry::need`: in its grace
-  the larger of its expectation and its live use, past its grace the use of its last 5 min, below), the live cores of
-  the runs that are not heavy and its own expected cores fit the cores of the host (`branchdeck.hostCores` of the global
+- **The admission**: the head of the queue is admitted while what the holders and it use together (`host_turn::joint`,
+  below, of what each counts, `TurnEntry::need`: in its grace the larger of its expectation and its live use, past its
+  grace the use of its last 5 min) and the busy cores outside the heavy runs fit the cores of the host (`branchdeck.hostCores` of the global
   git config of the host, else what the system counts). Only the head: a run of the queue never overtakes one that
   waits for more, so a host that frees cores gives them to the run at the head; the one exception is an exclusive head
   whose drain ended (below). The place in the queue takes turns between groups, first come first inside one, but for a
@@ -209,6 +209,33 @@ while it ran, and `bt --lane fast` alone held a load of 77 to 122, as Bazel coun
   larger of the live cores of the runs that are not heavy and the busy cores of the host less the live use of the
   holders. A quiet host is busy with at most a fifth of its cores outside the heavy runs. A run that is not heavy waits for nothing; its live cores only keep a heavy run
   from joining a host they already load.
+- **One joint burst** (`host_turn::joint`): each run counts two numbers, its need as its level and the mean of its last
+  runs (`TurnEntry::mean`; past its grace the mean of the most of each half minute of its last 5 min), and runs side by
+  side count `sum(mean) + sqrt(sum((level - mean)²))`. One run alone counts its level, as before, and so do runs without
+  a mean: a run without a measure, one of the whole host, and an entry whose `mean` an older build dropped. Until
+  2026-12-25 the levels added up, as if every run burst at once, for the whole grace, which most runs end in. On a host
+  of 128 cores the holders counted 140 to 148 cores and used 54 to 57 while about 11 runs waited. By the samples of 66
+  runs of three classes a run is at its level or above 12 % of its time, and the standard deviation of its use is about
+  0.65 of its level above its mean, so the joint burst is about 1.5 of the deviation of the sum. On a host of few cores
+  one burst is most of the host and the rule stays near the old one: two gates of a mean of 1 and a level of 16 count
+  23.3 of 20 and take turns.
+  A replay of the history of that host, with the samples of the runs where they were kept and the lane of that day (96
+  cores past the host), waits a mean of 16 min a run with the levels (the history: 12.6 min) and 3 min with the joint
+  burst from 09:15 to 12:04 of 2026-12-25, 3.3 and 0.6 min over the day before; the minutes above the cores of the host
+  grow from 38 to 51 of about 180, and 496 to 518 of about 1450. On the Studio (20 cores, 6 windows of 2026-11-28 to
+  12-25) no window waits longer (39 and 30 min, 44 and 26, 32 and 29, 11 and 9, 14 and 14, 5 and 5), and its minutes
+  above 20 cores grow by at most 5 %. The replay leaves the arrivals and the load outside the runs as they were, so it
+  is an upper bound of what a rule can save: the host was busy with about 100 of its 128 cores, and shorter waits bring
+  more work.
+  Not taken: the sum of the means alone, which lets gates of a low mean build at once (a pile of five on the Studio,
+  below), and the sum of the means with the largest single burst, which admits two gates of 16 as 18 of 20.
+- **The load outside is one sample** (`host_turn::outside`): the last 2 s of the host less the last 10 s of each holder
+  are of two moments, so the difference is wrong by 21 cores (standard deviation) on the host of 128, once 98.8 for
+  30.9, but by 0 on average. A mean of both over one window of 60 s is closer (the load of the next 3 min within 17
+  cores instead of 26) and was measured and not taken: a waiting run looks every few seconds, so a sample that is too
+  high costs it seconds, and one that is too low starts it in a lull. With the window the replay waited longer: 28 to 31
+  min instead of 16 on the host of 128 with the levels, 6 instead of 3 with the joint burst, 18 instead of 11 and 100
+  instead of 44 on the Studio. A window needs a rule that admits more by itself, not this one.
 - **A holder past its grace**: a holder counts its expectation only until its use is known. On 2026-11-24 the first
   run of the class `accio-typing-gate` held the whole Studio for over 2 h at 0.6 of its 20 cores on average (18.3 at
   its peak, its late phases on one core), and the heavy runs behind it ended with `heavy_timeout`. So from 10 min after
@@ -394,7 +421,13 @@ while it ran, and `bt --lane fast` alone held a load of 77 to 122, as Bazel coun
   head whose drain ended. A rewrite of the table by an older build drops `lane` and places its joins by the old rules,
   which may put a run ahead of a run of the lane; the next look of the run puts `lane` back, not its place, and the
   next run of the lane joins behind the last run of the lane. The other heavy runs count its cores as any holder's, so
-  they never go past the host because of it. The join line says `a run of the lane
+  they never go past the host because of it. `branchdeck.hostLaneCores` is a second overcommit on top of the joint burst:
+  a value chosen while the levels added up is too high with it. The replay of the host of 128 above, with its type runs
+  in the lane too, was run with a penalty of overload from none (the rate of each run stays) over a fair share of the
+  cores to its square, as the runs of a full host took twice the wall of those of one busy with 80 to 100 cores for 1.2
+  of their CPU time. Of 0, 32, 48, 64 and 96 cores only 48 keeps the 90th percentile of the wait and the run of a verify
+  at or below the levels with 96 in each of the three windows and under each penalty; 0 and 32 wait longer in the queue,
+  and 64 and 96 run longer once a full host slows its runs. The join line says `a run of the lane
   of the host …`, and `brd-host runs` says `, of the lane: ahead of the other runs, up to N past the host`.
 - **An exclusive run** (`brd-host run --exclusive`): a measurement such as the A/B pair of a fast lane needs a quiet
   host, and a run of the whole host gives none, as the runs that are not heavy go beside it. An exclusive run is heavy,
@@ -449,7 +482,8 @@ while it ran, and `bt --lane fast` alone held a load of 77 to 122, as Bazel coun
   of 2026-11-24, a half of the work of the one gate that ran alone ran on 7.5 cores or more and 30 % on 15.9 or more,
   of the gates that ran beside each other 2.9 to 6.5 and 5.8 to 10.5; a test suite of Branch Deck has 12.6 to 13.0
   against its mean of 12.0 to 12.2, an E2E run 14.3 to 14.9 against 12.5, a fast lane of idea-1 16.0 to 17.4 against
-  12.7 to 13.9, and a peak (a sample of 10 s) would cost them 15.6 to 17.8. Once its grace ended a holder counts its
+  12.7 to 13.9, and a peak (a sample of 10 s) would cost them 15.6 to 17.8. The 80th percentile of the means goes beside
+  it (`host_cores::Expected`), for the joint burst of runs side by side. Once its grace ended a holder counts its
   live use (above), so a high expectation keeps the next gate out only for the first 10 min of a gate, never for its
   hours. A run that ran beside others measures less than it needs, the level as the mean: its bursts get fewer cores
   for longer. A measure of a build before the level, or that a supervisor of such a build rewrote, has none, and its
@@ -716,8 +750,8 @@ day had no line left, so a check of the admission rested on the 27 % that a scri
   runs. A day stops at 4 MiB (`DAY_BYTES`, about three busy days), and the hourly cleanup removes the days more than
   30 days old (`KEEP_DAYS`). A minute of a busy host is about 1 KiB.
 - **A minute**: the mean and the most busy cores of the samples of the minute, the live cores of the runs that are not
-  heavy, the busy cores outside the heavy runs as an admission counts them, each holder with what it counts and its
-  last sample, the length of the queue, the head with its need and whether it fits, the drain of an exclusive head and
+  heavy, the busy cores outside the heavy runs as an admission counts them (one sample: its error is above), what the
+  holders count together (`held`), each holder with what it counts alone, its mean and its last sample, the length of the queue, the head with its need and whether it fits, the drain of an exclusive head and
   the run that may pass it, and why no run started (`IdleCause`): an exclusive run holds, an exclusive head drains,
   waits for the holders or for a quiet host, the run needs the whole host, a holder whose command runs counts the whole
   host (no measure in its grace, or a measure of the whole host), the holders count cores before their command (their

@@ -75,6 +75,8 @@ pub struct Asked<'a> {
   pub command_key: &'a str,
   /// The cores that the last runs of its command used (`host_cores::expected`); `None` takes the whole host
   pub expected: Option<Cores>,
+  /// The mean of those runs (`TurnEntry::mean`)
+  pub mean: Option<Cores>,
   /// The wall of the last passed runs of its command (`host_cores::passed_wall`): whether it is short
   pub passed_wall: Option<Duration>,
   /// Its group in the heavy queue (`host_turn::group_key`): the turns of the groups place it
@@ -225,6 +227,7 @@ pub(crate) fn place(sight: &Sight, asked: &Asked<'_>) -> (Vec<TurnEntry>, u64) {
     affinity: asked.affinity,
     command_key: asked.command_key,
     expected: asked.expected,
+    mean: asked.mean,
     exclusive: false,
     passed_wall: asked.passed_wall,
     measure_as: None,
@@ -255,6 +258,7 @@ fn entry_of(asked: &Asked<'_>, now_ms: u64) -> TurnEntry {
     affinity: Some(asked.affinity.to_owned()),
     command_key: Some(asked.command_key.to_owned()),
     expected: asked.expected,
+    mean: asked.mean,
     live: None,
     exclusive: false,
     passed: None,

@@ -177,6 +177,29 @@ fn a_run_beside_more_load_than_the_host_leaves_room_for_is_starved() {
   assert_eq!(starved(None, Cores(5), 12), None, "no sample of the host");
 }
 
+/// Beside the level of the last runs an admission reads their mean, each the 80th percentile of its own values; a measure
+/// of a build before the level has its mean for both
+#[test]
+fn the_expectation_of_a_command_has_the_mean_of_its_last_runs_beside_their_level() {
+  let dir = tempfile::tempdir().unwrap();
+  let timeout = Duration::from_secs(5);
+  for (run, mean, level) in [("r1", 240, Some(530)), ("r2", 200, Some(580)), ("r3", 280, None)] {
+    let measure = Measure {
+      level: level.map(Cores),
+      ..measure(run, mean, 600_000, 1_000)
+    };
+    record(dir.path(), timeout, MIN_WALL, REPO, only("verify"), measure, true).unwrap();
+  }
+  assert_eq!(
+    expected_of(dir.path(), REPO, only("verify")).unwrap(),
+    Some(Expected {
+      cores: Cores(580),
+      mean: Cores(280),
+      of: MeasureOf::Command,
+    })
+  );
+}
+
 /// The keys of the measures of a command of its own, without a program
 const fn only(command: &str) -> MeasureKeys<'_> {
   MeasureKeys { command, program: None }
@@ -192,8 +215,15 @@ fn a_command_without_a_measure_takes_the_measure_of_its_program() {
   for (run, mean) in [("r1", 60), ("r2", 80)] {
     record(dir.path(), timeout, MIN_WALL, REPO, keys(run), measure(run, mean, 600_000, 1_000), true).unwrap();
   }
-  assert_eq!(expected_of(dir.path(), REPO, keys("r3")).unwrap(), Some((Cores(80), MeasureOf::Program)));
-  assert_eq!(expected_of(dir.path(), REPO, keys("r1")).unwrap(), Some((Cores(60), MeasureOf::Command)));
+  let of = |tenths, of| {
+    Some(Expected {
+      cores: Cores(tenths),
+      mean: Cores(tenths),
+      of,
+    })
+  };
+  assert_eq!(expected_of(dir.path(), REPO, keys("r3")).unwrap(), of(80, MeasureOf::Program));
+  assert_eq!(expected_of(dir.path(), REPO, keys("r1")).unwrap(), of(60, MeasureOf::Command));
   assert_eq!(expected_of(dir.path(), REPO, only("r3")).unwrap(), None, "no program, no measure");
   assert_eq!(passed_wall(dir.path(), REPO, "bench").unwrap(), None, "no wall of a program");
 }
