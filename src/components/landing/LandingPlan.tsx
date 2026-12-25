@@ -433,7 +433,7 @@ function EdgeChips({
  * A unit as a card: its node (the ring of its robot around it), its name (a click anywhere on the card shows its row
  * in the branches), the time of its running robot, its size and the required checks it starts; then the edges no curve
  * draws (an unassigned commit, a cycle, a companion, a branch in no wave) in a line each, and the actions of its edges
- * that are not offers to land together (Restart, Land … First, Group, the start of a cycle)
+ * that are not offers to land together (Restart, Show, Group)
  */
 function UnitCard({
   unit,
@@ -593,7 +593,7 @@ function ActionButtons({ items, busy }: { items: readonly MenuItem[]; busy: stri
 
 /**
  * An offer to land two units in one robot: a dashed frame around the pair, its price below as its risks one by one,
- * then the actions of its edge (Land Together, Land … First); Land Together restacks on fresh needs, one undo puts it
+ * then the actions of its edge (Land Together, Show); Land Together restacks on fresh needs, one undo puts it
  * back, and the plan follows the view
  */
 function ProposalFrame({

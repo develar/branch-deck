@@ -40,7 +40,7 @@ Date: 2026-11-25
 Agents cut the work of one local branch into logical virtual branches, and the landing gate refuses a start once per
 name it misses, so one need between two pieces reads as many refusals as names times the branches whose start lands
 it. The landing plan says each need once, as an edge from the piece that waits to the piece it needs, with what it
-waits for: a running Safe Push, a restart, a fix, or the start of what lands both. A row then says one short state,
+waits for: a running Safe Push, a restart, a fix, or the subject that lands both. A row then says one short state,
 and a wait is shown as a wait, never as the user's step. The plan the edges make is a fact of the session, the same for
 the app and `brd plan`: what lands in one move, what lands now, next and after what, and where two pieces may land in
 one robot, with what that costs. The Plan of Landing draws it: the way into master at once, where a row says one edge.
@@ -133,7 +133,7 @@ and "Restart after"), else `Open`; the robots of a companion are its own.
   `codec` is built on runs
 - **THEN** the row of `codec` says "Restart" and the edge of `flow` to `codec` is `NeededFailed`, its action "Restart
   codec"; else the row of `codec` says its own step ("Create Pull Request…", a Safe Push held back) and the edge is
-  `Open`, "Needs codec", with no restart among its actions and "Land codec First" among them
+  `Open`, "Needs codec", with no restart among its actions and `LandFirst` ("Show codec") among them
 - **AND** every restart a row or an edge offers is enabled in the actions of its robot
   (`repository_model::restart_check`); an edge to a branch of a failed whole stack is `Open`, the row of its root
   restarts that robot
@@ -185,7 +185,7 @@ acp-load-replay"), its hover the sentence of each edge, the slot empty, the node
 Another need of row 1′ MUST name its first edge: its hover one sentence of the build ("Uses 5 names of acp-load-replay
 in acp_load_replay.rs (Effect, Input +3)" and the fix), a declared order in the gate's words; its click the primary
 action of the edge: Land Together ("Needs stills-codec"), "Restart acp-load-replay" of a failed robot of the branch it
-needs, "Group 1a2b3c4d into claude-folds", "Safe Push Whole Stack"; "⋯" every action of it.
+needs, "Group 1a2b3c4d into claude-folds"; "⋯" every action of it. A cycle beside another need MUST NOT be the first edge.
 
 #### Scenario: Merged names, a failed robot, an unassigned commit
 - **WHEN** fifteen refusals of five names are one edge, the robot of the branch it needs failed, or the commit it
@@ -193,10 +193,36 @@ needs, "Group 1a2b3c4d into claude-folds", "Safe Push Whole Stack"; "⋯" every 
 - **THEN** the hover is one sentence without "brd check", the step restarts that robot, or groups the commit
   [@test] src/presenters/next-step.test.ts (`row 1′: says one edge in one sentence, restarts a failed robot of the branch it needs and groups an unassigned commit`)
 
-#### Scenario: A cycle and a lost binding
-- **WHEN** the branch it needs is built on what lands, or a lost binding refuses the start
-- **THEN** the step is the Safe Push that lands both, or "Needs fix of 6a4e00db", which opens the popover
+#### Scenario: A cycle beside another need
+- **WHEN** `auth` uses a name of `ui`, built on it, and one of `codec`, a branch outside its stack
+- **THEN** the step says "Needs codec", whatever the order of the refusals: the start of `ui` needs `codec` too
+  [@test] crates/domain-policy/src/next_step_test.rs (`row_1_prime_of_a_cycle_lands_with_the_branch_built_on_both_and_never_offers_its_start`)
+
+#### Scenario: A lost binding
+- **WHEN** a lost binding refuses the start
+- **THEN** the step is "Needs fix of 6a4e00db", which opens the popover
   [@test] src/presenters/next-step.test.ts (`row 1′: names the branch the build needs and runs the fix, or opens the Safe Push`)
+
+### Requirement: Rows: A branch whose every need is a cycle lands with the subject that lands both
+
+A start whose every edge is a `Cycle` MUST be a state (`StepKind::LandsWith`): the Status cell says "Lands with acp" or
+"Lands with whole stack", its hover the sentence of each edge, the slot is empty, the node waits, and a click shows the
+row of `acp`, or the header of the island of the whole stack (its root's row without one). A row MUST NOT offer the start
+of another subject: only the row of that subject knows whether it can start.
+
+#### Scenario: The branch built on both needs a pull request
+- **GIVEN** `gauge` uses `Meter`, which `meter` adds, built on `gauge`, and the code owners of `meter` have not approved
+- **WHEN** the table shows both
+- **THEN** the row of `gauge` says "Lands with meter" and offers no button, the row of `meter` "Create Pull Request…"
+- **AND** a click on "Lands with meter", and "Show meter" of the "⋯" of `gauge`, show and focus the row of `meter`
+  [@test] tests/e2e/next-step/land-together.spec.ts (`should say that a branch lands with the branch built on both, whose pull request comes first, and go to its row from the status and from ⋯`)
+  [@test] src/presenters/next-step.test.ts (`row 1′: a branch built on what lands makes a state that shows its row, never a start of it: the click, ⋯ and the popover go there`)
+
+#### Scenario: A branch built on it, a sibling
+- **WHEN** a start needs a name of a branch built on it, or of its sibling
+- **THEN** it lands with that branch, or with the whole stack
+  [@test] crates/domain-policy/src/next_step_test.rs (`row_1_prime_of_a_cycle_lands_with_the_branch_built_on_both_and_never_offers_its_start`)
+  [@test] crates/bd-remote/src/scenario_test.rs (`the_stack_and_whole_stack_cases_answer_alike_in_the_app_and_bd`)
 
 ### Requirement: Popover: The refusal is one headline with its fix first
 
@@ -209,7 +235,7 @@ below; Enter MUST NOT start anyway.
 - **WHEN** the start of `flow` needs `codec`, nothing lands it, and its use is in a long path
 - **THEN** the headline is "Uses Codec of codec in FlowCodecIntegrationEntryPoint.kt", the detail "1a2b3c4d of flow
   uses Codec (FlowCodecIntegrationEntryPoint.kt:3), which 5e6f7a8b of codec adds.", its whole path in the hover of
-  the file, and "Land Together" has the focus, "Land codec First" beside it
+  the file, and "Land Together" has the focus, "Show codec" beside it
   [@test] tests/e2e/next-step/lands-after.spec.ts (`should say a need nothing lands in one headline and a short detail, focus its fix before Start Anyway and keep the popover narrow`)
   [@test] src/presenters/landing.test.ts (`says the first refusal short: the commits by their hashes, the file by its name, each whole in its hover, the fix only without its button`)
 
@@ -245,16 +271,17 @@ muted sentence that wraps between words.
 - **THEN** it says "Land Together: 1 robot instead of 2 · checks unknown · a failure holds both"
   [@test] tests/e2e/next-step/land-together.spec.ts (`should land a branch with the branch it needs in one robot from the Safe Push popover, one unit in the Landing overview, and undo it`)
 
-### Requirement: Popover: The popover groups an unassigned commit and starts what lands a cycle
+### Requirement: Popover: The popover groups an unassigned commit and shows what lands a cycle
 
-The popover of a start that needs an unassigned commit MUST offer its group as a button, and of a cycle the Safe Push
-that lands both.
+The popover of a start that needs an unassigned commit MUST offer its group as a button, and of a cycle the way to the
+row of the subject that lands both, which closes the popover.
 
-#### Scenario: Group and Start
+#### Scenario: Group and Show
 - **WHEN** `lane-encode` needs a commit of no branch, or `gauge` needs `meter`, built on it
-- **THEN** "Group 1a2b3c4d into lane-encode" groups it, "Safe Push meter" opens the start of `meter`
+- **THEN** "Group 1a2b3c4d into lane-encode" groups it, "Show meter" closes the popover and focuses the row of `meter`,
+  whose own Safe Push lands both
   [@test] tests/e2e/next-step/land-together.spec.ts (`should group the unassigned commit a branch needs from the Safe Push popover`)
-  [@test] tests/e2e/next-step/land-together.spec.ts (`should start the Safe Push of the branch built on both from the Safe Push popover of a cycle`)
+  [@test] tests/e2e/next-step/land-together.spec.ts (`should go from the Safe Push popover of a cycle to the row of the branch built on both, whose Safe Push lands both`)
 
 ### Requirement: Merge toast: The update of a merge offers the start that waited for it
 
@@ -373,16 +400,33 @@ config that can't be read MUST leave the checks unknown with the reason.
 
 The actions of an edge MUST come from one builder (`domain_policy::actions::edge_actions`), the primary first, for the
 slot, "⋯" and the Safe Push popover: none while it waits; "Restart acp-load-replay" of the failed robot of the branch it
-needs; "Group 1a2b3c4d into claude-folds"; the Safe Push of a cycle; Land Together and "Land agent-id First" of a need
-nothing lands; an unstack and the landing first of a declared need.
+needs; "Group 1a2b3c4d into claude-folds"; the start of what lands a cycle; Land Together and the landing first of a
+need nothing lands; an unstack and the landing first of a declared need.
 
 #### Scenario: The actions of each state
 - **WHEN** an edge waits, its branch's robot failed, it needs an unassigned commit, closes a cycle, or nothing lands it
-- **THEN** it has no action, the restart, the group, the start, or Land Together with Land … First
+- **THEN** it has no action, the restart, the group, the start, or Land Together with the landing first
   [@test] crates/domain-policy/src/landing_plan_test.rs (`land_together_restacks_onto_the_branch_a_need_of_the_build_nothing_lands_with_its_price`)
   [@test] src/presenters/landing.test.ts (`labels every action of an edge as every surface shows it`)
   [@test] src/presenters/next-step.test.ts (`row 1′: names the branch the build needs and runs the fix, or opens the Safe Push`)
   [@test] src/presenters/next-step.test.ts (`row 1′: says one edge in one sentence, restarts a failed robot of the branch it needs and groups an unassigned commit`)
+
+### Requirement: Actions: The start of another subject is the way to its row
+
+The app MUST show an action that starts another subject (`EdgeAction::Start`, `EdgeAction::LandFirst`) as the way to the
+place that starts it, never as a start: the row of a branch, the header of the island of a whole stack. `brd plan` MUST
+keep the command of each.
+
+#### Scenario: Show agent-id
+- **WHEN** a need nothing lands, or a cycle, is shown in "⋯", the Safe Push popover or the Plan of Landing
+- **THEN** it offers "Show agent-id", "Show Whole Stack", whose press shows and focuses that place
+  [@test] src/presenters/landing.test.ts (`labels every action of an edge as every surface shows it`)
+  [@test] tests/e2e/next-step/land-together.spec.ts (`should go from the Safe Push popover of a cycle to the row of the branch built on both, whose Safe Push lands both`)
+
+#### Scenario: The main line of a stack that can't start
+- **WHEN** the sync did not build a stack branch, and the Safe Push of the last branch of its main line is refused too
+- **THEN** the popover and the toast of the whole stack offer "Show deploy", never "Safe Push deploy"
+  [@test] tests/e2e/stack-island/stack-island.spec.ts (`should show the last branch of the main line instead of its start while its pull request comes first`)
 
 ### Requirement: Picture: The waves are columns and each unit a card
 
@@ -461,13 +505,13 @@ the chip of an edge highlights it.
 
 ## User Experience
 
-- Status cell: "Lands after acp-load-replay", "Restart after acp-load-replay" (quiet).
-- The step of row 1′: "Needs stills-codec", "Restart acp-load-replay", "Group 1a2b3c4d into claude-folds", "Safe Push
-  Whole Stack", "Safe Push ui"; its hover "Uses 5 names of acp-load-replay in acp_load_replay.rs (Effect, Input +3).
+- Status cell: "Lands after acp-load-replay", "Restart after acp-load-replay", "Lands with acp", "Lands with whole
+  stack" (quiet).
+- The step of row 1′: "Needs stills-codec", "Restart acp-load-replay", "Group 1a2b3c4d into claude-folds"; its hover "Uses 5 names of acp-load-replay in acp_load_replay.rs (Effect, Input +3).
   Stack air-home-watch on acp-load-replay to land it too."
-- The actions of an edge: "Land Together" ("Land Together · Safe Push Whole Stack" of a stack that forks), "Land
-  agent-id First", "Restart acp-load-replay", "Group 1a2b3c4d into claude-folds", "Unstack ui from auth", "Safe Push
-  meter".
+- The actions of an edge: "Land Together" ("Land Together · Safe Push Whole Stack" of a stack that forks), "Show
+  agent-id", "Restart acp-load-replay", "Group 1a2b3c4d into claude-folds", "Unstack ui from auth", "Show Whole
+  Stack".
 - The popover: the headline "Lands after codec" (info) or "Uses Codec of codec in Flow.kt" (warning), then the detail
   "1a2b3c4d of flow uses Codec (Flow.kt:3), which 5e6f7a8b of codec adds." (subjects and the path on hover); the
   actions of the edge as `outline` buttons; "Start Anyway" in "⋯" of a wait, an `outline` button otherwise.

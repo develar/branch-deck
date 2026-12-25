@@ -32,7 +32,6 @@ import { getRequestReviewItem } from "@/presenters/review"
 import { recordApproval } from "@/stores/activity"
 import type { Branch } from "@/stores/branch-sync"
 import { branchSyncStore, getBranch, useBranchSyncEntry, useBranchSyncField } from "@/stores/branch-sync"
-import { requestReveal } from "@/stores/commit-move"
 import { openCreatePullRequestDialog } from "@/stores/create-pull-request-dialog"
 import { getOperationWords, operationBusyOf } from "@/stores/indicators"
 import { showLandingEdge } from "@/stores/landing-section"
@@ -41,6 +40,7 @@ import { getPullRequest, getStackPullRequest, linkGitHubStack, retargetPullReque
 import { requestPushConfirm } from "@/stores/push-confirm"
 import { getSelectedProject, isSelectedRepository, repositoryStore, useSelectedProjectPath } from "@/stores/repository"
 import { openRequestReview } from "@/stores/request-review-popover"
+import { revealSubject } from "@/stores/reveal-subject"
 import { getReadinessTarget } from "@/stores/review-readiness"
 import type { LandRun } from "@/stores/safe-push"
 import { getLandRun, useLandRun } from "@/stores/safe-push"
@@ -194,7 +194,6 @@ export function stepActionsOf(key: string, inputs: StepInputs, items: Pick<NextS
     },
     ...edgeRunners(key),
     showLandingEdge: needed => showLandingEdge({ branch: stackRootOfReadinessKey(key) ?? key, needed }),
-    showBranch: name => requestReveal({ branchName: name, commitIds: [], focus: true }),
     copyLoginCommand: repositoryPath === null ? null : () => void copyText(formatSafePushLoginCommand(repositoryPath, isWindows)),
     refreshPatronus: () => void refreshPatronus(),
     pickRemoteCommits: () => requestPushConfirm(key, "row"),
@@ -207,19 +206,19 @@ export function stepActionsOf(key: string, inputs: StepInputs, items: Pick<NextS
 }
 
 /** What the actions of an edge run (`EdgeAction`, `edgeActionItems`) */
-export type EdgeRunners = Pick<NextStepActions, "fixLanding" | "startSubject" | "groupCommit" | "restartRobot">
+export type EdgeRunners = Pick<NextStepActions, "fixLanding" | "showSubject" | "groupCommit" | "restartRobot">
 
 /**
  * What the actions of an edge of the step of `key` run, on the row and in the popover of its start (`surface`, whose
  * indicator shows a rewrite it runs): Land Together and an unstack on fresh landing needs while they still ask for it
- * (the engine decides it, `RewriteIntent.fixes`), Land X First and the start of a cycle as a click of that Safe Push,
- * the group of an unassigned commit, the restart of the failed robot of the branch it needs; a Land Together whose stack
+ * (the engine decides it, `RewriteIntent.fixes`), the way to the row of what lands first or lands both, the
+ * group of an unassigned commit, the restart of the failed robot of the branch it needs; a Land Together whose stack
  * forks offers the Safe Push of the whole stack on its toast; `options.reveal` false keeps the view it was pressed in
  */
 export function edgeRunners(key: string, surface?: string, options: { readonly reveal?: boolean } = {}): EdgeRunners {
   return {
     fixLanding: (refusal, forks) => requestLandingFix(key, refusal, surface, { ...options, offerWholeStack: forks === true }),
-    startSubject: subject => void requestSafePush(subject.kind === "branch" ? subject.name : stackReadinessKey(subject.root), { mode: "rebaseAutosquash", via: "click" }),
+    showSubject: revealSubject,
     groupCommit: (commitId, into) => {
       const commit = branchSyncStore.getState().unassignedCommits.find(it => it.originalHash === commitId)
       if (commit !== undefined) {

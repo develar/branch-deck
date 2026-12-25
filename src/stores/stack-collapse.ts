@@ -80,12 +80,17 @@ export function toggleStackCollapsed(name: string, collapsed: boolean): string |
   if (root !== null && collapsed && focusedRow != null) {
     const focused = focusedRow.dataset.branchName ?? focusedRow.dataset.branchOf
     if (isStackIsland(root)) {
-      document.querySelector<HTMLElement>(`[data-stack-root="${CSS.escape(root)}"] [data-slot=collapsible-trigger]`)?.focus({ preventScroll: true })
+      getStackIslandHeader(root)?.focus({ preventScroll: true })
     } else if (focused !== root) {
       document.querySelector<HTMLElement>(`tr[data-testid=branch-row][data-branch-name="${CSS.escape(root)}"]`)?.focus({ preventScroll: true })
     }
   }
   return root
+}
+
+/** The header of the island of the stack on `root`, which takes its focus; null while none shows */
+export function getStackIslandHeader(root: string): HTMLElement | null {
+  return document.querySelector<HTMLElement>(`[data-stack-root="${CSS.escape(root)}"] [data-slot=collapsible-trigger]`)
 }
 
 /** The stack on `root` is an island of its own below the branch table (`stackIslandRoots`) */

@@ -296,7 +296,7 @@ fn of_step(facts: &NodeFacts<'_>, decided: Option<&NextStep>) -> LandingNode {
     | StepKind::Awaiting { .. }
     | StepKind::AwaitingUnjudged { .. }
     | StepKind::AfterLanding { .. }
-    | StepKind::WithStack { .. }
+    | StepKind::LandsWith { .. }
     | StepKind::StartsWhenApproved { .. }
     | StepKind::Settled
     | StepKind::Hidden => LandingNodeKind::Waiting,

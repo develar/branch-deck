@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vite-plus/test"
 import type { LandingRefusal, Reason, StepBlocker } from "@/lib/bindings"
 import { FROM_MENU } from "@/lib/menu"
-import { failureHelpOf, presentNextStep, startStepBlocker, startStepHold } from "@/presenters/next-step"
+import { edgeActionItems, failureHelpOf, presentNextStep, startStepBlocker, startStepHold } from "@/presenters/next-step"
 import { DECLARED_DOCS } from "@/test-support/landing-refusal"
 import { missingGroup, testActions, testContext, testEdge, testStep } from "@/test-support/next-step"
 
@@ -92,22 +92,12 @@ describe("the words of the next step", () => {
     expect(step).toMatchObject({ kind: "needsBranch", safePushBlocker: null })
     expect(step.item).toMatchObject({ id: "landing-fix", label: "Needs util", description: "Uses parseFlow of util in Flow.kt. Stack flow on util to land it too." })
     // the actions of the edge, Rust's builder, for "⋯" and the popover
-    expect(step.landingFixes.map(fix => fix.label)).toEqual(["Land Together", "Land util First"])
+    expect(step.landingFixes.map(fix => fix.label)).toEqual(["Land Together", "Show util"])
     step.item!.onSelect(FROM_MENU)
     expect(calls).toEqual(["fixLanding restack"])
     step.landingFixes[1]!.onSelect(FROM_MENU)
-    expect(calls).toEqual(["fixLanding restack", "startSubject util"])
+    expect(calls).toEqual(["fixLanding restack", "showSubject util"])
     calls.length = 1
-    // a branch built on what lands: the start of what lands both, never a move
-    const cycle = (reasonOf("landingRefused", 1) as Extract<Reason, { code: "landingRefused" }>).refusal satisfies LandingRefusal
-    const starts = presentNextStep(needs(cycle, { state: { kind: "cycle" } }), testContext({ actions: testActions(calls) }))
-    expect(starts.item).toMatchObject({
-      id: "landing-fix",
-      label: "Safe Push acp",
-      description: "Uses CONTROL_URL_ENV of acp in Host.kt: acp is built on what lands. The Safe Push of acp lands both.",
-    })
-    starts.item!.onSelect(FROM_MENU)
-    expect(calls).toEqual(["fixLanding restack", "startSubject acp"])
     // a lost binding is of no edge: the reason of the gate, the popover
     const lost: LandingRefusal = {
       kind: "lostBinding",
@@ -188,23 +178,45 @@ describe("the words of the next step", () => {
       description: "A Safe Push of core is running: wait until it merges, or Safe Push starts beside it",
     })
     after.wait!.open(FROM_MENU)
-    expect(calls).toEqual(["showBranch core"])
+    expect(calls).toEqual(["showSubject core"])
   })
 
-  it("row 1′: a branch of a stack whose root's row hosts its whole stack says a need of the unit as a state that shows the root's row", () => {
+  it("row 1′: a branch built on what lands makes a state that shows its row, never a start of it: the click, ⋯ and the popover go there", () => {
+    const cycle = (reasonOf("landingRefused", 1) as Extract<Reason, { code: "landingRefused" }>).refusal satisfies LandingRefusal
+    const calls: string[] = []
+    const edge = testEdge(cycle, { state: { kind: "cycle" } })
+    const landsWith = testStep({ kind: "landsWith", with: { kind: "branch", name: "acp" }, needed: "acp", edges: [edge] }, { wait: true })
+    const step = presentNextStep(landsWith, testContext({ actions: testActions(calls) }))
+    expect(step).toMatchObject({ kind: "landsWith", tone: "quiet", safePushBlocker: null })
+    expect(step.wait).toMatchObject({
+      label: "Lands with acp",
+      description: "Uses CONTROL_URL_ENV of acp in Host.kt: acp is built on what lands. The Safe Push of acp lands both.",
+    })
+    step.wait!.open(FROM_MENU)
+    expect(step.landingFixes.map(fix => fix.label)).toEqual(["Show acp"])
+    step.landingFixes[0]!.onSelect(FROM_MENU)
+    // the popover of its own start shows the edge: the same way there
+    const [shows] = edgeActionItems(edge, [cycle], "", testActions(calls))
+    expect(shows).toMatchObject({ id: "show-subject", label: "Show acp" })
+    shows!.onSelect(FROM_MENU)
+    expect(calls).toEqual(["showSubject acp", "showSubject acp", "showSubject acp"])
+  })
+
+  it("row 1′: a branch of a stack whose root's row hosts its whole stack says a need of the unit as a state that shows the whole stack", () => {
     const refused = (reasonOf("landingRefused") as Extract<Reason, { code: "landingRefused" }>).refusal
     const calls: string[] = []
     const step = presentNextStep(
-      testStep({ kind: "withStack", root: "lane-run", needed: "util", edges: [testEdge(refused)] }, { wait: true }),
+      testStep({ kind: "landsWith", with: { kind: "wholeStack", root: "lane-run" }, needed: "util", edges: [testEdge(refused)] }, { wait: true }),
       testContext({ actions: testActions(calls) }),
     )
-    expect(step).toMatchObject({ kind: "withStack", tone: "quiet" })
+    expect(step).toMatchObject({ kind: "landsWith", tone: "quiet" })
     expect(step.wait).toMatchObject({
-      label: "Needs util with lane-run",
+      label: "Lands with whole stack",
       description: "Uses parseFlow of util in Flow.kt. Stack flow on util to land it too.\nIt lands with the whole lane-run stack, whose row fixes it",
     })
     step.wait!.open(FROM_MENU)
-    expect(calls).toEqual(["showBranch lane-run"])
+    expect(calls).toEqual(["showSubject stack:lane-run"])
+    expect(step.landingFixes.map(fix => fix.label)).toEqual(["Show Whole Stack"])
   })
 
   it("row 1′: while the fix runs on the row, or waits in the session for the fresh needs, its item of the slot and of ⋯ are disabled", () => {
@@ -224,7 +236,7 @@ describe("the words of the next step", () => {
     const calls: string[] = []
     const own = presentNextStep(testStep({ kind: "needsBranch", refusals: [DECLARED_DOCS], edges: [testEdge(DECLARED_DOCS)] }), testContext({ actions: testActions(calls) }))
     expect(own).toMatchObject({ kind: "needsBranch", safePushBlocker: null })
-    expect(own.landingFixes.map(fix => fix.label)).toEqual(["Land docs First"])
+    expect(own.landingFixes.map(fix => fix.label)).toEqual(["Show docs"])
     expect(own.item).toMatchObject({ id: "landing-needs", label: "Needs docs" })
     own.item!.onSelect(FROM_MENU)
     expect(calls).toEqual(["openSafePush"])

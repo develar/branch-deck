@@ -90,7 +90,7 @@ test.describe("Lands after", () => {
       )
       // the actions of the edge first, Land Together focused: Start Anyway stays, never the focused default
       await expect(needs.getByRole("button", { name: "Land Together" })).toBeFocused()
-      await expect(needs.getByRole("button", { name: "Land codec First" })).toBeVisible()
+      await expect(needs.getByRole("button", { name: "Show codec" })).toBeVisible()
       await expect(popover.getByTestId("safe-push-start")).toHaveText("Start Anyway")
       // nothing of the lines goes past the popover
       const box = (await safePushPopover(page).boundingBox())!

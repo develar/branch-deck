@@ -1475,7 +1475,7 @@
   {
     "id": "whole-stack-need-of-a-branch-of-it",
     "group": "stack-and-whole-stack",
-    "title": "the stack of auth forks and login uses a name only codec adds: the need is one edge of the unit, which the row of auth shows and fixes; login says it as a state, Needs codec with auth, its own start refused without Start Anyway",
+    "title": "the stack of auth forks and login uses a name only codec adds: the need is one edge of the unit, which the row of auth shows and fixes; login says it as a state, Lands with whole stack, its own start refused without Start Anyway",
     "spec": [
       "openspec/specs/branch/next-step/spec.md#the-whole-stack",
       "openspec/specs/branch/next-step/spec.md#the-table:1′",
@@ -1489,7 +1489,67 @@
     "expect": {
       "step": {
         "row": "1′",
-        "kind": "withStack"
+        "kind": "landsWith"
+      },
+      "land": {
+        "blockers": ["landingRefused"],
+        "confirmations": ["landsMoreThanRow"],
+        "start": "api",
+        "lands": ["auth", "login"]
+      },
+      "hostsWholeStack": false
+    }
+  },
+  {
+    "id": "stack-need-of-a-branch-built-on-it",
+    "group": "stack-and-whole-stack",
+    "title": "auth uses a name only login, built on auth, adds: auth lands with login, a state whose press shows the row of login, which alone offers that start",
+    "spec": [
+      "openspec/specs/branch/next-step/spec.md#the-whole-stack",
+      "openspec/specs/branch/next-step/spec.md#the-table:1′",
+      "openspec/specs/branch/landing-plan/spec.md#rows",
+      "openspec/specs/cli/agent-cli/spec.md#brd-safe-push"
+    ],
+    "given": {
+      "commits": ["(auth) Add auth", "(auth/login) Add login"],
+      "branch": "auth",
+      "landingNeeds": true,
+      "neededFrom": "auth/login"
+    },
+    "expect": {
+      "step": {
+        "row": "1′",
+        "kind": "landsWith"
+      },
+      "land": {
+        "blockers": ["landingRefused"],
+        "confirmations": [],
+        "start": "api",
+        "lands": ["auth"]
+      },
+      "hostsWholeStack": false
+    }
+  },
+  {
+    "id": "whole-stack-need-of-a-sibling",
+    "group": "stack-and-whole-stack",
+    "title": "the stack of auth forks and login uses a name only its sibling session adds: login lands with the whole stack, a state whose press shows the row of auth, which alone offers that start",
+    "spec": [
+      "openspec/specs/branch/next-step/spec.md#the-whole-stack",
+      "openspec/specs/branch/next-step/spec.md#the-table:1′",
+      "openspec/specs/branch/landing-plan/spec.md#rows",
+      "openspec/specs/cli/agent-cli/spec.md#brd-safe-push"
+    ],
+    "given": {
+      "commits": ["(auth) Add auth", "(auth/login) Add login", "(auth/session) Add session"],
+      "branch": "login",
+      "landingNeeds": true,
+      "neededFrom": "auth/session"
+    },
+    "expect": {
+      "step": {
+        "row": "1′",
+        "kind": "landsWith"
       },
       "land": {
         "blockers": ["landingRefused"],

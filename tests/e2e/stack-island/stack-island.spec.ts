@@ -4,7 +4,7 @@ import { test, expect, allowErrorLog } from "../fixtures/test-fixtures"
 import { expandBranch, findBranchRow, getBranchCommitRows, getBranchDetailsRow, getPushButton, getRowWait, getStackChip, verifyBranchState } from "../helpers/branch-helpers"
 import { pressCopyKey, readClipboard } from "../helpers/clipboard-helpers"
 import { columnLefts, expectColumnAligned } from "../helpers/column-helpers"
-import { availableRobots, expectPatronusStarts, mergeRunningRobots, robot, startRequest, wholeStackStartRequest } from "../helpers/patronus-helpers"
+import { NOT_EVALUATED, availableRobots, expectPatronusStarts, mergeRunningRobots, robot, startRequest, wholeStackStartRequest } from "../helpers/patronus-helpers"
 import { availablePullRequests, pullRequest } from "../helpers/pull-request-helpers"
 import {
   branchOf,
@@ -633,6 +633,26 @@ test.describe("Stack island", () => {
     // the piece: the virtual branch of deploy, not the stack branch
     await expectPatronusStarts(repo, [startRequest("deploy")])
     expect(await remotePushes(repo)).toEqual([["air", "bazel", "bridge", "deploy", "runtime"]])
+  })
+
+  test("should show the last branch of the main line instead of its start while its pull request comes first", async ({ page, setupRepo, syncAndWaitForBranches }) => {
+    // the stack branch conflicts, so the stack lands in pieces; deploy, the first piece, lacks the approvals of its code owners
+    const repo = await setupRepo("stack_side_conflict", { patronus: availableRobots(), pullRequests: availablePullRequests() })
+    await repo.setReviewAnswers({ answers: { deploy: NOT_EVALUATED } })
+    await syncAndWaitForBranches()
+    await waitForStepFacts(page.getByTestId("next-step-slot"))
+    await expect(findBranchRow(page, "deploy").getByTestId("next-step")).toHaveText("Create Pull Request…")
+
+    await island(page, "air")
+      .getByRole("button", { name: /^air Stack · 6 branches/ })
+      .focus()
+    await page.keyboard.press("s")
+    const notice = page.locator("[data-slot=toast]").filter({ hasText: "Safe Push of the whole air stack can't start" })
+    await expect(notice).toContainText("the stack lands in pieces")
+    await expect(notice.getByRole("button", { name: "Safe Push deploy" })).toHaveCount(0)
+    await notice.getByRole("button", { name: "Show deploy" }).click()
+    await expect(findBranchRow(page, "deploy")).toBeFocused()
+    expect((await repo.getPatronusLog()).starts).toEqual([])
   })
 
   test("should collapse a side stack into its root, from its chip and with Alt+Left before the whole stack", async ({ page, setupRepo, syncAndWaitForBranches }) => {

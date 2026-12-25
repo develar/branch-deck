@@ -98,7 +98,7 @@ test.describe("Landing plan", () => {
       const proposal = plan(page).locator('[data-testid="plan-proposal"][data-from="lane-encode"]')
       await expect(proposal).toHaveAttribute("data-onto", "lane-bundle")
       await expect(proposal.getByTestId("plan-price")).toHaveText("1 robot instead of 2 · checks unknown · a failure holds both")
-      await expect(proposal.getByRole("button", { name: "Land lane-bundle First" })).toBeVisible()
+      await expect(proposal.getByRole("button", { name: "Show lane-bundle" })).toBeVisible()
       await runAndWaitForSync(page, () => proposal.getByRole("button", { name: "Land Together" }).click())
       const toast = page.locator("[data-slot=toast]", { hasText: "Stacked lane-encode on lane-bundle" })
       await expect(toast).toBeVisible()

@@ -1,14 +1,23 @@
 // @spec openspec/specs/branch/landing-plan/spec.md
 import type { Page } from "@playwright/test"
 import { expect, test } from "../fixtures/test-fixtures"
-import { findBranchRow } from "../helpers/branch-helpers"
-import { availableRobots, expectPatronusStarts, startRequest } from "../helpers/patronus-helpers"
+import { findBranchRow, getRowWait } from "../helpers/branch-helpers"
+import { NOT_EVALUATED, availableRobots, expectPatronusStarts, startRequest } from "../helpers/patronus-helpers"
+import { availablePullRequests } from "../helpers/pull-request-helpers"
 import { landingRow, leaveLandingOverview, openLandingOverview } from "../helpers/review-status-helpers"
 import { openSafePushWithKey, popoverStart, safePushPopover } from "../helpers/safe-push-helpers"
+import { clickContextMenuItem, openContextMenu } from "../helpers/selection-helpers"
 import { runAndWaitForAnswer, runAndWaitForSync } from "../helpers/sync-helpers"
+import type { TestRepositoryBuilder } from "../helpers/test-repository"
 
 function step(page: Page, branchName: string) {
   return findBranchRow(page, branchName).getByTestId("next-step-slot")
+}
+
+/** gauge uses Meter, which meter adds, and meter is built on gauge: the Safe Push of meter lands both */
+async function commitCycle(repo: TestRepositoryBuilder): Promise<void> {
+  await repo.commit("(gauge/meter) Add the meter", { "meter/src/Meter.kt": "package meter\n\nclass Meter\n" }, 1704124800)
+  await repo.commit("(gauge) Gauge the lane", { "gauge/src/Gauge.kt": "package gauge\n\nimport meter.Meter\n\nfun gauge(meter: Meter) = 1\n" }, 1704126600)
 }
 
 /**
@@ -77,21 +86,51 @@ test.describe("Land Together", () => {
     await expect(step(page, "lane-encode")).not.toHaveAttribute("data-step", "needsBranch")
   })
 
-  test("should start the Safe Push of the branch built on both from the Safe Push popover of a cycle", { tag: "@webkit" }, async ({ page, setupRepo, syncAndWaitForBranches }) => {
-    const repo = await setupRepo("landing_needs", { patronus: availableRobots() })
-    // gauge uses Meter, which meter adds, and meter is built on gauge: the Safe Push of meter lands both
-    await repo.commit("(gauge/meter) Add the meter", { "meter/src/Meter.kt": "package meter\n\nclass Meter\n" }, 1704124800)
-    await repo.commit("(gauge) Gauge the lane", { "gauge/src/Gauge.kt": "package gauge\n\nimport meter.Meter\n\nfun gauge(meter: Meter) = 1\n" }, 1704126600)
-    await syncAndWaitForBranches()
-    await expect(step(page, "gauge").getByTestId("next-step")).toHaveText("Safe Push meter")
+  test(
+    "should go from the Safe Push popover of a cycle to the row of the branch built on both, whose Safe Push lands both",
+    { tag: "@webkit" },
+    async ({ page, setupRepo, syncAndWaitForBranches }) => {
+      const repo = await setupRepo("landing_needs", { patronus: availableRobots() })
+      await commitCycle(repo)
+      await syncAndWaitForBranches()
+      await expect(getRowWait(findBranchRow(page, "gauge"))).toHaveText("Lands with meter")
 
-    const popover = await openSafePushWithKey(page, "gauge")
-    const start = popover.getByTestId("safe-push-landing-needs").getByRole("button", { name: "Safe Push meter" })
-    await expect(start).toBeFocused()
-    // a click of the Safe Push of meter, which lands gauge with it: its popover says so, and its start lands both
-    await start.click()
-    await expect(safePushPopover(page)).toHaveAttribute("aria-label", "Safe Push of meter")
-    await runAndWaitForAnswer(page, "execute", () => popoverStart(page).click())
-    await expectPatronusStarts(repo, [startRequest("meter")])
+      const popover = await openSafePushWithKey(page, "gauge")
+      const show = popover.getByTestId("safe-push-landing-needs").getByRole("button", { name: "Show meter" })
+      await expect(show).toBeFocused()
+      await show.click()
+      // the row of meter starts it: nothing started on the way there
+      await expect(safePushPopover(page)).toHaveCount(0)
+      await expect(findBranchRow(page, "meter")).toBeFocused()
+      expect((await repo.getPatronusLog()).starts).toEqual([])
+      await page.keyboard.press("s")
+      await expect(safePushPopover(page)).toHaveAttribute("aria-label", "Safe Push of meter")
+      await runAndWaitForAnswer(page, "execute", () => popoverStart(page).click())
+      await expectPatronusStarts(repo, [startRequest("meter")])
+    },
+  )
+
+  test("should say that a branch lands with the branch built on both, whose pull request comes first, and go to its row from the status and from ⋯", async ({
+    page,
+    setupRepo,
+    syncAndWaitForBranches,
+  }) => {
+    const repo = await setupRepo("landing_needs", { patronus: availableRobots(), pullRequests: availablePullRequests() })
+    await repo.setReviewAnswers({ answers: { meter: NOT_EVALUATED } })
+    await commitCycle(repo)
+    await syncAndWaitForBranches()
+    // meter waits for the approvals of its code owners: no Safe Push of it starts now, so gauge offers none either
+    await expect(step(page, "meter").getByTestId("next-step")).toHaveText("Create Pull Request…")
+    const gauge = findBranchRow(page, "gauge")
+    await expect(step(page, "gauge")).toHaveAttribute("data-step", "landsWith")
+    await expect(getRowWait(gauge)).toHaveText("Lands with meter")
+    await expect(step(page, "gauge").getByRole("button")).toHaveCount(0)
+    await getRowWait(gauge).click()
+    await expect(findBranchRow(page, "meter")).toBeFocused()
+
+    await gauge.focus()
+    await openContextMenu(page, gauge)
+    await clickContextMenuItem(page, "Show meter")
+    await expect(findBranchRow(page, "meter")).toBeFocused()
   })
 })

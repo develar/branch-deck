@@ -207,15 +207,16 @@ export function formatLandingFix(fix: LandingFix | null): string | null {
 
 /**
  * The label of an action of an edge (`EdgeAction`, the builder of Rust), the same on every surface: "Land Together"
- * ("Land Together · Safe Push Whole Stack" when the stack they make forks), "Land util First", "Restart util", "Group
- * 1a2b3c4d into lane-run", "Unstack ui from auth", "Safe Push Whole Stack"
+ * ("Land Together · Safe Push Whole Stack" when the stack they make forks), "Restart util", "Group 1a2b3c4d into
+ * lane-run", "Unstack ui from auth"; the landing of another subject (`landFirst`, `start`) is no start here but the way
+ * to its own row, which knows whether it can start: "Show util", "Show Whole Stack"
  */
 export function formatEdgeAction(action: EdgeAction): string {
   switch (action.kind) {
     case "landTogether":
       return action.forks ? "Land Together · Safe Push Whole Stack" : "Land Together"
     case "landFirst":
-      return `Land ${action.branch} First`
+      return formatShowSubject({ kind: "branch", name: action.branch })
     case "restart":
       return `Restart ${action.robot.branch}`
     case "group":
@@ -223,13 +224,13 @@ export function formatEdgeAction(action: EdgeAction): string {
     case "unstack":
       return `Unstack ${action.branch} from ${action.from}`
     case "start":
-      return formatStartOf(action.subject)
+      return formatShowSubject(action.subject)
   }
 }
 
-/** "Safe Push Whole Stack", "Safe Push ui": the start of a cycle's fix, which lands both */
-function formatStartOf(subject: Subject): string {
-  return subject.kind === "wholeStack" ? "Safe Push Whole Stack" : `Safe Push ${subject.name}`
+/** "Show Whole Stack", "Show ui": goes to the row or the header that starts `subject` */
+export function formatShowSubject(subject: Subject): string {
+  return subject.kind === "wholeStack" ? "Show Whole Stack" : `Show ${subject.name}`
 }
 
 function describeFix(fix: LandingFix): string {
@@ -296,6 +297,11 @@ export function describeEdge(edge: LandingEdge): string {
 /** "Lands after acp-load-replay", "Restart after acp-load-replay": the wait of a start for the landing of what it needs, as a status says it */
 export function formatLandsAfter(needed: string, restart: boolean): string {
   return `${restart ? "Restart" : "Lands"} after ${needed}`
+}
+
+/** "Lands with acp", "Lands with whole stack": the state of a start whose build only the start of `subject` lands */
+export function formatLandsWith(subject: Subject): string {
+  return `Lands with ${subject.kind === "wholeStack" ? "whole stack" : subject.name}`
 }
 
 /** "regenerate Cargo.lock", "regenerate 2 files": the Status cell of a copy that holds generated files the words merged */

@@ -401,7 +401,7 @@ test.describe("Landing needs", () => {
     const detail = needs.getByTestId("safe-push-landing-detail")
     await expect(detail).toHaveText(/^[0-9a-f]{8} of lane-run uses Stills \(BuildLog\.kt:3\), which [0-9a-f]{8} of stills-codec adds\.$/)
     await expect(detail.getByTitle("Name lossy stills")).toHaveText(/ of stills-codec$/)
-    await expect(needs.getByRole("button", { name: "Land stills-codec First" })).toBeVisible()
+    await expect(needs.getByRole("button", { name: "Show stills-codec" })).toBeVisible()
     await expect(popoverStart(page)).toHaveText("Start Anyway")
     // Land Together restacks the root of what lands; the popover reads the start again, which lands stills-codec too
     await runAndWaitForSync(page, () => needs.getByRole("button", { name: "Land Together" }).click())
@@ -447,8 +447,8 @@ test.describe("Landing needs", () => {
       .filter({ hasText: /^Needs / })
     await expect(needsSlots).toHaveCount(1)
     for (const member of stack.slice(1)) {
-      await expect(step(page, member)).toHaveAttribute("data-step", "withStack")
-      await expect(getRowWait(findBranchRow(page, member))).toHaveText("Needs stills-codec with lane-run")
+      await expect(step(page, member)).toHaveAttribute("data-step", "landsWith")
+      await expect(getRowWait(findBranchRow(page, member))).toHaveText("Lands with whole stack")
       await expect(getRowWait(findBranchRow(page, member))).toHaveAttribute("data-tone", "quiet")
     }
     await getRowWait(findBranchRow(page, "lane-docs")).click()

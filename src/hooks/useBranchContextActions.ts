@@ -159,7 +159,7 @@ export function getBranchContextMenuItems(branch: Branch, setExpanded: (name: st
   const robotActions = robot === undefined ? [] : getRobotActionItemsNow(robot).filter(item => item.id !== "open-robot-pull-request" || pullRequest?.url !== robot.pullRequest?.url)
   const landingActions = present(
     // the build of what its Safe Push lands needs a branch outside it: the actions of that edge first ("Land Together",
-    // "Land stills-codec First"), of the whole stack a root hosts the edges of its unit
+    // "Show stills-codec"), of the whole stack a root hosts the edges of its unit
     ...slotStep.landingFixes,
     hosts ? getHostedStackStartItem(branch.name) : null,
     getSafePushMenuItem(branch, nextStep, hosts),

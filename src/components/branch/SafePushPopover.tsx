@@ -7,6 +7,7 @@ import {
   ExternalLinkIcon,
   FileDiffIcon,
   FlaskConicalIcon,
+  GitBranchIcon,
   GitMergeIcon,
   InfoIcon,
   Layers2Icon,
@@ -25,6 +26,7 @@ import { MenuItemButton } from "@/components/shared/MenuItemButton"
 import { MoreActionsMenu } from "@/components/shared/MoreActionsMenu"
 import { ReviewerPicker } from "@/components/shared/ReviewerPicker"
 import { getSafePushRequestReviewItem } from "@/hooks/useBranchContextActions"
+import type { EdgeRunners } from "@/hooks/useBranchNextStep"
 import { edgeRunners, useBranchNextStep } from "@/hooks/useBranchNextStep"
 import { moveCommits } from "@/hooks/useMoveCommits"
 import { useReviewerSearch } from "@/hooks/useReviewerSearch"
@@ -76,15 +78,25 @@ import { useRowPart } from "@/model/store"
 import { formatReplacedRobot } from "@/presenters/actions"
 import { landingRefusalsOf } from "@/presenters/land"
 import type { DetailPart, LandingRefused } from "@/presenters/landing"
-import { describeEdge, describeEdgeEvidence, describeLandingRefusals, describeRefusalDetail, describeRegenerate, formatLandingFix, formatLandsAfter } from "@/presenters/landing"
+import {
+  describeEdge,
+  describeEdgeEvidence,
+  describeLandingRefusals,
+  describeRefusalDetail,
+  describeRegenerate,
+  formatLandingFix,
+  formatLandsAfter,
+  formatShowSubject,
+} from "@/presenters/landing"
 import { describeTogetherPrice } from "@/presenters/landing-plan"
-import { edgeActionItems, formatPerson } from "@/presenters/next-step"
+import { edgeActionItems, formatPerson, startStepHold } from "@/presenters/next-step"
 import { describeKeptRobot, formatReason } from "@/presenters/reasons"
 import { describeMarkedLanding, describeShowCandidates, describeShowStart } from "@/presenters/shown"
 import { getBranch, useBranchSync, wholeStackRootIn } from "@/stores/branch-sync"
 import { useIndicatorClaim } from "@/stores/indicators"
 import { peekBranchRules, usePullRequest, useShownReview, useStackPullRequest } from "@/stores/pull-requests"
 import { useSelectedProjectPath } from "@/stores/repository"
+import { revealSubject } from "@/stores/reveal-subject"
 import type { SafePushAsk, SafePushMode, SafePushPlacement } from "@/stores/safe-push"
 import { closeSafePushPopover, openSafePushPopover } from "@/stores/safe-push"
 import { pinStackPath } from "@/stores/stack-view"
@@ -163,6 +175,8 @@ export function SafePushPopover({ ask, anchor }: { ask: SafePushAsk; anchor: Ref
   const startRef = useRef<HTMLButtonElement>(null)
   const fixRef = useRef<HTMLButtonElement>(null)
   const popupRef = useRef<HTMLDivElement>(null)
+  // it closed for the row or the header of another subject ("Show meter"), which has the focus then
+  const leavesRef = useRef(false)
   // the edges of its needs as the step of the row has them (`LandingEdge`): the headline of a refusal, and whether every
   // one waits for a running Safe Push (`afterLanding`), whose start beside it fails: Start Anyway goes into "⋯" then
   const needs = useRowPart(branchName, "landing", view => edgesOfStep(view?.step.kind), sameJson)
@@ -223,6 +237,11 @@ export function SafePushPopover({ ask, anchor }: { ask: SafePushAsk; anchor: Ref
   const modeName = merge !== null ? formatMergeLabel(merge.number, merge.auto) : byPush ? `Push to ${target}` : formatPushMode(mode)
 
   const close = () => closeSafePushPopover(branchName)
+  /** Closes it for the place of another subject, which takes the focus */
+  const leave = () => {
+    leavesRef.current = true
+    close()
+  }
   const start = () => {
     if (read?.plan == null || !canStart) {
       return
@@ -280,6 +299,7 @@ export function SafePushPopover({ ask, anchor }: { ask: SafePushAsk; anchor: Ref
         className="w-[28rem] max-w-[calc(100vw-2rem)] gap-3 p-3"
         // read when Base UI moves the focus in, which may be after the facts loaded; a refused start focuses its fix
         initialFocus={() => (refusedRef.current ? (fixRef.current ?? popupRef.current) : canStartRef.current ? startRef.current : popupRef.current)}
+        finalFocus={() => !leavesRef.current}
         aria-label={merge !== null ? `${modeName} of ${subject}` : byPush ? `Push of ${subject} into ${target}` : `${modeName} of ${subject}`}
         data-testid="safe-push-popover"
         data-mode={mode}
@@ -297,7 +317,16 @@ export function SafePushPopover({ ask, anchor }: { ask: SafePushAsk; anchor: Ref
           {merges ?? title}
         </h2>
         {landingRefused !== null && (
-          <LandingNeedsLine refused={landingRefused} edge={needs.edge} waits={waits} subject={branchName} disabled={busy !== null} surface={surface} fixRef={fixRef} />
+          <LandingNeedsLine
+            refused={landingRefused}
+            edge={needs.edge}
+            waits={waits}
+            subject={branchName}
+            disabled={busy !== null}
+            surface={surface}
+            fixRef={fixRef}
+            onLeave={leave}
+          />
         )}
         {show && candidates !== null && (
           <ShowReviewersField branchName={branchName} target={target} candidates={candidates} reviewers={reviewers} onChange={setPicked} disabled={busy !== null} author={null} />
@@ -323,7 +352,7 @@ export function SafePushPopover({ ask, anchor }: { ask: SafePushAsk; anchor: Ref
           </p>
         )}
         <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
-          <Status read={read} busy={busy} placement={ask.placement} onPiece={close} />
+          <Status read={read} busy={busy} placement={ask.placement} onPiece={close} onLeave={leave} />
           {mode === "rebaseAutosquash" && !byPush && !show && <DryRunButton blocker={read?.dryRunBlocker ?? null} onClick={dryRun} />}
           <Button size="xs" variant="ghost" onClick={close}>
             Cancel
@@ -375,9 +404,9 @@ export function SafePushPopover({ ask, anchor }: { ask: SafePushAsk; anchor: Ref
   )
 }
 
-/** The first edge of the needs of a step and whether every one waits (`afterLanding`); none of another step */
+/** The first edge of the needs of a step (its own, or those another subject lands) and whether every one waits (`afterLanding`); none of another step */
 function edgesOfStep(kind: { readonly kind: string; readonly edges?: readonly LandingEdge[] } | undefined): { readonly edge: LandingEdge | null; readonly waits: boolean } {
-  const edges = kind?.kind === "afterLanding" || kind?.kind === "needsBranch" ? (kind.edges ?? []) : []
+  const edges = kind?.kind === "afterLanding" || kind?.kind === "needsBranch" || kind?.kind === "landsWith" ? (kind.edges ?? []) : []
   return { edge: edges[0] ?? null, waits: kind?.kind === "afterLanding" }
 }
 
@@ -386,8 +415,8 @@ function edgesOfStep(kind: { readonly kind: string; readonly edges?: readonly La
  * acp-load-replay in acp_load_replay.rs", "Lands after acp-load-replay" while it waits), then a short detail of one or
  * two lines: the commits by their short hash and the use by file name and line, their whole words in the hover
  * (`describeRefusalDetail`), the fix only where no button runs it, of a wait where the branch it needs lands; then the actions of the edge as buttons, one
- * builder of Rust for every surface (`LandingEdge.actions`: "Land Together", "Land codec First", "Restart codec", "Group
- * 1a2b3c4d into flow", "Safe Push Whole Stack"), the first focused; Start Anyway stays below, in "⋯" of a wait
+ * builder of Rust for every surface (`LandingEdge.actions`: "Land Together", "Show codec", "Restart codec", "Group
+ * 1a2b3c4d into flow", "Show Whole Stack"), the first focused; Start Anyway stays below, in "⋯" of a wait
  */
 function LandingNeedsLine({
   refused,
@@ -397,6 +426,7 @@ function LandingNeedsLine({
   disabled,
   surface,
   fixRef,
+  onLeave,
 }: {
   refused: LandingRefused
   edge: LandingEdge | null
@@ -405,9 +435,17 @@ function LandingNeedsLine({
   disabled: boolean
   surface: string
   fixRef: RefObject<HTMLButtonElement | null>
+  onLeave: () => void
 }) {
+  const runners: EdgeRunners = {
+    ...edgeRunners(subject, surface),
+    showSubject: shown => {
+      onLeave()
+      revealSubject(shown)
+    },
+  }
   const headline = edge === null ? null : waits ? formatLandsAfter(edge.needed, false) : describeEdgeEvidence(edge)
-  const items = waits ? [] : edge === null ? gateFixItems(refused, surface) : edgeActionItems(edge, refused.refusals, refused.reason, edgeRunners(subject, surface))
+  const items = waits ? [] : edge === null ? gateFixItems(refused, surface) : edgeActionItems(edge, refused.refusals, refused.reason, runners)
   // the price of Land Together, as the plan of Landing words it: nobody lands two pieces in one robot blind
   const proposal = useBranchSync(state => (edge === null ? null : (state.landingPlan?.proposals.find(it => it.from === edge.from && it.onto === edge.needed) ?? null)))
   const together = !waits && edge?.actions?.some(action => action.kind === "landTogether") === true
@@ -942,7 +980,19 @@ function DryRunButton({ blocker, onClick }: { blocker: string | null; onClick: (
  * What the start waits for, why it can't start (the push alone, the help of the step after a read failed, where they
  * help), or nothing: a line of its own above the buttons
  */
-function Status({ read, busy, placement, onPiece }: { read: SafePushRead | null; busy: string | null; placement: SafePushPlacement; onPiece: () => void }) {
+function Status({
+  read,
+  busy,
+  placement,
+  onPiece,
+  onLeave,
+}: {
+  read: SafePushRead | null
+  busy: string | null
+  placement: SafePushPlacement
+  onPiece: () => void
+  onLeave: () => void
+}) {
   const decision = read?.prompt ?? null
   // an operation on the branch: the unstack or the move started here ("Unstacking auth…"), or one started before
   // each state on a line of its own above the buttons, which stay in one row
@@ -977,7 +1027,7 @@ function Status({ read, busy, placement, onPiece }: { read: SafePushRead | null;
         {/* the way out of the read that failed, as the slot of the row offers it: the popover follows its answer */}
         {decision.kind === "refuse" && read?.stepHelp != null && <MenuItemButton item={read.stepHelp} variant="outline" className="w-fit" data-testid="safe-push-step-help" />}
         {decision.kind === "refuse" && read?.wholeStack?.piece != null && (
-          <LandInPieces piece={read.wholeStack.piece} mode={read.mode} pushInto={read.byPush ? read.target : null} placement={placement} onSelect={onPiece} />
+          <LandInPieces piece={read.wholeStack.piece} mode={read.mode} pushInto={read.byPush ? read.target : null} placement={placement} onSelect={onPiece} onLeave={onLeave} />
         )}
       </div>
     )
@@ -1141,7 +1191,8 @@ function WholeStackOption({ root, item, mode, onSelect }: { root: string; item: 
 
 /**
  * "Land it in pieces": the whole stack can't land while the sync didn't build its stack branch, the Safe Push of the
- * last branch of its main line can (`WholeStackRead.piece`), its popover at the same slot
+ * last branch of its main line can (`WholeStackRead.piece`), its popover at the same slot; while that start is refused
+ * too (it needs its own pull request first), the way to its row, which says why
  */
 function LandInPieces({
   piece,
@@ -1149,6 +1200,7 @@ function LandInPieces({
   pushInto,
   placement,
   onSelect,
+  onLeave,
 }: {
   piece: string
   mode: SafePushMode
@@ -1156,7 +1208,29 @@ function LandInPieces({
   pushInto: string | null
   placement: SafePushPlacement
   onSelect: () => void
+  onLeave: () => void
 }) {
+  const step = useBranchNextStep(piece)
+  if (step !== null && startStepHold(step, mode, false).refuses !== null) {
+    const subject = { kind: "branch", name: piece } as const
+    return (
+      <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-muted-foreground" data-testid="safe-push-pieces">
+        Land it in pieces:
+        <Button
+          variant="outline"
+          size="xs"
+          className="w-fit"
+          onClick={() => {
+            onLeave()
+            revealSubject(subject)
+          }}
+        >
+          <GitBranchIcon data-icon="inline-start" />
+          {formatShowSubject(subject)}
+        </Button>
+      </p>
+    )
+  }
   return (
     <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-muted-foreground" data-testid="safe-push-pieces">
       Land it in pieces:

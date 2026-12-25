@@ -46,7 +46,7 @@ use remote_facts::pull_requests::list_pull_requests as list_open_pull_requests;
 use remote_facts::review_readiness::{ReadinessRepository, branch_review_readiness};
 use repository_model::derive::{landed_states_of, next_steps_of, repository, session_open_pull_requests, wanted_readiness, with_land_sources};
 use repository_model::facts::{AskedRobots, FactResult, FactStore, Observation, RobotsRead, Seq, derive_patronus, robots_digest};
-use repository_model::restart_check::refused_restarts;
+use repository_model::restart_check::{foreign_starts, refused_restarts};
 use repository_model::table::TableState;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -212,6 +212,9 @@ struct Given {
   stack_branch: Option<StackBranch>,
   landed: Option<Landed>,
   landing_needs: Option<bool>,
+  /// The branch of the commit that adds what `landing_needs` uses, `codec` outside the stack unless it names another: a
+  /// branch built on the branch of the case makes a cycle
+  needed_from: Option<String>,
   /// A branch of `commits` the user declared lands before the branch of the case (`brd need`)
   need: Option<String>,
   /// The commits of a fixture that make a dangling reference, instead of `commits`
@@ -270,6 +273,7 @@ impl Default for Given {
       stack_branch: None,
       landed: None,
       landing_needs: None,
+      needed_from: None,
       need: None,
       dangling: None,
       route: None,
@@ -814,7 +818,8 @@ fn space_of(given: &Given) -> Space {
     commit("Add config", &[("config.txt", "a\n")]);
   }
   if given.landing_needs.is_some() {
-    commit("(codec) Add controlUrl", &[("src/a/Util.kt", "package a\n\nfun controlUrl(): String = \"\"\n")]);
+    let from = given.needed_from.as_deref().unwrap_or("codec");
+    commit(&format!("({from}) Add controlUrl"), &[("src/a/Util.kt", "package a\n\nfun controlUrl(): String = \"\"\n")]);
   }
   let mut conflicted = false;
   for (index, subject) in given.commits.iter().enumerate() {
@@ -1366,6 +1371,8 @@ impl AppSession<'_> {
     // no surface of the case offers a restart its click refuses: a row, an edge
     let refused = refused_restarts(&self.state, &self.facts, &steps);
     assert!(refused.is_empty(), "{refused:#?}");
+    // nor the start of another subject, which only that subject's row knows to be possible
+    assert_eq!(foreign_starts(&steps), Vec::<&str>::new());
     let land = given.land(subject);
     let plan = with_land_sources(&self.state, &self.facts, prefix, |sources| {
       // Start Anyway of the popover lifts the refusals the popover showed: those of the start without the overrides

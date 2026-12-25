@@ -155,10 +155,10 @@ describe("formatEdgeAction", () => {
   it("labels every action of an edge as every surface shows it", () => {
     expect(formatEdgeAction({ kind: "landTogether", branch: "lane-run", onto: "stills-codec", forks: false })).toBe("Land Together")
     expect(formatEdgeAction({ kind: "landTogether", branch: "lane-run", onto: "stills-codec", forks: true })).toBe("Land Together · Safe Push Whole Stack")
-    expect(formatEdgeAction({ kind: "landFirst", branch: "agent-id" })).toBe("Land agent-id First")
+    expect(formatEdgeAction({ kind: "landFirst", branch: "agent-id" })).toBe("Show agent-id")
     expect(formatEdgeAction({ kind: "restart", robot: { branch: "acp-load-replay", robotId: "r1", wholeStack: false } })).toBe("Restart acp-load-replay")
     expect(formatEdgeAction({ kind: "group", commit: "1a2b3c4d5e", into: "claude-folds" })).toBe("Group 1a2b3c4d into claude-folds")
     expect(formatEdgeAction({ kind: "unstack", branch: "ui", from: "auth" })).toBe("Unstack ui from auth")
-    expect(formatEdgeAction({ kind: "start", subject: { kind: "wholeStack", root: "air-home-watch" } })).toBe("Safe Push Whole Stack")
+    expect(formatEdgeAction({ kind: "start", subject: { kind: "wholeStack", root: "air-home-watch" } })).toBe("Show Whole Stack")
   })
 })

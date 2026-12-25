@@ -2627,6 +2627,7 @@ fn needs_failed_codec_session(codec: Codec) -> (TableState, FactStore) {
 fn assert_offered_restarts_run(state: &TableState, facts: &FactStore, steps: &BTreeMap<String, domain_types::next_step::NextStepView>) {
   let refused = crate::restart_check::refused_restarts(state, facts, steps);
   assert!(refused.is_empty(), "{refused:#?}");
+  assert_eq!(crate::restart_check::foreign_starts(steps), Vec::<&str>::new());
 }
 
 /// An edge restarts the failed robot of the branch it needs only where the row of that branch offers that restart, as

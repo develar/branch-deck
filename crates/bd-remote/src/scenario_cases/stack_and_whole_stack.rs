@@ -87,6 +87,16 @@ fn whole_stack_need_of_a_branch_of_it() {
 }
 
 #[test_log::test]
+fn stack_need_of_a_branch_built_on_it() {
+  super::assert_case("stack-need-of-a-branch-built-on-it");
+}
+
+#[test_log::test]
+fn whole_stack_need_of_a_sibling() {
+  super::assert_case("whole-stack-need-of-a-sibling");
+}
+
+#[test_log::test]
 fn whole_stack_merged_robot_of_an_earlier_stack_branch() {
   super::assert_case("whole-stack-merged-robot-of-an-earlier-stack-branch");
 }

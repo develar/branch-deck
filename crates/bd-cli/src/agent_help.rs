@@ -489,7 +489,9 @@ enough to read whole, `brd status --stats` adds the size of each branch. `landin
 Push needs before it starts, the refusals `brd safe-push` would give: on every route a branch the user declared lands
 first (`unlanded_need`, `brd need --help`), where Patronus lands also a name only another branch adds or a dangling use, each with
 its `fix` and `landing_in` (a running Safe Push lands that branch: a start beside it fails too); while every need is
-landing so, `next_step.step` is `after_landing` with `lands_after`: wait for that robot, then start. Tell the user
+landing so, `next_step.step` is `after_landing` with `lands_after`: wait for that robot, then start; while only another
+start lands them, a branch built on this one or its whole stack, it is `lands_with` with `lands_with`: start that one, once
+its own `next_step` allows it. Tell the user
 before a Safe Push and run the fix (`brd restack …`, `brd unstack …`, `brd safe-push … --whole-stack` of a cycle) only
 after they approve; `[]` is nothing, absent is
 unknown (off Patronus, a branch without a declared need). `landed_by`: a merged Safe Push landed the branch, only its `after`

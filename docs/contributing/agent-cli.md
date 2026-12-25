@@ -367,7 +367,9 @@ what they listed.
   one). A branch built on one that needs a branch needs it too. `[]`: nothing; absent off Patronus, with `--brief` and
   when the check can't run, which is unknown, not nothing. Show the user the need and the fix; restack only after they
   approve. While every need of a branch is landing in a running Safe Push, its `next_step.step` is `after_landing`
-  with `lands_after` (`branch`, `robot_id`, `restart`): it lands after that robot, as a start beside it fails.
+  with `lands_after` (`branch`, `robot_id`, `restart`): it lands after that robot, as a start beside it fails. While only
+  another start lands them, a branch built on this one or its whole stack, it is `lands_with` with `lands_with`
+  (`branch`, `whole_stack`): start that one, once its own `next_step` allows it.
 
   ```json
   "landing_needs":[{"code":"missing_declaration","identifier":"Stills","at":"lane/src/BuildLog.kt:3",

@@ -2048,7 +2048,7 @@ pub fn next_steps(sources: &StepSources<'_>) -> BTreeMap<String, NextStepView> {
     steps.push((key, view));
   }
   // the roots that host their whole stack, decided first: a branch of such a stack says a need of the unit as a state,
-  // which the row of its root shows once and fixes (`StepKind::WithStack`)
+  // which the row of its root shows once and fixes (`StepKind::LandsWith`)
   let mut hosting_roots: HashSet<&str> = HashSet::with_capacity(hosted.len());
   let roots_first = sources
     .rows

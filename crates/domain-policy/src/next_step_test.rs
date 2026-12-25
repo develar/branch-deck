@@ -812,7 +812,7 @@ fn row_1_prime_waits_while_every_need_is_landing_in_a_running_safe_push() {
 }
 
 /// Row 1′ of a branch of a stack that forks whose root's row hosts its whole stack: a need the unit carries (an edge of
-/// the whole stack) is a state on the branch, "Needs codec with lane", which the root's row shows once and fixes; a need
+/// the whole stack) is a state on the branch, "Lands with whole stack", which the root's row shows once and fixes; a need
 /// the unit lacks is its own row 1′, and a need that is landing stays the wait it is
 #[test]
 fn row_1_prime_of_a_branch_of_a_hosted_whole_stack_is_a_state_while_the_unit_carries_its_need() {
@@ -828,8 +828,8 @@ fn row_1_prime_of_a_branch_of_a_hosted_whole_stack_is_a_state_while_the_unit_car
     shape(&step),
     (
       StepRow::OnePrime,
-      StepKind::WithStack {
-        root: "lane".to_string(),
+      StepKind::LandsWith {
+        with: Subject::whole_stack("lane"),
         needed: "codec".to_string(),
         edges: edges_of("auth", "auth", &[missing_declaration()], |_| None),
       },
@@ -841,6 +841,47 @@ fn row_1_prime_of_a_branch_of_a_hosted_whole_stack_is_a_state_while_the_unit_car
   // the unit needs another branch: the need is the branch's own
   let other = needs.with(|it| it.unit = Some(("lane".to_string(), edges_of("lane", "lane", &[missing_declaration_of("other")], |_| None))));
   assert!(matches!(other.step().kind, StepKind::NeedsBranch { .. }));
+}
+
+/// Row 1′ of a branch whose every need is a cycle, a branch built on what lands: it lands with that branch, whose own row
+/// starts it, so its row offers no start that branch may refuse; the whole stack where one of the cycles asks for it. A
+/// need of another branch beside a cycle is what to do, so the step names it, never the cycle; carried by the unit the
+/// root's row hosts, both land with the whole stack
+#[test]
+fn row_1_prime_of_a_cycle_lands_with_the_branch_built_on_both_and_never_offers_its_start() {
+  let cycle = |needed: &str, subject: Subject| {
+    let mut refusal = missing_declaration_of(needed);
+    if let LandingRefusal::MissingDeclaration { fix, .. } = &mut refusal {
+      *fix = LandingFix::Start { subject };
+    }
+    refusal
+  };
+  let needs = |refusals: Vec<LandingRefusal>| Fixture::branch().with(|it| it.needs = Some(LandingNeeds::Known { refusals }));
+  let lands_with = |step: &NextStep| match &step.kind {
+    StepKind::LandsWith { with, needed, .. } => (with.clone(), needed.clone()),
+    other => panic!("{other:?}"),
+  };
+  let ui = || cycle("ui", Subject::branch("ui"));
+  let step = needs(vec![ui()]).step();
+  assert_eq!((step.row, lands_with(&step)), (StepRow::OnePrime, (Subject::branch("ui"), "ui".to_string())));
+  assert!(step.wait, "a state: the status says it, the slot shows none");
+  assert_eq!(step.safe_push, None, "its own Safe Push starts anyway from its popover");
+  // a sibling's name too: only the whole stack lands all three
+  let whole = needs(vec![ui(), cycle("docs", Subject::whole_stack("auth"))]).step();
+  assert_eq!(lands_with(&whole).0, Subject::whole_stack("auth"));
+  // a need of a branch outside the stack, which ui needs too: the step names it, whatever the order of the refusals
+  let both = needs(vec![ui(), missing_declaration()]);
+  match both.step().kind {
+    StepKind::NeedsBranch { refusals, edges } => {
+      let needed: Vec<&str> = edges.iter().map(|edge| edge.needed.as_str()).collect();
+      assert_eq!(needed, ["codec", "ui"]);
+      assert_eq!(refusals, vec![missing_declaration(), ui()]);
+    }
+    other => panic!("{other:?}"),
+  }
+  let unit = edges_of("auth", "auth", &[missing_declaration()], |_| None);
+  let hosted = both.with(|it| it.unit = Some(("auth".to_string(), unit))).step();
+  assert_eq!(lands_with(&hosted).0, Subject::whole_stack("auth"));
 }
 
 fn missing_declaration_of(branch: &str) -> LandingRefusal {

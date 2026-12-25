@@ -45,7 +45,7 @@ import { executeIntent } from "@/model/intents"
 import { getRowPart } from "@/model/store"
 import type { LandPrompt } from "@/presenters/land"
 import { acceptedOf, presentLand, startRouteOf } from "@/presenters/land"
-import { formatLandingFix, landingFixOf } from "@/presenters/landing"
+import { formatLandingFix, formatShowSubject, landingFixOf } from "@/presenters/landing"
 import type { BranchNextStep } from "@/presenters/next-step"
 import { NO_NEXT_STEP, failureHelpOf, startStepBlocker, startStepHold } from "@/presenters/next-step"
 import type { FollowingUpdate, LandToast } from "@/presenters/outcome"
@@ -67,6 +67,7 @@ import { requestReveal } from "@/stores/commit-move"
 import { askStartProfiles, getPatronusGitHubRepository, getPushHold, getRobot, getStackPushHold, isNotPatronus, patronusStore } from "@/stores/patronus"
 import { askBranchRulesAgain, getPullRequest, getPullRequestListing, getStackPullRequest, pullRequestsStore } from "@/stores/pull-requests"
 import { getRepositorySwitchReason, getSelectedRepositoryPath, isSelectedRepository } from "@/stores/repository"
+import { revealSubject } from "@/stores/reveal-subject"
 import type { ReadinessEntry } from "@/stores/review-readiness"
 import { getReadinessTarget, getReviewReadiness, reviewReadinessStore } from "@/stores/review-readiness"
 import type { SafePushAsk, SafePushMode, SafePushPlacement, StartPlace } from "@/stores/safe-push"
@@ -568,7 +569,13 @@ function tellNotice(branchName: string, step: BranchNextStep, notice: { readonly
   const item = step.item
   let action: { children: string; onClick: () => void } | undefined
   if (piece !== undefined) {
-    action = { children: `Safe Push ${piece}`, onClick: () => void requestSafePush(piece, { ...request, via: "click" }) }
+    // the piece starts only where its own step doesn't refuse it too: else its row, which says what it needs
+    const pieceStep = getBranchNextStep(piece)
+    const subject = { kind: "branch", name: piece } as const
+    action =
+      pieceStep === null || startStepHold(pieceStep, request.mode, false).refuses === null
+        ? { children: `Safe Push ${piece}`, onClick: () => void requestSafePush(piece, { ...request, via: "click" }) }
+        : { children: formatShowSubject(subject), onClick: () => revealSubject(subject) }
   } else if (pullRequest !== undefined && step.tone !== "default") {
     action = { children: "Open Pull Request", onClick: () => openPullRequest(pullRequest) }
   } else if (step.tone === "default" && item !== null && item.disabled !== true) {
@@ -729,8 +736,8 @@ function revealStartRow(place: StartPlace): void {
  * slot of row 1′, its item in "⋯" or the toast of a refused start: a rewrite that names the refusal it fixes
  * (`RewriteIntent.fixes`), which the engine runs on fresh landing needs only, while they still refuse with it; refused
  * (`plan_changed`: the fresh needs ask for it no more, a second press after the first ran), the Safe Push popover opens
- * at the row with the needs as they are. The start of a cycle's fix is a click of the Safe Push of what lands both; a
- * fix no rewrite runs here (the group of an unassigned commit) opens the popover at once. The
+ * at the row with the needs as they are. A fix no
+ * rewrite runs here (the group of an unassigned commit, the start of what lands both) opens the popover at once. The
  * whole stack reads no needs of the view (the gate of its start checks what it lands): its fix runs as asked. `surface`
  * the popover that runs it, whose indicator shows it; `options` whether it shows the row after it, and whether its toast
  * offers the Safe Push of the whole stack a Land Together made
@@ -746,11 +753,6 @@ export function requestLandingFix(branchName: string, refusal: LandingRefusal, s
       revealStartRow(place)
       openSafePushPopover({ branchName: place.subject, mode: "rebaseAutosquash", placement: place.placement })
     }
-  }
-  // a cycle: the start of what lands both, a click of its Safe Push
-  if (fix?.kind === "start") {
-    void requestSafePush(fix.subject.kind === "branch" ? fix.subject.name : stackReadinessKey(fix.subject.root), { mode: "rebaseAutosquash", via: "click" })
-    return
   }
   const fixes = stackRootOfReadinessKey(branchName) === null ? { fixes: refusal } : {}
   if (fix == null || !runLandingFix(fix, { ...fixes, ...options, onPlanChanged: popover, ...(surface !== undefined && { surface }) })) {

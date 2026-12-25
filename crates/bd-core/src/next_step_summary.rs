@@ -3,6 +3,7 @@
 //! and why a Safe Push or a Dry Run can't start now. `brd status` prints it of every branch and whole stack, `bd
 //! safe-push --dry-run` of the subject it checks.
 
+use domain_types::landing::Subject;
 use domain_types::next_step::{NextStep, NextStepView, RowFact, RowStatus, StepBlocker, StepFact, StepFailure, StepKind};
 use domain_types::patronus::{MissingReviewGroup, PatronusRobot, Person};
 use domain_types::pull_request::ShownState;
@@ -20,8 +21,8 @@ pub struct NextStepSummary {
   /// Patronus can't judge them, `11` a Safe Push; `no slot` off Patronus
   pub row: String,
   /// `pending`, `unavailable`, `settled`, `needs_branch`, `after_landing` (every need of its start is landing in a running
-  /// Safe Push: it starts after it, `lands_after`), `with_stack` (a branch of a stack that forks whose every need is one of
-  /// its whole stack, which the root's row shows and fixes), `restart`, `robot_pull_request`, `retarget`, `other_base`,
+  /// Safe Push: it starts after it, `lands_after`), `lands_with` (it lands only with another subject, `lands_with`, whose
+  /// Safe Push is the one to start), `restart`, `robot_pull_request`, `retarget`, `other_base`,
   /// `draft`, `create_pull_request`, `changes_requested`, `request_review`, `awaiting`, `changes_requested_unjudged`,
   /// `awaiting_unjudged`, `safe_push` or `hidden`
   pub step: String,
@@ -37,6 +38,11 @@ pub struct NextStepSummary {
   /// robot restarts after it
   #[serde(skip_serializing_if = "Option::is_none")]
   pub lands_after: Option<LandsAfter>,
+  /// Of the step `lands_with`: the subject whose Safe Push lands the branch too, a branch built on it that has what its
+  /// build needs, or its whole stack (its other branches have it, or need the same branch outside it). No robot of it
+  /// runs yet: a running one is the `lands_with` of `status`
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub lands_with: Option<LandsWith>,
   /// Why a Safe Push can't start now; `null` when it can
   pub safe_push_blocked: Option<String>,
   /// Why a Dry Run can't start now: never the approvals, a draft, another base or a robot that lands an ancestor
@@ -69,6 +75,15 @@ pub struct LandsAfter {
   pub restart: bool,
 }
 
+/// The subject a branch lands with (`StepKind::LandsWith`)
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+pub struct LandsWith {
+  /// The branch, or the root of the whole stack
+  pub branch: String,
+  /// The whole stack of `branch`: `brd safe-push <branch> --whole-stack`
+  pub whole_stack: bool,
+}
+
 impl NextStepSummary {
   /// `step` of the subject `what` ("auth", "the whole air stack"), the robots its reasons name among `robots`
   #[must_use]
@@ -89,6 +104,19 @@ impl NextStepSummary {
           branch: robot.branch.clone(),
           robot_id: robot.robot_id.clone(),
           restart: false,
+        }),
+        _ => None,
+      },
+      lands_with: match &step.kind {
+        StepKind::LandsWith { with, .. } => Some(match with {
+          Subject::Branch { name } => LandsWith {
+            branch: name.clone(),
+            whole_stack: false,
+          },
+          Subject::WholeStack { root } => LandsWith {
+            branch: root.clone(),
+            whole_stack: true,
+          },
         }),
         _ => None,
       },
@@ -173,7 +201,7 @@ const fn kind_name(kind: &StepKind) -> &'static str {
     StepKind::NeedsBranch { .. } => "needs_branch",
     StepKind::AfterLanding { .. } => "after_landing",
     StepKind::AfterAncestor { .. } => "after_ancestor",
-    StepKind::WithStack { .. } => "with_stack",
+    StepKind::LandsWith { .. } => "lands_with",
     StepKind::PickRemoteCommits { .. } => "pick_remote_commits",
     StepKind::Restart { .. } => "restart",
     StepKind::RobotPullRequest { .. } => "robot_pull_request",
@@ -247,7 +275,7 @@ fn pull_request_of(kind: &StepKind) -> Option<u32> {
     | StepKind::NeedsBranch { .. }
     | StepKind::AfterLanding { .. }
     | StepKind::AfterAncestor { .. }
-    | StepKind::WithStack { .. }
+    | StepKind::LandsWith { .. }
     | StepKind::PickRemoteCommits { .. }
     | StepKind::Restart { .. }
     | StepKind::SafePush
@@ -328,7 +356,7 @@ fn step_words(kind: &StepKind, what: &str) -> String {
     | StepKind::NeedsBranch { .. }
     | StepKind::AfterLanding { .. }
     | StepKind::AfterAncestor { .. }
-    | StepKind::WithStack { .. }
+    | StepKind::LandsWith { .. }
     | StepKind::Restart { .. }
     | StepKind::RobotPullRequest { .. }
     | StepKind::Retarget { .. }

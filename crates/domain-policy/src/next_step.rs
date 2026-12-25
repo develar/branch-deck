@@ -49,7 +49,7 @@ use crate::land_direct::{MergeAnswer, merge_of};
 use crate::pull_request::merged_elsewhere;
 use crate::readiness::waiting_reviewers;
 use domain_types::error::ErrorCode;
-use domain_types::landing::{EdgeState, Landed, LandedBy, LandingEdge, LandingRefusal, Subject};
+use domain_types::landing::{EdgeState, Landed, LandedBy, LandingEdge, LandingFix, LandingRefusal, Subject};
 use domain_types::landing_route::{LandingRemote, LandingRoute, LocalGitHub, RouteFact, RouteGate};
 use domain_types::next_step::{ArmWait, NextStep, StackPullRequest, StepBlocker, StepFact, StepFailure, StepHelp, StepKind, StepRetarget, StepRow, WithoutReview};
 use domain_types::patronus::{
@@ -292,7 +292,7 @@ pub struct StepFacts<'a> {
   /// of GitHub, which its merge merges too (`github_stack::layers_below`); `None` before a listing
   pub listed: Option<&'a BTreeMap<String, PullRequest>>,
   /// Of a branch of a stack that forks whose root's row hosts its whole stack: that unit, whose edges the row of its
-  /// root shows (`StepKind::WithStack`); `None` otherwise
+  /// root shows (`StepKind::LandsWith`); `None` otherwise
   pub unit: Option<StackUnit<'a>>,
   /// The code-owner groups whose approval starts a Safe Push by itself (`branchdeck.autoSafePushGroups`): row 7″
   pub auto_groups: &'a [String],
@@ -761,28 +761,51 @@ fn needs_step(
   restart: impl FnOnce() -> Option<String>,
 ) -> NextStep {
   let kind = after_landing(facts, refusals, restart)
-    .or_else(|| with_stack(facts, refusals))
-    .unwrap_or_else(|| StepKind::NeedsBranch {
-      refusals: refusals.to_vec(),
-      edges: facts.edges.to_vec(),
-    });
+    .or_else(|| lands_with(facts, refusals))
+    .unwrap_or_else(|| needs_branch(facts, refusals));
   step(StepRow::OnePrime, kind, general, dry_run)
 }
 
-/// The need of a branch of a stack whose root's row hosts its whole stack (`StackUnit`): while every edge of its needs is
-/// an edge of the unit, which the row of the root shows once and fixes, the branch says it as a state, "Needs
-/// stills-codec with lane-run" (`StepKind::WithStack`); a need the unit lacks (of a branch of the stack, a lost binding)
-/// is its own
-fn with_stack(facts: &StepFacts<'_>, refusals: &[LandingRefusal]) -> Option<StepKind> {
-  let unit = facts.unit?;
-  let first = facts.edges.first()?;
-  let carried = facts.edges.iter().all(|edge| unit.edges.iter().any(|it| it.needed == edge.needed && it.kind == edge.kind));
-  if !carried || refusals.iter().any(|refusal| matches!(refusal, LandingRefusal::LostBinding { .. })) {
+/// The need the row names: the edges with their refusals, those of a cycle last. Another subject lands a cycle, and it
+/// needs the other branches too, so the first of them is what to do
+fn needs_branch(facts: &StepFacts<'_>, refusals: &[LandingRefusal]) -> StepKind {
+  let mut refusals = refusals.to_vec();
+  refusals.sort_by_key(|refusal| matches!(refusal.fix(), Some(LandingFix::Start { .. })));
+  let mut edges = facts.edges.to_vec();
+  edges.sort_by_key(|edge| edge.state == EdgeState::Cycle);
+  StepKind::NeedsBranch { refusals, edges }
+}
+
+/// The subject a branch lands with, whose own row starts it (`StepKind::LandsWith`), so no other row offers that start:
+/// - every edge of its needs is a cycle: the subject whose start lands both (`LandingFix::Start`), the whole stack when
+///   one of them asks for it, as it lands the others too;
+/// - the root's row hosts its whole stack (`StackUnit`), and every other edge is one of the unit, which that row shows
+///   once and fixes: the whole stack, which meets a cycle too.
+///
+/// A need neither has (of the branch alone, a lost binding) is its own
+fn lands_with(facts: &StepFacts<'_>, refusals: &[LandingRefusal]) -> Option<StepKind> {
+  if refusals.iter().any(|refusal| matches!(refusal, LandingRefusal::LostBinding { .. })) {
     return None;
   }
-  Some(StepKind::WithStack {
-    root: unit.root.to_string(),
-    needed: first.needed.clone(),
+  let starts = || {
+    facts.edges.iter().filter_map(|edge| match &edge.fix {
+      Some(LandingFix::Start { subject }) if edge.state == EdgeState::Cycle => Some(subject),
+      _ => None,
+    })
+  };
+  let with = if starts().count() == facts.edges.len() {
+    starts().find(|subject| matches!(subject, Subject::WholeStack { .. })).or_else(|| starts().next())?.clone()
+  } else {
+    let unit = facts.unit?;
+    let carried = |edge: &LandingEdge| edge.state == EdgeState::Cycle || unit.edges.iter().any(|it| it.needed == edge.needed && it.kind == edge.kind);
+    if !facts.edges.iter().all(carried) {
+      return None;
+    }
+    Subject::whole_stack(unit.root)
+  };
+  Some(StepKind::LandsWith {
+    with,
+    needed: facts.edges.first()?.needed.clone(),
     edges: facts.edges.to_vec(),
   })
 }

@@ -8,6 +8,7 @@ import {
   ClockIcon,
   DownloadIcon,
   FileTextIcon,
+  GitBranchIcon,
   GitMergeIcon,
   GitPullRequestArrowIcon,
   Layers2Icon,
@@ -45,7 +46,7 @@ import { sameJson } from "@/lib/record"
 import { formatApprovingGroups } from "@/lib/safe-push-when-approved"
 import { joinNames } from "@/lib/text"
 import { formatWholeStack } from "@/lib/whole-stack"
-import { describeEdge, describeLandingRefusals, formatEdgeAction, formatLandsAfter, formatNeeded, landingFixOf } from "@/presenters/landing"
+import { describeEdge, describeLandingRefusals, formatEdgeAction, formatLandsAfter, formatLandsWith, formatNeeded, formatShowSubject, landingFixOf } from "@/presenters/landing"
 import { formatLandedWhole, formatReason } from "@/presenters/reasons"
 
 /**
@@ -59,7 +60,7 @@ export type NextStepKind =
   | "pending"
   | "needsBranch"
   | "landsAfter"
-  | "withStack"
+  | "landsWith"
   | "pickRemoteCommits"
   | "push"
   | "updateProject"
@@ -120,16 +121,17 @@ export interface NextStepActions {
    * `forks` of a Land Together whose stack forks, which lands from the Safe Push of the whole stack
    */
   readonly fixLanding: (refusal: LandingRefusal, forks?: boolean) => void
-  /** The start of `subject` instead (`LandingFix.start` of a cycle): its Safe Push, or its popover */
-  readonly startSubject: (subject: Subject) => void
+  /**
+   * Shows the row or the island header of `subject`, which starts it: of the branch or the whole stack a start lands with
+   * or after ("Lands with acp", "Show acp"), of the ancestor a robot lands. No other row starts it
+   */
+  readonly showSubject: (subject: Subject) => void
   /** Groups the unassigned commit `commitId` into the branch `into` (`LandingFix.moveCommit`), the only move a fix offers */
   readonly groupCommit: (commitId: string, into: string) => void
   /** Restarts the failed robot `robotId` of the branch an edge needs (`EdgeAction.restart`) */
   readonly restartRobot: (robotId: string) => void
   /** Shows the plan of Landing with the edge of the subject to `needed` highlighted ("Lands after codec" opens it) */
   readonly showLandingEdge: (needed: string) => void
-  /** Shows the row of the branch `name` ("Needs codec with lane" shows the row of lane, which fixes it) */
-  readonly showBranch: (name: string) => void
   /** Copies the login command of the Safe Push CLI; null without a repository */
   readonly copyLoginCommand: (() => void) | null
   readonly refreshPatronus: () => void
@@ -205,7 +207,7 @@ export interface BranchNextStep {
   readonly landed: string | null
   /**
    * Row 1′: the actions of the first edge of what the Safe Push needs (`LandingEdge.actions`, one builder of Rust), for
-   * the menu: "Land Together", "Land util First", "Restart util", "Group 1a2b3c4d into flow"; none elsewhere
+   * the menu: "Land Together", "Show util", "Restart util", "Group 1a2b3c4d into flow"; none elsewhere
    */
   readonly landingFixes: readonly MenuItem[]
 }
@@ -469,8 +471,7 @@ function helpItem(help: Extract<StepKind, { kind: "unavailable" }>["help"], reas
  * branch lands first, as Rust merged them into edges (`LandingEdge`): the first names the step, its sentence the hover
  * ("Uses 5 names of stills-codec in Stills.kt"), and its fix the click: "Needs stills-codec" restacks ("Stack lane-run
  * on stills-codec", "Unstack ui from auth"); "Restart stills-codec" of a branch whose robot failed restarts it; "Group
- * 1a2b3c4d into lane-run" of an unassigned commit groups it; "Safe Push Whole Stack" of a branch built on what lands
- * starts what lands both. A need nothing runs (a declared need of its own, a lost binding) opens the Safe Push popover,
+ * 1a2b3c4d into lane-run" of an unassigned commit groups it. A need nothing runs (a declared need of its own, a lost binding) opens the Safe Push popover,
  * which says it and starts anyway
  */
 function needsBranch(kind: Extract<StepKind, { kind: "needsBranch" }>, context: StepContext): Shown {
@@ -492,8 +493,8 @@ function needsBranch(kind: Extract<StepKind, { kind: "needsBranch" }>, context: 
   const landingFixes = edgeActionItems(edge, kind.refusals, reason, context.actions)
   const [primary] = edge.actions ?? []
   const first = landingFixes[0]
-  // Land Together and an unstack keep the need as the label, the action its click; Land X First opens the popover,
-  // which offers it beside Start Anyway; a restart, a group or a start says itself
+  // Land Together and an unstack keep the need as the label, the action its click; the landing of X first
+  // opens the popover, which shows its row beside Start Anyway; a restart or a group says itself
   if (primary === undefined || first === undefined || primary.kind === "landFirst") {
     return { kind: "needsBranch", item: { ...open, label: `Needs ${edge.needed}` }, landingFixes }
   }
@@ -510,7 +511,7 @@ export function edgeActionItems(
   edge: LandingEdge,
   refusals: readonly LandingRefusal[],
   reason: string,
-  actions: Pick<NextStepActions, "fixLanding" | "startSubject" | "groupCommit" | "restartRobot">,
+  actions: Pick<NextStepActions, "fixLanding" | "showSubject" | "groupCommit" | "restartRobot">,
 ): MenuItem[] {
   return (edge.actions ?? []).flatMap(action => {
     const item = edgeActionItem(action, refusals, reason, actions)
@@ -522,7 +523,7 @@ function edgeActionItem(
   action: EdgeAction,
   refusals: readonly LandingRefusal[],
   reason: string,
-  actions: Pick<NextStepActions, "fixLanding" | "startSubject" | "groupCommit" | "restartRobot">,
+  actions: Pick<NextStepActions, "fixLanding" | "showSubject" | "groupCommit" | "restartRobot">,
 ): MenuItem | null {
   const label = formatEdgeAction(action)
   const item = (id: string, icon: MenuItem["icon"], onSelect: () => void): MenuItem => ({ id, label, icon, description: reason, onSelect })
@@ -536,13 +537,13 @@ function edgeActionItem(
       return refusal === undefined ? null : item("landing-fix", Layers2Icon, () => actions.fixLanding(refusal, action.kind === "landTogether" && action.forks))
     }
     case "landFirst":
-      return item("land-first", ShieldCheckIcon, () => actions.startSubject({ kind: "branch", name: action.branch }))
+      return item("show-subject", GitBranchIcon, () => actions.showSubject({ kind: "branch", name: action.branch }))
     case "restart":
       return item("restart-needed", RotateCcwIcon, () => actions.restartRobot(action.robot.robotId))
     case "group":
       return item("landing-fix", Layers2Icon, () => actions.groupCommit(action.commit, action.into))
     case "start":
-      return item("landing-fix", ShieldCheckIcon, () => actions.startSubject(action.subject))
+      return item("show-subject", GitBranchIcon, () => actions.showSubject(action.subject))
   }
 }
 
@@ -569,24 +570,34 @@ function landsAfterAncestor(kind: Extract<StepKind, { kind: "afterAncestor" }>, 
   const landing = formatLandingSubject(kind.robot)
   const status = formatLandsAfter(landing, false)
   const reason = `${formatReason(kind.reason)}, or Safe Push starts beside it`
-  const item: MenuItem = { id: "lands-after", label: status, icon: ClockIcon, description: reason, onSelect: () => context.actions.showBranch(kind.robot.branch) }
+  const item: MenuItem = {
+    id: "lands-after",
+    label: status,
+    icon: ClockIcon,
+    description: reason,
+    onSelect: () => context.actions.showSubject({ kind: "branch", name: kind.robot.branch }),
+  }
   const notice = { title: `${context.subject} lands after ${landing}`, description: reason }
   return { kind: "landsAfter", item, tone: "quiet", own: reason, notice, status }
 }
 
 /**
- * Row 1′ of a branch of a stack that forks whose root's row hosts its whole stack, every need of it one of the unit
- * (`withStack`): a state, "Needs stills-codec with lane-run", its hover the sentence of each edge and where it is fixed;
- * it shows the row of the root, whose slot shows the need once and fixes it. Its Safe Push popover (S) says the need of
- * its own start beside it
+ * Row 1′ of a branch that lands only with another subject (`landsWith`: a branch built on both, its whole stack): a
+ * state, "Lands with acp", its hover the sentence of each edge and where it starts; it shows the row or the header of
+ * that subject, the one place that starts it and says what holds it. "⋯" has the same way there, and its Safe Push popover
+ * (S) says the need of its own start beside it
  */
-function withStack(kind: Extract<StepKind, { kind: "withStack" }>, context: StepContext): Shown {
-  const status = `Needs ${kind.needed} with ${kind.root}`
+function landsWith(kind: Extract<StepKind, { kind: "landsWith" }>, context: StepContext): Shown {
+  const status = formatLandsWith(kind.with)
+  const named = kind.with.kind === "branch" ? kind.with.name : formatWholeStack(kind.with.root)
   const edges = kind.edges.map(describeEdge).join("\n")
-  const reason = `${edges}\nIt lands with ${formatWholeStack(kind.root)}, whose row fixes it`
-  const item: MenuItem = { id: "with-stack", label: status, icon: Layers2Icon, description: reason, onSelect: () => context.actions.showBranch(kind.root) }
-  const notice = { title: `${context.subject} needs ${kind.needed} with ${kind.root}`, description: reason }
-  return { kind: "withStack", item, tone: "quiet", own: reason, notice, status }
+  // a cycle says itself what lands both
+  const reason = kind.edges.every(edge => edge.state.kind === "cycle") ? edges : `${edges}\nIt lands with ${named}, whose row fixes it`
+  const show = () => context.actions.showSubject(kind.with)
+  const item: MenuItem = { id: "lands-with", label: status, icon: Layers2Icon, description: reason, onSelect: show }
+  const notice = { title: `${context.subject} lands with ${named}`, description: reason }
+  const shows: MenuItem = { id: "show-subject", label: formatShowSubject(kind.with), icon: GitBranchIcon, description: reason, onSelect: show }
+  return { kind: "landsWith", item, tone: "quiet", own: reason, notice, status, landingFixes: [shows] }
 }
 
 /** Row 7: the pull request that collects the approvals, or "In #12" of the whole stack whose own Safe Push they count for */
@@ -755,8 +766,8 @@ function show(step: NextStep, context: StepContext, general: string | null): Sho
       return landsAfter(kind, context)
     case "afterAncestor":
       return landsAfterAncestor(kind, context)
-    case "withStack":
-      return withStack(kind, context)
+    case "landsWith":
+      return landsWith(kind, context)
     case "pickRemoteCommits": {
       // row 1″: a push, also the one before a start, would drop the work of someone else on the remote branch
       const commits = formatCommitCount(kind.count)

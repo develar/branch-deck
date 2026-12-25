@@ -216,8 +216,8 @@ The contract is [Landing Routes](../../openspec/specs/branch/landing-routes/spec
   (`landing_edges::whole_stack_refusals`, its edges lifted to its root): its step says "Needs stills-codec" or "Lands
   after stills-codec" where a branch's would, so the row of its root, the overview and the Plan never show a ready
   "Safe Push · 3" its start then refuses. That need shows once: a branch built on the root whose every need is an edge
-  of the unit says "Needs stills-codec with lane-run", a quiet state whose press shows the row of the root, never a
-  second yellow slot of the same need (`StepKind::WithStack`). Its start reads them fresh, and while the needs of new tips are computed the
+  of the unit says "Lands with whole stack", a quiet state whose press shows the whole stack, never a second yellow slot
+  of the same need (`StepKind::LandsWith`). Its start reads them fresh, and while the needs of new tips are computed the
   start of a whole stack and `brd land` run the gate of what they land themselves. A move of the baseline, a merged Safe Push, a new or restacked branch and a need of a branch gone wait
   as for the first answer ("Checking…").
   - *Rationale:* every step waited after every sync, a flicker of 131 rows for an answer that is almost always the
@@ -766,9 +766,16 @@ its own robot and a start beside it would fail. The plan says that need once, as
 - **One builder of the actions.** What the user does of an edge comes from one builder
   (`domain_policy::actions::edge_actions`) for the slot of the row, its "⋯" and the Safe Push popover: nothing while it
   waits, "Restart acp-load-replay" of the failed robot of the branch it needs, "Group 1a2b3c4d into claude-folds", the
-  Safe Push of a cycle, Land Together and "Land agent-id First". The popover says the refusal in a short detail
+  start of what lands a cycle, Land Together and the landing of agent-id first. The popover says the refusal in a short detail
   (the commits by short hash and the use by file and line, their whole words on hover, no sentence that repeats a
   button); `brd` keeps the whole sentence of the gate.
+- **A start has one place.** A row offers the start of its own subject only. The rows of a branch built on what lands
+  once offered "Safe Push acp", the start of the branch that lands both, and none of them knew whether acp could start:
+  its code owners had not approved, so each click ended in a refusal, on three rows at once. The row says a state now,
+  "Lands with acp" (`StepKind::LandsWith`), and goes to the row of acp, whose own step is the truth about its start; the
+  popover, "⋯" and the Plan show `Start` and `LandFirst` as "Show acp" too. `foreign_starts` checks it in every case of
+  the scenario table. Asking the step of acp from the other rows would have kept three copies of one button. A cycle
+  beside another need is never the step: acp needs that branch too.
 - **The picture.** Landing is where work goes into master: its plan ahead (Plan, the first section) and its
   statistics back. The plan of a row is one edge; the Plan of Landing shows the whole way at once: the waves as columns
   from left to right, each unit a card (its node, the time of its robot, its size, the required checks it starts), each

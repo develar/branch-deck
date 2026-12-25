@@ -5,7 +5,7 @@
 
 use crate::conflict::RegenerateFile;
 use crate::error::ApiError;
-use crate::landing::{Landed, LandingEdge, LandingFix, LandingRefusal};
+use crate::landing::{Landed, LandingEdge, LandingFix, LandingRefusal, Subject};
 use crate::patronus::MissingReviewGroup;
 use crate::pull_request::{MergeMethod, PullRequestAvailability};
 use crate::reason::Reason;
@@ -249,10 +249,11 @@ pub enum StepKind {
     edges: Vec<LandingEdge>,
     restart: Option<String>,
   },
-  /// Row 1′ of a branch of a stack that forks whose root's row hosts its whole stack, one unit of the landing plan: every
-  /// need of its start is an edge of the unit (`edges`, the first `needed`), which the row of `root` shows once and
-  /// fixes; a state here ("Needs stills-codec with lane-run"), its click the row of the root
-  WithStack { root: String, needed: String, edges: Vec<LandingEdge> },
+  /// Row 1′ of a branch that lands only with another subject, whose own row starts it: a state here ("Lands with
+  /// hosted-exit"), its click that row. `with` is the branch built on both, or the whole stack, that a cycle needs
+  /// (every edge of `edges` is one, the first `needed`); or the whole stack its root's row hosts, one unit of the landing
+  /// plan that has every need of the branch, which that row shows once and fixes
+  LandsWith { with: Subject, needed: String, edges: Vec<LandingEdge> },
   /// Row 1″: someone else pushed `count` commits to the remote branch that the branch lacks (`others_behind`): a push,
   /// also the one before a start, drops them, so they come in first (Pick Remote Commits)
   PickRemoteCommits { count: u32 },
@@ -338,7 +339,8 @@ pub enum StepKind {
 impl StepKind {
   /// A state the subject waits in, no action of the app (openspec/specs/branch/next-step/spec.md, "A wait is a state"):
   /// the reviewers, a draft, changes requested, another base, the merge of GitHub, the pull request of the whole stack
-  /// or the one that collects the approvals of a failed robot, the landing of a branch its start needs. Its status says it; a slot of actions shows none, as a
+  /// or the one that collects the approvals of a failed robot, the landing of a branch its start needs, the start of the
+  /// subject it lands with. Its status says it; a slot of actions shows none, as a
   /// click on it would only open the pull request its status opens
   #[must_use]
   pub const fn is_wait(&self) -> bool {
@@ -353,7 +355,7 @@ impl StepKind {
       | Self::MergeHeld { .. }
       | Self::AfterLanding { .. }
       | Self::AfterAncestor { .. }
-      | Self::WithStack { .. }
+      | Self::LandsWith { .. }
       | Self::StartsWhenApproved {
         state: ArmWait::Waiting | ArmWait::Starting,
         ..
