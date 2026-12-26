@@ -4969,7 +4969,7 @@ stay.
 
 ### Requirement: Host runs: The pack of a commit is a private file
 
-`pack_commit_until` MUST stream `pack-objects --revs --thin --stdout --progress` into a new file of mode 0600 in the
+`pack_commit_until` MUST stream `pack-objects --revs --thin --no-use-bitmap-index --stdout --progress` into a new file of mode 0600 in the
 directory of its caller (mode 0700; `<git_dir>/branch-deck/host/packs/` for `brd-host run`), never a name of the shared
 temporary directory, and answer its `path` and `bytes`; `commit_count` answers the commits (`rev-list --count`). Every
 id MUST be full. The host takes the pack with `lease_pool::host_refs::ingest`.
@@ -4980,6 +4980,11 @@ id MUST be full. The host takes the pack with `lease_pool::host_refs::ingest`.
 - **AND** each progress line of git goes to the caller, and a minute without a line kills git
 - **AND** the caller removes the file; a pack file there older than a day goes at the next pack
   [@test] crates/git-ops/src/host_client_test.rs (`the_thin_pack_is_a_private_file_that_the_host_takes`)
+
+#### Scenario: A shallow host
+- **WHEN** the client has a bitmap index, and the host has a shallow clone
+- **THEN** each delta of the pack has its base in the pack or in the trees of the commits that the host has
+  [@test] crates/git-ops/src/host_client_test.rs (`a_shallow_host_takes_the_pack_of_a_client_with_a_bitmap_index`)
 
 #### Scenario: A stop of the caller
 - **WHEN** the caller stops the pack

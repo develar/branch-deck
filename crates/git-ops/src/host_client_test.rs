@@ -126,6 +126,30 @@ fn the_thin_pack_is_a_private_file_that_the_host_takes() {
   );
 }
 
+/// The client has a bitmap index and the whole history, and the host has a shallow clone. A stored delta of the client can have
+/// its base in the history that the host lacks, so the pack never takes it
+#[test]
+fn a_shallow_host_takes_the_pack_of_a_client_with_a_bitmap_index() {
+  let long: String = (0..2000).map(|line| line * 7919).flat_map(|number| [number.to_string(), "\n".to_owned()]).collect();
+  let client = TestRepo::new();
+  client.create_commit("Add a", "a.txt", &long);
+  client.git(&["rm", "-q", "a.txt"]);
+  client.create_commit("Remove a", "b.txt", "b\n");
+  let base = client.head();
+  let dir = tempfile::tempdir().unwrap();
+  let host = dir.path().join("host");
+  let host = host.to_str().unwrap();
+  client.git(&["clone", "-q", "--bare", "--depth", "1", &format!("file://{}", client.path_str()), host]);
+  // The smaller text of the two is the delta in the pack of the client.
+  let commit = client.create_commit("Add a shorter a", "a.txt", &long[..long.len() - 100]);
+  client.git(&["repack", "-q", "-a", "-d", "--write-bitmap-index"]);
+
+  let packs = dir.path().join("packs");
+  let pack = pack_commit_until(client.git_executor(), client.path_str(), &commit, &[base], &packs, &mut |_| {}, &|| false).unwrap();
+  // `1` sends each pack to `index-pack`, as a large one.
+  ingest_pack(client.git_executor(), host, &mut std::fs::File::open(&pack.path).unwrap(), 1).unwrap();
+}
+
 /// The snapshot reads no status for `Scan::Head`, the config and one status for `Scan::Status`, and ships a commit of the
 /// working tree for `Scan::WorkingTree` by `bd-host <bd-host@bd-host.invalid>` (the blobs, the commit and the delete of
 /// its temporary ref); each with the candidates of HEAD (one `rev-list`, one `for-each-ref`, a `merge-base` per base ref)

@@ -178,7 +178,8 @@ pub struct PackFile {
   pub bytes: u64,
 }
 
-/// The thin pack of `commit` against the commits of `have` (`pack-objects --revs --thin --stdout --progress`) streamed
+/// The thin pack of `commit` against the commits of `have` (`pack-objects --revs --thin --no-use-bitmap-index --stdout
+/// --progress`) streamed
 /// into a new file of `dir` (made private, mode 0700; the file 0600 and of a random name): the caller sends the file and
 /// removes it, and a pack file older than a day goes at the next pack. `on_line` gets each progress line of git; a
 /// minute without one kills git. `is_cancelled` stops it: git polls it while it runs, so the keepalives of the
@@ -215,7 +216,9 @@ pub fn pack_commit_until(
   }
   let mut bytes = 0u64;
   git
-    .cmd(&["pack-objects", "--revs", "--thin", "--stdout", "--progress"], repo)
+    // With a bitmap index, git reuses a stored delta whose base is anywhere in the history of `have`, and a shallow host
+    // lacks that base. Without it, a base is an object of the pack or of the trees of `have`
+    .cmd(&["pack-objects", "--revs", "--thin", "--no-use-bitmap-index", "--stdout", "--progress"], repo)
     .stdin(input.as_bytes())
     .stream_progress(
       |chunk| {
