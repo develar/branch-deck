@@ -1,5 +1,28 @@
 # Changelog
 
+## [1.54.0](https://github.com/develar/branch-deck/compare/v1.53.0...v1.54.0) (2026-12-26)
+
+
+### Features
+
+* **bd:** `branchdeck.agentRebase` lets the agents of a repository rebase in a lease ([680a2b6](https://github.com/develar/branch-deck/commit/680a2b600f8c16e4779aa608142b8ed1633943e9))
+
+
+### Bug Fixes
+
+* **bd:** in Pi the end of a background command comes in time, and a session takes no lease of others ([60c5903](https://github.com/develar/branch-deck/commit/60c59034cf51f0ab782f43434f836976f6b8b2e9))
+* **bd:** in Pi the tools of accio search the worktree of the session ([28f2fa3](https://github.com/develar/branch-deck/commit/28f2fa3223debd65958e633ec6dbe4d6fb58bf3b))
+* **brd-host:** a shallow host takes the pack of a client that has a bitmap index ([421bfaa](https://github.com/develar/branch-deck/commit/421bfaa599400d72abb56c4eb2b611ae4e1386d6))
+* **brd-host:** an agent of Pi waits once for a run on a host, and hears of its end in time ([162d2ac](https://github.com/develar/branch-deck/commit/162d2ac85b2d9363162b6569e473d657ccde7847))
+* **lease:** a lease cut from a lease lands and follows on the home branch of the first ([78b6917](https://github.com/develar/branch-deck/commit/78b6917f7e26e1a146e15f5e7d72c8e93a504170))
+* **lease:** the lock of a killed git maintenance no longer turns the maintenance off ([9d6f807](https://github.com/develar/branch-deck/commit/9d6f807bd948aa37b4ae5ecd96766d45fa0610c2))
+
+
+### Performance Improvements
+
+* **check:** a trial check searches only the files that have the name ([486e2d6](https://github.com/develar/branch-deck/commit/486e2d63b43cacbb62608204f69692fe1ec1d402))
+* **sync:** the remote statuses of the stack branches are computed side by side ([5db9461](https://github.com/develar/branch-deck/commit/5db94617e9dc43d4f5e983e43f2b18a08cefa3c1))
+
 ## [1.53.0](https://github.com/develar/branch-deck/compare/v1.52.0...v1.53.0) (2026-12-25)
 
 
