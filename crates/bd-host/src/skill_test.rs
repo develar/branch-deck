@@ -40,7 +40,11 @@ fn a_pi_with_an_agent_directory_gets_the_extension() {
   assert_eq!(targets.last(), Some(&pi));
   assert_eq!(targets.len(), 3, "a Pi without an agent directory gets nothing: {targets:?}");
 
+  let reload = "; an open session of Pi has it after `/reload`";
   assert_eq!(install(&pi, false), Ok(Installed::Fresh));
+  assert!(installed_text(&pi, &Installed::Fresh).ends_with(reload));
+  assert!(!installed_text(&pi, &Installed::Current).contains(reload), "nothing changed");
+  assert!(!installed_text(&targets[0], &Installed::Fresh).contains(reload), "a skill is read anew");
   assert_eq!(text(&pi.dir, "index.ts"), PI_BUNDLE.copy.files[0].1);
   assert!(!pi.dir.join("SKILL.md").exists());
 
@@ -48,7 +52,7 @@ fn a_pi_with_an_agent_directory_gets_the_extension() {
   assert_eq!(
     refresh(&pi),
     Some(format!(
-      "brd-host: replaced the Pi extension of build {old} with build {} in {}",
+      "brd-host: replaced the Pi extension of build {old} with build {} in {}{reload}",
       PI_BUNDLE.copy.build(),
       pi.dir.display()
     ))

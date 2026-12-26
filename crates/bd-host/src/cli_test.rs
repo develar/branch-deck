@@ -257,6 +257,7 @@ fn hosts_command_parses_flags_and_formats_report_and_hello_profile() {
 
   for (argv, expected) in [
     (&["brd-host", "hosts"][..], (false, false)),
+    (&["brd-host", "list"][..], (false, false)),
     (&["brd-host", "hosts", "--refresh"][..], (true, false)),
     (&["brd-host", "hosts", "--json"][..], (false, true)),
     (&["brd-host", "hosts", "--refresh", "--json"][..], (true, true)),

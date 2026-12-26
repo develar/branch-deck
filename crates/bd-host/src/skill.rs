@@ -116,10 +116,11 @@ pub(crate) fn refresh(target: &Target) -> Option<String> {
       |error| warning(&file_refusal(target, &error).message),
       |()| {
         format!(
-          "brd-host: replaced the {} of build {old} with build {} in {}",
+          "brd-host: replaced the {} of build {old} with build {} in {}{}",
           bundle.name,
           bundle.copy.build(),
-          dir.display()
+          dir.display(),
+          reload_hint(target)
         )
       },
     )),
@@ -136,11 +137,21 @@ pub(crate) fn refresh_all(targets: &[Target]) -> Vec<String> {
 /// The answer of `brd-host skill install`
 pub(crate) fn installed_text(target: &Target, installed: &Installed) -> String {
   let (dir, name, build) = (target.dir.display(), target.bundle.name, target.bundle.copy.build());
+  let hint = reload_hint(target);
   match installed {
-    Installed::Fresh => format!("installed the brd-host {name} of build {build} in {dir}"),
-    Installed::Replaced(old) => format!("replaced the brd-host {name} of build {old} with build {build} in {dir}"),
-    Installed::ReplacedEdited => format!("replaced the edited brd-host {name} with build {build} in {dir}"),
+    Installed::Fresh => format!("installed the brd-host {name} of build {build} in {dir}{hint}"),
+    Installed::Replaced(old) => format!("replaced the brd-host {name} of build {old} with build {build} in {dir}{hint}"),
+    Installed::ReplacedEdited => format!("replaced the edited brd-host {name} with build {build} in {dir}{hint}"),
     Installed::Current => format!("the brd-host {name} of build {build} in {dir} is current"),
+  }
+}
+
+/// What the user must do for the sessions that are open: Pi loads an extension at the start of a session
+fn reload_hint(target: &Target) -> &'static str {
+  if target.bundle == &PI_BUNDLE {
+    "; an open session of Pi has it after `/reload`"
+  } else {
+    ""
   }
 }
 

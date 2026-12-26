@@ -483,7 +483,7 @@ an upgrade the runs in slots on another volume (below `/Volumes/`) hang in their
 `~/.agents/skills/brd-host/`, and to `~/.junie/skills/brd-host/` when `~/.junie` exists as a directory, so a coding
 agent knows how to use the host. For Pi and `junie-pi` (`~/.pi/agent`, `~/.junie-pi/agent`) it also writes the extension
 `extensions/brd-host-wake/`: when a call leaves a run going, the session waits for it in the background and wakes at its
-end. `/reload` loads it into an open session, `/host-wake` lists the runs it waits for, `/host-wake off` leaves them.
+end, or hears of it between two calls of a turn that goes on. `/reload` loads it into an open session, `/host-wake` lists the runs it waits for, `/host-wake off` leaves them.
 `upgrade` refreshes every unedited copy of another build.
 
 ## When a run is refused

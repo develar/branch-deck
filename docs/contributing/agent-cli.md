@@ -2548,7 +2548,8 @@ How an agent learns that brd exists. `brd install`, or Help → Install Agent CL
 - the Pi extension (`crates/bd-cli/pi/`, [Pi Extension](../../openspec/specs/cli/pi-extension/spec.md)) into
   `extensions/branch-deck/` of `~/.pi/agent` and `~/.junie-pi/agent`, each only when that directory exists
   (`pi_extensions`). A marker beside it lists the SHA-256 of its files (`sync_utils::agent_files`, which `brd-host skill install`
-  uses too): a copy with local edits stays and `pi_extension_errors` says so;
+  uses too): a copy with local edits stays and `pi_extension_errors` says so. An open session of Pi goes on with what it
+  loaded, so `pi_extension_note` asks for its `/reload`;
 - the `PermissionRequest` hook of Unattended Mode in the user settings of Claude Code as the mode has it (see `brd
   unattended`): an install while the mode is off removes the hook an earlier install wrote, one while it is on writes it
   anew for this brd, deciding by the mode in the settings file of the app under the lock of a switch

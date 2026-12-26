@@ -190,6 +190,7 @@ fn a_pi_with_an_agent_directory_gets_the_extension_and_keeps_local_edits() {
 
   let (_, output) = run_install(&home, &app, &["install"]);
   assert_eq!((&output["pi_extensions"], output.get("pi_extension_errors")), (&json!([name]), None), "{output}");
+  assert!(output["pi_extension_note"].as_str().unwrap().contains("`/reload`"), "{output}");
   assert_eq!(std::fs::read_to_string(&file).unwrap(), PI_EXTENSION.files[0].1);
   assert!(!home.join(".pi").exists());
 
@@ -197,6 +198,7 @@ fn a_pi_with_an_agent_directory_gets_the_extension_and_keeps_local_edits() {
   for args in [&["install"][..], &["install", "--uninstall"]] {
     let (exit_code, output) = run_install(&home, &app, args);
     assert_eq!((exit_code, &output["pi_extensions"]), (0, &json!([])), "{output}");
+    assert_eq!(output.get("pi_extension_note"), None, "{output}");
     assert!(output["pi_extension_errors"][0].as_str().unwrap().contains("local edits (index.ts)"), "{output}");
     assert_eq!(std::fs::read_to_string(&file).unwrap(), "my own");
   }

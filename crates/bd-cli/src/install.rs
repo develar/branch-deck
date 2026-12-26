@@ -46,6 +46,9 @@ pub const PI_EXTENSION: Bundle = Bundle {
   files: &[(PI_ENTRY, include_str!("../pi/index.ts")), ("lease.ts", include_str!("../pi/lease.ts"))],
 };
 
+/// An agent that installs brd reads it: long sessions went on for a night without the extension that was there
+const PI_RELOAD_NOTE: &str = "An open session of Pi has this extension only after `/reload` or when it is opened again: tell the user.";
+
 /// The binary of the remote runs that the app carries beside the app binary: in the app bundle on macOS, in `/usr/bin` of
 /// the deb and rpm packages on Linux
 #[cfg(unix)]
@@ -78,6 +81,9 @@ pub struct InstallOutput {
   /// Why a Pi extension stayed as it was: it has local edits, or cannot be written. The rest is installed all the same
   #[serde(default, skip_serializing_if = "Vec::is_empty")]
   pub pi_extension_errors: Vec<String>,
+  /// What the user must do for the sessions of Pi that are open; omitted when no extension was written
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub pi_extension_note: Option<&'static str>,
   pub uninstalled: bool,
   /// The `brd-host` command in `~/.local/bin` (macOS, Linux): the symlink to the `brd-host` of the app bundle or the
   /// package, or a binary there that stays, such as the one that `brd-host upgrade` wrote; `null` when the app carries
@@ -147,6 +153,7 @@ pub fn install(environment: &Environment, args: &InstallArgs) -> Result<InstallO
       skills: removed,
       pi_extensions,
       pi_extension_errors,
+      pi_extension_note: None,
       uninstalled: true,
       bd_host: bd_host.as_deref().map(display),
       hook_file: hook_removed.then(|| display(&hook_file)),
@@ -180,6 +187,7 @@ pub fn install(environment: &Environment, args: &InstallArgs) -> Result<InstallO
     brd: display(&brd),
     removed_legacy: removed_legacy.iter().map(|link| display(link)).collect(),
     skills: skill_files.iter().map(|file| display(file)).collect(),
+    pi_extension_note: (!pi_extensions.is_empty()).then_some(PI_RELOAD_NOTE),
     pi_extensions,
     pi_extension_errors,
     uninstalled: false,

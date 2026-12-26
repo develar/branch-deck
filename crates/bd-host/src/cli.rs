@@ -175,6 +175,7 @@ enum Command {
   /// Lists the registered host sets and hosts with their cached OS, architecture, hardware, capabilities and notes.
   /// Without `--refresh` it reads only local files; with `--refresh` it probes every host in parallel and updates the
   /// cache
+  #[command(visible_alias = "list")]
   Hosts {
     /// Probe every registered host in parallel with `hello` and update the local profile cache
     #[arg(long)]

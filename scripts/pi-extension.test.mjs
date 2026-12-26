@@ -45,7 +45,7 @@ test("the end of a run that goes on wakes the session once", async () => {
   await settled()
   assert.equal(it.messages.length, 1)
   assert.match(it.messages[0].content, /^The run 17-2 on studio: It ended with exit 1\.\n\nbrd-host: the output of the run: \/log\nred$/)
-  assert.deepEqual(it.messages[0].options, { triggerTurn: true, deliverAs: "followUp" })
+  assert.deepEqual(it.messages[0].options, { triggerTurn: true, deliverAs: "steer" }, "between the calls of a turn that goes on")
 
   assert.equal(it.bash(LINE), undefined, "the quoted line of an ended run starts nothing")
   assert.equal(it.waits.length, 1)

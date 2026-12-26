@@ -19,7 +19,7 @@ internals live alongside this file in `references/spec.md` and `references/desig
 Always start machine selection with `brd-host hosts` (instant, reads local cache, no network):
 
 ```sh
-brd-host hosts                  # list sets (e.g. `any`) and hosts with OS/arch, cores/RAM, capabilities, notes
+brd-host hosts                  # or `list`: sets (e.g. `any`) and hosts with OS/arch, cores/RAM, capabilities, notes
 brd-host hosts --refresh        # probe all hosts in parallel via `hello` and refresh cached profiles
 brd-host hosts --json           # machine-readable report (also with --refresh)
 ```
@@ -60,14 +60,18 @@ the run id printed on the first line:
 
 - **Harness with background commands that wake on exit** (e.g. Claude Code `run_in_background`): one
   `brd-host wait <host> <run> --max 4h` in the background, and do other work meanwhile.
-- **Pi with the extension `brd-host-wake`** (the result of the call says `[brd-host-wake]`): the session already waits
-  and is woken by the end. Do other work or end the turn, never `wait` yourself. Keep the stderr of the call visible;
-  for a run whose `still_running` line you hid, call the tool `brd_host_wake`.
-- **Any other harness**, a subagent or `pi -p`: `brd-host wait <host> <run>` in the foreground (9m default, under a 10m tool limit), repeating
+- **A session of Pi or junie-pi** (its `bash` has `background`): start with `--max 60s` instead of `9m`, as a plain
+  call without `background`. A refusal is there at once; else the result says `[brd-host-wake]`: the session
+  waits, and the end of the run wakes it. Do other work or end the turn, never `wait` yourself. Keep the stderr of the
+  call visible; for a run whose `still_running` line you hid, call the tool `brd_host_wake`.
+- **A subagent of Pi, or `pi -p`** (its `bash` has no `background`): one long call in the foreground instead of many short
+  ones, `brd-host wait <host> <run> --max 55m` with `timeout: 3400` of `bash`. Its limit is the one you pass.
+- **Any other harness**: `brd-host wait <host> <run>` in the foreground (9m default, under a 10m tool limit), repeating
   while it exits 124.
 
-Never wrap `brd-host` in `timeout`, never start `brd-host run` in the background (SIGTERM/SIGHUP cancels the run), and
-never poll `brd-host runs`, marker files, `follow` loops, or background wait output.
+Never wrap `brd-host` in `timeout`. Never start `brd-host run` in the background, also not with `background: true` of Pi:
+the end of the session stops the command, and SIGTERM/SIGHUP cancels the run on the host; a run left by `--max` goes on.
+Never poll `brd-host runs`, marker files, `follow` loops, or background wait output.
 
 Key flags (full details in `references/spec.md`):
 - **Working tree**: ships HEAD plus non-ignored tracked/untracked changes as one commit (local index/refs untouched).

@@ -30,7 +30,7 @@ type Pi = {
   on(event: "tool_result", handler: (event: { toolName: string; content: Content[] }, ctx: Context) => Result | undefined): void
   exec(command: string, args: string[], options: { signal: AbortSignal }): Promise<{ stdout: string; stderr: string }>
   appendEntry(customType: string, data: Entry["data"]): void
-  sendMessage(message: { customType: string; content: string; display: boolean }, options: { triggerTurn: boolean; deliverAs: "followUp" }): void
+  sendMessage(message: { customType: string; content: string; display: boolean }, options: { triggerTurn: boolean; deliverAs: "steer" }): void
   registerCommand(name: string, command: { description: string; handler(args: string, ctx: Context): Promise<void> }): void
   registerTool(tool: {
     name: string
@@ -98,7 +98,8 @@ export default function (pi: Pi) {
       }
       const code = report?.refusal?.code
       if (!code || !GOES_ON.has(code)) {
-        pi.sendMessage({ customType: NAME, content: endText(run, report, said), display: true }, { triggerTurn: true, deliverAs: "followUp" })
+        // Between the calls of the agent, not after its turn: a turn may go on for an hour.
+        pi.sendMessage({ customType: NAME, content: endText(run, report, said), display: true }, { triggerTurn: true, deliverAs: "steer" })
         // After the message: told twice is better than never.
         waits.delete(run.run)
         troubles.delete(run.run)

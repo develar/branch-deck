@@ -2361,9 +2361,10 @@ On every successful `Hello`, the client MUST cache `os`, `arch`, `version` and `
 `brd-host hosts [--refresh] [--json]` MUST list registered host sets and hosts with OS/arch, cores/RAM, capabilities and
 notes from local cache without network calls by default. With `--refresh`, it and other multi-host commands MUST probe
 all hosts concurrently in deterministic alias order, marking unreachable hosts without interrupting the others.
+`brd-host list` MUST be the same command: agents look for it under that name.
 
 #### Scenario: Local cached overview without network
-- **WHEN** `brd-host hosts [--json]` runs without `--refresh`
+- **WHEN** `brd-host hosts [--json]` or `brd-host list` runs without `--refresh`
 - **THEN** it reads sets, host files and cached profiles locally without contacting any host
   [@test] crates/host-client/src/hosts_test.rs (`hosts_cached_reads_sets_and_profiles_without_network`)
   [@test] crates/bd-host/src/cli_test.rs (`hosts_command_parses_flags_and_formats_report_and_hello_profile`)
@@ -4906,17 +4907,19 @@ its exit code and words, the exit codes, and the JSON schemas of the report, the
 Without `--dir`, `brd-host skill install` MUST also write the Pi extension of the binary into
 `extensions/brd-host-wake/` of `~/.pi/agent` and of `~/.junie-pi/agent`, each only when that directory exists. The
 extension MUST have a marker of its own, and the rules of the skill for an edited copy and for `upgrade` hold for it.
+The line of a changed extension MUST say that an open session of Pi has it after `/reload`.
 
 #### Scenario: An install for Pi
 - **WHEN** `brd-host skill install` runs and `~/.junie-pi/agent` is a directory
 - **THEN** `~/.junie-pi/agent/extensions/brd-host-wake/` gets `index.ts` of this build and its marker, and a Pi without its agent directory gets nothing
+- **AND** the answer names `/reload` for the open sessions
   [@test] crates/bd-host/src/skill_test.rs (`a_pi_with_an_agent_directory_gets_the_extension`)
 
 ### Requirement: version, schema, skill: The Pi extension wakes the session
 
 When the result of a bash call of Pi names a run that goes on (`still_running`), the extension MUST hold `brd-host wait
 <host> <run> --max 4h` in the background, say so in that result, and give the end of the run to the session as one
-message that starts a turn, or waits for the end of the one that runs. A session without a UI MUST stay as it was.
+message that starts a turn, or comes between two calls of the turn that runs. A session without a UI MUST stay as it was.
 
 #### Scenario: The end of a run that went on
 - **WHEN** a bash call of a session ends with `still_running`, and the run ends later
