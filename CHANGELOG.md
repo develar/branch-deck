@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.54.1](https://github.com/develar/branch-deck/compare/v1.54.0...v1.54.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* **bd:** in Pi a reload keeps the background commands ([7708a91](https://github.com/develar/branch-deck/commit/7708a9141e0b7abe998278e136426c16f5c38723))
+
 ## [1.54.0](https://github.com/develar/branch-deck/compare/v1.53.0...v1.54.0) (2026-12-26)
 
 
