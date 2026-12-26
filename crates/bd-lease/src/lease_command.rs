@@ -521,6 +521,20 @@ pub fn lease_home(context: &LeaseContext) -> Result<(String, String), CliError> 
   match home.branch {
     Some(branch) if !home.checkout.is_empty() => Ok((home.checkout, branch)),
     _ => {
+      // a lease of a lease has no home only while the other one has work of its own, which must land first
+      let from = ready_slot_at(Path::new(&context.dirs.git_common_dir), &home.checkout).map_err(lease_error)?;
+      if let Some(LeaseHome { checkout, branch: Some(branch) }) = from.and_then(|slot| slot.lease).map(|lease| lease.home()) {
+        return Err(CliError::new(
+          ErrorCode::NoHomeBranch,
+          format!(
+            "The lease was cut from the lease {}, whose commits had not landed on {branch}. Land those with `{} lease pick`, then these with `{} pick --from {} --follow`",
+            home.checkout,
+            in_worktree(CLI_NAME, &home.checkout, &context.flags),
+            in_worktree(CLI_NAME, &checkout, &context.flags),
+            shell_word(&context.dirs.top_level)
+          ),
+        ));
+      }
       // the pick runs in the source, which the lease may not know
       let (source, bd) = if home.checkout.is_empty() {
         ("its source", format!("{CLI_NAME}{}", context.flags))

@@ -3694,6 +3694,13 @@ counts the commits above it alone. The slot may stand on a newer baseline than i
 `brd lease pick` is `source_on_newer_baseline` (`git_ops::pick::worktree_base`) until the home checkout runs `brd update`.
 Code: `crates/lease-pool/src/lease_at.rs`.
 
+A get may run in a lease, whose HEAD is detached and names no branch. The new lease then takes the home of that lease, its
+checkout and its branch (`home_of_source_lease`), or neither `brd lease follow` nor `brd lease pick` would work in it.
+Not when the placed commit holds a commit of the first lease that is not on the home branch, for a pick of the new lease
+would land the work of the other session: `rev-list --count <HEAD> ^<source_head of the first> ^<home branch>` counts
+the own commits of the first, and with `^<placed>` too a smaller number says that the new lease holds some. Such a lease
+has no home, and `no_home_branch` names the two commands that land both, the first lease first.
+
 ##### Host slots
 
 `brd-host` (`crates/bd-host`, [Host Runs](host-runs.md)) runs a command of a checkout on another Mac in a slot of that
@@ -7399,6 +7406,7 @@ the whole stack, 2026-10-18; ** with the whole stack in the app, 2026-10-18) and
 | `brd fold` | `a_fold` | 36 | 30 |
 | `brd pick --from --follow` (2026-10-18; the grouping before the move, 2026-10-19; the check before the lock, its witness under it, 2026-10-23) | `a_pick` | 54 | 66 |
 | `brd pick --dry-run` of a fast-forward into a branch the target has: the dependency check (2026-10-19) | `a_pick_into_a_branch_the_target_has` | 28 | 28 |
+| `brd lease get` in a lease, of a free slot (2026-12-26) | `a_lease_get_in_a_lease` | – | 6 (macOS); 7 |
 | `brd lease get` of a free slot, then `brd lease return` (2026-10-19; on macOS the get without its `status` and the return with a `check-ignore` since 2026-12-07) | `a_lease_get_and_return` | 5, 4 | 4, 7 (macOS); 5, 6 |
 | `brd status` (the push URL of `origin` for `landed_by` since 2026-10-18) | `a_status` * | 10 | 8 |
 | `brd status` of a stack that forks | `a_status_of_a_forking_stack` ‡ | 7 | 8 |

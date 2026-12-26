@@ -1301,7 +1301,7 @@ branch prefix. The state is `$GIT_COMMON_DIR/branch-deck/leases.json`, under the
 - In a lease `brd update` onto the baseline is `lease_follows_home` (exit 4): the lease follows its home branch, and the
   owner of the shared checkout updates that; `error.next_steps` is `brd -C <lease> lease follow`, the update onto the
   home branch without landing. `--dry-run` and the steps of a session go on. Refused with nothing changed: `home_branch_switched` (exit 4; another branch is checked out there now:
-  ask the user), `no_home_branch` (exit 4; cut from a detached HEAD), `no_lease` (exit 2; not inside a lease), and the
+  ask the user), `no_home_branch` (exit 4; cut from a detached HEAD, or from a lease together with its unlanded commits; `message` names what lands them), `no_lease` (exit 2; not inside a lease), and the
   refusals of `brd pick`.
 - `brd lease return [--workspace <dir>] [--lease-id <id> | --holder <name>] [--confirm-preserved] [--stop-own]` frees the slot of `--workspace`, `-C`
   or the current directory, or, with `--lease-id` and no `--workspace`, the slot of that lease from any checkout of the

@@ -3031,7 +3031,10 @@ export type ErrorCode =
  *  changed. Ask the user: they switched it, and the pick waits until the branch is back
  */
 "home_branch_switched" | 
-/**  `brd lease pick`: the lease was cut from a detached HEAD, so no branch is named to land on */
+/**
+ *  `brd lease pick`: the lease was cut from a detached HEAD, or from the unlanded commits of another lease, so no branch
+ *  is named to land on
+ */
 "no_home_branch" | 
 /**
  *  `brd lease pick` in a repository whose `.branchdeck.toml` sets `pick_requires_check`: no green build or test

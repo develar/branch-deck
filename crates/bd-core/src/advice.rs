@@ -73,7 +73,7 @@ pub const fn advice(code: ErrorCode) -> &'static str {
     ErrorCode::NothingToPick => "The branch has every commit of the remote already. Nothing to do.",
     ErrorCode::PickConflict => "Nothing was picked. Tell the user which commit conflicts.",
     ErrorCode::HomeBranchSwitched => "The shared checkout has another branch checked out now. Ask the user, and pick again once your branch is back.",
-    ErrorCode::NoHomeBranch => "Your lease does not know where its commits go. Ask the user which branch.",
+    ErrorCode::NoHomeBranch => "Your lease does not know where its commits go. `message` names the command that lands them. Ask the user only when you do not know the branch.",
     ErrorCode::UncheckedTree => {
       "Run the build and the tests on this commit, then pick again. \
        `brd lease pick --allow-unchecked '<reason>'` is only for a change of docs, or when the user agrees."

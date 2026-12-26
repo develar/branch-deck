@@ -44,7 +44,7 @@ use git_ops::lease_slot::{
   register_slot, slot_changes, start_deferred_maintenance, start_fsmonitor_daemon, stop_fsmonitor_daemon, unlock_slot, worktrees_under,
 };
 use git_ops::lfs::{checkout_lfs_files, pull_lfs_files, skips_download_errors};
-use git_ops::revs::{RepositoryDirs, read_head, ref_exists, resolve_commit, short_id};
+use git_ops::revs::{RepositoryDirs, commit_count, read_head, ref_exists, resolve_commit, short_id};
 use git_ops::update_resolve::session_ref;
 use history_rewrite::repository_lock::{LockHolder, LockWaitCanceled, RepositoryLock, lock_file_while_held};
 use serde::{Deserialize, Serialize};
@@ -879,10 +879,11 @@ pub struct Lease {
   pub process_started: Option<u64>,
   /// The commit of the source that the slot was moved to
   pub source_head: String,
-  /// The source checkout of the get, its top level
+  /// The checkout its commits land in, its top level: the source of the get, or the one of the lease it was cut from
+  /// (`home_of_source_lease`)
   #[serde(default, skip_serializing_if = "String::is_empty")]
   pub source: String,
-  /// The branch checked out in the source at the get; `None` for a detached HEAD. The return asks whether this branch
+  /// The branch checked out there at the get; `None` for a detached HEAD. The return asks whether this branch
   /// has every change of the slot (`landed_work`)
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub source_branch: Option<String>,
@@ -1921,6 +1922,32 @@ enum TakeOver {
   None,
 }
 
+/// The checkout and the branch that the commits of a new lease land on, for a get whose `source` has a detached HEAD at
+/// `head`: the ones of the source when it is a lease itself, since its own HEAD names no branch and a lease of it could
+/// not be picked or followed. `None` when the source is no lease, or when `placed`, the commit of the new lease, holds a
+/// commit of the source that has not landed: a pick of the new lease would land the work of the other one
+fn home_of_source_lease(git_executor: &GitCommandExecutor, git_common_dir: &Path, source: &str, head: &str, placed: &str) -> Result<Option<(String, String)>> {
+  let Some(lease) = ready_slot_at(git_common_dir, source)?.and_then(|slot| slot.lease) else {
+    return Ok(None);
+  };
+  let Some(branch) = lease.source_branch.filter(|_| !lease.source.is_empty()) else {
+    return Ok(None);
+  };
+  let home = format!("refs/heads/{branch}");
+  if !ref_exists(git_executor, source, &home) {
+    return Ok(None);
+  }
+  let mut have = vec![lease.source_head, home];
+  let own = commit_count(git_executor, source, head, &have)?;
+  if own > 0 {
+    have.push(placed.to_string());
+    if commit_count(git_executor, source, head, &have)? < own {
+      return Ok(None);
+    }
+  }
+  Ok(Some((lease.source, branch)))
+}
+
 /// How many idle leases one get checks in full (`landed_work`, a `status`): one whose verdict still holds costs one
 /// `rev-parse` and counts not
 const IDLE_CHECKS_PER_GET: usize = 2;
@@ -1933,7 +1960,7 @@ fn get_lease(git_executor: &GitCommandExecutor, params: &LeaseGetParams<'_>, tak
   };
   let source = &params.source.top_level;
   let git_common_dir = PathBuf::from(canonical_path(Path::new(&params.source.git_common_dir)));
-  let Some((source_head, source_branch)) = read_head(git_executor, source)? else {
+  let Some((checked_out, source_branch)) = read_head(git_executor, source)? else {
     bail!(LeaseRefusal::NoCommits(source.clone()));
   };
   if let Some(branch) = &params.branch {
@@ -1952,7 +1979,13 @@ fn get_lease(git_executor: &GitCommandExecutor, params: &LeaseGetParams<'_>, tak
     .filter(|rev| *rev != SOURCE_HEAD)
   {
     Some(rev) => resolve_at(git_executor, source, rev)?,
-    None => source_head,
+    None => checked_out.clone(),
+  };
+  let (home_checkout, home_branch) = match source_branch {
+    Some(branch) => (source.clone(), Some(branch)),
+    None => {
+      home_of_source_lease(git_executor, &git_common_dir, source, &checked_out, &source_head)?.map_or_else(|| (source.clone(), None), |(checkout, branch)| (checkout, Some(branch)))
+    }
   };
   let pool_dir = pool_dir(&config, source, &git_common_dir, params.home)?;
   std::fs::create_dir_all(&pool_dir).with_context(|| format!("Cannot create the pool directory {}", pool_dir.display()))?;
@@ -1981,8 +2014,8 @@ fn get_lease(git_executor: &GitCommandExecutor, params: &LeaseGetParams<'_>, tak
     pid,
     process_started: process_started(pid),
     source_head: source_head.clone(),
-    source: source.clone(),
-    source_branch,
+    source: home_checkout,
+    source_branch: home_branch,
     branch: params.branch.clone(),
     seeded: Vec::new(),
     reused: false,
@@ -5298,7 +5331,8 @@ impl IdleStatus {
   }
 }
 
-/// Where the commits of a lease go (`brd lease pick`): the source checkout of its get and the branch it had checked out
+/// Where the commits of a lease go (`brd lease pick`): the source checkout of its get and the branch it had checked out,
+/// or the ones of the lease it was cut from (`home_of_source_lease`)
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LeaseHome {
   /// The source checkout, its top level; empty when the state does not name it (a lease of an older bd)

@@ -1495,6 +1495,24 @@ fn a_lease_get_and_return() {
   );
 }
 
+/// `brd lease get` in a lease, whose HEAD is detached: the plain get, then whether the home branch of that lease is there
+/// (`show-ref`) and whether the lease has commits of its own (`rev-list --count`)
+#[test]
+fn a_lease_get_in_a_lease() {
+  let repo = repo_with_branches();
+  let (_home, environment) = lease_environment(&repo);
+  let first = leased_slot(&environment);
+  let second = leased_slot(&environment);
+  lease_return(&LeaseContext::resolve(&environment, Some(&second)).unwrap(), &LeaseReturnArgs::default()).unwrap();
+  let context = LeaseContext::resolve(&environment, Some(&first)).unwrap();
+  let got = lease_get(&context, &environment, &LeaseGetArgs::default()).unwrap();
+  assert!(got.reused, "{got:?}");
+  assert_git_processes(
+    &context.git,
+    &of_a_proven_get(&[("config", 1), ("rev-list", 1), ("rev-parse", 3), ("show-ref", 1), ("status", 1)]),
+  );
+}
+
 /// `brd lease get --at origin/<branch>` that fetches the branch before it places the slot: one `fetch` of the one branch,
 /// the `remote` names (the one `status` is that of every full checkout), and two `rev-parse` more than a plain get (the full name of the rev, the commit it names; the
 /// `symbolic-ref` of `origin/HEAD` is no process: `--symbolic-full-name` names its target). A new slot (on macOS a clone,

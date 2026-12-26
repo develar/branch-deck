@@ -264,6 +264,67 @@ fn lease_follow(fixture: &Fixture, path: &str) -> (i32, Value) {
   fixture.run_in(Path::new(path), &["--prefix", PREFIX, "lease", "follow"])
 }
 
+/// A get in a lease, whose HEAD is detached, takes the home of that lease: with nothing of its own there, or placed with
+/// `--at` where its commits are not. So the new lease follows and lands, and goes back
+#[test_log::test]
+fn a_lease_of_a_lease_lands_on_the_home_branch_of_the_first() {
+  let fixture = Fixture::new();
+  let first = path_of(&fixture.get(&[]));
+  let home = json!({ "checkout": display(fixture.repo.path()), "branch": "master" });
+  let get_in = |args: &[&str]| {
+    let (exit_code, output) = fixture.run_in(Path::new(&first), &[&["lease", "get"][..], args].concat());
+    assert_eq!(exit_code, 0, "{output}");
+    output
+  };
+
+  let second = get_in(&[]);
+  assert_eq!(second["home"], home, "{second}");
+  fixture.give_back(&path_of(&second));
+
+  commit_in(&first, "(other) Add o", "o.txt");
+  let second = get_in(&["--at", "master"]);
+  assert_eq!(second["home"], home, "{second}");
+  let path = path_of(&second);
+  commit_in(&path, "(lane) Add a", "lane-a.txt");
+  let peer = fixture.repo.create_commit("(peer) Add p", "p.txt", "p\n");
+  let (exit_code, output) = lease_follow(&fixture, &path);
+  assert_eq!((exit_code, &output["upstream"], output["replayed"].as_u64()), (0, &json!("master"), Some(1)), "{output}");
+  let (exit_code, output) = lease_pick(&fixture, &path, &["--return"]);
+  assert_eq!(exit_code, 0, "{output}");
+  assert_eq!(
+    git(&fixture.repo, &["log", "--format=%s", &format!("{peer}..master")]),
+    "(lane) Add a",
+    "the commit of the first lease stays there"
+  );
+}
+
+/// A lease cut from the unlanded commits of another lease has no home: its pick would land them too. The refusal names
+/// the two commands that land both
+#[test_log::test]
+fn a_lease_of_the_unlanded_commits_of_a_lease_has_no_home_and_says_what_lands_it() {
+  let fixture = Fixture::new();
+  let first = path_of(&fixture.get(&[]));
+  commit_in(&first, "(other) Add o", "o.txt");
+  let (_, second) = fixture.run_in(Path::new(&first), &["lease", "get"]);
+  assert_eq!(second["home"]["branch"], Value::Null, "{second}");
+  let path = path_of(&second);
+  commit_in(&path, "(lane) Add a", "lane-a.txt");
+
+  for (exit_code, output) in [lease_follow(&fixture, &path), lease_pick(&fixture, &path, &[])] {
+    assert_error(&output, exit_code, (4, "no_home_branch"));
+    let message = output["error"]["message"].as_str().unwrap();
+    assert!(message.contains(&format!("-C {} --prefix {PREFIX} lease pick`", lease_word(&first))), "{message}");
+    assert!(message.contains(&format!("pick --from {} --follow`", lease_word(&path))), "{message}");
+  }
+
+  // the two commands
+  let (exit_code, output) = lease_pick(&fixture, &first, &[]);
+  assert_eq!(exit_code, 0, "{output}");
+  let (exit_code, output) = fixture.run(&["--prefix", PREFIX, "pick", "--from", &path, "--follow"]);
+  assert_eq!(exit_code, 0, "{output}");
+  assert_eq!(git(&fixture.repo, &["log", "-2", "--format=%s", "master"]), "(lane) Add a\n(other) Add o");
+}
+
 /// `brd lease follow` moves the lease onto the tip of its home branch and lands nothing: the unlanded commit of the
 /// lease is replayed onto what another session landed, the home branch stays where it was; a follow with nothing new is
 /// `up_to_date`, and a lease with nothing of its own fast-forwards. A branch of the lease (`-b`) moves the same way. Then

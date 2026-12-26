@@ -134,7 +134,8 @@ pub enum ErrorCode {
   /// `brd lease pick`: the checkout the lease was cut from has another branch checked out than at the get; nothing was
   /// changed. Ask the user: they switched it, and the pick waits until the branch is back
   HomeBranchSwitched,
-  /// `brd lease pick`: the lease was cut from a detached HEAD, so no branch is named to land on
+  /// `brd lease pick`: the lease was cut from a detached HEAD, or from the unlanded commits of another lease, so no branch
+  /// is named to land on
   NoHomeBranch,
   /// `brd lease pick` in a repository whose `.branchdeck.toml` sets `pick_requires_check`: no green build or test
   /// recorded the tree of the lease's HEAD (`bd-checks.jsonl` of its git dir); nothing landed. Build and test that
