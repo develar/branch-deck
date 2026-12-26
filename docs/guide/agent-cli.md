@@ -38,9 +38,10 @@ It writes:
   prints it for an agent that reads skills from elsewhere.
 - **the extension** `branch-deck` for Pi and junie-pi, into `extensions/` of `~/.pi/agent` and `~/.junie-pi/agent` where
   that directory exists. With it an agent starts a long command in the background (`background: true` of `bash`) and
-  ends its turn; the end of the command wakes the session. `/background` lists these commands, `/background off` stops
-  them. After `brd lease get` the commands and relative paths of the session go into its worktree by themselves, and
-  `git stash`, `rebase`, `cherry-pick` and `worktree add` are blocked there, with the command of brd to use instead.
+  ends its turn; the end of the command wakes the session, or comes between the calls of a turn that goes on.
+  `/background` lists these commands, `/background off` stops them. After `brd lease get` the commands and relative
+  paths of the session go into its worktree by themselves, and `git stash`, `rebase`, `cherry-pick` and `worktree add`
+  are blocked there, with the command of brd to use instead.
   `git config branchdeck.agentRebase true` lets the agents of a repository run `rebase` and `cherry-pick`, for a fleet
   whose work leaves a lease as a series (`brd lease park`).
   A running session loads the extension at `/reload`. A copy that you changed stays as it is

@@ -14,10 +14,10 @@
 //
 // It is a parameter of `bash` and no tool of its own: junie-pi checks the command of a `bash` call against the
 // permissions of the user, and lets a tool it does not know pass unread.
-import { closeSync, mkdtempSync, openSync, readSync, fstatSync, writeSync } from "node:fs"
+import { closeSync, existsSync, mkdtempSync, openSync, readSync, fstatSync, writeSync } from "node:fs"
 import { homedir, tmpdir } from "node:os"
 import { join, sep } from "node:path"
-import { type Lease, forbidden, movedInto, parseSlots, usableLeases } from "./lease.ts"
+import { type Lease, forbidden, hidingPipe, leasedBy, movedInto, parseSlots, quoted, usableLeases } from "./lease.ts"
 
 const NAME = "branch-deck"
 const LAST_LINES = 20
@@ -26,6 +26,9 @@ const LONGEST_LINE = 300
 const LONGEST_COMMAND = 200
 /** `brd lease status` reads local files: a longer one hangs */
 const STATUS_TIMEOUT = 5000
+
+/** The last word of brd-host in a log: a run that goes on on its host, although the command that started it has ended */
+const STILL_RUNNING = /^brd-host: still_running: .*?`brd-host wait (\S+) (\S+)`(?![^]*^brd-host: )/m
 
 /** The part of the API of Pi that the extension uses. Pi is no dependency of this repository */
 type Content = { type: string; text?: string }
@@ -68,13 +71,13 @@ type Pi = {
   ): void
   on(
     event: "tool_result",
-    handler: (event: { toolName: string; input: Record<string, unknown>; content: Content[] }, ctx: Context) => Promise<{ content: Content[] } | undefined>,
+    handler: (event: { toolCallId: string; toolName: string; input: Record<string, unknown>; content: Content[] }, ctx: Context) => Promise<{ content: Content[] } | undefined>,
   ): void
   exec(command: string, args: string[], options: { cwd: string; timeout: number }): Promise<{ stdout: string }>
   getSettings(): { shellCommandPrefix?: string; shellPath?: string }
   getAllTools(): { name: string; sourceInfo: { source: string } }[]
   appendEntry(customType: string, data: Saved): void
-  sendMessage(message: { customType: string; content: string; display: boolean }, options: { triggerTurn: boolean; deliverAs?: "followUp" }): void
+  sendMessage(message: { customType: string; content: string; display: boolean }, options: { triggerTurn: boolean; deliverAs?: "steer" }): void
   registerCommand(name: string, command: { description: string; handler(args: string, ctx: Context): Promise<void> }): void
   registerTool(tool: Tool): void
 }
@@ -85,7 +88,7 @@ export type Command = { command: string; log: string }
 const BACKGROUND = {
   type: "boolean",
   description:
-    "true: start the command and return at once; its end wakes this session with the exit code and the last lines of its output. The timeout does not apply. Use it to wait for something and for what takes minutes",
+    "true: start the command and return at once; its end wakes this session with the exit code and the last lines of its output. The timeout does not apply. The log keeps all of its output: no `| tail` or `| grep`, which hide its exit code. Use it to wait for something and for what takes minutes",
 }
 
 const GUIDELINE =
@@ -125,6 +128,8 @@ export default function (pi: Pi, load: () => Promise<Sdk> = () => import("@earen
   let told: string | undefined
   /** The calls meant for the directory that the agent was told of, which is no more the one of the session */
   let strayed = new Set<string>()
+  /** When each `brd lease get` of the agent started, by the id of its call */
+  const gets = new Map<string, number>()
 
   const save = () => pi.appendEntry(NAME, { running: [...running.keys()], leases, told })
   /** Where the calls go: with two worktrees only the agent knows which one it means */
@@ -140,10 +145,25 @@ export default function (pi: Pi, load: () => Promise<Sdk> = () => import("@earen
     }
   }
 
+  /** Stops the commands whose `<log>.stop` the agent made: it has no process id, and a `pkill` ends its other commands too */
+  function stopAsked(): string | undefined {
+    const asked = [...running].filter(([{ log }]) => existsSync(`${log}.stop`))
+    if (asked.length === 0) {
+      return undefined
+    }
+    for (const [command, abort] of asked) {
+      running.delete(command)
+      abort.abort()
+    }
+    save()
+    return `[${NAME}] Stopped, and its end will not wake you: ${asked.map(([{ command }]) => named(command)).join(", ")}.`
+  }
+
   function start(input: Input, id: string, sdk: Sdk, options: BashOptions, ctx: Context): Result {
     logs ??= mkdtempSync(join(tmpdir(), "branch-deck-background-"))
     const command: Command = { command: input.command, log: join(logs, `${id.replaceAll(/[^\w-]/g, "")}.log`) }
     const log = openSync(command.log, "w")
+    const pipe = hidingPipe(input.command)
     const abort = new AbortController()
     const local = sdk.createLocalBashOperations({ shellPath: options.shellPath })
     let exitCode: number | null = null
@@ -171,27 +191,36 @@ export default function (pi: Pi, load: () => Promise<Sdk> = () => import("@earen
           return
         }
         const how = failure ? `did not run to its end (${shortened(failure, LONGEST_LINE)})` : `ended with exit ${exitCode}`
-        const content = `The background command ${named(command.command)} ${how} after ${duration(Date.now() - startedAt)}. Its output: ${command.log}\n\n${lastLines(command.log)}`
-        pi.sendMessage({ customType: NAME, content, display: true }, { triggerTurn: true, deliverAs: "followUp" })
+        const last = lastLines(command.log)
+        const [, host, run] = STILL_RUNNING.exec(last) ?? []
+        const notes = [
+          pipe && !failure && ` That is the exit code of \`${pipe}\`, the last command of the pipe: read in the output how the command before it ended.`,
+          run && ` The run ${run} still goes on on ${host}: this is not its end. Call \`brd_host_wake\` with this host and run, and its end wakes you.`,
+        ].filter(Boolean)
+        const content = `The background command ${named(command.command)} ${how} after ${duration(Date.now() - startedAt)}.${notes.join("")} Its output: ${command.log}\n\n${last}`
+        // Between the calls of the agent, not after its turn: a turn may go on for an hour.
+        pi.sendMessage({ customType: NAME, content, display: true }, { triggerTurn: true, deliverAs: "steer" })
         // After the message: told twice is better than never.
         running.delete(command)
         save()
         show(ctx)
       })
-    const text = `The command runs in the background, and its end wakes this session. Do not wait for it: do other work, or end your turn. Its output so far: ${command.log}`
+    const hint = pipe
+      ? ` Its exit code will be the one of \`${pipe}\`. Leave the pipe out next time: the log keeps all of the output, and the end shows its last ${LAST_LINES} lines.`
+      : ""
+    const text = `The command runs in the background, and its end wakes this session. Do not wait for it: do other work, or end your turn. Its output so far: ${command.log}\nTo stop only this command: \`touch ${quoted(`${command.log}.stop`)}\`.${hint}`
     return { content: [{ type: "text", text }], details: undefined }
   }
 
-  /** The leases of the pool that this session may use, or `undefined` when brd did not answer */
-  async function usable(ctx: Context): Promise<Lease[] | undefined> {
+  /** The slots of the pool, or `undefined` when brd did not answer */
+  async function pool(ctx: Context) {
     const args = ["lease", "status"]
     try {
       // An app that starts Pi may give it a `PATH` without the directory that `brd install` writes to.
       const { stdout } = await (process.platform === "win32"
         ? pi.exec("brd", args, { cwd: ctx.cwd, timeout: STATUS_TIMEOUT })
         : pi.exec("sh", ["-c", 'PATH="$PATH:$HOME/.local/bin" exec brd "$@"', "sh", ...args], { cwd: ctx.cwd, timeout: STATUS_TIMEOUT }))
-      const slots = parseSlots(stdout)
-      return slots && usableLeases(slots, process.pid)
+      return parseSlots(stdout)
     } catch {
       return undefined
     }
@@ -210,7 +239,8 @@ export default function (pi: Pi, load: () => Promise<Sdk> = () => import("@earen
   /** Drops the leases that are given back or taken over. Without an answer of brd they stay: a command that was meant for
    * the worktree must not run in the shared checkout */
   async function refresh(ctx: Context) {
-    const found = leases.length > 0 ? await usable(ctx) : undefined
+    const slots = leases.length > 0 ? await pool(ctx) : undefined
+    const found = slots && usableLeases(slots, process.pid)
     const kept = found && leases.filter(it => found.some(({ id }) => id === it.id))
     leases = kept ?? leases
   }
@@ -258,23 +288,35 @@ export default function (pi: Pi, load: () => Promise<Sdk> = () => import("@earen
     // A worktree of the pool that this session did not lease itself counts too: a session may start in it.
     const isLeased = (place: string) => leases.some(({ path }) => place === path || place.startsWith(path + sep)) || /[\\/]\.branch-deck[\\/]pool[\\/]/.test(place)
     const reason = forbidden(input.command, ctx.cwd, homedir(), isLeased, mayRebase)
-    return reason ? { block: true, reason: `${reason} Nothing of this command ran.` } : undefined
+    if (reason) {
+      return { block: true, reason: `${reason} Nothing of this command ran.` }
+    }
+    if (/\blease\s+get\b/.test(input.command)) {
+      gets.set(toolCallId, Date.now())
+    }
+    return undefined
   })
 
-  pi.on("tool_result", async ({ toolName, input, content }, ctx) => {
+  pi.on("tool_result", async ({ toolCallId, toolName, input, content }, ctx) => {
     if (toolName !== "bash" || typeof input.command !== "string") {
       return undefined
     }
     if (/\blease\b/.test(input.command)) {
       await refresh(ctx)
     }
-    if (/\blease\s+get\b/.test(input.command)) {
-      const text = content.map(it => it.text ?? "").join("\n")
-      // The pool also has the leases of the subagents, which run in this process: the output says which one is ours.
-      const got = (await usable(ctx))?.filter(it => (text.includes(it.id) || text.includes(it.path)) && !leases.some(({ id }) => id === it.id)) ?? []
-      leases = [...leases, ...got]
+    const startedAt = gets.get(toolCallId)
+    gets.delete(toolCallId)
+    if (startedAt !== undefined) {
+      const output = content.map(it => it.text ?? "").join("\n")
+      // The pool also has the leases of the subagents, which run in this process.
+      const got = leasedBy((await pool(ctx)) ?? [], process.pid, input.command, output, startedAt)
+      leases = [...leases, ...got.filter(it => !leases.some(({ id }) => id === it.id))]
     }
-    const text = news(ctx)
+    const stopped = stopAsked()
+    if (stopped) {
+      show(ctx)
+    }
+    const text = [stopped, news(ctx)].filter(Boolean).join("\n")
     return text ? { content: [...content, { type: "text", text }] } : undefined
   })
 

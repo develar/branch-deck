@@ -1,8 +1,8 @@
 import assert from "node:assert/strict"
-import { existsSync, readFileSync } from "node:fs"
+import { existsSync, readFileSync, writeFileSync } from "node:fs"
 import test from "node:test"
 import extension, { lastLines } from "../crates/bd-cli/pi/index.ts"
-import { forbidden, movedInto, simpleCommands } from "../crates/bd-cli/pi/lease.ts"
+import { forbidden, hidingPipe, movedInto, simpleCommands } from "../crates/bd-cli/pi/lease.ts"
 
 const settled = () => new Promise(done => setTimeout(done, 5))
 
@@ -62,8 +62,13 @@ async function session({ hasUI = true, entries = [], source = "builtin", setting
     const { content } = (await on.message_end({ message }, ctx))?.message ?? message
     return content.map(it => on.tool_call({ toolCallId: it.id, toolName: it.name, input: it.arguments }, ctx)?.reason ?? it.arguments)
   }
-  const result = async (command, output = "") =>
-    (await on.tool_result({ toolName: "bash", input: { command }, content: [{ type: "text", text: output }] }, ctx))?.content.at(-1).text
+  /** Runs a command of `bash` to its result; `during` changes the pool while it runs */
+  const result = async (command, output = "", during = () => {}) => {
+    const call = { toolCallId: "r", toolName: "bash", input: { command } }
+    assert.equal(on.tool_call(call, ctx), undefined)
+    during()
+    return (await on.tool_result({ ...call, content: [{ type: "text", text: output }] }, ctx))?.content.at(-1).text
+  }
   return { on, commands, messages, runs, said, entries, ctx, bash, run, calls, result }
 }
 
@@ -81,9 +86,67 @@ test("a command in the background answers at once, and its end wakes the session
   assert.equal(it.messages.length, 1)
   const [{ content, options }] = it.messages
   assert.match(content, /^The background command `make test` ended with exit 3 after 0 s\. Its output: \S+toolu_1\.log\n\none\ntwo$/)
-  assert.deepEqual(options, { triggerTurn: true, deliverAs: "followUp" })
+  assert.deepEqual(options, { triggerTurn: true, deliverAs: "steer" }, "between the calls of a turn that goes on")
   assert.equal(readFileSync(/Its output: (\S+)/.exec(content)[1], "utf8"), "one\ntwo\n")
   assert.deepEqual(it.entries.at(-1).data, { running: [], leases: [], told: undefined })
+})
+
+test("an exit code of a pipe is named as such, at the start and at the end", async () => {
+  const it = await session()
+  const answer = await it.run({ command: "pnpm e2e 2>&1 | tail -40", background: true })
+  assert.match(answer.content[0].text, /exit code will be the one of `tail`\. Leave the pipe out/)
+  it.runs[0].end(0)
+  await settled()
+  assert.match(it.messages[0].content, /ended with exit 0 after 0 s\. That is the exit code of `tail`, the last command of the pipe/)
+
+  for (const [line, program] of [
+    ["a && b 2>&1 | grep -v x | head -3", "head"],
+    ["(a; b) |& tee log", "tee"],
+    ["a |\n  LC_ALL=C sort", "sort"],
+    ["a | tail; b", undefined],
+    ["a || b", undefined],
+    ["a &>log", undefined],
+    ["rg 'a | b' src", undefined],
+    ["set -o pipefail; a | tail", undefined],
+    ["a | tail; exit ${PIPESTATUS[0]}", undefined],
+    ["tail -f log | grep -m1 done", undefined],
+  ]) {
+    assert.equal(hidingPipe(line), program, line)
+  }
+})
+
+test("the end of a command whose run of brd-host goes on says so", async () => {
+  const it = await session()
+  const line = "brd-host: still_running: the run 17-2 goes on on studio after a wait of 9m00s: `brd-host wait studio 17-2` waits again"
+  await it.run({ command: "brd-host run studio --max 9m -- pnpm e2e", background: true })
+  it.runs[0].onData(`${line}\n`)
+  it.runs[0].end(124)
+  await settled()
+  assert.match(it.messages[0].content, /exit 124 after 0 s\. The run 17-2 still goes on on studio: this is not its end\. Call `brd_host_wake`/)
+
+  await it.run({ command: "brd-host wait studio 17-2", background: true }, "toolu_2")
+  it.runs[1].onData(`${line}\nbrd-host: the run 17-2 ended\n`)
+  it.runs[1].end(0)
+  await settled()
+  assert.doesNotMatch(it.messages[1].content, /still goes on/)
+})
+
+test("the stop file of a command stops only that one, and its end tells nothing", async () => {
+  const it = await session()
+  const answer = await it.run({ command: "make a", background: true })
+  await it.run({ command: "make b", background: true }, "toolu_2")
+  const stop = /only this command: `touch (\S+)`/.exec(answer.content[0].text)[1]
+  assert.equal(await it.result("ls"), undefined)
+  writeFileSync(stop, "")
+  assert.match(await it.result(`touch ${stop}`), /Stopped, and its end will not wake you: `make a`\.$/)
+  await settled()
+  assert.equal(it.messages.length, 0)
+  assert.deepEqual(
+    it.entries.at(-1).data.running.map(({ command }) => command),
+    ["make b"],
+  )
+  assert.equal(await it.result("ls"), undefined, "told once")
+  it.on.session_shutdown()
 })
 
 test("a command without background runs as the bash of Pi runs it", async () => {
@@ -148,7 +211,11 @@ test("the last lines of a large log are read from its end", async () => {
   it.on.session_shutdown()
 })
 
-const slot = (id, path, lease = {}) => ({ path, state: "ready", lease: { lease_id: id, holder_pid: process.pid, holder_alive: true, ...lease } })
+const slot = (id, path, lease = {}) => ({
+  path,
+  state: "ready",
+  lease: { lease_id: id, holder: "me", leased_at: Math.floor(Date.now() / 1000), holder_pid: process.pid, holder_alive: true, ...lease },
+})
 const GET = "brd lease get --holder me"
 
 /** A session that leased `/pool/1/repo`, and its pool */
@@ -184,11 +251,37 @@ test("after a lease get the calls go into the worktree, and the agent is told", 
 })
 
 test("a lease of a subagent or of another session moves no call", async () => {
-  const pool = { slots: [slot("a1", "/pool/1/repo"), slot("b2", "/pool/2/repo", { holder_pid: 1 })] }
+  const pool = { slots: [slot("a1", "/pool/1/repo", { holder: "sub" }), slot("b2", "/pool/2/repo", { holder_pid: 1 })] }
   const it = await session({ pool })
   assert.equal(await it.result("brd lease status", "a1 /pool/1/repo"), undefined)
   assert.equal(await it.result(GET, '{"path":"/pool/2/repo","lease_id":"b2"}'), undefined)
   assert.deepEqual(await it.calls(["bash", { command: "ls" }]), [{ command: "ls" }])
+})
+
+test("only a lease that the command made is one of the session, whatever its output names", async () => {
+  const before = Math.floor(Date.now() / 1000) - 60
+  const old = [slot("a1", "/pool/1/repo", { leased_at: before }), slot("b2", "/pool/2/repo", { leased_at: before, holder_alive: false, holder_pid: 1 })]
+  const moved = async it => (await it.calls(["bash", { command: "ls" }]))[0].command
+  const names = "a1 /pool/1/repo b2 /pool/2/repo"
+
+  const it = await session({ pool: { slots: [...old] } })
+  assert.equal(await it.result("brd workspace; brd lease get --help", names), undefined)
+  assert.equal(await moved(it), "ls")
+
+  for (const [command, output, lease] of [
+    // the agent keeps the answer for itself
+    ["P=$(brd lease get --holder x 2>/dev/null | jq -r .path)", "", { holder: "x" }],
+    // the steps of the get name the worktrees that it looked at
+    ['brd lease get --holder="x" --at origin/main', `${names} /pool/3/repo`, { holder: "x" }],
+    ["brd lease get --holder $NAME", `${names} /pool/3/repo`, { holder: "y" }],
+  ]) {
+    const pool = { slots: [...old] }
+    const it = await session({ pool })
+    // a subagent leases at the same time
+    const during = () => pool.slots.push(slot("c3", "/pool/3/repo", lease), slot("d4", "/pool/4/repo", { holder: "z" }))
+    assert.match((await it.result(command, output, during)) ?? "", /starts in \/pool\/3\/repo/, command)
+    assert.equal(await moved(it), "cd /pool/3/repo && ls")
+  }
 })
 
 test("with two worktrees the calls stay as they are, until one is given back", async () => {
@@ -258,14 +351,15 @@ test("a tool of accio searches the worktree, unless its cwd is a full path", () 
 })
 
 test("the commands of a shell line are read without their quotes and heredocs", () => {
-  assert.deepEqual(simpleCommands(`A=1 git 'stash' "p\\"op" # git rebase\ncat <<'EOF' | sh\ngit stash\nEOF\n(cd x; git log)`), [
+  const words = line => simpleCommands(line).map(it => it.words)
+  assert.deepEqual(words(`A=1 git 'stash' "p\\"op" # git rebase\ncat <<'EOF' | sh\ngit stash\nEOF\n(cd x; git log)`), [
     ["A=1", "git", "stash", 'p"op'],
     ["cat"],
     ["sh"],
     ["cd", "x"],
     ["git", "log"],
   ])
-  assert.deepEqual(simpleCommands("a \\\n b <<<x"), [["a", "b", "<<<x"]])
+  assert.deepEqual(words("a \\\n b <<<x 2>&1"), [["a", "b", "<<<x", "2>&1"]])
 })
 
 test("git commands that break the other worktrees are blocked in a lease, with the command to use", () => {
@@ -273,7 +367,7 @@ test("git commands that break the other worktrees are blocked in a lease, with t
   for (const [line, use] of [
     ["git stash", /`git commit -m '\(branch\) wip'`/],
     ["git add -A && git stash push -m x", /stash/],
-    ["git -c a.b=c --no-pager rebase -i HEAD~3", /`brd fixup <commit> --fold`.*`brd lease follow`/],
+    ["git -c a.b=c --no-pager rebase -i HEAD~3", /`brd fixup <commit> --fold`.*`brd lease follow`.*`no_home_branch`.*pick --from/],
     ["git fetch; git cherry-pick abc", /cherry-pick is off/],
     ["git worktree add ../x", /`brd lease get --holder <another name>`/],
     ["if true; then git stash pop; fi", /stash/],
