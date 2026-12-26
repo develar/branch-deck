@@ -95,8 +95,9 @@ junie-pi), that one MUST stay.
 ### Requirement: The calls of a session go into the worktree it leased
 
 After a `brd lease get` of the session, each `bash` command that names no directory of its own MUST start in the leased
-worktree, and a relative path of `read`, `edit` and `write` MUST be a file there. A command that starts with a `cd` to a
-full path and a full path of a file MUST stay as they are. The call MUST be changed in the message of the agent, before
+worktree, a relative path of `read`, `edit` and `write` MUST be a file there, and a tool of accio (`accio_*`) without a
+`cwd`, or with a relative one, MUST search there. A command that starts with a `cd` to a full path, a full path of a file
+and a full `cwd` MUST stay as they are. The call MUST be changed in the message of the agent, before
 any extension sees it: so the permissions of junie-pi, the transcript and the agent all have the call that runs.
 
 #### Scenario: Calls after a lease
@@ -104,6 +105,12 @@ any extension sees it: so the permissions of junie-pi, the transcript and the ag
 - **THEN** Pi runs `cd <worktree> && ls` and reads the file of the worktree
 - **AND** `cd <shared checkout> && ls` and a full path run as written
   [@test] scripts/pi-branch-deck.test.mjs (`after a lease get the calls go into the worktree, and the agent is told`)
+
+#### Scenario: A search with accio after a lease
+- **WHEN** the agent calls `accio_symbol` without `cwd`, or with `crates/a`
+- **THEN** it answers for the worktree, or for that directory of it
+- **AND** a call with the full path of another tree answers for that tree
+  [@test] scripts/pi-branch-deck.test.mjs (`a tool of accio searches the worktree, unless its cwd is a full path`)
 
 #### Scenario: A path with a space, a comment, a Windows drive
 - **WHEN** the path of the worktree holds a space or a quote, or the command starts with a comment

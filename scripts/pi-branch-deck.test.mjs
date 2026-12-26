@@ -169,6 +169,7 @@ test("after a lease get the calls go into the worktree, and the agent is told", 
       ["edit", { path: "/repo/x", edits: [] }],
       ["write", { path: "~/n", content: "" }],
       ["bash", { command: "cd /repo && ls" }],
+      ["accio_symbol", { names: ["A"] }],
     ),
     [
       { command: "cd /pool/1/repo && ls", timeout: 5 },
@@ -176,6 +177,7 @@ test("after a lease get the calls go into the worktree, and the agent is told", 
       { path: "/repo/x", edits: [] },
       { path: "~/n", content: "" },
       { command: "cd /repo && ls" },
+      { names: ["A"], cwd: "/pool/1/repo" },
     ],
   )
   assert.equal(await it.result("ls", "x"), undefined, "told once")
@@ -242,7 +244,17 @@ test("a call is moved with its path quoted, and one that names its place is not"
   for (const text of ["cd /a && ls", ' cd "/a b"; ls', "cd ~/x", "cd $W && ls", 'cd "C:/x"']) {
     assert.equal(command(text), undefined, text)
   }
-  assert.equal(movedInto("/p", "accio_symbol", { path: "a" }), undefined)
+  assert.equal(movedInto("/p", "another_tool", { path: "a" }), undefined)
+})
+
+test("a tool of accio searches the worktree, unless its cwd is a full path", () => {
+  const cwd = given => movedInto("/p", "accio_locate", { query: "a", ...given })?.cwd
+  assert.equal(cwd({}), "/p")
+  assert.equal(cwd({ cwd: "" }), "/p")
+  assert.equal(cwd({ cwd: "." }), "/p")
+  assert.equal(cwd({ cwd: "crates/a" }), "/p/crates/a")
+  assert.equal(cwd({ cwd: "/repo" }), undefined)
+  assert.equal(cwd({ cwd: "~/repo" }), undefined)
 })
 
 test("the commands of a shell line are read without their quotes and heredocs", () => {

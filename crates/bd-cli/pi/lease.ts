@@ -33,6 +33,11 @@ export function movedInto(path: string, tool: string, input: Record<string, unkn
   if ((tool === "read" || tool === "edit" || tool === "write") && typeof input.path === "string") {
     return isGiven(input.path) ? undefined : { ...input, path: join(path, input.path) }
   }
+  // The tools of accio search the tree of `cwd`, by default the directory of the session.
+  if (tool.startsWith("accio_")) {
+    const cwd = typeof input.cwd === "string" ? input.cwd : ""
+    return isGiven(cwd) ? undefined : { ...input, cwd: join(path, cwd) }
+  }
   return undefined
 }
 

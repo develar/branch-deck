@@ -213,10 +213,10 @@ export default function (pi: Pi, load: () => Promise<Sdk> = () => import("@earen
     told = path
     save()
     if (path) {
-      return `[${NAME}] From now on each \`bash\` command starts in ${path}, and a relative path of read, edit and write is a file there: the \`cd\` and the path are added to your calls, so you will see them there. You need not write them. Any other place needs its full path: \`cd ${ctx.cwd} && ...\` for the shared checkout.`
+      return `[${NAME}] From now on each \`bash\` command starts in ${path}, and a relative path of read, edit and write is a file there, and the accio tools search there: the \`cd\`, the path and the \`cwd\` are added to your calls, so you will see them there. You need not write them. Any other place needs its full path: \`cd ${ctx.cwd} && ...\` for the shared checkout.`
     }
     const why = leases.length > 1 ? "You have more than one worktree now" : "The worktree is not yours any more"
-    return `[${NAME}] ${why}: \`bash\` commands and relative paths start in ${ctx.cwd} again. Write \`cd <path> && ...\` and full paths to work elsewhere.`
+    return `[${NAME}] ${why}: \`bash\` commands, relative paths and the accio tools start in ${ctx.cwd} again. Write \`cd <path> && ...\`, full paths and a \`cwd\` to work elsewhere.`
   }
 
   pi.on("message_end", async ({ message }, ctx) => {
