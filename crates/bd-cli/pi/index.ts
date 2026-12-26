@@ -38,7 +38,7 @@ type Entry = { type: string; customType?: string; data?: Saved }
 type Context = {
   cwd: string
   hasUI: boolean
-  sessionManager: { getEntries(): Entry[] }
+  sessionManager: { getEntries(): Entry[]; getSessionId(): string }
   ui: { setStatus(key: string, text: string | undefined): void; notify(text: string, type: "info"): void }
 }
 /** A part of a message: text, or a call with its arguments */
@@ -63,7 +63,7 @@ export type Sdk = {
 }
 type Pi = {
   on(event: "session_start", handler: (event: unknown, ctx: Context) => Promise<void>): void
-  on(event: "session_shutdown", handler: () => void): void
+  on(event: "session_shutdown", handler: (event: { reason: string }, ctx: Context) => void): void
   on(event: "message_end", handler: (event: { message: Message }, ctx: Context) => Promise<{ message: Message } | undefined>): void
   on(
     event: "tool_call",
@@ -84,6 +84,18 @@ type Pi = {
 
 /** A command that runs in the background, and the file that its output goes to */
 export type Command = { command: string; log: string }
+
+/** The background commands of a session. `/reload` keeps the process and loads this file again, so they outlive one load */
+type Jobs = {
+  running: Map<Command, AbortController>
+  /** Tells the session the end of a command; none between two loads */
+  tell?: (command: Command, content: string) => void
+  /** The ends that came between two loads */
+  untold: [Command, string][]
+}
+
+/** The jobs that a reload hands to the next load, by the id of the session: only the process outlives a load */
+const handedOver = ((globalThis as Record<symbol, unknown>)[Symbol.for("branch-deck.background-jobs")] ??= new Map()) as Map<string, Jobs>
 
 const BACKGROUND = {
   type: "boolean",
@@ -120,7 +132,7 @@ function duration(ms: number): string {
 }
 
 export default function (pi: Pi, load: () => Promise<Sdk> = () => import("@earendil-works/pi-coding-agent" as string)) {
-  let running = new Map<Command, AbortController>()
+  let jobs: Jobs = { running: new Map(), untold: [] }
   let logs: string | undefined
   let leases: Lease[] = []
   let mayRebase = false
@@ -131,15 +143,15 @@ export default function (pi: Pi, load: () => Promise<Sdk> = () => import("@earen
   /** When each `brd lease get` of the agent started, by the id of its call */
   const gets = new Map<string, number>()
 
-  const save = () => pi.appendEntry(NAME, { running: [...running.keys()], leases, told })
+  const save = () => pi.appendEntry(NAME, { running: [...jobs.running.keys()], leases, told })
   /** Where the calls go: with two worktrees only the agent knows which one it means */
   const directory = () => (leases.length === 1 ? leases[0]?.path : undefined)
-  const show = (ctx: Context) => ctx.ui.setStatus(NAME, running.size > 0 ? `background: ${running.size}` : undefined)
+  const show = (ctx: Context) => ctx.ui.setStatus(NAME, jobs.running.size > 0 ? `background: ${jobs.running.size}` : undefined)
 
   function stop() {
-    const stopped = [...running.values()]
+    const stopped = [...jobs.running.values()]
     // Before the abort: the end of a stopped command tells nothing.
-    running = new Map()
+    jobs.running.clear()
     for (const command of stopped) {
       command.abort()
     }
@@ -147,12 +159,12 @@ export default function (pi: Pi, load: () => Promise<Sdk> = () => import("@earen
 
   /** Stops the commands whose `<log>.stop` the agent made: it has no process id, and a `pkill` ends its other commands too */
   function stopAsked(): string | undefined {
-    const asked = [...running].filter(([{ log }]) => existsSync(`${log}.stop`))
+    const asked = [...jobs.running].filter(([{ log }]) => existsSync(`${log}.stop`))
     if (asked.length === 0) {
       return undefined
     }
     for (const [command, abort] of asked) {
-      running.delete(command)
+      jobs.running.delete(command)
       abort.abort()
     }
     save()
@@ -175,7 +187,8 @@ export default function (pi: Pi, load: () => Promise<Sdk> = () => import("@earen
       },
     }
     const startedAt = Date.now()
-    running.set(command, abort)
+    const owner = jobs
+    owner.running.set(command, abort)
     save()
     show(ctx)
     // The tool of Pi adds the prefix and the environment of the session. It throws after a failed command.
@@ -187,7 +200,7 @@ export default function (pi: Pi, load: () => Promise<Sdk> = () => import("@earen
       )
       .then(failure => {
         closeSync(log)
-        if (!running.has(command)) {
+        if (!owner.running.has(command)) {
           return
         }
         const how = failure ? `did not run to its end (${shortened(failure, LONGEST_LINE)})` : `ended with exit ${exitCode}`
@@ -198,18 +211,34 @@ export default function (pi: Pi, load: () => Promise<Sdk> = () => import("@earen
           run && ` The run ${run} still goes on on ${host}: this is not its end. Call \`brd_host_wake\` with this host and run, and its end wakes you.`,
         ].filter(Boolean)
         const content = `The background command ${named(command.command)} ${how} after ${duration(Date.now() - startedAt)}.${notes.join("")} Its output: ${command.log}\n\n${last}`
-        // Between the calls of the agent, not after its turn: a turn may go on for an hour.
-        pi.sendMessage({ customType: NAME, content, display: true }, { triggerTurn: true, deliverAs: "steer" })
-        // After the message: told twice is better than never.
-        running.delete(command)
-        save()
-        show(ctx)
+        // Not `pi` and `ctx` of this load: after a reload Pi refuses them.
+        if (owner.tell) {
+          owner.tell(command, content)
+        } else {
+          owner.untold.push([command, content])
+        }
       })
     const hint = pipe
       ? ` Its exit code will be the one of \`${pipe}\`. Leave the pipe out next time: the log keeps all of the output, and the end shows its last ${LAST_LINES} lines.`
       : ""
     const text = `The command runs in the background, and its end wakes this session. Do not wait for it: do other work, or end your turn. Its output so far: ${command.log}\nTo stop only this command: \`touch ${quoted(`${command.log}.stop`)}\`.${hint}`
     return { content: [{ type: "text", text }], details: undefined }
+  }
+
+  /** Makes this load the one that tells the ends of the commands, first those that came before it */
+  function takeOver(ctx: Context) {
+    const tell = (command: Command, content: string) => {
+      // Between the calls of the agent, not after its turn: a turn may go on for an hour.
+      pi.sendMessage({ customType: NAME, content, display: true }, { triggerTurn: true, deliverAs: "steer" })
+      // After the message: told twice is better than never.
+      jobs.running.delete(command)
+      save()
+      show(ctx)
+    }
+    jobs.tell = tell
+    for (const [command, content] of jobs.untold.splice(0)) {
+      tell(command, content)
+    }
   }
 
   /** The slots of the pool, or `undefined` when brd did not answer */
@@ -337,8 +366,13 @@ export default function (pi: Pi, load: () => Promise<Sdk> = () => import("@earen
     if (!ctx.hasUI) {
       return
     }
+    const id = ctx.sessionManager.getSessionId()
+    const kept = handedOver.get(id)
+    handedOver.delete(id)
     stop()
-    const interrupted = saved?.running
+    jobs = kept ?? jobs
+    takeOver(ctx)
+    const interrupted = kept ? [] : saved?.running
     if (interrupted && interrupted.length > 0) {
       const lines = interrupted.map(it => `- ${named(it.command)}, its output until then: ${it.log}`)
       const content = `The session was closed while these background commands ran, so they were stopped. Start one again only if you still need it:\n${lines.join("\n")}`
@@ -364,7 +398,14 @@ export default function (pi: Pi, load: () => Promise<Sdk> = () => import("@earen
       },
     })
   })
-  pi.on("session_shutdown", stop)
+  pi.on("session_shutdown", ({ reason }, ctx) => {
+    if (reason !== "reload") {
+      stop()
+    } else if (jobs.running.size > 0) {
+      jobs.tell = undefined
+      handedOver.set(ctx.sessionManager.getSessionId(), jobs)
+    }
+  })
 
   pi.registerCommand("background", {
     description: "The commands that run in the background and wake this session: status | off",
@@ -374,7 +415,7 @@ export default function (pi: Pi, load: () => Promise<Sdk> = () => import("@earen
         save()
         show(ctx)
       }
-      const lines = [...running.keys()].map(it => named(it.command))
+      const lines = [...jobs.running.keys()].map(it => named(it.command))
       ctx.ui.notify(lines.length > 0 ? `in the background: ${lines.join(", ")}` : "nothing runs in the background", "info")
     },
   })

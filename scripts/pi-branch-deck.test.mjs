@@ -11,8 +11,12 @@ function sdk(runs) {
   const createLocalBashOperations = () => ({
     exec: (command, cwd, { onData, signal }) =>
       new Promise((resolve, reject) => {
-        signal.addEventListener("abort", () => reject(new Error("aborted")))
-        runs.push({ command, cwd, onData: text => onData(Buffer.from(text)), end: exitCode => resolve({ exitCode }), fail: text => reject(new Error(text)) })
+        const run = { command, cwd, onData: text => onData(Buffer.from(text)), end: exitCode => resolve({ exitCode }), fail: text => reject(new Error(text)) }
+        signal.addEventListener("abort", () => {
+          run.stopped = true
+          reject(new Error("aborted"))
+        })
+        runs.push(run)
       }),
   })
   const createBashToolDefinition = (cwd, { commandPrefix, operations }) => ({
@@ -35,7 +39,7 @@ function sdk(runs) {
 }
 
 /** `pool` holds the slots that `brd lease status` answers; none: brd does not answer */
-async function session({ hasUI = true, entries = [], source = "builtin", settings = {}, pool = { slots: [] }, agentRebase = "" } = {}) {
+async function session({ hasUI = true, entries = [], source = "builtin", settings = {}, pool = { slots: [] }, agentRebase = "", id = "session" } = {}) {
   const on = {}
   const commands = {}
   const messages = []
@@ -52,7 +56,7 @@ async function session({ hasUI = true, entries = [], source = "builtin", setting
     registerCommand: (name, command) => (commands[name] = command),
     exec: async program => ({ stdout: program === "git" ? agentRebase : pool.slots ? JSON.stringify({ slots: pool.slots }) : "" }),
   }
-  const ctx = { cwd: "/repo", hasUI, sessionManager: { getEntries: () => entries }, ui: { setStatus() {}, notify: text => said.push(text) } }
+  const ctx = { cwd: "/repo", hasUI, sessionManager: { getEntries: () => entries, getSessionId: () => id }, ui: { setStatus() {}, notify: text => said.push(text) } }
   extension(pi, async () => sdk(runs))
   await on.session_start({}, ctx)
   const run = (input, id = "toolu_1") => bash.execute(id, input, undefined, undefined, ctx)
@@ -146,7 +150,7 @@ test("the stop file of a command stops only that one, and its end tells nothing"
     ["make b"],
   )
   assert.equal(await it.result("ls"), undefined, "told once")
-  it.on.session_shutdown()
+  it.on.session_shutdown({ reason: "quit" }, it.ctx)
 })
 
 test("a command without background runs as the bash of Pi runs it", async () => {
@@ -172,7 +176,7 @@ test("a command that cannot run says why", async () => {
 test("a session opened again names the commands it stopped and starts none", async () => {
   const first = await session()
   await first.run({ command: "make\n  test", background: true })
-  first.on.session_shutdown()
+  first.on.session_shutdown({ reason: "quit" }, first.ctx)
   await settled()
   assert.equal(first.messages.length, 0, "a command that the session stopped tells nothing")
 
@@ -182,6 +186,52 @@ test("a session opened again names the commands it stopped and starts none", asy
   assert.match(second.messages[0].content, /they were stopped[^]*- `make ; test`, its output until then: \S+\.log$/)
   assert.deepEqual(second.messages[0].options, { triggerTurn: false })
   assert.equal((await session({ entries: first.entries })).messages.length, 0, "told once")
+})
+
+test("a reload keeps the background commands, and the next load tells their ends once", async () => {
+  const first = await session()
+  await first.run({ command: "make", background: true })
+  await first.run({ command: "make test", background: true }, "toolu_2")
+  first.on.session_shutdown({ reason: "reload" }, first.ctx)
+  first.runs[0].end(0)
+  await settled()
+
+  const other = await session({ id: "other" })
+  assert.equal(other.messages.length, 0, "another session of the process takes nothing")
+  const second = await session({ entries: first.entries })
+  assert.equal(second.messages.length, 1)
+  assert.match(second.messages[0].content, /^The background command `make` ended with exit 0/)
+  assert.deepEqual(second.messages[0].options, { triggerTurn: true, deliverAs: "steer" })
+  await second.commands.background.handler("", second.ctx)
+  assert.deepEqual(second.said, ["in the background: `make test`"])
+
+  first.runs[1].end(3)
+  await settled()
+  assert.equal(second.messages.length, 2)
+  assert.match(second.messages[1].content, /^The background command `make test` ended with exit 3/)
+  assert.equal(first.messages.length, 0, "Pi refuses the old load")
+  assert.deepEqual(second.entries.at(-1).data.running, [])
+})
+
+test("a command kept over a reload stops with /background off and with the session", async () => {
+  const first = await session()
+  await first.run({ command: "make", background: true })
+  first.on.session_shutdown({ reason: "reload" }, first.ctx)
+  const second = await session({ entries: first.entries })
+  await second.run({ command: "make test", background: true }, "toolu_2")
+  await second.commands.background.handler("off", second.ctx)
+  assert.deepEqual([first.runs[0].stopped, second.runs[0].stopped], [true, true])
+
+  await second.run({ command: "make doc", background: true }, "toolu_3")
+  second.on.session_shutdown({ reason: "reload" }, second.ctx)
+  const third = await session({ entries: first.entries })
+  third.on.session_shutdown({ reason: "quit" }, third.ctx)
+  await settled()
+  assert.equal(second.runs[1].stopped, true)
+  assert.deepEqual(
+    [first, second, third].map(it => it.messages.length),
+    [0, 0, 0],
+  )
 })
 
 test("/background lists the commands, and off stops them", async () => {
@@ -208,7 +258,7 @@ test("the last lines of a large log are read from its end", async () => {
   it.runs[0].onData(Array.from({ length: 30 }, (_, n) => `line ${n}`).join("\n"))
   const lines = lastLines(log).split("\n")
   assert.deepEqual([lines.length, lines[0], lines.at(-1)], [20, "line 10", "line 29"])
-  it.on.session_shutdown()
+  it.on.session_shutdown({ reason: "quit" }, it.ctx)
 })
 
 const slot = (id, path, lease = {}) => ({
