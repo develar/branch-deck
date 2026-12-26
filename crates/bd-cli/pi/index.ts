@@ -120,6 +120,7 @@ export default function (pi: Pi, load: () => Promise<Sdk> = () => import("@earen
   let running = new Map<Command, AbortController>()
   let logs: string | undefined
   let leases: Lease[] = []
+  let mayRebase = false
   /** The directory where the agent knows that its calls start: a `cd` it was not told of looks to it like its own mistake */
   let told: string | undefined
   /** The calls meant for the directory that the agent was told of, which is no more the one of the session */
@@ -196,6 +197,16 @@ export default function (pi: Pi, load: () => Promise<Sdk> = () => import("@earen
     }
   }
 
+  /** Whether the repository lets agents rebase in a lease: one whose work leaves as a series has no commits of a lease to land */
+  async function readMayRebase(ctx: Context): Promise<boolean> {
+    try {
+      const { stdout } = await pi.exec("git", ["config", "--type=bool", "--get", "branchdeck.agentRebase"], { cwd: ctx.cwd, timeout: STATUS_TIMEOUT })
+      return stdout.trim() === "true"
+    } catch {
+      return false
+    }
+  }
+
   /** Drops the leases that are given back or taken over. Without an answer of brd they stay: a command that was meant for
    * the worktree must not run in the shared checkout */
   async function refresh(ctx: Context) {
@@ -246,7 +257,7 @@ export default function (pi: Pi, load: () => Promise<Sdk> = () => import("@earen
     }
     // A worktree of the pool that this session did not lease itself counts too: a session may start in it.
     const isLeased = (place: string) => leases.some(({ path }) => place === path || place.startsWith(path + sep)) || /[\\/]\.branch-deck[\\/]pool[\\/]/.test(place)
-    const reason = forbidden(input.command, ctx.cwd, homedir(), isLeased)
+    const reason = forbidden(input.command, ctx.cwd, homedir(), isLeased, mayRebase)
     return reason ? { block: true, reason: `${reason} Nothing of this command ran.` } : undefined
   })
 
@@ -274,6 +285,7 @@ export default function (pi: Pi, load: () => Promise<Sdk> = () => import("@earen
       .pop()?.data
     leases = saved?.leases ?? []
     told = saved?.told
+    mayRebase = await readMayRebase(ctx)
     await refresh(ctx)
     const place = news(ctx)
     if (place) {

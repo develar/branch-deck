@@ -35,7 +35,7 @@ function sdk(runs) {
 }
 
 /** `pool` holds the slots that `brd lease status` answers; none: brd does not answer */
-async function session({ hasUI = true, entries = [], source = "builtin", settings = {}, pool = { slots: [] } } = {}) {
+async function session({ hasUI = true, entries = [], source = "builtin", settings = {}, pool = { slots: [] }, agentRebase = "" } = {}) {
   const on = {}
   const commands = {}
   const messages = []
@@ -50,7 +50,7 @@ async function session({ hasUI = true, entries = [], source = "builtin", setting
     sendMessage: (message, options) => messages.push({ ...message, options }),
     registerTool: tool => (bash = tool),
     registerCommand: (name, command) => (commands[name] = command),
-    exec: async () => ({ stdout: pool.slots ? JSON.stringify({ slots: pool.slots }) : "" }),
+    exec: async program => ({ stdout: program === "git" ? agentRebase : pool.slots ? JSON.stringify({ slots: pool.slots }) : "" }),
   }
   const ctx = { cwd: "/repo", hasUI, sessionManager: { getEntries: () => entries }, ui: { setStatus() {}, notify: text => said.push(text) } }
   extension(pi, async () => sdk(runs))
@@ -303,6 +303,21 @@ test("git commands that break the other worktrees are blocked in a lease, with t
   }
   assert.equal(reason("git stash", "/repo"), undefined)
   assert.match(reason("cd ~/x && git stash", "/repo") ?? "ok", /ok/)
+})
+
+test("branchdeck.agentRebase lets the agents of a repository rebase in a lease, and stash stays blocked", async () => {
+  const blocked = async (agentRebase, command) => {
+    const it = await session({ agentRebase })
+    it.ctx.cwd = "/home/me/.branch-deck/pool/repo-1/2/repo"
+    return /is off here/.test((await it.calls(["bash", { command }]))[0])
+  }
+  for (const command of ["git rebase origin/main", "git cherry-pick abc"]) {
+    assert.equal(await blocked("true\n", command), false, command)
+    assert.equal(await blocked("false\n", command), true, command)
+    assert.equal(await blocked("", command), true, command)
+  }
+  assert.equal(await blocked("true\n", "git stash"), true)
+  assert.equal(await blocked("true\n", "git worktree add ../x"), true)
 })
 
 test("a session that started in a worktree of the pool has the same blocks", async () => {

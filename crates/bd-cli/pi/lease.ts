@@ -113,12 +113,12 @@ const REWRITE =
   "To change your own commits: `brd fixup <commit> --fold`, `brd reword <commit>`, `brd drop <commit>`, `brd squash`, `brd move-hunk`. To take the commits of others: `brd lease follow`."
 
 /** Why git must not run `words`, the words after `git` and its options, in a leased worktree */
-function banned(words: string[]): string | undefined {
+function banned(words: string[], mayRebase: boolean): string | undefined {
   const [command, action] = words
   if (command === "stash" && action !== "list" && action !== "show") {
     return `git stash is off here: ${SHARED}, so another session may take or drop it. Keep unfinished work as a commit, \`git commit -m '(branch) wip'\`, add the rest later with \`brd fixup <commit> --fold\` and name it with \`brd reword <commit>\`.`
   }
-  if ((command === "rebase" || command === "cherry-pick") && action !== "--abort" && action !== "--quit") {
+  if (!mayRebase && (command === "rebase" || command === "cherry-pick") && action !== "--abort" && action !== "--quit") {
     return `git ${command} is off here: brd can no longer tell which of your commits have landed. ${REWRITE} If none of them does it, ask the user.`
   }
   if (command === "worktree" && action === "add") {
@@ -131,8 +131,9 @@ function banned(words: string[]): string | undefined {
 const VALUED = new Set(["-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--config-env"])
 const WRAPPERS = new Set(["command", "exec", "nohup", "time", "env", "sudo", "!", "then", "do", "else", "if", "while", "until", "{"])
 
-/** Why the bash command `line`, started in `cwd`, must not run: it is a command of git that breaks a leased worktree */
-export function forbidden(line: string, cwd: string, home: string, isLeased: (directory: string) => boolean): string | undefined {
+/** Why the bash command `line`, started in `cwd`, must not run: it is a command of git that breaks a leased worktree.
+ * `mayRebase`: the repository lets agents rewrite their commits with git (`branchdeck.agentRebase`) */
+export function forbidden(line: string, cwd: string, home: string, isLeased: (directory: string) => boolean, mayRebase = false): string | undefined {
   const values = new Map<string, string>([["HOME", home]])
   let directory: string | undefined = cwd
   const at = (path: string): string | undefined => {
@@ -167,7 +168,7 @@ export function forbidden(line: string, cwd: string, home: string, isLeased: (di
         next++
       }
     }
-    const reason = place && isLeased(place) ? banned(words.slice(next)) : undefined
+    const reason = place && isLeased(place) ? banned(words.slice(next), mayRebase) : undefined
     if (reason) {
       return reason
     }

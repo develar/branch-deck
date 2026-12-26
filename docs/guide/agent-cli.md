@@ -41,6 +41,8 @@ It writes:
   ends its turn; the end of the command wakes the session. `/background` lists these commands, `/background off` stops
   them. After `brd lease get` the commands and relative paths of the session go into its worktree by themselves, and
   `git stash`, `rebase`, `cherry-pick` and `worktree add` are blocked there, with the command of brd to use instead.
+  `git config branchdeck.agentRebase true` lets the agents of a repository run `rebase` and `cherry-pick`, for a fleet
+  whose work leaves a lease as a series (`brd lease park`).
   A running session loads the extension at `/reload`. A copy that you changed stays as it is
   ([Pi Extension](../../openspec/specs/cli/pi-extension/spec.md)).
 

@@ -184,6 +184,15 @@ run.
   [@test] scripts/pi-branch-deck.test.mjs (`git commands that break the other worktrees are blocked in a lease, with the command to use`)
   [@test] scripts/pi-branch-deck.test.mjs (`the commands of a shell line are read without their quotes and heredocs`)
 
+With `git config branchdeck.agentRebase true` in the repository of the session, `git rebase` and `git cherry-pick` MUST
+run: a fleet whose work leaves a lease as a series (`brd lease park`) rebases it itself, and no pick has to tell what
+landed. `git stash` and `git worktree add` MUST stay blocked.
+
+#### Scenario: A repository whose agents rebase
+- **WHEN** `branchdeck.agentRebase` is `true` and the agent runs `git rebase origin/main` in a lease
+- **THEN** it runs, and `git stash` does not
+  [@test] scripts/pi-branch-deck.test.mjs (`branchdeck.agentRebase lets the agents of a repository rebase in a lease, and stash stays blocked`)
+
 #### Scenario: A session that started in a lease
 - **WHEN** the directory of the session is a worktree of the pool
 - **THEN** the same commands are blocked
