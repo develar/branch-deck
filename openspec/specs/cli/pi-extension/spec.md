@@ -128,10 +128,9 @@ junie-pi), that one MUST stay.
 
 ### Requirement: The calls of a session go into the worktree it leased
 
-After a `brd lease get` of the session, each `bash` command that names no directory of its own MUST start in the leased
-worktree, a relative path of `read`, `edit` and `write` MUST be a file there, and a tool of accio (`accio_*`) without a
-`cwd`, or with a relative one, MUST search there. A command that starts with a `cd` to a full path, a full path of a file
-and a full `cwd` MUST stay as they are. The call MUST be changed in the message of the agent, before
+After a `brd lease get` of the session, a `bash` command MUST start in the leased worktree, a relative path of `read`,
+`edit` and `write` MUST be a file there, and a tool of accio (`accio_*`) MUST search there. A call that names its own
+place in full (a `cd`, a path, a `cwd`) MUST stay as it is. The call MUST be changed in the message of the agent, before
 any extension sees it: so the permissions of junie-pi, the transcript and the agent all have the call that runs.
 
 #### Scenario: Calls after a lease
