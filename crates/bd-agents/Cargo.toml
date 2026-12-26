@@ -23,11 +23,11 @@ tracing.workspace = true
 # the events of the watch of the agents directory that wake a waiter (`sync_utils::dir_watch`)
 notify.workspace = true
 # the session id of a new generation
-uuid = { version = "1.29", features = ["v4"] }
+uuid = { version = "1.30", features = ["v4"] }
 
 # the new session of a supervisor (setsid), the load of the host
 [target.'cfg(unix)'.dependencies]
-libc = "0.2.191"
+libc = "0.2.192"
 
 [dev-dependencies]
 pretty_assertions.workspace = true

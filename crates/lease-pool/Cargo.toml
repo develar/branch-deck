@@ -29,11 +29,11 @@ toml = "1.2"
 # the output of Homebrew of `ensure_host_git` (`host_git`)
 tempfile.workspace = true
 # the ids and the default holders of the leases (`lease`)
-uuid = { version = "1.29", features = ["v4"] }
+uuid = { version = "1.30", features = ["v4"] }
 
 # the APFS clone of a new lease slot (`clone_dir`)
 [target.'cfg(unix)'.dependencies]
-libc = "0.2.191"
+libc = "0.2.192"
 
 [features]
 default = []

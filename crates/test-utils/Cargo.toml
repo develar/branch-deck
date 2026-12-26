@@ -42,7 +42,7 @@ windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Syste
 
 # the CPU time of a thread (`cpu_time`): clock_gettime of CLOCK_THREAD_CPUTIME_ID
 [target.'cfg(unix)'.dependencies]
-libc = "0.2.191"
+libc = "0.2.192"
 
 [dev-dependencies]
 test-log = { workspace = true }

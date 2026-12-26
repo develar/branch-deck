@@ -10,6 +10,12 @@ updates:
       # See: https://github.com/tauri-apps/tauri/issues/12048
       - dependency-name: "glib"
         versions: ["< 0.20.0"]
+      # the versions Tauri and the rest of the tree link: a newer one is a second copy of the bindings, and the `HWND` of
+      # Tauri is not its type; they move with Tauri, by hand
+      - dependency-name: "windows"
+        versions: ["> 0.62"]
+      - dependency-name: "windows-sys"
+        versions: ["> 0.61"]
 
   - package-ecosystem: "npm"
     directory: "/"
@@ -27,7 +33,7 @@ updates:
       tauri:
         patterns: ["@tauri-apps/*"]
     ignore:
-      # pinned to the range @vitejs/plugin-react declares (`^0.152.0` is `<0.153.0`); moves with it, by hand
+      # pinned to the range @vitejs/plugin-react declares (`<0.165.0` of 6.4); moves with it, by hand
       - dependency-name: "oxc-transform-react"
 
   - package-ecosystem: "github-actions"

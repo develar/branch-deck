@@ -36,7 +36,7 @@ serde_json.workspace = true
 # the JSON schemas of the report and of the hello (`schema`)
 schemars.workspace = true
 # the descriptor of `--report-fd`
-libc = "0.2.191"
+libc = "0.2.192"
 
 [target.'cfg(unix)'.dev-dependencies]
 pretty_assertions.workspace = true

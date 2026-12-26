@@ -10,7 +10,7 @@ class FakeResizeObserver {
   static current: FakeResizeObserver | null = null
   readonly reported = new Map<Element, number>()
 
-  constructor(private readonly callback: ResizeObserverCallback) {
+  constructor(readonly callback: ResizeObserverCallback) {
     FakeResizeObserver.current = this
   }
 
@@ -50,7 +50,7 @@ function deliver(elements: Element[]): void {
     const size = [{ inlineSize: width }]
     return { target: element, borderBoxSize: size, contentBoxSize: size, contentRect: { width } }
   })
-  ;(observer as unknown as { callback: ResizeObserverCallback }).callback(entries as unknown as ResizeObserverEntry[], observer as unknown as ResizeObserver)
+  observer.callback(entries as unknown as ResizeObserverEntry[], observer as unknown as ResizeObserver)
 }
 
 /** The microtasks the engine runs after a callback, then the next task: the delivery is over before the next update */

@@ -21,7 +21,7 @@ serde.workspace = true
 serde_json.workspace = true
 sha2 = "0.11.3"
 specta = { workspace = true, optional = true }
-quick-xml = "0.42"
+quick-xml = "0.43"
 regex = "1.13"
 tokio.workspace = true
 

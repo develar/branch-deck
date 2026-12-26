@@ -24,7 +24,7 @@ tracing.workspace = true
 # the process scan of the lease pool (`process_scan`): the working directories and the argv through libproc and
 # sysctl on macOS, the SIGTERM of a Bazel server of a slot; the niceness of a child (`child_process::set_niceness`)
 [target.'cfg(unix)'.dependencies]
-libc = "0.2.191"
+libc = "0.2.192"
 
 # the start time of a process (`process_scan`: `OpenProcess`, `GetProcessTimes`), the file index of a file that a look of a
 # watch compares (`dir_watch`: `GetFileInformationByHandle`), the ancestors of this process (the

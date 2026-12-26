@@ -69,9 +69,9 @@ anyhow = { version = "1.0.105", features = ["default", "backtrace"] }
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
 # YAML: the commitMessageFormat block of .patronus/config.yaml, the frontmatter of the skills in tests
-serde-saphyr = "3.1.0"
+serde-saphyr = "3.2.0"
 tokio = { version = "1", features = ["rt-multi-thread", "fs", "macros", "net", "sync", "process", "signal"] }
-tracing = { version = "0.1.44", features = ["max_level_debug", "release_max_level_info", "log"] }
+tracing = { version = "0.1.45", features = ["max_level_debug", "release_max_level_info", "log"] }
 
 # Tauri framework
 tauri = { version = "2.13.1", features = [] }
@@ -82,7 +82,7 @@ tempfile = "3.27.0"
 test-log = { version = "0.2", features = ["trace"] }
 
 # Logging and tracing
-tracing-subscriber = { version = "0.3.23", features = ["env-filter", "fmt", "registry"] }
+tracing-subscriber = { version = "0.3.24", features = ["env-filter", "fmt", "registry"] }
 
 # Common utilities
 getrandom = "0.4.4"
@@ -114,7 +114,7 @@ spec-syntax = { git = "https://github.com/develar/psi-syntax", rev = "829e50dfa1
 lmdb-env = { git = "https://github.com/develar/psi-syntax", rev = "e23b5e941a899ea49b3364aab12b2532d713a62d" }
 
 # Error types
-thiserror = "2.0.21"
+thiserror = "2.0.24"
 
 # Caching
 moka = { version = "0.12", features = ["sync"] }
@@ -123,6 +123,9 @@ moka = { version = "0.12", features = ["sync"] }
 schemars = "1.2"
 
 # Specta for type generation (most comprehensive feature set)
+# Stays at rc.26 (tauri-specta rc.26, specta-typescript 0.0.13): from rc.29 the unified serde format this repository
+# exports with (`disable_serde_phases`) writes every `Option` field as `x?: T | null`, a missing key the app never sends,
+# and has no switch for it
 specta = { version = "=2.0.0-rc.26", features = ["derive", "function"] }
 specta-typescript = "0.0.13"
 
@@ -131,7 +134,7 @@ tokio-stream = "0.1"
 
 # The watch of the operations registry of a repository by the app's sessions (`operations::registry_watch`): FSEvents,
 # inotify, ReadDirectoryChangesW
-notify = "9.0.0"
+notify = "9.0.1"
 
 # The remote runs of `bd-host` (docs/design/host-runs.md): TLS 1.3 on the provider the app links through reqwest
 # (`aws-lc-rs`), so no second provider comes in; the self-signed certificate of each end; Ctrl+C of a run
@@ -146,7 +149,7 @@ futures-util = { version = "0.3.34", default-features = false, features = ["sink
 # The objects of an artifact set on the link: zstd -3 makes a test binary 5.5 times smaller, flate2 level 1 only 4.3
 # times at 2.3 times the CPU (docs/design/host-runs.md, "Artifacts"); the C library, without the legacy formats and the
 # dictionary builder
-zstd = { version = "0.14.5", default-features = false }
+zstd = { version = "0.14.6", default-features = false }
 
 # Every warning fails `pnpm lint:backend` and CI (`-D warnings`, all targets): a lint is either on or allowed below with
 # its reason, and a single exception in code is `#[expect(lint, reason = "...")]`, never `#[allow]`.

@@ -7,13 +7,13 @@ overrides:
   # GHSA-g3hv-75wg-m249 has no fix in minimatch 10; ts-morph (shadcn's CLI) calls only minimatch(path, pattern), the same in 11
   "@ts-morph/common>minimatch": ^11.0.1
   vite@*: "catalog:"
-  # Vite+ core is a vite of its own versions (8.4.2000): every peer range of vite takes it
+  # Vite+ core is a vite of its own versions (8.4.5000): every peer range of vite takes it
   "vite:peer": "*"
 catalog:
-  vite: npm:@voidzero-dev/vite-plus-core@8.4.2000
-  vite-plus: 1.10.0
+  vite: npm:@voidzero-dev/vite-plus-core@8.4.5000
+  vite-plus: 1.12.0
 # a dependency's bug fixed by a patch, whose header says the bug, the upstream code and how to port it; an upgrade fails
 # `pnpm install` until the patch is ported or dropped (docs/contributing/frontend.md, "Patched Dependencies")
 patchedDependencies:
   # a popup that went at the end of its exit cleared the open delay of its trigger's hover
-  "@base-ui/react@1.9.0": patches/@base-ui__react@1.9.0.patch
+  "@base-ui/react@1.10.0": patches/@base-ui__react@1.10.0.patch

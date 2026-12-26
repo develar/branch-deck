@@ -45,7 +45,7 @@ test-utils = { path = "../test-utils" }
 pretty_assertions = { workspace = true }
 test-log = { workspace = true }
 # reads the tar of `tree_archive`
-tar = "0.4.46"
+tar = "0.4.47"
 
 [features]
 default = []

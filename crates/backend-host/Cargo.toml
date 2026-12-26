@@ -25,7 +25,7 @@ tracing.workspace = true
 
 # the uid of this process, checked against the peer of the socket (`socket`)
 [target.'cfg(unix)'.dependencies]
-libc = "0.2.191"
+libc = "0.2.192"
 
 # the DACL of the pipe and the SID of the process of its server (`socket`)
 [target.'cfg(windows)'.dependencies]

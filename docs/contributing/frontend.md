@@ -153,7 +153,7 @@ and ignores the header. The lockfile holds the hash of each patch: a checkout ru
   "The following patches were not used" while a patch is keyed to a version the lockfile no longer has, and with "error
   applying hunk" when a hunk no longer fits. Port the patch onto the new version by its header (a new key and file),
   run its tests, or drop it once a release fixes the bug.
-- **Now**: `@base-ui/react@1.9.0`, a popup that went took the open delay of its trigger's hover, a flushSync of a toast
+- **Now**: `@base-ui/react@1.10.0`, a popup that went took the open delay of its trigger's hover, a flushSync of a toast
   in the delivery of its observers, and a disabled button that cancelled every key ([Pitfalls](#pitfalls)).
 
 ## Pitfalls
@@ -258,22 +258,22 @@ and ignores the header. The lockfile holds the hash of each patch: a checkout ru
   component of its own renders gives the trigger no description. Tested by
   `toHaveAccessibleDescription` (`facts-without-answer.spec.ts`, `review-requests.spec.ts`,
   `foreign-operation.spec.ts`)
-- **A popup that goes took the hover of its trigger** (Base UI 1.9): each popup part shares the timers of its trigger's
-  hover (`useHoverInteractionSharedState`) and cleared them as it unmounted at the end of its exit. The pointer back over
+- **A popup that goes took the hover of its trigger** (Base UI 1.10): each popup part shares the timers of its trigger's
+  hover (its `HoverIntent`) and cancelled them as it unmounted at the end of its exit. The pointer back over
   the trigger of a popup closed otherwise than by its hover (its view hid, a press of an item) started a delay that the
   popup took with it as it went, and the popup opened only at the next move; a hidden view keeps a closed popup until
-  it shows, a loaded machine ends an exit late. `patches/@base-ui__react@1.9.0.patch` leaves the timers to the trigger
+  it shows, a loaded machine ends an exit late. `patches/@base-ui__react@1.10.0.patch` leaves the timers to the trigger
   ([Patched Dependencies](#patched-dependencies)); the tests of "Hover back over a trigger whose popup closed"
   (`branch-row-layout.spec.ts`) fail without it.
-- **A disabled button cancelled every key** (Base UI 1.9): `useFocusableWhenDisabled` keeps a disabled button focusable
+- **A disabled button cancelled every key** (Base UI 1.10): `useFocusableWhenDisabled` keeps a disabled button focusable
   and cancelled every key on it but Tab, and a handler around it skips a key someone took (`event.defaultPrevented`):
   the keys of a branch row stopped at its disabled Safe Push or push, Escape of a sub-window at a disabled button.
-  `patches/@base-ui__react@1.9.0.patch` cancels only Enter and Space on a disabled button, every key but Tab on a
+  `patches/@base-ui__react@1.10.0.patch` cancels only Enter and Space on a disabled button, every key but Tab on a
   disabled field; a handler around a button checks `defaultPrevented` as before. Tested in `foreign-operation.spec.ts`,
   `repository-lock.spec.ts` and `activity.spec.ts`, in both engines.
 - **A flushSync in the delivery of a ResizeObserver** renders every update pending then, which can resize other observed
   elements after their reports, and WebKit renders a commit of React that waited in a microtask after the callback in
-  that same rendering update: a ResizeObserver loop. Toast.Content of Base UI 1.9 set the height of its toast so; the
+  that same rendering update: a ResizeObserver loop. Toast.Content of Base UI 1.10 set the height of its toast so; the
   same patch sets it in the next frame (an issue for upstream is drafted). Every observer of ours is made by
   `observeSize` (src/lib/observe-size.ts, `pnpm lint:arch` `resize-observer`). The update delivers by depth: after a
   report only what is deeper than the elements it reported. The page is watched from a report of an observer (ours or a

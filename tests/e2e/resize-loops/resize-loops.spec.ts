@@ -193,7 +193,7 @@ test.describe("ResizeObserver loops", () => {
     await expectSiblingGrownWithoutLoop(page, setupRepo, 120)
   })
 
-  // the patch of @base-ui/react (patches/@base-ui__react@1.9.0.patch): Toast.Content sets the height of its toast in the
+  // the patch of @base-ui/react (patches/@base-ui__react@1.10.0.patch): Toast.Content sets the height of its toast in the
   // next frame, never in the delivery of its observers, where its flushSync rendered every update pending then (a loop).
   // The height is set by measuring the toast with its height auto and back: a change of the style of the toast in the
   // callback of the observer of its content is the height set in the delivery. A port of the patch that loses that hunk

@@ -40,7 +40,7 @@ sync-utils = { path = "../sync-utils" }
 
 # the relay: `nc` responsible for itself (`disclaim`)
 [target.'cfg(target_os = "macos")'.dependencies]
-libc = "0.2.191"
+libc = "0.2.192"
 
 [dev-dependencies]
 pretty_assertions.workspace = true

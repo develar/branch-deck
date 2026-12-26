@@ -56,7 +56,7 @@ serde.workspace = true
 # the values of the settings of Claude Code that `brd install` keeps as they were written (`claude_hook`)
 serde_json = { workspace = true, features = ["raw_value"] }
 sha2 = "0.11.3"
-tar = "0.4.46"
+tar = "0.4.47"
 tempfile.workspace = true
 tokio.workspace = true
 tracing.workspace = true

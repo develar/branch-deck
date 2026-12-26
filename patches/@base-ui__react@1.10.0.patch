@@ -1,0 +1,170 @@
+Branch Deck's patch of @base-ui/react@1.10.0 (patchedDependencies of pnpm-workspace.yaml; docs/contributing/frontend.md,
+"Patched Dependencies"). pnpm applies the diffs below and ignores this text.
+
+The bug: every popup part shares the HoverIntent of its trigger (utils/popups/interactions/hoverIntent), and
+useHoverPopupInteraction cancels its pending open (`intent.cancelPendingOpen()`) as the popup unmounts. A closed popup
+unmounts at the end of its exit: the pointer back over the trigger after a close that was not the hover's (its view hid,
+a press of an item) had started the open delay, the unmount cancelled it, and the popup opened only at the next move of
+the pointer.
+
+The fix, in both builds (.mjs and .js): the unmount of the popup keeps only `intent.restoreOutsidePointerEvents()`; the
+trigger cancels the pending open on its own unmount (useHoverTriggerInteraction).
+
+An upgrade fails loudly: `allowUnusedPatches` and `allowNonAppliedPatches` stay unset (false), so `pnpm install` stops
+with "The following patches were not used" once the lockfile has another version of @base-ui/react, and with "error
+applying hunk" when a hunk no longer fits. Re-port it onto the new version while the unmount effect of
+useHoverPopupInteraction still cancels the pending open. Then `pnpm patch-commit`, this header put back above its
+changes (pnpm writes none), `pnpm install`, and the E2E tests of "Hover back over a trigger whose popup closed"
+(tests/e2e/branch-row-layout/branch-row-layout.spec.ts) in Chromium and WebKit: they fail without the patch. Drop the
+patch once a release leaves the pending open of the trigger to the trigger.
+
+The second bug: ToastContent sets the height of its toast with flushSync from its ResizeObserver and MutationObserver. A
+flushSync renders every update pending then, so in the delivery of the observers it resized other observed elements
+after their reports (the tooltip of Approve and Safe Push of a review, as the toast of a refused start came): a
+ResizeObserver loop, which the page logs as an uncaught error. The fix, in both builds: both observers set the height in
+the next frame (`requestAnimationFrame`, before its layout), the last one asked, cancelled with the effect. Re-port it
+onto a new version where ToastContent still calls `recalculateHeight(true)` from its observers, and check it with the
+E2E test "should stack the toasts of two checks for updates" (tests/e2e/repository/title-bar.spec.ts) and
+review-requests.spec.ts "should not Safe Push a pull request that got commits since the user reviewed it" under a
+throttled CPU (`E2E_RO_TRACE=1 E2E_CPU_THROTTLE=6`).
+
+The third bug: useFocusableWhenDisabled cancels every key but Tab on a disabled element it keeps focusable
+(`event.preventDefault()`; since 1.10 its `disabledKeys: 'activation'` cancels only Enter and Space, but only
+ListboxItem asks for it, a button does not), and a handler around it skips a key someone took: the keys of a branch row
+from its disabled Safe Push or push (BranchTableCard), Escape of a sub-window (src/lib/sub-window.ts), the keys of the
+previews and the reviews stopped at any disabled button. What the cancel is for stays: Enter and Space would press the
+button (a native one fires a click, Space scrolls the page under a `role="button"`), and a disabled field (ToolbarInput)
+takes no typing. The fix, in both builds: a disabled button cancels only Enter and Space, a disabled input, textarea or
+editable element every key but Tab, as before. Re-port it onto a new version where useFocusableWhenDisabled still
+cancels every key but Tab, and check it with the E2E tests "should take the keys of the row from its disabled Safe Push"
+(tests/e2e/operations/foreign-operation.spec.ts), "should take the keys of the row from a push waiting for the lock"
+(tests/e2e/repository/repository-lock.spec.ts) and "should close on Escape from its disabled Clear Log"
+(tests/e2e/activity/activity.spec.ts), in Chromium and WebKit: they fail without the patch. Drop it once a release
+cancels only the keys that press a disabled button.
+
+diff --git a/toast/content/ToastContent.js b/toast/content/ToastContent.js
+index c34b595b5652b67ddf903403a896abb13f6b3f37..fb00da1b83ecfed14a55b1afc48d581c16d7608f 100644
+--- a/toast/content/ToastContent.js
++++ b/toast/content/ToastContent.js
+@@ -35,8 +35,16 @@ const ToastContent = exports.ToastContent = /*#__PURE__*/React.forwardRef(functi
+     if (!node || typeof ResizeObserver !== 'function' || typeof MutationObserver !== 'function') {
+       return undefined;
+     }
+-    const resizeObserver = new ResizeObserver(() => recalculateHeight(true));
+-    const mutationObserver = new MutationObserver(() => recalculateHeight(true));
++    // Branch Deck: the height is set in the next frame, before its layout, not in the delivery of the observers: a
++    // flushSync there renders every update pending then, which resized other observed elements in the delivery of their
++    // own observations (a ResizeObserver loop)
++    let frame = 0;
++    const recalculateNextFrame = () => {
++      cancelAnimationFrame(frame);
++      frame = requestAnimationFrame(() => recalculateHeight(true));
++    };
++    const resizeObserver = new ResizeObserver(recalculateNextFrame);
++    const mutationObserver = new MutationObserver(recalculateNextFrame);
+     resizeObserver.observe(node);
+     mutationObserver.observe(node, {
+       childList: true,
+@@ -44,6 +52,7 @@ const ToastContent = exports.ToastContent = /*#__PURE__*/React.forwardRef(functi
+       characterData: true
+     });
+     return () => {
++      cancelAnimationFrame(frame);
+       resizeObserver.disconnect();
+       mutationObserver.disconnect();
+     };
+diff --git a/toast/content/ToastContent.mjs b/toast/content/ToastContent.mjs
+index 0f12e535feb2f16b766d481d7f4e8d6e45ebb208..0d37266773833ffd36c2483a22c482f65839d2e3 100644
+--- a/toast/content/ToastContent.mjs
++++ b/toast/content/ToastContent.mjs
+@@ -30,8 +30,16 @@ export const ToastContent = /*#__PURE__*/React.forwardRef(function ToastContent(
+     if (!node || typeof ResizeObserver !== 'function' || typeof MutationObserver !== 'function') {
+       return undefined;
+     }
+-    const resizeObserver = new ResizeObserver(() => recalculateHeight(true));
+-    const mutationObserver = new MutationObserver(() => recalculateHeight(true));
++    // Branch Deck: the height is set in the next frame, before its layout, not in the delivery of the observers: a
++    // flushSync there renders every update pending then, which resized other observed elements in the delivery of their
++    // own observations (a ResizeObserver loop)
++    let frame = 0;
++    const recalculateNextFrame = () => {
++      cancelAnimationFrame(frame);
++      frame = requestAnimationFrame(() => recalculateHeight(true));
++    };
++    const resizeObserver = new ResizeObserver(recalculateNextFrame);
++    const mutationObserver = new MutationObserver(recalculateNextFrame);
+     resizeObserver.observe(node);
+     mutationObserver.observe(node, {
+       childList: true,
+@@ -39,6 +47,7 @@ export const ToastContent = /*#__PURE__*/React.forwardRef(function ToastContent(
+       characterData: true
+     });
+     return () => {
++      cancelAnimationFrame(frame);
+       resizeObserver.disconnect();
+       mutationObserver.disconnect();
+     };
+diff --git a/utils/popups/interactions/useHoverPopupInteraction.js b/utils/popups/interactions/useHoverPopupInteraction.js
+index a1b231c3c59fd90f7e01b3ffdef8247116909e41..4ce5eaf1f0fe21dfb7a6d56f079dab01a2a90380 100644
+--- a/utils/popups/interactions/useHoverPopupInteraction.js
++++ b/utils/popups/interactions/useHoverPopupInteraction.js
+@@ -40,7 +40,8 @@ function useHoverPopupInteraction(store, parameters = {}) {
+     }
+   }, [open, intent]);
+   React.useEffect(() => () => {
+-    intent.cancelPendingOpen();
++    // Branch Deck: the popup leaves the pending open to the trigger, which cancels it as it unmounts: a popup that
++    // unmounted at the end of its exit cancelled the open delay that the pointer back over its trigger had just started
+     intent.restoreOutsidePointerEvents();
+   }, [intent]);
+   (0, _useIsoLayoutEffect.useIsoLayoutEffect)(() => {
+diff --git a/utils/popups/interactions/useHoverPopupInteraction.mjs b/utils/popups/interactions/useHoverPopupInteraction.mjs
+index e6c512242656d75408d51127c59009620af60194..b04ec0f86e60457ef8bf6ada710c3a7b9af4b78a 100644
+--- a/utils/popups/interactions/useHoverPopupInteraction.mjs
++++ b/utils/popups/interactions/useHoverPopupInteraction.mjs
+@@ -34,7 +34,8 @@ export function useHoverPopupInteraction(store, parameters = {}) {
+     }
+   }, [open, intent]);
+   React.useEffect(() => () => {
+-    intent.cancelPendingOpen();
++    // Branch Deck: the popup leaves the pending open to the trigger, which cancels it as it unmounts: a popup that
++    // unmounted at the end of its exit cancelled the open delay that the pointer back over its trigger had just started
+     intent.restoreOutsidePointerEvents();
+   }, [intent]);
+   useIsoLayoutEffect(() => {
+diff --git a/utils/useFocusableWhenDisabled.js b/utils/useFocusableWhenDisabled.js
+index bd6933d11f18b72968b5f78f11e80241a0bde355..b737eaee4a9b4c4f2e826ffc2248eff317fad505 100644
+--- a/utils/useFocusableWhenDisabled.js
++++ b/utils/useFocusableWhenDisabled.js
+@@ -25,8 +25,12 @@ function useFocusableWhenDisabled(parameters) {
+   const props = React.useMemo(() => {
+     const additionalProps = {
+       // Tab always moves focus away. Some composites also handle navigation themselves.
++      // Branch Deck: a disabled button takes only the keys that would press it (Enter, and Space, which also scrolls the
++      // page under a `role="button"`), the others reach the handlers around it; a disabled field takes no typing
+       onKeyDown(event) {
+-        if (disabled && focusableWhenDisabled && event.key !== 'Tab' && (disabledKeys === 'all' || event.key === ' ' || event.key === 'Enter') && (0, _element.isEventFromCurrentTarget)(event)) {
++        const element = event.currentTarget;
++        const isField = element.tagName === 'INPUT' || element.tagName === 'TEXTAREA' || element.isContentEditable;
++        if (disabled && focusableWhenDisabled && event.key !== 'Tab' && (disabledKeys === 'all' && isField || event.key === ' ' || event.key === 'Enter') && (0, _element.isEventFromCurrentTarget)(event)) {
+           event.preventDefault();
+         }
+       }
+diff --git a/utils/useFocusableWhenDisabled.mjs b/utils/useFocusableWhenDisabled.mjs
+index c57c70b6ae39a0fc717fb99d32219a7c7497285b..f38d7abe15e899799c979ed109cdfd157294d89e 100644
+--- a/utils/useFocusableWhenDisabled.mjs
++++ b/utils/useFocusableWhenDisabled.mjs
+@@ -19,8 +19,12 @@ export function useFocusableWhenDisabled(parameters) {
+   const props = React.useMemo(() => {
+     const additionalProps = {
+       // Tab always moves focus away. Some composites also handle navigation themselves.
++      // Branch Deck: a disabled button takes only the keys that would press it (Enter, and Space, which also scrolls the
++      // page under a `role="button"`), the others reach the handlers around it; a disabled field takes no typing
+       onKeyDown(event) {
+-        if (disabled && focusableWhenDisabled && event.key !== 'Tab' && (disabledKeys === 'all' || event.key === ' ' || event.key === 'Enter') && isEventFromCurrentTarget(event)) {
++        const element = event.currentTarget;
++        const isField = element.tagName === 'INPUT' || element.tagName === 'TEXTAREA' || element.isContentEditable;
++        if (disabled && focusableWhenDisabled && event.key !== 'Tab' && (disabledKeys === 'all' && isField || event.key === ' ' || event.key === 'Enter') && isEventFromCurrentTarget(event)) {
+           event.preventDefault();
+         }
+       }

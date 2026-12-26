@@ -114,8 +114,8 @@ flowchart LR
    `@vitejs/plugin-react`, `vite.config.ts`), not Babel (`babel-plugin-react-compiler`).
    **Rationale**: the port compiles the same 572 functions as the Babel plugin 1.0, fails the build for the same
    reasons, and passes all E2E tests; the build takes 1.5 s instead of 7.4 s and there is no Babel. The port is still
-   marked experimental: `oxc-transform-react` is pinned to the version `@vitejs/plugin-react` declares (`^0.152.0`
-   is `<0.153.0`), and both move together.
+   marked experimental: `oxc-transform-react` is pinned inside the range `@vitejs/plugin-react` declares
+   (`>=0.152.0 <0.165.0` of 6.4), and both move together.
 
 2. **Decision**: `panicThreshold: "all_errors"`: a function the compiler cannot compile fails `vite build` and the dev
    server's transform.

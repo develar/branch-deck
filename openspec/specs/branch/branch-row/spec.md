@@ -13,7 +13,7 @@ targets:
   - src/components/shared/TableContextMenu.tsx
   - src/hooks/useLazyRoot.ts
   - src/lib/pointer-moves.ts
-  - patches/@base-ui__react@1.9.0.patch
+  - patches/@base-ui__react@1.10.0.patch
   - src/components/ui/tooltip.tsx
   - src/components/ui/context-menu.tsx
   - src/lib/popup-motion.ts
