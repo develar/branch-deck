@@ -3255,7 +3255,8 @@ slots of the pool had a `ready` lease of a dead holder, four of them with nothin
 (`idle_leases`), and no user reads the answer of a get an agent ran, so the pool grew by one clone for each dead
 session. After the free slots, before it takes the clones lock, the reserve now takes an idle lease (`reserve_idle`):
 `ready`, its holder gone, no host slot, no process in its slot but its Bazel servers, and quiet for an hour, its get
-and the last move of its HEAD (the mtime of `logs/HEAD`, no git), so a holder recorded as a wrapper that exits at once
+and the last move of its HEAD (the last entry of `logs/HEAD`, no git; not the mtime, since a `git gc` writes the reflogs
+of all worktrees again), so a holder recorded as a wrapper that exits at once
 (`cargo run`, `pnpm`) does not lose the lease its agent just began. The get's `preparing` lease keeps the idle one
 (`taking_over`) while the check runs (`check_idle`), under the clones lock only when the get took it to add a slot,
 cheap things first:
