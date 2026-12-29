@@ -1,5 +1,23 @@
 # Changelog
 
+## [1.55.0](https://github.com/develar/branch-deck/compare/v1.54.0...v1.55.0) (2026-12-29)
+
+
+### Features
+
+* **bd:** `brd robot --wait` ends at the first failure of the change while the robot runs ([ab13b4a](https://github.com/develar/branch-deck/commit/ab13b4a3e6f4a4876aa0b112ee8d3b79351b9949))
+* **bd:** in Pi `patronus_wait` waits for a robot and wakes the session at each event ([202145c](https://github.com/develar/branch-deck/commit/202145ca00f2ab4c037af75a9fefad45c0f77f3c))
+* **bd:** in Pi a command outlives a long timeout, and a short one names `background` ([57fac2e](https://github.com/develar/branch-deck/commit/57fac2e46b2f9ae0d18503ee9beb89ce6f8b11dc))
+* **bd:** the wait for a robot ends when no agent can run a queued build, and looks up the `teamcity` CLI itself ([dc4439f](https://github.com/develar/branch-deck/commit/dc4439fcc387e6d2bd4b812d8171208d418d22f7))
+* **release:** attach `patronus-watch` for six platforms ([256befa](https://github.com/develar/branch-deck/commit/256befafcb74b9a52143cec3690306f9dca53878))
+
+
+### Bug Fixes
+
+* **bd:** import `wait_for_maintenance` on Unix only: the tests did not compile on Windows ([0a336ad](https://github.com/develar/branch-deck/commit/0a336adbee860378b580be5ba2c763c5e1356b11))
+* **bd:** in Pi a reload keeps the background commands ([7708a91](https://github.com/develar/branch-deck/commit/7708a9141e0b7abe998278e136426c16f5c38723))
+* **bd:** take the last move of the HEAD of an idle lease from its reflog entry, not from the mtime ([#370](https://github.com/develar/branch-deck/issues/370)) ([33ddf40](https://github.com/develar/branch-deck/commit/33ddf402db44a7c90683dfde2c863484f67747fd))
+
 ## [1.54.0](https://github.com/develar/branch-deck/compare/v1.53.0...v1.54.0) (2026-12-26)
 
 
