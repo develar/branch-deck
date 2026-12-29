@@ -831,13 +831,15 @@ pub struct WorkCommit {
   pub subject: String,
 }
 
-/// What the files of the git dir of a slot tell of its HEAD, without git: the content of `HEAD`, the length and the
-/// modification time of its reflog. A commit, a reset or a checkout in the slot changes it
+/// What the files of the git dir of a slot tell of its HEAD, without git: the content of `HEAD`, the length of its
+/// reflog and the time of its last entry. A commit, a reset or a checkout in the slot changes it
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SlotMark {
   pub head: String,
   pub log_len: u64,
-  /// Unix seconds
+  /// Unix seconds: the time of the last entry of the reflog, never past the mtime of the file. `git gc` in any worktree
+  /// of the repository writes the reflogs of all of them again (`git reflog expire --all`), so the mtime alone made
+  /// every idle lease look used
   pub log_modified: u64,
 }
 
@@ -847,13 +849,25 @@ impl SlotMark {
     let Some(worktree) = linked_worktree(path) else {
       return Self::default();
     };
-    let log = std::fs::metadata(worktree.git_dir.join("logs").join("HEAD")).ok();
+    let log_path = worktree.git_dir.join("logs").join("HEAD");
+    let log = std::fs::metadata(&log_path).ok();
+    let modified = log.as_ref().and_then(|log| log.modified().ok()).map_or(0, unix_seconds);
     Self {
       head: std::fs::read_to_string(worktree.git_dir.join("HEAD")).unwrap_or_default().trim().to_string(),
       log_len: log.as_ref().map_or(0, std::fs::Metadata::len),
-      log_modified: log.and_then(|log| log.modified().ok()).map_or(0, unix_seconds),
+      log_modified: last_entry_time(&log_path).map_or(modified, |entry| entry.min(modified)),
     }
   }
+}
+
+/// The time of the last entry of the reflog at `log`, unix seconds; none when it has no entry that names one
+fn last_entry_time(log: &Path) -> Option<u64> {
+  let content = std::fs::read(log).ok()?;
+  let entry = content.trim_ascii_end().rsplit(|byte| *byte == b'\n').next()?;
+  // `<old> <new> <name> <<email>> <seconds> <zone>\t<message>`
+  let ident = entry.split(|byte| *byte == b'\t').next()?;
+  let ident = std::str::from_utf8(&ident[ident.iter().rposition(|byte| *byte == b'>')? + 1..]).ok()?;
+  ident.split_whitespace().next()?.parse().ok()
 }
 
 fn unix_seconds(time: SystemTime) -> u64 {

@@ -126,6 +126,32 @@ fn a_get_takes_over_an_idle_lease_whose_commits_landed() {
   assert_matches_schema(&fixture, "lease_status", &fixture.status());
 }
 
+/// `git gc` writes the reflog of every worktree again, so its mtime is now while its last entry is two hours old: a get
+/// still takes the idle lease over. An entry of now keeps the lease from it
+#[test_log::test]
+fn a_reflog_that_git_gc_wrote_again_does_not_keep_an_idle_lease_from_a_get() {
+  let fixture = Fixture::new();
+  let (old, _) = landed_lease(&fixture, "gone-agent");
+  let path = path_of(&old);
+  make_idle(&fixture, &path);
+  let log = git_ops::lease_slot::linked_worktree(Path::new(&path)).unwrap().git_dir.join("logs").join("HEAD");
+  let content = std::fs::read_to_string(&log).unwrap();
+  std::fs::write(&log, &content).unwrap();
+  let (_, kept) = fixture.run(&["lease", "reclaim", "--idle", "--dry-run"]);
+  assert_eq!(kept["skipped"][0]["reason"], json!("not_quiet"), "its HEAD moved just now: {kept}");
+
+  let two_hours_ago = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() - 7200;
+  let mut aged = String::new();
+  for entry in content.lines() {
+    let (who, _) = entry.split('\t').next().unwrap().rsplit_once("> ").unwrap();
+    aged.extend([who, "> ", &two_hours_ago.to_string(), " +0000\taged\n"]);
+  }
+  std::fs::write(&log, aged).unwrap();
+
+  let got = fixture.get(&["--holder", "next-agent"]);
+  assert_eq!((path_of(&got), &got["took_over"]["holder"]), (path, &json!("gone-agent")), "{got}");
+}
+
 /// `output` has every field the schema of `name` (`brd schema --all`) requires, and no other
 pub(crate) fn assert_matches_schema(fixture: &Fixture, name: &str, output: &Value) {
   let (_, schema) = fixture.run(&["schema", "--all"]);
