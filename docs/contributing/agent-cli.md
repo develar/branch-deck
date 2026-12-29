@@ -2381,6 +2381,8 @@ in the background (Claude Code, the [Pi extension](../../openspec/specs/cli/pi-e
   at every failed check.
 - `~/.branch-deck/robot-watch/decisions.jsonl` has every decision with its numbers: the thresholds of
   `domain_policy::failure_triage` are tuned on it.
+- In Pi the tool `patronus_wait` (`crates/bd-cli/pi/patronus-wait.ts`, installed with the extension) runs the wait and
+  each `next`, wakes the session at every event and outlives a restart. `/patronus-wait` shows what stays silent.
 - `patronus-watch <id or URL>` is the same wait as a small binary for a checkout without Branch Deck
   (`crates/robot-watch/`).
 

@@ -35,7 +35,8 @@ other worktrees. What it does not know, it leaves to Pi.
   ([brd-host](../host/spec.md)).
 - A full path to the shared checkout: the agent wrote it on purpose.
 - A guard against an agent that means to get around it: `sh -c 'git stash'` runs.
-- The commands of `brd` as tools: their schemas would take room in every request.
+- The commands of `brd` as tools: their schemas would take room in every request. The one tool is the wait for a robot,
+  `patronus_wait` ([Robot Watch](../robot-watch/spec.md)): a wait of hours must outlive a restart of Pi.
 
 ## Requirements
 

@@ -19,6 +19,7 @@ import { closeSync, existsSync, mkdtempSync, openSync, readSync, fstatSync, rmSy
 import { homedir, tmpdir } from "node:os"
 import { join, sep } from "node:path"
 import { type Lease, forbidden, hidingPipe, leasedBy, movedInto, parseSlots, quoted, usableLeases } from "./lease.ts"
+import patronusWait, { type Pi as PiOfTheWait } from "./patronus-wait.ts"
 
 const NAME = "branch-deck"
 const LAST_LINES = 20
@@ -119,7 +120,7 @@ const BACKGROUND = {
 }
 
 const GUIDELINE =
-  "Never wait with `sleep` or ask again in a loop. Start `bash` with `background: true` on a command that ends when the thing is done (a build, a test run, `brd robot <branch> --wait`, `tail -f <log> | grep -m1 <word>`), then do other work or end your turn: its end wakes you."
+  "Never wait with `sleep` or ask again in a loop. Start `bash` with `background: true` on a command that ends when the thing is done (a build, a test run, `tail -f <log> | grep -m1 <word>`), then do other work or end your turn: its end wakes you."
 
 /** Whether a command goes on after its timeout. The end of `brd lease get` must come with its call, which tells the session its worktree */
 const outlives = (input: Input): input is Input & { timeout: number } =>
@@ -157,6 +158,8 @@ function duration(ms: number): string {
 }
 
 export default function (pi: Pi, load: () => Promise<Sdk> = () => import("@earendil-works/pi-coding-agent" as string)) {
+  // Each file names only the part of Pi that it uses, with its own entries of the session.
+  patronusWait(pi as unknown as PiOfTheWait)
   let jobs: Jobs = { running: new Map(), untold: [] }
   let logs: string | undefined
   let leases: Lease[] = []

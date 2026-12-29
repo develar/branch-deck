@@ -43,7 +43,11 @@ const SKILL_FILE_NAME: &str = "SKILL.md";
 /// The Pi extension of this build, in `extensions/<SKILL_NAME>/` of each Pi
 pub const PI_EXTENSION: Bundle = Bundle {
   marker: ".branch-deck.sha256",
-  files: &[(PI_ENTRY, include_str!("../pi/index.ts")), ("lease.ts", include_str!("../pi/lease.ts"))],
+  files: &[
+    (PI_ENTRY, include_str!("../pi/index.ts")),
+    ("lease.ts", include_str!("../pi/lease.ts")),
+    ("patronus-wait.ts", include_str!("../pi/patronus-wait.ts")),
+  ],
 };
 
 /// An agent that installs brd reads it: long sessions went on for a night without the extension that was there
