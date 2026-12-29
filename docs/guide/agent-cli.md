@@ -39,6 +39,7 @@ It writes:
 - **the extension** `branch-deck` for Pi and junie-pi, into `extensions/` of `~/.pi/agent` and `~/.junie-pi/agent` where
   that directory exists. With it an agent starts a long command in the background (`background: true` of `bash`) and
   ends its turn; the end of the command wakes the session, or comes between the calls of a turn that goes on.
+  A command that runs into a `timeout` of 120 seconds or more goes on in the background too, for an hour at most.
   `/background` lists these commands, `/background off` stops them. After `brd lease get` the commands and relative
   paths of the session go into its worktree by themselves, and `git stash`, `rebase`, `cherry-pick` and `worktree add`
   are blocked there, with the command of brd to use instead.

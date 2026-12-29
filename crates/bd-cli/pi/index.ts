@@ -8,13 +8,14 @@
 //
 // The `bash` of Pi waits for its command, so an agent that waits for a robot, a build or
 // a log sleeps and asks again. The extension gives `bash` the parameter `background`: the call returns at once, and the
-// end of the command wakes the session.
+// end of the command wakes the session. A command that outlives a long `timeout` goes on in the background the same way,
+// where the `bash` of Pi would end it and lose its work.
 //
 //   /background [status | off]   the commands that run in the background; off stops them
 //
 // It is a parameter of `bash` and no tool of its own: junie-pi checks the command of a `bash` call against the
 // permissions of the user, and lets a tool it does not know pass unread.
-import { closeSync, existsSync, mkdtempSync, openSync, readSync, fstatSync, writeSync } from "node:fs"
+import { closeSync, existsSync, mkdtempSync, openSync, readSync, fstatSync, rmSync, writeSync } from "node:fs"
 import { homedir, tmpdir } from "node:os"
 import { join, sep } from "node:path"
 import { type Lease, forbidden, hidingPipe, leasedBy, movedInto, parseSlots, quoted, usableLeases } from "./lease.ts"
@@ -26,6 +27,16 @@ const LONGEST_LINE = 300
 const LONGEST_COMMAND = 200
 /** `brd lease status` reads local files: a longer one hangs */
 const STATUS_TIMEOUT = 5000
+/** From this `timeout` on, in seconds, a command outlives it. A shorter one says that the command should have ended by then */
+const OUTLIVED_TIMEOUT = 120
+/** How long a command goes on after its timeout: one that hangs must not hold its locks for the whole session */
+const LONGEST_OUTLIVING = 60 * 60 * 1000
+/** The longest timer of Node: a longer one fires at once. Pi refuses such a `timeout` */
+const LONGEST_TIMER = 2 ** 31 - 1
+
+const LEASE_GET = /\blease\s+get\b/
+/** The end of the error of Pi after a timeout. junie-pi keeps only this line of a long output as it is, so a note joins it */
+const TIMED_OUT = /(^|\n)(Command timed out after [^\n]*?)\.?$/
 
 /** The last word of brd-host in a log: a run that goes on on its host, although the command that started it has ended */
 const STILL_RUNNING = /^brd-host: still_running: .*?`brd-host wait (\S+) (\S+)`(?![^]*^brd-host: )/m
@@ -53,7 +64,8 @@ type Tool = {
   promptGuidelines?: readonly string[]
   execute: Execute
 }
-type ExecOptions = { onData(data: Uint8Array): void; signal?: AbortSignal; timeout?: number; env?: object }
+type OnData = (data: Uint8Array) => void
+type ExecOptions = { onData: OnData; signal?: AbortSignal; timeout?: number; env?: object }
 type Operations = { exec(command: string, cwd: string, options: ExecOptions): Promise<{ exitCode: number | null }> }
 type BashOptions = { commandPrefix?: string; shellPath?: string; operations?: Operations }
 /** What the extension takes from `@earendil-works/pi-coding-agent`, which Pi resolves for its extensions */
@@ -85,6 +97,9 @@ type Pi = {
 /** A command that runs in the background, and the file that its output goes to */
 export type Command = { command: string; log: string }
 
+/** A command that writes a log, in the background or not yet */
+type Job = { command: Command; log: number; abort: AbortController; startedAt: number }
+
 /** The background commands of a session. `/reload` keeps the process and loads this file again, so they outlive one load */
 type Jobs = {
   running: Map<Command, AbortController>
@@ -105,6 +120,16 @@ const BACKGROUND = {
 
 const GUIDELINE =
   "Never wait with `sleep` or ask again in a loop. Start `bash` with `background: true` on a command that ends when the thing is done (a build, a test run, `brd robot <branch> --wait`, `tail -f <log> | grep -m1 <word>`), then do other work or end your turn: its end wakes you."
+
+/** Whether a command goes on after its timeout. The end of `brd lease get` must come with its call, which tells the session its worktree */
+const outlives = (input: Input): input is Input & { timeout: number } =>
+  typeof input.timeout === "number" && input.timeout >= OUTLIVED_TIMEOUT && input.timeout * 1000 <= LONGEST_TIMER && !LEASE_GET.test(input.command)
+
+/** The error of Pi with a note after its last line, when that line tells of a timeout */
+function noted(error: unknown, note: string): unknown {
+  const message = error instanceof Error ? error.message : ""
+  return TIMED_OUT.test(message) ? new Error(message.replace(TIMED_OUT, (_, before, line) => `${before}${line}. ${note}`)) : error
+}
 
 const shortened = (text: string, longest: number) => (text.length > longest ? `${text.slice(0, longest)}…` : text)
 const named = (command: string) => `\`${shortened(command.trim().replaceAll(/\s*\n\s*/g, " ; "), LONGEST_COMMAND)}\``
@@ -171,58 +196,137 @@ export default function (pi: Pi, load: () => Promise<Sdk> = () => import("@earen
     return `[${NAME}] Stopped, and its end will not wake you: ${asked.map(([{ command }]) => named(command)).join(", ")}.`
   }
 
-  function start(input: Input, id: string, sdk: Sdk, options: BashOptions, ctx: Context): Result {
+  /** The job of a call, which runs nothing yet */
+  function open(command: string, id: string): Job {
     logs ??= mkdtempSync(join(tmpdir(), "branch-deck-background-"))
-    const command: Command = { command: input.command, log: join(logs, `${id.replaceAll(/[^\w-]/g, "")}.log`) }
-    const log = openSync(command.log, "w")
-    const pipe = hidingPipe(input.command)
-    const abort = new AbortController()
-    const local = sdk.createLocalBashOperations({ shellPath: options.shellPath })
-    let exitCode: number | null = null
-    const operations: Operations = {
-      async exec(text, cwd, { env }) {
-        const ended = await local.exec(text, cwd, { env, signal: abort.signal, onData: data => void writeSync(log, data) })
-        exitCode = ended.exitCode
-        return ended
+    const log = join(logs, `${id.replaceAll(/[^\w-]/g, "")}.log`)
+    return { command: { command, log }, log: openSync(log, "w"), abort: new AbortController(), startedAt: Date.now() }
+  }
+
+  /** Runs the command of a job as Pi does, its output into the log too */
+  function run({ log, abort }: Job, sdk: Sdk, { shellPath }: BashOptions, text: string, cwd: string, env: object | undefined, onData?: OnData) {
+    return sdk.createLocalBashOperations({ shellPath }).exec(text, cwd, {
+      env,
+      signal: abort.signal,
+      onData: data => {
+        writeSync(log, data)
+        onData?.(data)
       },
-    }
-    const startedAt = Date.now()
+    })
+  }
+
+  /** Makes a job one of the background, and tells its end: `ended` is its exit code, or why it did not run to its end */
+  function keep({ command, log, abort, startedAt }: Job, ended: Promise<number | string | null>, ctx: Context) {
+    const pipe = hidingPipe(command.command)
     const owner = jobs
     owner.running.set(command, abort)
     save()
     show(ctx)
-    // The tool of Pi adds the prefix and the environment of the session. It throws after a failed command.
-    const run = sdk.createBashToolDefinition(ctx.cwd, { ...options, operations }).execute(id, { command: input.command }, abort.signal, undefined, ctx)
-    void run
-      .then(
-        () => undefined,
-        error => (exitCode === null ? String(error) : undefined),
-      )
-      .then(failure => {
-        closeSync(log)
-        if (!owner.running.has(command)) {
-          return
-        }
-        const how = failure ? `did not run to its end (${shortened(failure, LONGEST_LINE)})` : `ended with exit ${exitCode}`
-        const last = lastLines(command.log)
-        const [, host, run] = STILL_RUNNING.exec(last) ?? []
-        const notes = [
-          pipe && !failure && ` That is the exit code of \`${pipe}\`, the last command of the pipe: read in the output how the command before it ended.`,
-          run && ` The run ${run} still goes on on ${host}: this is not its end. Call \`brd_host_wake\` with this host and run, and its end wakes you.`,
-        ].filter(Boolean)
-        const content = `The background command ${named(command.command)} ${how} after ${duration(Date.now() - startedAt)}.${notes.join("")} Its output: ${command.log}\n\n${last}`
-        // Not `pi` and `ctx` of this load: after a reload Pi refuses them.
-        if (owner.tell) {
-          owner.tell(command, content)
-        } else {
-          owner.untold.push([command, content])
-        }
-      })
+    void ended.then(end => {
+      closeSync(log)
+      if (!owner.running.has(command)) {
+        return
+      }
+      const failed = typeof end === "string"
+      const how = failed ? `did not run to its end (${shortened(end, LONGEST_LINE)})` : `ended with exit ${end}`
+      const last = lastLines(command.log)
+      const [, host, hostRun] = STILL_RUNNING.exec(last) ?? []
+      const notes = [
+        pipe && !failed && ` That is the exit code of \`${pipe}\`, the last command of the pipe: read in the output how the command before it ended.`,
+        hostRun && ` The run ${hostRun} still goes on on ${host}: this is not its end. Call \`brd_host_wake\` with this host and run, and its end wakes you.`,
+      ].filter(Boolean)
+      const content = `The background command ${named(command.command)} ${how} after ${duration(Date.now() - startedAt)}.${notes.join("")} Its output: ${command.log}\n\n${last}`
+      // Not `pi` and `ctx` of this load: after a reload Pi refuses them.
+      if (owner.tell) {
+        owner.tell(command, content)
+      } else {
+        owner.untold.push([command, content])
+      }
+    })
+  }
+
+  function start(input: Input, id: string, sdk: Sdk, options: BashOptions, ctx: Context): Result {
+    const job = open(input.command, id)
+    const { log } = job.command
+    let exitCode: number | null = null
+    const operations: Operations = {
+      async exec(text, cwd, { env }) {
+        const ended = await run(job, sdk, options, text, cwd, env)
+        exitCode = ended.exitCode
+        return ended
+      },
+    }
+    // The tool of Pi adds the prefix and the environment of the session. It may throw after a failed command.
+    const call = sdk.createBashToolDefinition(ctx.cwd, { ...options, operations }).execute(id, { command: input.command }, job.abort.signal, undefined, ctx)
+    const ended = call.then(
+      () => exitCode,
+      error => exitCode ?? String(error),
+    )
+    keep(job, ended, ctx)
+    const pipe = hidingPipe(input.command)
     const hint = pipe
       ? ` Its exit code will be the one of \`${pipe}\`. Leave the pipe out next time: the log keeps all of the output, and the end shows its last ${LAST_LINES} lines.`
       : ""
-    const text = `The command runs in the background, and its end wakes this session. Do not wait for it: do other work, or end your turn. Its output so far: ${command.log}\nTo stop only this command: \`touch ${quoted(`${command.log}.stop`)}\`.${hint}`
+    const text = `The command runs in the background, and its end wakes this session. Do not wait for it: do other work, or end your turn. Its output so far: ${log}\nTo stop only this command: \`touch ${quoted(`${log}.stop`)}\`.${hint}`
     return { content: [{ type: "text", text }], details: undefined }
+  }
+
+  /** Runs a command as the `bash` of Pi does, but its timeout ends only the call: the command goes on in the background */
+  async function attend(input: Input & { timeout: number }, id: string, sdk: Sdk, options: BashOptions, signal: AbortSignal | undefined, onUpdate: unknown, ctx: Context) {
+    const job = open(input.command, id)
+    const { log } = job.command
+    let kept = false
+    const operations: Operations = {
+      exec: (text, cwd, { env, onData }) =>
+        new Promise((resolve, reject) => {
+          const outlive = () => {
+            kept = true
+            signal?.removeEventListener("abort", stop)
+            let hangs = false
+            const limit = setTimeout(() => {
+              hangs = true
+              job.abort.abort()
+            }, LONGEST_OUTLIVING)
+            const end = ended.then(
+              ({ exitCode }) => exitCode,
+              error => (hangs ? `stopped, as it still ran ${duration(LONGEST_OUTLIVING)} after its timeout` : String(error)),
+            )
+            keep(job, end, ctx)
+            void end.then(() => clearTimeout(limit))
+            // The words of the operations of Pi for a timeout, from which its tool makes the error of the call.
+            reject(new Error(`timeout:${input.timeout}`))
+          }
+          const timer = setTimeout(outlive, input.timeout * 1000)
+          const stop = () => {
+            clearTimeout(timer)
+            job.abort.abort()
+          }
+          if (signal?.aborted) {
+            stop()
+          }
+          signal?.addEventListener("abort", stop, { once: true })
+          const ended = run(job, sdk, options, text, cwd, env, onData)
+          void ended.then(resolve, reject).then(() => {
+            clearTimeout(timer)
+            signal?.removeEventListener("abort", stop)
+          })
+        }),
+    }
+    try {
+      return await sdk.createBashToolDefinition(ctx.cwd, { ...options, operations }).execute(id, input, signal, onUpdate, ctx)
+    } catch (error) {
+      throw kept
+        ? noted(
+            error,
+            `Only the call ended: the command still runs in the background, may hold its locks, and must not be started again. Its end wakes this session; it is stopped after ${duration(LONGEST_OUTLIVING)}. Do not wait for it: do other work, or end your turn. Its output so far: ${log} (to stop only this command: \`touch ${quoted(`${log}.stop`)}\`)`,
+          )
+        : error
+    } finally {
+      if (!kept) {
+        closeSync(job.log)
+        rmSync(log, { force: true })
+      }
+    }
   }
 
   /** Makes this load the one that tells the ends of the commands, first those that came before it */
@@ -320,7 +424,7 @@ export default function (pi: Pi, load: () => Promise<Sdk> = () => import("@earen
     if (reason) {
       return { block: true, reason: `${reason} Nothing of this command ran.` }
     }
-    if (/\blease\s+get\b/.test(input.command)) {
+    if (LEASE_GET.test(input.command)) {
       gets.set(toolCallId, Date.now())
     }
     return undefined
@@ -394,7 +498,17 @@ export default function (pi: Pi, load: () => Promise<Sdk> = () => import("@earen
       promptGuidelines: [...(bash.promptGuidelines ?? []), GUIDELINE],
       execute: async (id, input, signal, onUpdate, toolCtx) => {
         const { background, ...rest } = input
-        return background ? start(input, id, sdk, options, toolCtx) : bash.execute(id, rest, signal, onUpdate, toolCtx)
+        if (background) {
+          return start(input, id, sdk, options, toolCtx)
+        }
+        if (outlives(rest)) {
+          return attend(rest, id, sdk, options, signal, onUpdate, toolCtx)
+        }
+        try {
+          return await bash.execute(id, rest, signal, onUpdate, toolCtx)
+        } catch (error) {
+          throw LEASE_GET.test(rest.command) ? error : noted(error, "The command was stopped. If it needs more time, start it with `background: true`: its end wakes this session.")
+        }
       },
     })
   })

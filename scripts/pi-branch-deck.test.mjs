@@ -1,16 +1,22 @@
 import assert from "node:assert/strict"
 import { existsSync, readFileSync, writeFileSync } from "node:fs"
+import { dirname, join } from "node:path"
 import test from "node:test"
 import extension, { lastLines } from "../crates/bd-cli/pi/index.ts"
 import { forbidden, hidingPipe, movedInto, simpleCommands } from "../crates/bd-cli/pi/lease.ts"
 
-const settled = () => new Promise(done => setTimeout(done, 5))
+/** The timer of Node also in a test that moves the clock */
+const realTimeout = setTimeout
+const settled = () => new Promise(done => realTimeout(done, 5))
 
 /** The part of the SDK of Pi that the extension uses: a command runs until `end` answers it */
 function sdk(runs) {
   const createLocalBashOperations = () => ({
     exec: (command, cwd, { onData, signal }) =>
       new Promise((resolve, reject) => {
+        if (signal.aborted) {
+          return reject(new Error("aborted"))
+        }
         const run = { command, cwd, onData: text => onData(Buffer.from(text)), end: exitCode => resolve({ exitCode }), fail: text => reject(new Error(text)) }
         signal.addEventListener("abort", () => {
           run.stopped = true
@@ -24,15 +30,24 @@ function sdk(runs) {
     description: "Execute a bash command",
     parameters: { type: "object", properties: { command: {}, timeout: {} }, required: ["command"] },
     promptGuidelines: ["of Pi"],
-    async execute(_id, input) {
+    async execute(_id, input, signal) {
       if (!operations) {
+        if (input.command.startsWith("hang")) {
+          throw new Error(`half\n\nCommand timed out after ${input.timeout} seconds`)
+        }
         return { content: [{ type: "text", text: `waited for ${JSON.stringify(input)}` }] }
       }
-      const { exitCode } = await operations.exec(commandPrefix ? `${commandPrefix}\n${input.command}` : input.command, cwd, {})
+      let output = ""
+      const onData = data => (output += data)
+      const text = commandPrefix ? `${commandPrefix}\n${input.command}` : input.command
+      const { exitCode } = await operations.exec(text, cwd, { signal, onData, timeout: input.timeout }).catch(error => {
+        const [, seconds] = /^timeout:(.*)/.exec(error.message) ?? []
+        throw seconds ? new Error(`${output}\n\nCommand timed out after ${seconds} seconds`) : error
+      })
       if (exitCode !== 0) {
         throw new Error(`Command exited with code ${exitCode}`)
       }
-      return { content: [] }
+      return { content: [{ type: "text", text: output }] }
     },
   })
   return { createBashToolDefinition, createLocalBashOperations }
@@ -59,7 +74,7 @@ async function session({ hasUI = true, entries = [], source = "builtin", setting
   const ctx = { cwd: "/repo", hasUI, sessionManager: { getEntries: () => entries, getSessionId: () => id }, ui: { setStatus() {}, notify: text => said.push(text) } }
   extension(pi, async () => sdk(runs))
   await on.session_start({}, ctx)
-  const run = (input, id = "toolu_1") => bash.execute(id, input, undefined, undefined, ctx)
+  const run = (input, id = "toolu_1", signal) => bash.execute(id, input, signal, undefined, ctx)
   /** The calls of a message as Pi runs them: `[name, arguments]`, or the reason of a block */
   const calls = async (...parts) => {
     const message = { role: "assistant", content: parts.map(([name, args], n) => ({ type: "toolCall", id: `c${n}`, name, arguments: args })) }
@@ -163,6 +178,129 @@ test("a command without background runs as the bash of Pi runs it", async () => 
     assert.equal(answer.content[0].text, 'waited for {"command":"ls","timeout":5}')
   }
   assert.equal(it.runs.length, 0)
+})
+
+/** A call whose timeout of 120 s has passed, with the text of its error, and its log */
+async function outlived(t, it, command = "make", { id = "toolu_1", signal } = {}) {
+  t.mock.timers.enable({ apis: ["setTimeout"] })
+  const failed = it.run({ command, timeout: 120 }, id, signal).catch(error => (it.error = error.message))
+  it.runs.at(-1).onData("one\n")
+  t.mock.timers.tick(119_999)
+  await settled()
+  assert.equal(it.error, undefined, "the call waits until its timeout")
+  t.mock.timers.tick(1)
+  await failed
+  return /Its output so far: (\S+)/.exec(it.error)[1]
+}
+
+test("a command goes on in the background after a long timeout, and its end wakes the session once", async t => {
+  const it = await session({ settings: { shellCommandPrefix: "source ~/.rc" } })
+  const log = await outlived(t, it)
+  assert.match(
+    it.error,
+    /^one\n\n\nCommand timed out after 120 seconds\. Only the call ended: [^\n]*must not be started again[^\n]*`touch \S+\.log\.stop`\)$/,
+    "junie-pi keeps one line",
+  )
+  assert.equal(it.runs[0].command, "source ~/.rc\nmake")
+  assert.equal(it.runs[0].stopped, undefined)
+  await it.commands.background.handler("", it.ctx)
+  assert.deepEqual(it.said, ["in the background: `make`"])
+
+  it.runs[0].onData("two\n")
+  it.runs[0].end(3)
+  await settled()
+  assert.equal(it.messages.length, 1)
+  assert.match(it.messages[0].content, /^The background command `make` ended with exit 3 after \d+ s\. Its output: \S+toolu_1\.log\n\none\ntwo$/)
+  assert.deepEqual(it.messages[0].options, { triggerTurn: true, deliverAs: "steer" })
+  assert.equal(readFileSync(log, "utf8"), "one\ntwo\n")
+  assert.deepEqual(it.entries.at(-1).data.running, [])
+  t.mock.timers.tick(3_600_000)
+  await settled()
+  assert.equal(it.messages.length, 1)
+})
+
+test("a command that ends before its long timeout is a call as any other, and leaves no log", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] })
+  const it = await session()
+  const kept = await it.run({ command: "make a", background: true }, "toolu_0")
+  const directory = dirname(/Its output so far: (\S+)/.exec(kept.content[0].text)[1])
+  const call = it.run({ command: "make", timeout: 120 })
+  assert.ok(existsSync(join(directory, "toolu_1.log")))
+  it.runs[1].onData("one")
+  it.runs[1].end(0)
+  assert.deepEqual(await call, { content: [{ type: "text", text: "one" }] })
+  t.mock.timers.tick(120_000)
+  await settled()
+  assert.equal(it.messages.length, 0)
+  assert.equal(existsSync(join(directory, "toolu_1.log")), false)
+
+  const failed = it.run({ command: "make", timeout: 120 })
+  it.runs[2].end(2)
+  await assert.rejects(failed, { message: "Command exited with code 2" })
+  it.on.session_shutdown({ reason: "quit" }, it.ctx)
+})
+
+test("a short timeout stops the command and names background, and one of a lease get stops it always", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] })
+  const it = await session()
+  await assert.rejects(it.run({ command: "hang", timeout: 119 }), {
+    message: "half\n\nCommand timed out after 119 seconds. The command was stopped. If it needs more time, start it with `background: true`: its end wakes this session.",
+  })
+  await assert.rejects(it.run({ command: "hang; brd lease get --holder me", timeout: 600 }), { message: "half\n\nCommand timed out after 600 seconds" })
+  assert.equal(it.runs.length, 0, "Pi runs both")
+})
+
+test("a stop by the user ends a command before its long timeout, and not after it", async t => {
+  const it = await session()
+  const before = new AbortController()
+  t.mock.timers.enable({ apis: ["setTimeout"] })
+  const call = it.run({ command: "make a", timeout: 120 }, "toolu_0", before.signal)
+  before.abort()
+  await assert.rejects(call, { message: "aborted" })
+  assert.equal(it.runs[0].stopped, true)
+  await assert.rejects(it.run({ command: "make a", timeout: 120 }, "toolu_0", before.signal), { message: "aborted" })
+  assert.equal(it.runs.length, 1)
+  t.mock.timers.reset()
+
+  const after = new AbortController()
+  await outlived(t, it, "make b", { signal: after.signal })
+  after.abort()
+  await settled()
+  assert.equal(it.runs.at(-1).stopped, undefined)
+  assert.equal(it.messages.length, 0)
+  it.on.session_shutdown({ reason: "quit" }, it.ctx)
+})
+
+test("a command stops an hour after its timeout, and the session is told", async t => {
+  const it = await session()
+  await outlived(t, it)
+  t.mock.timers.tick(3_599_999)
+  await settled()
+  assert.equal(it.runs[0].stopped, undefined)
+  t.mock.timers.tick(1)
+  await settled()
+  assert.equal(it.runs[0].stopped, true)
+  assert.equal(it.messages.length, 1)
+  assert.match(it.messages[0].content, /^The background command `make` did not run to its end \(stopped, as it still ran 60 min after its timeout\)/)
+})
+
+test("a command that outlived its timeout stops by its stop file, and a reload keeps it", async t => {
+  const first = await session()
+  const log = await outlived(t, first)
+  writeFileSync(`${log}.stop`, "")
+  assert.match(await first.result(`touch ${log}.stop`), /Stopped, and its end will not wake you: `make`\.$/)
+  await settled()
+  assert.deepEqual([first.runs[0].stopped, first.messages.length], [true, 0])
+
+  t.mock.timers.reset()
+  first.error = undefined
+  await outlived(t, first, "make test", { id: "toolu_2" })
+  first.on.session_shutdown({ reason: "reload" }, first.ctx)
+  const second = await session({ entries: first.entries })
+  first.runs[1].end(0)
+  await settled()
+  assert.deepEqual([first.messages.length, second.messages.length], [0, 1])
+  assert.match(second.messages[0].content, /^The background command `make test` ended with exit 0/)
 })
 
 test("a command that cannot run says why", async () => {
