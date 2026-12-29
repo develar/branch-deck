@@ -53,7 +53,9 @@ use pretty_assertions::assert_eq;
 use std::collections::BTreeMap;
 use sync_core::sync::{SyncOptions, sync_branches};
 use test_utils::fake_executable::fake_executable;
-use test_utils::git_test_utils::{TestRepo, TestWorktree, append_config, wait_for_maintenance};
+#[cfg(unix)]
+use test_utils::git_test_utils::wait_for_maintenance;
+use test_utils::git_test_utils::{TestRepo, TestWorktree, append_config};
 use test_utils::hermetic_git::HermeticGit;
 use test_utils::process_budget::{FIRST_SYNC, NOREPLY_SQUASH_UPDATE, assert_signed_commits, with_added_processes, with_process_deltas};
 
