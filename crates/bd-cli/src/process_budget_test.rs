@@ -2925,7 +2925,7 @@ fn a_robot() {
   let output = robot(
     &context,
     &RobotArgs {
-      branch: "auth".to_string(),
+      branch: Some("auth".to_string()),
       ..RobotArgs::default()
     },
     &environment,

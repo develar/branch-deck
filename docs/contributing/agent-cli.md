@@ -2358,7 +2358,7 @@ after landing is open already), `show_lands_stack`, `show_needs_patronus`, `no_r
 `no_shown_review` (nothing landed it since its draft opened, or no open review); `review_not_approved` (the close;
 `--allow-unapproved` only on the user's word, never a next step).
 
-### `brd robot <branch> [--full] [--robot ID] [--whole-stack] [--wait]`
+### `brd robot <branch> [--full] [--robot ID] [--whole-stack] [--wait [--after FILE] [--progress]]`
 
 Prints the Patronus robot of the virtual branch, as `brd safe-push` finds it: a running one first, else the newest of
 the user's robots of the last 7 days, started on the branch or on a temporary ref at its local or pushed tip; with
@@ -2367,11 +2367,22 @@ agent watches a robot the user started or restarted, and, after a failed Safe Pu
 learns why and which local commits it tested. Read only: no repository lock, no sync, no ref written. The Space
 token and the repository on Space are needed as for `brd safe-push` (`not_logged_in`, `not_patronus`).
 
-`--wait` answers when that robot has ended or can only fail (`robot.failing`, Patronus' "will fail"), so an agent fixes a
-failed check hours before the end; a check that failed and may yet pass on another attempt doesn't end the wait. It
-reads the robot once a minute (`robot_command::robot_at_its_end`), keeps to the robot it found first, and gives up after
-ten failed reads in a row. An agent runs it in the background (Claude Code, the [Pi extension](../../openspec/specs/cli/pi-extension/spec.md))
-instead of asking in a loop; `next` of `brd safe-push` is this command.
+`--wait` answers at the first thing the agent has to act on ([Robot Watch](../../openspec/specs/cli/robot-watch/spec.md)): a
+test or a build that the change broke, while the robot still runs, a told failure that passed on the retry, a robot that
+can only fail (`robot.failing`), or its end. It reads the robot and the failed tests of its running checks once a minute
+(`robot_watch::watch`), keeps to the robot it found first, and gives up after eleven failed reads in a row. An agent runs it
+in the background (Claude Code, the [Pi extension](../../openspec/specs/cli/pi-extension/spec.md)) instead of asking in a loop;
+`next` of `brd safe-push` is this command.
+
+- `events` says what happened, `message` the same in at most 20 lines, `silent` which failures did not wake and why.
+- `next` waits on from there (`--after` names the state that knows what was told). It is left out once the robot ended.
+- `brd robot --robot <id or URL> --wait` waits for any robot, without a branch and in any directory.
+- The sorting needs the `teamcity` CLI signed in (`teamcity auth login`). Without it the wait says so on stderr and ends
+  at every failed check.
+- `~/.branch-deck/robot-watch/decisions.jsonl` has every decision with its numbers: the thresholds of
+  `domain_policy::failure_triage` are tuned on it.
+- `patronus-watch <id or URL>` is the same wait as a small binary for a checkout without Branch Deck
+  (`crates/robot-watch/`).
 
 ```json
 {"schema":2,…,"branch":"auth",

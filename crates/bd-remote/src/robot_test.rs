@@ -1,10 +1,11 @@
-use crate::robot_command::{RobotArgs, robot_at_its_end};
+use crate::robot_command::{RobotArgs, robot_after_wait};
 use bd_cli::fixture_test::writable_state;
 use bd_cli::fixture_test::{PREFIX, assert_error, bd_in, commit_all, git, run_json, write};
 use bd_cli::remote_fixture_test::{AUTH, STACK, Space, assert_schema, fake_github, forking_stack, minutes_ago, own_pull_request, reviewed_on_github, stack_robot};
 use bd_core::context::{RepoContext, RepoOptions};
 use git_ops::revs::short_id;
 use pretty_assertions::assert_eq;
+use robot_watch::watch::Clock;
 use serde_json::{Value, json};
 use std::time::Duration;
 use test_utils::fake_executable::fake_executable;
@@ -349,15 +350,34 @@ fn commit_branches(output: &Value) -> Vec<(Value, Value)> {
     .collect()
 }
 
-/// `brd robot --wait` answers once the robot it found has ended: a read that fails and a newer robot of the branch change
-/// nothing about it. Between two reads it waits a minute, here moved by the test
+/// The time of a wait that the test moves its robot in
+struct Steps<'a> {
+  now: u64,
+  pauses: Vec<Duration>,
+  step: &'a mut dyn FnMut(usize),
+}
+
+impl Clock for Steps<'_> {
+  fn now(&self) -> u64 {
+    self.now
+  }
+
+  fn pause(&mut self, duration: Duration) {
+    self.now += duration.as_secs();
+    self.pauses.push(duration);
+    (self.step)(self.pauses.len());
+  }
+}
+
+/// `brd robot --wait` answers once the robot it found has ended: a newer robot of the branch changes nothing about it.
+/// Between two reads it waits a minute, here moved by the test
 #[test_log::test]
 fn a_wait_answers_at_the_end_of_the_robot_it_found() {
   let space = Space::new(&["(auth) Add auth"]);
   space.sync();
   let tip = space.local_tip(AUTH);
-  // a check of it failed, but Patronus does not say yet that the robot will fail: another attempt may pass
   space.add_robot("found", "RUNNING", "auth", &tip);
+  space.fake.checks.lock().unwrap().insert("found".to_string(), json!([]));
   let environment = space.environment();
   let context = RepoContext::resolve(
     &environment,
@@ -370,38 +390,78 @@ fn a_wait_answers_at_the_end_of_the_robot_it_found() {
   )
   .unwrap();
   let args = RobotArgs {
-    branch: "auth".to_string(),
+    branch: Some("auth".to_string()),
     wait: true,
     ..RobotArgs::default()
   };
 
-  let mut pauses = Vec::new();
-  let output = robot_at_its_end(&context, &args, &environment, &mut |pause| {
-    pauses.push(pause);
-    match pauses.len() {
-      1 => space.add_robot("newer", "RUNNING", "auth", &tip),
-      2 => {
-        space.fake.details.lock().unwrap().get_mut("found").unwrap()["status"] = json!("SUCCESS");
-      }
-      _ => panic!("the robot ended"),
+  let mut step = |pause| match pause {
+    1 => space.add_robot("newer", "RUNNING", "auth", &tip),
+    2 => {
+      space.fake.details.lock().unwrap().get_mut("found").unwrap()["status"] = json!("SUCCESS");
     }
-  })
-  .unwrap();
+    _ => panic!("the robot ended"),
+  };
+  let mut clock = Steps {
+    now: 0,
+    pauses: Vec::new(),
+    step: &mut step,
+  };
+  let output = robot_after_wait(&context, &args, &environment, &mut clock).unwrap();
   let state = output.robot.unwrap();
   assert_eq!((state.summary.id.as_str(), state.running), ("found", false));
-  assert_eq!(pauses, [Duration::from_mins(1); 2]);
+  assert_eq!(output.wait.unwrap().next, None);
+  assert_eq!(clock.pauses, [Duration::from_mins(1); 2]);
 }
 
-/// A robot that will fail ends the wait while it still runs: the agent fixes it now, not hours later. A branch without a robot has nothing to wait for
+/// A robot that will fail ends the wait while it still runs: the agent fixes it now, not hours later. `next` waits on
+/// from there. A branch without a robot has nothing to wait for
 #[test_log::test]
 fn a_wait_ends_at_the_first_failed_check_and_without_a_robot_at_once() {
   let space = Space::new(&["(auth) Add auth"]);
   space.sync();
   let output = space.robot_ok(&["auth", "--wait"]);
-  assert_eq!(output["robot"], Value::Null);
+  assert_eq!((&output["robot"], output.get("events")), (&Value::Null, None));
   // the fake answers `robot_is_failing` for the robot `running`
   space.add_robot("running", "RUNNING", "auth", &space.local_tip(AUTH));
   let output = space.robot_ok(&["auth", "--wait"]);
   assert_eq!(output["robot"]["running"], json!(true));
   assert!(output["robot"]["failing"] == json!(true) && output["failure"].is_object(), "{output}");
+  let kinds: Vec<&Value> = output["events"].as_array().unwrap().iter().map(|event| &event["kind"]).collect();
+  assert_eq!(
+    kinds,
+    ["check_failed", "check_failed", "cannot_succeed"],
+    "without the teamcity CLI every failed check is told"
+  );
+  let after = output["after"].as_str().unwrap();
+  let next = output["next"].as_str().unwrap();
+  assert!(next.contains(" robot auth --robot running --wait --after ") && next.ends_with(after), "{next}");
+
+  // what was told is not told again: only the end is left
+  space.fake.details.lock().unwrap().get_mut("running").unwrap()["status"] = json!("SUCCESS");
+  let output = space.robot_ok(&["auth", "--robot", "running", "--wait", "--after", after]);
+  assert_eq!(output.get("events"), None, "the robot had ended before this wait");
+}
+
+/// A robot of anyone, by its id or by its URL, outside every repository
+#[test_log::test]
+fn a_wait_needs_no_branch_for_a_robot_by_id_or_url() {
+  let id = "5b618e83-4554-4683-9333-91e5594da5e9";
+  let space = Space::new(&["(auth) Add auth"]);
+  space.add_robot(id, "SUCCESS", "of-someone-else", &space.local_tip("master"));
+  let outside = bd_core::context::Environment {
+    cwd: space.home.path().to_path_buf(),
+    ..space.environment()
+  };
+  let url = format!("https://patronus.labs.jb.gg/robot/{id}");
+  for target in [id, &url] {
+    let (exit_code, output) = run_json(&outside, &["robot", "--robot", target, "--wait"]);
+    assert_eq!(exit_code, 0, "{output}");
+    assert_eq!(output["robot"]["id"], json!(id));
+    assert_eq!(output["events"], json!([{"kind": "ended", "status": "success", "problems": []}]));
+  }
+  let (exit_code, output) = run_json(&outside, &["robot", "--robot", id]);
+  assert_error(&output, exit_code, (2, "invalid_arguments"));
+  let (exit_code, output) = run_json(&outside, &["robot", "--robot", "auth", "--wait"]);
+  assert_error(&output, exit_code, (2, "invalid_arguments"));
 }

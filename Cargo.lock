@@ -693,6 +693,7 @@ dependencies = [
  "remote-facts",
  "repository-model",
  "review-plan",
+ "robot-watch",
  "schemars 1.2.3",
  "serde",
  "serde-saphyr",
@@ -815,6 +816,7 @@ dependencies = [
  "pretty_assertions",
  "remote-facts",
  "repository-model",
+ "robot-watch",
  "schemars 1.2.3",
  "serde",
  "serde_json",
@@ -6292,6 +6294,26 @@ dependencies = [
  "crossbeam-utils",
  "portable-atomic",
  "portable-atomic-util",
+]
+
+[[package]]
+name = "robot-watch"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "dirs",
+ "domain-policy",
+ "domain-types",
+ "patronus",
+ "pretty_assertions",
+ "schemars 1.2.3",
+ "serde",
+ "serde_json",
+ "sync-utils",
+ "tempfile",
+ "test-utils",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]

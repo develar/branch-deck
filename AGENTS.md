@@ -359,7 +359,7 @@ commands come from the registry of app-api. The crates, each mapped by the `//!`
   `operations` (the engine of the intents, the registry, the journal), `remote-facts` (GitHub and Patronus over HTTP);
 - clients: `github`, `patronus`, `youtrack`;
 - adapters: `app-api` (the one list of the app's commands), `app-settings`, `cli-tools`, the `bd-*` crates (`brd`),
-  `brd-host`, `host-link`, `host-client`, `host-agent`;
+  `brd-host`, `host-*`, `robot-watch` (`patronus-watch`);
 - shared and tests: `sync-utils`, `test-utils`, `test-server` (the E2E mock server).
 
 `tests/` holds `e2e/` (Playwright specs, snapshots, fixtures, helpers), `perf/` and `screenshots/`.

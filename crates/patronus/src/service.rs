@@ -550,7 +550,8 @@ fn parse_pull_request_link(url: &str) -> Option<PatronusPullRequestLink> {
   })
 }
 
-pub(crate) fn parse_status(status: &str) -> PatronusRobotStatus {
+/// The status of a robot as Patronus names it
+pub fn parse_status(status: &str) -> PatronusRobotStatus {
   match status {
     "RUNNING" => PatronusRobotStatus::Running,
     "CANCELING" => PatronusRobotStatus::Canceling,

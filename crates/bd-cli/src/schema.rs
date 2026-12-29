@@ -23,7 +23,7 @@ use bd_remote::operation_command::OperationForgetOutput;
 use bd_remote::plan::PlanOutput;
 use bd_remote::push_command::PushOutput;
 use bd_remote::request_review_command::RequestReviewOutput;
-use bd_remote::robot_command::RobotOutput;
+use bd_remote::robot_command::{RobotOutput, RobotWaitOutput};
 use bd_remote::robot_stats_command::RobotStatsOutput;
 use bd_remote::safe_push_command::SafePushOutput;
 use bd_remote::shown_command::CloseReviewOutput;
@@ -114,7 +114,7 @@ pub const COMMAND_OUTPUTS: &[(&str, &[&str])] = &[
   ("restack", &["rewrite"]),
   ("review-plan", &["review_plan"]),
   ("reword", &["rewrite"]),
-  ("robot", &["robot"]),
+  ("robot", &["robot", "robot_wait"]),
   ("robot-stats", &["robot_stats"]),
   ("safe-push", &["safe_push"]),
   (
@@ -264,6 +264,7 @@ pub fn every_output() -> BTreeMap<String, Schema> {
     ("request_review".to_string(), schema_for!(RequestReviewOutput)),
     ("close_review".to_string(), schema_for!(CloseReviewOutput)),
     ("robot".to_string(), schema_for!(RobotOutput)),
+    ("robot_wait".to_string(), schema_for!(RobotWaitOutput)),
     ("safe_push".to_string(), schema_for!(SafePushOutput)),
     ("series_list".to_string(), schema_for!(SeriesListOutput)),
     ("series_drop".to_string(), schema_for!(SeriesDropOutput)),

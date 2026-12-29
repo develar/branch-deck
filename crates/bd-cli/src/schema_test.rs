@@ -62,6 +62,7 @@ fn schema_lists_every_output() {
       "rewrite",
       "robot",
       "robot_stats",
+      "robot_wait",
       "safe_push",
       "series_archive",
       "series_drop",

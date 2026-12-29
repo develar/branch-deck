@@ -42,7 +42,7 @@ use bd_remote::operation_command::{OperationArgs, OperationCommand, forget};
 use bd_remote::plan::plan;
 use bd_remote::push_command::{PushArgs, push};
 use bd_remote::request_review_command::{RequestReviewArgs, request_review};
-use bd_remote::robot_command::{RobotArgs, robot, robot_at_its_end};
+use bd_remote::robot_command::{RobotArgs, robot, robot_after_wait, wait_for_robot};
 use bd_remote::robot_stats_command::{RobotStatsArgs, robot_stats};
 use bd_remote::safe_push_command::{SafePushArgs, safe_push};
 use bd_remote::shown_command::{CloseReviewArgs, close_review};
@@ -78,6 +78,7 @@ use git_ops::revs::RepositoryDirs;
 use lease_pool::check_record::TreeCheck;
 use lease_pool::trash_sweep::{SWEEP_TRASH, sweep_trash};
 use operations::registry_watch::touch_stamp;
+use robot_watch::watch::SystemClock;
 use serde::Serialize;
 use std::cell::RefCell;
 use std::ffi::OsString;
@@ -887,10 +888,12 @@ fn dispatch(cli: &Cli, environment: &Environment, out: &mut Out<'_>, common_dir:
     Command::CloseReview(args) => context()
       .and_then(|context| close_review(&context, args, environment))
       .and_then(|output| printed(out, &output)),
+    // any robot, outside its repository too
+    Command::Robot(args) if args.branch.is_none() => wait_for_robot(args, environment, &mut SystemClock).and_then(|output| printed(out, &output)),
     Command::Robot(args) => context()
       .and_then(|context| {
         if args.wait {
-          robot_at_its_end(&context, args, environment, &mut std::thread::sleep)
+          robot_after_wait(&context, args, environment, &mut SystemClock)
         } else {
           robot(&context, args, environment)
         }

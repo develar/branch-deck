@@ -106,6 +106,11 @@ const UNREACHABLE: &[Unreachable] = &[
     why: "the Patronus client runs no git",
   },
   Unreachable {
+    from: "robot-watch",
+    forbidden: &["git-ops", "git-executor", "github", "youtrack", OPERATIONS, BD_CORE, TAURI],
+    why: "patronus-watch waits for a robot in a checkout without Branch Deck: no git, no repository, no other service",
+  },
+  Unreachable {
     from: "codeowners",
     forbidden: &["git-ops", "git-executor", "patronus", "github"],
     why: "the CodeOwners client runs no git and asks no other service: the caller finds its token and the owner groups",

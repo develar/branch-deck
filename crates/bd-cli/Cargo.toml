@@ -26,6 +26,7 @@ bd-core = { path = "../bd-core" }
 bd-lease = { path = "../bd-lease" }
 # `AgentDefaults` of `brd install`, in its JSON schema
 lease-pool = { path = "../lease-pool", features = ["schemars"] }
+robot-watch = { path = "../robot-watch" }
 bd-remote = { path = "../bd-remote" }
 bd-rewrite = { path = "../bd-rewrite" }
 bd-update = { path = "../bd-update" }

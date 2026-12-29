@@ -42,11 +42,19 @@ pub fn patronus_service(environment: &Environment) -> Result<PatronusService, Cl
       "No Space token for Patronus, or it expired: run ./safePush.cmd once to log in, or set SPACE_TOKEN",
     ));
   }
-  let mut client = PatronusClient::new(environment.patronus_url.clone(), &cli_user_agent());
-  if let Some(delay) = environment.remote_retry_delay {
-    client = client.with_retry_delay(delay);
+  Ok(PatronusService::new(patronus_client(environment), move |now| {
+    find_token(home.as_deref(), space_token.clone(), now)
+  }))
+}
+
+/// The REST client of Patronus, which takes the token of each request
+#[must_use]
+pub fn patronus_client(environment: &Environment) -> PatronusClient {
+  let client = PatronusClient::new(environment.patronus_url.clone(), &cli_user_agent());
+  match environment.remote_retry_delay {
+    Some(delay) => client.with_retry_delay(delay),
+    None => client,
   }
-  Ok(PatronusService::new(client, move |now| find_token(home.as_deref(), space_token.clone(), now)))
 }
 
 /// The GitHub service of `bd`: the token of `GH_TOKEN`/`GITHUB_TOKEN`, `gh auth token`, the app's sign-in or the git

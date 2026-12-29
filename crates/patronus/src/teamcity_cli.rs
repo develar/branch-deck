@@ -5,6 +5,7 @@
 
 use crate::ci_text::{cut_tail, strip_ansi};
 use serde::Deserialize;
+use serde::de::DeserializeOwned;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -25,6 +26,26 @@ const LOG_TAIL_MESSAGES: &str = "150";
 const MAX_LOG_TAIL_BYTES: usize = 16 * 1024;
 /// More failed tests than a failure lists
 const MAX_TESTS: &str = "500";
+/// What the CLI advises when the server refuses its token ("Tip: Run 'teamcity auth login' to re-authenticate")
+const SIGN_IN_TIP: &str = "teamcity auth login";
+
+/// Why TeamCity gave no answer
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TeamCityError {
+  /// The server refuses the token of the CLI: only the user can fix it
+  SignedOut,
+  /// The command failed, timed out or answered something else: worth asking again
+  Failed(String),
+}
+
+impl std::fmt::Display for TeamCityError {
+  fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    match self {
+      Self::SignedOut => f.write_str("TeamCity refuses the sign-in of the teamcity CLI: run teamcity auth login"),
+      Self::Failed(message) => f.write_str(message),
+    }
+  }
+}
 
 /// The CLI and the servers it is logged in to; cheap to clone
 #[derive(Clone, Debug)]
@@ -164,40 +185,67 @@ impl TeamCityCli {
     )
   }
 
-  /// A command against `server`, in a blocking task once a process slot is free; None when it fails
+  /// `teamcity api <path>` against `server`: the answer of the REST API as `T`. Unlike the reads of a failure it says
+  /// why there is no answer, so a caller never takes "no answer" for "nothing found"
+  ///
+  /// # Errors
+  /// `TeamCityError`
+  pub(crate) async fn api<T: DeserializeOwned>(&self, server: &str, path: &str) -> Result<T, TeamCityError> {
+    let output = self.run_checked(server, &["api", path]).await?;
+    serde_json::from_slice(&output.stdout).map_err(|e| {
+      warn!(path, error = %e, "unexpected answer of teamcity api");
+      TeamCityError::Failed(format!("Unexpected TeamCity answer: {e}"))
+    })
+  }
+
+  /// `run_checked`, None when it fails
   async fn run(&self, server: &str, args: &[&str]) -> Option<ChildOutput> {
-    let _permit = self.processes.acquire().await.ok()?;
+    self.run_checked(server, args).await.ok()
+  }
+
+  /// A command against `server`, in a blocking task once a process slot is free
+  async fn run_checked(&self, server: &str, args: &[&str]) -> Result<ChildOutput, TeamCityError> {
+    let _permit = self.processes.acquire().await.map_err(|e| TeamCityError::Failed(format!("Cannot run teamcity: {e}")))?;
     let binary = self.binary.clone();
     let server = server.to_string();
     let args: Vec<String> = args.iter().map(|arg| (*arg).to_string()).collect();
     let timeout = self.timeout;
     tokio::task::spawn_blocking(in_current_span(move || {
       let args: Vec<&str> = args.iter().map(String::as_str).collect();
-      run(&binary, &args, Some(&server), timeout)
+      run_checked(&binary, &args, Some(&server), timeout)
     }))
     .await
-    .ok()
-    .flatten()
+    .map_err(|e| TeamCityError::Failed(format!("Cannot run teamcity: {e}")))?
   }
 }
 
-/// Runs the CLI without prompts and colours; `server` picks the server of a CLI logged in to several. None, logged, when
-/// it can't run, times out or fails.
+/// `run_checked`, None when it fails
 fn run(binary: &Path, args: &[&str], server: Option<&str>, timeout: Duration) -> Option<ChildOutput> {
+  run_checked(binary, args, server, timeout).ok()
+}
+
+/// Runs the CLI without prompts and colours; `server` picks the server of a CLI logged in to several. An error, logged,
+/// when it can't run, times out or fails.
+fn run_checked(binary: &Path, args: &[&str], server: Option<&str>, timeout: Duration) -> Result<ChildOutput, TeamCityError> {
   let mut command = windowless_command(binary);
   command.args(args).args(["--no-input", "--no-color"]).env("NO_COLOR", "1");
   if let Some(server) = server {
     command.env("TEAMCITY_URL", server);
   }
   match run_child(&mut command, None, timeout, &|| false) {
-    Ok(output) if output.status.success() => Some(output),
+    Ok(output) if output.status.success() => Ok(output),
     Ok(output) => {
-      warn!(?args, stdout = %String::from_utf8_lossy(&output.stdout), error = %output.failure_message("teamcity"), "teamcity failed");
-      None
+      let message = output.failure_message("teamcity");
+      warn!(?args, stdout = %String::from_utf8_lossy(&output.stdout), error = %message, "teamcity failed");
+      Err(if output.stderr.contains(SIGN_IN_TIP) {
+        TeamCityError::SignedOut
+      } else {
+        TeamCityError::Failed(message)
+      })
     }
     Err(e) => {
       warn!(?args, error = ?e, "can't run teamcity");
-      None
+      Err(TeamCityError::Failed(format!("Cannot run teamcity: {e:?}")))
     }
   }
 }

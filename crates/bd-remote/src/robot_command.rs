@@ -11,12 +11,12 @@ use crate::robot_list::keep_listed;
 use crate::safe_push_command::{RobotSummary, patronus_error, robot_summary};
 use crate::session_facts::{SessionFacts, listed_robots};
 use crate::status::grouping_table;
-use bd_core::bd_command::shell_word;
+use bd_core::bd_command::{CLI_NAME, bd_command, shell_word};
 use bd_core::branch_view::read_grouping;
 use bd_core::context::{Environment, RepoContext};
 use bd_core::error::CliError;
 use bd_core::output::{SchemaVersion, ShortIds};
-use bd_core::services::{BdServices, github_service, patronus_service};
+use bd_core::services::{BdServices, github_service, patronus_client, patronus_service};
 use bd_core::stack_summary::whole_stack;
 use domain_policy::facts::Repository;
 use domain_policy::holds::is_active;
@@ -33,44 +33,72 @@ use domain_types::robot_failure::{FailedBuild, FailedCheck, OmittedFailures, Rob
 use operations::needs::{FactNeed, RobotsOf};
 use patronus::service::PatronusService;
 use patronus::teamcity_cli::{PROCESS_TIMEOUT, TeamCityCli};
+use patronus::token::find_token;
 use repository_model::branch_table::BranchTable;
 use repository_model::derive::landed_subject;
 use repository_model::table::TableState;
+use robot_watch::event::WatchEvent;
+use robot_watch::source::{ReadCause, Sources};
+use robot_watch::state::{StateDir, WatchState};
+use robot_watch::target::robot_id;
+use robot_watch::watch::{Clock, MAX_FAILURES, PAUSE, Wait};
 use schemars::JsonSchema;
 use serde::Serialize;
 use std::collections::HashMap;
+use std::io::Write as _;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
 use sync_core::github_repository::GitHubRepository;
 use sync_core::patronus::PatronusRepository;
 use sync_core::robot_commits::robot_failure_report;
 use sync_core::stack_branch::read_stack_branches;
+use sync_utils::timestamp::unix_now;
 use tokio::runtime::Runtime;
 
-/// How long `--wait` waits between two reads of a running robot
-const WAIT_PAUSE: Duration = Duration::from_mins(1);
-/// How many reads in a row may fail before `--wait` gives up: a robot runs for hours, a network breaks off for minutes
-const WAIT_FAILURES: u32 = 10;
-
 #[derive(Debug, Clone, Default, clap::Args)]
+#[expect(clippy::struct_excessive_bools, reason = "independent flags of the command line")]
 pub struct RobotArgs {
-  /// The branch the robot runs on
-  pub branch: String,
+  /// The branch the robot runs on. Without it `--robot --wait` waits for any robot, in any directory
+  #[arg(required_unless_present = "robot")]
+  pub branch: Option<String>,
   /// Also the failed builds of a failure: their problems, failed tests with messages and, through the `teamcity` CLI
   /// when it is logged in, the log tails; a few seconds
   #[arg(long)]
   pub full: bool,
-  /// This robot instead of the newest one of the branch
+  /// This robot instead of the newest one of the branch: its id, or the URL of its page
   #[arg(long, value_name = "ID")]
   pub robot: Option<String>,
   /// The robot of the whole stack of the branch, as `brd safe-push --whole-stack` starts it: on the stack branch
   /// `{prefix}/stack/<root>` of its top-level root, or for a straight chain on its last branch
   #[arg(long)]
   pub whole_stack: bool,
-  /// Wait until the robot has ended or cannot succeed any more, then print it. It takes hours: run it in
-  /// the background
+  /// Wait until something happens to the robot that has to be acted on, then print it: a test or a build the change
+  /// broke, while the robot still runs, a failure that passed on the retry, or its end. `next` waits on. It takes
+  /// hours: run it in the background
   #[arg(long)]
   pub wait: bool,
+  /// With `--wait`: go on from the state that the last wait printed as `after`, so nothing is told twice
+  #[arg(long, value_name = "FILE", requires = "wait")]
+  pub after: Option<PathBuf>,
+  /// With `--wait`: a JSON line on stderr for every reading and every decision, for a tool that follows the wait
+  #[arg(long, requires = "wait")]
+  pub progress: bool,
+}
+
+/// `brd robot --robot <id> --wait`, without a branch
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct RobotWaitOutput {
+  pub schema: SchemaVersion,
+  pub robot: WaitedRobot,
+  #[serde(flatten)]
+  pub wait: WatchEvent,
+}
+
+/// The robot a wait was for
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct WaitedRobot {
+  pub id: String,
+  pub url: String,
 }
 
 /// `brd robot`
@@ -120,6 +148,10 @@ pub struct RobotOutput {
   /// a branch without one, a Dry Run, off GitHub and while GitHub doesn't list the pull requests
   #[serde(skip_serializing_if = "Option::is_none")]
   pub extends: Option<u32>,
+  /// With `--wait`: what happened to the robot, as `events`, `silent`, `message`, `after` and `next`; left out for a
+  /// robot that had ended before
+  #[serde(flatten)]
+  pub wait: Option<WatchEvent>,
 }
 
 /// An open pull request a landing landed all of (`closes`): of a merged Safe Push, of a push into the target
@@ -339,34 +371,117 @@ pub enum CommitState {
   Unknown,
 }
 
-/// `brd robot --wait`: the answer of `robot` once the robot it found has ended or is `failing`: the agent
-/// fixes a failed check now, not hours later. A robot started meanwhile does not take its place. `pause` waits between two reads (a test moves its robot there)
+/// `brd robot <branch> --wait`: the answer of `robot` once something happened to the robot it found (`robot_watch`), with
+/// what happened. A robot started meanwhile does not take its place
 ///
 /// # Errors
-/// Those of `robot`; a read that may be retried only after `WAIT_FAILURES` of them in a row
-pub fn robot_at_its_end(context: &RepoContext, args: &RobotArgs, environment: &Environment, pause: &mut dyn FnMut(Duration)) -> Result<RobotOutput, CliError> {
+/// Those of `robot` and of the wait; a read that may be retried only after `MAX_FAILURES` of them in a row
+pub fn robot_after_wait(context: &RepoContext, args: &RobotArgs, environment: &Environment, clock: &mut dyn Clock) -> Result<RobotOutput, CliError> {
   // the failed builds are read once, at the end
-  let mut read = RobotArgs { full: false, ..args.clone() };
+  let first = RobotArgs { full: false, ..args.clone() };
   let mut failures = 0;
-  loop {
-    match robot(context, &read, environment) {
-      Ok(output) => {
-        failures = 0;
-        match &output.robot {
-          Some(state) if state.running && !state.failing => read.robot = Some(state.summary.id.clone()),
-          Some(_) if args.full => return robot(context, &RobotArgs { full: true, ..read }, environment),
-          _ => return Ok(output),
-        }
-      }
-      Err(error) if error.code.retryable() && failures < WAIT_FAILURES => failures += 1,
+  let found = loop {
+    match robot(context, &first, environment) {
+      Ok(output) => break output,
+      Err(error) if error.code.retryable() && failures < MAX_FAILURES => failures += 1,
       Err(error) => return Err(error),
     }
-    pause(WAIT_PAUSE);
-  }
+    clock.pause(PAUSE);
+  };
+  let Some(id) = found.robot.as_ref().filter(|state| state.running).map(|state| state.summary.id.clone()) else {
+    return if args.full && found.robot.is_some() {
+      robot(context, args, environment)
+    } else {
+      Ok(found)
+    };
+  };
+  let branch = args.branch.as_deref().unwrap_or_default();
+  let next = |after: &Path| {
+    let command = format!("{} robot {}", context.bd, shell_word(branch));
+    wait_command(&command, args, &id, after)
+  };
+  let wait = wait_for(&id, args, environment, context.runtime()?, clock, &next)?;
+  let output = robot(context, &RobotArgs { robot: Some(id), ..args.clone() }, environment)?;
+  Ok(RobotOutput { wait: Some(wait), ..output })
 }
 
+/// `brd robot --robot <id> --wait` without a branch: any robot, outside its repository too
+///
+/// # Errors
+/// `invalid_arguments` without `--wait`; those of the wait
+pub fn wait_for_robot(args: &RobotArgs, environment: &Environment, clock: &mut dyn Clock) -> Result<RobotWaitOutput, CliError> {
+  let invalid = |message: String| CliError::new(ErrorCode::InvalidArguments, message);
+  if !args.wait || args.whole_stack || args.full {
+    return Err(invalid(
+      "Without a branch only `--robot <id> --wait` works: name the branch to see how its robot compares with it".to_string(),
+    ));
+  }
+  let id = robot_id(args.robot.as_deref().unwrap_or_default()).map_err(invalid)?;
+  let runtime = tokio::runtime::Builder::new_multi_thread()
+    .enable_all()
+    .build()
+    .map_err(|e| CliError::new(ErrorCode::GitError, format!("Cannot start the runtime: {e}")))?;
+  let bd = bd_command(environment).map_or_else(|_| CLI_NAME.to_string(), |bd| bd.for_shell());
+  let next = |after: &Path| wait_command(&format!("{bd} robot"), args, &id, after);
+  let wait = wait_for(&id, args, environment, &runtime, clock, &next)?;
+  Ok(RobotWaitOutput {
+    schema: SchemaVersion,
+    robot: WaitedRobot {
+      url: patronus_client(environment).robot_url(&id),
+      id,
+    },
+    wait,
+  })
+}
+
+fn wait_command(command: &str, args: &RobotArgs, id: &str, after: &Path) -> String {
+  let flags = [(args.whole_stack, " --whole-stack"), (args.full, " --full")];
+  let flags: String = flags.into_iter().filter(|(set, _)| *set).map(|(_, flag)| flag).collect();
+  format!("{command}{flags} --robot {id} --wait --after {}", shell_word(&after.display().to_string()))
+}
+
+fn wait_for(id: &str, args: &RobotArgs, environment: &Environment, runtime: &Runtime, clock: &mut dyn Clock, next: &dyn Fn(&Path) -> String) -> Result<WatchEvent, CliError> {
+  let invalid = |message: String| CliError::new(ErrorCode::InvalidArguments, message);
+  let home = environment.home.clone().ok_or_else(|| invalid("No home directory for the state of the wait".to_string()))?;
+  let state = match &args.after {
+    Some(path) => WatchState::load(path, id).map_err(invalid)?,
+    None => WatchState::new(id.to_string()),
+  };
+  let states = StateDir::of_home(&home);
+  let space_token = environment.space_token.clone();
+  let sources = Sources::new(
+    patronus_client(environment),
+    move || find_token(Some(&home), space_token.clone(), unix_now()),
+    environment.teamcity.clone(),
+  );
+  let wait = Wait {
+    sources: &sources,
+    states: &states,
+    runtime,
+    clock,
+    next,
+    progress: &mut |progress| {
+      if let Some(line) = progress.line(args.progress) {
+        let _ = writeln!(std::io::stderr().lock(), "{line}");
+      }
+    },
+  };
+  wait.run(state).map_err(|error| {
+    let code = match error.cause {
+      ReadCause::SignedOut => ErrorCode::NotLoggedIn,
+      ReadCause::Transient => ErrorCode::PatronusError,
+      ReadCause::Permanent => ErrorCode::InvalidArguments,
+    };
+    CliError::new(code, error.message)
+  })
+}
+
+/// `brd robot <branch>`
+///
+/// # Errors
+/// An unknown branch, a repository Patronus does not land, no sign-in, or what Patronus refuses
 pub fn robot(context: &RepoContext, args: &RobotArgs, environment: &Environment) -> Result<RobotOutput, CliError> {
-  let name = args.branch.as_str();
+  let name = args.branch.as_deref().unwrap_or_default();
   // the name must be one a virtual branch can have
   to_final_branch_name(&context.prefix, name).map_err(|e| CliError::new(ErrorCode::InvalidArguments, format!("{e:#}")))?;
   let service = Arc::new(patronus_service(environment)?);
@@ -380,7 +495,7 @@ pub fn robot(context: &RepoContext, args: &RobotArgs, environment: &Environment)
     schema: SchemaVersion,
     repository: context.repository.clone(),
     prefix: context.prefix.clone(),
-    branch: args.branch.clone(),
+    branch: name.to_string(),
     robot: None,
     robot_branch: None,
     stack_root: None,
@@ -391,6 +506,7 @@ pub fn robot(context: &RepoContext, args: &RobotArgs, environment: &Environment)
     head_branch: None,
     closes: None,
     extends: None,
+    wait: None,
   };
 
   // the branch and those stacked on it: the robot of a descendant builds this branch too
@@ -413,8 +529,9 @@ pub fn robot(context: &RepoContext, args: &RobotArgs, environment: &Environment)
   // the robots as the app's session reads them (kept for `brd status`): the user's, and whoever started them those of
   // the pushed branches whose robot builds this branch, it, those stacked on it and the stack branch of its stack
   let mut listed = None;
-  let robot_id = if let Some(id) = &args.robot {
-    id.clone()
+  let robot_id = if let Some(target) = &args.robot {
+    // the id as it is: Patronus says whether it knows it
+    robot_id(target).unwrap_or_else(|_| target.clone())
   } else {
     let services = bd_services(context, environment, &service, &space, None);
     let mut facts = SessionFacts::new(context, TableState::default(), BranchTable::default(), services.sources());

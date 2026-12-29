@@ -13,6 +13,7 @@ pub mod review_readiness;
 pub mod service;
 pub mod stats;
 pub mod teamcity_cli;
+pub mod teamcity_failures;
 pub mod token;
 
 #[cfg(test)]
@@ -31,5 +32,7 @@ mod review_test;
 mod service_test;
 #[cfg(test)]
 mod teamcity_cli_test;
+#[cfg(test)]
+mod teamcity_failures_test;
 #[cfg(test)]
 mod token_test;

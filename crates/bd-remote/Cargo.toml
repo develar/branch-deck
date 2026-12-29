@@ -17,6 +17,7 @@ github = { path = "../github" }
 history-rewrite = { path = "../history-rewrite" }
 object-cache = { path = "../object-cache" }
 patronus = { path = "../patronus" }
+robot-watch = { path = "../robot-watch" }
 codeowners = { path = "../codeowners" }
 sync-core = { path = "../sync-core" }
 remote-facts = { path = "../remote-facts" }

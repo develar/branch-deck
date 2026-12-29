@@ -17,6 +17,7 @@ members = [
   "crates/lease-pool",
   "crates/pool-disk",
   "crates/remote-facts",
+  "crates/robot-watch",
   "crates/repository-model",
   "crates/operations",
   "crates/history-rewrite",

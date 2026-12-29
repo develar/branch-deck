@@ -264,7 +264,8 @@ pub const SAFE_PUSH_HELP: &str = "\
      `refusals`   what would stop it, each with its `advice`
      `remotes`    what the push replaces or drops
 2. Once the user agrees: `brd safe-push <branch>`. It pushes what is needed and starts the robot.
-3. `brd robot <branch> --wait` ends when the robot does and says how it went. It takes hours: run it in the background.
+3. `brd robot <branch> --wait` ends at the first failure that is yours, while the robot runs, or at its end. It takes
+   hours: run it in the background, then run its `next`.
 
 Other ways
   the whole stack in one robot            --whole-stack
@@ -323,8 +324,11 @@ The app does this by itself; run it when the app does not. --dry-run names what 
 
 /// `brd robot --help`: the robot of a branch and why it failed
 pub const ROBOT_HELP: &str = "\
-`robot.state` says how it goes. --wait answers when the robot has ended or can only fail: run it in the background, do
-not ask in a loop. After a failure run `brd robot <branch> --full`: `failure` has the failed checks, tests
+`robot.state` says how it goes. --wait answers at the first thing to act on: run it in the background, do not ask in a
+loop. `message` says what happened: a test your change broke while the robot still runs, a failure that passed on the
+retry, or the end. Run `next` in the background right away, it waits on; then fix the failure. When the fix is ready, ask
+the user whether to cancel the robot and start a new one. `--robot <id or URL> --wait` works without a branch.
+After the robot failed run `brd robot <branch> --full`: `failure` has the failed checks, tests
 and the ends of their logs.
   `kind: infrastructure`   nothing to fix; the user decides whether to start it again
   anything else            fix it, check it here, show the user, then push and start again with their yes
@@ -480,6 +484,10 @@ If brd fails, work where you are when that is safe, or ask the user. Do not make
 - Ask the user before you push, land, start a Safe Push, open a pull request or ask for a review, unless a rule of
   `brd workspace` allows it. Show the result of --dry-run when you ask.
 - Ask before you change or remove a commit that you did not make.
+- After a Safe Push has started, wait for its robot: with the tool `patronus_wait` where you have it, else with
+  `brd robot <branch> --wait` in the background and then its `next`. It ends at the first failure that is yours while the
+  robot runs. Start the fix at once, and when it is ready ask the user whether to cancel the robot and start a new one.
+  Never ask Patronus or TeamCity in a loop.
 - Instead of git stash, rebase, cherry-pick or revert use the brd command for it: `brd help agent` lists them.
 - A branch that is pushed gets a new commit `(branch) fixup! <subject>`. Fold it only when the user asks.
 - Settings are the user's: do not change `branchdeck.*`, and do not park, unpark, unapply or reapply a branch unasked.

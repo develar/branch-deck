@@ -1,0 +1,39 @@
+[package]
+name = "robot-watch"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The wait for what happens to a running Patronus robot: the library of `brd robot --wait` and the binary `patronus-watch`"
+# the build script of bd-core: `BD_VERSION`, the version of Branch Deck, which `patronus-watch --version` prints
+build = "../bd-core/build.rs"
+publish = false
+
+[[bin]]
+name = "patronus-watch"
+path = "src/main.rs"
+
+[dependencies]
+clap = { version = "4.6", features = ["derive"] }
+dirs = "7"
+# the rule of what wakes (`failure_triage`)
+domain-policy = { path = "../domain-policy" }
+domain-types = { path = "../domain-types" }
+patronus = { path = "../patronus" }
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sync-utils = { path = "../sync-utils" }
+tokio = { workspace = true, features = ["time"] }
+tracing.workspace = true
+
+[build-dependencies]
+serde_json.workspace = true
+
+[dev-dependencies]
+patronus = { path = "../patronus", features = ["fake"] }
+pretty_assertions.workspace = true
+tempfile.workspace = true
+test-utils = { path = "../test-utils" }
+
+[lints]
+workspace = true

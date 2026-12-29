@@ -23,6 +23,9 @@
 //! - `facts`: the input of the rules, the branch table as they read it (`Repository`), borrowed from the view of a
 //!   session or from the grouped branches of a sync, the robots of the user by id (`Robots`) and what is known of a
 //!   remote branch (`RemoteBranch`)
+//! - `failure_triage`: whether a failure in a running robot wakes the agent that waits for it (`triage_test` by the
+//!   history of the test on other branches and its error, `triage_build` by the problem), what the runs of others say
+//!   (`history_of`)
 //! - `github_stack`: the stacks of GitHub of a table on a route without Patronus: the chain of a stack that does not
 //!   fork whose layers' pull requests go into their parents' branches (`chain_of`, `layer_parent`), and what brings the
 //!   stack of GitHub in line with it (`stack_writes`)
@@ -119,6 +122,7 @@ pub mod author_claim;
 pub mod declared_needs;
 pub mod exits;
 pub mod facts;
+pub mod failure_triage;
 pub mod github_stack;
 pub mod holds;
 pub mod kept;
@@ -171,6 +175,8 @@ mod branch_name_cases_test;
 mod catalog_test;
 #[cfg(test)]
 mod declared_needs_test;
+#[cfg(test)]
+mod failure_triage_test;
 #[cfg(test)]
 mod holds_test;
 #[cfg(test)]
