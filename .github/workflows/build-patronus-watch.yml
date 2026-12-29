@@ -1,0 +1,89 @@
+name: "Build patronus-watch"
+
+# Builds `patronus-watch` (crates/robot-watch) for the six platforms of the tool wrappers of the IntelliJ monorepo, whose
+# `tools/patronus-watch.cmd` downloads it (openspec/specs/repository/releases/spec.md). A release attaches the archives to its
+# draft; a pull request and a manual run only build them.
+on:
+  workflow_call:
+    inputs:
+      tag_name:
+        description: "Tag of the draft release"
+        required: true
+        type: string
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/build-patronus-watch.yml
+      - crates/robot-watch/**
+
+permissions: {}
+
+concurrency:
+  group: build-patronus-watch-${{ inputs.tag_name || github.ref }}
+  # a release is never cut short
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: macos-latest, target: aarch64-apple-darwin }
+          - { platform: macos-latest, target: x86_64-apple-darwin }
+          # musl: one static binary for every distribution, whatever its glibc
+          - { platform: ubuntu-24.04, target: x86_64-unknown-linux-musl }
+          - { platform: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl }
+          - { platform: windows-latest, target: x86_64-pc-windows-msvc }
+          - { platform: windows-11-arm, target: aarch64-pc-windows-msvc }
+    runs-on: ${{ matrix.platform }}
+    permissions:
+      # the assets of a draft release
+      contents: write
+    env:
+      TARGET: ${{ matrix.target }}
+      # .cargo/config.toml unifies the features of the workspace, which would build the test fakes into this binary
+      CARGO_RESOLVER_FEATURE_UNIFICATION: selected
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tag_name }}
+          persist-credentials: false
+
+      - name: Install Rust nightly
+        uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
+        with:
+          target: ${{ matrix.target }}
+
+      - name: Install musl
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y musl-tools
+
+      - name: Build and pack
+        shell: bash
+        run: |
+          cargo build --release --locked -p robot-watch --bin patronus-watch --target "$TARGET"
+          binary="target/$TARGET/release/patronus-watch"
+          mkdir -p upload
+          if [ "$RUNNER_OS" = Windows ]; then
+            7z a "upload/patronus-watch-$TARGET.zip" "./$binary.exe"
+          else
+            tar -czf "upload/patronus-watch-$TARGET.tar.gz" -C "$(dirname "$binary")" patronus-watch
+          fi
+          "$binary" --version
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: patronus-watch-${{ matrix.target }}
+          path: upload/
+
+      - name: Attach to the draft release
+        if: inputs.tag_name != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG_NAME: ${{ inputs.tag_name }}
+        run: gh release upload "$TAG_NAME" upload/* --clobber

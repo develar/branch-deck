@@ -188,12 +188,18 @@ and print it on stderr. With `--progress` stderr MUST have a JSON line for every
 
 ### Requirement: A robot is named by its id or its URL
 
-The wait MUST take the id of a robot or the URL of its page, and refuse anything else.
+The wait MUST take the id of a robot or the URL of its page, and refuse anything else. The `next` of `patronus-watch` MUST
+start with `$PATRONUS_WATCH_COMMAND`, by which a wrapper that downloads the binary names itself.
 
 #### Scenario: The same robot
 - **WHEN** the id or a URL with the id is given
 - **THEN** the wait is for the same robot
   [@test] crates/robot-watch/src/target_test.rs (`a_robot_is_named_by_its_id_or_by_the_url_of_its_page`)
+
+#### Scenario: A wrapper
+- **WHEN** a wrapper names itself in `PATRONUS_WATCH_COMMAND`
+- **THEN** `next` runs the wrapper
+  [@test] crates/robot-watch/src/target_test.rs (`the_next_wait_runs_the_command_of_the_wrapper`)
 
 ### Requirement: In Pi the tool `patronus_wait` wakes the session at each event
 

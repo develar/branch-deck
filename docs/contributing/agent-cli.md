@@ -2384,7 +2384,7 @@ in the background (Claude Code, the [Pi extension](../../openspec/specs/cli/pi-e
 - In Pi the tool `patronus_wait` (`crates/bd-cli/pi/patronus-wait.ts`, installed with the extension) runs the wait and
   each `next`, wakes the session at every event and outlives a restart. `/patronus-wait` shows what stays silent.
 - `patronus-watch <id or URL>` is the same wait as a small binary for a checkout without Branch Deck
-  (`crates/robot-watch/`).
+  (`crates/robot-watch/`). Its `next` starts with `$PATRONUS_WATCH_COMMAND`, by which a wrapper names itself.
 
 ```json
 {"schema":2,…,"branch":"auth",

@@ -1,5 +1,7 @@
 //! The robot that a user or `safePush.cmd` names: its id, or the URL of its page
 
+use std::path::Path;
+
 /// The length of an id, a UUID with its dashes
 const ID_LENGTH: usize = 36;
 
@@ -22,4 +24,11 @@ fn is_id(part: &str) -> bool {
       8 | 13 | 18 | 23 => c == '-',
       _ => c.is_ascii_hexdigit(),
     })
+}
+
+/// The command of `patronus-watch` that waits for the robot `id` on from `after`. The path is in double quotes, which
+/// `sh`, `cmd.exe` and PowerShell all read
+#[must_use]
+pub fn next_command(command: &str, id: &str, after: &Path) -> String {
+  format!("{command} {id} --after \"{}\"", after.display())
 }

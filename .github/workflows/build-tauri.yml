@@ -197,8 +197,17 @@ jobs:
         shell: bash
         run: rm -f "$RUNNER_TEMP/branch-deck-notarization.p8"
 
+  # patronus-watch-<target>.tar.gz or .zip, which `tools/patronus-watch.cmd` of the IntelliJ monorepo downloads
+  build-patronus-watch:
+    needs: resolve-release
+    permissions:
+      contents: write
+    uses: ./.github/workflows/build-patronus-watch.yml
+    with:
+      tag_name: ${{ inputs.tag_name }}
+
   publish-release:
-    needs: [resolve-release, build-tauri]
+    needs: [resolve-release, build-tauri, build-patronus-watch]
     runs-on: ubuntu-latest
     permissions:
       contents: write

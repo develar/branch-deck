@@ -1,5 +1,6 @@
-use crate::target::robot_id;
+use crate::target::{next_command, robot_id};
 use pretty_assertions::assert_eq;
+use std::path::Path;
 
 /// A robot URL and a bare id name the same robot
 #[test]
@@ -16,5 +17,14 @@ fn a_robot_is_named_by_its_id_or_by_the_url_of_its_page() {
   assert_eq!(
     robot_id("feature").unwrap_err(),
     "Not a Patronus robot: feature. Name it by its id or by the URL of its page"
+  );
+}
+
+/// A wrapper names itself: the binary it downloaded is in no `PATH`
+#[test]
+fn the_next_wait_runs_the_command_of_the_wrapper() {
+  assert_eq!(
+    next_command("bash ./tools/patronus-watch.cmd", "id", Path::new("/a home/state.json")),
+    "bash ./tools/patronus-watch.cmd id --after \"/a home/state.json\""
   );
 }

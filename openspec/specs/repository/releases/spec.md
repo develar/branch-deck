@@ -4,6 +4,7 @@ description: Developer ID Application signing and Apple notarization required be
 style: plain-1
 targets:
   - .github/workflows/build-tauri.yml
+  - .github/workflows/build-patronus-watch.yml
   - .github/workflows/release-please.yml
   - .github/workflows/test.yml
   - scripts/release-signing.test.mjs
@@ -96,3 +97,13 @@ Pull request builds MUST have no Apple credentials and SHALL remain unsigned.
 #### Scenario: A build of a pull request
 - **WHEN** the workflow builds a pull request
 - **THEN** it has no Apple credentials and the build is unsigned
+
+### Requirement: Publication: A release has `patronus-watch` for six platforms
+
+A release MUST have an archive of `patronus-watch` for macOS, Linux and Windows, each for x64 and arm64, and MUST stay a
+draft while one is missing. The Linux binaries MUST be static.
+
+#### Scenario: A release
+- **WHEN** the release workflow runs
+- **THEN** it builds the six archives of the tag, and the publish job waits for them
+  [@test] scripts/release-signing.test.mjs (`a release waits for patronus-watch of the six platforms`)

@@ -6,6 +6,7 @@ import { join } from "node:path"
 import { test } from "node:test"
 
 const workflow = readFileSync(new URL("../.github/workflows/build-tauri.yml", import.meta.url), "utf8")
+const watchWorkflow = readFileSync(new URL("../.github/workflows/build-patronus-watch.yml", import.meta.url), "utf8")
 
 // Execute the actual workflow shell snippets; these steps use no YAML interpolation in their scripts.
 function scriptOf(name) {
@@ -75,4 +76,14 @@ test("macOS release requires signing credentials and cleans up its private API k
   assert.equal(statSync(target).mode & 0o777, 0o600)
   assert.ok(!(valid.stdout + valid.stderr).includes(privateKey))
   clean()
+})
+
+test("a release waits for patronus-watch of the six platforms", () => {
+  const targets = new Set([...watchWorkflow.matchAll(/target: (\S+) }/g)].map(match => match[1]))
+  assert.deepEqual(
+    targets,
+    new Set(["aarch64-apple-darwin", "x86_64-apple-darwin", "aarch64-unknown-linux-musl", "x86_64-unknown-linux-musl", "aarch64-pc-windows-msvc", "x86_64-pc-windows-msvc"]),
+  )
+  assert.ok(workflow.includes("uses: ./.github/workflows/build-patronus-watch.yml\n    with:\n      tag_name: ${{ inputs.tag_name }}\n"))
+  assert.ok(workflow.includes("publish-release:\n    needs: [resolve-release, build-tauri, build-patronus-watch]\n"))
 })

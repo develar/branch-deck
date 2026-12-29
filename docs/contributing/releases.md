@@ -5,6 +5,13 @@
 after every build and verification succeeds. A failed build leaves the release as a draft. Retry it with **Build
 Tauri Assets → Run workflow**, using its existing tag.
 
+## patronus-watch
+
+`build-patronus-watch.yml` attaches `patronus-watch-<target>` ([Robot Watch](../../openspec/specs/cli/robot-watch/spec.md)) to
+the release for macOS, Linux (static, musl) and Windows, x64 and arm64. The IntelliJ monorepo pins one version with its
+checksums in `tools/patronus-watch.cmd`, so a change of the watch reaches it only with a new version there. A pull request
+that changes the crate, and **Build patronus-watch → Run workflow**, build the six archives without a release.
+
 ## The build id
 
 The backend names its build `<version>+<commit>` (`crates/backend-host/build.rs`): a bridge of the IDE of another

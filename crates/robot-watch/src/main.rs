@@ -8,7 +8,7 @@ use patronus::token::find_token;
 use robot_watch::event::WatchEvent;
 use robot_watch::source::{ReadCause, ReadError, Sources};
 use robot_watch::state::{StateDir, WatchState};
-use robot_watch::target::robot_id;
+use robot_watch::target::{next_command, robot_id};
 use robot_watch::watch::{Progress, SystemClock, Wait};
 use serde::Serialize;
 use std::io::Write;
@@ -107,12 +107,14 @@ fn wait(args: &Args) -> Result<Output, ReadError> {
     .enable_all()
     .build()
     .map_err(|e| refused(format!("Cannot start the runtime: {e}")))?;
+  // a wrapper that downloads this binary names itself, so `next` runs where the agent is
+  let command = std::env::var("PATRONUS_WATCH_COMMAND").unwrap_or_else(|_| "patronus-watch".to_string());
   let event = Wait {
     sources: &sources,
     states: &states,
     runtime: &runtime,
     clock: &mut SystemClock,
-    next: &|after: &Path| format!("patronus-watch {id} --after '{}'", after.display()),
+    next: &|after: &Path| next_command(&command, &id, after),
     progress: &mut |progress| print_progress(&progress, args.progress),
   }
   .run(state)?;
