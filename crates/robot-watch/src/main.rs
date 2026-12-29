@@ -14,8 +14,6 @@ use serde::Serialize;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use sync_utils::child_process::find_tool;
-use sync_utils::known_tools::TEAMCITY;
 use sync_utils::timestamp::unix_now;
 
 /// The version of Branch Deck, which releases it
@@ -104,7 +102,7 @@ fn wait(args: &Args) -> Result<Output, ReadError> {
     id: id.clone(),
   };
   let states = StateDir::of_home(&home);
-  let sources = Sources::new(client, move || find_token(Some(&home), std::env::var("SPACE_TOKEN").ok(), unix_now()), find_tool(&TEAMCITY));
+  let sources = Sources::new(client, move || find_token(Some(&home), std::env::var("SPACE_TOKEN").ok(), unix_now()), None);
   let runtime = tokio::runtime::Builder::new_multi_thread()
     .enable_all()
     .build()

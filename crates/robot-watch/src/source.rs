@@ -100,7 +100,7 @@ pub enum TeamCity {
 pub struct Sources {
   patronus: PatronusClient,
   token: Box<dyn Fn() -> TokenLookup + Send + Sync>,
-  /// The `teamcity` CLI; None without it
+  /// The `teamcity` CLI; None looks the installed one up
   binary: Option<PathBuf>,
 }
 
@@ -154,10 +154,7 @@ impl Sources {
   pub(crate) async fn teamcity(&self, checks: &[TeamCityCheckDto]) -> Option<TeamCity> {
     let url = checks.iter().flat_map(|check| &check.attempts).find_map(|attempt| attempt.build_url.as_deref())?;
     let server = server_of(url)?;
-    let cli = match &self.binary {
-      Some(binary) => TeamCityCli::open(binary.clone(), TEAMCITY_TIMEOUT).await,
-      None => None,
-    };
+    let cli = TeamCityCli::find(self.binary.clone(), TEAMCITY_TIMEOUT).await;
     let signed_in = cli.and_then(|cli| cli.server_for(url).map(str::to_string).map(|server| (cli, server)));
     Some(match signed_in {
       Some((cli, server)) => TeamCity::Ready { cli, server },

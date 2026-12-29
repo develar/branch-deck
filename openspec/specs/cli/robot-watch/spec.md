@@ -6,12 +6,14 @@ targets:
   - crates/robot-watch/src/watch.rs
   - crates/robot-watch/src/failed_tests.rs
   - crates/robot-watch/src/failed_builds.rs
+  - crates/robot-watch/src/queued_builds.rs
   - crates/robot-watch/src/state.rs
   - crates/robot-watch/src/event.rs
   - crates/robot-watch/src/source.rs
   - crates/robot-watch/src/target.rs
   - crates/robot-watch/src/main.rs
   - crates/domain-policy/src/failure_triage.rs
+  - crates/domain-policy/src/no_agent.rs
   - crates/patronus/src/teamcity_failures.rs
   - crates/bd-cli/pi/patronus-wait.ts
 ---
@@ -161,12 +163,18 @@ end of the robot MUST be told also when TeamCity does not answer.
 
 When the `teamcity` CLI is missing or not signed in to the server of the builds, the wait MUST say so at its start with
 the command that signs in, and end at each check with a failed attempt, once per check, with the tests that Patronus
-names.
+names. The message MUST then ask to find out first whether the change caused it. A sign-in during the wait MUST count
+from the next reading on.
 
 #### Scenario: No CLI
 - **WHEN** a check fails and there is no `teamcity` CLI
 - **THEN** the wait ends with the check and says that it is not checked
   [@test] crates/robot-watch/src/watch_test.rs (`without_teamcity_every_failed_check_wakes_once`)
+
+#### Scenario: A sign-in while the wait runs
+- **WHEN** the user signs in after the note, and tests fail later
+- **THEN** the wait sorts them by their history
+  [@test] crates/robot-watch/src/watch_test.rs (`a_sign_in_during_the_wait_is_seen`)
 
 ### Requirement: Every decision is logged with its numbers
 
@@ -252,3 +260,20 @@ one. The second copy that loads MUST register nothing, nor a session without a p
 - **WHEN** the file lies in a checkout with `tools/patronus-watch.cmd`
 - **THEN** it runs that one, on Windows through `cmd.exe`
   [@test] scripts/pi-patronus-wait.test.mjs (`a checkout with its own tool runs that one`)
+
+### Requirement: A build that no agent can run ends the wait
+
+The wait MUST end when a queued build of the robot has had neither a compatible agent nor a compatible cloud image for
+10 minutes, counted from the first reading that saw it. A count that TeamCity leaves out MUST count as unknown, not as
+zero, and a busy agent is a compatible one. The build MUST be told once, and the time MUST start anew when it found an
+agent in between.
+
+#### Scenario: No agent for 10 minutes
+- **WHEN** TeamCity counts no agent and no cloud image for a queued build in every reading of 10 minutes
+- **THEN** the wait ends with the build and its URL, once
+  [@test] crates/robot-watch/src/watch_test.rs (`a_build_without_an_agent_is_told_after_ten_minutes`)
+
+#### Scenario: A missing count
+- **WHEN** one of the two counts is missing or not zero
+- **THEN** the build is not told
+  [@test] crates/domain-policy/src/no_agent_test.rs (`a_build_has_no_agent_only_when_both_counts_are_zero`)

@@ -40,6 +40,8 @@ pub enum Happened {
   BuildFailed { failure: Failure },
   /// A check failed, and without the `teamcity` CLI nothing says whether the change broke it
   CheckFailed { failure: Failure },
+  /// No agent of `TeamCity` can run a queued build, for the 10 minutes before: the robot waits for it for ever
+  NoAgent { name: String, url: String },
   /// A failure that was told passed on the retry, or Patronus ignores it
   NoLongerFails { name: String, why: String },
   /// A required check failed for good: the robot runs on and cannot succeed
@@ -107,9 +109,11 @@ pub fn error_lines(error: &str) -> Vec<String> {
   lines
 }
 
-fn cut(line: &str) -> String {
+/// `text` as one short line: `TeamCity` lists an exception as a test, whose name is then its message
+fn cut(text: &str) -> String {
+  let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
   if line.len() <= MAX_ERROR_LINE {
-    return line.to_string();
+    return line;
   }
   format!("{}…", &line[..line.floor_char_boundary(MAX_ERROR_LINE)])
 }
@@ -174,6 +178,7 @@ pub fn message(robot: RobotName<'_>, events: &[Happened], silent: usize) -> Stri
       Happened::BuildFailed { failure } => failures.push(failure_lines("Failed build", failure)),
       Happened::CheckFailed { failure } => failures.push(failure_lines("Failed check", failure)),
       Happened::NoLongerFails { name, why } => failures.push(vec![format!("No failure any more: {}: {why}. Stop the work on it.", cut(name))]),
+      Happened::NoAgent { name, url } => failures.push(vec![format!("No agent can run the build {}, for 10 minutes now", cut(name)), format!("  {url}")]),
       Happened::CannotSucceed { problems } => {
         head.push("It cannot succeed any more: a required check failed.".to_string());
         head.extend(problems.iter().take(MAX_ERROR_LINES).map(|problem| format!("- {}", cut(problem))));
@@ -187,8 +192,18 @@ pub fn message(robot: RobotName<'_>, events: &[Happened], silent: usize) -> Stri
       counted(silent, "other failure", "other failures")
     ));
   }
+  if ended.is_none() && events.iter().any(|event| matches!(event, Happened::NoAgent { .. })) {
+    tail.push("Tell the user: the robot waits for it until its agents or its requirements change.".to_string());
+  }
   if ended.is_none() && events.iter().any(Happened::is_failure) {
-    tail.push("Start the fix now. When it is ready, propose to the user to cancel this robot and to start a new one.".to_string());
+    // a failed check without TeamCity can be the flaky test of another team
+    let sorted = events.iter().any(|event| matches!(event, Happened::TestFailed { .. } | Happened::BuildFailed { .. }));
+    let start = if sorted {
+      "Start the fix now."
+    } else {
+      "Find out first whether your change caused it. If so, start the fix now."
+    };
+    tail.push(format!("{start} When it is ready, propose to the user to cancel this robot and to start a new one."));
   }
   let mut room = MAX_MESSAGE_LINES.saturating_sub(head.len() + tail.len());
   let count = failures.len();

@@ -18,7 +18,7 @@ fn the_message_of_an_ended_robot_says_how_it_ended() {
   };
   let failure = Happened::TestFailed {
     failure: Failure {
-      name: "FooTest".to_string(),
+      name: "(IdeException\n  FooTest)".to_string(),
       url: "https://ci/build/1".to_string(),
       why: "the retry failed too".to_string(),
       error: Vec::new(),
@@ -32,7 +32,7 @@ fn the_message_of_an_ended_robot_says_how_it_ended() {
     message(robot, &[failure, ended(EndStatus::Failure, &["Checks failed"])], 1),
     "The Patronus robot \"IJPL-1 Fix\" failed: https://patronus/robot/1\n\
      - Checks failed\n\
-     Failed test: FooTest (the retry failed too)\n  https://ci/build/1\n\
+     Failed test: (IdeException FooTest) (the retry failed too)\n  https://ci/build/1\n\
      1 other failure looked flaky or broken elsewhere (`silent`)."
   );
   assert_eq!(

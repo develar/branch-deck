@@ -65,6 +65,8 @@
 //! - `news`: what a window tells once of two answers of a fact: a robot known running that finished
 //!   (`robot_finished`), the approvals that arrived (`approval_news`), the review requests a listing adds
 //!   (`review_requested`)
+//! - `no_agent`: whether a queued build of a robot waits for an agent that does not exist (`has_no_agent`), and for how
+//!   long before it is told (`is_stuck`)
 //! - `own_facts`: the facts of a subject itself (its robot, its sync, its parent, what landed it, parked), collected
 //!   once for its node and its Status cell, which pick from them by their own orders
 //! - `parked`: why a branch stays local (`parked_state`: its own line, or a parked branch it is built on), and the
@@ -138,6 +140,7 @@ pub mod landing_route;
 pub mod move_back;
 pub mod news;
 pub mod next_step;
+pub mod no_agent;
 mod own_facts;
 pub mod parked;
 pub mod pull_request;
@@ -201,6 +204,8 @@ mod move_back_test;
 mod news_test;
 #[cfg(test)]
 mod next_step_test;
+#[cfg(test)]
+mod no_agent_test;
 #[cfg(test)]
 mod parked_test;
 #[cfg(test)]

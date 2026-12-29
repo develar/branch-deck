@@ -33,6 +33,15 @@ pub struct Known {
   pub gone: bool,
 }
 
+/// A queued build that no agent can run
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Stuck {
+  /// Unix seconds of the first reading that saw it so
+  pub since: u64,
+  /// The agent was told
+  pub told: bool,
+}
+
 /// The state of a wait for one robot
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WatchState {
@@ -46,6 +55,9 @@ pub struct WatchState {
   /// By the configuration and the type of the problem
   #[serde(default)]
   pub builds: BTreeMap<String, Known>,
+  /// The queued builds that no agent can run, by their id
+  #[serde(default)]
+  pub stuck: BTreeMap<u64, Stuck>,
   /// The failed checks told without `TeamCity`
   #[serde(default)]
   pub checks: Vec<String>,

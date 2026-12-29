@@ -2369,8 +2369,8 @@ token and the repository on Space are needed as for `brd safe-push` (`not_logged
 
 `--wait` answers at the first thing the agent has to act on ([Robot Watch](../../openspec/specs/cli/robot-watch/spec.md)): a
 test or a build that the change broke, while the robot still runs, a told failure that passed on the retry, a robot that
-can only fail (`robot.failing`), or its end. It reads the robot and the failed tests of its running checks once a minute
-(`robot_watch::watch`), keeps to the robot it found first, and gives up after eleven failed reads in a row. An agent runs it
+can only fail (`robot.failing`), a queued build that no agent can run for 10 minutes, or its end. It reads the robot, the
+failed tests of its running checks and its queued builds once a minute (`robot_watch::watch`), keeps to the robot it found first, and gives up after eleven failed reads in a row. An agent runs it
 in the background (Claude Code, the [Pi extension](../../openspec/specs/cli/pi-extension/spec.md)) instead of asking in a loop;
 `next` of `brd safe-push` is this command.
 

@@ -1,5 +1,5 @@
 use crate::teamcity_cli::{TeamCityCli, TeamCityError};
-use crate::teamcity_failures::{ChainBuildProblem, ConfigurationFailure, FailedChainBuild, FailedTestRun, TestBuild, TestRun};
+use crate::teamcity_failures::{ChainBuildProblem, ConfigurationFailure, FailedChainBuild, FailedTestRun, QueuedBuild, Runners, TestBuild, TestRun};
 use pretty_assertions::assert_eq;
 use std::time::Duration;
 use tempfile::TempDir;
@@ -105,6 +105,31 @@ async fn the_failed_builds_have_their_problems_without_the_muted_ones() {
     }])
   );
   assert_eq!(cli.build_branch(SERVER, "3").await, Ok(None), "the default branch");
+}
+
+/// A count that `TeamCity` leaves out is unknown, never zero
+#[tokio::test]
+async fn a_queued_build_has_its_reason_and_what_can_run_it() {
+  let dir = TempDir::new().unwrap();
+  let queue = r#"{"build": [{"id": 5, "buildTypeId": "Rider", "webUrl": "https://ci.example/build/5", "waitReason": "Waiting"}, {"id": 6, "buildTypeId": "A", "buildType": {"name": "All"}}]}"#;
+  let build = |id, name: &str, url: &str, reason: &str| QueuedBuild {
+    id,
+    name: name.to_string(),
+    url: url.to_string(),
+    wait_reason: reason.to_string(),
+  };
+  assert_eq!(
+    cli(&dir, queue).await.queued_builds(SERVER, "refs/patronus/a/checks").await,
+    Ok(vec![build(5, "Rider", "https://ci.example/build/5", "Waiting"), build(6, "All", "", "")])
+  );
+  assert!(asked(&dir).contains("state:queued,branch:(name:refs/patronus/a/checks),"), "{}", asked(&dir));
+  for (answer, agents, cloud_images) in [
+    (r#"{"compatibleAgents": {"count": 0}, "compatibleCloudImages": {"count": 0}}"#, Some(0), Some(0)),
+    (r#"{"compatibleAgents": {"count": 2}, "compatibleCloudImages": {}}"#, Some(2), None),
+    ("{}", None, None),
+  ] {
+    assert_eq!(cli(&dir, answer).await.runners(SERVER, 5).await, Ok(Runners { agents, cloud_images }), "{answer}");
+  }
 }
 
 /// No answer is an error with its reason, never an empty list

@@ -5,6 +5,7 @@
 //! - `source`: one reading of the robot from Patronus and `TeamCity`
 //! - `state`: what was told and decided, which the next wait goes on from (`--after`)
 //! - `failed_tests`, `failed_builds`: the failures of a reading, each decided by `domain_policy::failure_triage`
+//! - `queued_builds`: the builds that no agent can run
 //! - `event`: what the wait ends with, its words
 //! - `watch`: the loop
 //! - `target`: the robot of an id or a URL
@@ -15,6 +16,7 @@
 pub mod event;
 pub mod failed_builds;
 pub mod failed_tests;
+pub mod queued_builds;
 pub mod source;
 pub mod state;
 pub mod target;

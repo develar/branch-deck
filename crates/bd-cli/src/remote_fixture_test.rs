@@ -82,6 +82,8 @@ impl Space {
     Environment {
       home: Some(self.home.path().to_path_buf()),
       patronus_url: self.patronus_url.clone(),
+      // None would look up the CLI of this machine
+      teamcity: Some(self.home.path().join("no-teamcity")),
       ..environment(self.repo.path())
     }
   }

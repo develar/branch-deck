@@ -16,6 +16,8 @@ const MAX_FAILED_BUILDS: usize = 300;
 const HISTORY_RUNS: usize = 300;
 /// The failed builds of a configuration that `configuration_failures` reads
 const CONFIGURATION_BUILDS: usize = 100;
+/// The queued builds of one robot
+const QUEUED_BUILDS: usize = 500;
 
 /// A failed test of a build that may still run
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -62,6 +64,23 @@ pub struct TestRun {
   /// On the default branch of the project (master)
   pub baseline: bool,
   pub failed: bool,
+}
+
+/// A build in the queue
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct QueuedBuild {
+  pub id: u64,
+  pub name: String,
+  pub url: String,
+  /// The text of `TeamCity`; empty without one
+  pub wait_reason: String,
+}
+
+/// What can run a queued build; None: the answer did not say
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Runners {
+  pub agents: Option<u32>,
+  pub cloud_images: Option<u32>,
 }
 
 /// A failed build of a configuration on some branch
@@ -182,6 +201,40 @@ struct ConfigurationBuildDto {
 }
 
 #[derive(Deserialize)]
+struct QueueDto {
+  #[serde(default)]
+  build: Vec<QueuedBuildDto>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct QueuedBuildDto {
+  id: u64,
+  build_type_id: String,
+  #[serde(default)]
+  web_url: String,
+  #[serde(default)]
+  build_type: Option<BuildTypeDto>,
+  #[serde(default)]
+  wait_reason: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RunnersDto {
+  #[serde(default)]
+  compatible_agents: Option<CountDto>,
+  #[serde(default)]
+  compatible_cloud_images: Option<CountDto>,
+}
+
+#[derive(Deserialize)]
+struct CountDto {
+  #[serde(default)]
+  count: Option<u32>,
+}
+
+#[derive(Deserialize)]
 struct DetailsDto {
   #[serde(default)]
   details: String,
@@ -283,6 +336,33 @@ impl TeamCityCli {
     Ok(answer.build.into_iter().map(ConfigurationFailure::from).collect())
   }
 
+  /// The queued builds on `branch`
+  ///
+  /// # Errors
+  /// `TeamCityError`
+  #[instrument(skip(self))]
+  pub async fn queued_builds(&self, server: &str, branch: &str) -> Result<Vec<QueuedBuild>, TeamCityError> {
+    let path = format!(
+      "/app/rest/builds?locator=defaultFilter:false,state:queued,branch:(name:{branch}),count:{QUEUED_BUILDS}&fields=build(id,buildTypeId,webUrl,buildType(name),waitReason)"
+    );
+    let answer: QueueDto = self.api(server, &path).await?;
+    Ok(answer.build.into_iter().map(QueuedBuild::from).collect())
+  }
+
+  /// How many agents and cloud images can run a queued build
+  ///
+  /// # Errors
+  /// `TeamCityError`, also when the build has left the queue
+  #[instrument(skip(self))]
+  pub async fn runners(&self, server: &str, build: u64) -> Result<Runners, TeamCityError> {
+    let path = format!("/app/rest/buildQueue/id:{build}?fields=compatibleAgents(count),compatibleCloudImages(count)");
+    let answer: RunnersDto = self.api(server, &path).await?;
+    Ok(Runners {
+      agents: answer.compatible_agents.and_then(|agents| agents.count),
+      cloud_images: answer.compatible_cloud_images.and_then(|images| images.count),
+    })
+  }
+
   /// What a failed run of a test printed: its error and the stack trace, up to megabytes
   ///
   /// # Errors
@@ -333,6 +413,17 @@ impl From<ChainBuildDto> for FailedChainBuild {
           details: problem.details.unwrap_or_default(),
         })
         .collect(),
+    }
+  }
+}
+
+impl From<QueuedBuildDto> for QueuedBuild {
+  fn from(dto: QueuedBuildDto) -> Self {
+    Self {
+      id: dto.id,
+      name: dto.build_type.map_or(dto.build_type_id, |build_type| build_type.name),
+      url: dto.web_url,
+      wait_reason: dto.wait_reason,
     }
   }
 }

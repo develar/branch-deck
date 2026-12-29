@@ -86,7 +86,8 @@ pub struct Environment {
   /// The wait of a read of GitHub or Patronus before it asks again after a transient failure: `None` keeps the app's
   /// (one second); a test that fakes the failure waits none
   pub remote_retry_delay: Option<Duration>,
-  /// The `teamcity` CLI of `brd robot --full`; `None` looks it up as the app does (`known_tools::TEAMCITY`), and only then
+  /// The `teamcity` CLI of `brd robot --full` and `--wait`; `None` looks it up as the app does (`known_tools::TEAMCITY`),
+  /// and only then
   pub teamcity: Option<PathBuf>,
   /// Whether a commit of the object cache and a write of the operations registry reach the drive before they return
   /// (`CacheConfig::sync_commits`, `ProcessRegistry::unflushed`): always for the user; a test, whose thousands of

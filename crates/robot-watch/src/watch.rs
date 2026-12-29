@@ -3,6 +3,7 @@
 use crate::event::{EndStatus, Failure, Happened, RobotName, SilentFailure, WatchEvent, error_lines, message};
 use crate::failed_builds::read_failed_builds;
 use crate::failed_tests::{Builds, CountedTests, read_failed_tests};
+use crate::queued_builds::read_queued_builds;
 use crate::source::{ReadCause, ReadError, Robot, Sources, TeamCity};
 use crate::state::{Decision, StateDir, WatchState};
 use domain_types::patronus::PatronusRobotStatus;
@@ -197,9 +198,13 @@ impl Wait<'_> {
   }
 
   fn read_failures(&mut self, state: &mut WatchState, readings: &mut Readings, robot: &Robot) -> Result<Vec<Happened>, ReadError> {
-    if readings.teamcity.is_none() {
+    // asked again until it answers: the user signs in after the note, and one slow answer must not cost hours
+    if !matches!(readings.teamcity, Some(TeamCity::Ready { .. })) {
+      let was_told = readings.teamcity.is_some();
       readings.teamcity = self.runtime.block_on(self.sources.teamcity(&robot.checks));
-      if let Some(TeamCity::Unavailable { server }) = &readings.teamcity {
+      if let Some(TeamCity::Unavailable { server }) = &readings.teamcity
+        && !was_told
+      {
         (self.progress)(Progress::Note {
           text: format!(
             "The teamcity CLI is not signed in to {server}, so nothing tells a flaky test from a broken one: the wait ends at every failed check. Sign in: teamcity auth login --server {server}"
@@ -212,7 +217,8 @@ impl Wait<'_> {
       None => Ok(Vec::new()),
       Some(TeamCity::Unavailable { .. }) => self.runtime.block_on(read_checks(self.sources, state, &robot.checks)),
       Some(TeamCity::Ready { cli, server }) => {
-        let before = (state.tests.clone(), state.builds.clone());
+        let before = state.clone();
+        let now = self.clock.now();
         let builds = robot.checks.iter().flat_map(|check| &check.attempts);
         let failed = self.runtime.block_on(async {
           if state.branch.is_none()
@@ -229,6 +235,7 @@ impl Wait<'_> {
           let token = self.sources.token()?.value;
           let (mut happened, with_failed_test) = read_failed_tests(builds, (self.sources.patronus(), &token), &mut state.tests, &mut readings.counted).await?;
           happened.extend(read_failed_builds(builds, &with_failed_test, &mut state.builds).await?);
+          happened.extend(read_queued_builds(builds, now, &mut state.stuck).await?);
           Ok::<_, ReadError>(happened)
         });
         // a reading that failed halfway tells nothing, so it must not count as told
@@ -238,7 +245,7 @@ impl Wait<'_> {
             Ok(happened)
           }
           Err(error) => {
-            (state.tests, state.builds) = before;
+            *state = before;
             Err(error)
           }
         }
@@ -247,8 +254,8 @@ impl Wait<'_> {
   }
 
   /// Every decision of a reading with its numbers, for the log and the progress
-  fn log_decisions(&mut self, state: &WatchState, before: &(KnownFailures, KnownFailures)) {
-    let news = [(&state.tests, &before.0), (&state.builds, &before.1)];
+  fn log_decisions(&mut self, state: &WatchState, before: &WatchState) {
+    let news = [(&state.tests, &before.tests), (&state.builds, &before.builds)];
     for (known, before) in news {
       for (_, failure) in known.iter().filter(|(key, failure)| before.get(*key).is_none_or(|before| before.builds != failure.builds)) {
         info!(name = failure.name, wake = failure.told, why = failure.why, "decided a failure of a robot");
@@ -303,8 +310,6 @@ async fn read_checks(sources: &Sources, state: &mut WatchState, checks: &[TeamCi
   state.checks.extend(told);
   Ok(happened)
 }
-
-type KnownFailures = std::collections::BTreeMap<String, crate::state::Known>;
 
 fn silent_of(state: &WatchState) -> Vec<SilentFailure> {
   let known = state.tests.values().chain(state.builds.values());

@@ -32,7 +32,9 @@ case "$2" in
   */testOccurrences'?locator=test:(id'*) file="history-$id"; [ -f "$dir/$file" ] || exit 1;;
   */testOccurrences/*) file="error";;
   */builds'?locator=buildType'*) file=configuration;;
+  */builds'?locator=defaultFilter:false,state:queued'*) file=queued;;
   */builds'?locator=defaultFilter'*) file=builds;;
+  */buildQueue/*) file="runners-$id";;
 esac
 if [ -f "$dir/$file" ]; then cat "$dir/$file"; else echo '{}'; fi"#;
 
@@ -42,6 +44,7 @@ struct Fixture {
   fake: Arc<FakePatronus>,
   client: PatronusClient,
   dir: TempDir,
+  /// Always a path: None looks up the CLI of this machine
   teamcity: Option<PathBuf>,
 }
 
@@ -190,6 +193,7 @@ fn names(event: &WatchEvent) -> Vec<(&str, &str)> {
       Happened::TestFailed { failure } => ("test", failure.name.as_str()),
       Happened::BuildFailed { failure } => ("build", failure.name.as_str()),
       Happened::CheckFailed { failure } => ("check", failure.name.as_str()),
+      Happened::NoAgent { name, .. } => ("no agent", name.as_str()),
       Happened::NoLongerFails { name, .. } => ("gone", name.as_str()),
       Happened::CannotSucceed { .. } => ("cannot succeed", ""),
       Happened::Ended { .. } => ("ended", ""),
@@ -379,10 +383,63 @@ fn a_failed_compilation_wakes_and_another_problem_on_the_retry() {
   assert_eq!(pauses, [PAUSE, PAUSE, GATHER]);
 }
 
+/// A build that nothing can run is told once, 10 minutes after the wait saw it first. One that found an agent before is
+/// not, nor one whose queue is only busy
+#[test]
+fn a_build_without_an_agent_is_told_after_ten_minutes() {
+  let queue = |ids: &[u64], reason: &str| {
+    let builds: Vec<Value> = ids
+      .iter()
+      .map(|id| json!({"id": id, "buildTypeId": format!("Build{id}"), "webUrl": format!("https://ci.example/build/{id}"), "waitReason": reason}))
+      .collect();
+    json!({"build": builds})
+  };
+  let runners = |agents: u32| json!({"compatibleAgents": {"count": agents}, "compatibleCloudImages": {"count": 0}});
+  let no_agent = "There are no idle compatible agents which can run this build";
+  let fixture = Fixture::new();
+  fixture.answer("queued", &queue(&[1, 2, 3], no_agent));
+  fixture.answer("runners-1", &runners(0));
+  fixture.answer("runners-2", &runners(0));
+  // the counts of 3 are missing: unknown, not zero
+  let (event, pauses) = fixture.waited(&mut |pause| {
+    if pause == 9 {
+      fixture.answer("runners-2", &runners(1));
+    }
+  });
+  assert_eq!(names(&event), [("no agent", "Build1")]);
+  assert_eq!(pauses, [PAUSE; 10]);
+  assert!(
+    event
+      .message
+      .contains("No agent can run the build Build1, for 10 minutes now\n  https://ci.example/build/1\nTell the user: "),
+    "{}",
+    event.message
+  );
+
+  let (event, _) = fixture.waited_from(Fixture::state_of(&event), &mut |pause| {
+    if pause == 15 {
+      fixture.robot("FAILURE");
+    }
+  });
+  assert_eq!(names(&event), [("ended", "")], "told once");
+
+  // the time starts anew when the state ends in between
+  fixture.robot("RUNNING");
+  let (event, pauses) = fixture.waited(&mut |pause| match pause {
+    8 => fixture.answer("queued", &queue(&[1], "Waiting for starting agent")),
+    9 => fixture.answer("queued", &queue(&[1], no_agent)),
+    _ => {}
+  });
+  assert_eq!((names(&event), pauses.len()), (vec![("no agent", "Build1")], 19));
+}
+
 /// Without the CLI every failed check wakes, once, and the wait says at its start what it lacks
 #[test]
 fn without_teamcity_every_failed_check_wakes_once() {
-  let fixture = Fixture { teamcity: None, ..Fixture::new() };
+  let fixture = Fixture {
+    teamcity: Some(PathBuf::from("/no/teamcity")),
+    ..Fixture::new()
+  };
   fixture.counted("a0", &["FooTest.test1"]);
   let mut step = |pause| {
     if pause == 1 {
@@ -398,12 +455,31 @@ fn without_teamcity_every_failed_check_wakes_once() {
   let event = event.unwrap();
   assert_eq!(names(&event), [("check", "Aggregator")]);
   assert!(event.message.contains("  FooTest.test1\n"), "{}", event.message);
+  assert!(event.message.contains("\nFind out first whether your change caused it."), "{}", event.message);
   assert!(
     matches!(&progress[0], Progress::Note { text } if text.ends_with("Sign in: teamcity auth login --server https://ci.example")),
     "{progress:?}"
   );
   let (event, _) = fixture.waited_from(Fixture::state_of(&event), &mut |_| fixture.robot("SUCCESS"));
   assert_eq!(names(&event), [("ended", "")]);
+}
+
+/// A user who signs in while the wait runs gets the history of the tests from then on
+#[test]
+fn a_sign_in_during_the_wait_is_seen() {
+  let fixture = Fixture::new();
+  let teamcity = fixture.teamcity.clone().unwrap();
+  let away = teamcity.with_extension("away");
+  std::fs::rename(&teamcity, &away).unwrap();
+  fixture.history(1, &["refs/heads/other"]);
+  fixture.history(2, &[]);
+  let (event, _) = fixture.waited(&mut |pause| match pause {
+    1 => std::fs::rename(&away, &teamcity).unwrap(),
+    2 => fixture.failed(100, &[(1, 200), (2, 200)]),
+    _ => {}
+  });
+  assert_eq!(names(&event), [("test", "FooTest.test2")]);
+  assert!(event.message.contains("fails on no other branch"), "{}", event.message);
 }
 
 /// A robot that cannot succeed any more is told once, while it runs

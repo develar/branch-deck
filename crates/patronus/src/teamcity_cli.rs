@@ -106,24 +106,26 @@ struct BuildRefDto {
 impl TeamCityCli {
   /// The installed CLI with the servers it is logged in to; None without the CLI, without a server, or when it fails
   pub async fn discover() -> Option<Self> {
-    tokio::task::spawn_blocking(in_current_span(|| {
-      let Some(binary) = find_tool(&TEAMCITY) else {
-        info!("no teamcity CLI");
-        return None;
-      };
-      Self::open_blocking(binary, PROCESS_TIMEOUT)
-    }))
-    .await
-    .ok()
-    .flatten()
+    Self::find(None, PROCESS_TIMEOUT).await
   }
 
   /// The CLI at `binary` (e.g. a fake one in a test), each command killed after `timeout`
   pub async fn open(binary: PathBuf, timeout: Duration) -> Option<Self> {
-    tokio::task::spawn_blocking(in_current_span(move || Self::open_blocking(binary, timeout)))
-      .await
-      .ok()
-      .flatten()
+    Self::find(Some(binary), timeout).await
+  }
+
+  /// The CLI at `binary`, the installed one without it, each command killed after `timeout`
+  pub async fn find(binary: Option<PathBuf>, timeout: Duration) -> Option<Self> {
+    tokio::task::spawn_blocking(in_current_span(move || {
+      let Some(binary) = binary.or_else(|| find_tool(&TEAMCITY)) else {
+        info!("no teamcity CLI");
+        return None;
+      };
+      Self::open_blocking(binary, timeout)
+    }))
+    .await
+    .ok()
+    .flatten()
   }
 
   /// The same CLI, each later command killed after `timeout`: a test opens it with the usual time and then shortens
