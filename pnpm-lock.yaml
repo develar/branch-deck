@@ -207,8 +207,8 @@ importers:
         specifier: 1.10.0
         version: 1.10.0(patch_hash=ca9cef95bd309c9c092c584da9105b54ed992234f6daa3625dd7db77828baab6)(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@fontsource-variable/jetbrains-mono':
-        specifier: 5.3.1
-        version: 5.3.1
+        specifier: 6.0.1
+        version: 6.0.1
       '@tauri-apps/api':
         specifier: 2.13.0
         version: 2.13.0
@@ -678,8 +678,8 @@ packages:
   '@floating-ui/utils@0.2.13':
     resolution: {integrity: sha512-5dSoJ3TQsGLtUbvINWs/cpQv8VIzMF7s3axJYsYdhE7D8CFVwT60c3RTEuXZVCmwlIp36dqaeBQ5mvy4c0A2jg==}
 
-  '@fontsource-variable/jetbrains-mono@5.3.1':
-    resolution: {integrity: sha512-vMT6GZLekHGSS+WxmiIcIiA7rStudDPKVMNezDVonS/8cVB12vyF0bhGAHWWBJuTq4c8VYf36/N+eMLhlPsQBg==}
+  '@fontsource-variable/jetbrains-mono@6.0.1':
+    resolution: {integrity: sha512-pEUszzkFWBr/FrxImOcZTdfCiTFD1iZZzgQUfz78UpTJdCBpvJvixxseHjzBzlwPRW31JtKlJ8xT7jCurnUqOg==}
 
   '@inquirer/ansi@2.1.2':
     resolution: {integrity: sha512-gs91nc/KlpNAEWKdSrxZ+Sqwv/IxWMXvGkORdr0gmAz1eDre1o9Y7RCusRMS78TvUyNGiy+nPjQpIsMk2FDZfg==}
@@ -3776,7 +3776,7 @@ snapshots:
 
   '@floating-ui/utils@0.2.13': {}
 
-  '@fontsource-variable/jetbrains-mono@5.3.1': {}
+  '@fontsource-variable/jetbrains-mono@6.0.1': {}
 
   '@inquirer/ansi@2.1.2': {}
 
