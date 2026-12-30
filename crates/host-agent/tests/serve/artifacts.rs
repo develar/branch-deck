@@ -3,7 +3,7 @@
 
 use super::{ALL_PHASES, Agent, World};
 use host_link::digest::Sha256;
-use host_link::proto::{ArtifactFile, ArtifactSet, Reply, Request, RunSpec, Stream};
+use host_link::proto::{ArtifactFile, ArtifactLink, ArtifactObject, ArtifactSet, Reply, Request, RunSpec, Stream};
 use pretty_assertions::assert_eq;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -27,7 +27,12 @@ impl Agent<'_> {
 
   /// Sends `bytes` as the object `sha256` of `size` bytes in a zstd stream, and answers the reply
   fn put_as(&self, sha256: &str, size: u64, bytes: &[u8]) -> Reply {
-    let mut channel = self.ask(&Request::PutObject { sha256: sha256.to_owned(), size });
+    self.stream(&Request::PutObject { sha256: sha256.to_owned(), size }, bytes)
+  }
+
+  /// Sends the zstd stream of `bytes` after `request`, and answers the reply
+  fn stream(&self, request: &Request, bytes: &[u8]) -> Reply {
+    let mut channel = self.ask(request);
     let mut stream = zstd::stream::read::Encoder::new(bytes, 3).expect("an encoder");
     channel.send_stream(&mut stream, &mut |_| {}).expect("the stream");
     loop {
@@ -97,6 +102,7 @@ fn a_run_finds_the_copies_of_its_objects_in_bd_host_artifacts_and_the_tree_goes_
   let data: &[u8] = b"the data\n";
   let set = ArtifactSet {
     files: vec![file("bin/tool", tool, true), file("data/x", data, false)],
+    ..ArtifactSet::default()
   };
   // the start comes before the objects, as a client sends them beside its pack
   agent.start(RunSpec {
@@ -137,6 +143,50 @@ fn a_run_finds_the_copies_of_its_objects_in_bd_host_artifacts_and_the_tree_goes_
   assert!(!world.object(tool).exists());
 }
 
+/// A set of more files than a start holds comes as a listing, and its objects many in one stream; the run finds every
+/// file, its links and its empty directories
+#[test]
+fn a_run_of_a_listing_finds_a_tree_of_any_size_with_its_links() {
+  let world = World::new(1, &[]);
+  let agent = world.serve();
+  let contents: Vec<Vec<u8>> = (0..4200).map(|index| format!("file {index}\n").into_bytes()).collect();
+  let set = ArtifactSet {
+    files: contents.iter().enumerate().map(|(index, bytes)| file(&format!("tree/{index}"), bytes, false)).collect(),
+    links: vec![ArtifactLink {
+      path: "last".to_owned(),
+      target: "tree/4199".to_owned(),
+    }],
+    dirs: vec!["empty".to_owned()],
+    listing: None,
+  };
+  let object = |bytes: &[u8]| ArtifactObject {
+    sha256: sha256_of(bytes),
+    size: bytes.len() as u64,
+  };
+  let json = set.to_json();
+  agent.start(RunSpec {
+    artifacts: Some(ArtifactSet {
+      listing: Some(object(&json)),
+      ..ArtifactSet::default()
+    }),
+    ..world.spec(
+      "1-1",
+      r#"cd "$BD_HOST_ARTIFACTS" && ls tree | wc -l | tr -d ' ' && cat last && test -L last && test -d empty && echo whole"#,
+    )
+  });
+  assert!(matches!(agent.put(&json), Reply::Done { .. }));
+  let request = Request::PutObjects {
+    objects: contents.iter().map(|bytes| object(bytes)).collect(),
+  };
+  let reply = agent.stream(&request, &contents.concat());
+  assert!(matches!(&reply, Reply::Done { message } if message.starts_with("stored 4200 objects")), "{reply:?}");
+  let followed = agent.follow("1-1");
+  assert_eq!(followed.end, Reply::Exit { code: 0 }, "{followed:?}; {}", agent.dump("1-1"));
+  assert_eq!(followed.of(Stream::Stdout), ["4200", "file 4199", "whole"]);
+  let reply = agent.stream(&request, &contents.concat());
+  assert!(matches!(&reply, Reply::Done { message } if message.ends_with("already")), "{reply:?}");
+}
+
 /// A run whose objects do not come ends with `artifacts_missing` after the stall time, before its heavy turn and its
 /// slot: nothing ran, and it named no slot; its info says that it has a set, so a wait says that it waits for its files
 #[test]
@@ -145,6 +195,7 @@ fn a_run_whose_objects_never_come_ends_with_artifacts_missing_before_its_slot() 
   let agent = world.serve_with(&[("BD_HOST_TEST_OBJECTS_STALL_MS", "500")]);
   let never = ArtifactSet {
     files: vec![file("bin/never", b"never sent", true)],
+    ..ArtifactSet::default()
   };
   let spec = RunSpec {
     heavy: true,

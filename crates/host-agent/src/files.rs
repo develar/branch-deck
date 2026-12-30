@@ -101,7 +101,12 @@ impl HashedFile {
   /// Syncs the file to the disk, and answers the count of the bytes that came, those past the limit too, and the
   /// SHA-256 of the kept ones
   pub(crate) fn finish(self) -> io::Result<(u64, String)> {
-    self.file.sync_all()?;
+    self.finish_with(File::sync_all)
+  }
+
+  /// [`Self::finish`] with `sync` in place of the full sync, for one of many files that a sync at their end covers
+  pub(crate) fn finish_with(self, sync: impl FnOnce(&File) -> io::Result<()>) -> io::Result<(u64, String)> {
+    sync(&self.file)?;
     Ok((self.written, self.digest.hex()))
   }
 }

@@ -25,6 +25,17 @@ pub(crate) fn try_flock(file: &File, shared: bool) -> io::Result<bool> {
   if error.kind() == io::ErrorKind::WouldBlock { Ok(false) } else { Err(error) }
 }
 
+/// Hands the content of `file` to its disk with fsync(2). On macOS that is no flush of the cache of the disk, which
+/// `File::sync_all` adds and which takes milliseconds: one `sync_all` after the last of many files covers them all
+pub(crate) fn hand_to_disk(file: &File) -> io::Result<()> {
+  // SAFETY: the descriptor belongs to `file`, which lives for the call.
+  if unsafe { libc::fsync(file.as_raw_fd()) } == 0 {
+    Ok(())
+  } else {
+    Err(io::Error::last_os_error())
+  }
+}
+
 /// The file of an inherited descriptor, which a child of this process must not inherit in turn
 pub(crate) fn adopt_descriptor(descriptor: RawFd) -> io::Result<File> {
   // SAFETY: fcntl takes plain integers; a bad descriptor answers an error.

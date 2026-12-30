@@ -8,7 +8,7 @@
 //! handshakes write one log line per minute with their count (`tally`). A request that waits for git sends a heartbeat
 //! while it waits: `Have` and the end of `Pack`.
 //!
-//! The requests of a repository and of the object store of the artifact sets (`HaveObjects`, `PutObject`, `objects`) are
+//! The requests of a repository and of the object store of the artifact sets (`HaveObjects`, `PutObject`, `PutObjects`, `objects`) are
 //! here; the requests of a run are in `run_requests`. A thread runs the cleanup of
 //! `cleanup` every hour. At its start `serve` raises its open-files limit, which each run inherits, and a thread
 //! captures the login environment of the user (`login_env`). The keeper of the host slots keeps the git of the host at
@@ -21,7 +21,7 @@ use crate::awake::{self, Awake};
 use crate::files::private_dir;
 use crate::home::Home;
 use crate::log::log;
-use crate::objects::{Decoding, Limits, Store, Upload};
+use crate::objects::{Batch, Decoding, Limits, Store};
 use crate::repo::Repository;
 use crate::run::{RunDir, Runs};
 use crate::service::{Manager, Programs};
@@ -33,10 +33,10 @@ use host_link::channel::{Channel, Frame, LinkError, ServerTls};
 use host_link::digest::{is_sha256, sha256_file};
 use host_link::heavy::{is_group_name, is_measure_class};
 use host_link::identity::{Fingerprint, Identity};
-use host_link::proto::{MAX_BINARY, MAX_OBJECT, PackTarget, Reply, RepositorySlots, Request, SCHEMA_VERSION, is_run_id};
+use host_link::proto::{ArtifactObject, MAX_BINARY, PackTarget, Reply, RepositorySlots, Request, SCHEMA_VERSION, is_run_id};
 use host_link::refusal::{Code, Refusal};
 use lease_pool::host_slots::read_host_slots;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::io::{self, Write};
 use std::net::{IpAddr, SocketAddr};
@@ -585,7 +585,8 @@ impl Agent {
           .await?;
         answer(channel, result).await
       }
-      Request::PutObject { sha256, size } => self.put_object(channel, &sha256, size).await,
+      Request::PutObject { sha256, size } => self.put_objects(channel, vec![ArtifactObject { sha256, size }]).await,
+      Request::PutObjects { objects } => self.put_objects(channel, objects).await,
       Request::Unpin { affinity } => {
         if let Err(refusal) = check_affinity(&affinity) {
           return answer(channel, Err(refusal)).await;
@@ -672,62 +673,74 @@ impl Agent {
     }
   }
 
-  /// Takes the object of the byte stream that follows into the store (`objects`): an object that the store has already
-  /// is read to its end and dropped; else the agent makes room with heartbeats, decompresses the zstd stream into a staged
-  /// file, checks its size and its SHA-256, and renames it into the store. A refused object is read to its end too, so
-  /// the client gets the refusal and not a broken connection
-  async fn put_object(self: &Arc<Self>, channel: &mut Channel, sha256: &str, size: u64) -> Result<(), LinkError> {
+  /// Takes the objects of the byte stream that follows into the store (`objects`): a stream whose objects the store has
+  /// already is read to its end and dropped; else the agent makes room with heartbeats, decompresses the zstd stream into
+  /// a staged file per object, checks the size and the SHA-256 of each, and renames them into the store. The stream of a
+  /// refused request is read to its end too, so the client gets the refusal and not a broken connection
+  async fn put_objects(self: &Arc<Self>, channel: &mut Channel, objects: Vec<ArtifactObject>) -> Result<(), LinkError> {
     channel.set_read_deadline(PACK_READ_DEADLINE);
-    if size > MAX_OBJECT || !is_sha256(sha256) {
+    if let Some(bad) = objects.iter().find(|object| !is_sha256(&object.sha256)) {
       drain(channel).await?;
-      let refusal = Refusal::new(
-        Code::BadRequest,
-        format!("an object names at most {MAX_OBJECT} bytes and a SHA-256 of 64 lower-case hex digits, not {size} and {sha256:?}"),
-      );
+      let refusal = Refusal::new(Code::BadRequest, format!("an object names a SHA-256 of 64 lower-case hex digits, not {:?}", bad.sha256));
       return channel.send(&Reply::of_refusal(&refusal)).await;
     }
+    let what = match objects.as_slice() {
+      [object] => format!("the object {} of {} bytes", object.sha256, object.size),
+      objects => format!(
+        "{} objects of {} bytes",
+        objects.len(),
+        objects.iter().map(|object| object.size).fold(0, u64::saturating_add)
+      ),
+    };
     let peer = channel.peer().short();
-    let named = sha256.to_owned();
-    let staged = self
+    let batch = self
       .off_worker(channel, move |agent| {
         let store = Store::of(&agent.home);
-        if store.missing(std::slice::from_ref(&named))?.is_empty() {
+        let named: Vec<String> = objects.iter().map(|object| object.sha256.clone()).collect();
+        let missing: HashSet<String> = store.missing(&named)?.into_iter().collect();
+        if missing.is_empty() {
           return Ok(None);
         }
+        let size = objects
+          .iter()
+          .filter(|object| missing.contains(&object.sha256))
+          .map(|object| object.size)
+          .fold(0, u64::saturating_add);
         let mut said = Vec::new();
         let limits = Limits::of_host(&agent.home, &mut said);
-        let (reserve, evicted) = store.make_room(size, limits, &crate::objects::in_use(&agent.home))?;
+        // the objects of the request that the store has stay, as the run of the client waits for them too
+        let mut keep = crate::objects::in_use(&agent.home);
+        keep.extend(named);
+        let (reserve, evicted) = store.make_room(size, limits, &keep)?;
         if !evicted.is_empty() {
           let bytes: u64 = evicted.iter().map(|entry| entry.bytes).sum();
           said.push(format!(
-            "evicted {} object(s) of the store, {}, used longest ago, for an object of {} of {peer}",
+            "evicted {} object(s) of the store, {}, used longest ago, for {} object(s) of {} of {peer}",
             evicted.len(),
             sync_utils::size::format_size(bytes),
+            missing.len(),
             sync_utils::size::format_size(size)
           ));
         }
         for line in &said {
           log(line);
         }
-        store.stage(&named, size, reserve).map(Some)
+        store.batch(objects, reserve).map(Some)
       })
       .await?;
-    let upload = match staged {
-      Ok(Some(upload)) => upload,
+    let decoding = match batch {
+      Ok(Some(batch)) => Decoding::new(batch),
       Ok(None) => {
         drain(channel).await?;
         return channel
           .send(&Reply::Done {
-            message: format!("the store has the object {sha256} already"),
+            message: format!("the store has {what} already"),
           })
           .await;
       }
-      Err(refusal) => {
-        drain(channel).await?;
-        return channel.send(&Reply::of_refusal(&refusal)).await;
-      }
+      Err(refusal) => Err(refusal),
     };
-    let mut decoding = match Decoding::new(upload) {
+    let mut decoding = match decoding {
       Ok(decoding) => decoding,
       Err(refusal) => {
         drain(channel).await?;
@@ -735,13 +748,13 @@ impl Agent {
       }
     };
     channel.recv_stream(&mut decoding).await?;
-    // the sync of the staged file and the rename, on the blocking pool
-    let finished = with_heartbeats(channel, &mut || {}, blocking(move || decoding.finish().and_then(Upload::finish))).await?;
+    // the sync of the staged files and the renames, on the blocking pool
+    let finished = with_heartbeats(channel, &mut || {}, blocking(move || decoding.finish().and_then(Batch::finish))).await?;
     match finished {
       Ok(()) => {
         channel
           .send(&Reply::Done {
-            message: format!("stored the object {sha256} of {size} bytes"),
+            message: format!("stored {what}"),
           })
           .await
       }

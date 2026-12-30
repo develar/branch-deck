@@ -1,6 +1,6 @@
 use crate::proto::{
-  ArtifactFile, ArtifactSet, DEFAULT_PORT, Estimate, EstimateAsk, FileKind, MAX_ARTIFACTS, MAX_OBJECT, PackTarget, Phase, Piece, Priority, Reply, RepositorySlots, Request,
-  RunInfo, RunRefusal, RunSlot, RunSpec, SCHEMA_VERSION, Stream, VersionLine, feature, features, is_run_id,
+  ArtifactFile, ArtifactLink, ArtifactObject, ArtifactSet, DEFAULT_PORT, Estimate, EstimateAsk, FileKind, MAX_ARTIFACTS, MAX_LISTING, MAX_OBJECT, PackTarget, Phase, Piece,
+  Priority, Reply, RepositorySlots, Request, RunInfo, RunRefusal, RunSlot, RunSpec, SCHEMA_VERSION, Stream, VersionLine, feature, features, is_run_id,
 };
 use crate::refusal::Code;
 use pretty_assertions::assert_eq;
@@ -8,7 +8,7 @@ use pretty_assertions::assert_eq;
 #[test]
 fn an_agent_on_macos_has_the_upgrade_and_every_agent_the_disk_the_trim_and_the_heavy_turn() {
   // the names as the hello carries them, in their order
-  let everywhere = "disk,trim,heavy,exclusive,stats,estimate,measure_as,group,priority,withdraw,watch,pin,artifacts,profile,no_repo";
+  let everywhere = "disk,trim,heavy,exclusive,stats,estimate,measure_as,group,priority,withdraw,watch,pin,artifacts,artifact_trees,profile,no_repo";
   let expected = if cfg!(target_os = "macos") {
     format!("upgrade,{everywhere}")
   } else if cfg!(target_os = "linux") {
@@ -388,11 +388,11 @@ fn the_version_line_names_the_build_and_a_check_adds_the_launch_agent() {
   let line = VersionLine::of_this_build("0.37.0", Some("ab".repeat(32)));
   let json = serde_json::to_string(&line).expect("json");
   let features = if cfg!(target_os = "macos") {
-    r#"["upgrade","disk","trim","heavy","exclusive","stats","estimate","measure_as","group","priority","withdraw","watch","pin","artifacts","profile","no_repo"]"#
+    r#"["upgrade","disk","trim","heavy","exclusive","stats","estimate","measure_as","group","priority","withdraw","watch","pin","artifacts","artifact_trees","profile","no_repo"]"#
   } else if cfg!(target_os = "linux") {
-    r#"["upgrade","disk","trim","heavy","exclusive","stats","estimate","measure_as","group","priority","withdraw","watch","pin","artifacts","profile","no_repo","systemd","package_upgrade"]"#
+    r#"["upgrade","disk","trim","heavy","exclusive","stats","estimate","measure_as","group","priority","withdraw","watch","pin","artifacts","artifact_trees","profile","no_repo","systemd","package_upgrade"]"#
   } else {
-    r#"["disk","trim","heavy","exclusive","stats","estimate","measure_as","group","priority","withdraw","watch","pin","artifacts","profile","no_repo"]"#
+    r#"["disk","trim","heavy","exclusive","stats","estimate","measure_as","group","priority","withdraw","watch","pin","artifacts","artifact_trees","profile","no_repo"]"#
   };
   assert_eq!(json, format!(r#"{{"version":"0.37.0","schema":1,"features":{features},"sha256":"{}"}}"#, "ab".repeat(32)));
   let checked: VersionLine = serde_json::from_str(r#"{"version":"0.37.0","schema":1,"features":["upgrade"],"sha256":null,"plist":"same"}"#).expect("a check line");
@@ -695,6 +695,7 @@ fn the_artifact_set_is_an_optional_field_of_a_start_and_a_spec_without_it_parses
         },
         artifact("target/nextest/binaries-metadata.json", 'b', 3),
       ],
+      ..ArtifactSet::default()
     }),
     ..spec
   };
@@ -728,17 +729,18 @@ fn the_requests_of_the_objects_and_their_reply_have_a_tagged_json_shape() {
   assert_eq!(serde_json::from_str::<Reply>(&json).expect("parsed"), missing);
 }
 
-/// A set names each path once, inside the set and in its one form, each object by a SHA-256 and of at most
-/// `MAX_OBJECT` bytes, and at most `MAX_ARTIFACTS` files; its objects come once each
+/// A set names each path once, inside the set and in its one form, and each object by a SHA-256; its objects come once
+/// each
 #[test]
 fn an_artifact_set_names_inner_paths_once_and_its_objects_once_each() {
   let set = ArtifactSet {
     files: vec![artifact("a/b", 'a', 1), artifact("a-b", 'b', 2), artifact("a/c", 'a', 1)],
+    ..ArtifactSet::default()
   };
   assert_eq!(set.problem(), None);
   assert_eq!(set.objects(), vec!["a".repeat(64), "b".repeat(64)]);
   assert_eq!(set.bytes(), 4);
-  let problem = |files: Vec<ArtifactFile>| ArtifactSet { files }.problem().unwrap_or_default();
+  let problem = |files: Vec<ArtifactFile>| set_of(files).problem().unwrap_or_default();
   for bad in ["", "/etc/passwd", "../a", "a/../b", "./a", "a//b", "a/", "a\\b"] {
     assert!(problem(vec![artifact(bad, 'a', 1)]).contains("is not a relative path inside the set"), "{bad:?}");
   }
@@ -754,9 +756,95 @@ fn an_artifact_set_names_inner_paths_once_and_its_objects_once_each() {
     }])
     .contains("is not a SHA-256")
   );
-  assert!(problem(vec![artifact("a", 'a', MAX_OBJECT + 1)]).contains("more than the"));
-  let many = (0..=MAX_ARTIFACTS).map(|index| artifact(&format!("f{index}"), 'a', 1)).collect();
-  assert!(problem(many).contains("more than the 4096 of a set"));
+}
+
+fn set_of(files: Vec<ArtifactFile>) -> ArtifactSet {
+  ArtifactSet { files, ..ArtifactSet::default() }
+}
+
+/// A set has no limit of its own; an agent without `artifact_trees` takes no link, no empty directory, no file over
+/// `MAX_OBJECT`, no more than `MAX_ARTIFACTS` files and no set over a message
+#[test]
+fn a_set_of_any_size_can_be_laid_out_and_names_why_an_older_agent_cannot_take_it() {
+  assert!(features().contains(&feature::ARTIFACT_TREES));
+  let why = |set: &ArtifactSet| {
+    assert_eq!(set.problem(), None);
+    set.needs_trees().unwrap_or_default()
+  };
+  assert_eq!(why(&set_of(vec![artifact("a", 'a', MAX_OBJECT)])), "");
+  assert_eq!(why(&set_of(vec![artifact("a", 'a', MAX_OBJECT + 1)])), "a has 2147483649 bytes, more than 2147483648");
+  let many = |count: usize, dir: &str| set_of((0..count).map(|index| artifact(&format!("{dir}{index}"), 'a', 1)).collect());
+  assert_eq!(why(&many(MAX_ARTIFACTS, "f")), "");
+  assert_eq!(why(&many(MAX_ARTIFACTS + 1, "f")), "it has 4097 files, more than 4096");
+  assert_eq!(
+    why(&many(MAX_ARTIFACTS, &format!("{}/", "d".repeat(200)))),
+    "the paths of its 4096 files are too long for one message"
+  );
+  let links = ArtifactSet {
+    links: vec![link("a", "b")],
+    ..ArtifactSet::default()
+  };
+  assert_eq!(why(&links), "it has 1 symbolic links");
+  let dirs = ArtifactSet {
+    dirs: vec!["a".to_owned()],
+    ..ArtifactSet::default()
+  };
+  assert_eq!(why(&dirs), "it has 1 empty directories");
+}
+
+fn link(path: &str, target: &str) -> ArtifactLink {
+  ArtifactLink {
+    path: path.to_owned(),
+    target: target.to_owned(),
+  }
+}
+
+/// No path of a set goes through a link of it, so no file is written outside of its tree, and a listing holds a whole set
+/// but no other listing
+#[test]
+fn a_listing_holds_a_set_whose_paths_go_through_no_link() {
+  let set = ArtifactSet {
+    files: vec![artifact("A.app/Versions/1/x", 'a', 1)],
+    links: vec![link("A.app/Versions/Current", "1"), link("out", "/etc")],
+    dirs: vec!["empty/inner".to_owned()],
+    listing: None,
+  };
+  assert_eq!(set.problem(), None);
+  assert_eq!(ArtifactSet::from_listing(&set.to_json()), Ok(set));
+  let problem = |files: Vec<ArtifactFile>, links: Vec<ArtifactLink>, dirs: Vec<String>| {
+    ArtifactSet {
+      files,
+      links,
+      dirs,
+      listing: None,
+    }
+    .problem()
+    .unwrap_or_default()
+  };
+  let through = "the path out is a link and a directory of the set";
+  assert_eq!(problem(vec![artifact("out/deep/x", 'a', 1)], vec![link("out", "/etc")], vec![]), through);
+  assert_eq!(problem(vec![], vec![link("out", "/etc"), link("out/x", "y")], vec![]), through);
+  assert_eq!(problem(vec![], vec![link("out", "/etc")], vec!["out".to_owned()]), through);
+  assert_eq!(problem(vec![artifact("a", 'a', 1)], vec![link("a", "b")], vec![]), "the path a is in the set twice");
+  assert!(problem(vec![], vec![link("a", "")], vec![]).contains("the link a names"));
+  assert!(problem(vec![], vec![], vec!["../a".to_owned()]).contains("is not a relative path inside the set"));
+
+  let listing = ArtifactSet {
+    listing: Some(ArtifactObject { sha256: "a".repeat(64), size: 9 }),
+    ..ArtifactSet::default()
+  };
+  assert_eq!(listing.problem(), None);
+  assert!(ArtifactSet::from_listing(&listing.to_json()).unwrap_err().contains("names another listing"));
+  let beside = ArtifactSet {
+    files: vec![artifact("a", 'a', 1)],
+    ..listing.clone()
+  };
+  assert!(beside.problem().is_some());
+  let large = ArtifactSet {
+    listing: listing.listing.map(|object| ArtifactObject { size: MAX_LISTING + 1, ..object }),
+    ..ArtifactSet::default()
+  };
+  assert!(large.problem().unwrap_or_default().starts_with("a listing of"));
 }
 
 #[test]

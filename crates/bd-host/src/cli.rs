@@ -360,11 +360,12 @@ struct RunArgs {
   /// that gives no estimate takes the run into its queue as without it
   #[arg(long, value_name = "DURATION", value_parser = parse_max)]
   max_queue: Option<Duration>,
-  /// Prebuilt files of this machine for the command, such as test binaries: a JSON array of `{"path": "<path in the
-  /// set>", "file": "<file, relative to the manifest>"}`. The host gets the ones it lacks, zstd on the link, and the
-  /// command finds them under `$BD_HOST_ARTIFACTS`. A host without the feature refuses with `predates`, one of another
-  /// system or processor with `platform` (75), before anything goes
-  #[arg(long, value_name = "MANIFEST")]
+  /// Files of this machine for the command, of any size and count: a directory, such as a build of an app, whose content
+  /// the command finds under `$BD_HOST_ARTIFACTS` with its links; or a manifest, a JSON array of `{"path": "<path in the
+  /// set>", "file": "<file or directory, relative to the manifest>"}`. No archive is needed: the host gets the files
+  /// that it lacks, zstd on the link. An agent that cannot take the set refuses with `predates`, a host where the native
+  /// binaries of the set do not run with `platform` (75), before anything goes
+  #[arg(long, value_name = "DIR|MANIFEST")]
   artifacts: Option<PathBuf>,
   /// The commit that `brd-host snapshot` printed before the build of the artifacts: a snapshot of another tree refuses
   /// with `tree_changed` (75) before anything goes

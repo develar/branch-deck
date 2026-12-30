@@ -49,7 +49,7 @@ The host `local` is this machine (`brd-host setup --local`): a run there uses a 
 brd-host run <host|set> [--no-repo [--cwd <dir>]] [--head | --commit <rev>] [--fetch <dir>]... [--apply] [--no-outputs]
                         [--heavy] [--exclusive] [--measure-as <class>] [--group <group>]
                         [--priority high|normal|low] [--nice <0-19>] [--repo <path>] [--affinity <key>]
-                        [--no-pin] [--max <duration>] [--max-queue <duration>] [--artifacts <manifest>]
+                        [--no-pin] [--max <duration>] [--max-queue <duration>] [--artifacts <dir|manifest>]
                         [--expect-commit <commit>] [--run-id <id>] [--report-fd <n>] -- <command> <args>
 brd-host snapshot
 ```
@@ -85,7 +85,11 @@ Key flags (full details in `references/spec.md`):
 - **`--fetch <dir>`** (repeatable): copies new entries of `<dir>` back into the checkout (`--fetch notes.local` writes
   through the lease's notes symlink). **`--apply`**: brings tracked-file edits back as a working-tree patch (on conflict
   refuses `apply_failed` and keeps `<run>.patch`).
-- **`--artifacts <manifest>`**: uploads prebuilt files not yet cached on the host (available under `$BD_HOST_ARTIFACTS`).
+- **`--artifacts <dir|manifest>`**: sends local files, of any size and count, that the host does not have yet; the command
+  finds them under `$BD_HOST_ARTIFACTS`. Name the directory itself (`--artifacts out/IDEA`: its content is at the root,
+  with links and executable bits): never pack, split or `scp` it, as an archive hides from the host the files that it
+  has. A manifest is a JSON array of `{"path": "<path in the set>", "file": "<file or directory>"}`. Scripts and data go
+  to a host of any OS.
   Pair `brd-host snapshot` with `--expect-commit <commit>` so a changed tree refuses `tree_changed` (75).
 - **`--nice <0-19>`**: defaults to 10 (0 for heavy runs and `bt --host`). **`--repo <path>`**: overrides default
   same-name repo on the host. **`--run-id <id>`**: caller-chosen run id (`is_run_id`, single host only) for idempotent

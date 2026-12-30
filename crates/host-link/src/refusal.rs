@@ -236,12 +236,12 @@ impl Code {
       Self::Predates => (
         "predates",
         ExitRule::Always(Exit::NotRun),
-        "A run with `--artifacts` to an agent without the feature `artifacts`: nothing was sent. `brd-host upgrade <alias>` sends this build; a caller may build and run on the host as before.",
+        "A run with `--artifacts` to an agent without the feature `artifacts`, or without `artifact_trees` for a set that needs it: nothing was sent. `brd-host upgrade <alias>` sends this build; a caller may build and run on the host as before.",
       ),
       Self::Platform => (
         "platform",
         ExitRule::Always(Exit::NotRun),
-        "A run with `--artifacts` to a host of another system or processor than the client: its files would not run there. Nothing was sent.",
+        "A run with `--artifacts` whose native binaries are of the system and the processor of the client and none of those of the host: they would not run there. Nothing was sent.",
       ),
       Self::TimedOut => (
         "timed_out",

@@ -856,29 +856,44 @@ A run of a test suite built in its slot: the compile set the reserve of the run,
 one. On 2026-12-07, in 472 of 561 minutes of waits, 11.5 of its 20 cores stood idle; a replay of the week by the model
 of the queue gave 880 h of waits as it is and 409 h with the build on the client, and 30 to 45 % of the runs met a cold
 slot, where the command took 1.3 to 2.6 times as long. So a client builds in its own lease, and the host only runs:
-`brd-host run --artifacts <manifest>` sends prebuilt files, and the command finds them under `$BD_HOST_ARTIFACTS`.
+`brd-host run --artifacts <directory or manifest>` sends prebuilt files, and the command finds them under `$BD_HOST_ARTIFACTS`.
 brd-host knows nothing of cargo; what the files are is the business of the caller, such as `cargo nextest run
 --binaries-metadata … --target-dir-remap "$BD_HOST_ARTIFACTS/target" --workspace-remap .` over the test binaries of a
 build here.
 
-- **The manifest** is a JSON array of `{"path": "<path in the set>", "file": "<local file>"}`, so a set is assembled
-  straight from `target/` without a copy. The client hashes each file by its SHA-256 on threads of their own before
-  the start: the set travels in `RunSpec::artifacts`, at most 4096 files.
+- **A directory or a manifest.** A directory is a set of its whole content, with its links as they are, its executable
+  bits and its empty directories. A manifest is a JSON array of `{"path": "<path in the set>", "file": "<local file or
+  directory>"}`, so a set is assembled straight from `target/` without a copy. The client hashes each file by its
+  SHA-256 on threads of their own before the start.
+- **The listing is an object too.** The set once travelled in `RunSpec::artifacts`, whose message of 1 MiB bounded it to
+  4096 files, and an object had a limit of 2 GiB. Both were set for test binaries: a build of IntelliJ IDEA has 5024
+  files and 222 links, so sessions packed it into archives, and cut those into parts. An agent of the feature
+  `artifact_trees` gets the SHA-256 of the listing in the start and the listing as the first object. It comes before the
+  others because a run that goes on keeps the objects of its listing (`in_use`): until then the store may evict them. An
+  agent without the feature gets the set in the start while it fits, else the client refuses with `predates`.
 - **Objects, not archives.** The store of the host, `~/.cache/brd-host/objects/<sha256>`, keeps one read-only file per
   content. After the start the client asks which objects the host lacks (`HaveObjects`) and sends each of them
-  (`PutObject`) on a connection of its own, four at a time, beside the pack and before the bounded wait of `--max`.
+  beside the pack and before the bounded wait of `--max`, in parcels of up to 64 MiB, four at a time, each on a
+  connection of its own (`PutObjects`; `PutObject` for a parcel of one object). A connection per file costs more than the
+  content of a small one, over ssh a process of ssh each.
   The measures of stage 1 on 2026-12-07: the link of the Mac to the Studio is Wi-Fi at some 18 MB/s (500 MB in
   27.6 s); the set of the tests of Branch Deck is 523 files, 2.46 GB; after a one-file edit of `bd-cli` 9 files,
   1.9 GB (77 %), change, as every dependent binary links again. So the dedupe by file saves the rest, and the bytes of
   the changed binaries need compression on the link.
+  On 2026-12-30 a directory of two builds of an IDE of 4920 files each, 40 large jars apart, and a random file of 2.5 GiB
+  went to the Studio as 4438 objects, 6.9 GiB of content and 3.8 GiB of zstd, in 53 s; the second run sent nothing and
+  waited 2.5 s for its files. 5001 small files went to a Linux host over ssh in 9 s at a load of 518.
 - **zstd on the link.** zstd -3 makes a test binary 5.5 to 6 times smaller (402 → 69 MB), flate2 level 1 only 4.3 times
   at 2.3 times the CPU, and `strip -S` only 10 %. The client compresses on the blocking pool; the agent decompresses
   into a staged file of its own and renames it into the store only with the size and the SHA-256 of the request,
-  which are of the uncompressed content. A set after an edit is some 320 MB on the link, about 18 s over Wi-Fi.
+  which are of the uncompressed content. The objects of a parcel go into the store together, after one flush of the disk:
+  on a Mac a flush takes some 6 ms and an fsync(2) without it 0.2 ms, so a flush per file of a tree of 5000 took half a
+  minute. A set after an edit is some 320 MB on the link, about 18 s over Wi-Fi.
 - **The phase `artifacts`**, before the heavy turn and the lend: the upload holds no cores and no slot. The supervisor
   waits for the objects of its set, up to 30 min, and up to 2 min without a new object or a chunk of one
   (`artifacts_missing`), then copies each into `runs/<run>/artifacts/<path>` with `std::fs::copy`: a clone on APFS,
-  so a run that writes its copy changes no object, which a hard link would. The tree goes at the end of the run, and
+  so a run that writes its copy changes no object, which a hard link would. The links of the set come last and no path of
+  a set leads through one, so no file is written outside of the tree. The tree goes at the end of the run, and
   the hourly cleanup removes the tree of a run whose supervisor did not live to.
 - **The slot is the usual one.** The run keeps its pin and its affinity: it checks out its commit, as the tests read
   the sources of the checkout (`--workspace-remap`), and builds nothing there.
@@ -889,8 +904,9 @@ build here.
   deletes every object that no run that goes on names; the keeper leaves the store alone, as its budget bounds it.
 - **The client checks the fit**: a new request closes the connection of an older agent, and an older agent would run
   the command without the files, so the client sends neither `HaveObjects`, `PutObject` nor a start with a set to an
-  agent without the feature `artifacts` (`predates`), nor to a host of another system or processor than its own
-  (`platform`); in a set such a member takes no run of a set, the first one neither.
+  agent without the feature `artifacts` (`predates`), nor a set with native binaries of its own platform to a host of
+  another one that has none of them (`platform`, by the headers of Mach-O and ELF); data and scripts go anywhere. In a
+  set of hosts such a member takes no run of a set, the first one neither.
 - **The tree of the build**: `brd-host snapshot` prints the commit that a run of the working tree would ship, the same
   for the same tree on the same HEAD; a caller takes it before the build and passes it as `run --expect-commit`, and a
   run whose snapshot is another commit refuses with `tree_changed` before it asks the host anything, so binaries of one

@@ -20,6 +20,7 @@ use crate::refusal::{Code, Refusal};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use sync_utils::cores::Cores;
 use sync_utils::host_ref_name::is_host_ref_name;
 
@@ -66,12 +67,24 @@ pub const UPGRADE_WATCHDOG_SECONDS: u64 = 60;
 /// The largest binary of `Request::Upgrade`
 pub const MAX_BINARY: u64 = 256 * 1024 * 1024;
 
-/// The largest object of `Request::PutObject`, uncompressed: a test binary of a debug build is some 400 MB
+/// The largest object that an agent without `feature::ARTIFACT_TREES` takes, uncompressed. A later agent has no such
+/// limit: the budget of its store and the free space of its volume bound an object
 pub const MAX_OBJECT: u64 = 2 * 1024 * 1024 * 1024;
 
-/// The most files of an artifact set (`RunSpec::artifacts`), so its spec stays below the limit of a message: a set of
-/// the tests of Branch Deck has some 500
+/// The most files of an artifact set in a start (`RunSpec::artifacts`), which an agent without
+/// `feature::ARTIFACT_TREES` takes; a later one gets the set as a listing of its own (`ArtifactSet::listing`)
 pub const MAX_ARTIFACTS: usize = 4096;
+
+/// The most bytes of the JSON of a set in a start, so the start stays below the limit of a message
+/// (`channel::MAX_MESSAGE`) with its command and its other fields
+const MAX_INLINE_SET: usize = 768 * 1024;
+
+/// The largest listing of an artifact set, which the agent reads into its memory: some million files
+pub const MAX_LISTING: u64 = 256 * 1024 * 1024;
+
+/// The most objects that a client names in one `Request::HaveObjects`, so the request and its answer stay below the limit
+/// of a message
+pub const MAX_ASKED_OBJECTS: usize = 8192;
 
 /// How long the supervisor of a run waits for the objects of its artifact set in all, see `RunSpec::artifacts`
 pub const OBJECTS_WAIT_SECONDS: u64 = 30 * 60;
@@ -126,6 +139,9 @@ pub mod feature {
   /// the agent keeps by their SHA-256 and lays out for the run as `BD_HOST_ARTIFACTS`. An older agent would close the
   /// connection on the requests and run the command without the files, so the client sends neither to it
   pub const ARTIFACTS: &str = "artifacts";
+  /// `ArtifactSet::listing`, `ArtifactSet::links`, `ArtifactSet::dirs` and `Request::PutObjects`: a set of any size, whose
+  /// listing is an object of its own, with its links and its empty directories, and many small objects in one stream
+  pub const ARTIFACT_TREES: &str = "artifact_trees";
   /// `Reply::Hello::profile`: the hardware facts and optional user profile of the host (`~/.config/brd-host/agent/profile.toml`)
   pub const PROFILE: &str = "profile";
   /// `RunSpec::no_repo` and `RunSpec::cwd`: a run on the host without a repository, pack or host slot
@@ -133,8 +149,8 @@ pub mod feature {
 }
 
 /// The features of an agent of this build on this platform: `disk`, `trim`, `heavy`, `exclusive`, `stats`, `estimate`,
-/// `measure_as`, `group`, `priority`, `withdraw`, `watch`, `pin`, `artifacts`, `profile` and `no_repo` everywhere,
-/// `upgrade` on macOS and Linux, `systemd` and `package_upgrade` on Linux
+/// `measure_as`, `group`, `priority`, `withdraw`, `watch`, `pin`, `artifacts`, `artifact_trees`, `profile` and
+/// `no_repo` everywhere, `upgrade` on macOS and Linux, `systemd` and `package_upgrade` on Linux
 pub fn features() -> Vec<&'static str> {
   let mut features = vec![
     feature::DISK,
@@ -150,6 +166,7 @@ pub fn features() -> Vec<&'static str> {
     feature::WATCH,
     feature::PIN,
     feature::ARTIFACTS,
+    feature::ARTIFACT_TREES,
     feature::PROFILE,
     feature::NO_REPO,
   ];
@@ -279,11 +296,16 @@ pub enum Request {
   /// `Reply::Objects`. Feature `feature::ARTIFACTS`
   HaveObjects { sha256s: Vec<String> },
   /// One object for the store of the host: a zstd stream of its content follows as a byte stream, `size` bytes of the
-  /// SHA-256 `sha256` once decompressed, at most `MAX_OBJECT`. The agent decompresses into a staged file of its own,
+  /// SHA-256 `sha256` once decompressed, at most `MAX_OBJECT` without `feature::ARTIFACT_TREES`. The agent decompresses into a staged file of its own,
   /// checks the size and the SHA-256, and renames it into the store, so two clients may send the same object at once.
   /// An object that the store has already is read to its end and dropped. Replies: `Reply::Heartbeat` while the agent
   /// makes room, then `Reply::Done`. Feature `feature::ARTIFACTS`
   PutObject { sha256: String, size: u64 },
+  /// Many objects for the store of the host, such as the small files of a tree: one zstd stream follows as a byte stream,
+  /// the contents of `objects` one after another in their order. The agent checks each object as `PutObject` does and
+  /// stores them all at the end of the stream, or none: one that does not match refuses the request. Replies as those
+  /// of `PutObject`. Feature `feature::ARTIFACT_TREES`
+  PutObjects { objects: Vec<ArtifactObject> },
 }
 
 /// The longest time between two replies of `Request::Watch`
@@ -476,10 +498,39 @@ pub struct RunSpec {
   pub cwd: Option<String>,
 }
 
-/// The prebuilt files of a run, each by the SHA-256 of its content: an object of the store of the host
+/// The prebuilt files of a run, each by the SHA-256 of its content: an object of the store of the host. A set travels
+/// either in the start, or as the object `listing`, which holds the JSON of the set
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ArtifactSet {
+  #[serde(default)]
   pub files: Vec<ArtifactFile>,
+  /// The symbolic links of the set, made after its files (feature `feature::ARTIFACT_TREES`, as the two below)
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub links: Vec<ArtifactLink>,
+  /// The directories of the set that hold nothing
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub dirs: Vec<String>,
+  /// The object with the JSON of the whole set, at most `MAX_LISTING` bytes; the other fields are empty then. The client
+  /// sends it before the objects that it names, so the store keeps them for the run
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub listing: Option<ArtifactObject>,
+}
+
+/// One object of the store of a host, as a request names it
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArtifactObject {
+  /// The SHA-256 of its content, 64 lower-case hex digits
+  pub sha256: String,
+  pub size: u64,
+}
+
+/// One symbolic link of an artifact set
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArtifactLink {
+  /// The path in the set, as that of an [`ArtifactFile`]
+  pub path: String,
+  /// What the link holds, as it is on the client
+  pub target: String,
 }
 
 /// One file of an artifact set
@@ -496,40 +547,82 @@ pub struct ArtifactFile {
 }
 
 impl ArtifactSet {
-  /// Why the set cannot be laid out, or `None`: more than `MAX_ARTIFACTS` files, a path that is not inside the set
-  /// (`config::is_inner_path`) or not in its one form (`a/b`, never `a//b` or `a/`), one path twice or one inside another, a SHA-256 that is not 64 lower-case hex digits,
-  /// or a file over `MAX_OBJECT`
+  /// Why the set cannot be laid out, or `None`: a path that is not inside the set (`config::is_inner_path`) or not in its
+  /// one form (`a/b`, never `a//b` or `a/`), one path twice or one inside a file or a link, a SHA-256 that is not 64
+  /// lower-case hex digits, a link that names nothing, or a listing beside other fields or over `MAX_LISTING`
   pub fn problem(&self) -> Option<String> {
-    if self.files.len() > MAX_ARTIFACTS {
-      return Some(format!("{} files, more than the {MAX_ARTIFACTS} of a set", self.files.len()));
+    if let Some(listing) = &self.listing {
+      if !self.files.is_empty() || !self.links.is_empty() || !self.dirs.is_empty() {
+        return Some("a listing beside the files of the set".to_owned());
+      }
+      if !crate::digest::is_sha256(&listing.sha256) {
+        return Some(format!("{:?} of the listing is not a SHA-256 of 64 lower-case hex digits", listing.sha256));
+      }
+      return (listing.size > MAX_LISTING).then(|| format!("a listing of {} bytes, more than the {MAX_LISTING} that an agent reads", listing.size));
     }
-    let mut paths: Vec<&str> = Vec::with_capacity(self.files.len());
-    for file in &self.files {
-      if !crate::config::is_inner_path(&file.path) || file.path.contains('\\') || file.path.contains("//") || file.path.ends_with('/') {
-        return Some(format!("the path {:?} is not a relative path inside the set", file.path));
-      }
-      if !crate::digest::is_sha256(&file.sha256) {
-        return Some(format!("{:?} of {} is not a SHA-256 of 64 lower-case hex digits", file.sha256, file.path));
-      }
-      if file.size > MAX_OBJECT {
-        return Some(format!("{} has {} bytes, more than the {MAX_OBJECT} of an object", file.path, file.size));
-      }
-      paths.push(&file.path);
+    if let Some(file) = self.files.iter().find(|file| !crate::digest::is_sha256(&file.sha256)) {
+      return Some(format!("{:?} of {} is not a SHA-256 of 64 lower-case hex digits", file.sha256, file.path));
     }
-    paths.sort_unstable();
-    // in name order a path inside another comes right after it, or after the paths that share its start
-    for (index, path) in paths.iter().enumerate() {
-      if let Some(next) = paths.get(index + 1)
-        && *next == *path
-      {
+    if let Some(link) = self.links.iter().find(|link| link.target.is_empty() || link.target.contains('\0')) {
+      return Some(format!("the link {} names {:?}", link.path, link.target));
+    }
+    let leaves = || {
+      self
+        .files
+        .iter()
+        .map(|file| (file.path.as_str(), "file"))
+        .chain(self.links.iter().map(|link| (link.path.as_str(), "link")))
+    };
+    let dirs = || self.dirs.iter().map(String::as_str);
+    if let Some(path) = leaves().map(|(path, _)| path).chain(dirs()).find(|path| !is_set_path(path)) {
+      return Some(format!("the path {path:?} is not a relative path inside the set"));
+    }
+    let mut kinds: HashMap<&str, &str> = HashMap::with_capacity(self.files.len() + self.links.len());
+    for (path, kind) in leaves() {
+      if kinds.insert(path, kind).is_some() {
         return Some(format!("the path {path} is in the set twice"));
       }
-      let dir = format!("{path}/");
-      if paths[index + 1..].iter().take_while(|later| later.starts_with(path)).any(|later| later.starts_with(&dir)) {
-        return Some(format!("the path {path} is a file and a directory of the set"));
+    }
+    // each path itself, when it is a directory, and each directory above it
+    let above = |path: &str| path.rmatch_indices('/').map(|(at, _)| at).collect::<Vec<_>>();
+    for (path, own) in leaves().map(|(path, _)| (path, false)).chain(dirs().map(|path| (path, true))) {
+      let parents = above(path).into_iter().map(|at| &path[..at]);
+      if let Some((dir, kind)) = own.then_some(path).into_iter().chain(parents).find_map(|dir| Some((dir, *kinds.get(dir)?))) {
+        return Some(format!("the path {dir} is a {kind} and a directory of the set"));
       }
     }
     None
+  }
+
+  /// Why an agent without `feature::ARTIFACT_TREES` cannot take the set in a start, or `None`
+  pub fn needs_trees(&self) -> Option<String> {
+    if !self.links.is_empty() {
+      return Some(format!("it has {} symbolic links", self.links.len()));
+    }
+    if !self.dirs.is_empty() {
+      return Some(format!("it has {} empty directories", self.dirs.len()));
+    }
+    if self.files.len() > MAX_ARTIFACTS {
+      return Some(format!("it has {} files, more than {MAX_ARTIFACTS}", self.files.len()));
+    }
+    if let Some(file) = self.files.iter().find(|file| file.size > MAX_OBJECT) {
+      return Some(format!("{} has {} bytes, more than {MAX_OBJECT}", file.path, file.size));
+    }
+    (self.to_json().len() > MAX_INLINE_SET).then(|| format!("the paths of its {} files are too long for one message", self.files.len()))
+  }
+
+  /// The JSON of the set, the content of its listing
+  pub fn to_json(&self) -> Vec<u8> {
+    serde_json::to_vec(self).unwrap_or_default()
+  }
+
+  /// The set of the JSON of a listing. A listing that names another one, or a set that cannot be laid out, is an error
+  pub fn from_listing(json: &[u8]) -> Result<Self, String> {
+    let set: Self = serde_json::from_slice(json).map_err(|error| error.to_string())?;
+    if set.listing.is_some() {
+      return Err("the listing names another listing".to_owned());
+    }
+    set.problem().map_or(Ok(set), Err)
   }
 
   /// The objects of the set, each once, in the order of their first file
@@ -542,6 +635,11 @@ impl ArtifactSet {
   pub fn bytes(&self) -> u64 {
     self.files.iter().map(|file| file.size).sum()
   }
+}
+
+/// Whether `path` is a path inside an artifact set in its one form
+fn is_set_path(path: &str) -> bool {
+  crate::config::is_inner_path(path) && !path.contains('\\') && !path.contains("//") && !path.ends_with('/') && !path.contains('\0')
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

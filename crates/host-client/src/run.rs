@@ -414,7 +414,6 @@ fn base_spec(run: &str, request: &RunRequest<'_>, options: RunOptions, heavy: bo
     measure_as: request.measure_as.map(str::to_owned),
     group: request.group.map(str::to_owned),
     priority: request.priority,
-    artifacts: request.artifacts.map(|artifacts| artifacts.set.clone()),
     ..RunSpec::default()
   }
 }
@@ -644,8 +643,8 @@ impl Client<'_> {
     }
     // A start whose reply did not come is cancelled for generated ids (the checkout waits for a pack that never comes),
     // but left uncancelled for caller-chosen `--run-id` because the lost reply could be `RunExists` for a live job
-    self
-      .start(&mut host, spec, &needs, explicit_run_id)
+    let trees = self
+      .start(&mut host, spec, request.artifacts, &needs, explicit_run_id)
       .await
       .map_err(|(refusal, reached)| RunFailure::at(refusal, reached, &facts))?;
     if explicit_run_id {
@@ -701,7 +700,7 @@ impl Client<'_> {
       let objects_step = async {
         let artifacts = request.artifacts?;
         let started = Instant::now();
-        Some(self.send_objects(&mut uploaded, artifacts, self.say).await.map(|_| self.took(started)))
+        Some(self.send_objects(&mut uploaded, artifacts, trees, self.say).await.map(|_| self.took(started)))
       };
       let (pack_sent, objects_sent) = tokio::join!(pack_step, objects_step);
       let mut failed = None;
@@ -993,8 +992,8 @@ impl Client<'_> {
   /// every run of the commit, so the start refuses with `bad_config` (exit 75) and names the upgrade. A reply that does
   /// not come can still leave the run on the agent: for generated ids the client cancels it (`Reached::Nothing`), while
   /// for caller-chosen `--run-id` it skips `Cancel` (the lost reply may have been `RunExists` for an already-running job)
-  /// and returns `Reached::Started` (exit 255)
-  async fn start(&self, host: &mut Host, mut spec: RunSpec, needs: &[&str], explicit_run_id: bool) -> Result<(), (Refusal, Reached)> {
+  /// and returns `Reached::Started` (exit 255). Answers whether the agent takes the set of `artifacts` as a listing
+  async fn start(&self, host: &mut Host, mut spec: RunSpec, artifacts: Option<&Artifacts>, needs: &[&str], explicit_run_id: bool) -> Result<bool, (Refusal, Reached)> {
     let run = spec.run.clone();
     let (mut channel, agent) = host.connect().await.map_err(|refusal| (refusal, Reached::Nothing))?;
     if let Some(hint) = another_build_hint(host.alias(), &agent, self.build.sha256.as_deref()) {
@@ -1021,8 +1020,10 @@ impl Client<'_> {
         Reached::Nothing,
       ));
     }
-    if spec.artifacts.is_some() {
-      Artifacts::fits(host.alias(), &agent).map_err(|refusal| (refusal, Reached::Nothing))?;
+    let trees = agent.features.iter().any(|known| known == feature::ARTIFACT_TREES);
+    if let Some(artifacts) = artifacts {
+      artifacts.fits(host.alias(), &agent).map_err(|refusal| (refusal, Reached::Nothing))?;
+      spec.artifacts = Some(artifacts.of_start(trees));
     }
     if spec.exclusive && !agent.features.iter().any(|known| known == feature::EXCLUSIVE) {
       return Err((
@@ -1091,7 +1092,7 @@ impl Client<'_> {
     }
     channel.send(&Request::Start(spec)).await.map_err(|error| (host.link_refusal(&error), Reached::Nothing))?;
     match host.recv(&mut channel, self.timing.read).await {
-      Ok(Reply::Started { .. }) => Ok(()),
+      Ok(Reply::Started { .. }) => Ok(trees),
       Ok(Reply::Refused { code, message }) => Err((host.agent_refusal(&code, &message), Reached::Nothing)),
       Ok(reply) => Err((host.unexpected(&reply), Reached::Nothing)),
       Err(refusal) if is_link(&refusal) && explicit_run_id => {

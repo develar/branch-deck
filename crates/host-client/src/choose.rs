@@ -19,6 +19,7 @@
 //! The estimate is a hint: what the host does with the run is the rule of its heavy turn
 
 use crate::Client;
+use crate::artifacts::Artifacts;
 use crate::config::{HostFile, HostSet};
 use crate::git::Checkout;
 use crate::host::Host;
@@ -199,7 +200,7 @@ impl Client<'_> {
   /// in one line, and the run goes into its queue as without the bound
   pub(crate) async fn check_queue(&self, host: &mut Host, ask: &EstimateAsk, max: Duration) -> Result<(), Refusal> {
     let alias = host.alias().to_owned();
-    let answer = timeout(ESTIMATE_WAIT, self.estimate_on(host, ask, std::slice::from_ref(&ask.repo), false))
+    let answer = timeout(ESTIMATE_WAIT, self.estimate_on(host, ask, std::slice::from_ref(&ask.repo), None))
       .await
       .unwrap_or_else(|_| Answer::Missing(format!("no answer in {} s", ESTIMATE_WAIT.as_secs())));
     match answer {
@@ -462,7 +463,7 @@ impl Client<'_> {
       let answer = match self.host(&member.alias) {
         Ok(mut host) => {
           let repos = repos(host.file());
-          timeout(ESTIMATE_WAIT, self.estimate_on(&mut host, ask, &repos, request.artifacts.is_some()))
+          timeout(ESTIMATE_WAIT, self.estimate_on(&mut host, ask, &repos, request.artifacts))
             .await
             .unwrap_or_else(|_| Answer::Missing(format!("no answer in {} s", ESTIMATE_WAIT.as_secs())))
         }
@@ -480,13 +481,13 @@ impl Client<'_> {
   /// The estimate of `ask` on `host` in the first of `repos` that the host has, on one connection per repository whose
   /// hello names the feature `estimate`: an agent without it would close the connection on the request. For a run of an
   /// artifact set (`artifacts`) an agent that cannot take it is unfit (`Artifacts::fits`)
-  async fn estimate_on(&self, host: &mut Host, ask: &EstimateAsk, repos: &[String], artifacts: bool) -> Answer {
+  async fn estimate_on(&self, host: &mut Host, ask: &EstimateAsk, repos: &[String], artifacts: Option<&Artifacts>) -> Answer {
     for (index, repo) in repos.iter().enumerate() {
       let (mut channel, agent) = match host.connect().await {
         Ok(connected) => connected,
         Err(refusal) => return Answer::Missing(refusal.message),
       };
-      if artifacts && let Err(refusal) = crate::artifacts::Artifacts::fits(host.alias(), &agent) {
+      if let Some(Err(refusal)) = artifacts.map(|artifacts| artifacts.fits(host.alias(), &agent)) {
         channel.close().await;
         return Answer::Unfit(refusal);
       }

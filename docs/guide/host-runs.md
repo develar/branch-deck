@@ -380,6 +380,22 @@ from what the first one wrote. A coding agent whose harness runs a command in th
 starts one `brd-host wait studio <run> --max 4h` there instead of a wait of 9 min after another. For Pi the extension of
 `brd-host skill install` does it.
 
+### Send files with a run
+
+`--artifacts <directory>` sends the content of a directory of this machine, such as a build of an app, and the command
+finds it under `$BD_HOST_ARTIFACTS`, with its links and executable bits:
+
+```sh
+brd-host run studio --no-repo --artifacts out/ide -- sh -c '"$BD_HOST_ARTIFACTS/IDEA.app/Contents/MacOS/idea" --version'
+```
+
+There is no limit of size or count, and no archive to make: the host keeps each file by its content, so the next run
+sends only the files that changed, and two builds that share most files send them once. A manifest, a JSON array of
+`{"path": "<path in the set>", "file": "<file or directory>"}`, names files from several places instead. The files go when
+the run ends; the host keeps their contents for the next runs ([The files](#the-files)). Scripts and data go to a host of
+any system; a set whose programs run only on the system of this machine refuses with `platform`. A host whose brd-host is
+older takes no links and at most 4096 files of 2 GiB each: `brd-host upgrade <host>` lifts that.
+
 ## The slots
 
 The host keeps four warm worktrees of each repository (`git config branchdeck.hostSlots` on the host). Each run

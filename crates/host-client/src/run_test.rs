@@ -216,6 +216,7 @@ fn kind(request: &Request) -> &'static str {
     Request::Unpin { .. } => "unpin",
     Request::HaveObjects { .. } => "have_objects",
     Request::PutObject { .. } => "put_object",
+    Request::PutObjects { .. } => "put_objects",
   }
 }
 
@@ -2147,11 +2148,23 @@ fn artifacts_agent(hello: Hello, has: Vec<String>) -> (Setup, Stored) {
           let _ = channel.send(&Reply::Objects { missing }).await;
           true
         }
-        Request::PutObject { sha256, .. } => {
+        Request::PutObject { .. } | Request::PutObjects { .. } => {
           let mut compressed = Vec::new();
           let _ = channel.recv_stream(&mut compressed).await;
-          let bytes = zstd::decode_all(compressed.as_slice()).expect("a zstd stream");
-          kept.lock().unwrap_or_else(PoisonError::into_inner).push((sha256.clone(), bytes));
+          let mut bytes = zstd::decode_all(compressed.as_slice()).expect("a zstd stream");
+          let objects = match request {
+            Request::PutObjects { objects } => objects.clone(),
+            Request::PutObject { sha256, size } => vec![host_link::proto::ArtifactObject {
+              sha256: sha256.clone(),
+              size: *size,
+            }],
+            _ => Vec::new(),
+          };
+          for object in objects {
+            let rest = bytes.split_off(usize::try_from(object.size).expect("a size"));
+            kept.lock().unwrap_or_else(PoisonError::into_inner).push((object.sha256, bytes));
+            bytes = rest;
+          }
           done(channel, "stored").await;
           true
         }
@@ -2217,6 +2230,78 @@ async fn a_run_of_an_artifact_set_sends_only_the_objects_that_the_host_lacks() {
   assert!(!kinds(&setup).contains(&"put_object"), "{:?}", kinds(&setup));
 }
 
+/// An agent of the feature `artifact_trees` gets the listing of the set in the start, the listing itself as the first
+/// object, so the store keeps what it names, and then the objects that it lacks in one stream
+#[tokio::test(start_paused = true)]
+async fn an_agent_of_artifact_trees_gets_the_listing_first_and_the_small_objects_in_one_stream() {
+  let dir = tempfile::tempdir().unwrap();
+  std::fs::write(dir.path().join("a"), "the first").unwrap();
+  std::fs::write(dir.path().join("b"), "the second").unwrap();
+  std::os::unix::fs::symlink("a", dir.path().join("link")).unwrap();
+  let artifacts = Artifacts::read(dir.path()).unwrap();
+  let (setup, stored) = artifacts_agent(Hello::here(&["upgrade", "artifacts", "artifact_trees"]), Vec::new());
+  run_of_artifacts(&setup, Some(&artifacts), None, RunOptions::default()).await.unwrap();
+  let json = artifacts.set.to_json();
+  let start = start_spec(&setup).artifacts.unwrap();
+  let listing = start.listing.clone().unwrap();
+  assert_eq!((listing.size, start.files.len(), start.links.len()), (json.len() as u64, 0, 0));
+  assert_eq!(
+    kinds(&setup).into_iter().filter(|kind| kind.contains("object")).collect::<Vec<_>>(),
+    ["have_objects", "put_object", "have_objects", "put_objects"]
+  );
+  let sha256 = |index: usize| artifacts.set.files[index].sha256.clone();
+  assert_eq!(
+    *stored.lock().unwrap(),
+    vec![(listing.sha256, json), (sha256(0), b"the first".to_vec()), (sha256(1), b"the second".to_vec())]
+  );
+}
+
+/// An upload that takes longer than 10 s says every 10 s how much of it went
+#[tokio::test(start_paused = true)]
+async fn a_long_upload_of_an_artifact_set_says_how_far_it_is() {
+  let dir = tempfile::tempdir().unwrap();
+  let artifacts = two_binaries(dir.path());
+  let repo = TestRepo::new();
+  repo.create_commit("Add a", "a.txt", "a\n");
+  let setup = agent_with(repo, Hello::here(&["upgrade", "artifacts", "artifact_trees"]), <[String]>::to_vec, |request, channel| {
+    Box::pin(async move {
+      match request {
+        Request::HaveObjects { sha256s } => {
+          let missing = sha256s.clone();
+          let _ = channel.send(&Reply::Objects { missing }).await;
+          true
+        }
+        Request::PutObject { .. } | Request::PutObjects { .. } => {
+          let _ = channel.recv_stream(&mut std::io::sink()).await;
+          // the store takes the objects of the set, not the listing, for 25 s
+          if matches!(request, Request::PutObjects { .. }) {
+            for _ in 0..5 {
+              sleep(Duration::from_secs(5)).await;
+              let _ = channel.send(&Reply::Heartbeat { elapsed_ms: 0 }).await;
+            }
+          }
+          done(channel, "stored").await;
+          true
+        }
+        Request::Follow { .. } => exited(channel, 0).await,
+        _ => false,
+      }
+    })
+  })
+  .0;
+  let processes = FakeProcesses::default();
+  let command = command();
+  let request = RunRequest {
+    artifacts: Some(&artifacts),
+    ..plain_request(&setup, &command)
+  };
+  let said = Mutex::new(Vec::new());
+  let say = |line: &str| said.lock().unwrap().push(line.to_owned());
+  setup.client(&processes, &say, &calm).run(ALIAS, &request, RunOptions::default()).await.unwrap();
+  let progress: Vec<String> = said.lock().unwrap().iter().filter(|line| line.contains(" of 10 B")).cloned().collect();
+  assert_eq!(progress, vec![format!("> {ALIAS}: sent 10 B of 10 B"); 2], "{:?}", said.lock().unwrap());
+}
+
 /// An agent without the feature `artifacts` would run the command without the files, and one of another platform could
 /// not run them: the client refuses before the start with `predates` or `platform` (75) and sends nothing of the set
 #[tokio::test(start_paused = true)]
@@ -2233,6 +2318,8 @@ async fn a_run_of_an_artifact_set_refuses_an_older_agent_and_another_platform_be
     ..Hello::here(&["upgrade", "artifacts"])
   };
   let (setup, _) = artifacts_agent(elsewhere, Vec::new());
+  std::fs::write(dir.path().join("native"), crate::artifacts::artifacts_test::native_binary()).unwrap();
+  let artifacts = Artifacts::read(dir.path()).unwrap();
   let failure = run_of_artifacts(&setup, Some(&artifacts), None, RunOptions::default()).await.unwrap_err();
   assert_eq!((failure.refusal.code, failure.exit), (Code::Platform, Exit::NotRun));
   assert!(!kinds(&setup).iter().any(|kind| *kind == "start" || kind.contains("object")), "{:?}", kinds(&setup));

@@ -1,8 +1,8 @@
-use super::{Decoding, Limits, Store, WaitLimits, lay_out, remove_tree};
+use super::{Batch, Decoding, Limits, Store, WaitLimits, in_use, lay_out, remove_tree};
 use crate::home::Home;
 use crate::run::RunDir;
 use host_link::digest::Sha256;
-use host_link::proto::{ArtifactFile, ArtifactSet};
+use host_link::proto::{ArtifactFile, ArtifactLink, ArtifactObject, ArtifactSet, RunSpec};
 use host_link::refusal::Code;
 use pretty_assertions::assert_eq;
 use std::collections::HashSet;
@@ -17,13 +17,20 @@ fn sha256_of(bytes: &[u8]) -> String {
   digest.hex()
 }
 
+fn object(bytes: &[u8]) -> ArtifactObject {
+  ArtifactObject {
+    sha256: sha256_of(bytes),
+    size: bytes.len() as u64,
+  }
+}
+
 /// Puts `bytes` into the store through the zstd stream of a `PutObject`, as the agent takes it
 fn put(store: &Store, bytes: &[u8], limits: Limits, keep: &HashSet<String>) -> String {
   let sha256 = sha256_of(bytes);
   let (reserve, _) = store.make_room(bytes.len() as u64, limits, keep).expect("room");
-  let mut decoding = Decoding::new(store.stage(&sha256, bytes.len() as u64, reserve).expect("staged")).expect("a decoder");
+  let mut decoding = Decoding::new(store.batch(vec![object(bytes)], reserve).expect("staged")).expect("a decoder");
   decoding.write_all(&zstd::encode_all(bytes, 3).expect("compressed")).expect("written");
-  decoding.finish().and_then(super::Upload::finish).expect("stored");
+  decoding.finish().and_then(Batch::finish).expect("stored");
   sha256
 }
 
@@ -44,9 +51,10 @@ fn an_object_goes_in_by_its_stream_with_its_size_and_sha256_only() {
 
   let refuse = |claimed: &str, size: u64, bytes: &[u8]| {
     let (reserve, _) = store.make_room(size, ROOMY, &HashSet::new()).unwrap();
-    let mut decoding = Decoding::new(store.stage(claimed, size, reserve).unwrap()).unwrap();
+    let sha256 = claimed.to_owned();
+    let mut decoding = Decoding::new(store.batch(vec![ArtifactObject { sha256, size }], reserve).unwrap()).unwrap();
     decoding.write_all(bytes).unwrap();
-    decoding.finish().and_then(super::Upload::finish).unwrap_err()
+    decoding.finish().and_then(Batch::finish).unwrap_err()
   };
   let wrong = refuse(&other, 7, &zstd::encode_all(&b"nothing"[..], 3).unwrap());
   assert_eq!(wrong.code, Code::BadRequest);
@@ -61,6 +69,88 @@ fn an_object_goes_in_by_its_stream_with_its_size_and_sha256_only() {
     0,
     "no staged file stays"
   );
+}
+
+/// The objects of one stream go in together, an empty one and one that the store has among them, or none of them does
+/// when one does not match
+#[test]
+fn the_objects_of_one_stream_go_in_together_or_none_does() {
+  let home = tempfile::tempdir().unwrap();
+  let store = Store::of(&Home::new(home.path().to_path_buf()));
+  let has = put(&store, b"here already", ROOMY, &HashSet::new());
+  let send = |objects: Vec<ArtifactObject>, stream: &[u8]| {
+    let (reserve, _) = store.make_room(100, ROOMY, &HashSet::new()).unwrap();
+    let mut decoding = Decoding::new(store.batch(objects, reserve).unwrap()).unwrap();
+    // chunks that end inside the objects
+    for chunk in zstd::encode_all(stream, 3).unwrap().chunks(5) {
+      decoding.write_all(chunk).unwrap();
+    }
+    decoding.finish().and_then(Batch::finish)
+  };
+  let objects = || vec![object(b"first"), object(b"here already"), object(b"second"), object(b"")];
+  let refusal = send(objects(), b"firsthere alreadysecOnd").unwrap_err();
+  assert_eq!(refusal.code, Code::BadRequest);
+  assert!(refusal.message.contains(&sha256_of(b"second")), "{}", refusal.message);
+  assert!(!store.has(&sha256_of(b"first")), "none of a refused stream");
+  let short = send(objects(), b"firsthere alreadysec").unwrap_err();
+  assert!(short.message.contains("has 3 bytes, not the 6 of the request"), "{}", short.message);
+  let long = send(objects(), b"firsthere alreadysecond and more").unwrap_err();
+  assert!(long.message.contains("goes on after its last object"), "{}", long.message);
+  let staging = home.path().join(".cache/brd-host/objects/.staging");
+  assert_eq!(fs::read_dir(&staging).unwrap().count(), 0, "no staged file stays");
+
+  send(objects(), b"firsthere alreadysecond").unwrap();
+  for (sha256, content) in [
+    (sha256_of(b"first"), &b"first"[..]),
+    (has, b"here already"),
+    (sha256_of(b"second"), b"second"),
+    (sha256_of(b""), b""),
+  ] {
+    assert_eq!(fs::read(store.path(&sha256)).unwrap(), content);
+  }
+}
+
+/// The set of a listing gets its files, its links as they are and its empty directories, and the objects that the
+/// listing of a run names stay in the store while the run goes on
+#[test]
+fn a_listing_lays_out_links_and_empty_directories_and_its_objects_stay_for_the_run() {
+  let home = tempfile::tempdir().unwrap();
+  let home = Home::new(home.path().to_path_buf());
+  let store = Store::of(&home);
+  let mut set = set_of(&[("A.app/Versions/1/tool", "a tool", true)], &store);
+  set.links = [("A.app/Versions/Current", "1"), ("A.app/tool", "Versions/Current/tool"), ("bin/gone", "/nowhere")]
+    .map(|(path, target)| ArtifactLink {
+      path: path.to_owned(),
+      target: target.to_owned(),
+    })
+    .to_vec();
+  set.dirs = vec!["logs/old".to_owned()];
+  let json = set.to_json();
+  let start = ArtifactSet {
+    listing: Some(object(&json)),
+    ..ArtifactSet::default()
+  };
+  let run = RunDir::new(home.runs_dir().join("1-1"));
+  fs::create_dir_all(run.path()).unwrap();
+  let spec = RunSpec {
+    run: "1-1".to_owned(),
+    artifacts: Some(start.clone()),
+    ..RunSpec::default()
+  };
+  fs::write(run.path().join("spec.json"), serde_json::to_vec(&spec).unwrap()).unwrap();
+  let listing = sha256_of(&json);
+  assert_eq!(in_use(&home), [listing.clone()].into(), "the listing did not come yet");
+  put(&store, &json, ROOMY, &HashSet::new());
+  let keep: HashSet<String> = [listing, sha256_of(b"a tool")].into();
+  assert_eq!(in_use(&home), keep);
+  assert_eq!(store.trim(&in_use(&home), false).removed, 0);
+
+  assert!(lay_out(&home, &run, &start, SOON, &|| false, &mut |_| {}, Duration::from_mins(1)).unwrap());
+  let tree = run.artifacts_path();
+  assert_eq!(fs::read(tree.join("A.app/tool")).unwrap(), b"a tool", "through both links");
+  assert_eq!(fs::read_link(tree.join("bin/gone")).unwrap().to_str(), Some("/nowhere"));
+  assert!(tree.join("logs/old").is_dir());
+  assert!(remove_tree(&run).unwrap());
 }
 
 /// Past its budget the store evicts the objects used longest ago, a hit counting as a use, but never one of a run that
@@ -110,6 +200,7 @@ fn set_of(files: &[(&str, &str, bool)], store: &Store) -> ArtifactSet {
         executable: *executable,
       })
       .collect(),
+    ..ArtifactSet::default()
   }
 }
 

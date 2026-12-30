@@ -672,7 +672,7 @@ async fn a_run_of_an_artifact_set_to_a_set_that_no_member_fits_refuses_with_the_
   let dir = tempfile::tempdir().unwrap();
   std::fs::write(dir.path().join("a"), "binary").unwrap();
   std::fs::write(dir.path().join("manifest.json"), r#"[{"path": "a", "file": "a"}]"#).unwrap();
-  let artifacts = crate::artifacts::Artifacts::read(&dir.path().join("manifest.json")).unwrap();
+  let artifacts = Artifacts::read(&dir.path().join("manifest.json")).unwrap();
   let command = command();
   let request = RunRequest {
     artifacts: Some(&artifacts),

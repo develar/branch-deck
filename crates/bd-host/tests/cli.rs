@@ -1071,7 +1071,7 @@ fn schema_and_version_answer_one_json_object() {
 /// binary, systemd and the upgrade from the package on Linux, and the disk report, the trim, the heavy turn, the
 /// estimate and the host profile everywhere
 fn features_of_this_platform() -> Value {
-  let everywhere = "disk trim heavy exclusive stats estimate measure_as group priority withdraw watch pin artifacts profile no_repo";
+  let everywhere = "disk trim heavy exclusive stats estimate measure_as group priority withdraw watch pin artifacts artifact_trees profile no_repo";
   let names = if cfg!(target_os = "macos") {
     format!("upgrade {everywhere}")
   } else if cfg!(target_os = "linux") {
@@ -1375,6 +1375,42 @@ fn a_run_of_artifacts_finds_them_on_the_host_and_another_tree_refuses_with_tree_
   assert_eq!(changed.status.code(), Some(75), "{}", text(&changed.stderr));
   assert_eq!(report["refusal"]["code"], "tree_changed", "{report}");
   assert_eq!(text(&changed.stdout), "", "nothing ran");
+}
+
+/// `--artifacts` of a directory needs no manifest: the command finds its content at the root of `BD_HOST_ARTIFACTS`, with
+/// its links, and a second run after an edit of one file sends that file and the new listing alone
+#[test]
+fn a_run_of_a_directory_finds_its_content_with_its_links_and_an_edit_sends_one_file() {
+  let world = World::new();
+  let _agent = world.serve();
+  let app = world.home.path().join("A.app");
+  fs::create_dir_all(app.join("Versions/1")).expect("the directories");
+  for index in 0..20 {
+    fs::write(app.join(format!("Versions/1/{index}")), format!("file {index}\n")).expect("a file");
+  }
+  std::os::unix::fs::symlink("1", app.join("Versions/Current")).expect("a link");
+  let run = || {
+    let ran = world.bd_host(&[
+      "run",
+      ALIAS,
+      "--no-repo",
+      "--artifacts",
+      &app.to_string_lossy(),
+      "--",
+      "/bin/sh",
+      "-c",
+      r#"cd "$BD_HOST_ARTIFACTS/Versions" && cat Current/7 && test -L Current && ls 1 | wc -l | tr -d ' '"#,
+    ]);
+    assert_eq!(ran.status.code(), Some(0), "{}\nserve: {}", text(&ran.stderr), world.serve_log());
+    (text(&ran.stdout), text(&ran.stderr))
+  };
+  let (out, said) = run();
+  assert_eq!(out, "file 7\n20\n");
+  assert!(said.contains("send 20 of the 20 objects of the artifact set"), "{said}");
+  fs::write(app.join("Versions/1/7"), "changed\n").expect("an edit");
+  let (out, said) = run();
+  assert_eq!(out, "changed\n20\n");
+  assert!(said.contains("send 1 of the 20 objects of the artifact set"), "{said}");
 }
 
 /// `brd-host hosts` reads local sets and cached profiles without network; `--refresh` probes all hosts in parallel,
