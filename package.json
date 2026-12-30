@@ -81,7 +81,7 @@
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.4.0",
     "actions-up": "2.1.0",
-    "ajv": "8.20.0",
+    "ajv": "8.21.0",
     "esbuild": "0.28.2",
     "oxc-transform-react": "0.164.0",
     "tailwindcss": "4.3.5",
