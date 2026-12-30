@@ -1376,9 +1376,9 @@ agent specs with `bad_request`.
 
 `brd-host run <alias> --no-repo --background <weight> [--key <key>] -- <command>` (`feature::BACKGROUND`) MUST start a
 background run ([serve](#requirement-serve-a-background-run-holds-its-processes-and-yields-its-cores)) of the weight 1 to
-10000. An older agent, which would interrupt it after 2 h, MUST get no start: `predates` (exit 75). A `--key` without
-`--background`, a background run without `--no-repo`, and one with `--heavy`, `--exclusive`, `--measure-as` or
-`--priority` MUST refuse with `usage`.
+10000. An older agent, which would interrupt it after 2 h, MUST get no start: `predates` (exit 75). `--key` without
+`--background`, `--background` without `--no-repo`, and one with a flag of a heavy run or `--priority` MUST refuse with
+`usage`.
 
 #### Scenario: The start of a background run
 - **WHEN** an orchestrator starts a worker with `--background 200 --key review-4711`
@@ -1955,15 +1955,8 @@ forget or the hourly cleanup, which also forgets each background run that ended,
 
 `brd-host runs [<alias>] [--json]`, also `brd-host status`, MUST list the runs that the agent keeps, the finished and forgotten ones too, each
 with its state, its start, its affinity, commit, command and the steps of 0.1 s or more, and for a finished run its
-exit and how long it took, or the refusal that ended it, then the heavy turn of the host. The list is one message of the
-agent, at most 1 MiB: past it, the runs that ended first MUST stay out of it, `left_out` MUST say how many, and a run that
-goes on MUST be in it. An agent without the feature
+exit and how long it took, or the refusal that ended it, then the heavy turn of the host. An agent without the feature
 `heavy` has no heavy turn to list. Without an alias it MUST list every host of the client, each after a line `<alias>:`.
-
-#### Scenario: More runs than one message holds
-- **WHEN** `brd-host runs <alias>` runs on a host whose kept runs take more than 1 MiB
-- **THEN** it lists each run that goes on and the last ended ones, and says how many it leaves out, `left_out` with `--json`
-  [@test] crates/host-agent/tests/serve/background.rs (`the_list_of_the_runs_stays_within_one_message_and_names_what_goes_on`)
 
 #### Scenario: The runs of a host
 - **WHEN** `brd-host runs <alias>` runs while a run goes on
@@ -2038,6 +2031,16 @@ goes on MUST be in it. An agent without the feature
   object `{"schema", "hosts": [{"alias", "report": {"runs", "heavy"}}]}`, a host that did not answer with its `refusal`
   [@test] crates/bd-host/tests/cli.rs (`a_run_id_alone_finds_its_host_and_its_checkout_from_anywhere`)
   [@test] crates/bd-host/src/cli_test.rs (`a_run_names_its_host_without_an_alias_and_status_is_runs`)
+
+### Requirement: follow, cancel, fetch, forget, runs: the list of the runs stays within one message
+
+The list of `brd-host runs` is one message of the agent, at most 1 MiB. Past it the runs that ended first MUST stay out
+of the list, which MUST say how many. A run that goes on MUST be in it.
+
+#### Scenario: More runs than one message holds
+- **WHEN** `brd-host runs <alias>` runs on a host whose kept runs take more than 1 MiB
+- **THEN** it lists each run that goes on and the last ended ones, and says how many it leaves out, `left_out` with `--json`
+  [@test] crates/host-agent/tests/serve/background.rs (`the_list_of_the_runs_stays_within_one_message_and_names_what_goes_on`)
 
 ### Requirement: follow, cancel, fetch, forget, runs: runs names the repository and the slot of each run
 
@@ -4108,16 +4111,7 @@ start, and again while the process is less than 10 s old or once its program cha
 A background run MUST take no heavy turn and no slot, MUST have no limit of time, and MUST add no measure. No admission
 of a heavy run MUST count its live cores. Its end, by its command, a cancel or the loss of its supervisor, MUST come only
 once none of its processes lives; where systemd delegated the group of the unit, that includes a process that no
-environment and no parent leads to. While a run of a key goes on, `serve` MUST refuse the start of another of the key
-with `key_busy` and name the run. A host with less than a tenth of its memory available, or whose volume of the working
-directory has less free space than `branchdeck.leaseMinFree`, MUST refuse a background run with `busy`.
-
-#### Scenario: Two starts of one key
-- **WHEN** several starts of background runs of one key come at once
-- **THEN** exactly one starts, and each other one refuses with `key_busy` (exit 75), whose message names the one that goes
-  on; a start of its run id again still refuses with `run_exists`
-- **AND** the key is free once that run ended, and a run of another key starts beside it
-  [@test] crates/host-agent/tests/serve/background.rs (`one_run_of_a_key_goes_on_at_a_time`)
+environment and no parent leads to.
 
 #### Scenario: A process that a background run left
 - **WHEN** the command of a background run ends while a process that it detached lives, or a cancel ends the run
@@ -4138,6 +4132,19 @@ directory has less free space than `branchdeck.leaseMinFree`, MUST refuse a back
   without them; an exclusive run still waits for a host that is quiet with them
 - **AND** under systemd each has its weight against the 10000 of all other runs together, also after a restart of `serve`
   [@test] crates/lease-pool/src/host_turn_test.rs (`the_cores_of_the_background_runs_hold_no_heavy_run_back`)
+
+### Requirement: serve: One background run of a key goes on, and none starts on a host without room
+
+While a run of a key goes on, `serve` MUST refuse the start of another of the key with `key_busy` and name the run. A host
+with less than a tenth of its memory available, or whose volume of the working directory has less free space than
+`branchdeck.leaseMinFree`, MUST refuse a background run with `busy`.
+
+#### Scenario: Two starts of one key
+- **WHEN** several starts of background runs of one key come at once
+- **THEN** exactly one starts, and each other one refuses with `key_busy` (exit 75), whose message names the one that goes
+  on; a start of its run id again still refuses with `run_exists`
+- **AND** the key is free once that run ended, and a run of another key starts beside it
+  [@test] crates/host-agent/tests/serve/background.rs (`one_run_of_a_key_goes_on_at_a_time`)
 
 #### Scenario: A host that takes no background run
 - **WHEN** a background run starts on a host short of memory or of disk, or names a turn, a slot or a wrong weight
