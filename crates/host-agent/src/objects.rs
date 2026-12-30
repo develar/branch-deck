@@ -18,9 +18,9 @@
 //! - A trim deletes the objects that no run that goes on names (`Store::trim`), and the disk report counts the store
 //!   (`Store::report`)
 
-use crate::files::{HashedFile, private_dir, remove_entry};
+use crate::files::{HashedFile, private_dir, remove_entry, write_private};
 use crate::home::Home;
-use crate::run::{RunDir, Runs};
+use crate::run::{ExitRecord, RunDir, Runs};
 use crate::watch::Watch;
 use host_link::digest::is_sha256;
 use host_link::proto::{ArtifactObject, ArtifactSet};
@@ -542,6 +542,38 @@ pub(crate) struct WaitLimits {
   pub(crate) deadline: Duration,
   /// The wait without a new object of the set or a chunk of one
   pub(crate) stall: Duration,
+}
+
+/// The file of a run that takes the files of its artifact set
+const TAKES_FILES: &str = "takes_files";
+
+/// How often `Request::TakesFiles` looks at the run directory
+const TAKES_POLL: Duration = Duration::from_millis(200);
+
+/// Notes in the run directory that the client may send the files of the set
+pub(crate) fn mark_takes_files(run: &RunDir) -> Result<(), Refusal> {
+  write_private(&run.path().join(TAKES_FILES), b"").map_err(|error| Refusal::new(Code::AgentError, format!("cannot note that the run takes its files: {error}")))
+}
+
+/// Waits until the run takes the files of its set ([`mark_takes_files`]); `artifacts_missing` when it ended before, with
+/// the words of its own refusal
+pub(crate) async fn until_files_are_taken(run: &RunDir) -> Result<(), Refusal> {
+  loop {
+    if run.path().join(TAKES_FILES).exists() {
+      return Ok(());
+    }
+    if let Ok(Some(end)) = run.exit() {
+      let why = match end {
+        ExitRecord::Refused { refused } => format!(": {}", refused.message),
+        ExitRecord::Code { .. } => String::new(),
+      };
+      return Err(Refusal::new(
+        Code::ArtifactsMissing,
+        format!("the run ended before it took the files of its artifact set{why}"),
+      ));
+    }
+    tokio::time::sleep(TAKES_POLL).await;
+  }
 }
 
 /// The phase `artifacts` of a run: waits for the objects of `set` in the store, those of its listing after the listing,

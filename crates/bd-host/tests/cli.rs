@@ -1071,7 +1071,7 @@ fn schema_and_version_answer_one_json_object() {
 /// binary, systemd and the upgrade from the package on Linux, and the disk report, the trim, the heavy turn, the
 /// estimate and the host profile everywhere
 fn features_of_this_platform() -> Value {
-  let everywhere = "disk trim heavy exclusive stats estimate measure_as group priority withdraw watch pin artifacts artifact_trees profile no_repo";
+  let everywhere = "disk trim heavy exclusive stats estimate measure_as group priority withdraw watch pin artifacts artifact_trees artifact_hold profile no_repo";
   let names = if cfg!(target_os = "macos") {
     format!("upgrade {everywhere}")
   } else if cfg!(target_os = "linux") {

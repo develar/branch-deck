@@ -89,7 +89,8 @@ Key flags (full details in `references/spec.md`):
   finds them under `$BD_HOST_ARTIFACTS`. Name the directory itself (`--artifacts out/IDEA`: its content is at the root,
   with links and executable bits): never pack, split or `scp` it, as an archive hides from the host the files that it
   has. A manifest is a JSON array of `{"path": "<path in the set>", "file": "<file or directory>"}`. Scripts and data go
-  to a host of any OS.
+  to a host of any OS. No file goes while a measurement holds the host, and the call must stay to send them: a `--max`
+  that ends first ends the run (`slot_timeout`, 75); run it again in the background without `--max`.
   Pair `brd-host snapshot` with `--expect-commit <commit>` so a changed tree refuses `tree_changed` (75).
 - **`--nice <0-19>`**: defaults to 10 (0 for heavy runs and `bt --host`). **`--repo <path>`**: overrides default
   same-name repo on the host. **`--run-id <id>`**: caller-chosen run id (`is_run_id`, single host only) for idempotent

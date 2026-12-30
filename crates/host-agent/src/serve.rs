@@ -579,6 +579,16 @@ impl Agent {
         answer(channel, result).await
       }
       Request::Watch { run } => self.watch(channel, &run).await,
+      Request::TakesFiles { run } => {
+        let taken = match self.runs().get(&run) {
+          Ok(kept) => with_heartbeats(channel, &mut || {}, async { Ok(crate::objects::until_files_are_taken(&kept).await) }).await?,
+          Err(refusal) => Err(refusal),
+        };
+        let reply = taken.map(|()| Reply::Done {
+          message: format!("the run {run} takes the files of its artifact set"),
+        });
+        answer(channel, reply).await
+      }
       Request::HaveObjects { sha256s } => {
         let result = self
           .off_worker(channel, move |agent| Store::of(&agent.home).missing(&sha256s).map(|missing| Reply::Objects { missing }))

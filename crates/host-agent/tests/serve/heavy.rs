@@ -3,8 +3,9 @@
 //! a cancel and a killed holder free the queue, a wait past its time ends with `heavy_timeout`, a later run of the
 //! same checkout and command supersedes the one that waits, and the heavy runs of a measure share the cores of the host
 
+use super::artifacts::sha256_of;
 use super::{ALL_PHASES, World, events, eventually, gate_and_marks, process_alive, wait_for};
-use host_link::proto::{EstimateAsk, Reply, Request, RunSpec};
+use host_link::proto::{ArtifactFile, ArtifactSet, EstimateAsk, Reply, Request, RunSpec};
 use pretty_assertions::assert_eq;
 use std::fs;
 use std::path::Path;
@@ -683,6 +684,60 @@ fn a_run_that_is_not_heavy_waits_for_an_exclusive_run_and_starts_after_it() {
   assert_eq!(after.end, Reply::Exit { code: 0 }, "{}", agent.dump("14-2"));
   let phases: Vec<&str> = std::iter::once("exclusive").chain(ALL_PHASES).collect();
   assert_eq!(after.phase_names(), phases);
+}
+
+/// A run of an artifact set takes its files only after a measurement: `TakesFiles` answers once the exclusive run ended,
+/// and the run then holds back the next exclusive run until its files came, though no command of it runs yet
+#[test]
+fn a_run_of_an_artifact_set_takes_its_files_after_a_measurement_and_holds_the_next_one_back() {
+  let world = World::new(2, &[]);
+  let agent = world.serve_with(&[("BD_HOST_TEST_CORES", "20")]);
+  let (gate, marks) = gate_and_marks(&world);
+  hold_the_host(&agent, &world, "18-1", &marks, &gate);
+  let (open, next) = (world.home.path().join("open"), world.home.path().join("next"));
+  let data: &[u8] = b"the data\n";
+  agent.start(RunSpec {
+    heavy: false,
+    artifacts: Some(ArtifactSet {
+      files: vec![ArtifactFile {
+        path: "x".to_owned(),
+        sha256: sha256_of(data),
+        size: data.len() as u64,
+        executable: false,
+      }],
+      ..ArtifactSet::default()
+    }),
+    ..heavy(&world, "18-2", &marks, &open)
+  });
+  eventually("the run of the set says its wait", || {
+    contains_shape(&events(&world, "18-2"), "brd-host: run 18-2 waits <time> for a measurement: run 18-1 of ")
+  });
+  let takes = world.home.path().join(".cache/brd-host/runs/18-2/takes_files");
+  assert!(!takes.exists(), "no file goes beside the measurement");
+  fs::write(&gate, "").expect("the gate opens");
+  assert_eq!(agent.follow("18-1").end, Reply::Exit { code: 0 }, "{}", agent.dump("18-1"));
+  assert!(matches!(agent.reply(&Request::TakesFiles { run: "18-2".to_owned() }), Reply::Done { .. }));
+
+  agent.start(RunSpec {
+    exclusive: true,
+    ..heavy(&world, "18-3", &marks, &next)
+  });
+  eventually("the next exclusive run waits for the upload", || {
+    let said = events(&world, "18-3");
+    said.contains(", waits for run 18-2 of ") && said.contains("takes the files of its artifact set, then")
+  });
+  // the end of the wait is enough: its own quiet window would cost the test half a minute
+  assert!(matches!(agent.reply(&Request::Cancel { run: "18-3".to_owned() }), Reply::Done { .. }));
+  assert_ne!(agent.follow("18-3").end, Reply::Exit { code: 0 });
+  assert!(matches!(agent.put(data), Reply::Done { .. }));
+  fs::write(&open, "").expect("the gate of the run of the set opens");
+  let after = agent.follow("18-2");
+  assert_eq!(after.end, Reply::Exit { code: 0 }, "{}", agent.dump("18-2"));
+  assert_eq!(after.phase_names()[..2], ["exclusive", "artifacts"]);
+  assert!(
+    matches!(agent.reply(&Request::TakesFiles { run: "18-3".to_owned() }), Reply::Refused { code, .. } if code == "artifacts_missing"),
+    "a run that ended without a set takes none"
+  );
 }
 
 /// A run of another repository that is not heavy waits for an exclusive run too: the measurement holds the whole host,

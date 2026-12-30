@@ -406,6 +406,9 @@ fn steps(context: &Context<'_>, stop: &dyn Fn() -> bool, held: &mut Held) -> Res
   }
   // the files of the client before the heavy turn and the slot: their upload holds no cores and no slot
   if let Some(set) = &spec.artifacts {
+    if !take_files(context, &mut phases, stop)? {
+      return Ok(INTERRUPTED);
+    }
     let limits = objects::WaitLimits {
       deadline: tuning::objects_wait(),
       stall: tuning::objects_stall(),
@@ -414,6 +417,7 @@ fn steps(context: &Context<'_>, stop: &dyn Fn() -> bool, held: &mut Held) -> Res
     if !phases.time("artifacts", || objects::lay_out(context.home, run, set, limits, stop, &mut say, tuning::pack_wait_say()))? {
       return Ok(INTERRUPTED);
     }
+    leave_turn(context.home, &spec.run);
   }
   if spec.heavy && !take_turn(context, &mut phases, stop)? {
     return Ok(INTERRUPTED);
@@ -624,6 +628,33 @@ fn measure_end(context: &Context<'_>, of: &turn::TurnRun<'_>, sampler: &mut Samp
   }
   if let Err(refusal) = kept {
     supervisor(&format!("run {}: {refusal}", of.run));
+  }
+}
+
+/// Lets the client send the files of the artifact set once no measurement holds or drains the host: the network, the
+/// SHA-256 and the disk of an upload disturb it. From then to the end of the phase `artifacts` the run is in `light` of the
+/// turn, so no measurement starts beside the upload; the entry comes before the look, so one of the two sees the other.
+/// Answers `false` when `stop` ended the wait
+fn take_files(context: &Context<'_>, phases: &mut Phases<'_>, stop: &dyn Fn() -> bool) -> Result<bool, Refusal> {
+  let repo = context.repo.map_or_else(String::new, |repo| repo.path.display().to_string());
+  let mut command = vec!["takes the files of its artifact set, then".to_owned()];
+  command.extend(context.spec.command.iter().cloned());
+  let of = turn::TurnRun {
+    command: &command,
+    ..turn_run(context, &repo)
+  };
+  loop {
+    if let Err(refusal) = turn::note_use(context.home, &of, Cores(0)) {
+      supervisor(&format!("run {}: {refusal}", context.spec.run));
+    }
+    if lease_pool::host_turn::bar(&context.home.heavy_dir(), lease_pool::host_slots::now_ms(), tuning::drain_bar()).is_none() {
+      objects::mark_takes_files(context.run)?;
+      return Ok(true);
+    }
+    leave_turn(context.home, &context.spec.run);
+    if !wait_for_measurement(context, phases, stop)? {
+      return Ok(false);
+    }
   }
 }
 

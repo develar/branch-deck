@@ -51,6 +51,11 @@ fn the_state_of_a_run_comes_from_its_ended_steps_and_the_heavy_queue() {
   };
   assert_eq!(RunState::of(&of_set(&[]), Some(&turn)), RunState::Artifacts);
   assert_eq!(RunState::of(&of_set(&["artifacts"]), Some(&turn)), RunState::HeavyTurn { ahead: 1 });
+  // a measurement holds it back before its files and after them
+  assert_eq!(RunState::of(&of_set(&[]), Some(&measured)), RunState::Measurement);
+  assert_eq!(RunState::of(&of_set(&["exclusive"]), None), RunState::Artifacts);
+  assert_eq!(RunState::of(&of_set(&["artifacts"]), Some(&measured)), RunState::Measurement);
+  assert_eq!(RunState::of(&of_set(&["artifacts", "exclusive"]), Some(&measured)), RunState::Slot, "it passed it");
   assert_eq!(RunState::of(&of_set(&["artifacts", "heavy", "slot"]), None), RunState::Prepares);
   assert_eq!(
     RunState::Artifacts.line("1-1", "studio", "14:01:00"),

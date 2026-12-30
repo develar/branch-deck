@@ -393,7 +393,8 @@ There is no limit of size or count, and no archive to make: the host keeps each 
 sends only the files that changed, and two builds that share most files send them once. A manifest, a JSON array of
 `{"path": "<path in the set>", "file": "<file or directory>"}`, names files from several places instead. The files go when
 the run ends; the host keeps their contents for the next runs ([The files](#the-files)). Scripts and data go to a host of
-any system; a set whose programs run only on the system of this machine refuses with `platform`. A host whose brd-host is
+any system. While a measurement (`--exclusive`) holds the host, no file goes: the run waits for its end, and the call must
+stay to send the files, so start such a call in the background without `--max`. A set whose programs run only on the system of this machine refuses with `platform`. A host whose brd-host is
 older takes no links and at most 4096 files of 2 GiB each: `brd-host upgrade <host>` lifts that.
 
 ## The slots

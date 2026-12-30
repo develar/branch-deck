@@ -8,7 +8,7 @@ use pretty_assertions::assert_eq;
 #[test]
 fn an_agent_on_macos_has_the_upgrade_and_every_agent_the_disk_the_trim_and_the_heavy_turn() {
   // the names as the hello carries them, in their order
-  let everywhere = "disk,trim,heavy,exclusive,stats,estimate,measure_as,group,priority,withdraw,watch,pin,artifacts,artifact_trees,profile,no_repo";
+  let everywhere = "disk,trim,heavy,exclusive,stats,estimate,measure_as,group,priority,withdraw,watch,pin,artifacts,artifact_trees,artifact_hold,profile,no_repo";
   let expected = if cfg!(target_os = "macos") {
     format!("upgrade,{everywhere}")
   } else if cfg!(target_os = "linux") {
@@ -388,11 +388,11 @@ fn the_version_line_names_the_build_and_a_check_adds_the_launch_agent() {
   let line = VersionLine::of_this_build("0.37.0", Some("ab".repeat(32)));
   let json = serde_json::to_string(&line).expect("json");
   let features = if cfg!(target_os = "macos") {
-    r#"["upgrade","disk","trim","heavy","exclusive","stats","estimate","measure_as","group","priority","withdraw","watch","pin","artifacts","artifact_trees","profile","no_repo"]"#
+    r#"["upgrade","disk","trim","heavy","exclusive","stats","estimate","measure_as","group","priority","withdraw","watch","pin","artifacts","artifact_trees","artifact_hold","profile","no_repo"]"#
   } else if cfg!(target_os = "linux") {
-    r#"["upgrade","disk","trim","heavy","exclusive","stats","estimate","measure_as","group","priority","withdraw","watch","pin","artifacts","artifact_trees","profile","no_repo","systemd","package_upgrade"]"#
+    r#"["upgrade","disk","trim","heavy","exclusive","stats","estimate","measure_as","group","priority","withdraw","watch","pin","artifacts","artifact_trees","artifact_hold","profile","no_repo","systemd","package_upgrade"]"#
   } else {
-    r#"["disk","trim","heavy","exclusive","stats","estimate","measure_as","group","priority","withdraw","watch","pin","artifacts","artifact_trees","profile","no_repo"]"#
+    r#"["disk","trim","heavy","exclusive","stats","estimate","measure_as","group","priority","withdraw","watch","pin","artifacts","artifact_trees","artifact_hold","profile","no_repo"]"#
   };
   assert_eq!(json, format!(r#"{{"version":"0.37.0","schema":1,"features":{features},"sha256":"{}"}}"#, "ab".repeat(32)));
   let checked: VersionLine = serde_json::from_str(r#"{"version":"0.37.0","schema":1,"features":["upgrade"],"sha256":null,"plist":"same"}"#).expect("a check line");
@@ -715,6 +715,8 @@ fn the_artifact_set_is_an_optional_field_of_a_start_and_a_spec_without_it_parses
 #[test]
 fn the_requests_of_the_objects_and_their_reply_have_a_tagged_json_shape() {
   let sha = "c".repeat(64);
+  let takes = Request::TakesFiles { run: "1-1".to_owned() };
+  assert_eq!(serde_json::from_str::<Request>(&serde_json::to_string(&takes).unwrap()).unwrap(), takes);
   let have = Request::HaveObjects { sha256s: vec![sha.clone()] };
   let json = serde_json::to_string(&have).expect("json");
   assert_eq!(json, format!(r#"{{"request":"have_objects","sha256s":["{sha}"]}}"#));

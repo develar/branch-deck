@@ -87,6 +87,15 @@ const NEAR: usize = 16;
 /// How many changed paths the refusal of local changes shows
 const SHOWN_CHANGES: usize = 5;
 
+/// How the agent of a started run takes the files of an artifact set, by its features
+#[derive(Clone, Copy, Debug)]
+struct Takes {
+  /// `feature::ARTIFACT_TREES`
+  trees: bool,
+  /// `feature::ARTIFACT_HOLD`
+  hold: bool,
+}
+
 /// How many times the cancel of a run whose pack did not reach the host tries
 const ABANDON_TRIES: u32 = 3;
 
@@ -643,7 +652,7 @@ impl Client<'_> {
     }
     // A start whose reply did not come is cancelled for generated ids (the checkout waits for a pack that never comes),
     // but left uncancelled for caller-chosen `--run-id` because the lost reply could be `RunExists` for a live job
-    let trees = self
+    let takes = self
       .start(&mut host, spec, request.artifacts, &needs, explicit_run_id)
       .await
       .map_err(|(refusal, reached)| RunFailure::at(refusal, reached, &facts))?;
@@ -699,8 +708,13 @@ impl Client<'_> {
       };
       let objects_step = async {
         let artifacts = request.artifacts?;
+        if takes.hold
+          && let Err(refusal) = self.until_files_are_taken(&mut uploaded, run, options.max, self.say).await
+        {
+          return Some(Err(refusal));
+        }
         let started = Instant::now();
-        Some(self.send_objects(&mut uploaded, artifacts, trees, self.say).await.map(|_| self.took(started)))
+        Some(self.send_objects(&mut uploaded, artifacts, takes.trees, self.say).await.map(|_| self.took(started)))
       };
       let (pack_sent, objects_sent) = tokio::join!(pack_step, objects_step);
       let mut failed = None;
@@ -993,7 +1007,7 @@ impl Client<'_> {
   /// not come can still leave the run on the agent: for generated ids the client cancels it (`Reached::Nothing`), while
   /// for caller-chosen `--run-id` it skips `Cancel` (the lost reply may have been `RunExists` for an already-running job)
   /// and returns `Reached::Started` (exit 255). Answers whether the agent takes the set of `artifacts` as a listing
-  async fn start(&self, host: &mut Host, mut spec: RunSpec, artifacts: Option<&Artifacts>, needs: &[&str], explicit_run_id: bool) -> Result<bool, (Refusal, Reached)> {
+  async fn start(&self, host: &mut Host, mut spec: RunSpec, artifacts: Option<&Artifacts>, needs: &[&str], explicit_run_id: bool) -> Result<Takes, (Refusal, Reached)> {
     let run = spec.run.clone();
     let (mut channel, agent) = host.connect().await.map_err(|refusal| (refusal, Reached::Nothing))?;
     if let Some(hint) = another_build_hint(host.alias(), &agent, self.build.sha256.as_deref()) {
@@ -1020,10 +1034,14 @@ impl Client<'_> {
         Reached::Nothing,
       ));
     }
-    let trees = agent.features.iter().any(|known| known == feature::ARTIFACT_TREES);
+    let knows = |wanted: &str| agent.features.iter().any(|known| known == wanted);
+    let takes = Takes {
+      trees: knows(feature::ARTIFACT_TREES),
+      hold: knows(feature::ARTIFACT_HOLD),
+    };
     if let Some(artifacts) = artifacts {
       artifacts.fits(host.alias(), &agent).map_err(|refusal| (refusal, Reached::Nothing))?;
-      spec.artifacts = Some(artifacts.of_start(trees));
+      spec.artifacts = Some(artifacts.of_start(takes.trees));
     }
     if spec.exclusive && !agent.features.iter().any(|known| known == feature::EXCLUSIVE) {
       return Err((
@@ -1092,7 +1110,7 @@ impl Client<'_> {
     }
     channel.send(&Request::Start(spec)).await.map_err(|error| (host.link_refusal(&error), Reached::Nothing))?;
     match host.recv(&mut channel, self.timing.read).await {
-      Ok(Reply::Started { .. }) => Ok(trees),
+      Ok(Reply::Started { .. }) => Ok(takes),
       Ok(Reply::Refused { code, message }) => Err((host.agent_refusal(&code, &message), Reached::Nothing)),
       Ok(reply) => Err((host.unexpected(&reply), Reached::Nothing)),
       Err(refusal) if is_link(&refusal) && explicit_run_id => {

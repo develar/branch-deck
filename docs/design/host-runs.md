@@ -895,6 +895,13 @@ build here.
   so a run that writes its copy changes no object, which a hard link would. The links of the set come last and no path of
   a set leads through one, so no file is written outside of the tree. The tree goes at the end of the run, and
   the hourly cleanup removes the tree of a run whose supervisor did not live to.
+- **No upload beside a measurement.** The files once went before the wait for an exclusive run, so on 2026-12-30 an
+  upload of 7 GB ran beside the A/B pair of another session: the network, the SHA-256 and the disk of the host at full
+  speed, and nothing in either run said so. Now the supervisor waits for the end of the measurement, or of its drain,
+  first, in the step `exclusive`, and notes in the run directory that it takes the files; the client asks `TakesFiles`
+  (feature `artifact_hold`) and sends none before. From then to the end of the phase `artifacts` the run is in `light` of
+  the turn, so no measurement starts beside its upload. The upload needs its client: a call whose `--max` ends in that
+  wait cancels the run (`slot_timeout`), as a run left behind would never get its files. An older client sends at once.
 - **The slot is the usual one.** The run keeps its pin and its affinity: it checks out its commit, as the tests read
   the sources of the checkout (`--workspace-remap`), and builds nothing there.
 - **The budget of the store**: `branchdeck.hostObjectCacheMaxSize` of the global git config of the host, 20 GiB by

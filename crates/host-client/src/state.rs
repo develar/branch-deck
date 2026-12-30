@@ -15,7 +15,8 @@ pub(crate) enum RunState {
   Artifacts,
   /// A heavy run in the queue of the heavy turn, behind `ahead` runs
   HeavyTurn { ahead: usize },
-  /// A run that is not heavy waits for the end of a measurement, an exclusive run that holds the host
+  /// The run waits for the end of a measurement, an exclusive run that holds the host: one of an artifact set before its
+  /// files, one that is not heavy before its slot
   Measurement,
   /// The run waits for a host slot
   Slot,
@@ -45,19 +46,19 @@ impl RunState {
     if ended("slot") {
       return Self::Prepares;
     }
-    if info.artifacts && !ended("artifacts") {
-      return Self::Artifacts;
-    }
     let entries = |key: &str| heavy.and_then(|turn| turn.get(key)).and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
     let is_run = |entry: &Value| entry.get("run").and_then(Value::as_str) == Some(info.run.as_str());
+    let measured = entries("holders")
+      .iter()
+      .any(|entry| !is_run(entry) && entry.get("exclusive").and_then(Value::as_bool) == Some(true));
+    if info.artifacts && !ended("artifacts") {
+      return if measured { Self::Measurement } else { Self::Artifacts };
+    }
     if let Some(ahead) = entries("queue").iter().position(is_run) {
       return Self::HeavyTurn { ahead };
     }
     let holds = entries("holders").iter().any(is_run);
-    let measured = entries("holders")
-      .iter()
-      .any(|entry| !is_run(entry) && entry.get("exclusive").and_then(Value::as_bool) == Some(true));
-    if !holds && measured && info.phases.is_empty() {
+    if !holds && measured && info.phases.last().is_none_or(|phase| phase.name == "artifacts") {
       return Self::Measurement;
     }
     Self::Slot

@@ -8,7 +8,7 @@ use pretty_assertions::assert_eq;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 
-fn sha256_of(bytes: &[u8]) -> String {
+pub(super) fn sha256_of(bytes: &[u8]) -> String {
   let mut digest = Sha256::default();
   digest.update(bytes);
   digest.hex()
@@ -43,7 +43,7 @@ impl Agent<'_> {
     }
   }
 
-  fn put(&self, bytes: &[u8]) -> Reply {
+  pub(super) fn put(&self, bytes: &[u8]) -> Reply {
     self.put_as(&sha256_of(bytes), bytes.len() as u64, bytes)
   }
 }

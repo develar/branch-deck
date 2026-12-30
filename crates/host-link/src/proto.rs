@@ -142,6 +142,9 @@ pub mod feature {
   /// `ArtifactSet::listing`, `ArtifactSet::links`, `ArtifactSet::dirs` and `Request::PutObjects`: a set of any size, whose
   /// listing is an object of its own, with its links and its empty directories, and many small objects in one stream
   pub const ARTIFACT_TREES: &str = "artifact_trees";
+  /// `Request::TakesFiles`: a client asks when its run takes the files of its set, which a measurement of the host holds
+  /// back. An older agent takes them at any time
+  pub const ARTIFACT_HOLD: &str = "artifact_hold";
   /// `Reply::Hello::profile`: the hardware facts and optional user profile of the host (`~/.config/brd-host/agent/profile.toml`)
   pub const PROFILE: &str = "profile";
   /// `RunSpec::no_repo` and `RunSpec::cwd`: a run on the host without a repository, pack or host slot
@@ -149,8 +152,8 @@ pub mod feature {
 }
 
 /// The features of an agent of this build on this platform: `disk`, `trim`, `heavy`, `exclusive`, `stats`, `estimate`,
-/// `measure_as`, `group`, `priority`, `withdraw`, `watch`, `pin`, `artifacts`, `artifact_trees`, `profile` and
-/// `no_repo` everywhere, `upgrade` on macOS and Linux, `systemd` and `package_upgrade` on Linux
+/// `measure_as`, `group`, `priority`, `withdraw`, `watch`, `pin`, `artifacts`, `artifact_trees`, `artifact_hold`, `profile`
+/// and `no_repo` everywhere, `upgrade` on macOS and Linux, `systemd` and `package_upgrade` on Linux
 pub fn features() -> Vec<&'static str> {
   let mut features = vec![
     feature::DISK,
@@ -167,6 +170,7 @@ pub fn features() -> Vec<&'static str> {
     feature::PIN,
     feature::ARTIFACTS,
     feature::ARTIFACT_TREES,
+    feature::ARTIFACT_HOLD,
     feature::PROFILE,
     feature::NO_REPO,
   ];
@@ -291,6 +295,10 @@ pub enum Request {
   /// Takes the pin of the checkout `affinity` from its slot in every repository of the host, at the end of its lease
   /// (`lease_pool::host_slots::unpin`). Reply: `Reply::Done`. Feature `feature::PIN`
   Unpin { affinity: String },
+  /// When the run `run` of an artifact set takes the files of its set: at once, or after the measurement that holds or
+  /// drains the host. The client sends none before. Replies: `Reply::Heartbeat` while the run waits, then `Reply::Done`;
+  /// `artifacts_missing` when the run ended before. Feature `feature::ARTIFACT_HOLD`
+  TakesFiles { run: String },
   /// Which of the objects `sha256s` (SHA-256 of their content, 64 lower-case hex digits each) the object store of the
   /// host lacks. A hit counts as a use of the object, so the budget of the store evicts it last. Reply:
   /// `Reply::Objects`. Feature `feature::ARTIFACTS`

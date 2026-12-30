@@ -11,6 +11,8 @@
 //! - **The set in the start**: an agent of the feature `artifact_trees` gets the SHA-256 of its listing alone, and the
 //!   listing as the first object, so a set has no limit; an older agent gets the set itself, within its limits
 //!   (`Artifacts::of_start`, `ArtifactSet::needs_trees`).
+//! - **The hold** (`Client::until_files_are_taken`): an agent of the feature `artifact_hold` says when the run takes its
+//!   files, so an upload never runs beside a measurement of the host.
 //! - **The upload** (`Client::send_objects`), beside the pack after the start: `Request::HaveObjects` names the objects
 //!   of the set, and those that the host lacks go in parcels, [`UPLOADS`] at a time, each on a connection of its own as
 //!   one zstd -3 stream from the blocking pool. A parcel holds many small files, as a connection per file of a tree of
@@ -23,6 +25,7 @@
 
 use crate::Client;
 use crate::host::{AgentInfo, Host};
+use crate::run::is_link;
 use futures_util::StreamExt as _;
 use host_link::channel::CHUNK;
 use host_link::digest::{Sha256, sha256_file};
@@ -40,6 +43,7 @@ use std::time::Duration;
 use sync_utils::size::format_size;
 use sync_utils::span::in_current_span;
 use tokio::sync::mpsc;
+use tokio::time::{Instant, sleep, timeout_at};
 
 /// How many parcels of objects go to the host at a time, each on a connection of its own
 pub(crate) const UPLOADS: usize = 4;
@@ -52,6 +56,9 @@ const PARCEL_OBJECTS: usize = 2048;
 
 /// How often the upload says how far it is
 const PROGRESS_EVERY: Duration = Duration::from_secs(10);
+
+/// How long a run may take to take its files before the client says that a measurement holds them back
+const HOLD_SAID_AFTER: Duration = Duration::from_secs(2);
 
 /// The level of zstd on the link: 5.5 times smaller for a test binary, at some 300 MB/s of one core
 const ZSTD_LEVEL: i32 = 3;
@@ -365,6 +372,60 @@ pub(crate) struct Sent {
 }
 
 impl Client<'_> {
+  /// Waits until the run `run` takes the files of its set, past a measurement of the host, and says so once through
+  /// `steps` when it takes longer than a moment. The upload needs this client, so a call of `max` that ends first ends
+  /// the run too: `slot_timeout`. A lost link asks again, for at most `reconnect_for` without an answer
+  pub(crate) async fn until_files_are_taken(&self, host: &mut Host, run: &str, max: Option<Duration>, steps: &(dyn Fn(&str) + Sync)) -> Result<(), Refusal> {
+    let alias = host.alias().to_owned();
+    let asked = async {
+      let mut backoff = self.timing.first_backoff;
+      let mut lost: Option<Instant> = None;
+      loop {
+        let began = Instant::now();
+        match host.request(&Request::TakesFiles { run: run.to_owned() }, self.timing.read).await {
+          Ok((channel, reply)) => {
+            channel.close().await;
+            return match reply {
+              Reply::Done { .. } => Ok(()),
+              Reply::Refused { code, message } => Err(host.agent_refusal(&code, &message)),
+              reply => Err(host.unexpected(&reply)),
+            };
+          }
+          Err(refusal) if is_link(&refusal) => {
+            // an ask that lasted longer than the wait before a new one had a link: the time without one starts now
+            if began.elapsed() > self.timing.max_backoff {
+              lost = None;
+              backoff = self.timing.first_backoff;
+            }
+            if lost.get_or_insert_with(Instant::now).elapsed() >= self.timing.reconnect_for {
+              return Err(refusal);
+            }
+            sleep(backoff).await;
+            backoff = (backoff * 2).min(self.timing.max_backoff);
+          }
+          Err(refusal) => return Err(refusal),
+        }
+      }
+    };
+    let mut asked = std::pin::pin!(asked);
+    let until = max.map(|max| Instant::now() + max);
+    if let Ok(taken) = timeout_at(Instant::now() + HOLD_SAID_AFTER, &mut asked).await {
+      return taken;
+    }
+    steps(&format!(
+      "brd-host: the files of the run {run} go once no measurement holds {alias}: `brd-host runs {alias}` names it; this call must stay to send them"
+    ));
+    let Some(until) = until else { return asked.await };
+    timeout_at(until, asked).await.unwrap_or_else(|_| {
+      Err(Refusal::new(
+        Code::SlotTimeout,
+        format!(
+          "a measurement held {alias} for the whole --max of this call, so no file went and nothing ran: run it again without `--max` as a command in the background, or later"
+        ),
+      ))
+    })
+  }
+
   /// Sends the objects of `artifacts` that the host lacks, in parcels, [`UPLOADS`] at a time on connections of their own.
   /// To an agent of the feature `artifact_trees` (`trees`) the listing goes first, so the store keeps every object that
   /// it names from then on. `steps` takes the step lines. Ctrl+C stops the upload at the next chunk
@@ -404,7 +465,7 @@ impl Client<'_> {
       async move { self.put_parcel(&mut host, parcel, &read).await.map(|compressed| Sent { objects, bytes, compressed }) }
     }))
     .buffer_unordered(UPLOADS);
-    let mut progress = tokio::time::interval_at(tokio::time::Instant::now() + PROGRESS_EVERY, PROGRESS_EVERY);
+    let mut progress = tokio::time::interval_at(Instant::now() + PROGRESS_EVERY, PROGRESS_EVERY);
     loop {
       let put = tokio::select! {
         biased;

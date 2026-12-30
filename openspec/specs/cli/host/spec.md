@@ -759,6 +759,13 @@ limit of its size or count. A path that is neither, or a set that cannot be read
 - **THEN** the run refuses with `usage`, and nothing goes to the host
   [@test] crates/host-client/src/artifacts_test.rs (`a_manifest_of_another_shape_or_a_missing_file_refuses_with_usage`)
 
+#### Scenario: A measurement holds the files back
+- **WHEN** the agent has the feature `artifact_hold`
+- **THEN** the client asks `TakesFiles` after the start and sends no file before its answer; after 2 s it says once that
+  the files go once no measurement holds the host
+- **AND** a call whose `--max` ends in that wait cancels the run and refuses with `slot_timeout` (75): nothing ran
+  [@test] crates/host-client/src/run_test.rs (`a_measurement_holds_the_files_back_and_the_max_of_the_call_ends_that_wait`)
+
 ### Requirement: run: A run of artifacts goes only to an agent that takes its set and to a host that runs its binaries
 
 A run of `--artifacts` MUST refuse before the start, exit 75, with `predates` an agent that cannot take its set, so no
@@ -2142,9 +2149,9 @@ the table below names it.
 
 | The run | State |
 |---|---|
-| of an artifact set, before `artifacts` ended | `waits for the files of its artifact set on <alias>` |
+| else of an artifact set, before `artifacts` ended | `waits for the files of its artifact set on <alias>` |
 | in the queue of the heavy turn, behind `n` runs | `waits for the heavy turn of <alias>, <n> runs ahead: …` (`first in its queue`, `1 run ahead`) |
-| not heavy, no step ended, while an exclusive run holds the host | `waits for the end of a measurement that holds <alias>` |
+| of an artifact set before `artifacts` ended, or not heavy before `exclusive` ended, while an exclusive run holds the host | `waits for the end of a measurement that holds <alias>` |
 | else, before `slot` ended | `waits for a host slot of <alias>` |
 | `slot` ended | `checks out its commit and prepares on <alias>` |
 | `prepare` ended | `runs its command on <alias>` |
@@ -4308,10 +4315,10 @@ that the store has MUST be read to its end and dropped.
 
 ### Requirement: serve: A run of an artifact set lays out its files before its heavy turn
 
-A run of an artifact set MUST wait for its listing and its objects in the phase `artifacts`, before its heavy turn and
-its lend: up to 30 min, and up to 2 min without a new object or a chunk of one (`artifacts_missing`). Then it MUST copy
-each object into `runs/<run>/artifacts/<path>`, never link it, and make the links of the set last. The end of the run
-MUST remove the tree.
+A run of an artifact set MUST wait for its objects in the phase `artifacts`, before its heavy turn and its lend: up to
+30 min, and up to 2 min without a chunk of one (`artifacts_missing`). It MUST copy each into
+`runs/<run>/artifacts/<path>`, never link it, and make the links of the set last. The tree goes at the end of the run.
+No upload MUST run beside an exclusive run: the run waits for it first, in the step `exclusive`, then holds the next back.
 
 #### Scenario: The files of a run
 - **WHEN** a run of an artifact set starts and its client sends the objects after the start
@@ -4340,6 +4347,14 @@ MUST remove the tree.
 - **THEN** the agent refuses the start with `bad_request`, or ends the run with it when the set came in a listing
   [@test] crates/host-link/src/proto_test.rs (`a_listing_holds_a_set_whose_paths_go_through_no_link`)
   [@test] crates/host-link/src/proto_test.rs (`an_artifact_set_names_inner_paths_once_and_its_objects_once_each`, `the_artifact_set_is_an_optional_field_of_a_start_and_a_spec_without_it_parses`)
+
+#### Scenario: The files of a run and a measurement
+- **WHEN** a run of an artifact set starts while an exclusive run holds the host
+- **THEN** it says `waits <time> for a measurement: …`, and `TakesFiles` answers with heartbeats until the exclusive run
+  ended, then `Done`; for a run that ended before it answers `artifacts_missing`
+- **AND** an exclusive run that comes during the upload waits for it, and names the run as `takes the files of its
+  artifact set, then <command>`
+  [@test] crates/host-agent/tests/serve/heavy.rs (`a_run_of_an_artifact_set_takes_its_files_after_a_measurement_and_holds_the_next_one_back`)
 
 ### Requirement: serve: The budget of the object store evicts the objects used longest ago
 
@@ -5097,7 +5112,7 @@ Each code MUST be one variant of the refusal type of `host-link`, with its name 
 | `pack_failed` | 75 | The agent cannot land the pack: no pack, or git refused it. |
 | `pack_missing` | 75 | The pack of the commit did not come within 30 min, or sent no chunk for 2 min. |
 | `artifacts_missing` | 75 | The objects of the artifact set of the run did not reach the store of the host within 30 min, or no new one came for 2 min: nothing ran. |
-| `slot_timeout` | 75 | The run got no host slot within an hour. |
+| `slot_timeout` | 75 | The run got no host slot within an hour, or a measurement held back the files of its artifact set for that hour or for the whole `--max` of the call: nothing ran. |
 | `no_slots` | 75 | The host keeps no slot for the runs of the repository: `branchdeck.hostSlots` of its git config is 0, or the last `brd-host slots --local --shrink` kept 0, so a run would wait for a slot forever. The message names each and how to raise it. |
 | `heavy_timeout` | 75 | The heavy run got no heavy turn of the host within 2 hours, on an agent before `abandoned`: other heavy runs held it. Run it there again later, or through a set of hosts whose other members can take it; never as a plain command where the client runs. |
 | `abandoned` | 75 | No client followed, watched or asked for this heavy run for 2 hours while it waited for the heavy turn: nothing ran. Its client is gone; run it again only if it is still wanted, never as a plain command where the client runs. |

@@ -289,7 +289,11 @@ impl Code {
         ExitRule::Always(Exit::NotRun),
         "The objects of the artifact set of the run did not reach the store of the host within 30 min, or no new one came for 2 min: nothing ran.",
       ),
-      Self::SlotTimeout => ("slot_timeout", ExitRule::Always(Exit::NotRun), "The run got no host slot within an hour."),
+      Self::SlotTimeout => (
+        "slot_timeout",
+        ExitRule::Always(Exit::NotRun),
+        "The run got no host slot within an hour, or a measurement held back the files of its artifact set for that hour or for the whole `--max` of the call: nothing ran.",
+      ),
       Self::NoSlots => (
         "no_slots",
         ExitRule::Always(Exit::NotRun),

@@ -215,6 +215,7 @@ fn kind(request: &Request) -> &'static str {
     Request::Watch { .. } => "watch",
     Request::Unpin { .. } => "unpin",
     Request::HaveObjects { .. } => "have_objects",
+    Request::TakesFiles { .. } => "takes_files",
     Request::PutObject { .. } => "put_object",
     Request::PutObjects { .. } => "put_objects",
   }
@@ -2135,6 +2136,11 @@ type Stored = Arc<Mutex<Vec<(String, Vec<u8>)>>>;
 /// store has the objects of `has`: it answers `HaveObjects` with the others, keeps each `PutObject` decompressed, and the
 /// follow of a run exits 0
 fn artifacts_agent(hello: Hello, has: Vec<String>) -> (Setup, Stored) {
+  artifacts_agent_that(hello, has, false)
+}
+
+/// [`artifacts_agent`], whose run never takes its files when a measurement holds it (`held`)
+fn artifacts_agent_that(hello: Hello, has: Vec<String>, held: bool) -> (Setup, Stored) {
   let stored = Stored::default();
   let (has, kept) = (leak(has), Arc::clone(&stored));
   let repo = TestRepo::new();
@@ -2143,6 +2149,16 @@ fn artifacts_agent(hello: Hello, has: Vec<String>) -> (Setup, Stored) {
     let kept = Arc::clone(&kept);
     Box::pin(async move {
       match request {
+        Request::TakesFiles { .. } => {
+          if held {
+            loop {
+              let _ = channel.send(&Reply::Heartbeat { elapsed_ms: 0 }).await;
+              sleep(Duration::from_secs(15)).await;
+            }
+          }
+          done(channel, "takes them").await;
+          true
+        }
         Request::HaveObjects { sha256s } => {
           let missing = sha256s.iter().filter(|sha256| !has.contains(sha256)).cloned().collect();
           let _ = channel.send(&Reply::Objects { missing }).await;
@@ -2228,6 +2244,33 @@ async fn a_run_of_an_artifact_set_sends_only_the_objects_that_the_host_lacks() {
   run_of_artifacts(&setup, Some(&artifacts), None, RunOptions::default()).await.unwrap();
   assert!(stored.lock().unwrap().is_empty(), "a repeat transfers nothing");
   assert!(!kinds(&setup).contains(&"put_object"), "{:?}", kinds(&setup));
+}
+
+/// An agent of the feature `artifact_hold` says when the run takes its files: the client asks before it sends any, and a
+/// call whose `--max` ends while a measurement holds them back cancels the run with `slot_timeout` and sent none
+#[tokio::test(start_paused = true)]
+async fn a_measurement_holds_the_files_back_and_the_max_of_the_call_ends_that_wait() {
+  let dir = tempfile::tempdir().unwrap();
+  let artifacts = two_binaries(dir.path());
+  let hold = Hello::here(&["upgrade", "artifacts", "artifact_hold"]);
+  for (held, max) in [(false, None), (true, Some(Duration::from_secs(60)))] {
+    let (setup, stored) = artifacts_agent_that(hold.clone(), Vec::new(), held);
+    let options = RunOptions { max, ..RunOptions::default() };
+    let ran = run_of_artifacts(&setup, Some(&artifacts), None, options).await;
+    let kinds = kinds(&setup);
+    let asked: Vec<_> = kinds.iter().copied().filter(|kind| kind.contains("object") || *kind == "takes_files").collect();
+    if held {
+      let failure = ran.unwrap_err();
+      assert_eq!((failure.refusal.code, failure.exit), (Code::SlotTimeout, Exit::NotRun));
+      assert!(failure.refusal.message.contains("so no file went and nothing ran"), "{}", failure.refusal.message);
+      assert_eq!(asked, ["takes_files"]);
+      assert!(kinds.contains(&"cancel"), "{kinds:?}");
+      assert!(stored.lock().unwrap().is_empty());
+    } else {
+      ran.unwrap();
+      assert_eq!(asked, ["takes_files", "have_objects", "put_object", "put_object"]);
+    }
+  }
 }
 
 /// An agent of the feature `artifact_trees` gets the listing of the set in the start, the listing itself as the first
