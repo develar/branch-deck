@@ -94,6 +94,29 @@ fn a_background_run_has_no_limit_and_leaves_no_process() {
   assert!(!left.alive(), "{}", agent.dump("62-1"));
 }
 
+/// The kept runs of a busy day are more than one message holds: the list then leaves out those that ended first, says how
+/// many, and names each run that goes on
+#[test]
+fn the_list_of_the_runs_stays_within_one_message_and_names_what_goes_on() {
+  let world = World::new(1, &[]);
+  let agent = world.serve();
+  let gate = world.home.path().join("gate");
+  agent.start(background(&world, "65-0", "goes-on", &wait_for(&gate)));
+  for n in 1..=5 {
+    let run = format!("65-{n}");
+    let mut spec = background(&world, &run, &run, "");
+    spec.command = std::iter::once("true".to_owned()).chain((0..3).map(|_| "x".repeat(100_000))).collect();
+    agent.start(spec);
+    assert!(matches!(agent.follow(&run).end, Reply::Exit { code: 0, .. }), "{}", agent.dump(&run));
+  }
+  let Reply::Runs { runs, left_out, .. } = agent.reply(&Request::Runs { run: None }) else {
+    panic!("no runs");
+  };
+  assert_eq!(runs.iter().map(|run| run.run.as_str()).collect::<Vec<_>>(), ["65-0", "65-3", "65-4", "65-5"]);
+  assert_eq!(left_out, Some(2));
+  fs::write(&gate, "").expect("the gate");
+}
+
 /// The processes of a run whose supervisor was killed end before the key goes free
 #[test]
 fn a_lost_background_run_ends_its_processes_before_its_key_is_free() {

@@ -321,7 +321,13 @@ async fn serve(link: Link, tls: ServerTls, hello: Hello, requests: Arc<Mutex<Vec
 /// A script that answers each request with no runs
 pub(crate) fn runs_reply<'c>(_: &'c Request, channel: &'c mut Channel) -> Answer<'c> {
   Box::pin(async move {
-    let _ = channel.send(&Reply::Runs { runs: Vec::new(), heavy: None }).await;
+    let _ = channel
+      .send(&Reply::Runs {
+        runs: Vec::new(),
+        heavy: None,
+        left_out: None,
+      })
+      .await;
   })
 }
 

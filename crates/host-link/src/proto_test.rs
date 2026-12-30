@@ -445,10 +445,18 @@ fn a_heavy_run_and_the_heavy_turn_are_optional_fields_within_the_schema() {
   assert!(!light.contains("heavy"), "{light}");
 
   let older = serde_json::from_str::<Reply>(r#"{"reply":"runs","runs":[]}"#).expect("the runs of an older agent");
-  assert_eq!(older, Reply::Runs { runs: Vec::new(), heavy: None });
+  assert_eq!(
+    older,
+    Reply::Runs {
+      runs: Vec::new(),
+      heavy: None,
+      left_out: None
+    }
+  );
   let reply = Reply::Runs {
     runs: Vec::new(),
     heavy: Some(serde_json::json!({"queue": []})),
+    left_out: None,
   };
   let json = serde_json::to_string(&reply).expect("json");
   assert_eq!(json, r#"{"reply":"runs","runs":[],"heavy":{"queue":[]}}"#);

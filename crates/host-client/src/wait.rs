@@ -220,7 +220,7 @@ impl Client<'_> {
       };
       let watched = matches!(source, Source::Watch(_));
       match asked {
-        Ok(HostRuns { runs, heavy }) => {
+        Ok(HostRuns { runs, heavy, .. }) => {
           lost = None;
           let Some(info) = runs.into_iter().find(|info| info.run == run) else {
             return Err(vanished(&Refusal::new(Code::UnknownRun, format!("{alias} keeps no run {run}")), run, &alias));
@@ -285,7 +285,7 @@ impl Client<'_> {
     }
     match source {
       Source::Watch(channel) => match host.recv(channel, deadline).await {
-        Ok(Reply::Runs { runs, heavy }) => Ok(HostRuns { runs, heavy }),
+        Ok(Reply::Runs { runs, heavy, left_out }) => Ok(HostRuns { runs, heavy, left_out }),
         Ok(Reply::Refused { code, message }) => Err(host.agent_refusal(&code, &message)),
         Ok(reply) => Err(host.unexpected(&reply)),
         Err(refusal) => {
@@ -296,7 +296,7 @@ impl Client<'_> {
       // an agent of this build answers the run alone, an older one every run: the run is found in either list
       _ => {
         ask_within(host, &Request::Runs { run: Some(run.to_owned()) }, deadline, |reply| match reply {
-          Reply::Runs { runs, heavy } => Taken::Answer(HostRuns { runs, heavy }),
+          Reply::Runs { runs, heavy, left_out } => Taken::Answer(HostRuns { runs, heavy, left_out }),
           reply => Taken::Other(reply),
         })
         .await

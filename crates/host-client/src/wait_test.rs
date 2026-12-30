@@ -116,7 +116,13 @@ async fn answer_async(request: &Request, channel: &mut Channel, states: &States,
       let poll = counts.polls.fetch_add(1, Ordering::SeqCst);
       let index = if counts.held.load(Ordering::SeqCst) { 0 } else { poll.min(states.len() - 1) };
       let (info, heavy) = states[index].clone();
-      channel.send(&Reply::Runs { runs: vec![info], heavy }).await
+      channel
+        .send(&Reply::Runs {
+          runs: vec![info],
+          heavy,
+          left_out: None,
+        })
+        .await
     }
     // each state once, a second apart, from the first one that no watch said yet; the first watch can break early
     Request::Watch { .. } => {
@@ -127,7 +133,13 @@ async fn answer_async(request: &Request, channel: &mut Channel, states: &States,
         let index = counts.polls.fetch_add(1, Ordering::SeqCst).min(states.len() - 1);
         let (info, heavy) = states[index].clone();
         let ended = info.exit.is_some();
-        sent = channel.send(&Reply::Runs { runs: vec![info], heavy }).await;
+        sent = channel
+          .send(&Reply::Runs {
+            runs: vec![info],
+            heavy,
+            left_out: None,
+          })
+          .await;
         if ended || sent.is_err() {
           break;
         }

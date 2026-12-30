@@ -18,11 +18,12 @@ use crate::supervise::marked_line;
 use crate::watch::Watch;
 use crate::{admit, background, cleanup, sys, tuning};
 use git_ops::revs::is_object_id;
-use host_link::channel::{Channel, LinkError};
+use host_link::channel::{Channel, LinkError, MAX_MESSAGE};
 use host_link::config::is_inner_path;
-use host_link::proto::{FileKind, Reply, RunSpec, is_run_id};
+use host_link::proto::{FileKind, Reply, RunInfo, RunSpec, is_run_id};
 use host_link::refusal::{Code, Refusal};
 use lease_pool::host_marks;
+use std::collections::BTreeSet;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read};
 use std::os::fd::{AsFd, AsRawFd, RawFd};
@@ -49,6 +50,33 @@ const WRITE_DEADLINE: Duration = Duration::from_secs(60);
 
 /// How many batches of a follow wait for their send
 const FOLLOW_BATCHES: usize = 4;
+
+/// The bytes of `Reply::Runs` around its runs and its heavy turn, with room to spare
+const AROUND_RUNS: usize = 1024;
+
+fn json_len(value: &impl serde::Serialize) -> usize {
+  serde_json::to_vec(value).map_or(0, |json| json.len())
+}
+
+/// Leaves the ended runs that ended first out of `runs` until its JSON has at most `room` bytes, and answers how many. A
+/// list over the limit of a message would be no answer at all, and a caller asks first of all what goes on, so a run
+/// without an end stays
+fn keep_within(runs: &mut Vec<RunInfo>, room: usize) -> usize {
+  let mut size: usize = runs.iter().map(|run| json_len(run) + 1).sum();
+  let mut ended: Vec<(u64, usize)> = runs.iter().enumerate().filter_map(|(n, run)| Some((run.ended_ms?, n))).collect();
+  ended.sort_unstable();
+  let mut out = BTreeSet::new();
+  for (_, n) in ended {
+    if size <= room {
+      break;
+    }
+    size -= json_len(&runs[n]) + 1;
+    out.insert(n);
+  }
+  let mut n = 0..;
+  runs.retain(|_| n.next().is_none_or(|n| !out.contains(&n)));
+  out.len()
+}
 
 /// Ends the processes that the run `run_id` left (`lease_pool::host_marks::end`), and answers what it did, after a
 /// semicolon; `None` when it left none
@@ -384,11 +412,15 @@ impl Agent {
     for run in runs.iter().filter(|run| run.end_if_lost()) {
       log(&format!("ended the run {}, which lost its supervisor", run.path().display()));
     }
+    let heavy = crate::turn::live(&self.home)
+      .inspect_err(|refusal| log(&format!("cannot answer the heavy turn: {refusal}")))
+      .ok();
+    let mut runs: Vec<RunInfo> = runs.iter().filter_map(|run| run.info(&self.home).ok()).collect();
+    let left_out = keep_within(&mut runs, MAX_MESSAGE.saturating_sub(json_len(&heavy) + AROUND_RUNS));
     Reply::Runs {
-      runs: runs.iter().filter_map(|run| run.info(&self.home).ok()).collect(),
-      heavy: crate::turn::live(&self.home)
-        .inspect_err(|refusal| log(&format!("cannot answer the heavy turn: {refusal}")))
-        .ok(),
+      runs,
+      heavy,
+      left_out: (left_out > 0).then_some(left_out),
     }
   }
 }

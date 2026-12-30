@@ -1117,9 +1117,10 @@ fn execute(command: Command, out: &Out) -> Result<u8, Refusal> {
           alias: &alias,
           runs: &host.runs,
           heavy: host.heavy.as_ref(),
+          left_out: host.left_out,
         });
       } else {
-        hosts_cli::runs_lines(&host.runs, host.heavy.as_ref(), &alias)?.iter().for_each(|line| out.line(line));
+        hosts_cli::runs_lines(&host, &alias)?.iter().for_each(|line| out.line(line));
       }
       Ok(0)
     }
@@ -1215,6 +1216,9 @@ struct RunsOutput<'a> {
   /// without the feature `heavy`
   #[serde(skip_serializing_if = "Option::is_none")]
   heavy: Option<&'a serde_json::Value>,
+  /// How many ended runs, the first ones by their end, the list leaves out to stay within one message of the agent
+  #[serde(skip_serializing_if = "Option::is_none")]
+  left_out: Option<usize>,
 }
 
 /// `brd-host set`: writes the set of `aliases`, or prints the set without them

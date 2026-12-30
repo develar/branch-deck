@@ -1638,7 +1638,11 @@ async fn runs_cancel_slots_disk_trim_and_stats_answer_the_replies_of_the_agent()
   let setup = Setup::with_hello(hello, |request, channel| {
     Box::pin(async move {
       let replies = match request {
-        Request::Runs { .. } => vec![Reply::Runs { runs: Vec::new(), heavy: None }],
+        Request::Runs { .. } => vec![Reply::Runs {
+          runs: Vec::new(),
+          heavy: None,
+          left_out: None,
+        }],
         Request::Disk { fresh: true } => vec![
           Reply::Heartbeat { elapsed_ms: 100 },
           Reply::Disk {
@@ -1737,7 +1741,13 @@ async fn heartbeats_keep_a_waiting_request_alive() {
           return;
         }
       }
-      let _ = channel.send(&Reply::Runs { runs: Vec::new(), heavy: None }).await;
+      let _ = channel
+        .send(&Reply::Runs {
+          runs: Vec::new(),
+          heavy: None,
+          left_out: None,
+        })
+        .await;
     })
   });
   let processes = FakeProcesses::default();
@@ -2030,6 +2040,7 @@ fn runs_reply(setup_requests: &Mutex<Vec<Request>>, phases: &[&str], exit: Optio
       background: None,
     }],
     heavy: None,
+    left_out: None,
   }
 }
 

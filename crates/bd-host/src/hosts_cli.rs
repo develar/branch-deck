@@ -9,9 +9,10 @@ use host_client::host::AgentInfo;
 use host_client::hosts::{HostEntry, HostsReport, for_each_host};
 use host_client::phases::run_lines;
 use host_client::report::{HelloRefusal, HelloReport, REPORT_SCHEMA};
+use host_client::run::HostRuns;
 use host_client::{Build, Client, request_exit};
 use host_link::profile::HostProfile;
-use host_link::proto::{RunInfo, Stream};
+use host_link::proto::Stream;
 use host_link::refusal::Refusal;
 use serde::Serialize;
 use std::fmt::Write as _;
@@ -212,13 +213,16 @@ pub(crate) fn hello_text(report: &HelloReport) -> String {
   text
 }
 
-/// The lines of `brd-host runs` of one host: its runs, then its heavy turn
-pub(crate) fn runs_lines(runs: &[RunInfo], heavy: Option<&serde_json::Value>, alias: &str) -> Result<Vec<String>, Refusal> {
-  let mut lines = run_lines(runs, alias);
-  if runs.is_empty() {
+/// The lines of `brd-host runs` of one host: its runs, how many the list leaves out, then its heavy turn
+pub(crate) fn runs_lines(host: &HostRuns, alias: &str) -> Result<Vec<String>, Refusal> {
+  let mut lines = run_lines(&host.runs, alias);
+  if host.runs.is_empty() {
     lines.insert(0, format!("no runs on {alias}"));
   }
-  match heavy {
+  if let Some(count) = host.left_out {
+    lines.push(format!("{count} more runs, which ended before these, are not in the list: it is one message of the agent"));
+  }
+  match &host.heavy {
     Some(heavy) => lines.extend(host_agent::turn::lines(heavy)?),
     None => lines.push(format!(
       "the agent on {alias} names no heavy turn: it predates heavy runs (`brd-host upgrade {alias}` sends this build), or its log says why it cannot read it"
@@ -235,12 +239,19 @@ pub(crate) fn runs_all(json: bool, out: &Out) -> Result<u8, Refusal> {
     out,
     &async |client: &Client<'_>, alias: &str| {
       let host = client.runs(alias).await?;
-      Ok(serde_json::json!({ "runs": host.runs, "heavy": host.heavy }))
+      let mut report = serde_json::json!({ "runs": host.runs, "heavy": host.heavy });
+      if let Some(count) = host.left_out {
+        report["left_out"] = count.into();
+      }
+      Ok(report)
     },
     |report, alias| {
-      let runs: Vec<RunInfo> = serde_json::from_value(report["runs"].clone())?;
-      let heavy = Some(&report["heavy"]).filter(|heavy| !heavy.is_null());
-      let lines = runs_lines(&runs, heavy, alias).map_err(serde::de::Error::custom)?;
+      let host = HostRuns {
+        runs: serde_json::from_value(report["runs"].clone())?,
+        heavy: Some(report["heavy"].clone()).filter(|heavy| !heavy.is_null()),
+        left_out: serde_json::from_value(report["left_out"].clone())?,
+      };
+      let lines = runs_lines(&host, alias).map_err(serde::de::Error::custom)?;
       Ok(std::iter::once(format!("{alias}:")).chain(lines).collect())
     },
   )

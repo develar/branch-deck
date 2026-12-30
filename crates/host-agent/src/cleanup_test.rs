@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use host_link::proto::RunSpec;
+use host_link::proto::{BackgroundRun, RunSpec};
 use pretty_assertions::assert_eq;
 
 use super::*;
@@ -40,6 +40,26 @@ fn a_run_goes_a_day_after_its_end() {
   let mut left: Vec<String> = runs.list().iter().filter_map(|run| run.spec().ok()).map(|spec| spec.run).collect();
   left.sort();
   assert_eq!(left, ["3000-4", "goes-on"]);
+}
+
+/// The end of a background run forgets it, as its client left it to the host; one that goes on stays as it is
+#[test]
+fn an_ended_background_run_counts_as_forgotten() {
+  let dir = tempfile::tempdir().expect("a temporary directory");
+  let home = Home::new(dir.path().to_path_buf());
+  let runs = Runs::new(home.runs_dir());
+  let background = |run: &str| RunSpec {
+    background: Some(Box::new(BackgroundRun { weight: 200, key: None })),
+    ..spec(run)
+  };
+  let (goes_on, _lock) = runs.create(&background("1-1")).expect("a run that goes on");
+  let (ended, _) = runs.create(&background("1-2")).expect("a run");
+  let (of_a_client, _) = runs.create(&spec("1-3")).expect("a run of a client");
+  for run in [&ended, &of_a_client] {
+    run.write_exit(&ExitRecord::Code { code: 0 }).expect("its end");
+  }
+  assert_eq!(clean(&home, SystemTime::now()), Vec::<String>::new());
+  assert_eq!([&goes_on, &ended, &of_a_client].map(RunDir::is_forgotten), [false, true, false]);
 }
 
 /// The repository list keeps each repository of a pack once

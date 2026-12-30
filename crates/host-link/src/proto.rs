@@ -226,7 +226,7 @@ pub enum Request {
   /// Forgets an ended run: its stage, its outputs and its changes go, and the agent keeps its end and the tail of its log
   /// for `Request::Runs` and `Request::Follow`. Reply: `Reply::Done`
   Forget { run: String },
-  /// The runs that the agent keeps, the forgotten ones too; with `run`, only that one (feature `feature::ESTIMATE`; an
+  /// The runs that the agent keeps, the forgotten ones too, as many as one message holds; with `run`, only that one (feature `feature::ESTIMATE`; an
   /// older agent ignores the field and answers every run). Reply: `Reply::Runs`
   Runs {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -743,6 +743,10 @@ pub enum Reply {
     /// feature `feature::HEAVY` sends none
     #[serde(default, skip_serializing_if = "Option::is_none")]
     heavy: Option<serde_json::Value>,
+    /// How many ended runs, the first ones by their end, the list leaves out to stay within one message
+    /// ([`crate::channel::MAX_MESSAGE`]). A run that goes on is always in it
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    left_out: Option<usize>,
   },
   /// The lend table of each repository that the agent served
   Slots {

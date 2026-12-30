@@ -11,7 +11,7 @@
 use crate::files::{private_dir, write_private};
 use crate::history::History;
 use crate::home::Home;
-use crate::run::{KEPT_FORGOTTEN, Runs};
+use crate::run::{KEPT_FORGOTTEN, RunDir, Runs};
 use std::fmt::Write as _;
 use std::fs;
 use std::io;
@@ -48,8 +48,10 @@ pub(crate) fn clean(home: &Home, now: SystemTime) -> Vec<String> {
   }
   lines.extend(crate::objects::Store::of(home).sweep_staging(now));
   // a forget that was cut short goes on from where it stopped, one that is done changes nothing, and one that goes on
-  // in a request keeps its run till the next round
-  for run in runs.list().iter().filter(|run| run.is_forgotten()) {
+  // in a request keeps its run till the next round. The client of a background run left it to the host, so its end
+  // forgets it: a day of them would fill the list of the runs
+  let left_to_the_host = |run: &RunDir| matches!(run.exit(), Ok(Some(_))) && run.spec().is_ok_and(|spec| spec.background.is_some());
+  for run in runs.list().iter().filter(|run| run.is_forgotten() || left_to_the_host(run)) {
     if let Err(error) = run.try_forget() {
       lines.push(format!("cannot finish the forget of the run {}: {error}", run.path().display()));
     }

@@ -385,7 +385,7 @@ fn a_watch_says_the_state_of_a_run_on_one_connection_until_its_end() {
   let mut going = 0;
   let ended = loop {
     match watch.recv::<Reply>().expect("a state") {
-      Reply::Runs { runs, heavy } => {
+      Reply::Runs { runs, heavy, .. } => {
         assert_eq!(runs.len(), 1, "the run alone");
         assert!(heavy.is_some(), "with the heavy turn");
         if runs[0].exit.is_some() {

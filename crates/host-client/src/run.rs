@@ -307,6 +307,8 @@ pub struct HostRuns {
   /// The heavy turn of the host as `heavy.json` holds it (`lease_pool::host_turn::HeavyTurn`); `None` from an agent
   /// without the feature `heavy`
   pub heavy: Option<serde_json::Value>,
+  /// How many ended runs the list leaves out to stay within one message (`Reply::Runs`)
+  pub left_out: Option<usize>,
 }
 
 /// What the client knows of a run when it ends, for the report of the run (`crate::report::RunReport`)
@@ -1456,7 +1458,7 @@ impl Client<'_> {
   pub async fn runs(&self, alias: &str) -> Result<HostRuns, Refusal> {
     self
       .ask(&mut self.host(alias)?, &Request::Runs { run: None }, |reply| match reply {
-        Reply::Runs { runs, heavy } => Taken::Answer(HostRuns { runs, heavy }),
+        Reply::Runs { runs, heavy, left_out } => Taken::Answer(HostRuns { runs, heavy, left_out }),
         reply => Taken::Other(reply),
       })
       .await

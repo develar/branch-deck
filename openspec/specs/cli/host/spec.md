@@ -1909,7 +1909,12 @@ of the checkout of the working directory. An explicit `--fetch` MUST replace the
 `brd-host forget <alias> <run>` MUST remove the files of an ended run on the host (its stage, its outputs and its
 changes) and keep its spec, its end, its phases and the last 1 MiB of its log. The host MUST keep an ended run for
 24 h at most, and of the forgotten runs only the last 100 by their end. A forget cut short MUST be finished by the next
-forget or the hourly cleanup.
+forget or the hourly cleanup, which also forgets each background run that ended, as its client left it to the host.
+
+#### Scenario: A background run that ended
+- **WHEN** the hourly cleanup finds a background run that ended and that no client forgot
+- **THEN** the run counts as forgotten, among the last 100
+  [@test] crates/host-agent/src/cleanup_test.rs (`an_ended_background_run_counts_as_forgotten`)
 
 #### Scenario: A forget of an ended run
 - **WHEN** `brd-host forget <alias> <run>` runs for an ended run
@@ -1950,8 +1955,15 @@ forget or the hourly cleanup.
 
 `brd-host runs [<alias>] [--json]`, also `brd-host status`, MUST list the runs that the agent keeps, the finished and forgotten ones too, each
 with its state, its start, its affinity, commit, command and the steps of 0.1 s or more, and for a finished run its
-exit and how long it took, or the refusal that ended it, then the heavy turn of the host. An agent without the feature
+exit and how long it took, or the refusal that ended it, then the heavy turn of the host. The list is one message of the
+agent, at most 1 MiB: past it, the runs that ended first MUST stay out of it, `left_out` MUST say how many, and a run that
+goes on MUST be in it. An agent without the feature
 `heavy` has no heavy turn to list. Without an alias it MUST list every host of the client, each after a line `<alias>:`.
+
+#### Scenario: More runs than one message holds
+- **WHEN** `brd-host runs <alias>` runs on a host whose kept runs take more than 1 MiB
+- **THEN** it lists each run that goes on and the last ended ones, and says how many it leaves out, `left_out` with `--json`
+  [@test] crates/host-agent/tests/serve/background.rs (`the_list_of_the_runs_stays_within_one_message_and_names_what_goes_on`)
 
 #### Scenario: The runs of a host
 - **WHEN** `brd-host runs <alias>` runs while a run goes on
