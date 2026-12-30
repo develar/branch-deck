@@ -15,6 +15,7 @@ use crate::ref_transaction::RefTransaction;
 use crate::revs::{is_object_id, merge_base, ref_tips};
 use anyhow::{Result, anyhow, bail};
 use bstr::ByteSlice;
+use git_executor::concurrency::ProcessPermits;
 use git_executor::git_command_executor::GitCommandExecutor;
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -393,6 +394,29 @@ fn left_right_count(git_executor: &GitCommandExecutor, repo_path: &str, base_oid
   Ok((behind.parse()?, ahead.parse()?))
 }
 
+/// Where the tip of a series stands against the base
+struct SeriesPlace {
+  ahead: u32,
+  behind: u32,
+  /// The merge base and the commits of `base..tip`, for a series and a base that both have commits of their own
+  unmatched: Option<(String, Vec<String>)>,
+}
+
+fn series_place(git_executor: &GitCommandExecutor, repo_path: &str, base_oid: &str, tip: &str) -> Result<SeriesPlace> {
+  let (behind, ahead) = left_right_count(git_executor, repo_path, base_oid, tip)?;
+  let mut unmatched = None;
+  if ahead > 0
+    && behind > 0
+    && let Some(merge_base) = merge_base(git_executor, repo_path, base_oid, tip)?
+  {
+    let commits = commits_in_range(git_executor, repo_path, base_oid, tip)?;
+    if !commits.is_empty() {
+      unmatched = Some((merge_base, commits));
+    }
+  }
+  Ok(SeriesPlace { ahead, behind, unmatched })
+}
+
 /// List all active series with `ahead`, `behind`, and `landed` classified against `base_oid`
 ///
 /// # Errors
@@ -406,15 +430,24 @@ pub fn list_series(git_executor: &GitCommandExecutor, repo_path: &str, base_oid:
     return Ok(Vec::new());
   }
 
+  // each series asks git for itself, so their questions run side by side
+  let permits = ProcessPermits::for_operation();
+  let places = permits.map(&entries, |entry| {
+    let _permit = permits.acquire();
+    series_place(git_executor, repo_path, base_oid, &entry.commit_sha)
+  });
+
   let mut listed = Vec::with_capacity(entries.len());
   // non-ancestor series grouped by their merge-base with `base_oid`: `(index in listed, commits in base_oid..tip)`
   let mut by_merge_base: BTreeMap<String, Vec<(usize, Vec<String>)>> = BTreeMap::new();
-
-  for entry in entries {
-    let (behind, ahead) = left_right_count(git_executor, repo_path, base_oid, &entry.commit_sha)?;
-    let landed = if ahead == 0 { SeriesLanded::Ancestor } else { SeriesLanded::NotLanded };
-    let index = listed.len();
-    let commit_sha = entry.commit_sha.clone();
+  for (entry, place) in entries.into_iter().zip(places) {
+    let SeriesPlace { ahead, behind, unmatched } = place?;
+    // if base hasn't moved past the merge base, there are no commits on it to match against
+    if let Some((merge_base, commits)) = unmatched
+      && merge_base != base_oid
+    {
+      by_merge_base.entry(merge_base).or_default().push((listed.len(), commits));
+    }
     listed.push(ListedSeries {
       name: entry.name,
       git_ref: entry.git_ref,
@@ -423,30 +456,21 @@ pub fn list_series(git_executor: &GitCommandExecutor, repo_path: &str, base_oid:
       base_sha: entry.base_sha,
       ahead,
       behind,
-      landed,
+      landed: if ahead == 0 { SeriesLanded::Ancestor } else { SeriesLanded::NotLanded },
       subject: entry.subject,
       updated_at: entry.updated_at,
       history_revs: entry.history.into_iter().map(|item| item.rev).collect(),
     });
-    if ahead > 0
-      && behind > 0
-      && let Some(mb) = merge_base(git_executor, repo_path, base_oid, &commit_sha)?
-    {
-      let commits = commits_in_range(git_executor, repo_path, base_oid, &commit_sha)?;
-      if !commits.is_empty() {
-        by_merge_base.entry(mb).or_default().push((index, commits));
-      }
-    }
   }
 
-  for (mb, group) in by_merge_base {
-    // if base hasn't moved past `mb`, there are no commits in `mb..base_oid` to match against
-    if mb == base_oid {
-      continue;
-    }
-    let all_commits: Vec<&str> = group.iter().flat_map(|(_, commits)| commits.iter().map(String::as_str)).collect();
-    let exclude = format!("^{mb}");
-    let found = patch_equivalents(git_executor, repo_path, &all_commits, &[base_oid, &exclude])?;
+  let groups: Vec<_> = by_merge_base.into_iter().collect();
+  let found = permits.map(&groups, |(merge_base, group)| {
+    let _permit = permits.acquire();
+    let commits: Vec<&str> = group.iter().flat_map(|(_, commits)| commits.iter().map(String::as_str)).collect();
+    patch_equivalents(git_executor, repo_path, &commits, &[base_oid, &format!("^{merge_base}")])
+  });
+  for ((_, group), found) in groups.into_iter().zip(found) {
+    let found = found?;
     for (index, commits) in group {
       if commits.iter().all(|commit| found.equivalents.contains_key(commit)) {
         listed[index].landed = SeriesLanded::PatchEquivalent;
