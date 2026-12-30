@@ -102,6 +102,12 @@ pub(crate) fn heavy_wait() -> Duration {
   from_env("BD_HOST_TEST_HEAVY_WAIT_MS", Duration::from_hours(2))
 }
 
+/// The directory that a process test gives the background runs in place of the group of the unit (`background::Groups`):
+/// `BD_HOST_TEST_GROUPS`
+pub(crate) fn groups() -> Option<PathBuf> {
+  std::env::var_os("BD_HOST_TEST_GROUPS").map(PathBuf::from)
+}
+
 /// How long the command of a run that is not heavy may run before the supervisor interrupts it and the run ends with
 /// `light_timeout`, so a run that holds a slot of the host without the heavy turn gives it back:
 /// `BD_HOST_TEST_LIGHT_MAX_MS`, else [`LIGHT_MAX`]

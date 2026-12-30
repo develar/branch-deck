@@ -129,6 +129,37 @@ pub(crate) fn load() -> Option<f64> {
   (count >= 1).then_some(loads[0])
 }
 
+/// Lets the child of `command` enter the group of processes (cgroup v2) of the file `procs` before its program starts, so
+/// nothing of the child ever runs outside it
+pub(crate) fn enter_group(command: &mut Command, procs: &Path) -> io::Result<()> {
+  let procs = std::ffi::CString::new(procs.as_os_str().as_bytes()).map_err(io::Error::other)?;
+  let enter = move || {
+    // SAFETY: open, write and close are async-signal-safe, and the path and the byte live for the calls.
+    unsafe {
+      let file = libc::open(procs.as_ptr(), libc::O_WRONLY | libc::O_CLOEXEC);
+      if file == -1 {
+        return Err(io::Error::last_os_error());
+      }
+      let written = libc::write(file, c"0".as_ptr().cast(), 1);
+      let result = if written == 1 { Ok(()) } else { Err(io::Error::last_os_error()) };
+      libc::close(file);
+      result
+    }
+  };
+  // SAFETY: `enter` only calls async-signal-safe functions between the fork and the exec.
+  unsafe {
+    command.pre_exec(enter);
+  }
+  Ok(())
+}
+
+/// The memory of this host in MiB: what a new process can get, and all of it. `None` where the system does not tell the
+/// first (macOS)
+pub(crate) fn memory_mib() -> Option<(u64, u64)> {
+  let text = std::fs::read_to_string("/proc/meminfo").ok()?;
+  Some((parse_proc_meminfo_mib(&text, "MemAvailable:")?, parse_proc_meminfo_mib(&text, "MemTotal:")?))
+}
+
 /// Total physical memory of this host in MiB, or `None` when the platform does not report it
 #[cfg(target_os = "macos")]
 pub(crate) fn total_memory_mib() -> Option<u64> {
@@ -143,7 +174,7 @@ pub(crate) fn total_memory_mib() -> Option<u64> {
 #[cfg(target_os = "linux")]
 pub(crate) fn total_memory_mib() -> Option<u64> {
   let text = std::fs::read_to_string("/proc/meminfo").ok()?;
-  parse_proc_meminfo_mib(&text)
+  parse_proc_meminfo_mib(&text, "MemTotal:")
 }
 
 /// Total physical memory of this host in MiB: unsupported on this platform
@@ -152,10 +183,9 @@ pub(crate) const fn total_memory_mib() -> Option<u64> {
   None
 }
 
-/// Parses `MemTotal: <N> kB` from Linux `/proc/meminfo` into MiB
-#[cfg(any(target_os = "linux", test))]
-pub(crate) fn parse_proc_meminfo_mib(text: &str) -> Option<u64> {
-  let line = text.lines().find(|line| line.starts_with("MemTotal:"))?;
+/// Parses the line `key` of Linux `/proc/meminfo`, such as `MemTotal: <N> kB`, into MiB
+pub(crate) fn parse_proc_meminfo_mib(text: &str, key: &str) -> Option<u64> {
+  let line = text.lines().find(|line| line.starts_with(key))?;
   let kib: u64 = line.split_whitespace().nth(1)?.parse().ok()?;
   (kib > 0).then_some(kib / 1024)
 }

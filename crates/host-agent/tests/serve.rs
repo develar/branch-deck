@@ -43,6 +43,9 @@ mod no_repo;
 #[path = "serve/detached.rs"]
 mod detached;
 
+#[path = "serve/background.rs"]
+mod background;
+
 use host_agent::serve::spawn_on_loopback;
 use host_agent::teardown::settle_runs;
 use host_link::allow::AllowList;

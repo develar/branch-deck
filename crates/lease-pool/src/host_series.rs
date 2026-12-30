@@ -12,7 +12,7 @@
 //! waited, by cause
 
 use crate::host_history::is_false;
-use crate::host_turn::{HeadDrain, LOAD_BOUND, Load, TurnEntry, admits, head_drain, held, host_now, outside, passer, read_live};
+use crate::host_turn::{HeadDrain, LOAD_BOUND, Load, TurnEntry, admits, head_drain, held, host_now, passer, read_live};
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -240,7 +240,7 @@ pub fn minute(dir: &Path, cores: u32, now_ms: u64, drain_bar: Duration, busy: Op
   let cores = if turn.cores > 0 { turn.cores } else { cores };
   let light = turn.light_cores();
   let (busy_now, window) = host_now(dir, now_ms);
-  let outside_now = outside(&turn.holders, light, busy_now);
+  let outside_now = turn.outside(&turn.holders, busy_now);
   let load = Load {
     outside: outside_now.unwrap_or(light),
     window,

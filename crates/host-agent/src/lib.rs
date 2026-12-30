@@ -9,6 +9,7 @@
 //! - `serve`: the listener, the requests of a repository (`Have`, `Pack`, `Slots`), of the host (`Disk`, `Trim`,
 //!   `Stats`), of the object store (`HaveObjects`, `PutObject`) and the upgrade request
 //! - `run_requests`: the requests of a run (`Start`, `Follow`, `Cancel`, `Fetch`, `Forget`, `Runs`)
+//! - `background`: the background runs: the kernel group of their processes, their weights, their key and their admission
 //! - `supervise`: one run from the lend of its slot to `exit.json` and the give-back
 //! - `run`: the run directory and its files
 //! - `objects`: the object store of the artifact sets (`HaveObjects`, `PutObject`), and the tree of the set of a run
@@ -34,6 +35,7 @@
 
 mod admit;
 mod awake;
+mod background;
 mod child;
 mod cleanup;
 pub mod command;

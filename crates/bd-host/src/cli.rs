@@ -378,6 +378,16 @@ struct RunArgs {
   /// Working directory on the host for `--no-repo` (default: `~` on the host)
   #[arg(long, value_name = "DIR")]
   cwd: Option<String>,
+  /// A long command that must hold back no check, such as the worker of an orchestrator, with `--no-repo`: it takes no
+  /// turn and has no limit of time, gets the cores that no other run asks for, shares them with the other background runs
+  /// by its weight, 1 to 10000, and every process that it starts ends with it. A host short of memory or of disk refuses
+  /// it with `busy` (75)
+  #[arg(long, value_name = "WEIGHT")]
+  background: Option<u16>,
+  /// What the background run is about, such as a ticket: while a run of the key goes on, the start of another refuses with
+  /// `key_busy` (75) and names it. Of letters, digits, `.`, `_` and `-`
+  #[arg(long, value_name = "KEY")]
+  key: Option<String>,
   /// The command and its arguments, after `--`
   #[arg(last = true, required = true)]
   command: Vec<String>,
@@ -810,6 +820,7 @@ const fn run_options(args: &RunArgs) -> RunOptions {
     admit_now: false,
     max_queue: args.max_queue,
     no_repo: args.no_repo,
+    background: args.background,
   }
 }
 
@@ -888,6 +899,7 @@ fn run_command(args: &RunArgs, out: &Out) -> u8 {
     commit: args.commit.as_deref(),
     run_id: args.run_id.as_deref(),
     cwd: args.cwd.as_deref(),
+    key: args.key.as_deref(),
   };
   // a name of a set goes to the member that its estimates rank first, and the report names that member
   let ran = match client.config().set_of(&args.alias) {

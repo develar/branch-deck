@@ -69,7 +69,8 @@
 //!
 //! The samples of the runs miss what no run counts, and the agent samples the busy cores of the whole host every 2 s
 //! into `host.json` ([`note_host`]). An admission counts the larger of `light` and the busy cores of the host outside
-//! the live use of the holders: the load of the runs that are not heavy and of processes no run counts holds a heavy run
+//! the live use of the holders and of the background runs (`background`), which yield the CPU to every other run, so
+//! what they use is free for a heavy run: the load of the runs that are not heavy and of processes no run counts holds a heavy run
 //! back too. A run that takes the whole host waits for a quiet host, busy with at most a fifth of its cores (at least 1)
 //! outside the heavy runs; a run of a measure starts on a free turn while it fits beside that load, or the host is quiet.
 //! A sample older than 10 s counts as none, and an admission then counts `light` only. The runs that are not heavy wait
@@ -213,6 +214,11 @@ pub struct HeavyTurn {
   /// The runs that are not heavy whose command runs, with their live cores
   #[serde(default, skip_serializing_if = "Vec::is_empty")]
   pub light: Vec<LightEntry>,
+  /// The background runs whose command runs (`RunSpec::background`), with their live cores: no admission counts them,
+  /// as the system gives them only the cores that no other run asks for. A supervisor of an older build that rewrites
+  /// the table drops them until their next sample, and they count as load outside the runs until then
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub background: Vec<LightEntry>,
 }
 
 /// A run that a later run of its checkout and command superseded while it waited for the turn
@@ -245,7 +251,7 @@ pub struct Withdrawal {
   pub reason: String,
 }
 
-/// A run that is not heavy whose command runs, and the cores it used at its last sample
+/// A run that is not heavy, or a background run, whose command runs, and the cores it used at its last sample
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LightEntry {
   #[serde(flatten)]
@@ -468,6 +474,7 @@ impl Default for HeavyTurn {
       queue: Vec::new(),
       superseded: Vec::new(),
       light: Vec::new(),
+      background: Vec::new(),
     }
   }
 }
@@ -491,11 +498,18 @@ impl HeavyTurn {
     self.queue.retain(TurnEntry::is_running);
     self.superseded.retain(|entry| entry.ticket.is_running());
     self.light.retain(|entry| entry.ticket.is_running());
+    self.background.retain(|entry| entry.ticket.is_running());
   }
 
   /// The live cores of the runs that are not heavy
   pub fn light_cores(&self) -> Cores {
     self.light.iter().map(|entry| entry.live).sum()
+  }
+
+  /// The busy cores that no admission counts beside `busy` ([`outside`]): the live cores of the background runs
+  pub(crate) fn outside(&self, holders: &[TurnEntry], busy: Option<Cores>) -> Option<Cores> {
+    let background: Cores = self.background.iter().map(|entry| entry.live).sum();
+    outside(holders, self.light_cores(), background, busy)
   }
 }
 
@@ -1335,10 +1349,10 @@ pub fn quiet(cores: u32) -> Cores {
 }
 
 /// The busy cores outside the heavy holders: the larger of the live use of the runs that are not heavy and the busy
-/// cores `busy` of the host less the live use of the holders
-pub(crate) fn outside(holders: &[TurnEntry], light: Cores, busy: Option<Cores>) -> Option<Cores> {
+/// cores `busy` of the host less the live use of the holders and of the `background` runs, which yield their cores
+fn outside(holders: &[TurnEntry], light: Cores, background: Cores, busy: Option<Cores>) -> Option<Cores> {
   let live: Cores = holders.iter().filter_map(|holder| holder.live).sum();
-  busy.map(|busy| Cores(busy.0.saturating_sub(live.0)).max(light))
+  busy.map(|busy| Cores(busy.0.saturating_sub(live.0).saturating_sub(background.0)).max(light))
 }
 
 /// Whether the head of the queue `entry` is admitted beside `holders` on a host of `cores` that is busy with `outside`
@@ -1537,7 +1551,7 @@ impl Seen {
     let now = now_ms();
     let sample = host_sample(params.dir, now);
     Self {
-      outside: outside(&holders, light, sample.map(|sample| sample.busy)),
+      outside: table.outside(&holders, sample.map(|sample| sample.busy)),
       window: host_window(params.dir, now),
       sampled: sample.is_some(),
       head_drain: head_drain(params.dir, &table.queue, now, params.drain_bar),
@@ -1921,26 +1935,34 @@ pub struct UseNote<'a> {
   pub repo: &'a str,
   pub command: &'a [String],
   pub live: Cores,
+  /// A background run (`RunSpec::background`), whose cores no admission counts
+  pub background: bool,
 }
 
 /// Notes the live cores of the run of `note`: a holder's `live`, which raises what it holds once it is past its
 /// expectation, and its window too (`recent`), which it holds past its grace; a run that
-/// is neither a holder nor waits is a run that is not heavy, and its entry of `light` gets them. The admissions that
-/// follow count them
+/// is neither a holder nor waits is a run that is not heavy, and its entry of `light` gets them, or of `background` for
+/// a background run. The admissions that follow count them, but for a background run
 pub fn note_use(params: &TurnParams<'_>, note: &UseNote<'_>) -> Result<()> {
   params.table().update(params.lock_timeout, |table: &mut HeavyTurn| {
     let table = table.of_this_schema(params.dir)?;
     table.prune();
-    table.cores = params.cores;
+    if !note.background {
+      table.cores = params.cores;
+    }
     if let Some(holder) = table.holders.iter_mut().find(|holder| holder.ticket.run == note.run) {
       holder.live = Some(note.live);
       if !holder.exclusive {
         holder.recent.get_or_insert_default().push(now_ms(), note.live);
       }
-    } else if let Some(light) = table.light.iter_mut().find(|light| light.ticket.run == note.run) {
-      light.live = note.live;
-    } else if !table.queue.iter().any(|entry| entry.ticket.run == note.run) {
-      table.light.push(LightEntry {
+      return Ok(());
+    }
+    let waits = table.queue.iter().any(|entry| entry.ticket.run == note.run);
+    let running = if note.background { &mut table.background } else { &mut table.light };
+    if let Some(entry) = running.iter_mut().find(|entry| entry.ticket.run == note.run) {
+      entry.live = note.live;
+    } else if !waits {
+      running.push(LightEntry {
         ticket: Ticket {
           run: note.run.to_owned(),
           pid: note.pid,
@@ -1955,8 +1977,8 @@ pub fn note_use(params: &TurnParams<'_>, note: &UseNote<'_>) -> Result<()> {
   })
 }
 
-/// The run `run` leaves the turn: it gives its cores back, or its entry leaves the queue, `superseded` or `light`.
-/// Answers whether it held cores
+/// The run `run` leaves the turn: it gives its cores back, or its entry leaves the queue, `superseded`, `light` or
+/// `background`. Answers whether it held cores
 pub fn leave(params: &TurnParams<'_>, run: &str) -> Result<bool> {
   params.table().update(params.lock_timeout, |table: &mut HeavyTurn| {
     let table = table.of_this_schema(params.dir)?;
@@ -1965,6 +1987,7 @@ pub fn leave(params: &TurnParams<'_>, run: &str) -> Result<bool> {
     table.queue.retain(|entry| entry.ticket.run != run);
     table.superseded.retain(|entry| entry.ticket.run != run);
     table.light.retain(|entry| entry.ticket.run != run);
+    table.background.retain(|entry| entry.ticket.run != run);
     let held = table.holders.iter().any(|holder| holder.ticket.run == run);
     table.holders.retain(|holder| holder.ticket.run != run);
     remove_exclusive(params.dir, run)?;

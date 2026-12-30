@@ -336,6 +336,7 @@ fn turn_run(command: &[String], exclusive: bool) -> crate::turn::TurnRun<'_> {
     group: None,
     priority: None,
     commit: "",
+    background: false,
   }
 }
 

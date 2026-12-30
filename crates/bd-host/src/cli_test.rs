@@ -35,6 +35,7 @@ fn the_command_line_of_bt_gives_niceness_0_and_no_outputs() {
       admit_now: false,
       max_queue: None,
       no_repo: false,
+      background: None,
     }
   );
   assert_eq!(
@@ -51,6 +52,7 @@ fn the_command_line_of_bt_gives_niceness_0_and_no_outputs() {
       admit_now: false,
       max_queue: None,
       no_repo: false,
+      background: None,
     }
   );
   assert!(options_of(&["brd-host", "run", "studio", "--heavy", "--", "make"]).heavy, "--heavy");

@@ -276,6 +276,9 @@ pub fn serve(options: ServeOptions, out: &mut dyn Write) -> Result<(), Refusal> 
     }
   }));
 
+  let groups = Arc::clone(&agent);
+  thread::spawn(in_current_span(move || crate::background::prepare(&groups.runs(), &mut |line| log(line))));
+
   // the busy cores of the whole host for the admissions of the heavy turn
   if let Some(every) = tuning::host_sample_every() {
     let sampled = agent.home.clone();

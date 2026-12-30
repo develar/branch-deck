@@ -1,6 +1,6 @@
 use crate::proto::{
-  ArtifactFile, ArtifactLink, ArtifactObject, ArtifactSet, DEFAULT_PORT, Estimate, EstimateAsk, FileKind, MAX_ARTIFACTS, MAX_LISTING, MAX_OBJECT, PackTarget, Phase, Piece,
-  Priority, Reply, RepositorySlots, Request, RunInfo, RunRefusal, RunSlot, RunSpec, SCHEMA_VERSION, Stream, VersionLine, feature, features, is_run_id,
+  ArtifactFile, ArtifactLink, ArtifactObject, ArtifactSet, BackgroundRun, DEFAULT_PORT, Estimate, EstimateAsk, FileKind, MAX_ARTIFACTS, MAX_LISTING, MAX_OBJECT, PackTarget, Phase,
+  Piece, Priority, Reply, RepositorySlots, Request, RunInfo, RunRefusal, RunSlot, RunSpec, SCHEMA_VERSION, Stream, VersionLine, feature, features, is_run_id,
 };
 use crate::refusal::Code;
 use pretty_assertions::assert_eq;
@@ -8,7 +8,7 @@ use pretty_assertions::assert_eq;
 #[test]
 fn an_agent_on_macos_has_the_upgrade_and_every_agent_the_disk_the_trim_and_the_heavy_turn() {
   // the names as the hello carries them, in their order
-  let everywhere = "disk,trim,heavy,exclusive,stats,estimate,measure_as,group,priority,withdraw,watch,pin,artifacts,artifact_trees,artifact_hold,profile,no_repo";
+  let everywhere = "disk,trim,heavy,exclusive,stats,estimate,measure_as,group,priority,withdraw,watch,pin,artifacts,artifact_trees,artifact_hold,profile,no_repo,background";
   let expected = if cfg!(target_os = "macos") {
     format!("upgrade,{everywhere}")
   } else if cfg!(target_os = "linux") {
@@ -388,11 +388,11 @@ fn the_version_line_names_the_build_and_a_check_adds_the_launch_agent() {
   let line = VersionLine::of_this_build("0.37.0", Some("ab".repeat(32)));
   let json = serde_json::to_string(&line).expect("json");
   let features = if cfg!(target_os = "macos") {
-    r#"["upgrade","disk","trim","heavy","exclusive","stats","estimate","measure_as","group","priority","withdraw","watch","pin","artifacts","artifact_trees","artifact_hold","profile","no_repo"]"#
+    r#"["upgrade","disk","trim","heavy","exclusive","stats","estimate","measure_as","group","priority","withdraw","watch","pin","artifacts","artifact_trees","artifact_hold","profile","no_repo","background"]"#
   } else if cfg!(target_os = "linux") {
-    r#"["upgrade","disk","trim","heavy","exclusive","stats","estimate","measure_as","group","priority","withdraw","watch","pin","artifacts","artifact_trees","artifact_hold","profile","no_repo","systemd","package_upgrade"]"#
+    r#"["upgrade","disk","trim","heavy","exclusive","stats","estimate","measure_as","group","priority","withdraw","watch","pin","artifacts","artifact_trees","artifact_hold","profile","no_repo","background","systemd","package_upgrade"]"#
   } else {
-    r#"["disk","trim","heavy","exclusive","stats","estimate","measure_as","group","priority","withdraw","watch","pin","artifacts","artifact_trees","artifact_hold","profile","no_repo"]"#
+    r#"["disk","trim","heavy","exclusive","stats","estimate","measure_as","group","priority","withdraw","watch","pin","artifacts","artifact_trees","artifact_hold","profile","no_repo","background"]"#
   };
   assert_eq!(json, format!(r#"{{"version":"0.37.0","schema":1,"features":{features},"sha256":"{}"}}"#, "ab".repeat(32)));
   let checked: VersionLine = serde_json::from_str(r#"{"version":"0.37.0","schema":1,"features":["upgrade"],"sha256":null,"plist":"same"}"#).expect("a check line");
@@ -847,6 +847,24 @@ fn a_listing_holds_a_set_whose_paths_go_through_no_link() {
     ..ArtifactSet::default()
   };
   assert!(large.problem().unwrap_or_default().starts_with("a listing of"));
+}
+
+#[test]
+fn a_background_run_and_its_key_are_optional_fields_of_a_start_and_of_a_run_info() {
+  assert!(features().contains(&feature::BACKGROUND));
+  let old = r#"{"run":"1-2","repo":"r","affinity":"a","commit":"c","command":["true"],"fetch":[]}"#;
+  let spec: RunSpec = serde_json::from_str(old).expect("a spec of an older client");
+  assert_eq!(spec.background, None);
+  let background = RunSpec {
+    background: Some(Box::new(BackgroundRun {
+      weight: 200,
+      key: Some("review-1".to_owned()),
+    })),
+    ..spec
+  };
+  let json = serde_json::to_string(&background).expect("json");
+  assert!(json.ends_with(r#","background":{"weight":200,"key":"review-1"}}"#), "{json}");
+  assert_eq!(serde_json::from_str::<RunSpec>(&json).expect("a spec"), background);
 }
 
 #[test]

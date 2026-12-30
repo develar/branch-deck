@@ -99,6 +99,8 @@ Environment=PATH=/usr/bin
 Restart=always
 RestartSec=1
 KillMode=process
+Delegate=yes
+DelegateSubgroup=agent
 StandardOutput=append:/home/me/.local/state/brd-host/brd-host.log
 StandardError=append:/home/me/.local/state/brd-host/brd-host.log
 

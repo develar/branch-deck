@@ -297,6 +297,7 @@ fn a_run_that_is_not_heavy_waits_for_the_end_of_an_exclusive_run() {
     group: None,
     priority: None,
     commit: "",
+    background: false,
   };
   assert_eq!(take(&home, &exclusive, &within(Duration::ZERO), &never, &mut quiet).unwrap(), Some(TurnAnswer::Taken));
   let shown = lines(&live(&home).unwrap()).unwrap();
@@ -422,6 +423,7 @@ fn a_measure_that_comes_while_a_run_waits_counts_at_its_next_look() {
     group: None,
     priority: None,
     commit: "",
+    background: false,
   };
   let never = || false;
   let mut quiet = |_: &str| {};

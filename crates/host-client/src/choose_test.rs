@@ -269,6 +269,7 @@ fn request_of<'a>(checkout: &'a Path, command: &'a [String]) -> RunRequest<'a> {
     commit: None,
     run_id: None,
     cwd: None,
+    key: None,
   }
 }
 

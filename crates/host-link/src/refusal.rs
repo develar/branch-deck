@@ -100,6 +100,7 @@ pub enum Code {
   BadRequest,
   BadRunId,
   RunExists,
+  KeyBusy,
   UnknownRun,
   RepoMissing,
   PackFailed,
@@ -138,7 +139,7 @@ pub enum Code {
 
 impl Code {
   /// Every code, in the order of the table of the spec
-  pub const ALL: [Self; 53] = [
+  pub const ALL: [Self; 54] = [
     Self::Usage,
     Self::Interrupted,
     Self::Config,
@@ -158,6 +159,7 @@ impl Code {
     Self::BadRequest,
     Self::BadRunId,
     Self::RunExists,
+    Self::KeyBusy,
     Self::UnknownRun,
     Self::RepoMissing,
     Self::PackFailed,
@@ -272,6 +274,11 @@ impl Code {
       ),
       Self::BadRunId => ("bad_run_id", ExitRule::Always(Exit::NotRun), "A run id that cannot name a directory."),
       Self::RunExists => ("run_exists", ExitRule::Always(Exit::NotRun), "A start with the id of a kept run."),
+      Self::KeyBusy => (
+        "key_busy",
+        ExitRule::Always(Exit::NotRun),
+        "`run --key`: another background run of the key goes on, and the message names it. Nothing was started.",
+      ),
       Self::UnknownRun => (
         "unknown_run",
         ExitRule::Always(Exit::Refused),
@@ -332,7 +339,7 @@ impl Code {
       Self::Busy => (
         "busy",
         ExitRule::Always(Exit::NotRun),
-        "A member of a set that takes runs only at once (`idle_only`) had no room for the run now: nothing ran, and the client goes to the next member.",
+        "A member of a set that takes runs only at once (`idle_only`) had no room for the run now: nothing ran, and the client goes to the next member. Or a host short of memory or of disk took no background run (`run --background`): start it again later.",
       ),
       Self::LongQueue => (
         "long_queue",

@@ -1372,6 +1372,22 @@ agent specs with `bad_request`.
   [@test] crates/bd-host/src/cli_test.rs (`no_repo_and_cwd_flags_validate_combinations_and_hint_outside_git`)
   [@test] crates/bd-host/tests/cli.rs (`no_repo_runs_outside_git_supports_cwd_fetch_wait_and_hints_without_flag`)
 
+### Requirement: run: --background starts a long command that holds back no other run
+
+`brd-host run <alias> --no-repo --background <weight> [--key <key>] -- <command>` (`feature::BACKGROUND`) MUST start a
+background run ([serve](#requirement-serve-a-background-run-holds-its-processes-and-yields-its-cores)) of the weight 1 to
+10000. An older agent, which would interrupt it after 2 h, MUST get no start: `predates` (exit 75). A `--key` without
+`--background`, a background run without `--no-repo`, and one with `--heavy`, `--exclusive`, `--measure-as` or
+`--priority` MUST refuse with `usage`.
+
+#### Scenario: The start of a background run
+- **WHEN** an orchestrator starts a worker with `--background 200 --key review-4711`
+- **THEN** the start names the weight and the key (`RunSpec::background`), and `brd-host runs --json` has
+  both on the run
+- **AND** an agent without the feature refuses with `predates` before anything goes, and the wrong flags with `usage`
+  [@test] crates/host-link/src/proto_test.rs (`a_background_run_and_its_key_are_optional_fields_of_a_start_and_of_a_run_info`)
+  [@test] crates/host-client/src/run_test.rs (`a_background_run_sends_its_weight_and_key_and_refuses_an_older_agent`)
+
 ### Requirement: here: A command of a checkout takes the heavy turn of this machine and runs in the checkout
 
 `brd-host here -- <command>` MUST wait for the heavy turn of this machine as a heavy run of the checkout does, then run
@@ -3171,7 +3187,7 @@ NOT stop the setup, and its line MUST get a warning. A failed `systemctl` MUST r
 - **THEN** its `ExecStart` is `~/.local/bin/brd-host serve --port <port>`, then `--bind <address>` for a bind address,
   with the `PATH` of the agent
 - **AND** `Restart=always` starts it again 1 s after each exit with no limit of the restarts, `KillMode=process` keeps
-  the runs of a restart, and the output goes to the end of `~/.local/state/brd-host/brd-host.log`
+  the runs of a restart, `Delegate=yes` and `DelegateSubgroup=agent` let `serve` group its background runs, and the output goes to the end of `~/.local/state/brd-host/brd-host.log`
 - **AND** an upgrade reads the binary, the port and the bind back, so the new binary finds the unit of its setup the
   same
   [@test] crates/host-agent/src/service_test.rs (`the_unit_runs_serve_on_the_port_again_after_each_exit_and_keeps_the_runs_of_a_restart`, `the_unit_quotes_a_path_with_a_space_and_escapes_the_specifiers_and_the_variables`, `a_unit_of_another_shape_has_no_values_and_a_file_names_its_manager`)
@@ -3619,7 +3635,8 @@ their means and one joint burst.
 #### Scenario: The busy cores of the host
 - **WHEN** the host is busy with cores that no holder uses: runs that are not heavy, processes of no run
 - **THEN** an admission counts the larger of the live cores of the runs that are not heavy and the busy cores of the
-  host by the last sample of the agent (every 2 s, `host.json` of the heavy turn), less the live cores of the holders;
+  host by the last sample of the agent (every 2 s, `host.json` of the heavy turn), less the live cores of the holders
+  and of the background runs;
   a sample older than 10 s counts as none
 - **AND** a run that takes the whole host is admitted only on a quiet host, busy with at most a fifth of its cores (at
   least 1) outside the heavy runs; a run of a measure on a free turn while it fits beside that load, or on a quiet host
@@ -4073,6 +4090,48 @@ start, and again while the process is less than 10 s old or once its program cha
   such a process is the run's only by its process group or its parents, as before
 - **AND** no agent runs on Windows, so a command there has no such rule
   [@test] crates/sync-utils/src/process_scan_test.rs (`the_environment_comes_from_the_procargs_buffer_past_the_arguments`, `an_environment_reads_the_first_variable_of_a_whole_name`, `the_environment_of_a_live_process_is_read`)
+
+### Requirement: serve: A background run holds its processes and yields its cores
+
+A background run MUST take no heavy turn and no slot, MUST have no limit of time, and MUST add no measure. No admission
+of a heavy run MUST count its live cores. Its end, by its command, a cancel or the loss of its supervisor, MUST come only
+once none of its processes lives; where systemd delegated the group of the unit, that includes a process that no
+environment and no parent leads to. While a run of a key goes on, `serve` MUST refuse the start of another of the key
+with `key_busy` and name the run. A host with less than a tenth of its memory available, or whose volume of the working
+directory has less free space than `branchdeck.leaseMinFree`, MUST refuse a background run with `busy`.
+
+#### Scenario: Two starts of one key
+- **WHEN** several starts of background runs of one key come at once
+- **THEN** exactly one starts, and each other one refuses with `key_busy` (exit 75), whose message names the one that goes
+  on; a start of its run id again still refuses with `run_exists`
+- **AND** the key is free once that run ended, and a run of another key starts beside it
+  [@test] crates/host-agent/tests/serve/background.rs (`one_run_of_a_key_goes_on_at_a_time`)
+
+#### Scenario: A process that a background run left
+- **WHEN** the command of a background run ends while a process that it detached lives, or a cancel ends the run
+- **THEN** the process ends before the exit of the run is written, unlike one of any other run
+- **AND** the command goes on past the 2 h of a run that is not heavy, and `brd-host runs` names it as `in the background`
+  [@test] crates/host-agent/tests/serve/background.rs (`a_background_run_has_no_limit_and_leaves_no_process`, `the_kernel_group_of_a_background_run_holds_every_process_of_it`)
+
+#### Scenario: A background run that lost its supervisor
+- **WHEN** the supervisor of a background run is killed, and a client lists the runs, follows the run or starts another
+  one of its key
+- **THEN** the agent ends the processes of the run first, and only then the run is lost and its key free; while one of
+  them lives, the run goes on
+  [@test] crates/host-agent/tests/serve/background.rs (`a_lost_background_run_ends_its_processes_before_its_key_is_free`, `the_kernel_group_of_a_background_run_holds_every_process_of_it`)
+
+#### Scenario: The cores of the background runs
+- **WHEN** background runs keep the cores of a host busy and a heavy run asks for the turn
+- **THEN** the admission takes their live cores from the busy cores of the host, so the heavy run starts as on a host
+  without them; an exclusive run still waits for a host that is quiet with them
+- **AND** under systemd each has its weight against the 10000 of all other runs together, also after a restart of `serve`
+  [@test] crates/lease-pool/src/host_turn_test.rs (`the_cores_of_the_background_runs_hold_no_heavy_run_back`)
+
+#### Scenario: A host that takes no background run
+- **WHEN** a background run starts on a host short of memory or of disk, or names a turn, a slot or a wrong weight
+- **THEN** the first refuses with `busy`, which says what the host is short of, and the second with `bad_request`
+- **AND** `serve` changes only the group of a unit that systemd delegated to it
+  [@test] crates/host-agent/src/background_test.rs (`a_host_short_of_memory_or_disk_starts_no_background_run`, `a_background_run_has_a_weight_and_takes_no_turn_and_no_slot`, `only_a_process_of_the_agent_group_of_a_delegated_unit_has_groups`)
 
 ### Requirement: serve: A starved run adds no measure of its command
 
@@ -5107,6 +5166,7 @@ Each code MUST be one variant of the refusal type of `host-link`, with its name 
 | `bad_request` | 75, 255 after the start | A request that the agent does not accept, such as a fetch of a run that goes on. |
 | `bad_run_id` | 75 | A run id that cannot name a directory. |
 | `run_exists` | 75 | A start with the id of a kept run. |
+| `key_busy` | 75 | `run --key`: another background run of the key goes on, and the message names it. Nothing was started. |
 | `unknown_run` | 255 | No kept run has the id. After a start: the run is gone, and whether its command ran is unknown. |
 | `repo_missing` | 75 | The repository path is no git repository on the host. |
 | `pack_failed` | 75 | The agent cannot land the pack: no pack, or git refused it. |
@@ -5120,7 +5180,7 @@ Each code MUST be one variant of the refusal type of `host-link`, with its name 
 | `withdrawn` | 75 | The checkout of this heavy run withdrew it while it waited for the heavy turn (`brd-host withdraw`): nothing ran. Never run it again, here or there: the message names who withdrew it and why. |
 | `not_withdrawable` | 255 | A withdraw of a run that does not wait in the heavy queue: it holds the turn, its command ran or runs, it ended, it is not heavy, or another checkout started it. Nothing changed, and the run goes on; the message says which. |
 | `light_timeout` | 255 | The command of a run that is not heavy ran for 2 hours, the most such a run holds a slot of the host: the agent interrupted it and gave the slot back. A longer command is a heavy run (`--heavy`, or a pattern of `heavy` in `[host]`), which takes the heavy turn and has no such limit. |
-| `busy` | 75 | A member of a set that takes runs only at once (`idle_only`) had no room for the run now: nothing ran, and the client goes to the next member. |
+| `busy` | 75 | A member of a set that takes runs only at once (`idle_only`) had no room for the run now: nothing ran, and the client goes to the next member. Or a host short of memory or of disk took no background run (`run --background`): start it again later. |
 | `long_queue` | 75 | `run --max-queue`: the estimate of the host, of every member of a set, says that the run would start later than the bound, 10 min counted for each run ahead of an unknown length: nothing was started. Run it again later or through a set of hosts; a heavy one never as a plain command where the client runs. |
 | `still_running` | 124 | The run goes on past `--max` of `wait` or `run --max`, or another brd-host of the checkout finishes it; nothing was cancelled. The next `brd-host wait <alias> <run>` waits again. |
 | `lease_failed` | 75 | The lend failed. The message has the error of the pool. |

@@ -933,7 +933,7 @@ build here.
 
 - **`serve`** is the agent. Its service manager starts it (`host_agent::service`): launchd on macOS
   (`com.jetbrains.brd-host`, `KeepAlive`, `AbandonProcessGroup`), systemd on Linux (the user unit `brd-host.service`,
-  `Restart=always`, `KillMode=process`, with the linger of the user, so it runs without a session). It listens on 7742, answers one request per connection, and keeps no run in memory: a run is its directory.
+  `Restart=always`, `KillMode=process`, `Delegate=yes`, with the linger of the user, so it runs without a session). It listens on 7742, answers one request per connection, and keeps no run in memory: a run is its directory.
 - **The supervisor** is `brd-host supervise <run dir>`, one process per run, in a session of its own. `serve` starts it
   for each `Start`. It lends the slot with its own pid, so the lend lasts as long as the process. It waits for the
   pack, checks out the commit, runs the prepare steps and the command, stages the outputs, writes `exit.json` and gives
@@ -1029,6 +1029,40 @@ counted as load outside the runs, outlived a cancel and worked on in a slot that
   neither way is not seen.
 - **The tests** of the agent run many agents at once with the same short run ids, so each gives its processes its home
   in `BD_HOST_TEST_WORLD`, and an agent with that variable takes only the processes with the same value.
+
+### Background runs
+
+The workers of an orchestrator (the autopilot of accio, 2026-12-30) are long commands that mostly wait for a model. They
+ran in scopes of systemd beside the agent, so the host had two owners: under load `systemctl` took 10 to 19 s to say
+which of them live, the orchestrator started nothing meanwhile, and the heavy turn counted their cores as busy, so a
+check waited for a worker. `brd-host run --background` gives the host one owner (`host_agent::background`).
+
+- **Alive is the flock of the supervisor**, as for every run: no question to systemd and no walk over `/sys/fs/cgroup`,
+  whose reads stalled with it. A restart or an upgrade of `serve` touches no worker.
+- **One run per key**: `Runs::hold_key` looks at the live runs under one lock and makes the new run before it drops it.
+  The key is a field of the spec, not a file of its own, so nothing can disagree with the runs.
+- **The processes are a group of the kernel**, `<unit>/run-<run>`. The environment (above) finds a detached
+  process unless a program clears it, and 85 of 93 live processes of the workers had left the process group. The child
+  enters the group before its `exec`, `cgroup.kill` ends the whole of it, and the kernel removes only an empty group, so
+  the removal proves the end. Only background runs have one: every other run leaves a Bazel server on purpose.
+- **A killed supervisor** leaves the processes alive and its flock free. So the agent ends the group before it calls the
+  run lost, and one that outlives SIGKILL keeps the run going and its key taken. No second worker starts beside it.
+- **The cores**: the admissions take the live cores of the background runs from the load of the host, by the class of the
+  run and not by a guess from the weight of its group, whose read is one of those that stall. That is honest only as the
+  kernel gives the cores back: a worker weighs 50 to 800 against the 10000 of `agent`. The live cores are up to 10 s old, so an
+  admission can be wrong by what a worker did since; the weight covers it.
+- **systemd** delegates the group of the unit (`Delegate=yes`), and `DelegateSubgroup=agent` starts `serve` in a
+  subgroup, as a group with processes of its own gives its children no weight. Each restart of the unit takes `+cpu`
+  back, so `serve` writes the weights again at its start and before each background run. The groups are one level deep for
+  that restart: with a common group `background` that handed `+cpu` on to its runs, the kernel refused to take it back,
+  and systemd 259 started `serve` no more (`Device or resource busy`, 2026-12-30). So the runs have no common bound of
+  cores; their weights yield to every other run, and the orchestrator bounds their count. The runs that a build before the
+  groups started live beside the subgroups; `serve` moves them into `agent`. An upgrade does not rewrite the unit:
+  `brd-host setup --agent` on the host does, and until then the runs have no group.
+- **Refused**: a queue of background runs, a restart of a failed one, and the outcome of the work. The orchestrator
+  decides whom to start and what a run without an end means.
+- **Looked at instead**: Nomad passed the same trials, but is a second owner of the host that knows no heavy turn;
+  the runner of Forgejo Actions ended live work at its own restart, and Dagu started two workers of one task.
 
 ### A local host
 

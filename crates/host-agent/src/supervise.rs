@@ -79,7 +79,7 @@ use crate::login_env::LoginEnv;
 use crate::prepare::Prepared;
 use crate::repo::Repository;
 use crate::run::{EventLog, ExitRecord, MAX_EVENT_BYTES, RunDir, char_cut, epoch_ms};
-use crate::{admit, awake, login_env, objects, prepare, ram_tmp, run_env, run_git, slots, sys, tuning, turn};
+use crate::{admit, awake, background, login_env, objects, prepare, ram_tmp, run_env, run_git, slots, sys, tuning, turn};
 use git_ops::deferred_maintenance::MaintenanceLockState;
 use git_ops::lease_slot::LeaseConfig;
 use host_link::config::{ReadError, RepoConfig, read_commit_config};
@@ -301,7 +301,11 @@ fn run_to_end(home: &Home, run: &RunDir, repo: &mut Option<Repository>, held: &m
         context.say(&format!("cannot keep the fingerprints of the prepare steps of the slot: {error}"));
       }
       let limited = matches!(&outcome, Err(refusal) if refusal.code == Code::LightTimeout);
-      end_or_name_detached(&context, limited || stop());
+      if spec.background.is_some() {
+        background::end_run(&spec.run, &mut |line| context.say(line));
+      } else {
+        end_or_name_detached(&context, limited || stop());
+      }
       outcome
     }
     Err(refusal) => Err(refusal),
@@ -475,9 +479,13 @@ fn steps(context: &Context<'_>, stop: &dyn Fn() -> bool, held: &mut Held) -> Res
     supervisor(&format!("run {}: {refusal}", spec.run));
   }
   // a run that is not heavy holds its slot without the heavy turn, so its command has a limit
-  let limit = (!spec.heavy).then(tuning::light_max);
+  let limit = (!spec.heavy && spec.background.is_none()).then(tuning::light_max);
+  let (group, line) = background::group_for(spec)?;
+  if let Some(line) = line {
+    context.say(&line);
+  }
   let ran = phases.time("command", || {
-    run_group(&spec.command, &dir, &launch, context.log, (stop, limit), Stream::Stdout, &mut on_poll)
+    run_group(&spec.command, &dir, &launch, context.log, (stop, limit), (Stream::Stdout, group.as_ref()), &mut on_poll)
   });
   // the command may exit with any code after the SIGINT of a cancel (Bazel 8, 137 after the SIGKILL): the end says it,
   // and a cancel that came after the command exited, while its group ended, interrupted nothing
@@ -711,6 +719,7 @@ fn turn_run<'a>(context: &'a Context<'_>, repo: &'a str) -> turn::TurnRun<'a> {
     commit: &spec.commit,
     lane: shares.lane_of(spec.measure_as.as_deref()),
     here: false,
+    background: spec.background.is_some(),
   }
 }
 
@@ -1032,7 +1041,7 @@ fn prepare_slot(context: &Context<'_>, repo: &Repository, slot: &Path, stop: &dy
       continue;
     };
     context.say(&format!("prepare: {} ({why})", step.name));
-    let code = run_group(&step.run, slot, &launch, context.log, (stop, None), Stream::Stderr, &mut |_| {})?.code;
+    let code = run_group(&step.run, slot, &launch, context.log, (stop, None), (Stream::Stderr, None), &mut |_| {})?.code;
     if stop() {
       return Ok(None);
     }
@@ -1214,14 +1223,15 @@ pub(crate) fn wait_for_pack(
 /// Runs `argv` in the slot root, in its own process group, with the environment and the niceness of `launch`, and
 /// answers its exit code and what interrupted it: a stop, or `limit` past its start, which gets the SIGINT, the SIGINT
 /// again and the SIGKILL of a stop. The bytes of its stdout go to `events.log` as events of `stdout`, and of its stderr
-/// as stderr events, each pipe a source of its own. The other processes of the group end before the answer
+/// as stderr events, each pipe a source of its own. The other processes of the group end before the answer, and every
+/// process of the group `held` of a background run
 fn run_group(
   argv: &[String],
   slot: &Path,
   launch: &Launch,
   log: &Arc<EventLog>,
   (stop, limit): (&dyn Fn() -> bool, Option<Duration>),
-  stdout: Stream,
+  (stdout, held): (Stream, Option<&background::RunGroup>),
   on_poll: &mut dyn FnMut(u32),
 ) -> Result<GroupEnd, Refusal> {
   let Some((program, arguments)) = argv.split_first() else {
@@ -1239,6 +1249,11 @@ fn run_group(
     .process_group(0);
   if let Some(nice) = launch.nice {
     set_niceness(&mut command, nice);
+  }
+  if let Some(held) = held {
+    held
+      .enter(&mut command)
+      .map_err(|error| Refusal::new(Code::SpawnFailed, format!("cannot hold the processes of the run: {error}")))?;
   }
   let mut child = command
     .spawn()
@@ -1317,7 +1332,11 @@ fn run_group(
     }
     thread::sleep(POLL);
   };
-  end_group(group, &mut |line| log.line(Stream::Stderr, &format!("{SAY}{line}")));
+  let mut say = |line: &str| log.line(Stream::Stderr, &format!("{SAY}{line}"));
+  end_group(group, &mut say);
+  if let Some(held) = held {
+    held.end_all(&mut say);
+  }
   let drained = Instant::now() + DRAIN;
   for _ in 0..2 {
     if readers.recv_timeout(drained.saturating_duration_since(Instant::now())).is_err() {

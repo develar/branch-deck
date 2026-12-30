@@ -13,8 +13,7 @@
 
 use crate::host_slots::Ticket;
 use crate::host_turn::{
-  Expectation, HeadDrain, HeavyTurn, Joined, LOAD_BOUND, Load, Priority, QueueFiles, TurnEntry, TurnRequest, admits, head_drain, host_sample, host_window, join_queue, outside,
-  read_live,
+  Expectation, HeadDrain, HeavyTurn, Joined, LOAD_BOUND, Load, Priority, QueueFiles, TurnEntry, TurnRequest, admits, head_drain, host_sample, host_window, join_queue, read_live,
 };
 use anyhow::Result;
 use std::path::Path;
@@ -51,7 +50,7 @@ impl Sight {
     let turn = read_live(dir)?;
     let window = host_window(dir, now_ms);
     Ok(Self {
-      outside: outside(&turn.holders, turn.light_cores(), window),
+      outside: turn.outside(&turn.holders, window),
       window,
       sampled: host_sample(dir, now_ms).is_some(),
       files: QueueFiles::read(dir),

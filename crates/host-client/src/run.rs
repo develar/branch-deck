@@ -69,7 +69,7 @@ use crate::record::{RunEnd, RunFiles, RunLock, RunRecord, RunWorkspace};
 use crate::{Client, short};
 use git_ops::host_client::{FARTHEST, Scan};
 use host_link::heavy::{is_group_name, is_measure_class, script_in};
-use host_link::proto::{EstimateAsk, PackTarget, Phase, Priority, Reply, Request, RunInfo, RunSpec, Stream, feature, is_run_id};
+use host_link::proto::{BackgroundRun, EstimateAsk, PackTarget, Phase, Priority, Reply, Request, RunInfo, RunSpec, Stream, feature, is_background_weight, is_run_id};
 use host_link::refusal::{Code, Exit, Reached, Refusal};
 use std::fmt::Write as _;
 use std::fs::File;
@@ -139,6 +139,8 @@ pub struct RunRequest<'a> {
   pub run_id: Option<&'a str>,
   /// Working directory on the host for a `--no-repo` run (`--cwd`); `None` runs in the host user's home directory
   pub cwd: Option<&'a str>,
+  /// What a background run is about (`--key`): one run of a key goes on at a time (`BackgroundRun::key`)
+  pub key: Option<&'a str>,
 }
 
 impl RunRequest<'_> {
@@ -175,6 +177,7 @@ impl RunRequest<'_> {
     if self.cwd.is_some() && !options.no_repo {
       return Err(Refusal::new(Code::Usage, "--cwd can only be used with --no-repo"));
     }
+    self.check_background(options)?;
     if options.no_repo {
       if options.apply {
         return Err(Refusal::new(Code::Usage, "--no-repo cannot be used with --apply"));
@@ -207,6 +210,23 @@ impl RunRequest<'_> {
       }
     }
     Ok(())
+  }
+
+  /// Refuses with `usage` a key without a background run, and a background run that takes a turn or a slot
+  fn check_background(&self, options: RunOptions) -> Result<(), Refusal> {
+    let usage = |message: String| Err(Refusal::new(Code::Usage, message));
+    match (options.background, self.key) {
+      (None, Some(_)) => usage("--key can only be used with --background".to_owned()),
+      (_, Some(key)) if !is_group_name(key) => usage(format!(
+        "--key {key:?} cannot name a run: 1 to 128 letters, digits, `.`, `_` and `-`, the first a letter or a digit"
+      )),
+      (Some(weight), _) if !is_background_weight(weight) => usage(format!("--background {weight}: a weight is 1 to 10000")),
+      (Some(_), _) if !options.no_repo => usage("--background can only be used with --no-repo".to_owned()),
+      (Some(_), _) if self.heavy_flag(options).is_some() || self.priority.is_some() => {
+        usage("--background takes no heavy turn: it cannot be used with --heavy, --exclusive, --measure-as or --priority".to_owned())
+      }
+      _ => Ok(()),
+    }
   }
 
   /// Why the run is heavy beside `heavy` of `[host]`: `--exclusive`, `--heavy` or `--measure-as`
@@ -276,6 +296,8 @@ pub struct RunOptions {
   pub max_queue: Option<Duration>,
   /// Run without a git repository, pack or host slot (`--no-repo`)
   pub no_repo: bool,
+  /// The weight of a background run (`--background`, `RunSpec::background`), only with `no_repo`
+  pub background: Option<u16>,
 }
 
 /// The runs that an agent keeps, and the heavy turn of its host
@@ -423,6 +445,12 @@ fn base_spec(run: &str, request: &RunRequest<'_>, options: RunOptions, heavy: bo
     measure_as: request.measure_as.map(str::to_owned),
     group: request.group.map(str::to_owned),
     priority: request.priority,
+    background: options.background.map(|weight| {
+      Box::new(BackgroundRun {
+        weight,
+        key: request.key.map(str::to_owned),
+      })
+    }),
     ..RunSpec::default()
   }
 }
@@ -1030,6 +1058,18 @@ impl Client<'_> {
         Refusal::new(
           Code::Predates,
           format!("the agent on {alias} predates --no-repo: `brd-host upgrade {alias}` sends this build", alias = host.alias()),
+        ),
+        Reached::Nothing,
+      ));
+    }
+    if spec.background.is_some() && !agent.features.iter().any(|known| known == feature::BACKGROUND) {
+      return Err((
+        Refusal::new(
+          Code::Predates,
+          format!(
+            "the agent on {alias} predates --background: `brd-host upgrade {alias}` sends this build",
+            alias = host.alias()
+          ),
         ),
         Reached::Nothing,
       ));

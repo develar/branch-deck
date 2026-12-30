@@ -3,7 +3,7 @@ use crate::Timing;
 use crate::testkit::{ALIAS, AgentStop, Answer, FakeProcesses, Hello, Said, Setup, calm, leak};
 use git_ops::lease_slot::STATE_DIR;
 use host_link::channel::{Channel, Frame};
-use host_link::proto::{FileKind, Piece, is_run_id};
+use host_link::proto::{BackgroundRun, FileKind, Piece, is_run_id};
 use pretty_assertions::assert_eq;
 use std::sync::atomic::AtomicU32;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
@@ -188,6 +188,7 @@ async fn run_by(client: &Client<'_>, setup: &Setup, fetch: &[String], options: R
     commit: None,
     run_id: None,
     cwd: None,
+    key: None,
   };
   client.run(ALIAS, &request, options).await
 }
@@ -855,6 +856,7 @@ const APPLY: RunOptions = RunOptions {
   admit_now: false,
   max_queue: None,
   no_repo: false,
+  background: None,
 };
 
 /// The patch of the changes of a command applies to the files of the working tree, not to the index, and stays in the
@@ -1183,6 +1185,7 @@ async fn a_refusal_of_the_agent_exits_by_how_far_the_run_came() {
     commit: None,
     run_id: None,
     cwd: None,
+    key: None,
   };
   let no_host = Client::new(crate::config::Config::new(dir.path().join("config")), crate::testkit::build(), &processes, &|_| {}, &calm)
     .run(ALIAS, &request, RunOptions::default())
@@ -1421,6 +1424,7 @@ fn plain_request<'a>(setup: &'a Setup, command: &'a [String]) -> RunRequest<'a> 
     commit: None,
     run_id: None,
     cwd: None,
+    key: None,
   }
 }
 
@@ -2023,6 +2027,7 @@ fn runs_reply(setup_requests: &Mutex<Vec<Request>>, phases: &[&str], exit: Optio
       repo: None,
       slot: None,
       artifacts: false,
+      background: None,
     }],
     heavy: None,
   }
@@ -2438,6 +2443,7 @@ async fn no_repo_run_works_outside_git_fetches_finds_from_another_dir_and_refuse
     commit: None,
     run_id: None,
     cwd: Some("~/work"),
+    key: None,
   };
   let options = RunOptions {
     no_repo: true,
@@ -2479,6 +2485,60 @@ async fn no_repo_run_works_outside_git_fetches_finds_from_another_dir_and_refuse
   let failure = old_client.run(ALIAS, &request, options).await.unwrap_err();
   assert_eq!((failure.refusal.code, failure.exit), (Code::Predates, Exit::NotRun));
   assert!(!kinds(&old_setup).contains(&"start"), "{:?}", kinds(&old_setup));
+}
+
+/// A background run goes to an agent that knows it, with its weight and its key, and to no older one, which would
+/// interrupt it; one that takes a turn or a slot, a bad weight and a key alone are errors of the call
+#[tokio::test(start_paused = true)]
+async fn a_background_run_sends_its_weight_and_key_and_refuses_an_older_agent() {
+  let command = vec!["true".to_owned()];
+  let processes = FakeProcesses::default();
+  let background = RunOptions {
+    no_repo: true,
+    background: Some(200),
+    ..RunOptions::default()
+  };
+  let repo = TestRepo::new();
+  repo.create_commit("init", "a.txt", "a\n");
+  let old = fetching_agent_with(repo, Hello::here(&["upgrade", "no_repo"]), Vec::new());
+  let client = old.client(&processes, &|_: &str| {}, &calm);
+  let request = RunRequest {
+    key: Some("review-1"),
+    ..plain_request(&old, &command)
+  };
+  let spec = base_spec("1-1", &request, background, false);
+  let sent = BackgroundRun {
+    weight: 200,
+    key: Some("review-1".to_owned()),
+  };
+  assert_eq!(spec.background, Some(Box::new(sent)));
+  let failure = client.run(ALIAS, &request, background).await.unwrap_err();
+  assert_eq!((failure.refusal.code, failure.exit), (Code::Predates, Exit::NotRun));
+  assert!(!kinds(&old).contains(&"start"), "{:?}", kinds(&old));
+
+  let refused = |request: RunRequest<'_>, options: RunOptions| request.check_with(options).map_err(|refusal| refusal.code);
+  assert_eq!(refused(request, background), Ok(()));
+  let bad_key = RunRequest { key: Some("a/b"), ..request };
+  let of_class = RunRequest {
+    measure_as: Some("class"),
+    ..request
+  };
+  for (request, options) in [
+    (request, RunOptions { background: None, ..background }),
+    (request, RunOptions { no_repo: false, ..background }),
+    (
+      request,
+      RunOptions {
+        background: Some(0),
+        ..background
+      },
+    ),
+    (request, RunOptions { heavy: true, ..background }),
+    (bad_key, background),
+    (of_class, background),
+  ] {
+    assert_eq!(refused(request, options), Err(Code::Usage), "{request:?} {options:?}");
+  }
 }
 
 #[tokio::test(start_paused = true)]

@@ -73,8 +73,8 @@ mod tests {
   #[test]
   fn proc_meminfo_parser_extracts_memtotal_in_mib() {
     let sample = "MemTotal:       773120000 kB\nMemFree:        123456 kB\n";
-    assert_eq!(parse_proc_meminfo_mib(sample), Some(755_000));
-    assert_eq!(parse_proc_meminfo_mib("MemFree: 1024 kB\n"), None);
-    assert_eq!(parse_proc_meminfo_mib("MemTotal: 0 kB\n"), None);
+    assert_eq!(parse_proc_meminfo_mib(sample, "MemTotal:"), Some(755_000));
+    assert_eq!(parse_proc_meminfo_mib("MemFree: 1024 kB\n", "MemTotal:"), None);
+    assert_eq!(parse_proc_meminfo_mib("MemTotal: 0 kB\n", "MemTotal:"), None);
   }
 }

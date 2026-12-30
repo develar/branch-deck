@@ -179,6 +179,7 @@ fn the_measures_of_a_command_here_are_apart_from_a_run_of_it() {
     assumed: sync_utils::cores::Cores(0),
     lane: None,
     here,
+    background: false,
   };
   assert_eq!(of(true).measure_key(), format!("here {}", of(false).measure_key()));
   assert_eq!(of(true).program_key(), of(false).program_key().map(|key| format!("here {key}")));

@@ -93,6 +93,7 @@ pub fn run(home: &Home, here: &Here<'_>, say: &mut dyn FnMut(&str)) -> Result<i3
     commit: "",
     lane: shares.lane_of(here.measure_as),
     here: true,
+    background: false,
   };
   catch_stop_signals();
   let started = Instant::now();

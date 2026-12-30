@@ -151,7 +151,8 @@ impl ServiceValues {
 
   /// The user unit: `serve` at the start of the user manager and again 1 s after each exit, with no limit of the
   /// restarts, its output appended to `log`. `KillMode=process` stops only `serve`, so a run lives on when systemd
-  /// restarts the agent; each supervisor has a session of its own too
+  /// restarts the agent; each supervisor has a session of its own too. `Delegate` lets `serve` make the groups of its
+  /// background runs in the group of the unit, itself in the subgroup `agent` (`crate::background`)
   fn unit_text(&self) -> String {
     let exec: Vec<String> = std::iter::once(self.exe.to_string_lossy().into_owned())
       .chain(self.arguments())
@@ -170,13 +171,16 @@ Environment={environment}
 Restart=always
 RestartSec=1
 KillMode=process
+Delegate=yes
+DelegateSubgroup={agent}
 StandardOutput=append:{log}
 StandardError=append:{log}
 
 [Install]
 WantedBy=default.target
 ",
-      exec = exec.join(" ")
+      exec = exec.join(" "),
+      agent = crate::background::AGENT_GROUP
     )
   }
 }

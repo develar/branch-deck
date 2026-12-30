@@ -68,6 +68,8 @@ const PHASES: &str = "phases.json";
 /// The cores that the command used, by the samples of the supervisor (`cores::CoresFile`)
 const CORES: &str = "cores.json";
 const PID: &str = "pid";
+/// The lock of the keys of the background runs (`Runs::hold_key`), beside the directories of the runs
+const KEYS_LOCK: &str = "keys.lock";
 const LOCK: &str = "lock";
 const CANCEL: &str = "cancel";
 const PACKING: &str = "packing";
@@ -492,6 +494,10 @@ impl RunDir {
     if self.is_alive() || !matches!(self.exit(), Ok(None)) {
       return false;
     }
+    // the processes of a background run end with it, so its key goes free only once none of them lives
+    if self.spec().is_ok_and(|spec| spec.background.is_some()) && !crate::background::end_lost(&run_id(self)) {
+      return false;
+    }
     let lost = Refusal::new(Code::AgentError, LOST_MESSAGE);
     self.write_exit_file(&ExitRecord::refused(&lost), true, false).is_ok()
   }
@@ -525,6 +531,7 @@ impl RunDir {
       }),
       repo: (!spec.no_repo && !spec.repo.is_empty()).then(|| home.expand(&spec.repo).display().to_string()),
       artifacts: spec.artifacts.is_some(),
+      background: spec.background.map(|background| *background),
       run: spec.run,
       affinity: spec.affinity,
       commit: spec.commit,
@@ -753,6 +760,27 @@ impl Runs {
     }
   }
 
+  /// Takes the key `key` for a new run, or refuses with `key_busy` when a run of it goes on. The caller makes its run
+  /// before it drops the answer, the lock of all keys, so of two starts of a key at once the second sees the run of the
+  /// first. A run of the key that lost its supervisor ends here, with all its processes
+  pub(crate) fn hold_key(&self, key: &str) -> Result<File, Refusal> {
+    let agent_error = |error: io::Error| Refusal::new(Code::AgentError, format!("cannot take the key {key}: {error}"));
+    private_dir(&self.dir).map_err(agent_error)?;
+    let lock = open_private(&self.dir.join(KEYS_LOCK)).map_err(agent_error)?;
+    lock.lock().map_err(agent_error)?;
+    for run in self.list() {
+      // an end that cannot be read is no end
+      let goes_on = |run: &RunDir| !matches!(run.exit(), Ok(Some(_)));
+      if goes_on(&run) && run.spec().is_ok_and(|spec| spec.background.and_then(|run| run.key).as_deref() == Some(key)) {
+        run.end_if_lost();
+        if goes_on(&run) {
+          return Err(crate::background::key_busy(key, &run));
+        }
+      }
+    }
+    Ok(lock)
+  }
+
   /// Every kept run, by id
   pub(crate) fn list(&self) -> Vec<RunDir> {
     let Ok(entries) = fs::read_dir(&self.dir) else {
@@ -816,7 +844,7 @@ fn remove(run: &RunDir, history: &History) -> bool {
 }
 
 /// The id of a run: the name of its directory
-fn run_id(run: &RunDir) -> String {
+pub(crate) fn run_id(run: &RunDir) -> String {
   run.path().file_name().map_or_else(String::new, |name| name.to_string_lossy().into_owned())
 }
 

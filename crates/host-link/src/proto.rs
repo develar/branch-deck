@@ -149,11 +149,19 @@ pub mod feature {
   pub const PROFILE: &str = "profile";
   /// `RunSpec::no_repo` and `RunSpec::cwd`: a run on the host without a repository, pack or host slot
   pub const NO_REPO: &str = "no_repo";
+  /// `RunSpec::background`: a long command that yields its cores to every other run, holds all its
+  /// processes to its end, and of which one runs per key
+  pub const BACKGROUND: &str = "background";
+}
+
+/// The weights of a background run (`RunSpec::background`), as `cpu.weight` of the kernel has them
+pub const fn is_background_weight(weight: u16) -> bool {
+  weight >= 1 && weight <= 10_000
 }
 
 /// The features of an agent of this build on this platform: `disk`, `trim`, `heavy`, `exclusive`, `stats`, `estimate`,
-/// `measure_as`, `group`, `priority`, `withdraw`, `watch`, `pin`, `artifacts`, `artifact_trees`, `artifact_hold`, `profile`
-/// and `no_repo` everywhere, `upgrade` on macOS and Linux, `systemd` and `package_upgrade` on Linux
+/// `measure_as`, `group`, `priority`, `withdraw`, `watch`, `pin`, `artifacts`, `artifact_trees`, `artifact_hold`, `profile`,
+/// `no_repo` and `background` everywhere, `upgrade` on macOS and Linux, `systemd` and `package_upgrade` on Linux
 pub fn features() -> Vec<&'static str> {
   let mut features = vec![
     feature::DISK,
@@ -173,6 +181,7 @@ pub fn features() -> Vec<&'static str> {
     feature::ARTIFACT_HOLD,
     feature::PROFILE,
     feature::NO_REPO,
+    feature::BACKGROUND,
   ];
   if cfg!(any(target_os = "macos", target_os = "linux")) {
     features.insert(0, feature::UPGRADE);
@@ -504,6 +513,23 @@ pub struct RunSpec {
   /// path); `None` runs in the host user's home directory. Rejected when `no_repo` is false
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub cwd: Option<String>,
+  /// A background run (`brd-host run --background <weight> [--key <key>]`): a long command that takes no turn and has no
+  /// limit of time, whose cores hold back no heavy run, as they are the ones that no other run asks for, and whose
+  /// processes all end with it. Only with `no_repo` (feature `feature::BACKGROUND`; the client refuses the run on an
+  /// older agent, which would interrupt it after 2 h). In a box, as a start is the largest request by far
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub background: Option<Box<BackgroundRun>>,
+}
+
+/// What a background run (`RunSpec::background`) is among the others of its host
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BackgroundRun {
+  /// Its weight among the background runs, 1 to 10000 ([`is_background_weight`])
+  pub weight: u16,
+  /// What it is about: one run of a key goes on at a time, and the start of another refuses with `key_busy` and names
+  /// it. A name of `heavy::is_group_name`
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub key: Option<String>,
 }
 
 /// The prebuilt files of a run, each by the SHA-256 of its content: an object of the store of the host. A set travels
@@ -882,6 +908,9 @@ pub struct RunInfo {
   /// `false` from an older agent
   #[serde(default, skip_serializing_if = "is_false")]
   pub artifacts: bool,
+  /// The weight and the key of a background run (`RunSpec::background`)
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub background: Option<BackgroundRun>,
 }
 
 /// The host slot of a run and how its lend chose it, as `slot.json` of the run keeps it

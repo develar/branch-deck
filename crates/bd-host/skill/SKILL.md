@@ -120,6 +120,10 @@ brd-host run app30 --no-repo --cwd ~/work --fetch out -- zsh -c 'mkdir -p out &&
 - Calling `brd-host run <alias> -- <cmd>` outside a git repository without `--no-repo` refuses with a hint instead of
   silently switching. On an older agent without `no_repo`, it refuses with `predates` (75).
 
+- A worker of an orchestrator, hours long, that must hold back no check: `--no-repo --background <weight> --key <ticket>`.
+  One run per key (`key_busy`, 75, names the live one), no limit of time, the cores that no other run asks for, and
+  every process it started ends with it. `busy` (75): the host is short of memory or disk; start it later.
+
 ### Heavy runs, host sets, and exclusive runs
 
 - **Heavy runs** (`--heavy`, or matching `heavy` in `[host]` of `.branchdeck.toml`): share host cores across all

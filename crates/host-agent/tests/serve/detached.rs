@@ -11,19 +11,19 @@ use std::process::Command;
 use sync_utils::process_scan::{ProcessInfo, cpu_times, process_list};
 
 /// A process that a run detached, killed at the end of a test, a failed one too
-struct Detached {
+pub(super) struct Detached {
   pid_file: PathBuf,
 }
 
 impl Detached {
-  fn new(world: &World, name: &str) -> Self {
+  pub(super) fn new(world: &World, name: &str) -> Self {
     Self {
       pid_file: world.home.path().join(format!("{name}.pid")),
     }
   }
 
   /// The shell command that detaches the process, with `options` of `host-agent-test detach` and `names` its arguments
-  fn command(&self, options: &str, names: &str) -> String {
+  pub(super) fn command(&self, options: &str, names: &str) -> String {
     format!("'{}' detach {options} '{}' {names}", AGENT_BINARY.as_str(), self.pid_file.display())
   }
 
@@ -33,7 +33,7 @@ impl Detached {
     fs::read_to_string(&self.pid_file).expect("the pid")
   }
 
-  fn alive(&self) -> bool {
+  pub(super) fn alive(&self) -> bool {
     process_alive(&self.pid())
   }
 
@@ -52,7 +52,7 @@ impl Drop for Detached {
   }
 }
 
-fn no_repo(world: &World, run: &str, script: &str) -> RunSpec {
+pub(super) fn no_repo(world: &World, run: &str, script: &str) -> RunSpec {
   RunSpec {
     repo: String::new(),
     commit: String::new(),

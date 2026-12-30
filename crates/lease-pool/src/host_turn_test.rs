@@ -677,6 +677,7 @@ fn the_live_use_of_a_holder_and_of_the_runs_that_are_not_heavy_count() {
         repo: "/Users/u/projects/idea-1",
         command: &command,
         live: Cores(tenths),
+        background: false,
       },
     )
     .unwrap();
@@ -699,6 +700,54 @@ fn the_live_use_of_a_holder_and_of_the_runs_that_are_not_heavy_count() {
   assert_eq!(queue.light, Cores(50));
   assert!(!leave(&params, "light").unwrap());
   assert_eq!(take(&params, &measured("b", &command, 80)).unwrap(), TurnAnswer::Taken);
+}
+
+/// What the background runs use is free for a heavy run: a run of a measure starts beside them on a host that they keep
+/// busy, a run of the whole host finds a host quiet that only they use, and they are no runs that are not heavy
+#[test]
+fn the_cores_of_the_background_runs_hold_no_heavy_run_back() {
+  let dir = tempfile::tempdir().unwrap();
+  let params = params(dir.path());
+  let command = command();
+  let note = |run: &str, live: u32, background: bool| {
+    let pid = std::process::id();
+    note_use(
+      &params,
+      &UseNote {
+        run,
+        pid,
+        process_started: sync_utils::process_scan::process_started(pid),
+        repo: "",
+        command: &command,
+        live: Cores(live),
+        background,
+      },
+    )
+    .unwrap();
+  };
+  note("worker-1", 60, true);
+  note("worker-1", 100, true);
+  note("worker-2", 50, true);
+  note_host(dir.path(), Cores(190)).unwrap();
+  let table = read_live(dir.path()).unwrap();
+  assert_eq!((table.background.len(), table.light.len(), table.cores), (2, 0, 0));
+  assert_eq!(
+    take(&params, &request("whole", &command)).unwrap(),
+    TurnAnswer::Taken,
+    "4 of the 19 busy cores are of others"
+  );
+  assert!(leave(&params, "whole").unwrap());
+
+  note("light", 70, false);
+  note_host(dir.path(), Cores(200)).unwrap();
+  let TurnAnswer::Queued(queue) = take(&params, &measured("a", &command, 140)).unwrap() else {
+    panic!("the 7 of the run that is not heavy and 14 do not fit 20");
+  };
+  assert_eq!(queue.outside, Some(Cores(70)));
+  assert!(!leave(&params, "light").unwrap());
+  assert_eq!(take(&params, &measured("a", &command, 140)).unwrap(), TurnAnswer::Taken, "5 of others and 14 fit 20");
+  assert!(!leave(&params, "worker-1").unwrap());
+  assert_eq!(read_live(dir.path()).unwrap().background.len(), 1);
 }
 
 /// The busy cores of the host outside the live use of the holders hold a heavy run back, whatever their processes: a run
@@ -735,6 +784,7 @@ fn the_busy_cores_of_the_host_outside_the_holders_hold_a_heavy_run_back() {
       repo: "/Users/u/projects/branch-deck",
       command: &command,
       live: Cores(60),
+      background: false,
     },
   )
   .unwrap();
@@ -878,6 +928,7 @@ fn bench(params: &TurnParams<'_>, run: &str) {
       repo: "/Users/u/projects/accio",
       command: &["scripts/bench".to_owned(), "ab-run".to_owned()],
       live: Cores(0),
+      background: false,
     },
   )
   .unwrap();
@@ -1465,6 +1516,7 @@ pub(crate) fn note_live(params: &TurnParams<'_>, run: &str, command: &[String], 
       repo: "/Users/u/projects/accio",
       command,
       live: Cores(tenths),
+      background: false,
     },
   )
   .unwrap();
@@ -2543,6 +2595,7 @@ fn a_run_without_a_measure_takes_the_cores_the_host_assumes_of_one() {
       repo: "/Users/u/projects/branch-deck",
       command: &command,
       live: Cores(170),
+      background: false,
     },
   )
   .unwrap();

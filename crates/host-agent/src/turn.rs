@@ -122,6 +122,8 @@ pub(crate) struct TurnRun<'a> {
   /// A command of `brd-host here`, which runs in the environment of its caller rather than in a host slot under the
   /// login environment: its measures are apart from those of a run of the same command ([`Self::measure_key`])
   pub(crate) here: bool,
+  /// A background run (`RunSpec::background`): no admission counts its cores, and it leaves no measure
+  pub(crate) background: bool,
 }
 
 /// What a run is expected to use of the host ([`TurnRun::expectation`]); the default takes the whole host
@@ -635,6 +637,7 @@ pub(crate) fn note_use(home: &Home, of: &TurnRun<'_>, live: Cores) -> Result<(),
     repo: of.repo,
     command: of.command,
     live,
+    background: of.background,
   };
   lease_pool::host_turn::note_use(&params(&heavy_dir(home), of.cores), &note)
     .map_err(|error| Refusal::new(Code::AgentError, format!("cannot note the cores of the run in the heavy turn: {error:#}")))
@@ -678,6 +681,10 @@ pub(crate) fn end_measure(
     "the command used {} cores on average and {} at its peak, of the {} of the host",
     file.mean, file.peak, of.cores
   ));
+  // no admission reads a measure of a background run
+  if of.background {
+    return (file, Ok(()));
+  }
   if let Some(why) = lease_pool::host_cores::starved(sampler.outside(), file.mean, of.cores) {
     say(&why);
     return (file, Ok(()));
@@ -802,6 +809,9 @@ struct TurnView {
   queue: Vec<TurnEntry>,
   #[serde(default)]
   light: Vec<LightEntry>,
+  /// The background runs; none from an agent of a build before them
+  #[serde(default)]
+  background: Vec<LightEntry>,
   /// The drain of an exclusive head of the queue; none from an agent of a build before the pass
   #[serde(default)]
   head_drain: Option<HeadDrain>,
@@ -906,6 +916,9 @@ fn lines_at(table: &serde_json::Value, now_ms: u64) -> Result<Vec<String>, Refus
       span_since(mark.joined_ms.unwrap_or(waiting.since_ms), now_ms),
       waiting.command
     ));
+  }
+  for run in &table.background {
+    lines.push(format!("  run {}, in the background, uses {}: {}", run.ticket.run, run.live, run.command));
   }
   for light in &table.light {
     let repo = Path::new(&light.repo)

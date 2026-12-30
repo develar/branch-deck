@@ -16,7 +16,7 @@ use crate::run::{ExitRecord, KEPT_FORGOTTEN, KeptLog, LogCut, RunDir, SUPERVISOR
 use crate::serve::{Agent, blocking, check_affinity, check_group, check_measure_class, note_heartbeat};
 use crate::supervise::marked_line;
 use crate::watch::Watch;
-use crate::{admit, cleanup, sys, tuning};
+use crate::{admit, background, cleanup, sys, tuning};
 use git_ops::revs::is_object_id;
 use host_link::channel::{Channel, LinkError};
 use host_link::config::is_inner_path;
@@ -75,6 +75,7 @@ impl Agent {
     }
     check_measure_class(spec.measure_as.as_deref())?;
     check_group(spec.group.as_deref())?;
+    background::check(spec)?;
     if let Some(problem) = spec.artifacts.as_ref().and_then(host_link::proto::ArtifactSet::problem) {
       return Err(Refusal::new(Code::BadRequest, format!("the artifact set of the run: {problem}")));
     }
@@ -92,6 +93,15 @@ impl Agent {
       // before the run exists: a run that no slot will ever take takes no heavy turn and waits for nothing
       crate::slots::refuse_without_slots(&repo)?;
       Some(repo)
+    };
+    if spec.background.is_some() {
+      let cwd = resolve_no_repo_cwd(&self.home, spec.cwd.as_deref())?;
+      background::admit(&self.home, &self.runs(), &cwd, &mut |line| log(line))?;
+    }
+    // the start of a kept run again answers `run_exists`, not that the key is busy with the run itself
+    let _key = match spec.background.as_ref().and_then(|run| run.key.as_deref()).filter(|_| self.runs().get(&spec.run).is_err()) {
+      Some(key) => Some(self.runs().hold_key(key)?),
+      None => None,
     };
     let (run, lock) = self.runs().create(spec)?;
     if let Err(refusal) = self.spawn_supervisor(&run, &lock) {
