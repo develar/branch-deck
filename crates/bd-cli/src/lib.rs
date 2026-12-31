@@ -831,7 +831,7 @@ fn dispatch(cli: &Cli, environment: &Environment, out: &mut Out<'_>, common_dir:
     Command::Lease(LeaseArgs {
       command: LeaseCommand::Status(args),
     }) if args.brief => lease_context(None)
-      .and_then(|context| lease_status_brief(&context, environment, args))
+      .and_then(|context| lease_status_brief(&context, args))
       .and_then(|output| printed(out, &output)),
     Command::Lease(LeaseArgs {
       command: LeaseCommand::Status(args),

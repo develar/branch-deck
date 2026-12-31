@@ -3695,13 +3695,14 @@ processes in each slot. It writes nothing.
 `brd lease status --brief` MUST print one flat object per slot (`lease_status_brief`): its `slot`, `state` and `path`
 and, for a slot with a lease, the `holder`, `branch`, `lease_id` and `holder_alive` of the lease, small enough to read
 whole without a script. `--holder <name>` MUST keep only the slots of the leases of that holder, with and without
-`--brief`. `--brief` conflicts with `--processes`.
+`--brief`. `--brief` conflicts with `--processes`. It MUST walk no trash: a script asks it every few seconds.
 
 #### Scenario: The brief status of the pool
 - **WHEN** `brd lease status --brief` runs
 - **THEN** each slot is one flat object: `slot`, `state`, `path`, and of a lease `holder`, `branch`, `lease_id`,
   `holder_alive`
 - **AND** with `--holder <name>` only the slots of that holder, in both forms; a holder of none lists none
+- **AND** what a gone run left in the trash is measured by the whole status alone
   [@test] crates/bd-lease/src/lease_test.rs (`the_brief_status_is_one_flat_object_per_slot_and_holder_keeps_the_slots_of_a_holder`)
 
 ### Requirement: Status: An idle lease is busy while another session works in its slot

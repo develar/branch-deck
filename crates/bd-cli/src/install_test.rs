@@ -456,12 +456,14 @@ fn the_brd_command_is_the_link_to_this_app_or_the_app_with_cli() {
   };
   assert_eq!(spaced.for_shell(), r"'/Applications/Branch Deck.app/Contents/MacOS/it'\''s' cli");
 
-  // a binary named brd, e.g. a cargo build, is the CLI itself: no `cli`
-  let cargo_brd = home.join("target/debug/brd");
-  std::fs::create_dir_all(cargo_brd.parent().unwrap()).unwrap();
-  std::fs::write(&cargo_brd, "brd").unwrap();
-  environment.executable = Some(cargo_brd.clone());
-  assert_eq!(bd_command(&environment).unwrap().for_shell(), cargo_brd.display().to_string());
+  // a binary named brd, e.g. a cargo build, is the CLI itself, also one with its version in the name: no `cli`
+  for (name, subcommand) in [("brd", None), ("brd-8f9d28c54", None), ("brd-1.55.0", None), ("brdx", Some("cli"))] {
+    let brd = home.join("target/debug").join(name);
+    std::fs::create_dir_all(brd.parent().unwrap()).unwrap();
+    std::fs::write(&brd, "brd").unwrap();
+    environment.executable = Some(brd.clone());
+    assert_eq!(bd_command(&environment).unwrap(), BdCommand { program: brd, subcommand }, "{name}");
+  }
 }
 
 /// An `.AppImage` runs its binary from a mount under `/tmp` that goes when the app quits: the link goes to the `.AppImage` file

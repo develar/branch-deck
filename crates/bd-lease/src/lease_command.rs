@@ -22,7 +22,7 @@ use lease_pool::idle_changes::Preserved;
 use lease_pool::landed_work::{LandedCheck, LandedCommit, Proof};
 use lease_pool::lease::{
   Adopted, BusyProcess, CreatedBy, GetStep, IdleCheck, IdleLease, IdleSkip, IdleStatus, Lease, LeaseAdoptParams, LeaseCleanParams, LeaseGetParams, LeaseGot, LeaseHome,
-  LeaseReclaimParams, LeaseRefusal, LeaseReturnParams, PATH_LIMIT, Pool, Reclaimed, ReclaimedLease, SkipReason, SlotRule, SlotState, StatusScan, StoppedServer, canonical_path,
+  LeaseReclaimParams, LeaseRefusal, LeaseReturnParams, PATH_LIMIT, Pool, Reclaimed, ReclaimedLease, SkipReason, SlotRule, SlotState, SlotStatus, StatusScan, StoppedServer, canonical_path,
   lease_adopt_core, lease_clean_core, lease_get_core, lease_reclaim_core, lease_return_core, lease_status_core, pool_dir, ready_slot_at, rebind_before_write, reclaimed_refusal,
 };
 use lease_pool::lease_clean::{CleanOverrides, Cleaned, RETURN_CARGO_LOCK_WAIT, parse_age};
@@ -1645,29 +1645,39 @@ pub struct BriefSlot {
   pub holder_alive: Option<bool>,
 }
 
-/// `brd lease status --brief`: `brd lease status` with one flat object per slot
-pub fn lease_status_brief(context: &LeaseContext, environment: &Environment, args: &LeaseStatusArgs) -> Result<LeaseStatusBrief, CliError> {
-  let full = lease_status(context, environment, args)?;
+/// `brd lease status --brief`: `brd lease status` with one flat object per slot. It measures nothing: a script asks it
+/// every few seconds, and the walk of a trash of 430 000 files took 2.5 s of the processor each time
+pub fn lease_status_brief(context: &LeaseContext, args: &LeaseStatusArgs) -> Result<LeaseStatusBrief, CliError> {
+  let (slots, _) = slots_of(context, args)?;
   Ok(LeaseStatusBrief {
     schema: SchemaVersion,
-    repository: full.repository,
-    slots: full
-      .slots
+    repository: context.dirs.top_level.clone(),
+    slots: slots
       .into_iter()
-      .map(|slot| {
-        let lease = slot.lease;
+      .map(|status| {
+        let lease = status.slot.lease;
         BriefSlot {
-          slot: slot.slot,
-          state: slot.state,
-          path: slot.path,
+          slot: status.slot.name,
+          state: status.state,
+          path: status.slot.path,
+          holder_alive: lease.as_ref().and_then(Lease::holder_alive),
           holder: lease.as_ref().map(|lease| lease.holder.clone()),
           branch: lease.as_ref().and_then(|lease| lease.branch.clone()),
-          holder_alive: lease.as_ref().and_then(|lease| lease.holder_alive),
-          lease_id: lease.map(|lease| lease.lease_id),
+          lease_id: lease.map(|lease| lease.id),
         }
       })
       .collect(),
   })
+}
+
+/// The slots that a status names, by the state alone, and whether their processes were checked
+fn slots_of(context: &LeaseContext, args: &LeaseStatusArgs) -> Result<(Vec<SlotStatus>, bool), CliError> {
+  let scan = if args.processes { StatusScan::All } else { StatusScan::Idle };
+  let (mut slots, process_scan) = lease_status_core(Path::new(&context.dirs.git_common_dir), scan).map_err(lease_error)?;
+  if let Some(holder) = &args.holder {
+    slots.retain(|status| status.slot.lease.as_ref().is_some_and(|lease| &lease.holder == holder));
+  }
+  Ok((slots, process_scan))
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -1682,10 +1692,7 @@ pub fn lease_status(context: &LeaseContext, environment: &Environment, args: &Le
   let pool = lease_config(&context.git, &context.dirs.top_level)
     .ok()
     .and_then(|config| pool_dir(&config, &context.dirs.top_level, Path::new(&canonical_path(git_common_dir)), environment.home.as_deref()).ok());
-  let (mut slots, process_scan) = lease_status_core(git_common_dir, if args.processes { StatusScan::All } else { StatusScan::Idle }).map_err(lease_error)?;
-  if let Some(holder) = &args.holder {
-    slots.retain(|status| status.slot.lease.as_ref().is_some_and(|lease| &lease.holder == holder));
-  }
+  let (slots, process_scan) = slots_of(context, args)?;
   let trash_bytes = Pool::new(Path::new(&canonical_path(git_common_dir))).trash_bytes();
   let notes_roots = Pool::new(Path::new(&canonical_path(git_common_dir))).notes_roots(pool.as_deref(), environment.home.as_deref());
   Ok(LeaseStatusOutput {

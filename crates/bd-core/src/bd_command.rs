@@ -120,9 +120,11 @@ pub fn bd_command(environment: &Environment) -> Result<BdCommand, CliError> {
 }
 
 /// `cli` when `target`, the binary of `app_binary`, is the app binary, which needs it to run the CLI; `None` for a binary
-/// named `brd` (a cargo build, `brd.exe` on Windows), which is the CLI itself
+/// named `brd` (a cargo build, `brd.exe` on Windows) or `brd-<version>` (one that `~/.local/bin/brd` links to), which is
+/// the CLI itself: with a `cli` before it, it refuses the command
 pub fn cli_subcommand(target: &Path) -> Option<&'static str> {
-  let is_cli = target.file_stem().is_some_and(|stem| stem == CLI_NAME);
+  let stem = target.file_stem().unwrap_or_default().to_string_lossy();
+  let is_cli = stem.strip_prefix(CLI_NAME).is_some_and(|version| version.is_empty() || version.starts_with('-'));
   (!cfg!(windows) && !is_cli).then_some("cli")
 }
 

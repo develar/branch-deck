@@ -6978,10 +6978,11 @@ the symlink when it points at the running app, else the app binary with `cli` (`
 
 ### Requirement: `brd install`: A binary named `brd` is the CLI itself
 
-A binary named `brd` (a cargo build) MUST be the CLI itself and get no `cli`.
+A binary named `brd` (a cargo build) or `brd-<version>` (what a `brd` link of a host without the app points at) MUST be
+the CLI itself and get no `cli`.
 
 #### Scenario: A cargo build
-- **WHEN** the binary is named `brd`
+- **WHEN** the binary is named `brd`, or `brd-` and its version
 - **THEN** its command is the binary alone, with no `cli`
   [@test] crates/bd-cli/src/install_test.rs (`the_brd_command_is_the_link_to_this_app_or_the_app_with_cli`)
 
