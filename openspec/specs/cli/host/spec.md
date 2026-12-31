@@ -5074,6 +5074,12 @@ message that starts a turn, or comes between two calls of the turn that runs. A 
   [@test] scripts/pi-extension.test.mjs (`the end of a run that goes on wakes the session once`)
   [@test] crates/bd-host/tests/cli.rs (`wait_waits_for_a_run_past_its_max_and_the_next_one_ends_it`)
 
+#### Scenario: A run of another machine
+- **WHEN** a bash call shows `still_running` of a `brd-host` that ran on another machine, as `ssh <machine> 'brd-host run
+  local …'` does, and the host of that alias here has no such run, or no host here has the alias
+- **THEN** the extension starts no wait, and says so in the result; a host that does not answer is waited for as before
+  [@test] scripts/pi-extension.test.mjs (`a run of a brd-host of another machine is not waited for here`)
+
 #### Scenario: The wait ends before the run
 - **WHEN** the wait ends with `still_running`, or without the host (`unreachable`, `link`, `timed_out`, `ssh_failed`, `interrupted`)
 - **THEN** the extension asks again after 10 s, and after each failure in twice the time, 10 min at most

@@ -7,6 +7,7 @@ const NAME = "brd-host-wake"
 const MAX = "4h"
 const FIRST_PAUSE = 10_000
 const LONGEST_PAUSE = 600_000
+const ASKED_WITHIN = 15_000
 const KEPT_ENDS = 50
 const LONGEST_LINE = 300
 
@@ -27,8 +28,8 @@ type Context = {
 type Result = { content: Content[]; details?: undefined }
 type Pi = {
   on(event: "session_start" | "session_shutdown", handler: (event: unknown, ctx: Context) => void): void
-  on(event: "tool_result", handler: (event: { toolName: string; content: Content[] }, ctx: Context) => Result | undefined): void
-  exec(command: string, args: string[], options: { signal: AbortSignal }): Promise<{ stdout: string; stderr: string }>
+  on(event: "tool_result", handler: (event: { toolName: string; content: Content[] }, ctx: Context) => Promise<Result | undefined>): void
+  exec(command: string, args: string[], options: { signal?: AbortSignal; timeout?: number }): Promise<{ stdout: string; stderr: string }>
   appendEntry(customType: string, data: Entry["data"]): void
   sendMessage(message: { customType: string; content: string; display: boolean }, options: { triggerTurn: boolean; deliverAs: "steer" }): void
   registerCommand(name: string, command: { description: string; handler(args: string, ctx: Context): Promise<void> }): void
@@ -146,6 +147,17 @@ export default function (pi: Pi) {
     return true
   }
 
+  /** Whether the host that this machine knows by the alias has no such run: the command ran `brd-host` on another machine,
+   * whose alias is another host. A host that does not say so has it */
+  async function isElsewhere({ host, run }: Run): Promise<boolean> {
+    try {
+      const { stdout, stderr } = await pi.exec("brd-host", ["runs", host, "--json"], { timeout: ASKED_WITHIN })
+      return /^brd-host: no_host:/m.test(stderr) || !JSON.parse(stdout).runs.some((it: { run: string }) => it.run === run)
+    } catch {
+      return false
+    }
+  }
+
   function stop() {
     for (const wait of waits.values()) {
       wait.abort()
@@ -191,13 +203,22 @@ export default function (pi: Pi) {
   })
   pi.on("session_shutdown", stop)
 
-  pi.on("tool_result", (event, ctx: Context) => {
+  pi.on("tool_result", async (event, ctx: Context) => {
     if (!ctx.hasUI || event.toolName !== "bash") {
       return undefined
     }
     const text = event.content.map(it => (it.type === "text" ? it.text : "")).join("\n")
-    const waited = leftRunning(text).filter(run => watch(run, ctx))
-    return waited.length > 0 ? { content: [...event.content, { type: "text", text: note(waited) }] } : undefined
+    const waited: Run[] = []
+    const elsewhere: Run[] = []
+    for (const run of leftRunning(text).filter(it => !ended.includes(it.run))) {
+      if (!waits.has(run.run) && (await isElsewhere(run))) {
+        elsewhere.push(run)
+      } else if (watch(run, ctx)) {
+        waited.push(run)
+      }
+    }
+    const notes = [waited.length > 0 && note(waited), elsewhere.length > 0 && elsewhereNote(elsewhere)].filter(it => it !== false)
+    return notes.length > 0 ? { content: [...event.content, ...notes.map(it => ({ type: "text" as const, text: it }))] } : undefined
   })
 
   pi.registerCommand("host-wake", {
@@ -217,4 +238,9 @@ export default function (pi: Pi) {
 
 function note(runs: Run[]): string {
   return `[${NAME}] This session waits in the background for the run ${runs.map(it => `${it.run} on ${it.host}`).join(", ")}, and its end wakes the session. Do not call \`brd-host wait\` for it: do other work, or end the turn.`
+}
+
+function elsewhereNote(runs: Run[]): string {
+  const names = runs.map(it => `${it.run} on ${it.host}`).join(", ")
+  return `[${NAME}] No wait for the run ${names}: the host of that name here has no such run, so the command ran brd-host on another machine. Its end wakes nobody: run \`brd-host wait\` there, as a command in the background.`
 }

@@ -7,8 +7,8 @@ const LINE =
 
 const settled = () => new Promise(done => setImmediate(done))
 
-/** A session of Pi: its waits stay open until `end` answers them */
-function session({ hasUI = true, entries = [] } = {}) {
+/** A session of Pi: its waits stay open until `end` answers them, and `known` is what `brd-host runs` says */
+function session({ hasUI = true, entries = [], known = { stdout: '{"runs":[{"run":"17-2"}]}', stderr: "" } } = {}) {
   const on = {}
   const tools = {}
   const commands = {}
@@ -20,7 +20,7 @@ function session({ hasUI = true, entries = [] } = {}) {
     sendMessage: (message, options) => messages.push({ ...message, options }),
     registerTool: tool => (tools[tool.name] = tool),
     registerCommand: (name, command) => (commands[name] = command),
-    exec: (command, args, { signal }) => new Promise(end => waits.push({ args: [command, ...args], signal, end })),
+    exec: async (command, args, { signal }) => (args[0] === "runs" ? known : new Promise(end => waits.push({ args: [command, ...args], signal, end }))),
   }
   const said = []
   const ctx = { hasUI, sessionManager: { getEntries: () => entries }, ui: { setStatus() {}, notify: text => said.push(text) } }
@@ -35,9 +35,9 @@ const refusal = code => ({ exit: 124, command_exit: null, refusal: { code, messa
 
 test("the end of a run that goes on wakes the session once", async () => {
   const it = session()
-  const patch = it.bash(`output\n${LINE}`)
+  const patch = await it.bash(`output\n${LINE}`)
   assert.match(patch.content.at(-1).text, /17-2 on studio.*end the turn/)
-  assert.equal(it.bash(LINE).content.length, 2)
+  assert.equal((await it.bash(LINE)).content.length, 2)
   assert.equal(it.waits.length, 1, "a run has one wait")
   assert.deepEqual(it.waits[0].args.slice(-4), ["studio", "17-2", "--max", "4h"])
 
@@ -47,14 +47,14 @@ test("the end of a run that goes on wakes the session once", async () => {
   assert.match(it.messages[0].content, /^The run 17-2 on studio: It ended with exit 1\.\n\nbrd-host: the output of the run: \/log\nred$/)
   assert.deepEqual(it.messages[0].options, { triggerTurn: true, deliverAs: "steer" }, "between the calls of a turn that goes on")
 
-  assert.equal(it.bash(LINE), undefined, "the quoted line of an ended run starts nothing")
+  assert.equal(await it.bash(LINE), undefined, "the quoted line of an ended run starts nothing")
   assert.equal(it.waits.length, 1)
 })
 
 test("a wait whose run goes on asks again, and another refusal is an end", async t => {
   t.mock.timers.enable({ apis: ["setTimeout"] })
   const it = session()
-  it.bash(LINE)
+  await it.bash(LINE)
   for (const [n, code] of ["still_running", "unreachable"].entries()) {
     it.waits[n].end(answer(refusal(code)))
     await settled()
@@ -70,7 +70,7 @@ test("a wait whose run goes on asks again, and another refusal is an end", async
 
 test("a wait without a report says so instead of asking for ever", async () => {
   const it = session()
-  it.bash(LINE)
+  await it.bash(LINE)
   it.waits[0].end({ stdout: "", stderr: "sh: brd-host: command not found", code: 127 })
   await settled()
   assert.match(it.messages[0].content, /no report[^]*not found/)
@@ -78,7 +78,7 @@ test("a wait without a report says so instead of asking for ever", async () => {
 
 test("a session opened again goes on waiting", async () => {
   const first = session()
-  first.bash(LINE)
+  await first.bash(LINE)
   first.on.session_shutdown()
   assert.ok(first.waits[0].signal.aborted)
   first.waits[0].end({ stdout: "", stderr: "", code: 143 })
@@ -93,15 +93,29 @@ test("a session opened again goes on waiting", async () => {
   assert.equal(session({ entries: first.entries }).waits.length, 0)
 })
 
-test("a session without a person changes nothing", () => {
+test("a session without a person changes nothing", async () => {
   const it = session({ hasUI: false })
-  assert.equal(it.bash(LINE), undefined)
+  assert.equal(await it.bash(LINE), undefined)
   assert.deepEqual([it.waits.length, Object.keys(it.tools).length], [0, 0])
+})
+
+test("a run of a brd-host of another machine is not waited for here", async () => {
+  for (const known of [
+    { stdout: '{"runs":[{"run":"3-1"}]}', stderr: "" },
+    { stdout: "", stderr: "brd-host: no_host: no host file for studio" },
+  ]) {
+    const it = session({ known })
+    assert.match((await it.bash(LINE)).content.at(-1).text, /No wait for the run 17-2 on studio: .*another machine/)
+    assert.deepEqual([it.waits.length, it.entries.length], [0, 0])
+  }
+  const it = session({ known: { stdout: "", stderr: "brd-host: unreachable: studio" } })
+  await it.bash(LINE)
+  assert.equal(it.waits.length, 1, "a host that does not answer may have the run")
 })
 
 test("the tool waits for a run whose line the call hid, and off leaves every wait", async () => {
   const it = session()
-  assert.equal(it.bash(LINE, "read"), undefined, "only a command starts a run")
+  assert.equal(await it.bash(LINE, "read"), undefined, "only a command starts a run")
   await it.tools.brd_host_wake.execute("1", { host: "app30", run: "18-3" }, undefined, undefined, it.ctx)
   assert.equal(it.waits.length, 1)
   await it.commands["host-wake"].handler("", it.ctx)
