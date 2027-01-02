@@ -1,5 +1,22 @@
 # Changelog
 
+## [1.56.0](https://github.com/develar/branch-deck/compare/v1.55.0...v1.56.0) (2027-01-02)
+
+
+### Features
+
+* **brd-host:** run --artifacts takes a directory of any size, with its links ([95df310](https://github.com/develar/branch-deck/commit/95df310a040b6e72356432f8e4353f70d91b561b))
+
+
+### Bug Fixes
+
+* **brd-host:** no artifact upload runs beside a measurement, and a wait for one says so ([4686987](https://github.com/develar/branch-deck/commit/468698738cb16126d4319b1a45ece5c8b674e36e))
+
+
+### Performance Improvements
+
+* **brd:** ask git for the series of `brd series list` side by side ([8f9d28c](https://github.com/develar/branch-deck/commit/8f9d28c5438de0f493af0cc956784939ae88a46d))
+
 ## [1.55.0](https://github.com/develar/branch-deck/compare/v1.54.0...v1.55.0) (2026-12-29)
 
 
