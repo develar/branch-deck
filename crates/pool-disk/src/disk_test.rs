@@ -94,6 +94,7 @@ fn free_slot(path: &Path, returned: u64) -> Slot {
     returned: Some(returned),
     returned_at: Some(1),
     lease: None,
+    series: None,
     reclaimed: None,
   }
 }

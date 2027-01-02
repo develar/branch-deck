@@ -5,7 +5,8 @@ use crate::lease::{
   DirtyCheck, GetStep, IdleCheck, Lease, LeaseState, LeaseStore, PATH_LIMIT, POOL_FILE, Pool, RECLAIM_ROOM, Reclaimed, Slot, SlotMark, canonical_path, commit_takeover, cut_paths,
   glob_matches, is_unfinished, live_holder_of, repository_name, seed_candidates, stamp_reclaimed, stamp_returned,
 };
-use crate::shrink::{next_free, shrink_order};
+use crate::shrink::shrink_order;
+use crate::slot_choice::next_free;
 #[cfg(unix)]
 use crate::slot_config::SlotConfig;
 use crate::trim::trim_order;
@@ -210,8 +211,8 @@ fn a_slot_whose_add_never_finished_is_not_the_next_free_slot() {
   let named = returned_slot(dir.path(), 2, None, None);
   assert!(is_unfinished(&unfinished));
   assert!(!is_unfinished(&named));
-  assert_eq!(next_free([&unfinished, &named].into_iter()).map(|slot| slot.name.clone()), Some("slot2".to_string()));
-  assert_eq!(next_free([&unfinished].into_iter()), None);
+  assert_eq!(next_free([&unfinished, &named].into_iter(), None).map(|slot| slot.name.clone()), Some("slot2".to_string()));
+  assert_eq!(next_free([&unfinished].into_iter(), None), None);
 
   let returned = Slot {
     name: String::new(),
@@ -323,6 +324,7 @@ fn a_commit_during_the_check_stops_the_takeover() {
       returned: None,
       returned_at: None,
       lease: Some(get.clone()),
+      series: None,
       reclaimed: None,
     }],
     ..LeaseStore::default()
@@ -389,6 +391,7 @@ fn returned_slot(root: &Path, n: u64, returned: Option<u64>, returned_at: Option
     returned,
     returned_at,
     lease: None,
+    series: None,
     reclaimed: None,
   }
 }
@@ -401,9 +404,9 @@ fn orders(slots: &[Slot]) -> (Option<String>, Vec<String>, Vec<String>, Vec<Stri
   let mut by_time: Vec<&Slot> = slots.iter().filter(|slot| slot.lease.is_none()).collect();
   by_time.sort_by_key(|slot| (slot.returned_at, slot.returned));
   (
-    next_free(slots.iter().filter(|slot| slot.lease.is_none())).map(|slot| slot.name.clone()),
+    next_free(slots.iter().filter(|slot| slot.lease.is_none()), None).map(|slot| slot.name.clone()),
     names(trim_order(slots).1),
-    names(shrink_order(&[slots], |_| true).into_iter().map(|(_, slot)| slot).collect()),
+    names(shrink_order(&[slots], None, |_| true).into_iter().map(|(_, slot)| slot).collect()),
     names(by_time),
   )
 }
@@ -690,6 +693,7 @@ fn the_prune_of_a_leased_slot_whose_lease_changed_prunes_nothing() {
         returned: None,
         returned_at: None,
         lease: Some(current.clone()),
+        series: None,
         reclaimed: None,
       });
       Ok(())
@@ -744,6 +748,7 @@ fn the_live_holder_of_a_slot_is_the_session_of_its_lease_while_it_lives() {
             returned: None,
             returned_at: None,
             lease: Some(lease.clone()),
+            series: None,
             reclaimed: None,
           }],
           ..LeaseStore::default()

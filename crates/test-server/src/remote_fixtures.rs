@@ -1041,6 +1041,7 @@ pub async fn journal_agent_operation(
           returned: None,
           returned_at: None,
           lease: None,
+          series: None,
           reclaimed: None,
         });
       }

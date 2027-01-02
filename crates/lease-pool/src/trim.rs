@@ -24,7 +24,8 @@ use crate::lease::{
 use crate::lease_clean::{Trash, remove_measured, remove_measured_until};
 use crate::lease_notes::{DEFAULT_NOTES_KEEP, ExpiredNotes, NotesRoots, config_pool_dir, expire_notes, held_leases, notes_keep};
 use crate::output_bases::{OutputBase, orphans, output_bases, output_user_roots};
-use crate::shrink::{next_free, shrink_order};
+use crate::shrink::shrink_order;
+use crate::slot_choice::next_free;
 use crate::slot_config::SlotConfig;
 use anyhow::{Result, anyhow};
 use git_executor::git_command_executor::GitCommandExecutor;
@@ -374,6 +375,8 @@ pub struct EvictParams<'a> {
   pub target: u64,
   /// The free bytes of the volume of a path (`free_space::available_bytes`; a test tells a volume of its own)
   pub available: &'a AvailableBytes<'a>,
+  /// The series of the get, whose slot stays (`slot_choice::next_free`)
+  pub series: Option<&'a str>,
 }
 
 /// Delete free slots of the pools of this machine below their limit, as the trim deletes a slot past it, in the order of
@@ -383,7 +386,7 @@ pub struct EvictParams<'a> {
 /// minimum after the trim and the shrink, whose clean rules left the free slots only their worktrees. Only the slots on
 /// the volume of `params.volume` are candidates (`free_space::Volume`): the delete of another frees nothing there. A slot
 /// with a lease of any state stays, as does one with a process in it but its Bazel servers, which are stopped. So do the
-/// free slot the get takes next in its own pool (`shrink::next_free`), which it reuses warm where an eviction would make
+/// free slot the get takes next in its own pool (`slot_choice::next_free`), which it reuses warm where an eviction would make
 /// it clone the same worktree again; a dirty one, whose changes made without a lease may be their only copy; and one
 /// never returned, a worktree `brd lease adopt` kept where it was
 #[instrument(skip_all, fields(repository = %params.trim.repository.top_level, target = params.target))]
@@ -419,8 +422,8 @@ pub fn evict_core(git_executor: &GitCommandExecutor, params: &EvictParams<'_>) -
   let kept = stores
     .iter()
     .find(|(pool, _)| pool.git_common_dir == own)
-    .and_then(|(_, store)| next_free(store.slots.iter().filter(|slot| slot.lease.is_none() && present(slot))));
-  let order = shrink_order(&slots, |slot| {
+    .and_then(|(_, store)| next_free(store.slots.iter().filter(|slot| slot.lease.is_none() && present(slot)), params.series));
+  let order = shrink_order(&slots, params.series, |slot| {
     present(slot) && !slot.dirty && slot.returned.is_some() && !kept.is_some_and(|kept| std::ptr::eq(kept, slot))
   });
   // the report of each pool, made as its first slot goes
@@ -692,7 +695,7 @@ fn is_own_slot(slot: &Slot, git_common_dir: &Path) -> bool {
 
 /// The slots of a pool as a trim counts them (`present`: a lease, or a directory that is there) and its free slots in
 /// the order the trim deletes them: the last a get would take first, the ones whose add never finished in reverse order
-/// of joining, then the ones returned longest ago (`reserve` takes the one returned last first). A free slot marked
+/// of joining, then the ones returned longest ago. A free slot marked
 /// dirty and a named one never returned stay, as the eviction keeps them: the changes of a dirty one, made without a
 /// lease, may be their only copy, and a never returned one can be a worktree that `brd lease adopt` kept where it was.
 /// The disk report marks the first of them past the limit by it too (`pool_disk`)

@@ -31,6 +31,7 @@ use crate::lease_clean::{
 };
 use crate::lease_notes::{LeaseNotes, NotesRoots, close_notes, new_notes_root, open_notes};
 use crate::shrink::{CachedBuild, ShrinkParams, Shrunk, lock_pressure, shrink_core};
+use crate::slot_choice::sort_for_get;
 use crate::slot_config::{Declared, ProcessRule, SlotConfig};
 use crate::state_file::StateFile;
 use crate::trash_sweep::{SWEEPER_WAIT, TrashSweeper, sweeping, wait_for_sweepers};
@@ -46,6 +47,7 @@ use git_ops::lease_slot::{
 };
 use git_ops::lfs::{checkout_lfs_files, pull_lfs_files, skips_download_errors};
 use git_ops::revs::{RepositoryDirs, commit_count, read_head, ref_exists, resolve_commit, short_id};
+use git_ops::series::series_of_ref;
 use git_ops::update_resolve::session_ref;
 use history_rewrite::repository_lock::{LockHolder, LockWaitCanceled, RepositoryLock, lock_file_while_held};
 use serde::{Deserialize, Serialize};
@@ -140,6 +142,11 @@ pub struct Slot {
   /// slot
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub returned_at: Option<u64>,
+  /// The series (`refs/branch-deck/series/<name>`) its last lease worked on: the one its get was placed at, then the
+  /// last one it parked (`record_series`). The next get of the series takes the slot back (`slot_choice`); `None` for a
+  /// lease of no series. A brd before this field drops it on its next write, which only brings back the old order
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub series: Option<String>,
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub lease: Option<Lease>,
   /// The lease a takeover or `brd lease reclaim` took from its dead holder: a command of another session in the slot is
@@ -1606,7 +1613,13 @@ pub struct LeaseGetParams<'a> {
   pub proof_deadline: Duration,
 }
 
-impl LeaseGetParams<'_> {
+impl<'a> LeaseGetParams<'a> {
+  /// The series the get goes on with, by its `--at refs/branch-deck/series/<name>`: whose slot it takes back
+  /// (`slot_choice`)
+  fn series(&self) -> Option<&'a str> {
+    self.at.and_then(series_of_ref)
+  }
+
   /// The space of the volume of `path` (`space`)
   fn space(&self, path: &Path) -> Option<VolumeSpace> {
     self.space.map_or_else(|| volume_space(path), |space| space(path))
@@ -2074,7 +2087,7 @@ fn get_lease(git_executor: &GitCommandExecutor, params: &LeaseGetParams<'_>, tak
         &mut tried,
         &mut awaited,
         &mut skipped,
-        &lease,
+        (&lease, params.series()),
         adding,
         takes_over,
       );
@@ -2434,6 +2447,7 @@ fn get_lease(git_executor: &GitCommandExecutor, params: &LeaseGetParams<'_>, tak
       slot.name = name;
       slot.dirty = false;
       slot.dirty_check = None;
+      slot.series = params.series().map(str::to_owned);
       if let Some(lease) = slot.lease.as_mut() {
         lease.state = LeaseState::Ready;
         lease.seeded = seeded;
@@ -2892,6 +2906,7 @@ fn prune_ahead(git_executor: &GitCommandExecutor, params: &LeaseGetParams<'_>, p
       available: &available,
       lock_timeout: params.lock_timeout,
       cached_build: params.cached_build,
+      series: None,
       keep_next: true,
     },
   );
@@ -3155,6 +3170,7 @@ fn shrink_for_get(git_executor: &GitCommandExecutor, params: &LeaseGetParams<'_>
       available: &available,
       lock_timeout: params.lock_timeout,
       cached_build: params.cached_build,
+      series: params.series(),
       keep_next: false,
     },
   )
@@ -3174,6 +3190,7 @@ fn evict_for_get(git_executor: &GitCommandExecutor, params: &LeaseGetParams<'_>,
       volume: pool_dir,
       target: min_free,
       available: &available,
+      series: params.series(),
     },
   )
 }
@@ -3339,10 +3356,9 @@ fn clone_holder(store: &LeaseStore, process: &LockHolder) -> CloneHolder {
 }
 
 /// Under the pool lock: free the leases whose get died while preparing, drop the free slots whose directory is gone, and
-/// reserve a free slot (clean ones first, the one returned last first, then in the order they joined the pool) or, with
-/// `may_add` (the get holds the clones lock), a new one, unless the return or the clean of a slot runs (`Freeing`). The slot returned last has the warmest index, fsmonitor daemon
-/// and build caches and the commit closest to the source; the order they joined left the other slots idle for days,
-/// cold and far behind. A free slot with a process in it is skipped as busy; one with only its Bazel servers in it is
+/// reserve a free slot (clean ones first, each in the order of `slot_choice` for the series of the get) or, with
+/// `may_add` (the get holds the clones lock), a new one, unless the return or the clean of a slot runs (`Freeing`). A
+/// free slot with a process in it is skipped as busy; one with only its Bazel servers in it is
 /// reserved with them, for the get to stop them
 #[expect(clippy::too_many_arguments, reason = "the state of one get and its pool, passed to each of its reserves")]
 fn reserve(
@@ -3353,7 +3369,7 @@ fn reserve(
   tried: &mut HashSet<String>,
   awaited: &mut HashSet<String>,
   skipped: &mut Vec<SkippedSlot>,
-  lease: &Lease,
+  (lease, series): (&Lease, Option<&str>),
   may_add: bool,
   take_over: bool,
 ) -> Reserved {
@@ -3367,8 +3383,7 @@ fn reserve(
     let mut order: Vec<usize> = (0..store.slots.len())
       .filter(|&index| reservable(&store.slots[index], tried) && store.slots[index].dirty == dirty && gate.lets_free(&store.slots[index].path))
       .collect();
-    // stable: the slots never returned come last, in the order they joined
-    order.sort_by_key(|&index| std::cmp::Reverse(store.slots[index].returned));
+    sort_for_get(&mut order, &store.slots, series);
     for index in order {
       let slot = &mut store.slots[index];
       // tried before any check: the wait for the clones lock ends only for a slot this get has not looked at
@@ -3433,6 +3448,7 @@ fn reserve(
     clean_proof: None,
     returned: None,
     returned_at: None,
+    series: None,
     lease: Some(lease.clone()),
     reclaimed: None,
   });
@@ -5385,6 +5401,20 @@ pub fn ready_slot_at(git_common_dir: &Path, top_level: &str) -> Result<Option<Sl
   )
 }
 
+/// Record that the lease `lease_id` of the slot `path` parked `series`, for the next get of that series (`Slot::series`).
+/// The park is done by then, so a state that can't be written costs only a warm slot
+pub(crate) fn record_series(pool: &Pool, lock_timeout: Duration, (path, lease_id): (&str, &str), series: &str) {
+  let recorded = pool.update(lock_timeout, |store| {
+    if let Some(slot) = leased_slot(store, path, lease_id) {
+      slot.series = Some(series.to_owned());
+    }
+    Ok(())
+  });
+  if let Err(error) = recorded {
+    warn!(slot = %path, series, error = %format!("{error:#}"), "cannot record the series a lease parked");
+  }
+}
+
 /// The session that holds the lease of the slot at `worktree` while it lives: the pid and the start of the holder of its
 /// ready lease (`Lease::holder_pid`, `Lease::holder_started`), the nearest ancestor of the get that is no shell, as the
 /// coding agent whose agents all take their leases so; `None` for a checkout that is no linked worktree (a main checkout)
@@ -6286,6 +6316,7 @@ const fn free_slot(name: String, path: String) -> Slot {
     clean_proof: None,
     returned: None,
     returned_at: None,
+    series: None,
     lease: None,
     reclaimed: None,
   }

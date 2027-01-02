@@ -323,6 +323,7 @@ pub fn lease_park(context: &LeaseContext, args: &LeaseParkArgs) -> Result<LeaseP
     dry_run: args.dry_run,
     allow_unchecked: args.allow_unchecked.as_deref(),
     allow_message_format: args.allow_message_format.as_deref(),
+    lock_timeout: context.lock_timeout,
   };
   let result = lease_park_core(&context.git, &params).map_err(|error| series_error(context, Some(&args.name), error))?;
 

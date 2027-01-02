@@ -15,6 +15,8 @@ targets:
   - crates/lease-pool/src/lease.rs
   - crates/lease-pool/src/lease_at.rs
   - crates/lease-pool/src/slot_config.rs
+  - crates/lease-pool/src/slot_choice.rs
+  - crates/lease-pool/src/series.rs
   - crates/lease-pool/src/host_cancel.rs
   - crates/lease-pool/src/get_queue.rs
   - crates/lease-pool/src/landed_work.rs
@@ -164,6 +166,11 @@ same HEAD stays the same commit.
 - On 2026-11-25 the gets of the idea-1 pool waited for the clones lock in no order: a get that came 2 min later passed
   two gets that waited, and one get waited 56 min 34 s while three later gets added slots: the reason the gets that
   wait take their slots in the order they asked.
+- On 2027-01-02 the fleet of accio on app30 had 361 leases in a day, 237 of them a later round of a series, and 10 of
+  those got the slot of their series. Replayed over 37 slots: 11 with the slot returned last, 4 with the one returned
+  longest ago, 70 when a round takes the slot of its series and every other get the one returned last, 190 when the
+  others take the one returned longest ago; over 26 slots, all leased at the peak, 129. So both halves of the rule are
+  needed. The replay used each of the 37 slots, the order of the returns 33: more slots stay warm, and hold more disk.
 
 ## Requirements
 
@@ -922,14 +929,22 @@ A leased slot whose locks of cargo are held in every profile dir its cargo rules
 ### Requirement: Get: The shrink takes the free slots returned longest ago first
 
 The shrink MUST take the free slots of every pool, the ones returned longest ago first (`returned_at`; a slot never
-returned, then one returned before that field, first of all), and the slot each pool's next get would take (clean
-before dirty, returned last first) only after every other.
+returned, then one returned before that field, first of all), and the slot each pool keeps for its next get only
+after every other: clean before dirty, the slot of the series of the get, else the one returned last of those no series
+worked in, else the one returned last.
 
 #### Scenario: Free slots of several pools
 - **GIVEN** free slots of several pools, returned at different times
 - **WHEN** a get shrinks them
 - **THEN** it takes them in the order of `returned_at` across pools, and each pool's next slot last
   [@test] crates/lease-pool/src/shrink_test.rs (`the_shrink_takes_the_free_slots_returned_longest_ago_across_pools_and_each_pools_next_one_last`, `the_next_slot_of_a_pool_is_the_one_its_get_would_take`)
+
+#### Scenario: The slot of the series of the get
+- **GIVEN** a get of a series below the minimum, whose slot was returned before the others
+- **WHEN** the get shrinks the free slots
+- **THEN** it takes the slot of the series last
+  [@test] crates/lease-pool/src/shrink_test.rs (`the_shrink_of_a_get_of_a_series_takes_the_slot_of_the_series_last`)
+  [@test] crates/lease-pool/src/slot_choice_test.rs (`the_slot_kept_for_the_next_get_is_the_one_of_its_series_else_the_warmest`)
 
 ### Requirement: Get: The shrink cleans only the free slots of the volume the get measures
 
@@ -1055,10 +1070,10 @@ of 20 GiB would delete one more after the volume is already above the minimum.
 
 Only the slots on the volume the get measures MUST be candidates, as for the shrink. A slot with a lease of any state
 (a host slot too) and one with a process in it but its Bazel servers MUST stay, and so MUST three free slots: the one
-the get takes next in its own pool, one marked dirty, and one never returned.
+its own pool keeps for the get, as the shrink takes it last, one marked dirty, and one never returned.
 
 #### Scenario: The next slot of the pool
-- **WHEN** the eviction comes to the free slot the get takes next in its own pool
+- **WHEN** the eviction comes to the free slot its own pool keeps for the get
 - **THEN** it stays, as the get reuses it warm where an eviction would make it clone the same worktree again
 
 #### Scenario: A dirty slot and one never returned
@@ -1355,14 +1370,58 @@ configured. The pool MUST write no git config.
 - **AND** on macOS (FSEvents, no inotify group) `auto` keeps it
   [@test] crates/git-ops/src/lease_slot_test.rs (`auto_keeps_the_daemon_only_on_a_platform_without_inotify_and_in_a_large_repository`)
 
+### Requirement: Get: A get of a series takes the slot of that series
+
+The state MUST record the series each slot worked on last (`series`): the one the get was placed at, `--at
+refs/branch-deck/series/<name>`, then the last one its lease parked; none for a lease of no series. Among the clean free
+slots a get placed at a series MUST take a slot of that series first, the one returned last first, whoever holds the
+lease: the name of a holder says nothing of its work.
+
+#### Scenario: The next round of a series
+- **GIVEN** free slots that a series parked from, and slots of others returned later
+- **WHEN** a get runs with `--at refs/branch-deck/series/<name>` under any holder
+- **THEN** it takes the slot of that series returned last, then the next one of the series
+- **AND** once all of them are leased it takes a slot as a get of another series does
+  [@test] crates/bd-lease/src/series_test.rs (`the_next_round_of_a_series_takes_its_own_slot_back`)
+  [@test] crates/lease-pool/src/slot_choice_test.rs (`a_get_takes_the_slot_of_its_series_then_the_slot_that_costs_the_least`)
+  [@test] crates/git-ops/src/series_test.rs (`only_the_active_ref_of_a_series_names_it`)
+
+#### Scenario: The slot of the series is gone
+- **WHEN** the directory of the slot of the series was deleted
+- **THEN** the get takes another free slot
+  [@test] crates/bd-lease/src/series_test.rs (`a_round_whose_slot_is_gone_takes_another`)
+
+#### Scenario: Two gets of a series at once
+- **WHEN** two gets of one series run at once and one slot of it is free
+- **THEN** one takes that slot, and the other takes another free slot
+  [@test] crates/bd-lease/src/series_test.rs (`two_gets_of_a_series_at_once_share_no_slot`)
+
+#### Scenario: The series a slot records
+- **WHEN** a lease placed at a series is returned without a park, or parks another series
+- **THEN** the slot names the series of its get, or the one it parked last; a park with `--dry-run` records nothing
+  [@test] crates/bd-lease/src/series_test.rs (`a_slot_names_the_series_of_its_get_then_the_one_it_parked_last`)
+
+### Requirement: Get: A get leaves the slot of another series for last
+
+A get MUST take a slot that another series worked in last only when no other clean slot is free, and then the one
+returned longest ago: the series that parked a moment ago is the most likely to come back. A pool without series keeps
+the order of its returns.
+
+#### Scenario: A get of no series
+- **GIVEN** free slots of series, and one that no series worked in
+- **WHEN** gets of no series run
+- **THEN** the first takes the slot no series worked in, the next one the slot of the series parked longest ago
+- **AND** the series that parked last finds its slot
+  [@test] crates/bd-lease/src/series_test.rs (`a_get_of_no_series_leaves_the_slot_parked_last_to_its_series`)
+
 ### Requirement: Get: The clean free slot returned last is leased first
 
-Among the clean free slots a get MUST take the one returned last first (by its number in the pool, `returned`, never
-by the clock), then the ones never returned in the order they joined the pool: the slot returned last has the warmest
-index and caches and the commit closest to the source.
+Among the clean free slots that no series worked in last (`Slot::series` below) a get MUST take the one returned last
+first (by its number in the pool, `returned`, never by the clock), then the ones never returned in the order they joined
+the pool: the slot returned last has the warmest index and caches and the commit closest to the source.
 
 #### Scenario: Several clean free slots
-- **WHEN** a get chooses among clean free slots
+- **WHEN** a get chooses among clean free slots that no series worked in
 - **THEN** it takes the one returned last first, also when a step back of the clock gave it an earlier time
   [@test] crates/bd-lease/src/lease_test.rs (`the_free_slot_returned_last_is_leased_first`)
 
@@ -5481,6 +5540,8 @@ under `refs/branch-deck/queue-candidates/` via CAS. Any `--ref` or `--drop-ref` 
 - The trim finds an output user root only through a `bazel-out` link that some checkout still has: a return deletes
   the links of a slot (`out/` of the clean rules), so with no source checkout or leased slot that built, the output
   bases of the free slots stay. A get below the minimum trims the pools of every volume, not only its own.
+- A brd older than `series` of a slot drops it when it writes the state: the next round takes a slot by the order of
+  the returns, until its next park records the series again.
 - A slot the trim deletes takes its warm build state with it; the next get past the limit clones a new one, cold.
 - A resumed session that commits between the commit point of a takeover and its move loses the commit from HEAD; the
   reflog of the slot keeps it, and its next command is refused.

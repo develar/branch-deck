@@ -64,6 +64,7 @@ fn store_of(slot: &Path, lease: Option<&Lease>) -> LeaseStore {
       returned: None,
       returned_at: None,
       lease: lease.cloned(),
+      series: None,
       reclaimed: None,
     }],
     ..LeaseStore::default()

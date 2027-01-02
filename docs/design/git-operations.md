@@ -2726,7 +2726,7 @@ nothing but LFS puts the content back after a checkout of the blobs.
    slot is worth more than its bytes, so the space comes from the shrink and the eviction, which measure after each
    slot and keep the next free slot of the get's pool. Still below the minimum, the get shrinks the pools once (`lease_pool::shrink`): a
    free slot keeps the warm build output of its last lease, since the cargo rule of a return keeps the 8 newest units of
-   every group (variant hygiene, not a bound on size), and a get takes the slot returned last, so the output of the
+   every group (variant hygiene, not a bound on size), and a get takes the slot of its series or the one returned last, so the output of the
    others waits for a lease that rarely comes; on 2026-11-03 that was 50 to 59 GiB in each free slot of branch-deck,
    and no trim touched a pool within its limit. First the shrink prunes each slot with a `ready` lease of an agent
    (`shrink::prune_leased_slots`, `lease::prune_leased_slot`): only the cargo rules of the lease, read where the return
@@ -2742,8 +2742,8 @@ nothing but LFS puts the content back after a checkout of the blobs.
    alone. Then the shrink applies the clean rules of each free slot (its own
    `.branchdeck.toml`) with keep 0 and age 0, under the `cleaning` marker as `brd lease clean` does, through the trash
    of its pool, deleted once the marker is gone: the slots of every pool by `returned_at`, the time of the return
-   (`returned` counts within one pool), the one returned longest ago first, and the slot each pool's next get would
-   take after every other, since that get reuses its output. Only the slots on the device of the pool directory of the
+   (`returned` counts within one pool), the one returned longest ago first, and the slot whose output each
+   pool's next get would reuse after every other (`slot_choice::next_free`: that of the series of the get first). Only the slots on the device of the pool directory of the
    get count, as the one `statfs` measures that volume alone: without it a get whose pool lives on another disk
    (`branchdeck.leasePool`) cleaned and then deleted every free slot of the home disk and still refused. Two APFS
    volumes of one container share their free space and not their device, a case that frees less than it could and
@@ -2773,12 +2773,18 @@ nothing but LFS puts the content back after a checkout of the blobs.
 1. Get: under the pool lock, a `preparing` lease whose process is gone (its pid and start time, `process_scan`) is
    freed, and a free slot whose directory is gone is dropped. The first free slot that is a linked worktree of the same
    common dir (its `.git` file and admin directory, no git process) and has no process in it is reserved, clean slots
-   before the ones marked dirty, and among them the one returned last first (`returned`, the number of its return in
+   before the ones marked dirty, and among those no series worked in the one returned last first (`returned`, the number of its return in
    the pool; `returned_at`, its time, orders only the slots of different pools, and a return records a time not before
    the last return of its pool, `stamp_returned`, so a step back of the clock changes no order of one pool), then the
    ones never returned in the order they joined. The slot returned last has the warmest index,
    fsmonitor daemon and build caches and the commit closest to the source; by the order they joined alone, the first
-   slot served every lease and the others sat idle for days, cold and thousands of files behind. A free slot whose only
+   slot served every lease and the others sat idle for days, cold and thousands of files behind. A get of a series
+   (`--at refs/branch-deck/series/<name>`) comes before that order: it takes back the slot that series worked in last
+   (`Slot::series`, written by the end of a get and by `brd lease park`), and every other get takes the slot of a series
+   only once no other is free, the one returned longest ago first (`slot_choice`). By the return alone the next get took
+   the slot of a series minutes after its round: on app30, 2027-01-02, 10 of 237 later rounds of a day got their own
+   slot, in a replay with this order 190. The key is the series and not the holder: a holder names itself anew each
+   round, and a common name (`claude`) would send a get to a slot cold for days. A free slot whose only
    processes are its Bazel servers is reserved with them, and the get stops them with SIGTERM (`bazel shutdown` on
    Windows, found by their output base as the return below finds them) before the checkout (one
    that does not exit gives the slot back, skipped as busy): the slot is the pool's, and a `--watchfs` server can miss

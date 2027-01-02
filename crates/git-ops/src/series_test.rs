@@ -2,7 +2,7 @@ use crate::lease_slot::{commits_beyond_branch, commits_since, unlanded_commits};
 use crate::revs::{ref_exists, resolve_commit};
 use crate::series::{
   MaterializeOutcome, MaterializeSeriesInput, QUEUE_CANDIDATE_REFS, SeriesError, SeriesLanded, archive_series, drop_materialized_ref, drop_series, import_series, list_series,
-  materialize_series, park_series, read_series_entry, series_archive_ref, series_history_ref, series_ref, validate_candidate_ref, validate_series_name,
+  materialize_series, park_series, read_series_entry, series_archive_ref, series_history_ref, series_of_ref, series_ref, validate_candidate_ref, validate_series_name,
 };
 use pretty_assertions::assert_eq;
 use serde_json::json;
@@ -556,4 +556,26 @@ fn materialize_series_pins_base_directly_when_no_commits_to_replay() {
     }
   );
   assert_eq!(resolve_commit(git, path, cand_ref).unwrap().as_deref(), Some(base.as_str()));
+}
+
+/// Only the active ref of a series names it, in full or as git completes it: no branch of the same name, no history or
+/// archive ref, no revision that starts at the ref
+#[test]
+fn only_the_active_ref_of_a_series_names_it() {
+  for rev in ["refs/branch-deck/series/fix-1", "branch-deck/series/fix-1"] {
+    assert_eq!(series_of_ref(rev), Some("fix-1"), "{rev}");
+  }
+  assert_eq!(series_of_ref("refs/branch-deck/series/team/fix-1"), Some("team/fix-1"));
+  for rev in [
+    "fix-1",
+    "origin/main",
+    "refs/heads/branch-deck/series/fix-1",
+    "refs/branch-deck/series/",
+    "refs/branch-deck/series/fix-1~1",
+    "refs/branch-deck/series/fix-1^{commit}",
+    "refs/branch-deck/series-history/fix-1/1",
+    "refs/branch-deck/archive/2027-01/fix-1",
+  ] {
+    assert_eq!(series_of_ref(rev), None, "{rev}");
+  }
 }

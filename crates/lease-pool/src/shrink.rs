@@ -1,7 +1,8 @@
 //! The shrink of the pools of this machine below the minimum free space (openspec/specs/cli/lease/spec.md, "Get"): a free slot
 //! keeps the warm build output of its last lease (cargo keeps a unit while it is among the newest of its group,
-//! `lease_clean`), 50 to 59 GiB of `target/` in each free slot of branch-deck on 2026-11-03, and a get reuses the free
-//! slot returned last first (`lease::reserve`), so the warm output of the others is rarely used again. Once the trim
+//! `lease_clean`), 50 to 59 GiB of `target/` in each free slot of branch-deck on 2026-11-03, and a get reuses the
+//! slot of its series or the free slot returned last (`slot_choice`), so the output of a slot returned long ago is
+//! rarely used again. Once the trim
 //! (`trim`) left the volume below `branchdeck.leaseMinFree`, a get applies the clean rules of each free slot of every
 //! pool of the machine with keep 0 and age 0, the ones returned longest ago first, and the slot each pool's next get
 //! takes last, until the volume has the minimum and its margin (`lease::shrink_target`): the worktree stays, only what
@@ -28,8 +29,9 @@
 //! that needs nothing more behind it.
 
 use crate::free_space::{AvailableBytes, Volume};
-use crate::lease::{Lease, LeaseState, LeaseStore, Pool, SkipReason, SkippedSlot, Slot, busy_processes, is_unfinished, lease_rules_dir, prune_leased_slot, release_marker};
+use crate::lease::{Lease, LeaseState, LeaseStore, Pool, SkipReason, SkippedSlot, Slot, busy_processes, lease_rules_dir, prune_leased_slot, release_marker};
 use crate::lease_clean::{CleanMode, CleanOverrides, CleanRule, Cleaned, Trash, apply_clean_rules, read_clean_rules};
+use crate::slot_choice::next_free;
 use crate::trim::{machine_pools, mark_free};
 use anyhow::{Context, Result};
 use git_executor::git_command_executor::GitCommandExecutor;
@@ -82,6 +84,8 @@ pub struct ShrinkParams<'a> {
   /// The bytes of the build dirs of each slot of the pool of a common dir as `disk.json` last measured them, by slot
   /// path, read without a walk (`pool_disk::cached_build_bytes`); `None`: the leased slots go by `leased_at` alone
   pub cached_build: Option<&'a CachedBuild<'a>>,
+  /// The series of the get, whose slot the shrink takes last (`slot_choice::next_free`)
+  pub series: Option<&'a str>,
   /// The free slot of each pool that its next get takes stays (`next_free`), its warm output kept for that get: the
   /// keeper's prune ahead of the minimum (`lease::relieve_core`); a get below the minimum takes it last
   pub keep_next: bool,
@@ -202,13 +206,13 @@ pub fn shrink_core(git_executor: &GitCommandExecutor, params: &ShrinkParams<'_>)
   let kept: Vec<&str> = if params.keep_next {
     slots
       .iter()
-      .filter_map(|pool| next_free(pool.iter().filter(|slot| slot.lease.is_none() && usable(slot))))
+      .filter_map(|pool| next_free(pool.iter().filter(|slot| slot.lease.is_none() && usable(slot)), params.series))
       .map(|slot| slot.path.as_str())
       .collect()
   } else {
     Vec::new()
   };
-  let order = shrink_order(&slots, usable);
+  let order = shrink_order(&slots, params.series, usable);
   let marker = Lease::marker("shrink", "brd lease get (shrink)", LeaseState::Cleaning);
   for (index, slot) in order.into_iter().filter(|(_, slot)| !kept.contains(&slot.path.as_str())) {
     if (params.available)(params.volume).is_none_or(|available| available >= params.target) {
@@ -375,15 +379,14 @@ pub fn leased_order(mut candidates: Vec<LeasedCandidate<'_>>) -> Vec<LeasedCandi
 /// The free slots of `pools` that `usable` admits (its directory is there, no process works in it), in the order a
 /// shrink takes them: the ones returned longest ago first across every pool (`Slot::returned_at`, then `returned` for a
 /// slot a brd before that time returned; one never returned first of all), then, once no other is left, the slot of each
-/// pool that its next get would take (clean before dirty, returned last first, as `lease::reserve` orders them), whose
-/// warm output that get reuses. Within one pool the time orders the slots as their numbers do (`lease::stamp_returned`,
+/// pool whose warm output its next get, of `series` if it has one, would reuse (`slot_choice::next_free`). Within one pool the time orders the slots as their numbers do (`lease::stamp_returned`,
 /// `lease::stamp_reclaimed`). A slot with a lease of any state is no candidate. Each with the index of its pool
-pub fn shrink_order<'a>(pools: &[&'a [Slot]], usable: impl Fn(&Slot) -> bool) -> Vec<(usize, &'a Slot)> {
+pub fn shrink_order<'a>(pools: &[&'a [Slot]], series: Option<&str>, usable: impl Fn(&Slot) -> bool) -> Vec<(usize, &'a Slot)> {
   let mut first: Vec<(usize, &Slot)> = Vec::new();
   let mut last: Vec<(usize, &Slot)> = Vec::new();
   for (pool, slots) in pools.iter().enumerate() {
     let free: Vec<&Slot> = slots.iter().filter(|slot| slot.lease.is_none() && usable(slot)).collect();
-    let next = next_free(free.iter().copied());
+    let next = next_free(free.iter().copied(), series);
     for slot in free {
       if next.is_some_and(|next| std::ptr::eq(next, slot)) {
         last.push((pool, slot));
@@ -397,13 +400,6 @@ pub fn shrink_order<'a>(pools: &[&'a [Slot]], usable: impl Fn(&Slot) -> bool) ->
   last.sort_by_key(|(_, slot)| (slot.returned_at, slot.returned));
   first.extend(last);
   first
-}
-
-/// Of the free slots `free`, the one a get takes first, as `lease::reserve` orders them: clean before dirty, returned
-/// last first, then the first never returned (the first of the minimum, as the stable sort of `reserve` takes it). Never
-/// one whose add never finished (`lease::is_unfinished`), which no get takes
-pub fn next_free<'a>(free: impl Iterator<Item = &'a Slot>) -> Option<&'a Slot> {
-  free.filter(|slot| !is_unfinished(slot)).min_by_key(|slot| (slot.dirty, Reverse(slot.returned)))
 }
 
 #[cfg(test)]

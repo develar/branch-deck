@@ -1,7 +1,7 @@
-use crate::lease_test::Fixture;
+use crate::lease_test::{Fixture, path_of};
 use bd_cli::fixture_test::{assert_covered, assert_error, canonical, make_lease_idle, run_json};
 use pretty_assertions::assert_eq;
-use serde_json::json;
+use serde_json::{Value, json};
 use std::path::Path;
 use test_utils::git_test_utils::git_command;
 
@@ -510,4 +510,112 @@ fn series_materialize_conflict_exits_1_leaves_ref_untouched_and_refuses_foreign_
   let (exit_code, bad_drop) = fixture.run(&["series", "materialize", "--drop-ref", "refs/heads/master"]);
   assert_error(&bad_drop, exit_code, (2, "invalid_arguments"));
   assert_eq!(git_in(fixture.repo.path(), &["rev-parse", "refs/heads/master"]), base);
+}
+
+/// The leases of `series`, each a new slot: a commit in every one, then each parks and returns in the order of `series`.
+/// The paths of the slots, in that order
+fn parked_slots(fixture: &Fixture, series: &[&str]) -> Vec<String> {
+  let slots: Vec<String> = series.iter().map(|_| path_of(&fixture.get(&[]))).collect();
+  for (slot, name) in slots.iter().zip(series) {
+    park_round(fixture, slot, name);
+  }
+  slots
+}
+
+/// A commit in the leased slot `slot`, parked as `series`, and the return of the lease
+fn park_round(fixture: &Fixture, slot: &str, series: &str) {
+  commit_in(Path::new(slot), "round.txt", &format!("{series} in {slot}\n"), "feat: a round");
+  let (exit_code, parked) = fixture.run_in(Path::new(slot), &["lease", "park", series, "--return"]);
+  assert_eq!(exit_code, 0, "{parked}");
+  assert!(parked["returned"].is_object(), "{parked}");
+}
+
+fn series_at(name: &str) -> String {
+  format!("refs/branch-deck/series/{name}")
+}
+
+/// The series `leases.json` records for the slot at `path`
+fn recorded_series(fixture: &Fixture, path: &str) -> Value {
+  let state: Value = serde_json::from_str(&std::fs::read_to_string(fixture.state_file()).unwrap()).unwrap();
+  let slots = state["slots"].as_array().unwrap();
+  slots.iter().find(|slot| slot["path"] == json!(path)).unwrap()["series"].clone()
+}
+
+/// The next round of a series takes the slot the series parked from, whatever its holder is called and though slots of
+/// others were returned later; of several slots of the series the one returned last. With its slots leased it takes the
+/// slot of the series returned longest ago, which is its own from then on
+#[test_log::test]
+fn the_next_round_of_a_series_takes_its_own_slot_back() {
+  let fixture = Fixture::new();
+  let slots = parked_slots(&fixture, &["one", "two", "one", "three"]);
+  let at = series_at("one");
+
+  assert_eq!(path_of(&fixture.get(&["--holder", "one-r2", "--at", &at])), slots[2], "of two slots the one returned last");
+  assert_eq!(path_of(&fixture.get(&["--holder", "anyone", "--at", &at])), slots[0], "then its other one");
+  assert_eq!(path_of(&fixture.get(&["--at", &at])), slots[1], "its slots are leased: the one returned longest ago");
+  assert_eq!(recorded_series(&fixture, &slots[1]), json!("one"));
+  assert_eq!(path_of(&fixture.get(&["--at", &series_at("three")])), slots[3]);
+}
+
+/// A get of no series leaves the slots of the series alone while another is free, and then takes the one parked longest
+/// ago: the series that parked a moment ago finds its slot
+#[test_log::test]
+fn a_get_of_no_series_leaves_the_slot_parked_last_to_its_series() {
+  let fixture = Fixture::new();
+  let plain = path_of(&fixture.get(&[]));
+  let slots = parked_slots(&fixture, &["one", "two"]);
+  // returned after them all, by a lease of no series
+  fixture.give_back(&plain);
+  let last = parked_slots(&fixture, &["three"]);
+  assert_eq!(last[0], plain, "the slot no series worked in");
+
+  assert_eq!(path_of(&fixture.get(&[])), slots[0], "the series parked longest ago");
+  assert_eq!(recorded_series(&fixture, &slots[0]), Value::Null, "a lease of no series");
+  assert_eq!(path_of(&fixture.get(&["--at", &series_at("two")])), slots[1]);
+  assert_eq!(path_of(&fixture.get(&["--at", &series_at("three")])), plain);
+}
+
+/// A slot of the series that is gone from the disk is no slot: the round takes another
+#[test_log::test]
+fn a_round_whose_slot_is_gone_takes_another() {
+  let fixture = Fixture::new();
+  let slots = parked_slots(&fixture, &["one", "two"]);
+  std::fs::remove_dir_all(&slots[0]).unwrap();
+  assert_eq!(path_of(&fixture.get(&["--at", &series_at("one")])), slots[1]);
+}
+
+/// The get records the series it was placed at, so a round that ends without a park keeps its slot; a park records its
+/// own name instead, a dry run nothing
+#[test_log::test]
+fn a_slot_names_the_series_of_its_get_then_the_one_it_parked_last() {
+  let fixture = Fixture::new();
+  let slots = parked_slots(&fixture, &["one", "two"]);
+  assert_eq!(recorded_series(&fixture, &slots[0]), json!("one"));
+  let at = series_at("one");
+  assert_eq!(path_of(&fixture.get(&["--at", &at])), slots[0]);
+  fixture.give_back(&slots[0]);
+  assert_eq!(path_of(&fixture.get(&["--at", &at])), slots[0], "a round without a park");
+
+  commit_in(Path::new(&slots[0]), "round.txt", "renamed\n", "feat: a round");
+  let (exit_code, dry) = fixture.run_in(Path::new(&slots[0]), &["lease", "park", "renamed", "--dry-run"]);
+  assert_eq!(exit_code, 0, "{dry}");
+  assert_eq!(recorded_series(&fixture, &slots[0]), json!("one"));
+  let (exit_code, parked) = fixture.run_in(Path::new(&slots[0]), &["lease", "park", "renamed"]);
+  assert_eq!(exit_code, 0, "{parked}");
+  assert_eq!(recorded_series(&fixture, &slots[0]), json!("renamed"), "while the lease goes on");
+}
+
+/// Two gets of one series at once: one gets the slot of the series, the other another slot, never the same and never a
+/// new one
+#[test_log::test]
+fn two_gets_of_a_series_at_once_share_no_slot() {
+  let fixture = Fixture::new();
+  let slots = parked_slots(&fixture, &["one", "two", "three"]);
+  let at = series_at("one");
+  let mut got: Vec<String> = std::thread::scope(|scope| {
+    let gets = [0, 1].map(|_| scope.spawn(|| path_of(&fixture.get(&["--at", &at]))));
+    gets.map(|get| get.join().unwrap()).into()
+  });
+  got.sort_by_key(|path| slots.iter().position(|slot| slot == path));
+  assert_eq!(got, slots[..2], "its own slot and the one returned longest ago");
 }

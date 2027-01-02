@@ -13,6 +13,7 @@ fn slot(name: &str, returned: Option<u64>, returned_at: Option<u64>) -> Slot {
     returned,
     returned_at,
     lease: None,
+    series: None,
     reclaimed: None,
   }
 }
@@ -44,7 +45,7 @@ fn the_shrink_takes_the_free_slots_returned_longest_ago_across_pools_and_each_po
     slot("b-before-the-time", Some(2), None),
     slot("b-next", Some(5), Some(200)),
   ];
-  let order = shrink_order(&[&a, &b], |slot| slot.name != "b-busy");
+  let order = shrink_order(&[&a, &b], None, |slot| slot.name != "b-busy");
   assert_eq!(
     names(&order),
     [
@@ -65,14 +66,28 @@ fn the_next_slot_of_a_pool_is_the_one_its_get_would_take() {
   let mut dirty = slot("dirty", Some(9), Some(900));
   dirty.dirty = true;
   let pool = [dirty.clone(), slot("clean", Some(1), Some(100)), slot("never", None, None)];
-  assert_eq!(names(&shrink_order(&[&pool], |_| true)).last().unwrap().1, "clean");
+  assert_eq!(names(&shrink_order(&[&pool], None, |_| true)).last().unwrap().1, "clean");
   let pool = [dirty.clone(), slot("never-1", None, None), slot("never-2", None, None)];
   assert_eq!(
-    names(&shrink_order(&[&pool], |_| true)),
+    names(&shrink_order(&[&pool], None, |_| true)),
     [(0, "never-2".to_string()), (0, "dirty".to_string()), (0, "never-1".to_string())]
   );
-  assert_eq!(names(&shrink_order(&[&[dirty]], |_| true)), [(0, "dirty".to_string())]);
-  assert_eq!(names(&shrink_order(&[&[][..]], |_| true)), Vec::<(usize, String)>::new());
+  assert_eq!(names(&shrink_order(&[&[dirty]], None, |_| true)), [(0, "dirty".to_string())]);
+  assert_eq!(names(&shrink_order(&[&[][..]], None, |_| true)), Vec::<(usize, String)>::new());
+}
+
+/// A get of a series below the minimum shrinks the slot of that series last, though it was returned longest ago: its
+/// output is what the get comes back for
+#[test]
+fn the_shrink_of_a_get_of_a_series_takes_the_slot_of_the_series_last() {
+  let own = Slot {
+    series: Some("fix-1".to_string()),
+    ..slot("own", Some(1), Some(100))
+  };
+  let pool = [own, slot("mid", Some(2), Some(200)), slot("new", Some(3), Some(300))];
+  let order = |series| names(&shrink_order(&[&pool], series, |_| true)).into_iter().map(|(_, name)| name).collect::<Vec<_>>();
+  assert_eq!(order(Some("fix-1")), ["mid", "new", "own"]);
+  assert_eq!(order(None), ["own", "mid", "new"]);
 }
 
 /// The leased slots go by the bytes of their build dirs as `disk.json` last measured them, the largest first, then the

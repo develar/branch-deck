@@ -3,7 +3,7 @@
 //! `ahead > 0` relative to baseline, `pick_requires_check`, and `[commit] check`.
 
 use crate::check_record::{TreeCheck, check_tree};
-use crate::lease::{Slot, lease_rules_dir, ready_slot_at};
+use crate::lease::{Pool, Slot, lease_rules_dir, ready_slot_at, record_series};
 use crate::lease_clean::read_pick_check;
 use anyhow::{Result, bail};
 use commit_rules::{Severity, load_rules, read_commit_check};
@@ -22,6 +22,7 @@ use git_ops::update_resolve::session_ref;
 use history_rewrite::baseline::detect_baseline_branch;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
+use std::time::Duration;
 use sync_utils::commit_subject::stripped_subject;
 use sync_utils::timestamp::{format_utc_timestamp, unix_now, utc_today};
 
@@ -86,6 +87,8 @@ pub struct LeaseParkParams<'a> {
   pub dry_run: bool,
   pub allow_unchecked: Option<&'a str>,
   pub allow_message_format: Option<&'a str>,
+  /// The wait for the pool lock, to record the series in the slot
+  pub lock_timeout: Duration,
 }
 
 /// Result of [`lease_park_core`]
@@ -215,7 +218,15 @@ pub fn lease_park_core(git_executor: &GitCommandExecutor, params: &LeaseParkPara
       history_ref,
     }
   } else {
-    park_series(git_executor, top_level, params.name, &head_sha, &base_sha, &updated_at)?
+    let parked = park_series(git_executor, top_level, params.name, &head_sha, &base_sha, &updated_at)?;
+    // the next round of the series takes the slot back, warm (`slot_choice`)
+    record_series(
+      &Pool::new(Path::new(&params.workspace.git_common_dir)),
+      params.lock_timeout,
+      (&slot.path, &lease.id),
+      params.name,
+    );
+    parked
   };
 
   Ok(LeaseParked {

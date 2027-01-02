@@ -64,6 +64,14 @@ pub fn series_ref(name: &str) -> String {
   format!("{SERIES_REFS}{name}")
 }
 
+/// The series whose active ref `rev` names, in full (`refs/branch-deck/series/<name>`) or as git completes it
+/// (`branch-deck/series/<name>`); `None` for any other revision, also one that only starts at the ref (`<ref>~1`)
+#[must_use]
+pub fn series_of_ref(rev: &str) -> Option<&str> {
+  let name = rev.strip_prefix(SERIES_REFS).or_else(|| rev.strip_prefix(SERIES_REFS.strip_prefix("refs/")?))?;
+  validate_series_name(name).is_ok().then_some(name)
+}
+
 /// Ref prefix of the history entries of series `name`
 #[must_use]
 pub fn series_history_prefix(name: &str) -> String {
