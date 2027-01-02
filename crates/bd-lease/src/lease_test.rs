@@ -3969,7 +3969,7 @@ fn the_brief_status_is_one_flat_object_per_slot_and_holder_keeps_the_slots_of_a_
   crate::takeover_test::assert_matches_schema(&fixture, "lease_status_brief", &brief);
 
   // what a gone run left in the trash is measured for the whole status alone
-  test_utils::fs_fixture::sized_file(&fixture.repo.path().join(".git").join(git_ops::lease_slot::STATE_DIR).join("trash"), "left-1/0/trace.zip", 8192);
+  test_utils::fs_fixture::sized_file(&fixture.repo.path().join(".git").join(STATE_DIR).join("trash"), "left-1/0/trace.zip", 8192);
   assert!(fixture.status()["trash_bytes"].as_u64().unwrap() >= 8192);
   assert_eq!(fixture.run(&["lease", "status", "--brief"]).1.get("trash_bytes"), None);
 
